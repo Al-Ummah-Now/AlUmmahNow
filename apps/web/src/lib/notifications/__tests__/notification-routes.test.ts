@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
-import { DEFAULT_FEATURE_SWITCHES, NOTIFICATION_KEYS, STAFF_ALERT_PATHS, type FeatureKey } from '@al-ummah/shared-types';
+import { NOTIFICATION_KEYS, STAFF_ALERT_PATHS } from '@al-ummah/shared-types';
 import { STUDIO_REDIRECTS } from '@/lib/studio/redirects';
 import { adminReviewUrl } from '../admin-review';
 
@@ -71,9 +71,6 @@ const LINKS: Record<(typeof NOTIFICATION_KEYS)[number], string[]> = {
   collaborationAudienceChanged: [COLLABORATION],
   collaborationTakenDown: [COLLABORATION],
 };
-
-/** Pages still being built, each behind a switch that is off by default: nothing links to them until it is on. */
-const COMING: Record<string, FeatureKey> = { [COLLABORATION]: 'collaborations' };
 
 /** The Admin app's own alerts carry admin paths. */
 const STAFF_LINKS = [...Object.values(STAFF_ALERT_PATHS), '/moderation/review/:x'];
@@ -227,13 +224,8 @@ describe('what a notification opens', () => {
     expect(Object.entries(LINKS).filter(([, links]) => links.length === 0)).toEqual([]);
   });
 
-  it.each(Object.entries(LINKS).flatMap(([key, links]) => links.filter((link) => !COMING[link]).map((link) => [key, link])))('%s: %s is a page', (_key, link) => {
+  it.each(Object.entries(LINKS).flatMap(([key, links]) => links.map((link) => [key, link])))('%s: %s is a page', (_key, link) => {
     expect(opens(link)).toBe(true);
-  });
-
-  it.each(Object.entries(COMING))('%s: no page yet, so the switch %s is off by default', (link, feature) => {
-    // The page exists: take it off this list
-    expect([opens(link), DEFAULT_FEATURE_SWITCHES[feature]]).toEqual([false, false]);
   });
 
   it.each(STAFF_LINKS)('the Admin app’s %s is a page of the admin site', (link) => {

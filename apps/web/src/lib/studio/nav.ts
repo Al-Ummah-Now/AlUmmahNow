@@ -34,6 +34,8 @@ export interface StudioFeatures {
   /** Suggested Shorts made for new videos without a press (wiki AUN-SHORTS-SUGGEST) */
   shortsSuggestAuto?: boolean;
   studioDuplicates?: boolean;
+  /** Channels named on each other's videos (AUN-958) */
+  collaborations?: boolean;
 }
 export type StudioFeature = keyof StudioFeatures;
 
@@ -45,9 +47,11 @@ export interface LiveOffers {
   events: boolean;
   /** A start time brings reminders and the upcoming list */
   schedule: boolean;
+  /** Other channels named on a recording (AUN-958) */
+  collaborations?: boolean;
 }
 
-export const liveOffers = (f: StudioFeatures): LiveOffers => ({ streams: f.liveStreams === true, premieres: f.livePremieres === true, chat: f.liveChat === true, events: f.liveEvents === true, schedule: f.liveReminders === true || f.liveEvents === true });
+export const liveOffers = (f: StudioFeatures): LiveOffers => ({ streams: f.liveStreams === true, premieres: f.livePremieres === true, chat: f.liveChat === true, events: f.liveEvents === true, schedule: f.liveReminders === true || f.liveEvents === true, collaborations: f.collaborations === true });
 
 export interface StudioTab {
   id: string;
@@ -84,6 +88,7 @@ export const STUDIO_NAV: readonly StudioNavItem[] = [
       { id: 'youtube', requires: ['video.upload'], feature: 'youtubeImport' },
       // Short suggestions across the channel's videos (wiki AUN-SHORTS-SUGGEST §9.3): whoever edits videos
       { id: 'shorts-suggestions', requires: ['video.edit'], feature: 'shortsSuggest' },
+      { id: 'collaborations', requires: ['video.view_private'], feature: 'collaborations' },
       { id: 'posts', requires: ['post.manage'] },
     ],
   },
@@ -111,6 +116,7 @@ export const STUDIO_NAV: readonly StudioNavItem[] = [
       { id: 'general', requires: ['channel.view_private'] },
       { id: 'permissions', requires: ['members.view'] },
       { id: 'brand', requires: [] },
+      { id: 'collaborations', requires: ['channel.edit'], feature: 'collaborations' },
     ],
   },
 ];

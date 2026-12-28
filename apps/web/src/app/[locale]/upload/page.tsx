@@ -42,6 +42,7 @@ import { usePlaylistAdds } from "@/hooks/usePlaylistAdds";
 import { useBatchPlaylists } from "@/hooks/useBatchPlaylists";
 import { PlaylistPicker } from "@/components/videoUpload/PlaylistPicker";
 import { PlaylistAddNotices } from "@/components/videoUpload/PlaylistAddNotices";
+import { InviteNotice, type InviteResult } from "@/components/collaborations/InviteNotice";
 import { BatchRowPlaylists } from "@/components/videoUpload/BatchRowPlaylists";
 import { newBatchId, orderKeyFor } from "@/lib/upload/playlist-adds";
 import { UploadChannelPicker } from "@/components/videoUpload/UploadChannelPicker";
@@ -266,6 +267,7 @@ const UploadPage: React.FC = () => {
   // uploads are never moved (the picker is disabled); chosen files ask first.
   const [singleWork, setSingleWork] = useState({ hasFile: false, busy: false });
   const [singleFormKey, setSingleFormKey] = useState(0);
+  const [inviteResult, setInviteResult] = useState<InviteResult | null>(null);
   const handleSingleWorkChange = useCallback((work: { hasFile: boolean; busy: boolean }) => {
     setSingleWork((prev) => (prev.hasFile === work.hasFile && prev.busy === work.busy ? prev : work));
   }, []);
@@ -711,6 +713,7 @@ const UploadPage: React.FC = () => {
 
         {/* Playlist adds being retried, or that will not happen (never the raw error) */}
         <PlaylistAddNotices notices={playlistNotices} playlists={channelPlaylists.playlists} />
+        <InviteNotice result={inviteResult} />
 
         {/* Upload complete: the video now processes on the server */}
         {uploadComplete && uploadedVideo && (
@@ -815,12 +818,14 @@ const UploadPage: React.FC = () => {
                 onError={handleUploadError}
                 className="w-full"
                 uploadLimits={uploadLimits}
+                maxCollaborators={tierAccess?.maxCollaborators}
                 resumeVideoId={resumeVideoId}
                 resumeTitle={resumeShownTitle}
                 resumeTitles={resumeTitles}
                 resumeExpected={resumeExpected}
                 playlists={singlePlaylists}
                 onVideoReady={handleSingleVideoReady}
+                onCollaborators={(videoId, channelId, outcome) => setInviteResult({ videoId, channelId, outcome })}
                 termsAccepted={termsAccepted}
                 termsNotice={termsNeeded && !termsDialogOpen && (
                   <div role="alert" className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--fanous-color-error-text)]" data-testid="upload-terms-notice">

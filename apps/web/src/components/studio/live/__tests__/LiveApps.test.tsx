@@ -40,13 +40,16 @@ jest.mock('@/components/VideoThumbnail/ThumbnailCropper', () => ({
   ThumbnailCropper: (p: { onConfirm: (f: File) => void }) => <button type="button" data-testid="crop" onClick={() => p.onConfirm(new File(['c'], 'cropped.jpg', { type: 'image/jpeg' }))} />,
 }));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), debug: jest.fn(), warn: jest.fn() } }));
+const collab = { getItemCollaborators: jest.fn(), saveItemCollaborators: jest.fn() };
+const mockCollab = collab;
+jest.mock('@/lib/collaborations/api', () => ({ ...jest.requireActual('@/lib/collaborations/api'), getItemCollaborators: (...a: unknown[]) => mockCollab.getItemCollaborators(...a), saveItemCollaborators: (...a: unknown[]) => mockCollab.saveItemCollaborators(...a) }));
 const mockStudio = STUDIO_EN;
 const mockWatch = LIVE_WATCH_EN;
 const mockVideo = { thumbnailInvalidType: 'Not an image we can use', thumbnailTooLarge: 'Too large' };
 const mockAny = new Proxy({}, { get: () => 'text' });
 const text = STUDIO_EN.live.apps;
 
-const ALL: LiveOffers = { streams: true, premieres: true, chat: true, events: true, schedule: true };
+const ALL: LiveOffers = { streams: true, premieres: true, chat: true, events: true, schedule: true, collaborations: true };
 const OFF: LiveOffers = { streams: true, premieres: false, chat: false, events: false, schedule: false };
 const tomorrow = new Date(Date.now() + 86_400_000);
 tomorrow.setHours(19, 30, 0, 0);
@@ -65,8 +68,8 @@ beforeEach(() => {
 
 describe('what is offered', () => {
   it('follows the channel’s switches; with them off the Live tab is as it was', async () => {
-    expect(liveOffers({})).toEqual({ streams: false, premieres: false, chat: false, events: false, schedule: false });
-    expect(liveOffers({ liveStreams: true, livePremieres: true, liveChat: true, liveEvents: true, liveReminders: true })).toEqual(ALL);
+    expect(liveOffers({})).toEqual({ streams: false, premieres: false, chat: false, events: false, schedule: false, collaborations: false });
+    expect(liveOffers({ collaborations: true, liveStreams: true, livePremieres: true, liveChat: true, liveEvents: true, liveReminders: true })).toEqual(ALL);
     expect(liveOffers({ liveReminders: true }).schedule).toBe(true);
     render(<LiveTab locale="en" channelId="c1" role="owner" offers={OFF} />);
     expect(await screen.findByTestId('studio-live-form')).toBeInTheDocument();
@@ -312,5 +315,30 @@ describe('the held review', () => {
     render(<PremiereManage locale="en" channelId="c1" stream={premiere()} offers={{ ...OFF, chat: true }} />);
     await waitFor(() => expect(api.heldChat).toHaveBeenCalled());
     expect(screen.queryByTestId('studio-live-held')).toBeNull();
+  });
+});
+
+describe('the channels named on a recording', () => {
+  const recording = { id: 's1', title: 'x', status: 'ended' as const, channelId: 'c1' };
+  const list = (state: string) => ({ revision: 'r1', limit: 10, collaborators: [{ id: 'col', channel: { id: 'b', name: 'B' }, state, analytics: false }] });
+
+  it('are saved with its other settings', async () => {
+    collab.getItemCollaborators.mockResolvedValue(list('expired'));
+    collab.saveItemCollaborators.mockResolvedValue(list('waiting'));
+    const onSaved = jest.fn();
+    render(<LiveSettings stream={recording} offers={{ ...OFF, collaborations: true }} recorded onSaved={onSaved} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Invite again' }));
+    fireEvent.click(screen.getByTestId('studio-live-save'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(collab.saveItemCollaborators).toHaveBeenCalledWith('c1', { id: 's1', kind: 'stream' }, { revision: 'r1', collaborators: [{ channelId: 'b', analytics: false }] });
+    expect(api.updateStream).not.toHaveBeenCalled();
+  });
+
+  it('wait for the recording and the switch; a premiere names them on its video', async () => {
+    render(<LiveSettings stream={recording} offers={{ ...OFF, collaborations: true }} onSaved={jest.fn()} />);
+    render(<LiveSettings stream={recording} offers={OFF} recorded onSaved={jest.fn()} />);
+    render(<LiveSettings stream={premiere({ channelId: 'c1' })} offers={{ ...OFF, collaborations: true }} recorded onSaved={jest.fn()} />);
+    expect(screen.queryByTestId('collaborators-field')).toBeNull();
+    expect(collab.getItemCollaborators).not.toHaveBeenCalled();
   });
 });

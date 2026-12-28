@@ -533,6 +533,8 @@ export interface CreatorAccess {
    * checks a delegated upload the way the server will. The server checks every upload again.
    */
   channelUploadLimits?: Record<string, TierUploadLimits>;
+  /** Collaborators one video can have now (the admin setting), so the upload form stops where the server does. Absent from older servers. */
+  maxCollaborators?: number;
   usage: { hour: number; day: number };
   /** Live streaming on the user's own channels */
   live: LiveAccess;
