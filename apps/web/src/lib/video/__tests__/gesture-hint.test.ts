@@ -53,6 +53,21 @@ describe('showGestureHintOnce', () => {
     expect(hintIn(el)).not.toBeNull();
   });
 
+  it('gives way to the progress bar label under the pointer, and comes back when it goes', () => {
+    const el = document.body.appendChild(document.createElement('div'));
+    showGestureHintOnce(el, 'en');
+    expect(hintIn(el)).not.toBeNull();
+    // ProgressTooltip draws it in the player layer, outside the player
+    const label = document.body.appendChild(document.createElement('div'));
+    label.className = 'vjs-fanous-layer vjs-fanous-tip';
+    place(label, -10, 10);
+    jest.advanceTimersByTime(50);
+    expect(hintIn(el)).toBeNull();
+    label.remove();
+    jest.advanceTimersByTime(300);
+    expect(hintIn(el)).not.toBeNull();
+  });
+
   it('can be dismissed with a named button', () => {
     const el = document.createElement('div');
     showGestureHintOnce(el, 'en');
