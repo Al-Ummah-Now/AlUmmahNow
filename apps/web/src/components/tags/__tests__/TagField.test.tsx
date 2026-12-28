@@ -253,6 +253,7 @@ describe('TagField', () => {
 describe('From this video', () => {
   const VIDEO = { videoId: 'v1', title: { en: 'Fasting in Ramadan', ar: '' }, description: { en: '', ar: '' } };
   const found = (...tags: Array<[string, 'title' | 'description' | 'transcript' | 'translation']>) => tags.map(([tag, source]) => ({ tag, language: 'en', source }));
+  const own = () => screen.queryAllByTestId('tags-channel-tags-item').map((el) => el.textContent);
   const items = () => screen.queryAllByTestId('tags-from-video-item').map((el) => el.textContent);
   const wait = async (ms: number) => { await act(async () => { await jest.advanceTimersByTimeAsync(ms); }); };
 
@@ -287,6 +288,8 @@ describe('From this video', () => {
       .mockResolvedValue({ status: 'done', suggestions: found(['Taqwa', 'transcript'], ['Ramadan', 'title'], ['Fasting', 'title']) });
     render(<Harness video={VIDEO} />);
     await wait(1300);
+    expect(screen.queryByTestId('tags-from-video-pending')).toBeNull();
+    await wait(500);
     expect(screen.getByTestId('tags-from-video-pending')).toHaveTextContent('Looking for more…');
     await wait(3000);
     expect(mockFromVideo).toHaveBeenCalledTimes(2);
@@ -314,9 +317,53 @@ describe('From this video', () => {
     mockSuggest.mockResolvedValue([{ tag: 'fasting', language: 'en', source: 'channel' }, { tag: 'Fiqh', language: 'en', source: 'channel' }]);
     mockFromVideo.mockResolvedValue({ status: 'done', suggestions: found(['Fasting', 'title']) });
     render(<Harness video={VIDEO} />);
+    await wait(100);
+    await wait(1200);
+    // The channel's came first and stay as they are; the video's only tag is one of them
+    expect(own()).toEqual(['fasting', 'Fiqh']);
+    expect(screen.queryByTestId('tags-channel-tags-more')).toBeNull();
+    fireEvent.focus(input());
+    expect(own()).toEqual(['fasting', 'Fiqh']);
+    expect(items()).toEqual([]);
+  });
+
+  it('keeps one group’s place from the start; what comes later waits behind "Show more", in its order', async () => {
+    mockSuggest.mockResolvedValue([{ tag: 'Fiqh', language: 'en', source: 'channel' }]);
+    mockFromVideo.mockResolvedValue({ status: 'done', suggestions: found(['Fasting', 'title'], ['Taqwa', 'transcript']) });
+    render(<Harness video={VIDEO} />);
+    expect(screen.getByTestId('tags-suggestions')).toBeEmptyDOMElement();
+    await wait(100);
+    await wait(1200);
+    expect(own()).toEqual(['Fiqh']);
+    expect(items()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(screen.getAllByRole('region').map((el) => el.getAttribute('aria-label'))).toEqual(['Your channel’s tags', 'From this video']);
+    expect(items()).toEqual(['Fasting', 'Taqwa']);
+    expect(screen.getByRole('button', { name: /^Add tag Fasting/ })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('shows one line; the tags past it are out of reach until the field is used', async () => {
+    const top = jest.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) { return /Taqwa|mercy/.test(this.textContent ?? '') ? 40 : 0; });
+    mockFromVideo.mockResolvedValue({ status: 'done', suggestions: found(['Fasting', 'title'], ['Taqwa', 'transcript'], ['mercy', 'translation']) });
+    render(<Harness video={VIDEO} />);
     await wait(1300);
-    expect(items()).toEqual(['Fasting']);
-    expect(screen.getAllByTestId('tags-channel-tags-item').map((el) => el.textContent)).toEqual(['Fiqh']);
+    expect(screen.getAllByTestId('tags-from-video-item').map((el) => el.classList.contains('invisible'))).toEqual([false, true, true]);
+    expect(screen.queryByRole('button', { name: 'Add all' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument();
+    fireEvent.focus(input());
+    expect(screen.getAllByTestId('tags-from-video-item').some((el) => el.classList.contains('invisible'))).toBe(false);
+    expect(screen.getByRole('button', { name: 'Add all' })).toBeInTheDocument();
+    top.mockRestore();
+  });
+
+  it.each([['en', 'Suggestions appear here as you type.'], ['ar', 'تظهر الاقتراحات هنا أثناء الكتابة.']] as const)('nothing found: a short line in the same place (%s)', async (lang, words) => {
+    mockLang = lang;
+    render(<Harness video={VIDEO} />);
+    await wait(1100);
+    expect(screen.queryByTestId('tags-later')).toBeNull();
+    await wait(200);
+    expect(screen.getByTestId('tags-later')).toHaveTextContent(words);
   });
 
   it('stops after a minute, and stops at once on a failure', async () => {
