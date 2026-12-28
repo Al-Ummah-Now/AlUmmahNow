@@ -173,7 +173,7 @@ The chrome sections of `video-player.css` that it replaces are deleted, so there
 | Theatre | Watch layout stacks at every width the button shows, tablets included: player at full content width with no radius, details and related videos below. Remembered in `localStorage` (`aun.player.theatre`), read safely |
 | Fullscreen | Theatre and mini player off; bar padding grows by the safe-area insets |
 | Picture in picture | Bar shows the PiP button pressed |
-| Chapters | Markers on the progress bar; entering a chapter shows its title in a small toast at the top end corner for a few seconds, never over the bar |
+| Chapters | Markers on the progress bar; entering a chapter shows its title in a small toast at the top end corner for a few seconds, never over the bar and never over a caption: smaller on a phone's frame so the usual two lines fit under it, and gone at once when a caption reaches it, until the next chapter (`lib/video/chapter-note.ts`) |
 | Mini player | Watch page, players 640px and wider, while playing and the frame is less than 15% visible: the frame floats 360px wide at the bottom end corner with close (pauses) and "back to video" (scrolls back) |
 
 ### End screen
@@ -470,6 +470,9 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
   on Arabic, English and mixed captions; the choice saved as a font by an earlier version turns the switch
   on. The switch works by touch in phone Chrome and Safari (`mobile-caption-vowel-marks.spec.ts`).
   `PLAYER_SHOTS=<folder>` saves the review pictures.
+- Chapter note (`chapter-note.spec.ts`, phones `mobile-chapter-note.spec.ts`), English and Arabic: at every
+  caption size, paused and playing, in the page and in fullscreen, no painted frame has the note over a caption,
+  and beside the usual two lines it still shows.
 - Layers (`overlays.spec.ts`), in Chrome, WebKit and the installed Firefox, left to right and right to
   left. For every overlay (settings menu and a submenu, progress tooltip with a chapter, shortcuts dialog
   at desktop and phone widths, caption style dialog, and the menu and dialog in fullscreen),
