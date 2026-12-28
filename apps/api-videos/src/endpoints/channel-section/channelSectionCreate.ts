@@ -16,6 +16,7 @@ import {
   checkSectionContent,
   checkSectionLimits,
   clampItemCount,
+  isSectionTypeOn,
   spotlightFirst,
   type SectionRuleError,
 } from '../../lib/channelSectionRules';
@@ -23,6 +24,7 @@ import { ChannelSectionCreateInputSchema, SectionErrorSchema } from '../../lib/c
 import { purgeSectionsCache } from '../../lib/channelSectionCache';
 import { waitUntilOf } from '../../lib/search/ownership';
 import { MessageType, queueChannelSectionEvent } from '../../lib/queue';
+import { apiError } from '../../lib/api-error';
 import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from '../../base';
 
@@ -44,7 +46,7 @@ export class ChannelSectionCreate extends AuthenticatedRoute {
         - Use PATCH /sections/reorder to change order
 
         **Limits:** 12 sections per channel; one of each automatic type (shorts and
-        live_streams: one per sort / filter); one spotlight.
+        live_streams: one per sort / filter); one spotlight. \`collaborations\` answers 404 \`feature_off\` while channel collaborations are off.
 
         **Errors** carry a stable \`code\`: validation_failed, section_limit,
         section_type_limit (409), owner_consent_required (403), consent_required,
@@ -165,6 +167,8 @@ export class ChannelSectionCreate extends AuthenticatedRoute {
       logger.warn('[ChannelSectionCreate] Rejected', { channelId, type: input.type, code: failure.code, field: failure.field });
       return c.json({ success: false, code: failure.code, error: failure.error, ...(failure.field ? { field: failure.field } : {}) }, failure.status);
     };
+
+    if (!(await isSectionTypeOn(c.env, input.type))) return apiError(c, 404, 'feature_off', { feature: 'collaborations' });
 
     const consentFailure = checkSectionConsent(channel, userId, input.type, input, 'create');
     if (consentFailure) return reject(consentFailure);

@@ -12,6 +12,8 @@ import { z } from 'zod';
 import { COLLABORATION_AUDIENCES, COLLABORATION_ITEM_KINDS, COLLABORATION_STATES, MAX_COLLABORATORS_RANGE, type CollaborationItemKind } from '@al-ummah/shared-types';
 import { AppContext, AuthenticatedRoute } from '../../base';
 import { apiError } from '../../lib/api-error';
+import { purgeSectionsCache } from '../../lib/channelSectionCache';
+import { waitUntilOf } from '../../lib/search/ownership';
 import { requestChannels } from '../../lib/channelAccess';
 import { executionCtxOf } from '../../lib/channelComments';
 import {
@@ -102,7 +104,10 @@ async function answered(c: AppContext, work: () => Promise<unknown>): Promise<Re
 		return apiError(c, error.status, error.code, error.data ? { data: error.data } : undefined, NO_STORE);
 	}
 }
-const envOf = (c: AppContext) => c.env as unknown as CollaborationsEnv;
+const envOf = (c: AppContext): CollaborationsEnv => ({
+	...(c.env as unknown as CollaborationsEnv),
+	creditsChanged: (channelIds) => channelIds.forEach((id) => purgeSectionsCache(c.req.url, id, waitUntilOf(c as never))),
+});
 /** After the answer: what this request changed is told to the other side; the sweep has whatever this misses. */
 const notify = (c: AppContext, scope: NoticeScope) => inBackground(c as never, 'collaboration-notices', () => sendCollaborationNotices(c.env as never, scope, executionCtxOf(c)));
 

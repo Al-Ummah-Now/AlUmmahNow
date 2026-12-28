@@ -11,21 +11,27 @@
 import { FALLBACK_SCAN_OBJECTS } from './scanBudget';
 import { subscribedChannelIds } from './subscription-store';
 import { countSubscribers } from './subscriptions';
-import R2Repository from './r2Repo';
+import R2Repository, { NonVideoRepository } from './r2Repo';
+import type { LiveStreamRecord } from './live/streams';
 import {
   CHANNEL_SECTION_CONSTRAINTS,
   ChannelSection,
   ChannelSectionView,
   Channel,
   CommunityPost,
+  creditedStreamsQuery,
+  creditedVideoArms,
+  hasKidsProtections,
   isShort,
   Profile,
+  type SearchDb,
   VideoObject,
 } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { channelVideosFromIndex } from './search/channelVideoIndex';
+import { isOwnersRecord, readCredits } from './search/creditedPage';
 import { playlistListIds, scheduleOwnershipHeal } from './search/ownership';
-import { LIVE_NOW, PAST, UPCOMING, channelLiveStreams, premieresAreOn } from './live/channelStreams';
+import { LIVE_NOW, PAST, UPCOMING, channelLiveStreams, isListedRecording, premieresAreOn } from './live/channelStreams';
 import { isSystemPlaylist, listLikedIds } from './library';
 import { toPlaylistResponse } from './playlists';
 import { withPlaylistCovers } from './playlistCovers';
@@ -62,9 +68,11 @@ export interface PublicChannelSummary {
 export interface SectionLiveStream {
   id: string;
   title: string;
+  titleLocalized?: Record<string, string>;
   channelId: string;
   channelName?: string;
   thumbnailUrl?: string;
+  madeForKids?: true;
   status: 'scheduled' | 'live' | 'ended' | 'cancelled';
   currentViewers?: number;
   scheduledStartTime?: string;
@@ -222,6 +230,8 @@ export function isSectionContentEmpty(type: string, content: SectionContent): bo
       return !content.channels?.length;
     case 'live_streams':
       return !content.streams?.length;
+    case 'collaborations':
+      return !content.videos?.length && !content.streams?.length;
     case 'community_posts':
       return !content.posts?.length;
     default:
@@ -257,6 +267,8 @@ export async function populateSectionContent(
       return { videos: await getChannelUploads(section.channelId, itemCount, env, s.sort === 'popular' ? 'popular' : 'latest', 'shorts', owner) };
     case 'live_streams':
       return { streams: await getLiveStreams(section.channelId, itemCount, env, s.liveFilter === 'past' ? 'past' : 'live_and_upcoming', owner) };
+    case 'collaborations':
+      return getCollaborations(section.channelId, itemCount, env);
     case 'liked_videos':
       return { videos: await getLikedVideos(owner, itemCount, env) };
     case 'subscribed_channels':
@@ -327,6 +339,38 @@ async function getChannelUploads(
     sort === 'popular' ? (b.views || 0) - (a.views || 0) : new Date(b.dateCreated).getTime() - new Date(a.dateCreated).getTime(),
   );
   return videos.slice(0, limit).map((v) => toShelfVideo(v, channel));
+}
+
+/**
+ * The newest `limit` videos, Shorts and recordings of other channels that credit this one (AUN-958, R14), each
+ * under the name of the channel it belongs to. The index does not know a review and may lag, so every record is
+ * checked again as anyone would see it; one that fails is left out, not replaced.
+ */
+async function getCollaborations(channelId: string, limit: number, env: any): Promise<SectionContent> {
+  const db = env.SEARCH_DB as SearchDb | undefined;
+  if (!db) return {};
+  const [videos, recordings] = await Promise.all([
+    readCredits(db, creditedVideoArms({ channelId, sort: 'latest', format: 'all', limit })),
+    readCredits(db, [creditedStreamsQuery(channelId, limit)]),
+  ]);
+  const newest = [...videos.map((row) => ({ ...row, recording: false })), ...recordings.map((row) => ({ ...row, recording: true }))]
+    .filter((row) => row.payload)
+    .sort((a, b) => b.k0 - a.k0 || (a.k1 < b.k1 ? -1 : 1))
+    .slice(0, limit);
+  const videoRepo = new R2Repository<StoredVideo>(env.videos);
+  const streamRepo = new NonVideoRepository<LiveStreamRecord>(env.videos);
+  const shown = await Promise.all(
+    newest.map(async (row): Promise<{ video?: VideoObject; stream?: SectionLiveStream }> => {
+      const owner = JSON.parse(row.payload!) as StoredChannel;
+      if (row.recording) {
+        const stream = await streamRepo.getObject(`livestream:${row.k1}`);
+        return stream && isOwnersRecord(stream, owner as never) && isListedRecording(stream) ? { stream: toSectionStream(stream, owner) } : {};
+      }
+      const video = await videoRepo.getObject(row.k1);
+      return isListableVideo(video) && isOwnersRecord(video, owner as never) ? { video: toShelfVideo(video as StoredVideo, owner) } : {};
+    }),
+  );
+  return { videos: shown.flatMap((s) => s.video ?? []), streams: shown.flatMap((s) => s.stream ?? []) };
 }
 
 /** Spotlight videos: each must still be a listable video of this channel */
@@ -467,12 +511,19 @@ async function getLiveStreams(channelId: string, limit: number, env: any, filter
     limit,
     places: filter === 'past' ? [PAST] : [LIVE_NOW, UPCOMING],
   });
-  return (streams as unknown as SectionLiveStream[]).map((st) => ({
+  return streams.map((st) => toSectionStream(st, channel));
+}
+
+function toSectionStream(stream: LiveStreamRecord, channel?: StoredChannel | null): SectionLiveStream {
+  const st = stream as unknown as SectionLiveStream;
+  return {
     id: st.id,
     title: st.title,
+    ...(st.titleLocalized ? { titleLocalized: st.titleLocalized } : {}),
     channelId: st.channelId,
     ...channelNameFields(channel),
     thumbnailUrl: st.thumbnailUrl,
+    ...(hasKidsProtections(stream as never) ? { madeForKids: true as const } : {}),
     status: st.status,
     currentViewers: st.currentViewers,
     scheduledStartTime: st.scheduledStartTime,
@@ -480,7 +531,7 @@ async function getLiveStreams(channelId: string, limit: number, env: any, filter
     actualEndTime: st.actualEndTime,
     duration:
       st.actualEndTime && st.actualStartTime ? Math.floor((timeOf(st.actualEndTime) - timeOf(st.actualStartTime)) / 1000) : undefined,
-  }));
+  };
 }
 
 /** False when the owner hid the Community tab (the section then has nowhere to link) */

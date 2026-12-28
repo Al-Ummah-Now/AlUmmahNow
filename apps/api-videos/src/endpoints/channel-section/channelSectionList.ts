@@ -6,6 +6,7 @@ import { applySectionOrder, readSectionOrder } from '../../lib/channelSectionOrd
 import R2Repository from '../../lib/r2Repo';
 import { Channel, ChannelSection, ChannelSectionView } from '@al-ummah/shared-types';
 import { transformChannelSectionToView, transformChannelSectionsToView } from '../../lib/transformations';
+import { withoutOffSections } from '../../lib/channelSectionRules';
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from '../../base';
 
@@ -174,6 +175,8 @@ export class ChannelSectionsList extends OptionalAuthRoute {
       if (s.isHidden) return false;
       return true;
     });
+
+    filteredSections = await withoutOffSections(c.env, filteredSections);
 
     // Filter by type if provided
     if (type) {

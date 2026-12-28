@@ -50,7 +50,7 @@ interface SectionFormProps {
 
 const VIDEO_TYPES: ChannelSectionType[] = ['featured_videos'];
 const COUNT_TYPES: ChannelSectionType[] = [
-  'recent_uploads', 'popular_uploads', 'shorts', 'live_streams', 'liked_videos',
+  'recent_uploads', 'popular_uploads', 'shorts', 'live_streams', 'collaborations', 'liked_videos',
   'single_playlist', 'created_playlists', 'subscribed_channels',
 ];
 const COUNT_CHOICES = [4, 6, 8, 12, 16, 20];
