@@ -65,7 +65,7 @@ describe('channel tab counts', () => {
 		}
 		// Private, hidden and processing videos never count; featured ids are unique and not the channel itself;
 		// a subscriptions section without the owner's consent shows nothing
-		assert.deepEqual(counts, { videos: 2, shorts: 1, live: 1, playlists: 1, community: 2, channels: 2 });
+		assert.deepEqual(counts, { counts: { videos: 2, shorts: 1, live: 1, playlists: 1, community: 2, channels: 2 } });
 	});
 
 	it('is null (every tab shown) while the ownership index is incomplete', async () => {

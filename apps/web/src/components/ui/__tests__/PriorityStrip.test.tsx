@@ -60,7 +60,7 @@ describe('emptyTabs', () => {
   });
 
   it('keeps a tab that holds only collaborations; the count stays its own', () => {
-    expect(emptyTabs({ ...counts, live: 0, hasCollaborations: { videos: false, shorts: true, live: false } }, false)).toEqual(['live', 'playlists', 'channels']);
+    expect(emptyTabs({ ...counts, live: 0 }, false, { videos: false, shorts: true, live: false })).toEqual(['live', 'playlists', 'channels']);
   });
 
   it('shows the owner every tab, and every tab when there are no counts', () => {

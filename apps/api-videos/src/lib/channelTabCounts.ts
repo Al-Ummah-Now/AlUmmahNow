@@ -1,4 +1,4 @@
-import { creditTabsQuery, type ChannelTabCounts } from '@al-ummah/shared-types';
+import { creditTabsQuery, type ChannelTabCounts, type ChannelTabCredits } from '@al-ummah/shared-types';
 import { channelFormatCountsFromIndex, type OwnershipEnv } from './search/ownership';
 import { channelLiveCount, type LiveTabViewer } from './live/channelStreams';
 import { readEdgeCache, writeEdgeCache } from './edge-cache';
@@ -26,7 +26,7 @@ type SectionCountCache = { url: string; waitUntil: ((work: Promise<unknown>) => 
 type CountedSection = { type?: string; channelIds?: string[]; content?: { channelIds?: string[] }; consent?: unknown; isDeleted?: boolean };
 
 /** Which tabs hold something the channel is credited on; undefined where its tabs don't show credits. */
-async function creditTabs(env: TabCountsEnv, channelId: string, shown: Promise<boolean>): Promise<ChannelTabCounts['hasCollaborations']> {
+async function creditTabs(env: TabCountsEnv, channelId: string, shown: Promise<boolean>): Promise<ChannelTabCredits | undefined> {
 	if (!(await shown)) return undefined;
 	const db = env.SEARCH_DB;
 	if (!db) throw new Error('SEARCH_DB is not bound');
@@ -76,7 +76,7 @@ async function featuredChannelCount(env: TabCountsEnv, channelId: string, cache?
  * table or bucket scan). Every count is of the channel's own; `hasCollaborations` says which tabs also hold
  * what it is credited on (R18). Null when any count cannot be read: the page then shows every tab.
  */
-export async function channelTabCounts(env: TabCountsEnv, channelId: string, viewer: Promise<LiveTabViewer>, cache?: SectionCountCache, showsCredits: Promise<boolean> = Promise.resolve(false)): Promise<ChannelTabCounts | null> {
+export async function channelTabCounts(env: TabCountsEnv, channelId: string, viewer: Promise<LiveTabViewer>, cache?: SectionCountCache, showsCredits: Promise<boolean> = Promise.resolve(false)): Promise<{ counts: ChannelTabCounts; hasCollaborations?: ChannelTabCredits } | null> {
 	try {
 		const [formats, live, playlists, community, channels, hasCollaborations] = await Promise.all([
 			channelFormatCountsFromIndex(env, channelId),
@@ -87,7 +87,7 @@ export async function channelTabCounts(env: TabCountsEnv, channelId: string, vie
 			creditTabs(env, channelId, showsCredits),
 		]);
 		if (!formats) return null;
-		return { ...formats, live, playlists, community, channels, ...(hasCollaborations ? { hasCollaborations } : {}) };
+		return { counts: { ...formats, live, playlists, community, channels }, ...(hasCollaborations ? { hasCollaborations } : {}) };
 	} catch (error) {
 		logger.warn('[channelTabCounts] counts unavailable; every tab shown', { channelId, error: error instanceof Error ? error.message : String(error) });
 		return null;
