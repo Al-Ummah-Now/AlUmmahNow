@@ -14,7 +14,7 @@
  * and, after the last retry, the job is failed (DLQ) and listed on the Errors
  * page with Retry.
  */
-import { ALL_OWNERSHIP_KINDS, type AdminJob, type AdminJobTarget, type OwnershipKind } from '@al-ummah/shared-types';
+import { ALL_OWNERSHIP_KINDS, repairCollaborationsPage, type AdminJob, type AdminJobTarget, type OwnershipKind } from '@al-ummah/shared-types';
 import { createExclusiveJob, currentJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
 import { activeOwnershipRebuild, healDirtyOwnership, ownershipRebuildKey, resetOwnershipPass, runOwnershipPass, withOwnershipLease, type OwnershipEnv } from './ownership';
@@ -66,6 +66,7 @@ export async function runOwnershipRebuildStep(env: OwnershipRebuildEnv, job: Adm
   if (!isOwnershipKind(kind)) throw new Error(`Unknown index kind: ${String(kind)}`);
   const pagesBefore = Number(job.params.pages) || 0;
   const db = env.SEARCH_DB!;
+  if (typeof job.params.collaborationsAfter === 'string') return repairCollaborationsStep(env, job.params, job.params.collaborationsAfter);
   const step = await withOwnershipLease(env, kind, async () => {
     // A new rebuild walks the whole bucket from the first key, whatever pass was half done. A retried
     // first step (the queue redelivers it with fresh: true) continues the pass this job started.
@@ -97,5 +98,21 @@ export async function runOwnershipRebuildStep(env: OwnershipRebuildEnv, job: Adm
   // Not complete without drift: a write was lost while the pass ran; the retry runs a new pass
   if (!step.complete) throw new Error(`The ${kind} index changed while it was rebuilt; rebuilding again`);
   logger.info('[OwnershipRebuild] Done', { jobId: job.id, kind, pages, scanned, queuedRepairs });
+  // The copies collaborations keep of a video's or a recording's row (migration 0190) follow the rebuilt index
+  if (kind === 'video' || kind === 'stream') return repairCollaborationsStep(env, { kind, fresh: false, pages, scanned, queuedRepairs }, '');
   return { done: true, result: { kind, pages, scanned, queuedRepairs } };
+}
+
+/** The job's last steps after a video or stream pass: the collaborations' copies, a bounded number of pages per delivery. */
+async function repairCollaborationsStep(env: OwnershipRebuildEnv, params: Record<string, unknown>, from: string): Promise<JobOutcome> {
+  let after = from;
+  let repaired = Number(params.collaborationsRepaired) || 0;
+  const result = () => ({ kind: params.kind, pages: params.pages, scanned: params.scanned, queuedRepairs: params.queuedRepairs, ...(repaired ? { collaborationsRepaired: repaired } : {}) });
+  for (let page = 0; page < REBUILD_PAGES_PER_STEP; page++) {
+    const step = await repairCollaborationsPage(env.SEARCH_DB!, after);
+    repaired += step.repaired;
+    if (!step.last) return { done: true, result: result() };
+    after = step.last;
+  }
+  return { done: false, params: { ...params, collaborationsAfter: after, collaborationsRepaired: repaired }, result: result() };
 }

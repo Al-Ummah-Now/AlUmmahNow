@@ -1,0 +1,277 @@
+/**
+ * SEARCH_DB.collaborations (AUN-958): the statements that write a collaboration and the ones that read them
+ * for a list. Schema and triggers: apps/api-videos/migrations/search/0190_collaborations.sql.
+ *
+ * Every change of state is one guarded statement, so two at once cannot both win and none needs a lock.
+ * Every list read names the literals of its partial index (LISTED), or SQLite would not use it.
+ */
+import { COLLABORATION_INVITE_DAYS, MAX_COLLABORATION_DECLINES, type CollaborationItemKind, type CollaborationState } from '../collaborations';
+import { LIVE_METADATA_TABLE } from './live-metadata';
+import { OWNERSHIP_TABLE } from './ownership';
+import type { SearchDb, SearchStatement } from './store';
+
+export const COLLABORATIONS_TABLE = 'collaborations';
+export const COLLABORATION_EVENTS_TABLE = 'collaboration_events';
+export const COLLABORATION_REFUSALS_TABLE = 'collaboration_refusals';
+
+/** A credit everyone may see in a list, on a video or recording everyone can find. */
+const LISTED = "state = 'accepted' AND item_listed = 1";
+
+export interface CollaborationRow {
+  id: string;
+  item_kind: CollaborationItemKind;
+  item_id: string;
+  owner_channel_id: string | null;
+  channel_id: string;
+  state: CollaborationState;
+  position: number;
+  analytics: number;
+  invited_by: string;
+  invited_at: number;
+  expires_at: number;
+  answered_by: string | null;
+  answered_at: number | null;
+  ended_by: string | null;
+  ended_at: number | null;
+  end_reason: string | null;
+  item_at: number | null;
+}
+
+// ---------------------------------------------------------------------------
+// Writes
+// ---------------------------------------------------------------------------
+
+/** The item as its index has it: on this channel, and not deleted (a recording: ended, with an address). */
+const ITEM_SOURCE: Record<CollaborationItemKind, { columns: string; from: string }> = {
+  video: {
+    columns: `COALESCE(o.created_at, 0), o.views, o.is_short,
+      (o.is_public = 1 AND o.is_hidden = 0 AND (o.upload_status IS NULL OR o.upload_status = 'ready') AND (o.schedule_status IS NULL OR o.schedule_status NOT IN ('scheduled', 'publishing')))`,
+    from: `${OWNERSHIP_TABLE} o WHERE o.kind = 'video' AND o.id = ?2 AND o.channel_id = ?3 AND o.is_deleted = 0`,
+  },
+  stream: {
+    columns: "COALESCE(o.ended_at, o.started_at, o.created_at, 0), 0, 0, (o.visibility = 'public' AND o.recording_withheld = 0)",
+    from: `${LIVE_METADATA_TABLE} o WHERE o.stream_id = ?2 AND o.channel_id = ?3 AND o.status = 'ended' AND o.has_recording = 1 AND o.kind = 'live' AND o.visibility <> 'deleted' AND o.purge_pending = 0`,
+  },
+};
+
+export interface CollaborationInvite {
+  id: string;
+  itemKind: CollaborationItemKind;
+  itemId: string;
+  ownerChannelId: string;
+  channelId: string;
+  position: number;
+  analytics: boolean;
+  invitedBy: string;
+  /** The inviter owns both channels: sent and accepted in one step */
+  accepted?: boolean;
+  limit: number;
+}
+
+/**
+ * Invites a channel. Writes nothing (`changes` 0) when the item is not on the owner channel, is full, or
+ * the channel declined it too often; a second open row for the channel throws on the unique index.
+ */
+export function inviteCollaboratorStatement(db: SearchDb, invite: CollaborationInvite, now: number): SearchStatement {
+  const { columns, from } = ITEM_SOURCE[invite.itemKind];
+  return db
+    .prepare(
+      `INSERT INTO ${COLLABORATIONS_TABLE} (id, item_kind, item_id, owner_channel_id, channel_id, state, position, analytics, invited_by, invited_at, expires_at, answered_by, answered_at,
+         item_at, item_views, item_short, item_listed)
+       SELECT ?1, '${invite.itemKind}', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ${columns}
+       FROM ${from} AND ?3 <> ?4
+         AND (SELECT COUNT(*) FROM ${COLLABORATIONS_TABLE} n WHERE n.item_kind = '${invite.itemKind}' AND n.item_id = ?2 AND (n.state = 'accepted' OR (n.state = 'waiting' AND n.expires_at > ?9))) < ?13
+         AND (SELECT COUNT(*) FROM ${COLLABORATIONS_TABLE} d WHERE d.item_kind = '${invite.itemKind}' AND d.item_id = ?2 AND d.state = 'declined' AND d.channel_id = ?4) < ${MAX_COLLABORATION_DECLINES}`,
+    )
+    .bind(
+      invite.id, invite.itemId, invite.ownerChannelId, invite.channelId, invite.accepted ? 'accepted' : 'waiting', invite.position, invite.analytics ? 1 : 0, invite.invitedBy, now,
+      now + COLLABORATION_INVITE_DAYS * 86_400_000, invite.accepted ? invite.invitedBy : null, invite.accepted ? now : null, invite.limit,
+    );
+}
+
+/**
+ * Accepts an invitation still waiting, on an item still there and still on the channel that sent it.
+ * `changes` 0: it was answered, removed, or ran out, or the video was deleted or moved, a moment before.
+ */
+export function acceptCollaborationStatement(db: SearchDb, id: string, userId: string, now: number): SearchStatement {
+  const there = `CASE item_kind
+      WHEN 'video' THEN EXISTS (SELECT 1 FROM ${OWNERSHIP_TABLE} o WHERE o.kind = 'video' AND o.id = ${COLLABORATIONS_TABLE}.item_id AND o.is_deleted = 0 AND o.channel_id = ${COLLABORATIONS_TABLE}.owner_channel_id)
+      ELSE EXISTS (SELECT 1 FROM ${LIVE_METADATA_TABLE} s WHERE s.stream_id = ${COLLABORATIONS_TABLE}.item_id AND s.visibility <> 'deleted' AND s.purge_pending = 0 AND s.channel_id = ${COLLABORATIONS_TABLE}.owner_channel_id) END`;
+  return db
+    .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'accepted', answered_by = ?2, answered_at = ?3 WHERE id = ?1 AND state = 'waiting' AND expires_at > ?3 AND ${there}`)
+    .bind(id, userId, now);
+}
+
+export function declineCollaborationStatement(db: SearchDb, id: string, userId: string, now: number): SearchStatement {
+  return db
+    .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'declined', answered_by = ?2, answered_at = ?3 WHERE id = ?1 AND state = 'waiting' AND expires_at > ?3`)
+    .bind(id, userId, now);
+}
+
+/** The collaborator leaves. */
+export function withdrawCollaborationStatement(db: SearchDb, id: string, userId: string, now: number): SearchStatement {
+  return db.prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'withdrawn', ended_by = ?2, ended_at = ?3 WHERE id = ?1 AND state = 'accepted'`).bind(id, userId, now);
+}
+
+/** The owner side (or an admin, with a reason) takes a channel off: a waiting invitation is cancelled, a credit removed. */
+export function removeCollaborationStatement(db: SearchDb, id: string, userId: string, now: number, reason: string | null = null): SearchStatement {
+  return db
+    .prepare(
+      `UPDATE ${COLLABORATIONS_TABLE} SET state = CASE state WHEN 'waiting' THEN 'cancelled' ELSE 'removed' END, ended_by = ?2, ended_at = ?3, end_reason = ?4
+       WHERE id = ?1 AND state IN ('waiting', 'accepted')`,
+    )
+    .bind(id, userId, now, reason);
+}
+
+/** Closes invitations that ran out, the oldest first; readers already treat them as closed. */
+export function expireCollaborationsStatement(db: SearchDb, now: number, limit = 500): SearchStatement {
+  return db
+    .prepare(
+      `UPDATE ${COLLABORATIONS_TABLE} SET state = 'expired', ended_at = ?1
+       WHERE id IN (SELECT id FROM ${COLLABORATIONS_TABLE} WHERE state = 'waiting' AND expires_at <= ?1 ORDER BY expires_at LIMIT ?2) AND state = 'waiting'`,
+    )
+    .bind(now, limit);
+}
+
+/** Invitations this person sent in the last hour and this channel in the last day, counted up to the limits. */
+export async function collaborationInviteUse(db: SearchDb, userId: string, ownerChannelId: string, limits: { perInviterHour: number; perChannelDay: number }, now: number): Promise<{ inviterHour: number; channelDay: number }> {
+  const row = await db
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM ${COLLABORATIONS_TABLE} WHERE invited_by = ?1 AND invited_at > ?3 LIMIT ?5)) AS person,
+              (SELECT COUNT(*) FROM (SELECT 1 FROM ${COLLABORATIONS_TABLE} WHERE owner_channel_id = ?2 AND invited_at > ?4 LIMIT ?6)) AS channel`,
+    )
+    .bind(userId, ownerChannelId, now - 3_600_000, now - 86_400_000, limits.perInviterHour, limits.perChannelDay)
+    .first<{ person: number; channel: number }>();
+  return { inviterHour: Number(row?.person ?? 0), channelDay: Number(row?.channel ?? 0) };
+}
+
+// ---------------------------------------------------------------------------
+// List reads
+// ---------------------------------------------------------------------------
+
+export interface ListPart {
+  sql: string;
+  params: unknown[];
+}
+
+/** Which of a channel's credits: long videos, Shorts, or both. */
+export type CreditFormat = 'long' | 'short' | 'all';
+const SHORT_VALUES: Record<CreditFormat, number[]> = { long: [0], short: [1], all: [0, 1] };
+
+/**
+ * One page of the videos a channel is credited on, as arms of a UNION ALL: `k0`, `k1` are the list's order
+ * and the id, as in the channel's own arm (ownership.ts keysetPage). Each arm is one range of the list's
+ * index, so it reads at most `limit` rows however many credits the channel has and however deep the page.
+ */
+export function creditedVideoArms(query: {
+  channelId: string;
+  sort: 'latest' | 'oldest' | 'popular';
+  format: CreditFormat;
+  limit: number;
+  after?: { value: number; id: string } | null;
+}): ListPart[] {
+  const column = query.sort === 'popular' ? 'item_views' : 'item_at';
+  const [direction, past] = query.sort === 'oldest' ? ['ASC', '>'] : ['DESC', '<'];
+  const base = `SELECT ${column} AS k0, item_id AS k1 FROM ${COLLABORATIONS_TABLE} WHERE channel_id = ? AND item_kind = 'video' AND item_short = ? AND ${LISTED}`;
+  const order = `${column} ${direction}, item_id ${direction}`;
+  return SHORT_VALUES[query.format].flatMap((short) => {
+    const arm = (extra: string, params: unknown[]): ListPart => ({ sql: `SELECT * FROM (${base}${extra} ORDER BY ${order} LIMIT ?)`, params: [query.channelId, short, ...params, query.limit] });
+    if (!query.after) return [arm('', [])];
+    const { value, id } = query.after;
+    // Two ranges, as keysetArms: one row-value comparison would walk everything before the position
+    return [arm(` AND ${column} = ? AND item_id ${past} ?`, [value, id]), arm(` AND ${column} ${past} ?`, [value])];
+  });
+}
+
+/** Whether a channel has any credit on each of its tabs: three seeks, whatever the number of credits. */
+export function creditTabsQuery(channelId: string): ListPart {
+  const any = (kind: CollaborationItemKind, short: number) => `EXISTS (SELECT 1 FROM ${COLLABORATIONS_TABLE} WHERE channel_id = ?1 AND item_kind = '${kind}' AND item_short = ${short} AND ${LISTED})`;
+  return { sql: `SELECT ${any('video', 0)} AS videos, ${any('video', 1)} AS shorts, ${any('stream', 0)} AS live`, params: [channelId] };
+}
+
+/** The recordings a channel is credited on, the latest end first. */
+export function creditedStreamsQuery(channelId: string, limit: number, after?: { value: number; id: string } | null): ListPart {
+  const base = `SELECT item_at AS k0, item_id AS k1 FROM ${COLLABORATIONS_TABLE} WHERE channel_id = ? AND item_kind = 'stream' AND item_short = 0 AND ${LISTED}`;
+  if (!after) return { sql: `${base} ORDER BY item_at DESC, item_id LIMIT ?`, params: [channelId, limit] };
+  return {
+    sql: `SELECT * FROM (${base} AND item_at = ? AND item_id > ? ORDER BY item_id LIMIT ?) UNION ALL SELECT * FROM (${base} AND item_at < ? ORDER BY item_at DESC, item_id LIMIT ?)`,
+    params: [channelId, after.value, after.id, limit, channelId, after.value, limit],
+  };
+}
+
+/**
+ * The credited videos that belong among the newest `limit` of a subscription feed. `floor` is the date of
+ * the feed's last own video (0 when the own videos end before the page does): older credits are not read.
+ * Videos of a followed channel are the own part's, and a video credited to several followed channels comes
+ * once. Only channels people can see count.
+ */
+export function creditedFeedQuery(channelIds: string[], floor: number, limit: number): ListPart {
+  const arm = (short: number) => `SELECT * FROM (SELECT rowid FROM ${COLLABORATIONS_TABLE} WHERE channel_id = f.value AND item_kind = 'video' AND item_short = ${short} AND ${LISTED} AND item_at >= ?2 ORDER BY item_at DESC, item_id LIMIT ?3)`;
+  return {
+    sql: `SELECT k.item_id AS id, MAX(k.item_at) AS created_at FROM json_each(?1) f
+      CROSS JOIN ${COLLABORATIONS_TABLE} k ON k.rowid IN (${arm(0)} UNION ALL ${arm(1)}) AND k.owner_channel_id NOT IN (SELECT value FROM json_each(?1))
+      CROSS JOIN search_channels c ON c.id = f.value AND c.visible = 1
+      GROUP BY k.item_id ORDER BY created_at DESC, id LIMIT ?3`,
+    params: [JSON.stringify(channelIds), floor, limit],
+  };
+}
+
+/**
+ * The date of the newest video a followed channel is credited on that is new to its subscribers: accepted
+ * before it was published, and published after `since`. An SQL expression, one seek; `channel` and `since`
+ * are expressions of the query it goes in. The index is named: the planner prefers one that covers more
+ * and then reads every credit of the channel.
+ */
+export function newestCreditSql(channel: string, since: string): string {
+  return `(SELECT item_at FROM ${COLLABORATIONS_TABLE} INDEXED BY idx_collaborations_news WHERE channel_id = ${channel} AND item_kind = 'video' AND ${LISTED} AND answered_at <= item_at AND item_at > ${since} ORDER BY item_at DESC LIMIT 1)`;
+}
+
+/** Whether the item is credited to the channel, for a query that already has its items: one seek per item. */
+export function creditedToSql(item: string, channel: string): string {
+  return `EXISTS (SELECT 1 FROM ${COLLABORATIONS_TABLE} WHERE item_kind = 'video' AND item_id = ${item} AND state = 'accepted' AND channel_id = ${channel})`;
+}
+
+/** The credited channels of up to a page of items, in the owner's order, with their public row. One seek per item. */
+export function collaboratorsOfQuery(kind: CollaborationItemKind, itemIds: string[]): ListPart {
+  return {
+    sql: `SELECT k.item_id, k.channel_id, c.payload FROM json_each(?1) j
+      CROSS JOIN ${COLLABORATIONS_TABLE} k ON k.item_kind = '${kind}' AND k.item_id = j.value AND k.state = 'accepted'
+      CROSS JOIN search_channels c ON c.id = k.channel_id AND c.visible = 1
+      ORDER BY j.key, k.position, k.channel_id`,
+    params: [JSON.stringify(itemIds)],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Repair
+// ---------------------------------------------------------------------------
+
+/** Rows one repair page checks. */
+export const COLLABORATION_REPAIR_PAGE = 500;
+
+/**
+ * One page of the repair: brings the copies of `after`'s next rows back in line with the index they come
+ * from, writing only what differs. The triggers keep them in step; this covers an index that was restored
+ * or rewritten without them. Returns the last id checked, null when there are no more.
+ */
+export async function repairCollaborationsPage(db: SearchDb, after: string, limit = COLLABORATION_REPAIR_PAGE): Promise<{ last: string | null; repaired: number }> {
+  const { results } = await db.prepare(`SELECT id FROM ${COLLABORATIONS_TABLE} WHERE id > ? ORDER BY id LIMIT ?`).bind(after, limit).all<{ id: string }>();
+  const last = results?.[results.length - 1]?.id ?? null;
+  if (!last) return { last: null, repaired: 0 };
+  const differs = `(${COLLABORATIONS_TABLE}.item_at IS NOT n.at OR ${COLLABORATIONS_TABLE}.item_views IS NOT n.views OR ${COLLABORATIONS_TABLE}.item_short IS NOT n.short OR ${COLLABORATIONS_TABLE}.item_listed IS NOT n.listed OR ${COLLABORATIONS_TABLE}.owner_channel_id IS NOT n.owner)`;
+  const set = 'item_at = n.at, item_views = n.views, item_short = n.short, item_listed = n.listed, owner_channel_id = n.owner';
+  const video = `SELECT k.id, COALESCE(o.created_at, k.item_at, 0) AS at, COALESCE(o.views, k.item_views) AS views, COALESCE(o.is_short, k.item_short) AS short, COALESCE(o.channel_id, k.owner_channel_id) AS owner,
+      COALESCE(o.is_public = 1 AND o.is_hidden = 0 AND o.is_deleted = 0 AND (o.upload_status IS NULL OR o.upload_status = 'ready') AND (o.schedule_status IS NULL OR o.schedule_status NOT IN ('scheduled', 'publishing')), 0) AS listed
+    FROM ${COLLABORATIONS_TABLE} k LEFT JOIN ${OWNERSHIP_TABLE} o ON o.kind = 'video' AND o.id = k.item_id WHERE k.id > ?1 AND k.id <= ?2 AND k.item_kind = 'video'`;
+  const stream = `SELECT k.id, COALESCE(s.ended_at, s.started_at, s.created_at, k.item_at, 0) AS at, k.item_views AS views, 0 AS short, COALESCE(s.channel_id, k.owner_channel_id) AS owner,
+      COALESCE(s.status = 'ended' AND s.has_recording = 1 AND s.visibility = 'public' AND s.recording_withheld = 0 AND s.purge_pending = 0, 0) AS listed
+    FROM ${COLLABORATIONS_TABLE} k LEFT JOIN ${LIVE_METADATA_TABLE} s ON s.stream_id = k.item_id WHERE k.id > ?1 AND k.id <= ?2 AND k.item_kind = 'stream'`;
+  const done = (await db.batch([
+    ...[video, stream].map((source) => db.prepare(`UPDATE ${COLLABORATIONS_TABLE} SET ${set} FROM (${source}) n WHERE ${COLLABORATIONS_TABLE}.id = n.id AND ${differs}`).bind(after, last)),
+    // The channel the item moved to while the triggers were not there to end its credit
+    db
+      .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'removed', ended_at = ?3, end_reason = 'video_moved' WHERE id > ?1 AND id <= ?2 AND state IN ('waiting', 'accepted') AND channel_id = owner_channel_id`)
+      .bind(after, last, Date.now()),
+  ])) as Array<{ meta?: { changes?: number } }>;
+  return { last, repaired: done.reduce((sum, r) => sum + Number(r.meta?.changes ?? 0), 0) };
+}

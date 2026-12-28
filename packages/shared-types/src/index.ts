@@ -159,6 +159,7 @@ export * from './legacy-profiles';
 export * from './profile-emails';
 // Per-channel roles (owner/admin/editor/moderator), separate from site roles
 export * from './channel-roles';
+export * from './collaborations';
 // Studio Comments page: one comment row across a channel's videos and posts (#771)
 export * from './studio-comments';
 export * from './playlist-bulk';
