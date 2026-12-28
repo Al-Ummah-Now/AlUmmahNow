@@ -27,22 +27,31 @@ for (const lang of ['en', 'ar'] as const) {
         }, edge);
         if (process.env.PLAYER_SHOTS && edge === 'end') await page.screenshot({ path: path.join(process.env.PLAYER_SHOTS, `${info.project.name}-button-${lang}-${width}x${height}.png`) });
         covered.push(...await page.evaluate(({ screen }) => {
-          const b = document.querySelector('button[aria-controls="video-chapter-list"]')!.getBoundingClientRect();
+          const button = document.querySelector('button[aria-controls="video-chapter-list"]')!;
+          const b = button.getBoundingClientRect();
           return [...document.querySelectorAll<HTMLElement>('.video-js button, .video-js [role="slider"]')].filter((control) => {
             const c = control.getBoundingClientRect();
-            return control.checkVisibility() && Math.min(b.right, c.right) - Math.max(b.left, c.left) > 0.5 && Math.min(b.bottom, c.bottom) - Math.max(b.top, c.top) > 0.5;
+            const [left, right, top, bottom] = [Math.max(b.left, c.left), Math.min(b.right, c.right), Math.max(b.top, c.top), Math.min(b.bottom, c.bottom)];
+            if (!control.checkVisibility() || right - left <= 0.5 || bottom - top <= 0.5) return false;
+            // The pinned player slides over the chapter bar: what counts is which of the two is on top
+            return button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
           }).map((control) => `${screen}: ${control.className.split(' ').slice(0, 2).join('.')}`);
         }, { screen: `${width}x${height} ${edge}` }));
       }
     }
     expect(covered).toEqual([]);
 
-    // Still a full-size button that opens the list and takes the focus back
-    const size = await button.boundingBox();
-    expect(Math.min(size!.width, size!.height)).toBeGreaterThanOrEqual(44);
-    await button.click();
-    await expect(page.locator('#video-chapter-list')).toBeInViewport();
-    await page.keyboard.press('Escape');
-    await expect(button).toBeFocused();
+    // Still a full-size button that opens the list, whole on the screen, and takes the focus back
+    for (const [width, height] of [[390, 844], [740, 360]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      const size = await button.boundingBox();
+      expect(Math.min(size!.width, size!.height)).toBeGreaterThanOrEqual(44);
+      await button.click();
+      await expect(page.locator('#video-chapter-list')).toBeInViewport({ ratio: 0.99 });
+      if (process.env.PLAYER_SHOTS) await page.screenshot({ path: path.join(process.env.PLAYER_SHOTS, `${info.project.name}-list-${lang}-${width}.png`) });
+      await page.keyboard.press('Escape');
+      await expect(button).toBeFocused();
+    }
   });
 }

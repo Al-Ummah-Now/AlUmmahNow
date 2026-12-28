@@ -39,8 +39,10 @@ async function showTrack(page: Page, player: Locator, lang: 'en' | 'ar'): Promis
  */
 function watchNote(page: Page, size: number, paused: boolean): Promise<Watched> {
   return page.evaluate(async ({ fontPercent, paused }) => {
-    const root = document.querySelector('.video-js.vjs-fanous') as HTMLElement & { player: { textTrackSettings: { setValues(v: object): void; updateDisplay(): void } } };
+    const root = document.querySelector('.video-js.vjs-fanous') as HTMLElement & { player: { textTrackSettings: { setDefaults(): void; setValues(v: object): void; updateDisplay(): void } } };
     const media = root.querySelector('video')!;
+    // 100% is the default, and setValues skips it
+    root.player.textTrackSettings.setDefaults();
     root.player.textTrackSettings.setValues({ fontPercent });
     root.player.textTrackSettings.updateDisplay();
     // Back in the first chapter, its own note gone, before the one that is watched
@@ -105,6 +107,8 @@ export function chapterNoteTests(layouts: NoteLayout[]): void {
       test(`chapter note never covers a caption, ${lang}, ${layout.name}`, async ({ page }, info) => {
         test.skip(!!layout.fullscreen && info.project.name === 'mobile-webkit', 'an iPhone plays fullscreen in its own player: nothing of the page is drawn');
         await page.setViewportSize({ width: layout.width, height: layout.height });
+        // The note stays away from the first-run touch hint: mobile-touch-hint.spec.ts
+        await page.addInitScript(() => localStorage.setItem('playerGestureHintSeen', '1'));
         const player = await openHarness(page, { lang, captions: CAPTIONS, chapterTitles: TITLES[lang] });
         await startPlayback(page, player);
         await showTrack(page, player, lang);

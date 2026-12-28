@@ -23,9 +23,8 @@ const CAPTIONS = { en: vtt('en'), ar: vtt('ar') };
 
 type PlayerEl = HTMLElement & {
   player: {
-    textTrackSettings: { setValues(v: object): void; updateDisplay(): void };
+    textTrackSettings: { setDefaults(): void; setValues(v: object): void; updateDisplay(): void };
     textTracks(): ArrayLike<{ language: string; mode: string; kind: string }>;
-    aspectRatio(ratio: string): void;
   };
 };
 
@@ -44,6 +43,8 @@ async function showCaptions(player: Locator, lang: 'en' | 'ar'): Promise<void> {
 async function setSize(player: Locator, size: number): Promise<void> {
   await player.evaluate(async (el, fontPercent) => {
     const { textTrackSettings } = (el as PlayerEl).player;
+    // 100% is the default, and setValues skips it
+    textTrackSettings.setDefaults();
     textTrackSettings.setValues({ fontPercent });
     textTrackSettings.updateDisplay();
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -98,7 +99,7 @@ async function checkSteps(page: Page, player: Locator, shots: string): Promise<v
 }
 
 /** Each step chosen in the window: the sample against the caption on the video */
-async function checkSample(page: Page, player: Locator, exact: boolean): Promise<void> {
+async function checkSample(page: Page, player: Locator, lang: 'en' | 'ar', exact: boolean): Promise<void> {
   await pauseAt(page, player, 5);
   await setSize(player, 1);
   await player.locator('.vjs-fanous-settings').click();
@@ -113,7 +114,7 @@ async function checkSample(page: Page, player: Locator, exact: boolean): Promise
   for (const [i, step] of STEPS.entries()) {
     await slider.fill(String(i));
     await expect.poll(() => player.evaluate((el) => Number((el as unknown as { player: { textTrackSettings: { getValues(): { fontPercent?: number } } } }).player.textTrackSettings.getValues().fontPercent ?? 1))).toBe(step);
-    const sample = await page.getByTestId('caption-style-sample').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    const sample = await page.getByTestId(`caption-style-sample-${lang}`).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     seen.push({ step, sample, video: (await drawn(player)).size });
   }
   const usual = seen[STEPS.indexOf(1)]!;
@@ -145,10 +146,14 @@ export function captionSizeTests(layouts: SizeLayout[]): void {
         await page.setViewportSize({ width: layout.width, height: layout.height });
         // Its own spec: mobile-touch-hint.spec.ts
         await page.addInitScript(() => localStorage.setItem('playerGestureHintSeen', '1'));
+        // The player takes a portrait frame from the video's own size; the fixture is a wide one
+        if (layout.tall) await page.addInitScript(() => {
+          Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { get: () => 360 });
+          Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { get: () => 640 });
+        });
         const player = layout.embed ? await openEmbed(page, lang) : await openHarness(page, { lang, captions: CAPTIONS });
-        await startPlayback(page, player);
+        if (!layout.embed) await startPlayback(page, player);
         if (layout.tall) {
-          await player.evaluate((el) => (el as PlayerEl).player.aspectRatio('9:16'));
           await expect.poll(async () => { const r = await rect(player); return r.height > r.width; }).toBe(true);
         }
         await showCaptions(player, lang);
@@ -157,7 +162,7 @@ export function captionSizeTests(layouts: SizeLayout[]): void {
           await expect(player).toHaveClass(/vjs-fullscreen|vjs-full-window/);
         }
         await checkSteps(page, player, `${info.project.name}-${lang}-${layout.name.replaceAll(' ', '-')}`);
-        if (layout.sample) await checkSample(page, player, layout.sample === 'exact');
+        if (layout.sample) await checkSample(page, player, lang, layout.sample === 'exact');
       });
     }
   }
@@ -167,8 +172,10 @@ async function openEmbed(page: Page, lang: 'en' | 'ar'): Promise<Locator> {
   await page.route('**/api/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true,"features":{}}' }));
   await routeFixtures(page, undefined, CAPTIONS);
   await page.goto(`/${lang}/dev/player?embed=1`);
+  // A poster until the viewer presses it, which starts the video
+  await page.getByTestId('embed-facade').click();
   const player = page.locator('.video-js.vjs-fanous').first();
   await expect(player).toBeVisible({ timeout: 60_000 });
-  await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.video-js video')?.readyState ?? 0) >= 1, undefined, { timeout: 60_000 });
+  await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.video-js video')?.currentTime ?? 0) > 0.2, undefined, { timeout: 60_000 });
   return player;
 }

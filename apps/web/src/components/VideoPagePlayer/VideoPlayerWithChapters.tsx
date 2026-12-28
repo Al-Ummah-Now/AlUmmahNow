@@ -46,6 +46,7 @@ export function VideoPlayerWithChapters({
   const { lang } = useLanguage();
   const [player, setPlayer] = useState<Player | null>(null);
   const [progressHolder, setProgressHolder] = useState<HTMLElement | null>(null);
+  const [listButtonSlot, setListButtonSlot] = useState<HTMLElement | null>(null);
   const [isChapterListOpen, setIsChapterListOpen] = useState(false);
 
   const {
@@ -174,16 +175,18 @@ export function VideoPlayerWithChapters({
             currentChapterIndex={currentChapterIndex}
             onPrevious={previousChapter}
             onNext={nextChapter}
-          >
-            <ChapterList
-              chapters={chapters}
-              currentChapter={currentChapter}
-              currentChapterIndex={currentChapterIndex}
-              onSeek={seekToChapter}
-              isOpen={isChapterListOpen}
-              onToggle={toggleChapterList}
-            />
-          </ChapterNav>
+            listButtonSlot={setListButtonSlot}
+          />
+
+          <ChapterList
+            chapters={chapters}
+            currentChapter={currentChapter}
+            currentChapterIndex={currentChapterIndex}
+            onSeek={seekToChapter}
+            isOpen={isChapterListOpen}
+            onToggle={toggleChapterList}
+            buttonSlot={listButtonSlot}
+          />
         </>
       )}
     </div>
