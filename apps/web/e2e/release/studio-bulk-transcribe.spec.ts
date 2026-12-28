@@ -123,7 +123,8 @@ test.describe('Studio bulk transcription', () => {
         expect((await bar.boundingBox())!.height).toBe(height);
         for (const button of await bar.getByRole('button').all()) expect(await button.boundingBox()).toMatchObject({ width: 44, height: 44 });
         await studioAction(page, 'studio-transcribe');
-        await expect(dialog.getByTestId('studio-transcribe-count')).toHaveText(ar ? 'سيُفرَّغ مرئي واحد، لمرئي واحد ترجمة نصية بالفعل' : '1 video will be transcribed · 1 already has captions');
+        // Picked by hand: the one with captions gets a new version beside them
+        await expect(dialog.getByTestId('studio-transcribe-count')).toHaveText(ar ? 'سيُفرَّغ مرئيان' : '2 videos will be transcribed');
         await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden();
         await row(TITLES.second[locale]).getByTestId('studio-video-actions').click();
