@@ -70,10 +70,22 @@ function watchNote(page: Page, size: number, paused: boolean): Promise<Watched> 
             out.worst ||= `${x.toFixed(0)}x${y.toFixed(0)}px at ${media.currentTime.toFixed(1)}s`;
           }
         }
-        if (performance.now() < until) setTimeout(() => requestAnimationFrame(look));
-        else done(out);
+        if (performance.now() < until) return;
+        observer.disconnect();
+        probe.remove();
+        cancelAnimationFrame(frame);
+        done(out);
       };
-      requestAnimationFrame(look);
+      // A resize observer runs after every animation callback and right before the paint, so this sees what the
+      // viewer sees: a look from an animation callback can come before the note's own, in the same frame
+      const probe = document.body.appendChild(document.createElement('div'));
+      probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;visibility:hidden';
+      const observer = new ResizeObserver(look);
+      observer.observe(probe);
+      let frame = requestAnimationFrame(function tick() {
+        probe.style.width = probe.style.width === '1px' ? '2px' : '1px';
+        frame = requestAnimationFrame(tick);
+      });
     });
   }, { fontPercent: size, paused });
 }
@@ -91,6 +103,7 @@ export function chapterNoteTests(layouts: NoteLayout[]): void {
   for (const lang of ['en', 'ar'] as const) {
     for (const layout of layouts) {
       test(`chapter note never covers a caption, ${lang}, ${layout.name}`, async ({ page }, info) => {
+        test.skip(!!layout.fullscreen && info.project.name === 'mobile-webkit', 'an iPhone plays fullscreen in its own player: nothing of the page is drawn');
         await page.setViewportSize({ width: layout.width, height: layout.height });
         const player = await openHarness(page, { lang, captions: CAPTIONS, chapterTitles: TITLES[lang] });
         await startPlayback(page, player);
