@@ -507,8 +507,8 @@ export async function readCollaboration(env: CollaborationsEnv, channels: Channe
 /**
  * What had to hold for the invitation to be sent has to hold when it is accepted: both channels open, no
  * block between them, the item able to carry a credit. The invited channel's own choices (who may invite,
- * refused channels) are not asked again: accepting is its choice too. A stream on air again keeps the
- * invitation waiting.
+ * refused channels) are not asked again: accepting is its choice too. A stream on air again, or an item that
+ * review holds or rejected, keeps the invitation waiting.
  */
 async function checkAccept(env: CollaborationsEnv, row: CollaborationRow, invited: CollaborationChannelRecord, readChannel: ReadChannel, now: number): Promise<void> {
 	const closed = (cause: string) => {
@@ -524,6 +524,8 @@ async function checkAccept(env: CollaborationsEnv, row: CollaborationRow, invite
 		if (blocks?.blocked) throw closed('blocked');
 	}
 	if (!isRecorded(item)) throw new CollaborationError(409, 'accept_after_live');
+	// No channel lends its name to what it cannot see (isShownToInvited)
+	if (!isReviewCleared(item.record.review)) throw new CollaborationError(409, 'item_not_ready');
 	await ensureIndexed(env, database(env), item, now);
 }
 

@@ -43,7 +43,9 @@ video, live stream and channel routes.
   answers that side asks it. Banned people and accounts waiting for deletion get 403 (`COLLABORATION_READS`).
 - A channel's choices are `collaborationSettings` on its record, left out of the public channel.
 - Accepting asks again what inviting asked (`checkAccept`, and the statement itself): both channels open, no block between
-  them, the video still there. A stream on air again answers `accept_after_live` and the invitation keeps waiting. The
+  them, the video still there. A stream on air again answers `accept_after_live`, and a
+  video or recording that review holds or rejected `item_not_ready`; the invitation keeps waiting, with the same end
+  date, and can be declined. The
   invited channel's own choices are not asked again.
 - Refused channels have no limit. The settings give one page (`refusedCursor` for the next); a save adds
   (`refuseChannels`) or takes off (`allowChannels`) single ones.
