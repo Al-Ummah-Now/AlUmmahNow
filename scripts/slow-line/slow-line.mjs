@@ -82,7 +82,15 @@ export async function startSlowLine({ line, target, port = 0, host = '127.0.0.1'
 					if (link.dead || to.destroyed) return;
 					stats[dir] += piece.length;
 					link[dir] += piece.length;
-					if (!to.write(piece)) await new Promise((resolve) => { to.once('drain', resolve); to.once('close', resolve); });
+					if (!to.write(piece)) {
+						await new Promise((resolve) => {
+							const go = () => {
+								to.off('drain', go).off('close', go);
+								resolve();
+							};
+							to.on('drain', go).on('close', go);
+						});
+					}
 				});
 				if (to.writableNeedDrain) await lastWrite;
 			}
@@ -271,4 +279,4 @@ async function main() {
 	process.on('SIGINT', quit).on('SIGTERM', quit);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) void main();

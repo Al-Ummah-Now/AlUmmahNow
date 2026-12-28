@@ -1,0 +1,14 @@
+/** The real TUS router and gate in workerd, for test/slow-uploads.spec.ts. The caller is always `alice`. */
+import { Hono } from 'hono';
+import { createTusRouter } from '../../src/endpoints/video/tus/tusProxy';
+
+export { TusUploadGate } from '../../src/endpoints/video/tus/tusProxy';
+
+const app = new Hono();
+app.use('*', async (c, next) => {
+	c.set('userId' as never, 'alice' as never);
+	c.set('auth' as never, { userId: 'alice' } as never);
+	await next();
+});
+app.route('/api/videos/tus', createTusRouter());
+export default app;

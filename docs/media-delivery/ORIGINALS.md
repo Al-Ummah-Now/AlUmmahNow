@@ -28,7 +28,7 @@ public access.
 
 **Keys:**
 ```
-src/<videoId>/<uploadId>/<offset, at least 15 digits>   one object per TUS PATCH (or the whole file)
+src/<videoId>/<uploadId>/<offset, at least 15 digits>   parts of a TUS upload (or the whole file)
 src/<videoId>/manifest.json                      { uploadId, size, parts, completedAt }, written at completion
 ```
 `uploadId` is the TUS proxy upload id, so a re-upload of the same video (a new session) never mixes
@@ -38,22 +38,21 @@ with older parts.
 
 | Path | How the original is kept |
 |---|---|
-| `POST /api/videos/upload/initiate` and `/upload/batch/initiate` → TUS proxy `PATCH /api/videos/tus/<id>` (web, Studio, native apps) | The PATCH body streams with backpressure from both destinations: one branch goes to Bunny exactly as before, the other is `put` to `src/<videoId>/<uploadId>/<Upload-Offset>`. Both are awaited; **Bunny's answer is the response**, and an R2 failure is logged, never returned. |
-| TUS for an R2-only video, including staff bulk imports | Each PATCH streams into a new object at its offset. HEAD reconstructs the offset from contiguous stored parts so a restarted client can resume. |
+| `POST /api/videos/upload/initiate` and `/upload/batch/initiate` → TUS proxy `PATCH /api/videos/tus/<id>` (web, Studio, native apps) | The PATCH body is stored in parts while it arrives ([SLOW-UPLOADS.md](SLOW-UPLOADS.md)): each part goes to Bunny as a PATCH of its own and is `put` to `src/<videoId>/<uploadId>/<offset>`. Both are awaited; **Bunny's answer is the response**, and an R2 failure is logged, never returned. |
+| TUS for an R2-only video, including staff bulk imports | Each PATCH is stored in parts while it arrives, each a new object at its offset. HEAD reconstructs the offset from contiguous stored parts so a restarted client can resume. |
 | `POST /api/videos/upload` (multipart, the whole file in the Worker) | One part at offset 0. |
 | `POST /api/videos` (VideoCreate) | Creates a record without bytes; the bytes then arrive through one of the paths above. |
 | Live streams | Out of scope: live has its own R2 path. |
 
 **Rules for PATCH parts:**
-- **Keyed by offset, so retries are safe.** A resumed or retried PATCH at the same offset overwrites
-  that part, so a half-written part can never survive next to a good one.
-- **Partial PATCHes.** When Bunny takes fewer bytes than were sent, the client resumes from Bunny's
-  offset, so parts may overlap. Assembly reads parts in offset order and skips bytes it already has.
-- **Interrupted PATCHes.** A part whose R2 put failed is missing. Assembly then sees a gap and the job
-  falls back to Bunny's MP4. Nothing breaks; we lose only the independence for that one upload.
-- **Memory.** On the Bunny path, a PATCH is copied only when its `Content-Length` is known and ≤ 64 MiB. Clients send
-  5 MiB chunks when Bunny takes the upload, the size initiate recommends then. Larger or unknown-length
-  chunks skip the copy, with a log line, rather than buffer too much in the Worker.
+- **Keyed by offset, so retries are safe.** On our own target a part that is there is never written over.
+  A copy of a Bunny upload is: Bunny's offset decides there, and the bytes are the same.
+- **Overlaps.** When Bunny kept fewer bytes than were sent, the client resumes from Bunny's offset, so
+  parts may overlap. Assembly reads parts in offset order and skips bytes it already has.
+- **Interrupted PATCHes.** What arrived is stored. A copy whose R2 put failed three times is missing:
+  assembly then sees a gap and the job falls back to Bunny's MP4. Nothing breaks; we lose only the
+  independence for that one upload.
+- **Memory.** An upload holds at most two parts (8 MB each, less when many uploads share the isolate).
 
 ### Completing
 
@@ -86,8 +85,8 @@ the bytes and 64 MiB (`R2_TUS_CHUNK_BYTES`, `lib/media/r2-tus.ts`) when our own 
 (Core, Apple, Desktop import), Tools and `aun` follow it, and the web upload picks 16–50 MiB itself.
 R2-only PATCHes accept up to 100 MB per request, within Cloudflare's Free and Pro domain request limit.
 
-Our own target proves each PATCH's offset with one HEAD (Class B) of the part that ends there, one
-PATCH length back: every part is written only after the bytes before it were proven, so that part
+Our own target proves each PATCH's offset with one HEAD (Class B) of the part that ends there, where a
+PATCH of the same length on a fast line leaves its last part: every part is written only after the bytes before it were proven, so that part
 proves them all. It lists the upload's parts (Class A) only when that part is not there: a TUS HEAD
 (resume), the short last chunk, a skipped or repeated offset, or a change of chunk size. A part
 already at the offset (a repeated PATCH) answers 409 with where the stored bytes end.
@@ -123,8 +122,8 @@ failure and offers Retry.
   default maximum + 30), for parts of uploads that never completed. It is why the setting stops at 90
   days: raise the rule first before allowing more.
 - **Cost:** the daily cost job adds `originals_stored_gb` and the matching storage cost to the R2
-  side. An upload to our own target is one Class A PUT per chunk plus a listing or two (above): a
-  330 MB source is about 8 at 64 MiB, where 5 MiB chunks with a listing per PATCH took about 135.
+  side. An upload to our own target is one Class A PUT per part of at most 8 MB plus a listing or
+  two (above): a 330 MB source on a fast line is about 45. Slow lines: [SLOW-UPLOADS.md](SLOW-UPLOADS.md).
 
 D1: `media_originals (video_id PK, upload_id, bytes, parts, completed_at, deleted_at)`, migration
 `search/0023`.

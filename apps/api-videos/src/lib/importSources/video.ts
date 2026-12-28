@@ -239,8 +239,7 @@ export async function copyStepToOriginals(
 	let filled = 0;
 	const flush = async () => {
 		if (!filled) return;
-		const part = buffer.subarray(0, filled);
-		await writeR2Part(env as never, { videoId: input.videoId, uploadKey: input.uploadKey, offset, length: filled, body: new Blob([part]).stream() as ReadableStream<Uint8Array> });
+		await writeR2Part(env as never, { videoId: input.videoId, uploadKey: input.uploadKey, offset, bytes: buffer.subarray(0, filled) });
 		offset += filled;
 		filled = 0;
 		buffer = new Uint8Array(PART_BYTES);

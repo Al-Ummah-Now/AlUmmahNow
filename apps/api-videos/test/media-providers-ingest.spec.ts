@@ -212,17 +212,17 @@ async function r2Upload(e: ReturnType<typeof env>) {
 	});
 	const head = (id: string) => request(`/api/videos/tus/${id}`, { method: 'HEAD', headers: { 'Tus-Resumable': '1.0.0' } });
 	const del = (id: string) => request(`/api/videos/tus/${id}`, { method: 'DELETE', headers: { 'Tus-Resumable': '1.0.0' } });
-	return { post, patch, head, del };
+	return { request, post, patch, head, del };
 }
 
 describe('R2-only upload through our own TUS target', () => {
-	it('defers HEAD and a second PATCH while the first original part is being committed', async () => {
+	it('answers busy to a HEAD and a second PATCH while the first original part cannot be committed', async () => {
 		let entered!: () => void;
 		let commit!: () => void;
 		const writing = new Promise<void>(resolve => { entered = resolve; });
 		const finishWrite = new Promise<void>(resolve => { commit = resolve; });
 		const e = env();
-		const gate = new TusUploadGate({ waitUntil() {} } as DurableObjectState, e);
+		const gate = new TusUploadGate({ waitUntil() {} } as DurableObjectState, e, 50);
 		Object.assign(e, { TUS_UPLOAD_GATE: { idFromName: (id: string) => id, get: () => gate } });
 		const put = e.MEDIA_ORIGINALS.put.bind(e.MEDIA_ORIGINALS);
 		e.MEDIA_ORIGINALS.put = async (key, body, options) => {
@@ -248,6 +248,29 @@ describe('R2-only upload through our own TUS target', () => {
 		}
 		assert.equal((await t.head(id)).headers.get('Upload-Offset'), String(CHUNK));
 		assert.equal((await t.patch(id, CHUNK)).status, 204);
+	});
+
+	it('a HEAD ends a chunk whose connection died in silence, and answers what arrived', async () => {
+		const e = env();
+		const gate = new TusUploadGate({ waitUntil() {} } as DurableObjectState, e);
+		Object.assign(e, { TUS_UPLOAD_GATE: { idFromName: (id: string) => id, get: () => gate } });
+		const t = await r2Upload(e);
+		const id = (await t.post()).headers.get('Location')!.split('/').pop()!;
+		// 300 of 1024 bytes, then nothing: not even an end
+		let reads = 0;
+		const silent = new ReadableStream<Uint8Array>({ pull: (c) => (reads++ ? new Promise(() => {}) : c.enqueue(new Uint8Array(300).fill(1))) });
+		const first = t.request(`/api/videos/tus/${id}`, {
+			method: 'PATCH', body: silent, duplex: 'half',
+			headers: { 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': '0', 'Content-Length': String(CHUNK), 'Tus-Resumable': '1.0.0' },
+		} as RequestInit);
+		while (reads < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+		assert.equal((await t.patch(id, 0)).status, 423, 'a second PATCH does not end the first');
+		const head = await t.head(id);
+		assert.equal(head.status, 200);
+		assert.equal(head.headers.get('Upload-Offset'), '300');
+		assert.equal((await first).status, 503);
+		assert.equal((await t.patch(id, 300, SIZE - 300)).status, 204);
+		assert.ok(e.MEDIA_ORIGINALS.store.has(originalManifestKey(ID)), 'the original is complete');
 	});
 
 	it('a lost connection to the upload gate answers retry-later, never an unhandled 500 (#2201)', async () => {

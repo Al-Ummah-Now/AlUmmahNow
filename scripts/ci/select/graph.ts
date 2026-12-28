@@ -140,6 +140,8 @@ export const NODES: NodeDef[] = [
   // Lint checks and other workflows' helpers (locale-format baseline, quarantine check, nightly
   // issue, artifact secret scan) and their tests: `pnpm test:scripts` runs them on every PR
   { id: 'ci:tooling', globs: ['scripts/ci/**'] },
+  // The slow line of the upload tests: only unit tests load it (apps/api-videos/test/slow-uploads.spec.ts)
+  { id: 'unit-tests:slow-line', globs: ['scripts/slow-line/**'] },
   // Other workflows: their own triggers decide when they run; none of the selected suites runs them
   { id: 'ci:other-workflows', globs: ['.github/**'] },
 
