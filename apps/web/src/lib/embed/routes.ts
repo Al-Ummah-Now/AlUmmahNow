@@ -35,7 +35,7 @@ export function isFeedPath(pathname: string): boolean {
 export function isStudioDownloadPath(pathname: string): boolean {
   return (
     /^\/studio-download\/clip\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.mp4$/.test(pathname) ||
-    /^\/studio-download\/captions\/[A-Za-z0-9_-]+\/(?:track|draft)\/[A-Za-z0-9-]+\.(?:vtt|srt)$/.test(pathname) ||
+    /^\/studio-download\/captions\/[A-Za-z0-9_-]+\/(?:cv_[0-9A-Z]{26}\/[A-Za-z0-9-]+\.(?:vtt|srt)|import\/[A-Za-z0-9-]+\.(?:vtt|srt|sbv))$/.test(pathname) ||
     /^\/studio-download\/export\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(pathname)
   );
 }

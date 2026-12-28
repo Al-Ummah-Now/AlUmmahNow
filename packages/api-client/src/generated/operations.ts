@@ -13,6 +13,7 @@ export const OPERATIONS = {
 	delete_AudioTrackDelete: { method: "DELETE", path: "/api/v1/videos/{videoId}/audio-tracks/{trackId}" },
 	delete_CaptionDraftDelete: { method: "DELETE", path: "/api/v1/videos/{videoId}/captions/drafts/{language}" },
 	delete_CaptionTitleDismiss: { method: "DELETE", path: "/api/v1/videos/{videoId}/captions/title-suggestion" },
+	delete_CaptionVersionDelete: { method: "DELETE", path: "/api/v1/videos/{videoId}/captions/versions/{versionId}" },
 	delete_ChannelBlockRemove: { method: "DELETE", path: "/api/v1/channels/{id}/blocks/{userId}" },
 	delete_ChannelDelete: { method: "DELETE", path: "/api/v1/channels/{id}" },
 	delete_ChannelDesignImageDelete: { method: "DELETE", path: "/api/v1/channels/{id}/design/images/{imageId}" },
@@ -76,6 +77,9 @@ export const OPERATIONS = {
 	get_CaptionJobsList: { method: "GET", path: "/api/v1/videos/{videoId}/captions/jobs" },
 	get_CaptionMinutesGet: { method: "GET", path: "/api/v1/videos/{videoId}/captions/minutes" },
 	get_CaptionTitleStatus: { method: "GET", path: "/api/v1/videos/{videoId}/captions/title-suggestion" },
+	get_CaptionVersionDownload: { method: "GET", path: "/api/v1/videos/{videoId}/captions/versions/{versionId}/download" },
+	get_CaptionVersionGet: { method: "GET", path: "/api/v1/videos/{videoId}/captions/versions/{versionId}" },
+	get_CaptionVersionsList: { method: "GET", path: "/api/v1/videos/{videoId}/captions/versions" },
 	get_CardAvailability: { method: "GET", path: "/api/v1/community/channels/{channelId}/cards" },
 	get_CardImage: { method: "GET", path: "/api/v1/community/channels/{channelId}/cards/{cardId}/image" },
 	get_CardPublishStatus: { method: "GET", path: "/api/v1/community/channels/{channelId}/cards/jobs/{jobId}" },
@@ -278,6 +282,8 @@ export const OPERATIONS = {
 	post_CaptionJobCreate: { method: "POST", path: "/api/v1/videos/{videoId}/captions/jobs" },
 	post_CaptionTitleSuggest: { method: "POST", path: "/api/v1/videos/{videoId}/captions/title-suggestion" },
 	post_CaptionTranslateCreate: { method: "POST", path: "/api/v1/videos/{videoId}/captions/translations" },
+	post_CaptionVersionPublish: { method: "POST", path: "/api/v1/videos/{videoId}/captions/versions/{versionId}/publish" },
+	post_CaptionVersionUnpublish: { method: "POST", path: "/api/v1/videos/{videoId}/captions/versions/{versionId}/unpublish" },
 	post_CardPreview: { method: "POST", path: "/api/v1/community/channels/{channelId}/cards/preview" },
 	post_CategorySuggestionRequest: { method: "POST", path: "/api/v1/videos/category-suggestions" },
 	post_ChannelBlockAdd: { method: "POST", path: "/api/v1/channels/{id}/blocks" },
@@ -420,6 +426,7 @@ export const OPERATIONS = {
 	put_BrandKitPut: { method: "PUT", path: "/api/v1/studio/brand-kit" },
 	put_CaptionDraftSave: { method: "PUT", path: "/api/v1/videos/{videoId}/captions/drafts/{language}" },
 	put_CaptionTitleApply: { method: "PUT", path: "/api/v1/videos/{videoId}/captions/title-suggestion" },
+	put_CaptionVersionSave: { method: "PUT", path: "/api/v1/videos/{videoId}/captions/versions/{versionId}" },
 	put_ChannelBellUpdate: { method: "PUT", path: "/api/v1/notifications/channels/{channelId}/bell" },
 	put_ChannelDesignDraftSave: { method: "PUT", path: "/api/v1/channels/{id}/design/draft" },
 	put_ChannelMemberUpdate: { method: "PUT", path: "/api/v1/channels/{id}/members/{userId}" },
@@ -502,6 +509,19 @@ export interface Operations {
 			data: {
 				dismissed: true;
 			};
+		};
+	};
+	/** DELETE /api/v1/videos/{videoId}/captions/versions/{versionId} — Delete a caption version */
+	delete_CaptionVersionDelete: {
+		path: {
+			videoId: string;
+			versionId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
 		};
 	};
 	/** DELETE /api/v1/channels/{id}/blocks/{userId} — Unblock a person on the channel */
@@ -1735,8 +1755,6 @@ export interface Operations {
 				linesNeedingReview: number;
 				updatedAt: string;
 				sourceLanguage?: string;
-				sourceVersion?: number;
-				sourceTrack?: "published";
 				publishedVersion?: number;
 				publishedAt?: string;
 				track: "none" | "machine";
@@ -1770,8 +1788,6 @@ export interface Operations {
 					linesNeedingReview: number;
 					updatedAt: string;
 					sourceLanguage?: string;
-					sourceVersion?: number;
-					sourceTrack?: "published";
 					publishedVersion?: number;
 					publishedAt?: string;
 					track: "none" | "machine";
@@ -1802,8 +1818,10 @@ export interface Operations {
 					id: string;
 					videoId: string;
 					kind: "transcribe" | "translate";
+					versionId?: string;
 					language: string;
 					sourceLanguage: string | null;
+					sourceVersionId?: string;
 					sourceVersion: number | null;
 					source: "draft" | "published" | null;
 					replace: boolean;
@@ -1876,6 +1894,121 @@ export interface Operations {
 					en?: string;
 				};
 				dismissed?: true;
+			};
+		};
+	};
+	/** GET /api/v1/videos/{videoId}/captions/versions/{versionId}/download — Download a caption version as a file */
+	get_CaptionVersionDownload: {
+		path: {
+			videoId: string;
+			versionId: string;
+		};
+		query: {
+			format?: "vtt" | "srt";
+		};
+		headers: never;
+		body: never;
+		response: string;
+	};
+	/** GET /api/v1/videos/{videoId}/captions/versions/{versionId} — Get a caption version with its cues */
+	get_CaptionVersionGet: {
+		path: {
+			videoId: string;
+			versionId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				id: string;
+				number: number;
+				videoId: string;
+				language: string;
+				kind: "transcribe" | "translate" | "upload" | "device" | "import" | "review";
+				version: number;
+				state: "in_progress" | "ready" | "failed";
+				error?: string;
+				edited: boolean;
+				cues: ({
+					id: string;
+					startMs: number;
+					endMs: number;
+					segments: (({
+						type: "speech";
+						text: string;
+					}) | ({
+						type: "quran";
+						range: string;
+						status: "confirmed" | "context" | "basmala" | "review" | "accepted";
+						alternatives?: string[];
+						heard?: string;
+					}))[];
+					translationNeedsReview?: true;
+				})[];
+				pendingQuran: number;
+				linesNeedingReview: number;
+				createdAt: string;
+				updatedAt: string;
+				createdBy?: {
+					id: string;
+					name: string;
+				};
+				jobId?: string;
+				sourceVersionId?: string;
+				sourceLanguage?: string;
+				sourceNumber?: number;
+				published: boolean;
+				publishedAt?: string;
+				publishedVersion?: number;
+				cueCount: number;
+				quranEdition?: ({
+					name: string;
+				}) | null;
+			};
+		};
+	};
+	/** GET /api/v1/videos/{videoId}/captions/versions — List the caption versions of a video */
+	get_CaptionVersionsList: {
+		path: {
+			videoId: string;
+		};
+		query: {
+			language?: string;
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				versions: ({
+					id: string;
+					number: number;
+					videoId: string;
+					language: string;
+					kind: "transcribe" | "translate" | "upload" | "device" | "import" | "review";
+					version: number;
+					state: "in_progress" | "ready" | "failed";
+					error?: string;
+					edited: boolean;
+					cues: number;
+					pendingQuran: number;
+					linesNeedingReview: number;
+					createdAt: string;
+					updatedAt: string;
+					createdBy?: {
+						id: string;
+						name: string;
+					};
+					jobId?: string;
+					sourceVersionId?: string;
+					sourceLanguage?: string;
+					sourceNumber?: number;
+					published: boolean;
+					publishedAt?: string;
+					publishedVersion?: number;
+				})[];
 			};
 		};
 	};
@@ -8568,8 +8701,6 @@ export interface Operations {
 					linesNeedingReview: number;
 					updatedAt: string;
 					sourceLanguage?: string;
-					sourceVersion?: number;
-					sourceTrack?: "published";
 					publishedVersion?: number;
 					publishedAt?: string;
 					track: "none" | "machine";
@@ -8595,8 +8726,10 @@ export interface Operations {
 					id: string;
 					videoId: string;
 					kind: "transcribe" | "translate";
+					versionId?: string;
 					language: string;
 					sourceLanguage: string | null;
+					sourceVersionId?: string;
 					sourceVersion: number | null;
 					source: "draft" | "published" | null;
 					replace: boolean;
@@ -8617,7 +8750,7 @@ export interface Operations {
 			};
 		};
 	};
-	/** POST /api/v1/videos/{videoId}/captions/jobs — Transcribe a video into a caption draft */
+	/** POST /api/v1/videos/{videoId}/captions/jobs — Transcribe a video into a new caption version */
 	post_CaptionJobCreate: {
 		path: {
 			videoId: string;
@@ -8626,6 +8759,7 @@ export interface Operations {
 		headers: never;
 		body: {
 			language: string;
+			requestId?: string;
 			replace?: boolean;
 		};
 		response: ({
@@ -8635,8 +8769,10 @@ export interface Operations {
 					id: string;
 					videoId: string;
 					kind: "transcribe" | "translate";
+					versionId?: string;
 					language: string;
 					sourceLanguage: string | null;
+					sourceVersionId?: string;
 					sourceVersion: number | null;
 					source: "draft" | "published" | null;
 					replace: boolean;
@@ -8663,8 +8799,10 @@ export interface Operations {
 					id: string;
 					videoId: string;
 					kind: "transcribe" | "translate";
+					versionId?: string;
 					language: string;
 					sourceLanguage: string | null;
+					sourceVersionId?: string;
 					sourceVersion: number | null;
 					source: "draft" | "published" | null;
 					replace: boolean;
@@ -8702,7 +8840,7 @@ export interface Operations {
 			};
 		};
 	};
-	/** POST /api/v1/videos/{videoId}/captions/translations — Translate a caption draft into other languages */
+	/** POST /api/v1/videos/{videoId}/captions/translations — Translate a caption version into other languages */
 	post_CaptionTranslateCreate: {
 		path: {
 			videoId: string;
@@ -8711,7 +8849,9 @@ export interface Operations {
 		headers: never;
 		body: {
 			sourceLanguage: string;
+			sourceVersionId?: string;
 			languages: string[];
+			requestId?: string;
 			replace?: boolean;
 		};
 		response: {
@@ -8721,8 +8861,10 @@ export interface Operations {
 					id: string;
 					videoId: string;
 					kind: "transcribe" | "translate";
+					versionId?: string;
 					language: string;
 					sourceLanguage: string | null;
+					sourceVersionId?: string;
 					sourceVersion: number | null;
 					source: "draft" | "published" | null;
 					replace: boolean;
@@ -8740,6 +8882,92 @@ export interface Operations {
 					updatedAt: string;
 					finishedAt: string | null;
 				})[];
+			};
+		};
+	};
+	/** POST /api/v1/videos/{videoId}/captions/versions/{versionId}/publish — Publish a caption version */
+	post_CaptionVersionPublish: {
+		path: {
+			videoId: string;
+			versionId: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			baseVersion: number;
+		};
+		response: {
+			success: true;
+			data: {
+				version: {
+					id: string;
+					number: number;
+					videoId: string;
+					language: string;
+					kind: "transcribe" | "translate" | "upload" | "device" | "import" | "review";
+					version: number;
+					state: "in_progress" | "ready" | "failed";
+					error?: string;
+					edited: boolean;
+					cues: number;
+					pendingQuran: number;
+					linesNeedingReview: number;
+					createdAt: string;
+					updatedAt: string;
+					createdBy?: {
+						id: string;
+						name: string;
+					};
+					jobId?: string;
+					sourceVersionId?: string;
+					sourceLanguage?: string;
+					sourceNumber?: number;
+					published: boolean;
+					publishedAt?: string;
+					publishedVersion?: number;
+				};
+			};
+		};
+	};
+	/** POST /api/v1/videos/{videoId}/captions/versions/{versionId}/unpublish — Take a caption version down */
+	post_CaptionVersionUnpublish: {
+		path: {
+			videoId: string;
+			versionId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				version: {
+					id: string;
+					number: number;
+					videoId: string;
+					language: string;
+					kind: "transcribe" | "translate" | "upload" | "device" | "import" | "review";
+					version: number;
+					state: "in_progress" | "ready" | "failed";
+					error?: string;
+					edited: boolean;
+					cues: number;
+					pendingQuran: number;
+					linesNeedingReview: number;
+					createdAt: string;
+					updatedAt: string;
+					createdBy?: {
+						id: string;
+						name: string;
+					};
+					jobId?: string;
+					sourceVersionId?: string;
+					sourceLanguage?: string;
+					sourceNumber?: number;
+					published: boolean;
+					publishedAt?: string;
+					publishedVersion?: number;
+				};
 			};
 		};
 	};
@@ -10306,7 +10534,7 @@ export interface Operations {
 		};
 		response: undefined;
 	};
-	/** POST /api/v1/videos/{videoId}/captions/drafts/{language}/transcript — Turn a transcript made on the creator's computer into a caption draft */
+	/** POST /api/v1/videos/{videoId}/captions/drafts/{language}/transcript — Turn a transcript made on the creator's computer into a caption version */
 	post_OnDeviceTranscriptSubmit: {
 		path: {
 			videoId: string;
@@ -10329,12 +10557,15 @@ export interface Operations {
 				provider: string;
 				model?: string;
 			};
+			requestId?: string;
 			replace?: boolean;
 		};
 		response: {
 			success: true;
 			data: {
 				status: "queued";
+				versionId: string;
+				number: number;
 				segments: number;
 			};
 		};
@@ -10907,7 +11138,7 @@ export interface Operations {
 			success: boolean;
 		};
 	};
-	/** POST /api/v1/videos/{videoId}/review/transcript/claim — Use the automatic review transcript as a caption draft */
+	/** POST /api/v1/videos/{videoId}/review/transcript/claim — Use the automatic review transcript as a caption version */
 	post_ReviewTranscriptClaim: {
 		path: {
 			videoId: string;
@@ -10916,12 +11147,15 @@ export interface Operations {
 		headers: never;
 		body: {
 			language: string;
+			requestId?: string;
 			replace?: boolean;
 		};
 		response: {
 			success: true;
 			data: {
 				status: "queued";
+				versionId: string;
+				number: number;
 			};
 		};
 	};
@@ -12550,8 +12784,6 @@ export interface Operations {
 				linesNeedingReview: number;
 				updatedAt: string;
 				sourceLanguage?: string;
-				sourceVersion?: number;
-				sourceTrack?: "published";
 				publishedVersion?: number;
 				publishedAt?: string;
 				track: "none" | "machine";
@@ -12576,6 +12808,49 @@ export interface Operations {
 			data: {
 				ar: string;
 				en: string;
+			};
+		};
+	};
+	/** PUT /api/v1/videos/{videoId}/captions/versions/{versionId} — Save edited cues of a caption version */
+	put_CaptionVersionSave: {
+		path: {
+			videoId: string;
+			versionId: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			baseVersion: number;
+			cues: unknown[];
+		};
+		response: {
+			success: true;
+			data: {
+				id: string;
+				number: number;
+				videoId: string;
+				language: string;
+				kind: "transcribe" | "translate" | "upload" | "device" | "import" | "review";
+				version: number;
+				state: "in_progress" | "ready" | "failed";
+				error?: string;
+				edited: boolean;
+				cues: number;
+				pendingQuran: number;
+				linesNeedingReview: number;
+				createdAt: string;
+				updatedAt: string;
+				createdBy?: {
+					id: string;
+					name: string;
+				};
+				jobId?: string;
+				sourceVersionId?: string;
+				sourceLanguage?: string;
+				sourceNumber?: number;
+				published: boolean;
+				publishedAt?: string;
+				publishedVersion?: number;
 			};
 		};
 	};

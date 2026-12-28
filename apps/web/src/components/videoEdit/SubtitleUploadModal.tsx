@@ -21,7 +21,6 @@ interface SubtitleUploadModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUploadSuccess?: (subtitle: SubtitleTrack) => void;
-  existingLanguages?: string[];
 }
 
 /**
@@ -43,7 +42,6 @@ export default function SubtitleUploadModal({
   open,
   onOpenChange,
   onUploadSuccess,
-  existingLanguages = [],
 }: SubtitleUploadModalProps) {
   const { t, lang } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -51,8 +49,7 @@ export default function SubtitleUploadModal({
   // State
   const [selectedLanguage, setSelectedLanguage] = useState<string>('');
   const [customLanguage, setCustomLanguage] = useState('');
-  const tag = normalizeSubtitleLanguage(selectedLanguage === 'custom' ? customLanguage : selectedLanguage);
-  const language = tag && !existingLanguages.some(existing => normalizeSubtitleLanguage(existing) === tag) ? tag : null;
+  const language = normalizeSubtitleLanguage(selectedLanguage === 'custom' ? customLanguage : selectedLanguage);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDefault, setIsDefault] = useState(false);
   const [validation, setValidation] = useState<SubtitleValidationResult | null>(null);
@@ -183,11 +180,6 @@ export default function SubtitleUploadModal({
     }
   };
 
-  // Available languages (filter out existing)
-  const availableLanguages = SUPPORTED_LANGUAGES.filter(
-    (lang) => !existingLanguages.includes(lang.code)
-  );
-
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="
@@ -249,7 +241,7 @@ export default function SubtitleUploadModal({
                 <SelectValue placeholder={t.subtitle?.chooseLanguage || 'Choose a language'} />
               </SelectTrigger>
               <SelectContent className="dark:bg-gray-800 dark:border-gray-700">
-                {availableLanguages.map((language) => (
+                {SUPPORTED_LANGUAGES.map((language) => (
                   <SelectItem
                     key={language.code}
                     value={language.code}

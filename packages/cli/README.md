@@ -85,7 +85,9 @@ aun videos bulk update --ids v1,v2 --add-tags ramadan
 aun videos delete <videoId>                                # to Trash, 30 days to restore
 aun notes export --out notes.md
 aun captions upload <videoId> ar.vtt --language ar --default
-aun captions translate <videoId> --from ar --to en,ur      # uses caption minutes
+aun captions translate <videoId> --from ar --to en,ur      # uses caption minutes; each language is a new version
+aun captions list <videoId>                                # every version, and which one viewers see
+aun captions version publish <videoId> <versionId>
 aun channels quran set --language en --translation <id>
 aun playlists add <playlistId> --ids v1,v2
 aun live ingest <streamId>                                 # key hidden unless --reveal-key

@@ -1,55 +1,84 @@
 /**
- * Caption drafts in Studio (AUN-CAPTIONS §3.1, §3.3), en/ar. Shared by the web static fallback and
+ * Captions in Studio (AUN-CAPTIONS §3.1, §3.3, caption versions), en/ar. Shared by the web static fallback and
  * the api-videos translation seed, like i18n-upload-status.ts.
  * Placeholders: {count}, {language}, {time}, {list}.
  */
 
 export interface CaptionsTranslations {
-  draftsTitle: string;
-  /** Drafts are private until published */
-  draftsHint: string;
-  origin: { review_transcript: string; transcription: string; translation: string; on_device: string };
-  status: { draft: string; published: string; outdated: string };
+  /** Every transcription, translation, upload and import is a version of its own */
+  versions: {
+    title: string;
+    hint: string;
+    /** {number} */
+    name: string;
+    /** {number}: the one viewers get in the language */
+    seen: string;
+    seenNone: string;
+    /** What made it (CaptionVersionKind) */
+    kind: { transcribe: string; translate: string; upload: string; device: string; import: string; review: string };
+    state: { in_progress: string; failed: string; published: string; outdated: string; unpublished: string };
+    edited: string;
+    /** {count} */
+    lines: string;
+    /** {name}: who made it */
+    by: string;
+    /** {number} {language}: the version a translation was made from */
+    from: string;
+    /** At work without steps of its own (a transcript or an import being taken in) */
+    preparing: string;
+    /** {name}: the version an action is for, in the actions' accessible names */
+    named: string;
+    open: string;
+    publish: string;
+    publishChanges: string;
+    unpublish: string;
+    translate: string;
+    more: string;
+    /** {format} */
+    download: string;
+    copyId: string;
+    copied: string;
+    copyFailed: string;
+    delete: string;
+    /** Under a published version's Delete, which is off */
+    deletePublished: string;
+    /** {number} */
+    deleteTitle: string;
+    /** {number} {language} */
+    deleteBody: string;
+    /** {number} */
+    published: string;
+    /** {number} {language} */
+    unpublished: string;
+    /** {number} {language}: a run finished */
+    ready: string;
+    /** {count} */
+    showAll: string;
+    showFewer: string;
+    /** The language viewers get first */
+    makeDefault: string;
+    actionFailed: string;
+  };
   /** {count} Quran suggestions not confirmed yet */
   quranPending: string;
-  edit: string;
-  publish: string;
-  deleteDraft: string;
-  deleteTitle: string;
-  deleteBody: string;
-  replace: string;
-  published: string;
-  /** Published beside the creator's own captions of the language */
-  publishedBeside: string;
   publishFailed: string;
-  deleteFailed: string;
   loadFailed: string;
-  /** The draft changed elsewhere since it was opened */
+  /** The version changed elsewhere since it was opened */
   conflict: string;
   reload: string;
   /** Saving a caption file in Studio (QF 2026-11-22: one video, one language per file) */
   download: {
-    /** Same wording as the player's captions menu (#1735) */
-    action: string;
-    /** Above the formats, once the button opened them */
-    choose: string;
     vtt: string;
     srt: string;
     failed: string;
   };
-  /** Claiming the video review's automatic transcript as a draft (#1296) */
+  /** Making a version of the video review's automatic transcript (#1296) */
   claim: {
     title: string;
     body: string;
     languageLabel: string;
     action: string;
-    /** {language} */
-    preparing: string;
-    replaceTitle: string;
-    /** {language} */
-    replaceBody: string;
-    failed: { transcript_gone: string; draft_exists: string; failed: string };
-    tryAgain: string;
+    failed: { transcript_gone: string; failed: string };
     requestFailed: string;
   };
   /** Transcribing a video on request (§3.1, caption minutes) */
@@ -83,9 +112,6 @@ export interface CaptionsTranslations {
     outOver: string;
     /** Balance exactly 0: {date} */
     outUsed: string;
-    replaceTitle: string;
-    /** {language} */
-    replaceBody: string;
     /** waiting_budget reads exactly like queued: people are never told about the site's caption budget */
     step: {
       queued: string;
@@ -99,8 +125,6 @@ export interface CaptionsTranslations {
       translatingStart: string;
       postprocessing: string;
     };
-    /** {language}: {step} */
-    chip: string;
     cancel: string;
     cancelTitle: string;
     cancelBody: string;
@@ -108,8 +132,6 @@ export interface CaptionsTranslations {
     keep: string;
     cancelled: string;
     finishing: string;
-    /** {language} */
-    ready: string;
     failed: {
       audio_unavailable: string;
       transcription_failed: string;
@@ -133,6 +155,8 @@ export interface CaptionsTranslations {
     /** {language} */
     title: string;
     banner: string;
+    /** On the version viewers see */
+    bannerPublished: string;
     saved: string;
     saving: string;
     unsaved: string;
@@ -197,11 +221,12 @@ export interface CaptionsTranslations {
     /** On a translated draft: {name} is the Quran Foundation translation its viewers see there */
     translationEdition: string;
   };
-  /** Translating a caption draft into other languages (§3.3, caption minutes) */
+  /** Translating a caption version into other languages (§3.3, caption minutes) */
   translate: {
     action: string;
+    /** {number}: the version it starts from */
     title: string;
-    /** {language}: the source draft */
+    /** {language}: its language */
     body: string;
     languagesLabel: string;
     /** {count}: the most languages one request may ask for */
@@ -218,26 +243,19 @@ export interface CaptionsTranslations {
     costOver: string;
     quranNote: string;
     confirm: string;
+    confirmTitle: string;
     cancel: string;
-    /** {language} */
-    replaceTitle: string;
-    /** {language} */
-    replaceBody: string;
-    replace: string;
     started: string;
+    cancelled: string;
     requestFailed: string;
     notReady: string;
     noMinutes: string;
-    /** {language}: on a translation draft */
-    from: string;
     review: string;
     cueNeedsReview: string;
     markReviewed: string;
     oneLineNeedsReview: string;
     /** {count}: flagged lines in the draft */
     linesNeedReview: string;
-    /** {language}: the source changed after the translation was made */
-    sourceChanged: string;
     cancelTitle: string;
     cancelBody: string;
     cancelConfirm: string;
@@ -257,20 +275,8 @@ export interface CaptionsTranslations {
     failed: string;
     quranKept: string;
   };
-  /** Viewers: the caption menu and translated titles (§3.5, §5.9) */
-  /** The published tracks: a language can have the creator's own and an automatic one */
+  /** The track viewers get in a language */
   tracks: {
-    /** The creator's own: a file they uploaded or imported */
-    uploaded: string;
-    autoTranslated: string;
-    autoGenerated: string;
-    /** An automatic track the creator corrected */
-    autoTranslatedEdited: string;
-    autoGeneratedEdited: string;
-    /** {language}: the language has both */
-    both: string;
-    /** {language} */
-    deleteOne: string;
     actionFailed: string;
   };
   /** An imported file that differs from the creator's own captions; {language} */
@@ -287,6 +293,7 @@ export interface CaptionsTranslations {
     keepTitle: string;
     keepBody: string;
   };
+  /** Viewers: the caption menu and translated titles (§3.5, §5.9) */
   viewer: {
     /** After the language of a machine track: "English (auto-translated)", "English (auto-generated)" */
     autoTranslated: string;
@@ -318,55 +325,73 @@ export interface CaptionsTranslations {
 }
 
 export const CAPTIONS_EN: CaptionsTranslations = {
-  draftsTitle: 'Caption drafts',
-  draftsHint: 'Only you and your channel team see a\u00a0draft. Viewers see it once you publish it.',
-  origin: {
-    review_transcript: 'From the automatic transcript',
-    transcription: 'Automatic transcription',
-    on_device: 'Transcribed on your computer',
-    translation: 'Automatic translation',
+  versions: {
+    title: 'Caption versions',
+    hint: 'Every transcription, translation and upload is kept as its own version. Viewers see the one you publish in each language.',
+    name: 'Version {number}',
+    seen: 'Viewers see Version {number}.',
+    seenNone: 'Viewers have no captions in this language yet.',
+    kind: {
+      transcribe: 'Automatic transcription',
+      translate: 'Automatic translation',
+      upload: 'Uploaded file',
+      device: 'Transcribed on your computer',
+      import: 'Imported file',
+      review: 'From the automatic transcript',
+    },
+    state: { in_progress: 'In progress', failed: 'Failed', published: 'Published', outdated: 'Edited since publishing', unpublished: 'Not published' },
+    edited: 'Edited',
+    lines: '{count, plural, one {# line} other {# lines}}',
+    by: 'By {name}',
+    from: 'From Version {number} · {language}',
+    preparing: 'Preparing',
+    named: '{action} ({name})',
+    open: 'Open',
+    publish: 'Publish',
+    publishChanges: 'Publish changes',
+    unpublish: 'Unpublish',
+    translate: 'Translate from this',
+    more: 'More actions',
+    download: 'Download {format}',
+    copyId: 'Copy ID',
+    copied: 'ID copied.',
+    copyFailed: "Couldn’t copy the ID. Try again.",
+    delete: 'Delete',
+    deletePublished: 'Unpublish it or publish another version first',
+    deleteTitle: 'Delete Version {number}?',
+    deleteBody: 'Version {number} in {language} and its edits are deleted for good. Your other versions stay, and so do translations made from it.',
+    published: 'Viewers now see Version {number}.',
+    unpublished: 'Viewers no longer have captions in {language}. Version {number} is still here to publish again.',
+    ready: 'Version {number} in {language} is ready to check.',
+    showAll: 'Show all {count} versions',
+    showFewer: 'Show fewer',
+    makeDefault: 'Set as default',
+    actionFailed: 'That didn’t work. Try again.',
   },
-  status: { draft: 'Draft', published: 'Published', outdated: 'Edited since publishing' },
-  quranPending: '{count} Quran suggestions to check',
-  edit: 'Edit',
-  publish: 'Publish',
-  deleteDraft: 'Delete draft',
-  deleteTitle: 'Delete this draft?',
-  deleteBody: 'The draft and your edits are deleted. Subtitles you already published stay until you delete them.',
-  replace: 'Replace',
-  published: 'Published. Viewers now see these subtitles.',
-  publishedBeside: 'Published. Viewers can choose these captions in the player. The ones you uploaded stay first.',
-  publishFailed: "Couldn’t publish the draft. Try again.",
-  deleteFailed: "Couldn’t delete the draft. Try again.",
-  loadFailed: "Couldn’t load the caption drafts.",
-  conflict: 'This draft was changed in another window. Reload it to continue.',
+  quranPending: '{count, plural, one {# Quran suggestion} other {# Quran suggestions}} to check',
+  publishFailed: "Couldn’t publish this version. Try again.",
+  loadFailed: "Couldn’t load the captions.",
+  conflict: 'This version was changed in another window. Reload it to continue.',
   reload: 'Reload',
   download: {
-    action: 'Download captions',
-    choose: 'Choose a file format',
     vtt: 'WebVTT (.vtt)',
     srt: 'SubRip (.srt)',
     failed: "Couldn’t download the captions. Try again.",
   },
   claim: {
     title: 'Automatic transcript',
-    body: 'Your video was transcribed automatically when it was checked. Use the transcript as a caption draft, check it and publish it. Quran in it is shown as the official text once you confirm it.',
+    body: 'Your video was transcribed automatically when it was checked. Make a caption version of the transcript, check it and publish it. Quran in it is shown as the official text once you confirm it.',
     languageLabel: 'Language spoken in the video',
-    action: 'Use as caption draft',
-    preparing: 'Preparing the {language} draft…',
-    replaceTitle: 'Replace your draft?',
-    replaceBody: 'You already have a {language} draft. Using the automatic transcript replaces it and your edits.',
+    action: 'Use the transcript',
     failed: {
       transcript_gone: 'The automatic transcript is no longer available.',
-      draft_exists: 'A draft in this language already exists.',
-      failed: "Couldn’t prepare the draft. Our team has been told.",
+      failed: "Couldn’t use the transcript. Our team has been told.",
     },
-    tryAgain: 'Try again',
-    requestFailed: "Couldn’t start the draft. Try again.",
+    requestFailed: "Couldn’t use the transcript. Try again.",
   },
   jobs: {
     title: 'Transcribe this video',
-    body: 'Get captions from what is said in the video. You get a draft to check and publish, and Quran in it is shown as the official text once you confirm it.',
+    body: 'Get captions from what is said in the video. Each run makes a new version to check and publish, and Quran in it is shown as the official text once you confirm it.',
     languageLabel: 'Language spoken in the video',
     action: 'Transcribe',
     confirmTitle: 'Transcribe this video?',
@@ -383,8 +408,6 @@ export const CAPTIONS_EN: CaptionsTranslations = {
     meterWarning: "You’ve used most of this month’s caption minutes.",
     outOver: "You’re {over, plural, one {# minute} other {# minutes}} over this month’s caption minutes. You can transcribe again when your minutes reset on {date}, and the overdraft comes off them first.",
     outUsed: "You’ve used all of this month’s caption minutes. They reset on {date}.",
-    replaceTitle: 'Replace your draft?',
-    replaceBody: 'You already have a {language} draft. The new transcript replaces it and your edits.',
     step: {
       queued: 'Waiting to start',
       waiting_budget: 'Waiting to start',
@@ -395,24 +418,22 @@ export const CAPTIONS_EN: CaptionsTranslations = {
       translatingStart: 'Translating',
       postprocessing: 'Checking Quran',
     },
-    chip: '{language}: {step}',
     cancel: 'Cancel',
     cancelTitle: 'Cancel the transcription?',
     cancelBody: 'The caption minutes it holds come back to you.',
     cancelConfirm: 'Cancel transcription',
     keep: 'Keep transcribing',
     cancelled: 'Transcription canceled. The minutes are back.',
-    finishing: "It’s almost done: the draft is being written, so it can’t be canceled now.",
-    ready: 'The {language} draft is ready to check.',
+    finishing: "It’s almost done: the captions are being written, so it can’t be canceled now.",
     failed: {
       audio_unavailable: "We couldn’t get the audio of this video.",
       transcription_failed: "The transcription didn’t work.",
       no_speech: 'No speech was found in this video.',
       language_unsupported: 'Captions are not available in the language spoken in this video.',
-      draft_exists: 'A draft in this language already exists.',
+      draft_exists: 'Captions in this language already exist.',
       video_gone: 'This video is no longer available.',
-      source_missing: 'The draft to translate is gone.',
-      source_changed: 'The draft changed while it was being translated. Translate it again.',
+      source_missing: 'The version to translate is gone.',
+      source_changed: 'The version changed while it was being translated. Translate it again.',
       translation_failed: "The translation didn’t work.",
       failed: "The transcription didn’t work. Our team has been told.",
     },
@@ -424,7 +445,8 @@ export const CAPTIONS_EN: CaptionsTranslations = {
   },
   editor: {
     title: 'Edit {language} captions',
-    banner: "Viewers don’t see this draft until you publish it.",
+    banner: "Viewers don’t see this version until you publish it.",
+    bannerPublished: 'Viewers see this version. Your changes show once you publish them.',
     saved: 'Saved',
     saving: 'Saving…',
     unsaved: 'Unsaved changes',
@@ -450,7 +472,7 @@ export const CAPTIONS_EN: CaptionsTranslations = {
     playFrom: 'Play from {time}',
     cueText: 'Caption text',
     cueList: 'Captions',
-    empty: 'This draft has no captions.',
+    empty: 'This version has no captions.',
     publishSaved: 'Publish',
   },
   quran: {
@@ -480,8 +502,8 @@ export const CAPTIONS_EN: CaptionsTranslations = {
   },
   translate: {
     action: 'Translate',
-    title: 'Translate this transcript',
-    body: 'Machine-translate your {language} draft into other languages. Each translation is a draft you check before publishing.',
+    title: 'Translate Version {number}',
+    body: 'Machine-translate this {language} version into other languages. Each translation is a new version you check before publishing.',
     languagesLabel: 'Languages',
     limit: 'This video can have up to {count} translation languages.',
     languageCap: 'This video already has the most translation languages allowed ({max}).',
@@ -492,20 +514,17 @@ export const CAPTIONS_EN: CaptionsTranslations = {
     quranNote: 'Quran is never machine-translated: confirmed ayat show in the translation your channel picked, with its name.',
     confirm: 'Translate',
     cancel: 'Cancel',
-    replaceTitle: 'Replace the {language} draft?',
-    replaceBody: 'You already have a {language} draft. The translation replaces it and your edits.',
-    replace: 'Replace',
-    started: 'Translation started. The drafts appear here when they are ready.',
+    confirmTitle: 'Translate this version?',
+    started: 'Translation started. Each language has its new version below.',
+    cancelled: 'Translation canceled. The minutes are back.',
     requestFailed: "The translation couldn’t start. Try again.",
     notReady: "This video’s length isn’t known yet. Try again once it has finished processing.",
     noMinutes: "You don’t have enough caption minutes to translate.",
-    from: 'Machine translation from {language}',
     review: 'Machine translation: check it before publishing.',
     cueNeedsReview: 'Translation needs review',
     markReviewed: 'Mark reviewed',
     oneLineNeedsReview: '1 line needs review',
     linesNeedReview: '{count} lines need review',
-    sourceChanged: 'The {language} draft changed after this translation was made.',
     cancelTitle: 'Cancel the translation?',
     cancelBody: 'The caption minutes it holds come back to you.',
     cancelConfirm: 'Cancel translation',
@@ -523,13 +542,6 @@ export const CAPTIONS_EN: CaptionsTranslations = {
     quranKept: 'Quran in {…} was kept as written.',
   },
   tracks: {
-    uploaded: 'Uploaded',
-    autoTranslated: 'Auto-translated',
-    autoGenerated: 'Auto-generated',
-    autoTranslatedEdited: 'Auto-translated, edited',
-    autoGeneratedEdited: 'Auto-generated, edited',
-    both: 'Search, downloads and Short suggestions use the {language} captions you uploaded. Viewers can choose either in the player.',
-    deleteOne: 'Only these captions are deleted. The other {language} captions stay. You can’t undo it.',
     actionFailed: 'That didn’t work. Try again.',
   },
   pending: {
@@ -539,8 +551,8 @@ export const CAPTIONS_EN: CaptionsTranslations = {
     use: 'Use imported captions',
     keep: 'Keep current',
     download: 'Download import',
-    useTitle: 'Replace your {language} captions?',
-    useBody: 'The imported file replaces the {language} captions you uploaded. You can’t undo it, so download the current ones first if you need them.',
+    useTitle: 'Use the imported {language} captions?',
+    useBody: 'Viewers get the imported file. Your current {language} captions stay as a version you can publish again.',
     keepTitle: 'Discard the import?',
     keepBody: 'Your current {language} captions stay and the imported file is deleted.',
   },
@@ -573,55 +585,73 @@ export const CAPTIONS_EN: CaptionsTranslations = {
 };
 
 export const CAPTIONS_AR: CaptionsTranslations = {
-  draftsTitle: 'مسودات الترجمة',
-  draftsHint: 'لا يرى المسودة إلا أنت وفريق قناتك، ويراها المشاهدون بعد نشرها.',
-  origin: {
-    review_transcript: 'من النص التلقائي',
-    transcription: 'تفريغ تلقائي',
-    on_device: 'فُرِّغ على حاسوبك',
-    translation: 'ترجمة تلقائية',
+  versions: {
+    title: 'نسخ الترجمة',
+    hint: 'كل تفريغ وترجمة وملف مرفوع نسخة مستقلة محفوظة. ويرى المشاهدون النسخة التي تنشرها في كل لغة.',
+    name: 'النسخة {number}',
+    seen: 'يرى المشاهدون النسخة {number}.',
+    seenNone: 'لا تظهر للمشاهدين ترجمة بهذه اللغة بعد.',
+    kind: {
+      transcribe: 'تفريغ تلقائي',
+      translate: 'ترجمة تلقائية',
+      upload: 'ملف مرفوع',
+      device: 'فُرِّغت على حاسوبك',
+      import: 'ملف مستورد',
+      review: 'من النص التلقائي',
+    },
+    state: { in_progress: 'قيد الإعداد', failed: 'لم تنجح', published: 'منشورة', outdated: 'عُدّلت بعد النشر', unpublished: 'غير منشورة' },
+    edited: 'معدّلة',
+    lines: '{count, plural, one {سطر واحد} two {سطران} few {# أسطر} many {# سطرًا} other {# سطر}}',
+    by: 'أعدّها {name}',
+    from: 'من النسخة {number}، {language}',
+    preparing: 'جارٍ التجهيز',
+    named: '{action} ({name})',
+    open: 'فتح',
+    publish: 'نشر',
+    publishChanges: 'نشر التعديلات',
+    unpublish: 'إلغاء النشر',
+    translate: 'ترجمة من هذه النسخة',
+    more: 'إجراءات أخرى',
+    download: 'تنزيل {format}',
+    copyId: 'نسخ المعرّف',
+    copied: 'نُسخ المعرّف.',
+    copyFailed: 'تعذّر نسخ المعرّف. حاول مرة أخرى.',
+    delete: 'حذف',
+    deletePublished: 'ألغِ نشرها أو انشر نسخة أخرى أولًا',
+    deleteTitle: 'حذف النسخة {number}؟',
+    deleteBody: 'ستُحذف النسخة {number} باللغة {language} وتعديلاتها نهائيًا. وتبقى نسخك الأخرى والترجمات المأخوذة منها.',
+    published: 'يرى المشاهدون الآن النسخة {number}.',
+    unpublished: 'لم تعد تظهر للمشاهدين ترجمة باللغة {language}. وتبقى النسخة {number} هنا لتنشرها متى شئت.',
+    ready: 'النسخة {number} باللغة {language} جاهزة للمراجعة.',
+    showAll: 'عرض كل النسخ ({count})',
+    showFewer: 'عرض أقل',
+    makeDefault: 'تعيين كافتراضية',
+    actionFailed: 'تعذّر إتمام ذلك. حاول مرة أخرى.',
   },
-  status: { draft: 'مسودة', published: 'منشورة', outdated: 'عُدّلت بعد النشر' },
   quranPending: '{count, plural, one {اقتراح واحد من القرآن} two {اقتراحان من القرآن} few {# اقتراحات من القرآن} many {# اقتراحًا من القرآن} other {# اقتراح من القرآن}} بحاجة إلى مراجعة',
-  edit: 'تعديل',
-  publish: 'نشر',
-  deleteDraft: 'حذف المسودة',
-  deleteTitle: 'حذف هذه المسودة؟',
-  deleteBody: 'ستُحذف المسودة وتعديلاتك. وتبقى الترجمة المنشورة حتى تحذفها.',
-  replace: 'استبدال',
-  published: 'تم النشر. يرى المشاهدون هذه الترجمة الآن.',
-  publishedBeside: 'تم النشر. يمكن للمشاهدين اختيار هذه الترجمة في المشغّل، وتبقى الترجمة التي رفعتها أولًا.',
-  publishFailed: 'تعذّر نشر المسودة. حاول مرة أخرى.',
-  deleteFailed: 'تعذّر حذف المسودة. حاول مرة أخرى.',
-  loadFailed: 'تعذّر تحميل مسودات الترجمة.',
-  conflict: 'عُدّلت هذه المسودة في نافذة أخرى. أعد تحميلها للمتابعة.',
+  publishFailed: 'تعذّر نشر هذه النسخة. حاول مرة أخرى.',
+  loadFailed: 'تعذّر تحميل الترجمة.',
+  conflict: 'عُدّلت هذه النسخة في نافذة أخرى. أعد تحميلها للمتابعة.',
   reload: 'إعادة التحميل',
   download: {
-    action: 'تنزيل الترجمة',
-    choose: 'اختر صيغة الملف',
     vtt: 'WebVTT (.vtt)',
     srt: 'SubRip (.srt)',
     failed: 'تعذّر تنزيل الترجمة. حاول مرة أخرى.',
   },
   claim: {
     title: 'النص التلقائي',
-    body: 'فُرِّغ مرئيك تلقائيًا عند فحصه. استخدم النص مسودةً للترجمة، وراجعه ثم انشره. ويظهر القرآن فيه بالنص الرسمي بعد أن تؤكده.',
+    body: 'فُرِّغ مرئيك تلقائيًا عند فحصه. اجعل النص نسخةً للترجمة، وراجعها ثم انشرها. ويظهر القرآن فيه بالنص الرسمي بعد أن تؤكده.',
     languageLabel: 'لغة الكلام في المرئي',
-    action: 'استخدامه مسودةً للترجمة',
-    preparing: 'جارٍ تجهيز مسودة {language}…',
-    replaceTitle: 'استبدال مسودتك؟',
-    replaceBody: 'لديك مسودة {language} بالفعل. استخدام النص التلقائي يستبدلها مع تعديلاتك.',
+    action: 'استخدام النص',
     failed: {
       transcript_gone: 'لم يعد النص التلقائي متاحًا.',
-      draft_exists: 'توجد مسودة بهذه اللغة بالفعل.',
-      failed: 'تعذّر تجهيز المسودة، وأُبلغ فريقنا.',
+      failed: 'تعذّر استخدام النص، وأُبلغ فريقنا.',
     },
-    tryAgain: 'حاول مرة أخرى',
-    requestFailed: 'تعذّر بدء المسودة. حاول مرة أخرى.',
+    requestFailed: 'تعذّر استخدام النص. حاول مرة أخرى.',
   },
   jobs: {
     title: 'تفريغ هذا المرئي',
-    body: 'احصل على ترجمة مما يُقال في المرئي. تصلك مسودة تراجعها ثم تنشرها، ويظهر القرآن فيها بالنص الرسمي بعد أن تؤكده.',
+    body: 'احصل على ترجمة مما يُقال في المرئي. كل تفريغ نسخة جديدة تراجعها ثم تنشرها، ويظهر القرآن فيها بالنص الرسمي بعد أن تؤكده.',
     languageLabel: 'لغة الكلام في المرئي',
     action: 'تفريغ',
     confirmTitle: 'تفريغ هذا المرئي؟',
@@ -638,8 +668,6 @@ export const CAPTIONS_AR: CaptionsTranslations = {
     meterWarning: 'استهلكت معظم دقائق التفريغ لهذا الشهر.',
     outOver: 'تجاوزت دقائق التفريغ لهذا الشهر {over, plural, one {بدقيقة واحدة} two {بدقيقتين} few {بـ # دقائق} many {بـ # دقيقة} other {بـ # دقيقة}}. يمكنك التفريغ مجددًا حين تتجدد دقائقك في {date}، ويُخصم التجاوز منها أولًا.',
     outUsed: 'استهلكت كل دقائق التفريغ لهذا الشهر. تتجدد في {date}.',
-    replaceTitle: 'استبدال مسودتك؟',
-    replaceBody: 'لديك مسودة {language} بالفعل. التفريغ الجديد يستبدلها مع تعديلاتك.',
     step: {
       queued: 'في انتظار البدء',
       waiting_budget: 'في انتظار البدء',
@@ -650,24 +678,22 @@ export const CAPTIONS_AR: CaptionsTranslations = {
       translatingStart: 'جارٍ الترجمة',
       postprocessing: 'جارٍ التحقق من القرآن',
     },
-    chip: '{language}: {step}',
     cancel: 'إلغاء',
     cancelTitle: 'إلغاء التفريغ؟',
     cancelBody: 'تعود إليك دقائق التفريغ المحجوزة له.',
     cancelConfirm: 'إلغاء التفريغ',
     keep: 'متابعة التفريغ',
     cancelled: 'أُلغي التفريغ وعادت الدقائق إليك.',
-    finishing: 'أوشك على الانتهاء: تُكتب المسودة الآن، فلا يمكن إلغاؤه.',
-    ready: 'مسودة {language} جاهزة للمراجعة.',
+    finishing: 'أوشك على الانتهاء: تُكتب الترجمة الآن، فلا يمكن إلغاؤه.',
     failed: {
       audio_unavailable: 'تعذّر الحصول على صوت هذا المرئي.',
       transcription_failed: 'لم ينجح التفريغ.',
       no_speech: 'لم يُعثر على كلام في هذا المرئي.',
       language_unsupported: 'التفريغ غير متاح باللغة المنطوقة في هذا المرئي.',
-      draft_exists: 'توجد مسودة بهذه اللغة بالفعل.',
+      draft_exists: 'توجد ترجمة بهذه اللغة بالفعل.',
       video_gone: 'لم يعد هذا المرئي متاحًا.',
-      source_missing: 'المسودة المراد ترجمتها لم تعد موجودة.',
-      source_changed: 'تغيّرت المسودة أثناء ترجمتها. ترجمها مرة أخرى.',
+      source_missing: 'النسخة المراد ترجمتها لم تعد موجودة.',
+      source_changed: 'تغيّرت النسخة أثناء ترجمتها. ترجمها مرة أخرى.',
       translation_failed: 'لم تنجح الترجمة.',
       failed: 'لم ينجح التفريغ، وأُبلغ فريقنا.',
     },
@@ -679,7 +705,8 @@ export const CAPTIONS_AR: CaptionsTranslations = {
   },
   editor: {
     title: 'تعديل ترجمة {language}',
-    banner: 'لا يرى المشاهدون هذه المسودة حتى تنشرها.',
+    banner: 'لا يرى المشاهدون هذه النسخة حتى تنشرها.',
+    bannerPublished: 'يرى المشاهدون هذه النسخة، وتظهر تعديلاتك بعد نشرها.',
     saved: 'تم الحفظ',
     saving: 'جارٍ الحفظ…',
     unsaved: 'تغييرات غير محفوظة',
@@ -705,7 +732,7 @@ export const CAPTIONS_AR: CaptionsTranslations = {
     playFrom: 'تشغيل من {time}',
     cueText: 'نص السطر',
     cueList: 'أسطر الترجمة',
-    empty: 'لا تحتوي هذه المسودة على أسطر.',
+    empty: 'لا تحتوي هذه النسخة على أسطر.',
     publishSaved: 'نشر',
   },
   quran: {
@@ -735,8 +762,8 @@ export const CAPTIONS_AR: CaptionsTranslations = {
   },
   translate: {
     action: 'ترجمة',
-    title: 'ترجمة هذا النص',
-    body: 'ترجم مسودة {language} آليًا إلى لغات أخرى. كل ترجمة مسودة تراجعها قبل النشر.',
+    title: 'ترجمة النسخة {number}',
+    body: 'ترجم هذه النسخة ({language}) آليًا إلى لغات أخرى. كل ترجمة نسخة جديدة تراجعها قبل النشر.',
     languagesLabel: 'اللغات',
     limit: 'يمكن ترجمة هذا المرئي إلى {count, plural, one {لغة واحدة} two {لغتين} few {# لغات} many {# لغة} other {# لغة}} كحد أقصى.',
     languageCap: 'بلغ هذا المرئي الحد الأقصى المسموح به من لغات الترجمة ({max}).',
@@ -747,20 +774,17 @@ export const CAPTIONS_AR: CaptionsTranslations = {
     quranNote: 'لا يُترجَم القرآن آليًا أبدًا: تظهر الآيات المؤكدة بالترجمة التي اختارتها قناتك مع اسمها.',
     confirm: 'ترجمة',
     cancel: 'إلغاء',
-    replaceTitle: 'استبدال مسودة {language}؟',
-    replaceBody: 'لديك مسودة {language} بالفعل. الترجمة تستبدلها مع تعديلاتك.',
-    replace: 'استبدال',
-    started: 'بدأت الترجمة. تظهر المسودات هنا عند جهوزيتها.',
+    confirmTitle: 'ترجمة هذه النسخة؟',
+    started: 'بدأت الترجمة. تجد نسخة جديدة لكل لغة أدناه.',
+    cancelled: 'أُلغيت الترجمة وعادت الدقائق إليك.',
     requestFailed: 'تعذّر بدء الترجمة. حاول مرة أخرى.',
     notReady: 'مدة هذا المرئي غير معروفة بعد. حاول مجددًا بعد انتهاء معالجته.',
     noMinutes: 'ليست لديك دقائق ترجمة كافية للترجمة.',
-    from: 'ترجمة آلية من {language}',
     review: 'ترجمة آلية: راجعها قبل النشر.',
     cueNeedsReview: 'الترجمة بحاجة إلى مراجعة',
     markReviewed: 'تمت المراجعة',
     oneLineNeedsReview: 'سطر واحد بحاجة إلى مراجعة',
     linesNeedReview: '{count, plural, one {سطر واحد} two {سطران} few {# أسطر} many {# سطرًا} other {# سطر}} بحاجة إلى مراجعة',
-    sourceChanged: 'تغيّرت مسودة {language} بعد إعداد هذه الترجمة.',
     cancelTitle: 'إلغاء الترجمة؟',
     cancelBody: 'تعود إليك دقائق التفريغ المحجوزة لها.',
     cancelConfirm: 'إلغاء الترجمة',
@@ -778,13 +802,6 @@ export const CAPTIONS_AR: CaptionsTranslations = {
     quranKept: 'بقي القرآن بين {…} كما كُتب.',
   },
   tracks: {
-    uploaded: 'مرفوعة',
-    autoTranslated: 'ترجمة آلية',
-    autoGenerated: 'تفريغ آلي',
-    autoTranslatedEdited: 'ترجمة آلية معدّلة',
-    autoGeneratedEdited: 'تفريغ آلي معدّل',
-    both: 'يعتمد البحث والتنزيل واقتراحات المقاطع القصيرة على الترجمة التي رفعتها ({language})، ويمكن للمشاهدين اختيار أيّ منهما في المشغّل.',
-    deleteOne: 'ستُحذف هذه الترجمة وحدها، وتبقى الترجمة الأخرى ({language}). لا يمكن التراجع عن ذلك.',
     actionFailed: 'تعذّر إتمام ذلك. حاول مرة أخرى.',
   },
   pending: {
@@ -794,8 +811,8 @@ export const CAPTIONS_AR: CaptionsTranslations = {
     use: 'استخدام المستوردة',
     keep: 'إبقاء الحالية',
     download: 'تنزيل المستوردة',
-    useTitle: 'استبدال ترجمتك ({language})؟',
-    useBody: 'سيحل الملف المستورد محل الترجمة التي رفعتها ({language}). لا يمكن التراجع عن ذلك، فنزّل الترجمة الحالية أولًا إن احتجت إليها.',
+    useTitle: 'استخدام الترجمة المستوردة ({language})؟',
+    useBody: 'سيرى المشاهدون الملف المستورد. وتبقى ترجمتك الحالية ({language}) نسخةً يمكنك نشرها مجددًا.',
     keepTitle: 'تجاهل الترجمة المستوردة؟',
     keepBody: 'تبقى ترجمتك الحالية ({language}) ويُحذف الملف المستورد.',
   },

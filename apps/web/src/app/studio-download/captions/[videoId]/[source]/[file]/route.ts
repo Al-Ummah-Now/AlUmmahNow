@@ -1,23 +1,21 @@
 /**
- * Studio caption download: GET /studio-download/captions/<videoId>/<track|creator|machine|draft|import>/<lang>.<vtt|srt>
+ * Studio caption download: GET /studio-download/captions/<videoId>/<versionId|import>/<lang>.<vtt|srt>
  * (AUN-CAPTIONS, QF 2026-11-22).
  *
- * The creator's session asks the videos API for one video's caption file — the published track
- * (`/subtitles/:lang/download`, which follows the video's visibility: the owner and channel staff get
- * private, unlisted and draft videos; `creator` or `machine` names one of a language's two tracks), an
- * import waiting for the creator's decision (`/subtitles/:lang/pending`) or a caption draft (`/captions/drafts/:lang/download`, owner or
- * `video.edit`). The API fills Quran text at download time, unaltered, with Quran Foundation's
- * attribution inside the file; this route only passes the file through, same origin, so Studio can
- * fetch it with the session and save it under the API's attachment name. Never cached.
+ * The creator's session asks the videos API for one caption version's file
+ * (`/captions/versions/:versionId/download`, owner or `video.edit`) or an import waiting for the
+ * creator's decision (`/subtitles/:lang/pending`). The API fills Quran text at download time,
+ * unaltered, with Quran Foundation's attribution inside the file; this route only passes the file
+ * through, same origin, so Studio can fetch it with the session and save it under the API's attachment
+ * name. Never cached.
  */
-import { isSubtitleLanguageTag } from '@al-ummah/shared-types';
+import { isCaptionVersionId, isSubtitleLanguageTag } from '@al-ummah/shared-types';
 import { buildApiUrl } from '@/lib/api/api-client';
 import { getServerAuthContext } from '@/lib/api/server-auth';
 import { logger } from '@/lib/logger-server';
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const FILE = /^([^.]+)\.(vtt|srt|sbv)$/;
-const SOURCES = new Set(['track', 'creator', 'machine', 'draft', 'import']);
 const NO_STORE = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 /** The API's attachment header (its names are already reduced to [\w.-]) */
 const DISPOSITION = /^attachment; filename="[\w.-]{1,160}"$/;
@@ -30,18 +28,14 @@ function status(code: number, text: string): Response {
 export async function GET(_request: Request, { params }: { params: Promise<{ videoId: string; source: string; file: string }> }): Promise<Response> {
   const { videoId, source, file } = await params;
   const match = FILE.exec(file);
-  if (!VIDEO_ID.test(videoId) || !SOURCES.has(source) || !match || (match[2] === 'sbv' && source !== 'import') || !isSubtitleLanguageTag(match[1])) return status(404, 'Not found');
+  if (!VIDEO_ID.test(videoId) || !(source === 'import' || isCaptionVersionId(source)) || !match || (match[2] === 'sbv' && source !== 'import') || !isSubtitleLanguageTag(match[1])) return status(404, 'Not found');
   const [, language, format] = match as unknown as [string, string, 'vtt' | 'srt' | 'sbv'];
 
   const auth = await getServerAuthContext();
   if (!auth?.accessToken) return status(401, 'Sign in');
 
-  const path =
-    source === 'draft'
-      ? `/api/videos/${encodeURIComponent(videoId)}/captions/drafts/${encodeURIComponent(language)}/download?format=${format}`
-      : source === 'import'
-        ? `/api/videos/${encodeURIComponent(videoId)}/subtitles/${encodeURIComponent(language)}/pending`
-        : `/api/videos/${encodeURIComponent(videoId)}/subtitles/${encodeURIComponent(language)}/download?format=${format}${source === 'track' ? '' : `&track=${source}`}`;
+  const video = `/api/videos/${encodeURIComponent(videoId)}`;
+  const path = source === 'import' ? `${video}/subtitles/${encodeURIComponent(language)}/pending` : `${video}/captions/versions/${encodeURIComponent(source)}/download?format=${format}`;
   try {
     const upstream = await fetch(buildApiUrl(path), { headers: { Authorization: `Bearer ${auth.accessToken}` }, cache: 'no-store' });
     if (!upstream.ok || !upstream.body) {
@@ -53,7 +47,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ vid
     const headers = new Headers({
       ...NO_STORE,
       'Content-Type': source === 'import' ? 'text/plain; charset=utf-8' : format === 'srt' ? 'application/x-subrip; charset=utf-8' : 'text/vtt; charset=utf-8',
-      'Content-Disposition': DISPOSITION.test(disposition) ? disposition : `attachment; filename="${videoId}-${language}${source === 'draft' ? '-draft' : ''}.${format}"`,
+      'Content-Disposition': DISPOSITION.test(disposition) ? disposition : `attachment; filename="${videoId}-${language}.${format}"`,
     });
     return new Response(upstream.body, { status: 200, headers });
   } catch (error) {

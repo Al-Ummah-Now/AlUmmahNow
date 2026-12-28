@@ -5,29 +5,49 @@ import { CAPTIONS_AR, CAPTIONS_EN } from '@al-ummah/shared-types';
 jest.mock('@/lib/errors/reporter', () => ({ reportError: jest.fn(() => 'ref') }));
 const startCaptionTranslation = jest.fn();
 const cancelCaptionJob = jest.fn();
-jest.mock('@/lib/api/caption-drafts', () => ({
+jest.mock('@/lib/api/caption-versions', () => ({
   startCaptionTranslation: (...a: unknown[]) => startCaptionTranslation(...a),
   cancelCaptionJob: (...a: unknown[]) => cancelCaptionJob(...a),
+  startCaptionJob: jest.fn(),
+  claimReviewTranscript: jest.fn(),
 }));
 
-import CaptionTranslate, { TranslationJobs } from '../CaptionTranslate';
+import CaptionTranslate from '../CaptionTranslate';
+import type { CaptionMinutes } from '../caption-minutes';
+import { useCaptionRuns } from '../useCaptionRuns';
+import { usage } from './versions-fixture';
 
-const usage = (over: Record<string, unknown> = {}) => ({
-  period: '2026-11', resetsAt: '2026-12-01T00:00:00.000Z', unlimited: false, via: 'tier', tierMinutes: 120, monthGranted: 0, monthLimit: 120,
-  monthUsed: 34, packsRemaining: 0, overdraft: 0, held: 0, remaining: 86, warning: false, ...over,
-});
 const label = (code: string) => ({ en: 'English', ar: 'Arabic', fr: 'French', ur: 'Urdu' })[code] ?? code;
 
-function setup(over: Partial<React.ComponentProps<typeof CaptionTranslate>> = {}) {
+const PRESS = '00000000-0000-4000-8000-000000000001';
+beforeAll(() => Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, value: () => PRESS }));
+
+interface Setup {
+  minutes?: Partial<CaptionMinutes>;
+  t?: typeof CAPTIONS_EN;
+  lang?: string;
+}
+
+/** The form with the panel's own runs (useCaptionRuns), and what they say. */
+function setup(over: Setup = {}) {
   const confirm = jest.fn(async () => true);
   const reload = jest.fn(async () => undefined);
-  render(
-    <CaptionTranslate
-      videoId="v1" sourceLanguage="en" jobs={[]} minutes={{ usage: usage() as never, minutesNeeded: 12 }} draftLanguages={['en']}
-      t={CAPTIONS_EN} lang="en" confirm={confirm} label={label} reload={reload} onClose={jest.fn()} {...over}
-    />,
-  );
-  return { confirm, reload };
+  const onClose = jest.fn();
+  const onFeatureOff = jest.fn();
+  const minutes = { usage: usage() as never, minutesNeeded: 12, ...over.minutes };
+  const shared = { t: over.t ?? CAPTIONS_EN, lang: over.lang ?? 'en', label };
+  function Form() {
+    const [said, say] = React.useState<string | null>(null);
+    const runs = useCaptionRuns({ videoId: 'v1', minutes, onUsage: jest.fn(), confirm, reload, onFeatureOff, onTranscriptGone: jest.fn(), say, ...shared });
+    return (
+      <>
+        {said && <p role="status">{said}</p>}
+        <CaptionTranslate source={{ id: 'cv_2', number: 2, language: 'en' }} minutes={minutes} runs={runs} onClose={onClose} {...shared} />
+      </>
+    );
+  }
+  render(<Form />);
+  return { confirm, reload, onClose, onFeatureOff };
 }
 
 describe('CaptionTranslate', () => {
@@ -89,17 +109,18 @@ describe('CaptionTranslate', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Captions can’t be translated into Urdu.');
   });
 
-  it('asks first, then starts one job per language (never automatic)', async () => {
+  it('names the version, asks first, then starts one job per language (never automatic)', async () => {
     startCaptionTranslation.mockResolvedValue({ ok: true, data: { jobs: [{ id: 'j1' }] } });
-    const { confirm, reload } = setup();
+    const { confirm, reload, onClose } = setup();
     fireEvent.click(screen.getByTestId('caption-translate-lang-ar'));
     await act(async () => {
       fireEvent.click(screen.getByTestId('caption-translate-action'));
     });
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: CAPTIONS_EN.translate.title, description: expect.stringContaining('Uses 12 caption minutes') }));
-    expect(startCaptionTranslation).toHaveBeenCalledWith('v1', 'en', ['ar'], false);
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: CAPTIONS_EN.translate.confirmTitle, description: expect.stringContaining('Uses 12 caption minutes') }));
+    expect(startCaptionTranslation).toHaveBeenCalledWith('v1', { language: 'en', versionId: 'cv_2' }, ['ar'], PRESS);
     expect(screen.getByRole('status')).toHaveTextContent(CAPTIONS_EN.translate.started);
     expect(reload).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('does nothing when the creator cancels', async () => {
@@ -112,15 +133,17 @@ describe('CaptionTranslate', () => {
     expect(startCaptionTranslation).not.toHaveBeenCalled();
   });
 
-  it('asks before replacing an existing draft in that language', async () => {
+  it('a language that has captions, or a translation at work, is offered like any other: a new version', async () => {
     startCaptionTranslation.mockResolvedValue({ ok: true, data: { jobs: [{ id: 'j1' }] } });
-    const { confirm } = setup({ draftLanguages: ['en', 'ar'] });
+    const { confirm } = setup({ minutes: { translation: { languages: ['ar', 'fr'], maxLanguages: 1, existing: ['ar'] } } });
+    expect(screen.getByText('Translate Version 2')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('caption-translate-lang-ar'));
     await act(async () => {
       fireEvent.click(screen.getByTestId('caption-translate-action'));
     });
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Replace the Arabic draft?', danger: true }));
-    expect(startCaptionTranslation).toHaveBeenCalledWith('v1', 'en', ['ar'], true);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ danger: false }));
+    expect(startCaptionTranslation).toHaveBeenCalledTimes(1);
   });
 
   it('explains a refusal: out of minutes, paused, video not ready', async () => {
@@ -133,26 +156,14 @@ describe('CaptionTranslate', () => {
     expect(screen.getByRole('status')).toHaveTextContent(CAPTIONS_EN.translate.noMinutes);
   });
 
-  it('switched off meanwhile (404 feature_off): no message, the form closes and the features are read again', async () => {
-    const onClose = jest.fn();
-    const onFeatureOff = jest.fn();
-    setup({ onClose, onFeatureOff });
+  it('switched off meanwhile (404 feature_off): no message, and the features are read again', async () => {
+    const { onFeatureOff } = setup();
     fireEvent.click(screen.getByTestId('caption-translate-lang-fr'));
     startCaptionTranslation.mockResolvedValueOnce({ ok: false, status: 404, error: 'feature_off', details: { code: 'feature_off' } });
     await act(async () => {
       fireEvent.click(screen.getByTestId('caption-translate-action'));
     });
     expect(onFeatureOff).toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalled();
     expect(screen.queryByRole('status')).toBeNull();
-  });
-
-  it('lists running and failed translations, with minutes given back', () => {
-    const job = (over: Record<string, unknown>) => ({ id: 'j', videoId: 'v1', kind: 'translate', language: 'fr', status: 'translating', progress: { done: 1, total: 3 }, minutesReserved: 12, minutesCharged: null, waived: false, error: null, createdAt: '2026-11-14T00:00:00Z', updatedAt: '2026-11-14T00:00:00Z', finishedAt: null, replace: false, ...over });
-    render(
-      <TranslationJobs videoId="v1" jobs={[job({ id: 'a' }), job({ id: 'b', language: 'ur', status: 'failed', error: 'translation_failed' })] as never} t={CAPTIONS_EN} label={label} confirm={jest.fn()} reload={jest.fn()} />,
-    );
-    expect(screen.getByTestId('caption-translation-job')).toHaveAttribute('data-language', 'fr');
-    expect(screen.getByTestId('caption-translation-failed')).toHaveTextContent(`Urdu: ${CAPTIONS_EN.jobs.failed.translation_failed}`);
   });
 });

@@ -1,19 +1,19 @@
 'use client';
 
 /**
- * The caption draft editor (AUN-CAPTIONS §3.3): cues beside the video, text edits, ±0.1 s nudges,
+ * The caption version editor (AUN-CAPTIONS §3.3): cues beside the video, text edits, ±0.1 s nudges,
  * merge and split, find and replace, undo/redo, Quran spans to confirm, autosave over the loaded
- * version, and Publish. Drafts are never shown to viewers until published.
+ * version, and Publish. It changes this version only, and viewers get nothing of it until it is published.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCheck, ChevronsLeft, ChevronsRight, Loader2, Merge, Play, Redo2, Replace, Scissors, Search, Undo2 } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
-import { RTL_CAPTION_LANGUAGES, type CaptionCue, fillTemplate, formatNumber } from '@al-ummah/shared-types';
+import { RTL_CAPTION_LANGUAGES, type CaptionCue, type CaptionVersion, fillTemplate, formatNumber, joinMeta } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useFeatures } from '@/hooks/useFeatures';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { reportError } from '@/lib/errors/reporter';
-import { getCaptionDraft, publishCaptionDraft, saveCaptionDraft, type CaptionDraftSummary } from '@/lib/api/caption-drafts-client';
+import { getCaptionVersion, publishCaptionVersion, saveCaptionVersion } from '@/lib/api/caption-versions-client';
 import QuranSpanCard from './QuranSpanCard';
 import CuePreviewVideo from './CuePreviewVideo';
 import {
@@ -41,21 +41,23 @@ import {
 
 type SaveState = 'saved' | 'saving' | 'unsaved' | 'error' | 'conflict';
 
-export interface CaptionDraftEditorProps {
+export interface CaptionVersionEditorProps {
   videoId: string;
-  language: string;
+  /** The version as the list has it */
+  version: Pick<CaptionVersion, 'id' | 'number' | 'language' | 'published'>;
   languageLabel: string;
   videoUrl?: string;
   posterUrl?: string;
   open: boolean;
   onClose: () => void;
   /** After a save or publish: the list refreshes its summary */
-  onChanged: (summary?: CaptionDraftSummary) => void;
+  onChanged: (version: CaptionVersion) => void;
 }
 
 const AUTOSAVE_MS = 1200;
 
-export default function CaptionDraftEditor({ videoId, language, languageLabel, videoUrl, posterUrl, open, onClose, onChanged }: CaptionDraftEditorProps) {
+export default function CaptionVersionEditor({ videoId, version: opened, languageLabel, videoUrl, posterUrl, open, onClose, onChanged }: CaptionVersionEditorProps) {
+  const { id: versionId, language } = opened;
   const { t, lang } = useLanguage();
   // Our copy of the official Quran text (hidden until it is synced; fails closed while loading)
   const quranText = useFeatures().features.quranText;
@@ -83,7 +85,7 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
   const load = useCallback(async () => {
     setLoadError(false);
     setHistory(null);
-    const res = await getCaptionDraft(videoId, language);
+    const res = await getCaptionVersion(videoId, versionId);
     if (!res.ok) {
       setLoadError(true);
       return;
@@ -93,7 +95,7 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
     setQuranEdition(res.data.quranEdition?.name ?? null);
     setHistory(initHistory(res.data.cues));
     setSaveState('saved');
-  }, [videoId, language]);
+  }, [videoId, versionId]);
 
   useEffect(() => {
     if (open) void load();
@@ -108,7 +110,7 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
     if (!current || current === savedCues.current) return true;
     const run = (async () => {
       setSaveState('saving');
-      const res = await saveCaptionDraft(videoId, language, version.current, current);
+      const res = await saveCaptionVersion(videoId, versionId, version.current, current);
       if (res.ok) {
         version.current = res.data.version;
         savedCues.current = current;
@@ -121,7 +123,7 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
         return false;
       }
       setSaveState('error');
-      reportError(new Error(`caption draft save failed: ${res.error}`), { shown: true, status: res.status, extra: { videoId, language } });
+      reportError(new Error(`caption version save failed: ${res.error}`), { shown: true, status: res.status, extra: { videoId, versionId, language } });
       return false;
     })();
     saving.current = run;
@@ -130,7 +132,7 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
     } finally {
       saving.current = null;
     }
-  }, [videoId, language, onChanged]);
+  }, [videoId, versionId, language, onChanged]);
 
   // Autosave a moment after the last edit
   useEffect(() => {
@@ -211,17 +213,17 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
     setNotice(null);
     try {
       if (!(await save())) return;
-      const res = await publishCaptionDraft(videoId, language, version.current);
+      const res = await publishCaptionVersion(videoId, versionId, version.current);
       if (!res.ok) {
         if (res.error === 'draft_conflict') setSaveState('conflict');
         else {
           setNotice(tc.publishFailed);
-          reportError(new Error(`caption draft publish failed: ${res.error}`), { shown: true, status: res.status, extra: { videoId, language } });
+          reportError(new Error(`caption version publish failed: ${res.error}`), { shown: true, status: res.status, extra: { videoId, versionId, language } });
         }
         return;
       }
-      setNotice(res.data.draft?.creatorTrack ? tc.publishedBeside : tc.published);
-      onChanged(res.data.draft);
+      setNotice(fillTemplate(lang, tc.versions.published, { number: res.data.version.number }));
+      onChanged(res.data.version);
     } finally {
       setPublishing(false);
     }
@@ -246,8 +248,8 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
       >
         <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3 pe-14">
           <div className="min-w-0">
-            <DialogTitle className="text-base font-semibold">{tc.editor.title.replace('{language}', languageLabel)}</DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">{tc.editor.banner}</DialogDescription>
+            <DialogTitle className="text-base font-semibold">{joinMeta(lang, [tc.editor.title.replace('{language}', languageLabel), fillTemplate(lang, tc.versions.name, { number: opened.number })], '·')}</DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">{opened.published ? tc.editor.bannerPublished : tc.editor.banner}</DialogDescription>
           </div>
           <span
             role="status"

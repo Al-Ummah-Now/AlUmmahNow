@@ -66,14 +66,14 @@ describe('path matchers', () => {
     expect(isStudioDownloadPath('/studio-download/clip/ch1/s1.mp4')).toBe(true);
     expect(isStudioDownloadPath('/studio-download/clip/ch1/s1.mov')).toBe(false);
     expect(isStudioDownloadPath('/studio-download/clip/ch1/a/b.mp4')).toBe(false);
-    expect(isStudioDownloadPath('/studio-download/captions/v1/track/ar.vtt')).toBe(true);
-    expect(isStudioDownloadPath('/studio-download/captions/v1/draft/pt-BR.srt')).toBe(true);
+    expect(isStudioDownloadPath('/studio-download/captions/v1/cv_01KCJ0000000000000000000AA/ar.vtt')).toBe(true);
+    expect(isStudioDownloadPath('/studio-download/captions/v1/import/pt-BR.sbv')).toBe(true);
     expect(isStudioDownloadPath('/studio-download/captions/v1/other/ar.vtt')).toBe(false);
-    expect(isStudioDownloadPath('/studio-download/captions/v1/track/ar.txt')).toBe(false);
+    expect(isStudioDownloadPath('/studio-download/captions/v1/cv_01KCJ0000000000000000000AA/ar.txt')).toBe(false);
   });
 
   it('middleware serves feeds and Studio downloads without a locale redirect', async () => {
-    for (const path of ['/feeds/ch1/all.xml', '/studio-download/clip/ch1/s1.mp4', '/studio-download/captions/v1/track/ar.vtt', '/studio-download/export/ch1/v1/ea3d2bf1-9da9-42ed-a410-0e91f80cf10e']) {
+    for (const path of ['/feeds/ch1/all.xml', '/studio-download/clip/ch1/s1.mp4', '/studio-download/captions/v1/cv_01KCJ0000000000000000000AA/ar.vtt', '/studio-download/export/ch1/v1/ea3d2bf1-9da9-42ed-a410-0e91f80cf10e']) {
       const response = await middleware(new NextRequest(new URL(`https://${HOST}${path}`)));
       expect(response.headers.get('location')).toBeNull();
       expect(response.status).toBe(200);
@@ -202,18 +202,19 @@ describe('GET /studio-download/clip/<channelId>/<shortId>.mp4', () => {
   });
 });
 
-describe('GET /studio-download/captions/<videoId>/<track|draft>/<lang>.<vtt|srt>', () => {
+describe('GET /studio-download/captions/<videoId>/<versionId|import>/<lang>.<vtt|srt>', () => {
   const call = (videoId: string, source: string, file: string) =>
     captionsRoute.GET(new Request(`https://${HOST}/studio-download/captions/${videoId}/${source}/${file}`), { params: Promise.resolve({ videoId, source, file }) });
+  const VERSION = 'cv_01KCJ0000000000000000000AA';
   const FILE = 'WEBVTT\n\nNOTE\nQuran data provided by Quran Foundation (https://quran.foundation/)\n\n00:00.000 --> 00:01.000\n﴿قُلْ هُوَ ٱللَّهُ أَحَدٌ﴾\n';
 
   beforeEach(() => serverAuth.getServerAuthContext.mockReset().mockResolvedValue({ accessToken: 'tok' }));
 
-  it('passes the published track through with the creator\'s token, the API\'s name, never cached', async () => {
+  it('passes a version file through with the creator\'s token, the API\'s name, never cached', async () => {
     fetchMock.mockResolvedValue(new Response(FILE, { status: 200, headers: { 'content-disposition': 'attachment; filename="v1-ar.vtt"' } }));
-    const response = await call('v1', 'track', 'ar.vtt');
+    const response = await call('v1', VERSION, 'ar.vtt');
     expect(response.status).toBe(200);
-    expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/api/videos/v1/subtitles/ar/download?format=vtt');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/api/videos/v1/captions/versions/cv_01KCJ0000000000000000000AA/download?format=vtt');
     expect(fetchMock.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer tok' });
     expect(response.headers.get('content-type')).toBe('text/vtt; charset=utf-8');
     expect(response.headers.get('content-disposition')).toBe('attachment; filename="v1-ar.vtt"');
@@ -221,29 +222,29 @@ describe('GET /studio-download/captions/<videoId>/<track|draft>/<lang>.<vtt|srt>
     expect(await response.text()).toBe(FILE);
   });
 
-  it('asks the draft route for a draft; an unexpected name is replaced by our own', async () => {
-    fetchMock.mockResolvedValue(new Response('1\n', { status: 200, headers: { 'content-disposition': 'attachment; filename="../x.srt"' } }));
-    const response = await call('v1', 'draft', 'en.srt');
-    expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/api/videos/v1/captions/drafts/en/download?format=srt');
-    expect(response.headers.get('content-type')).toBe('application/x-subrip; charset=utf-8');
-    expect(response.headers.get('content-disposition')).toBe('attachment; filename="v1-en-draft.srt"');
+  it('passes on an import waiting for a decision as it was received; an unexpected name is replaced by our own', async () => {
+    fetchMock.mockResolvedValue(new Response('1\n', { status: 200, headers: { 'content-disposition': 'attachment; filename="../x.sbv"' } }));
+    const response = await call('v1', 'import', 'en.sbv');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/api/videos/v1/subtitles/en/pending');
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(response.headers.get('content-disposition')).toBe('attachment; filename="v1-en.sbv"');
   });
 
   it('signed out is 401, refusals pass on, failures are 502, and bad paths never reach the API', async () => {
-    for (const [source, file] of [['other', 'ar.vtt'], ['track', 'ar.txt'], ['track', '../ar.vtt']]) expect((await call('v1', source, file)).status).toBe(404);
-    expect((await call('v/1', 'track', 'ar.vtt')).status).toBe(404);
+    for (const [source, file] of [['track', 'ar.vtt'], ['draft', 'ar.vtt'], ['cv_short', 'ar.vtt'], [VERSION, 'ar.txt'], [VERSION, 'ar.sbv'], [VERSION, '../ar.vtt']]) expect((await call('v1', source, file)).status).toBe(404);
+    expect((await call('v/1', VERSION, 'ar.vtt')).status).toBe(404);
     expect(fetchMock).not.toHaveBeenCalled();
     serverAuth.getServerAuthContext.mockResolvedValueOnce(null);
-    expect((await call('v1', 'track', 'ar.vtt')).status).toBe(401);
+    expect((await call('v1', VERSION, 'ar.vtt')).status).toBe(401);
     expect(fetchMock).not.toHaveBeenCalled();
     for (const code of [403, 404, 400]) {
       fetchMock.mockResolvedValueOnce(new Response('{}', { status: code }));
-      expect((await call('v1', 'draft', 'ar.vtt')).status).toBe(code);
+      expect((await call('v1', VERSION, 'ar.vtt')).status).toBe(code);
     }
     fetchMock.mockResolvedValueOnce(new Response('{}', { status: 500 }));
-    expect((await call('v1', 'track', 'ar.vtt')).status).toBe(502);
+    expect((await call('v1', VERSION, 'ar.vtt')).status).toBe(502);
     fetchMock.mockRejectedValueOnce(new Error('down'));
-    expect((await call('v1', 'track', 'ar.vtt')).status).toBe(502);
+    expect((await call('v1', VERSION, 'ar.vtt')).status).toBe(502);
   });
 });
 

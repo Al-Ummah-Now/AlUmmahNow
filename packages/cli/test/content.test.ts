@@ -193,13 +193,22 @@ describe('aun captions and channels quran (group D)', () => {
 		assert.equal(await run(io, 'captions', 'upload', 'v1', txt, '--language', 'ar'), 2);
 	});
 
-	it('publishes a draft at the version it reads; translate sends from and to', async () => {
-		const b = backend({ 'GET /api/v1/videos/v1/captions/drafts/en': () => json({ success: true, data: { language: 'en', version: 7, cues: [] } }) });
+	it('publishes a draft or one version at the version it reads; translate sends from, to and which version', async () => {
+		const VERSION = 'cv_01KCJ0000000000000000000AA';
+		const b = backend({
+			[`GET /api/v1/videos/v1/captions/versions/${VERSION}`]: () => json({ success: true, data: { id: VERSION, language: 'en', version: 4, cues: [] } }),
+			'GET /api/v1/videos/v1/captions/drafts/en': () => json({ success: true, data: { language: 'en', version: 7, cues: [] } }),
+		});
 		const io = await signedIn(b.route);
 		assert.equal(await run(io, 'captions', 'draft', 'publish', 'v1', '--language', 'en'), 0);
 		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/videos/v1/captions/drafts/en/publish')[0]!.body), { baseVersion: 7 });
-		assert.equal(await run(io, 'captions', 'translate', 'v1', '--from', 'ar', '--to', 'en,ur'), 0, io.stderr.join('\n'));
-		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/videos/v1/captions/translations')[0]!.body), { sourceLanguage: 'ar', languages: ['en', 'ur'] });
+		assert.equal(await run(io, 'captions', 'version', 'publish', 'v1', VERSION), 0, io.stderr.join('\n'));
+		assert.deepEqual(JSON.parse(b.find('POST', `/api/v1/videos/v1/captions/versions/${VERSION}/publish`)[0]!.body), { baseVersion: 4 });
+		assert.equal(await run(io, 'captions', 'version', 'delete', 'v1', 'nope'), 2);
+		assert.equal(await run(io, 'captions', 'translate', 'v1', '--from', 'ar', '--to', 'en,ur', '--caption-version', VERSION), 0, io.stderr.join('\n'));
+		const { requestId, ...sent } = JSON.parse(b.find('POST', '/api/v1/videos/v1/captions/translations')[0]!.body);
+		assert.deepEqual(sent, { sourceLanguage: 'ar', languages: ['en', 'ur'], sourceVersionId: VERSION });
+		assert.match(requestId, /^[0-9a-f-]{36}$/);
 	});
 
 	it('sets the channel’s Quran translation and viewer titles', async () => {
