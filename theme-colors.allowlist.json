@@ -58,7 +58,7 @@
   "apps/web/src/components/UserAvatar/index.tsx": 3,
   "apps/web/src/components/VerifiedBadge/index.tsx": 2,
   "apps/web/src/components/VideoGrid/index.tsx": 12,
-  "apps/web/src/components/VideoPagePlayer/ChapterList.tsx": 37,
+  "apps/web/src/components/VideoPagePlayer/ChapterList.tsx": 33,
   "apps/web/src/components/VideoPagePlayer/ChapterNav.tsx": 9,
   "apps/web/src/components/VideoPagePlayer/VideoDetails.tsx": 1,
   "apps/web/src/components/VideoPlayer/CustomVideoPlayer.tsx": 2,
