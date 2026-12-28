@@ -472,7 +472,8 @@ suggestions or tooltip ever renders outside the viewport.**
   popups with their own placement (the videos web's `MenuButton`, the player's settings menu) keep it.
 - Every hand-placed popup calls `fitToViewport` after it opens: it shifts the popup sideways (CSS
   `translate`) to keep an 8px gutter, narrows it when wider than the screen, and keeps it below its
-  anchor when it fits; otherwise, when there is more room above the anchor, it opens upwards. Its
+  anchor when it fits; otherwise, when there is more room above the anchor, it opens upwards (never with
+  `data-fit-below`: the tag field's list, which must not cover the form above it). Its
   height is capped to the room on that side (the popup scrolls inside), never with a minimum height,
   measured against the visual viewport (an on-screen keyboard counts). It re-fits when its own size
   changes (results arriving after it opened) and on resize. A fixed phone sheet (the account menu

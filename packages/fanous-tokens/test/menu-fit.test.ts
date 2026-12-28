@@ -89,6 +89,14 @@ test('little room below and more above the anchor: opens upwards, capped to the 
   assert.equal(style.translate, `0px ${266 - 4 - 254 - 314}px`);
 });
 
+test('a popup marked data-fit-below stays below, capped to the room there', () => {
+  const { el, style } = stubPopup({ left: 8, top: 314, width: 336, height: 320 }, { vw: 844, vh: 390, anchor: { left: 8, top: 266, width: 336, height: 44 } });
+  Object.assign(el, { hasAttribute: (name: string) => name === 'data-fit-below' });
+  fitToViewport(el);
+  assert.equal(style.translate, undefined);
+  assert.equal(style['max-block-size'], '68px');
+});
+
 test('opens upwards uncapped when the whole list fits above', () => {
   const { el, style } = stubPopup({ left: 290, top: 314, width: 460, height: 120 }, { vw: 844, vh: 390, anchor: { left: 290, top: 266, width: 460, height: 44 } });
   fitToViewport(el);

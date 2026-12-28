@@ -112,14 +112,45 @@ describe('TagField', () => {
     expect(screen.getByText(tag)).toHaveAttribute('lang', 'ar');
   });
 
-  it('suggests the channel’s tags before typing, then matches with the glossary, never one already there', async () => {
+  it('shows the channel’s most used tags as chips, eight at most, and opens no list until something is typed', async () => {
+    mockSuggest.mockImplementation(async (_channel: string, q: string) => (q ? [] : Array.from({ length: 10 }, (_, i) => ({ tag: `topic ${i}`, language: 'en', source: 'channel' }))));
+    render(<Harness start={['Topic 0']} />);
+    const own = () => screen.queryAllByTestId('tags-channel-tags-item').map((el) => el.textContent);
+    await waitFor(() => expect(own()).toEqual(['topic 1', 'topic 2', 'topic 3', 'topic 4', 'topic 5', 'topic 6', 'topic 7', 'topic 8']));
+    fireEvent.focus(input());
+    fireEvent.click(input());
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    expect(input()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('option')).toBeNull();
+    const group = within(screen.getByRole('region', { name: 'Your channel’s tags' }));
+    expect(group.queryByRole('button', { name: 'Add all' })).toBeNull();
+    fireEvent.click(group.getByRole('button', { name: 'Add tag topic 1' }));
+    expect(chips()).toEqual(['Topic 0', 'topic 1']);
+    fireEvent.click(group.getByRole('button', { name: 'Dismiss topic 2' }));
+    expect(own()).toEqual(['topic 3', 'topic 4', 'topic 5', 'topic 6', 'topic 7', 'topic 8', 'topic 9']);
+    write('topic 9');
+    expect(input()).toHaveAttribute('aria-expanded', 'true');
+    // The list stays under the field, never over what is above it
+    expect(screen.getByTestId('autocomplete-popup')).toHaveAttribute('data-fit-below');
+    write('');
+    expect(input()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('a page with many fields asks only once one is used', async () => {
+    render(<Harness lookWhenUsed />);
+    await act(async () => undefined);
+    expect(mockSuggest).not.toHaveBeenCalled();
+    fireEvent.focus(input());
+    await waitFor(() => expect(mockSuggest).toHaveBeenCalledTimes(1));
+  });
+
+  it('lists the channel’s tags and the glossary while typing, never one already there', async () => {
     mockSuggest.mockImplementation(async (_channel: string, q: string) => (q
       ? [{ tag: 'Salah', language: 'en', source: 'glossary' }, { tag: 'fiqh', language: 'en', source: 'channel' }]
       : [{ tag: 'fiqh', language: 'en', source: 'channel' }, { tag: 'Seerah', language: 'en', source: 'channel' }]));
     render(<Harness start={['Fiqh']} />);
-    expect(mockSuggest).not.toHaveBeenCalled();
     fireEvent.focus(input());
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Seerah']);
+    await waitFor(() => expect(screen.getAllByTestId('tags-channel-tags-item').map((o) => o.textContent)).toEqual(['Seerah']));
     write('sal');
     await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Salah']));
     fireEvent.click(screen.getByRole('option'));
@@ -175,8 +206,13 @@ describe('TagField', () => {
   it('tags to remove are chosen from a list, with no offers or lookups', () => {
     render(<Harness choices={['old tag', 'x'.repeat(70)]} />);
     fireEvent.focus(input());
-    fireEvent.click(screen.getByRole('option', { name: 'x'.repeat(70) }));
-    expect(chips()).toEqual(['x'.repeat(70)]);
+    expect(screen.queryByRole('option')).toBeNull();
+    const group = within(screen.getByRole('region', { name: 'On these videos' }));
+    expect(group.queryByRole('button', { name: /^Dismiss/ })).toBeNull();
+    fireEvent.click(group.getByRole('button', { name: `Choose tag ${'x'.repeat(70)}` }));
+    write('old');
+    fireEvent.click(screen.getByRole('option', { name: 'old tag' }));
+    expect(chips()).toEqual(['x'.repeat(70), 'old tag']);
     expect(mockSuggest).not.toHaveBeenCalled();
     expect(mockCounterparts).not.toHaveBeenCalled();
   });
