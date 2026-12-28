@@ -70,9 +70,9 @@ export function UnsavedChangesBar({
     <>
       {leaveDialog}
       <div
-        // Phones: 8px above the 56px tab bar, so the bar's rounded corners show in full
+        // Phones: 8px above the tab bar or the screen's bottom edge (--tabbar-space, theme/system.css), so the bar's rounded corners show in full
         className={cn(
-          'sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 inset-x-0 z-40 pointer-events-none pt-2 pb-2 lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+          'sticky bottom-(--tabbar-space) inset-x-0 z-40 pointer-events-none pt-2 pb-[max(0.5rem,var(--bottom-inset))] lg:pb-[max(0.75rem,var(--bottom-inset))]',
           !fill && 'lg:px-3'
         )}
         dir={dir}

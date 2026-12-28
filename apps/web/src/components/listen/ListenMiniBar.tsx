@@ -87,14 +87,14 @@ export function ListenMiniBar() {
       aria-label={labels.listenMode}
       data-testid="listen-mini-bar"
       style={{ zIndex: 55 }}
-      className="fixed bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 inset-x-0 lg:start-[var(--rail,72px)] z-50 shadow-lg"
+      className="fixed bottom-(--tabbar-space) inset-x-0 lg:start-[var(--rail,72px)] z-50 shadow-lg"
     >
       <div
         style={{
           backgroundColor: 'var(--fanous-c-drawer-bg, var(--fanous-color-surface))',
           borderColor: 'var(--fanous-color-outline)',
         }}
-        className="w-full border-t"
+        className="w-full border-t pb-(--bottom-inset)"
       >
       {/* Sleep timer popover */}
       {showSleep && (
