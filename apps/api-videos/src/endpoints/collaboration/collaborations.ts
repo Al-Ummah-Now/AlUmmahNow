@@ -17,7 +17,6 @@ import { waitUntilOf } from '../../lib/search/ownership';
 import { requestChannels } from '../../lib/channelAccess';
 import { executionCtxOf } from '../../lib/channelComments';
 import {
-	CollaborationError,
 	REFUSED_CHANNELS_PAGE,
 	answerCollaboration,
 	channelCollaborations,
@@ -27,8 +26,8 @@ import {
 	saveCollaborationSettings,
 	saveCollaborators,
 	type CollaborationAnswer,
-	type CollaborationsEnv,
 } from '../../lib/collaborations';
+import { CollaborationError, type CollaborationsEnv } from '../../lib/collaborationRows';
 import { ResponseError } from '../../lib/types';
 import { sendCollaborationNotices, type NoticeScope } from '../../lib/collaborationNotices';
 import { inBackground } from '../../lib/websocket-notify';

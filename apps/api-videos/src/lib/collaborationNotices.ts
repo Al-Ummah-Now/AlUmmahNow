@@ -28,7 +28,7 @@ import { channelParams } from './channelName';
 import { cachedBan } from './admin/bans';
 import { cachedPendingUserDeletion } from './admin/pendingUserDeletion';
 import { forgetChange, keepChange, readChange } from './collaborationChanges';
-import { channelReader, isShownToInvited, loadCollaborationItem, readItemRecord, stateNow, titleOf, type ItemTitle, type CollaborationChannelRecord, type CollaborationsEnv } from './collaborations';
+import { channelReader, isShownToInvited, loadCollaborationItem, readItemRecord, stateNow, titleOf, type ItemTitle, type CollaborationChannelRecord, type CollaborationsEnv } from './collaborationRows';
 import { logger } from './logger';
 
 export type CollaborationNoticesEnv = CollaborationsEnv & { global_settings?: unknown; queue?: { send(message: unknown): Promise<unknown> } };
