@@ -16,15 +16,15 @@ const STATE = { streamId: 's1', sessionId: SESSION, status: 'scheduled', session
 
 const TITLE = { en: 'Friday khutbah', ar: 'خطبة الجمعة' } as const;
 
-async function answerLive(page: Page, baseURL: string, protocol: keyof typeof INGEST, title: string) {
+async function answerLive(page: Page, baseURL: string, protocol: keyof typeof INGEST, title: string, state: object = STATE) {
   const headers = { 'access-control-allow-origin': baseURL, 'access-control-allow-headers': 'authorization, channelid, content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
   await page.route('**/api/auth/token', (route) => route.fulfill({ json: { accessToken: 'c1-live', channelId: 'c1' } }));
   await page.route('**/api/session/cookie-size', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/live-streams/s1**', (route) => {
     const { pathname } = new URL(route.request().url());
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    const result = /\/(ingest|start)$/.test(pathname) ? { ingest: INGEST[protocol], state: STATE }
-      : pathname.endsWith('/state') ? STATE
+    const result = /\/(ingest|start)$/.test(pathname) ? { ingest: INGEST[protocol], state }
+      : pathname.endsWith('/state') ? state
       : { stream: { id: 's1', title, status: 'scheduled', kind: 'live' } };
     return route.fulfill({ headers, json: { success: true, result } });
   });
@@ -91,4 +91,24 @@ for (const lang of LANGS) {
       await shoot(page, SHOTS ? `${SHOTS}/${file}` : info.outputPath(file));
     });
   }
+}
+
+for (const lang of LANGS) {
+  test(`On air with old OBS settings in ${lang}: the status says to set OBS up again`, async ({ context, page, baseURL }, info) => {
+    if (info.project.name === 'phone') await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!, { channel: true });
+    const cookie = (await context.cookies()).find(({ name }) => name === 'al_ummah_session')!;
+    await context.addCookies([{ ...cookie, value: cookie.value.replace('local-sweep-token', 'c1-live') }]);
+    await mockApi(page);
+    await answerLive(page, baseURL!, 'https-hls', TITLE[lang], { ...STATE, status: 'live', sessionStatus: 'live', receiving: true, startedAt: '2026-12-28T10:00:00.000Z', bitrateKbps: 4500, viewers: 12, oldObsSettings: true });
+    await page.goto(`/${lang}/studio/c1/content/live/s1`, { timeout: 90_000 });
+    const hint = page.getByTestId('studio-golive-old-obs');
+    await expect(hint).toBeVisible({ timeout: 60_000 });
+    for (const mode of MODES) {
+      await applyTheme(page, 'fawanees', mode);
+      expect(await hint.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= window.innerWidth + 1 && el.getBoundingClientRect().left >= -1), 'the hint fits the screen').toBe(true);
+      const file = `go-live-old-obs-${lang}-${info.project.name}-${mode}.png`;
+      await shoot(page, SHOTS ? `${SHOTS}/${file}` : info.outputPath(file));
+    }
+  });
 }
