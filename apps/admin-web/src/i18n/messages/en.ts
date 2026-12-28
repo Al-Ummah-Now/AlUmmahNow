@@ -2400,6 +2400,7 @@ const en = {
       livePurgeStreams: 'Remove deleted live streams’ chat',
       captionsFinishChanges: 'Finish caption changes',
       mediaSweepOriginals: 'Delete upload originals past their retention',
+      mediaSendToBunny: 'Send a stored upload to Bunny again',
       supportWebhook: 'Support payment event',
       supportRelease: 'Release held gifts',
       supportReconcile: 'Check support money against bank and payout service',

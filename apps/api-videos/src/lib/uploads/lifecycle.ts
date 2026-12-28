@@ -17,7 +17,7 @@
  * Re-uploading the same video (uploadResume) or its next piece (reopenStoppedUpload)
  * clears the flag; completing does too.
  */
-import { isSourceChanged, isUploadClosed, usableBunnyRef } from '../media/source-changed';
+import { isSourceChanged, isUploadClosed, usableBunnyRef, waitsForBunny } from '../media/source-changed';
 import { r2UploadOffset } from '../media/r2-tus';
 import { z } from 'zod';
 import R2Repository from '../r2Repo';
@@ -34,6 +34,8 @@ import { reviewGateFor, type ReviewGateEnv } from '../review/gate';
 import { queueReviewScan } from '../review/scan';
 import { KEEP_UPLOAD_MS } from './keep';
 import { dropForgottenProgress, endProgress } from './progress';
+import { goOnInOwnStorage, startBunnySend } from './bunny-lost';
+import { isGoneStatus } from '../bunny/tus-upload';
 
 export interface VideoTusUpload {
   sessionId: string;
@@ -128,6 +130,10 @@ export async function markUploadComplete(
     // a gated upload is never visible to others, not even for a moment. Null with mode off/shadow.
     const current = await repository.getObject(upload.videoId);
     const gate = current ? await reviewGateFor(env as ReviewGateEnv, current as { channelId?: string | null }) : null;
+    // Bunny lost this upload: the send of the whole file is queued before the video turns processing, so it is never
+    // forgotten (bunny-lost.ts). Not queued: the upload stays open and is completed by the next HEAD or the sweep
+    const wait = waitsForBunny(current);
+    if (wait && !isStoppedUpload(current) && !isUploadClosed(current)) await startBunnySend(env as never, upload.videoId, wait);
     // Conditional write on the fresh video (SCALABILITY-AUDIT AV-3); a video
     // that processing already marked ready stays ready.
     await repository.updateObject(upload.videoId, (video) => {
@@ -168,9 +174,10 @@ export async function markUploadComplete(
     // R2 the only copy (Bunny does not take this upload): the original is the upload, so a gap in it
     // means bytes never arrived; the uploader re-uploads (no other copy to transcode from)
     const onBunny = !!current && !!usableBunnyRef(current);
-    if (!onBunny && !original) {
+    // An upload Bunny gets again: the send looks at the parts itself
+    if (!onBunny && !original && !wait) {
       logger.warn('[Uploads] Upload marked complete but our copy has a gap; asking for a re-upload', { videoId: upload.videoId, fileSize: upload.fileSize });
-      await flagNeedsReupload(env, upload.videoId, { reason: 'The uploaded file did not arrive complete', source: 'sweep', ownerId: upload.userId });
+      await flagNeedsReupload(env, upload.videoId, { reason: 'The uploaded file did not arrive complete', source: 'sweep', processing: true });
       return true;
     }
     const transcode = await enqueueTranscode(env as unknown as MediaEnv, upload.videoId, 'upload', { uploaderId: upload.userId });
@@ -209,7 +216,7 @@ export type FlagResult = 'flagged' | 'already-flagged' | 'finished' | 'missing' 
 export async function flagNeedsReupload(
   env: UploadLifecycleEnv,
   videoId: string,
-  opts: { reason: string; source: 'client' | 'sweep'; ownerId?: string; now?: Date },
+  opts: { reason: string; source: 'client' | 'sweep'; ownerId?: string; now?: Date; /** Also when it counts as uploaded: a check of the stored file found a gap */ processing?: boolean },
 ): Promise<FlagResult> {
   const now = opts.now ?? new Date();
   const repository = new R2Repository<UploadVideo>(env.videos);
@@ -233,7 +240,7 @@ export async function flagNeedsReupload(
       result = 'closed';
       return false;
     }
-    if (!UNFINISHED.has(video.uploadStatus)) {
+    if (!UNFINISHED.has(video.uploadStatus) && !(opts.processing && video.uploadStatus === 'processing')) {
       result = 'finished';
       return false;
     }
@@ -346,7 +353,7 @@ function ageMs(iso: string | undefined, now: Date): number {
  * Hourly: unfinished uploads whose record is quiet (content_ownership: upload_status initiated/uploading, not
  * modified for QUIET_AFTER_MS), a page a run in id order, so that uploads that wait for days never keep others from
  * their turn. For each, the stored bytes decide: every byte there -> complete; upload gone at Bunny -> flag; some of it
- * missing -> it waits; never started for NEVER_STARTED_AFTER_MS -> expire quietly.
+ * missing -> it waits; gone at Bunny but in our own storage -> it goes on there (bunny-lost.ts); never started for NEVER_STARTED_AFTER_MS -> expire quietly.
  * Bunny or storage trouble skips the video until the next round.
  */
 export async function sweepStalledUploads(
@@ -424,23 +431,28 @@ export async function sweepStalledUploads(
         try {
           res = await doFetch(upload.bunnyUploadUrl, {
             method: 'HEAD',
-            headers: { ...(await bunnyTusRequestHeaders(env, videoId)), 'Tus-Resumable': '1.0.0' },
+            headers: { ...(await bunnyTusRequestHeaders(env, videoId, video as never)), 'Tus-Resumable': '1.0.0' },
           });
         } catch {
           stats.skipped++; // Bunny unreachable: next run
           continue;
         }
-        if (res.status === 404 || res.status === 410) {
+        if (isGoneStatus(res.status) && (await goOnInOwnStorage(env as never, videoId, upload.sessionId))) {
+          offset = await r2UploadOffset(env as never, videoId, upload.sessionId);
+        } else if (isGoneStatus(res.status)) {
           const r = await flagNeedsReupload(env, videoId, { reason: 'The upload stopped and the upload service no longer has its data. Upload the video file again.', source: 'sweep', now });
           if (r === 'flagged') stats.flagged++; else stats.skipped++;
           continue;
+        } else if (!res.ok) {
+          stats.skipped++;
+          continue;
+        } else {
+          offset = Number(res.headers.get('Upload-Offset') ?? NaN);
         }
-        if (!res.ok) { stats.skipped++; continue; }
-        offset = Number(res.headers.get('Upload-Offset') ?? NaN);
       }
       if (!Number.isFinite(offset)) { stats.skipped++; continue; }
       if (upload.fileSize > 0 && offset >= upload.fileSize) {
-        if (await markUploadComplete(env, { videoId, userId: video.userId, fileSize: upload.fileSize })) stats.completed++;
+        if (await markUploadComplete(env, { videoId, userId: video.userId, fileSize: upload.fileSize, uploadKey: upload.sessionId })) stats.completed++;
         else stats.skipped++;
         continue;
       }

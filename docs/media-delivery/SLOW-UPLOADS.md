@@ -68,8 +68,8 @@ How long a piece lasts, on "slow and broken" (128 kbit/s, cut every 20 to 90 s),
 - **Counted from the last piece that came whole,** or anything else its creator did with it (opened it again, edited its
   details). Every whole piece starts the 14 days again; a piece that broke on its way never reaches us and does not count. Code: `apps/api-videos/src/lib/uploads/keep.ts`, `reaper.ts`.
 - **Waiting is not failing.** An upload that waits, or moves slowly for days, is never marked failed and its creator hears
-  nothing. The hourly sweep (`lifecycle.ts`) only finishes the ones whose bytes are all here, and marks the ones Bunny
-  lost. The processing check leaves unfinished uploads alone.
+  nothing. The hourly sweep (`lifecycle.ts`) only finishes the ones whose bytes are all here, and moves the ones Bunny
+  lost to our own storage (below). The processing check leaves unfinished uploads alone.
 - **Marked failed all the same** (its app gave up, or a server from before this rule did): its next piece opens it again.
 - **The creator is told 2 days before,** in the app and by push (`uploadExpiring`), when some of the file is here. The
   notice names the last day; nothing goes before that day is over everywhere on earth. A piece after the notice voids it.
@@ -94,6 +94,27 @@ How long a piece lasts, on "slow and broken" (128 kbit/s, cut every 20 to 90 s),
 A slow upload can leave thousands of parts. The duplicate check hashes at most 500 parts in one delivery
 (`duplicates/hash-original.ts`), and the copy for a child-safety case counts the parts it reads against the limit of one
 step (`csam/evidence.ts`). Everything else lists and deletes in pages.
+
+## Bunny loses an upload
+
+Bunny can answer 404 or 410 for an upload it had, before our 14 days are over. Every part is in our own storage too, so
+nobody starts again. Code: `apps/api-videos/src/lib/uploads/bunny-lost.ts` and `bunny-send.ts`.
+
+1. **It goes on at once.** HEAD, PATCH or the hourly sweep sees the 404 and turns the upload over to our own target, under the
+   same upload id. HEAD answers where our copy ends; with a gap in the copy, where the gap starts. The client notices
+   nothing but one piece that has to go again.
+2. **Bunny gets the file later.** Before the upload counts as complete, the admin job `media.send-to-bunny` is queued, one for each upload. It
+   opens a new upload at Bunny and streams pieces of at most 32 MB from storage, about 45 seconds in a step. It asks
+   Bunny for its offset first, so a repeated or cut-off step sends nothing twice. When Bunny's own video is gone too, a new one takes its place in
+   `media.providers.bunny.ref`. Our video id never changes, and the loser of a race deletes the video it made.
+3. **Until Bunny confirms the file,** the record has `bunnyCopy`. While it is there Bunny counts as holding no copy
+   (`usableBunnyRef`), so late answers about the lost upload change nothing, the parts are kept whatever their age, and the creator sees the
+   normal processing. A copy in R2 can make the video ready meanwhile.
+4. **Then the normal processing check starts.**
+
+Trouble at Bunny waits up to 30 minutes between tries. After about a day the job fails and is on the Errors page with
+Retry. A gap found when the file is sent asks the creator for the file again. A file Bunny loses after it had all of it,
+before the video is ready, is sent again the same way, once.
 
 ## Limits on the way
 
@@ -128,6 +149,7 @@ except on the good line.
 | Slow and broken, silent cuts | 4 MiB | 28.6 s | 1.05 | 6 | 63 |
 | Comes and goes | 16 MiB | 20.1 s | 1.01 | 2 | 2 |
 | Slow and broken, to Bunny | 6 MiB | 25.4 s | 1.02 | 8 | 95 |
+| Slow and broken, Bunny loses it at 3 MiB | 6 MiB | 27.1 s (before: never, 404 from there on) | 1.04 | 10 | 96 |
 | Slow and broken, pieces of 5 MiB | 6 MiB | never: 0 bytes kept | | 6 | 0 |
 | Good, pieces of 64 MiB | 40 MiB | 7.4 s | 1.00 | 0 | 6 |
 

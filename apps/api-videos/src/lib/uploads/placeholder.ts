@@ -14,6 +14,7 @@ import { buildTusUploadId, type VideoTusUpload } from '../../endpoints/video/tus
 import { isSourceChanged, isTooLongRefused, usableBunnyRef } from '../media/source-changed';
 import type { ReuseVerdict } from './initiateOnce';
 import { R2_TUS_CHUNK_BYTES } from '../media/r2-tus';
+import { goOnInOwnStorage } from './bunny-lost';
 
 export interface PlaceholderRecord {
 	id: string;
@@ -64,7 +65,11 @@ export async function checkReusable(
 	const libraries = await bunnyLibraries(env as BunnyLibrariesEnv);
 	if (pickLibrary(libraries, video as LibraryHints)?.libraryId !== libraries[0].libraryId) return { kind: 'replace', why: 'other library' };
 	const bunny = await fetchBunnyVideo(env as ProcessingEnv, bunnyId, video as LibraryHints);
-	if (!bunny) return { kind: 'replace', why: 'deleted at Bunny' };
+	if (!bunny) {
+		// What arrived is in our own storage: the upload goes on there (bunny-lost.ts)
+		const key = video.tusUpload?.sessionId;
+		return key && (await goOnInOwnStorage(env as never, videoId, key)) ? { kind: 'reuse' } : { kind: 'replace', why: 'deleted at Bunny' };
+	}
 	const phase = bunnyPhase(bunny);
 	if (phase === 'ready' || phase === 'encoding') return { kind: 'replace', why: 'finished at Bunny' };
 	if (bunny.status === 5) return { kind: 'replace', why: 'encode failed at Bunny' };

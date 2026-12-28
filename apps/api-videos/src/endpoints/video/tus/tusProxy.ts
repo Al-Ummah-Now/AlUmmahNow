@@ -25,13 +25,15 @@ import { markExpectedRetry } from '../../../middleware/logging';
 import { clearTusRetryTracker, recordTusTransientRetry, resetTusTransientRetries } from './retryTracker';
 import { getAuthContext } from '../../../middleware/auth';
 import { bunnyUploadMetadata, bunnyTusRequestHeaders, getTusSessionKey, parseTusMetadata, tusUploadIndexKey, type TusProxySession } from '../../../lib/bunny/tus';
+import { BUNNY_TUS_ENDPOINT, bunnyLostUpload, bunnyUploadLocation, fetchBunnyUpload, isGoneStatus } from '../../../lib/bunny/tus-upload';
+import { goOnInOwnStorage } from '../../../lib/uploads/bunny-lost';
 import { markUploadComplete, reopenStoppedUpload } from '../../../lib/uploads/lifecycle';
 import { UPLOAD_SESSION_TTL_SECONDS } from '../../../lib/uploads/keep';
 import { cameBack, forgetProgress, newPace, NOTE_EVERY_MS, noteProgress, noteRefused, STOP_OF, uploaderApp, type Pace } from '../../../lib/uploads/progress';
 import { BunnyOffsetUnconfirmed, BunnyPartRefused, bunnyPartStore } from '../../../lib/media/bunny-tus-store';
 import { storeArriving, type Arrival } from '../../../lib/media/store-arriving';
 import { uploadsToBunny } from '../../../lib/media/ingest';
-import { isUploadClosed } from '../../../lib/media/source-changed';
+import { isUploadClosed, waitsForBunny, type BunnyCopyWait } from '../../../lib/media/source-changed';
 import { deleteR2Upload, forgetParts, MAX_R2_PATCH_BYTES, newPartMemory, R2PartConflict, r2PartStore, r2UploadOffset, readParts, type PartMemory } from '../../../lib/media/r2-tus';
 import type { VideoMediaProviders } from '@al-ummah/shared-types';
 import R2Repository, { rethrowBusy } from '../../../lib/r2Repo';
@@ -43,30 +45,8 @@ import { apiError } from '../../../lib/api-error';
 // TUS Protocol Constants
 const TUS_VERSION = '1.0.0';
 const TUS_EXTENSIONS = ['creation', 'creation-with-upload', 'termination', 'concatenation'];
-const BUNNY_TUS_ENDPOINT = 'https://video.bunnycdn.com/tusupload';
 /** Creates tried at Bunny for one client create, when Bunny does not have the upload it just created. */
 const BUNNY_CREATE_ATTEMPTS = 3;
-/** The check after a create is a safety net: it may not hold the upload up for long. */
-const BUNNY_CREATE_CHECK_TIMEOUT_MS = 5_000;
-
-function bunnyUploadLocation(location: string | null): string | undefined {
-  if (!location) return undefined;
-  const url = URL.parse(location, BUNNY_TUS_ENDPOINT);
-  if (url?.origin === new URL(BUNNY_TUS_ENDPOINT).origin && !url.username && !url.password &&
-      url.pathname.startsWith('/tusupload/') && !url.hash) return url.href;
-  return undefined;
-}
-
-
-// The Workers runtime supports manual redirects. Reject the response before any TUS state changes.
-async function fetchBunnyUpload(url: string, init: RequestInit): Promise<Response> {
-  const response = await fetch(url, { ...init, redirect: 'manual' });
-  if (response.status >= 300 && response.status < 400) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new Error('Unexpected upload service redirect');
-  }
-  return response;
-}
 
 /**
  * How long a proxy upload session lives. It is written once (POST) and only
@@ -111,6 +91,8 @@ interface UploadRecord {
   fileSize?: number;
   processingIssue?: unknown;
   uploadRound?: number;
+  tusUpload?: VideoTusUpload;
+  bunnyCopy?: BunnyCopyWait;
 }
 
 /** Whether an upload may go on: `gone` answers like an unknown upload, `closed` is 410 (the file is sent again in a new one), `unavailable` is retried. */
@@ -248,28 +230,10 @@ export class TusProxy {
 
   /**
    * Create Bunny.net authorization headers (a fresh signature per request, so
-   * nothing signed at initiate time can expire under a long upload).
+   * nothing signed at initiate time can expire under a long upload), for the Bunny video the record names now.
    */
-  private async createBunnyHeaders(videoId: string): Promise<Record<string, string>> {
-    return bunnyTusRequestHeaders(this.env, videoId);
-  }
-
-  /**
-   * Whether Bunny says it has no upload at the URL it just gave. Only its 404/410 counts: a check that
-   * fails or times out proves nothing, and the upload goes ahead.
-   */
-  private async bunnyLostUpload(url: string, videoId: string): Promise<boolean> {
-    try {
-      const response = await fetchBunnyUpload(url, {
-        method: 'HEAD',
-        headers: { ...(await this.createBunnyHeaders(videoId)), 'Tus-Resumable': TUS_VERSION },
-        signal: AbortSignal.timeout(BUNNY_CREATE_CHECK_TIMEOUT_MS),
-      });
-      return response.status === 404 || response.status === 410;
-    } catch (error) {
-      logger.debug('[TUS Proxy] Could not check the created upload', { videoId, error: error instanceof Error ? error.message : String(error) });
-      return false;
-    }
+  private async createBunnyHeaders(videoId: string, record: UploadRecord): Promise<Record<string, string>> {
+    return bunnyTusRequestHeaders(this.env, videoId, record as never);
   }
 
   /** 503 + Retry-After: tus-js-client retries PATCH/POST on any 5xx. */
@@ -450,6 +414,21 @@ export class TusProxy {
       logger.warn('[TUS Proxy] Video or channel record unavailable', { videoId: session.videoId, error: error instanceof Error ? error.message : String(error) });
       return { kind: 'unavailable' };
     }
+  }
+
+  /** Bunny lost this upload since its session was written: it goes on in our own target (lib/uploads/bunny-lost.ts). */
+  private whereItGoes(session: TusUploadSession, uploadId: string, record: UploadRecord): TusUploadSession {
+    const upload = record.tusUpload;
+    if (session.target === 'r2' || upload?.target !== 'r2' || upload.sessionId !== parseTusUploadId(uploadId)?.sessionId) return session;
+    return this.inOwnTarget(session, uploadId);
+  }
+
+  /** What the gate remembers is of the copy we kept beside Bunny, which can have a gap: its parts are listed once from here. */
+  private inOwnTarget(session: TusUploadSession, uploadId: string): TusUploadSession {
+    forgetParts(this.parts);
+    const moved: TusUploadSession = { ...session, target: 'r2' };
+    cacheSession(parseTusUploadId(uploadId)?.sessionId ?? uploadId, moved);
+    return moved;
   }
 
   /** An admin's import: marked on the upload, or (uploads from before the mark) on the session it was created with. */
@@ -748,7 +727,7 @@ export class TusProxy {
           // Fresh Bunny signature: the one stored at initiate expires after an
           // hour, and a queued file in a bulk batch can start later than that.
           const requestHeaders: Record<string, string> = {
-            ...(await this.createBunnyHeaders(videoId)),
+            ...(await this.createBunnyHeaders(videoId, live.record)),
             'Tus-Resumable': TUS_VERSION,
             'Upload-Metadata': bunnyUploadMetadata(metadata),
           };
@@ -813,7 +792,7 @@ export class TusProxy {
             logger.error('[TUS Proxy] Invalid Location header from Bunny', { videoId });
             return this.retryLater('Upload service gave no upload URL, retry');
           }
-          if (!(await this.bunnyLostUpload(location, videoId))) {
+          if (!(await bunnyLostUpload(location, videoId, () => this.createBunnyHeaders(videoId, live.record)))) {
             bunnyUploadUrl = location;
             break;
           }
@@ -858,6 +837,9 @@ export class TusProxy {
             if (video.uploadStatus === 'ready' || video.uploadStatus === 'processing' || (video as UploadRecord).abandoned || (video as UploadRecord).isDeleted) return false;
             if (((video as UploadRecord).uploadRound ?? 0) !== (uploadRound ?? 0)) return false;
             video.tusUpload = { sessionId: uploadKey, bunnyUploadUrl, ...(toBunny ? {} : { target: 'r2' as const }), fileSize, createdAt, ...(adminImport ? { adminImport: true as const } : {}), ...(uploadRound ? { uploadRound } : {}) };
+            // Bunny gets this upload instead of the one it lost
+            const wait = waitsForBunny(video);
+            if (wait) (video as UploadRecord).bunnyCopy = { ...wait, uploadKey, fileSize };
             return true;
           }),
       ]);
@@ -907,7 +889,7 @@ export class TusProxy {
       const lookup = await this.resolveSession(uploadId);
       if (lookup.kind === 'unavailable') return this.headRetryLater();
       if (lookup.kind === 'missing') return new Response(null, { status: 404, headers: { 'Tus-Resumable': TUS_VERSION, 'Cache-Control': 'no-store' } });
-      const session = lookup.session;
+      let session = lookup.session;
 
       // Verify ownership
       if (session.userId !== this.authContext?.userId) {
@@ -917,6 +899,7 @@ export class TusProxy {
       if (live.kind === 'unavailable') return this.headRetryLater();
       if (live.kind === 'gone') return new Response(null, { status: 404, headers: { 'Tus-Resumable': TUS_VERSION, 'Cache-Control': 'no-store' } });
       if (live.kind === 'closed') return new Response(null, { status: 410, headers: { 'Tus-Resumable': TUS_VERSION, 'Cache-Control': 'no-store' } });
+      session = this.whereItGoes(session, uploadId, live.record);
       if (session.target === 'r2') return await this.headR2(session, uploadId);
       const upstream = bunnyUploadLocation(session.bunnyUploadUrl ?? null);
       if (!upstream) {
@@ -926,7 +909,7 @@ export class TusProxy {
       // Forward HEAD to Bunny.net
       let bunnyResponse: Response;
       try {
-        const bunnyHeaders = await this.createBunnyHeaders(session.videoId);
+        const bunnyHeaders = await this.createBunnyHeaders(session.videoId, live.record);
         bunnyResponse = await fetchBunnyUpload(upstream, {
           method: 'HEAD',
           headers: {
@@ -940,8 +923,9 @@ export class TusProxy {
       }
 
       if (!bunnyResponse.ok) {
-        // Only Bunny saying the upload is gone means the bytes are gone.
-        if (bunnyResponse.status === 404 || bunnyResponse.status === 410) {
+        // Only Bunny saying the upload is gone means it is; our own copy has the bytes, so it goes on there
+        if (isGoneStatus(bunnyResponse.status)) {
+          if (await goOnInOwnStorage(this.env, session.videoId, parseTusUploadId(uploadId)?.sessionId ?? uploadId)) return await this.headR2(this.inOwnTarget(session, uploadId), uploadId);
           logger.warn('[TUS Proxy] Bunny no longer has the upload', { uploadId, status: bunnyResponse.status });
           return new Response(null, { status: bunnyResponse.status, headers: { 'Tus-Resumable': TUS_VERSION, 'Cache-Control': 'no-store' } });
         }
@@ -1011,7 +995,7 @@ export class TusProxy {
         logger.warn('[TUS Proxy] PATCH found no session for the upload', { uploadId, why: lookup.why, ray: requestIdOf(c.req.raw) });
         return c.json({ error: 'Upload not found' }, 404);
       }
-      const session = lookup.session;
+      let session = lookup.session;
 
       // Verify ownership
       if (session.userId !== this.authContext?.userId) {
@@ -1025,6 +1009,7 @@ export class TusProxy {
       if (live.kind === 'gone') return c.json({ error: 'Upload not found' }, 404);
       if (live.kind === 'closed') return c.json({ error: 'Upload closed' }, 410);
 
+      session = this.whereItGoes(session, uploadId, live.record);
       if (session.target === 'r2') return await this.patchR2(c, session, uploadId, live.record, began);
 
       const upstream = bunnyUploadLocation(session.bunnyUploadUrl ?? null);
@@ -1067,7 +1052,7 @@ export class TusProxy {
             copy: { env: this.env, videoId: session.videoId, uploadKey: parseTusUploadId(uploadId)?.sessionId ?? uploadId, memory: this.parts },
             request: async (method, headers, body) => fetchBunnyUpload(upstream, {
               method,
-              headers: { ...(await this.createBunnyHeaders(session.videoId)), 'Tus-Resumable': TUS_VERSION, ...headers },
+              headers: { ...(await this.createBunnyHeaders(session.videoId, live.record)), 'Tus-Resumable': TUS_VERSION, ...headers },
               ...(body ? { body } : {}),
             }),
           }),
@@ -1098,6 +1083,11 @@ export class TusProxy {
       }
       if (arrival.end === 'store_failed') {
         const refused = arrival.error as BunnyPartRefused;
+        // Bunny lost it, our copy did not: the client asks HEAD, which answers where our copy ends
+        if (isGoneStatus(refused.status) && (await goOnInOwnStorage(this.env, session.videoId, parseTusUploadId(uploadId)?.sessionId ?? uploadId))) {
+          markExpectedRetry(c);
+          return this.retryLater('Upload interrupted, ask for the offset and go on', true);
+        }
         // 409 (offset mismatch) is retried by the client after a HEAD; 404/410
         // mean the upload is gone. Everything transient becomes a 503.
         if (refused.status === 409 || refused.status === 404 || refused.status === 410) {
@@ -1176,7 +1166,7 @@ export class TusProxy {
         return this.transientRetry(c, uploadId, 'Session store unavailable, retry', 'session_store_unavailable', { uploadId });
       }
       if (lookup.kind === 'missing') return new Response(null, { status: 404 });
-      const session = lookup.session;
+      let session = lookup.session;
 
       // Verify ownership
       if (session.userId !== this.authContext?.userId) {
@@ -1190,6 +1180,7 @@ export class TusProxy {
       if (live.kind === 'gone') return new Response(null, { status: 404 });
       if (live.kind === 'closed') return new Response(null, { status: 410 });
 
+      session = this.whereItGoes(session, uploadId, live.record);
       if (session.target === 'r2') {
         // Never the bytes of a finished upload: they are the video's only copy
         if (this.ownTargetFinished(live.record)) return c.json({ error: 'Upload already completed' }, 409);
@@ -1199,7 +1190,7 @@ export class TusProxy {
         // Forward DELETE to Bunny.net
         const upstream = bunnyUploadLocation(session.bunnyUploadUrl ?? null);
         if (!upstream) return new Response(null, { status: 404 });
-        const bunnyHeaders = await this.createBunnyHeaders(session.videoId);
+        const bunnyHeaders = await this.createBunnyHeaders(session.videoId, live.record);
         await fetchBunnyUpload(upstream, {
           method: 'DELETE',
           headers: {
