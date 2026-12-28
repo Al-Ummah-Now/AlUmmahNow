@@ -1248,6 +1248,7 @@
 
 .vjs-fanous-layer .vjs-fanous-cs-preview {
   --cs-base: 16px;
+  --cs-marks-most: 53px;
   position: relative;
   flex: none;
   height: 136px;
@@ -1273,6 +1274,11 @@
   bottom: 10px;
   font: calc(var(--cs-base) * var(--cs-size, 1)) / normal sans-serif;
   text-align: center;
+}
+
+/* Lines with vowel marks are more than twice the text's height: the largest size stops where they fit */
+.vjs-fanous-layer .vjs-fanous-cs-cue[data-marks] {
+  font-size: min(calc(var(--cs-base) * var(--cs-size, 1)), var(--cs-marks-most));
 }
 
 .vjs-fanous-layer .vjs-fanous-cs-cue > div {
@@ -1717,6 +1723,7 @@
 
   .vjs-fanous-layer .vjs-fanous-cs-preview {
     --cs-base: 14px;
+    --cs-marks-most: 48px;
     height: 124px;
   }
 }

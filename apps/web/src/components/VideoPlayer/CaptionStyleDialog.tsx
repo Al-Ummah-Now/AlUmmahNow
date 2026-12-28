@@ -172,6 +172,12 @@ export function CaptionStyleDialog({ settings, playerElement, lang, onClose }: C
                   step={1}
                   value={sizeAt}
                   onChange={(e) => set({ fontPercent: CAPTION_SIZES[Number(e.target.value)] ?? 1 })}
+                  // The arrow keys move the thumb the way they point; Safari does not turn them round in Arabic
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                    e.preventDefault();
+                    step((e.key === 'ArrowRight') === (dir === 'ltr') ? 1 : -1);
+                  }}
                   aria-labelledby={`${id}-size`}
                   aria-valuetext={sizeText}
                   data-testid="caption-size"
@@ -314,7 +320,7 @@ function Preview({ style, label, sample, lang }: { style: CaptionStyle; label: s
   return (
     <div className="vjs-fanous-cs-preview" role="group" aria-label={label} data-testid="caption-style-preview">
       <Backdrop sun />
-      <div className="vjs-fanous-cs-cue" lang={words} dir={words === 'ar' ? 'rtl' : 'ltr'} style={{ ...look.band, '--cs-size': style.fontPercent } as CSSProperties}>
+      <div className="vjs-fanous-cs-cue" data-marks={marks || undefined} lang={words} dir={words === 'ar' ? 'rtl' : 'ltr'} style={{ ...look.band, '--cs-size': style.fontPercent } as CSSProperties}>
         <div style={{ ...look.text, ...captionFace(style.fontFamily), ...(marks ? { display: 'inline-block' } : {}) }} data-testid="caption-style-sample">{sample[words]}</div>
       </div>
     </div>
