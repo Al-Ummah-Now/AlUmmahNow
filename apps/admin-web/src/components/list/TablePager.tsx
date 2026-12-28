@@ -132,7 +132,7 @@ export function PageSizeControl({ table, pageSize, onChange, testId = 'page-size
   const labelId = useId();
   const n = (value: number) => numberFormat(locale).format(value);
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex flex-wrap items-center gap-2">
       <span id={labelId} className="text-fg-muted whitespace-nowrap">
         {t('list.pager.rowsPerPage')}
       </span>

@@ -714,17 +714,13 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
 @media (min-width: 20rem) {
   .aun-more-menu,
   .aun-more-search,
-  .aun-more-mode:lang(ar) {
+  .aun-more-mode:lang(ar),
+  .aun-more-lang:lang(ar) {
     display: none !important;
   }
 }
 @media (min-width: 19rem) {
   .aun-more-mode:not(:lang(ar)) {
-    display: none !important;
-  }
-}
-@media (min-width: 18rem) {
-  .aun-more-lang:lang(ar) {
     display: none !important;
   }
 }
@@ -743,7 +739,8 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
     --aun-header-pad: var(--fanous-spacing-sm, 8px);
   }
   .aun-header-more .aun-search-open,
-  .aun-header-more .aun-mode:lang(ar) {
+  .aun-header-more .aun-mode:lang(ar),
+  .aun-header-more .aun-lang:lang(ar) {
     display: none !important;
   }
   /* the logo never gives way, and the steps below 360px that made words and buttons smaller are not used */
@@ -762,7 +759,7 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   /* Alone with the menu button and the logo, long words («تسجيل الدخول» at 320px and 200%) may still not fit:
      only they come down to the room there is: the bar less --aun-row-kept (the button and the logo, 4.5rem,
      and 62px of padding and gaps; an app without the button sets its own), over --aun-signin-ems, how many times their
-     size the words are wide. Never below 13px, their size at the normal text size */
+     size the words are wide. Never below their normal 13px on a 320px phone's glass (6.5px zoomed to 160px) */
   .aun-header-more {
     --aun-signin-ems: 3.8;
   }
@@ -771,16 +768,21 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   }
   .aun-header-more .aun-signin.aun-signin {
     padding-inline: var(--fanous-spacing-sm, 8px);
-    font-size: min(0.9375rem, max(13px, calc((100vw - var(--aun-row-kept, calc(4.5rem + 62px))) / var(--aun-signin-ems))));
+    font-size: min(0.9375rem, max(min(13px, 4.0625vw), calc((100vw - var(--aun-row-kept, calc(4.5rem + 62px))) / var(--aun-signin-ems))));
+  }
+}
+/* zoomed: padding is double on the glass */
+@media not all and (min-width: 200px) {
+  .aun-header-more {
+    --aun-header-pad: var(--fanous-spacing-xs, 4px);
+    --aun-row-kept: calc(4.5rem + 46px);
+  }
+  .aun-header-more .aun-signin.aun-signin {
+    padding-inline: var(--fanous-spacing-xs, 4px);
   }
 }
 @media not all and (min-width: 19rem) {
   .aun-header-more .aun-mode {
-    display: none !important;
-  }
-}
-@media not all and (min-width: 18rem) {
-  .aun-header-more .aun-lang:lang(ar) {
     display: none !important;
   }
 }

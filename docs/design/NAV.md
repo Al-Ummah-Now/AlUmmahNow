@@ -177,7 +177,7 @@ changes nothing at 100%. Controls leave the bar for the app's menu in this order
 |---|---|---|---|
 | Search | 20rem | 20rem | `.aun-more-search` |
 | Light/dark | 20rem | 19rem | `.aun-more-mode` |
-| Language | 18rem | 16.5rem | `.aun-more-lang` |
+| Language | 20rem | 16.5rem | `.aun-more-lang` |
 | Notifications bell | 12.5rem | 12.5rem | `.aun-more-bell` |
 
 - The menu button, the logo (never below its normal size) and the account button or Sign in always stay, at full text
@@ -193,9 +193,12 @@ changes nothing at 100%. Controls leave the bar for the app's menu in this order
 - While the bell is in the menu and something is unread, the button that opens the menu has the dot (`.aun-menu-dot`)
   and its name ends with the bell's words. On the videos site's tab-bar pages the bell always fits, and stays.
 - If the menu button, the logo and Sign in alone still do not fit («تسجيل الدخول» at 320px and 200%), Sign in's text,
-  and nothing else, comes down as far as it must, never below 13px, its size at the normal text size. `--aun-row-kept`
+  and nothing else, comes down as far as it must, never below 13px, its size at the normal text size (4.0625% of the width: a 320px phone zoomed to 200% is 160px wide,
+  where 6.5px is as large on the glass). `--aun-row-kept`
   is the room the rest of the bar takes; an app whose bar differs sets its own. `--aun-signin-ems` is how many times
   their size the words are wide, in the widest font a theme or a device gives them: 3.8 in English, 7.4 in Arabic.
+- The phone tab bar always fits, so More can be reached: below 320px (page zoom) its labels are cut, and below 240px
+  only the icons show; the labels stay for screen readers.
 - `apps/web/e2e/themes/header-text.spec.ts` measures it: 320 to 600px, 100 to 200%, both languages, signed in and
   out, Studio and the video editor, every theme.
 

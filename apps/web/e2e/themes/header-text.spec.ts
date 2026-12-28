@@ -57,6 +57,7 @@ const measure = (page: Page) => page.evaluate(async () => {
     bar, menu, width, height: h.height, mark: mark.width, dot: shown(header.querySelector('.aun-menu-dot')), menuName: header.querySelector('.aun-menu-btn')?.getAttribute('aria-label') ?? '',
     sideways: document.documentElement.scrollWidth - width, wide: wide.slice(0, 3).map((e) => `${e.tagName.toLowerCase()}.${String(e.className).slice(0, 50)}`), headerWide: wide.some((e) => header.contains(e)),
     rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    tabs: [...document.querySelectorAll('.tabbar .tb')].filter(shown).map((e) => { const r = e.getBoundingClientRect(); return { name: e.textContent, left: r.left, right: r.right }; }),
   };
 });
 
@@ -108,6 +109,7 @@ for (const text of TEXT) {
                 const places = Number(inBar.includes(name)) + Number(s.menu.includes(name));
                 if (places !== 1) say(`${name} is in ${places} places`);
               }
+              for (const tab of s.tabs) if (tab.left < -0.5 || tab.right > s.width + 0.5 || tab.right - tab.left < 24) say(`the tab "${tab.name}" is at ${tab.left.toFixed(0)} to ${tab.right.toFixed(0)}`);
               if (text === 100 && s.menu.length) say(`left the bar at the normal size: ${s.menu.join(', ')}`);
               if (inBar.includes('menu') !== (at.name === 'editor' && s.menu.length > 0)) say(`menu button in the bar: ${inBar.includes('menu')}`);
               // What the bell says while it is in the menu, on the button that opens it
@@ -123,7 +125,7 @@ for (const text of TEXT) {
                   // fit: up to 7.4 times their size wide, by the theme's and the device's font (aun-nav.css)
                   const beside = s.bar.find((other) => other.name === 'logo')!;
                   const room = (lang === 'ar' ? beside.left : s.width - beside.right) - 34;
-                  if (b.name !== 'signIn' || lang !== 'ar' || s.bar.length > 3 || b.font < 13 || 7.4 * full < room) say(`${b.name} text is ${b.font}px, ${room.toFixed(0)}px of room`);
+                  if (b.name !== 'signIn' || lang !== 'ar' || s.bar.length > 3 || b.font < Math.min(13, 0.040625 * s.width) - 0.1 || 7.4 * full < room) say(`${b.name} text is ${b.font}px, ${room.toFixed(0)}px of room`);
                 }
                 const next = s.bar[i + 1];
                 if (next && next.left - b.right < 3) say(`${b.name} and ${next.name} are ${(next.left - b.right).toFixed(1)}px apart`);
