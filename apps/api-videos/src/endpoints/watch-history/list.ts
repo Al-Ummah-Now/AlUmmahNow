@@ -14,6 +14,7 @@ import type {
   WatchHistoryListRequest
 } from "@al-ummah/shared-types";
 import { logger } from '../../lib/logger';
+import { creditOnly } from "../../lib/credits";
 import { withChannelNames, withLiveVideoFields } from "../../lib/watch-history";
 import { matchesSearch, searchWords, SEARCH_WINDOW } from "../../lib/watch-history-search";
 
@@ -56,6 +57,7 @@ const WatchHistoryEntrySchema = z.object({
   videoTitle: z.string(),
   videoTitleLocalized: z.record(z.string(), z.string()).optional().describe("The video's current title per language (e.g. { en, ar }); show the page language's, else videoTitle"),
   videoThumbnail: z.string().optional(),
+  madeForKids: z.boolean().optional(),
   videoDuration: z.number(),
   channelId: z.string(),
   channelName: z.string(),
@@ -155,7 +157,8 @@ export class ListWatchHistory extends AuthenticatedRoute {
       if (words.length > 0) {
         // Search: the newest entries with their live titles and channel names, filtered, then paged
         const window = await readWatchHistoryEntries(c.env.watch_history, rows.slice(0, SEARCH_WINDOW));
-        const live = await withLiveVideoFields(c.env, userId, await withChannelNames(c.env.channels, window));
+        const { entries: live, opens } = await withLiveVideoFields(c.env, userId, await withChannelNames(c.env.channels, window));
+        creditOnly(c, opens);
         const found = live.filter((entry) => matchesSearch(entry, words));
         const hasMore = endIndex < found.length;
         const response: WatchHistoryResponse & { searched: number } = {
@@ -169,11 +172,12 @@ export class ListWatchHistory extends AuthenticatedRoute {
       }
 
       // Apply pagination
-      const paginatedEntries = await withLiveVideoFields(
+      const { entries: paginatedEntries, opens } = await withLiveVideoFields(
         c.env,
         userId,
         await withChannelNames(c.env.channels, await readWatchHistoryEntries(c.env.watch_history, rows.slice(startIndex, endIndex))),
       );
+      creditOnly(c, opens);
       const hasMore = endIndex < rows.length;
       const nextCursor = hasMore ? String(endIndex) : undefined;
 

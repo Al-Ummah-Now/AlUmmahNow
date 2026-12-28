@@ -15,7 +15,7 @@ import {
 	paginateReplies,
 	StoredComment,
 } from "../../lib/comments";
-import { toCommentListItems } from "../../lib/commentAuthors";
+import { toCommentListItems, withAuthorRoles } from "../../lib/commentAuthors";
 import { reactorId } from "../../lib/reactions";
 import { CommentListItemSchema } from "./commentList";
 import { isClosedTo } from '../../lib/videoReadAccess';
@@ -85,7 +85,7 @@ export class CommentRepliesList extends OptionalAuthRoute {
 		}
 
 		const page = paginateReplies<StoredComment>(parent, limit, cursor, viewer);
-		const replies = await toCommentListItems(c.env, page.items, viewerChannelId, viewer, { videoId: id, commentId: cid });
+		const replies = await withAuthorRoles(c.env, { id, channelId: video.channelId }, await toCommentListItems(c.env, page.items, viewerChannelId, viewer, { videoId: id, commentId: cid }));
 
 		logger.debug('[CommentRepliesList] Listed replies', { videoId: id, commentId: cid, count: replies.length, total: page.total });
 

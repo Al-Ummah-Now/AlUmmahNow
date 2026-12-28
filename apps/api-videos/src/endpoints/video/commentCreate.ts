@@ -18,7 +18,7 @@ import {
 	isCommentVisible,
 	normalizeCommentText,
 } from "../../lib/comments";
-import { toCommentListItems } from "../../lib/commentAuthors";
+import { toCommentListItems, withAuthorRoles } from "../../lib/commentAuthors";
 import { CommentListItemSchema } from "./commentList";
 import { scanInBackground } from '../../lib/moderation-scan';
 import { reactorId } from "../../lib/reactions";
@@ -226,7 +226,7 @@ export class CommentCreate extends AuthenticatedRoute {
 
 		scanInBackground(c, { surface: 'video_comment', event: 'create', subjectId: comment.id, parentId: id, authorId: userId, channelId: channelId ?? undefined, text });
 
-		const [item] = await toCommentListItems(c.env, [comment], reactorId(channelId, userId), { userId, isVideoOwner }, { videoId: id });
+		const [item] = await withAuthorRoles(c.env, { id, channelId: video.channelId }, await toCommentListItems(c.env, [comment], reactorId(channelId, userId), { userId, isVideoOwner }, { videoId: id }));
 
 		logger.debug('[CommentCreate] Comment created', { videoId: id, commentId: comment.id, channelId, parentCommentId: parent?.id, held });
 

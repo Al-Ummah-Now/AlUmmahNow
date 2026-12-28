@@ -9,7 +9,7 @@
  *   { type: "WatchHistory", data }, which the processor rejects as an invalid
  *   message structure.
  */
-import type { WatchHistoryEvent } from '@al-ummah/shared-types';
+import { hasKidsProtections, type WatchHistoryEvent } from '@al-ummah/shared-types';
 import { accountEmailField } from './account-email';
 import R2Repository from './r2Repo';
 import Queue, { MessageType } from './queue';
@@ -127,20 +127,23 @@ export async function withChannelNames<T extends { channelId?: string; channelNa
  * (the home page's Continue watching showed English titles on /ar). The snapshots stay as the
  * fallback for a video that is gone or no longer viewable. Entries are not rewritten, and signing
  * stays in the response middleware, so a URL is signed once. The page reads each video once
- * (as it did for the thumbnail): no extra reads.
+ * (as it did for the thumbnail): no extra reads. `opens` holds the videos this viewer may still open:
+ * what is not on the entry itself (who is credited now, lib/credits.ts) is shown for those only.
  */
 export async function withLiveVideoFields<T extends { videoId: string; videoThumbnail?: string; videoTitle?: string }>(
   env: { videos?: R2Bucket; channels?: R2Bucket },
   userId: string,
   entries: T[],
-): Promise<Array<T & { videoTitleLocalized?: Record<string, string> }>> {
-  if (!env.videos) return entries;
+): Promise<{ entries: Array<T & { videoTitleLocalized?: Record<string, string>; madeForKids?: true }>; opens: ReadonlySet<string> }> {
+  const opens = new Set<string>();
+  if (!env.videos) return { entries, opens };
   const repo = new R2Repository<VideoType>(env.videos);
   const sees = videoViewer({ channels: env.channels }, userId);
-  return Promise.all(
+  const live = await Promise.all(
     entries.map(async (entry) => {
       const video = (await repo.getObject(entry.videoId).catch(() => null)) as (VideoType & { thumbnail?: string; titleLocalized?: Record<string, string> }) | null;
       if (!video || !(await sees(video as never))) return entry;
+      opens.add(entry.videoId);
       const live = video.thumbnailUrl || video.thumbnail;
       const localized = video.titleLocalized && Object.values(video.titleLocalized).some(Boolean) ? video.titleLocalized : undefined;
       return {
@@ -148,7 +151,9 @@ export async function withLiveVideoFields<T extends { videoId: string; videoThum
         ...(live ? { videoThumbnail: live } : {}),
         ...(video.title ? { videoTitle: video.title } : {}),
         ...(localized ? { videoTitleLocalized: localized } : {}),
+        ...(hasKidsProtections(video as never) ? { madeForKids: true as const } : {}),
       };
     }),
   );
+  return { entries: live, opens };
 }
