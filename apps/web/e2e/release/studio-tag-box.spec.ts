@@ -42,7 +42,7 @@ test.describe('Release: tag field', () => {
       const creator = await ownData.createCreator(browser, `studio-tag-box-${locale}`);
       const channelId = creator.channelIds[0]!;
       const [video, other] = await Promise.all([
-        ownData.createVideo(creator.user, channelId, { title: 'Zakat of trade goods [e2e-tags:Trade goods|﴿ٱللَّهُ ٱلصَّمَدُ﴾]' }),
+        ownData.createVideo(creator.user, channelId, { title: 'Zakat of trade goods [e2e-tags:Nisab of gold|﴿ٱللَّهُ ٱلصَّمَدُ﴾]' }),
         ownData.createVideo(creator.user, channelId, { title: 'Another talk' }),
       ]);
       await setTags(creator.user, channelId, other.id, ['Kitab circle', LONGEST]);
@@ -111,11 +111,11 @@ test.describe('Release: tag field', () => {
         // From this video: matched in the title, then what the queued step adds; one tap adds
         const fromVideo = page.getByTestId('video-edit-tags-from-video-item');
         await expect(fromVideo.filter({ hasText: 'Zakat' })).toBeVisible({ timeout: 20_000 });
-        await expect(fromVideo.filter({ hasText: 'Trade goods' })).toBeVisible({ timeout: 60_000 });
+        await expect(fromVideo.filter({ hasText: 'Nisab of gold' })).toBeVisible({ timeout: 60_000 });
         await expect(fromVideo.filter({ hasText: /[ٱأإا]لصمد/ })).toHaveCount(0);
-        await fromVideo.filter({ hasText: 'Trade goods' }).getByRole('button', { name: ar ? 'إضافة الوسم Trade goods, من العنوان' : 'Add tag Trade goods, From the title' }).click();
-        await expect(chips.filter({ hasText: 'Trade goods' })).toBeVisible();
-        await expect(fromVideo.filter({ hasText: 'Trade goods' })).toHaveCount(0);
+        await fromVideo.filter({ hasText: 'Nisab of gold' }).getByRole('button', { name: ar ? 'إضافة الوسم Nisab of gold, من العنوان' : 'Add tag Nisab of gold, From the title' }).click();
+        await expect(chips.filter({ hasText: 'Nisab of gold' })).toBeVisible();
+        await expect(fromVideo.filter({ hasText: 'Nisab of gold' })).toHaveCount(0);
 
         // The other language: offered, and added by a tap only
         const offer = page.getByTestId('video-edit-tags-other-language-item').filter({ hasText: 'صيام' });
@@ -140,7 +140,7 @@ test.describe('Release: tag field', () => {
         await expect.poll(async () => {
           const res = await apiFetch(creator.user, `/api/videos/${video.id}`, { headers: { channelId } });
           return ((await res.json()) as { tags?: string[] }).tags;
-        }, { timeout: 30_000 }).toEqual(['fiqh basics', 'Seerah', 'Friday talk', 'درس الفجر', 'Kitab circle', 'Fasting', 'Trade goods', 'صيام', 'left in the box']);
+        }, { timeout: 30_000 }).toEqual(['fiqh basics', 'Seerah', 'Friday talk', 'درس الفجر', 'Kitab circle', 'Fasting', 'Nisab of gold', 'صيام', 'left in the box']);
 
         // The new stream's form is a grid: the channel's longest tag is cut to fit, the form keeps its width
         await page.goto(`${target().web}/${locale}/studio/${channelId}/content/live`);
