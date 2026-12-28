@@ -246,6 +246,7 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
 .aun-header-panel a,
 .aun-header-panel button.aun-more {
   display: flex;
+  flex: none;
   align-items: center;
   min-height: 2.75rem;
   padding-inline: var(--fanous-spacing-md, 12px);
