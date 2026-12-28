@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Int } from "../../lib/chanfana-params";
 import { apiError } from "../../lib/api-error";
 import { ResponseError } from "../../lib/types";
 import { subscribedChannelIds } from "../../lib/subscription-store";
@@ -7,15 +8,24 @@ import { AuthenticatedRoute, AppContext } from "../../base";
 
 /** Channels listed in the side menu; the rest are on the manage page. */
 const MENU_CHANNELS = 8;
+/** The row on the Subscriptions page asks for pages of the same list. */
+const PAGE_SIZE = 30;
+const MAX_PAGE_SIZE = 100;
 
 const unavailable = { description: "Not available right now", content: { "application/json": { schema: ResponseError } } };
 
-/** The side menu's channels: read from D1 only (no stored channel or profile is loaded). */
+/** The side menu's channels, and the Subscriptions page's row of them: read from D1 only (no stored channel or profile is loaded). */
 export class SubscriptionMenu extends AuthenticatedRoute {
 	schema = {
 		tags: ["Subscriptions"],
-		summary: "The subscribed channels for the side menu",
-		description: `Up to ${MENU_CHANNELS} channels: live first, then those with videos newer than the member's last visit, then by their newest video.`,
+		summary: "The subscribed channels for the side menu and the Subscriptions page",
+		description: `Live first, then those with videos newer than the member's last visit, then by their newest video. Up to ${MENU_CHANNELS} channels; with \`page\` or \`pageSize\`, all of them page by page. Channels that are not public, and those the member blocked, are left out but counted in \`total\`: read on while \`hasMore\` is true.`,
+		request: {
+			query: z.object({
+				page: Int({ description: "Page number (1-indexed)", required: false }),
+				pageSize: Int({ description: `Channels per page (max ${MAX_PAGE_SIZE}; ${PAGE_SIZE} when only \`page\` is sent)`, required: false }),
+			}),
+		},
 		responses: {
 			"200": {
 				description: "Channels and how many the member is subscribed to",
@@ -32,7 +42,10 @@ export class SubscriptionMenu extends AuthenticatedRoute {
 								isLive: z.boolean(),
 								hasNew: z.boolean(),
 							})),
-							total: z.number(),
+							total: z.number().describe("Every channel the member is subscribed to"),
+							page: z.number().optional().describe("With `page` or `pageSize`"),
+							pageSize: z.number().optional().describe("With `page` or `pageSize`"),
+							hasMore: z.boolean().optional().describe("Another page follows (with `page` or `pageSize`)"),
 						}),
 					},
 				},
@@ -42,12 +55,19 @@ export class SubscriptionMenu extends AuthenticatedRoute {
 	};
 
 	async handle(c: AppContext) {
+		const { query } = await this.getValidatedData<typeof this.schema>();
 		const userId = this.getUserId(c);
 		const ids = await subscribedChannelIds(c.env.NOTIFICATIONS_DB, userId, null);
 		const activity = await subscriptionActivity(c.env, userId, ids);
 		if (!activity) return apiError(c, 503, "index_unavailable");
-		const listed = menuOrder(activity).flatMap(({ id, channel, isLive, hasNew }) => (channel ? [{ id, ...channel, isLive, hasNew }] : []));
-		return c.json({ success: true, data: listed.slice(0, MENU_CHANNELS), total: ids.length }, 200);
+		const listed = menuOrder(activity).flatMap(({ id, channel, isLive, hasNew, blocked }) => (channel && !blocked ? [{ id, ...channel, isLive, hasNew }] : []));
+		if (query.page === undefined && query.pageSize === undefined) {
+			return c.json({ success: true, data: listed.slice(0, MENU_CHANNELS), total: ids.length }, 200);
+		}
+		const page = Math.max(1, query.page ?? 1);
+		const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, query.pageSize ?? PAGE_SIZE));
+		const end = page * pageSize;
+		return c.json({ success: true, data: listed.slice(end - pageSize, end), total: ids.length, page, pageSize, hasMore: end < listed.length }, 200);
 	}
 }
 

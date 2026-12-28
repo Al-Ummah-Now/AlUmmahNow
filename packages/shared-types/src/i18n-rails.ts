@@ -36,6 +36,9 @@ export interface RailTranslations {
   /** The same buttons on a row of live streams */
   previousLive: string;
   nextLive: string;
+  /** And on the row of subscribed channels */
+  previousChannels: string;
+  nextChannels: string;
 }
 
 export const RAILS_EN: RailTranslations = {
@@ -57,6 +60,8 @@ export const RAILS_EN: RailTranslations = {
   next: 'More videos',
   previousLive: 'Previous live streams',
   nextLive: 'More live streams',
+  previousChannels: 'Previous channels',
+  nextChannels: 'More channels',
 };
 
 export const RAILS_AR: RailTranslations = {
@@ -78,6 +83,8 @@ export const RAILS_AR: RailTranslations = {
   next: 'مرئيات أخرى',
   previousLive: 'البثوث المباشرة السابقة',
   nextLive: 'بثوث مباشرة أخرى',
+  previousChannels: 'القنوات السابقة',
+  nextChannels: 'قنوات أخرى',
 };
 
 /** The heading for a rail label, or null for a label this build does not know (show a default). */

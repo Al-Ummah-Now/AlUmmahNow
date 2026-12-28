@@ -28,6 +28,8 @@ export function scrollEdges(scrollLeft: number, clientWidth: number, scrollWidth
 interface RailFrameProps {
   icon: LucideIcon;
   heading: string;
+  /** The heading is a link to the full list */
+  headingHref?: string;
   headingId: string;
   testId: string;
   className?: string;
@@ -40,13 +42,15 @@ interface RailFrameProps {
   data?: Record<`data-${string}`, string | undefined>;
   /** One <li> per card; none draws the heading only */
   children: React.ReactNode;
+  /** Under the row, in the same section: what to say when there is none */
+  below?: React.ReactNode;
 }
 
-export function RailFrame({ icon: Icon, heading, headingId, testId, className, subtitle, all, previousLabel, nextLabel, data, children }: RailFrameProps) {
+export function RailFrame({ icon: Icon, heading, headingHref, headingId, testId, className, subtitle, all, previousLabel, nextLabel, data, children, below }: RailFrameProps) {
   const { isRTL } = useLanguage();
   const listRef = useRef<HTMLUListElement>(null);
   const [edges, setEdges] = useState<Edges>({ start: true, end: false });
-  const count = React.Children.count(children);
+  const count = React.Children.toArray(children).length;
 
   const measure = useCallback(() => {
     const list = listRef.current;
@@ -82,7 +86,9 @@ export function RailFrame({ icon: Icon, heading, headingId, testId, className, s
         </span>
         <div className="hr-heading">
           <h2 id={headingId} className="hr-title street-plate">
-            <span className="hr-title-text">{heading}</span>
+            {headingHref
+              ? <Link href={headingHref} className="hr-title-link"><span className="hr-title-text">{heading}</span><ChevronRight aria-hidden="true" /></Link>
+              : <span className="hr-title-text">{heading}</span>}
           </h2>
           {subtitle && <p className="hr-sub street-plate">{subtitle}</p>}
         </div>
@@ -105,6 +111,7 @@ export function RailFrame({ icon: Icon, heading, headingId, testId, className, s
           <ChevronRight aria-hidden="true" />
         </button>
       </div>}
+      {below}
     </section>
   );
 }

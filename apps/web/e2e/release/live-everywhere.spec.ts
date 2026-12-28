@@ -91,6 +91,8 @@ test.describe('Release: a live stream is listed everywhere', () => {
         took('watch page', expect(watch.getByTestId('live-watch')).toHaveAttribute('data-mode', 'live', { timeout: SHOWN_WITHIN })),
       ]);
       await expect(search.getByTestId('search-empty')).toHaveCount(0);
+      // The channel's own mark in the row of subscribed channels follows
+      await expect(follower.getByTestId('subscription-channel').locator('.sub-live')).toBeVisible({ timeout: SHOWN_WITHIN });
       for (const [name, place] of places) {
         await expect(place, name).not.toContainText(secret);
         // Nobody watches yet: no "0" after the badge

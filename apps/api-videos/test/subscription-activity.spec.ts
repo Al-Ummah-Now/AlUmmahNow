@@ -9,6 +9,7 @@ import { SubscriptionFeed } from '../src/endpoints/channel/SubscriptionFeed';
 import { SubscriptionMenu, SubscriptionVisit } from '../src/endpoints/channel/SubscriptionMenu';
 import { eraseUserSubscriptions, exportUserSubscriptions, subscribe } from '../src/lib/subscription-store';
 import { isNewSince, NEW_VIDEO_WINDOW_MS } from '../src/lib/subscription-activity';
+import { addViewerBlock } from '../src/lib/viewerBlocks';
 import { MemoryBucket, buildApp } from './helpers';
 import { createSqliteD1 } from './sqlite-d1';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -198,5 +199,50 @@ describe('GET /api/profile/subscriptions/menu', () => {
 
 	it('nothing subscribed: an empty list', async () => {
 		assert.deepEqual((await get(await world([]), '/menu')).body, { success: true, data: [], total: 0 });
+	});
+
+	it('page by page: every channel once, in one order (the Subscriptions page row)', async () => {
+		const many = Array.from({ length: 65 }, (_, i) => ({ id: `n${String(i).padStart(2, '0')}`, name: `N${i}`, latest: now - (20 + i) * DAY }));
+		const e = await world([...FOUR, ...many]);
+		const pages = [];
+		for (let page = 1; page <= 3; page++) pages.push(await get(e, `/menu?page=${page}&pageSize=30`));
+		assert.deepEqual(pages.map((p) => [p.body.data.length, p.body.hasMore, p.body.total, p.body.page, p.body.pageSize]), [[30, true, 69, 1, 30], [30, true, 69, 2, 30], [9, false, 69, 3, 30]]);
+		const all = pages.flatMap(ids);
+		assert.equal(new Set(all).size, 69);
+		// Live, new, then the newest video; without a video last
+		assert.deepEqual(all.slice(0, 2), ['live', 'fresh']);
+		assert.equal(all.at(-1), 'quiet');
+		assert.deepEqual(ids(await get(e, '/menu')), all.slice(0, 8), 'the side menu has the same order');
+	});
+
+	it('asked for with either parameter, within bounds', async () => {
+		const e = await world(FOUR);
+		assert.deepEqual([(await get(e, '/menu?page=1')).body.pageSize, (await get(e, '/menu?pageSize=2')).body.page], [30, 1]);
+		assert.deepEqual((await get(e, '/menu?page=9')).body.data, []);
+		assert.equal((await get(e, '/menu?page=9')).body.hasMore, false);
+		assert.equal((await get(e, '/menu?pageSize=5000')).body.pageSize, 100);
+		assert.equal((await get(e, '/menu?page=0&pageSize=0')).body.pageSize, 1);
+	});
+
+	it('a page is full although channels that are not public are left out; they stay in the count', async () => {
+		const e = await world([{ id: 'gone', name: 'Gone', hidden: true, latest: now }, ...FOUR]);
+		const r = await get(e, '/menu?page=1&pageSize=4');
+		assert.deepEqual(ids(r), ['live', 'fresh', 'old', 'quiet']);
+		assert.equal(r.body.hasMore, false);
+		assert.equal(r.body.total, 5);
+	});
+
+	it('never a channel the member blocked, in the menu or the row; others still see it', async () => {
+		const e = await world(FOUR);
+		await subscribe(e.NOTIFICATIONS_DB, { id: 'live', subscriptions: [] }, { userId: 'other' }, now - 30 * DAY);
+		await addViewerBlock(e.SEARCH_DB, 'me', 'channel', 'live');
+		// A person with the same id as a channel is another kind of block
+		await addViewerBlock(e.SEARCH_DB, 'me', 'user', 'fresh');
+		assert.deepEqual(ids(await get(e, '/menu')), ['fresh', 'old', 'quiet']);
+		const row = await get(e, '/menu?pageSize=2');
+		assert.deepEqual([ids(row), row.body.total, row.body.hasMore], [['fresh', 'old'], 4, true]);
+		assert.deepEqual(ids(await get(e, '/menu', 'other')), ['live']);
+		// All subscriptions keeps it, to unsubscribe from
+		assert.equal((await get(e, '?sort=activity')).body.total, 4);
 	});
 });

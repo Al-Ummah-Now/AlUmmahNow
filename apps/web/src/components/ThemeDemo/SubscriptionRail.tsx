@@ -5,7 +5,7 @@ import { SubscribedAvatar } from '@/components/subscription/SubscribedChannelRow
 import { useLanguage } from '@/hooks/useLanguage';
 import { channelOwnName } from '@/lib/channel-name';
 import { channelPath, formatHandle } from '@/lib/channel-url';
-import { useSubscriptionMenu } from '@/lib/subscriptions/menu-store';
+import { MENU_CHANNELS, useSubscriptionMenu } from '@/lib/subscriptions/menu-store';
 
 /**
  * The open menu's subscribed channels: those live or with new videos first. In the collapsed rail there is
@@ -26,7 +26,7 @@ export function SubscriptionRail({ userId, open, pathname }: { userId: string | 
           <i className="sk h-6 w-6 shrink-0 !rounded-full" /><i className="sk h-3.5 w-3/5" />
         </div>
       ))}
-      {menu?.data.map((channel) => {
+      {menu?.data.slice(0, MENU_CHANNELS).map((channel) => {
         const name = channelOwnName(channel, lang) || formatHandle(channel.handle) || t.channel.unnamed;
         const href = channelPath(lang, channel);
         return (

@@ -82,7 +82,8 @@ test.describe('Feed and subscriptions - no subscriptions', () => {
     await page.goto('/en/subscriptions');
     await expect(page.getByRole('heading', { level: 1, name: 'Subscriptions' })).toBeVisible();
     const empty = page.getByTestId('feed-empty');
-    await expect(empty.getByRole('heading', { name: /^No videos in (your )?feed$/ })).toBeVisible();
+    await expect(empty.getByRole('heading', { name: 'You are not subscribed to any channel yet' })).toBeVisible();
+    await expect(page.getByTestId('subscription-channels')).toHaveCount(0);
     await expect(page.getByTestId('feed-last-updated')).toBeVisible();
     // Server/client time mismatch used to throw a hydration error (#418)
     expect(errors.filter((e) => /418|hydrat/i.test(e))).toEqual([]);
@@ -93,7 +94,7 @@ test.describe('Feed and subscriptions - no subscriptions', () => {
   test('FEED-003 Arabic empty feed is RTL', async ({ page }) => {
     await page.goto('/ar/subscriptions');
     await expect(page.getByRole('heading', { level: 1, name: /^((تغذية|خلاصة) )?الاشتراكات$/ })).toBeVisible();
-    await expect(page.getByTestId('feed-empty').getByRole('heading', { name: /^لا توجد مرئيات في (التغذية|الخلاصة)$/ })).toBeVisible();
+    await expect(page.getByTestId('feed-empty').getByRole('heading', { name: 'لم تشترك في أي قناة بعد' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'تحديث' })).toBeVisible();
   });
 
@@ -137,6 +138,37 @@ test.describe('Feed and subscriptions - with a subscription', () => {
     await expect(card.first()).toBeVisible({ timeout: 60000 });
     await expect(card.first()).toHaveAttribute('href', /^\/en\/video\/[\w-]+$/);
     await expect(page.getByText(/^Showing \d+ videos/)).toBeVisible();
+  });
+
+  test('FEED-013 the subscribed channels are a row above the videos, and lead to all of them', async ({ page }) => {
+    await page.goto('/en/subscriptions');
+    const row = page.getByTestId('subscription-channels');
+    const tile = row.locator(`[data-testid="subscription-channel"][data-channel-id="${channel.id}"]`);
+    await expect(tile).toBeVisible({ timeout: 30000 });
+    await expect(row.getByTestId('subscription-channels-count')).toHaveText(/^\d+ channels?$/);
+    // By keyboard to the last item, which scrolls into view and opens the page with all of them
+    const all = row.getByTestId('subscription-channels-all');
+    await all.focus();
+    await expect(all).toBeInViewport({ ratio: 1 });
+    await all.press('Enter');
+    await expect(page).toHaveURL(/\/en\/subscriptions\/manage$/);
+
+    await page.goto('/ar/subscriptions');
+    await expect(row.getByRole('heading', { level: 2 })).toHaveText('قنواتك');
+    await tile.click();
+    await expect(page.getByTestId('channel-header')).toBeVisible({ timeout: 30000 });
+  });
+
+  test('FEED-014 a failed list of channels is tried again, with the videos there', async ({ page }) => {
+    const menu = /\/api\/profile\/subscriptions\/menu\?/;
+    await page.route(menu, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 503, json: { success: false, error: 'index_unavailable' } }) : route.continue()));
+    await page.goto('/en/subscriptions');
+    const row = page.getByTestId('subscription-channels');
+    await expect(row.getByRole('alert')).toContainText('Your channels could not be loaded.');
+    await expect(page.getByTestId('video-card').first()).toBeVisible({ timeout: 60000 });
+    await page.unroute(menu);
+    await row.getByRole('button', { name: 'Try again' }).click();
+    await expect(row.getByTestId('subscription-channel').first()).toBeVisible();
   });
 
   test('FEED-011 refresh reloads the feed', async ({ page }) => {

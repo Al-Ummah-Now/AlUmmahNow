@@ -3,8 +3,8 @@
  *
  * For each language a new viewer subscribes to this spec's own channel; its creator then publishes a video.
  * The side menu marks the channel, My Subscriptions finds it with the "New videos" filter and by its name,
- * and the Subscriptions page has the video. Opening the channel clears the mark, in the menu and on the
- * page. The users, channel and videos are this spec's own, removed by the data scope afterwards.
+ * and the Subscriptions page has the video and the marked channel in its row. Opening the channel clears the
+ * mark, in the menu, in the row and on the page. The users, channel and videos are this spec's own, removed by the data scope afterwards.
  */
 import { expect, type Page } from '@playwright/test';
 import { test } from './builders';
@@ -56,6 +56,8 @@ for (const locale of ['en', 'ar'] as Locale[]) {
 
     await gotoSettled(page, `${target().web}/${locale}/subscriptions`);
     await expect(page.getByTestId('video-card').filter({ hasText: video.title }).first()).toBeVisible({ timeout: 60000 });
+    const tile = page.locator(`[data-testid="subscription-channel"][data-channel-id="${channelId}"]`);
+    await expect(tile.locator('.sub-dot')).toBeVisible({ timeout: 30000 });
     const marked = await menuChannel(page, channelId);
     await expect(marked.locator('.sub-dot')).toBeVisible();
 
@@ -64,5 +66,8 @@ for (const locale of ['en', 'ar'] as Locale[]) {
     await expect(page.getByTestId('channel-header')).toBeVisible({ timeout: 30000 });
     await expect.poll(async () => (await listed(viewer, channelId))?.hasNew, { timeout: 30000 }).toBe(false);
     await expect((await menuChannel(page, channelId)).locator('.sub-dot')).toHaveCount(0);
+    await gotoSettled(page, `${target().web}/${locale}/subscriptions`);
+    await expect(tile).toBeVisible({ timeout: 30000 });
+    await expect(tile.locator('.sub-dot')).toHaveCount(0);
   });
 }

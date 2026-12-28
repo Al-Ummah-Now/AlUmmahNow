@@ -138,7 +138,7 @@
   "apps/web/src/components/search/TrendingContent/rtl/index.tsx": 24,
   "apps/web/src/components/settings/TemplateEditorModal.tsx": 120,
   "apps/web/src/components/settings/VariableGuide.tsx": 38,
-  "apps/web/src/components/subscription/SubscriptionFeed.tsx": 15,
+  "apps/web/src/components/subscription/SubscriptionFeed.tsx": 13,
   "apps/web/src/components/subscription/SubscriptionManagement.tsx": 4,
   "apps/web/src/components/ui/button.tsx": 1,
   "apps/web/src/components/ui/input.tsx": 5,

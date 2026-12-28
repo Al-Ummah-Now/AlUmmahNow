@@ -6,7 +6,7 @@
  *
  * Endpoints (api-videos, all authenticated; every one is the member's, whichever channel is active):
  * - GET  /api/profile/subscriptions          ?page&pageSize&sort&filter&q&lang
- * - GET  /api/profile/subscriptions/menu     the side menu's channels
+ * - GET  /api/profile/subscriptions/menu     ?page&pageSize: the channels of the side menu and the Subscriptions page's row
  * - POST /api/profile/subscriptions/visits   { target: 'channel', channelId } | { target: 'all' } | { target: 'feed' }
  */
 import type { Channel } from '@al-ummah/shared-types';
@@ -42,7 +42,9 @@ export interface MenuChannel {
 
 export interface SubscriptionMenu {
   data: MenuChannel[];
+  /** Every subscription, also those not in `data` because they can't be shown */
   total: number;
+  hasMore?: boolean;
 }
 
 export type SubscriptionVisit = { target: 'channel'; channelId: string } | { target: 'all' } | { target: 'feed' };
@@ -82,6 +84,6 @@ export const SubscriptionsService = {
     if (q) params.set('q', q);
     return request<SubscriptionPage>(`?${params}`, { signal });
   },
-  menu: () => request<SubscriptionMenu>('/menu'),
+  menu: (page: number, pageSize: number) => request<SubscriptionMenu>(`/menu?page=${page}&pageSize=${pageSize}`),
   visit: (visit: SubscriptionVisit) => request<{ success: boolean }>('/visits', { method: 'POST', body: JSON.stringify(visit) }),
 };
