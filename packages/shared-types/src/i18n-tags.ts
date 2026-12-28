@@ -31,6 +31,10 @@ export interface TagFieldTranslations {
   fromStream: string;
   /** Quietly, while more is being looked for */
   looking: string;
+  /** Opens the other groups and lines of suggestions */
+  showMore: string;
+  /** In the suggestions' place while there are none */
+  later: string;
   /** Where in the video a tag was found */
   sources: Record<VideoTagSource, string>;
 }
@@ -55,6 +59,8 @@ const en: TagFieldTranslations = {
   fromVideo: 'From this video',
   fromStream: 'From the title and description',
   looking: 'Looking for more…',
+  showMore: 'Show more',
+  later: 'Suggestions appear here as you type.',
   sources: { title: 'From the title', description: 'From the description', transcript: 'From the transcript', translation: 'From the translation' },
 };
 
@@ -78,6 +84,8 @@ const ar: TagFieldTranslations = {
   fromVideo: 'من هذا المرئي',
   fromStream: 'من العنوان والوصف',
   looking: 'جارٍ البحث عن المزيد…',
+  showMore: 'عرض المزيد',
+  later: 'تظهر الاقتراحات هنا أثناء الكتابة.',
   sources: { title: 'من العنوان', description: 'من الوصف', transcript: 'من النص المفرّغ', translation: 'من الترجمة' },
 };
 

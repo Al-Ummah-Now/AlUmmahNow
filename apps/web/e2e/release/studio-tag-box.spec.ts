@@ -147,6 +147,8 @@ test.describe('Release: tag field', () => {
 
         // The new stream's form is a grid: the channel's longest tag is cut to fit, the form keeps its width
         await page.goto(`${target().web}/${locale}/studio/${channelId}/content/live`);
+        // In use, the field shows every suggestion, not one line of them
+        await page.getByTestId('studio-live-tags').focus();
         const longest = page.getByTestId('studio-live-tags-channel-tags-item').filter({ hasText: LONGEST });
         await expect(longest).toBeVisible({ timeout: 20_000 });
         const [form, chip] = await Promise.all([page.getByTestId('studio-live-form').boundingBox(), longest.boundingBox()]);

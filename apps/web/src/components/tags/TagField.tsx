@@ -24,6 +24,7 @@ import { useTagsFromVideo, type TagSourceVideo } from '@/hooks/useTagsFromVideo'
 import { getTagCounterparts, getTagSuggestions } from '@/lib/api/tag-client';
 import { logger } from '@/lib/logger-client';
 import { addTags, commitTags, tagProblem, typeTags, type TagFieldValue } from '@/lib/tags/field';
+import { TagSuggestions, type SuggestionGroup } from './TagSuggestions';
 import { TagOffers, type TagOffer } from './TagOffers';
 
 interface TagFieldProps {
@@ -90,10 +91,14 @@ export function TagField({ value, onChange, channelId, video, isStream, lookWhen
       .catch((error: unknown) => logger.debug('[TagField] No tags in the other language', { error }));
   }, [channelId, choices]);
 
+  /** The field is in use: every suggestion shows from here on */
+  const [open, setOpen] = useState(false);
+
   const update = useCallback((next: TagFieldValue, offer = true) => {
     const before = latest.current;
     if (next === before || (next.draft === before.draft && next.tags === before.tags)) return;
     latest.current = next;
+    setOpen(true);
     onChange(next);
     if (offer) offerCounterparts(next.tags.filter((tag) => !before.tags.includes(tag)));
   }, [onChange, offerCounterparts]);
@@ -157,6 +162,7 @@ export function TagField({ value, onChange, channelId, video, isStream, lookWhen
 
   // --- Suggestions while typing -------------------------------------------------------------
   const [mostUsed, setMostUsed] = useState<TagSuggestion[]>([]);
+  const [mostUsedIn, setMostUsedIn] = useState(false);
   const [used, setUsed] = useState(false);
   const waiting = !!lookWhenUsed && !used;
   useEffect(() => {
@@ -164,10 +170,12 @@ export function TagField({ value, onChange, channelId, video, isStream, lookWhen
     let current = true;
     getTagSuggestions(channelId, '', 50)
       .then((list) => { if (current) setMostUsed(list); })
-      .catch((error: unknown) => logger.debug('[TagField] No tag suggestions', { error }));
+      .catch((error: unknown) => logger.debug('[TagField] No tag suggestions', { error }))
+      .finally(() => { if (current) setMostUsedIn(true); });
     return () => {
       current = false;
       setMostUsed([]);
+      setMostUsedIn(false);
     };
   }, [waiting, channelId, choices]);
 
@@ -183,24 +191,24 @@ export function TagField({ value, onChange, channelId, video, isStream, lookWhen
     : undefined;
 
   // --- From this video ----------------------------------------------------------------------
-  const { found, looking } = useTagsFromVideo(channelId, disabled || choices || waiting ? undefined : video, value.tags);
-  const fromVideo = found
-    .filter((s) => !taken.has(tagKey(s.tag)) && !dismissed.has(tagKey(s.tag)))
-    .slice(0, FROM_VIDEO_SHOWN)
-    .map((s) => ({ tag: s.tag, language: s.language, about: t.sources[s.source] }));
-  const fromVideoKeys = new Set(fromVideo.map((o) => tagKey(o.tag)));
+  const { found, looking, settled } = useTagsFromVideo(channelId, disabled || choices || waiting ? undefined : video, value.tags);
+  const wanted = (tag: string) => !taken.has(tagKey(tag)) && !dismissed.has(tagKey(tag));
+  const fromVideo = found.filter((s) => wanted(s.tag)).map((s) => ({ tag: s.tag, language: s.language, about: t.sources[s.source] }));
 
   // --- Other language -----------------------------------------------------------------------
   const offers = offered
-    .filter((o) => !taken.has(tagKey(o.tag)) && !dismissed.has(tagKey(o.tag)) && !fromVideoKeys.has(tagKey(o.tag)))
+    .filter((o) => wanted(o.tag))
     .map((o) => ({ ...o, note: t.languages[o.language] }));
   const addOffers = (tags: string[]) => update(addTags(latest.current, tags, MAX_TAGS), false);
   // --- The channel's most used tags, or the tags to choose from ------------------------------
-  const shownKeys = new Set([...fromVideoKeys, ...offers.map((o) => tagKey(o.tag))]);
   const own = (choices ?? mostUsed.map((s) => s.tag))
-    .filter((tag) => !taken.has(tagKey(tag)) && !dismissed.has(tagKey(tag)) && !shownKeys.has(tagKey(tag)))
-    .slice(0, MAX_SHOWN)
+    .filter(wanted)
     .map((tag) => ({ tag, language: tagLanguage(tag) }));
+  const groupsOffered: SuggestionGroup[] = [
+    { id: 'from-video', title: isStream ? t.fromStream : t.fromVideo, offers: fromVideo, most: FROM_VIDEO_SHOWN, addAll: true, onAdd: (tags) => update(addTags(latest.current, tags, MAX_TAGS)) },
+    { id: 'other-language', title: t.otherLanguage, offers, addAll: true, onAdd: addOffers },
+    { id: 'channel-tags', title: t.channelTags, offers: own, most: MAX_SHOWN, onAdd: (tags) => update(addTags(latest.current, tags, MAX_TAGS)) },
+  ];
   const dismiss = (tag: string) => setDismissed((prev) => new Set(prev).add(tagKey(tag)));
 
   return (
@@ -248,7 +256,10 @@ export function TagField({ value, onChange, channelId, video, isStream, lookWhen
               'aria-invalid': problem ? true : undefined,
               onPaste: (event) => insert(event, event.clipboardData.getData('text')),
               onDrop: (event) => insert(event, event.dataTransfer.getData('text')),
-              onFocus: () => setUsed(true),
+              onFocus: () => {
+                setUsed(true);
+                setOpen(true);
+              },
               onBlur: leave,
               onKeyDown: (event) => {
                 const last = latest.current.tags.at(-1);
@@ -266,11 +277,11 @@ export function TagField({ value, onChange, channelId, video, isStream, lookWhen
         <p id={`${id}-problem`} role="alert" className="mt-1 text-sm text-[var(--fanous-color-error-text)]" data-testid={`${testId}-problem`}>{tagProblemText(lang, problem)}</p>
       )}
       <p id={`${id}-hint`} className={hintClass}>{hint ?? t.hint}</p>
-      {!disabled && <TagOffers title={isStream ? t.fromStream : t.fromVideo} offers={fromVideo} addAll onAdd={(tags) => update(addTags(latest.current, tags, MAX_TAGS))} onDismiss={dismiss} pending={looking ? t.looking : undefined} testId={`${testId}-from-video`} />}
-      {!disabled && <TagOffers title={t.otherLanguage} offers={offers} addAll onAdd={addOffers} onDismiss={dismiss} testId={`${testId}-other-language`} />}
-      {!disabled && (choices
-        ? <TagOffers title={t.choices} offers={own} addLabel={t.choose} onAdd={(tags) => update(addTags(latest.current, tags, Infinity))} testId={`${testId}-choices`} />
-        : <TagOffers title={t.channelTags} offers={own} onAdd={(tags) => update(addTags(latest.current, tags, MAX_TAGS))} onDismiss={dismiss} testId={`${testId}-channel-tags`} />)}
+      {!disabled && choices && <TagOffers title={t.choices} offers={own.slice(0, MAX_SHOWN)} addLabel={t.choose} onAdd={(tags) => update(addTags(latest.current, tags, Infinity))} testId={`${testId}-choices`} />}
+      {!disabled && !choices && !waiting && (
+        <TagSuggestions groups={groupsOffered} open={open} onOpen={() => setOpen(true)} pending={looking ? t.looking : undefined} pendingTitle={isStream ? t.fromStream : t.fromVideo}
+          empty={!!channelId && mostUsedIn && settled} onDismiss={dismiss} testId={testId} />
+      )}
     </div>
   );
 }

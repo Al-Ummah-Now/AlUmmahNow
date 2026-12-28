@@ -102,6 +102,10 @@ bulk edit). With nothing typed no list opens: the channel's most used tags (or t
 under the box, eight at most, after the other offers. The list opens while typing, always below the box
 (`popupBelow`; the page scrolls to make room). What is typed starts beside the last chip, on the page's
 side, in either language. `lookWhenUsed` waits for the first focus (batch upload rows).
+The offers (`TagSuggestions.tsx`) take the height of one group, its heading and one line of tags, from the first
+paint, so the page never moves when they arrive. The group that comes first fills that row and keeps the first place;
+other groups and lines wait behind "Show more" until the person opens them or uses the field. "Looking for more…" shows
+only once the search has taken half a second. With nothing to offer, a short line says suggestions come as they type.
 `video` turns on the "From this video" group (`hooks/useTagsFromVideo.ts`): on the edit,
 upload and live forms, and in a batch upload's rows once their field is used. It shows ten at a time;
 the next follow as these are added or dismissed. Each says where it was found. On a live stream's forms (`isStream`) the group is
