@@ -193,7 +193,7 @@ describe('records of the videos bucket that are not videos', () => {
 		const env = await setup(true);
 		const before = internal(env);
 		const e = env as never;
-		for (const act of [() => videoDetail(e, KEY), () => updateVideo(e, KEY, { title: 'changed' } as never), () => moveVideo(e, KEY, 'ch1', 'admin'), () => setVideoPublished(e, KEY, true), () => reprocessVideo(e, KEY), () => deleteVideo(e, KEY, 'admin'), () => restoreVideo(e, KEY)]) await assert.rejects(Promise.resolve().then(act), (error: any) => /not_found/.test(`${error.code} ${error.message}`), String(act));
+		for (const act of [() => videoDetail(e, KEY), () => updateVideo(e, KEY, { title: 'changed' } as never), () => moveVideo(e, KEY, 'ch1', 'admin'), () => setVideoPublished(e, KEY, true, 'admin'), () => reprocessVideo(e, KEY), () => deleteVideo(e, KEY, 'admin'), () => restoreVideo(e, KEY)]) await assert.rejects(Promise.resolve().then(act), (error: any) => /not_found/.test(`${error.code} ${error.message}`), String(act));
 		assert.equal((await loadPublicPlay(env as never, KEY).catch(() => null)) ?? null, null);
 		assert.equal(internal(env), before);
 	});

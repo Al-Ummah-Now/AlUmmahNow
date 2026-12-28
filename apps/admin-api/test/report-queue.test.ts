@@ -316,6 +316,26 @@ describe('reports queue: decisions', () => {
     assert.equal(t.sent.length, 3, 'one ReportResolve per closed report');
   });
 
+  it('says since when a video is hidden, the same for every report and for a later decision; not for a warning', async () => {
+    const t = setup(BASE);
+    const act = async (action: string) => {
+      await t.db.prepare("UPDATE reports SET status = 'pending' WHERE entity_id = 'v_1'").bind().run();
+      assert.equal((await t.call('/api/moderation/queue/items/video/v_1/action', { method: 'POST', json: { action } })).status, 200);
+      return [...new Set((t.sent.splice(0) as any[]).map((m) => m.payload.takenDownAt))];
+    };
+    assert.deepEqual(await act('warning'), [undefined]);
+    const [since, ...others] = await act('removed');
+    assert.deepEqual([since, others], [t.videos.read('v_1').hiddenAt, []]);
+    assert.ok(since);
+    assert.deepEqual(await act('removed'), [since]);
+    // Shown again, then hidden by a new decision
+    t.videos.set('v_1', { ...t.videos.read('v_1'), isHidden: false, hiddenAt: '2026-01-01T00:00:00.000Z' });
+    assert.notEqual((await act('removed'))[0], '2026-01-01T00:00:00.000Z');
+    // Hidden by the team in another way, which told them itself
+    t.videos.set('v_1', { id: 'v_1', title: 'Bad video', userId: 'usr_owner', isHidden: true });
+    assert.deepEqual(await act('removed'), [undefined]);
+  });
+
   it('a role without users:manage gets 403 for `banned`, and nothing changes', async () => {
     const t = setup(BASE);
     const res = await t.call('/api/moderation/queue/items/video/v_1/action', { method: 'POST', roles: 'moderator', json: { action: 'banned' } });

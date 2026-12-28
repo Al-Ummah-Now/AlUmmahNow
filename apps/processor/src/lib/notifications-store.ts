@@ -117,11 +117,13 @@ export interface FanoutPage {
  * matches, category not disabled, user_id after `afterUserId`), at most
  * FANOUT_PAGE of them (SCALABILITY-AUDIT PR-5). Returns the page's rows that
  * are not pushed yet, so a retried page pushes what the failed attempt did not.
+ * `leftOut`: people of this page who get none.
  */
 export async function fanoutNotificationPage(
   db: D1Database,
   payload: NotificationFanoutPayload,
   now = Date.now(),
+  leftOut: (afterUserId: string, lastUserId: string) => Promise<string[]> = async () => [],
 ): Promise<FanoutPage> {
   const key = fanoutKey(payload.kind);
   const category = NOTIFICATION_KEY_CATEGORY[key];
@@ -131,6 +133,7 @@ export async function fanoutNotificationPage(
   const dedupe = fanoutDedupe(payload);
   // Reminders (wiki E17): the people who asked about this stream, by its primary key; their bell does not matter
   const reminders = payload.audience === 'reminders';
+  const audience = reminders ? payload.entityId : (payload.credited?.channels[payload.credited.turn - 1] ?? payload.channelId);
 
   // The page boundary: the FANOUT_PAGE-th subscriber after the cursor (primary key order)
   const bound = await db
@@ -139,10 +142,11 @@ export async function fanoutNotificationPage(
          SELECT user_id FROM ${reminders ? 'live_reminders WHERE stream_id' : 'channel_subscribers WHERE channel_id'} = ? AND user_id > ? ORDER BY user_id LIMIT ?
        )`,
     )
-    .bind(reminders ? payload.entityId : payload.channelId, afterUserId, FANOUT_PAGE)
+    .bind(audience, afterUserId, FANOUT_PAGE)
     .first<{ n: number; last: string | null }>();
   const lastUserId = bound?.last ?? null;
   if (!lastUserId) return { rows: [], afterUserId, lastUserId: null, more: false };
+  const skip = await leftOut(afterUserId, lastUserId);
 
   const [, pending] = await db.batch<StoredNotification>([
     db
@@ -156,6 +160,7 @@ export async function fanoutNotificationPage(
            ${reminders ? '' : `AND s.bell IN (${placeholders})`}
            ${payload.subscribersOnly && !reminders ? 'AND EXISTS (SELECT 1 FROM channel_subscriptions c WHERE c.channel_id = s.channel_id AND c.user_id = s.user_id)' : ''}
            AND s.user_id != ?
+           ${skip.length ? 'AND s.user_id NOT IN (SELECT value FROM json_each(?))' : ''}
            AND NOT EXISTS (
              SELECT 1 FROM notification_settings ns
              WHERE ns.user_id = s.user_id AND ns.category = ? AND ns.enabled = 0
@@ -171,11 +176,12 @@ export async function fanoutNotificationPage(
         payload.entityId,
         dedupe,
         now,
-        reminders ? payload.entityId : payload.channelId,
+        audience,
         afterUserId,
         lastUserId,
         ...(reminders ? [] : levels),
         payload.actorUserId ?? '',
+        ...(skip.length ? [JSON.stringify(skip)] : []),
         category,
       ),
     db

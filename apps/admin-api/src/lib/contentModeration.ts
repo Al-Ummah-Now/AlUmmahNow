@@ -20,10 +20,12 @@ export function applyModerationFlags(
 	action: ContentModerationAction,
 	opts: { moderatorId: string; notes?: string | undefined; at: string },
 ): void {
+	// Hidden already: since when stays, so that nobody is told of the same takedown twice
+	const hiddenAt = entity.isHidden === true ? {} : { hiddenAt: opts.at };
 	if (action === 'removed' || action === 'banned') {
 		Object.assign(entity, {
 			isHidden: true,
-			hiddenAt: opts.at,
+			...hiddenAt,
 			hiddenByUserId: opts.moderatorId,
 			hiddenReason: opts.notes || (action === 'banned' ? 'Owner banned by moderator' : 'Content removed by moderator'),
 		});
@@ -38,7 +40,7 @@ export function applyModerationFlags(
 			isDeleted: true,
 			deletedAt: opts.at,
 			isHidden: true,
-			hiddenAt: opts.at,
+			...hiddenAt,
 			hiddenByUserId: opts.moderatorId,
 			hiddenReason: opts.notes || 'Content permanently removed by moderator',
 		});

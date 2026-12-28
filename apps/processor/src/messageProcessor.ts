@@ -28,6 +28,8 @@ import {
   reconcileChannelSubscriber,
 } from './lib/notifications-store';
 import { reminderMaySend } from './lib/live-reminders';
+import { blockersOf, nextChannel, stopsHere, withCredited } from './lib/credited-fanout';
+import { noteTakenDown } from './lib/collaborators-told';
 import { eraseUserModerationData, forgetModerationTexts } from './moderation/store';
 import { forgetPostAnswers, forgetReviewAnswers } from './review/answers';
 import { eraseUserContactData } from './contact/erase';
@@ -669,7 +671,7 @@ export class MessageProcessor {
 
   /** Fan a new-video / live-started / new-post notification out to the channel's subscribers. */
   private async processNotificationFanout(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
-    const payload = message.payload as unknown as NotificationFanoutPayload;
+    let payload = message.payload as unknown as NotificationFanoutPayload;
     if (!payload.channelId || !payload.entityId || !isNotificationFanoutKind(payload.kind)) {
       throw new Error('Notification fan-out message missing required fields: kind, channelId, entityId');
     }
@@ -682,26 +684,30 @@ export class MessageProcessor {
       this.logger.debug('Reminder fan-out skipped', { kind: payload.kind, entityId: payload.entityId });
       return;
     }
-    payload.params = lineParams(payload.params);
+    if (await stopsHere(env, payload)) return;
+    // Made for kids: nobody is notified, social still hears about it (wiki E20 §5.5). An unreadable switch retries, before anything went out
+    if (payload.category) await loadVideoCategories((env as unknown as { SEARCH_DB?: SearchDb }).SEARCH_DB);
+    const quiet = (payload.madeForKids === true || isKidsCategory(payload.category)) && (await featureGate(env as never, 'ageRules')).on;
+    // The channels a new video names (AUN-958), read before anything went out as well
+    if (!quiet) payload = await withCredited(env, payload, message.timestamp);
+    payload = { ...payload, params: lineParams(payload.params) };
     const data = {
       notificationKey: fanoutKey(payload.kind),
       params: payload.params,
       actionUrl: payload.actionUrl,
     };
-    // Made for kids: nobody is notified, social still hears about it (wiki E20 §5.5). An unreadable switch retries, before anything went out
-    if (payload.category) await loadVideoCategories((env as unknown as { SEARCH_DB?: SearchDb }).SEARCH_DB);
-    const quiet = (payload.madeForKids === true || isKidsCategory(payload.category)) && (await featureGate(env as never, 'ageRules')).on;
     // The first page also tells social (auto-posts, webhooks): once per event, whatever the subscriber count
-    if (!payload.afterUserId && !reminders) await this.announceToSocial(env, { channelId: payload.channelId, event: payload.kind === 'live_started' ? 'live' : payload.isHighlight ? 'video' : 'short', entityId: payload.entityId });
+    if (!payload.afterUserId && !reminders && !payload.credited?.turn) await this.announceToSocial(env, { channelId: payload.channelId, event: payload.kind === 'live_started' ? 'live' : payload.isHighlight ? 'video' : 'short', entityId: payload.entityId });
     if (quiet) {
       this.logger.debug('Made for kids; subscribers not notified', { entityId: payload.entityId });
       return;
     }
     // One page of subscribers per message (SCALABILITY-AUDIT PR-5): the next
-    // page is queued first, so a failure below retries only this page
-    const page = await fanoutNotificationPage(env.NOTIFICATIONS_DB, payload);
+    // page is queued first, so a failure below retries only this page. A video with collaborators
+    // goes page after page instead: its next channel must not start while a page is still pushing
+    const page = await fanoutNotificationPage(env.NOTIFICATIONS_DB, payload, Date.now(), blockersOf(env, payload));
     let nextQueued = false;
-    if (page.more && page.lastUserId) {
+    if (!payload.credited && page.more && page.lastUserId) {
       const next: NotificationFanoutPayload = { ...payload, afterUserId: page.lastUserId };
       if (env.MESSAGE_QUEUE) {
         await env.MESSAGE_QUEUE.send({
@@ -717,6 +723,14 @@ export class MessageProcessor {
     const pushed = await pushStoredNotifications(env, page.rows, data);
     await enqueuePush(env, page.rows, data);
     await markPushed(env.NOTIFICATIONS_DB, page.rows);
+    if (payload.credited) {
+      const after = page.more && page.lastUserId ? { ...payload, afterUserId: page.lastUserId } : nextChannel(payload);
+      if (after) {
+        const next: AlUmmahMessage = { id: `${message.id.split(':')[0]}:${after.credited!.turn}:${after.afterUserId ?? ''}`, type: MessageType.NotificationFanout, timestamp: Date.now(), payload: after as unknown as Record<string, unknown> };
+        if (env.MESSAGE_QUEUE) await env.MESSAGE_QUEUE.send(next);
+        else await this.processNotificationFanout(next, env);
+      }
+    }
     // A live start then goes to those who asked to be reminded. After the subscribers, never beside them: both
     // use the dedupe key live:<id>, and two fan-outs in flight could push the same row twice
     if (payload.kind === 'live_started' && !reminders && !page.more) {
@@ -734,7 +748,7 @@ export class MessageProcessor {
       pushed,
       nextQueued,
     });
-    if (page.more && page.lastUserId && !nextQueued) {
+    if (!payload.credited && page.more && page.lastUserId && !nextQueued) {
       // No queue to page through: carry on in this invocation
       await this.processNotificationFanout({ ...message, payload: { ...payload, afterUserId: page.lastUserId } as unknown as Record<string, unknown> }, env);
     }
@@ -1219,6 +1233,7 @@ export class MessageProcessor {
           entityId,
         });
         await applyModerationToSearchIndex({ entityType, entityId, action }, env, this.logger);
+        await noteTakenDown(env, message.payload as never);
         break;
     }
     // The admin Reports queue changed: live admin pages refetch it (docs/admin/LIVE_OPS.md). Never throws.

@@ -4,6 +4,8 @@
  * nobody a role (that is channel-roles.ts): only the owner channel edits the video.
  */
 
+import { formatNumber } from './locale-format.ts';
+
 /** What can carry a credit: a video (Shorts and premieres too), or the recording of an ended live stream. */
 export const COLLABORATION_ITEM_KINDS = ['video', 'stream'] as const;
 export type CollaborationItemKind = (typeof COLLABORATION_ITEM_KINDS)[number];
@@ -62,3 +64,17 @@ export const isCollaborationAudience = (value: unknown): value is CollaborationA
 
 /** What an invited channel reads of other channels' videos: not for a banned person or an account waiting for deletion. */
 export const COLLABORATION_READS: readonly RegExp[] = [/^\/api\/collaborations\//, /^\/api\/channels\/[^/]+\/collaborations\/?$/];
+
+/**
+ * The channels of a video in one line, the owner first (R11): "A and B", "A and 3 more"; «أ وب», «أ وقناتان
+ * أخريان», «أ و٣ قنوات أخرى», «أ و١١ قناة أخرى». «و» joins an Arabic word and takes a space before any other.
+ */
+export function joinedChannelNames(names: readonly string[], lang: string): string {
+  const [first = '', second] = names;
+  const more = names.length - 1;
+  if (second === undefined) return first;
+  if (lang !== 'ar') return more === 1 ? `${first} and ${second}` : `${first} and ${formatNumber(lang, more)} more`;
+  if (more === 1) return `${first} و${/^\p{Script=Arabic}/u.test(second) ? '' : ' '}${second}`;
+  if (more === 2) return `${first} وقناتان أخريان`;
+  return `${first} و${formatNumber('ar', more)} ${more <= 10 ? 'قنوات' : 'قناة'} أخرى`;
+}

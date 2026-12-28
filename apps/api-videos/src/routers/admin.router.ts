@@ -536,8 +536,8 @@ app.post('/videos/:id/move', async (c) => {
 	const { channelId } = parse(z.object({ channelId: z.string().min(1).max(200) }), await body(c));
 	return ok(c, await admin.moveVideo(c.env, c.req.param('id'), channelId, actor(c)));
 });
-app.post('/videos/:id/unpublish', async (c) => ok(c, await admin.setVideoPublished(c.env, c.req.param('id'), false)));
-app.post('/videos/:id/republish', async (c) => ok(c, await admin.setVideoPublished(c.env, c.req.param('id'), true)));
+app.post('/videos/:id/unpublish', async (c) => ok(c, await admin.setVideoPublished(c.env, c.req.param('id'), false, actor(c))));
+app.post('/videos/:id/republish', async (c) => ok(c, await admin.setVideoPublished(c.env, c.req.param('id'), true, actor(c))));
 app.post('/videos/:id/reprocess', async (c) => ok(c, await admin.reprocessVideo(c.env, c.req.param('id'))));
 const RevokeDownloadsBody = z
 	.object({
