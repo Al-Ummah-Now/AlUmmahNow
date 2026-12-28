@@ -224,7 +224,7 @@ describe('creator tiers: who may upload', () => {
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       if (String(url).startsWith('https://video.bunnycdn.com/tusupload/') && init?.method === 'PATCH') {
         bunnyPatches++;
-        const offset = Number((init.headers as Record<string, string>)['Upload-Offset'] ?? 0) + 5 * MB;
+        const offset = Number((init.headers as Record<string, string>)['Upload-Offset'] ?? 0) + (init.body as Uint8Array).length;
         return new Response(null, { status: 204, headers: { 'Upload-Offset': String(offset) } });
       }
       throw new Error(`unexpected fetch ${String(url)}`);
