@@ -18,6 +18,8 @@ export interface SuggestRequest {
   types?: SuggestKind[];
   /** Only this channel's videos and playlists */
   channelId?: string;
+  /** With channelId: also videos of other channels that credit it (the search inside a channel, not a picker) */
+  collaborations?: boolean;
   limit?: number;
   signal?: AbortSignal;
 }
@@ -40,6 +42,7 @@ export async function fetchSuggestions(query: string, request: SuggestRequest = 
   const params = new URLSearchParams({ q, limit: String(request.limit ?? 8) });
   if (request.types?.length) params.set('types', request.types.join(','));
   if (request.channelId) params.set('channelId', request.channelId);
+  if (request.channelId && request.collaborations) params.set('collaborations', 'true');
   try {
     const response = await fetch(`${getApiUrl().replace(/\/$/, '')}/api/search/suggestions?${params}`, {
       method: 'GET',

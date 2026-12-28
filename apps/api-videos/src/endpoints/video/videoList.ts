@@ -19,7 +19,8 @@ import { FIRST_PAGE_TTL_SECONDS, videoListGeneration } from "../../lib/videoList
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
 import { channelNameFields } from '../../lib/channelName';
 import { publicCommentsCount } from '../../lib/comments';
-import { ownsRecord, requestChannels } from '../../lib/channelAccess';
+import { loadChannelRecord, ownsRecord, requestChannels } from '../../lib/channelAccess';
+import { showsCredits } from '../../lib/credits';
 
 type VideoSort = "date" | "views" | "title" | "likes";
 type VideoFilter = "all" | "public" | "private" | "live";
@@ -61,7 +62,7 @@ export class VideosList extends OptionalAuthRoute {
 				cursor: string().describe("The last cursor returned from the previous request").optional(),
 				sort: z.enum(["date", "views", "title", "likes"]).optional().default("date").describe("Sort order for videos"),
 				filter: z.enum(["all", "public", "private", "live"]).optional().default("all").describe("Filter videos by type"),
-				channelId: Str({ description: "Filter by specific channel ID" }).optional().nullable(),
+				channelId: Str({ description: "Only this channel's videos. Visitors also get the public videos it is credited on (sorted by date or views, without `category`), unless the channel turned that off for its tabs; its team gets its own videos" }).optional().nullable(),
 				category: z.string().regex(CATEGORY_SLUG_PATTERN).optional().describe("Filter by video category (e.g., 'quran_recitation', 'islamic_history')"),
 				format: z.enum(["video", "short"]).optional().describe("Only Shorts (`short`) or everything but Shorts (`video`)"),
 				q: Str({ description: "Only videos whose title contains this text (any language, case-insensitive). A page can come back short with a cursor: keep following it. With a channel: any part of the title, the caller's own videos that are not public included. Without a channel: a search of public videos only (the first 200 matches in list order), at least 2 characters, every word and the last one by its start; rate limited like `/api/videos/search`, 503 `search_unavailable` while the search index cannot answer." }).max(200).optional(),
@@ -162,6 +163,12 @@ export class VideosList extends OptionalAuthRoute {
 		const isTheirs = async (video: VideoType) => (actsAsChannel && video.channelId === filterChannelId) || (await ownsRecord(channelsNow, video, userId));
 		const seesAllOfChannel = !!filterChannelId && (actsAsChannel || (await ownsRecord(channelsNow, { channelId: filterChannelId }, userId)));
 
+		// A visitor's list of a channel holds the videos it is credited on, as its tabs do (AUN-958, R14); its team's list
+		// (Studio, the pickers) its own ones. Their index has the two orders and the format; the title is asked of each record
+		const actsAsIt = !!actingRole && channelId === filterChannelId;
+		const withCredits = !!filterChannelId && !seesAllOfChannel && !actsAsIt && !category && (filter === "all" || filter === "public") && !!INDEX_SORT[sort as VideoSort]
+			&& (await loadChannelRecord(channelsNow, filterChannelId).then((channel) => !!channel && showsCredits(c.env, channel as never), () => false));
+
 		// Filter videos based on privacy settings, user context, and filters
 		const isVisible = (video: VideoType) => {
 			// Internal records (section indexes, live streams) share the bucket
@@ -180,7 +187,7 @@ export class VideosList extends OptionalAuthRoute {
 			}
 
 			// Apply channel filter if specified
-			if (filterChannelId && video.channelId !== filterChannelId) {
+			if (filterChannelId && video.channelId !== filterChannelId && !withCredits) {
 				return false;
 			}
 
@@ -288,7 +295,9 @@ export class VideosList extends OptionalAuthRoute {
 				...(category ? { category } : {}),
 			},
 			load: loadListed,
-			isListed: (video): video is VideoType => !!video,
+			// Of another channel only as a credit, for everyone alike: a credit opens no private video
+			isListed: (video): video is VideoType => !!video && (!withCredits || video.channelId === filterChannelId),
+			credits: withCredits ? { format: format === "short" ? "short" : format === "video" ? "long" : "all", isListed: (video) => isVideoListedFor(video, false) } : null,
 			compare: INDEX_SORT[sort as VideoSort] ? undefined : compareVideos,
 			waitUntil: waitUntilOf(c as never),
 		});
