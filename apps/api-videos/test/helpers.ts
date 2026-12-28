@@ -83,10 +83,13 @@ export class MemoryBucket {
 		this.calls++;
 		// Key-based cursor like R2: resumes after the last returned key, so
 		// deleting objects between pages does not skip any.
-		const keys = [...this.store.keys()]
-			.filter((k) => !opts.prefix || k.startsWith(opts.prefix))
-			// Like R2: what is in a folder below comes as `delimitedPrefixes`, which nothing here reads
-			.filter((k) => !opts.delimiter || !k.slice(opts.prefix?.length ?? 0).includes(opts.delimiter))
+		const from = opts.prefix?.length ?? 0;
+		const under = [...this.store.keys()].filter((k) => !opts.prefix || k.startsWith(opts.prefix));
+		// With a delimiter, what is in a folder below comes as the folder
+		const inFolder = (k: string) => !!opts.delimiter && k.includes(opts.delimiter, from);
+		const folders = [...new Set(under.filter(inFolder).map((k) => k.slice(0, k.indexOf(opts.delimiter!, from) + 1)))].sort();
+		const keys = under
+			.filter((k) => !inFolder(k))
 			.sort()
 			.filter((k) => !opts.cursor || k > opts.cursor)
 			.filter((k) => !opts.startAfter || k > opts.startAfter);
@@ -97,6 +100,7 @@ export class MemoryBucket {
 			objects: page.map((key) => ({ key, etag: this.etag(key), uploaded: this.uploaded.get(key), ...(opts.include?.includes('customMetadata') ? { customMetadata: this.customMetadata.get(key) } : {}) })),
 			truncated,
 			cursor: truncated ? page[page.length - 1] : undefined,
+			delimitedPrefixes: folders,
 		};
 	}
 

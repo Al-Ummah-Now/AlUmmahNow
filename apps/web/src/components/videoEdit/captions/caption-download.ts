@@ -7,11 +7,8 @@
  */
 
 export type CaptionDownloadFormat = 'vtt' | 'srt';
-/**
- * A language's published track (`track`: the one viewers get first; `creator` or `machine`: that one),
- * its caption draft, or an import waiting for a decision (the file as received)
- */
-export type CaptionDownloadSource = 'track' | 'creator' | 'machine' | 'draft' | 'import';
+/** A caption version (its id), or an import waiting for a decision (the file as received) */
+export type CaptionDownloadSource = `cv_${string}` | 'import';
 
 export const CAPTION_DOWNLOAD_FORMATS: readonly CaptionDownloadFormat[] = ['vtt', 'srt'];
 

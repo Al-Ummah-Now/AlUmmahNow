@@ -15,17 +15,6 @@ const state = (status: string, extra: Record<string, unknown> = {}) => ({ status
 
 beforeEach(() => clearVideoReviewSettingsCache());
 
-/** R2 lists the folders under a prefix when asked with a delimiter. */
-class MediaBucket extends MemoryBucket {
-	override async list(opts: Parameters<MemoryBucket['list']>[0] & { delimiter?: string } = {}) {
-		const listed = await super.list(opts);
-		if (!opts.delimiter) return listed;
-		const from = opts.prefix?.length ?? 0;
-		const folders = listed.objects.filter((o) => o.key.includes(opts.delimiter!, from)).map((o) => o.key.slice(0, o.key.indexOf(opts.delimiter!, from) + 1));
-		return { ...listed, objects: [], delimitedPrefixes: [...new Set(folders)] };
-	}
-}
-
 function env(review: Record<string, unknown> | undefined, extra: Record<string, unknown> = {}, mode: VideoReviewMode = 'enforce') {
 	const global_settings = new MemoryBucket();
 	global_settings.store.set(VIDEO_REVIEW_SETTINGS_KEY, JSON.stringify({ mode }));
@@ -36,7 +25,7 @@ function env(review: Record<string, unknown> | undefined, extra: Record<string, 
 			v2: { id: 'v2', title: 'Dubbed', userId: 'u1', audioTracks: [{ id: 'tabc123', label: 'English', review }] },
 		}),
 		global_settings,
-		MEDIA_PRIVATE: new MediaBucket(),
+		MEDIA_PRIVATE: new MemoryBucket(),
 		MODERATION_QUEUE: new MemoryQueue() as MemoryQueue | { send(): Promise<never> },
 		VIDEO_REVIEW_ALLOWED: 'true',
 	};

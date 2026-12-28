@@ -118,7 +118,12 @@ const EN = {
 	no_captions: 'No captions yet.',
 	captions_bad_file: 'Cannot use {file} as captions: use an .srt, .vtt or .sbv file of 16 MB at most.',
 	captions_added: 'Captions in {language} added to video {id}.',
-	captions_no_draft: 'There is no {language} draft to publish.',
+	captions_no_draft: 'There is no {language} version to publish.',
+	col_version: 'Version',
+	caption_published: 'viewers see it',
+	caption_ready: 'not published',
+	caption_in_progress: 'in progress',
+	caption_failed: 'failed',
 	captions_published: 'The {language} captions of video {id} are published.',
 	caption_job_started: 'Started. Follow it with: aun captions list {id}',
 	stream_key: 'Stream key',
@@ -193,12 +198,13 @@ Videos
 
 Captions
   aun captions list <videoId>
-  aun captions download <videoId> --language <l> [--track creator|machine] [--format vtt|srt] [--draft] [--out <file>]
+  aun captions download <videoId> --language <l> | --caption-version <versionId> [--format vtt|srt] [--draft] [--out <file>]
   aun captions upload <videoId> <file.srt|.vtt|.sbv> --language <l> [--label <t>] [--default]
-  aun captions default|remove <videoId> --language <l> [--track creator|machine]
+  aun captions default|remove <videoId> --language <l>
+  aun captions version get|publish|unpublish|delete <videoId> <versionId>
   aun captions draft get|publish|discard <videoId> --language <l>
-  aun captions transcribe <videoId> --language <l> [--replace]
-  aun captions translate <videoId> --from <l> --to <l,l> [--replace] | cancel <videoId> <jobId>
+  aun captions transcribe <videoId> --language <l>
+  aun captions translate <videoId> --from <l> --to <l,l> [--caption-version <versionId>] | cancel <videoId> <jobId>
   aun captions titles status|suggest|dismiss <videoId> | apply <videoId> --title-ar <t> --title-en <t> [--expected <t>]
   aun channels quran get | catalog [--language <l>] | set --language <l> --translation <id> | reset --language <l>
   aun channels quran viewer-titles on|off
@@ -362,7 +368,12 @@ const AR: Record<CopyKey, string> = {
 	no_captions: 'لا توجد ترجمات بعد.',
 	captions_bad_file: 'تعذّر استخدام {file} ملفَّ ترجمة: استخدم ملف ‎.srt أو ‎.vtt أو ‎.sbv لا يتجاوز ١٦ ميجابايت.',
 	captions_added: 'أُضيفت الترجمة بلغة {language} إلى المرئي {id}.',
-	captions_no_draft: 'لا توجد مسودة بلغة {language} لنشرها.',
+	captions_no_draft: 'لا توجد نسخة بلغة {language} لنشرها.',
+	col_version: 'النسخة',
+	caption_published: 'يراها المشاهدون',
+	caption_ready: 'غير منشورة',
+	caption_in_progress: 'قيد الإعداد',
+	caption_failed: 'لم تنجح',
 	captions_published: 'نُشرت ترجمة المرئي {id} بلغة {language}.',
 	caption_job_started: 'بدأت المهمة. تابعها بالأمر: aun captions list {id}',
 	stream_key: 'مفتاح البث',
@@ -437,12 +448,13 @@ const AR: Record<CopyKey, string> = {
 
 الترجمات
   aun captions list <معرّف-المرئي>
-  aun captions download <معرّف-المرئي> --language <اللغة> [--track creator|machine] [--format vtt|srt] [--draft] [--out <الملف>]
+  aun captions download <معرّف-المرئي> --language <اللغة> | --caption-version <معرّف-النسخة> [--format vtt|srt] [--draft] [--out <الملف>]
   aun captions upload <معرّف-المرئي> <ملف .srt أو .vtt أو .sbv> --language <اللغة> [--label <نص>] [--default]
-  aun captions default|remove <معرّف-المرئي> --language <اللغة> [--track creator|machine]
+  aun captions default|remove <معرّف-المرئي> --language <اللغة>
+  aun captions version get|publish|unpublish|delete <معرّف-المرئي> <معرّف-النسخة>
   aun captions draft get|publish|discard <معرّف-المرئي> --language <اللغة>
-  aun captions transcribe <معرّف-المرئي> --language <اللغة> [--replace]
-  aun captions translate <معرّف-المرئي> --from <اللغة> --to <لغة,لغة> [--replace] | cancel <معرّف-المرئي> <معرّف-المهمة>
+  aun captions transcribe <معرّف-المرئي> --language <اللغة>
+  aun captions translate <معرّف-المرئي> --from <اللغة> --to <لغة,لغة> [--caption-version <معرّف-النسخة>] | cancel <معرّف-المرئي> <معرّف-المهمة>
   aun captions titles status|suggest|dismiss <معرّف-المرئي> | apply <معرّف-المرئي> --title-ar <نص> --title-en <نص> [--expected <نص>]
   aun channels quran get | catalog [--language <اللغة>] | set --language <اللغة> --translation <المعرّف> | reset --language <اللغة>
   aun channels quran viewer-titles on|off

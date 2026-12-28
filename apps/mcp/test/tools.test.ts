@@ -399,7 +399,14 @@ describe('group D: captions and Quran settings', () => {
 	test('translate sends the source and target languages; bulk titles act as the channel', async () => {
 		const b = fakeBackends(api(ONE_CHANNEL));
 		await route(modernRequest('tools/call', { name: 'aun_start_caption_job', arguments: { action: 'translate', video_id: 'v1', source_language: 'ar', languages: ['en', 'ur'] } }, { token: CAPTIONS }), makeEnv(), b);
-		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/captions/translations'))!.body), { sourceLanguage: 'ar', languages: ['en', 'ur'] });
+		const { requestId, ...translation } = JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/captions/translations'))!.body);
+		assert.deepEqual(translation, { sourceLanguage: 'ar', languages: ['en', 'ur'] });
+		assert.match(requestId, /^[0-9a-f-]{36}$/);
+		const VERSION = 'cv_01KCJ0000000000000000000AA';
+		await route(modernRequest('tools/call', { name: 'aun_upload_captions', arguments: { action: 'publish_version', video_id: 'v1', version_id: VERSION, base_version: 3 } }, { token: CAPTIONS }), makeEnv(), b);
+		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith(`/videos/v1/captions/versions/${VERSION}/publish`))!.body), { baseVersion: 3 });
+		await route(modernRequest('tools/call', { name: 'aun_upload_captions', arguments: { action: 'delete_version', video_id: 'v1', version_id: VERSION } }, { token: CAPTIONS }), makeEnv(), b);
+		assert.ok(b.apiCalls.some((c) => c.method === 'DELETE' && c.url.endsWith(`/videos/v1/captions/versions/${VERSION}`)));
 		await route(modernRequest('tools/call', { name: 'aun_manage_caption_titles', arguments: { action: 'bulk_preview', video_ids: ['v1', 'v2'] } }, { token: CAPTIONS }), makeEnv(), b);
 		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/bulk/caption-titles'))!.body), { channelId: 'ch_a', action: 'preview', ids: ['v1', 'v2'] });
 	});

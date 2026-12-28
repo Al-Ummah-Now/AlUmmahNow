@@ -2,6 +2,7 @@
  * Group D on the command line (wiki AUN-AGENTS §5.2): captions, transcription and translation
  * jobs, titles from captions, and the channel's Quran translation editions.
  */
+import { randomUUID } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { UsageError } from '../args';
@@ -29,7 +30,14 @@ function languageFlag(ctx: Context, name = 'language', required = true): string 
 	return value;
 }
 
-/** A language can have two tracks: the creator's own and an automatic one. */
+const VERSION = /^cv_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+function versionOf(value: string): string {
+	if (!VERSION.test(value)) throw new UsageError('A version id looks like cv_01KCJ… (see: aun captions list <videoId>)');
+	return value;
+}
+
+/** From before caption versions, when a language could have two tracks: accepted and ignored. */
 const trackFlag = (ctx: Context) => ctx.args.oneOf('track', ['creator', 'machine'] as const);
 
 async function namedChannel(ctx: Context): Promise<string | undefined> {
@@ -46,9 +54,10 @@ async function output(ctx: Context, text: string, out: string | undefined): Prom
 }
 
 export async function captions(ctx: Context): Promise<void> {
-	const action = arg(ctx, 0, 'list|download|upload|default|remove|draft|transcribe|translate|cancel|titles');
+	const action = arg(ctx, 0, 'list|download|upload|default|remove|version|draft|transcribe|translate|cancel|titles');
 	if (action === 'titles') return titles(ctx);
 	if (action === 'draft') return draft(ctx);
+	if (action === 'version') return version(ctx);
 	const videoId = arg(ctx, 1, 'videoId');
 	const api = await ctx.api();
 	switch (action) {
@@ -56,29 +65,40 @@ export async function captions(ctx: Context): Promise<void> {
 			ctx.args.done();
 			const channelId = await namedChannel(ctx);
 			const quiet = <T>(p: Promise<T>) => p.catch(() => null);
-			const [tracks, drafts, jobs, minutes] = await Promise.all([
+			const [tracks, versions, jobs, minutes] = await Promise.all([
 				api.call('get_SubtitlesList', { path: { videoId }, channelId }),
-				quiet(api.call('get_CaptionDraftsList', { path: { videoId } })),
+				quiet(api.call('get_CaptionVersionsList', { path: { videoId } })),
 				quiet(api.call('get_CaptionJobsList', { path: { videoId } })),
 				quiet(api.call('get_CaptionMinutesGet', { path: { videoId } })),
 			]);
 			const list = tracks.data.tracks as { language?: string; label?: string; isDefault?: boolean }[];
-			ctx.print({ videoId, tracks, drafts, jobs, minutes }, () =>
-				list.length
-					? table([ctx.t('col_language'), ctx.t('col_name'), ''], list.map((t) => [t.language ?? '', t.label ?? '', t.isDefault ? ctx.t('default_track') : '']))
+			const made = versions?.data.versions ?? [];
+			ctx.print({ videoId, tracks, versions, jobs, minutes }, () =>
+				list.length || made.length
+					? [
+							table([ctx.t('col_language'), ctx.t('col_name'), ''], list.map((t) => [t.language ?? '', t.label ?? '', t.isDefault ? ctx.t('default_track') : ''])),
+							table([ctx.t('col_id'), ctx.t('col_language'), ctx.t('col_version'), ctx.t('col_status')], made.map((v) => [v.id, v.language, String(v.number), ctx.t(v.published ? 'caption_published' : `caption_${v.state}`)])),
+						]
+							.filter((_, i) => (i ? made.length : list.length))
+							.join('\n\n')
 					: ctx.t('no_captions'),
 			);
 			return;
 		}
 		case 'download': {
-			const language = languageFlag(ctx)!;
+			const id = ctx.args.str('caption-version');
+			const language = languageFlag(ctx, 'language', !id) ?? '';
 			const format = ctx.args.oneOf('format', ['vtt', 'srt'] as const) ?? 'vtt';
 			const draft = ctx.args.bool('draft');
-			const track = trackFlag(ctx);
+			trackFlag(ctx);
 			const out = ctx.args.str('out');
 			ctx.args.done();
 			const path = { videoId, language };
-			const text = (draft ? await api.call('get_CaptionDraftDownload', { path, query: { format } }) : await api.call('get_SubtitlesDownload', { path, query: { format, ...(track ? { track } : {}) } })) as unknown;
+			const text = (id
+				? await api.call('get_CaptionVersionDownload', { path: { videoId, versionId: versionOf(id) }, query: { format } })
+				: draft
+					? await api.call('get_CaptionDraftDownload', { path, query: { format } })
+					: await api.call('get_SubtitlesDownload', { path, query: { format } })) as unknown;
 			await output(ctx, typeof text === 'string' ? text : '', out);
 			return;
 		}
@@ -105,30 +125,31 @@ export async function captions(ctx: Context): Promise<void> {
 		case 'default':
 		case 'remove': {
 			const language = languageFlag(ctx)!;
-			const track = trackFlag(ctx);
+			trackFlag(ctx);
 			ctx.args.done();
 			const channelId = await namedChannel(ctx);
 			const path = { videoId, language };
-			const query = track ? { track } : undefined;
-			const res = action === 'default' ? await api.call('put_SubtitlesSetDefault', { path, query, channelId }) : await api.call('delete_SubtitlesDelete', { path, query, channelId });
+			const res = action === 'default' ? await api.call('put_SubtitlesSetDefault', { path, channelId }) : await api.call('delete_SubtitlesDelete', { path, channelId });
 			ctx.print(res, () => ctx.t('done'));
 			return;
 		}
 		case 'transcribe': {
 			const language = languageFlag(ctx)!;
-			const replace = ctx.args.bool('replace');
+			// Accepted and ignored: every run makes a new version
+			ctx.args.bool('replace');
 			ctx.args.done();
-			const res = await api.call('post_CaptionJobCreate', { path: { videoId }, body: { language, ...(replace ? { replace: true } : {}) } });
+			const res = await api.call('post_CaptionJobCreate', { path: { videoId }, body: { language, requestId: randomUUID() } });
 			ctx.print(res, () => ctx.t('caption_job_started', { id: videoId }));
 			return;
 		}
 		case 'translate': {
 			const from = languageFlag(ctx, 'from')!;
 			const to = (ctx.args.str('to') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-			const replace = ctx.args.bool('replace');
+			const source = ctx.args.str('caption-version');
+			ctx.args.bool('replace');
 			ctx.args.done();
 			if (!to.length || to.some((l) => !LANG.test(l))) throw new UsageError('Missing --to <en,ur,…>');
-			const res = await api.call('post_CaptionTranslateCreate', { path: { videoId }, body: { sourceLanguage: from, languages: to, ...(replace ? { replace: true } : {}) } });
+			const res = await api.call('post_CaptionTranslateCreate', { path: { videoId }, body: { sourceLanguage: from, languages: to, ...(source ? { sourceVersionId: versionOf(source) } : {}), requestId: randomUUID() } });
 			ctx.print(res, () => ctx.t('caption_job_started', { id: videoId }));
 			return;
 		}
@@ -143,12 +164,42 @@ export async function captions(ctx: Context): Promise<void> {
 	}
 }
 
-/** aun captions draft get|publish|discard <videoId> --language <l> */
+/** aun captions version get|publish|unpublish|delete <videoId> <versionId> */
+async function version(ctx: Context): Promise<void> {
+	const step = arg(ctx, 1, 'get|publish|unpublish|delete');
+	const videoId = arg(ctx, 2, 'videoId');
+	const path = { videoId, versionId: versionOf(arg(ctx, 3, 'versionId')) };
+	ctx.args.done();
+	const api = await ctx.api();
+	switch (step) {
+		case 'get': {
+			const res = await api.call('get_CaptionVersionGet', { path });
+			ctx.print(res, () => JSON.stringify(res, null, 2));
+			return;
+		}
+		case 'publish': {
+			const { data } = await api.call('get_CaptionVersionGet', { path });
+			const res = await api.call('post_CaptionVersionPublish', { path, body: { baseVersion: data.version } });
+			ctx.print(res, () => ctx.t('captions_published', { language: data.language, id: videoId }));
+			return;
+		}
+		case 'unpublish':
+			ctx.print(await api.call('post_CaptionVersionUnpublish', { path }), () => ctx.t('done'));
+			return;
+		case 'delete':
+			ctx.print(await api.call('delete_CaptionVersionDelete', { path }), () => ctx.t('done'));
+			return;
+		default:
+			throw new UsageError(`Unknown version command ${step}`);
+	}
+}
+
+/** aun captions draft get|publish|discard <videoId> --language <l>: the language's newest unpublished version, else its newest */
 async function draft(ctx: Context): Promise<void> {
 	const step = arg(ctx, 1, 'get|publish|discard');
 	const videoId = arg(ctx, 2, 'videoId');
 	const language = languageFlag(ctx)!;
-	// Accepted and ignored: publishing never replaces an uploaded track any more
+	// Accepted and ignored: what was published before stays as a version
 	ctx.args.bool('replace-upload');
 	ctx.args.done();
 	const api = await ctx.api();

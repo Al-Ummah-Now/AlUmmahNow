@@ -8,7 +8,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 jest.mock('@/lib/logger-client', () => ({ logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 jest.mock('@/lib/version-skew', () => ({ recoverFromVersionSkew: () => false }));
 const getQuranPassage = jest.fn();
-jest.mock('@/lib/api/caption-drafts', () => ({ getQuranPassage: (...a: unknown[]) => getQuranPassage(...a) }));
+jest.mock('@/lib/api/caption-versions', () => ({ getQuranPassage: (...a: unknown[]) => getQuranPassage(...a) }));
 
 import QuranSpanCard from '../QuranSpanCard';
 import { EN_TRANSLATIONS } from '@/lib/i18n/translations/en';
