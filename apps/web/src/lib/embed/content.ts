@@ -247,6 +247,8 @@ export interface PublicLiveStream {
   title: string;
   channelId: string | null;
   status: string | null;
+  /** Other channels named on the recording (AUN-958) */
+  collaborators?: VideoCollaborator[];
 }
 
 /**
@@ -262,6 +264,7 @@ export const loadPublicLiveStream = cache(async (streamId: string): Promise<Publ
     title: typeof stream.title === 'string' ? stream.title : '',
     channelId: typeof stream.channelId === 'string' && stream.channelId ? stream.channelId : null,
     status: typeof stream.status === 'string' ? stream.status : null,
+    ...(Array.isArray(stream.collaborators) && stream.collaborators.length ? { collaborators: stream.collaborators as VideoCollaborator[] } : {}),
   };
 });
 

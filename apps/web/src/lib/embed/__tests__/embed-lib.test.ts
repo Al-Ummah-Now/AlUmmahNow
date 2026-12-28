@@ -393,6 +393,19 @@ describe('buildWatchMetadata', () => {
     }
   });
 
+  it('several channels: their names come first in the text under the link, the address stays (AUN-958)', () => {
+    const shared = { ...video!, channelName: 'Noor', channelNameLocalized: { ar: 'نور' }, collaborators: [{ id: 'c2', name: 'Circle', nameLocalized: { ar: 'حلقة' }, isVerified: false }] } as typeof videoWithMp4;
+    const en = buildWatchMetadata(shared, 'en', HOST);
+    expect(en.description).toMatch(/^Noor and Circle · x+…$/);
+    expect((en.description as string).length).toBeLessThanOrEqual(160);
+    expect(en.openGraph?.description).toBe(en.description);
+    expect(en.alternates?.canonical).toBe(`${HOST}/en/video/v1`);
+    expect(buildXPlayerMetadata(shared, 'en', HOST).twitter?.description).toBe(en.description);
+    expect(buildWatchMetadata(shared, 'ar', HOST).description).toMatch(/^نور وحلقة/);
+    // One channel: the description alone, as before
+    expect(buildWatchMetadata({ ...shared!, collaborators: undefined }, 'en', HOST).description).toMatch(/^x+…$/);
+  });
+
   it('rejects signed, expiring, private, non-https and non-mp4 stream URLs', () => {
     for (const bad of [
       `${HOST}/embed/v/v1`,

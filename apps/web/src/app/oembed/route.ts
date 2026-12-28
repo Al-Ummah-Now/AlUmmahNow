@@ -5,6 +5,7 @@
 
 import { channelCardUrl, channelPicturesVersion } from '@/lib/share-card/layout';
 import { NextRequest, NextResponse } from 'next/server';
+import { creditNames } from '@/lib/collaborations/credit';
 import { logger } from '@/lib/logger-server';
 import { loadPublicPlaylist, loadPublicVideo, localizedTitle, videoAspect } from '@/lib/embed/content';
 import { buildChannelOEmbed, buildOEmbed, fitSize, parseChannelUrl, parseContentUrl, type OEmbedContent } from '@/lib/embed/oembed';
@@ -93,7 +94,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       size = fitSize(searchParams.get('maxwidth'), searchParams.get('maxheight'), videoAspect(video));
       content = {
         title: localizedTitle(video, 'en'),
-        authorName: video.channelName || undefined,
+        // Every channel by name; the link is the video's own channel, oEmbed has room for one
+        authorName: creditNames(video, 'en') || undefined,
         authorUrl: video.channelId
           ? `${origin}${channelPath('en', { id: video.channelId, handle: video.channelHandle ?? undefined })}`
           : undefined,

@@ -123,6 +123,12 @@ describe('GET /oembed', () => {
     expect(content.loadPublicVideo).toHaveBeenCalledWith('v1');
   });
 
+  it('names every channel of the video as the author, with the address of its own (AUN-958)', async () => {
+    content.loadPublicVideo.mockResolvedValue({ ...video, collaborators: [{ id: 'c2', name: 'Circle' }, { id: 'c3', name: 'Seerah' }] });
+    const body = await (await call(`url=${encodeURIComponent(`https://${HOST}/en/video/v1`)}`)).json();
+    expect(body).toMatchObject({ author_name: 'QA and 2 more', author_url: `https://${HOST}/en/@qa` });
+  });
+
   it('404s for content that is not public', async () => {
     content.loadPublicVideo.mockResolvedValue(null);
     const response = await call(`url=${encodeURIComponent(`https://${HOST}/en/video/private1`)}`);

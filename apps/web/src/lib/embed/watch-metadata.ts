@@ -6,6 +6,7 @@
  */
 
 import type { Metadata } from 'next';
+import { creditNames } from '@/lib/collaborations/credit';
 import { isPublicMp4Url, videoAspect, type EmbedVideo } from './content';
 import { canonicalWatchUrl, embedUrl, oembedEndpointUrl } from './snippets';
 import { xStreamUrl } from './x-stream';
@@ -13,7 +14,7 @@ import { cardOgImages, channelCardVersion, siteCardPath, videoCardUrl } from '@/
 import { LARGE_CARD, ogLocale, SITE_OTHER_META, twitterSite } from '@/lib/seo/site-share-image';
 import { watchFallbackDescription } from '@/lib/seo/structured-data';
 import type { siteWatchCanonical } from '@/lib/seo/site-link';
-import { shortVideoTitle } from '@al-ummah/shared-types';
+import { joinMeta, shortVideoTitle } from '@al-ummah/shared-types';
 import { metaDescription } from '@/lib/seo/description';
 import { brandName } from '@al-ummah/tenancy';
 import { pageBrand } from '@/lib/brand';
@@ -81,6 +82,17 @@ function watchCardImage(video: EmbedVideo, origin: string): string {
 }
 
 /**
+ * The text under a shared link. A video of several channels names them first (nothing is drawn on the
+ * picture). Without a description: one naming the video and its channels, never the site's default text.
+ */
+function watchDescription(video: EmbedVideo, lang: 'en' | 'ar', title: string): string {
+  const own = video.descriptionLocalized?.[lang] || video.description || '';
+  const names = creditNames(video, lang);
+  if (!own) return metaDescription(watchFallbackDescription(lang, title, names));
+  return metaDescription(video.collaborators?.length ? joinMeta(lang, [names, own], '·') : own);
+}
+
+/**
  * `onSite`: the video's page on the channel's scholar site when that site, on the scholar's own
  * domain, holds the canonical (AUN-SCHOLAR-SITES §4.4, siteWatchCanonical); the cards still play here.
  */
@@ -88,9 +100,7 @@ export function buildWatchMetadata(video: EmbedVideo | null, locale: string, ori
   if (!video) return {};
   const lang = locale === 'ar' ? 'ar' : 'en';
   const title = shortVideoTitle(video.titleLocalized?.[lang] || video.title);
-  const rawDescription = video.descriptionLocalized?.[lang] || video.description || '';
-  // A video without a description gets one naming it and its channel, never the site's default text
-  const description = metaDescription(rawDescription || watchFallbackDescription(lang, title, video.channelName));
+  const description = watchDescription(video, lang, title);
   // A Short's canonical page is /shorts/{id} (D-SEO-10)
   const ownUrl = canonicalWatchUrl(origin, lang, video);
   const pageUrl = onSite?.canonical ?? ownUrl;
@@ -139,8 +149,7 @@ export function buildXPlayerMetadata(video: EmbedVideo | null, locale: string, o
   if (!video) return {};
   const lang = locale === 'ar' ? 'ar' : 'en';
   const title = shortVideoTitle(video.titleLocalized?.[lang] || video.title);
-  const rawDescription = video.descriptionLocalized?.[lang] || video.description || '';
-  const description = metaDescription(rawDescription || watchFallbackDescription(lang, title, video.channelName));
+  const description = watchDescription(video, lang, title);
   // autoplay=1: X loads the iframe when the viewer taps the card, and the video starts at once, muted
   // with "Tap to unmute" (X's rule for players that play by themselves), instead of a second tap
   const player = embedUrl(playerOrigin(origin), 'video', video.id, { lang, autoplay: true });
