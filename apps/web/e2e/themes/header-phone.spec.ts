@@ -7,7 +7,7 @@ import { applyTheme, LANGS, MODES, mockApi, signIn, THEMES } from './harness';
  * search button ran over the logo and the "English" button. The QA and STAGE badges are put in by the
  * test, as this server has no environment name. HEADER_SHOTS=<folder> saves the pictures.
  */
-const WIDTHS = [320, 360, 390];
+const WIDTHS = [320, 360, 390, 400, 430];
 const BADGES = ['', 'QA', 'STAGE'];
 /** Less than the bar's own 4px between controls, more than a rounding error */
 const MIN_GAP = 3;

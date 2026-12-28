@@ -36,9 +36,9 @@ test.describe('menus stay inside the viewport', () => {
         await setPreferences(page, { locale });
         await page.goto('/moderation');
 
-        // The bar has no room for the QA / STAGE badge below 400px: it stands on the logo. Beside it, the logo was
+        // The bar has no room for the QA / STAGE badge below 480px: it stands on the logo. Beside it, the logo was
         // squeezed away, and with WebKit's scrollbar the page scrolled sideways
-        if (vp.width < 400) {
+        if (vp.width < 480) {
           const header = page.locator('header.aun-header');
           const logo = (await header.locator('.aun-brand').boundingBox())!;
           expect.soft(logo.width, 'the logo is whole').toBeGreaterThanOrEqual(32);
