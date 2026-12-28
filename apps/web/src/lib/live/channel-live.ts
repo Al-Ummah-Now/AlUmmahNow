@@ -22,6 +22,7 @@ export function toChannelLiveStream(item: ChannelLiveItem): ChannelLiveStream {
     titleLocalized: item.titleLocalized as ChannelLiveStream['titleLocalized'],
     channelId: item.channelId ?? '',
     channelName: item.channelName,
+    ...(item.channelNameLocalized ? { channelNameLocalized: item.channelNameLocalized as Record<string, string> } : {}),
     thumbnailUrl: item.thumbnailUrl || undefined,
     duration: item.duration,
     isPrivate: item.isPublic === false,

@@ -8,6 +8,7 @@ import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { waitUntilOf } from "../../lib/search/ownership";
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
+import { showsCredits } from '../../lib/credits';
 import { channelNameFields } from '../../lib/channelName';
 import { LIVE_NOW, channelLiveStreams, notStarted, premieresAreOn } from '../../lib/live/channelStreams';
 import { isPremiere } from '../../lib/live/premieres';
@@ -195,24 +196,25 @@ export class ChannelLiveList extends OptionalAuthRoute {
 			const manages = can(role, 'live.manage');
 			// Theirs may hold private streams: no cache keeps it for anyone else
 			if (manages) privateAnswer(c);
-			const [premieresOn, eventsOn] = await Promise.all([premieresAreOn(c.env), switchOn(c, 'liveEvents')]);
+			const [premieresOn, eventsOn, withCredits] = await Promise.all([premieresAreOn(c.env), switchOn(c, 'liveEvents'), showsCredits(c.env as never, channel)]);
 			const page = await channelLiveStreams(c.env as never, {
 				channelId,
 				viewer: { manages, premieresOn },
 				limit,
 				cursor,
 				...(active ? { places: [LIVE_NOW] } : {}),
+				withCredits,
 				waitUntil: waitUntilOf(c as never),
 			});
 
 			const response = {
 				cursor: page.cursor,
 				limit,
-				data: page.streams.map((stream) => ({
-					...streamView(stream, eventsOn),
-					...channelNameFields(channel),
-					channelAvatarUrl: channel.avatarUrl || undefined,
-				})),
+				data: page.streams.map((stream) => {
+					// A recording this channel is credited on keeps its own channel's name and picture (R11)
+					const shown = page.owners.get(stream.id) ?? channel;
+					return { ...streamView(stream, eventsOn), ...channelNameFields(shown), channelAvatarUrl: shown.avatarUrl || undefined };
+				}),
 			};
 
 			const duration = Date.now() - startTime;

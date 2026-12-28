@@ -120,6 +120,19 @@ it('asks one time per poll for the whole page, as a visitor, for streams on air 
   expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/channels/c1/live?active=true&limit=24', expect.objectContaining({ headers: {} }));
 });
 
+it('a recording of another channel stands under that channel’s name, in the page’s language', async () => {
+  tab = 'live';
+  onAir = [item('own', 'ended'), item('other', 'ended', { channelId: 'c2', channelName: 'Other channel', channelNameLocalized: { en: 'Other channel', ar: 'قناة أخرى' } })];
+  for (const [language, name] of [['en', 'Other channel'], ['ar', 'قناة أخرى']] as const) {
+    lang = language;
+    const { unmount } = open();
+    await flush();
+    expect(within(screen.getByTestId('channel-live-grid')).getByText(name)).toBeInTheDocument();
+    expect(within(screen.getByTestId('channel-live-grid')).queryByText('Channel')).toBeNull();
+    unmount();
+  }
+});
+
 it('has the card in the server-rendered page, before any request', () => {
   open({ initial: { tab: 'home', sections: [], liveNow: [{ id: 's1', title: 'From the server', channelId: 'c1', status: 'live' }] } });
   expect(screen.getByTestId('channel-live-now')).toHaveTextContent('From the server');

@@ -7,6 +7,7 @@ import { OptionalAuthRoute, AppContext } from "../../base";
 import { ownerSeesSuspendedChannel } from "../../lib/visibility";
 import { edgeCacheUrl } from "../../lib/edge-cache";
 import { waitUntilOf } from "../../lib/search/ownership";
+import { showsCredits } from '../../lib/credits';
 import { channelTabCounts } from "../../lib/channelTabCounts";
 import { premieresAreOn } from "../../lib/live/channelStreams";
 import { privateAnswer } from "../../lib/private-answer";
@@ -15,7 +16,7 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 	schema = {
 		tags: ["Channels"],
 		summary: "Get channel tabs configuration",
-		description: "Retrieves the tabs configuration for a channel including visibility, order, and default tab, plus `counts`: public items per content tab (indexed reads), so the page can hide empty tabs from visitors; `live` counts what the Live tab lists for the caller (their private streams too, for the owner and members who manage live). Returns ephemeral default if none exists (not persisted).",
+		description: "Retrieves the tabs configuration for a channel including visibility, order, and default tab, plus `counts`: public items per content tab (indexed reads), so the page can hide empty tabs from visitors; `live` counts what the Live tab lists for the caller (their private streams too, for the owner and members who manage live). `counts.hasCollaborations` says which tabs also hold videos and recordings of other channels that credit this one; the counts are of its own only. Returns ephemeral default if none exists (not persisted).",
 		request: {
 			params: z.object({
 				id: Str({ description: "Channel ID" }),
@@ -76,7 +77,7 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 				channelTabCounts(c.env as never, id, Promise.all([managesLive, premieresAreOn(c.env)]).then(([manages, premieresOn]) => ({ manages, premieresOn })), {
 					url: edgeCacheUrl(c.req.url, `featured-channel-count/${encodeURIComponent(id)}`),
 					waitUntil: waitUntilOf(c as never),
-				}),
+				}, reading.then((found) => !!found && showsCredits(c.env, found))),
 			]);
 			let config = stored;
 

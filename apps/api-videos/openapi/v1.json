@@ -18393,7 +18393,7 @@
           "Channels"
         ],
         "summary": "Get channel tabs configuration",
-        "description": "Retrieves the tabs configuration for a channel including visibility, order, and default tab, plus `counts`: public items per content tab (indexed reads), so the page can hide empty tabs from visitors; `live` counts what the Live tab lists for the caller (their private streams too, for the owner and members who manage live). Returns ephemeral default if none exists (not persisted).",
+        "description": "Retrieves the tabs configuration for a channel including visibility, order, and default tab, plus `counts`: public items per content tab (indexed reads), so the page can hide empty tabs from visitors; `live` counts what the Live tab lists for the caller (their private streams too, for the owner and members who manage live). `counts.hasCollaborations` says which tabs also hold videos and recordings of other channels that credit this one; the counts are of its own only. Returns ephemeral default if none exists (not persisted).",
         "operationId": "get_ChannelTabsFetch",
         "parameters": [
           {
@@ -18524,6 +18524,26 @@
                         },
                         "channels": {
                           "type": "integer"
+                        },
+                        "hasCollaborations": {
+                          "type": "object",
+                          "properties": {
+                            "videos": {
+                              "type": "boolean"
+                            },
+                            "shorts": {
+                              "type": "boolean"
+                            },
+                            "live": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "videos",
+                            "shorts",
+                            "live"
+                          ],
+                          "description": "Which tabs also hold videos and recordings the channel is credited on, not in the counts: such a tab is shown although its count is 0. Left out where the channel's tabs do not show them"
                         }
                       },
                       "required": [
@@ -18773,6 +18793,26 @@
                                 },
                                 "channels": {
                                   "type": "integer"
+                                },
+                                "hasCollaborations": {
+                                  "type": "object",
+                                  "properties": {
+                                    "videos": {
+                                      "type": "boolean"
+                                    },
+                                    "shorts": {
+                                      "type": "boolean"
+                                    },
+                                    "live": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "videos",
+                                    "shorts",
+                                    "live"
+                                  ],
+                                  "description": "Which tabs also hold videos and recordings the channel is credited on, not in the counts: such a tab is shown although its count is 0. Left out where the channel's tabs do not show them"
                                 }
                               },
                               "required": [

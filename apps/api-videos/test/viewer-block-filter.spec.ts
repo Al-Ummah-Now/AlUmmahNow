@@ -52,7 +52,7 @@ describe('viewer block filter: what counts as blocked', () => {
 	});
 
 	it('covers the public lists, with or without the /api/v1 alias, and nothing else', () => {
-		for (const path of ['/api/discovery/home', '/api/discovery/featured', '/api/recommendations', '/api/shorts', '/api/trending', '/api/explore', '/api/search', '/api/search/suggestions', '/api/videos', '/api/v1/videos', '/api/videos/sections/popular', '/api/videos/v1/comments', '/api/videos/v1/comments/c1/replies', '/api/community/channels/ch/posts', '/api/community/channels/ch/posts/p/comments', '/api/live-streams', '/api/live-streams/s1/chat', '/api/profile/subscriptions/feed', '/api/channels/ch/videos', '/api/channels/ch/shorts', '/api/channels/ch/sections/populated']) {
+		for (const path of ['/api/discovery/home', '/api/discovery/featured', '/api/recommendations', '/api/shorts', '/api/trending', '/api/explore', '/api/search', '/api/search/suggestions', '/api/videos', '/api/v1/videos', '/api/videos/sections/popular', '/api/videos/v1/comments', '/api/videos/v1/comments/c1/replies', '/api/community/channels/ch/posts', '/api/community/channels/ch/posts/p/comments', '/api/live-streams', '/api/live-streams/s1/chat', '/api/profile/subscriptions/feed', '/api/channels/ch/videos', '/api/channels/ch/shorts', '/api/channels/ch/live', '/api/channels/ch/sections/populated']) {
 			assert.equal(isFilteredRoute(path), true, path);
 		}
 		for (const path of ['/api/videos/v1', '/api/channels/ch', '/api/blocked-channels', '/api/channels/ch/content', '/api/studio/x', '/api/library/watch-later', '/api/watch-history']) {

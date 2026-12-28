@@ -10,7 +10,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useCursorList } from '@/hooks/useCursorList';
 import { useChannelLiveChanges, useViewerId } from '@/hooks/useChannelLiveNow';
 import { getChannelLiveStreams } from '@/lib/api/channels';
-import { inLanguage, toChannelLiveStream, type ChannelLiveItem } from '@/lib/live/channel-live';
+import { toChannelLiveStream, type ChannelLiveItem } from '@/lib/live/channel-live';
 import { LoadMore } from './LoadMore';
 
 const PAGE_SIZE = 24;
@@ -54,8 +54,8 @@ export function LiveTabContent({ channelId }: LiveTabContentProps) {
             {list.items.map((item) => (
               <li key={item.id} className="min-w-0">
                 <Card
-                  stream={toLiveStreamCardModel(inLanguage(toChannelLiveStream(item), locale))}
-                  showChannel={false}
+                  stream={toLiveStreamCardModel(toChannelLiveStream(item), '', locale)}
+                  showChannel={item.channelId !== channelId}
                   onPlay={() => router.push(`/${locale}/live/${encodeURIComponent(item.id)}`)}
                 />
               </li>
