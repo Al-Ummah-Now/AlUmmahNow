@@ -6,6 +6,15 @@ name: Theme visibility
 
 on:
   workflow_dispatch:
+    inputs:
+      repeat_spec:
+        description: 'Prove a flake fixed: run only this spec (e2e/themes/<name>.spec.ts) repeat_each times'
+        type: string
+        default: ''
+      repeat_each:
+        description: 'How many times to run repeat_spec (1-50)'
+        type: string
+        default: '10'
   pull_request:
     branches: [main]
     paths:
@@ -97,7 +106,28 @@ jobs:
 
       - name: Run theme visibility specs
         working-directory: apps/web
-        run: pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }}
+        env:
+          REPEAT_SPEC: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_spec || '' }}
+          REPEAT_EACH: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_each || '' }}
+          # The tag suggestions in each state (tag-offers-steady.spec.ts), for a person to look at
+          TAG_SHOTS: ${{ runner.temp }}/tag-pictures
+        run: |
+          REPEAT=()
+          if [ -n "$REPEAT_SPEC" ]; then
+            [[ "$REPEAT_SPEC" =~ ^e2e/themes/[A-Za-z0-9._-]+\.spec\.ts$ ]] || { echo "::error::repeat_spec must be e2e/themes/<name>.spec.ts"; exit 1; }
+            [[ "$REPEAT_EACH" =~ ^[0-9]+$ ]] && [ "$REPEAT_EACH" -ge 1 ] && [ "$REPEAT_EACH" -le 50 ] || { echo "::error::repeat_each must be 1-50"; exit 1; }
+            REPEAT=("$REPEAT_SPEC" --repeat-each="$REPEAT_EACH" --pass-with-no-tests)
+          fi
+          pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }} "${REPEAT[@]}"
+
+      - name: Upload the tag suggestions' pictures
+        if: ${{ !cancelled() && matrix.project != 'phone-webkit' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tag-pictures-${{ matrix.project }}
+          path: ${{ runner.temp }}/tag-pictures/
+          if-no-files-found: ignore
+          retention-days: 5
 
       - name: Upload screenshots and failure artefacts
         if: failure()
