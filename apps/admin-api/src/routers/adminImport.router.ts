@@ -23,6 +23,10 @@ import { bodyLimit } from 'hono/body-limit';
  *                    validation as an admin making a channel for an invite (409 duplicate name or
  *                    taken handle) and no tier or max-channels check. Audited (content:import:<id>).
  *
+ *   GET  /channels/:id/tag-suggestions?q=&limit=   { suggestions } the channel's tags, then the glossary
+ *   POST /channels/:id/tag-counterparts            { tags } → { counterparts } each in the other language. Audited.
+ *                    The same answers a channel's editors get (AlUmmahNow docs/features/25-tag-suggestions.md)
+ *
  * Bulk import (TA-5). A batch is one import run into a channel; an item is one file, unique per
  * channel by its full SHA-256, so the same file is never uploaded twice:
  *
@@ -200,6 +204,28 @@ app.get('/placeholder-title', async (c) => {
     return c.json({ success: true, result: { itemId: item.id, videoId: item.video_id, title, snapshot } });
   } catch (error) {
     if (error instanceof VideosError && error.status === 404) return c.json({ success: true, result: null });
+    throw error;
+  }
+});
+
+/** Tags for an imported video: api-videos answers what the channel's own editors get. */
+const tagsPath = (c: C, what: string) => `/import/channels/${encodeURIComponent((c.req.param('channelId') ?? '').slice(0, 200))}/${what}`;
+
+app.get('/channels/:channelId/tag-suggestions', async (c) => {
+  const { q, limit } = c.req.query();
+  const result = await videos(c, tagsPath(c, 'tag-suggestions'), { query: { ...(q ? { q } : {}), ...(limit ? { limit } : {}) } });
+  return c.json({ success: true, result }, 200, { 'Cache-Control': 'private, no-store' });
+});
+
+app.post('/channels/:channelId/tag-counterparts', bodyLimit({ maxSize: 20_000 }), async (c) => {
+  const input = (await c.req.json().catch(() => null)) as { tags?: unknown } | null;
+  const count = Array.isArray(input?.tags) ? input.tags.length : 0;
+  const auditId = await writeAudit(c.env.REPORTS_DB, { kind: 'import', id: c.req.param('channelId'), action: 'tags:counterparts', actorId: actorOf(c), details: { tags: count } });
+  try {
+    const result = await videos(c, tagsPath(c, 'tag-counterparts'), { method: 'POST', json: input ?? {} });
+    return c.json({ success: true, result });
+  } catch (error) {
+    await dropAudit(c.env.REPORTS_DB, auditId);
     throw error;
   }
 });

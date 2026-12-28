@@ -48,6 +48,12 @@ usual `{ success, data }` wrapper.
   `{ counterparts: [{ tag, language, counterpart, counterpartLanguage, source: "glossary" | "machine" | null }] }`
   in the order asked. `counterpart` is null when there is none.
 
+**Admin importer.** Site roles get nothing from the channel endpoints. Admin Tools uses admin-api's
+`GET /api/admin/import/channels/{channelId}/tag-suggestions` and
+`POST /api/admin/import/channels/{channelId}/tag-counterparts` (permission `imports:manage`, answers in
+`{ success, result }`, the POST audited). They reach the same functions in `apps/api-videos/src/lib/tags`
+through the internal admin routes. `PATCH /api/content/videos/{id}` takes `tags` too, by the same rules.
+
 The glossary is `packages/shared-types/src/search/glossary.ts`: Islamic terms with their other
 spellings, built on the search synonyms. A tag it does not know goes to the translation models
 through the shared translation chain (cache, usage ledger, daily allowance per user). A failure is

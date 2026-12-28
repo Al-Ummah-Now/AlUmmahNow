@@ -47,6 +47,12 @@ export async function readChannelTags(db: SearchDb, channelId: string): Promise<
 	return [...byKey.values()].sort((a, b) => b.count - a.count);
 }
 
+/** `GET …/tag-suggestions`, for the channel's editors and the admin importer. */
+export async function suggestWhileTyping(env: { SEARCH_DB?: unknown }, channelId: string, q: string, limit: number): Promise<TagSuggestion[]> {
+	const channelTags = env.SEARCH_DB ? await readChannelTags(env.SEARCH_DB as SearchDb, channelId) : [];
+	return pickTagSuggestions(channelTags, q, limit);
+}
+
 /** The language the API names for a tag; digits and symbols alone count as English. */
 export const languageOf = (tag: string): TagLanguage => tagLanguage(tag) ?? 'en';
 
