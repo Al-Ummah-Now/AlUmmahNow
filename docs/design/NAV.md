@@ -190,6 +190,7 @@ changes nothing at 100%. Controls leave the bar for the app's menu in this order
 - No second menu button: where the phone tab bar is on the page, its More opens the menu. `.aun-more-menu` is a menu
   button only for a bar without one (the video editor, the admin's public pages), there only while something has
   left the bar. A bar without Search keeps it hidden down to 19rem in English, where light/dark is the first to leave.
+- Rows wrap and keep the height of their words; a menu taller than the phone scrolls (`flex: none` on each row).
 - While the bell is in the menu and something is unread, the button that opens the menu has the dot (`.aun-menu-dot`)
   and its name ends with the bell's words. On the videos site's tab-bar pages the bell always fits, and stays.
 - If the menu button, the logo and Sign in alone still do not fit («تسجيل الدخول» at 320px and 200%), Sign in's text,

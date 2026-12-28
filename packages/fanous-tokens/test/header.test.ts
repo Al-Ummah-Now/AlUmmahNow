@@ -291,3 +291,9 @@ test('larger text: a control is in the bar or in the menu, never both or neither
   const outside = css.replace(/@media not all and \(min-width: [\d.]+(?:rem|px)\) \{\n[^]*?\n\}/g, '').replace(/\/\*[^]*?\*\//g, '');
   assert.doesNotMatch(outside, /\.aun-header-more/);
 });
+
+test('a menu taller than the phone scrolls: its rows never shrink below their words', () => {
+  const at = css.indexOf('.aun-header-panel a,\n.aun-header-panel button.aun-more {');
+  assert.ok(at > 0);
+  assert.match(css.slice(at, css.indexOf('}', at)), /flex: none;/);
+});
