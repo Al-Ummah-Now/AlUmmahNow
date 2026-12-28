@@ -174,7 +174,7 @@ The chrome sections of `video-player.css` that it replaces are deleted, so there
 | Fullscreen | Theatre and mini player off; bar padding grows by the safe-area insets |
 | Picture in picture | Bar shows the PiP button pressed |
 | Chapters | Markers on the progress bar; entering a chapter shows its title in a small toast at the top end corner for a few seconds, never over the bar and never over a caption: smaller on a phone's frame so the usual two lines fit under it, and gone at once when a caption reaches it, until the next chapter (`lib/video/chapter-note.ts`). It stays away while the first-run touch hint is up. The chapter list opens from the last button of the chapter bar under the player, never from a button floating over the page: on a phone held sideways that covered a control |
-| First-run touch hint | Touch devices, once per device: "Double-tap the sides…" at the top of the frame, usually before the video starts, for 6 seconds or until dismissed. It comes up only where it covers no caption and no chapter note is showing, and leaves at once when a caption reaches it; it counts as seen after 3 seconds, and tries at most twice on one video (`lib/video/gesture-hint.ts`). It has an edge and no shadow, so it dims nothing under it |
+| First-run touch hint | Touch devices, once per device: "Double-tap the sides…" at the top of the frame, usually before the video starts, for 6 seconds or until dismissed. It comes up only where it covers no caption and no chapter note is showing, and leaves at once when a caption reaches it; it counts as seen after 3 seconds, and tries at most twice on one video (`lib/video/gesture-hint.ts`). It has an edge and no shadow, so it dims nothing under it. Taps go through it to Play and the video; only its close button takes them |
 | Mini player | Watch page, players 640px and wider, while playing and the frame is less than 15% visible: the frame floats 360px wide at the bottom end corner with close (pauses) and "back to video" (scrolls back) |
 
 ### End screen
@@ -478,8 +478,8 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
 - Caption size (`caption-size.spec.ts`, phones `mobile-caption-size.spec.ts`), English and Arabic, from 320px, wide,
   sideways, in fullscreen, a Short's shape and the embed: every step differs from the next by 1px or more, 100% is the
   usual size, captions stay in the frame and off the controls, and the window's sample is the size the video shows.
-- Touch hint (`mobile-touch-hint.spec.ts`): no painted frame has it over a caption or beside the chapter note, and its
-  close button is on top. Chapter list button (`mobile-chapter-button.spec.ts`): over no control at eight phone sizes.
+- Touch hint (`mobile-touch-hint.spec.ts`): no painted frame has it over a caption or beside the chapter note, its
+  close button is on top, and a tap on Play under it starts the video. Chapter list button (`mobile-chapter-button.spec.ts`): over no control at eight phone sizes.
 - Layers (`overlays.spec.ts`), in Chrome, WebKit and the installed Firefox, left to right and right to
   left. For every overlay (settings menu and a submenu, progress tooltip with a chapter, shortcuts dialog
   at desktop and phone widths, caption style dialog, and the menu and dialog in fullscreen),

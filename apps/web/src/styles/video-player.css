@@ -708,6 +708,8 @@
   border: 1px solid var(--fanous-player-pill-edge);
   font-size: 0.875rem;
   line-height: 1.4;
+  /* On a small player it reaches over Play: a tap there, or on the video under it, goes through. Its × takes its own */
+  pointer-events: none;
 }
 
 .vjs-gesture-hint span {
@@ -715,6 +717,7 @@
 }
 
 .vjs-gesture-hint-close {
+  pointer-events: auto;
   flex-shrink: 0;
   width: 44px;
   height: 44px;
