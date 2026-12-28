@@ -45,6 +45,8 @@ export type OwnVideo = CreatedVideo & { titleLocalized?: { en?: string; ar?: str
 
 export interface OwnPublicVideos {
   videos: () => OwnVideo[];
+  /** The upload after them (none with `exactNames`): its title has only the run tag, never a spec's words */
+  filler: () => CreatedVideo;
   owner: () => WebUser;
   channelId: () => string;
   channelName: () => string;
@@ -73,6 +75,7 @@ export function ownPublicVideos(test: AnyTest, label: string, specs: OwnVideoSpe
   let playlistId = '';
   const postIds: string[] = [];
   const videos: OwnVideo[] = [];
+  let filler: CreatedVideo | null = null;
 
   test.beforeAll(async ({ browser }) => {
     // Sign-up, channel, uploads and their encodes (16 for the home grid)
@@ -140,14 +143,15 @@ export function ownPublicVideos(test: AnyTest, label: string, specs: OwnVideoSpe
       // without it this file's newest video could be in the hero instead of the grid (#1029). Not for
       // fixed-name content (visual snapshots count the channel's videos).
       if (!channel.exactNames) {
-        const filler = await data.createVideo(owner, channelId, { clip: 'landscape40', isPublic: true, title: `E2E filler ${ns()}`, waitReady: false });
+        const upload = await data.createVideo(owner, channelId, { clip: 'landscape40', isPublic: true, title: `E2E filler ${ns()}`, waitReady: false });
         await expect
-          .poll(async () => ((await (await fetch(`${target().api}/api/videos/${filler.id}`, { cache: 'no-store' })).json().catch(() => ({}))) as { uploadStatus?: string }).uploadStatus, {
+          .poll(async () => ((await (await fetch(`${target().api}/api/videos/${upload.id}`, { cache: 'no-store' })).json().catch(() => ({}))) as { uploadStatus?: string }).uploadStatus, {
             message: 'the filler video never became ready',
             timeout: 180_000,
             intervals: [1000, 2000, 5000],
           })
           .toBe('ready');
+        filler = upload;
       }
       if (channel.playlist) playlistId = await data.createPlaylist(owner, channelId, { title: `E2E playlist ${channelName}`, videoIds: videos.map((v) => v.id) });
       for (let i = 0; i < (channel.posts ?? 0); i++) postIds.push(await data.createPost(owner, channelId, { text: `E2E post ${i + 1} of ${channelName}` }));
@@ -162,6 +166,10 @@ export function ownPublicVideos(test: AnyTest, label: string, specs: OwnVideoSpe
     videos: () => {
       expect(videos.length, 'the spec\'s own public videos were not created').toBeGreaterThan(0);
       return videos;
+    },
+    filler: () => {
+      if (!filler) throw new Error('the spec\'s filler video was not created');
+      return filler;
     },
     owner: () => {
       if (!owner) throw new Error('the spec\'s own creator was not created');
