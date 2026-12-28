@@ -147,6 +147,7 @@ export const MESSAGE_PIPELINES: Readonly<Record<keyof typeof MessageType, JobPip
   VideoRetention: 'events',
   ModerationScan: 'review',
   CategorySuggest: 'review',
+  VideoSuggest: 'review',
   VideoReviewScan: 'review',
   VideoReviewAppeal: 'review',
   ImageReviewScan: 'review',

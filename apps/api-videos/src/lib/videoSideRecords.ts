@@ -86,6 +86,11 @@ export async function deleteVideoSideRecords(
 	if (search?.prepare) {
 		await search.prepare('DELETE FROM metadata_translations WHERE video_id = ?').bind(videoId).run();
 		deleted.push(`search_db/metadata_translations/${videoId}`);
+		// Suggestions made from its text (docs/features/25-tag-suggestions.md)
+		for (const table of ['video_suggestions', 'video_suggestion_jobs']) {
+			await search.prepare(`DELETE FROM ${table} WHERE video_id = ?`).bind(videoId).run();
+			deleted.push(`search_db/${table}/${videoId}`);
+		}
 	}
 	const scheduled = (env.SCHEDULED_VIDEOS ?? env['scheduled-videos']) as DeletableBucket | undefined;
 	const when = typeof record?.scheduledPublishDate === 'string' ? new Date(record.scheduledPublishDate) : null;

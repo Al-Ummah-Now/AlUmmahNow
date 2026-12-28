@@ -93,7 +93,7 @@ export function estimateCategorizeNeurons(text: string, brandName: string): numb
   return neuronsFor(CATEGORY_MODEL, estimateTokens(categorySystemPrompt(brandName)) + estimateTokens(text) + 30, MAX_OUTPUT_TOKENS) * 1.25;
 }
 
-async function loadConfig(env: CategorizeEnv) {
+export async function loadCategorizeConfig(env: Pick<CategorizeEnv, 'REPORTS_DB' | 'AI_CATEGORIZE_ENABLED'>) {
   const row = await env.REPORTS_DB.prepare('SELECT value FROM moderation_config WHERE key = ?').bind(CATEGORIZE_CONFIG_KEY).first<{ value: string }>();
   let stored: unknown;
   try {
@@ -264,7 +264,7 @@ export async function handleCategorySuggest(
     return { status: 'done', result: 'empty' };
   }
   const inputHash = await categoryInputHash(text);
-  const config = await loadConfig(env);
+  const config = await loadCategorizeConfig(env);
 
   // ---- the answer: stored, cached, test hook or model ----
   let scores: CategoryScore[] | null = null;

@@ -3,16 +3,18 @@
  * channel's videos (its owner, admins and editors):
  *
  *   GET  /api/channels/:channelId/tag-suggestions?q=&limit=   the channel's tags, then the glossary
+ *   POST /api/channels/:channelId/tag-suggestions             tags from a video's title, description and captions
  *   POST /api/channels/:channelId/tag-counterparts            { tags } → each one in the other language
  */
 import { z } from 'zod';
-import { can, channelRoleOf } from '@al-ummah/shared-types';
+import { can, channelRoleOf, VIDEO_TAG_SOURCES } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
 import { loadChannelRecord } from '../../lib/channelAccess';
 import { executionCtxOf } from '../../lib/channelComments';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { CounterpartsBody, tagCounterparts } from '../../lib/tags/counterparts';
+import { FromVideoBody, tagsFromVideo } from '../../lib/tags/from-video';
 import { suggestWhileTyping } from '../../lib/tags/suggest';
 
 const json = (schema: z.ZodType) => ({ content: { 'application/json': { schema } } });
@@ -52,6 +54,36 @@ export class ChannelTagSuggestions extends AuthenticatedRoute {
 		if (refused) return refused;
 		const suggestions = await suggestWhileTyping(c.env as never, channelId, query.q ?? '', query.limit);
 		return c.json({ success: true, data: { suggestions } }, 200, privateHeaders);
+	}
+}
+
+export class ChannelTagsFromVideo extends AuthenticatedRoute {
+	schema = addAuthToSchema(
+		{
+			tags: ['Tags'],
+			summary: 'Suggest tags from a video',
+			description: "Tags found in the video's title, description, transcript and translated captions, best first, at most 20. `videoId` is optional: a new upload sends the title and description being typed. `pending`: more may follow; send the same request again every 3 seconds, for a minute at most. `done` also when there is nothing more to wait for (no captions, or suggestions are off). Never Quran text, never a tag in `tags`. For the channel's owner, admins and editors.",
+			request: { params, body: json(FromVideoBody) },
+			responses: {
+				'200': answer(z.object({
+					status: z.enum(['done', 'pending']),
+					suggestions: z.array(z.object({ tag: z.string(), language, source: z.enum(VIDEO_TAG_SOURCES) })),
+				})),
+				...errors,
+			},
+		},
+		'required',
+	);
+
+	async handle(c: AppContext) {
+		const { params: { channelId }, body } = await this.getValidatedData<typeof this.schema>();
+		const userId = this.getUserId(c);
+		const refused = await refuseUnlessEditor(c, channelId, userId);
+		if (refused) return refused;
+		const found = await tagsFromVideo(c.env as never, { channelId, userId }, body);
+		if (!found) return apiError(c, 404, 'video_not_found');
+		const { status, suggestions } = found;
+		return c.json({ success: true, data: { status, suggestions } }, 200, privateHeaders);
 	}
 }
 

@@ -24,6 +24,8 @@ import { bodyLimit } from 'hono/body-limit';
  *                    taken handle) and no tier or max-channels check. Audited (content:import:<id>).
  *
  *   GET  /channels/:id/tag-suggestions?q=&limit=   { suggestions } the channel's tags, then the glossary
+ *   POST /channels/:id/tag-suggestions             { videoId?, title?, description?, tags? } → { status, suggestions } from
+ *                    the video's own text. Audited when it starts an AI job.
  *   POST /channels/:id/tag-counterparts            { tags } → { counterparts } each in the other language. Audited.
  *                    The same answers a channel's editors get (AlUmmahNow docs/features/25-tag-suggestions.md)
  *
@@ -214,6 +216,14 @@ const tagsPath = (c: C, what: string) => `/import/channels/${encodeURIComponent(
 app.get('/channels/:channelId/tag-suggestions', async (c) => {
   const { q, limit } = c.req.query();
   const result = await videos(c, tagsPath(c, 'tag-suggestions'), { query: { ...(q ? { q } : {}), ...(limit ? { limit } : {}) } });
+  return c.json({ success: true, result }, 200, { 'Cache-Control': 'private, no-store' });
+});
+
+app.post('/channels/:channelId/tag-suggestions', bodyLimit({ maxSize: 100_000 }), async (c) => {
+  const input = (await c.req.json().catch(() => null)) as { videoId?: unknown } | null;
+  const { queued, ...result } = await videos<{ queued: boolean; status: string; suggestions: unknown[] }>(c, tagsPath(c, 'tag-suggestions'), { method: 'POST', json: input ?? {} });
+  // The app sends this again until it is done: one entry for the job it started
+  if (queued) await writeAudit(c.env.REPORTS_DB, { kind: 'import', id: c.req.param('channelId'), action: 'tags:suggest', actorId: actorOf(c), details: { videoId: input?.videoId ?? null } });
   return c.json({ success: true, result }, 200, { 'Cache-Control': 'private, no-store' });
 });
 

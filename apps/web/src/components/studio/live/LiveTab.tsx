@@ -8,6 +8,7 @@ import { filterToggle } from '@/lib/studio/filter-state';
  * self-hosted, D3) on the server; nothing here depends on which one.
  */
 import { TagField } from '@/components/tags/TagField';
+import { byLanguage } from '@/hooks/useTagsFromVideo';
 import { commitTags, EMPTY_TAGS, tagProblem } from '@/lib/tags/field';
 import { VIDEO_TITLE_TOO_LONG, dateTimeFormat, tagFieldTranslations } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
@@ -244,7 +245,7 @@ export function LiveTab({ locale, channelId, role, offers = STREAMS_ONLY }: Prop
             <label htmlFor={`${ids}-description`} className="text-sm font-medium text-foreground">{text.form.description}</label>
             <Textarea id={`${ids}-description`} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={5000} rows={3} dir="auto" data-testid="studio-live-description" />
           </div>
-          <TagField value={tags} onChange={setTags} channelId={channelId} inputId={`${ids}-tags`} testId="studio-live-tags" />
+          <TagField value={tags} onChange={setTags} channelId={channelId} video={{ title: byLanguage(title), description: byLanguage(description) }} inputId={`${ids}-tags`} testId="studio-live-tags" />
           <div className="flex items-center gap-3">
             <Switch id={`${ids}-private`} checked={isPrivate} onCheckedChange={setIsPrivate} aria-labelledby={`${ids}-private-label`} aria-describedby={`${ids}-private-hint`} data-testid="studio-live-private" />
             <div>

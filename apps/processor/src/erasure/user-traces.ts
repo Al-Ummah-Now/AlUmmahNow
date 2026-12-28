@@ -11,6 +11,8 @@
  *   posts the words and reasons go and the answer counts for nothing; where the user answered as staff, the marker
  *   takes the place of the user.
  * - SEARCH_DB category_suggestions: AI category suggestions keyed by the user. Deleted.
+ * - SEARCH_DB video_suggestion_jobs / video_suggestions: AI tag suggestions the user asked for are deleted;
+ *   a decision they took as an editor or importer of somebody's video keeps the marker.
  * - SEARCH_DB upload_rate_windows / upload_rate_leases: the user's upload and channel-create rate
  *   counters and in-flight slots (api-videos middleware/rate-limit.ts, lib/creatorTiers.ts), keyed by
  *   the user id. Deleted: the account is gone, so nothing is left to limit.
@@ -59,6 +61,7 @@ export interface UserTracesResult {
   errorRefs: number;
   errorDiagnostics: number;
   categorySuggestions: number;
+  videoSuggestions: number;
   rateLimits: number;
   creatorTier: number;
   /** The user's admin Creators index row (creator_totals). */
@@ -110,9 +113,11 @@ export async function eraseUserTraces(
     reports.prepare('UPDATE content_review_answers SET owner_id = ?, usable = 0, reason = NULL, quote = NULL WHERE owner_id = ? RETURNING id').bind(erasedMarker, userId),
     reports.prepare('UPDATE content_review_answers SET answered_by = ? WHERE answered_by = ? RETURNING id').bind(erasedMarker, userId),
   ]);
-  const [suggestions, windows, leases, hits, tier, totals, terms, requests, decided, shortsActions, ...captions] = search
+  const [suggestions, videoJobs, videoDecisions, windows, leases, hits, tier, totals, terms, requests, decided, shortsActions, ...captions] = search
     ? await search.batch([
         search.prepare('DELETE FROM category_suggestions WHERE user_id = ? RETURNING subject_id').bind(userId),
+        search.prepare('DELETE FROM video_suggestion_jobs WHERE user_id = ? RETURNING id').bind(userId),
+        search.prepare('UPDATE video_suggestions SET decided_by = ? WHERE decided_by = ? RETURNING video_id').bind(erasedMarker, userId),
         search.prepare('DELETE FROM upload_rate_windows WHERE user_id = ? RETURNING operation').bind(userId),
         search.prepare('DELETE FROM upload_rate_leases WHERE user_id = ? RETURNING operation').bind(userId),
         search.prepare('DELETE FROM upload_limit_hits WHERE user_id = ? RETURNING id').bind(userId),
@@ -159,6 +164,7 @@ export async function eraseUserTraces(
     errorRefs: count(errorRefs),
     errorDiagnostics: count(errorDiagnostics),
     categorySuggestions: count(suggestions),
+    videoSuggestions: count(videoJobs) + count(videoDecisions),
     rateLimits: count(windows) + count(leases) + count(hits),
     creatorTier: count(tier),
     creatorTotals: count(totals),

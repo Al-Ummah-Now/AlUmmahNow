@@ -4,9 +4,9 @@
  * The website's one tag field (docs/features/25-tag-suggestions.md): tags as chips with a remove
  * button, in the same box as the text being typed. A comma, a hashtag, Enter, a paste or leaving
  * the field makes tags of the text; what can't be a tag stays in the box with the reason. It
- * offers the channel's most used tags under the box, lists its tags and Islamic terms while typing
- * (never before: a list would cover the form), and after a tag is added offers it in the other
- * language. Nothing is ever added without a tap.
+ * offers tags found in the video itself and the channel's most used tags under the box, lists the
+ * channel's tags and Islamic terms while typing (never before: a list would cover the form), and after
+ * a tag is added offers it in the other language. Nothing is ever added without a tap.
  *
  * The form keeps the value (`{ tags, draft }`) and calls `commitTags` on Save, so text left in the
  * box is never lost.
@@ -20,6 +20,7 @@ import {
 import { Autocomplete, type AutocompleteOption } from '@/components/ui/Autocomplete';
 import { hintClass, labelClass } from '@/components/bulkEdit/RenameFields';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useTagsFromVideo, type TagSourceVideo } from '@/hooks/useTagsFromVideo';
 import { getTagCounterparts, getTagSuggestions } from '@/lib/api/tag-client';
 import { logger } from '@/lib/logger-client';
 import { addTags, commitTags, tagProblem, typeTags, type TagFieldValue } from '@/lib/tags/field';
@@ -30,6 +31,8 @@ interface TagFieldProps {
   onChange: (value: TagFieldValue) => void;
   /** Whose tags are suggested; without it there are no suggestions */
   channelId?: string | null;
+  /** What the tags are for: with it, tags found in its text and captions are offered */
+  video?: TagSourceVideo;
   /** Look things up only once the field is used (a page with many of them) */
   lookWhenUsed?: boolean;
   /** Tags to choose from in place of the channel's (tags to remove): no other-language offers */
@@ -46,8 +49,10 @@ interface TagFieldProps {
 /** The part being typed, without its hash */
 const typedPart = (text: string) => splitTagDraft(text).draft.replace(/^[#＃\s]+/, '');
 const MAX_SHOWN = 8;
+/** Tags from the video shown at a time; the next ones follow as these are added or dismissed */
+const FROM_VIDEO_SHOWN = 10;
 
-export function TagField({ value, onChange, channelId, lookWhenUsed, choices, label, hideLabel, hint, disabled, inputId, testId }: TagFieldProps) {
+export function TagField({ value, onChange, channelId, video, lookWhenUsed, choices, label, hideLabel, hint, disabled, inputId, testId }: TagFieldProps) {
   const { lang } = useLanguage();
   const t = tagFieldTranslations(lang);
   const ownId = useId().replace(/:/g, '');
@@ -175,13 +180,21 @@ export function TagField({ value, onChange, channelId, lookWhenUsed, choices, la
     ? async (query: string) => (await getTagSuggestions(channelId, query)).filter((s) => !taken.has(tagKey(s.tag))).map((s) => toOption(s.tag, s.source))
     : undefined;
 
+  // --- From this video ----------------------------------------------------------------------
+  const { found, looking } = useTagsFromVideo(channelId, disabled || choices || waiting ? undefined : video, value.tags);
+  const fromVideo = found
+    .filter((s) => !taken.has(tagKey(s.tag)) && !dismissed.has(tagKey(s.tag)))
+    .slice(0, FROM_VIDEO_SHOWN)
+    .map((s) => ({ tag: s.tag, language: s.language, about: t.sources[s.source] }));
+  const fromVideoKeys = new Set(fromVideo.map((o) => tagKey(o.tag)));
+
   // --- Other language -----------------------------------------------------------------------
   const offers = offered
-    .filter((o) => !taken.has(tagKey(o.tag)) && !dismissed.has(tagKey(o.tag)))
+    .filter((o) => !taken.has(tagKey(o.tag)) && !dismissed.has(tagKey(o.tag)) && !fromVideoKeys.has(tagKey(o.tag)))
     .map((o) => ({ ...o, note: t.languages[o.language] }));
   const addOffers = (tags: string[]) => update(addTags(latest.current, tags, MAX_TAGS), false);
   // --- The channel's most used tags, or the tags to choose from ------------------------------
-  const shownKeys = new Set(offers.map((o) => tagKey(o.tag)));
+  const shownKeys = new Set([...fromVideoKeys, ...offers.map((o) => tagKey(o.tag))]);
   const own = (choices ?? mostUsed.map((s) => s.tag))
     .filter((tag) => !taken.has(tagKey(tag)) && !dismissed.has(tagKey(tag)) && !shownKeys.has(tagKey(tag)))
     .slice(0, MAX_SHOWN)
@@ -251,6 +264,7 @@ export function TagField({ value, onChange, channelId, lookWhenUsed, choices, la
         <p id={`${id}-problem`} role="alert" className="mt-1 text-sm text-[var(--fanous-color-error-text)]" data-testid={`${testId}-problem`}>{tagProblemText(lang, problem)}</p>
       )}
       <p id={`${id}-hint`} className={hintClass}>{hint ?? t.hint}</p>
+      {!disabled && <TagOffers title={t.fromVideo} offers={fromVideo} addAll onAdd={(tags) => update(addTags(latest.current, tags, MAX_TAGS))} onDismiss={dismiss} pending={looking ? t.looking : undefined} testId={`${testId}-from-video`} />}
       {!disabled && <TagOffers title={t.otherLanguage} offers={offers} addAll onAdd={addOffers} onDismiss={dismiss} testId={`${testId}-other-language`} />}
       {!disabled && (choices
         ? <TagOffers title={t.choices} offers={own} addLabel={t.choose} onAdd={(tags) => update(addTags(latest.current, tags, Infinity))} testId={`${testId}-choices`} />

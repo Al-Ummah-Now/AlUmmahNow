@@ -109,6 +109,7 @@ export * from './bulk-rename';
 export * from './video-title';
 export * from './text-limits';
 export * from './tags';
+export * from './video-suggestions';
 export * from './i18n-tags';
 export * from './bulk-order';
 export * from './natural-title';

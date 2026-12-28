@@ -96,6 +96,8 @@ import { InitiateBodySchema, initiateUpload, type InitiateBody } from '../endpoi
 import { loadChannelRecord } from '../lib/channelAccess';
 import { editedTags } from '../lib/tagInput';
 import { CounterpartsBody, STAFF_TAG_TRANSLATE_DAILY_ITEMS, tagCounterparts } from '../lib/tags/counterparts';
+import { inBackground } from '../lib/websocket-notify';
+import { FromVideoBody, recordKeptTags, tagsFromVideo } from '../lib/tags/from-video';
 import { suggestWhileTyping } from '../lib/tags/suggest';
 import { IMPORT_ATTACH_JOB_KIND, stageImportSidecars, validateSidecars, type AttachEnv } from '../lib/admin/importAttach';
 import { attachExistingSidecar, existingSidecarReply } from '../lib/admin/importExistingSidecar';
@@ -508,7 +510,12 @@ app.delete('/channels/:id', async (c) => ok(c, await admin.deleteChannel(c.env, 
 // Videos
 app.get('/videos', async (c) => ok(c, await listVideos(c.env, parse(VideoQuery, c.req.query()) as never, waitUntilOf(c))));
 app.get('/videos/:id', async (c) => ok(c, await admin.videoDetail(c.env, c.req.param('id'))));
-app.patch('/videos/:id', async (c) => ok(c, await admin.updateVideo(c.env, c.req.param('id'), parse(VideoEdit, await body(c)))));
+app.patch('/videos/:id', async (c) => {
+	const edit = parse(VideoEdit, await body(c));
+	const saved = await admin.updateVideo(c.env, c.req.param('id'), edit);
+	if (edit.tags) inBackground(c as never, 'tag-suggestions', () => recordKeptTags(c.env, c.req.param('id'), edit.tags!, actor(c)));
+	return ok(c, saved);
+});
 app.post('/videos/:id/thumbnail', async (c) => {
 	const form = await c.req.parseBody();
 	const file = checkImage(form.photo);
@@ -930,6 +937,13 @@ async function importChannel(c: Context<Env>): Promise<string> {
 app.get('/import/channels/:channelId/tag-suggestions', async (c) => {
 	const { q, limit } = parse(z.object({ q: z.string().max(200).default(''), limit: z.coerce.number().int().min(1).max(50).default(20) }), c.req.query());
 	return ok(c, { suggestions: await suggestWhileTyping(c.env as never, await importChannel(c), q, limit) });
+});
+app.post('/import/channels/:channelId/tag-suggestions', async (c) => {
+	const adminId = importingAdmin(c);
+	const request = parse(FromVideoBody, await body(c));
+	const found = await tagsFromVideo(c.env as never, { channelId: await importChannel(c), userId: adminId, staff: true }, request);
+	if (!found) throw new admin.AdminError(404, 'video_not_found');
+	return ok(c, found);
 });
 app.post('/import/channels/:channelId/tag-counterparts', async (c) => {
 	const adminId = importingAdmin(c);

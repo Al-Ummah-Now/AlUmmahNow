@@ -583,6 +583,7 @@ export default function VideoEdit({
           value={{ tags: formData.tags, draft: tagDraft }}
           onChange={setTags}
           channelId={video.channelId || channelId}
+          video={{ videoId: video.id, title: { ar: formData.titleAr, en: formData.titleEn }, description: { ar: formData.descriptionAr, en: formData.descriptionEn } }}
           inputId={TAGS_INPUT}
           testId="video-edit-tags"
         />

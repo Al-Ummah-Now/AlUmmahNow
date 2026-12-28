@@ -3,7 +3,7 @@
  * processor's Content Sync job (`quran/current.json` → `quran/text/<version>/<surah>.json`).
  * A copy older than 7 days is never served (QF terms): callers get null and show references only.
  */
-import { QURAN_CURRENT_KEY, QURAN_MAX_STALE_MS, quranCopyFresh, quranIndexKey, quranPassage, quranTextKey, type QuranCurrent, type QuranIndexFile, type QuranRange, type QuranSurahFile, perTenant, tenantMap } from '@al-ummah/shared-types';
+import { QuranIndex, QURAN_CURRENT_KEY, QURAN_MAX_STALE_MS, quranCopyFresh, quranIndexKey, quranPassage, quranTextKey, type QuranCurrent, type QuranIndexFile, type QuranRange, type QuranSurahFile, perTenant, tenantMap } from '@al-ummah/shared-types';
 
 type Bucket = { get(key: string): Promise<{ json<T>(): Promise<T> } | null> };
 
@@ -15,6 +15,7 @@ const surahs = tenantMap<string, QuranSurahFile>();
 /** Test hook: forget the cached pointer and surahs. */
 export function clearQuranCopyCache(): void {
   pointer.value = null;
+  matcher.value = null;
   surahs.clear();
 }
 
@@ -56,6 +57,19 @@ export async function readQuranIndex(bucket: Bucket | undefined, now = Date.now(
   const index = await obj.json<QuranIndexFile>();
   if (index.v !== 1 || index.version !== current.version) return null;
   return { index, expiresAt: new Date(Date.parse(current.syncedAt) + QURAN_MAX_STALE_MS).toISOString() };
+}
+
+const matcher = perTenant<QuranIndex | null>(() => null);
+
+/** The fresh copy's index ready for matching, kept per isolate; null when there is no fresh copy. */
+export async function readQuranMatcher(bucket: Bucket | undefined, now = Date.now()): Promise<QuranIndex | null> {
+  const current = await readQuranCurrent(bucket, now);
+  if (!current) return null;
+  if (matcher.value?.version !== current.version) {
+    const file = await readQuranIndex(bucket, now);
+    matcher.value = file ? new QuranIndex(file.index) : null;
+  }
+  return matcher.value;
 }
 
 export type PassageResult =

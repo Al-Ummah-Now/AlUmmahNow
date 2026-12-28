@@ -1,0 +1,242 @@
+{
+  "about": "Tags found in a video by word matching (src/video-suggestions.ts). `quran`: the verses of surah 112 the text is checked against. Order counts.",
+  "quran": [
+    "قل هو الله أحد",
+    "الله الصمد",
+    "لم يلد ولم يولد",
+    "ولم يكن له كفوا أحد"
+  ],
+  "cases": [
+    {
+      "name": "names of our own come first: the channel’s tags, the glossary, categories once",
+      "texts": [
+        {
+          "source": "title",
+          "text": "شرح كتاب رياض الصالحين | الدرس الثالث"
+        },
+        {
+          "source": "description",
+          "text": "درس في فقه الصلاة والزكاة"
+        }
+      ],
+      "channelTags": [
+        "رياض الصالحين",
+        "فقه الصلاة",
+        "لم يذكر"
+      ],
+      "categories": [
+        {
+          "en": "Fiqh",
+          "ar": "الفقه"
+        },
+        {
+          "en": "Ramadan",
+          "ar": "رمضان"
+        }
+      ],
+      "suggestions": [
+        {
+          "tag": "رياض الصالحين",
+          "language": "ar",
+          "source": "title"
+        },
+        {
+          "tag": "فقه الصلاة",
+          "language": "ar",
+          "source": "description"
+        },
+        {
+          "tag": "فقه",
+          "language": "ar",
+          "source": "description"
+        },
+        {
+          "tag": "صلاة",
+          "language": "ar",
+          "source": "description"
+        },
+        {
+          "tag": "زكاة",
+          "language": "ar",
+          "source": "description"
+        }
+      ]
+    },
+    {
+      "name": "Arabic joined particles and the article do not hide a word",
+      "texts": [
+        {
+          "source": "title",
+          "text": "وبالصيام والحج للمسلمين"
+        }
+      ],
+      "suggestions": [
+        {
+          "tag": "صيام",
+          "language": "ar",
+          "source": "title"
+        },
+        {
+          "tag": "الحج",
+          "language": "ar",
+          "source": "title"
+        },
+        {
+          "tag": "وبالصيام والحج للمسلمين",
+          "language": "ar",
+          "source": "title"
+        }
+      ]
+    },
+    {
+      "name": "spoken once is not enough; written once is",
+      "texts": [
+        {
+          "source": "title",
+          "text": "Ramadan nights"
+        },
+        {
+          "source": "transcript",
+          "text": "Today a word about Hajj and a word about fasting. Fasting is a shield."
+        }
+      ],
+      "suggestions": [
+        {
+          "tag": "Ramadan",
+          "language": "en",
+          "source": "title"
+        },
+        {
+          "tag": "Ramadan nights",
+          "language": "en",
+          "source": "title"
+        },
+        {
+          "tag": "Fasting",
+          "language": "en",
+          "source": "transcript"
+        }
+      ]
+    },
+    {
+      "name": "a phrase that keeps coming back in speech is offered",
+      "texts": [
+        {
+          "source": "transcript",
+          "text": "The night prayer is a gift, the night prayer is a light and the night prayer softens the heart."
+        }
+      ],
+      "suggestions": [
+        {
+          "tag": "Prayer",
+          "language": "en",
+          "source": "transcript"
+        },
+        {
+          "tag": "night prayer",
+          "language": "en",
+          "source": "transcript"
+        }
+      ]
+    },
+    {
+      "name": "a camera file name gives nothing",
+      "texts": [
+        {
+          "source": "title",
+          "text": "IMG_2034"
+        },
+        {
+          "source": "transcript",
+          "text": "so you know I think that people come and people go"
+        }
+      ],
+      "suggestions": []
+    },
+    {
+      "name": "what is on the item is never offered, whatever its case, tashkeel or article",
+      "texts": [
+        {
+          "source": "title",
+          "text": "Fasting in Ramadan"
+        },
+        {
+          "source": "title",
+          "text": "الصيام في رمضان"
+        }
+      ],
+      "existing": [
+        "FASTING",
+        "رمضان",
+        "صِيام"
+      ],
+      "suggestions": [
+        {
+          "tag": "Ramadan",
+          "language": "en",
+          "source": "title"
+        }
+      ]
+    },
+    {
+      "name": "a verse is never a tag, the surah’s name is",
+      "texts": [
+        {
+          "source": "title",
+          "text": "تفسير سورة الإخلاص"
+        },
+        {
+          "source": "transcript",
+          "text": "قل هو الله أحد الله الصمد لم يلد ولم يولد ثم نعيد لم يلد ولم يولد ثم نعيد لم يلد ولم يولد ثم نعيد لم يلد ولم يولد"
+        }
+      ],
+      "suggestions": [
+        {
+          "tag": "تفسير",
+          "language": "ar",
+          "source": "title"
+        },
+        {
+          "tag": "تفسير سورة الإخلاص",
+          "language": "ar",
+          "source": "title"
+        }
+      ]
+    },
+    {
+      "name": "verses in brackets are never read",
+      "texts": [
+        {
+          "source": "description",
+          "text": "درس عن الصبر ﴿الله الصمد﴾ {لم يلد ولم يولد} والصبر جميل"
+        }
+      ],
+      "suggestions": []
+    },
+    {
+      "name": "a translation is credited as one",
+      "texts": [
+        {
+          "source": "transcript",
+          "text": "نتكلم عن الزكاة والزكاة حق"
+        },
+        {
+          "source": "translation",
+          "text": "We speak about Zakat, and Zakat is a right"
+        }
+      ],
+      "suggestions": [
+        {
+          "tag": "زكاة",
+          "language": "ar",
+          "source": "transcript"
+        },
+        {
+          "tag": "Zakat",
+          "language": "en",
+          "source": "translation"
+        }
+      ]
+    }
+  ]
+}

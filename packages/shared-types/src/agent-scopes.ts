@@ -71,6 +71,7 @@ export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = O
 		'POST /api/videos/{id}/thumbnail',
 		'PUT /api/videos/{id}/chapters',
 		'POST /api/videos/category-suggestions',
+		'POST /api/channels/{id}/tag-suggestions',
 		'POST /api/channels/{id}/tag-counterparts',
 		'POST /api/videos/{id}/audio-tracks',
 		'POST /api/videos/{id}/audio-tracks/detect',
