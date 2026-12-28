@@ -170,7 +170,8 @@ it('shows a grid first; one switch between it and the list keeps everything and 
   expect(within(group).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Grid', 'true'], ['List', 'false']]);
   expect(screen.getByTestId('subscriptions-list')).toHaveAttribute('data-view', 'grid');
   fireEvent.change(screen.getByTestId('subscriptions-search'), { target: { value: 'Channel 1' } });
-  await waitFor(() => expect(ids()).toContain('c12'));
+  // The search waits a moment; Channel 0 leaving is the sign that its answer is in
+  await waitFor(() => expect(ids()[0]).toBe('c1'));
   fireEvent.click(screen.getByTestId('subscriptions-load-more'));
   await waitFor(() => expect(items().length).toBeGreaterThan(24));
   const [shown, calls] = [ids(), service.list.mock.calls.length];
