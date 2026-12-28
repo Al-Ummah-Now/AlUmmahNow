@@ -14,6 +14,8 @@ const INPUTS = [
   { kind: 'small', height: 44, html: '<input id="probe" class="flex min-h-9 w-full rounded-md border px-3 py-1 text-sm">' },
   { kind: 'contact', height: 48, html: '<input id="probe" class="ct-input">' },
   { kind: 'header', height: 38, html: '<div class="ah"><div class="ah-search aun-search"><div class="aun-search-field"><input id="probe" class="aun-search-input"></div></div></div>' },
+  // straight in the pill (the CMS): with height:100% Chrome dropped the line height of typed text there
+  { kind: 'header-plain', height: 38, html: '<div class="ah"><div class="ah-search aun-search"><input id="probe" class="aun-search-input" type="search"></div></div>' },
 ];
 // Only the paint is made plain, so the letters can be measured: white on black
 const PLAIN = `#marks{position:fixed;top:0;left:0;right:0;height:140px;z-index:99999;padding:24px;background:#000}

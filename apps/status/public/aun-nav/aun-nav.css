@@ -384,6 +384,7 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
 }
 /* room for the marks of Arabic letters, typed and in the hint */
 input.aun-search-input {
+  height: auto;
   line-height: 2.25rem;
 }
 input.aun-search-input::placeholder {

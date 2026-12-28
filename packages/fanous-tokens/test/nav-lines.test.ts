@@ -96,7 +96,7 @@ test('the stylesheet inlines no images and fetches nothing', () => {
 
 // A browser cuts typed text at the input's line and a hint at the first font's line: the hamza of «أضف» was sliced
 test('the header search has room for the marks of Arabic letters', () => {
-  assert.match(css, /input\.aun-search-input \{\s*line-height: 2\.25rem;/);
+  assert.match(css, /input\.aun-search-input \{\s*height: auto;\s*line-height: 2\.25rem;/);
   assert.match(css, /input\.aun-search-input::placeholder \{\s*overflow: clip visible;/);
 });
 
