@@ -775,7 +775,7 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
 @media not all and (min-width: 200px) {
   .aun-header-more {
     --aun-header-pad: var(--fanous-spacing-xs, 4px);
-    --aun-row-kept: calc(4.5rem + 46px);
+    --aun-row-kept: calc(4.5rem + 48px);
   }
   .aun-header-more .aun-signin.aun-signin {
     padding-inline: var(--fanous-spacing-xs, 4px);
