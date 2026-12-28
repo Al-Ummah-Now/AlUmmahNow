@@ -187,6 +187,10 @@ export interface SubscriptionStatusResponse {
     channelId: string;
     isSubscribed: boolean;
     subscriberCount: number;
+    /** Unsubscribing with scope=all, what Undo needs: who was subscribed (`me`, or a channel of the member's) */
+    unsubscribed?: string[];
+    /** With `unsubscribed`: the bell the member had on the channel */
+    bell?: string;
   };
   error?: string;
 }

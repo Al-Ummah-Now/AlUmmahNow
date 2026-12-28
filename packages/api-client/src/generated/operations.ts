@@ -1118,6 +1118,8 @@ export interface Operations {
 				channelId: string;
 				isSubscribed: boolean;
 				subscriberCount: number;
+				unsubscribed?: string[];
+				bell?: "all" | "highlights" | "none";
 			};
 		};
 	};

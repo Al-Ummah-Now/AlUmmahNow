@@ -62,13 +62,13 @@ test.describe('Feed and subscriptions - anonymous', () => {
 
   test('SUBS-001 /subscriptions asks anonymous visitors to sign in (en + ar)', async ({ page }) => {
     await page.goto('/en/subscriptions/manage');
-    await expect(page.getByTestId('sign-in-prompt').getByRole('heading', { name: 'My Subscriptions' })).toBeVisible();
+    await expect(page.getByTestId('sign-in-prompt').getByRole('heading', { name: 'All subscriptions' })).toBeVisible();
     await expect(page.getByText('Please log in to manage your subscriptions.')).toBeVisible();
 
     await page.goto('/ar/subscriptions/manage');
     const prompt = page.getByTestId('sign-in-prompt');
     await expect(prompt).toHaveAttribute('dir', 'rtl');
-    await expect(prompt.getByRole('heading', { name: 'اشتراكاتي' })).toBeVisible();
+    await expect(prompt.getByRole('heading', { name: 'كل الاشتراكات' })).toBeVisible();
     await expect(prompt.getByRole('button', { name: 'تسجيل الدخول' })).toBeVisible();
   });
 });
@@ -100,14 +100,15 @@ test.describe('Feed and subscriptions - no subscriptions', () => {
 
   test('SUBS-002 empty subscriptions list (en + ar)', async ({ page }) => {
     await page.goto('/en/subscriptions/manage');
-    await expect(page.getByRole('heading', { level: 1, name: 'My Subscriptions' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'All subscriptions' })).toBeVisible();
     await expect(page.getByTestId('subscriptions-empty')).toContainText('No subscriptions yet');
+    await expect(page.getByTestId('subscriptions-empty').getByRole('link', { name: 'Discover Channels' })).toHaveAttribute('href', '/en/channels');
     // Nothing to search, sort or count
     await expect(page.getByTestId('subscriptions-tools')).toHaveCount(0);
     await expect(page.getByTestId('subscriptions-total')).toHaveCount(0);
 
     await page.goto('/ar/subscriptions/manage');
-    await expect(page.getByRole('heading', { level: 1, name: 'اشتراكاتي' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'كل الاشتراكات' })).toBeVisible();
     await expect(page.getByTestId('subscriptions-empty')).toContainText('لا توجد اشتراكات بعد');
   });
 });
@@ -194,19 +195,43 @@ test.describe('Feed and subscriptions - with a subscription', () => {
     await expect(item.getByRole('heading')).not.toBeEmpty();
     const name = (await item.getByRole('heading').innerText()).trim();
 
-    const unsubscribe = item.getByRole('button', { name: `Unsubscribe from ${name}` });
+    const unsubscribe = item.getByRole('button', { name: `Subscribed. Unsubscribe from ${name}` });
     await expect(unsubscribe).toBeVisible();
     await unsubscribe.click();
     await page.getByTestId('unsubscribe-dialog-confirm').click();
     await expect(item).toHaveCount(0);
     await expect.poll(() => isSubscribed(channel.id)).toBe(false);
+
+    await page.getByTestId('unsubscribe-toast').getByRole('button', { name: 'Undo' }).click();
+    await expect(item).toBeVisible();
+    await expect.poll(() => isSubscribed(channel.id)).toBe(true);
+  });
+
+  test('SUBS-013 cards or rows: remembered, by keyboard, and the whole card opens the channel (en + ar)', async ({ page }) => {
+    await page.goto('/en/subscriptions/manage');
+    const list = page.getByTestId('subscriptions-list');
+    await expect(list).toHaveAttribute('data-view', 'grid');
+    const view = page.getByRole('group', { name: 'View' });
+    await expect(view.getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'true');
+    await view.getByRole('button', { name: 'List' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(list).toHaveAttribute('data-view', 'list');
+
+    await page.goto('/ar/subscriptions/manage');
+    await expect(list).toHaveAttribute('data-view', 'list');
+    await page.getByRole('group', { name: 'طريقة العرض' }).getByRole('button', { name: 'شبكة' }).click();
+    await expect(list).toHaveAttribute('data-view', 'grid');
+    const card = list.locator(`[data-channel-id="${channel.id}"]`);
+    // A corner of the card, away from the name and the picture
+    await card.click({ position: { x: 8, y: 8 } });
+    await expect(page.getByTestId('channel-header')).toBeVisible({ timeout: 30000 });
   });
 
   test('SUBS-011 Arabic list labels the unsubscribe button', async ({ page }) => {
     await page.goto('/ar/subscriptions/manage');
     const item = page.locator(`[data-testid="subscription-item"][data-channel-id="${channel.id}"]`);
     await expect(item).toBeVisible();
-    await expect(item.getByRole('button', { name: /^إلغاء الاشتراك في / })).toBeVisible();
+    await expect(item.getByRole('button', { name: /^مشترك\. إلغاء الاشتراك في / })).toBeVisible();
     await expect(page.getByTestId('subscriptions-total')).toHaveText(/قناة|قناتان|قنوات/);
   });
 
@@ -214,9 +239,10 @@ test.describe('Feed and subscriptions - with a subscription', () => {
     test.skip(!isMobile, 'Text label is visible on wider screens');
     await page.goto('/en/subscriptions/manage');
     const item = page.locator(`[data-testid="subscription-item"][data-channel-id="${channel.id}"]`);
-    const button = item.getByRole('button', { name: /^Unsubscribe from / });
+    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'List' }).click();
+    const button = item.getByRole('button', { name: /^Subscribed\. Unsubscribe from / });
     await expect(button).toBeVisible();
-    await expect(button.getByText('Unsubscribe', { exact: true })).toBeHidden();
+    await expect(button.getByText('Subscribed', { exact: true })).toBeHidden();
   });
 });
 

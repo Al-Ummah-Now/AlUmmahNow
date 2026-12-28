@@ -5,6 +5,8 @@ import R2Repository from "../../lib/r2Repo";
 import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from "../../base";
+import { getBell } from "../../lib/notifications";
+import { CHANNEL_BELL_LEVELS, DEFAULT_CHANNEL_BELL } from "@al-ummah/shared-types";
 import { changeSubscription, memberSubscribers, subscriberCounts, type Subscriber } from "../../lib/subscription-store";
 
 const SubscriptionStatusResponse = z.object({
@@ -13,6 +15,8 @@ const SubscriptionStatusResponse = z.object({
 		channelId: z.string(),
 		isSubscribed: z.boolean(),
 		subscriberCount: z.number(),
+		unsubscribed: z.array(z.string()).optional().describe("With `scope=all`, for Undo: who was subscribed, `me` (the member) or one of their channel ids"),
+		bell: z.enum(CHANNEL_BELL_LEVELS).optional().describe("With `scope=all`, for Undo: the notification choice that went with it"),
 	}),
 });
 
@@ -90,6 +94,14 @@ export class SubscriptionDelete extends AuthenticatedRoute {
 				: [{ userId, channelId }];
 			logger.debug('[SubscriptionDelete] Unsubscribing', { targetChannelId: id, userId, scope, identities: subscribers.length, subscriberChannelId: channelId });
 
+			// Read before the last subscription goes, and the bell with it. Undo works without it, so a failure only loses the choice
+			const bell = scope === 'all' && c.env.NOTIFICATIONS_DB
+				? await getBell(c.env.NOTIFICATIONS_DB, id, userId).catch((error) => {
+					logger.warn('[SubscriptionDelete] Bell not read', { channelId: id, error: error instanceof Error ? error.message : String(error) });
+					return null;
+				})
+				: null;
+			const unsubscribed: string[] = [];
 			let subscriberCount: number | null = null;
 			const queue = new Queue(c.env.queue);
 			for (const subscriber of subscribers) {
@@ -100,6 +112,7 @@ export class SubscriptionDelete extends AuthenticatedRoute {
 				}
 				subscriberCount = change.subscribers;
 				if (change.changed) {
+					unsubscribed.push(subscriber.channelId ?? 'me');
 					await queue.send(MessageType.Unsubscribe, {
 						subscriptionId: change.subscriptionId,
 						targetChannelId: id,
@@ -114,7 +127,7 @@ export class SubscriptionDelete extends AuthenticatedRoute {
 				subscriberCount = (await subscriberCounts(c.env.NOTIFICATIONS_DB, [{ ...channel, id }])).get(id) ?? 0;
 			}
 
-			return c.json({ success: true, result: { channelId: id, isSubscribed: false, subscriberCount } }, 200);
+			return c.json({ success: true, result: { channelId: id, isSubscribed: false, subscriberCount, ...(scope === 'all' ? { unsubscribed, bell: bell ?? DEFAULT_CHANNEL_BELL } : {}) } }, 200);
 		} catch (error) {
 			logger.error("Error deleting Subscription:", error);
 			return c.json({ success: false, error: "Error deleting Subscription" }, 500);

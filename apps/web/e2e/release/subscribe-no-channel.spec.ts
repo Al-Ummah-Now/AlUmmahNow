@@ -105,7 +105,7 @@ test.describe('subscribing without a channel', () => {
 
       await gotoSettled(page, `${target().web}/${locale}/subscriptions/manage`);
       await expect(item).toBeVisible({ timeout: 30000 });
-      await item.getByRole('button', { name: locale === 'en' ? /^Unsubscribe from / : /^إلغاء الاشتراك في / }).click();
+      await item.getByRole('button', { name: locale === 'en' ? /^Subscribed\. Unsubscribe from / : /^مشترك\. إلغاء الاشتراك في / }).click();
       await page.getByTestId('unsubscribe-dialog-confirm').click();
       await expect(item).toHaveCount(0);
       await expect.poll(() => listed(viewer, channelId)).toBe(false);

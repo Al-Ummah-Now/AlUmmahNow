@@ -1488,6 +1488,12 @@ export interface AppTranslations {
     loadMoreFailed: string;
     menuTitle: string;
     menuAll: string;
+    viewLabel: string;
+    viewGrid: string;
+    viewList: string;
+    clearSearch: string;
+    unsubscribedFrom: string;
+    undoFailed: string;
     newSinceLastVisit: string;
     earlier: string;
   };

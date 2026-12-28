@@ -11,6 +11,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SubscriptionCreate } from '../src/endpoints/channel/SubscriptionCreate';
+import { setBell } from '../src/lib/notifications';
 import { SubscriptionDelete } from '../src/endpoints/channel/SubscriptionDelete';
 import { SubscriptionStatus } from '../src/endpoints/channel/SubscriptionStatus';
 import { SubscriptionsList } from '../src/endpoints/channel/SubscriptionsList';
@@ -212,7 +213,10 @@ describe('member and channel subscriptions side by side', () => {
 			await subscribe(e, 'viewer');
 			const res = await call(e, 'me', 'DELETE', '/api/channels/target/subscriptions?scope=all');
 			assert.equal(res.status, 200);
-			assert.deepEqual(res.body.result, { channelId: 'target', isSubscribed: false, subscriberCount: 1 }, `withDb=${withDb}`);
+			const { unsubscribed, ...result } = res.body.result;
+			// Who was subscribed and their bell: what Undo needs
+			assert.deepEqual(result, { channelId: 'target', isSubscribed: false, subscriberCount: 1, bell: 'highlights' }, `withDb=${withDb}`);
+			assert.deepEqual([...unsubscribed].sort(), ['me', 'me-ch']);
 			assert.equal((await call(e, 'me', 'GET', '/api/profile/subscriptions')).body.total, 0);
 			assert.equal((await status(e, 'viewer')).isSubscribed, true, 'other members are untouched');
 			assert.equal(e.queue.messages.filter((m: any) => m.type === MessageType.Unsubscribe).length, 2);
@@ -220,6 +224,15 @@ describe('member and channel subscriptions side by side', () => {
 			// Nothing left: still 200 with the count
 			assert.equal((await call(e, 'me', 'DELETE', '/api/channels/target/subscriptions?scope=all')).body.result.subscriberCount, 1);
 		}
+	});
+
+	it('scope=all answers the bell that went with it; one identity alone answers as before', async () => {
+		const e = env();
+		await subscribe(e, 'me');
+		await setBell(e.NOTIFICATIONS_DB, 'target', 'me', 'all');
+		assert.equal((await call(e, 'me', 'DELETE', '/api/channels/target/subscriptions?scope=all')).body.result.bell, 'all');
+		await subscribe(e, 'me');
+		assert.deepEqual(Object.keys((await call(e, 'me', 'DELETE', '/api/channels/target/subscriptions')).body.result), ['channelId', 'isSubscribed', 'subscriberCount']);
 	});
 
 	it('still refuses subscribing as someone else\'s channel', async () => {
