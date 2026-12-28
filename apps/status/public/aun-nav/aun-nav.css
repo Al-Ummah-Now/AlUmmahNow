@@ -592,20 +592,25 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   .aun-acct-btn {
     padding-inline: var(--fanous-spacing-xs, 4px);
   }
+  /* the small badge (below) stands on the logo whole and takes no room: its width and the bar's gap, taken back */
   .aun-header .aun-env {
     align-self: flex-end;
     margin-block-end: 0.625rem;
-    /* stands on the logo whole and takes no room, whatever the font: its width and the bar's gap, taken back
-       ("STAGE" at its own width took up to 25px of a bar with none to spare) */
+    margin-inline-start: calc(-2.25rem - var(--aun-header-gap));
+    box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
+    position: relative;
+  }
+}
+/* below 480px the badge is small and one width, whatever the font: "STAGE" at its own width ran up to 32px of
+   controls into each other */
+@media (max-width: 29.99rem) {
+  .aun-header .aun-env {
     justify-content: center;
     width: 2.25rem;
-    margin-inline-start: calc(-2.25rem - var(--aun-header-gap));
     height: 1rem;
     padding-inline: 0;
     font-size: 0.5625rem;
     letter-spacing: 0.02em;
-    box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
-    position: relative;
   }
 }
 
