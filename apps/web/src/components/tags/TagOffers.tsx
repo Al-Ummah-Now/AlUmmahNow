@@ -71,7 +71,7 @@ export function TagOffers({ title, offers, onAdd, onDismiss, addAll, addLabel = 
   return (
     <section className={oneLine ? undefined : 'mt-2 first:mt-0'} aria-label={title} data-testid={testId}>
       <div className={`flex items-center gap-x-3 ${oneLine ? 'h-9' : 'min-h-9 flex-wrap gap-y-1'}`}>
-        <h4 className={`text-xs font-semibold text-[var(--fanous-color-text-secondary)] ${oneLine ? 'min-w-0 truncate' : ''}`} title={oneLine ? title : undefined}>{title}</h4>
+        <h4 dir="auto" className={`own-dir text-xs font-semibold text-[var(--fanous-color-text-secondary)] ${oneLine ? 'min-w-0 truncate' : ''}`} title={oneLine ? title : undefined}>{title}</h4>
         {/* Never for tags that are not on screen */}
         {addAll && offers.length > 1 && fits >= offers.length && (
           <button type="button" className="b b-ghost b-sm" onClick={() => onAdd(offers.map((o) => o.tag))} data-testid={`${testId}-add-all`}>{t.addAll}</button>
