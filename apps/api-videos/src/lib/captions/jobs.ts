@@ -1167,7 +1167,7 @@ export async function adoptDetectedLanguage(env: CaptionJobsEnv, jobId: string, 
 				.bind(language, key, now.toISOString(), jobId),
 			// Its version is the next one of the language that was spoken; the guess gives its number back
 			d1
-				.prepare(`UPDATE caption_version_counters SET last_number = last_number - 1 WHERE video_id = ?1 AND language = ?2 AND ${stillRuns.replace('?', '?3').replace('?', '?4')} AND last_number = (SELECT number FROM caption_versions WHERE job_id = ?3 AND language = ?2)`)
+				.prepare(`UPDATE caption_version_counters SET last_number = last_number - 1 WHERE video_id = ?1 AND language = ?2 AND EXISTS (SELECT 1 FROM caption_jobs j WHERE j.id = ?3 AND j.language = ?4) AND last_number = (SELECT number FROM caption_versions WHERE job_id = ?3 AND language = ?2)`)
 				.bind(row.video_id, row.language, jobId, language),
 			d1
 				.prepare(`INSERT INTO caption_version_counters (video_id, language, last_number, publish_seq) SELECT ?, ?, 1, 0 WHERE ${stillRuns} ON CONFLICT (video_id, language) DO UPDATE SET last_number = last_number + 1`)
@@ -1177,8 +1177,9 @@ export async function adoptDetectedLanguage(env: CaptionJobsEnv, jobId: string, 
 				.bind(language, row.video_id, jobId),
 		]);
 		if ((changed!.meta?.changes ?? 0) === 0) return false;
-	} catch {
-		// Another job already transcribes that language (the active-key unique index)
+	} catch (error) {
+		// Another job already transcribes that language (the active-key unique index); anything else is tried again
+		if (!/UNIQUE/i.test(error instanceof Error ? error.message : String(error))) throw error;
 		return stop('duplicate');
 	}
 	logger.info('[CaptionJobs] Detected language adopted', { jobId, videoId: row.video_id, from: row.language, to: language });

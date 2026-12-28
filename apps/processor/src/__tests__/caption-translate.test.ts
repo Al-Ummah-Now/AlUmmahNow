@@ -13,6 +13,7 @@ import {
   QuranIndex,
   captionDraftKey,
   captionDraftVersionKey,
+  captionVersionKey,
   captionPublishedSourceKey,
   captionSourceWorkKey,
   captionTranslateWorkKey,
@@ -673,6 +674,27 @@ describe('caption translate consumer', () => {
     await processCaptionTranslateMessages([m], two.env, undefined, logger, { translator: new FixtureTranslator() });
     await processCaptionTranslateMessages([message(two.sent[0]!.message.payload)], two.env, undefined, logger, { translator: new FixtureTranslator() });
     expect(two.subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))).toMatchObject({ kind: 'translation', version: 5 });
+  });
+
+  it('a run with a version writes that version, named after the one it came from; the language\'s others stay', async () => {
+    const { env, sent, subtitles, calls, media } = setup();
+    const [versionId, sourceVersionId] = ['cv_01KCJ00000000000000000000B', 'cv_01KCJ00000000000000000000A'];
+    const older = JSON.stringify({ ...source(4), language: 'en' });
+    subtitles.set(captionDraftKey('v1', 'en'), older);
+    // api-videos copied the version's text when the run started: later edits, or its deletion, change nothing
+    subtitles.store.delete(captionDraftKey('v1', 'ar'));
+    media.set(captionSourceWorkKey(JOB), JSON.stringify(source(2)));
+    let m = message(payload({ versionId, sourceVersionId, source: 'published' }));
+    for (let i = 0; i < 10; i++) {
+      await processCaptionTranslateMessages([m], env, undefined, logger, { translator: new FixtureTranslator() });
+      const next = sent.at(-1);
+      if (!next || next.message.payload.nextBatch <= (m.body.payload as CaptionTranslatePayload).nextBatch) break;
+      m = message(next.message.payload);
+    }
+    expect(subtitles.read(captionVersionKey('v1', 'en', versionId))).toMatchObject({ versionId, sourceVersionId, sourceVersion: 2, sourceLanguage: 'ar', kind: 'translation', version: 1 });
+    expect(subtitles.store.get(captionDraftKey('v1', 'en'))!.value).toBe(older);
+    expect(calls.at(-1)!.body).toMatchObject({ outcome: 'ready' });
+    expect(isCaptionTranslatePayload(payload({ sourceVersionId: '../x' }))).toBe(false);
   });
 
   it('stops quietly when api-videos says the job was cancelled', async () => {

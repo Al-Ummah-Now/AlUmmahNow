@@ -64,8 +64,11 @@ class Bucket {
   put(key: string, value: unknown, version = 1) {
     this.files.set(key, { text: typeof value === 'string' ? value : JSON.stringify(value), uploaded: new Date(version) });
   }
-  async list({ prefix }: { prefix: string }) {
-    return { objects: [...this.files.keys()].filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes('/')).map((key) => ({ key })) };
+  async list({ prefix, delimiter }: { prefix: string; delimiter?: string }) {
+    const keys = [...this.files.keys()].filter((k) => k.startsWith(prefix));
+    if (!delimiter) return { objects: keys.map((key) => ({ key })), truncated: false };
+    const folders = keys.filter((k) => k.slice(prefix.length).includes('/')).map((k) => prefix + k.slice(prefix.length).split('/')[0] + '/');
+    return { objects: keys.filter((k) => !k.slice(prefix.length).includes('/')).map((key) => ({ key })), delimitedPrefixes: [...new Set(folders)], truncated: false };
   }
   async get(key: string) {
     const f = this.files.get(key);
@@ -317,6 +320,20 @@ describe('its own transcript', () => {
     const edited = await setup(base({ subtitles: [] }), { VIDEOS: waiting() as never });
     edited.subtitles.put('k1/drafts/en.json', draft(SAID, { edited: true }));
     expect((await edited.check() as any).result).toBe('transcript');
+  });
+
+  it('of several versions in Studio, the newest one that we wrote ourselves is enough', async () => {
+    const t = await setup(base({ subtitles: [] }), { VIDEOS: waiting() as never });
+    const at = (last: string) => `k1/versions/en/cv_01KCJ0000000000000000000${last}.json`;
+    t.subtitles.put(at('0A'), draft([[1, 88, 'the older words']]));
+    t.subtitles.put(at('0B'), draft());
+    t.subtitles.put(at('0C'), draft([[1, 88, 'changed by the creator']], { edited: true }));
+    t.subtitles.put('k1/drafts/en.json', draft([[1, 88, 'a draft that became a version']]));
+    expect((await t.check() as any).result).toBe('suitable');
+    expect(asksFor(t.e, 'transcript')).toBe(0);
+    const read = said(t.run);
+    expect(read).toContain('one two three');
+    for (const other of ['the older words', 'changed by the creator', 'a draft that became']) expect(read).not.toContain(other);
   });
 
   it('after the media was replaced in Studio, what was heard in the old one no longer counts', async () => {

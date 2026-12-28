@@ -1,6 +1,6 @@
 /**
  * Operations › Captions jobs: the list keeps its state tab from page to page and over a new page size,
- * and says who started each job by name.
+ * says who started each job by name, and gives the id of the caption version it makes.
  *
  * Data: one profile and twelve cancelled jobs (no worker picks one up) in the stack's search database,
  * with this run's marker, deleted afterwards, pass or fail.
@@ -16,6 +16,7 @@ const hex = crypto.randomBytes(6).toString('hex');
 const owner = `${E2E_ENTITY_PREFIX}cj-owner-${hex}`;
 const name = `E2E Captions Owner ${hex}`;
 const ids = Array.from({ length: 12 }, (_, i) => `${E2E_ENTITY_PREFIX}cj-${hex}-${String(i).padStart(2, '0')}`);
+const versionId = `cv_01KCJ0${hex.toUpperCase().padStart(20, '0')}`;
 const list = (values: string[]) => values.map((v) => `'${v}'`).join(', ');
 
 test.describe('captions jobs list', () => {
@@ -33,11 +34,11 @@ test.describe('captions jobs list', () => {
     const rows = ids.map((id, i) => {
       // A day ahead: newest first, so the twelve stay together on top whatever other specs add meanwhile
       const at = new Date(ms + 86_400_000 - i * 1000).toISOString();
-      return `('${id}', '${id}', '${id}-video', '${owner}', '${owner}', 'transcribe', 'ar', 'e2e', 'e2e', 'cancelled', '${at}', '${at}', '${at}', 'person', ${i % 2})`;
+      return `('${id}', '${id}', '${id}-video', '${owner}', '${owner}', 'transcribe', 'ar', 'e2e', 'e2e', 'cancelled', '${at}', '${at}', '${at}', 'person', ${i % 2}, ${i === 0 ? `'${versionId}'` : 'NULL'})`;
     });
     await stackSql(
       SEARCH,
-      `INSERT INTO caption_jobs (id, idempotency_key, video_id, subject_id, requested_by, kind, language, provider, model, status, created_at, updated_at, finished_at, origin, bulk_run) VALUES ${rows.join(', ')}`,
+      `INSERT INTO caption_jobs (id, idempotency_key, video_id, subject_id, requested_by, kind, language, provider, model, status, created_at, updated_at, finished_at, origin, bulk_run, version_id) VALUES ${rows.join(', ')}`,
     );
   });
 
@@ -59,6 +60,9 @@ test.describe('captions jobs list', () => {
       };
       await expect(rows).toHaveCount(10);
       await onCancelled();
+
+      await expect(mine(ids[0]).getByTestId('caption-job-version-id')).toContainText(versionId);
+      await expect(mine(ids[1]).getByTestId('caption-job-version-id')).toHaveCount(0);
 
       const started = mine(ids[0]).getByTestId('caption-job-started-by');
       await expect(started.getByRole('link')).toHaveText(name);

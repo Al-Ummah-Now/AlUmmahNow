@@ -19,6 +19,7 @@ import { addFileVersion, completeVersion, failVersion, insertVersion, publishVer
 import { eraseCaptionMinutes } from '../src/lib/captions/minutes';
 import { deleteVideoSideRecords } from '../src/lib/videoSideRecords';
 import { clearQuranCopyCache } from '../src/lib/quran/copy';
+import adminRouter from '../src/routers/admin.router';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -547,5 +548,19 @@ describe('caption versions: apps from before them, and the other readers', () =>
 		for (const table of ['caption_versions', 'caption_version_counters']) {
 			assert.deepEqual((await versionsDb(e.asEnv).prepare(`SELECT DISTINCT video_id FROM ${table}`).all<{ video_id: string }>()).results.map((r) => r.video_id), ['v2']);
 		}
+	});
+
+	it('the admin video page lists every version with who made it and with what; an unknown video has none', async () => {
+		const e = setup();
+		const id = await run(e, 'one', {});
+		const read = async (video: string) => {
+			const res = await adminRouter.request(`/videos/${video}/caption-versions`, { headers: { 'X-API-Key': 'internal', 'X-Admin-Actor': 'admin-1' } }, { ...e, INTERNAL_API_KEY: 'internal' } as never);
+			return { status: res.status, versions: ((await res.json()) as { result?: { versions: unknown[] } }).result?.versions };
+		};
+		const { status, versions } = await read('v1');
+		assert.equal(status, 200);
+		assert.equal(versions!.length, 1);
+		assert.partialDeepStrictEqual(versions![0], { id, number: 1, kind: 'transcribe', provider: 'workers-ai', model: 'm', createdById: 'owner' });
+		assert.deepEqual((await read('nope')).versions, []);
 	});
 });

@@ -8,9 +8,10 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { MessageType, captionDraftKey, type VideoObject } from '@al-ummah/shared-types';
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
-import { cancelJob, finishJob, listJobs, onAudioReport, onProgress, readCaptionSettings, requestCaptionJob, retryJob, type CaptionJobsEnv } from '../src/lib/captions/jobs';
+import { adoptDetectedLanguage, cancelJob, finishJob, listJobs, onAudioReport, onProgress, readCaptionSettings, requestCaptionJob, retryJob, type CaptionJobsEnv } from '../src/lib/captions/jobs';
 import { captionSubject, readUsage } from '../src/lib/captions/minutes';
 import { ensureVersions } from '../src/lib/captions/versionAdopt';
+import { publishVersion, type CaptionVersionsEnv } from '../src/lib/captions/versions';
 import { RecordBucket, runWrote } from './caption-fixtures';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -58,8 +59,8 @@ async function setup(minutes = 10) {
 	return { env, d1, remaining, asEnv: env as unknown as CaptionJobsEnv };
 }
 
-const ask = (env: CaptionJobsEnv, over: Partial<{ video: VideoObject; onlyIfNone: boolean; language: string; userId: string }> = {}) =>
-	requestCaptionJob(env, { video: over.video ?? video(), userId: over.userId ?? 'alice', language: over.language ?? 'ar', onlyIfNone: over.onlyIfNone }, NOV);
+const ask = (env: CaptionJobsEnv, over: Partial<{ video: VideoObject; onlyIfNone: boolean; language: string; userId: string; requestId: string; detect: boolean }> = {}) =>
+	requestCaptionJob(env, { video: over.video ?? video(), userId: over.userId ?? 'alice', language: over.language ?? 'ar', onlyIfNone: over.onlyIfNone, requestId: over.requestId, detect: over.detect }, NOV);
 
 describe('caption jobs', () => {
 	it('settings default per environment and take a valid override', async () => {
@@ -149,6 +150,62 @@ describe('caption jobs', () => {
 		const asked = await ask(asEnv, { video: video({ duration: 30 }) });
 		assert.ok('job' in asked && !asked.existing);
 		assert.equal((await ensureVersions(asEnv as never, 'v1')).length, 2);
+	});
+
+	it('the same press twice, also at the same moment, is one version charged once; another press is another version beside it', async () => {
+		const { env, asEnv, remaining } = await setup(10);
+		const twice = await Promise.all([ask(asEnv, { requestId: 'press-0001' }), ask(asEnv, { requestId: 'press-0001' })]);
+		const jobs = twice.map((o) => { assert.ok('job' in o); return o; });
+		assert.equal(new Set(jobs.map((o) => o.job.id)).size, 1);
+		assert.deepEqual(jobs.map((o) => o.existing).sort(), [false, true]);
+		assert.equal(await remaining(), 7);
+
+		const other = await ask(asEnv, { requestId: 'press-0002' });
+		assert.ok('job' in other && !other.existing && other.job.id !== jobs[0]!.job.id, 'each press runs, also beside one at work');
+		assert.equal(await remaining(), 4, 'each run takes its own minutes');
+		assert.deepEqual((await ensureVersions(asEnv as never, 'v1')).map((v) => [v.number, v.state]).sort(), [[1, 'in_progress'], [2, 'in_progress']]);
+
+		// The press again after its run ended: still that run, never a third
+		await runWrote(env, jobs[0]!.job.id);
+		await finishJob(asEnv, jobs[0]!.job.id, { outcome: 'ready', minutesUsed: 3 }, undefined, NOV);
+		const late = await ask(asEnv, { requestId: 'press-0001' });
+		assert.ok('job' in late && late.existing && late.job.id === jobs[0]!.job.id && late.job.status === 'ready');
+
+		// An older app sends none: it gets a run at work, not one more
+		const older = await ask(asEnv);
+		assert.ok('job' in older && older.existing && older.job.id === other.job.id);
+	});
+
+	it('a run that ends after another version was published is one more version; viewers keep theirs', async () => {
+		const { env, asEnv } = await setup(10);
+		const versions = asEnv as unknown as CaptionVersionsEnv;
+		const [first, second] = [await ask(asEnv, { requestId: 'press-0001' }), await ask(asEnv, { requestId: 'press-0002' })];
+		assert.ok('job' in first && 'job' in second);
+		const published = await runWrote(env, second.job.id, { cues: [{ id: 'c1', startMs: 0, endMs: 1000, segments: [{ type: 'speech', text: 'the published words' }] }] });
+		await finishJob(asEnv, second.job.id, { outcome: 'ready', minutesUsed: 3 }, undefined, NOV);
+		await publishVersion(versions, { videoId: 'v1', id: published, baseVersion: 1, userId: 'alice' });
+		await runWrote(env, first.job.id);
+		await finishJob(asEnv, first.job.id, { outcome: 'ready', minutesUsed: 3 }, undefined, NOV);
+		assert.deepEqual((await ensureVersions(versions, 'v1')).map((v) => [v.number, v.state, !!v.published]).sort(), [[1, 'ready', false], [2, 'ready', true]]);
+		assert.match(env.subtitles.objects['v1/ar.vtt']!, /the published words/);
+	});
+
+	it('a run takes the language it hears, with the next number there; one of a chosen language never does', async () => {
+		const { env, asEnv } = await setup(20);
+		const english = await ask(asEnv, { language: 'en', requestId: 'press-0001' });
+		const guessed = await ask(asEnv, { language: 'ar', requestId: 'press-0002', detect: true });
+		assert.ok('job' in english && 'job' in guessed);
+		assert.equal(await adoptDetectedLanguage(asEnv, guessed.job.id, 'en', NOV), true);
+		const rows = await ensureVersions(asEnv as never, 'v1');
+		assert.deepEqual(rows.map((v) => [v.language, v.number]).sort(), [['en', 1], ['en', 2]]);
+		// The guess took no number of its own
+		const arabic = await ask(asEnv, { language: 'ar', requestId: 'press-0003' });
+		assert.ok('job' in arabic);
+		assert.equal((await ensureVersions(asEnv as never, 'v1')).find((v) => v.language === 'ar')!.number, 1);
+		await runWrote(env, guessed.job.id);
+		await finishJob(asEnv, guessed.job.id, { outcome: 'ready', minutesUsed: 3 }, undefined, NOV);
+		assert.equal((await ensureVersions(asEnv as never, 'v1')).find((v) => v.job_id === guessed.job.id)!.state, 'ready');
+		assert.equal(await adoptDetectedLanguage(asEnv, arabic.job.id, 'fr', NOV), false);
 	});
 
 	it('refuses a video that is not ready', async () => {

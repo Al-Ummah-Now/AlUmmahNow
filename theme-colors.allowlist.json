@@ -150,7 +150,7 @@
   "apps/web/src/components/videoEdit/ScheduleSection.tsx": 58,
   "apps/web/src/components/videoEdit/SubtitlePreview.tsx": 31,
   "apps/web/src/components/videoEdit/SubtitleUploadModal.tsx": 64,
-  "apps/web/src/components/videoEdit/SubtitleUploadSection.tsx": 52,
+  "apps/web/src/components/videoEdit/SubtitleUploadSection.tsx": 17,
   "apps/web/src/components/videoEdit/ThumbnailSelector.tsx": 25,
   "apps/web/src/components/videoEdit/index.tsx": 50,
   "apps/web/src/components/videoMetrics/VideoMetricsDisplay.tsx": 8,
