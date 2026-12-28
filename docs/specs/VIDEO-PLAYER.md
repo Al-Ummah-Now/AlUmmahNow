@@ -407,6 +407,10 @@ Play, so Video.js never read VHS's unbounded duration and showed a live stream a
 badge. VHS fires `seekablechanged` each time the playlist moves the window, and the player reads the
 duration again then (`live-state.ts`).
 
+Autoplay is asked for on `loadstart`. Firefox can fire it before Video.js has cleared its own mark that the
+first source is still being set; Video.js then waited for another `loadstart`, and a live stream loaded but
+stayed on its Play button. The player asks again a moment later (`autoplay-start.ts`).
+
 ## 8. Accessibility
 
 - Every control has a localized accessible name; toggles use `aria-pressed`; menus use `menu`,
