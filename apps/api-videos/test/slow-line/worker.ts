@@ -6,6 +6,12 @@ export { TusUploadGate } from '../../src/endpoints/video/tus/tusProxy';
 
 const app = new Hono();
 app.use('*', async (c, next) => {
+	// As the sign-in check does: a token is read when a request starts
+	if (Date.now() > Number(c.req.header('X-Test-Token-Until') ?? Infinity)) {
+		// Read away: here an answer to an unread body can end the connection before it arrives
+		await c.req.raw.arrayBuffer();
+		return c.body(null, 401);
+	}
 	c.set('userId' as never, 'alice' as never);
 	c.set('auth' as never, { userId: 'alice' } as never);
 	await next();
