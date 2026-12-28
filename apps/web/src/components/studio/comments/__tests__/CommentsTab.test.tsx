@@ -129,6 +129,37 @@ describe('CommentsTab', () => {
     expect(act).toHaveBeenCalledWith('ch1', 'approve', [{ kind: 'video', targetId: 'v1', commentId: 'h1' }]);
   });
 
+  it('a decision carries the text that was read; a row its writer changed shows the new text and waits for a new decision', async () => {
+    list.mockResolvedValue({ items: [c('e1', { status: 'held', text: 'New words', publicText: 'Approved words', textVersion: 'v1' })], nextCursor: null, total: 1 });
+    act.mockResolvedValueOnce([{ commentId: 'e1', ok: false, error: 'text_changed', current: { text: 'Swapped words', publicText: 'Approved words', textVersion: 'v2' } }]);
+    show('held');
+    await userEvent.click(within((await rows())[0]).getByTestId('studio-comment-approve'));
+    const note = await screen.findByTestId('studio-comment-text-changed');
+    expect(note).toHaveTextContent(text.textChanged);
+    expect(act).toHaveBeenLastCalledWith('ch1', 'approve', [{ kind: 'video', targetId: 'v1', commentId: 'e1', textVersion: 'v1' }]);
+    expect(screen.getByTestId('studio-comments-notice')).toHaveTextContent(text.errors.text_changed);
+    expect(screen.getByTestId('studio-comment-text')).toHaveTextContent('Swapped words');
+    expect(screen.getByTestId('studio-comment-public-text')).toHaveTextContent('Approved words');
+    await userEvent.click(screen.getByTestId('studio-comment-approve'));
+    await waitFor(() => expect(screen.queryAllByTestId('studio-comment')).toHaveLength(0));
+    expect(act).toHaveBeenLastCalledWith('ch1', 'approve', [expect.objectContaining({ textVersion: 'v2' })]);
+  });
+
+  it('in bulk only the changed rows stay, no longer selected', async () => {
+    list.mockResolvedValue({ items: ['h1', 'h2', 'h3'].map((id) => c(id, { status: 'held', textVersion: `v-${id}` })), nextCursor: null, total: 3 });
+    act.mockResolvedValueOnce([{ commentId: 'h1', ok: true }, { commentId: 'h2', ok: false, error: 'text_changed', current: { text: 'Swapped', textVersion: 'v-new' } }, { commentId: 'h3', ok: true }]);
+    show('held');
+    await rows();
+    await userEvent.click(screen.getByTestId('studio-comments-select-all'));
+    await userEvent.click(screen.getByTestId('studio-comments-bulk-approve'));
+    await waitFor(() => expect(screen.getAllByTestId('studio-comment')).toHaveLength(1));
+    const [left] = screen.getAllByTestId('studio-comment');
+    expect(left).toHaveTextContent('Swapped');
+    expect(within(left).getByTestId('studio-comment-text-changed')).toBeInTheDocument();
+    expect(within(left).getByTestId('studio-comment-select')).not.toBeChecked();
+    expect(screen.getByTestId('studio-comments-notice')).toHaveTextContent('2 done, 0 failed. Changed by the writer, so not done: 1. The new text is shown.');
+  });
+
   it('explains held_by_moderation from the API', async () => {
     list.mockResolvedValue({ items: [c('h1', { status: 'held' })], nextCursor: null, total: 1 });
     act.mockResolvedValue([{ commentId: 'h1', ok: false, error: 'held_by_moderation' }]);

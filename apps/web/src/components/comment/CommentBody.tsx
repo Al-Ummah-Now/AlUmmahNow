@@ -27,6 +27,8 @@ export interface CommentProps {
   isHeld?: boolean;
   /** The viewer's own new text, which waits for approval: everyone else sees the earlier one */
   isEditHeld?: boolean;
+  /** The writer changed the text before the viewer's approval arrived: this is the new one, still waiting */
+  textChanged?: boolean;
   likesCount?: number;
   isLiked?: boolean;
   /** Reactions are disabled for anonymous viewers / accounts without a channel */
@@ -94,6 +96,7 @@ export function CommentBody({
   isEdited,
   isHeld,
   isEditHeld,
+  textChanged,
   likesCount,
   isLiked,
   canReact = false,
@@ -194,6 +197,9 @@ export function CommentBody({
           <p dir="auto" className="whitespace-pre-line break-words" data-testid="comment-text">
             <CommentText text={text} videoId={videoId} />
           </p>
+        )}
+        {textChanged && (
+          <p role="status" className="mt-1 text-sm text-brand-ink" data-testid="comment-text-changed">{t.comments.textChangedNotice}</p>
         )}
         {isEditHeld && !editing && (
           <p role="status" className="mt-1 text-sm text-muted-foreground" data-testid="comment-edit-held-notice">{t.comments.editHeldNotice}</p>

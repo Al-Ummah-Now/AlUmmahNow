@@ -55,7 +55,7 @@ jest.mock('@/hooks/useRealTimeComments', () => ({
     addReply: jest.fn(async () => ({ ok: true, held: false })),
     updateComment: jest.fn(async () => true),
     deleteComment: jest.fn(async () => true),
-    approveComment: jest.fn(async () => true),
+    approveComment: jest.fn(async () => 'approved'),
     toggleLike,
     toggleReplies: jest.fn(),
     loadMoreReplies: jest.fn(),

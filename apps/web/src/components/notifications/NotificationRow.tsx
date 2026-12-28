@@ -32,6 +32,8 @@ function Icon({ item }: { item: NotificationItem }) {
     case 'commentReply':
     case 'newComment':
     case 'postCommentHeld':
+    case 'videoCommentHeld':
+    case 'commentEditHeld':
       return <MessageCircle className={cls} aria-hidden="true" />;
     case 'newSubscriber':
       return <UserPlus className={cls} aria-hidden="true" />;

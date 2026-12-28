@@ -22,6 +22,7 @@ import {
 	type SearchDb,
 	type StudioComment,
 	type StudioCommentAction,
+	type StudioCommentBulkResponse,
 	type StudioCommentTab,
 } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
@@ -30,8 +31,9 @@ import { logger } from '../../lib/logger';
 import { loadChannelRecord } from '../../lib/channelAccess';
 import { countRows, countTabs, cursorAfter, executionCtxOf, listRows, type ChannelCommentKind, type RowQuery } from '../../lib/channelComments';
 import { hydrateRows } from '../../lib/channelComments/hydrate';
+import { CurrentText, TextVersion } from '../../lib/channelComments/textVersion';
 import { ensureChannelIndexed } from '../../lib/channelComments/jobs';
-import { moderatePostComment, moderateVideoComment, type ModerationOutcome } from '../../lib/channelComments/moderation';
+import { moderatePostComment, moderateVideoComment, refusalBody, type ModerationOutcome } from '../../lib/channelComments/moderation';
 
 export const StudioCommentSchema = z.object({
 	id: z.string(),
@@ -43,6 +45,7 @@ export const StudioCommentSchema = z.object({
 	parentId: z.string().nullable(),
 	text: z.string(),
 	publicText: z.string().optional().describe("Held tab: the comment is public with this text and `text` is its writer's new one, waiting for approval"),
+	textVersion: z.string().optional().describe('Held tab: which text waits; send it back with `approve` or `discard_edit`'),
 	createdAt: z.string(),
 	author: z.object({ userId: z.string(), channelId: z.string().nullable(), displayName: z.string(), displayNameLocalized: z.record(z.string(), z.string()).optional(), avatarUrl: z.string().optional() }),
 	status: z.enum(['published', 'held', 'removed']),
@@ -221,6 +224,7 @@ const BulkItem = z.object({
 	kind: z.enum(['video', 'post']),
 	targetId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
 	commentId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+	textVersion: TextVersion,
 });
 
 /** POST /api/channels/:id/comments/bulk */
@@ -229,7 +233,7 @@ export class ChannelCommentsBulk extends AuthenticatedRoute {
 		tags: ['Channels'],
 		summary: "Act on up to 50 of a channel's comments",
 		description:
-			"Approve, remove, restore, hold, pin, unpin, heart or unheart comments on the channel's videos and posts. For a public comment with a new text waiting, `approve` shows the new text and `discard_edit` drops it, keeping the current one. Each item must be on this channel (`not_in_channel` otherwise) and gets its own result: approving a comment held by platform moderation answers `held_by_moderation`; pinning replaces the video's or post's pinned comment; removing another person's comment is a soft removal (restorable for 90 days), removing your own deletes it. Needs `comment.moderate` on the channel.",
+			"Approve, remove, restore, hold, pin, unpin, heart or unheart comments on the channel's videos and posts. For a public comment with a new text waiting, `approve` shows the new text and `discard_edit` drops it, keeping the current one. Both act on the text that was read when the item carries its `textVersion`: a text its writer changed since is refused with `text_changed` and the text that waits now (`current`), and the other items go ahead. Each item must be on this channel (`not_in_channel` otherwise) and gets its own result: approving a comment held by platform moderation answers `held_by_moderation`; pinning replaces the video's or post's pinned comment; removing another person's comment is a soft removal (restorable for 90 days), removing your own deletes it. Needs `comment.moderate` on the channel.",
 		request: {
 			params: z.object({ id: Str({ description: 'Channel id' }) }),
 			body: {
@@ -246,7 +250,7 @@ export class ChannelCommentsBulk extends AuthenticatedRoute {
 		responses: {
 			'200': {
 				description: 'One result per item, in order',
-				content: { 'application/json': { schema: z.object({ success: z.boolean(), results: z.array(z.object({ commentId: z.string(), ok: z.boolean(), error: z.string().optional() })) }) } },
+				content: { 'application/json': { schema: z.object({ success: z.boolean(), results: z.array(z.object({ commentId: z.string(), ok: z.boolean(), error: z.string().optional(), current: CurrentText.optional() })) }) } },
 			},
 			'400': { description: 'Invalid action or items (1 to 50)', content: { 'application/json': { schema: ResponseError } } },
 			...errorResponses,
@@ -260,7 +264,7 @@ export class ChannelCommentsBulk extends AuthenticatedRoute {
 		if (denied) return denied;
 
 		const videoChannels = new Map<string, string | null>();
-		const results: Array<{ commentId: string; ok: boolean; error?: string }> = [];
+		const results: StudioCommentBulkResponse['results'] = [];
 		// One at a time: items on the same video would otherwise race for its record
 		for (const item of body.items) {
 			let outcome: ModerationOutcome;
@@ -271,11 +275,11 @@ export class ChannelCommentsBulk extends AuthenticatedRoute {
 						videoChannels.set(item.targetId, object ? (((await object.json()) as { channelId?: string | null }).channelId ?? null) : null);
 					}
 					outcome = videoChannels.get(item.targetId) === params.id
-						? await moderateVideoComment(c as never, item.targetId, item.commentId, body.action, userId)
+						? await moderateVideoComment(c as never, item.targetId, item.commentId, body.action, userId, undefined, item.textVersion)
 						: { ok: false, error: 'not_in_channel' };
 				} else {
 					// The post must be under this channel: it is read from posts/<channel>/<post>.json
-					outcome = await moderatePostComment(c as never, params.id, item.targetId, item.commentId, body.action, userId);
+					outcome = await moderatePostComment(c as never, params.id, item.targetId, item.commentId, body.action, userId, undefined, undefined, item.textVersion);
 					if (outcome.ok === false && outcome.error === 'not_found') {
 						const elsewhere = !(await c.env.community_posts.head(`posts/${params.id}/${item.targetId}.json`));
 						if (elsewhere) outcome = { ok: false, error: 'not_in_channel' };
@@ -285,7 +289,7 @@ export class ChannelCommentsBulk extends AuthenticatedRoute {
 				logger.error('[ChannelComments] Bulk item failed', { channelId: params.id, action: body.action, commentId: item.commentId, error: error instanceof Error ? error.message : String(error) });
 				outcome = { ok: false, error: 'failed' };
 			}
-			results.push(outcome.ok === false ? { commentId: item.commentId, ok: false, error: outcome.error } : { commentId: item.commentId, ok: true });
+			results.push(outcome.ok === false ? { commentId: item.commentId, ok: false, ...refusalBody(outcome) } : { commentId: item.commentId, ok: true });
 		}
 
 		const succeeded = results.filter((r) => r.ok).length;
@@ -297,6 +301,8 @@ export class ChannelCommentsBulk extends AuthenticatedRoute {
 			count: results.length,
 			succeeded,
 			failed: results.length - succeeded,
+			// Which approvals did not say which text was read (apps before textVersion)
+			...(body.action === 'approve' ? { withoutVersion: body.items.filter((i) => !i.textVersion).length } : {}),
 			commentIds: body.items.map((i) => i.commentId),
 			at: new Date().toISOString(),
 		});

@@ -6,8 +6,11 @@ import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
-import { announcePostCommentEdit, editComment, type EditOutcome } from '../../lib/commentEdits';
-import { cleanPostCommentText, postCommentTextSchema } from '../../lib/postCommentText';
+import { shownPostCommentText, storedPostCommentText } from '@al-ummah/shared-types';
+import { announcePostCommentEdit, editComment, firstWaitingEdit, type EditOutcome } from '../../lib/commentEdits';
+import { isBlocked } from '../../lib/channelComments/blocks';
+import { notifyWaitingForApproval } from '../../lib/postCommentPublish';
+import { postCommentTextSchema } from '../../lib/postCommentText';
 import { commentApprovalRequired } from '../../lib/platform/limits';
 import { executionCtxOf, indexPostComment } from '../../lib/channelComments';
 
@@ -125,10 +128,12 @@ export class UpdatePostComment extends AuthenticatedRoute {
       );
     }
 
-    // 4. Update comment: cleaned as a new one is; where comments wait for approval, so does the new text.
+    // 4. Update comment: where comments wait for approval, so does the new text.
     // The channel owner's own never wait, as when they are posted
-    const content = cleanPostCommentText(requestBody.content);
+    const typed = requestBody.content;
     const needsApproval = (await commentApprovalRequired(c.env)) && !(await ownsRecord(c.env as never, { channelId: postChannelId }, userId));
+    const blocked = needsApproval && (await isBlocked(c.env.SEARCH_DB as never, postChannelId, userId));
+    let tell = false;
     // On the fresh comment with a conditional write (SCALABILITY-AUDIT AV-11):
     // likes, replies or a heart that land meanwhile are kept, and a comment
     // deleted meanwhile is not edited
@@ -137,10 +142,11 @@ export class UpdatePostComment extends AuthenticatedRoute {
       // A comment the channel removed is treated as deleted for its author too
       if (fresh.deletedAt || fresh.removedBy === 'channel') return { reject: 'deleted' };
       const at = new Date().toISOString();
-      // A text stored before edits were cleaned, sent back as it was, is unchanged
-      const text = cleanPostCommentText(fresh.content ?? '') === content ? fresh.content : content;
+      // One stored in an earlier form, sent back as it was shown, is unchanged
+      const text = shownPostCommentText(fresh.content) === typed ? fresh.content : storedPostCommentText(typed);
       outcome = editComment(fresh, 'content', text, needsApproval, at);
       if (outcome === 'published') fresh.updatedAt = at;
+      tell = outcome === 'waiting' && !blocked && firstWaitingEdit(fresh);
       return outcome !== 'unchanged';
     });
     if (!saved) {
@@ -155,6 +161,8 @@ export class UpdatePostComment extends AuthenticatedRoute {
 
     // 5. A text that waits is announced when the channel approves it
     if (outcome === 'published') await announcePostCommentEdit(c, postChannelId, saved);
+
+    if (tell) notifyWaitingForApproval(c, postChannelId, saved, 'commentEditHeld', saved.pendingEdit?.at);
 
     return c.json({
       success: true,

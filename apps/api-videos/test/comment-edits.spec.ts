@@ -113,13 +113,14 @@ async function setup(video: Record<string, unknown> = {}) {
 		const { body } = await call(who, 'GET', urlOf(on));
 		return ((on === 'video' ? body.result.comments : body.comments) as any[]).map(({ text, content, ...rest }) => ({ ...rest, text: text ?? content }));
 	};
-	const act = async (action: string, on: Kind, id: string, who = OWNER) =>
-		(await call(who, 'POST', `/api/channels/${CH}/comments/bulk`, { action, items: [{ kind: on, targetId: on === 'video' ? 'v1' : 'p1', commentId: id }] })).body.results[0];
+	const bulk = async (action: string, items: { on: Kind; id: string; textVersion?: string }[], who = OWNER) =>
+		(await call(who, 'POST', `/api/channels/${CH}/comments/bulk`, { action, items: items.map(({ on, id, textVersion }) => ({ kind: on, targetId: on === 'video' ? 'v1' : 'p1', commentId: id, ...(textVersion ? { textVersion } : {}) })) })).body.results as any[];
+	const act = async (action: string, on: Kind, id: string, who = OWNER, textVersion?: string) => (await bulk(action, [{ on, id, ...(textVersion ? { textVersion } : {}) }], who))[0];
 	const tab = async (name: string, query = '') => (await call(OWNER, 'GET', `/api/channels/${CH}/comments?tab=${name}${query}`)).body as { items: any[]; total: number };
 	const stored = (on: Kind, id: string) => (on === 'video' ? raw.videos.read('v1').comments.find((c: any) => c.id === id) : raw.community_posts.read(`comments/p1/top-level/${id}.json`));
 	const events = (type: string) => raw.queue.messages.filter((m: any) => m.type === type) as any[];
 	return {
-		raw, env, call, say, edit, seen, act, tab, stored, events, flush,
+		raw, env, call, say, edit, seen, act, bulk, tab, stored, events, flush,
 		turn: (on: boolean) => saveCommentApproval(raw as never, on, 'admin'),
 		publicCount: async (on: Kind) => (on === 'video' ? (await call(null, 'GET', '/api/videos/v1')).body.commentsCount : raw.community_posts.read(`posts/${CH}/p1.json`).comments),
 		editsTold: (on: Kind) => events(on === 'video' ? MessageType.CommentEdit : MessageType.PostCommentUpdated).length,
@@ -158,7 +159,7 @@ for (const on of KINDS) {
 			assert.ok(!('isEditHeld' in (await s.seen('u1', on))[0]));
 			assert.equal(s.stored(on, id).pendingEdit, undefined);
 			assert.deepEqual([await s.publicCount(on), s.editsTold(on), s.scans()], [1, 1, ['New words']]);
-			assert.equal(s.notices().length, notices, 'nobody is told of a comment twice');
+			assert.deepEqual(s.notices().slice(notices).map((m) => m.payload.notificationKey), ['commentEditHeld'], 'only the channel is told, that it waits');
 			if (on === 'video') assert.deepEqual(s.updates().map((m) => m.data?.comment?.text ?? m.comment?.text), ['New words']);
 			assert.equal(sent.filter((m) => m.type === 'comment_added').length, on === 'video' ? 1 : 0);
 		});
@@ -176,8 +177,9 @@ for (const on of KINDS) {
 			assert.equal(JSON.stringify(s.stored(on, id)), waiting);
 			assert.equal((await s.tab('held')).total, 1);
 			const back = await s.edit('u1', on, id, 'Approved');
-			assert.ok(!('isEditHeld' in back));
-			assert.equal(JSON.stringify(s.stored(on, id)), before);
+			assert.ok(!('isEditHeld' in back) && !('editTold' in back));
+			const { editTold, ...left } = s.stored(on, id);
+			assert.deepEqual([editTold, JSON.stringify(left)], [true, before]);
 			assert.equal((await s.tab('held')).total, 0);
 			assert.deepEqual([s.editsTold(on), s.scans()], [0, []]);
 		});
@@ -357,29 +359,214 @@ describe('a hold and what it was before', () => {
 	});
 });
 
-describe('the text of an edited post comment', () => {
-	const RAW = '<b>Salam</b><img src=x onerror=alert(1)> <a href="javascript:x">a</a><script>x</script>';
+describe('the text of a post comment is what was typed', () => {
+	const TYPED = [
+		'Fish & bread', 'Fish &amp; bread', '&lt;b&gt;', '&quot;a&quot; &#39;b&#39; &copy; &nbsp;', '1 < 2 > 0, a<b and c>d', 'I <3 this', '"Salam" \'alaykum\'',
+		'<b>Salam</b>', '<script>alert(1)</script>', '<img src=x onerror=alert(1)>', 'https://example.com/?a=1&copy=2&b=3', 'السلام عليكم & رحمة <الله>',
+	];
 
-	it('is cleaned as a new one is', async () => {
+	it('for a new one and an edited one, everywhere it is read', async () => {
 		const s = await setup();
-		const created = await s.say('u1', 'post', RAW);
-		const other = await s.say('u1', 'post', 'Plain');
-		const edited = await s.edit('u1', 'post', other.id, RAW);
-		assert.equal(edited.text, created.text);
-		assert.equal(s.stored('post', other.id).content, s.stored('post', created.id).content);
-		assert.ok(!/onerror|script/.test(edited.text));
-		await s.turn(true);
-		await s.edit('u1', 'post', other.id, `${RAW} again`);
-		assert.ok(!/onerror|script/.test(s.stored('post', other.id).pendingEdit.text));
+		for (const text of TYPED) {
+			const { id, ...created } = await s.say('u1', 'post', text);
+			assert.equal(created.text, text);
+			const other = await s.say('u1', 'post', 'Plain');
+			assert.equal((await s.edit('u1', 'post', other.id, text)).text, text);
+			for (const who of [null, 'u1', OWNER]) {
+				const seen = await s.seen(who, 'post');
+				assert.deepEqual([id, other.id].map((one) => seen.find((c) => c.id === one).text), [text, text]);
+			}
+			assert.deepEqual((await s.tab('inbox')).items.slice(0, 2).map((c) => c.text), [text, text]);
+			for (const one of [id, other.id]) assert.ok(!/[<>]/.test(s.stored('post', one).content), 'what is stored has no markup, whoever reads it');
+			assert.ok(s.raw.MODERATION_QUEUE.messages.some((m: any) => m.payload.event === 'create' && m.payload.text === text), 'the scan reads it as typed');
+		}
 	});
 
-	it('one stored before edits were cleaned is unchanged when it is sent back', async () => {
+	it('also while it waits, with both texts in Studio', async () => {
 		const s = await setup();
-		const { id } = await s.say('u1', 'post', 'Plain');
-		const key = `comments/p1/top-level/${id}.json`;
-		await s.raw.community_posts.put(key, JSON.stringify({ ...s.raw.community_posts.read(key), content: 'Fish & bread' }));
-		await s.edit('u1', 'post', id, 'Fish & bread');
-		assert.deepEqual([s.stored('post', id).content, s.stored('post', id).isEdited], ['Fish & bread', false]);
+		const { id } = await s.say('u1', 'post', 'A & B <ok>');
+		await s.turn(true);
+		assert.equal((await s.edit('u1', 'post', id, 'C &amp; <i>D</i>')).text, 'C &amp; <i>D</i>');
+		const [item] = (await s.tab('held')).items;
+		assert.deepEqual([item.text, item.publicText], ['C &amp; <i>D</i>', 'A & B <ok>']);
+		assert.equal((await s.tab('held', `&q=${encodeURIComponent('&amp; <i>')}`)).items.length, 1);
+	});
+
+	it('one stored before is shown right when it is read, and is unchanged when it is sent back', async () => {
+		const s = await setup();
+		for (const [stored, shown] of [['Fish &amp; bread', 'Fish & bread'], ['1 &lt; 2 &gt; 0', '1 < 2 > 0'], ['"a" \'b\'', '"a" \'b\''], ['Fish & bread', 'Fish & bread'], ['<b>Salam</b> <a href="https://e.com/?a=1&amp;b=2">x</a>', '<b>Salam</b> <a href="https://e.com/?a=1&b=2">x</a>']]) {
+			const { id } = await s.say('u1', 'post', 'Plain');
+			const key = `comments/p1/top-level/${id}.json`;
+			await s.raw.community_posts.put(key, JSON.stringify({ ...s.raw.community_posts.read(key), content: stored }));
+			assert.equal((await s.seen(null, 'post')).find((c) => c.id === id).text, shown);
+			await s.edit('u1', 'post', id, shown);
+			assert.deepEqual([s.stored('post', id).content, s.stored('post', id).isEdited], [stored, false]);
+		}
+	});
+
+	it('an empty one is refused', async () => {
+		const s = await setup();
+		assert.equal((await s.call('u1', 'POST', POSTS, { content: '   ' })).status, 400);
+	});
+});
+
+for (const on of KINDS) {
+	describe(`approving what was read, a ${on} comment`, () => {
+		const url = on === 'video' ? VIDEO : POSTS;
+
+		for (const kind of ['a waiting comment', 'a waiting edit'] as const) {
+			const waiting = async () => {
+				const s = await setup();
+				if (kind === 'a waiting comment') await s.turn(true);
+				const { id } = await s.say('u1', on, 'First');
+				await s.turn(true);
+				if (kind === 'a waiting edit') await s.edit('u1', on, id, 'Read by the channel');
+				const [row] = (await s.tab('held')).items;
+				assert.ok(row.textVersion);
+				return { s, id, row, before: kind === 'a waiting edit' ? ['First'] : [] };
+			};
+
+			it(`${kind}: a text changed since is not published, the answer has the new one`, async () => {
+				const { s, id, row, before } = await waiting();
+				await s.edit('u1', on, id, 'Swapped & new');
+				const refused = await s.act('approve', on, id, OWNER, row.textVersion);
+				assert.deepEqual([refused.ok, refused.error, refused.current.text, refused.current.publicText], [false, 'text_changed', 'Swapped & new', before[0]]);
+				assert.deepEqual((await s.seen(null, on)).map((c) => c.text), before);
+				const [again] = (await s.tab('held')).items;
+				assert.deepEqual([again.text, again.textVersion], ['Swapped & new', refused.current.textVersion]);
+				const single = await s.call(OWNER, 'POST', `${url}/${id}/approve?textVersion=${row.textVersion}`);
+				assert.deepEqual([single.status, single.body.error, single.body.current.text], [409, 'text_changed', 'Swapped & new']);
+				assert.deepEqual((await s.seen(null, on)).map((c) => c.text), before);
+				assert.equal((await s.act('approve', on, id, OWNER, refused.current.textVersion)).ok, true);
+				assert.deepEqual((await s.seen(null, on)).map((c) => c.text), ['Swapped & new']);
+			});
+
+			it(`${kind}: the text that was read is published, by either route; a swap back is the same text`, async () => {
+				const { s, id, row } = await waiting();
+				await s.edit('u1', on, id, 'Swapped');
+				await s.edit('u1', on, id, row.text);
+				assert.equal((await s.call(OWNER, 'POST', `${url}/${id}/approve?textVersion=${row.textVersion}`)).status, 200);
+				assert.deepEqual((await s.seen(null, on)).map((c) => c.text), [row.text]);
+				assert.equal((await s.act('approve', on, id, OWNER, row.textVersion)).ok, true, 'approved already: nothing to refuse');
+			});
+
+			it(`${kind}: an app that sends no version approves the text of now, as before`, async () => {
+				const { s, id } = await waiting();
+				await s.edit('u1', on, id, 'Swapped');
+				assert.equal((await s.act('approve', on, id)).ok, true);
+				assert.deepEqual((await s.seen(null, on)).map((c) => c.text), ['Swapped']);
+			});
+		}
+
+		it('of several at once only the changed one is refused', async () => {
+			const s = await setup();
+			await s.turn(true);
+			const ids = [(await s.say('u1', on, 'One')).id, (await s.say('u2', on, 'Two')).id];
+			const rows = (await s.tab('held')).items;
+			await s.edit('u2', on, ids[1], 'Two, swapped');
+			const results = await s.bulk('approve', ids.map((id) => ({ on, id, textVersion: rows.find((r) => r.id === id).textVersion })));
+			assert.deepEqual(results.map((r) => [r.ok, r.error]), [[true, undefined], [false, 'text_changed']]);
+			assert.deepEqual((await s.seen(null, on)).map((c) => c.text), ['One']);
+		});
+
+		it('keeping the current text drops only the text that was read', async () => {
+			const s = await setup();
+			const { id } = await s.say('u1', on, 'Approved');
+			await s.turn(true);
+			await s.edit('u1', on, id, 'New');
+			const [row] = (await s.tab('held')).items;
+			await s.edit('u1', on, id, 'Newer');
+			assert.equal((await s.act('discard_edit', on, id, OWNER, row.textVersion)).error, 'text_changed');
+			assert.equal(s.stored(on, id).pendingEdit.text, 'Newer');
+		});
+
+		it('the version is for those who approve, never for the writer or a visitor', async () => {
+			const s = await setup();
+			await s.turn(true);
+			await s.say('u1', on, 'Waits');
+			for (const who of ['u1', null, 'u2']) assert.ok(!JSON.stringify(await s.seen(who, on)).includes('textVersion'), String(who));
+			if (on === 'video') assert.equal((await s.seen(OWNER, on))[0].textVersion, (await s.tab('held')).items[0].textVersion, 'the watch page approves too');
+			assert.ok(!('textVersion' in ((await s.tab('inbox')).items[0] ?? {})));
+		});
+	});
+
+	describe(`the channel is told a ${on} comment's new text waits`, () => {
+		const told = (s: Awaited<ReturnType<typeof setup>>) => s.notices().map((m) => m.payload).filter((n) => n.notificationKey === 'commentEditHeld');
+
+		it('once until it decides, however often the writer edits or takes it back', async () => {
+			const s = await setup();
+			const { id } = await s.say('u1', on, 'Approved');
+			await s.turn(true);
+			for (const text of ['One', 'Two', 'Approved', 'Three', 'Approved', 'Four']) await s.edit('u1', on, id, text);
+			assert.equal(told(s).length, 1);
+			assert.equal(sent.filter((m) => m.type === 'notification' && m.data.notificationKey === 'commentEditHeld').length, 1);
+			const [notice] = told(s);
+			assert.deepEqual([notice.recipientUserId, notice.actionUrl, notice.entityId, notice.params.channel, notice.params.channel_ar], [OWNER, `/studio/${CH}/comments?tab=held`, id, 'Channel', 'القناة']);
+			await s.act('approve', on, id);
+			await s.edit('u1', on, id, 'Five');
+			assert.equal(told(s).length, 2);
+			await s.act('discard_edit', on, id);
+			await s.edit('u1', on, id, 'Six');
+			assert.equal(told(s).length, 3);
+			assert.equal(new Set(told(s).map((n) => n.dedupeKey)).size, 3);
+		});
+
+		it('not for a comment that waits as a whole, a blocked person\'s, or with approval off', async () => {
+			const s = await setup();
+			const { id } = await s.say('u1', on, 'Public');
+			const other = await s.say('u2', on, 'Public too');
+			await s.edit('u1', on, id, 'Changed');
+			await s.turn(true);
+			const whole = await s.say('u1', on, 'Waits');
+			await s.edit('u1', on, whole.id, 'Waits, changed');
+			s.raw.SEARCH_DB.db.prepare('INSERT INTO channel_blocks (channel_id, user_id, blocked_by, created_at) VALUES (?, ?, ?, ?)').run(CH, 'u2', OWNER, DATE);
+			await s.edit('u2', on, other.id, 'Changed too');
+			assert.equal(told(s).length, 0);
+		});
+	});
+
+	describe(`the writer's open page, a ${on} comment`, () => {
+		const reviews = () => sent.filter((m) => m.type === 'comment_reviewed');
+
+		it('gets the current text back when the channel keeps it, and nobody else hears of it', async () => {
+			const s = await setup();
+			const { id } = await s.say('u1', on, 'A & B');
+			await s.turn(true);
+			await s.edit('u1', on, id, 'Dropped');
+			sent = [];
+			await s.act('discard_edit', on, id);
+			await s.act('discard_edit', on, id);
+			assert.equal(reviews().length, 1);
+			const [{ channel, data }] = reviews();
+			assert.deepEqual([channel, data.kind, data.targetId, data.commentId, data.comment.text], ['user:u1', on, on === 'video' ? 'v1' : 'p1', id, 'A & B']);
+			assert.ok(!JSON.stringify(sent).includes('Dropped'));
+			assert.equal(sent.filter((m) => m.type === 'comment_updated').length, 0);
+		});
+	});
+}
+
+describe('the writer of a post comment', () => {
+	it('is told live when it is approved, as a video comment\'s writer is', async () => {
+		const s = await setup();
+		await s.turn(true);
+		const { id } = await s.say('u1', 'post', 'Waits');
+		sent = [];
+		await s.act('approve', 'post', id);
+		assert.deepEqual(sent.filter((m) => m.type === 'comment_reviewed').map((m) => [m.channel, m.data.commentId, m.data.comment.text]), [['user:u1', id, 'Waits']]);
+	});
+});
+
+describe('the channel is told a video comment waits', () => {
+	it('in place of the new comment notice, by a link to Studio\'s Held tab', async () => {
+		const s = await setup();
+		await s.say('u1', 'video', 'Public');
+		await s.turn(true);
+		const { id } = await s.say('u1', 'video', 'Waits');
+		assert.deepEqual(s.notices().map((m) => m.payload.notificationKey), ['newComment', 'videoCommentHeld']);
+		const notice = s.notices()[1].payload;
+		assert.deepEqual([notice.recipientUserId, notice.actionUrl, notice.entityId, notice.dedupeKey, notice.params.videoTitle], [OWNER, `/studio/${CH}/comments?tab=held`, id, `video-comment-held:${id}`, 'Tafsir']);
+		await s.act('approve', 'video', id);
+		assert.equal(s.notices().length, 2, 'not told again when it is approved');
 	});
 });
 
@@ -398,8 +585,6 @@ describe('the channel is told a post comment waits', () => {
 			[OWNER, 'postCommentHeld', `/studio/${CH}/comments?tab=held`, id, `post-comment-held:${id}`, 'Channel', 'القناة'],
 		);
 		await s.act('approve', 'post', id);
-		await s.edit('u1', 'post', id, 'Changed');
-		assert.equal(s.notices().length, 1);
 		s.raw.SEARCH_DB.db.prepare('INSERT INTO channel_blocks (channel_id, user_id, blocked_by, created_at) VALUES (?, ?, ?, ?)').run(CH, 'u2', OWNER, DATE);
 		await s.say('u2', 'post', 'Blocked');
 		assert.equal(s.notices().length, 1);

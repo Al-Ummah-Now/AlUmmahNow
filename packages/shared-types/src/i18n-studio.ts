@@ -553,6 +553,7 @@ export const STUDIO_EN = {
     heldByModeration: 'Held by site moderation. Only the site’s moderators can approve it.',
     editWaiting: 'Edited: this new text is waiting for your approval.',
     editPublicText: 'Everyone sees this text now:',
+    textChanged: 'The writer changed this comment while you were deciding, so nothing was published. This is the new text: decide again.',
     removedBy: 'Removed by {name}, {time}',
     removedByChannel: 'Removed by the channel, {time}',
     actions: {
@@ -575,7 +576,7 @@ export const STUDIO_EN = {
     blockConfirm: { title: 'Block {name} from this channel?', body: 'They aren’t told. Their new comments on this channel stay visible only to them. You can unblock them under Blocked people.', confirm: 'Block' },
     done: { approve: 'Comment approved.', remove: 'Comment removed.', restore: 'Comment restored.', pin: 'Comment pinned.', unpin: 'Comment unpinned.', heart: 'Heart added.', unheart: 'Heart removed.', hold: 'Comment held for review.', discard_edit: 'The current text stays.', block: '{name} is blocked from this channel.', unblock: '{name} is unblocked.' },
     failed: 'That didn’t work. Try again.',
-    errors: { held_by_moderation: 'Site moderation held this comment, so only the site’s moderators can approve it.' },
+    errors: { held_by_moderation: 'Site moderation held this comment, so only the site’s moderators can approve it.', text_changed: 'Nothing was published: the writer changed the comment. The new text is shown.' },
     bulk: {
       selectAll: 'Select all comments on this page',
       select: 'Select comment by {name}',
@@ -583,6 +584,7 @@ export const STUDIO_EN = {
       clear: 'Clear selection',
       limit: 'You can act on up to {max, plural, one {# comment} other {# comments}} at a time.',
       result: '{ok} done, {failed} failed.',
+      changed: 'Changed by the writer, so not done: {count}. The new text is shown.',
     },
     blocks: { open: 'Blocked people', title: 'Blocked people', body: 'People blocked from commenting on this channel. They aren’t told.', empty: 'No one is blocked.', unblock: 'Unblock', since: 'Blocked {time}', close: 'Close' },
   },
@@ -1577,6 +1579,7 @@ export const STUDIO_AR: StudioTranslations = {
     heldByModeration: 'أوقفه مشرفو الموقع. لا يوافق عليه إلا مشرفو الموقع.',
     editWaiting: 'عُدّل التعليق، والنص الجديد بانتظار موافقتك.',
     editPublicText: 'النص الظاهر للجميع الآن:',
+    textChanged: 'عدّل الكاتب هذا التعليق قبل أن تقرّر، فلم يُنشر شيء. هذا هو النص الجديد، فقرّر من جديد.',
     removedBy: 'حذفه {name}، {time}',
     removedByChannel: 'حذفته القناة، {time}',
     actions: {
@@ -1599,7 +1602,7 @@ export const STUDIO_AR: StudioTranslations = {
     blockConfirm: { title: 'حظر {name} من هذه القناة؟', body: 'لن يُبلَّغ بذلك. تبقى تعليقاته الجديدة على هذه القناة ظاهرة له وحده. يمكنك إلغاء الحظر من «المحظورون».', confirm: 'حظر' },
     done: { approve: 'تمت الموافقة على التعليق.', remove: 'حُذف التعليق.', restore: 'استُعيد التعليق.', pin: 'ثُبّت التعليق.', unpin: 'أُلغي تثبيت التعليق.', heart: 'أُضيف إعجاب القناة.', unheart: 'أُزيل إعجاب القناة.', hold: 'أُوقف التعليق للمراجعة.', discard_edit: 'بقي النص الحالي.', block: 'حُظر {name} من هذه القناة.', unblock: 'أُلغي حظر {name}.' },
     failed: 'لم ينجح ذلك. حاول مرة أخرى.',
-    errors: { held_by_moderation: 'أوقف مشرفو الموقع هذا التعليق، فلا يوافق عليه إلا هم.' },
+    errors: { held_by_moderation: 'أوقف مشرفو الموقع هذا التعليق، فلا يوافق عليه إلا هم.', text_changed: 'لم يُنشر شيء، فقد عدّل الكاتب التعليق. يظهر الآن النص الجديد.' },
     bulk: {
       selectAll: 'تحديد كل التعليقات في هذه الصفحة',
       select: 'تحديد تعليق {name}',
@@ -1607,6 +1610,7 @@ export const STUDIO_AR: StudioTranslations = {
       clear: 'إلغاء التحديد',
       limit: 'يمكنك التعامل مع {max, plural, one {تعليق واحد} two {تعليقين} few {# تعليقات} many {# تعليقًا} other {# تعليق}} كحد أقصى في المرة الواحدة.',
       result: 'نجح {ok}، وتعذّر {failed}.',
+      changed: 'عدّلها أصحابها فلم تُنفَّذ: {count}. يظهر الآن النص الجديد.',
     },
     blocks: { open: 'المحظورون', title: 'المحظورون', body: 'أشخاص محظورون من التعليق على هذه القناة، ولا يُبلَّغون بذلك.', empty: 'لا يوجد محظورون.', unblock: 'إلغاء الحظر', since: 'حُظر {time}', close: 'إغلاق' },
   },

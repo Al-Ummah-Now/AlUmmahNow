@@ -47,6 +47,7 @@ export const CommentListItemSchema = z.object({
 	isDisliked: z.boolean().describe("Always false: comment dislikes are hidden since 2026-11-12"),
 	isHeld: z.boolean().describe("Awaiting the video owner's review (visible to its author and the owner only)"),
 	isEditHeld: z.boolean().optional().describe("Only for its author: `text` is their new text, waiting for approval; others see the earlier one"),
+	textVersion: z.string().optional().describe('Only on a held comment, for who may approve it: which text this is; send it back with the approval'),
 	parentCommentId: z.string().nullable(),
 	author: CommentAuthorSchema,
 });

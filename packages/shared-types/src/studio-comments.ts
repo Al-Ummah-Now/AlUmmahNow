@@ -48,6 +48,8 @@ export interface StudioComment {
    * Approving it shows the new text; `discard_edit` keeps this one.
    */
   publicText?: string;
+  /** What waits for approval, as `text` shows it: sent back with an approval, so only the text that was read is published */
+  textVersion?: string;
   createdAt: string;
   author: StudioCommentAuthor;
   status: StudioCommentStatus;
@@ -82,11 +84,21 @@ export interface StudioCommentBulkItem {
   kind: StudioCommentKind;
   targetId: string;
   commentId: string;
+  /** `approve` and `discard_edit`: the StudioComment's `textVersion`; a text changed since answers `text_changed` */
+  textVersion?: string;
+}
+
+/** The text that waits now, with the refusal of an approval that was for an earlier one. */
+export interface WaitingCommentText {
+  text: string;
+  /** Set when the comment is public with this text, and `text` is its writer's new one */
+  publicText?: string;
+  textVersion: string;
 }
 
 export interface StudioCommentBulkResponse {
   success: boolean;
-  results: Array<{ commentId: string; ok: boolean; error?: string }>;
+  results: Array<{ commentId: string; ok: boolean; error?: string; current?: WaitingCommentText }>;
 }
 
 export interface ChannelBlockItem {
@@ -100,4 +112,17 @@ export interface ChannelBlockItem {
 export function commentHasLink(text: string | null | undefined): boolean {
   if (!text) return false;
   return /(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(?:com|net|org|io|me|co|ly|link|app|dev|tv|info|gg)(?:\/\S*)?\b/i.test(text);
+}
+
+/**
+ * Realtime event on `user:<userId>`: the channel decided about a text of this person's comment that waited
+ * (kept the current text, or approved the new one), and their open page shows `comment` from now on.
+ */
+export const COMMENT_REVIEWED_EVENT = 'comment_reviewed';
+export interface CommentReviewedEvent {
+  kind: StudioCommentKind;
+  targetId: string;
+  commentId: string;
+  parentCommentId: string | null;
+  comment: { id: string; text: string; isEdited: boolean };
 }

@@ -103,6 +103,11 @@ export default function CommentsSection({
   };
 
   const handleCommentUpdated = (updatedComment: PostComment) => {
+    // Approved while the page was open: it is in the public count now
+    if (!updatedComment.isHeld && comments.some((c) => c.id === updatedComment.id && c.isHeld)) {
+      setHeldNotice(false);
+      setTotalComments((prev) => prev + 1);
+    }
     setComments((prev) =>
       prev.map((c) => {
         if (c.id === updatedComment.id) {

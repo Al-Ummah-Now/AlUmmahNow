@@ -98,6 +98,7 @@ export * from './i18n';
 // Notification center & library (Epic 29)
 export * from './notification-quiet-hours';
 export * from './notifications';
+export * from './held-comment-notices';
 export * from './download-rate-limit';
 export * from './i18n-library';
 export * from './i18n-public-profile';

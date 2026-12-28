@@ -2196,6 +2196,7 @@ export interface Operations {
 				parentId: string | null;
 				text: string;
 				publicText?: string;
+				textVersion?: string;
 				createdAt: string;
 				author: {
 					userId: string;
@@ -2244,6 +2245,7 @@ export interface Operations {
 				parentId: string | null;
 				text: string;
 				publicText?: string;
+				textVersion?: string;
 				createdAt: string;
 				author: {
 					userId: string;
@@ -3466,6 +3468,7 @@ export interface Operations {
 					isDisliked: boolean;
 					isHeld: boolean;
 					isEditHeld?: boolean;
+					textVersion?: string;
 					parentCommentId: string | null;
 					author: {
 						userId: string;
@@ -3517,6 +3520,7 @@ export interface Operations {
 					isDisliked: boolean;
 					isHeld: boolean;
 					isEditHeld?: boolean;
+					textVersion?: string;
 					parentCommentId: string | null;
 					author: {
 						userId: string;
@@ -8831,6 +8835,7 @@ export interface Operations {
 				kind: "video" | "post";
 				targetId: string;
 				commentId: string;
+				textVersion?: string;
 			})[];
 		};
 		response: {
@@ -8839,6 +8844,11 @@ export interface Operations {
 				commentId: string;
 				ok: boolean;
 				error?: string;
+				current?: {
+					text: string;
+					publicText?: string;
+					textVersion: string;
+				};
 			})[];
 		};
 	};
@@ -9140,7 +9150,9 @@ export interface Operations {
 			id: string;
 			cid: string;
 		};
-		query: never;
+		query: {
+			textVersion?: string;
+		};
 		headers: never;
 		body: never;
 		response: {
@@ -9182,6 +9194,7 @@ export interface Operations {
 					isDisliked: boolean;
 					isHeld: boolean;
 					isEditHeld?: boolean;
+					textVersion?: string;
 					parentCommentId: string | null;
 					author: {
 						userId: string;

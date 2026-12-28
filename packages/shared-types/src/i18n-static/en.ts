@@ -8,6 +8,7 @@
 
 import type { AppTranslations } from '../i18n';
 import { DISLIKES_DISABLED_MESSAGE } from '../video-reactions';
+import { HELD_COMMENT_NOTICES } from '../held-comment-notices';
 import { LIBRARY_EN, NOTIFICATION_CENTER_EN } from '../i18n-library';
 import { BULK_EDIT_EN } from '../i18n-bulk-edit';
 import { STUDIO_EN } from '../i18n-studio';
@@ -1621,6 +1622,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
     heldNotice: 'Your comment will appear once the creator approves it.',
     editHeldBadge: 'Edit held for review',
     editHeldNotice: 'Only you see your new text until the creator approves it. Everyone else sees the earlier one.',
+    textChangedNotice: 'The writer changed this comment while you were deciding, so nothing was published. This is the new text: decide again.',
     approve: 'Approve',
     commentsOff: 'Comments are turned off for this video.',
     heldForReviewInfo: 'Comments on this video are reviewed by the creator before they appear.',
@@ -1855,8 +1857,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
     realtime: {
       newCommentTitle: 'New Comment',
       newCommentMessage: 'Someone commented on your video “{videoTitle}”',
-      postCommentHeldTitle: 'Comment waiting for approval',
-      postCommentHeldMessage: 'A comment on a post by {channel} is waiting for your approval',
+      ...HELD_COMMENT_NOTICES.en,
       newSubscriberTitle: 'New Subscriber',
       newSubscriberMessage: '{channelName} has a new subscriber',
       uploadReadyTitle: 'Video Ready',

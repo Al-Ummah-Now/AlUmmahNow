@@ -1,0 +1,35 @@
+/**
+ * The words of the notices that a comment waits for the channel's approval. One source for the web's texts
+ * and for the pushes of these keys, which go out as finished text: apps released before a key was added have
+ * no text of their own for it (processor push/senders).
+ */
+import type { NotificationKey, NotificationParams } from './notifications';
+
+export const HELD_COMMENT_NOTICES = {
+  en: {
+    postCommentHeldTitle: 'Comment waiting for approval',
+    postCommentHeldMessage: 'A comment on a post by {channel} is waiting for your approval',
+    videoCommentHeldTitle: 'Comment waiting for approval',
+    videoCommentHeldMessage: 'A comment on your video “{videoTitle}” is waiting for your approval',
+    commentEditHeldTitle: 'Changed comment waiting for approval',
+    commentEditHeldMessage: 'A comment on {channel} was changed. The new text is waiting for your approval',
+  },
+  ar: {
+    postCommentHeldTitle: 'تعليق بانتظار موافقتك',
+    postCommentHeldMessage: 'تعليق على منشور من {channel} بانتظار موافقتك',
+    videoCommentHeldTitle: 'تعليق بانتظار موافقتك',
+    videoCommentHeldMessage: 'تعليق على مرئيك «{videoTitle}» بانتظار موافقتك',
+    commentEditHeldTitle: 'تعليق معدّل بانتظار موافقتك',
+    commentEditHeldMessage: 'عُدّل تعليق في قناة {channel}، والنص الجديد بانتظار موافقتك',
+  },
+} as const;
+
+/** The finished text of a push the released apps cannot word themselves; null for every other key. */
+export function pushTextOf(key: NotificationKey, params: NotificationParams, locale: string | null | undefined): { title: string; body: string } | null {
+  const language = /^ar\b/i.test(locale ?? '') ? 'ar' : 'en';
+  const texts: Record<string, string> = HELD_COMMENT_NOTICES[language];
+  const title = texts[`${key}Title`];
+  const message = texts[`${key}Message`];
+  if (!title || !message) return null;
+  return { title, body: message.replace(/\{(\w+)\}/g, (_, name: string) => String(params[`${name}_${language}`] ?? params[name] ?? '')) };
+}

@@ -60,7 +60,7 @@ import type { ReportStatusEnv } from '../channelReportStatus';
 import { ResumeUnavailableError, openResume, sealResume, type ResumeEnv, type ResumeScope } from './resume-state';
 import { isOwnershipComplete } from '../search/ownership';
 import { logger } from '../logger';
-import { isInternalVideoKey, type SearchDb } from '@al-ummah/shared-types';
+import { isInternalVideoKey, shownPostCommentText, type SearchDb } from '@al-ummah/shared-types';
 import { eraseViewerBlocks, listViewerBlocks } from '../viewerBlocks';
 import { eraseNotInterested, listNotInterested } from '../notInterested';
 import { postLocationKey } from '../community-posts';
@@ -719,7 +719,13 @@ export async function collectUserData(
 	};
 	const isComment = (key: string) => !key.endsWith('/index.json') && !key.endsWith('/pinned.json') && !key.includes('/reply-parents/');
 	const exportComment = (comment: Json) => {
-		if (comment.userId === userId) out.communityComments.push(comment);
+		if (comment.userId !== userId) return;
+		const { editTold: _told, pendingEdit, ...rest } = comment;
+		out.communityComments.push({
+			...rest,
+			content: shownPostCommentText(comment.content as string | undefined),
+			...(pendingEdit ? { pendingEdit: { ...(pendingEdit as Json), text: shownPostCommentText((pendingEdit as Json).text as string) } } : {}),
+		});
 	};
 	const isMineKey = (key: string) => key.endsWith(userSuffix);
 	const exportPlaylist = async (playlist: Json, _key: string, c: PhaseContext) => {

@@ -19,7 +19,7 @@
  * admin Errors page and marks the channel stale, so the next Studio visit
  * queues a rebuild.
  */
-import { commentHasLink, reportServerError, type ErrorReporterEnv, type ExecutionContextLike, type SearchDb, type StudioCommentHeldBy, type StudioCommentStatus, type StudioCommentTab } from '@al-ummah/shared-types';
+import { commentHasLink, shownPostCommentText, reportServerError, type ErrorReporterEnv, type ExecutionContextLike, type SearchDb, type StudioCommentHeldBy, type StudioCommentStatus, type StudioCommentTab } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 
 export type ChannelCommentKind = 'video' | 'post';
@@ -194,7 +194,7 @@ export function projectPostComment(postId: string, postChannelId: string, commen
 		heldBy: state.heldBy,
 		removedByUserId: state.status === 'removed' ? str(comment.removedByUserId) : null,
 		removedAt: state.status === 'removed' ? str(comment.removedAt) : null,
-		hasLink: commentHasLink(typeof comment.content === 'string' ? comment.content : ''),
+		hasLink: commentHasLink(typeof comment.content === 'string' ? shownPostCommentText(comment.content) : ''),
 		hasChannelReply: false,
 		createdAt: str(comment.createdAt) ?? new Date(0).toISOString(),
 		...editWaitingOf(comment, state.status),

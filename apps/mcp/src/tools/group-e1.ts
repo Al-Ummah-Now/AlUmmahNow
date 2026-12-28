@@ -318,6 +318,9 @@ export const moderateLiveChat = defineTool({
 	},
 });
 
+/** Which waiting text was read (inbox tab held: `textVersion`) */
+const textVersion = z.string().max(64).optional();
+
 export const moderateComments = defineTool({
 	name: 'aun_moderate_comments',
 	title: { en: 'Comments', ar: 'التعليقات' },
@@ -336,11 +339,12 @@ export const moderateComments = defineTool({
 		q: z.string().max(200).optional().describe('inbox: search'),
 		bulk_action: z.enum(['approve', 'remove', 'restore', 'hold', 'pin', 'unpin', 'heart', 'unheart', 'discard_edit']).optional(),
 		items: z
-			.array(z.object({ kind: z.enum(['video', 'post']), target_id: z.string().max(120), comment_id: id }))
+			.array(z.object({ kind: z.enum(['video', 'post']), target_id: z.string().max(120), comment_id: id, text_version: textVersion }))
 			.min(1)
 			.max(50)
 			.optional()
 			.describe('bulk'),
+		text_version: textVersion.describe('approve: the `textVersion` of the waiting text you read; if its writer changed it since, nothing is published and the answer is text_changed with the new text'),
 		user_id: z.string().max(120).optional().describe('block, unblock'),
 		sort: z.enum(['newest', 'top']).optional(),
 		limit: z.number().int().min(1).max(100).optional(),
@@ -389,7 +393,7 @@ export const moderateComments = defineTool({
 			case 'delete':
 				return { structured: { deleted: await api.call('delete_CommentDelete', { path: comment() }) } };
 			case 'approve':
-				return { structured: { result: await api.call('post_CommentApprove', { path: comment() }) } };
+				return { structured: { result: await api.call('post_CommentApprove', { path: comment(), query: { ...opt('textVersion', args.text_version) } }) } };
 			case 'hold':
 				return { structured: { result: await api.call('post_CommentHold', { path: comment() }) } };
 			case 'restore':
@@ -415,7 +419,7 @@ export const moderateComments = defineTool({
 							path,
 							body: {
 								action: need(ctx, args.bulk_action, 'bulk_action', 'bulk'),
-								items: need(ctx, args.items, 'items', 'bulk').map((i) => ({ kind: i.kind, targetId: i.target_id, commentId: i.comment_id })),
+								items: need(ctx, args.items, 'items', 'bulk').map((i) => ({ kind: i.kind, targetId: i.target_id, commentId: i.comment_id, ...opt('textVersion', i.text_version) })),
 							},
 						}),
 					},

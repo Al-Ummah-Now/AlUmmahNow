@@ -46,7 +46,11 @@ import { OnTitle } from './OnTitle';
 
 const PAGE_SIZE = 20;
 
-const itemOf = (comment: StudioComment): BulkItem => ({ kind: comment.kind, targetId: comment.targetId, commentId: comment.id });
+const itemOf = (comment: StudioComment): BulkItem => ({
+  kind: comment.kind, targetId: comment.targetId, commentId: comment.id,
+  // Which waiting text was read: a decision about an earlier one is refused
+  ...(comment.textVersion ? { textVersion: comment.textVersion } : {}),
+});
 
 interface Props {
   locale: string;
@@ -80,6 +84,8 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** Waiting comments whose writer changed them before the last decision arrived: shown with their new text */
+  const [changed, setChanged] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
@@ -110,7 +116,10 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
     setCursor(page.nextCursor);
     setIndexing(!!page.indexing);
     setState('ready');
-    if (!more) setSelected(new Set());
+    if (!more) {
+      setSelected(new Set());
+      setChanged(new Set());
+    }
   }, [channel.id, tab, query, target, noReply, hasLink, text.loadFailed]);
 
   useEffect(() => {
@@ -132,12 +141,23 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
       return new Set();
     }
     const ok = new Set(results.filter((r) => r.ok).map((r) => r.commentId));
-    const failed = results.filter((r) => !r.ok);
+    const newTexts = new Map(results.flatMap((r) => (r.error === 'text_changed' && r.current ? [[r.commentId, r.current] as const] : [])));
+    const failed = results.filter((r) => !r.ok && !newTexts.has(r.commentId));
+    setChanged((prev) => new Set([...[...prev].filter((id) => !comments.some((c) => c.id === id)), ...newTexts.keys()]));
+    if (newTexts.size > 0) {
+      setItems((prev) => prev.map((c) => {
+        const current = newTexts.get(c.id);
+        return current ? { ...c, text: current.text, publicText: current.publicText, textVersion: current.textVersion } : c;
+      }));
+      // Chosen for a text that is gone: the channel reads the new one and chooses again
+      setSelected((prev) => new Set([...prev].filter((id) => !newTexts.has(id))));
+    }
     if (comments.length === 1) {
       const error = failed[0]?.error;
-      setNotice(failed.length === 0 ? text.done[action] : error === 'held_by_moderation' ? text.errors.held_by_moderation : text.failed);
+      setNotice(newTexts.size > 0 ? text.errors.text_changed : failed.length === 0 ? text.done[action] : error === 'held_by_moderation' ? text.errors.held_by_moderation : text.failed);
     } else {
-      setNotice(text.bulk.result.replace('{ok}', numberFormat.format(ok.size)).replace('{failed}', numberFormat.format(failed.length)));
+      setNotice(text.bulk.result.replace('{ok}', numberFormat.format(ok.size)).replace('{failed}', numberFormat.format(failed.length))
+        + (newTexts.size > 0 ? ` ${text.bulk.changed.replace('{count}', numberFormat.format(newTexts.size))}` : ''));
     }
     return ok;
   };
@@ -328,6 +348,7 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
                   channel={channel}
                   canSpeak={can(role, 'channel.speak')}
                   selected={selected.has(comment.id)}
+                  textChanged={changed.has(comment.id)}
                   onToggle={() => toggleOne(comment.id)}
                   busy={busy}
                   replying={replyingTo === comment.id}
@@ -384,6 +405,8 @@ interface RowProps {
   channel: { id: string; name: string };
   canSpeak: boolean;
   selected: boolean;
+  /** The writer changed it before the last decision arrived */
+  textChanged: boolean;
   onToggle: () => void;
   busy: boolean;
   replying: boolean;
@@ -400,7 +423,7 @@ interface RowProps {
   onBlock: () => void;
 }
 
-function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selected, onToggle, busy, replying, onReply, onReplied, onApprove, onRemove, onRestore, onHold, onKeepText, onFlag, onReport, onBlock }: RowProps) {
+function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selected, textChanged, onToggle, busy, replying, onReply, onReplied, onApprove, onRemove, onRestore, onHold, onKeepText, onFlag, onReport, onBlock }: RowProps) {
   const own = isOwnContent(useAccountContext()?.user, comment.author);
   const { t } = useLanguage();
   const text = t.studio.commentsPage;
@@ -449,7 +472,10 @@ function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selec
               <OnTitle template={text.on} title={comment.targetTitle} />
             </Link>
           </p>
-          {comment.publicText !== undefined && (
+          {textChanged && (
+            <p className="mt-2 text-sm font-medium text-brand-ink" data-testid="studio-comment-text-changed">{text.textChanged}</p>
+          )}
+          {comment.publicText !== undefined && !textChanged && (
             <p className="mt-2 text-sm font-medium text-foreground" data-testid="studio-comment-edit-waiting">{text.editWaiting}</p>
           )}
           <p dir="auto" className="mt-2 whitespace-pre-wrap break-words text-sm text-foreground [text-wrap:balance] text-left [html[dir=rtl]_&]:text-right" data-testid="studio-comment-text">{comment.text}</p>

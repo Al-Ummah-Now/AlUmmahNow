@@ -212,7 +212,8 @@ Playlists, live and comments
   aun live chat settings <id> [--on|--off] [--slow-mode 0|5|10|30|60] [--hold none|basic|strict]
   aun comments inbox [--tab inbox|held|removed] | list <videoId> | reply <videoId> [<commentId>] --text <t>
   aun comments approve|hold|restore|pin|unpin|heart|unheart|delete <videoId> <commentId> | edit <videoId> <commentId> --text <t>
-  aun comments bulk --action <a> --items video:<videoId>:<commentId>,… | blocks | block|unblock <userId>
+  aun comments approve <videoId> <commentId> --text-version <textVersion>   (only the text you read; see inbox --tab held --json)
+  aun comments bulk --action <a> --items video:<videoId>:<commentId>[:<textVersion>],… | blocks | block|unblock <userId>
 
 Posts, cards, analytics, import, social and sites
   aun posts list [--type <t>] [--status <s>] | get <postId> | delete <postId>
@@ -455,7 +456,8 @@ const AR: Record<CopyKey, string> = {
   aun live chat settings <المعرّف> [--on|--off] [--slow-mode 0|5|10|30|60] [--hold none|basic|strict]
   aun comments inbox [--tab inbox|held|removed] | list <معرّف-المرئي> | reply <معرّف-المرئي> [<معرّف-التعليق>] --text <نص>
   aun comments approve|hold|restore|pin|unpin|heart|unheart|delete <معرّف-المرئي> <معرّف-التعليق> | edit <معرّف-المرئي> <معرّف-التعليق> --text <نص>
-  aun comments bulk --action <الإجراء> --items video:<معرّف-المرئي>:<معرّف-التعليق>,… | blocks | block|unblock <معرّف-المستخدم>
+  aun comments approve <معرّف-المرئي> <معرّف-التعليق> --text-version <textVersion>   (النص الذي قرأته فقط؛ انظر inbox --tab held --json)
+  aun comments bulk --action <الإجراء> --items video:<معرّف-المرئي>:<معرّف-التعليق>[:<textVersion>],… | blocks | block|unblock <معرّف-المستخدم>
 
 المنشورات والبطاقات والإحصاءات والاستيراد ومواقع التواصل والمواقع
   aun posts list [--type <النوع>] [--status <الحالة>] | get <معرّف-المنشور> | delete <معرّف-المنشور>

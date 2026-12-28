@@ -29,6 +29,8 @@ const LINKS: Record<(typeof NOTIFICATION_KEYS)[number], string[]> = {
   commentReply: ['/post/:x', '/video/:x'],
   newComment: ['/video/:x'],
   postCommentHeld: ['/studio/:x/comments?tab=held'],
+  videoCommentHeld: ['/studio/:x/comments?tab=held', '/video/:x'],
+  commentEditHeld: ['/studio/:x/comments?tab=held'],
   newSubscriber: ['/channels/:x'],
   uploadReady: ['/video/:x'],
   uploadFailed: ['/video/:x/edit'],

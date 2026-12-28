@@ -250,9 +250,9 @@ describe('aun playlists, live and comments (group E)', () => {
 		const reply = b.find('POST', '/api/v1/videos/v1/comments')[0]!;
 		assert.equal(reply.headers.get('channelId'), 'ch1');
 		assert.deepEqual(JSON.parse(reply.body), { text: 'Thank you', parentCommentId: 'c1' });
-		assert.equal(await run(io, 'comments', 'bulk', '--action', 'approve', '--items', 'video:v1:c1,post:p1:c2'), 0);
+		assert.equal(await run(io, 'comments', 'bulk', '--action', 'approve', '--items', 'video:v1:c1:Read_1-x,post:p1:c2'), 0);
 		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/channels/ch1/comments/bulk')[0]!.body).items, [
-			{ kind: 'video', targetId: 'v1', commentId: 'c1' },
+			{ kind: 'video', targetId: 'v1', commentId: 'c1', textVersion: 'Read_1-x' },
 			{ kind: 'post', targetId: 'p1', commentId: 'c2' },
 		]);
 	});

@@ -3,10 +3,12 @@ import { useRealTimeComments } from '@/hooks/useRealTimeComments';
 import type { Comments } from '@/interfaces';
 
 let subscribedHandler: ((data: unknown) => void) | null = null;
+let viewerHandler: ((data: unknown) => void) | null = null;
 
 jest.mock('@/lib/websocket/WebSocketProvider', () => ({
-  useWebSocketSubscription: (_channel: string, handler: (data: unknown) => void) => {
-    subscribedHandler = handler;
+  useWebSocketSubscription: (channel: string, handler: (data: unknown) => void) => {
+    if (channel.startsWith('user:')) viewerHandler = handler;
+    else if (channel) subscribedHandler = handler;
     return true;
   },
 }));
@@ -195,7 +197,7 @@ describe('useRealTimeComments: comments that wait for approval', () => {
   const held = (id: string) => ({ ...makeComment(id, 'Waits'), isHeld: true });
   const open = async (comments: Comments[], publicTotal: number) => {
     mockListComments.mockResolvedValue(page(comments, publicTotal));
-    const hook = renderHook(() => useRealTimeComments({ videoId: 'vid-1', channelId: '' }));
+    const hook = renderHook(() => useRealTimeComments({ videoId: 'vid-1', channelId: '', viewerId: 'user-1' }));
     await act(async () => {});
     return hook.result;
   };
@@ -229,7 +231,7 @@ describe('useRealTimeComments: comments that wait for approval', () => {
     expect(result.current.comments[0].isHeld).toBe(false);
 
     const owner = await open([held('b')], 4);
-    mockApprove.mockResolvedValue(true);
+    mockApprove.mockResolvedValue({ ok: true });
     await act(async () => { await owner.current.approveComment('b'); });
     live('comment_added', 'b', makeComment('b', 'Waits'));
     expect(owner.current.commentsCount).toBe(5);
@@ -244,5 +246,31 @@ describe('useRealTimeComments: comments that wait for approval', () => {
     live('comment_updated', 'a', { id: 'a', text: 'New', isEdited: true } as Comments);
     expect(result.current.comments[0]).toMatchObject({ text: 'New', isEditHeld: false, isEdited: true });
     expect(result.current.commentsCount).toBe(1);
+  });
+
+  it('the current text comes back to its writer when the channel keeps it, on this video only', async () => {
+    const result = await open([{ ...makeComment('a', 'New'), isEditHeld: true }], 1);
+    const kept = (over: object) => act(() => viewerHandler!({ type: 'comment_reviewed', kind: 'video', targetId: 'vid-1', commentId: 'a', parentCommentId: null, comment: { id: 'a', text: 'Approved', isEdited: false }, ...over }));
+    kept({ targetId: 'vid-2' });
+    kept({ kind: 'post' });
+    kept({ type: 'notification' });
+    expect(result.current.comments[0]).toMatchObject({ text: 'New', isEditHeld: true });
+    kept({});
+    expect(result.current.comments[0]).toMatchObject({ text: 'Approved', isEditHeld: false, isEdited: false, author: { displayName: 'Author' } });
+  });
+
+  it('approves the text that was read; one changed since stays waiting with its new text', async () => {
+    const owner = await open([{ ...held('b'), textVersion: 'v1' }], 0);
+    mockApprove.mockResolvedValueOnce({ ok: false, current: { text: 'Swapped', textVersion: 'v2' } });
+    await act(async () => { expect(await owner.current.approveComment('b')).toBe('changed'); });
+    expect(mockApprove).toHaveBeenLastCalledWith('vid-1', 'b', 'v1');
+    expect(owner.current.comments[0]).toMatchObject({ text: 'Swapped', isHeld: true });
+    expect(owner.current.commentsCount).toBe(0);
+    mockApprove.mockResolvedValueOnce({ ok: false });
+    await act(async () => { expect(await owner.current.approveComment('b')).toBe('failed'); });
+    mockApprove.mockResolvedValueOnce({ ok: true });
+    await act(async () => { expect(await owner.current.approveComment('b')).toBe('approved'); });
+    expect(mockApprove).toHaveBeenLastCalledWith('vid-1', 'b', 'v2');
+    expect(owner.current.comments[0]).toMatchObject({ text: 'Swapped', isHeld: false });
   });
 });

@@ -3,7 +3,7 @@
  * same "Held for review" state as on videos, and the post's public count does not move.
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PostComment } from '@al-ummah/shared-types';
 import CommentsSection from '../CommentsSection';
 import { createPostComment, deletePostComment, listCommentReplies, listPostComments, updatePostComment } from '@/lib/api/post-comments';
@@ -22,6 +22,16 @@ jest.mock('@/hooks/useMultiAccount', () => ({ useMultiAccount: () => ({ user: nu
 jest.mock('@/hooks/useHumanCheck', () => ({ useHumanCheck: () => ({ ensureHuman: async () => ({ ok: true }), checking: false }) }));
 jest.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => ({ confirm: async () => true, dialog: null }) }));
 jest.mock('@/lib/api/post-comments', () => ({ listPostComments: jest.fn(), createPostComment: jest.fn(), listCommentReplies: jest.fn(), deletePostComment: jest.fn(), updatePostComment: jest.fn() }));
+const mockLive = new Set<(data: unknown) => void>();
+jest.mock('@/lib/websocket/WebSocketProvider', () => ({
+  useOptionalWebSocketSubscription: (channel: string, handler: (data: unknown) => void) => {
+    jest.requireActual('react').useEffect(() => {
+      if (channel !== 'user:u2') return undefined;
+      mockLive.add(handler);
+      return () => { mockLive.delete(handler); };
+    });
+  },
+}));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 
 const comment = (id: string, over: Partial<PostComment> = {}): PostComment => ({
@@ -96,6 +106,40 @@ describe('post comments that wait for approval', () => {
       expect(screen.queryByTestId('post-comment-held')).toBeNull();
       unmount();
     }
+  });
+
+  const reviewed = (commentId: string, content: string, isEdited = false) =>
+    act(() => [...mockLive].forEach((handler) => handler({ type: 'comment_reviewed', kind: 'post', targetId: 'p1', commentId, parentCommentId: null, comment: { id: commentId, text: content, isEdited } })));
+
+  it('the writer\'s open page follows when the channel keeps the current text, and edits that text next', async () => {
+    (listPostComments as jest.Mock).mockResolvedValue({ success: true, comments: [comment('a', { userId: 'u2', content: 'New words', isEditHeld: true }), comment('b')], pagination: { hasNext: false } });
+    show();
+    await screen.findByTestId('post-comment-edit-held');
+    reviewed('b', 'Not theirs');
+    expect(screen.getByText('Text b')).toBeInTheDocument();
+    reviewed('a', 'Approved & <kept>');
+    expect(screen.getByText('Approved & <kept>')).toBeInTheDocument();
+    expect(screen.queryByTestId('post-comment-edit-held')).toBeNull();
+    expect(heading()).toHaveTextContent('1 comment');
+    fireEvent.click(screen.getAllByTestId('comment-actions')[0]);
+    fireEvent.click(await screen.findByTestId('comment-edit'));
+    expect(screen.getByDisplayValue('Approved & <kept>')).toBeInTheDocument();
+  });
+
+  it('a waiting comment and a waiting reply become public on the open page, and count then', async () => {
+    (listPostComments as jest.Mock).mockResolvedValue({ success: true, comments: [comment('mine', { userId: 'u2', isHeld: true }), comment('a', { repliesCount: 1 })], pagination: { hasNext: false } });
+    (listCommentReplies as jest.Mock).mockResolvedValue({ success: true, comments: [comment('r1', { userId: 'u2', parentCommentId: 'a', isHeld: true })], pagination: { hasNext: false } });
+    show();
+    await screen.findByText('Text a');
+    fireEvent.click(screen.getByRole('button', { name: /Show 1/ }));
+    await screen.findByText('Text r1');
+    expect(screen.getAllByTestId('post-comment-held')).toHaveLength(2);
+    reviewed('mine', 'Text mine');
+    expect(heading()).toHaveTextContent('2 comments');
+    reviewed('r1', 'Text r1');
+    reviewed('r1', 'Text r1');
+    expect(heading()).toHaveTextContent('3 comments');
+    expect(screen.queryByTestId('post-comment-held')).toBeNull();
   });
 
   it('a published comment still counts at once', async () => {

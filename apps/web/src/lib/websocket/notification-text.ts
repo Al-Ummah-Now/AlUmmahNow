@@ -8,6 +8,8 @@ type RealtimeTexts = AppTranslations['notifications']['realtime'];
 const KEY_TO_TEXT: Record<Exclude<RealtimeNotificationKey, 'accountWarning'>, { title: keyof RealtimeTexts; message: keyof RealtimeTexts }> = {
   newComment: { title: 'newCommentTitle', message: 'newCommentMessage' },
   postCommentHeld: { title: 'postCommentHeldTitle', message: 'postCommentHeldMessage' },
+  videoCommentHeld: { title: 'videoCommentHeldTitle', message: 'videoCommentHeldMessage' },
+  commentEditHeld: { title: 'commentEditHeldTitle', message: 'commentEditHeldMessage' },
   newSubscriber: { title: 'newSubscriberTitle', message: 'newSubscriberMessage' },
   uploadReady: { title: 'uploadReadyTitle', message: 'uploadReadyMessage' },
   uploadFailed: { title: 'uploadFailedTitle', message: 'uploadFailedMessage' },

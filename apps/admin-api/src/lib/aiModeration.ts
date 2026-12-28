@@ -19,7 +19,7 @@ import {
   type ModerationCategoryPolicy,
   type ModerationSignal,
 } from '@al-ummah/shared-types';
-import { applyModerationHold, DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, policyInForce, REVIEW_LIMIT_SUGGESTED_MAX, storedNeuronCap } from '@al-ummah/shared-types';
+import { applyModerationHold, DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, policyInForce, REVIEW_LIMIT_SUGGESTED_MAX, shownPostCommentText, storedNeuronCap } from '@al-ummah/shared-types';
 import { pageLimit } from '../middleware/page-limit';
 
 export interface D1StatementLike {
@@ -275,7 +275,7 @@ export interface SubjectContent {
 /** The text of a comment on a post, from where it is stored; null when the comment is gone. */
 export async function postCommentText(posts: R2Like | undefined, postId: string, commentId: string): Promise<string | null> {
   const comment = await readJson<{ content?: string }>(posts, `comments/${postId}/top-level/${commentId}.json`);
-  return comment ? (comment.content ?? '') : null;
+  return comment ? shownPostCommentText(comment.content) : null;
 }
 
 export async function getSubjectContent(

@@ -225,6 +225,7 @@ export interface Comments {
     author?: CommentAuthor;  // Resolved author (channel name/avatar, falling back to profile)
     isHeld?: boolean;        // Awaiting the video owner's review (visible to author + owner only)
     isEditHeld?: boolean;    // The viewer's own new text, awaiting approval: others see the earlier one
+    textVersion?: string;    // To who may approve it, while it waits: which text this is
     parentCommentId?: string | null; // Set on replies (one level deep)
 }
 

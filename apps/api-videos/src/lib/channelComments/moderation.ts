@@ -13,6 +13,8 @@
  *   held by platform moderation is refused with `held_by_moderation`.
  * - approve also publishes a new text its writer gave a public comment (lib/commentEdits.ts);
  *   discard_edit drops that text and keeps the public one.
+ * - approve and discard_edit act on the text the moderator read when the caller sends its version
+ *   (`text_changed`, with the text that waits now, when the writer changed it since).
  * - pin / unpin: one pinned top-level comment per video or post.
  * - heart / unheart: the channel's heart.
  *
@@ -20,11 +22,11 @@
  * first; each change records who did it (`moderation`) for the audit trail.
  */
 import { mayDeleteOwn } from '../channelAccess';
-import type { CommentModerationRecord, CommunityPost, PostComment, StudioCommentAction } from '@al-ummah/shared-types';
-import { placeModerationHold, STUDIO_REMOVED_RETENTION_DAYS } from '@al-ummah/shared-types';
+import type { CommentModerationRecord, CommunityPost, PostComment, StudioCommentAction, WaitingCommentText } from '@al-ummah/shared-types';
+import { placeModerationHold, shownPostCommentText, STUDIO_REMOVED_RETENTION_DAYS } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { toCommentListItems } from '../commentAuthors';
-import { announcePostCommentEdit, announceVideoCommentEdit, applyPendingEdit } from '../commentEdits';
+import { announcePostCommentEdit, announceVideoCommentEdit, applyPendingEdit, dropPendingEdit, tellWriterReviewed, waitingText } from '../commentEdits';
 import { findStoredComment, removeStoredComment, type StoredComment } from '../comments';
 import { patchComment, removeFromCommentIndex, setCommentPinned, swapPinnedPointer } from '../community-comments';
 import { countPostComments, publishWaitingComment } from '../postCommentPublish';
@@ -41,9 +43,19 @@ export type ModerationError =
 	| 'not_published'
 	| 'removed'
 	| 'not_in_channel'
+	| 'text_changed'
 	| 'failed';
 
-export type ModerationOutcome = { ok: true; changed: boolean; hardDeleted?: boolean } | { ok: false; error: ModerationError };
+export type ModerationOutcome = { ok: true; changed: boolean; hardDeleted?: boolean } | { ok: false; error: ModerationError; current?: WaitingCommentText };
+
+/** What a refusal answers, besides its status. */
+export const refusalBody = (outcome: { error: ModerationError; current?: WaitingCommentText }) => ({ error: outcome.error, ...(outcome.current ? { current: outcome.current } : {}) });
+
+/** The waiting text, when it is not the one a moderator read (`version`; none sent: an app that does not know it). */
+function changedSince(comment: Parameters<typeof waitingText>[0], field: 'text' | 'content', version: string | undefined): WaitingCommentText | undefined {
+	const waiting = version ? waitingText(comment, field) : null;
+	return waiting && waiting.textVersion !== version ? waiting : undefined;
+}
 
 /** HTTP status of a refusal. */
 export function moderationStatus(error: ModerationError): 400 | 403 | 404 | 409 {
@@ -81,7 +93,7 @@ type VideoRecord = { id?: string; userId?: string | null; channelId?: string | n
  * deletion (as the DELETE route does for anyone deleting their own comment);
  * one written as a channel they no longer speak for is removed like anyone else's.
  */
-export async function moderateVideoComment(c: ModerationContext, videoId: string, commentId: string, action: StudioCommentAction, actorUserId: string, now = new Date()): Promise<ModerationOutcome> {
+export async function moderateVideoComment(c: ModerationContext, videoId: string, commentId: string, action: StudioCommentAction, actorUserId: string, now = new Date(), textVersion?: string): Promise<ModerationOutcome> {
 	const repository = new R2Repository<VideoRecord>(c.env.videos);
 	const at = now.toISOString();
 	let changed = false;
@@ -90,6 +102,7 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 	let after = null as StoredComment | null;
 	let wasVisible = false;
 	let editApproved = false;
+	let current: WaitingCommentText | undefined;
 	const stored = action === 'remove' ? findStoredComment(((await repository.getObject(videoId))?.comments ?? []) as StoredComment[], commentId)?.comment : undefined;
 	const own = stored?.userId === actorUserId && (await mayDeleteOwn(c.env as never, stored.channelId, actorUserId));
 
@@ -97,6 +110,7 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 		changed = false;
 		hardDeleted = false;
 		editApproved = false;
+		current = undefined;
 		const comments = (fresh.comments ?? []) as StoredComment[];
 		const found = findStoredComment(comments, commentId);
 		if (!found) return { reject: 'not_found' };
@@ -111,6 +125,8 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 			case 'approve': {
 				if (removedByChannel) return { reject: 'removed' };
 				if (heldByPlatform(comment)) return { reject: 'held_by_moderation' };
+				current = changedSince(comment, 'text', textVersion);
+				if (current) return { reject: 'text_changed' };
 				editApproved = applyPendingEdit(comment, 'text');
 				if (editApproved) comment.dateModified = at;
 				else if (comment.status !== 'held') return false;
@@ -120,7 +136,9 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 			}
 			case 'discard_edit': {
 				if (!comment.pendingEdit) return false;
-				delete comment.pendingEdit;
+				current = changedSince(comment, 'text', textVersion);
+				if (current) return { reject: 'text_changed' };
+				dropPendingEdit(comment);
 				break;
 			}
 			case 'hold': {
@@ -189,7 +207,7 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 		return true;
 	});
 	if (!data) return { ok: false, error: 'not_found' };
-	if (rejected) return { ok: false, error: rejected };
+	if (rejected) return { ok: false, error: rejected, ...(current ? { current } : {}) };
 
 	// Realtime: viewers of the watch page see the change
 	if (changed) {
@@ -200,6 +218,9 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 			// With its author, as a new comment: open pages show and count it
 			const [comment] = await toCommentListItems(c.env as never, [shown], null, undefined, { videoId });
 			broadcastInBackground(c as never, `video:${videoId}`, 'comment_added', { videoId, commentId, parentCommentId: parentId, comment });
+		}
+		if (action === 'discard_edit' && after) {
+			tellWriterReviewed(c, after.userId, { kind: 'video', targetId: videoId, commentId, parentCommentId: parentId, comment: { id: commentId, text: after.text, isEdited: after.isEdited === true } });
 		}
 		if (editApproved && after) await announceVideoCommentEdit(c, videoId, parentId, after);
 	}
@@ -246,7 +267,7 @@ async function liveReplies(bucket: R2Bucket, postId: string, parentId: string): 
  * Runs `action` on a post comment. `postChannelId` is the post's channel (the
  * caller checked `comment.moderate` on it); the post must exist there.
  */
-export async function moderatePostComment(c: ModerationContext, postChannelId: string, postId: string, commentId: string, action: StudioCommentAction, actorUserId: string, now = new Date(), parentHint?: string | null): Promise<ModerationOutcome> {
+export async function moderatePostComment(c: ModerationContext, postChannelId: string, postId: string, commentId: string, action: StudioCommentAction, actorUserId: string, now = new Date(), parentHint?: string | null, textVersion?: string): Promise<ModerationOutcome> {
 	const bucket = c.env.community_posts;
 	const postKey = `posts/${postChannelId}/${postId}.json`;
 	const postObject = await bucket.get(postKey);
@@ -286,11 +307,13 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 	let wrote = false;
 	let waited: PostComment['waiting'];
 	let editApproved = false;
+	let current: WaitingCommentText | undefined;
 
 	const { data, rejected } = await patchComment<ModerationError>(bucket, located.key, (fresh) => {
 		wrote = false;
 		waited = undefined;
 		editApproved = false;
+		current = undefined;
 		countDelta = 0;
 		hardDeleted = false;
 		wasPinned = fresh.isPinned === true;
@@ -300,6 +323,8 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 			case 'approve':
 				if (removedByChannel) return { reject: 'removed' };
 				if (heldByPlatform(fresh)) return { reject: 'held_by_moderation' };
+				current = changedSince(fresh, 'content', textVersion);
+				if (current) return { reject: 'text_changed' };
 				editApproved = applyPendingEdit(fresh, 'content');
 				if (editApproved) fresh.updatedAt = at;
 				if (fresh.status !== 'held') {
@@ -328,7 +353,9 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 				break;
 			case 'discard_edit':
 				if (!fresh.pendingEdit) return false;
-				delete fresh.pendingEdit;
+				current = changedSince(fresh, 'content', textVersion);
+				if (current) return { reject: 'text_changed' };
+				dropPendingEdit(fresh);
 				break;
 			case 'remove': {
 				if (removedByChannel) return false;
@@ -375,7 +402,7 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 		return true;
 	});
 	if (!data) return { ok: false, error: 'not_found' };
-	if (rejected) return { ok: false, error: rejected };
+	if (rejected) return { ok: false, error: rejected, ...(current ? { current } : {}) };
 	if (!wrote) return { ok: true, changed: false };
 
 	if (waited) {
@@ -391,6 +418,9 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 		await removeFromCommentIndex(bucket, indexKey, commentId);
 	}
 	await indexPostComment(c.env, executionCtxOf(c), postId, postChannelId, data);
+	if (action === 'approve' || action === 'discard_edit') {
+		tellWriterReviewed(c, data.userId, { kind: 'post', targetId: postId, commentId, parentCommentId: data.parentCommentId ?? null, comment: { id: commentId, text: shownPostCommentText(data.content), isEdited: data.isEdited === true } });
+	}
 	if (editApproved) await announcePostCommentEdit(c, postChannelId, data);
 	return { ok: true, changed: true, ...(hardDeleted ? { hardDeleted } : {}) };
 }

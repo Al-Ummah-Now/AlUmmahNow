@@ -449,6 +449,18 @@ describe('group E: playlists, live, comments', () => {
 		assert.equal(hold.status, 403);
 	});
 
+	test('an approval names the text that was read, one at a time and in bulk', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const call = (args: object) => route(modernRequest('tools/call', { name: 'aun_moderate_comments', arguments: args }, { token: LIVE }), makeEnv(), b);
+		await call({ action: 'approve', video_id: 'v1', comment_id: 'c1', text_version: 'Read_1' });
+		assert.ok(b.apiCalls.some((c) => c.method === 'POST' && c.url.endsWith('/videos/v1/comments/c1/approve?textVersion=Read_1')));
+		await call({ action: 'bulk', bulk_action: 'approve', items: [{ kind: 'post', target_id: 'p1', comment_id: 'c1', text_version: 'Read_1' }, { kind: 'video', target_id: 'v1', comment_id: 'c2' }] });
+		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/comments/bulk'))!.body).items, [
+			{ kind: 'post', targetId: 'p1', commentId: 'c1', textVersion: 'Read_1' },
+			{ kind: 'video', targetId: 'v1', commentId: 'c2' },
+		]);
+	});
+
 	test('one video is added directly; several go to the bulk route', async () => {
 		const b = fakeBackends(api(ONE_CHANNEL));
 		await route(modernRequest('tools/call', { name: 'aun_manage_playlists', arguments: { action: 'add_videos', playlist_id: 'pl1', video_ids: ['v1'] } }, { token: LIVE }), makeEnv(), b);

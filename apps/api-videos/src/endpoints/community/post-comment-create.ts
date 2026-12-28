@@ -4,7 +4,7 @@ import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
-import { cleanPostCommentText, postCommentTextSchema } from '../../lib/postCommentText';
+import { postCommentTextSchema } from '../../lib/postCommentText';
 import { ownsRecord } from '../../lib/channelAccess';
 import { commentApprovalRequired } from '../../lib/platform/limits';
 import { countPublishedReply, notifyReplied, notifyWaitingForApproval, sendPostCommentCreated } from '../../lib/postCommentPublish';
@@ -17,7 +17,7 @@ import type {
 } from '@al-ummah/shared-types';
 import { findPostComment, getChannelObject, mayReplyTo, publicPostComment, topLevelCommentKey, recordReplyParent } from './post-comment-helpers';
 import { scanInBackground } from '../../lib/moderation-scan';
-import { can, channelRoleOf, localizedChannelNames, localizedDisplayNames, resolveDisplayName, type NameFields } from '@al-ummah/shared-types';
+import { can, channelRoleOf, localizedChannelNames, localizedDisplayNames, resolveDisplayName, storedPostCommentText, type NameFields } from '@al-ummah/shared-types';
 import { executionCtxOf, indexPostComment } from '../../lib/channelComments';
 import { isBlocked } from '../../lib/channelComments/blocks';
 import { logger } from '../../lib/logger';
@@ -175,7 +175,7 @@ export class CreatePostComment extends AuthenticatedRoute {
       }
     }
 
-    // 3. Create comment object with sanitized content
+    // 3. Create the comment
     // Commenter identity comes from the actor channel (never the account email).
     // The channel must belong to the authenticated user.
     let actorChannel: Channel | null = null;
@@ -220,7 +220,7 @@ export class CreatePostComment extends AuthenticatedRoute {
       channelId: actorChannel?.id || userChannelId || userId,
       userId: userId,
       parentCommentId: requestBody.parentCommentId,
-      content: cleanPostCommentText(requestBody.content),
+      content: storedPostCommentText(requestBody.content),
       userDisplayName: actorChannel?.name?.trim() || profileName || 'Anonymous',
       userAvatarUrl: actorChannel?.avatarUrl,
       channelVerified: Boolean(actorChannel?.isVerified),
@@ -272,10 +272,10 @@ export class CreatePostComment extends AuthenticatedRoute {
     // A held comment is not public: no count, no notifications (the blocked person is not told either)
     if (blocked) {
       logger.debug('[CreatePostComment] Held for a channel block', { postId, commentId: comment.id });
-      return c.json({ success: true, comment: { ...comment, status: undefined, heldBy: undefined } } as PostCommentCreateResponse, 201);
+      return c.json({ success: true, comment: publicPostComment(comment) } as PostCommentCreateResponse, 201);
     }
 
-    scanInBackground(c, { surface: 'post_comment', event: 'create', subjectId: comment.id, parentId: postId, authorId: userId, channelId: postChannelId, text: comment.content });
+    scanInBackground(c, { surface: 'post_comment', event: 'create', subjectId: comment.id, parentId: postId, authorId: userId, channelId: postChannelId, text: requestBody.content });
 
     if (waits) {
       // The channel is told it waits; it is counted and announced when they approve it (lib/postCommentPublish)

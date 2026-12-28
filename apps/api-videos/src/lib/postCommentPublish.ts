@@ -65,20 +65,25 @@ export function notifyReplied(c: WaitUntilContext, comment: PostComment, replyTo
 	});
 }
 
-/** Tells the channel's owner that a comment on its post waits for approval (once per comment); it opens Studio's Held tab. */
-export function notifyWaitingForApproval(c: WaitUntilContext, postChannelId: string, comment: PostComment): void {
+const DEDUPE = { postCommentHeld: 'post-comment-held', videoCommentHeld: 'video-comment-held', commentEditHeld: 'comment-edit-held' } as const;
+
+/**
+ * Tells the channel's owner that a comment (on a post, on a video), or a new text of a public one, waits for
+ * approval; it opens Studio's Held tab. Once per comment; `round`: once per round of its edits (lib/commentEdits.ts firstWaitingEdit).
+ */
+export function notifyWaitingForApproval(c: WaitUntilContext, channelId: string, comment: { id: string; userId: string }, key: keyof typeof DEDUPE = 'postCommentHeld', round?: string, params?: Record<string, string>): void {
 	inBackground(c, `waiting comment ${comment.id}`, async () => {
-		const object = await (c.env as { channels?: R2Bucket }).channels?.get(postChannelId);
+		const object = await (c.env as { channels?: R2Bucket }).channels?.get(channelId);
 		const channel = object ? await object.json<Channel>() : null;
 		if (!channel?.userId || channel.userId === comment.userId) return;
 		await notifyUser(c.env, channel.userId, {
 			notificationType: 'comment',
-			notificationKey: 'postCommentHeld',
-			params: channelParams('channel', channel),
-			actionUrl: `/studio/${encodeURIComponent(postChannelId)}/comments?tab=held`,
+			notificationKey: key,
+			params: params ?? channelParams('channel', channel),
+			actionUrl: `/studio/${encodeURIComponent(channelId)}/comments?tab=held`,
 			actorUserId: comment.userId,
 			entityId: comment.id,
-			dedupeKey: `post-comment-held:${comment.id}`,
+			dedupeKey: [DEDUPE[key], comment.id, round].filter(Boolean).join(':'),
 		});
 	});
 }

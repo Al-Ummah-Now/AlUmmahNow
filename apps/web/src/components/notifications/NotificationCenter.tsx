@@ -57,6 +57,8 @@ function KindIcon({ kind }: { kind: string }) {
       return <AlertCircle {...props} />;
     case 'newComment':
     case 'postCommentHeld':
+    case 'videoCommentHeld':
+    case 'commentEditHeld':
     case 'commentReply':
     case 'comment':
       return <MessageCircle {...props} />;

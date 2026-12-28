@@ -4,7 +4,8 @@
  * Messages carry the translation key + params, never rendered text: APNs
  * (`loc-key`/`loc-args`) and FCM (`body_loc_key`) localise on the device, and
  * WNS/Web Push service workers render with the app's bundled strings. The
- * device's `locale` is passed for adapters that must render server-side.
+ * device's `locale` is passed for adapters that must render server-side: APNs and FCM send the
+ * finished text for the keys released apps have no words for (shared-types pushTextOf).
  *
  * Real adapters (push/senders) need credentials from Secrets Store (APNs .p8 key,
  * Firebase service account, WNS package secret: #414; the VAPID key pair: #1287).

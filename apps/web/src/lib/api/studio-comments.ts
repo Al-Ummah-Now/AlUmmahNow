@@ -7,7 +7,7 @@
  * the caller's channel role (comment.moderate) again.
  */
 
-import type { StudioComment, StudioCommentAction, StudioCommentKind, StudioCommentTab } from '@al-ummah/shared-types';
+import type { StudioComment, StudioCommentAction, StudioCommentBulkItem, StudioCommentBulkResponse, StudioCommentKind, StudioCommentTab } from '@al-ummah/shared-types';
 import { apiRequestServer, apiRequestServerResult, buildApiUrl } from './api-client';
 import { getServerAuthContext } from './server-auth';
 
@@ -39,17 +39,9 @@ export interface StudioCommentSummary {
   indexing?: boolean;
 }
 
-export interface BulkItem {
-  kind: StudioCommentKind;
-  targetId: string;
-  commentId: string;
-}
-
-export interface BulkResult {
-  commentId: string;
-  ok: boolean;
-  error?: string;
-}
+export type BulkItem = StudioCommentBulkItem;
+/** `error: 'text_changed'` comes with `current`: the text that waits now */
+export type BulkResult = StudioCommentBulkResponse['results'][number];
 
 export interface ChannelBlock {
   userId: string;

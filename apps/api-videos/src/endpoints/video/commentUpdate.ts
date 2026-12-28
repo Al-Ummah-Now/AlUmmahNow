@@ -5,7 +5,9 @@ import R2Repository from "../../lib/r2Repo";
 import { maySpeakAs, ownsRecord } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { MAX_COMMENT_LENGTH, StoredComment, findStoredComment, getCommentSettings, normalizeCommentText, publicComment } from "../../lib/comments";
-import { announceVideoCommentEdit, editComment, type EditOutcome } from "../../lib/commentEdits";
+import { announceVideoCommentEdit, editComment, firstWaitingEdit, type EditOutcome } from "../../lib/commentEdits";
+import { blockedChannelsOf } from "../../lib/channelComments/blocks";
+import { notifyWaitingForApproval } from "../../lib/postCommentPublish";
 import { commentApprovalRequired } from "../../lib/platform/limits";
 import { isClosedTo } from '../../lib/videoReadAccess';
 
@@ -129,6 +131,8 @@ export class CommentUpdate extends AuthenticatedRoute {
 		// The owner's own comments never wait, as when they are posted
 		const approvalRequired = await commentApprovalRequired(c.env);
 		const exempt = await ownsRecord(c.env as never, video, userId);
+		const blockedBy = exempt ? new Set<string>() : await blockedChannelsOf(c.env.SEARCH_DB as never, userId);
+		let tell = false;
 
 		// Conditional write (SCALABILITY-AUDIT AV-2): the edit is applied to the
 		// fresh video, so concurrent comments, likes or edits are not overwritten.
@@ -142,6 +146,7 @@ export class CommentUpdate extends AuthenticatedRoute {
 			const at = new Date().toISOString();
 			outcome = editComment(target.comment, 'text', text, !exempt && (approvalRequired || getCommentSettings(fresh) === 'held'), at);
 			if (outcome === 'published') target.comment.dateModified = at;
+			tell = outcome === 'waiting' && !blockedBy.has(fresh.channelId ?? '') && firstWaitingEdit(target.comment);
 			return outcome !== 'unchanged';
 		});
 		if (!saved) {
@@ -153,6 +158,7 @@ export class CommentUpdate extends AuthenticatedRoute {
 
 		// A text that waits is announced when the channel approves it
 		if (outcome === 'published') await announceVideoCommentEdit(c, id, found.parent?.id ?? null, updatedComment);
+		if (tell && saved.channelId) notifyWaitingForApproval(c, saved.channelId, updatedComment, 'commentEditHeld', updatedComment.pendingEdit?.at);
 
 		return {
 			success: true,
