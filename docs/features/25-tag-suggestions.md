@@ -69,7 +69,7 @@ an entry in the admin's Errors, and the client shows nothing.
 ## From this video
 
 `apps/api-videos/src/lib/tags/from-video.ts` reads the title and description (from the request, else
-the video's own) and the video's current captions, drafts included: speech is `transcript`, a caption
+the video's own) and the captions in use, one version a language (the one viewers see with its corrections since, else the newest): speech is `transcript`, a caption
 translation is `translation`. It never starts a transcription. Two steps, both in
 `packages/shared-types/src/video-suggestions.ts`:
 

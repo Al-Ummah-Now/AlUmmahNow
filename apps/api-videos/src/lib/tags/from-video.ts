@@ -7,11 +7,10 @@
  */
 import { z } from 'zod';
 import {
-	captionCuesFromVtt, claimVideoSuggestJob, decideVideoTagSuggestions, getVideoSuggestJob, isQuranText, loadVideoCategories, mergeVideoTags, MessageType, readVideoText, recordVideoSuggestJob,
+	captionCuesFromVtt, captionVersionsPrefix, claimVideoSuggestJob, currentCaptionKeys, decideVideoTagSuggestions, getVideoSuggestJob, isQuranText, loadVideoCategories, mergeVideoTags, MessageType, publishedSubtitleTracks, readVideoText, recordVideoSuggestJob,
 	storeVideoSuggestions, subtitleTrackKey, subtitleTrackSource, suggestFromTranscript, tenantCacheKey, VIDEO_SUGGEST_RETRY_MS, videoSuggestHash, videoSuggestSections,
-	type CaptionCue, type QuranIndex, type SearchDb, type SubtitleTrack, type VideoSuggestPayload, type VideoSuggestSection, type VideoTagSource, type VideoTagSuggestion,
+	type CaptionCue, type CaptionDraft, type QuranIndex, type SearchDb, type VideoSuggestPayload, type VideoSuggestSection, type VideoTagSource, type VideoTagSuggestion,
 } from '@al-ummah/shared-types';
-import { listDrafts } from '../captions/drafts';
 import type { CaptionJobsEnv } from '../captions/jobs';
 import { aiCategoryConfigured } from '../features';
 import { logger } from '../logger';
@@ -71,19 +70,23 @@ function speechOf(cues: readonly CaptionCue[]): string {
 	return kept.join('\n').slice(0, SPEECH_CHARS);
 }
 
-/** The video's current captions, one text a language: the creator's own track, else the draft (it has their corrections), else the published one. */
+/**
+ * The captions in use, one text a language: the version viewers see with its corrections since, else the
+ * newest one. A video no version was made for yet has the track viewers see when it is the creator's
+ * own, else the draft, else that track.
+ */
 async function readSpeech(bucket: R2Bucket, videoId: string): Promise<Array<{ source: VideoTagSource; text: string }>> {
-	const [drafts, tracks] = await Promise.all([listDrafts(bucket, videoId), readTracks(bucket, videoId)]);
-	const published = tracks.filter((track) => !track.status || track.status === 'ready');
-	const languages = [...new Set([...drafts.map((d) => d.language), ...published.map((t) => t.language)])];
+	const [current, tracks] = await Promise.all([currentCaptionKeys(bucket, videoId), readTracks(bucket, videoId)]);
+	const published = publishedSubtitleTracks(tracks.filter((track) => !track.status || track.status === 'ready'));
+	const languages = [...new Set([...current.keys(), ...published.map((t) => t.language)])];
 	const texts = await Promise.all(languages.map(async (language) => {
-		const of = (source: 'creator' | 'machine'): SubtitleTrack | undefined => published.find((track) => track.language === language && subtitleTrackSource(track) === source);
-		const draft = drafts.find((d) => d.language === language);
-		const track = of('creator') ?? (draft ? undefined : of('machine'));
-		if (track) {
+		const key = current.get(language);
+		const track = published.find((t) => t.language === language);
+		if (track && (!key || (!key.startsWith(captionVersionsPrefix(videoId)) && subtitleTrackSource(track) === 'creator'))) {
 			const object = await bucket.get(subtitleTrackKey(videoId, track));
 			return { source: track.machineTranslation ? 'translation' as const : 'transcript' as const, language, text: object ? speechOf(captionCuesFromVtt(await object.text())) : '' };
 		}
+		const draft = key ? await (await bucket.get(key))?.json<CaptionDraft>() : undefined;
 		return { source: draft?.kind === 'translation' ? 'translation' as const : 'transcript' as const, language, text: draft ? speechOf(draft.cues) : '' };
 	}));
 	const rank = (item: { source: VideoTagSource; language: string }) => (item.source === 'transcript' ? 0 : 2) + (/^(?:ar|en)\b/.test(item.language) ? 0 : 1);
