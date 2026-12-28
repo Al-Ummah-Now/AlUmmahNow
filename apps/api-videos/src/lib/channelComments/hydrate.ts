@@ -5,8 +5,9 @@
  * admin-api, a write that could not be indexed) is corrected here and left
  * out of a list it no longer belongs to.
  */
-import type { CommunityPost, PostComment, SearchDb, StudioComment, StudioCommentTab } from '@al-ummah/shared-types';
+import { shownPostCommentText, type CommunityPost, type PostComment, type SearchDb, type StudioComment, type StudioCommentTab, type WaitingCommentText } from '@al-ummah/shared-types';
 import { logger } from '../logger';
+import { waitingText } from '../commentEdits';
 import { findStoredComment, isCommentVisible, type StoredComment } from '../comments';
 import { resolveCommentAuthors } from '../commentAuthors';
 import { channelNamesByIds } from '../channelNames';
@@ -35,7 +36,8 @@ function sameState(a: ChannelCommentRow | null, b: ChannelCommentRow): boolean {
 /** Plain text of a post (title, else its text without markup) for the target column. */
 export function postTitle(post: Partial<CommunityPost> & { title?: unknown }): string {
 	if (typeof post.title === 'string' && post.title.trim()) return post.title.trim();
-	const text = (typeof post.content === 'string' ? post.content : '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+	// The post's stored text is escaped as a comment's is
+	const text = shownPostCommentText(typeof post.content === 'string' ? post.content.replace(/<[^>]*>/g, ' ') : '').replace(/\s+/g, ' ').trim();
 	if (text.length <= 80) return text;
 	// An excerpt ends on a whole word (never "…the new ser…"), unless the first word is longer than the excerpt
 	const cut = text.slice(0, 80);
@@ -47,8 +49,8 @@ interface Loaded {
 	row: ChannelCommentRow;
 	fresh: ChannelCommentRow | null;
 	text: string;
-	/** The writer's new text, which waits for approval */
-	newText?: string;
+	/** What an approval would publish: the comment, or its writer's new text */
+	waiting?: WaitingCommentText | null;
 	title: string;
 	titleLocalized?: Record<string, string>;
 	urlPath: string;
@@ -72,7 +74,7 @@ async function loadVideoTarget(env: HydrateEnv, videoId: string, rows: ChannelCo
 			row,
 			fresh: freshRows.get(row.commentId) ?? null,
 			text: typeof comment?.text === 'string' ? comment.text : '',
-			newText: comment?.pendingEdit?.text,
+			waiting: comment && waitingText(comment, 'text'),
 			title: video?.title ?? '',
 			...(video?.titleLocalized && typeof video.titleLocalized === 'object' ? { titleLocalized: video.titleLocalized } : {}),
 			urlPath: `/video/${videoId}`,
@@ -97,8 +99,8 @@ async function loadPostTarget(env: HydrateEnv, channelId: string, postId: string
 		return {
 			row,
 			fresh: comment ? projectPostComment(postId, channelId, comment) : null,
-			text: comment?.content ?? '',
-			newText: comment?.pendingEdit?.text,
+			text: shownPostCommentText(comment?.content),
+			waiting: comment && waitingText(comment, 'content'),
 			title: post ? postTitle(post) : '',
 			urlPath: `/post/${postId}`,
 			isPinned: comment?.isPinned === true,
@@ -166,7 +168,8 @@ export async function hydrateRows(env: HydrateEnv, rows: ChannelCommentRow[], ta
 					...(resolved!.avatarUrl ? { avatarUrl: resolved!.avatarUrl } : {}),
 				};
 			// In the Held tab a public comment is there for its new text: that is what is approved
-			const edit = tab === 'held' && fresh.editWaiting ? l.newText : undefined;
+			const waiting = tab === 'held' && fresh.heldBy !== 'moderation' ? l.waiting : undefined;
+			const edit = fresh.editWaiting ? waiting?.text : undefined;
 			const item: StudioComment = {
 				id: fresh.commentId,
 				kind: fresh.targetKind,
@@ -175,8 +178,8 @@ export async function hydrateRows(env: HydrateEnv, rows: ChannelCommentRow[], ta
 				...(l.titleLocalized ? { targetTitleLocalized: l.titleLocalized } : {}),
 				targetUrlPath: l.urlPath,
 				parentId: fresh.parentId,
-				text: edit ?? l.text,
-				...(edit !== undefined ? { publicText: l.text } : {}),
+				text: l.text,
+				...waiting,
 				createdAt: fresh.createdAt,
 				author,
 				status: edit !== undefined ? 'held' : fresh.status,

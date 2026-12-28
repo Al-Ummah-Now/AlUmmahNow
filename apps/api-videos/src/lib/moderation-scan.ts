@@ -15,8 +15,8 @@ type ScanContext = Parameters<typeof inBackground>[0] & {
 
 export type ScanRequest = Omit<ModerationScanPayload, 'text' | 'timestamp' | 'part' | 'parts'> & { text: string | null | undefined };
 
-/** Surfaces whose stored text is sanitised HTML; tags are stripped only for these. */
-const HTML_SURFACES = new Set<ModerationScanPayload['surface']>(['community_post', 'post_comment']);
+/** Surfaces whose stored text is sanitised HTML; tags are stripped only for these. Post comments are shown as typed, tags too, so all of it is scanned. */
+const HTML_SURFACES = new Set<ModerationScanPayload['surface']>(['community_post']);
 
 /** Most parts sent for one write (40,000 chars); longer text is logged as truncated. */
 export const MAX_SCAN_PARTS = 10;

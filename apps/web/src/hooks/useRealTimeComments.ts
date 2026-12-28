@@ -11,6 +11,7 @@
 import { useHumanCheck } from './useHumanCheck';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Comments } from '@/interfaces';
+import { COMMENT_REVIEWED_EVENT, type CommentReviewedEvent } from '@al-ummah/shared-types';
 import { useWebSocketSubscription } from '@/lib/websocket/WebSocketProvider';
 import { logger } from '@/lib/logger-client';
 import {
@@ -47,6 +48,8 @@ export type AddCommentResult = { ok: true; held: boolean } | { ok: false; error:
 export interface UseRealTimeCommentsOptions {
   videoId: string;
   channelId: string;
+  /** The signed-in viewer: their page follows what the channel decides about their waiting texts */
+  viewerId?: string;
   onCommentAdded?: (comment: Comments) => void;
   onCommentUpdated?: (comment: Partial<Comments> & { id: string }) => void;
   onCommentDeleted?: (commentId: string) => void;
@@ -66,7 +69,8 @@ export interface UseRealTimeCommentsReturn {
   addReply: (parentId: string, text: string) => Promise<AddCommentResult>;
   updateComment: (commentId: string, text: string) => Promise<boolean>;
   deleteComment: (commentId: string) => Promise<boolean>;
-  approveComment: (commentId: string) => Promise<boolean>;
+  /** `changed`: the writer changed the text since it was read; it now shows the new one, still waiting */
+  approveComment: (commentId: string) => Promise<'approved' | 'changed' | 'failed'>;
   /** Like or unlike (comment dislikes are turned off, 2026-11-12; liking clears an old one server-side) */
   toggleLike: (commentId: string) => Promise<boolean>;
   toggleReplies: (parentId: string) => Promise<void>;
@@ -98,7 +102,7 @@ function isCommentEvent(data: unknown): data is CommentRealtimeEvent {
 }
 
 export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRealTimeCommentsReturn {
-  const { videoId, channelId, onCommentAdded, onCommentUpdated, onCommentDeleted, loadFromApi = true } = options;
+  const { videoId, channelId, viewerId, onCommentAdded, onCommentUpdated, onCommentDeleted, loadFromApi = true } = options;
   const [comments, setComments] = useState<Comments[]>([]);
   const [replies, setReplies] = useState<Record<string, ReplyThread>>({});
   // Comments everyone can see: one that waits for approval joins it when it is approved
@@ -142,12 +146,12 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   }, []);
 
   /** A comment that waited is public now: counted once, whether this page approved it or heard of it live. */
-  const showApproved = useCallback((commentId: string) => {
+  const showApproved = useCallback((commentId: string, text?: string) => {
     if (commentsRef.current.some((c) => c.id === commentId && c.isHeld)) {
       commentsRef.current = commentsRef.current.map((c) => (c.id === commentId ? { ...c, isHeld: false } : c));
       setPublicTotal((n) => n + 1);
     }
-    patchEverywhere(commentId, (c) => (c.isHeld ? { ...c, isHeld: false } : c));
+    patchEverywhere(commentId, (c) => (c.isHeld ? { ...c, isHeld: false, textVersion: undefined, text: text ?? c.text } : c));
   }, [patchEverywhere]);
 
   /** Insert a reply into its thread (if loaded) and bump the parent's count once. */
@@ -196,10 +200,10 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
     if (data.type === 'comment_added' && data.comment) {
       const comment = data.comment as Comments;
       if (data.parentCommentId) {
-        if (!insertReply(data.parentCommentId, comment)) showApproved(comment.id);
+        if (!insertReply(data.parentCommentId, comment)) showApproved(comment.id, comment.text);
       } else if (commentsRef.current.some((c) => c.id === comment.id)) {
         // The writer's own, or the channel's list of waiting ones: approved
-        showApproved(comment.id);
+        showApproved(comment.id, comment.text);
       } else {
         // Pinned comments stay on top
         setComments((prev) => {
@@ -223,6 +227,13 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   }, [videoId, insertReply, patchEverywhere, removeEverywhere, showApproved]);
 
   const isConnected = useWebSocketSubscription(`video:${videoId}`, handleRealtime, [videoId]);
+
+  // The channel kept the current text of the viewer's comment: only they are told
+  useWebSocketSubscription(viewerId ? `user:${viewerId}` : '', (data) => {
+    const review = data as (Partial<CommentReviewedEvent> & { type?: string }) | null;
+    if (review?.type !== COMMENT_REVIEWED_EVENT || review.kind !== 'video' || review.targetId !== videoId || !review.comment) return;
+    handleRealtime({ type: 'comment_updated', videoId, commentId: review.commentId, parentCommentId: review.parentCommentId, comment: review.comment });
+  }, [viewerId]);
 
   // First page (and again when the sort changes)
   useEffect(() => {
@@ -261,7 +272,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
               mergedComments = [...pinned, incoming, ...rest];
               mergedTotal += 1;
             } else if (mergedComments.some((c) => c.id === incoming.id && c.isHeld)) {
-              mergedComments = mergedComments.map((c) => (c.id === incoming.id ? { ...c, isHeld: false } : c));
+              mergedComments = mergedComments.map((c) => (c.id === incoming.id ? { ...c, text: incoming.text, isHeld: false } : c));
               mergedTotal += 1;
             }
           } else if (event.type === 'comment_updated' && event.comment) {
@@ -513,11 +524,17 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
     return false;
   }, [videoId, channelId, removeEverywhere]);
 
-  const approveComment = useCallback(async (commentId: string): Promise<boolean> => {
-    const ok = await approveCommentApi(videoId, commentId);
-    if (ok) showApproved(commentId);
-    return ok;
-  }, [videoId, showApproved]);
+  const approveComment = useCallback(async (commentId: string): Promise<'approved' | 'changed' | 'failed'> => {
+    const result = await approveCommentApi(videoId, commentId, findComment(commentId)?.textVersion);
+    if (result.ok) {
+      showApproved(commentId);
+      return 'approved';
+    }
+    const { current } = result as Extract<typeof result, { ok: false }>;
+    if (!current) return 'failed';
+    patchEverywhere(commentId, (c) => ({ ...c, text: current.text, textVersion: current.textVersion }));
+    return 'changed';
+  }, [videoId, findComment, patchEverywhere, showApproved]);
 
   return {
     comments,

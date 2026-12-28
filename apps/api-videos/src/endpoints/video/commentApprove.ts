@@ -3,10 +3,11 @@ import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Video, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
+import { TextChangedResponse, TextVersion } from "../../lib/channelComments/textVersion";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { logger } from "../../lib/logger";
 import { isVideoRemoved } from "../../lib/visibility";
-import { moderateVideoComment, moderationStatus } from "../../lib/channelComments/moderation";
+import { moderateVideoComment, moderationStatus, refusalBody } from "../../lib/channelComments/moderation";
 
 /**
  * POST /api/videos/:id/comments/:cid/approve
@@ -24,11 +25,13 @@ export class CommentApprove extends AuthenticatedRoute {
 				id: Str({ description: "Video id" }),
 				cid: Str({ description: "Comment or reply id" }),
 			}),
+			query: z.object({ textVersion: TextVersion }),
 		},
 		responses: {
 			"200": { description: "Comment published", content: { "application/json": { schema: z.object({ success: z.boolean() }) } } },
 			"403": { description: "Not the video owner", content: { "application/json": { schema: ResponseError } } },
 			"404": { description: "Video or comment not found", content: { "application/json": { schema: ResponseError } } },
+			"409": TextChangedResponse,
 		},
 	};
 
@@ -48,11 +51,11 @@ export class CommentApprove extends AuthenticatedRoute {
 			return c.json({ success: false, error: "Forbidden" }, 403);
 		}
 
-		const outcome = await moderateVideoComment(c as never, id, cid, 'approve', userId);
+		const outcome = await moderateVideoComment(c as never, id, cid, 'approve', userId, undefined, request.query?.textVersion);
 		if (outcome.ok === false) {
 			// One the channel removed is not there to approve: Studio restores it
 			if (outcome.error === 'not_found' || outcome.error === 'removed') return c.json({ success: false, error: "Comment not found" }, 404);
-			return c.json({ success: false, error: outcome.error }, moderationStatus(outcome.error));
+			return c.json({ success: false, ...refusalBody(outcome) }, moderationStatus(outcome.error));
 		}
 
 		logger.debug('[CommentApprove] Comment approved', { videoId: id, commentId: cid });

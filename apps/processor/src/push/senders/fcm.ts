@@ -14,7 +14,7 @@
 import { logger } from '../../lib/logger';
 import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget, StaffNotice } from '../provider';
 import { bodyText, nowSeconds, pemToDer, readSecret, retryableStatus, signJwt, type FetchLike, type SecretBinding } from './common';
-import { staffAlertTag, tenantMap } from '@al-ummah/shared-types';
+import { pushTextOf, staffAlertTag, tenantMap } from '@al-ummah/shared-types';
 
 export interface FcmEnv {
   FCM_SERVICE_ACCOUNT?: SecretBinding;
@@ -136,8 +136,10 @@ export class FcmPushProvider implements PushProvider {
         ttl: '86400s',
         notification: {
           channel_id: Object.hasOwn(notificationChannels, message.category) ? notificationChannels[message.category] : 'general',
-          body_loc_key: `notification_${message.notificationKey}`,
-          body_loc_args: Object.values(message.params).map(String),
+          ...(pushTextOf(message.notificationKey, message.params, target.locale) ?? {
+            body_loc_key: `notification_${message.notificationKey}`,
+            body_loc_args: Object.values(message.params).map(String),
+          }),
           tag: message.notificationId,
         },
       },

@@ -16,7 +16,7 @@ import { contactQueueWhere, contactSearchCondition, listContactQueue } from '../
 import { errorQueueWhere, listErrorQueue } from '../src/lib/queue/errors-queue';
 import { clampPage, likePattern, resolveMe, type QueueFilters } from '../src/lib/queue/common';
 import { matchIds, resolveNames } from '../src/lib/queue/names';
-import { reviewSignal, setCommentHidden, type D1Like } from '../src/lib/aiModeration';
+import { postCommentText, reviewSignal, setCommentHidden, type D1Like } from '../src/lib/aiModeration';
 import { insertContactMessage, insertContactNote, recordDelivery, updateContactMessage } from '../src/lib/contact-store';
 import { setErrorStatus } from '../src/lib/errors-store';
 import { MemoryR2 } from './r2-fake';
@@ -284,6 +284,12 @@ describe('Everything checked (AI moderation, tab all)', () => {
     assert.deepEqual(read, ['p1/pc1']);
     const broken = await listAiQueue(db, search, aiFilters(), async () => { throw new Error('store down'); });
     assert.equal(broken.items.length, 5, 'a store that does not answer only costs the text');
+  });
+
+  it('a comment on a post is read as it was typed, not in its stored form', async () => {
+    const posts = { get: async (key: string) => (key === 'comments/p1/top-level/pc1.json' ? { text: async () => JSON.stringify({ content: 'A &amp; B &lt;b&gt; &amp;amp;' }) } : null) } as never;
+    assert.equal(await postCommentText(posts, 'p1', 'pc1'), 'A & B <b> &amp;');
+    assert.equal(await postCommentText(posts, 'p1', 'gone'), null);
   });
 
   it('filters by what the check said and by language, on every tab', async () => {

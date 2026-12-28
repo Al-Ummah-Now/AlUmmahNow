@@ -9044,6 +9044,10 @@
                             "type": "string",
                             "description": "Held tab: the comment is public with this text and `text` is its writer's new one, waiting for approval"
                           },
+                          "textVersion": {
+                            "type": "string",
+                            "description": "Held tab: which text waits; send it back with `approve` or `discard_edit`"
+                          },
                           "createdAt": {
                             "type": "string"
                           },
@@ -9274,7 +9278,7 @@
           "Channels"
         ],
         "summary": "Act on up to 50 of a channel's comments",
-        "description": "Approve, remove, restore, hold, pin, unpin, heart or unheart comments on the channel's videos and posts. For a public comment with a new text waiting, `approve` shows the new text and `discard_edit` drops it, keeping the current one. Each item must be on this channel (`not_in_channel` otherwise) and gets its own result: approving a comment held by platform moderation answers `held_by_moderation`; pinning replaces the video's or post's pinned comment; removing another person's comment is a soft removal (restorable for 90 days), removing your own deletes it. Needs `comment.moderate` on the channel.",
+        "description": "Approve, remove, restore, hold, pin, unpin, heart or unheart comments on the channel's videos and posts. For a public comment with a new text waiting, `approve` shows the new text and `discard_edit` drops it, keeping the current one. Both act on the text that was read when the item carries its `textVersion`: a text its writer changed since is refused with `text_changed` and the text that waits now (`current`), and the other items go ahead. Each item must be on this channel (`not_in_channel` otherwise) and gets its own result: approving a comment held by platform moderation answers `held_by_moderation`; pinning replaces the video's or post's pinned comment; removing another person's comment is a soft removal (restorable for 90 days), removing your own deletes it. Needs `comment.moderate` on the channel.",
         "operationId": "post_ChannelCommentsBulk",
         "parameters": [
           {
@@ -9327,6 +9331,11 @@
                         "commentId": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                        },
+                        "textVersion": {
+                          "type": "string",
+                          "maxLength": 64,
+                          "description": "The `textVersion` of the waiting text that was read. If the writer changed the text since, nothing changes and the answer is `text_changed` with the text that waits now (`current`). Without it, the text that waits now is acted on"
                         }
                       },
                       "required": [
@@ -9371,6 +9380,25 @@
                           },
                           "error": {
                             "type": "string"
+                          },
+                          "current": {
+                            "type": "object",
+                            "properties": {
+                              "text": {
+                                "type": "string"
+                              },
+                              "publicText": {
+                                "type": "string",
+                                "description": "Set when the comment is public with this text, and `text` is its writer's new one"
+                              },
+                              "textVersion": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "text",
+                              "textVersion"
+                            ]
                           }
                         },
                         "required": [
@@ -9598,6 +9626,10 @@
                           "publicText": {
                             "type": "string",
                             "description": "Held tab: the comment is public with this text and `text` is its writer's new one, waiting for approval"
+                          },
+                          "textVersion": {
+                            "type": "string",
+                            "description": "Held tab: which text waits; send it back with `approve` or `discard_edit`"
                           },
                           "createdAt": {
                             "type": "string"
@@ -78215,6 +78247,10 @@
                                 "type": "boolean",
                                 "description": "Only for its author: `text` is their new text, waiting for approval; others see the earlier one"
                               },
+                              "textVersion": {
+                                "type": "string",
+                                "description": "Only on a held comment, for who may approve it: which text this is; send it back with the approval"
+                              },
                               "parentCommentId": {
                                 "type": [
                                   "string",
@@ -78484,6 +78520,10 @@
                             "isEditHeld": {
                               "type": "boolean",
                               "description": "Only for its author: `text` is their new text, waiting for approval; others see the earlier one"
+                            },
+                            "textVersion": {
+                              "type": "string",
+                              "description": "Only on a held comment, for who may approve it: which text this is; send it back with the approval"
                             },
                             "parentCommentId": {
                               "type": [
@@ -78938,6 +78978,17 @@
             "description": "Comment or reply id",
             "name": "cid",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "The `textVersion` of the waiting text that was read. If the writer changed the text since, nothing changes and the answer is `text_changed` with the text that waits now (`current`). Without it, the text that waits now is acted on"
+            },
+            "required": false,
+            "description": "The `textVersion` of the waiting text that was read. If the writer changed the text since, nothing changes and the answer is `text_changed` with the text that waits now (`current`). Without it, the text that waits now is acted on",
+            "name": "textVersion",
+            "in": "query"
           }
         ],
         "responses": {
@@ -79003,6 +79054,47 @@
                     }
                   },
                   "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The text changed since it was read (`text_changed`, with the text that waits now)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "current": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "publicText": {
+                          "type": "string",
+                          "description": "Set when the comment is public with this text, and `text` is its writer's new one"
+                        },
+                        "textVersion": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "textVersion"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
                     "error"
                   ]
                 }
@@ -80091,6 +80183,10 @@
                               "isEditHeld": {
                                 "type": "boolean",
                                 "description": "Only for its author: `text` is their new text, waiting for approval; others see the earlier one"
+                              },
+                              "textVersion": {
+                                "type": "string",
+                                "description": "Only on a held comment, for who may approve it: which text this is; send it back with the approval"
                               },
                               "parentCommentId": {
                                 "type": [

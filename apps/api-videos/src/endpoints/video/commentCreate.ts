@@ -25,6 +25,7 @@ import { reactorId } from "../../lib/reactions";
 import { blockedChannelsOf } from "../../lib/channelComments/blocks";
 import { ownerOfRecord, ownsRecord } from '../../lib/channelAccess';
 import { commentApprovalRequired } from '../../lib/platform/limits';
+import { notifyWaitingForApproval } from '../../lib/postCommentPublish';
 import { isClosedTo } from '../../lib/videoReadAccess';
 
 
@@ -239,10 +240,13 @@ export class CommentCreate extends AuthenticatedRoute {
 			});
 		}
 		const ownerId = await ownerOfRecord(c.env as never, video).catch(() => null);
-		if (ownerId && ownerId !== userId && !blocked) {
+		if (held && !blocked && video.channelId) {
+			notifyWaitingForApproval(c, video.channelId, comment, 'videoCommentHeld', undefined, { videoTitle: video.title || '' });
+		} else if (ownerId && ownerId !== userId && !blocked) {
 			notifyUserInBackground(c, ownerId, {
 				notificationType: 'comment',
-				notificationKey: 'newComment',
+				// A video without a channel has no Studio page: its owner approves on the video
+				notificationKey: held ? 'videoCommentHeld' : 'newComment',
 				params: { videoTitle: video.title || '' },
 				actionUrl: `/video/${id}`,
 			});

@@ -5,7 +5,8 @@
  * it, so a thread, its likes and its replies never leave the page over a corrected word. A comment that is not
  * public yet has nothing to keep: its text is replaced, and the whole comment waits as before.
  */
-import type { PendingCommentEdit, PostComment } from '@al-ummah/shared-types';
+import { createHash } from 'node:crypto';
+import { COMMENT_REVIEWED_EVENT, shownPostCommentText, type CommentReviewedEvent, type PendingCommentEdit, type PostComment, type WaitingCommentText } from '@al-ummah/shared-types';
 import type { StoredComment } from './comments';
 import { logger } from './logger';
 import { scanInBackground } from './moderation-scan';
@@ -20,6 +21,35 @@ interface EditableComment {
 	waiting?: unknown;
 	isEdited?: boolean;
 	pendingEdit?: PendingCommentEdit;
+	/** The channel was told a new text waits (shared-types PostComment.editTold) */
+	editTold?: boolean;
+}
+
+/** Which text a moderator read: a cryptographic hash, so no other text can be given the same one. */
+export const commentTextVersion = (shown: string): string => createHash('sha256').update(shown).digest('base64url').slice(0, 22);
+
+/** The text an approval would publish, as it is shown; null when none waits for the channel. */
+export function waitingText(comment: EditableComment & { text?: unknown; content?: unknown }, field: 'text' | 'content'): WaitingCommentText | null {
+	const shown = (stored: unknown) => (field === 'content' ? shownPostCommentText(stored as string | undefined) : typeof stored === 'string' ? stored : '');
+	const held = comment.status === 'held';
+	if (!held && !comment.pendingEdit) return null;
+	const text = shown(comment.pendingEdit?.text ?? comment[field]);
+	return { text, ...(held ? {} : { publicText: shown(comment[field]) }), textVersion: commentTextVersion(text) };
+}
+
+/** Marks a public comment whose new text now waits; true the first time until the channel decides. Inside the conditional write, so two edits at once tell it once. */
+export function firstWaitingEdit(comment: EditableComment & { isHidden?: unknown }): boolean {
+	if (comment.editTold || comment.status === 'held' || comment.isHidden === true) return false;
+	comment.editTold = true;
+	return true;
+}
+
+/** Drops a waiting text and keeps the comment's own. False when none waits. */
+export function dropPendingEdit(comment: EditableComment): boolean {
+	if (!comment.pendingEdit) return false;
+	delete comment.pendingEdit;
+	delete comment.editTold;
+	return true;
 }
 
 /** `published`: the stored text changed. `waiting`: the new text waits. `withdrawn`: back to the approved text. */
@@ -45,7 +75,8 @@ export function editComment<K extends string>(comment: EditableComment & Partial
 	}
 	stored[field] = text;
 	comment.isEdited = true;
-	delete comment.pendingEdit;
+	dropPendingEdit(comment);
+	delete comment.editTold;
 	return 'published';
 }
 
@@ -54,8 +85,7 @@ export function applyPendingEdit<K extends string>(comment: EditableComment & Pa
 	if (!comment.pendingEdit) return false;
 	(comment as Record<string, unknown>)[field] = comment.pendingEdit.text;
 	comment.isEdited = true;
-	delete comment.pendingEdit;
-	return true;
+	return dropPendingEdit(comment);
 }
 
 type AnnounceContext = WaitUntilContext & { env: unknown };
@@ -89,7 +119,12 @@ export async function announceVideoCommentEdit(c: AnnounceContext, videoId: stri
 	});
 }
 
-/** As announceVideoCommentEdit, for a comment on a post (open pages of a post have no live comments). */
+/** The writer's open pages show the comment as the channel left it (kept as it was, or approved). */
+export function tellWriterReviewed(c: WaitUntilContext, writerId: string, review: CommentReviewedEvent): void {
+	broadcastInBackground(c, `user:${writerId}`, COMMENT_REVIEWED_EVENT, { ...review });
+}
+
+/** As announceVideoCommentEdit, for a comment on a post (only its writer's open pages follow live). */
 export async function announcePostCommentEdit(c: AnnounceContext, postChannelId: string, comment: PostComment): Promise<void> {
 	await tell(comment.id, () => new Queue((c.env as { queue?: unknown }).queue as never).send(MessageType.PostCommentUpdated, {
 		postId: comment.postId,
@@ -98,5 +133,5 @@ export async function announcePostCommentEdit(c: AnnounceContext, postChannelId:
 		actor: { userId: comment.userId, channelId: comment.channelId && comment.channelId !== comment.userId ? comment.channelId : undefined },
 		timestamp: comment.updatedAt,
 	}));
-	scanInBackground(c as never, { surface: 'post_comment', event: 'edit', subjectId: comment.id, parentId: comment.postId, authorId: comment.userId, channelId: postChannelId, text: comment.content });
+	scanInBackground(c as never, { surface: 'post_comment', event: 'edit', subjectId: comment.id, parentId: comment.postId, authorId: comment.userId, channelId: postChannelId, text: shownPostCommentText(comment.content) });
 }

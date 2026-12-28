@@ -59,6 +59,10 @@ export const NOTIFICATION_KEYS = [
   'newComment',
   /** To a channel's owner: a comment on one of its posts waits for approval (params: channel) */
   'postCommentHeld',
+  /** To a channel's owner: a comment on one of its videos waits for approval (params: videoTitle) */
+  'videoCommentHeld',
+  /** To a channel's owner: a public comment's writer changed it, and the new text waits for approval (params: channel) */
+  'commentEditHeld',
   'newSubscriber',
   'uploadReady',
   'uploadFailed',
@@ -122,6 +126,8 @@ export const NOTIFICATION_KEY_CATEGORY: Record<NotificationKey, NotificationCate
   commentReply: 'replies',
   newComment: 'comments',
   postCommentHeld: 'comments',
+  videoCommentHeld: 'comments',
+  commentEditHeld: 'comments',
   newSubscriber: 'subscribers',
   uploadReady: 'uploads',
   uploadFailed: 'uploads',
@@ -163,6 +169,8 @@ export const NOTIFICATION_KEY_TYPE: Record<NotificationKey, RealtimeNotification
   commentReply: 'comment',
   newComment: 'comment',
   postCommentHeld: 'comment',
+  videoCommentHeld: 'comment',
+  commentEditHeld: 'comment',
   newSubscriber: 'subscription',
   uploadReady: 'upload',
   uploadFailed: 'upload',

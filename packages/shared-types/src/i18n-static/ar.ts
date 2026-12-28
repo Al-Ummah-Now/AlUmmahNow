@@ -8,6 +8,7 @@
 
 import type { AppTranslations } from '../i18n';
 import { DISLIKES_DISABLED_MESSAGE } from '../video-reactions';
+import { HELD_COMMENT_NOTICES } from '../held-comment-notices';
 import { LIBRARY_AR, NOTIFICATION_CENTER_AR } from '../i18n-library';
 import { BULK_EDIT_AR } from '../i18n-bulk-edit';
 import { STUDIO_AR } from '../i18n-studio';
@@ -1623,6 +1624,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
     heldNotice: 'سيظهر تعليقك بعد موافقة صاحب القناة عليه.',
     editHeldBadge: 'التعديل بانتظار المراجعة',
     editHeldNotice: 'لا يرى نصك الجديد غيرك حتى يوافق عليه صاحب القناة، ويرى الآخرون النص السابق.',
+    textChangedNotice: 'عدّل الكاتب هذا التعليق قبل أن تقرّر، فلم يُنشر شيء. هذا هو النص الجديد، فقرّر من جديد.',
     approve: 'موافقة',
     commentsOff: 'التعليقات متوقفة لهذا المرئي.',
     heldForReviewInfo: 'تتم مراجعة التعليقات على هذا المرئي من قبل صاحب القناة قبل ظهورها.',
@@ -1857,8 +1859,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
     realtime: {
       newCommentTitle: 'تعليق جديد',
       newCommentMessage: 'علّق شخص ما على مرئيك "{videoTitle}"',
-      postCommentHeldTitle: 'تعليق بانتظار موافقتك',
-      postCommentHeldMessage: 'تعليق على منشور من {channel} بانتظار موافقتك',
+      ...HELD_COMMENT_NOTICES.ar,
       newSubscriberTitle: 'مشترك جديد',
       newSubscriberMessage: 'لدى {channelName} مشترك جديد',
       uploadReadyTitle: 'المرئي جاهز',

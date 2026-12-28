@@ -22,6 +22,21 @@ export interface PendingCommentEdit {
   at: string;
 }
 
+/** The stored form of a post comment's text: what was typed, with its markup characters escaped. */
+export function storedPostCommentText(typed: string): string {
+  return typed.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"' };
+
+/**
+ * A stored post comment's text as it was typed: plain text, to be shown as text and never as HTML. Each
+ * escape is read once, so a typed "&amp;" (stored "&amp;amp;") stays "&amp;".
+ */
+export function shownPostCommentText(stored: string | null | undefined): string {
+  return (stored ?? '').replace(/&(amp|lt|gt|quot);/g, (_, name: string) => ENTITIES[name]);
+}
+
 export interface PostComment extends SoftDelete, Moderation {
   id: string;                        // UUID
   postId: string;                    // Parent post ID
@@ -30,7 +45,7 @@ export interface PostComment extends SoftDelete, Moderation {
   parentCommentId?: string;          // For threaded replies (null for top-level)
 
   // Content
-  content: string;                   // Comment text (max 10,000 chars)
+  content: string;                   // Comment text (max 10,000 chars); stored escaped (storedPostCommentText), sent as typed
 
   // User info (denormalized for performance)
   userDisplayName: string;
@@ -65,6 +80,8 @@ export interface PostComment extends SoftDelete, Moderation {
   /** What held it when platform moderation took over ('channel': its own review): it goes back to that when released */
   heldFrom?: 'channel' | 'channel_block';
   pendingEdit?: PendingCommentEdit;
+  /** The channel was told a new text waits; taken off when it decides, so it is told once (never sent to clients) */
+  editTold?: boolean;
   /**
    * Set while the comment waits for its first approval (site-wide comment approval), and taken off by it:
    * the approval then counts and announces the comment, once. `replies`: public replies under it, left out

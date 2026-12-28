@@ -276,7 +276,7 @@ describe('a channel block', () => {
 		assert.ok(!('isHeld' in on));
 		assert.equal(s.top(on.id).heldBy, 'channel_block');
 		assert.equal(s.top(on.id).waiting, undefined);
-		assert.equal(s.notices('newComment').length, 0);
+		assert.equal(s.notices('newComment').length + s.notices('videoCommentHeld').length, 0);
 		// Editing it tells its author nothing either
 		const edited = (await s.call('u1', 'PUT', `${POSTS}/${on.id}`, { content: 'Hi again' })).body.comment;
 		for (const key of ['status', 'heldBy', 'moderation', 'waiting', 'isHeld']) assert.ok(!(key in edited), key);
@@ -287,8 +287,8 @@ describe('approving on a video', () => {
 	it('shows, counts and broadcasts the comment once; the channel is told when it is posted', async () => {
 		const s = await setup(true, { commentSettings: 'on' });
 		const comment = await s.say('u1', 'video', 'Salam');
-		assert.equal(s.notices('newComment').length, 1);
-		assert.equal(s.notices('newComment')[0].recipientUserId, OWNER);
+		assert.equal(s.notices('videoCommentHeld').length, 1);
+		assert.equal(s.notices('videoCommentHeld')[0].recipientUserId, OWNER);
 		assert.equal(sent.filter((m) => m.message.type === 'comment_added').length, 0);
 		assert.equal((await s.call(null, 'GET', '/api/videos/v1')).body.commentsCount, 0);
 
@@ -298,7 +298,8 @@ describe('approving on a video', () => {
 		await s.call(OWNER, 'POST', `${VIDEO}/${comment.id}/approve`);
 		assert.equal(sent.filter((m) => m.message.type === 'comment_added').length, 1);
 		assert.equal((await s.call(null, 'GET', '/api/videos/v1')).body.commentsCount, 1);
-		assert.equal(s.notices('newComment').length, 1);
+		assert.equal(s.notices('videoCommentHeld').length, 1);
+		assert.equal(s.notices('newComment').length, 0);
 	});
 });
 

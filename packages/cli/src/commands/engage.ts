@@ -254,11 +254,13 @@ export async function comments(ctx: Context): Promise<void> {
 	if ((ONE as readonly string[]).includes(action)) {
 		const id = arg(ctx, 1, 'videoId');
 		const cid = arg(ctx, 2, 'commentId');
+		// The waiting text that was read (`textVersion` in the held tab): one its writer changed since is not published
+		const textVersion = action === 'approve' ? ctx.args.str('text-version') : undefined;
 		ctx.args.done();
 		const path = { id, cid };
 		const res =
 			action === 'approve'
-				? await api.call('post_CommentApprove', { path })
+				? await api.call('post_CommentApprove', { path, query: { ...opt('textVersion', textVersion) } })
 				: action === 'hold'
 					? await api.call('post_CommentHold', { path })
 					: action === 'restore'
@@ -305,9 +307,9 @@ export async function comments(ctx: Context): Promise<void> {
 		case 'bulk': {
 			const what = ctx.args.oneOf('action', ['approve', 'remove', 'restore', 'hold', 'pin', 'unpin', 'heart', 'unheart', 'discard_edit'] as const);
 			const items = idList(ctx, 'items').map((item) => {
-				const [kind, targetId, commentId] = item.split(':');
-				if ((kind !== 'video' && kind !== 'post') || !targetId || !commentId) throw new UsageError('--items takes video:<videoId>:<commentId> or post:<postId>:<commentId>, comma-separated');
-				return { kind: kind as 'video' | 'post', targetId, commentId };
+				const [kind, targetId, commentId, textVersion] = item.split(':');
+				if ((kind !== 'video' && kind !== 'post') || !targetId || !commentId) throw new UsageError('--items takes video:<videoId>:<commentId> or post:<postId>:<commentId>, comma-separated (with :<textVersion> after it: only that text)');
+				return { kind: kind as 'video' | 'post', targetId, commentId, ...opt('textVersion', textVersion) };
 			});
 			ctx.args.done();
 			if (!what) throw new UsageError('Missing --action');

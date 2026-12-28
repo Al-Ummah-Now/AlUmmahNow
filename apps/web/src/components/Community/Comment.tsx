@@ -3,7 +3,8 @@
 import { logger } from '@/lib/logger-client';
 
 import { useEffect, useState } from 'react';
-import { PostComment, formatNumber } from '@al-ummah/shared-types';
+import { COMMENT_REVIEWED_EVENT, PostComment, formatNumber, type CommentReviewedEvent } from '@al-ummah/shared-types';
+import { useOptionalWebSocketSubscription } from '@/lib/websocket/WebSocketProvider';
 import { cn } from '@/lib/utils';
 import { formatRelativeTime } from '@/lib/format/videoMeta';
 import Image from 'next/image';
@@ -100,6 +101,12 @@ export default function Comment({
   }, [comment.isPinned]);
 
   const isOwner = userId === comment.userId;
+  // The channel approved the viewer's waiting text, or kept the current one: their open page follows
+  useOptionalWebSocketSubscription(userId && isOwner ? `user:${userId}` : '', (data) => {
+    const review = data as (Partial<CommentReviewedEvent> & { type?: string }) | null;
+    if (review?.type !== COMMENT_REVIEWED_EVENT || review.kind !== 'post' || review.commentId !== comment.id || !review.comment) return;
+    onCommentUpdated?.({ ...comment, content: review.comment.text, isEdited: review.comment.isEdited, isHeld: undefined, isEditHeld: undefined });
+  });
   // The viewer's own: theirs, or written by a channel they manage. No Report or Block on it (lib/own-content)
   const viewerChannels = useAccountContext()?.user?.channels;
   const isOwn = isOwner || isOwnContent({ id: userId, channels: viewerChannels }, { userId: comment.userId, channelId: comment.channelId });
@@ -176,10 +183,16 @@ export default function Comment({
   };
 
   const handleReplyUpdated = (updated: PostComment) => {
+    // Approved while the page was open: the post's total has it now
+    if (!updated.isHeld && replies.some((reply) => reply.id === updated.id && reply.isHeld)) {
+      setReplyHeldNotice(false);
+      onReplyCreated?.(updated);
+    }
     setReplies((prev) => prev.map((reply) => (reply.id === updated.id ? updated : reply)));
   };
 
   const handleEdit = () => {
+    setEditContent(comment.content);
     setIsEditing(true);
   };
 

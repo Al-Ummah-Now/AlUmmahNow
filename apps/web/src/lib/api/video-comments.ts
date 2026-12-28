@@ -6,8 +6,9 @@
  * reactions stay in lib/api/videos.ts.
  */
 
+import type { WaitingCommentText } from '@al-ummah/shared-types';
 import type { Comments } from '@/interfaces';
-import { apiRequestServer, buildApiUrl } from './api-client';
+import { apiRequestServer, apiRequestServerResult, buildApiUrl } from './api-client';
 import { getServerAuthContext } from './server-auth';
 import { logger } from '@/lib/logger-server';
 import { encodePathSegment, sanitizeHeaderValue } from '@/lib/security/safe-input';
@@ -127,15 +128,19 @@ export async function createComment(
   }
 }
 
-/** POST /api/videos/:id/comments/:cid/approve (video owner) */
-export async function approveComment(videoId: string, commentId: string): Promise<boolean> {
-  const response = await apiRequestServer<{ success: boolean }>({
+export type ApproveResult = { ok: true } | { ok: false; current?: WaitingCommentText };
+
+/** POST /api/videos/:id/comments/:cid/approve (video owner). `textVersion`: the text that was read; `current`: the writer changed it since, and nothing was published. */
+export async function approveComment(videoId: string, commentId: string, textVersion?: string): Promise<ApproveResult> {
+  const { data, errorBody } = await apiRequestServerResult<{ success: boolean }>({
     method: 'POST',
-    url: buildApiUrl(`/api/videos/${encodeURIComponent(videoId)}/comments/${encodeURIComponent(commentId)}/approve`),
+    url: buildApiUrl(`/api/videos/${encodeURIComponent(videoId)}/comments/${encodeURIComponent(commentId)}/approve${textVersion ? `?textVersion=${encodeURIComponent(textVersion)}` : ''}`),
     functionName: 'approveComment',
   }, async () => {
     const auth = await getServerAuthContext();
     return auth?.accessToken ? { channelId: auth.channelId || '', accessToken: auth.accessToken } : null;
   }, true);
-  return !!response?.success;
+  if (data?.success) return { ok: true };
+  const refusal = errorBody as { error?: string; current?: WaitingCommentText } | undefined;
+  return { ok: false, ...(refusal?.error === 'text_changed' && refusal.current ? { current: refusal.current } : {}) };
 }

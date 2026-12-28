@@ -1,4 +1,4 @@
-import { can, channelRoleOf, localizedDisplayNames, resolveDisplayName, type Channel, type CommunityPost, type NameFields, type PostComment } from '@al-ummah/shared-types';
+import { can, channelRoleOf, localizedDisplayNames, resolveDisplayName, shownPostCommentText, type Channel, type CommunityPost, type NameFields, type PostComment } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
 import { openPost, type OpenPostEnv } from '../../lib/community-posts';
 import { logger } from '../../lib/logger';
@@ -141,14 +141,15 @@ export async function loadPostForModeration(
 }
 
 /**
- * A stored comment as an answer carries it. Moderation bookkeeping stays server side: `isHeld` says it waits
+ * A stored comment as an answer carries it: once, since its text is taken from its stored form here. Moderation bookkeeping stays server side: `isHeld` says it waits
  * for the channel's approval, and a comment held for any other reason looks like a normal one to its author.
  * An edit that waits is the author's alone (`isEditHeld`); anyone else gets the approved text.
  */
 export function publicPostComment(stored: PostComment, viewerUserId?: string): PostComment {
-  const { pendingEdit, ...comment } = stored;
+  const { pendingEdit, editTold: _editTold, ...comment } = stored;
+  if (typeof comment.content === 'string') comment.content = shownPostCommentText(comment.content);
   if (pendingEdit && !stored.deletedAt && !stored.isDeleted && viewerUserId && viewerUserId === stored.userId) {
-    Object.assign(comment, { content: pendingEdit.text, isEditHeld: true });
+    Object.assign(comment, { content: shownPostCommentText(pendingEdit.text), isEditHeld: true });
   }
   const { status, heldBy, heldFrom: _heldFrom, removedBy: _removedBy, removedAt: _removedAt, removedByUserId: _removedByUserId, removedCount: _removedCount, moderation: _moderation, waiting, ...visible } = comment;
   return waiting && status === 'held' && !heldBy ? { ...visible, isHeld: true } : visible;

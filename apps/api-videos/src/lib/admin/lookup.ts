@@ -21,6 +21,7 @@ import {
 	type AdminLookupUser,
 	type ReportableEntityType,
 	type SearchDb,
+	shownPostCommentText,
 } from '@al-ummah/shared-types';
 import { resolveHandle, resolveHandleHistory } from '../channelHandles';
 import { locatePostComment } from '../channelComments/moderation';
@@ -123,7 +124,7 @@ async function commentsByIds(env: AdminEnv, db: SearchDb, ids: string[]): Promis
 		onPost.forEach((r, i) => {
 			const comment = read[i]?.comment;
 			if (!comment) return;
-			out.set(r.comment_id, { parentType: 'post', parentId: r.target_id, channelId: r.channel_id, ownerId: comment.userId || null, text: comment.content, isHidden: comment.isHidden === true || comment.status === 'held', isDeleted: comment.isDeleted === true || !!comment.deletedAt });
+			out.set(r.comment_id, { parentType: 'post', parentId: r.target_id, channelId: r.channel_id, ownerId: comment.userId || null, text: shownPostCommentText(comment.content), isHidden: comment.isHidden === true || comment.status === 'held', isDeleted: comment.isDeleted === true || !!comment.deletedAt });
 		});
 	}
 	return out;

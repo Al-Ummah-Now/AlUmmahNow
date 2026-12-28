@@ -121,7 +121,8 @@ test.describe('all comments need channel approval', () => {
 
   test('CAP-03 a comment on a post waits: its writer sees it, nobody else does, until the channel approves it', async () => {
     test.setTimeout(150_000);
-    const text = `E2E approval waits ${RUN_TAG}`;
+    // Markup characters come back as they were typed
+    const text = `E2E approval waits & <ok> ${RUN_TAG}`;
     // The switch reaches the server within 30 s; a comment sent before that is public
     await expect.poll(async () => {
       const made = await api<{ comment?: { isHeld?: boolean } }>(postComments(), { method: 'POST', token: state.commenter, body: JSON.stringify({ content: text }) });
@@ -147,11 +148,19 @@ test.describe('all comments need channel approval', () => {
     const edit = await api<{ comment?: { content?: string; isEditHeld?: boolean } }>(`${postComments()}/${mine!.id}`, { method: 'PUT', token: state.commenter, body: JSON.stringify({ content: changed }) });
     expect([edit.status, edit.body.comment?.content, edit.body.comment?.isEditHeld]).toEqual([200, changed, true]);
     expect([await textFor(), await textFor(state.commenter)]).toEqual([text, changed]);
-    const bulk = (action: string) => api<{ results?: { ok: boolean }[] }>(`/api/channels/${state.channelId}/comments/bulk`, { method: 'POST', token: owner(), headers, body: JSON.stringify({ action, items: [{ kind: 'post', targetId: state.postId, commentId: mine!.id }] }) });
-    const waiting = await api<{ items?: { id: string; text: string; publicText?: string }[] }>(`/api/channels/${state.channelId}/comments?tab=held`, { token: owner(), headers });
+    const bulk = (action: string, textVersion?: string) => api<{ results?: { ok: boolean; error?: string; current?: { text: string; textVersion: string } }[] }>(`/api/channels/${state.channelId}/comments/bulk`, { method: 'POST', token: owner(), headers, body: JSON.stringify({ action, items: [{ kind: 'post', targetId: state.postId, commentId: mine!.id, textVersion }] }) });
+    const waiting = await api<{ items?: { id: string; text: string; publicText?: string; textVersion?: string }[] }>(`/api/channels/${state.channelId}/comments?tab=held`, { token: owner(), headers });
     expect(waiting.body.items?.find((c) => c.id === mine!.id)).toMatchObject({ text: changed, publicText: text });
-    expect((await bulk('approve')).body.results?.[0]?.ok).toBe(true);
-    expect(await textFor()).toBe(changed);
+
+    // Changed again after the channel read it: nothing is published until the channel approves that text
+    const read = waiting.body.items!.find((c) => c.id === mine!.id)!.textVersion;
+    const swapped = `${text}, swapped`;
+    expect((await api(`${postComments()}/${mine!.id}`, { method: 'PUT', token: state.commenter, body: JSON.stringify({ content: swapped }) })).status).toBe(200);
+    const refused = (await bulk('approve', read)).body.results?.[0];
+    expect([refused?.ok, refused?.error, refused?.current?.text]).toEqual([false, 'text_changed', swapped]);
+    expect(await textFor()).toBe(text);
+    expect((await bulk('approve', refused!.current!.textVersion)).body.results?.[0]?.ok).toBe(true);
+    expect(await textFor()).toBe(swapped);
   });
 
   test('CAP-04 a video tells viewers "held" and its channel its own setting; off again, both are as before', async () => {

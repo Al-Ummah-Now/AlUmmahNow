@@ -17,7 +17,7 @@
 import { logger } from '../../lib/logger';
 import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget, StaffNotice } from '../provider';
 import { bodyText, nowSeconds, pemToDer, readSecret, retryableStatus, signJwt, type FetchLike, type SecretBinding } from './common';
-import { staffAlertTag, tenantMap } from '@al-ummah/shared-types';
+import { pushTextOf, staffAlertTag, tenantMap } from '@al-ummah/shared-types';
 import { brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
 export interface ApnsEnv {
@@ -147,7 +147,7 @@ export class ApnsPushProvider implements PushProvider {
       { 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-expiration': expiration, 'apns-collapse-id': message.notificationId.slice(0, 64) },
       {
         // Localised on the device from the app's own strings (loc-key + loc-args)
-        aps: { alert: { 'loc-key': `notification.${message.notificationKey}`, 'loc-args': Object.values(message.params).map(String) }, 'thread-id': message.category, sound: 'default' },
+        aps: { alert: pushTextOf(message.notificationKey, message.params, target.locale) ?? { 'loc-key': `notification.${message.notificationKey}`, 'loc-args': Object.values(message.params).map(String) }, 'thread-id': message.category, sound: 'default' },
         notificationId: message.notificationId,
         key: message.notificationKey,
         params: message.params,

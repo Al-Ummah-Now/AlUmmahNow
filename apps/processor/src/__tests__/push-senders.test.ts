@@ -158,6 +158,18 @@ describe('APNs', () => {
     expect(v).toEqual({ ok: true, header: { alg: 'ES256', kid: 'ABC123DEFG' }, claims: { iss: 'TEAM123456', iat: 1_800_000_000 } });
   });
 
+  it('a notice that a comment waits goes out as finished text, in the device\'s language; others keep their key', async () => {
+    const apns = new ApnsPushProvider(env, new Counting(), server.fetch);
+    await apns.send(target({ app: 'viewer' }), { ...message, notificationKey: 'videoCommentHeld', category: 'comments', params: { videoTitle: 'Tafsir' } });
+    await apns.send(target({ app: 'viewer', locale: 'ar-SA' }), { ...message, notificationKey: 'postCommentHeld', category: 'comments', params: { channel: 'Channel', channel_ar: 'القناة' } });
+    await apns.send(target({ app: 'viewer' }), message);
+    expect(server.on('api.push.apple.com').map((r) => JSON.parse(r.body).aps.alert)).toEqual([
+      { title: 'Comment waiting for approval', body: 'A comment on your video “Tafsir” is waiting for your approval' },
+      { title: 'تعليق بانتظار موافقتك', body: 'تعليق على منشور من القناة بانتظار موافقتك' },
+      { 'loc-key': 'notification.newVideo', 'loc-args': ['x'] },
+    ]);
+  });
+
   it('per app and platform topics: macOS Admin, Studio, viewer; an app without a bundle id stays log-only', async () => {
     const fallback = new Counting();
     const apns = new ApnsPushProvider({ ...env, APNS_BUNDLE_IDS: JSON.stringify({ admin: { macos: 'net.alummahnow.admin.mac' }, studio: 'net.alummahnow.studio' }) }, fallback, server.fetch);
@@ -259,6 +271,17 @@ describe('FCM HTTP v1', () => {
   beforeEach(async () => {
     env = { FCM_SERVICE_ACCOUNT: JSON.stringify({ type: 'service_account', project_id: 'alummahnow-test', client_email: 'push@alummahnow-test.iam.gserviceaccount.com', private_key: pem(await crypto.subtle.exportKey('pkcs8', keys.privateKey)), token_uri: 'https://evil.example/token' }) };
     server.responders.set('oauth2.googleapis.com', () => ({ status: 200, body: { access_token: 'ya29.test', expires_in: 3600 } }));
+  });
+
+  it('a notice that a comment waits goes out as finished text; others keep their key', async () => {
+    const fcm = new FcmPushProvider(env, new Counting(), server.fetch);
+    await fcm.send(target({ app: 'viewer', platform: 'android', provider: 'fcm' }), { ...message, notificationKey: 'commentEditHeld', category: 'comments', params: { channel: 'Channel' } });
+    await fcm.send(target({ app: 'viewer', platform: 'android', provider: 'fcm' }), message);
+    const [held, other] = server.on('fcm.googleapis.com').map((r) => JSON.parse(r.body).message.android.notification);
+    expect(held).toMatchObject({ channel_id: 'comments', title: 'Changed comment waiting for approval', body: 'A comment on Channel was changed. The new text is waiting for your approval' });
+    expect(held).not.toHaveProperty('body_loc_key');
+    expect(other).toMatchObject({ body_loc_key: 'notification_newVideo', body_loc_args: ['x'] });
+    expect(other).not.toHaveProperty('body');
   });
 
   it('exchanges a signed RS256 assertion once (only at Google), then sends a high-priority alert that the app draws itself', async () => {

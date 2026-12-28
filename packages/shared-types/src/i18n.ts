@@ -1736,6 +1736,8 @@ export interface AppTranslations {
     heldNotice: string;
     editHeldBadge: string;
     editHeldNotice: string;
+    /** To who approves, when the writer changed the text meanwhile */
+    textChangedNotice: string;
     approve: string;
     commentsOff: string;
     heldForReviewInfo: string;
@@ -2002,6 +2004,10 @@ export interface AppTranslations {
       newCommentMessage: string;
       postCommentHeldTitle: string;
       postCommentHeldMessage: string;
+      videoCommentHeldTitle: string;
+      videoCommentHeldMessage: string;
+      commentEditHeldTitle: string;
+      commentEditHeldMessage: string;
       newSubscriberTitle: string;
       newSubscriberMessage: string;
       uploadReadyTitle: string;

@@ -58,6 +58,8 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [replySubmitting, setReplySubmitting] = useState(false);
+  // The comment whose writer changed it before the viewer's approval arrived
+  const [textChangedOn, setTextChangedOn] = useState<string | null>(null);
   const composerId = useId();
 
   const Comment = isRTL ? CommentRTL : CommentLTR;
@@ -99,6 +101,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
   } = useRealTimeComments({
     videoId,
     channelId,
+    viewerId: user?.id,
     onCommentAdded: (comment) => logger.debug("[CommentsSection] Live comment", { commentId: comment.id }),
   });
 
@@ -147,8 +150,10 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
 
   const handleApprove = async (commentId: string) => {
     setActionError(false);
-    const ok = await approveComment(commentId);
-    if (!ok) setActionError(true);
+    setTextChangedOn(null);
+    const outcome = await approveComment(commentId);
+    if (outcome === 'failed') setActionError(true);
+    if (outcome === 'changed') setTextChangedOn(commentId);
   };
 
   // Map the API comment (with its own author) to the presentational props
@@ -174,6 +179,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
       isEdited: comment.isEdited,
       isHeld: comment.isHeld,
       isEditHeld: comment.isEditHeld,
+      textChanged: comment.isHeld && comment.id === textChangedOn,
       isReply,
       videoId,
       likesCount: comment.likesCount ?? 0,

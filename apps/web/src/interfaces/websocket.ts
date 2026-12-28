@@ -74,6 +74,8 @@ export interface ViewCountEvent {
 export type RealtimeNotificationKey =
   | 'newComment'
   | 'postCommentHeld'
+  | 'videoCommentHeld'
+  | 'commentEditHeld'
   | 'newSubscriber'
   | 'uploadReady'
   | 'uploadFailed'
