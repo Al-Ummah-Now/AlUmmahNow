@@ -74,6 +74,22 @@ describe('TagField', () => {
     jest.useRealTimers();
   });
 
+  it('a press that ends back in the field leaves what is being typed alone', () => {
+    jest.useFakeTimers();
+    render(<Harness />);
+    act(() => input().focus());
+    write('ki');
+    fireEvent.pointerDown(document.body);
+    act(() => input().blur());
+    fireEvent.pointerUp(window);
+    act(() => input().focus());
+    write('kit');
+    act(() => { jest.runAllTimers(); });
+    expect(chips()).toEqual([]);
+    expect(input()).toHaveValue('kit');
+    jest.useRealTimers();
+  });
+
   it('keeps a tag that is too long in the box, says why, and adds the others', () => {
     render(<Harness />);
     const long = 'x'.repeat(60);
@@ -216,6 +232,8 @@ describe('TagField', () => {
 
   it('tags to remove are chosen from a list, with no offers or lookups', () => {
     render(<Harness choices={['old tag', 'x'.repeat(70)]} />);
+    // Nothing is added here, so the box doesn't say "Add a tag"
+    expect(input()).not.toHaveAttribute('placeholder');
     fireEvent.focus(input());
     expect(screen.queryByRole('option')).toBeNull();
     const group = within(screen.getByRole('region', { name: 'On these videos' }));
