@@ -173,6 +173,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
       avatar: authorAvatar,
       isEdited: comment.isEdited,
       isHeld: comment.isHeld,
+      isEditHeld: comment.isEditHeld,
       isReply,
       videoId,
       likesCount: comment.likesCount ?? 0,

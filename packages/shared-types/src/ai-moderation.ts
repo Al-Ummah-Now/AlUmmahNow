@@ -133,13 +133,40 @@ export interface ModerationHoldComment {
   id: string;
   status?: string;
   heldBy?: string;
+  heldFrom?: string;
   replies?: ModerationHoldComment[];
+}
+
+/** A stored comment's hold, on a video or a post. */
+type HeldComment = Pick<ModerationHoldComment, 'status' | 'heldBy' | 'heldFrom'>;
+
+/**
+ * Puts the platform's hold on a comment. One that was held already (it waits for its channel, or its author is
+ * blocked there) keeps that in `heldFrom`, so lifting the platform's hold does not publish it.
+ */
+export function placeModerationHold(comment: HeldComment): boolean {
+  if (comment.status === 'held' && comment.heldBy === 'moderation') return false;
+  if (comment.status === 'held') comment.heldFrom = comment.heldBy ?? 'channel';
+  comment.status = 'held';
+  comment.heldBy = 'moderation';
+  return true;
+}
+
+/** Lifts the platform's hold: the comment is public again, or waits as it did before. Any other hold is left alone. */
+export function liftModerationHold(comment: HeldComment): boolean {
+  if (comment.status !== 'held' || comment.heldBy !== 'moderation') return false;
+  if (comment.heldFrom && comment.heldFrom !== 'channel') comment.heldBy = comment.heldFrom;
+  else delete comment.heldBy;
+  if (!comment.heldFrom) delete comment.status;
+  delete comment.heldFrom;
+  return true;
 }
 
 /**
  * The reversible moderation hold on a video comment (the reviewer's Hide and the AI's auto-hide):
  * hide sets status 'held' with heldBy 'moderation'; restore clears it only when moderation set it,
- * so a creator's own "hold for approval" is left alone. Mutates `comments` in place.
+ * so a creator's own "hold for approval" is left alone, and a comment that waited for its channel
+ * waits again (heldFrom). Mutates `comments` in place.
  * 'missing' when no comment (or reply) has the id; otherwise whether anything changed.
  */
 export function applyModerationHold(comments: ModerationHoldComment[], commentId: string, hidden: boolean): boolean | 'missing' {
@@ -149,17 +176,7 @@ export function applyModerationHold(comments: ModerationHoldComment[], commentId
     if (comment) break;
   }
   if (!comment) return 'missing';
-  if (hidden && comment.status !== 'held') {
-    comment.status = 'held';
-    comment.heldBy = 'moderation';
-    return true;
-  }
-  if (!hidden && comment.status === 'held' && comment.heldBy === 'moderation') {
-    delete comment.status;
-    delete comment.heldBy;
-    return true;
-  }
-  return false;
+  return hidden ? placeModerationHold(comment) : liftModerationHold(comment);
 }
 
 export type ModerationDecision = 'none' | 'would_flag' | 'would_hide' | 'flag' | 'hide' | 'skipped';

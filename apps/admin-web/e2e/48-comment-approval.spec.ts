@@ -140,6 +140,18 @@ test.describe('all comments need channel approval', () => {
     const approved = await api<{ results?: { ok: boolean }[] }>(`/api/channels/${state.channelId}/comments/bulk`, { method: 'POST', token: owner(), headers, body: JSON.stringify({ action: 'approve', items: [{ kind: 'post', targetId: state.postId, commentId: mine!.id }] }) });
     expect(approved.body.results?.[0]?.ok, JSON.stringify(approved.body)).toBe(true);
     await expect.poll(async () => (await seenOnPost()).some((c) => c.id === mine!.id), { timeout: 30_000 }).toBe(true);
+
+    // Its writer changes it: visitors keep the approved text until the channel approves the new one
+    const changed = `${text}, changed`;
+    const textFor = async (token?: string) => (await seenOnPost(token)).find((c) => c.id === mine!.id)?.content;
+    const edit = await api<{ comment?: { content?: string; isEditHeld?: boolean } }>(`${postComments()}/${mine!.id}`, { method: 'PUT', token: state.commenter, body: JSON.stringify({ content: changed }) });
+    expect([edit.status, edit.body.comment?.content, edit.body.comment?.isEditHeld]).toEqual([200, changed, true]);
+    expect([await textFor(), await textFor(state.commenter)]).toEqual([text, changed]);
+    const bulk = (action: string) => api<{ results?: { ok: boolean }[] }>(`/api/channels/${state.channelId}/comments/bulk`, { method: 'POST', token: owner(), headers, body: JSON.stringify({ action, items: [{ kind: 'post', targetId: state.postId, commentId: mine!.id }] }) });
+    const waiting = await api<{ items?: { id: string; text: string; publicText?: string }[] }>(`/api/channels/${state.channelId}/comments?tab=held`, { token: owner(), headers });
+    expect(waiting.body.items?.find((c) => c.id === mine!.id)).toMatchObject({ text: changed, publicText: text });
+    expect((await bulk('approve')).body.results?.[0]?.ok).toBe(true);
+    expect(await textFor()).toBe(changed);
   });
 
   test('CAP-04 a video tells viewers "held" and its channel its own setting; off again, both are as before', async () => {

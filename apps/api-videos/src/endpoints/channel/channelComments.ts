@@ -42,6 +42,7 @@ export const StudioCommentSchema = z.object({
 	targetUrlPath: z.string(),
 	parentId: z.string().nullable(),
 	text: z.string(),
+	publicText: z.string().optional().describe("Held tab: the comment is public with this text and `text` is its writer's new one, waiting for approval"),
 	createdAt: z.string(),
 	author: z.object({ userId: z.string(), channelId: z.string().nullable(), displayName: z.string(), displayNameLocalized: z.record(z.string(), z.string()).optional(), avatarUrl: z.string().optional() }),
 	status: z.enum(['published', 'held', 'removed']),
@@ -83,7 +84,7 @@ export class ChannelCommentsList extends AuthenticatedRoute {
 		tags: ['Channels'],
 		summary: "List a channel's comments for Studio",
 		description:
-			"One tab of the channel's comments on its videos and posts, newest first: `inbox` (published), `held` (held for review; platform moderation holds are included and flagged `heldBy: 'moderation'`, channel blocks are never listed), `removed` (removed by the channel in the last 90 days, most recently removed first). Filters: a text search (`q`), one video or post (`target=video:<id>` or `post:<id>`), top-level comments without a channel reply (`noReply=1`), comments with a link (`hasLink=1`). With `q` the index is read in pages of up to 300 comments per request, so a page can hold fewer than `limit` items while `nextCursor` is set, and `total` counts the comments matching the other filters. `indexing: true` while the channel's index is still being built. Needs `comment.moderate` on the channel.",
+			"One tab of the channel's comments on its videos and posts, newest first: `inbox` (published), `held` (held for review; platform moderation holds are included and flagged `heldBy: 'moderation'`, channel blocks are never listed; a public comment whose writer changed its text while comments wait for approval is listed with the new text as `text` and the one everyone sees as `publicText`), `removed` (removed by the channel in the last 90 days, most recently removed first). Filters: a text search (`q`), one video or post (`target=video:<id>` or `post:<id>`), top-level comments without a channel reply (`noReply=1`), comments with a link (`hasLink=1`). With `q` the index is read in pages of up to 300 comments per request, so a page can hold fewer than `limit` items while `nextCursor` is set, and `total` counts the comments matching the other filters. `indexing: true` while the channel's index is still being built. Needs `comment.moderate` on the channel.",
 		request: {
 			params: z.object({ id: Str({ description: 'Channel id' }) }),
 			query: z.object({
@@ -228,7 +229,7 @@ export class ChannelCommentsBulk extends AuthenticatedRoute {
 		tags: ['Channels'],
 		summary: "Act on up to 50 of a channel's comments",
 		description:
-			"Approve, remove, restore, hold, pin, unpin, heart or unheart comments on the channel's videos and posts. Each item must be on this channel (`not_in_channel` otherwise) and gets its own result: approving a comment held by platform moderation answers `held_by_moderation`; pinning replaces the video's or post's pinned comment; removing another person's comment is a soft removal (restorable for 90 days), removing your own deletes it. Needs `comment.moderate` on the channel.",
+			"Approve, remove, restore, hold, pin, unpin, heart or unheart comments on the channel's videos and posts. For a public comment with a new text waiting, `approve` shows the new text and `discard_edit` drops it, keeping the current one. Each item must be on this channel (`not_in_channel` otherwise) and gets its own result: approving a comment held by platform moderation answers `held_by_moderation`; pinning replaces the video's or post's pinned comment; removing another person's comment is a soft removal (restorable for 90 days), removing your own deletes it. Needs `comment.moderate` on the channel.",
 		request: {
 			params: z.object({ id: Str({ description: 'Channel id' }) }),
 			body: {

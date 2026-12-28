@@ -56,6 +56,7 @@ function KindIcon({ kind }: { kind: string }) {
     case 'uploadFailed':
       return <AlertCircle {...props} />;
     case 'newComment':
+    case 'postCommentHeld':
     case 'commentReply':
     case 'comment':
       return <MessageCircle {...props} />;

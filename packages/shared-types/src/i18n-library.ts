@@ -85,6 +85,7 @@ export interface NotificationToastTranslations {
     uploadReady: PluralTexts;
     uploadFailed: PluralTexts;
     newComment: PluralTexts;
+    postCommentHeld: PluralTexts;
     newSubscriber: PluralTexts;
     newVideo: PluralTexts;
     liveStarted: PluralTexts;
@@ -414,6 +415,7 @@ export const NOTIFICATION_CENTER_EN: NotificationCenterTranslations = {
       uploadReady: { one: '{count} video finished processing', other: '{count} videos finished processing' },
       uploadFailed: { one: '{count} video could not be processed', other: '{count} videos could not be processed' },
       newComment: { one: '{count} new comment on your videos', other: '{count} new comments on your videos' },
+      postCommentHeld: { one: '{count} comment on your posts is waiting for approval', other: '{count} comments on your posts are waiting for approval' },
       newSubscriber: { one: '{count} new subscriber', other: '{count} new subscribers' },
       newVideo: { one: '{count} new video from your subscriptions', other: '{count} new videos from your subscriptions' },
       liveStarted: { one: '{count} channel went live', other: '{count} channels went live' },
@@ -547,6 +549,13 @@ export const NOTIFICATION_CENTER_AR: NotificationCenterTranslations = {
         few: 'تعذرت معالجة {count} مرئيات',
         many: 'تعذرت معالجة {count} مرئيًا',
         other: 'تعذرت معالجة {count} مرئي',
+      },
+      postCommentHeld: {
+        one: 'تعليق على منشوراتك بانتظار موافقتك',
+        two: 'تعليقان على منشوراتك بانتظار موافقتك',
+        few: '{count} تعليقات على منشوراتك بانتظار موافقتك',
+        many: '{count} تعليقًا على منشوراتك بانتظار موافقتك',
+        other: '{count} تعليق على منشوراتك بانتظار موافقتك',
       },
       newComment: {
         one: 'تعليق جديد على مرئياتك',

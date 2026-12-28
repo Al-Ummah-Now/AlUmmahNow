@@ -101,7 +101,8 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   const { videoId, channelId, onCommentAdded, onCommentUpdated, onCommentDeleted, loadFromApi = true } = options;
   const [comments, setComments] = useState<Comments[]>([]);
   const [replies, setReplies] = useState<Record<string, ReplyThread>>({});
-  const [total, setTotal] = useState(0);
+  // Comments everyone can see: one that waits for approval joins it when it is approved
+  const [publicTotal, setPublicTotal] = useState(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [sort, setSortState] = useState<CommentSort>('newest');
   const [commentSettings, setCommentSettings] = useState<CommentSettings>('on');
@@ -140,6 +141,15 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
     });
   }, []);
 
+  /** A comment that waited is public now: counted once, whether this page approved it or heard of it live. */
+  const showApproved = useCallback((commentId: string) => {
+    if (commentsRef.current.some((c) => c.id === commentId && c.isHeld)) {
+      commentsRef.current = commentsRef.current.map((c) => (c.id === commentId ? { ...c, isHeld: false } : c));
+      setPublicTotal((n) => n + 1);
+    }
+    patchEverywhere(commentId, (c) => (c.isHeld ? { ...c, isHeld: false } : c));
+  }, [patchEverywhere]);
+
   /** Insert a reply into its thread (if loaded) and bump the parent's count once. */
   const insertReply = useCallback((parentId: string, reply: Comments) => {
     const thread = repliesRef.current[parentId];
@@ -154,13 +164,13 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   }, []);
 
   const removeEverywhere = useCallback((commentId: string, parentId?: string | null) => {
-    const wasTopLevel = commentsRef.current.some((c) => c.id === commentId);
+    const topLevel = commentsRef.current.find((c) => c.id === commentId);
     const owningParent = parentId
       || Object.entries(repliesRef.current).find(([, thread]) => thread.items.some((r) => r.id === commentId))?.[0]
       || null;
-    if (wasTopLevel) {
+    if (topLevel) {
       setComments((prev) => prev.filter((c) => c.id !== commentId));
-      setTotal((n) => Math.max(0, n - 1));
+      if (!topLevel.isHeld) setPublicTotal((n) => Math.max(0, n - 1));
       setReplies((prev) => {
         if (!prev[commentId]) return prev;
         const next = { ...prev };
@@ -186,8 +196,11 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
     if (data.type === 'comment_added' && data.comment) {
       const comment = data.comment as Comments;
       if (data.parentCommentId) {
-        insertReply(data.parentCommentId, comment);
-      } else if (!commentsRef.current.some((c) => c.id === comment.id)) {
+        if (!insertReply(data.parentCommentId, comment)) showApproved(comment.id);
+      } else if (commentsRef.current.some((c) => c.id === comment.id)) {
+        // The writer's own, or the channel's list of waiting ones: approved
+        showApproved(comment.id);
+      } else {
         // Pinned comments stay on top
         setComments((prev) => {
           if (prev.some((c) => c.id === comment.id)) return prev;
@@ -195,18 +208,19 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
           const rest = prev.filter((c) => !c.isPinned);
           return [...pinned, comment, ...rest];
         });
-        setTotal((n) => n + 1);
+        setPublicTotal((n) => n + 1);
       }
       callbacks.current.onCommentAdded?.(comment);
     } else if (data.type === 'comment_updated' && data.comment) {
       const update = data.comment;
-      patchEverywhere(data.commentId, (c) => ({ ...c, ...update, author: c.author }));
+      // The text everyone sees changed: a new text that waited was approved, or replaced
+      patchEverywhere(data.commentId, (c) => ({ ...c, ...update, isEditHeld: false, author: c.author }));
       callbacks.current.onCommentUpdated?.(update);
     } else if (data.type === 'comment_deleted') {
       removeEverywhere(data.commentId, data.parentCommentId);
       callbacks.current.onCommentDeleted?.(data.commentId);
     }
-  }, [videoId, insertReply, patchEverywhere, removeEverywhere]);
+  }, [videoId, insertReply, patchEverywhere, removeEverywhere, showApproved]);
 
   const isConnected = useWebSocketSubscription(`video:${videoId}`, handleRealtime, [videoId]);
 
@@ -231,7 +245,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
         // Replay realtime events received while listComments was in flight so a stale
         // snapshot never wipes out a live comment that arrived first (#1021).
         let mergedComments = [...page.comments];
-        let mergedTotal = page.total;
+        let mergedTotal = page.publicTotal;
         const mergedReplies: Record<string, ReplyThread> = {};
         for (const event of buffered) {
           if (event.type === 'comment_added' && event.comment) {
@@ -246,10 +260,13 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
               const rest = mergedComments.filter((c) => !c.isPinned);
               mergedComments = [...pinned, incoming, ...rest];
               mergedTotal += 1;
+            } else if (mergedComments.some((c) => c.id === incoming.id && c.isHeld)) {
+              mergedComments = mergedComments.map((c) => (c.id === incoming.id ? { ...c, isHeld: false } : c));
+              mergedTotal += 1;
             }
           } else if (event.type === 'comment_updated' && event.comment) {
             const update = event.comment;
-            mergedComments = mergedComments.map((c) => (c.id === event.commentId ? { ...c, ...update, author: c.author } : c));
+            mergedComments = mergedComments.map((c) => (c.id === event.commentId ? { ...c, ...update, isEditHeld: false, author: c.author } : c));
             for (const [parentId, thread] of Object.entries(mergedReplies)) {
               if (thread.items.some((r) => r.id === event.commentId)) {
                 mergedReplies[parentId] = {
@@ -259,10 +276,10 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
               }
             }
           } else if (event.type === 'comment_deleted') {
-            const beforeLen = mergedComments.length;
+            const deleted = mergedComments.find((c) => c.id === event.commentId);
             mergedComments = mergedComments.filter((c) => c.id !== event.commentId);
-            if (mergedComments.length < beforeLen) {
-              mergedTotal = Math.max(0, mergedTotal - 1);
+            if (deleted) {
+              if (!deleted.isHeld) mergedTotal = Math.max(0, mergedTotal - 1);
               delete mergedReplies[event.commentId];
             } else {
               const owningParent = event.parentCommentId
@@ -289,7 +306,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
         }
         setComments(mergedComments);
         setReplies(mergedReplies);
-        setTotal(mergedTotal);
+        setPublicTotal(mergedTotal);
         setNextCursor(page.nextCursor);
         setCommentSettings(page.commentSettings);
       } catch (error) {
@@ -325,7 +342,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
         const seen = new Set(prev.map((c) => c.id));
         return [...prev, ...page.comments.filter((c) => !seen.has(c.id))];
       });
-      setTotal(page.total);
+      setPublicTotal(page.publicTotal);
       setNextCursor(page.nextCursor);
     } catch (error) {
       logger.error('[useRealTimeComments] Error loading more comments', { videoId, error });
@@ -394,7 +411,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
       const rest = prev.filter((c) => !c.isPinned);
       return [...pinned, saved, ...rest];
     });
-    if (!commentsRef.current.some((c) => c.id === saved.id)) setTotal((n) => n + 1);
+    if (!saved.isHeld && !commentsRef.current.some((c) => c.id === saved.id)) setPublicTotal((n) => n + 1);
     logger.debug('[useRealTimeComments] Comment added', { videoId, commentId: saved.id, held: !!saved.isHeld });
     return { ok: true, held: !!saved.isHeld };
   }, [videoId, channelId, ensureHuman]);
@@ -468,7 +485,12 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
     patchEverywhere(commentId, (c) => ({ ...c, text, isEdited: c.text !== text ? true : c.isEdited, dateModified: new Date().toISOString() }));
     try {
       const result = await updateVideoComment(videoId, commentId, { content: text }, { channelId });
-      if (result?.success) return true;
+      if (result?.success) {
+        // Where comments wait for approval, so does the new text: only its writer sees it
+        const saved = result.result?.comment;
+        if (saved) patchEverywhere(commentId, (c) => ({ ...c, isEdited: saved.isEdited ?? c.isEdited, isEditHeld: !!saved.isEditHeld }));
+        return true;
+      }
       logger.warn('[useRealTimeComments] Edit rejected', { videoId, commentId, error: result?.error });
     } catch (error) {
       logger.error('[useRealTimeComments] Edit failed', { videoId, commentId, error });
@@ -493,9 +515,9 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
 
   const approveComment = useCallback(async (commentId: string): Promise<boolean> => {
     const ok = await approveCommentApi(videoId, commentId);
-    if (ok) patchEverywhere(commentId, (c) => ({ ...c, isHeld: false }));
+    if (ok) showApproved(commentId);
     return ok;
-  }, [videoId, patchEverywhere]);
+  }, [videoId, showApproved]);
 
   return {
     comments,
@@ -517,7 +539,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
     isLoadingMore,
     loadError,
     isConnected,
-    commentsCount: Math.max(total, comments.length),
+    commentsCount: Math.max(publicTotal, comments.filter((c) => !c.isHeld).length),
     humanChecking,
   };
 }

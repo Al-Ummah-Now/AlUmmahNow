@@ -1622,6 +1622,8 @@ export const EN_TRANSLATIONS: AppTranslations = {
     editComment: 'Edit comment',
     heldBadge: 'Held for review',
     heldNotice: 'Your comment will appear once the creator approves it.',
+    editHeldBadge: 'Edit held for review',
+    editHeldNotice: 'Only you see your new text until the creator approves it. Everyone else sees the earlier one.',
     approve: 'Approve',
     commentsOff: 'Comments are turned off for this video.',
     heldForReviewInfo: 'Comments on this video are reviewed by the creator before they appear.',
@@ -1856,6 +1858,8 @@ export const EN_TRANSLATIONS: AppTranslations = {
     realtime: {
       newCommentTitle: 'New Comment',
       newCommentMessage: 'Someone commented on your video “{videoTitle}”',
+      postCommentHeldTitle: 'Comment waiting for approval',
+      postCommentHeldMessage: 'A comment on a post by {channel} is waiting for your approval',
       newSubscriberTitle: 'New Subscriber',
       newSubscriberMessage: '{channelName} has a new subscriber',
       uploadReadyTitle: 'Video Ready',

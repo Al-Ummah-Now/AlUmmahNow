@@ -31,6 +31,7 @@ function Icon({ item }: { item: NotificationItem }) {
       return <Video className={cls} aria-hidden="true" />;
     case 'commentReply':
     case 'newComment':
+    case 'postCommentHeld':
       return <MessageCircle className={cls} aria-hidden="true" />;
     case 'newSubscriber':
       return <UserPlus className={cls} aria-hidden="true" />;

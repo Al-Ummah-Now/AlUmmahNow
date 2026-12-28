@@ -1104,6 +1104,7 @@ function anonymizeVideoComments(comments: unknown, userId: string, summary: Eras
 			comment.userId = DELETED_USER_ID;
 			comment.channelId = DELETED_CHANNEL_ID;
 			comment.text = '';
+			delete comment.pendingEdit;
 			comment.isDeleted = true;
 			comment.dateModified = new Date().toISOString();
 			bump(summary.anonymized, 'videoComments');
@@ -1410,6 +1411,7 @@ export async function eraseUserData(
 			comment.userId = DELETED_USER_ID;
 			comment.channelId = DELETED_CHANNEL_ID;
 			comment.content = '';
+			delete comment.pendingEdit;
 			comment.userDisplayName = '';
 			delete comment.userAvatarUrl;
 			comment.deletedAt = comment.deletedAt ?? new Date().toISOString();

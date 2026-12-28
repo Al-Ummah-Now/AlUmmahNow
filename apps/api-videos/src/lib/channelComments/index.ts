@@ -39,6 +39,8 @@ export interface ChannelCommentRow {
 	hasLink: boolean;
 	hasChannelReply: boolean;
 	createdAt: string;
+	/** A public comment whose new text waits for approval: 1, or 2 when that text carries a link. Absent on any other (so their signatures stay) */
+	editWaiting?: 1 | 2;
 }
 
 /** A row as D1 returns it. */
@@ -58,9 +60,10 @@ export interface ChannelCommentDbRow {
 	has_channel_reply: number;
 	created_at: string;
 	updated_at: string;
+	edit_waiting: number;
 }
 
-export const ROW_COLUMNS = 'comment_id, channel_id, target_kind, target_id, parent_id, author_user_id, author_channel_id, status, held_by, removed_by_user_id, removed_at, has_link, has_channel_reply, created_at, updated_at';
+export const ROW_COLUMNS = 'comment_id, channel_id, target_kind, target_id, parent_id, author_user_id, author_channel_id, status, held_by, removed_by_user_id, removed_at, has_link, has_channel_reply, created_at, updated_at, edit_waiting';
 
 export function fromDbRow(row: ChannelCommentDbRow): ChannelCommentRow {
 	return {
@@ -78,6 +81,7 @@ export function fromDbRow(row: ChannelCommentDbRow): ChannelCommentRow {
 		hasLink: Number(row.has_link) === 1,
 		hasChannelReply: Number(row.has_channel_reply) === 1,
 		createdAt: row.created_at,
+		...(Number(row.edit_waiting) > 0 ? { editWaiting: Number(row.edit_waiting) === 2 ? (2 as const) : (1 as const) } : {}),
 	};
 }
 
@@ -102,6 +106,14 @@ export interface IndexableComment {
 	createdAt?: unknown;
 	parentCommentId?: unknown;
 	replies?: unknown;
+	pendingEdit?: unknown;
+}
+
+/** The row's `editWaiting`: only a public comment's new text is listed for approval. */
+function editWaitingOf(comment: IndexableComment, status: StudioCommentStatus): Pick<ChannelCommentRow, 'editWaiting'> {
+	const text = (comment.pendingEdit as { text?: unknown } | null | undefined)?.text;
+	if (status !== 'published' || typeof text !== 'string') return {};
+	return { editWaiting: commentHasLink(text) ? 2 : 1 };
 }
 
 /**
@@ -157,6 +169,7 @@ function videoCommentRow(comment: IndexableComment, videoId: string, channelId: 
 		hasLink: commentHasLink(typeof comment.text === 'string' ? comment.text : ''),
 		hasChannelReply: false,
 		createdAt: str(comment.dateCreated) ?? new Date(0).toISOString(),
+		...editWaitingOf(comment, state.status),
 	};
 }
 
@@ -184,6 +197,7 @@ export function projectPostComment(postId: string, postChannelId: string, commen
 		hasLink: commentHasLink(typeof comment.content === 'string' ? comment.content : ''),
 		hasChannelReply: false,
 		createdAt: str(comment.createdAt) ?? new Date(0).toISOString(),
+		...editWaitingOf(comment, state.status),
 	};
 }
 
@@ -201,9 +215,9 @@ export function rowsSignature(rows: ChannelCommentRow[]): string {
 function insertRow(db: SearchDb, row: ChannelCommentRow, now: string) {
 	return db
 		.prepare(
-			`INSERT OR REPLACE INTO channel_comments (${ROW_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT OR REPLACE INTO channel_comments (${ROW_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
-		.bind(row.commentId, row.channelId, row.targetKind, row.targetId, row.parentId, row.authorUserId, row.authorChannelId, row.status, row.heldBy, row.removedByUserId, row.removedAt, row.hasLink ? 1 : 0, row.hasChannelReply ? 1 : 0, row.createdAt, now);
+		.bind(row.commentId, row.channelId, row.targetKind, row.targetId, row.parentId, row.authorUserId, row.authorChannelId, row.status, row.heldBy, row.removedByUserId, row.removedAt, row.hasLink ? 1 : 0, row.hasChannelReply ? 1 : 0, row.createdAt, now, row.editWaiting ?? 0);
 }
 
 async function runBatches(db: SearchDb, statements: ReturnType<SearchDb['prepare']>[]): Promise<void> {
@@ -407,8 +421,14 @@ function whereOf(query: RowQuery): { sql: string; binds: unknown[]; sortColumn: 
 	if (query.tab === 'inbox') {
 		parts.push(`c.status = 'published'`);
 	} else if (query.tab === 'held') {
-		// A channel block is silent: its holds never reach the Held tab
-		parts.push(`c.status = 'held' AND (c.held_by IS NULL OR c.held_by = 'moderation')`);
+		// A channel block is silent: its holds never reach the Held tab. A public comment's new text waits there too.
+		// Two lookups, each on its own index, and the rows by id: an OR on the channel reads every comment it has
+		parts.pop();
+		binds.pop();
+		parts.push(`c.comment_id IN (
+			SELECT comment_id FROM channel_comments WHERE channel_id = ? AND status = 'held' AND (held_by IS NULL OR held_by = 'moderation')
+			UNION ALL SELECT comment_id FROM channel_comments INDEXED BY idx_channel_comments_edit_waiting WHERE channel_id = ? AND status = 'published' AND edit_waiting > 0)`);
+		binds.push(query.channelId, query.channelId);
 	} else {
 		parts.push(`c.status = 'removed' AND c.removed_at >= ?`);
 		binds.push(new Date(now.getTime() - REMOVED_RETENTION_MS).toISOString());
@@ -419,13 +439,15 @@ function whereOf(query: RowQuery): { sql: string; binds: unknown[]; sortColumn: 
 		parts.push(`(c.parent_id IS NULL OR NOT EXISTS (SELECT 1 FROM channel_comments p WHERE p.comment_id = c.parent_id AND p.status = 'removed'))`);
 	}
 	if (query.target) {
-		parts.push('c.target_kind = ? AND c.target_id = ?');
+		// `+` keeps the Held tab on its rows by id (above), not every comment of that kind
+		parts.push(query.tab === 'held' ? '+c.target_kind = ? AND +c.target_id = ?' : 'c.target_kind = ? AND c.target_id = ?');
 		binds.push(query.target.kind, query.target.id);
 	}
 	if (query.noReply) {
 		parts.push(`c.parent_id IS NULL AND c.has_channel_reply = 0 AND (c.author_channel_id IS NULL OR c.author_channel_id <> c.channel_id)`);
 	}
-	if (query.hasLink) parts.push('c.has_link = 1');
+	// The Held tab shows an edited comment's new text, so that is the text the link is looked for in
+	if (query.hasLink) parts.push(query.tab === 'held' ? `(c.edit_waiting = 2 OR (c.status = 'held' AND c.has_link = 1))` : 'c.has_link = 1');
 	return { sql: parts.join(' AND '), binds, sortColumn };
 }
 

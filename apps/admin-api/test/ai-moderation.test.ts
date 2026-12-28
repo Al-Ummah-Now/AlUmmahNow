@@ -121,6 +121,18 @@ describe('AI moderation review (admin-api)', () => {
     assert.deepEqual(actions.map((a: any) => [a.action, a.actor_id]), [['hide', 'mod-1'], ['restore', 'mod-2'], ['restore', 'mod-2']]);
   });
 
+  it('a comment that waited for its channel is hidden, and restored to waiting', async () => {
+    insertSignal(db, {});
+    const v = JSON.parse(videos.data.get('v1')!);
+    v.comments[0].replies[0].status = 'held';
+    videos.data.set('v1', JSON.stringify(v));
+    const reply = () => JSON.parse(videos.data.get('v1')!).comments[0].replies[0];
+    assert.deepEqual(await setCommentHidden(db, videos, 's1', true, 'mod-1'), { ok: true, changed: true });
+    assert.equal(reply().heldBy, 'moderation');
+    assert.deepEqual(await setCommentHidden(db, videos, 's1', false, 'mod-1'), { ok: true, changed: true });
+    assert.deepEqual([reply().status, reply().heldBy], ['held', undefined]);
+  });
+
   it('a key of the videos bucket that is not a video is none, for text and for hiding', async () => {
     const key = 'livestream:s1';
     const stored = JSON.stringify({ id: 's1', title: 'stream', comments: [{ id: 'c1', text: 'hi', replies: [] }] });

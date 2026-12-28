@@ -1,28 +1,24 @@
 import { findPostComment, publicPostComment } from './post-comment-helpers';
 import { openPost } from '../../lib/community-posts';
-import { maySpeakAs } from '../../lib/channelAccess';
+import { maySpeakAs, ownsRecord } from '../../lib/channelAccess';
 import { patchComment } from '../../lib/community-comments';
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
-import Queue, { MessageType } from '../../lib/queue';
-import type { PostComment } from '@al-ummah/shared-types';
-import { scanInBackground } from '../../lib/moderation-scan';
+import { announcePostCommentEdit, editComment, type EditOutcome } from '../../lib/commentEdits';
+import { cleanPostCommentText, postCommentTextSchema } from '../../lib/postCommentText';
+import { commentApprovalRequired } from '../../lib/platform/limits';
 import { executionCtxOf, indexPostComment } from '../../lib/channelComments';
 
 const updateCommentRequestSchema = z.object({
-  content: z
-    .string()
-    .min(1, 'Comment cannot be empty')
-    .max(10000, 'Comment cannot exceed 10,000 characters')
-    .transform((val) => val.trim()),
+  content: postCommentTextSchema,
 });
 
 const updateCommentSchema = {
   tags: ['Community Posts - Comments'],
   summary: 'Update a comment',
-  description: 'Update comment content. Only the comment author can update their comment.',
+  description: 'Update comment content. Only the comment author can update their comment. While the site has every comment wait for approval, a new text for a public comment waits too: the answer has it with `isEditHeld: true`, and everyone else sees the earlier text until the channel approves it.',
   request: {
     params: z.object({
       channelId: Str({ description: 'Channel ID that owns the post' }),
@@ -85,8 +81,6 @@ export class UpdatePostComment extends AuthenticatedRoute {
 
     const { channelId: postChannelId, postId, commentId } = c.req.param();
     const data: any = await this.getValidatedData<z.infer<typeof updateCommentRequestSchema>>();
-    // A missing header reaches the schema as null
-    const userChannelId = data.headers?.channelId ?? undefined;
 
     if (!data.body) {
       return c.json({ success: false, error: 'Request body is required' }, 400);
@@ -131,17 +125,23 @@ export class UpdatePostComment extends AuthenticatedRoute {
       );
     }
 
-    // 4. Update comment
+    // 4. Update comment: cleaned as a new one is; where comments wait for approval, so does the new text.
+    // The channel owner's own never wait, as when they are posted
+    const content = cleanPostCommentText(requestBody.content);
+    const needsApproval = (await commentApprovalRequired(c.env)) && !(await ownsRecord(c.env as never, { channelId: postChannelId }, userId));
     // On the fresh comment with a conditional write (SCALABILITY-AUDIT AV-11):
     // likes, replies or a heart that land meanwhile are kept, and a comment
     // deleted meanwhile is not edited
+    let outcome = 'unchanged' as EditOutcome;
     const { data: saved, rejected } = await patchComment<'deleted'>(bucket, commentKey, (fresh) => {
       // A comment the channel removed is treated as deleted for its author too
       if (fresh.deletedAt || fresh.removedBy === 'channel') return { reject: 'deleted' };
-      fresh.content = requestBody.content;
-      fresh.isEdited = true;
-      fresh.updatedAt = new Date().toISOString();
-      return true;
+      const at = new Date().toISOString();
+      // A text stored before edits were cleaned, sent back as it was, is unchanged
+      const text = cleanPostCommentText(fresh.content ?? '') === content ? fresh.content : content;
+      outcome = editComment(fresh, 'content', text, needsApproval, at);
+      if (outcome === 'published') fresh.updatedAt = at;
+      return outcome !== 'unchanged';
     });
     if (!saved) {
       return c.json({ success: false, error: 'Comment not found' }, 404);
@@ -149,29 +149,16 @@ export class UpdatePostComment extends AuthenticatedRoute {
     if (rejected) {
       return c.json({ success: false, error: 'Cannot update deleted comment' }, 400);
     }
-    Object.assign(comment, saved);
 
-    // Studio's comment list (has-link filter; lib/channelComments)
-    await indexPostComment(c.env as never, executionCtxOf(c as never), postId, postChannelId, saved);
+    // Studio's comment list (its Held tab, the has-link filter; lib/channelComments)
+    if (outcome !== 'unchanged') await indexPostComment(c.env as never, executionCtxOf(c as never), postId, postChannelId, saved);
 
-    // 5. Send queue event
-    const queue = new Queue(c.env.queue);
-    await queue.send(MessageType.PostCommentUpdated, {
-      postId,
-      commentId,
-      channelId: postChannelId,
-      actor: {
-        userId,
-        channelId: userChannelId,
-      },
-      timestamp: comment.updatedAt,
-    });
-
-    scanInBackground(c, { surface: 'post_comment', event: 'edit', subjectId: commentId, parentId: postId, authorId: userId, channelId: postChannelId, text: comment.content });
+    // 5. A text that waits is announced when the channel approves it
+    if (outcome === 'published') await announcePostCommentEdit(c, postChannelId, saved);
 
     return c.json({
       success: true,
-      comment: publicPostComment(saved),
+      comment: publicPostComment(saved, userId),
     });
   }
 }

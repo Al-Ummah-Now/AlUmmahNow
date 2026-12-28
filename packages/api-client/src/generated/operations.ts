@@ -2193,6 +2193,7 @@ export interface Operations {
 				targetUrlPath: string;
 				parentId: string | null;
 				text: string;
+				publicText?: string;
 				createdAt: string;
 				author: {
 					userId: string;
@@ -2240,6 +2241,7 @@ export interface Operations {
 				targetUrlPath: string;
 				parentId: string | null;
 				text: string;
+				publicText?: string;
 				createdAt: string;
 				author: {
 					userId: string;
@@ -3439,6 +3441,7 @@ export interface Operations {
 					isLiked: boolean;
 					isDisliked: boolean;
 					isHeld: boolean;
+					isEditHeld?: boolean;
 					parentCommentId: string | null;
 					author: {
 						userId: string;
@@ -3451,6 +3454,7 @@ export interface Operations {
 				})[];
 				nextCursor: string | null;
 				total: number;
+				publicTotal: number;
 				sort: "newest" | "top";
 				commentSettings: "on" | "held" | "off";
 			};
@@ -3488,6 +3492,7 @@ export interface Operations {
 					isLiked: boolean;
 					isDisliked: boolean;
 					isHeld: boolean;
+					isEditHeld?: boolean;
 					parentCommentId: string | null;
 					author: {
 						userId: string;
@@ -8797,7 +8802,7 @@ export interface Operations {
 		query: never;
 		headers: never;
 		body: {
-			action: "approve" | "remove" | "restore" | "hold" | "pin" | "unpin" | "heart" | "unheart";
+			action: "approve" | "remove" | "restore" | "hold" | "pin" | "unpin" | "heart" | "unheart" | "discard_edit";
 			items: ({
 				kind: "video" | "post";
 				targetId: string;
@@ -9129,6 +9134,7 @@ export interface Operations {
 					isLiked: boolean;
 					isDisliked: boolean;
 					isHeld: boolean;
+					isEditHeld?: boolean;
 					parentCommentId: string | null;
 					author: {
 						userId: string;
@@ -12760,6 +12766,7 @@ export interface Operations {
 					id: string;
 					text: string;
 					videoId: string;
+					isEditHeld?: boolean;
 				};
 			};
 		};

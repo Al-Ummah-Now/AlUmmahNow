@@ -7,7 +7,7 @@
 
 import { linkableUserHandle } from './userHandles';
 import { PUBLIC_DISLIKES_COUNT } from './reactions';
-import { localizedChannelNames, localizedDisplayNames, resolveDisplayName, type NameFields } from '@al-ummah/shared-types';
+import { localizedChannelNames, localizedDisplayNames, resolveDisplayName, type NameFields, type PendingCommentEdit } from '@al-ummah/shared-types';
 
 export interface StoredReaction {
 	id: string;
@@ -40,6 +40,10 @@ export interface StoredComment {
 	 * 'channel_block' when its author is blocked from the channel: seen only by them, never in Studio's Held tab.
 	 */
 	heldBy?: 'moderation' | 'channel_block';
+	/** What held it when platform moderation took over; it goes back to that when released (shared-types liftModerationHold) */
+	heldFrom?: 'channel' | 'channel_block';
+	/** Its author's new text, which waits for the channel; `text` stays public until then (lib/commentEdits.ts) */
+	pendingEdit?: PendingCommentEdit;
 	/** Hearted by the video's channel (Studio Comments, #771) */
 	isHearted?: boolean;
 	/** Set when the video's channel removed it (soft: restorable for 90 days, then purged); its replies stay with it */
@@ -101,6 +105,8 @@ export interface CommentListItem {
 	isLiked: boolean;
 	isDisliked: boolean;
 	isHeld: boolean;
+	/** Only for its author: `text` is their new text, which waits for approval; others see the earlier one */
+	isEditHeld?: boolean;
 	parentCommentId: string | null;
 	author: CommentAuthor;
 }
@@ -264,7 +270,7 @@ export function resolveCommentAuthor(
 }
 
 /** Who held, removed or restored a comment is for the moderators' own views. */
-type CommentInternals = 'status' | 'heldBy' | 'removedBy' | 'removedAt' | 'removedByUserId' | 'moderation';
+type CommentInternals = 'status' | 'heldBy' | 'heldFrom' | 'pendingEdit' | 'removedBy' | 'removedAt' | 'removedByUserId' | 'moderation';
 
 /**
  * A stored comment as it may leave the API in a public payload: without its
@@ -273,7 +279,7 @@ type CommentInternals = 'status' | 'heldBy' | 'removedBy' | 'removedAt' | 'remov
  * is not changed. Who may see the comment is isCommentVisible's to say.
  */
 export function publicComment<T extends StoredComment>(comment: T): Omit<T, CommentInternals> {
-	const { status: _status, heldBy: _held, removedBy: _by, removedAt: _at, removedByUserId: _user, moderation: _moderation, ...rest } = comment;
+	const { status: _status, heldBy: _held, heldFrom: _from, pendingEdit: _edit, removedBy: _by, removedAt: _at, removedByUserId: _user, moderation: _moderation, ...rest } = comment;
 	return {
 		...rest,
 		...(Array.isArray(comment.dislikes) ? { dislikes: [] } : {}),
@@ -291,12 +297,13 @@ export function toCommentListItem(
 	viewer?: CommentViewer,
 ): CommentListItem {
 	const likes = comment.likes || [];
+	const ownEdit = viewer?.userId && viewer.userId === comment.userId ? comment.pendingEdit : undefined;
 	return {
 		id: comment.id,
 		userId: comment.userId,
 		channelId: comment.channelId ?? null,
 		videoId: comment.videoId,
-		text: comment.text,
+		text: ownEdit?.text ?? comment.text,
 		dateCreated: comment.dateCreated,
 		dateModified: comment.dateModified || comment.dateCreated,
 		likesCount: likes.length,
@@ -310,6 +317,7 @@ export function toCommentListItem(
 		isDisliked: false,
 		// The blocked author is not told: their comment reads as published to them
 		isHeld: comment.status === 'held' && comment.heldBy !== 'channel_block',
+		...(ownEdit ? { isEditHeld: true } : {}),
 		parentCommentId: comment.parentCommentId || null,
 		author,
 	};

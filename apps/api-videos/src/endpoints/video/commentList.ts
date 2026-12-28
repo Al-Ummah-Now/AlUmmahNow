@@ -12,6 +12,7 @@ import {
 	MAX_COMMENT_PAGE_SIZE,
 	paginateComments,
 	parseCommentSort,
+	publicCommentsCount,
 	StoredComment,
 } from "../../lib/comments";
 import { toCommentListItems } from "../../lib/commentAuthors";
@@ -45,6 +46,7 @@ export const CommentListItemSchema = z.object({
 	isLiked: z.boolean(),
 	isDisliked: z.boolean().describe("Always false: comment dislikes are hidden since 2026-11-12"),
 	isHeld: z.boolean().describe("Awaiting the video owner's review (visible to its author and the owner only)"),
+	isEditHeld: z.boolean().optional().describe("Only for its author: `text` is their new text, waiting for approval; others see the earlier one"),
 	parentCommentId: z.string().nullable(),
 	author: CommentAuthorSchema,
 });
@@ -74,7 +76,8 @@ export class CommentList extends OptionalAuthRoute {
 							result: z.object({
 								comments: z.array(CommentListItemSchema),
 								nextCursor: z.string().nullable(),
-								total: z.number(),
+								total: z.number().describe("Comments this viewer can page through: their own waiting ones too"),
+								publicTotal: z.number().describe("Comments everyone can see: the count to show"),
 								sort: z.enum(['newest', 'top']),
 								commentSettings: z.enum(['on', 'held', 'off']),
 							}),
@@ -129,6 +132,7 @@ export class CommentList extends OptionalAuthRoute {
 				comments,
 				nextCursor: page.nextCursor,
 				total: page.total,
+				publicTotal: commentSettings === 'off' ? 0 : publicCommentsCount(video.comments),
 				sort,
 				commentSettings,
 			},

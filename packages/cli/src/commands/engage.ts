@@ -303,7 +303,7 @@ export async function comments(ctx: Context): Promise<void> {
 			return;
 		}
 		case 'bulk': {
-			const what = ctx.args.oneOf('action', ['approve', 'remove', 'restore', 'hold', 'pin', 'unpin', 'heart', 'unheart'] as const);
+			const what = ctx.args.oneOf('action', ['approve', 'remove', 'restore', 'hold', 'pin', 'unpin', 'heart', 'unheart', 'discard_edit'] as const);
 			const items = idList(ctx, 'items').map((item) => {
 				const [kind, targetId, commentId] = item.split(':');
 				if ((kind !== 'video' && kind !== 'post') || !targetId || !commentId) throw new UsageError('--items takes video:<videoId>:<commentId> or post:<postId>:<commentId>, comma-separated');

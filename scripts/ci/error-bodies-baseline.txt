@@ -159,7 +159,7 @@ apps/api-videos/src/endpoints/translate/translateInternal.ts 3
 apps/api-videos/src/endpoints/video/categorySuggestions.ts 6
 apps/api-videos/src/endpoints/video/chapters.ts 3
 apps/api-videos/src/endpoints/video/chaptersUpdate.ts 6
-apps/api-videos/src/endpoints/video/commentApprove.ts 5
+apps/api-videos/src/endpoints/video/commentApprove.ts 4
 apps/api-videos/src/endpoints/video/commentCreate.ts 4
 apps/api-videos/src/endpoints/video/commentDelete.ts 7
 apps/api-videos/src/endpoints/video/commentList.ts 1
