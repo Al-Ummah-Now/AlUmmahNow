@@ -1,6 +1,7 @@
 /**
  * The Caption style window (components/VideoPlayer/CaptionStyleDialog.tsx; docs/specs/VIDEO-PLAYER.md
  * section 5): each choice shows on the sample and on the video at once and is remembered on the device,
+ * vowel marks on Arabic captions are an option beside the font,
  * reset, every way out, focus, and the layout on wide screens, phones, short landscape screens and in
  * fullscreen. PLAYER_SHOTS=<folder> also saves the review pictures.
  */
@@ -9,6 +10,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { animationsDone, openHarness, pauseAt, PLAYER_THEMES, startPlayback, test, type HarnessOptions } from './harness';
 
 const KEY = 'vjs-text-track-settings';
+const MARKS_KEY = 'aun.player.caption-vowel-marks';
+const MARKS = 'Tashkeel Captions';
 const EN = 'WEBVTT\n\n00:00:00.000 --> 00:01:30.000\nWelcome, everyone. Today we talk about patience.\n';
 const AR = 'WEBVTT\n\n00:00:00.000 --> 00:01:30.000\nالسلام عليكم ورحمة الله، وأهلا بكم في هذا اللقاء.\n';
 const SIZES = 9;
@@ -18,7 +21,10 @@ const save = (page: Page, values: Record<string, unknown>) =>
   page.addInitScript(([key, value]) => { if (!localStorage.getItem(key!)) localStorage.setItem(key!, value!); }, [KEY, JSON.stringify(values)]);
 const dialogOf = (page: Page) => page.getByTestId('player-caption-style-dialog');
 const cueText = (player: Locator) => player.locator('.vjs-text-track-display .vjs-text-track-cue > div').last();
-const sample = (page: Page) => page.getByTestId('caption-style-sample');
+type Lang = 'en' | 'ar';
+const sample = (page: Page, lang: Lang) => page.getByTestId(`caption-style-sample-${lang}`);
+const marksSwitch = (page: Page) => page.getByTestId('caption-vowel-marks').getByRole('switch');
+const font = (page: Page, value: string) => page.locator(`.vjs-fanous-cs-font[data-value="${value}"] input`);
 const choice = (dialog: Locator, group: string, value: string) => dialog.locator(`.vjs-fanous-cs-section`).filter({ has: dialog.page().getByRole('heading', { name: group, exact: true }) }).locator(`[data-value="${value}"] input`);
 
 /** The player paused on a caption in the page's language */
@@ -26,13 +32,18 @@ async function withCaption(page: Page, opts: HarnessOptions = {}): Promise<Locat
   const player = await openHarness(page, { src: 'dark', captions: { en: EN, ar: AR }, ...opts });
   await startPlayback(page, player);
   await pauseAt(page, player, 5);
+  await showTrack(page, player, opts.lang ?? 'en');
+  await expect(cueText(player)).toBeVisible();
+  return player;
+}
+
+async function showTrack(page: Page, player: Locator, lang: Lang): Promise<void> {
   await player.locator('.vjs-fanous-settings').click();
   const menu = page.getByTestId('player-settings-menu');
   await menu.locator('[data-row="captions"]').click();
-  await menu.locator(`[data-row="${opts.lang === 'ar' ? 1 : 0}"]`).click();
+  await menu.locator(`[data-row="${lang === 'ar' ? 1 : 0}"]`).click();
   await page.keyboard.press('Escape');
-  await expect(cueText(player)).toBeVisible();
-  return player;
+  await expect(menu).toHaveCount(0);
 }
 
 async function openStyle(page: Page, player: Locator): Promise<Locator> {
@@ -63,7 +74,7 @@ async function layoutFaults(dialog: Locator): Promise<string[]> {
     if (document.documentElement.scrollWidth > document.documentElement.clientWidth) out.push('the page scrolls sideways');
     if (frame.left < -0.5 || frame.right > innerWidth + 0.5 || frame.top < -0.5 || frame.bottom > innerHeight + 0.5) out.push('outside the screen');
     // Every row starts and ends on the same two lines
-    const rows = [...body.querySelectorAll<HTMLElement>('.vjs-fanous-cs-label, .vjs-fanous-cs-grid, .vjs-fanous-cs-size, .vjs-fanous-cs-segments, .vjs-fanous-cs-more')].filter((r) => r.offsetParent);
+    const rows = [...body.querySelectorAll<HTMLElement>('.vjs-fanous-cs-label, .vjs-fanous-cs-grid, .vjs-fanous-cs-size, .vjs-fanous-cs-segments, .vjs-fanous-cs-switch, .vjs-fanous-cs-more')].filter((r) => r.offsetParent);
     const first = rows[0]!.getBoundingClientRect();
     for (const row of rows) {
       const r = row.getBoundingClientRect();
@@ -80,7 +91,7 @@ async function layoutFaults(dialog: Locator): Promise<string[]> {
       }
     }
     // Nothing is cut or too small to press
-    for (const node of el.querySelectorAll<HTMLElement>('button, .vjs-fanous-cs-choice')) {
+    for (const node of el.querySelectorAll<HTMLElement>('button, .vjs-fanous-cs-choice, .vjs-fanous-cs-switch')) {
       if (!node.offsetParent) continue;
       const r = node.getBoundingClientRect();
       if (r.width < 34 || r.height < 34) out.push(`small: ${say(node)} ${Math.round(r.width)}x${Math.round(r.height)}`);
@@ -101,12 +112,13 @@ for (const lang of ['en', 'ar'] as const) {
       const usual = await drawn(cueText(player));
       let dialog = await openStyle(page, player);
       const names = lang === 'ar'
-        ? { look: 'الشكل', font: 'الخط', color: 'لون النص', strength: 'وضوح النص', edge: 'حواف النص', background: 'الخلفية', band: 'الشريط' }
-        : { look: 'Look', font: 'Font', color: 'Text color', strength: 'Text strength', edge: 'Text edge', background: 'Background', band: 'Band' };
-      await expect(sample(page)).toHaveText(lang === 'ar' ? 'أهلا بكم' : 'Welcome');
+        ? { look: 'الشكل', color: 'لون النص', strength: 'وضوح النص', edge: 'حواف النص', background: 'الخلفية', band: 'الشريط' }
+        : { look: 'Look', color: 'Text color', strength: 'Text strength', edge: 'Text edge', background: 'Background', band: 'Band' };
+      await expect(sample(page, lang)).toHaveText(lang === 'ar' ? 'أهلا بكم' : 'Welcome');
+      await expect(marksSwitch(page)).not.toBeChecked();
       await expect(choice(dialog, names.look, 'usual')).toBeChecked();
       // The sample is drawn as the video's own caption, before and after every choice
-      const alike = async () => expect(await drawn(sample(page))).toEqual(await drawn(cueText(player)));
+      const alike = async () => expect(await drawn(sample(page, lang))).toEqual(await drawn(cueText(player)));
       await alike();
 
       for (const look of ['contrast', 'soft', 'clear']) {
@@ -120,8 +132,8 @@ for (const lang of ['en', 'ar'] as const) {
       expect(await cueText(player).evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo(before * 1.5, 0);
       await page.getByTestId('caption-size-larger').click();
       await expect(page.getByTestId('caption-size')).toHaveValue('5');
-      for (const font of ['proportionalSerif', 'monospaceSansSerif', 'monospaceSerif', 'casual', 'script', 'small-caps']) {
-        await choice(dialog, names.font, font).check();
+      for (const value of ['proportionalSerif', 'monospaceSansSerif', 'monospaceSerif', 'casual', 'script', 'small-caps']) {
+        await font(page, value).check();
         await alike();
       }
 
@@ -149,10 +161,12 @@ for (const lang of ['en', 'ar'] as const) {
 
       dialog = await openStyle(page, player);
       await expect(page.getByTestId('caption-size')).toHaveValue('5');
-      await expect(choice(dialog, names.font, 'small-caps')).toBeChecked();
+      await expect(font(page, 'small-caps')).toBeChecked();
+      await marksSwitch(page).check();
       await page.getByTestId('caption-style-reset').click();
+      await expect(marksSwitch(page)).not.toBeChecked();
       await expect(choice(dialog, names.look, 'usual')).toBeChecked();
-      await expect(choice(dialog, names.font, 'proportionalSansSerif')).toBeChecked();
+      await expect(font(page, 'proportionalSansSerif')).toBeChecked();
       await expect(page.getByTestId('caption-size')).toHaveValue('2');
       expect(await drawn(cueText(player))).toEqual(usual);
       await alike();
@@ -199,6 +213,19 @@ for (const lang of ['en', 'ar'] as const) {
       await dialog.locator('[data-value="usual"] input').focus();
       await page.keyboard.press('ArrowDown');
       await expect(dialog.locator('[data-value="contrast"] input')).toBeChecked();
+      const marks = dialog.getByRole('switch', { name: lang === 'ar' ? 'بالتشكيل' : 'With vowel marks (tashkeel)', exact: true });
+      await expect(marks).toHaveAccessibleDescription(lang === 'ar' ? 'للترجمة العربية. تُضاف الحركات تلقائيًا وقد يقع فيها خطأ.' : 'For Arabic captions. The marks are added automatically and can have mistakes.');
+      await marks.focus();
+      await page.keyboard.press('Space');
+      await expect(marks).toBeChecked();
+      await font(page, 'proportionalSansSerif').focus();
+      await page.keyboard.press('ArrowDown');
+      await expect(font(page, 'proportionalSerif')).toBeChecked();
+      await expect(marks).toBeChecked();
+      await marks.focus();
+      await page.keyboard.press('Space');
+      await expect(marks).not.toBeChecked();
+      await expect(font(page, 'proportionalSerif')).toBeChecked();
       // Safari on a Mac tabs to buttons only when the reader turns it on
       if (browserName === 'webkit') return;
       await page.getByTestId('caption-style-done').focus();
@@ -223,17 +250,24 @@ for (const lang of ['en', 'ar'] as const) {
         await page.getByTestId('player-caption-style-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
         for (const id of ['player-caption-style-close', 'caption-style-preview', 'caption-style-reset', 'caption-style-done']) await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
         // The sample stays whole at every size and in every font
-        const inside = () => sample(page).evaluate((el) => {
-          const frame = el.closest('.vjs-fanous-cs-preview')!.getBoundingClientRect();
-          return [...el.getClientRects()].every((r) => r.top >= frame.top && r.bottom <= frame.bottom && r.left >= frame.left && r.right <= frame.right);
+        const inside = () => page.getByTestId('caption-style-preview').evaluate((frame) => {
+          const box = frame.getBoundingClientRect();
+          const lines = [...frame.querySelectorAll('[data-testid^="caption-style-sample-"]')].map((line) => [...line.getClientRects()]);
+          const whole = lines.flat().every((r) => r.top >= box.top && r.bottom <= box.bottom && r.left >= box.left && r.right <= box.right);
+          // The lines do not run into each other: some fonts' boxes are a little taller than their lines
+          return whole && (lines.length < 2 || lines[0]![0]!.bottom <= lines[1]![0]!.top + 6);
         });
         await page.getByTestId('caption-size').fill(String(SIZES - 1));
         // Its lines are the tallest, and it is fetched only when chosen: measured once it is there
-        await page.evaluate(() => document.fonts.load('16px "Tashkeel Captions"', 'ا'));
-        for (const input of await dialog.locator('.vjs-fanous-cs-font input').all()) {
-          await input.check();
-          expect(await inside(), await input.getAttribute('value') ?? '').toBe(true);
+        await page.evaluate((font) => document.fonts.load(`16px "${font}"`, 'ا'), MARKS);
+        for (const on of [false, true]) {
+          await marksSwitch(page).setChecked(on);
+          for (const input of await dialog.locator('.vjs-fanous-cs-font input').all()) {
+            await input.check();
+            expect(await inside(), `vowel marks ${on}, ${await input.getAttribute('value')}`).toBe(true);
+          }
         }
+        expect(await layoutFaults(dialog)).toEqual([]);
         if (name === 'phone' || name === 'narrow') {
           const box = (await dialog.boundingBox())!;
           expect([box.x, box.width, Math.round(box.y + box.height)]).toEqual([0, width, height]);
@@ -276,7 +310,77 @@ test('choices saved by the earlier window load, and unknown ones do no harm', as
   await expect(page.getByTestId('caption-size')).toHaveValue('3');
   await expect(dialog.locator('[data-value="casual"] input')).toBeChecked();
   await expect(dialog.locator('[data-value="dropshadow"] input')).toBeChecked();
-  expect(await drawn(sample(page))).toEqual(await drawn(cueText(player)));
+  expect(await drawn(sample(page, 'en'))).toEqual(await drawn(cueText(player)));
+});
+
+/** Each piece of the shown caption's text, with the first family it is drawn in */
+const pieces = (player: Locator) => cueText(player).evaluate((box) => {
+  const out: string[] = [];
+  const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    if (!walk.currentNode.textContent!.trim()) continue;
+    const css = getComputedStyle(walk.currentNode.parentElement!);
+    out.push(`${walk.currentNode.textContent!.trim()}|${css.fontFamily.split(',')[0]!.replace(/["']/g, '')}`);
+  }
+  return out;
+});
+const vtt = (text: string) => `WEBVTT\n\n00:00:00.000 --> 00:01:30.000\n${text}\n`;
+
+test('vowel marks and the font never change each other, on Arabic, English and mixed captions', async ({ page }) => {
+  const fetched: string[] = [];
+  page.on('request', (r) => { if (/tashkeel-captions-.*\.woff2/.test(r.url())) fetched.push(r.url()); });
+  const captions = { en: vtt('Say شكرا to him'), ar: vtt('شاهدوا YouTube 2 معنا') };
+  let player = await withCaption(page, { captions });
+  await openStyle(page, player);
+  await font(page, 'monospaceSerif').check();
+  await page.getByTestId('caption-style-done').click();
+  await showTrack(page, player, 'ar');
+  await expect.poll(() => pieces(player)).toEqual(['شاهدوا YouTube 2 معنا|Courier New']);
+  expect(fetched).toEqual([]);
+
+  await openStyle(page, player);
+  await marksSwitch(page).check();
+  await expect(font(page, 'monospaceSerif')).toBeChecked();
+  const on = [`شاهدوا|${MARKS}`, 'YouTube 2|Courier New', `معنا|${MARKS}`];
+  await expect.poll(() => pieces(player)).toEqual(on);
+  expect((await drawn(sample(page, 'ar'))).font).toContain(MARKS);
+  expect((await drawn(sample(page, 'en'))).font).toContain('Courier New');
+  await font(page, 'casual').check();
+  await expect(marksSwitch(page)).toBeChecked();
+  await expect.poll(() => pieces(player)).toEqual(on.map((piece) => piece.replace('Courier New', 'Comic Sans MS')));
+  await page.getByTestId('caption-style-done').click();
+  // Captions in other languages are left alone, as in the apps
+  await showTrack(page, player, 'en');
+  await expect.poll(() => pieces(player)).toEqual(['Say شكرا to him|Comic Sans MS']);
+  expect(await saved(page)).toMatchObject({ fontFamily: 'casual' });
+  expect(await page.evaluate((key) => localStorage.getItem(key), MARKS_KEY)).toBe('1');
+
+  // The next visit: English captions do not fetch the file
+  fetched.length = 0;
+  player = await withCaption(page, { captions });
+  await expect.poll(() => pieces(player)).toEqual(['Say شكرا to him|Comic Sans MS']);
+  expect(fetched).toEqual([]);
+  await showTrack(page, player, 'ar');
+  await expect.poll(async () => (await pieces(player))[0]).toBe(`شاهدوا|${MARKS}`);
+  await openStyle(page, player);
+  await marksSwitch(page).uncheck();
+  await expect(font(page, 'casual')).toBeChecked();
+  await expect.poll(() => pieces(player)).toEqual(['شاهدوا YouTube 2 معنا|Comic Sans MS']);
+  await expect(sample(page, 'ar')).toHaveCount(0);
+});
+
+test('the vowel marks font saved by an earlier version turns the option on', async ({ page }) => {
+  await save(page, { fontFamily: 'vowel-marks', color: '#FF0' });
+  const player = await withCaption(page, { captions: { en: vtt('Welcome'), ar: vtt('أهلا بكم') } });
+  await expect.poll(() => pieces(player)).toEqual(['Welcome|sans-serif']);
+  await showTrack(page, player, 'ar');
+  await expect.poll(() => pieces(player)).toEqual([`أهلا بكم|${MARKS}`]);
+  await openStyle(page, player);
+  await expect(marksSwitch(page)).toBeChecked();
+  await expect(font(page, 'proportionalSansSerif')).toBeChecked();
+  await marksSwitch(page).uncheck();
+  await expect.poll(() => pieces(player)).toEqual(['أهلا بكم|sans-serif']);
+  expect(await saved(page)).toMatchObject({ fontFamily: 'proportionalSansSerif', color: '#FF0' });
 });
 
 test.describe('review pictures', () => {
@@ -294,6 +398,10 @@ test.describe('review pictures', () => {
     })));
     await page.screenshot({ path: path.join(dir!, `${name}.png`) });
   };
+  const marksOn = async (page: Page) => {
+    await marksSwitch(page).check();
+    await page.evaluate((family) => document.fonts.load(`16px "${family}"`, 'ا'), MARKS);
+  };
   for (const lang of ['en', 'ar'] as const) {
     for (const scheme of ['dark', 'light'] as const) {
       for (const [view, [width, height]] of Object.entries(views)) {
@@ -305,19 +413,23 @@ test.describe('review pictures', () => {
           const dialog = await openStyle(page, player);
           const name = `${lang}-${scheme}-${view}`;
           await shoot(page, `${name}-1-open`);
+          if (scheme === 'light') {
+            await marksOn(page);
+            await shoot(page, `${name}-4-vowel-marks`);
+            await marksSwitch(page).uncheck();
+          }
           await page.getByTestId('caption-style-more').click();
           await shoot(page, `${name}-2-more`);
           await page.getByTestId('player-caption-style-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
           await shoot(page, `${name}-3-more-end`);
           if (scheme === 'light') return;
           await page.getByTestId('player-caption-style-body').evaluate((el) => { el.scrollTop = 0; });
-          await dialog.locator('[data-value="vowel-marks"] input').check();
-          await page.evaluate(() => document.fonts.load('16px "Tashkeel Captions"', 'ا'));
-          await page.getByTestId('caption-vowel-marks-hint').scrollIntoViewIfNeeded();
+          await marksOn(page);
+          await page.getByTestId('caption-vowel-marks').scrollIntoViewIfNeeded();
           await shoot(page, `${name}-4-vowel-marks`);
           if (view === 'wide' || view === 'phone') {
             await dialog.locator('[data-value="clear"] input').check();
-            await dialog.locator('[data-value="proportionalSerif"] input').check();
+            await font(page, 'proportionalSerif').check();
             await page.getByTestId('caption-size').fill('6');
             await page.getByTestId('player-caption-style-body').evaluate((el) => { el.scrollTop = 0; });
             await shoot(page, `${name}-5-changed`);
@@ -335,6 +447,9 @@ test.describe('review pictures', () => {
         await shoot(page, `theme-${theme}-${lang}-1-open`);
         await page.getByTestId('caption-style-more').click();
         await shoot(page, `theme-${theme}-${lang}-2-more`);
+        await page.getByTestId('player-caption-style-body').evaluate((el) => { el.scrollTop = 0; });
+        await marksOn(page);
+        await shoot(page, `theme-${theme}-${lang}-3-vowel-marks`);
       });
     }
   }
@@ -345,6 +460,41 @@ test.describe('review pictures', () => {
       await player.locator('.vjs-fullscreen-control').click();
       await openStyle(page, player);
       await shoot(page, `${lang}-dark-fullscreen`);
+      await marksOn(page);
+      await shoot(page, `${lang}-dark-fullscreen-vowel-marks`);
     });
+    test(`forced colors ${lang}`, async ({ page }) => {
+      await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await openStyle(page, await withCaption(page, { lang, src: 'bright' }));
+      await shoot(page, `${lang}-forced-colors-1-open`);
+      await marksOn(page);
+      await shoot(page, `${lang}-forced-colors-2-vowel-marks`);
+    });
+  }
+  for (const lang of ['en', 'ar'] as const) {
+    for (const view of ['wide', 'phone', 'landscape'] as const) {
+      test(`captions, vowel marks on and off, ${lang} ${view}`, async ({ page }) => {
+        const [width, height] = views[view];
+        await page.setViewportSize({ width, height });
+        await save(page, { fontFamily: 'monospaceSerif', fontPercent: 1.25 });
+        const captions = { en: vtt('Welcome, everyone.\nSay شكرا لكم to them.'), ar: vtt('السلام عليكم ورحمة الله،\nشاهدوا YouTube Kids معنا.') };
+        const player = await withCaption(page, { lang, src: 'bright', captions });
+        const shot = async (state: string) => {
+          await page.mouse.move(0, 0);
+          await page.screenshot({ path: path.join(dir!, `captions-${lang}-page-${view}-${state}.png`) });
+        };
+        await showTrack(page, player, 'ar');
+        await expect.poll(async () => (await pieces(player)).join()).not.toContain(MARKS);
+        await shot('ar-track-off');
+        await openStyle(page, player);
+        await marksOn(page);
+        await page.getByTestId('caption-style-done').click();
+        await expect.poll(async () => (await pieces(player)).join()).toContain(MARKS);
+        await shot('ar-track-on');
+        await showTrack(page, player, 'en');
+        await shot('en-track-on');
+      });
+    }
   }
 });

@@ -3,7 +3,8 @@
  * section 5, Caption style). The window is ours (components/VideoPlayer/CaptionStyleDialog.tsx); the
  * values are Video.js's own. Its TextTrackSettings component keeps them (in form fields that are never
  * shown), draws the captions with them and stores them on the device, so a choice saved by an earlier
- * version still loads.
+ * version still loads. Vowel marks on Arabic captions are an option of ours beside those values, as in
+ * the apps, with a key of its own (caption-font.ts draws them).
  *
  * `captionLook` gives the same CSS Video.js puts on a cue (text-track-display.js updateDisplayState),
  * for the samples in the window. e2e/player/caption-style.spec.ts holds the two together.
@@ -13,7 +14,9 @@ import type { CSSProperties } from 'react';
 /** Where Video.js keeps the choices on the device */
 export const SAVED_STYLE_KEY = 'vjs-text-track-settings';
 
-export const VOWEL_MARKS_FONT = 'vowel-marks';
+/** '1' while Arabic captions get vowel marks */
+export const SAVED_VOWEL_MARKS_KEY = 'aun.player.caption-vowel-marks';
+
 export const VOWEL_MARKS_FAMILY = 'Tashkeel Captions';
 
 /** The eight colours Video.js offers, light to dark: each is red, green and blue fully on or off. */
@@ -41,7 +44,6 @@ export type CaptionSize = (typeof CAPTION_SIZES)[number];
 
 export const CAPTION_FONTS = [
   'proportionalSansSerif',
-  VOWEL_MARKS_FONT,
   'proportionalSerif',
   'monospaceSansSerif',
   'monospaceSerif',
@@ -59,10 +61,12 @@ export type CaptionOpacity = (typeof CAPTION_OPACITIES)[number];
 /** Video.js has no fully transparent text */
 export const TEXT_OPACITIES = ['0.5', '1'] as const;
 
-/** Every choice, under Video.js's names. "Window" is the band behind the whole caption. */
+/** Every choice, under Video.js's names, and the vowel marks. "Window" is the band behind the whole caption. */
 export interface CaptionStyle {
   fontPercent: CaptionSize;
   fontFamily: CaptionFont;
+  /** Arabic captions are drawn with vowel marks, whatever the font */
+  vowelMarks: boolean;
   color: CaptionColor;
   textOpacity: (typeof TEXT_OPACITIES)[number];
   backgroundColor: CaptionColor;
@@ -76,6 +80,7 @@ export interface CaptionStyle {
 export const USUAL_STYLE: CaptionStyle = {
   fontPercent: 1,
   fontFamily: 'proportionalSansSerif',
+  vowelMarks: false,
   color: valueOf('white'),
   textOpacity: '1',
   backgroundColor: valueOf('black'),
@@ -89,6 +94,7 @@ const COLOR_VALUES = CAPTION_COLORS.map(([value]) => value);
 const ALLOWED: { [K in keyof CaptionStyle]: readonly CaptionStyle[K][] } = {
   fontPercent: CAPTION_SIZES,
   fontFamily: CAPTION_FONTS,
+  vowelMarks: [false, true],
   color: COLOR_VALUES,
   textOpacity: TEXT_OPACITIES,
   backgroundColor: COLOR_VALUES,
@@ -98,7 +104,7 @@ const ALLOWED: { [K in keyof CaptionStyle]: readonly CaptionStyle[K][] } = {
   windowOpacity: CAPTION_OPACITIES,
 };
 
-/** Video.js's values (or a saved copy of them) as a full style; what is missing or unknown is the usual. */
+/** Video.js's values with the vowel marks option, as a full style; what is missing or unknown is the usual. */
 export function styleFromValues(values: Record<string, unknown> | null | undefined): CaptionStyle {
   const style = { ...USUAL_STYLE } as Record<string, unknown>;
   for (const key of Object.keys(ALLOWED) as (keyof CaptionStyle)[]) {
@@ -107,9 +113,9 @@ export function styleFromValues(values: Record<string, unknown> | null | undefin
   return style as unknown as CaptionStyle;
 }
 
-/** The style as Video.js returns and stores it: it leaves out no edge and the 100% size. */
+/** The style as Video.js returns and stores it: without the vowel marks option, no edge and the 100% size. */
 export function valuesFromStyle(style: CaptionStyle): Record<string, unknown> {
-  const { edgeStyle, fontPercent, ...rest } = style;
+  const { edgeStyle, fontPercent, vowelMarks: _own, ...rest } = style;
   return { ...rest, ...(edgeStyle === 'none' ? {} : { edgeStyle }), ...(fontPercent === 1 ? {} : { fontPercent }) };
 }
 
@@ -120,7 +126,11 @@ export interface CaptionSettingsStore {
   setDefaults(): void;
   saveSettings(): void;
   updateDisplay(): void;
+  /** Ours, beside Video.js's values (caption-font.ts reads the saved one when the player starts) */
+  vowelMarks?: boolean;
 }
+
+export const captionStyleOf = (settings: CaptionSettingsStore): CaptionStyle => styleFromValues({ ...settings.getValues(), vowelMarks: settings.vowelMarks });
 
 /** Shows the style on the video now and keeps it on the device. */
 export function applyCaptionStyle(settings: CaptionSettingsStore, style: CaptionStyle): void {
@@ -128,13 +138,15 @@ export function applyCaptionStyle(settings: CaptionSettingsStore, style: Caption
   settings.setDefaults();
   settings.setValues(valuesFromStyle(style));
   settings.saveSettings();
+  settings.vowelMarks = style.vowelMarks;
+  saveVowelMarks(style.vowelMarks);
   settings.updateDisplay();
 }
 
 /* ---------- Ready-made looks ---------- */
 
-type LookStyle = Omit<CaptionStyle, 'fontPercent' | 'fontFamily'>;
-const usualLook: LookStyle = (({ fontPercent: _size, fontFamily: _font, ...look }) => look)(USUAL_STYLE);
+type LookStyle = Omit<CaptionStyle, 'fontPercent' | 'fontFamily' | 'vowelMarks'>;
+const usualLook: LookStyle = (({ fontPercent: _size, fontFamily: _font, vowelMarks: _marks, ...look }) => look)(USUAL_STYLE);
 
 export const CAPTION_LOOKS = {
   usual: usualLook,
@@ -160,7 +172,6 @@ export function lookOf(style: CaptionStyle): CaptionLookName | undefined {
 
 const FACES: Record<CaptionFont, CSSProperties> = {
   proportionalSansSerif: { fontFamily: 'sans-serif' },
-  [VOWEL_MARKS_FONT]: { fontFamily: `'${VOWEL_MARKS_FAMILY}', sans-serif` },
   proportionalSerif: { fontFamily: 'serif' },
   monospaceSansSerif: { fontFamily: '"Andale Mono", "Lucida Console", monospace' },
   monospaceSerif: { fontFamily: '"Courier New", monospace' },
@@ -169,6 +180,7 @@ const FACES: Record<CaptionFont, CSSProperties> = {
   'small-caps': { fontFamily: 'sans-serif', fontVariant: 'small-caps' },
 };
 export const captionFace = (font: CaptionFont): CSSProperties => FACES[font];
+export const VOWEL_MARKS_FACE: CSSProperties = { fontFamily: `'${VOWEL_MARKS_FAMILY}', sans-serif` };
 
 /** Video.js's two greys for the edges */
 const grey = (level: number) => `rgb(${level}, ${level}, ${level})`;
@@ -199,14 +211,38 @@ export function captionLook(style: LookStyle): { band: CSSProperties; text: CSSP
   };
 }
 
-/* ---------- Without a player ---------- */
+/* ---------- The vowel marks option on the device ---------- */
 
-/** What is saved on the device, for Studio's caption preview, which has no player. */
-export function savedValues(): Record<string, unknown> {
+function savedValues(): Record<string, unknown> {
   try {
     const saved: unknown = JSON.parse(window.localStorage.getItem(SAVED_STYLE_KEY) ?? '{}');
     return saved && typeof saved === 'object' ? { ...saved } : {};
   } catch {
     return {};
+  }
+}
+
+/** What an earlier version saved as the font when vowel marks were one of the fonts */
+const EARLIER_FONT = 'vowel-marks';
+
+/** The saved option. The earlier version's font counts too, and as the newest: saving here removes it. */
+export function savedVowelMarks(): boolean {
+  if (savedValues().fontFamily === EARLIER_FONT) return true;
+  try {
+    return window.localStorage.getItem(SAVED_VOWEL_MARKS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Keeps the option, and leaves the font and the other choices as they are. */
+export function saveVowelMarks(on: boolean): void {
+  const { fontFamily, ...others } = savedValues();
+  try {
+    if (on) window.localStorage.setItem(SAVED_VOWEL_MARKS_KEY, '1');
+    else window.localStorage.removeItem(SAVED_VOWEL_MARKS_KEY);
+    if (fontFamily === EARLIER_FONT) window.localStorage.setItem(SAVED_STYLE_KEY, JSON.stringify(others));
+  } catch {
+    // Storage blocked: the choice lasts until the page closes
   }
 }

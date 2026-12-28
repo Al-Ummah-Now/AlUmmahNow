@@ -1,4 +1,4 @@
-/** Studio's caption preview offers the player's font with vowel marks, for Arabic files only. */
+/** Studio's caption preview has the player's vowel marks option, for Arabic files only. */
 import { fireEvent, render, screen } from '@testing-library/react';
 import SubtitlePreview from '../SubtitlePreview';
 
@@ -10,18 +10,30 @@ const marked = (root: HTMLElement) => [...root.querySelectorAll('[data-vowel-mar
 beforeEach(() => localStorage.clear());
 
 test('draws speech with the font, never Quran text, and remembers the choice', () => {
-  localStorage.setItem('vjs-text-track-settings', JSON.stringify({ color: '#FF0' }));
+  localStorage.setItem('vjs-text-track-settings', JSON.stringify({ color: '#FF0', fontFamily: 'casual' }));
   const { container, unmount } = render(<SubtitlePreview cues={cues} language="ar" />);
   expect(marked(container)).toEqual([]);
-  fireEvent.change(screen.getByLabelText('Font'), { target: { value: 'vowel-marks' } });
+  const option = screen.getByRole('switch', { name: 'With vowel marks (tashkeel)' });
+  expect(option).toHaveAccessibleDescription(/can have mistakes/);
+  expect(option).not.toBeChecked();
+  fireEvent.click(option);
+  expect(option).toBeChecked();
   expect(marked(container)).toEqual(['قال تعالى:']);
-  expect(screen.getByText(/can have mistakes/)).toBeTruthy();
-  expect(JSON.parse(localStorage.getItem('vjs-text-track-settings')!)).toEqual({ color: '#FF0', fontFamily: 'vowel-marks' });
+  expect(JSON.parse(localStorage.getItem('vjs-text-track-settings')!)).toEqual({ color: '#FF0', fontFamily: 'casual' });
   unmount();
   expect(marked(render(<SubtitlePreview cues={cues} language="ar" />).container)).toEqual(['قال تعالى:']);
 });
 
-test('no choice for other languages', () => {
+test("the player's earlier font with vowel marks is read, and can be turned off", () => {
+  localStorage.setItem('vjs-text-track-settings', JSON.stringify({ fontFamily: 'vowel-marks' }));
+  const { container, unmount } = render(<SubtitlePreview cues={cues} language="ar" />);
+  expect(marked(container)).toEqual(['قال تعالى:']);
+  fireEvent.click(screen.getByRole('switch'));
+  unmount();
+  expect(marked(render(<SubtitlePreview cues={cues} language="ar" />).container)).toEqual([]);
+});
+
+test('no option for other languages', () => {
   render(<SubtitlePreview cues={[{ startTime: '00:00:00.000', endTime: '00:00:01.000', text: 'Hello' }]} language="en" />);
-  expect(screen.queryByTestId('subtitle-preview-font')).toBeNull();
+  expect(screen.queryByRole('switch')).toBeNull();
 });

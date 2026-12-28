@@ -6,8 +6,8 @@ import type { SubtitleCue } from '@/lib/api/subtitles-types';
 import { formatSubtitleTime } from '@/lib/api/subtitle-utils';
 import { formatNumber, fillTemplate } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
-import { saveVowelMarks, vowelMarksSaved } from '@/lib/video/caption-font';
-import { VOWEL_MARKS_FONT, captionFace } from '@/lib/video/caption-style';
+import { Switch } from '@/components/common/Switch';
+import { savedVowelMarks, saveVowelMarks, VOWEL_MARKS_FACE } from '@/lib/video/caption-style';
 import { isArabicCaption, vowelMarkRuns, type MarkedRun } from '@/lib/video/caption-vowel-marks';
 import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '@/lib/video/i18n/translations';
 
@@ -26,7 +26,7 @@ function MarkedText({ text, runs }: { text: string; runs: MarkedRun[] }) {
   for (const run of runs) {
     parts.push(text.slice(at, run.start));
     parts.push(
-      <span key={run.start} data-vowel-marks style={captionFace(VOWEL_MARKS_FONT)}>
+      <span key={run.start} data-vowel-marks style={VOWEL_MARKS_FACE}>
         {text.slice(run.start, run.end)}
       </span>,
     );
@@ -51,11 +51,11 @@ export default function SubtitlePreview({
   className = '',
 }: SubtitlePreviewProps) {
   const { t, lang } = useLanguage();
-  const fonts = (lang === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS).chrome.captionFonts;
+  const option = (lang === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS).chrome.captionVowelMarks;
   const arabic = isArabicCaption(language);
   const [vowelMarks, setVowelMarks] = useState(false);
-  useEffect(() => setVowelMarks(vowelMarksSaved()), []);
-  const fontId = useId();
+  useEffect(() => setVowelMarks(savedVowelMarks()), []);
+  const marksId = useId();
   const runs = useMemo(() => (arabic && vowelMarks ? vowelMarkRuns(cues) : []), [arabic, vowelMarks, cues]);
 
   if (cues.length === 0) {
@@ -86,25 +86,20 @@ export default function SubtitlePreview({
 
       {arabic && (
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-sm text-foreground">
-            <label htmlFor={fontId}>{fonts.label}</label>
-            <select
-              id={fontId}
-              data-testid="subtitle-preview-font"
-              value={vowelMarks ? VOWEL_MARKS_FONT : 'usual'}
-              aria-describedby={vowelMarks ? `${fontId}-hint` : undefined}
-              onChange={(e) => {
-                const on = e.target.value === VOWEL_MARKS_FONT;
+          <div className="flex min-h-11 items-center gap-3 text-sm text-foreground">
+            <span id={marksId}>{option.label}</span>
+            <Switch
+              checked={vowelMarks}
+              onCheckedChange={(on) => {
                 setVowelMarks(on);
                 saveVowelMarks(on);
               }}
-              className="min-h-11 rounded-md border border-border bg-card px-2 text-foreground"
-            >
-              <option value="usual">{fonts.usual}</option>
-              <option value={VOWEL_MARKS_FONT}>{fonts.vowelMarks}</option>
-            </select>
+              aria-labelledby={marksId}
+              aria-describedby={`${marksId}-hint`}
+              data-testid="subtitle-preview-vowel-marks"
+            />
           </div>
-          {vowelMarks && <p id={`${fontId}-hint`} className="text-xs text-muted-foreground">{fonts.vowelMarksHint}</p>}
+          <p id={`${marksId}-hint`} className="text-xs text-muted-foreground">{option.hint}</p>
         </div>
       )}
 

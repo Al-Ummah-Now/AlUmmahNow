@@ -167,12 +167,12 @@ export interface VideoPlayerTranslations {
     audioKinds: { original: string; dub: string; commentary: string; description: string };
     shortcuts: string;
     captionStyle: string;
-    /** Caption style's font that adds vowel marks (lib/video/caption-font.ts) */
-    captionFonts: { label: string; usual: string; vowelMarks: string; vowelMarksHint: string };
+    /** Caption style's option that adds vowel marks (lib/video/caption-font.ts), worded as in the apps */
+    captionVowelMarks: { label: string; hint: string };
     /** The Caption style window (components/VideoPlayer/CaptionStyleDialog.tsx) */
     captionStyleDialog: {
       preview: string;
-      /** The sample caption; the Arabic one also shows the vowel marks font in English */
+      /** The sample caption, in the page's language; with vowel marks on, both lines */
       sample: { en: string; ar: string };
       /** Letters on the small pictures, and on the size buttons */
       letters: string;

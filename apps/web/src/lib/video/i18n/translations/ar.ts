@@ -132,11 +132,9 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
     audioKinds: { original: 'الأصلي', dub: 'مدبلج', commentary: 'تعليق', description: 'وصف صوتي' },
     shortcuts: 'اختصارات لوحة المفاتيح',
     captionStyle: 'نمط الترجمة',
-    captionFonts: {
-      label: 'الخط',
-      usual: 'الخط المعتاد',
-      vowelMarks: 'بالتشكيل',
-      vowelMarksHint: 'للترجمة العربية. تُضاف الحركات تلقائيًا وقد يقع فيها خطأ.',
+    captionVowelMarks: {
+      label: 'بالتشكيل',
+      hint: 'للترجمة العربية. تُضاف الحركات تلقائيًا وقد يقع فيها خطأ.',
     },
     captionStyleDialog: {
       preview: 'مثال للترجمة',
@@ -151,7 +149,6 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
       font: 'الخط',
       fonts: {
         proportionalSansSerif: 'المعتاد',
-        'vowel-marks': 'بالتشكيل',
         proportionalSerif: 'كلاسيكي',
         monospaceSansSerif: 'متساوي الحروف',
         monospaceSerif: 'آلة كاتبة',

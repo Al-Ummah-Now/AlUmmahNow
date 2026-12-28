@@ -2,13 +2,13 @@
 /**
  * Caption style (docs/specs/VIDEO-PLAYER.md section 5, Layers): how captions look, for every video on
  * this device. A sample caption stays in view and changes with each choice, and so does the caption on
- * the video. Ready-made looks, the size and the font come first; the rest is under More options.
+ * the video. Ready-made looks, the size, vowel marks for Arabic and the font come first; the rest is under More options.
  *
  * On wide screens it stands at the end side so the video's own captions stay in sight; on phones it is
  * a bottom sheet; on a short landscape screen the sample stands beside the choices. The values and what
  * they look like are in lib/video/caption-style.ts.
  */
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
 import { trapFocus } from '@/lib/accessibility/focus-manager';
@@ -22,11 +22,11 @@ import {
   CAPTION_SIZES,
   captionFace,
   captionLook,
+  captionStyleOf,
   lookOf,
-  styleFromValues,
   TEXT_OPACITIES,
   USUAL_STYLE,
-  VOWEL_MARKS_FONT,
+  VOWEL_MARKS_FACE,
   type CaptionColor,
   type CaptionFont,
   type CaptionLookName,
@@ -49,8 +49,8 @@ export interface CaptionStyleDialogProps {
 
 /** The usual colours and edge, for a sample that shows only a font or an edge */
 const PLAIN = { ...CAPTION_LOOKS.usual, backgroundOpacity: '0' } as const;
-/** The vowel marks font is 1.9 MB, fetched only when chosen: its tile is drawn in the site's own Naskh */
-const VOWEL_MARKS_TILE: CSSProperties = { fontFamily: "'Amiri', serif" };
+/** The vowel marks font is 1.9 MB, fetched only when used: the word beside its switch is in the site's own Naskh */
+const VOWEL_MARKS_WORD: CSSProperties = { fontFamily: "'Amiri', serif" };
 
 export function CaptionStyleDialog({ settings, playerElement, lang, onClose }: CaptionStyleDialogProps) {
   const { t, dir } = useVideoPlayerI18n(lang);
@@ -61,7 +61,7 @@ export function CaptionStyleDialog({ settings, playerElement, lang, onClose }: C
   const closeRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const pressedScrim = useRef(false);
-  const [style, setStyle] = useState<CaptionStyle>(() => styleFromValues(settings.getValues()));
+  const [style, setStyle] = useState<CaptionStyle>(() => captionStyleOf(settings));
   const [more, setMore] = useState(false);
 
   const change = useCallback((next: CaptionStyle) => {
@@ -189,16 +189,23 @@ export function CaptionStyleDialog({ settings, playerElement, lang, onClose }: C
             </div>
           </Section>
 
+          <label className="vjs-fanous-cs-switch" data-testid="caption-vowel-marks">
+            <span className="vjs-fanous-cs-switch-text">
+              <span className="vjs-fanous-cs-switch-name">
+                <span id={`${id}-marks`}>{t.chrome.captionVowelMarks.label}</span>
+                <span className="vjs-fanous-cs-font-sample" lang="ar" dir="rtl" aria-hidden="true" style={VOWEL_MARKS_WORD}>أَهْلًا</span>
+              </span>
+              <span id={`${id}-marks-hint`} className="vjs-fanous-cs-hint">{t.chrome.captionVowelMarks.hint}</span>
+            </span>
+            <input type="checkbox" role="switch" checked={style.vowelMarks} onChange={(e) => set({ vowelMarks: e.target.checked })} aria-labelledby={`${id}-marks`} aria-describedby={`${id}-marks-hint`} />
+          </label>
+
           <Section id={`${id}-font`} title={copy.font}>
             <div className="vjs-fanous-cs-grid" data-columns="2" role="radiogroup" aria-labelledby={`${id}-font`}>
               {CAPTION_FONTS.map((font) => (
-                <Fragment key={font}>
-                  <Choice group={`${id}-font`} value={font} checked={style.fontFamily === font} onPick={() => set({ fontFamily: font })} className="vjs-fanous-cs-font" describedBy={font === VOWEL_MARKS_FONT ? `${id}-marks` : undefined}>
-                    <FontName font={font} name={copy.fonts[font]} lang={lang} />
-                  </Choice>
-                  {/* Right under its choice, or it would open out of sight on a phone */}
-                  {font === VOWEL_MARKS_FONT && <p id={`${id}-marks`} className="vjs-fanous-cs-hint" hidden={style.fontFamily !== font} data-testid="caption-vowel-marks-hint">{t.chrome.captionFonts.vowelMarksHint}</p>}
-                </Fragment>
+                <Choice key={font} group={`${id}-font`} value={font} checked={style.fontFamily === font} onPick={() => set({ fontFamily: font })} className="vjs-fanous-cs-font">
+                  <FontName font={font} name={copy.fonts[font]} lang={lang} />
+                </Choice>
               ))}
             </div>
           </Section>
@@ -265,10 +272,10 @@ function Section({ id, title, value, hint, children }: { id: string; title: stri
 }
 
 /** One choice of a group: a native radio over the whole tile, so the arrow keys work in both directions */
-function Choice({ group, value, checked, onPick, className, describedBy, children }: { group: string; value: string; checked: boolean; onPick: () => void; className: string; describedBy?: string; children: ReactNode }) {
+function Choice({ group, value, checked, onPick, className, children }: { group: string; value: string; checked: boolean; onPick: () => void; className: string; children: ReactNode }) {
   return (
     <label className={`vjs-fanous-cs-choice ${className}`} data-checked={checked ? '' : undefined} data-value={value}>
-      <input type="radio" name={group} value={value} checked={checked} onChange={onPick} aria-describedby={describedBy} />
+      <input type="radio" name={group} value={value} checked={checked} onChange={onPick} />
       {children}
     </label>
   );
@@ -299,29 +306,29 @@ function Swatches({ id, label, value, names, onPick }: { id: string; label?: str
   );
 }
 
-/** A font's name drawn in that font. Where the page's script shows little of it, letters of the other script too. */
+/** A font's name drawn in that font; on Arabic pages with Latin letters too, as most of these fonts have no Arabic ones */
 function FontName({ font, name, lang }: { font: CaptionFont; name: string; lang: SupportedLanguage }) {
-  const marks = font === VOWEL_MARKS_FONT;
-  const face = marks ? VOWEL_MARKS_TILE : captionFace(font);
   return (
     <>
-      <span className="vjs-fanous-cs-font-name" style={marks && lang !== 'ar' ? undefined : face}>{name}</span>
-      {marks && <span className="vjs-fanous-cs-font-sample" lang="ar" dir="rtl" aria-hidden="true" style={face}>أَهْلًا</span>}
-      {!marks && lang === 'ar' && <span className="vjs-fanous-cs-font-sample" lang="en" dir="ltr" aria-hidden="true" style={face}>Abc</span>}
+      <span className="vjs-fanous-cs-font-name" style={captionFace(font)}>{name}</span>
+      {lang === 'ar' && <span className="vjs-fanous-cs-font-sample" lang="en" dir="ltr" aria-hidden="true" style={captionFace(font)}>Abc</span>}
     </>
   );
 }
 
-/** The sample caption, drawn as Video.js draws a cue. The vowel marks font draws Arabic, so its sample is Arabic. */
+/** The sample caption, drawn as Video.js draws a cue. Vowel marks are for Arabic, the font for the rest: with them on, a line of each. */
 function Preview({ style, label, sample, lang }: { style: CaptionStyle; label: string; sample: { en: string; ar: string }; lang: SupportedLanguage }) {
   const look = captionLook(style);
-  const marks = style.fontFamily === VOWEL_MARKS_FONT;
-  const words: SupportedLanguage = marks ? 'ar' : lang;
+  const line = (words: SupportedLanguage, face: CSSProperties) => (
+    <div lang={words} dir={words === 'ar' ? 'rtl' : 'ltr'} style={{ ...look.text, ...face }} data-testid={`caption-style-sample-${words}`}>{sample[words]}</div>
+  );
   return (
     <div className="vjs-fanous-cs-preview" role="group" aria-label={label} data-testid="caption-style-preview">
       <Backdrop sun />
-      <div className="vjs-fanous-cs-cue" data-marks={marks || undefined} lang={words} dir={words === 'ar' ? 'rtl' : 'ltr'} style={{ ...look.band, '--cs-size': style.fontPercent } as CSSProperties}>
-        <div style={{ ...look.text, ...captionFace(style.fontFamily), ...(marks ? { display: 'inline-block' } : {}) }} data-testid="caption-style-sample">{sample[words]}</div>
+      <div className="vjs-fanous-cs-cue" data-marks={style.vowelMarks || undefined} style={{ ...look.band, '--cs-size': style.fontPercent } as CSSProperties}>
+        {/* A box around the whole line, as on the video: the marks stand higher than the letters */}
+        {style.vowelMarks && <>{line('ar', { ...VOWEL_MARKS_FACE, display: 'inline-block' })}<br /></>}
+        {line(style.vowelMarks ? 'en' : lang, captionFace(style.fontFamily))}
       </div>
     </div>
   );

@@ -9,17 +9,20 @@ import {
   CAPTION_OPACITIES,
   CAPTION_SIZES,
   captionLook,
+  captionStyleOf,
   lookOf,
   SAVED_STYLE_KEY,
+  SAVED_VOWEL_MARKS_KEY,
+  savedVowelMarks,
+  saveVowelMarks,
   styleFromValues,
   TEXT_OPACITIES,
   USUAL_STYLE,
   valuesFromStyle,
-  VOWEL_MARKS_FONT,
   type CaptionSettingsStore,
   type CaptionStyle,
 } from '../caption-style';
-import { addVowelMarksFont } from '../caption-font';
+import { addVowelMarks } from '../caption-font';
 
 const saved = () => JSON.parse(localStorage.getItem(SAVED_STYLE_KEY) ?? 'null');
 
@@ -28,7 +31,7 @@ function store() {
   document.body.innerHTML = '<video class="video-js"></video>';
   const player = videojs(document.querySelector('video')!, { persistTextTrackSettings: true } as never);
   const settings = (player as unknown as { getChild(n: string): CaptionSettingsStore & { el(): HTMLElement } }).getChild('textTrackSettings');
-  addVowelMarksFont(player as unknown as Parameters<typeof addVowelMarksFont>[0]);
+  addVowelMarks(player as unknown as Parameters<typeof addVowelMarks>[0]);
   return { player, settings };
 }
 
@@ -42,7 +45,7 @@ beforeEach(() => localStorage.clear());
 test('every choice survives Video.js: set, read back, stored, and read again by the next player', () => {
   const each: Partial<CaptionStyle>[] = [
     ...CAPTION_SIZES.map((fontPercent) => ({ fontPercent })),
-    ...CAPTION_FONTS.map((fontFamily) => ({ fontFamily })),
+    ...CAPTION_FONTS.flatMap((fontFamily) => [false, true].map((vowelMarks) => ({ fontFamily, vowelMarks }))),
     ...CAPTION_EDGES.map((edgeStyle) => ({ edgeStyle })),
     ...CAPTION_COLORS.flatMap(([color]) => [{ color }, { backgroundColor: color }, { windowColor: color }]),
     ...TEXT_OPACITIES.map((textOpacity) => ({ textOpacity })),
@@ -52,19 +55,20 @@ test('every choice survives Video.js: set, read back, stored, and read again by 
   for (const part of each) {
     const style = { ...USUAL_STYLE, ...part };
     applyCaptionStyle(settings, style);
-    expect(styleFromValues(settings.getValues())).toEqual(style);
+    expect(captionStyleOf(settings)).toEqual(style);
+    expect(savedVowelMarks()).toBe(style.vowelMarks);
     expect(settings.getValues()).toEqual(valuesFromStyle(style));
     expect(saved()).toEqual(valuesFromStyle(style));
   }
-  const last = { ...USUAL_STYLE, fontFamily: VOWEL_MARKS_FONT, fontPercent: 3, edgeStyle: 'raised' } as const;
+  const last = { ...USUAL_STYLE, fontFamily: 'casual', vowelMarks: true, fontPercent: 3, edgeStyle: 'raised' } as const;
   applyCaptionStyle(settings, last);
   player.dispose();
   const next = store();
-  expect(styleFromValues(next.settings.getValues())).toEqual(last);
+  expect(captionStyleOf(next.settings)).toEqual(last);
   next.player.dispose();
 });
 
-test('the choices are exactly the ones Video.js has, plus the vowel marks font', () => {
+test('the choices are exactly the ones Video.js has', () => {
   const { player, settings } = store();
   const options = (selector: string) => [...settings.el().querySelectorAll<HTMLOptionElement>(`${selector} > select option`)].map((o) => o.value).sort();
   const colors = CAPTION_COLORS.map(([c]) => c).sort();
@@ -92,9 +96,77 @@ test('going back to 100% and no edge clears the earlier choice', () => {
 
 test('missing and unknown values are the usual', () => {
   for (const nothing of [null, undefined, {}]) expect(styleFromValues(nothing)).toEqual(USUAL_STYLE);
-  // Studio's caption preview saves the font alone
-  expect(styleFromValues({ fontFamily: 'vowel-marks' })).toEqual({ ...USUAL_STYLE, fontFamily: 'vowel-marks' });
+  expect(styleFromValues({ fontFamily: 'vowel-marks', vowelMarks: 'yes' })).toEqual(USUAL_STYLE);
   expect(styleFromValues({ color: '#123', fontPercent: 9, edgeStyle: 'toString', later: 1, windowOpacity: '0.5' })).toEqual({ ...USUAL_STYLE, windowOpacity: '0.5' });
+});
+
+describe('vowel marks beside the font', () => {
+  const USUAL = USUAL_STYLE.fontFamily;
+  const EARLIER = { fontFamily: 'vowel-marks' };
+  const load = () => {
+    const { player, settings } = store();
+    const { fontFamily, vowelMarks } = captionStyleOf(settings);
+    player.dispose();
+    return { fontFamily, vowelMarks };
+  };
+
+  test('the font saved by an earlier version carries over', () => {
+    localStorage.setItem(SAVED_STYLE_KEY, JSON.stringify({ ...EARLIER, color: '#FF0', fontPercent: 2 }));
+    const { player, settings } = store();
+    expect(captionStyleOf(settings)).toEqual({ ...USUAL_STYLE, vowelMarks: true, color: '#FF0', fontPercent: 2 });
+    player.dispose();
+    for (const font of CAPTION_FONTS) {
+      localStorage.setItem(SAVED_STYLE_KEY, JSON.stringify({ fontFamily: font }));
+      expect(load()).toEqual({ fontFamily: font, vowelMarks: false });
+    }
+  });
+
+  test('unknown and malformed saved values are the usual', () => {
+    for (const bad of ['{', 'null', '5', '[]', '"vowel-marks"', '{"fontFamily":7}', '{"fontFamily":"later"}', '{"fontFamily":["vowel-marks"]}']) {
+      localStorage.setItem(SAVED_STYLE_KEY, bad);
+      for (const marks of ['', 'true', '0', '{']) {
+        localStorage.setItem(SAVED_VOWEL_MARKS_KEY, marks);
+        expect(load()).toEqual({ fontFamily: USUAL, vowelMarks: false });
+      }
+      localStorage.setItem(SAVED_VOWEL_MARKS_KEY, '1');
+      expect(load()).toEqual({ fontFamily: USUAL, vowelMarks: true });
+    }
+  });
+
+  test('a page of the earlier version can read what is saved here, and save over it', () => {
+    const { player, settings } = store();
+    applyCaptionStyle(settings, { ...USUAL_STYLE, fontFamily: 'casual', vowelMarks: true });
+    player.dispose();
+    // Only what Video.js itself knows
+    expect(saved()).toEqual(valuesFromStyle({ ...USUAL_STYLE, fontFamily: 'casual' }));
+    // It saves another size and font: the option is not lost
+    localStorage.setItem(SAVED_STYLE_KEY, JSON.stringify({ ...saved(), fontPercent: 2, fontFamily: 'script' }));
+    expect(load()).toEqual({ fontFamily: 'script', vowelMarks: true });
+    // It chooses its vowel marks font after the option was turned off here
+    saveVowelMarks(false);
+    localStorage.setItem(SAVED_STYLE_KEY, JSON.stringify(EARLIER));
+    expect(load()).toEqual({ fontFamily: USUAL, vowelMarks: true });
+  });
+
+  test("saving the option alone keeps the rest, and ends an earlier version's choice", () => {
+    localStorage.setItem(SAVED_STYLE_KEY, JSON.stringify({ fontFamily: 'casual', color: '#FF0' }));
+    saveVowelMarks(true);
+    expect([savedVowelMarks(), saved()]).toEqual([true, { fontFamily: 'casual', color: '#FF0' }]);
+    localStorage.setItem(SAVED_STYLE_KEY, JSON.stringify({ ...EARLIER, color: '#FF0' }));
+    saveVowelMarks(false);
+    expect([savedVowelMarks(), saved(), localStorage.getItem(SAVED_VOWEL_MARKS_KEY)]).toEqual([false, { color: '#FF0' }, null]);
+  });
+
+  test('with storage blocked the choice still counts on the page', () => {
+    const blocked = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    const write = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+    const { player, settings } = store();
+    applyCaptionStyle(settings, { ...USUAL_STYLE, vowelMarks: true });
+    expect(captionStyleOf(settings).vowelMarks).toBe(true);
+    player.dispose();
+    blocked.mockRestore();
+    write.mockRestore();
+  });
 });
 
 test('a style is a ready-made look whatever its size, font and hidden colours', () => {

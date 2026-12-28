@@ -131,11 +131,9 @@ export const EN_TRANSLATIONS: VideoPlayerTranslations = {
     audioKinds: { original: 'Original', dub: 'Dubbed', commentary: 'Commentary', description: 'Audio description' },
     shortcuts: 'Keyboard shortcuts',
     captionStyle: 'Caption style',
-    captionFonts: {
-      label: 'Font',
-      usual: 'Usual font',
-      vowelMarks: 'With vowel marks (tashkeel)',
-      vowelMarksHint: 'For Arabic captions. The marks are added automatically and can have mistakes.',
+    captionVowelMarks: {
+      label: 'With vowel marks (tashkeel)',
+      hint: 'For Arabic captions. The marks are added automatically and can have mistakes.',
     },
     captionStyleDialog: {
       preview: 'Sample caption',
@@ -150,7 +148,6 @@ export const EN_TRANSLATIONS: VideoPlayerTranslations = {
       font: 'Font',
       fonts: {
         proportionalSansSerif: 'Usual',
-        'vowel-marks': 'With vowel marks',
         proportionalSerif: 'Classic',
         monospaceSansSerif: 'Even spacing',
         monospaceSerif: 'Typewriter',
