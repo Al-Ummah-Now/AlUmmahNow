@@ -25,6 +25,7 @@ export const NOTIFICATION_CENTER_KEYS: readonly RealtimeNotificationKey[] = [
   'newSubscriber',
   'uploadReady',
   'uploadFailed',
+  'uploadExpiring',
   'accountWarning',
   'reviewApproved',
   'reviewRejected',

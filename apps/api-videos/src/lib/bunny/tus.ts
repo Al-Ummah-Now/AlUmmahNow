@@ -9,6 +9,7 @@
  * @see https://tus.io/protocols/resumable-upload.html
  */
 
+import { UPLOAD_SESSION_TTL_SECONDS } from '../uploads/keep';
 import { z } from 'zod';
 import { logger } from '../logger';
 import { bunnyApi, bunnyLibraryForVideo, type BunnyLibrariesEnv, type LibraryHints } from './libraries';
@@ -292,7 +293,7 @@ export function tusUploadIndexKey(userId: string, uploadKey: string): string {
  * Bunny signature stored with it is not used by the proxy (it signs each
  * request itself), so it may expire long before the session does.
  */
-export const TUS_PROXY_SESSION_TTL_SECONDS = 7 * 24 * 3600;
+export const TUS_PROXY_SESSION_TTL_SECONDS = UPLOAD_SESSION_TTL_SECONDS;
 
 /**
  * Persist a TUS proxy session and return its ID.

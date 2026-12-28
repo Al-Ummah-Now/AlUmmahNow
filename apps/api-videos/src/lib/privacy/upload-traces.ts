@@ -5,10 +5,10 @@
  * - global_settings `ops/upload-reaper/created/<videoId>` (lib/uploads/reaper.ts): the reaper's
  *   marker `{ userId, channelId, at }` for each upload. Deleted for the erased user's videos.
  * - TUS_SESSIONS `tus:session:<id>` (lib/bunny/tus.ts): `{ videoId, userId, channelId, ... }`, alive
- *   for 7 days. Found through the per-user index `tus:user:<userId>:<id>` that createTusProxySession
+ *   for 15 days. Found through the per-user index `tus:user:<userId>:<id>` that createTusProxySession
  *   writes beside each session; both are deleted. Sessions created before the index expire on their own.
  * - TUS_SESSIONS `tus:upload:<uploadKey>` (endpoints/video/tus/tusProxy.ts): the proxy's upload session
- *   `{ videoId, userId, bunnyUploadUrl, ... }`, alive for 7 days, indexed as `tus:user:<userId>:upload:<key>`.
+ *   `{ videoId, userId, bunnyUploadUrl, ... }`, alive for 15 days, indexed as `tus:user:<userId>:upload:<key>`.
  * - TUS_SESSIONS `bulk-edit-undo:<userId>:…` (lib/bulkEditUndo.ts): bulk edit undo records (the
  *   videos' fields before and after), alive for 24 hours. Deleted by prefix.
  * - HUMAN_VERIFIED `h:<userId>` (middleware/bot-protection.ts): the account passed the bot check,

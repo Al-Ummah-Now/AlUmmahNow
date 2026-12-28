@@ -1,7 +1,7 @@
 /**
- * The words of the notices that a comment waits for the channel's approval. One source for the web's texts
- * and for the pushes of these keys, which go out as finished text: apps released before a key was added have
- * no text of their own for it (processor push/senders).
+ * The words of the notices that a comment waits for the channel's approval, and that an unfinished upload is
+ * removed soon. One source for the web's texts and for the pushes of these keys, which go out as finished text:
+ * apps released before a key was added have no text of their own for it (processor push/senders).
  */
 import type { NotificationKey, NotificationParams } from './notifications';
 
@@ -24,12 +24,24 @@ export const HELD_COMMENT_NOTICES = {
   },
 } as const;
 
+export const UPLOAD_EXPIRING_NOTICE = {
+  en: {
+    uploadExpiringTitle: 'Finish your upload by {date}',
+    uploadExpiringMessage: '“{videoTitle}” is {percent} uploaded. Open Studio to go on, or it is removed.',
+  },
+  ar: {
+    uploadExpiringTitle: 'أكمل الرفع قبل نهاية {date}',
+    uploadExpiringMessage: 'رُفع {percent} من «{videoTitle}». افتح الاستوديو للمتابعة، وإلا أُزيل.',
+  },
+} as const;
+
 /** The finished text of a push the released apps cannot word themselves; null for every other key. */
 export function pushTextOf(key: NotificationKey, params: NotificationParams, locale: string | null | undefined): { title: string; body: string } | null {
   const language = /^ar\b/i.test(locale ?? '') ? 'ar' : 'en';
-  const texts: Record<string, string> = HELD_COMMENT_NOTICES[language];
+  const texts: Record<string, string> = { ...HELD_COMMENT_NOTICES[language], ...UPLOAD_EXPIRING_NOTICE[language] };
   const title = texts[`${key}Title`];
   const message = texts[`${key}Message`];
   if (!title || !message) return null;
-  return { title, body: message.replace(/\{(\w+)\}/g, (_, name: string) => String(params[`${name}_${language}`] ?? params[name] ?? '')) };
+  const fill = (text: string) => text.replace(/\{(\w+)\}/g, (_, name: string) => String(params[`${name}_${language}`] ?? params[name] ?? ''));
+  return { title: fill(title), body: fill(message) };
 }

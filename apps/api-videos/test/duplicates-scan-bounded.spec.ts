@@ -11,7 +11,7 @@ import { originalManifestKey, originalPartKey } from '@al-ummah/shared-types';
 import {
 	ADMIN_JOB_MAX_ATTEMPTS, CUT_OFF_REASON, createJob, getJob, handleAdminJobBatch, retryJob, type JobHandler,
 } from '../src/lib/admin/jobs';
-import { hashOriginalSlice } from '../src/lib/duplicates/hash-original';
+import { hashOriginalSlice, MAX_SLICE_PARTS, type HashProgress } from '../src/lib/duplicates/hash-original';
 import { ResumableSha256 } from '../src/lib/duplicates/resumable-sha256';
 import { runDuplicateScanStep } from '../src/lib/duplicates/scan-job';
 import { JobsQueue, MemoryBucket, videoFixture } from './helpers';
@@ -318,5 +318,26 @@ describe('duplicate scan of a catalogue of thousands of videos', () => {
 		assert.equal(done.result?.processed, size.videos, 'every video counted once');
 		assert.equal(second.deadLetters, 0);
 		assert.deepEqual(await groups(cut.db), expected);
+	});
+});
+
+describe('an original of thousands of small parts (a slow upload)', () => {
+	it('is hashed in slices of a bounded number of reads', async () => {
+		const media = new OriginalsBucket();
+		const data = bytesOf(7, 3000 * 701 + 13);
+		media.putOriginal('slow', data, 701);
+		let progress: HashProgress | undefined;
+		for (let slices = 1; ; slices++) {
+			media.ranges = [];
+			const result = (await hashOriginalSlice(media as never, 'slow', progress))!;
+			assert.ok(media.ranges.length <= MAX_SLICE_PARTS + 1, `${media.ranges.length} reads`);
+			if (result.done) {
+				assert.equal(result.sha256, sha256(data));
+				assert.ok(slices >= 6 && slices <= 8, `${slices} slices`);
+				break;
+			}
+			assert.equal(result.progress.offset % 64, 0);
+			progress = result.progress;
+		}
 	});
 });

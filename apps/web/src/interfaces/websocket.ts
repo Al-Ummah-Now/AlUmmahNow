@@ -79,6 +79,7 @@ export type RealtimeNotificationKey =
   | 'newSubscriber'
   | 'uploadReady'
   | 'uploadFailed'
+  | 'uploadExpiring'
   | 'newVideo'
   | 'liveStarted'
   | 'liveSoon'

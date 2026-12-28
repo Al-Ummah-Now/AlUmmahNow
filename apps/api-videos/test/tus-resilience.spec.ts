@@ -22,6 +22,8 @@ import { Hono } from 'hono';
 import { discoveryVisibilityEpochs, recordDiscoveryWriter, isVideoPubliclyVisible, originalManifestKey, originalPartKey, withErrorReporting } from '@al-ummah/shared-types';
 import { loggingMiddleware } from '../src/middleware/logging';
 import { logger } from '../src/lib/logger';
+import { readProgress } from '../src/lib/uploads/progress';
+import { SqliteD1 } from './search-sqlite-d1';
 import { TusUploadGate, createTusRouter, clearTusSessionCache } from '../src/endpoints/video/tus/tusProxy';
 import { UploadCompleteEndpoint } from '../src/endpoints/video/uploadComplete';
 import { UploadFailedEndpoint } from '../src/endpoints/video/uploadFailed';
@@ -565,8 +567,11 @@ describe('TUS proxy resilience', () => {
 		const { patch, head } = h;
 		const channel = (value: unknown) => (h.env as any).channels.store.set('ch', JSON.stringify(value));
 		(h.env as any).channels = new MemoryBucket({ ch: { id: 'ch', userId: 'alice' } });
+		const SEARCH_DB = (h.env as any).SEARCH_DB = new SqliteD1();
+		const stopped = async () => (await readProgress({ SEARCH_DB } as never, 'vid'))?.stopped;
 		const id = await created(h);
 		assert.equal((await patch(id, 0)).status, 204, 'the owner uploads');
+		assert.equal(await stopped(), null);
 		const closed = async (name: string) => {
 			assert.equal((await head(id)).status, 404, `${name}: HEAD`);
 			assert.equal((await patch(id, CHUNK)).status, 404, `${name}: PATCH`);
@@ -576,6 +581,7 @@ describe('TUS proxy resilience', () => {
 		await closed('moved');
 		channel({ id: 'ch', userId: 'bob', members: [{ userId: 'alice', role: 'moderator' }] });
 		await closed('a role that may not upload');
+		assert.equal(await stopped(), 'refused', 'the admin sees why');
 		channel({ id: 'ch', userId: 'bob', members: [{ userId: 'alice', role: 'editor' }] });
 		assert.equal((await head(id)).status, 200, 'a role that may');
 		// Unreadable: retried, never "gone"

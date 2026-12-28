@@ -11,11 +11,12 @@
  *   second check → still a candidate, no upload progress → delete → done
  *   anything finished / active / already gone → done (kept)
  *
- * Abandoned: a record not ready/processing, no activity for 24 h (created,
- * initiated, resumed, upload created), Bunny status Created (0) or
- * UploadFailed (6), and the TUS offset unchanged between the two checks. An
- * upload flagged needs_reupload is left FLAGGED_GRACE_MS after its flag, so
- * the uploader's Re-upload stays possible.
+ * Abandoned: a record not ready/processing, no byte and no other activity for
+ * 14 days (KEEP_UPLOAD_MS; created, changed, initiated, resumed, the newest
+ * stored part), Bunny status Created (0) or UploadFailed (6), and the TUS
+ * offset unchanged between the two checks. When some of the file is here, its
+ * creator is told 2 days before (`warned`), and a byte after that starts the
+ * 14 days again. In a dry run nothing is removed, so nobody is told.
  * Delete the Bunny video, then soft-remove the record (abandoned + isDeleted,
  * which drops it from the channel's lists and the search index through the
  * search-sync wrapper), then release its fingerprint claim.
@@ -40,14 +41,20 @@ import { RecordId } from '../../validation/identifiers';
 import { bunnyRef } from '../media/providers';
 import { readRecordByBunnyGuid, videoIdForRef, videoIdsForRefs } from '../media/refs';
 import { unfinishedUploadIds, videoIdsInIndex } from '../search/ownership';
-import { r2UploadOffset } from '../media/r2-tus';
+import { lastPartStoredAt, r2UploadOffset } from '../media/r2-tus';
 import { deleteOriginal } from '../media/originals';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { bunnyApi, bunnyLibraries, bunnyLibraryForVideo, primaryBunnyLibrary, type BunnyLibrariesEnv, type BunnyLibrary, type LibraryHints } from '../bunny/libraries';
 import { generateTUSSignature } from '../bunny/tus';
 import { fetchBunnyVideo, ProcessingEnv } from '../processing/loop';
+import { formatDate, formatPercent } from '@al-ummah/shared-types';
+import { enqueueNotification } from '../notifications';
+import { refundUploadSession } from '../../middleware/upload-limits';
+import { claimSessionRefund, uploadSubjectOf } from './lifecycle';
 import { releaseClaimFor } from './initiateOnce';
+import { KEEP_UPLOAD_MS, lastDayOf, removableAt, WARN_BEFORE_MS, wasTold, type KeepClock } from './keep';
+import { forgetProgress, readProgress } from './progress';
 
 export const REAPER_KIND = 'upload-reaper';
 export const REAPER_PREFIX = 'ops/upload-reaper/';
@@ -65,14 +72,6 @@ export const UPLOAD_MARKER_PREFIX = `${REAPER_PREFIX}created/`;
 /** Upload statuses of an unfinished upload: the only records the reaper may abandon. */
 const ABANDONABLE_STATUSES = new Set(['initiated', 'uploading', 'failed']);
 
-/** No upload activity this long → abandoned. */
-export const ABANDON_AFTER_MS = 24 * 3600 * 1000;
-/**
- * An upload flagged needs_reupload (lib/uploads/lifecycle.ts) was reported to
- * its uploader, whose dashboard offers Re-upload into the same video: the
- * reaper leaves it for this long after the flag (Delete now still can).
- */
-export const FLAGGED_GRACE_MS = 7 * 24 * 3600 * 1000;
 /**
  * A Bunny video that never received a byte (status Created, no storage, no length, no encode) and
  * has no record is an orphan after this long even without an upload marker: deleting it loses
@@ -142,6 +141,8 @@ export interface RecordView {
 	id: string;
 	title?: string;
 	userId?: string;
+	/** The member who uploads for the channel's owner */
+	uploadedBy?: string;
 	channelId?: string;
 	uploadStatus?: string;
 	dateCreated?: string;
@@ -161,7 +162,7 @@ export interface RecordView {
 	thumbnailUrl?: string;
 }
 
-export type ItemStatus = 'checking' | 'would_delete' | 'deleted' | 'kept' | 'skipped' | 'failed';
+export type ItemStatus = 'checking' | 'warned' | 'would_delete' | 'deleted' | 'kept' | 'skipped' | 'failed';
 
 export interface ReaperItem {
 	videoId: string;
@@ -179,6 +180,8 @@ export interface ReaperItem {
 	offset?: { value: number | null; at: string };
 	force?: boolean;
 	actor?: string;
+	/** Its creator was told that it goes, last at */
+	warnedAt?: string;
 	keptBy?: string;
 	keptAt?: string;
 	attempts?: number;
@@ -189,8 +192,11 @@ export interface ReaperItem {
 }
 
 export type ReapDecision =
-	| { action: 'keep'; reason: string }
+	/** `warned`: its creator was told and the last day has not passed */
+	| { action: 'keep'; reason: string; warned?: true }
 	| { action: 'confirm'; delaySeconds: number; reason: string }
+	/** Tell the creator that the upload is removed soon */
+	| { action: 'warn'; reason: string }
 	| { action: 'would_delete'; reason: string }
 	| { action: 'delete'; reason: string; deleteBunny: boolean };
 
@@ -208,6 +214,12 @@ export interface ReapInput {
 	/** TUS offset now, and at the previous check of this loop (null: no upload at Bunny) */
 	offsetNow?: number | null;
 	offsetBefore?: number | null;
+	/** The newest byte that arrived, when it is known */
+	lastByteAt?: number | null;
+	/** When its creator was told that it goes */
+	warnedAt?: number | null;
+	/** When automatic deletion was turned on */
+	liveSince?: number;
 	/** Orphans: an upload flow created this Bunny video (UPLOAD_MARKER_PREFIX) */
 	uploadMarker?: boolean;
 	/** Orphans: a live stream record refers to this Bunny video */
@@ -275,14 +287,22 @@ export function decideReap(input: ReapInput): ReapDecision {
 	if (!ABANDONABLE_STATUSES.has(record.uploadStatus ?? '')) return { action: 'keep', reason: `Upload status ${record.uploadStatus ?? 'none'} is not an unfinished upload` };
 	if (!isUploadFlowRecord(record)) return { action: 'keep', reason: 'Not an upload record' };
 	if (bunny && !ABANDONED_DELETABLE.has(bunny.status ?? -1)) return { action: 'keep', reason: `Bunny status ${bunny.status}: bytes arrived` };
-	if (!input.force && now - lastActivityAt(record) < ABANDON_AFTER_MS) return { action: 'keep', reason: 'Upload activity in the last 24 hours' };
-	if (!input.force && inReuploadGrace(record, now)) return { action: 'keep', reason: 'Flagged for re-upload; the uploader has 7 days to re-upload' };
+	const last = Math.max(lastActivityAt(record), input.lastByteAt ?? 0);
+	if (!input.force && now - last < KEEP_UPLOAD_MS - WARN_BEFORE_MS) return { action: 'keep', reason: 'Upload activity in the last 12 days' };
 	const size = record.tusUpload?.fileSize || record.fileSize || 0;
 	if (input.offsetNow != null && size > 0 && input.offsetNow >= size) return { action: 'keep', reason: 'Every byte is at Bunny' };
 	if (input.check > 0 && input.offsetNow != null && input.offsetBefore != null && input.offsetNow !== input.offsetBefore) {
 		return { action: 'keep', reason: 'Upload is progressing' };
 	}
-	const reason = bunny ? `No upload progress for 24 hours; Bunny status ${bunny.status}` : 'No upload progress for 24 hours; not at Bunny';
+	if (!input.force) {
+		const clock: KeepClock = { last, liveSince: input.liveSince ?? 0, warnedAt: input.warnedAt };
+		const told = wasTold(clock);
+		// Only a creator who would lose something is told
+		if (input.offsetNow && !told && input.mode === 'live') return { action: 'warn', reason: 'No upload progress for 12 days; its creator is told before it goes' };
+		if (now < removableAt(clock)) return told ? { action: 'keep', reason: 'Its creator was told; the last day has not passed', warned: true } : { action: 'keep', reason: 'Upload activity in the last 14 days' };
+	}
+	const since = input.force ? 'Deleted by an admin' : 'No upload progress for 14 days';
+	const reason = bunny ? `${since}; Bunny status ${bunny.status}` : `${since}; not at Bunny`;
 	return finishOrConfirm(input, reason, !!bunny);
 }
 
@@ -318,6 +338,9 @@ export async function readReaperConfig(env: Pick<ReaperEnv, 'global_settings'>):
 		return { mode: 'dry-run' };
 	}
 }
+
+/** When automatic deletion was turned on; 0 in a dry run. */
+export const liveSinceOf = (config: ReaperConfig): number => (config.mode === 'live' && Date.parse(config.updatedAt ?? '')) || 0;
 
 export async function writeReaperConfig(env: Pick<ReaperEnv, 'global_settings'>, mode: ReaperMode, actor: string, now = new Date()): Promise<ReaperConfig> {
 	const config: ReaperConfig = { mode, updatedAt: now.toISOString(), updatedBy: actor };
@@ -397,6 +420,38 @@ export async function fetchTusOffset(env: ReaperEnv, record: RecordView): Promis
 	return Number.isFinite(offset) ? offset : null;
 }
 
+/** When the newest byte of the record's upload arrived, by the stored parts and by what the upload noted. Throws on transient trouble. */
+async function fetchLastByteAt(env: ReaperEnv, record: RecordView): Promise<number | null> {
+	const [part, noted] = await Promise.all([lastPartStoredAt(env as never, record.id, record.tusUpload!.sessionId), readProgress(env, record.id)]);
+	return Math.max(part ?? 0, Date.parse(noted?.last_byte_at ?? '') || 0) || null;
+}
+
+/** Tells the uploader, once for each quiet time, that the upload goes. Throws when it cannot be queued (the check is retried). */
+async function tellCreator(env: ReaperEnv, record: RecordView, { offset, clock }: { offset: number; clock: KeepClock }): Promise<void> {
+	const recipientUserId = record.uploadedBy ?? record.userId;
+	if (!recipientUserId) return;
+	const day = lastDayOf(clock);
+	const date = (locale: 'en' | 'ar') => formatDate(locale, day, { month: 'long', day: 'numeric', timeZone: 'UTC' });
+	// Never 0% of an upload that has begun, never 100% of one that has not finished
+	const share = Math.min(0.99, Math.max(0.01, Math.floor((offset * 100) / (record.tusUpload?.fileSize || record.fileSize || Infinity)) / 100));
+	const title = record.title ?? '';
+	const queued = await enqueueNotification(env as never, {
+		notificationId: crypto.randomUUID(),
+		recipientUserId,
+		notificationKey: 'uploadExpiring',
+		params: {
+			videoTitle: title,
+			date: date('en'), date_en: date('en'), date_ar: date('ar'),
+			percent: formatPercent('en', share), percent_en: formatPercent('en', share), percent_ar: formatPercent('ar', share),
+		},
+		// The upload page asks for the same file and goes on where it stopped
+		actionUrl: `/upload?resume=${encodeURIComponent(record.id)}&title=${encodeURIComponent(title)}&size=${record.fileSize ?? ''}&channel=${encodeURIComponent(record.channelId ?? '')}`,
+		entityId: record.id,
+		dedupeKey: `upload-expiring:${record.id}:${clock.last}:${clock.liveSince}`,
+	});
+	if (!queued) throw new Error('The notice to the creator could not be queued');
+}
+
 async function readRecord(env: ReaperEnv, videoId: string): Promise<RecordView | null> {
 	// Read the bucket directly: R2Repository.getObject turns an R2 error into
 	// "missing", and a missing record would make an orphan of a real video.
@@ -418,9 +473,9 @@ function bunnyView(b: BunnyView | null): BunnyView | null {
 	};
 }
 
-function recordView(r: RecordView | null): ReaperItem['record'] {
+function recordView(r: RecordView | null, lastByteAt: number | null = null): ReaperItem['record'] {
 	if (!r) return null;
-	const at = lastActivityAt(r);
+	const at = Math.max(lastActivityAt(r), lastByteAt ?? 0);
 	return {
 		title: r.title,
 		channelId: r.channelId,
@@ -535,15 +590,21 @@ async function performDelete(
 
 	const bunnyId = rawRecord ? bunnyRef(rawRecord as never) : message.videoId;
 	const bunnyDeleted = decision.deleteBunny && bunnyId ? await deleteBunnyVideo(env, bunnyId, (rawRecord as LibraryHints | null) ?? undefined) : false;
-	// An abandoned upload to our own target: its partial bytes in the originals bucket go too
-	if (message.target === 'abandoned' && rawRecord && !bunnyId) await deleteOriginal(env as never, message.videoId).catch(() => undefined);
+	// The part of the file that arrived goes too, also our copy of an upload Bunny took
+	if (message.target === 'abandoned' && rawRecord) {
+		await deleteOriginal(env as never, message.videoId);
+		await forgetProgress(env, message.videoId);
+	}
 	let recordAbandoned = false;
 	let fingerprint: string | undefined;
+	let refund = false;
 	if (message.target === 'abandoned') {
 		const nowIso = now.toISOString();
 		const saved = await new R2Repository<RecordView & Record<string, unknown>>(env.videos).updateObject(message.videoId, (fresh) => {
 			recordAbandoned = false;
+			refund = false;
 			if (fresh.abandoned) return false;
+			refund = claimSessionRefund(fresh, nowIso);
 			fingerprint = fresh.uploadFingerprint;
 			fresh.abandoned = { at: nowIso, reason: decision.reason, by: actor, bunnyDeleted: decision.deleteBunny };
 			fresh.isDeleted = true;
@@ -554,6 +615,12 @@ async function performDelete(
 			recordAbandoned = true;
 			return true;
 		});
+		if (refund && saved) {
+			// It counted against the plan and came to nothing
+			await refundUploadSession(env.SEARCH_DB, await uploadSubjectOf(env as never, saved as never), saved.dateCreated, { source: 'sweep', nowMs: now.getTime() }).catch((error) =>
+				logger.error('[UploadReaper] Upload session refund failed', { videoId: message.videoId, error: error instanceof Error ? error.message : String(error) }),
+			);
+		}
 		fingerprint = fingerprint ?? saved?.uploadFingerprint;
 		if (fingerprint) {
 			await releaseClaimFor(env.global_settings as never, fingerprint, message.videoId).catch((error) =>
@@ -580,8 +647,10 @@ export async function runReaperCheck(env: ReaperEnv, message: ReaperMessage, now
 	const rawBunny = bunnyId ? await fetchBunnyVideo(env, bunnyId, (record as LibraryHints | null) ?? null) : null;
 	const bunny = bunnyView(rawBunny as BunnyView | null);
 	let offsetNow: number | null = null;
+	let lastByteAt: number | null = null;
 	if (message.target === 'abandoned' && record && !record.abandoned && record.uploadStatus !== 'ready' && record.uploadStatus !== 'processing') {
 		offsetNow = await fetchTusOffset(env, record);
+		if (record.tusUpload) lastByteAt = await fetchLastByteAt(env, record);
 	}
 	let uploadMarker = false;
 	let liveStreamRef = false;
@@ -589,6 +658,7 @@ export async function runReaperCheck(env: ReaperEnv, message: ReaperMessage, now
 		uploadMarker = !!(await env.global_settings.head(`${UPLOAD_MARKER_PREFIX}${message.videoId}`));
 		liveStreamRef = await referencedByLiveStream(env, message.videoId);
 	}
+	const liveSince = liveSinceOf(config);
 	const decision = decideReap({
 		uploadMarker,
 		liveStreamRef,
@@ -602,10 +672,15 @@ export async function runReaperCheck(env: ReaperEnv, message: ReaperMessage, now
 		prefix: env.BUNNY_NAME_PREFIX ?? '',
 		offsetNow,
 		offsetBefore: message.check > 0 ? item.offset?.value ?? null : null,
+		lastByteAt,
+		warnedAt: Date.parse(item.warnedAt ?? '') || null,
+		liveSince,
 	});
+	const toldNow: KeepClock = { last: record ? Math.max(lastActivityAt(record), lastByteAt ?? 0) : 0, liveSince, warnedAt: now.getTime() };
 
 	let deleted: { auditKey: string } | undefined;
 	if (decision.action === 'delete') deleted = await performDelete(env, message, decision, rawBunny, record, config.mode, now);
+	if (decision.action === 'warn') await tellCreator(env, record!, { offset: offsetNow ?? 0, clock: toldNow });
 	if (decision.action === 'confirm') {
 		await env.PROCESSING_CHECK_QUEUE!.send({ ...message, check: message.check + 1 } satisfies ReaperMessage, { delaySeconds: decision.delaySeconds });
 	}
@@ -618,7 +693,7 @@ export async function runReaperCheck(env: ReaperEnv, message: ReaperMessage, now
 		fresh.updatedAt = nowIso;
 		fresh.reason = decision.reason;
 		fresh.bunny = bunny;
-		fresh.record = recordView(record);
+		fresh.record = recordView(record, lastByteAt);
 		fresh.offset = { value: offsetNow, at: nowIso };
 		fresh.attempts = 0;
 		delete fresh.lastError;
@@ -626,6 +701,11 @@ export async function runReaperCheck(env: ReaperEnv, message: ReaperMessage, now
 			case 'confirm':
 				fresh.status = 'checking';
 				fresh.nextCheckAt = new Date(now.getTime() + decision.delaySeconds * 1000).toISOString();
+				break;
+			case 'warn':
+				fresh.status = 'warned';
+				fresh.warnedAt = nowIso;
+				fresh.nextCheckAt = new Date(removableAt(toldNow)).toISOString();
 				break;
 			case 'would_delete':
 				fresh.status = 'would_delete';
@@ -638,8 +718,8 @@ export async function runReaperCheck(env: ReaperEnv, message: ReaperMessage, now
 				fresh.nextCheckAt = undefined;
 				break;
 			default:
-				fresh.status = 'skipped';
-				fresh.nextCheckAt = undefined;
+				fresh.status = decision.warned ? 'warned' : 'skipped';
+				if (!decision.warned) fresh.nextCheckAt = undefined;
 		}
 		return true;
 	});
@@ -738,14 +818,6 @@ export async function readReaperSweep(env: Pick<ReaperEnv, 'global_settings'>): 
 	}
 }
 
-/** Flagged needs_reupload less than FLAGGED_GRACE_MS ago (an unparsable flag time counts as just flagged). */
-export function inReuploadGrace(record: Pick<RecordView, 'processingIssue'>, now: number): boolean {
-	const issue = record.processingIssue;
-	if (issue?.kind !== 'needs_reupload') return false;
-	const at = Date.parse(issue.at || '');
-	return !Number.isFinite(at) || now - at < FLAGGED_GRACE_MS;
-}
-
 /** Upload flows: mark a Bunny video they created (best effort: without it the video is never an automatic orphan). */
 export async function markUploadCreated(store: Pick<R2Bucket, 'put'>, videoId: string, meta: { userId: string; channelId: string }, now = new Date()): Promise<void> {
 	try {
@@ -769,11 +841,11 @@ export async function referencedByLiveStream(env: Pick<ReaperEnv, 'videos'>, vid
 	return false;
 }
 
-/** Pre-filter of the sweep (the check decides): an unfinished record quiet for 24 h, not in its re-upload grace. */
+/** Pre-filter of the sweep (the check decides): an unfinished record quiet for long enough to tell its creator. */
 export function isAbandonedCandidate(record: RecordView, now: number): boolean {
 	if (record.abandoned || record.isDeleted) return false;
 	if (!ABANDONABLE_STATUSES.has(record.uploadStatus ?? '') || !isUploadFlowRecord(record)) return false;
-	return now - lastActivityAt(record) >= ABANDON_AFTER_MS && !inReuploadGrace(record, now);
+	return now - lastActivityAt(record) >= KEEP_UPLOAD_MS - WARN_BEFORE_MS;
 }
 
 async function recentlyChecked(env: ReaperEnv, videoId: string, now: number): Promise<boolean> {

@@ -4,6 +4,8 @@
  * video, and every path that used to treat the video id as Bunny's id. Bunny is a stubbed fetch
  * that fails the test when an R2-only upload reaches it.
  */
+import { readProgress } from '../src/lib/uploads/progress';
+import { SqliteD1 } from './search-sqlite-d1';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
@@ -349,22 +351,73 @@ describe('R2-only upload through our own TUS target', () => {
 		assert.ok(e.MEDIA_ORIGINALS.store.has(originalManifestKey(ID)));
 	});
 
-	it('an upload that was given up takes no chunk until it is resumed', async () => {
+	it('an upload that was given up goes on with its next piece, by itself', async () => {
 		const e = env();
 		const t = await r2Upload(e);
 		const uploadId = (await t.post()).headers.get('Location')!.split('/').pop()!;
 		await t.patch(uploadId, 0);
-		await e.videos.put(ID, JSON.stringify({ ...e.videos.read(ID), uploadStatus: 'failed' }));
-		// Not "already completed" (409, which clients only ask HEAD about again): 410, so they open it again
+		await e.videos.put(ID, JSON.stringify({ ...e.videos.read(ID), uploadStatus: 'failed', processingIssue: { kind: 'needs_reupload', at: '2026-11-10T00:00:00.000Z' } }));
+		assert.equal((await t.head(uploadId)).headers.get('Upload-Offset'), String(CHUNK), 'the stored bytes stay');
+		assert.equal((await t.patch(uploadId, CHUNK)).status, 204);
+		assert.deepEqual([e.videos.read(ID).uploadStatus, e.videos.read(ID).processingIssue], ['uploading', undefined]);
+		assert.equal((await t.patch(uploadId, 2 * CHUNK)).status, 204);
+		assert.equal(e.videos.read(ID).uploadStatus, 'processing');
+	});
+
+	it('one that failed for another reason, with another upload on the record, does not: 410, so the client opens it again', async () => {
+		const e = env();
+		const t = await r2Upload(e);
+		const uploadId = (await t.post()).headers.get('Location')!.split('/').pop()!;
+		await t.patch(uploadId, 0);
+		await e.videos.put(ID, JSON.stringify({ ...e.videos.read(ID), uploadStatus: 'failed', tusUpload: { ...e.videos.read(ID).tusUpload, sessionId: 'another' } }));
 		const refused = await t.patch(uploadId, CHUNK);
 		assert.equal(refused.status, 410);
 		assert.equal(((await refused.json()) as { code?: string }).code, 'upload_stopped');
-		assert.equal((await t.head(uploadId)).headers.get('Upload-Offset'), String(CHUNK), 'the stored bytes stay');
-		// Opened again (initiate or resume set it back to uploading): the same upload goes on from there
-		await e.videos.put(ID, JSON.stringify({ ...e.videos.read(ID), uploadStatus: 'uploading' }));
-		assert.equal((await t.patch(uploadId, CHUNK)).status, 204);
-		assert.equal((await t.patch(uploadId, 2 * CHUNK)).status, 204);
-		assert.equal(e.videos.read(ID).uploadStatus, 'processing');
+		assert.equal(e.videos.read(ID).uploadStatus, 'failed');
+	});
+
+	it('measures the speed of a piece from the end of the request before it, never over the time the device was away', async (ctx) => {
+		const e = env();
+		Object.assign(e, { SEARCH_DB: new SqliteD1() });
+		const gate = new TusUploadGate({ waitUntil() {} } as DurableObjectState, e);
+		Object.assign(e, { TUS_UPLOAD_GATE: { idFromName: (id: string) => id, get: () => gate } });
+		ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+		const t = await r2Upload(e);
+		const id = (await t.post()).headers.get('Location')!.split('/').pop()!;
+		const seen = async () => { const r = await readProgress(e as never, ID); return [r?.speed, r?.timed_bytes, r?.timed_ms]; };
+		ctx.mock.timers.tick(4000);
+		assert.equal((await t.patch(id, 0)).status, 204);
+		assert.deepEqual(await seen(), [CHUNK / 4, CHUNK, 4000]);
+		ctx.mock.timers.tick(3600_000);
+		assert.equal((await t.head(id)).status, 200);
+		ctx.mock.timers.tick(2000);
+		assert.equal((await t.patch(id, CHUNK)).status, 204);
+		assert.deepEqual(await seen(), [CHUNK / 2, 2 * CHUNK, 6000]);
+	});
+
+	it('writes down how far it came and with which app, keeps it when it is finished and forgets it when it is cancelled', async () => {
+		for (const end of ['finished', 'cancelled'] as const) {
+			const e = env();
+			Object.assign(e, { SEARCH_DB: new SqliteD1() });
+			const t = await r2Upload(e);
+			const uploadId = (await t.post()).headers.get('Location')!.split('/').pop()!;
+			const seen = async () => { const r = await readProgress(e as never, ID); return [r?.stored, r?.breaks, r?.stopped, r?.last_byte_at !== null]; };
+			assert.deepEqual(await seen(), [0, 0, null, false], 'listed before its first piece');
+			for (let i = 0; i < 2; i++) assert.equal((await t.head(uploadId)).status, 200);
+			assert.deepEqual(await seen(), [0, 1, 'interrupted', false]);
+			assert.equal((await t.request(`/api/videos/tus/${uploadId}`, {
+				method: 'PATCH', body: new Uint8Array(100),
+				headers: { 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': '0', 'Content-Length': '100', 'X-AUN-Client': 'aun-android/2.3.4 (android 16)' },
+			})).status, 204);
+			assert.deepEqual(await seen(), [100, 1, null, true]);
+			const row = await readProgress(e as never, ID);
+			assert.deepEqual([row?.file_size, row?.app, row?.app_version], [SIZE, 'aun-android', '2.3.4']);
+			if (end === 'cancelled') assert.equal((await t.del(uploadId)).status, 204);
+			else assert.equal((await t.patch(uploadId, 100, SIZE - 100)).status, 204);
+			const after = await readProgress(e as never, ID);
+			if (end === 'cancelled') assert.equal(after, null);
+			else assert.deepEqual([after?.stored, after?.breaks, after?.stopped, typeof after?.ended_at], [SIZE, 1, null, 'string']);
+		}
 	});
 
 	it('a failed video that has every byte still answers 409: its bytes never change', async () => {

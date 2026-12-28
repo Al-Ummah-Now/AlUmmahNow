@@ -1,3 +1,4 @@
+import { finishByOfOpened } from '../../lib/uploads/finish-by';
 import { newTagsText } from '../../lib/tagInput';
 import { MIN_TUS_CHUNK_BYTES } from '../../lib/media/r2-tus';
 import { contentFlagFields } from '@al-ummah/shared-types';
@@ -113,6 +114,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 								videoId: z.string().describe("Our id of the new video"),
 								tusSessionId: z.string().describe("Session ID for the TUS proxy (send as tusSessionId upload metadata)"),
 								expiresAt: z.string().describe("ISO 8601 datetime when the session expires"),
+								finishBy: z.string().optional().describe("The last day to finish this upload (a date, YYYY-MM-DD); after it the upload is removed. Every byte moves it to 14 days later. Absent when nothing is removed: then name no day"),
 								chunkSize: z.number().describe("Recommended chunk size in bytes"),
 								minChunkSize: z.number().describe("Smallest chunk worth sending on a slow or broken line, in bytes: a chunk that breaks is lost whole, so size it by the measured speed"),
 								resumable: z.boolean().describe("Whether upload supports resume"),
@@ -214,6 +216,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 			const reclaimed = new Map<string, Promise<{ videoId: string; reused: boolean }>>();
 			let collection: Promise<string | undefined> | undefined;
 
+			const finishBy = await finishByOfOpened(c.env as never);
 			const results = await Promise.all(videos.map(async (videoData, index) => {
 				const claimKey = keys[index];
 				const metadata = {
@@ -364,6 +367,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 					tusSessionId: session.tusSessionId,
 					...(session.tusUploadId ? { tusUploadId: session.tusUploadId } : {}),
 					expiresAt: session.expiresAt,
+					...finishBy,
 					chunkSize: session.chunkSize,
 					minChunkSize: MIN_TUS_CHUNK_BYTES,
 					resumable: session.resumable,

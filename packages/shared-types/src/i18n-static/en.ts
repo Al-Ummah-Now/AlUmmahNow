@@ -8,7 +8,7 @@
 
 import type { AppTranslations } from '../i18n';
 import { DISLIKES_DISABLED_MESSAGE } from '../video-reactions';
-import { HELD_COMMENT_NOTICES } from '../held-comment-notices';
+import { HELD_COMMENT_NOTICES, UPLOAD_EXPIRING_NOTICE } from '../held-comment-notices';
 import { LIBRARY_EN, NOTIFICATION_CENTER_EN } from '../i18n-library';
 import { BULK_EDIT_EN } from '../i18n-bulk-edit';
 import { STUDIO_EN } from '../i18n-studio';
@@ -1871,6 +1871,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
       newCommentTitle: 'New Comment',
       newCommentMessage: 'Someone commented on your video “{videoTitle}”',
       ...HELD_COMMENT_NOTICES.en,
+      ...UPLOAD_EXPIRING_NOTICE.en,
       newSubscriberTitle: 'New Subscriber',
       newSubscriberMessage: '{channelName} has a new subscriber',
       uploadReadyTitle: 'Video Ready',

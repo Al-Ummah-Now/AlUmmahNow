@@ -40,6 +40,7 @@ function Icon({ item }: { item: NotificationItem }) {
     case 'newPost':
       return <MessageSquareText className={cls} aria-hidden="true" />;
     case 'uploadFailed':
+    case 'uploadExpiring':
       return <AlertCircle className={cls} aria-hidden="true" />;
     case 'accountWarning':
     case 'reviewRejected':
