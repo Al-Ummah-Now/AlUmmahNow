@@ -13,11 +13,13 @@ import {
   SearchStatement,
   SearchVideoPayload,
   buildFtsQuery,
+  creditedVideoArms,
   isKidsCategory,
   isMadeForKids,
   kidsListedSql,
 } from '@al-ummah/shared-types';
-import { DiscoveryVideo, isDiscoverable, loadDiscoverableVideos } from './discovery';
+import { DiscoveryVideo, channelsOf, isDiscoverable, loadDiscoverableVideos } from './discovery';
+import { collaborationsOn, withCreditedChannels } from './credits';
 import { logger } from './logger';
 import { findSeriesNext } from './series';
 import { channelNameFields } from './channelName';
@@ -107,16 +109,24 @@ const besideKids = (row: CandidateRow, video: DiscoveryVideo) => Number(row.kids
 
 /**
  * Bounded candidates sharing a category, channel or words with the seeds, plus recent videos. `nextToKids`: the list is
- * shown beside a video for kids, so one that is for kids is in it only once it was found suitable.
+ * shown beside a video for kids, so one that is for kids is in it only once it was found suitable. `credits`: also what
+ * the seeds' channels are credited on, and each candidate with its credited channels; the seeds carry theirs already.
  */
-export async function indexedCandidates(db: SearchDb, seeds: DiscoveryVideo[], nextToKids = false): Promise<DiscoveryVideo[]> {
+export async function indexedCandidates(db: SearchDb, seeds: DiscoveryVideo[], nextToKids = false, credits = false): Promise<DiscoveryVideo[]> {
   const listed = nextToKids ? `${LISTED} AND d.kids <> 1` : LISTED;
   const select = `SELECT d.id, d.payload, d.source_version, d.kids, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE ${listed}`;
+  // Every seed's own channel first: a credit fills a free place and never takes one from a channel the person watches
+  const channels = distinct([...seeds.map(seed => seed.channelId), ...seeds.flatMap(channelsOf)]);
   const statements: SearchStatement[] = [
     ...distinct(seeds.map(seed => seed.category)).map(category =>
       db.prepare(`${select}${nextToKids && isKidsCategory(category) ? ` AND ${kidsListedSql(category, 'd.kids')}` : ''} AND d.category = ? ORDER BY d.created_at DESC LIMIT ?`).bind(category, CANDIDATE_LIMITS.category)),
-    ...distinct(seeds.map(seed => seed.channelId)).map(channelId =>
+    ...channels.map(channelId =>
       db.prepare(`${select} AND d.channel_id = ? ORDER BY d.created_at DESC LIMIT ?`).bind(channelId, CANDIDATE_LIMITS.channel)),
+    ...(credits ? channels : []).map(channelId => {
+      const arms = creditedVideoArms({ channelId, sort: 'latest', format: 'all', limit: CANDIDATE_LIMITS.channel });
+      const from = `(${arms.map(arm => `SELECT * FROM (${arm.sql})`).join(' UNION ALL ')} ORDER BY k0 DESC LIMIT ?) a CROSS JOIN ${VIDEOS} d ON d.id = a.k1`;
+      return db.prepare(select.replace(`FROM ${VIDEOS} d`, `FROM ${from}`)).bind(...arms.flatMap(arm => arm.params), CANDIDATE_LIMITS.channel);
+    }),
     db.prepare(`${select} ORDER BY d.created_at DESC LIMIT ?`)
       .bind(seeds.length > 0 ? CANDIDATE_LIMITS.recent : CANDIDATE_LIMITS.recentWithoutSeeds),
   ];
@@ -141,7 +151,7 @@ export async function indexedCandidates(db: SearchDb, seeds: DiscoveryVideo[], n
       if (video && (!nextToKids || besideKids(row, video))) unique.set(video.id, video);
     }
   }
-  return [...unique.values()];
+  return credits ? withCreditedChannels(db, [...unique.values()]) : [...unique.values()];
 }
 
 export interface CandidatePool {
@@ -166,13 +176,14 @@ async function readSeedObject(bucket: R2Bucket, id: string): Promise<DiscoveryVi
   return bucket.get(id).then(o => (o ? o.json<DiscoveryVideo>() : null)).catch(() => null);
 }
 
-async function poolFromIndex(db: SearchDb, bucket: R2Bucket, videoId: string | undefined, historyIds: string[], kidsRules: boolean): Promise<CandidatePool | null> {
+async function poolFromIndex(db: SearchDb, bucket: R2Bucket, videoId: string | undefined, historyIds: string[], kidsRules: boolean, credits: boolean): Promise<CandidatePool | null> {
   const found = await indexedSeeds(db, [...new Set([...(videoId ? [videoId] : []), ...historyIds])]);
   // A video outside the index (e.g. private) can still seed its own shelf.
   const seed = videoId ? found.get(videoId) ?? await readSeedObject(bucket, videoId) : null;
-  const seeds = poolSeeds(seed, historyIds.map(id => found.get(id)).filter((video): video is DiscoveryVideo => !!video), kidsRules);
+  const used = poolSeeds(seed, historyIds.map(id => found.get(id)).filter((video): video is DiscoveryVideo => !!video), kidsRules);
+  const seeds = credits ? await withCreditedChannels(db, used) : used;
   const nextToKids = isMadeForKids(seed);
-  const candidates = await indexedCandidates(db, seeds, nextToKids);
+  const candidates = await indexedCandidates(db, seeds, nextToKids, credits);
   return candidates.length > 0 ? { seeds, candidates, source: 'index', nextToKids } : null;
 }
 
@@ -196,7 +207,7 @@ export async function loadCandidatePool(
   const db = env.SEARCH_DB as SearchDb | undefined;
   if (db) {
     try {
-      const pool = await poolFromIndex(db, env.videos, videoId, historyIds, kidsRules);
+      const pool = await poolFromIndex(db, env.videos, videoId, historyIds, kidsRules, await collaborationsOn(env));
       if (pool) return pool;
       logger.warn('[Recommendations] Index returned no candidates, scanning the bucket');
     } catch (error) {

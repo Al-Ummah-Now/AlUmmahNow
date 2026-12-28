@@ -29,6 +29,8 @@ import { subscriptionFeedIds } from '../src/lib/feedIndex';
 import { subscriptionActivity } from '../src/lib/subscription-activity';
 import { channelFormatCountsFromIndex, videoListIds } from '../src/lib/search/ownership';
 import { searchIndex, suggestFromIndex } from '../src/lib/search/query';
+import { withCreditedChannels } from '../src/lib/credits';
+import { indexedCandidates } from '../src/lib/recommendations';
 import { sectionFromIndex } from '../src/lib/sections/sectionIndex';
 import { videoFixture } from './helpers';
 import { workerdSearchDb, type CountedD1 } from './workerd-d1';
@@ -174,12 +176,18 @@ for (const statistics of [false, true]) describe(`rows each list reads, ${statis
 		line('New dots, 89 channels', own.read, more.read, 6 * followed.length + 5);
 	});
 
-	it('suggestions from a seed channel', async () => {
-		const own = await d1.measure(() => d1.db.prepare("SELECT d.id FROM search_videos d LEFT JOIN search_channels c ON c.id = d.channel_id WHERE d.visible = 1 AND (c.id IS NULL OR c.visible = 1) AND d.channel_id = 'big' ORDER BY d.created_at DESC LIMIT 40").all());
-		const parts = creditedVideoArms({ channelId: 'guest', sort: 'latest', format: 'long', limit: 40 });
-		const more = await read({ sql: `SELECT d.id FROM (${parts[0].sql}) a CROSS JOIN search_videos d ON d.id = a.k1 AND d.visible = 1`, params: parts[0].params });
-		assert.equal(more.value.results.length, 40);
-		line('Suggestions, one seed channel (40)', own.read, more.read, 3 * 40 + 5);
+	it('suggestions next to a video, and the names their ranking needs', async () => {
+		const seeds = (credited: string[]) => [{ id: 'seed', title: 'nothing like it', channelId: 'ch1', creditedChannels: credited }] as never;
+		const run = (credited: string[], credits: boolean) => d1.measure(() => indexedCandidates(db, seeds(credited), false, credits));
+		const own = await run([], false);
+		// Three channels at most, each with 40 of its own and 40 it is credited on
+		const all = await run(['big', 'guest', 'ch2', 'ch3'], true);
+		assert.ok(all.value.some((v) => v.creditedChannels?.includes('guest')));
+		// Each candidate: its card, its owner, and at most two credits here with their channels
+		line(`Suggestions next to a video (${own.value.length}, then ${all.value.length} candidates)`, own.read, all.read - own.read, 8 * all.value.length);
+		// The personal list ranks up to 260 more by the channels credited on them
+		const ids = (await d1.db.prepare('SELECT id FROM search_videos ORDER BY created_at DESC LIMIT 260').all<{ id: string }>()).results;
+		line('Names for ranking 260 videos', 0, (await d1.measure(() => withCreditedChannels(db, ids))).read, 260 * 4 + 5);
 	});
 
 	it('a text search inside a channel asks about each match', async () => {

@@ -14,7 +14,7 @@
  * inside the URL signing, which serves the names' pictures.
  */
 import type { Context, MiddlewareHandler } from 'hono';
-import { COLLABORATION_ITEM_KINDS, collaboratorsOfQuery, featureGate, hasKidsProtections, type CollaborationItemKind, type SearchChannelPayload, type SearchDb, type VideoCollaborator } from '@al-ummah/shared-types';
+import { COLLABORATION_ITEM_KINDS, collaboratorsOfQuery, creditedChannelIdsQuery, featureGate, hasKidsProtections, type CollaborationItemKind, type SearchChannelPayload, type SearchDb, type VideoCollaborator } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { normalizeApiPath } from './viewer-block-filter';
 import { subscribedAmong } from './subscription-store';
@@ -106,6 +106,20 @@ export async function creditsOf(db: SearchDb, ids: string[], kinds: readonly Col
 		]);
 	}
 	return credits;
+}
+
+/** These videos with the channels credited on each, for a list that ranks by channel; unchanged when they can't be read. One seek for each video. */
+export async function withCreditedChannels<T extends { id: string }>(db: SearchDb, videos: T[]): Promise<Array<T & { creditedChannels?: string[] }>> {
+	if (!videos.length) return videos;
+	const part = creditedChannelIdsQuery(videos.map((v) => v.id));
+	const credits = new Map<string, string[]>();
+	try {
+		const { results } = await db.prepare(part.sql).bind(...part.params).all<{ item_id: string; channel_id: string }>();
+		for (const row of results ?? []) credits.set(row.item_id, [...(credits.get(row.item_id) ?? []), row.channel_id]);
+	} catch (error) {
+		logger.warn('[Collaborations] Credited channels not read for a ranking', { error: error instanceof Error ? error.message : String(error) });
+	}
+	return videos.map((v) => (credits.has(v.id) ? { ...v, creditedChannels: credits.get(v.id) } : v));
 }
 
 /** Seconds a cache outside the API may keep an answer with names: how long one that ended can still be read there. */
