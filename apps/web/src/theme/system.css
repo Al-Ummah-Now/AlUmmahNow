@@ -76,6 +76,10 @@ html[data-rail=open] .nv-panel{width:264px}html[data-rail=open] .nv{flex-directi
 /* Forms */
 .f-input,input:not([type=checkbox]):not([type=radio]):not([type=range]):not(.ah-search input),textarea,select,[data-slot=select-trigger]{background:var(--m-control)!important;box-shadow:var(--m-control-edge);border:1px solid var(--fanous-c-form-input-border)!important;border-radius:var(--r-md)!important;color:var(--fanous-c-form-input-text)!important;min-height:44px}.f-input{width:100%;padding-inline:var(--fanous-spacing-md);font:inherit}.f-input.is-focus{outline:2px solid var(--fanous-c-form-focus-ring);outline-offset:1px}.f-input.is-error{border-color:var(--fanous-c-form-error)!important}
 .f-input:is(:disabled,[aria-disabled="true"]),input:not([type=checkbox]):not([type=radio]):not([type=range]):not(.ah-search input):is(:disabled,[aria-disabled="true"]),textarea:is(:disabled,[aria-disabled="true"]),select:is(:disabled,[aria-disabled="true"]),[data-slot=select-trigger]:is(:disabled,[aria-disabled="true"]){background:var(--fanous-c-button-secondary-disabled-bg)!important;color:var(--fanous-c-button-secondary-disabled-text)!important;border-color:var(--fanous-c-divider-line)!important;box-shadow:none!important;cursor:not-allowed}
+/* A text input clips what stands outside its line, and its hint what stands outside the first font's: Arabic marks (the hamza of «أضف», «أُصول») were cut.
+   The line has the room the 44px box has anyway; no fixed height on an input, which brings the low line back. Inline editing keeps the line of the text it edits */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not(.inline-edit-input){line-height:max(1.5em,min(2.25em,36px));padding-block:0}
+input::placeholder{overflow:clip visible}
 /* An icon inside the field (search glass, clear button): .f-input sets padding-inline unlayered, so Tailwind padding utilities lose to it; these win */
 .f-input.f-icon-start{padding-inline-start:40px}.f-input.f-icon-end{padding-inline-end:40px}
 .f-label{display:grid;gap:6px;font-size:14px;font-weight:600;color:var(--fanous-c-form-label)}.f-help{font-size:13px;font-weight:400;color:var(--fanous-c-form-help)}.f-err{font-size:13px;font-weight:500;color:var(--fanous-c-form-error)}.f-ok{font-size:13px;font-weight:500;color:var(--fanous-c-form-success)}
@@ -104,7 +108,7 @@ html[data-rail=open] .nv-panel{width:264px}html[data-rail=open] .nv{flex-directi
 .tag-box:focus-within{outline:2px solid var(--fanous-color-focus-ring);outline-offset:-1px}.tag-box[data-problem]{border-color:var(--fanous-color-error-text)}
 .tag-box[data-disabled]{background:var(--fanous-c-button-secondary-disabled-bg);cursor:default}
 .tag-box-input{flex:1 1 9rem;min-width:0}
-.tag-box-input input:not(#_):not(#_):not(#_){width:100%;min-height:32px;padding:0 var(--fanous-spacing-xs);background:transparent!important;border:0!important;box-shadow:none!important;outline:none!important;font-size:14px;text-align:left}
+/* The line is 36px for the tallest Arabic marks; the margins give the 4px back, so the row stays 32px */.tag-box-input input:not(#_):not(#_):not(#_){width:100%;min-height:36px;margin-block:-2px;line-height:36px;padding:0 var(--fanous-spacing-xs);background:transparent!important;border:0!important;box-shadow:none!important;outline:none!important;font-size:14px;text-align:left}
 /* Typed text starts beside the last chip, on the page's side, whatever language is typed */[dir=rtl] .tag-box-input input:not(#_):not(#_):not(#_){text-align:right}
 .tag-chip,.tag-offer{display:inline-flex;align-items:center;min-width:0;max-width:100%;min-height:32px;border-radius:var(--r-pill);border:1px solid var(--fanous-c-button-secondary-border);color:var(--fanous-color-text-primary);font-size:14px;font-weight:500}
 .tag-chip{padding-inline:12px 2px;background:var(--m-raised);cursor:default}.tag-chip-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -158,7 +162,7 @@ select.aun-filter option{font-weight:400}
 .shorts{position:relative;aspect-ratio:9/16;width:260px;border-radius:var(--r-xl);overflow:hidden;background:var(--m-hero);box-shadow:var(--m-thumb-edge)}.shorts-t{position:absolute;inset-inline:12px;inset-block-end:14px;color:#fff;font-size:14px;font-weight:600;padding-inline-end:56px}
 
 /* Review fixes */
-.ah .ah-search input:not([type=checkbox]):not([type=radio]):not([type=range]){background:transparent!important;border:0!important;box-shadow:none!important;min-height:0;border-radius:0!important;color:var(--fanous-c-nav-search-text)!important}
+.ah .ah-search input:not([type=checkbox]):not([type=radio]):not([type=range]){background:transparent!important;border:0!important;box-shadow:none!important;height:auto;min-height:0;border-radius:0!important;color:var(--fanous-c-nav-search-text)!important}
 .ah .ah-search input::placeholder{color:var(--fanous-c-nav-search-placeholder)!important}
 
 
