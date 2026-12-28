@@ -558,14 +558,15 @@ export function VideosTab({ locale, channelId, role }: Props) {
                       />
                     </td>
                     <td className="block lg:table-cell lg:p-2">
-                      <div className="flex items-center gap-3">
+                      {/* Larger text on a phone: less than 8rem beside the thumbnail, and the title goes under it */}
+                      <div className="flex flex-wrap items-center gap-3 lg:flex-nowrap">
                         {/* No thumbnail, or one that fails to load: the placeholder tile, never the browser's broken image */}
                         {/* Fixed box: VideoThumbnail's wrapper is w-full and would otherwise take the title's width */}
                         <div className="h-14 w-24 shrink-0 overflow-hidden rounded" data-testid="studio-video-thumb">
                           <VideoThumbnail src={video.thumbnailUrl?.trim() || null} alt="" sizes="96px" className="h-full"
                             placeholder={<Play aria-hidden className="size-5 text-muted-foreground" />} />
                         </div>
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1 basis-32 lg:basis-0">
                           {edit && actions.includes('edit') ? (
                             <Link href={edit} onClick={() => rememberListUrl(channelId, edit)} onMouseEnter={() => router.prefetch(edit)} onFocus={() => router.prefetch(edit)} dir="auto" className="own-dir line-clamp-2 font-medium text-foreground [overflow-wrap:anywhere] hover:underline" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</Link>
                           ) : (

@@ -89,18 +89,19 @@
 
 /* The shared header (docs/design/NAV.md "Header"), full width over the sidebar. The drawer's menu button is
    for phones (the sidebar is always there from 768px). On phones the bar holds that button as well as the
-   search, so the logo stands alone there (the wordmark stays the link's name), not only below 400px. */
-@media (min-width: 768px) {
+   search, so the logo stands alone there (the wordmark stays the link's name), not only below 400px. The widths
+   are in rem, as the drawer's own (Tailwind md): with larger text the button is there wherever the drawer is. */
+@media (min-width: 48rem) {
   .aun-header .admin-menu-btn {
     display: none;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 47.99rem) {
   .aun-header .admin-help-btn {
     display: none;
   }
 }
-@media (max-width: 639px) {
+@media (max-width: 39.99rem) {
   .aun-header .aun-brand-text {
     position: absolute;
     width: 1px;

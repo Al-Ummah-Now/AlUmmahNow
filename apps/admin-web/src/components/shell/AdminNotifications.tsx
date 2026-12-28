@@ -13,7 +13,7 @@ import { cardClass, linkClass } from '@/components/ui';
 import { Icon } from './icons';
 
 import { HelpCard } from '@/components/help/HelpCard';
-export function AdminNotifications({ full = false, initialPage }: { full?: boolean; initialPage?: NotificationPage }) {
+export function AdminNotifications({ full = false, initialPage, onUnread }: { full?: boolean; initialPage?: NotificationPage; /** The bell's name while something is unread, else null: the menu's buttons say it while the bell is in the menu */ onUnread?: (label: string | null) => void }) {
   const { locale, t } = useLanguage();
   const [page, setPage] = useState<NotificationPage | null>(initialPage ?? null);
   const [failed, setFailed] = useState(false);
@@ -82,6 +82,8 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
     return t(`notifications.cost.${alert.type}`);
   };
   const unread = page?.unread ? formatNumber(page.unread, locale) : null;
+  const unreadLabel = unread ? t('notifications.badge', { count: unread }) : null;
+  useEffect(() => onUnread?.(unreadLabel), [unreadLabel, onUnread]);
   const title = t('notifications.title');
   const content = (
     <>
@@ -137,7 +139,7 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
   );
   if (full) return <HelpCard help="notifications.list" className={`${cardClass} space-y-4`}>{content}</HelpCard>;
   return (
-    <div ref={panel} className="sm:relative" onKeyDown={(event) => {
+    <div ref={panel} className="aun-bell sm:relative" onKeyDown={(event) => {
       if (event.key === 'Escape' && open) {
         setOpen(false);
         button.current?.focus();
@@ -153,7 +155,7 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
         onClick={() => setOpen((previous) => !previous)}
       >
         <Icon name="bell" />
-        <span className="sr-only">{unread ? t('notifications.badge', { count: unread }) : title}</span>
+        <span className="sr-only">{unreadLabel ?? title}</span>
         {unread && <span data-help-exempt="count inside the bell button, which names it" aria-hidden="true" className="absolute -end-1 -top-1 rounded-full bg-chip-pending-bg px-1 text-xs text-chip-pending-fg">{unread}</span>}
       </button>
       <div data-help-exempt="the bell menu panel" id={panelId} hidden={!open} className="absolute inset-x-3 top-full z-40 mt-2 max-h-[75dvh] sm:inset-x-auto sm:end-0 sm:w-80 space-y-3 overflow-auto rounded-lg border border-border bg-surface p-4 text-fg shadow-lg">

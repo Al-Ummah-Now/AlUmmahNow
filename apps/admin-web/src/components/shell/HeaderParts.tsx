@@ -6,7 +6,7 @@
  * same pieces in apps/web Header/HeaderParts.tsx). App hooks (test ids, handlers) are the only additions.
  */
 import type { MouseEventHandler, Ref } from 'react';
-import { HEADER_LABELS, MENU_ICON_BODY, samePath } from '../../../../../packages/fanous-tokens/nav/header.js';
+import { HEADER_LABELS, LANG_ICON_BODY, MENU_ICON_BODY, SEARCH_ICON_BODY, samePath } from '../../../../../packages/fanous-tokens/nav/header.js';
 import { MODE_ICON_ATTRS, modeIconSvg, modeToggleLabel } from '../../../../../packages/fanous-tokens/nav/mode-toggle.js';
 import { brandName } from '@al-ummah/tenancy';
 import { pageBrand } from '@/lib/brand';
@@ -95,7 +95,9 @@ export function HeaderMenuButton({
   onClick,
   expanded,
   controls,
+  panel,
   testId,
+  unread,
 }: {
   lang: string;
   className?: string;
@@ -103,9 +105,13 @@ export function HeaderMenuButton({
   onClick?: MouseEventHandler<HTMLButtonElement>;
   expanded?: boolean;
   controls?: string;
+  /** The id of an `.aun-header-panel` popover it opens (no drawer) */
+  panel?: string;
   testId?: string;
+  /** The bell's own words while it is in the menu with something unread */
+  unread?: string | null;
 }) {
-  const name = labels(lang).menu;
+  const { name, html } = menuButton(labels(lang).menu, unread, lang);
   return (
     <button
       ref={ref}
@@ -115,9 +121,10 @@ export function HeaderMenuButton({
       title={name}
       aria-expanded={expanded}
       aria-controls={controls}
+      popoverTarget={panel}
       data-testid={testId}
       onClick={onClick}
-      dangerouslySetInnerHTML={{ __html: MENU_ICON_SVG }}
+      dangerouslySetInnerHTML={{ __html: html }}
     />
   );
 }
@@ -151,4 +158,50 @@ export function HeaderSignIn({ lang, href }: { lang: string; href: string }) {
       {labels(lang).signIn}
     </a>
   );
+}
+
+/** lucide `search` and `languages`, as moreRowsHtml draws them. */
+const rowIcon = (name: string, body: string) => ({ __html: `<svg ${MODE_ICON_ATTRS} class="lucide lucide-${name}" aria-hidden="true" focusable="false">${body}</svg>` });
+
+/**
+ * The menu's rows for the controls that leave the bar with larger text on a phone (docs/design/NAV.md "Larger
+ * text"): moreRowsHtml's elements, words and classes, with the menu's own row class. Each shows exactly while its
+ * control is out of the bar.
+ */
+export function HeaderMoreRows({ lang, dark, href, className = '', onSearch, searchLabel, onMode, onLanguage }: {
+  lang: string;
+  dark: boolean;
+  href: string;
+  className?: string;
+  onSearch?: () => void;
+  searchLabel?: string;
+  onMode: () => void;
+  onLanguage?: MouseEventHandler<HTMLAnchorElement>;
+}) {
+  const l = labels(lang);
+  const to = otherLang(lang);
+  const row = (name: string) => `${className} aun-more aun-more-${name}`.trim();
+  return (
+    <>
+      {onSearch && (
+        <button type="button" className={row('search')} onClick={onSearch} data-testid="more-search">
+          <span className="contents" dangerouslySetInnerHTML={rowIcon('search', SEARCH_ICON_BODY)} />
+          <span>{searchLabel ?? l.search}</span>
+        </button>
+      )}
+      <button type="button" className={row('mode')} onClick={onMode} data-testid="more-mode">
+        <span className="contents" dangerouslySetInnerHTML={{ __html: modeIconSvg(dark ? 'sun' : 'moon') }} />
+        <span>{modeToggleLabel(lang === 'ar' ? 'ar' : 'en', dark)}</span>
+      </button>
+      <a className={row('lang')} href={href} hrefLang={to} onClick={onLanguage} data-testid="more-lang">
+        <span className="contents" dangerouslySetInnerHTML={rowIcon('languages', LANG_ICON_BODY)} />
+        <span>{l.switchLang}: <span lang={to}>{l.otherLang}</span></span>
+      </a>
+    </>
+  );
+}
+
+/** The menu button's name and content with the unread dot (`unread`: the bell's own words). */
+function menuButton(name: string, unread: string | null | undefined, lang: string) {
+  return { name: unread ? `${name}${lang === 'ar' ? '،' : ','} ${unread}` : name, html: unread ? `${MENU_ICON_SVG}<span class="aun-menu-dot" aria-hidden="true"></span>` : MENU_ICON_SVG };
 }

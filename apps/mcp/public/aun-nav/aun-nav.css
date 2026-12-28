@@ -243,7 +243,8 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   flex-direction: column;
   gap: var(--fanous-spacing-sm, 8px);
 }
-.aun-header-panel a {
+.aun-header-panel a,
+.aun-header-panel button.aun-more {
   display: flex;
   align-items: center;
   min-height: 2.75rem;
@@ -254,10 +255,27 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   font-weight: 500;
   text-decoration: none;
 }
-.aun-header-panel a:hover {
+/* a control that left the bar (larger text): its icon and its words, on the row of a link */
+.aun-header-panel .aun-more {
+  gap: var(--fanous-spacing-md, 12px);
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.aun-header-panel .aun-more svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+.aun-header-panel a:hover,
+.aun-header-panel button.aun-more:hover {
   background: var(--fanous-c-nav-hover);
 }
-.aun-header-panel a:focus-visible {
+.aun-header-panel a:focus-visible,
+.aun-header-panel button.aun-more:focus-visible {
   outline: 2px solid var(--fanous-c-nav-active-text);
   outline-offset: -2px;
 }
@@ -685,6 +703,117 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   .aun-header:has(.aun-signin) .aun-icon-btn {
     min-width: 2.25rem;
   }
+}
+
+/* ---------- larger text on a phone (docs/design/NAV.md "Larger text") ----------
+   Media queries in rem follow the reader's text size: a 390px phone at 200% counts as 195px. At the normal size every
+   phone from 320px is 20rem or wider, so nothing here touches it. Below 20rem controls leave the bar for the app's
+   menu instead of getting smaller: Search, light/dark, language, then the bell; Arabic earlier, its words are longer.
+   An app opts in with .aun-header-more on the bar; each row (.aun-more-search, -mode, -lang, -bell; moreRowsHtml)
+   shows exactly while its control is out of the bar. .aun-more-menu: a menu button that is there only then. */
+@media (min-width: 20rem) {
+  .aun-more-menu,
+  .aun-more-search,
+  .aun-more-mode:lang(ar) {
+    display: none !important;
+  }
+}
+@media (min-width: 19rem) {
+  .aun-more-mode:not(:lang(ar)) {
+    display: none !important;
+  }
+}
+@media (min-width: 18rem) {
+  .aun-more-lang:lang(ar) {
+    display: none !important;
+  }
+}
+@media (min-width: 16.5rem) {
+  .aun-more-lang:not(:lang(ar)) {
+    display: none !important;
+  }
+}
+@media (min-width: 12.5rem) {
+  .aun-more-bell {
+    display: none !important;
+  }
+}
+@media not all and (min-width: 20rem) {
+  .aun-header-more {
+    --aun-header-pad: var(--fanous-spacing-sm, 8px);
+  }
+  .aun-header-more .aun-search-open,
+  .aun-header-more .aun-mode:lang(ar) {
+    display: none !important;
+  }
+  /* the logo never gives way, and the steps below 360px that made words and buttons smaller are not used */
+  .aun-header-more .aun-brand {
+    flex: none;
+  }
+  .aun-header-more .aun-menu-btn ~ .aun-brand {
+    margin-inline-start: 0;
+  }
+  .aun-header-more .aun-icon-btn.aun-icon-btn {
+    min-width: 2.5rem;
+  }
+  .aun-header-more .aun-lang.aun-lang {
+    font-size: 0.9375rem;
+  }
+  /* Alone with the menu button and the logo, long words («تسجيل الدخول» at 320px and 200%) may still not fit:
+     only they come down to the room there is: the bar less --aun-row-kept (the button and the logo, 4.5rem,
+     and 62px of padding and gaps; an app without the button sets its own), over --aun-signin-ems, how many times their
+     size the words are wide. Never below 13px, their size at the normal text size */
+  .aun-header-more {
+    --aun-signin-ems: 3.8;
+  }
+  .aun-header-more:lang(ar) {
+    --aun-signin-ems: 7.2;
+  }
+  html:not([data-theme]) .aun-header-more:lang(ar),
+  html[data-theme='fawanees'] .aun-header-more:lang(ar),
+  html[data-theme='lantern'] .aun-header-more:lang(ar),
+  html[data-theme='nahas'] .aun-header-more:lang(ar) {
+    --aun-signin-ems: 6.4;
+  }
+  .aun-header-more .aun-signin.aun-signin {
+    padding-inline: var(--fanous-spacing-sm, 8px);
+    font-size: min(0.9375rem, max(13px, calc((100vw - var(--aun-row-kept, calc(4.5rem + 62px))) / var(--aun-signin-ems))));
+  }
+}
+@media not all and (min-width: 19rem) {
+  .aun-header-more .aun-mode {
+    display: none !important;
+  }
+}
+@media not all and (min-width: 18rem) {
+  .aun-header-more .aun-lang:lang(ar) {
+    display: none !important;
+  }
+}
+@media not all and (min-width: 16.5rem) {
+  .aun-header-more .aun-lang {
+    display: none !important;
+  }
+}
+@media not all and (min-width: 12.5rem) {
+  .aun-header-more .aun-bell {
+    display: none !important;
+  }
+}
+
+/* The bell is in the menu and something is unread: the dot on the button that opens the menu, whose name says so too */
+.aun-menu-btn {
+  position: relative;
+}
+.aun-menu-dot {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: var(--fanous-radius-full, 999px);
+  background: var(--fanous-c-button-destructive-bg);
+  box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
 }
 
 /* text for screen readers only (the language button's action) */

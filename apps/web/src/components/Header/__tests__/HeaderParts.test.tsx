@@ -10,9 +10,10 @@ import {
   langButtonHtml,
   menuButtonHtml,
   modeButtonHtml,
+  moreRowsHtml,
   signInHtml,
 } from '../../../../../../packages/fanous-tokens/nav/header.js';
-import { HeaderBrand, HeaderEnvBadge, HeaderLangButton, HeaderMenuButton, HeaderModeButton, HeaderSignIn, langSwitchHref } from '../HeaderParts';
+import { HeaderBrand, HeaderEnvBadge, HeaderLangButton, HeaderMenuButton, HeaderModeButton, HeaderMoreRows, HeaderSignIn, langSwitchHref } from '../HeaderParts';
 
 /** React's spelling → the builders': void tags, apostrophes; app-only attributes dropped. */
 const norm = (html: string) =>
@@ -56,6 +57,24 @@ describe.each(['en', 'ar'] as const)('header pieces equal the shared builders (%
     for (const dark of [true, false]) {
       expect(r(<HeaderModeButton lang={lang} dark={dark} />)).toBe(norm(modeButtonHtml({ lang, dark })));
     }
+  });
+
+  it('the menu rows for larger text: the builder\'s elements, classes, icons and words, in its order', () => {
+    const href = lang === 'ar' ? '/en/x' : '/ar/x';
+    for (const dark of [true, false]) {
+      const html = r(<HeaderMoreRows lang={lang} dark={dark} href={href} className="" onSearch={() => {}} onMode={() => {}} />);
+      expect(html.replace(/<span class="contents">([^]*?<\/svg>)<\/span>/g, '$1'))
+        .toBe(norm(moreRowsHtml({ lang, dark, href, searchId: 's' })).replace(' popovertarget="s"', '').replace(' data-aun-mode', ''));
+    }
+    // a channel shown in one mode only: the row says so and does nothing
+    expect(r(<HeaderMoreRows lang={lang} dark={false} locked="dark" href={href} onMode={() => {}} />)).toMatch(/aun-more-mode" aria-disabled="true"/);
+  });
+
+  it('the menu button with something unread in the menu: the dot, and its name says so', () => {
+    const html = r(<HeaderMenuButton lang={lang} unread="3 new" />);
+    expect(html).toContain('<span class="aun-menu-dot" aria-hidden="true"></span>');
+    expect(html).toContain(`aria-label="${lang === 'ar' ? 'القائمة، 3 new' : 'Menu, 3 new'}"`);
+    expect(r(<HeaderMenuButton lang={lang} unread={null} />)).toBe(r(<HeaderMenuButton lang={lang} />));
   });
 
   it('Sign in: the builder\'s class and words (a submit button here: the sign-in action is a form post)', () => {

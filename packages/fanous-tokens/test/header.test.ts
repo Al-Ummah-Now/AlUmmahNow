@@ -9,6 +9,7 @@ import {
   langButtonHtml,
   menuButtonHtml,
   modeButtonHtml,
+  moreRowsHtml,
   samePath,
   searchHtml,
   signInHtml,
@@ -253,4 +254,43 @@ test('search: the videos header\'s pill, sizes and tokens, in the bar from 1024p
     assert.match(sheet, re);
   assert.match(narrow, /^@media \(max-width: 63\.99rem\) \{\n  \.aun-search-open \{\n    display: inline-flex;/);
   assert.match(narrow, /\n  \.aun-search-slot \{\n    display: none;/);
+});
+
+test('larger text: a menu row for each control that leaves the bar, with its icon and its words', () => {
+  const rows = moreRowsHtml({ lang: 'en', dark: true, href: '/ar/x?a=1&b=2', searchId: 'aun-search' });
+  const texts = [...rows.matchAll(/<(button|a) [^>]*class="aun-more (aun-more-[a-z]+)"[^>]*>([^]*?)<\/\1>/g)].map((m) => [m[1], m[2], m[3].replace(/<svg[^]*?<\/svg>|<[^>]+>/g, '')]);
+  assert.deepEqual(texts, [
+    ['button', 'aun-more-search', 'Search'],
+    ['button', 'aun-more-mode', 'Switch to light mode'],
+    ['a', 'aun-more-lang', 'Switch to Arabic: العربية'],
+  ]);
+  assert.match(rows, /popovertarget="aun-search"/);
+  assert.match(rows, /href="\/ar\/x\?a=1&amp;b=2" hreflang="ar"/);
+  assert.ok(rows.includes(modeIconSvg('sun')));
+  const ar = moreRowsHtml({ lang: 'ar', dark: false, href: '/en/' });
+  assert.doesNotMatch(ar, /aun-more-search/); // no search in the bar, no row
+  assert.match(ar, /<span>التبديل إلى الوضع الداكن<\/span>/);
+  assert.match(ar, /<span>التبديل إلى الإنجليزية: <span lang="en">English<\/span><\/span>/);
+});
+
+test('larger text: a control is in the bar or in the menu, never both or neither, and nothing changes at 20rem and up', () => {
+  // each row is hidden from the width its control is shown from
+  const at = (query: string, sel: string) =>
+    [...css.matchAll(/@media ([^{]+) \{\n([^]*?)\n\}/g)].filter((m) => m[1].startsWith(query) && m[2].includes(sel + ' {') || (m[1].startsWith(query) && m[2].includes(sel + ',')))
+      .map((m) => Number(/min-width: ([\d.]+)rem/.exec(m[1])?.[1])).filter((n) => n <= 20);
+  const pairs: [string, string, number][] = [
+    ['.aun-more-search', '.aun-header-more .aun-search-open', 20],
+    ['.aun-more-mode:lang(ar)', '.aun-header-more .aun-mode:lang(ar)', 20],
+    ['.aun-more-mode:not(:lang(ar))', '.aun-header-more .aun-mode', 19],
+    ['.aun-more-lang:lang(ar)', '.aun-header-more .aun-lang:lang(ar)', 18],
+    ['.aun-more-lang:not(:lang(ar))', '.aun-header-more .aun-lang', 16.5],
+    ['.aun-more-bell', '.aun-header-more .aun-bell', 12.5],
+  ];
+  for (const [row, control, width] of pairs) {
+    assert.deepEqual(at('(min-width', row), [width], row);
+    assert.deepEqual(at('not all and (min-width', control), [width], control);
+  }
+  // every rule for the bar itself is below 20rem
+  const outside = css.replace(/@media not all and \(min-width: [\d.]+rem\) \{\n[^]*?\n\}/g, '').replace(/\/\*[^]*?\*\//g, '');
+  assert.doesNotMatch(outside, /\.aun-header-more/);
 });

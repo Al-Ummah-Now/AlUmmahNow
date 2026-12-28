@@ -1,6 +1,7 @@
 'use client';
 
 import { unreadBadge } from '@/lib/navigation/destinations';
+import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from '@/components/common/AppLink';
 import { Bell, Settings } from 'lucide-react';
@@ -15,6 +16,10 @@ import { syncWebPush } from '@/lib/push/web-push';
 interface NotificationBellProps {
   /** Text direction of the surrounding header; the dropdown opens toward the page. */
   dir?: 'ltr' | 'rtl';
+  /** Where its row goes in the menu while larger text takes the bell out of the bar (aun-nav.css "larger text") */
+  moreSlot?: HTMLElement | null;
+  /** Its name while there is something new, else null: the menu's button says it while the bell is in the menu */
+  onNew?: (label: string | null) => void;
 }
 
 /**
@@ -23,7 +28,7 @@ interface NotificationBellProps {
  * badge; whether it also marks the shown notifications read is a platform setting (menuOpen).
  * Rows keep their own read state with Mark as read / unread. Signed-in users only.
  */
-export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
+export function NotificationBell({ dir = 'ltr', moreSlot = null, onNew }: NotificationBellProps) {
   const { user } = useAuth();
   const { t, lang } = useLanguage();
   const texts = t.notificationCenter;
@@ -64,15 +69,24 @@ export function NotificationBell({ dir = 'ltr' }: NotificationBellProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, close]);
 
+  const newLabel = user && unseenCount > 0 ? fillTemplate(texts.bellLabelNew, { count: unreadBadge(unseenCount, lang) }) : null;
+  useEffect(() => onNew?.(newLabel), [newLabel, onNew]);
+
   if (!user) return null;
 
   const badge = unreadBadge(unseenCount, lang);
   // The name carries the badge exactly as shown ("9+", Eastern Arabic (Hindi) numerals in Arabic) so it
   // contains the visible text (WCAG 2.5.3 label-in-name)
-  const label = unseenCount > 0 ? fillTemplate(texts.bellLabelNew, { count: badge }) : texts.bellLabel;
+  const label = newLabel ?? texts.bellLabel;
 
   return (
-    <div className="relative" ref={containerRef} dir={dir}>
+    <div className={moreSlot ? 'aun-bell relative' : 'relative'} ref={containerRef} dir={dir}>
+      {moreSlot && createPortal(
+        <Link href={`/${lang}/notifications`} className="nv aun-more aun-more-bell" data-testid="more-notifications">
+          <Bell aria-hidden="true" /><span>{label}</span>
+        </Link>,
+        moreSlot,
+      )}
       <button
         ref={buttonRef}
         type="button"

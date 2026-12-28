@@ -2,7 +2,7 @@
 // The application shell: the shared header (docs/design/NAV.md "Header"), the side rail / drawer and the
 // phone tab bar. One component for both directions.
 import { useChannelForcedMode } from '@/lib/channel-design/use-channel-mode';
-import { HeaderSearch } from '@/components/Header/HeaderSearch';
+import { HeaderSearch, openHeaderSearch } from '@/components/Header/HeaderSearch';
 import { Fragment, useEffect, useState, type MouseEvent } from 'react';
 import Link from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -14,7 +14,9 @@ import { saveLanguagePreference } from '@/lib/i18n/utils';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { UnifiedNavigation } from '@/components/UnifiedNavigation';
 import { UploadAction } from '@/components/Header/UploadAction';
-import { HeaderBrand, HeaderEnvBadge, HeaderLangButton, HeaderMenuButton, HeaderModeButton, langSwitchHref } from '@/components/Header/HeaderParts';
+import { HeaderBrand, HeaderEnvBadge, HeaderLangButton, HeaderMenuButton, HeaderModeButton, HeaderMoreRows, langSwitchHref } from '@/components/Header/HeaderParts';
+import { useBellOut } from '@/components/Header/useBellOut';
+import { HEADER_LABELS } from '../../../../../packages/fanous-tokens/nav/header.js';
 import { brandLogo } from '@/components/brand/BrandLogo';
 import { useOptionalAuth } from '@/components/AuthProvider/authContext';
 import { SubscriptionRail } from './SubscriptionRail';
@@ -81,6 +83,9 @@ export function AppShell() {
   const channelMode = useChannelForcedMode();
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
+  const [bellSlot, setBellSlot] = useState<HTMLElement | null>(null);
+  const [bellNew, setBellNew] = useState<string | null>(null);
+  const bellOut = useBellOut();
   const { user } = useOptionalAuth();
   // Credits (Quran Foundation's attribution and editions) only while Quran text from QF is shown here
   const { features } = useFeatures();
@@ -152,7 +157,16 @@ export function AppShell() {
   };
 
   const dark = mounted && resolvedTheme === 'dark';
+  const toggleMode = () => setTheme(dark ? 'light' : 'dark');
   const environment = getEnvironment();
+  // The controls that leave the bar with larger text on a phone (docs/design/NAV.md "Larger text"), first in the drawer
+  const more = (
+    <div className="nv-group aun-more-menu" data-testid="header-more">
+      <HeaderMoreRows lang={lang} dark={dark} locked={channelMode} href={langHref} onLanguage={switchLanguage} onMode={toggleMode} onSearch={() => { setOpen(false); openHeaderSearch(); }} />
+      {/* With the tab bar on the page the bar has no menu button, and the bell always fits */}
+      {focusedVideoEdit && <div ref={setBellSlot} className="contents" />}
+    </div>
+  );
   const tabs = groups.flatMap((g) => g.items).filter((i) => i.tab);
   const currentRail = currentOf(groups.flatMap((g) => g.items).filter((i) => !i.external).map((i) => i.href));
   const currentTab = currentTabHref(pathname, base, tabs);
@@ -169,23 +183,32 @@ export function AppShell() {
       {/* The shared header (docs/design/NAV.md "Header"; pieces in Header/HeaderParts.tsx, checked against
           packages/fanous-tokens/nav/header.js): drawer toggle, brand, env badge, search, then Upload, the
           bell, language, light/dark and the account (or Sign in); mirrored in RTL */}
-      <header className="ah aun-header" data-focused-video-edit={focusedVideoEdit || undefined}>
-        {!focusedVideoEdit && <HeaderMenuButton lang={lang} label={open ? c.close : undefined} className="ah-menu" aria-expanded={open} data-testid="nav-drawer-toggle" onClick={() => setOpen(!open)} />}
+      <header className="ah aun-header aun-header-more" data-focused-video-edit={focusedVideoEdit || undefined}>
+        {/* The video editor has no tab bar and no drawer: its menu button is there only while larger text has taken
+            something out of the bar, and its menu holds only that. It carries the bell's unread dot while the bell is in it */}
+        <HeaderMenuButton lang={lang} label={open ? c.close : undefined} unread={focusedVideoEdit && bellOut ? bellNew : null} className={focusedVideoEdit ? 'aun-more-menu' : 'ah-menu'} aria-expanded={open} data-testid="nav-drawer-toggle" onClick={() => setOpen(!open)} />
         <HeaderBrand lang={lang} href={`${base}/`} app={t.navigation.appVideos} link={Link} img={{ srcSet: brandLogo().srcSet, loading: 'eager', fetchPriority: 'high', decoding: 'async', 'data-testid': 'brand-logo' }} />
         <HeaderEnvBadge environment={environment} lang={lang} />
         <div className="aun-header-primary ah-primary"><HeaderSearch /></div>
         <div className="aun-header-tools ah-end">
           {!focusedVideoEdit && <UploadAction />}
-          <NotificationBell dir={rtl ? 'rtl' : 'ltr'} />
+          <NotificationBell dir={rtl ? 'rtl' : 'ltr'} moreSlot={bellSlot} onNew={setBellNew} />
           <HeaderLangButton lang={lang} href={langHref} onClick={switchLanguage} />
-          <HeaderModeButton lang={lang} dark={dark} locked={channelMode} onClick={() => setTheme(dark ? 'light' : 'dark')} />
+          <HeaderModeButton lang={lang} dark={dark} locked={channelMode} onClick={toggleMode} />
           <UnifiedNavigation />
         </div>
       </header>
 
-      {!focusedVideoEdit && open && <button type="button" className="nv-scrim" aria-label={c.close} tabIndex={-1} onClick={() => setOpen(false)} />}
+      {open && <button type="button" className={focusedVideoEdit ? 'nv-scrim aun-more-menu' : 'nv-scrim'} aria-label={c.close} tabIndex={-1} onClick={() => setOpen(false)} />}
+      {focusedVideoEdit && <nav className="nv-panel aun-more-menu" data-open={open} data-testid="header-more-nav" aria-label={HEADER_LABELS[rtl ? 'ar' : 'en'].menu}>
+        <div className="nv-scroll">{more}</div>
+        <div className="nv-foot">
+          <button type="button" className="ic ic-sm nv-close" aria-label={c.close} onClick={() => setOpen(false)}><X aria-hidden="true" /></button>
+        </div>
+      </nav>}
       {!focusedVideoEdit && <nav className="nv-panel" data-open={open} data-testid="side-nav" aria-label={c.browse}>
         <div className="nv-scroll" ref={railList} data-testid="side-nav-list">
+          {more}
           {groups.map((g, i) => (
             <Fragment key={g.title ?? i}>
             {/* The subscribed channels, between "You" and "More" */}

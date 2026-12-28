@@ -89,8 +89,9 @@ test('no descendant combinator directly before a pseudo-class function', () => {
 test('the stylesheet inlines no images and fetches nothing', () => {
   assert.doesNotMatch(css, /url\(|@import|data:/);
   // 32 KB, plus the theme header block (each built-in theme's band, edge, blur and control font),
-  // the account-line sans override, and the header search (about 5 KB, shared since 2026-11-22)
-  assert.ok(css.length < 44_000, `aun-nav.css is ${css.length} bytes`);
+  // the account-line sans override, the header search (about 5 KB, shared since 2026-11-22), and larger text
+  // on a phone (about 3.5 KB, 2026-12-28)
+  assert.ok(css.length < 48_000, `aun-nav.css is ${css.length} bytes`);
 });
 
 // Production 2026-11-13 (owner's browser, profile and videos admin): the lines vanished and the

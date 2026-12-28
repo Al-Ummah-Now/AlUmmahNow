@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as React from 'react';
-import { brandHtml, envBadgeHtml, langButtonHtml, menuButtonHtml, modeButtonHtml, signInHtml } from '../../../packages/fanous-tokens/nav/header.js';
+import { brandHtml, envBadgeHtml, langButtonHtml, menuButtonHtml, modeButtonHtml, moreRowsHtml, signInHtml } from '../../../packages/fanous-tokens/nav/header.js';
 import { modeIconSvg } from '../../../packages/fanous-tokens/nav/mode-toggle.js';
-import { HeaderBrand, HeaderEnvBadge, HeaderLangButton, HeaderMenuButton, HeaderModeButton, HeaderSignIn, selfHref } from '../src/components/shell/HeaderParts';
+import { HeaderBrand, HeaderEnvBadge, HeaderLangButton, HeaderMenuButton, HeaderModeButton, HeaderMoreRows, HeaderSignIn, selfHref } from '../src/components/shell/HeaderParts';
 
 // tsx compiles the components' JSX in classic mode (tsconfig jsx: preserve): they read the global React
 (globalThis as unknown as { React: unknown }).React = React;
@@ -57,6 +57,22 @@ for (const lang of ['en', 'ar'] as const) {
         assert.equal(open(html), open(want));
         assert.equal(html.slice(open(html).length), `${modeIconSvg('moon', 'mode-icon mode-moon')}${modeIconSvg('sun', 'mode-icon mode-sun')}</button>`);
       }
+    });
+
+    it('the menu rows for larger text: the builder\'s elements, classes, icons and words', () => {
+      for (const dark of [true, false]) {
+        const html = r(HeaderMoreRows, { lang, dark, href: '/x', onSearch: () => {}, onMode: () => {} });
+        assert.equal(
+          html.replace(/<span class="contents">([^]*?<\/svg>)<\/span>/g, '$1'),
+          norm(moreRowsHtml({ lang, dark, href: '/x', searchId: 's' })).replace(' popovertarget="s"', '').replace(' data-aun-mode', ''),
+        );
+      }
+    });
+
+    it('the menu button with something unread in the menu: the dot, and its name says so', () => {
+      const html = r(HeaderMenuButton, { lang, unread: '3 new' });
+      assert.match(html, /<span class="aun-menu-dot" aria-hidden="true"><\/span>/);
+      assert.ok(html.includes(`aria-label="${lang === 'ar' ? 'القائمة، 3 new' : 'Menu, 3 new'}"`));
     });
 
     it('Sign in', () => {
