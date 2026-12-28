@@ -20,6 +20,7 @@ import {
 	csamUrlRefusal,
 	scanCsamUrls,
 	extractCsamUrls,
+	forgetFeatureSwitches,
 	originalManifestKey,
 	originalPartKey,
 	parseCsamUrl,
@@ -29,7 +30,8 @@ import {
 } from '@al-ummah/shared-types';
 import csamRouter from '../src/routers/csam.router';
 import { type JobMessage } from '../src/lib/admin/jobs';
-import { purgeDeletion, purgeVideoForCsam, ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
+import { purgeDeletion, purgeVideoForCsam, setVideoPublished, ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
+import { sendCollaborationNotices } from '../src/lib/collaborationNotices';
 import { runOwnershipPass } from '../src/lib/search/ownership';
 import { CHUNK_BYTES, EvidenceKeyError, openChunk, parseEvidenceKeys, sealChunk } from '../src/lib/csam/crypto';
 import { resolveCsamUrl } from '../src/lib/csam/resolve';
@@ -1372,6 +1374,31 @@ describe('taking a video down', () => {
 		// Banned on videos
 		const ban = await t.db.prepare('SELECT user_id FROM videos_bans WHERE user_id = ?').bind(OWNER).first();
 		assert.ok(ban);
+	});
+
+	// Decided, do not "fix": a child-safety takedown tells nobody, so that no channel learns of the case (AUN-958)
+	it('tells no credited channel: no note and no notice, although other takedowns do', async () => {
+		const t = setup();
+		seedOriginal(t.env);
+		t.db.db.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', 1, 1, 'admin', 'now')").run();
+		forgetFeatureSwitches();
+		t.env.channels.store.set('chan-synth-02', JSON.stringify({ id: 'chan-synth-02', userId: 'usr_guest', name: 'Credited channel' }));
+		const credit = t.db.db.prepare("INSERT INTO collaborations (id, item_kind, item_id, owner_channel_id, channel_id, state, invited_by, invited_at, expires_at, answered_at) VALUES (?, 'video', ?, 'chan-synth-01', 'chan-synth-02', 'accepted', ?, 1, 2, 1)");
+		credit.run('c1', 'vid-synth-01', OWNER);
+		credit.run('c2', 'vid-synth-02', OWNER);
+		t.db.db.exec('UPDATE collaboration_events SET notified_at = 1');
+		const told = async () => {
+			await sendCollaborationNotices(t.env as never, 'due');
+			await sendCollaborationNotices(t.env as never, { itemKind: 'video', itemId: 'vid-synth-02' });
+			return [t.db.db.prepare("SELECT collaboration_id FROM collaboration_events WHERE event = 'taken_down'").all().map((r: any) => r.collaboration_id), JSON.stringify(t.env.queue).split('collaborationTakenDown').length - 1];
+		};
+		await setVideoPublished(t.env as never, 'vid-synth-02', false, 'usr_admin');
+		assert.deepEqual(await told(), [['c2'], 1], 'an ordinary takedown');
+
+		await t.json('POST', '/contain', { caseId: CASE, matchedUrl: URL_OF, resolution: RESOLUTION });
+		await t.drain();
+		assert.equal((await t.json('GET', `/cases/${CASE}/job`)).body.result.job.status, 'succeeded');
+		assert.deepEqual(await told(), [['c2'], 1], 'nothing more');
 	});
 
 	const URL_OF = 'https://media.alummahnow.net/pub/vid-synth-01/r1/thumb.jpg';

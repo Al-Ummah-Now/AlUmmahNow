@@ -47,6 +47,7 @@ const KEY_TO_TEXT: Record<Exclude<RealtimeNotificationKey, 'accountWarning'>, { 
   collaborationWithdrawn: { title: 'collaborationWithdrawnTitle', message: 'collaborationWithdrawnMessage' },
   collaborationRemoved: { title: 'collaborationRemovedTitle', message: 'collaborationRemovedMessage' },
   collaborationRemovedByTeam: { title: 'collaborationRemovedByTeamTitle', message: 'collaborationRemovedByTeamMessage' },
+  collaborationCancelledByTeam: { title: 'collaborationCancelledByTeamTitle', message: 'collaborationCancelledByTeamMessage' },
   collaborationFileReplaced: { title: 'collaborationFileReplacedTitle', message: 'collaborationFileReplacedMessage' },
   collaborationAudienceChanged: { title: 'collaborationAudienceChangedTitle', message: 'collaborationAudienceChangedMessage' },
   collaborationTakenDown: { title: 'collaborationTakenDownTitle', message: 'collaborationTakenDownMessage' },

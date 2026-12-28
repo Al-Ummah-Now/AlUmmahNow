@@ -7,7 +7,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { COMMENT_APPROVAL_AUDIT_KEY, commentApprovalView, COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY, EDGE_RATE_LIMIT_CEILINGS, EDGE_RATE_LIMITS_AUDIT_KEY, edgeRateLimitsView, communityUploadLimitsView } from '@al-ummah/shared-types';
+import { COLLABORATOR_LIMIT_AUDIT_KEY, collaboratorLimitView, COMMENT_APPROVAL_AUDIT_KEY, commentApprovalView, COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY, EDGE_RATE_LIMIT_CEILINGS, EDGE_RATE_LIMITS_AUDIT_KEY, edgeRateLimitsView, communityUploadLimitsView } from '@al-ummah/shared-types';
 import platformLimitsRouter from '../src/routers/platformLimits.router';
 import { sqliteD1 } from './d1-sqlite';
 
@@ -15,6 +15,7 @@ function setup(roles: string[], putStatus = 200, getStatus = 200) {
   const calls: { path: string; method: string; body: any }[] = [];
   let rate = edgeRateLimitsView(null);
   let community = communityUploadLimitsView(null);
+  let collaborators = collaboratorLimitView(null);
   let approval = commentApprovalView(null);
   const env = {
     REPORTS_DB: sqliteD1(),
@@ -38,6 +39,10 @@ function setup(roles: string[], putStatus = 200, getStatus = 200) {
         if (url.pathname === '/internal/platform-limits/community-uploads') {
           if (method === 'PUT') community = communityUploadLimitsView({ imageMb: body.imageMb, gifMb: body.gifMb, updatedAt: '2026-12-09T12:00:00.000Z', updatedBy: body.actorId });
           return new Response(JSON.stringify({ success: true, result: community }));
+        }
+        if (url.pathname === '/internal/platform-limits/collaborators') {
+          if (method === 'PUT') collaborators = collaboratorLimitView({ max: body.max, updatedAt: '2026-12-28T12:00:00.000Z', updatedBy: body.actorId });
+          return new Response(JSON.stringify({ success: true, result: collaborators }));
         }
         if (url.pathname === '/internal/platform-limits/comment-approval') {
           if (method === 'PUT') approval = commentApprovalView({ required: body.required, updatedAt: '2026-12-28T12:00:00.000Z', updatedBy: body.actorId });
@@ -248,5 +253,35 @@ describe('comment approval', () => {
     const failed = setup(['Admin'], 503);
     assert.equal((await failed.req(PATH, put({ required: true }))).status, 503);
     assert.deepEqual(JSON.parse((await failed.audit())[0].new_value), { required: true, failed: true });
+  });
+});
+
+describe('collaborators on one video (AUN-958)', () => {
+  const PATH = '/api/platform-limits/collaborators';
+  it('every role reads the limit; admins change it within its range, audited; the same value is no change', async () => {
+    const { req, calls, audit } = setup(['Admin']);
+    const view = (await (await req(PATH)).json()) as { result: { max: number; canEdit: boolean } };
+    assert.deepEqual([view.result.max, view.result.canEdit], [10, true]);
+    for (const max of [0, 21, 2.5, '5', undefined]) assert.equal((await req(PATH, put({ max }))).status, 400, String(max));
+    assert.equal(((await (await req(PATH, put({ max: 10 }))).json()) as { changed: boolean }).changed, false);
+    assert.equal(calls.filter((c) => c.method === 'PUT').length, 0);
+    assert.equal((await req(PATH, put({ max: 5 }))).status, 200);
+    assert.equal((await req(PATH, put({ max: 10, undo: true }))).status, 200);
+    assert.deepEqual(calls.filter((c) => c.method === 'PUT').map((c) => c.body), [{ max: 5, actorId: 'user-1' }, { max: 10, actorId: 'user-1' }]);
+    const rows = await audit();
+    assert.deepEqual(rows.map((r: any) => [r.key, JSON.parse(r.old_value), JSON.parse(r.new_value)]), [
+      [COLLABORATOR_LIMIT_AUDIT_KEY, { max: 10, isDefault: true }, { max: 5 }],
+      [COLLABORATOR_LIMIT_AUDIT_KEY, { max: 5, isDefault: false }, { max: 10, undo: true }],
+    ]);
+    assert.equal(((await (await req('/api/platform-limits/history?key=collaborators')).json()) as { result: { entries: unknown[] } }).result.entries.length, 2);
+  });
+
+  it('a moderator cannot change it, and a refused change leaves no audit row', async () => {
+    const moderator = setup(['moderator']);
+    assert.equal((await moderator.req(PATH, put({ max: 5 }))).status, 403);
+    assert.equal(moderator.calls.length, 0);
+    const refused = setup(['Admin'], 400);
+    assert.equal((await refused.req(PATH, put({ max: 5 }))).status, 400);
+    assert.equal((await refused.audit()).length, 0);
   });
 });

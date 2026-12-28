@@ -13,16 +13,22 @@
  * (upload-images.ts, upload-gif.ts) and the composer (web community forms read it from the API).
  * Missing = 5 MB and 10 MB (community-upload-limits.ts COMMUNITY_UPLOAD_LIMITS).
  *
+ * Collaborators (AUN-958): how many channels one video can name beside its own. A lowered number takes nobody
+ * off, it only stops new invitations. Missing = DEFAULT_MAX_COLLABORATORS.
+ *
  * Comment approval (videos admin → Comments → Settings): while on, every new comment and reply on every
  * channel's videos and posts waits for that channel's approval. It is applied when a comment is posted
  * and never written to a video, a channel or its upload defaults. Missing = off.
  */
+import { DEFAULT_MAX_COLLABORATORS, MAX_COLLABORATORS_RANGE } from './collaborations';
 import { COMMUNITY_UPLOAD_LIMITS, type CommunityUploadLimits } from './community-upload-limits';
 
 export const EDGE_RATE_LIMITS_KEY = 'ops/edge-rate-limits.json';
 export const EDGE_RATE_LIMITS_AUDIT_KEY = 'platform:rate-limits';
 export const COMMUNITY_UPLOAD_LIMITS_KEY = 'ops/community-upload-limits.json';
 export const COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY = 'platform:community-uploads';
+export const COLLABORATOR_LIMIT_KEY = 'ops/collaborator-limit.json';
+export const COLLABORATOR_LIMIT_AUDIT_KEY = 'platform:collaborators';
 export const COMMENT_APPROVAL_KEY = 'ops/comment-approval.json';
 export const COMMENT_APPROVAL_AUDIT_KEY = 'platform:comment-approval';
 export const PLATFORM_LIMITS_CACHE_MS = 30_000;
@@ -196,6 +202,42 @@ export function communityUploadLimitsView(doc: CommunityUploadLimitsDoc | null):
 export function communityUploadLimitsOf(sizes: CommunityUploadSizes | null | undefined): CommunityUploadLimits {
   if (!sizes) return { ...COMMUNITY_UPLOAD_LIMITS };
   return { imageBytes: sizes.imageMb * MB, gifBytes: sizes.gifMb * MB };
+}
+
+// --- Collaborators on a video --------------------------------------------------
+
+export interface CollaboratorLimitDoc {
+  max: number;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export interface CollaboratorLimitView extends CollaboratorLimitDoc {
+  isDefault: boolean;
+  default: number;
+  range: { min: number; max: number };
+  canEdit?: boolean;
+}
+
+export const isCollaboratorLimit = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) >= MAX_COLLABORATORS_RANGE.min && (value as number) <= MAX_COLLABORATORS_RANGE.max;
+
+/** The stored limit, or null when there is none that holds. */
+export function parseCollaboratorLimitDoc(raw: unknown): CollaboratorLimitDoc | null {
+  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  if (!isCollaboratorLimit(r.max)) return null;
+  return { max: r.max, updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : null, updatedBy: typeof r.updatedBy === 'string' ? r.updatedBy : null };
+}
+
+export function collaboratorLimitView(doc: CollaboratorLimitDoc | null): CollaboratorLimitView {
+  return {
+    max: doc?.max ?? DEFAULT_MAX_COLLABORATORS,
+    updatedAt: doc?.updatedAt ?? null,
+    updatedBy: doc?.updatedBy ?? null,
+    isDefault: !doc,
+    default: DEFAULT_MAX_COLLABORATORS,
+    range: { ...MAX_COLLABORATORS_RANGE },
+  };
 }
 
 // --- Comment approval --------------------------------------------------------

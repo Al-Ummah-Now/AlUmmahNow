@@ -3,7 +3,7 @@ import { deleteVideo, setVideoPublished } from '../src/lib/admin/service';
 import { moderateLive } from '../src/lib/admin/liveModeration';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLLABORATIONS_TABLE, removeCollaborationStatement, tellCollaboratorsStatement, type SearchDb } from '@al-ummah/shared-types';
+import { COLLABORATIONS_TABLE, endCollaborationByTeamStatement, removeCollaborationStatement, tellCollaboratorsStatement, type SearchDb } from '@al-ummah/shared-types';
 import { createCollaborationsInternalRouter } from '../src/endpoints/collaboration/collaborationsInternal';
 import { MAX_NOTICE_ATTEMPTS, sendCollaborationNotices, tellCollaborators } from '../src/lib/collaborationNotices';
 import { anonymizeKeptChanges, exportKeptChanges, forgetOldChanges } from '../src/lib/collaborationChanges';
@@ -163,6 +163,18 @@ describe('the sweep', () => {
 		await sendCollaborationNotices(t.env, 'due');
 		assert.equal(t.told().length, 2);
 		assert.deepEqual(t.sql.db.prepare('SELECT collaboration_id FROM collaboration_events WHERE notified_at IS NULL').all().map((r: any) => r.collaboration_id), ['young']);
+	});
+
+	it('sends the end of an invitation the team cancelled, not of one the owner side cancelled', async () => {
+		const t = setup();
+		t.add('team', 'waiting');
+		t.add('own', 'waiting', { item: 'v2' });
+		t.quiet();
+		await endCollaborationByTeamStatement(t.db, 'team', 'staff', NOW - 120_000, null).run();
+		await removeCollaborationStatement(t.db, 'own', 'owner', NOW - 120_000).run();
+		await sendCollaborationNotices(t.env, 'due');
+		assert.deepEqual([...new Set(t.told().map((line) => line.split(' ')[1]))], ['collaborationCancelledByTeam']);
+		assert.equal(t.unsent(), 0);
 	});
 
 	it('waits while the feature is off, and loses nothing', async () => {

@@ -14,6 +14,9 @@
  */
 import { Hono, type Context } from 'hono';
 import {
+  COLLABORATION_REMOVE_REASON,
+  type AdminCollaboration,
+  type AdminCollaborationPage,
   TIER_REQUEST_ERRORS,
   TIER_REQUEST_LIMITS,
   ADMIN_DELETION_KINDS,
@@ -663,6 +666,42 @@ app.patch('/videos/:id', async (c) => {
   return ok(c, await audited(c, { kind: 'video', id, action: 'edit', details: edit, previous: previousOf(current as never, edit) }, () =>
     videos(c, `/videos/${encodeURIComponent(id)}`, { method: 'PATCH', json: edit })));
 });
+
+// ---------------------------------------------------------------------------
+// Collaborations (AUN-958; api-videos lib/admin/collaborations.ts). Reading: every admin role
+// ---------------------------------------------------------------------------
+
+/** A page without the rows that name a video or channel under a takedown (super admins see them). */
+async function shownCollaborations(c: C, page: AdminCollaborationPage): Promise<AdminCollaborationPage> {
+  const itemType = (row: AdminCollaboration) => (row.item.kind === 'video' ? 'video' : 'livestream') as 'video' | 'livestream';
+  const refs = page.items.flatMap((row) => [{ type: itemType(row), id: row.item.id }, { type: 'channel' as const, id: row.ownerChannel.id }, { type: 'channel' as const, id: row.channel.id }]);
+  const hidden = await hiddenFrom(c.env.REPORTS_DB as never, auth(c)?.roles, refs);
+  if (hidden.size === 0) return page;
+  return { ...page, items: page.items.filter((row) => ![[itemType(row), row.item.id], ['channel', row.ownerChannel.id], ['channel', row.channel.id]].some(([type, id]) => isHiddenItem(hidden, type, id))) };
+}
+for (const kind of ['videos', 'channels'] as const) {
+  app.get(`/${kind}/:id/collaborations`, async (c) => {
+    const cursor = c.req.query('cursor');
+    return ok(c, await shownCollaborations(c, await videos<AdminCollaborationPage>(c, `/${kind}/${encodeURIComponent(c.req.param('id') ?? '')}/collaborations`, cursor ? { query: { cursor } } : {})));
+  });
+}
+
+/** Takes a channel off a video or recording, with the reason both channels read; without one: cancels a waiting invitation. */
+for (const [base, kind] of [['/videos', 'video'], ['/live/streams', 'live-stream']] as const) {
+  app.post(`${base}/:id/collaborations/:collaborationId/remove`, async (c) => {
+    need(c, 'videos:manage');
+    const [id, collaborationId] = [c.req.param('id') ?? '', c.req.param('collaborationId') ?? ''];
+    const input = await body(c);
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : undefined;
+    const { min, max } = COLLABORATION_REMOVE_REASON;
+    if (input.reason !== undefined && (reason === undefined || reason.length < min || reason.length > max)) {
+      return apiError(c, 400, 'invalid_reason', { error: `A reason of ${min}-${max} characters is required` });
+    }
+    return ok(c, await audited(c, { kind, id, action: reason ? 'collaboration-remove' : 'collaboration-cancel', details: { collaborationId, ...(reason ? { reason } : {}) } }, () =>
+      videos<AdminCollaboration>(c, `${base}/${encodeURIComponent(id)}/collaborations/${encodeURIComponent(collaborationId)}/remove`, { method: 'POST', json: reason ? { reason } : {} }),
+      (row) => ({ channelId: row.channel.id, channelName: row.channel.name })));
+  });
+}
 
 app.post('/videos/:id/thumbnail', async (c) => {
   need(c, 'videos:manage');

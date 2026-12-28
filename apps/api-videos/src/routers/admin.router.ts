@@ -15,6 +15,8 @@ import { TranslateHttpError, type InlineTranslateEnv } from '../lib/translate/in
  * passes the acting admin's id in X-Admin-Actor (recorded on suspensions and
  * bans) and writes the audit log itself.
  */
+import { channelCollaborationsForAdmin, endCollaborationByTeam, itemCollaborations } from '../lib/admin/collaborations';
+import { sendCollaborationNotices } from '../lib/collaborationNotices';
 import { MoveError, stopMoveOffer } from '../lib/channelMoves';
 import { channelMoveOffers } from '../lib/admin/moveOffers';
 import { readMoveMail, recordMoveMail } from '../lib/channelMoveMail';
@@ -30,6 +32,7 @@ import { moderateLive } from '../lib/admin/liveModeration';
 import { holdComment } from '../lib/admin/commentModeration';
 import {
 	ADMIN_CHANNEL_SORTS,
+	COLLABORATION_REMOVE_REASON,
 	ADMIN_USER_SORTS,
 	ADMIN_VIDEO_SORTS,
 	ADMIN_VIDEO_STATUSES,
@@ -524,6 +527,19 @@ app.get('/videos/:id/caption-versions', async (c) => {
 	const names = await creatorNames(env, rows.map((r) => r.created_by));
 	return ok(c, { versions: rows.map((r): AdminCaptionVersion => ({ ...toVersion(r, names), createdById: r.created_by, provider: r.provider, model: r.model })) });
 });
+// Collaborations (AUN-958, lib/admin/collaborations.ts). They work with the feature off too: a credit must be removable then
+app.get('/videos/:id/collaborations', async (c) => ok(c, await itemCollaborations(c.env as never, 'video', c.req.param('id'), c.req.query('cursor'))));
+app.get('/channels/:id/collaborations', async (c) => ok(c, await channelCollaborationsForAdmin(c.env as never, c.req.param('id'), c.req.query('cursor'))));
+for (const [path, kind] of [['/videos/:id/collaborations/:collaborationId/remove', 'video'], ['/live/streams/:id/collaborations/:collaborationId/remove', 'stream']] as const) {
+	app.post(path, async (c) => {
+		const { reason } = parse(z.object({ reason: z.string().trim().min(COLLABORATION_REMOVE_REASON.min).max(COLLABORATION_REMOVE_REASON.max).optional() }).strict(), await body(c));
+		const collaborationId = c.req.param('collaborationId') ?? '';
+		const ended = await endCollaborationByTeam(c.env as never, { kind, itemId: c.req.param('id') ?? '', id: collaborationId, actorId: actor(c), reason: reason ?? null });
+		// Both channels are told after the answer; the sweep has whatever this misses
+		inBackground(c as never, 'collaboration-notices', () => sendCollaborationNotices(c.env as never, { collaborationId }, executionCtxOf(c)));
+		return ok(c, ended);
+	});
+}
 app.post('/videos/:id/thumbnail', async (c) => {
 	const form = await c.req.parseBody();
 	const file = checkImage(form.photo);

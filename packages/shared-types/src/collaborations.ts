@@ -22,6 +22,8 @@ export type CollaborationEvent = CollaborationState | (typeof COLLABORATION_ITEM
 export const DEFAULT_MAX_COLLABORATORS = 10;
 /** What an admin may set it to. */
 export const MAX_COLLABORATORS_RANGE = { min: 1, max: 20 } as const;
+/** The reason an admin writes when taking a channel off a video; both channels read it. */
+export const COLLABORATION_REMOVE_REASON = { min: 10, max: 500 } as const;
 /** Days an invitation waits for its answer. */
 export const COLLABORATION_INVITE_DAYS = 14;
 /** After this many declines for one video, the channel is not asked about it again. */
@@ -53,6 +55,30 @@ export interface VideoCollaborator {
  */
 export interface WithCollaborators {
   collaborators?: VideoCollaborator[];
+}
+
+/** One invitation or credit in the videos admin. */
+export interface AdminCollaboration {
+  id: string;
+  state: CollaborationState;
+  item: { kind: CollaborationItemKind; id: string; /** Empty when the video is gone */ title: string; titleLocalized?: Record<string, string | null> };
+  ownerChannel: AdminCollaborationChannel;
+  /** The channel that was invited */
+  channel: AdminCollaborationChannel;
+  analytics: boolean;
+  /** When it reached this state, and the person who did it; no person: it ended by itself */
+  since: string;
+  by?: { id: string; name?: string };
+}
+export interface AdminCollaborationChannel {
+  id: string;
+  /** Empty when the channel is gone */
+  name: string;
+  nameLocalized?: Record<string, string>;
+}
+export interface AdminCollaborationPage {
+  items: AdminCollaboration[];
+  cursor: string | null;
 }
 
 export const isCollaborationState = (value: unknown): value is CollaborationState =>

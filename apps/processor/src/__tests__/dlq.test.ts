@@ -1,3 +1,4 @@
+import { join } from 'path';
 import { createLogger } from '@al-ummah/logger';
 import worker, { handleDeadLetterRequest, jobSourcesOf, runScheduled } from '../index';
 import { isDeadLetterQueue, processDeadLetterBatch } from '../dlq/consumer';
@@ -142,6 +143,61 @@ describe('replayDeadLetter', () => {
     expect((await replayDeadLetter(jobDb, queue, 'q-1')).status).toBe('not_replayable');
     const legacyDb = await seeded({ type: 'SCHEDULER_METRICS' });
     expect((await replayDeadLetter(legacyDb, queue, 'q-1')).status).toBe('not_replayable');
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('the notice of a new video', () => {
+  const realFetch = global.fetch;
+  afterEach(() => void (global.fetch = realFetch));
+  const OWNER = `usr_${'a'.repeat(32)}`;
+  const notice = (extra: object = {}) => ({
+    id: 'n-1', type: MessageType.NotificationFanout, timestamp: 5, failureReason: 'D1 error', retryCount: 3,
+    payload: { kind: 'new_video', channelId: 'c1', entityId: 'v1', isHighlight: true, params: { videoTitle: 'Patience' }, actorUserId: OWNER, ...extra },
+  });
+  async function deadLettered(body: unknown, owner: string | null = OWNER) {
+    const actions: Array<Record<string, unknown>> = [];
+    global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
+      actions.push(...(JSON.parse(String(init?.body)).events ?? []).map((e: { message?: string; action: Record<string, unknown> }) => ({ ...e.action, message: e.message })));
+      return new Response(null, { status: 202 });
+    }) as typeof fetch;
+    const pending: Promise<unknown>[] = [];
+    const db = createSqliteD1();
+    const search = createSqliteD1(join(__dirname, '../../../api-videos/migrations/search'));
+    if (owner) search.raw.prepare("INSERT INTO content_ownership (kind, id, owner_id) VALUES ('video', 'v1', ?)").run(owner);
+    await processDeadLetterBatch({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('q-1', body)] }, { NOTIFICATIONS_DB: db, ENVIRONMENT: 'qa', INTERNAL_API_KEY: 'k', ERRORS_INGEST_URL: 'https://admin.test/internal/errors' } as never, logger, 1, { waitUntil: (p: Promise<unknown>) => void pending.push(p) });
+    await Promise.all(pending);
+    return { db, search, action: actions[0] };
+  }
+
+  it('says on the Errors page that its subscribers were not told, with the video and a Retry', async () => {
+    const { action } = await deadLettered(notice());
+    expect(action).toEqual(expect.objectContaining({ title: 'New-video notices not sent', itemType: 'video', itemId: 'v1', itemUrl: '/videos/v1', retry: { kind: 'service', service: 'processor', path: '/dlq/replay', body: { id: 'q-1' } } }));
+    expect(action.message).toBe('The subscribers got no notice of this new video. Sending again reaches only those who have not had it. Cause: D1 error');
+    for (const later of [{ afterUserId: 'u5' }, { credited: { channels: ['b'], turn: 1 } }]) expect((await deadLettered(notice(later))).action.message).toMatch(/^Some subscribers got no notice/);
+    // A post's is an ordinary dead letter
+    expect((await deadLettered(notice({ kind: 'new_post' }))).action.title).toBe('Queue message dead-lettered (NotificationFanout)');
+  });
+
+  it('is sent again as it was, though its uploader is stored hashed', async () => {
+    const { db, search } = await deadLettered(notice());
+    expect(JSON.stringify(await listDeadLetters(db))).not.toContain(OWNER);
+    const queue = { send: jest.fn().mockResolvedValue(undefined) };
+    expect((await replayDeadLetter(db, queue, 'q-1', 9, search)).status).toBe('replayed');
+    const sent: Record<string, unknown> = { ...notice() };
+    delete sent.failureReason;
+    delete sent.retryCount;
+    expect(queue.send).toHaveBeenCalledWith(sent);
+  });
+
+  it('is not sent for a deleted video, one that changed hands, or without the index', async () => {
+    const queue = { send: jest.fn() };
+    const other = await deadLettered(notice(), `usr_${'b'.repeat(32)}`);
+    expect((await replayDeadLetter(other.db, queue, 'q-1', 9, other.search)).status).toBe('not_replayable');
+    const gone = await deadLettered(notice());
+    gone.search.raw.prepare('UPDATE content_ownership SET is_deleted = 1').run();
+    expect((await replayDeadLetter(gone.db, queue, 'q-1', 9, gone.search)).status).toBe('not_replayable');
+    expect((await replayDeadLetter(gone.db, queue, 'q-1', 9)).status).toBe('not_replayable');
     expect(queue.send).not.toHaveBeenCalled();
   });
 });

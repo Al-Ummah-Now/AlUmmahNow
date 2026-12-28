@@ -5,6 +5,8 @@
  *   PUT /internal/platform-limits/rate-limits         { limits: { BINDING: perMinute }, actorId }
  *   GET /internal/platform-limits/community-uploads   CommunityUploadLimitsView
  *   PUT /internal/platform-limits/community-uploads   { imageMb, gifMb, actorId }
+ *   GET /internal/platform-limits/collaborators       CollaboratorLimitView
+ *   PUT /internal/platform-limits/collaborators       { max, actorId }
  *   GET /internal/platform-limits/comment-approval    CommentApprovalView
  *   PUT /internal/platform-limits/comment-approval    { required, actorId }
  */
@@ -15,9 +17,11 @@ import { apiError } from '../../lib/api-error';
 import {
 	PlatformLimitsError,
 	PlatformLimitsReadError,
+	readCollaboratorLimitView,
 	readCommentApprovalView,
 	readCommunityUploadLimitsView,
 	readEdgeRateLimitsView,
+	saveCollaboratorLimit,
 	saveCommentApproval,
 	saveCommunityUploadLimits,
 	saveEdgeRateLimits,
@@ -54,6 +58,18 @@ export function createPlatformLimitsInternalRouter() {
 		if (!parsed.success) return apiError(c, 400, 'bad_request');
 		try {
 			return c.json({ success: true, result: await saveCommunityUploadLimits(c.env, parsed.data, parsed.data.actorId) });
+		} catch (error) {
+			if (error instanceof PlatformLimitsError) return apiError(c, 400, 'invalid_request', { reason: error.code, field: error.field, error: error.message });
+			throw error;
+		}
+	});
+
+	app.get('/collaborators', (c) => freshRead(c, () => readCollaboratorLimitView(c.env, true)));
+	app.put('/collaborators', async (c) => {
+		const parsed = z.object({ max: z.unknown(), actorId: RecordId.default('unknown') }).safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		try {
+			return c.json({ success: true, result: await saveCollaboratorLimit(c.env, parsed.data.max, parsed.data.actorId) });
 		} catch (error) {
 			if (error instanceof PlatformLimitsError) return apiError(c, 400, 'invalid_request', { reason: error.code, field: error.field, error: error.message });
 			throw error;
