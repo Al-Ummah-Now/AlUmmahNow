@@ -290,6 +290,27 @@ describe('searchIndex (D1 FTS5)', () => {
 		assert.equal(result.results.length, 2);
 	});
 
+	it('results with any word go on over their pages, and say so on each', async () => {
+		const db = seededDb();
+		await seed(db);
+		for (let i = 0; i < 5; i++) await syncSearchDocument(db, 'video', `v-any${i}`, videoFixture({ id: `v-any${i}`, title: `Seerah extra ${i}`, channelId: 'ch-en' }), { now: NOW });
+		for (const type of ['video', undefined] as const) {
+			const whole = ids(await searchIndex(db, { q: 'seerah zzzzz', type, limit: 50 }, { now: NOW }));
+			assert.ok(whole.length >= 7);
+			const seen: string[] = [];
+			for (let cursor: string | undefined; ; ) {
+				const page = await searchIndex(db, { q: 'seerah zzzzz', type, limit: 3, cursor }, { now: NOW });
+				assert.equal(page.relaxed, true);
+				seen.push(...ids(page));
+				if (!page.nextCursor) break;
+				cursor = page.nextCursor;
+			}
+			assert.deepEqual(seen, whole);
+		}
+		// Results with every word page as before
+		assert.equal((await searchIndex(db, { q: 'seerah', type: 'video', limit: 3 }, { now: NOW })).nextCursor, 'o3');
+	});
+
 	it('suggests channels, videos and categories', async () => {
 		const db = seededDb();
 		await seed(db);
