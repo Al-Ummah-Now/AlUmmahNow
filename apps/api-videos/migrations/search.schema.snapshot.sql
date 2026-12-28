@@ -142,6 +142,7 @@
 --   apps/api-videos/migrations/search/0190_collaborations.sql
 --   apps/api-videos/migrations/search/0191_collaboration_refusals.sql
 --   apps/api-videos/migrations/search/0192_collaboration_event_title.sql
+--   apps/api-videos/migrations/search/0193_collaborations_admin.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -489,11 +490,13 @@ CREATE INDEX idx_collaboration_refusals_list ON collaboration_refusals (channel_
 CREATE INDEX idx_collaboration_refusals_person ON collaboration_refusals (created_by);
 CREATE INDEX idx_collaboration_refusals_refused ON collaboration_refusals (refused_channel_id);
 CREATE INDEX idx_collaborations_channel_at ON collaborations (channel_id, item_kind, item_short, item_at, item_id, owner_channel_id, answered_at) WHERE state = 'accepted' AND item_listed = 1;
+CREATE INDEX idx_collaborations_channel_at_all ON collaborations (channel_id, invited_at, id);
 CREATE INDEX idx_collaborations_channel_state ON collaborations (channel_id, state, invited_at, id);
 CREATE INDEX idx_collaborations_channel_views ON collaborations (channel_id, item_kind, item_short, item_views, item_id) WHERE state = 'accepted' AND item_listed = 1;
 CREATE INDEX idx_collaborations_expiry ON collaborations (expires_at) WHERE state = 'waiting';
 CREATE INDEX idx_collaborations_inviter ON collaborations (invited_by, invited_at);
 CREATE INDEX idx_collaborations_item ON collaborations (item_kind, item_id, state, position, channel_id);
+CREATE INDEX idx_collaborations_item_at ON collaborations (item_kind, item_id, invited_at, id);
 CREATE INDEX idx_collaborations_news ON collaborations (channel_id, item_at) WHERE item_kind = 'video' AND state = 'accepted' AND item_listed = 1 AND answered_at <= item_at;
 CREATE UNIQUE INDEX idx_collaborations_open ON collaborations (item_kind, item_id, channel_id) WHERE state IN ('waiting', 'accepted');
 CREATE INDEX idx_collaborations_owner ON collaborations (owner_channel_id, invited_at, id);

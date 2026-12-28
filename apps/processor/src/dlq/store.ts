@@ -1,7 +1,8 @@
 /**
  * Privacy (#1255): user ids are stored hashed (uh_<sha256>, shared-types erasure-privacy), in the
  * body and the failure reason, and rows expire after 30 days. A row whose ids were hashed is kept
- * for diagnosis only and cannot be replayed. Erasure steps keep the raw id: a failed erasure must
+ * for diagnosis only and cannot be replayed, but for the notice of a new video: whose video it is stands in
+ * the search index, checked against the hash. Erasure steps keep the raw id: a failed erasure must
  * still be finished (replay, the admin Errors page's erasure failures).
  *
  * Dead-letter visibility. Each environment's DLQ (al-ummah-now-dlq[-stage|-qa])
@@ -10,7 +11,7 @@
  * and kept in the NOTIFICATIONS_DB `dead_letters` table so it can be queried
  * and replayed (POST /dlq/replay) instead of silently expiring in the queue.
  */
-import { hashPersonIds, hashUserIdsInText } from '@al-ummah/shared-types';
+import { hashedUserId, hashPersonIds, hashUserIdsInText, OWNERSHIP_TABLE, type NotificationFanoutPayload } from '@al-ummah/shared-types';
 import { MessageType, type AlUmmahMessage, type D1Database } from '../types';
 
 /** Bodies above this are stored truncated (and cannot be replayed). */
@@ -133,6 +134,27 @@ export async function listDeadLetters(
   return result.results ?? [];
 }
 
+/** The payload of a new video's notice to subscribers; null for any other message. */
+export function newVideoNotice(record: Pick<DeadLetterRecord, 'message_type' | 'body_json'>): NotificationFanoutPayload | null {
+  if (record.message_type !== MessageType.NotificationFanout) return null;
+  try {
+    const payload = (JSON.parse(record.body_json) as { payload?: NotificationFanoutPayload } | null)?.payload;
+    return payload?.kind === 'new_video' && typeof payload.entityId === 'string' && payload.entityId ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The message with its one hashed id, whoever's video it is, back in place; null when the index does not have that person. */
+async function withUploader(row: DeadLetterRecord, search: D1Database | undefined): Promise<DeadLetterRecord | null> {
+  const video = newVideoNotice(row);
+  if (!video || !search) return null;
+  const owner = await search.prepare(`SELECT owner_id FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND id = ? AND is_deleted = 0`).bind(video.entityId).first<{ owner_id: string | null }>();
+  if (!owner?.owner_id) return null;
+  const body = row.body_json.split(await hashedUserId(owner.owner_id)).join(owner.owner_id);
+  return /uh_[0-9a-f]{32}/.test(body) ? null : { ...row, body_json: body };
+}
+
 export type ReplayOutcome =
   | { status: 'replayed'; messageId: string | null }
   | { status: 'not_found' | 'already_replayed' | 'not_replayable'; reason?: string };
@@ -147,14 +169,16 @@ export async function replayDeadLetter(
   db: D1Database,
   queue: { send: (message: AlUmmahMessage) => Promise<void> } | undefined,
   id: string,
-  now = Date.now()
+  now = Date.now(),
+  search?: D1Database
 ): Promise<ReplayOutcome> {
-  const row = await db.prepare('SELECT * FROM dead_letters WHERE id = ?').bind(id).first<DeadLetterRecord>();
+  let row = await db.prepare('SELECT * FROM dead_letters WHERE id = ?').bind(id).first<DeadLetterRecord>();
   if (!row) return { status: 'not_found' };
   if (row.replayed_at !== null && row.replayed_at !== undefined) return { status: 'already_replayed' };
   if (row.source !== 'videos') return { status: 'not_replayable', reason: 'only videos-queue messages can be replayed' };
   if (row.body_truncated) return { status: 'not_replayable', reason: 'body was truncated' };
-  if (row.ids_hashed) return { status: 'not_replayable', reason: 'user ids are stored hashed (privacy)' };
+  if (row.ids_hashed) row = await withUploader(row, search);
+  if (!row) return { status: 'not_replayable', reason: 'user ids are stored hashed (privacy)' };
   if (!queue) return { status: 'not_replayable', reason: 'MESSAGE_QUEUE not bound' };
 
   let body: AlUmmahMessage;

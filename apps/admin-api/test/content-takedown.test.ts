@@ -24,6 +24,7 @@ function setup() {
   const answer = (path: string, query: URLSearchParams): unknown => {
     if (path === '/channels') return list(channels, query);
     if (path === '/videos') return list(videos, query);
+    if (path.endsWith('/collaborations')) return { cursor: null, items: [['k1', 'video', 'v_1', 'ch_1', 'ch_3'], ['k2', 'stream', 's_1', 'ch_1', 'ch_3'], ['k3', 'video', 'v_3', 'ch_2', 'ch_3'], ['k4', 'video', 'v_3', 'ch_1', 'ch_3']].map(([id, kind, item, owner, guest]) => ({ id, item: { kind, id: item, title: 't' }, ownerChannel: { id: owner, name: 'o' }, channel: { id: guest, name: 'g' } })) };
     if (path === '/users/usr_1') return { id: 'usr_1', displayName: 'A', channels, counts: { videos: 3, playlists: 0, watchHistory: 0, subscriptions: 0, comments: 0 } };
     return { items: [] };
   };
@@ -97,6 +98,17 @@ describe('channels and videos under a takedown', () => {
     }
     const whole = await get<Person>('/users/usr_1', 'super_admin');
     assert.deepEqual([whole.channels.length, whole.counts.videos], [3, 3]);
+  });
+
+  it('leave the lists of collaborations, whether the video, the recording or the other channel is under it', async () => {
+    const { get, underCase } = setup();
+    await underCase('video', 'v_1');
+    await underCase('livestream', 's_1');
+    await underCase('channel', 'ch_2');
+    for (const path of ['/channels/ch_3/collaborations', '/videos/v_3/collaborations']) {
+      assert.deepEqual(ids(await get<Page>(path, 'admin')), ['k4']);
+      assert.equal(ids(await get<Page>(path, 'super_admin')).length, 4);
+    }
   });
 
   it('a channel comes back once its case is closed, and without cases nothing is asked twice', async () => {

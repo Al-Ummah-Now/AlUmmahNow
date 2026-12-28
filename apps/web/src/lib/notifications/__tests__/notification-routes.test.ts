@@ -66,6 +66,7 @@ const LINKS: Record<(typeof NOTIFICATION_KEYS)[number], string[]> = {
   collaborationWithdrawn: COLLABORATION_OWNER,
   collaborationRemoved: [COLLABORATION],
   collaborationRemovedByTeam: [COLLABORATION, ...COLLABORATION_OWNER],
+  collaborationCancelledByTeam: [COLLABORATION, ...COLLABORATION_OWNER],
   collaborationFileReplaced: [COLLABORATION],
   collaborationAudienceChanged: [COLLABORATION],
   collaborationTakenDown: [COLLABORATION],

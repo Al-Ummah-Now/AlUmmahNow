@@ -1929,6 +1929,8 @@ export const AR_TRANSLATIONS: AppTranslations = {
       collaborationRemovedMessage: 'أزالت القناة \u2068{ownerChannel}\u2069 قناتك \u2068{channel}\u2069 من المتعاونين على المرئي "\u2068{videoTitle}\u2069".',
       collaborationRemovedByTeamTitle: 'أُزيل التعاون',
       collaborationRemovedByTeamMessage: 'أزال فريق {brand} القناة \u2068{channel}\u2069 من المتعاونين على المرئي "\u2068{videoTitle}\u2069". السبب: \u2068{reason}\u2069',
+      collaborationCancelledByTeamTitle: 'أُلغيت الدعوة',
+      collaborationCancelledByTeamMessage: 'ألغى فريق {brand} دعوة القناة \u2068{channel}\u2069 إلى التعاون على المرئي "\u2068{videoTitle}\u2069".',
       collaborationFileReplacedTitle: 'استُبدل ملف مرئي',
       collaborationFileReplacedMessage: 'استبدلت القناة \u2068{ownerChannel}\u2069 ملف المرئي "\u2068{videoTitle}\u2069" الذي تتعاون عليه قناتك \u2068{channel}\u2069. يمكنك الانسحاب من التعاون.',
       collaborationAudienceChangedTitle: 'تغيّر جمهور مرئي',

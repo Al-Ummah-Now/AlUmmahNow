@@ -11,12 +11,15 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	channelCollaborationQueries,
+	closedCollaborationsQuery,
 	collaboratorsOfQuery,
 	creditTabsQuery,
 	creditedPageQuery,
 	creditedStreamsQuery,
 	creditedVideoArms,
 	newestCreditSql,
+	openCollaborationsQuery,
 	forgetFeatureSwitches,
 	ownershipCompleteKey,
 	syncOwnership,
@@ -42,6 +45,8 @@ const CHANNELS = 300;
 const NOW = Date.parse('2026-12-28T12:00:00Z');
 const PAGE = 24;
 const NEEDLES = 300;
+/** Before every row of a list */
+const LAST: [number, string] = [Number.MAX_SAFE_INTEGER, '~'];
 
 let d1: CountedD1;
 let db: SearchDb;
@@ -65,7 +70,7 @@ async function seed(): Promise<void> {
 	const credit = (where: string, channel: string) =>
 		run(
 			`INSERT INTO collaborations (id, item_kind, item_id, owner_channel_id, channel_id, state, invited_by, invited_at, expires_at, answered_at, item_at, item_views, item_short, item_listed)
-			 SELECT id || ':' || ${channel}, 'video', id, channel_id, ${channel}, 'accepted', 'u', 1, 2, created_at + CASE WHEN views % 2 THEN 1 ELSE -1 END, created_at, views, is_short, 1
+			 SELECT id || ':' || ${channel}, 'video', id, channel_id, ${channel}, 'accepted', 'u', created_at, 2, created_at + CASE WHEN views % 2 THEN 1 ELSE -1 END, created_at, views, is_short, 1
 			 FROM content_ownership WHERE kind = 'video' AND ${where}`,
 		);
 	await credit("channel_id = 'big' AND rowid % 7 <> 1", "'guest'");
@@ -242,6 +247,19 @@ for (const statistics of [false, true]) describe(`rows each list reads, ${statis
 		const dated = await d1.measure(() => searchIndex(db, { q: 'bigname', type: 'video', limit: PAGE, credits: true, names: true, date: 'month' }, { now: NOW }));
 		assert.equal(dated.value.results.length, PAGE);
 		line('Search "bigname" with a date', 0, dated.read, 16 * (PAGE + 1));
+	});
+
+	it('the admin’s lists of a channel and of a video', async () => {
+		for (const [name, after] of [['first', LAST], ['deep', [NOW - (VIDEOS / 2) * 600_000, '~']]] as const) {
+			const parts = channelCollaborationQueries('guest', after as [number, string]);
+			for (const part of parts) await assertNoScan(part, 'admin channel');
+			const reads = await Promise.all(parts.map((part) => read(part)));
+			line(`Admin: a channel's collaborations, ${name} page`, 0, reads.reduce((n, r) => n + r.read, 0), 2 * 21 + 4);
+		}
+		const parts = [closedCollaborationsQuery('video', 'v000000', LAST), openCollaborationsQuery('video', 'v000000')];
+		for (const part of parts) await assertNoScan(part, 'admin video');
+		const reads = await Promise.all(parts.map((part) => read(part)));
+		line("Admin: a video's collaborations", 0, reads.reduce((n, r) => n + r.read, 0), 40 + 21 + 4);
 	});
 
 	it('recent videos without the channels a viewer left out', async () => {

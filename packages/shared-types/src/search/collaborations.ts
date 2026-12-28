@@ -130,7 +130,10 @@ export function withdrawCollaborationStatement(db: SearchDb, id: string, userId:
   return db.prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'withdrawn', ended_by = ?2, ended_at = ?3 WHERE id = ?1 AND state = 'accepted'`).bind(id, userId, now);
 }
 
-/** The owner side (or an admin, with a reason) takes a channel off: a waiting invitation is cancelled, a credit removed. */
+/** `end_reason` of an invitation the team cancelled: both sides are told (one the owner side cancels just leaves the list). */
+export const CANCELLED_BY_TEAM = 'cancelled_by_team';
+
+/** The owner side takes a channel off: a waiting invitation is cancelled, a credit removed. */
 export function removeCollaborationStatement(db: SearchDb, id: string, userId: string, now: number, reason: string | null = null): SearchStatement {
   return db
     .prepare(
@@ -140,7 +143,14 @@ export function removeCollaborationStatement(db: SearchDb, id: string, userId: s
     .bind(id, userId, now, reason);
 }
 
-/** Right after removeCollaborationStatement, in its batch: the title for the removed channel's notice, as it is now. */
+/** The team takes a credit off (with the reason both channels read) or cancels a waiting invitation (null): only what the admin saw. */
+export function endCollaborationByTeamStatement(db: SearchDb, id: string, actorId: string, now: number, reason: string | null): SearchStatement {
+  return db
+    .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = ?4, ended_by = ?2, ended_at = ?3, end_reason = ?5 WHERE id = ?1 AND ${reason ? "state = 'accepted'" : "state = 'waiting' AND expires_at > ?3"}`)
+    .bind(id, actorId, now, reason ? 'removed' : 'cancelled', reason ?? CANCELLED_BY_TEAM);
+}
+
+/** Right after removeCollaborationStatement or endCollaborationByTeamStatement, in its batch: the title for the removed channel's notice, as it is now. */
 export function keepRemovedTitleStatement(db: SearchDb, id: string, title: string): SearchStatement {
   return db.prepare(`UPDATE ${COLLABORATION_EVENTS_TABLE} SET title = ?2 WHERE collaboration_id = ?1 AND event = 'removed' AND notified_at IS NULL`).bind(id, title);
 }
@@ -407,6 +417,30 @@ export function blockersOfQuery(channelIds: string[], after: string, last: strin
     params: [JSON.stringify(channelIds), after, last],
   };
 }
+
+/** Rows on one page of the videos admin's lists. */
+export const ADMIN_COLLABORATIONS_PAGE = 20;
+/** Open rows of one item an admin sees at most: the highest limit, and as many that ran out unwritten. */
+const ADMIN_OPEN_ROWS = 40;
+
+/** What is open on an item, credits first, in the owner's order. */
+export function openCollaborationsQuery(kind: CollaborationItemKind, itemId: string): ListPart {
+  return { sql: `SELECT * FROM ${COLLABORATIONS_TABLE} INDEXED BY idx_collaborations_item WHERE item_kind = '${kind}' AND item_id = ? AND state IN ('accepted', 'waiting') ORDER BY state, position, channel_id LIMIT ${ADMIN_OPEN_ROWS}`, params: [itemId] };
+}
+
+/** One page and one row more of a list of all states, the newest invitation first, after `(at, id)`. */
+const newestInvitations = (index: string, where: string, params: unknown[], [at, id]: [number, string]): ListPart => ({
+  sql: `SELECT * FROM ${COLLABORATIONS_TABLE} INDEXED BY ${index} WHERE ${where} AND invited_at <= ? AND (invited_at < ? OR id < ?) ORDER BY invited_at DESC, id DESC LIMIT ${ADMIN_COLLABORATIONS_PAGE + 1}`,
+  params: [...params, at, at, id],
+});
+/** What ended on an item. It passes over the item's open rows. */
+export const closedCollaborationsQuery = (kind: CollaborationItemKind, itemId: string, after: [number, string]): ListPart =>
+  newestInvitations('idx_collaborations_item_at', `item_kind = '${kind}' AND item_id = ? AND state NOT IN ('accepted', 'waiting')`, [itemId], after);
+/** A channel's collaborations in every state: where it was invited, and where it invited. The page is the newest of both. */
+export const channelCollaborationQueries = (channelId: string, after: [number, string]): ListPart[] => [
+  newestInvitations('idx_collaborations_channel_at_all', 'channel_id = ?', [channelId], after),
+  newestInvitations('idx_collaborations_owner', 'owner_channel_id = ?', [channelId], after),
+];
 
 // ---------------------------------------------------------------------------
 // Repair

@@ -8,12 +8,15 @@
  *   PUT  /rate-limits { limits, undo? }        super admins (ops:manage); audited as platform:rate-limits
  *   GET  /community-uploads           { imageMb, gifMb, defaults, range }; canEdit (settings:manage)
  *   PUT  /community-uploads { imageMb, gifMb, undo? }  admins (settings:manage); audited as platform:community-uploads
+ *   GET  /collaborators               { max, defaultMax, range }; canEdit (settings:manage)
+ *   PUT  /collaborators { max, undo? }         admins (settings:manage); audited as platform:collaborators
  *   GET  /comment-approval            { required }; canEdit (settings:manage)
  *   PUT  /comment-approval { required }        admins (settings:manage); audited as platform:comment-approval
- *   GET  /history?key=rate-limits|community-uploads|comment-approval    the latest changes, newest first
+ *   GET  /history?key=rate-limits|community-uploads|collaborators|comment-approval    the latest changes, newest first
  */
 import { Hono, type Context } from 'hono';
 import {
+  COLLABORATOR_LIMIT_AUDIT_KEY,
   COMMENT_APPROVAL_AUDIT_KEY,
   COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY,
   communityUploadSizesProblem,
@@ -21,7 +24,9 @@ import {
   EDGE_RATE_LIMIT_NAMES,
   EDGE_RATE_LIMITS_AUDIT_KEY,
   edgeRateLimitsProblem,
+  isCollaboratorLimit,
   normaliseEdgeRateLimits,
+  type CollaboratorLimitView,
   type CommentApprovalView,
   type CommunityUploadLimitsView,
   type EdgeRateLimitsView,
@@ -39,8 +44,9 @@ type C = Context<Env>;
 
 const RATE_PATH = '/internal/platform-limits/rate-limits';
 const COMMUNITY_PATH = '/internal/platform-limits/community-uploads';
+const COLLABORATORS_PATH = '/internal/platform-limits/collaborators';
 const COMMENT_APPROVAL_PATH = '/internal/platform-limits/comment-approval';
-const HISTORY_KEYS = { 'rate-limits': EDGE_RATE_LIMITS_AUDIT_KEY, 'community-uploads': COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY, 'comment-approval': COMMENT_APPROVAL_AUDIT_KEY } as const;
+const HISTORY_KEYS = { 'rate-limits': EDGE_RATE_LIMITS_AUDIT_KEY, 'community-uploads': COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY, collaborators: COLLABORATOR_LIMIT_AUDIT_KEY, 'comment-approval': COMMENT_APPROVAL_AUDIT_KEY } as const;
 
 const app = new Hono<Env>();
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
@@ -147,6 +153,30 @@ app.put('/community-uploads', async (c) => {
     () => callVideosInternal<CommunityUploadLimitsView>(c.env, COMMUNITY_PATH, { method: 'PUT', json: { ...value, actorId: actorOf(c) } }),
   );
   logger.info('[PlatformLimits] Community upload limits changed', { actorId: actorOf(c), ...value, undo: body?.undo === true });
+  return c.json({ success: true, changed: true, result: { ...result, canEdit: true } });
+});
+
+/** Collaborators one video can have (AUN-958). A lower limit removes nobody. */
+app.get('/collaborators', async (c) => {
+  const view = await callVideosInternal<CollaboratorLimitView>(c.env, COLLABORATORS_PATH);
+  return c.json({ success: true, result: { ...view, canEdit: may(c, 'settings:manage') } });
+});
+
+app.put('/collaborators', async (c) => {
+  if (!may(c, 'settings:manage')) {
+    logger.warn('[PlatformLimits] Permission denied', { userId: actorOf(c), path: c.req.path });
+    return apiError(c, 403, 'forbidden', { error: 'The settings:manage permission is required' });
+  }
+  const body = (await c.req.json().catch(() => null)) as { max?: unknown; undo?: unknown } | null;
+  if (!isCollaboratorLimit(body?.max)) return apiError(c, 400, 'invalid_request', { reason: 'out_of_range', field: 'max', error: 'max: out_of_range' });
+  if (body?.undo !== undefined && typeof body.undo !== 'boolean') return apiError(c, 400, 'bad_request', { error: 'undo must be true or false' });
+  const max = body!.max as number;
+  const current = await callVideosInternal<CollaboratorLimitView>(c.env, COLLABORATORS_PATH);
+  if (current.max === max) return c.json({ success: true, changed: false, result: { ...current, canEdit: true } });
+  const result = await audited(c, COLLABORATOR_LIMIT_AUDIT_KEY, { max: current.max, isDefault: current.isDefault }, { max, ...(body?.undo ? { undo: true } : {}) }, () =>
+    callVideosInternal<CollaboratorLimitView>(c.env, COLLABORATORS_PATH, { method: 'PUT', json: { max, actorId: actorOf(c) } }),
+  );
+  logger.info('[PlatformLimits] Collaborator limit changed', { actorId: actorOf(c), max, undo: body?.undo === true });
   return c.json({ success: true, changed: true, result: { ...result, canEdit: true } });
 });
 

@@ -131,6 +131,8 @@ export const NOTIFICATION_KEYS = [
   'collaborationRemoved',
   /** The team ended it. To both sides; params: reason */
   'collaborationRemovedByTeam',
+  /** To the owner and admins of both channels: the team cancelled an invitation nobody had answered */
+  'collaborationCancelledByTeam',
   /** To the owner and admins of the credited channel: another file is behind the video */
   'collaborationFileReplaced',
   /** To the owner and admins of the credited channel: the video became made for kids, or no longer is */
@@ -185,6 +187,7 @@ export const NOTIFICATION_KEY_CATEGORY: Record<NotificationKey, NotificationCate
   collaborationWithdrawn: 'collaborations',
   collaborationRemoved: 'collaborations',
   collaborationRemovedByTeam: 'collaborations',
+  collaborationCancelledByTeam: 'collaborations',
   collaborationFileReplaced: 'collaborations',
   collaborationAudienceChanged: 'collaborations',
   collaborationTakenDown: 'collaborations',
@@ -237,6 +240,7 @@ export const NOTIFICATION_KEY_TYPE: Record<NotificationKey, RealtimeNotification
   collaborationWithdrawn: 'system',
   collaborationRemoved: 'system',
   collaborationRemovedByTeam: 'system',
+  collaborationCancelledByTeam: 'system',
   collaborationFileReplaced: 'system',
   collaborationAudienceChanged: 'system',
   collaborationTakenDown: 'system',

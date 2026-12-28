@@ -2078,6 +2078,8 @@ export interface AppTranslations {
       collaborationRemovedMessage: string;
       collaborationRemovedByTeamTitle: string;
       collaborationRemovedByTeamMessage: string;
+      collaborationCancelledByTeamTitle: string;
+      collaborationCancelledByTeamMessage: string;
       collaborationFileReplacedTitle: string;
       collaborationFileReplacedMessage: string;
       collaborationAudienceChangedTitle: string;
