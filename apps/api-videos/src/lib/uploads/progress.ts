@@ -80,10 +80,10 @@ interface ProgressEnv {
 	SEARCH_DB?: D1Database;
 }
 
-/** The app and version a request says it comes from; a browser by its name. */
+/** The app with its system ("aun-studio/ios") and the version a request says it comes from; a browser by its name. */
 export function uploaderApp(headers: { get(name: string): string | null | undefined }): { app: string | null; appVersion: string | null } {
 	const client = parseClientHeader(headers.get(CLIENT_HEADER));
-	if (client) return { app: client.app, appVersion: client.version ?? null };
+	if (client) return { app: client.os ? `${client.app}/${client.os}` : client.app, appVersion: client.version ?? null };
 	const ua = headers.get('User-Agent') ?? '';
 	const { browser } = parseUserAgent(ua);
 	const known = /^(.{1,40}?)(?: (\d[\d.]{0,20}))?$/.exec(browser ?? '');
@@ -177,7 +177,14 @@ export async function readProgress(env: ProgressEnv, videoId: string): Promise<U
 	return (await env.SEARCH_DB?.prepare('SELECT * FROM upload_progress WHERE video_id = ?1').bind(videoId).first<UploadProgressRow>()) ?? null;
 }
 
-/** The uploads that moved last, first. */
-export async function listProgress(env: ProgressEnv, limit: number): Promise<UploadProgressRow[]> {
-	return (await env.SEARCH_DB?.prepare('SELECT * FROM upload_progress ORDER BY updated_at DESC, video_id DESC LIMIT ?1').bind(limit).all<UploadProgressRow>())?.results ?? [];
+/** The uploads that moved last, first, without those in `hide`. `cursor`: the last page's `nextCursor`. */
+export async function progressPage(env: ProgressEnv, { limit, cursor, hide = [] }: { limit: number; cursor?: string; hide?: readonly string[] }): Promise<{ rows: UploadProgressRow[]; nextCursor: string | null }> {
+	const [before, id] = cursor?.split('~') ?? [];
+	const { results = [] } = (await env.SEARCH_DB?.prepare(
+		`SELECT * FROM upload_progress WHERE (?1 IS NULL OR (updated_at, video_id) < (?1, ?2)) AND video_id NOT IN (SELECT value FROM json_each(?3))
+		 ORDER BY updated_at DESC, video_id DESC LIMIT ?4`,
+	).bind(before ?? null, id ?? null, JSON.stringify(hide), limit + 1).all<UploadProgressRow>()) ?? {};
+	const rows = results.slice(0, limit);
+	const last = results.length > limit ? rows[rows.length - 1] : undefined;
+	return { rows, nextCursor: last ? `${last.updated_at}~${last.video_id}` : null };
 }

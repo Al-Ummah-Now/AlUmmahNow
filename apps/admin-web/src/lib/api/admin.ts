@@ -1,7 +1,7 @@
 'use server';
 
 import type { AiRow } from '@/lib/moderation/evidence';
-import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, AiFeedbackView, AiMissedCategory, AiQueuePage, AiQueueSummary, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, LongVideos, LongVideosView, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportRestoreResult, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
+import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminUploadsPage, AdminVideoMedia, AiFeedbackView, AiMissedCategory, AiQueuePage, AiQueueSummary, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, LongVideos, LongVideosView, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportRestoreResult, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
 import { VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, requestAdmin, navigateForPasskey } from './request';
@@ -693,6 +693,11 @@ export async function getLegacyRestorePlan(): Promise<LegacyRestorePlan> {
 /** Runs the current dry run (every planned profile); admin-api audits each profile first. */
 export async function startLegacyRestore(): Promise<ActionResult<{ job: AdminJob }>> {
   return mutate('/api/content/legacy-profiles/restore', 'POST', {});
+}
+
+// Uploads that go on now or ended in the last 14 days (admin-api videos:uploads)
+export async function getUploads(page: { limit: number; cursor?: string }): Promise<AdminUploadsPage> {
+  return fetchAdmin<AdminUploadsPage>(`/api/uploads?${new URLSearchParams({ limit: String(page.limit), ...(page.cursor ? { cursor: page.cursor } : {}) })}`);
 }
 
 // Stale uploads: abandoned upload placeholders and Bunny orphans (admin-api videos:uploads)

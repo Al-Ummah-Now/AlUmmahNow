@@ -116,6 +116,19 @@ Trouble at Bunny waits up to 30 minutes between tries. After about a day the job
 Retry. A gap found when the file is sent asks the creator for the file again. A file Bunny loses after it had all of it,
 before the video is ready, is sent again the same way, once.
 
+## What admins see
+
+Admin, Media pipeline, **Uploads** (permission `videos:uploads`): every upload that goes on now or ended in the last 14 days, the
+one that moved last first. api-videos `lib/uploads/upload-list.ts` (`/internal/uploads/list`), admin-api `/api/uploads`.
+
+- **State.** Uploading: a piece came whole in the last 2 minutes, also right after an interruption. Waiting for the device: none did. Stopped: it will not go on
+  by itself, with the sentence its creator reads. Uploaded: every byte is here.
+- **Interrupted.** How often its app came back to go on, a pause included (see `upload_progress` above).
+- **Details.** Average speed, the time of the last interruption, the upload id, and the day it is removed after. That day is there only while automatic deletion is on.
+- **Copy to Bunny,** when Bunny lost the upload: how far the send is, why it failed, and Retry.
+- A video under a takedown is left out for an admin who may not see it.
+- The page reads again every 15 seconds while an upload moves.
+
 ## Limits on the way
 
 | Where | Limit | What it means for a piece |

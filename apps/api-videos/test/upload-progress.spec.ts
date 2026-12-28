@@ -1,7 +1,7 @@
 /** What the admin and the 14-day rule know about an unfinished upload (lib/uploads/progress.ts). */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cameBack, dropForgottenProgress, endProgress, forgetProgress, listProgress, noteProgress, noteRefused, readProgress, uploaderApp, type ProgressNote } from '../src/lib/uploads/progress';
+import { cameBack, dropForgottenProgress, endProgress, forgetProgress, noteProgress, noteRefused, progressPage, readProgress, uploaderApp, type ProgressNote } from '../src/lib/uploads/progress';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const T = Date.parse('2026-12-28T10:00:00.000Z');
@@ -67,10 +67,10 @@ describe('upload progress', () => {
 		await noteProgress(env, note({ videoId: 'old' }), at(-61 * 24 * 3600));
 		await noteProgress(env, note({ videoId: 'a' }), at(0));
 		await noteProgress(env, note({ videoId: 'b' }), at(1));
-		assert.deepEqual((await listProgress(env, 2)).map((r) => r.video_id), ['b', 'a']);
+		assert.deepEqual((await progressPage(env, { limit: 2 })).rows.map((r) => r.video_id), ['b', 'a']);
 		await dropForgottenProgress(env, at(0));
 		await forgetProgress(env, 'b');
-		assert.deepEqual((await listProgress(env, 9)).map((r) => r.video_id), ['a']);
+		assert.deepEqual((await progressPage(env, { limit: 9 })).rows.map((r) => r.video_id), ['a']);
 	});
 
 	it('a database that fails or hangs never fails the upload', async () => {
@@ -84,7 +84,8 @@ describe('upload progress', () => {
 
 	it('names the app by its own header, else the browser, else what the client calls itself; never an address', async () => {
 		const of = (h: Record<string, string>) => uploaderApp(new Headers(h));
-		assert.deepEqual(of({ 'X-AUN-Client': 'aun-ios/4.2 (ios 27)', 'User-Agent': 'x/1' }), { app: 'aun-ios', appVersion: '4.2' });
+		assert.deepEqual(of({ 'X-AUN-Client': 'aun-ios/4.2 (ios 27)', 'User-Agent': 'x/1' }), { app: 'aun-ios/ios', appVersion: '4.2' });
+		assert.deepEqual(of({ 'X-AUN-Client': 'aun-studio/2.9.0' }), { app: 'aun-studio', appVersion: '2.9.0' });
 		assert.deepEqual(of({ 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0' }), { app: 'Firefox', appVersion: '140' });
 		assert.deepEqual(of({ 'User-Agent': 'okhttp/4.12.0' }), { app: 'okhttp', appVersion: '4.12.0' });
 		assert.deepEqual(of({}), { app: null, appVersion: null });

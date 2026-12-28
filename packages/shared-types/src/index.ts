@@ -285,3 +285,5 @@ export * from './web-version';
 export * from './jobs-dashboard/index.ts';
 
 export * from './per-tenant.ts';
+
+export * from './admin-uploads';

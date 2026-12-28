@@ -26,7 +26,7 @@ const AUTH_PAGES: { name: string; path: string; ready: (page: Page) => Promise<v
   { name: 'translations', path: '/translations', ready: async (p) => expect(p.getByTestId('translation-row').first()).toBeVisible({ timeout: 30_000 }) },
   // The areas (2026-12-01): every tab its own route; ready once the tab bar marks it current
   ...tabPages('analytics', 'analytics', [['', 'visits'], ['/web-vitals', 'web-vitals'], ['/playback', 'playback']]),
-  ...tabPages('media', 'media', [['', 'overview'], ['/processing', 'processing'], ['/troubleshooting', 'troubleshooting'], ['/delivery', 'delivery'], ['/providers', 'providers'], ['/thumbnails', 'thumbnails'], ['/hdr', 'hdr'], ['/formats', 'formats'], ['/stale-uploads', 'stale-uploads'], ['/backfill', 'backfill']]),
+  ...tabPages('media', 'media', [['', 'overview'], ['/processing', 'processing'], ['/troubleshooting', 'troubleshooting'], ['/delivery', 'delivery'], ['/providers', 'providers'], ['/thumbnails', 'thumbnails'], ['/hdr', 'hdr'], ['/formats', 'formats'], ['/uploads', 'uploads'], ['/stale-uploads', 'stale-uploads'], ['/backfill', 'backfill']]),
   ...tabPages('operations', 'ops', [['/abuse', 'abuse'], ['/jobs', 'jobs'], ['/caption-jobs', 'caption-jobs'], ['/agents', 'agents'], ['/indices', 'indices']]),
   ...tabPages('users', 'users', [['', 'users'], ['/invites', 'invites']]),
   { name: 'not-found', path: '/no-such-page', ready: async (p) => expect(p.getByTestId('not-found')).toBeVisible() },

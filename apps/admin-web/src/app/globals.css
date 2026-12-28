@@ -763,6 +763,83 @@ html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav)
   }
 }
 
+/* Media pipeline › Uploads: one box of rows where there is room; else a card for each upload, its state at the
+   title's end and its values two by two under their names. By the list's own width: beside the sidebar a tablet has
+   no room for seven columns. */
+.upload-list-box {
+  container-type: inline-size;
+}
+.upload-list > tbody,
+.upload-list > thead {
+  background: var(--color-surface);
+}
+@container (min-width: 50rem) {
+  .upload-list {
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+    border-collapse: separate;
+    border-spacing: 0;
+    overflow: hidden;
+  }
+  .upload-list > tbody > tr:first-child > * {
+    border-top: 1px solid var(--color-border);
+  }
+}
+@container (max-width: 49.99rem) {
+  .stack-table.upload-list {
+    display: block;
+  }
+  .stack-table.upload-list > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .stack-table.upload-list > tbody {
+    display: block;
+    margin-block-end: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+  }
+  .stack-table.upload-list > tbody > tr {
+    display: block;
+    padding: 0;
+  }
+  .stack-table.upload-list > tbody > tr > :is(td, th) {
+    display: block;
+    padding: 0;
+  }
+  .stack-table.upload-list > tbody > tr:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+  }
+  .stack-table.upload-list > tbody > tr:first-child > :is(td, th) {
+    flex: 0 0 calc(50% - 0.5rem);
+  }
+  .stack-table.upload-list > tbody > tr:first-child > th {
+    order: -2;
+    flex: 1 1 40%;
+  }
+  .stack-table.upload-list > tbody > tr:first-child > td:last-child {
+    order: -1;
+    flex: 0 0 auto;
+  }
+  .stack-table.upload-list > tbody > tr:first-child > td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin: 0;
+    color: var(--color-fg-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .stack-table.upload-list > tbody > tr + tr > td {
+    padding-top: 0.75rem;
+  }
+}
+
 /* Inside the admin layout or the public shell the error card needs no page height of its own */
 .ep-inline {
   min-height: 0;
