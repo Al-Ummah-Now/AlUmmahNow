@@ -191,7 +191,7 @@ const answerResponses = {
 	'200': data('The collaboration as it is now', Collaboration),
 	'403': FORBIDDEN,
 	'404': NOT_FOUND,
-	'409': refusal('invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; the invitation still waits'),
+	'409': refusal('invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; item_not_ready, accepting only: the video or recording cannot be shown yet. In both the invitation still waits, with the same end date'),
 	'503': refusal('service_unavailable; nothing was changed'),
 };
 
