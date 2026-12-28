@@ -1,6 +1,7 @@
 import { can, channelRoleOf, localizedDisplayNames, resolveDisplayName, type Channel, type CommunityPost, type NameFields, type PostComment } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
 import { openPost, type OpenPostEnv } from '../../lib/community-posts';
+import { logger } from '../../lib/logger';
 import { linkableUserHandle } from '../../lib/userHandles';
 import { channelNamesByIds } from '../../lib/channelNames';
 
@@ -140,6 +141,21 @@ export async function loadPostForModeration(
 }
 
 /**
+ * A stored comment as an answer carries it. Moderation bookkeeping stays server side: `isHeld` says it waits
+ * for the channel's approval, and a comment held for any other reason looks like a normal one to its author.
+ */
+export function publicPostComment(comment: PostComment): PostComment {
+  const { status, heldBy, removedBy: _removedBy, removedAt: _removedAt, removedByUserId: _removedByUserId, removedCount: _removedCount, moderation: _moderation, waiting, ...visible } = comment;
+  return waiting && status === 'held' && !heldBy ? { ...visible, isHeld: true } : visible;
+}
+
+/** Whether a comment moderator, or its author, may see this comment (and so reply to it). */
+export function mayReplyTo(comment: PostComment, viewer: { userId: string; moderator: boolean }): boolean {
+  if (comment.status !== 'held' || comment.userId === viewer.userId) return true;
+  return viewer.moderator && comment.heldBy !== 'channel_block';
+}
+
+/**
  * Prepare a stored comment for a list response: drops hidden comments and
  * deleted comments without replies, masks deleted comments that still have
  * replies, and normalises status flags that older records may lack.
@@ -152,6 +168,10 @@ export function presentComment(comment: PostComment, viewerUserId?: string): Pos
   if (comment.removedBy === 'channel' && !comment.deletedAt) {
     return null;
   }
+  // Deleted while it waited for its first approval: it was never public, so no [deleted] is left behind
+  if (comment.waiting && comment.deletedAt) {
+    return null;
+  }
   // Held (for review, or silently for a channel block): only its author sees it
   if (comment.status === 'held' && !comment.deletedAt && (!viewerUserId || viewerUserId !== comment.userId)) {
     return null;
@@ -162,10 +182,8 @@ export function presentComment(comment: PostComment, viewerUserId?: string): Pos
     return null;
   }
 
-  // Moderation bookkeeping stays server side; a held comment shows as a normal one to its author
-  const { status: _status, heldBy: _heldBy, removedBy: _removedBy, removedAt: _removedAt, removedByUserId: _removedByUserId, removedCount: _removedCount, moderation: _moderation, ...visible } = comment;
   const normalised: PostComment = {
-    ...visible,
+    ...publicPostComment(comment),
     likes: comment.likes || 0,
     repliesCount: comment.repliesCount || 0,
     isPinned: Boolean(comment.isPinned),
@@ -224,6 +242,41 @@ export async function withAuthorNames(
       ...(named.channelNameLocalized ? { userDisplayNameLocalized: named.channelNameLocalized } : {}),
     };
   });
+}
+
+/**
+ * The viewer's own replies that wait for approval, added to `repliesCount` for them alone, so their thread
+ * opens and shows the reply (a thread's stored count has public replies only). Usually none: one index read.
+ */
+export async function withOwnWaitingReplies(
+  env: { community_posts: R2Bucket; SEARCH_DB?: unknown },
+  postId: string,
+  comments: PostComment[],
+  userId: string | undefined
+): Promise<PostComment[]> {
+  const db = env.SEARCH_DB as D1Database | undefined;
+  if (!db || !userId || comments.length === 0) return comments;
+  try {
+    const { results } = await db
+      .prepare(
+        `SELECT comment_id, parent_id FROM channel_comments
+         WHERE target_kind = 'post' AND target_id = ? AND author_user_id = ? AND status = 'held' AND held_by IS NULL AND parent_id IS NOT NULL
+         LIMIT 100`
+      )
+      .bind(postId, userId)
+      .all<{ comment_id: string; parent_id: string }>();
+    const shown = new Set(comments.map((comment) => comment.id));
+    const own = new Map<string, number>();
+    await Promise.all((results ?? []).filter((row) => shown.has(row.parent_id)).map(async (row) => {
+      const object = await env.community_posts.get(replyCommentKey(postId, row.parent_id, row.comment_id));
+      // One the channel held after it was public is in the stored count already
+      if (object && (await object.json<PostComment>()).waiting) own.set(row.parent_id, (own.get(row.parent_id) ?? 0) + 1);
+    }));
+    return own.size ? comments.map((comment) => (own.has(comment.id) ? { ...comment, repliesCount: comment.repliesCount + own.get(comment.id)! } : comment)) : comments;
+  } catch (error) {
+    logger.warn('[PostComments] Could not count the viewer\'s waiting replies', { postId, error: error instanceof Error ? error.message : String(error) });
+    return comments;
+  }
 }
 
 /**

@@ -8,6 +8,7 @@
  */
 'use client';
 
+import { CommentApprovalNote } from '@/components/comments-shared/CommentApprovalNote';
 import React, { useMemo } from 'react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { TagAutocomplete } from '@/components/ui/TagAutocomplete';
@@ -238,14 +239,17 @@ export function BulkFieldsForm({ variant, form, onChange, subjects, fields, play
         );
       case 'comments':
         return (
-          <div className="flex flex-wrap gap-4" role="radiogroup" aria-label={f.comments}>
-            {([['on', f.commentsOn], ['held', f.commentsHeld], ['off', f.commentsOff]] as const).map(([v, label]) => (
-              <label key={v} className="inline-flex min-h-11 items-center gap-2 text-sm text-[var(--fanous-color-text-primary)]">
-                <input type="radio" name={`bulk-${variant}-comments`} checked={form.comments === v} onChange={() => set('comments', v)}
-                  className="h-4 w-4 accent-[var(--fanous-color-primary)]" data-testid={`bulk-${variant}-comments-${v}`} />
-                {label}
-              </label>
-            ))}
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-4" role="radiogroup" aria-label={f.comments}>
+              {([['on', f.commentsOn], ['held', f.commentsHeld], ['off', f.commentsOff]] as const).map(([v, label]) => (
+                <label key={v} className="inline-flex min-h-11 items-center gap-2 text-sm text-[var(--fanous-color-text-primary)]">
+                  <input type="radio" name={`bulk-${variant}-comments`} checked={form.comments === v} onChange={() => set('comments', v)}
+                    className="h-4 w-4 accent-[var(--fanous-color-primary)]" data-testid={`bulk-${variant}-comments-${v}`} />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <CommentApprovalNote about="setting" />
           </div>
         );
       case 'playlists':

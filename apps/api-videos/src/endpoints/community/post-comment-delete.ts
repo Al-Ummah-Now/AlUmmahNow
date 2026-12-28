@@ -1,6 +1,7 @@
 import { findPostComment } from './post-comment-helpers';
 import { addToCommentIndex, patchComment, removeFromCommentIndex } from '../../lib/community-comments';
-import { bumpPostComments, openPost } from '../../lib/community-posts';
+import { openPost } from '../../lib/community-posts';
+import { countPostComments } from '../../lib/postCommentPublish';
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { AuthenticatedRoute, AppContext } from '../../base';
@@ -186,7 +187,7 @@ export class DeletePostComment extends AuthenticatedRoute {
 
     // 6. Decrement post's comments count
     // Conditional write of the counter only (SCALABILITY-AUDIT AV-9)
-    if (wasCounted) await bumpPostComments(bucket, postKey, -1);
+    if (wasCounted) await countPostComments(bucket, postKey, postId, comment.parentCommentId, -1);
 
     // 7. Send queue event
     const queue = new Queue(c.env.queue);

@@ -103,6 +103,7 @@ function setup(opts: { videos?: number; playlists?: Record<string, unknown>; pla
 		videos: new MemoryBucket(videos),
 		channels: new MemoryBucket({ ch: channel('ch'), other: channel('other', { userId: 'someone', members: [] }) }),
 		queue: new MemoryQueue(),
+		global_settings: new MemoryBucket(),
 	};
 	return env;
 }

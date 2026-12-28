@@ -12,6 +12,10 @@
  * Community uploads: the largest image and GIF a community post takes, one value each for the API
  * (upload-images.ts, upload-gif.ts) and the composer (web community forms read it from the API).
  * Missing = 5 MB and 10 MB (community-upload-limits.ts COMMUNITY_UPLOAD_LIMITS).
+ *
+ * Comment approval (videos admin → Comments → Settings): while on, every new comment and reply on every
+ * channel's videos and posts waits for that channel's approval. It is applied when a comment is posted
+ * and never written to a video, a channel or its upload defaults. Missing = off.
  */
 import { COMMUNITY_UPLOAD_LIMITS, type CommunityUploadLimits } from './community-upload-limits';
 
@@ -19,6 +23,8 @@ export const EDGE_RATE_LIMITS_KEY = 'ops/edge-rate-limits.json';
 export const EDGE_RATE_LIMITS_AUDIT_KEY = 'platform:rate-limits';
 export const COMMUNITY_UPLOAD_LIMITS_KEY = 'ops/community-upload-limits.json';
 export const COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY = 'platform:community-uploads';
+export const COMMENT_APPROVAL_KEY = 'ops/comment-approval.json';
+export const COMMENT_APPROVAL_AUDIT_KEY = 'platform:comment-approval';
 export const PLATFORM_LIMITS_CACHE_MS = 30_000;
 
 /**
@@ -190,4 +196,37 @@ export function communityUploadLimitsView(doc: CommunityUploadLimitsDoc | null):
 export function communityUploadLimitsOf(sizes: CommunityUploadSizes | null | undefined): CommunityUploadLimits {
   if (!sizes) return { ...COMMUNITY_UPLOAD_LIMITS };
   return { imageBytes: sizes.imageMb * MB, gifBytes: sizes.gifMb * MB };
+}
+
+// --- Comment approval --------------------------------------------------------
+
+export interface CommentApprovalDoc {
+  required: boolean;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export interface CommentApprovalView extends CommentApprovalDoc {
+  canEdit?: boolean;
+}
+
+/** The stored switch, or null when it is not one (the reader then holds comments, as for a failed read). */
+export function parseCommentApprovalDoc(raw: unknown): CommentApprovalDoc | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.required !== 'boolean') return null;
+  return {
+    required: r.required,
+    updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : null,
+    updatedBy: typeof r.updatedBy === 'string' ? r.updatedBy : null,
+  };
+}
+
+export function commentApprovalView(doc: CommentApprovalDoc | null): CommentApprovalView {
+  return { required: doc?.required ?? false, updatedAt: doc?.updatedAt ?? null, updatedBy: doc?.updatedBy ?? null };
+}
+
+/** A video's comment setting as it applies: the stricter of its own and the site-wide switch. */
+export function effectiveCommentSetting<T extends string>(own: T, approvalRequired: boolean): T | 'held' {
+  return approvalRequired && own === 'on' ? 'held' : own;
 }

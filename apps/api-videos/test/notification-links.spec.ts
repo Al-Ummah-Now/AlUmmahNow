@@ -15,6 +15,7 @@ const env = () => ({
 	channels: new MemoryBucket({ ch: { id: 'ch', userId: 'owner', name: 'Channel', subscriptions: [] } }),
 	profiles: new MemoryBucket({ first: { id: 'first', displayName: 'First' }, second: { id: 'second', displayName: 'Second' } }),
 	queue: new MemoryQueue(),
+	global_settings: new MemoryBucket(),
 	NOTIFICATIONS_DB: createSqliteD1(),
 });
 const as = (userId: string) =>

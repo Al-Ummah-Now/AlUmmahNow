@@ -1,4 +1,4 @@
-import { findPostComment } from './post-comment-helpers';
+import { findPostComment, publicPostComment } from './post-comment-helpers';
 import { openPost } from '../../lib/community-posts';
 import { maySpeakAs } from '../../lib/channelAccess';
 import { patchComment } from '../../lib/community-comments';
@@ -171,7 +171,7 @@ export class UpdatePostComment extends AuthenticatedRoute {
 
     return c.json({
       success: true,
-      comment,
+      comment: publicPostComment(saved),
     });
   }
 }

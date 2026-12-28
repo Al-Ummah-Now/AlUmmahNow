@@ -32,7 +32,7 @@ export interface PlatformLimitsHistoryEntry {
   createdAt: string;
 }
 
-function parseJson(raw: string | null): Record<string, unknown> | null {
+export function parseJson(raw: string | null): Record<string, unknown> | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -42,7 +42,7 @@ function parseJson(raw: string | null): Record<string, unknown> | null {
   }
 }
 
-function LastChanged({ updatedAt, updatedBy, testId }: { updatedAt: string | null; updatedBy: string | null; testId: string }) {
+export function LastChanged({ updatedAt, updatedBy, testId }: { updatedAt: string | null; updatedBy: string | null; testId: string }) {
   const { t } = useLanguage();
   return (
     <p className="text-sm text-fg-muted" data-testid={testId}>
@@ -56,7 +56,7 @@ function LastChanged({ updatedAt, updatedBy, testId }: { updatedAt: string | nul
   );
 }
 
-function History({
+export function History({
   entries,
   format,
   testId,
@@ -92,14 +92,14 @@ function History({
   );
 }
 
-function useSaveState() {
+export function useSaveState() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   return { busy, setBusy, error, setError, notice, setNotice };
 }
 
-function Footer({
+export function Footer({
   canEdit,
   readOnlyText,
   error,

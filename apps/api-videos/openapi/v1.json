@@ -19867,7 +19867,7 @@
           "Community Posts - Comments"
         ],
         "summary": "Create a comment on a post",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nCreate a new top-level comment or reply to an existing comment. Threading depth limited to 1 level.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nCreate a new top-level comment or reply to an existing comment. Threading depth limited to 1 level. While the site has every comment wait for approval, the comment is stored for the channel to review (`isHeld: true`) and only its author sees it until then.",
         "operationId": "post_CreatePostComment",
         "parameters": [
           {
@@ -78342,7 +78342,7 @@
           "Comments"
         ],
         "summary": "Create a comment or a reply on a video",
-        "description": "Posts a top-level comment, or a reply when `parentCommentId` is set, as the channel in the channelId header or, without one, as the member themselves (`channelId: null`, author from the profile). Replies are one level deep: replying to a reply attaches to its top-level comment. Returns 403 `comments_disabled` when the video's comment settings are off; when they are `held` the comment is stored for the owner's review (`isHeld: true`) and not broadcast until approved.",
+        "description": "Posts a top-level comment, or a reply when `parentCommentId` is set, as the channel in the channelId header or, without one, as the member themselves (`channelId: null`, author from the profile). Replies are one level deep: replying to a reply attaches to its top-level comment. Returns 403 `comments_disabled` when the video's comment settings are off; when they are `held`, or while the site has every comment wait for approval, the comment is stored for the channel's review (`isHeld: true`) and not broadcast until approved.",
         "operationId": "post_CommentCreate",
         "parameters": [
           {

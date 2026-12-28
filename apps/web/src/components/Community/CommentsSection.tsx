@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import CommentForm from './CommentForm';
 import Comment from './Comment';
 import { listPostComments } from '@/lib/api/post-comments';
+import { useCommentApproval } from '@/lib/comments/approval-policy';
 
 interface CommentsSectionProps {
   postChannelId: string;
@@ -50,6 +51,10 @@ export default function CommentsSection({
   const cursorRef = useRef<string | undefined>(undefined);
   const [hasMore, setHasMore] = useState(false);
   const [totalComments, setTotalComments] = useState(commentsCount);
+
+  // The viewer just posted a comment that waits for the channel's approval
+  const [heldNotice, setHeldNotice] = useState(false);
+  const approvalRequired = useCommentApproval();
 
   const isPostOwner = userId === postOwnerId;
 
@@ -92,7 +97,9 @@ export default function CommentsSection({
 
   const handleCommentCreated = (comment: PostComment) => {
     setComments((prev) => [comment, ...prev]);
-    setTotalComments((prev) => prev + 1);
+    setHeldNotice(!!comment.isHeld);
+    // A comment that waits for approval is not in the public count
+    if (!comment.isHeld) setTotalComments((prev) => prev + 1);
   };
 
   const handleCommentUpdated = (updatedComment: PostComment) => {
@@ -107,13 +114,13 @@ export default function CommentsSection({
     );
   };
 
-  const handleCommentDeleted = (commentId: string) => {
+  const handleCommentDeleted = (commentId: string, wasHeld = false) => {
     setComments((prev) => prev.filter((c) => c.id !== commentId));
-    setTotalComments((prev) => prev - 1);
+    if (!wasHeld) setTotalComments((prev) => prev - 1);
   };
 
-  const handleReplyCreated = () => {
-    setTotalComments((prev) => prev + 1);
+  const handleReplyCreated = (reply: PostComment) => {
+    if (!reply.isHeld) setTotalComments((prev) => prev + 1);
   };
 
   const handleSortChange = (newSort: SortBy) => {
@@ -172,7 +179,10 @@ export default function CommentsSection({
         </div>
       )}
       {commentsEnabled && userId && (
-        <div className="mb-6">
+        <div className="mb-6 space-y-3">
+          {approvalRequired && !isPostOwner && (
+            <p className="text-sm text-[var(--fanous-color-text-secondary)]" data-testid="post-comments-held-info">{t.comments.postHeldForReviewInfo}</p>
+          )}
           <CommentForm
             postChannelId={postChannelId}
             postId={postId}
@@ -184,6 +194,9 @@ export default function CommentsSection({
             userId={userId}
             onCommentCreated={handleCommentCreated}
           />
+          {heldNotice && (
+            <p className="text-sm text-brand-ink dark:text-brand-ink" role="status" data-testid="post-comment-held-notice">{t.comments.heldNotice}</p>
+          )}
         </div>
       )}
 

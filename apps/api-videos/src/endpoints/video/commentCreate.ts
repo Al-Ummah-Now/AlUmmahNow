@@ -1,4 +1,4 @@
-import { isMadeForKids } from '@al-ummah/shared-types';
+import { effectiveCommentSetting, isMadeForKids } from '@al-ummah/shared-types';
 import { ageRulesOn } from '../../lib/contentFlags';
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
@@ -24,6 +24,7 @@ import { scanInBackground } from '../../lib/moderation-scan';
 import { reactorId } from "../../lib/reactions";
 import { blockedChannelsOf } from "../../lib/channelComments/blocks";
 import { ownerOfRecord, ownsRecord } from '../../lib/channelAccess';
+import { commentApprovalRequired } from '../../lib/platform/limits';
 import { isClosedTo } from '../../lib/videoReadAccess';
 
 
@@ -31,7 +32,7 @@ export class CommentCreate extends AuthenticatedRoute {
 	schema = {
 		tags: ["Comments"],
 		summary: "Create a comment or a reply on a video",
-		description: "Posts a top-level comment, or a reply when `parentCommentId` is set, as the channel in the channelId header or, without one, as the member themselves (`channelId: null`, author from the profile). Replies are one level deep: replying to a reply attaches to its top-level comment. Returns 403 `comments_disabled` when the video's comment settings are off; when they are `held` the comment is stored for the owner's review (`isHeld: true`) and not broadcast until approved.",
+		description: "Posts a top-level comment, or a reply when `parentCommentId` is set, as the channel in the channelId header or, without one, as the member themselves (`channelId: null`, author from the profile). Replies are one level deep: replying to a reply attaches to its top-level comment. Returns 403 `comments_disabled` when the video's comment settings are off; when they are `held`, or while the site has every comment wait for approval, the comment is stored for the channel's review (`isHeld: true`) and not broadcast until approved.",
 		request: {
 			params: z.object({
 				id: Str({ description: "Video id" }),
@@ -112,6 +113,8 @@ export class CommentCreate extends AuthenticatedRoute {
 
 		// No comments on a video made for kids (wiki E20 §5.5); unreadable switches count as on
 		const kidsRules = await ageRulesOn(c.env).catch(() => true);
+		// Site-wide: every comment waits for its channel (the video's own setting is not changed)
+		const approvalRequired = await commentApprovalRequired(c.env);
 
 		// Conditional write (SCALABILITY-AUDIT AV-2): the checks and the append
 		// run on the fresh video each attempt, so a concurrent comment, like or
@@ -143,7 +146,7 @@ export class CommentCreate extends AuthenticatedRoute {
 				// Don't reveal that private video exists
 				return { reject: { status: 404, error: "Object not found" } };
 			}
-			const settings = kidsRules && isMadeForKids(fresh) ? 'off' : getCommentSettings(fresh);
+			const settings = kidsRules && isMadeForKids(fresh) ? 'off' : effectiveCommentSetting(getCommentSettings(fresh), approvalRequired);
 			if (settings === 'off') {
 				return { reject: { status: 403, error: "comments_disabled", message: "Comments are turned off for this video" } };
 			}

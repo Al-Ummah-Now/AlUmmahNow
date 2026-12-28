@@ -7,7 +7,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY, EDGE_RATE_LIMIT_CEILINGS, EDGE_RATE_LIMITS_AUDIT_KEY, edgeRateLimitsView, communityUploadLimitsView } from '@al-ummah/shared-types';
+import { COMMENT_APPROVAL_AUDIT_KEY, commentApprovalView, COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY, EDGE_RATE_LIMIT_CEILINGS, EDGE_RATE_LIMITS_AUDIT_KEY, edgeRateLimitsView, communityUploadLimitsView } from '@al-ummah/shared-types';
 import platformLimitsRouter from '../src/routers/platformLimits.router';
 import { sqliteD1 } from './d1-sqlite';
 
@@ -15,6 +15,7 @@ function setup(roles: string[], putStatus = 200, getStatus = 200) {
   const calls: { path: string; method: string; body: any }[] = [];
   let rate = edgeRateLimitsView(null);
   let community = communityUploadLimitsView(null);
+  let approval = commentApprovalView(null);
   const env = {
     REPORTS_DB: sqliteD1(),
     INTERNAL_API_KEY: 'k',
@@ -37,6 +38,10 @@ function setup(roles: string[], putStatus = 200, getStatus = 200) {
         if (url.pathname === '/internal/platform-limits/community-uploads') {
           if (method === 'PUT') community = communityUploadLimitsView({ imageMb: body.imageMb, gifMb: body.gifMb, updatedAt: '2026-12-09T12:00:00.000Z', updatedBy: body.actorId });
           return new Response(JSON.stringify({ success: true, result: community }));
+        }
+        if (url.pathname === '/internal/platform-limits/comment-approval') {
+          if (method === 'PUT') approval = commentApprovalView({ required: body.required, updatedAt: '2026-12-28T12:00:00.000Z', updatedBy: body.actorId });
+          return new Response(JSON.stringify({ success: true, result: approval }));
         }
         return new Response('{}', { status: 404 });
       },
@@ -204,5 +209,44 @@ describe('community upload sizes', () => {
     const refused = setup(['Admin'], 400);
     assert.equal((await refused.req('/api/platform-limits/community-uploads', put({ imageMb: 6, gifMb: 12 }))).status, 400);
     assert.equal((await refused.audit()).length, 0);
+  });
+});
+
+describe('comment approval', () => {
+  const PATH = '/api/platform-limits/comment-approval';
+
+  it('every admin role reads it, off until set; only settings:manage changes it', async () => {
+    for (const [role, canEdit] of [['moderator', false], ['Admin', true], ['super_admin', true]] as const) {
+      const { req, calls, audit } = setup([role]);
+      const view = (await (await req(PATH)).json()) as { result: { required: boolean; canEdit: boolean } };
+      assert.deepEqual([view.result.required, view.result.canEdit], [false, canEdit], role);
+      assert.equal((await req(PATH, put({ required: true }))).status, canEdit ? 200 : 403);
+      assert.equal(calls.filter((c) => c.method === 'PUT').length, canEdit ? 1 : 0);
+      assert.equal((await audit()).length, canEdit ? 1 : 0);
+    }
+  });
+
+  it('a change is forwarded with who made it, audited old to new, and in the history; the same value is not', async () => {
+    const { req, calls, audit } = setup(['Admin']);
+    for (const bad of [{}, { required: 'yes' }, { required: null }]) assert.equal((await req(PATH, put(bad))).status, 400);
+    const saved = (await (await req(PATH, put({ required: true }))).json()) as { changed: boolean; result: { required: boolean; updatedBy: string; updatedAt: string } };
+    assert.deepEqual([saved.changed, saved.result.required, saved.result.updatedBy, !!saved.result.updatedAt], [true, true, 'user-1', true]);
+    assert.deepEqual(calls.find((c) => c.method === 'PUT')!.body, { required: true, actorId: 'user-1' });
+    assert.equal(((await (await req(PATH, put({ required: true }))).json()) as { changed: boolean }).changed, false);
+    const rows = await audit();
+    assert.equal(rows.length, 1);
+    assert.deepEqual([rows[0].key, JSON.parse(rows[0].old_value), JSON.parse(rows[0].new_value), rows[0].actor_id], [COMMENT_APPROVAL_AUDIT_KEY, { required: false }, { required: true }, 'user-1']);
+    const history = (await (await req('/api/platform-limits/history?key=comment-approval')).json()) as { result: { entries: { actorId: string }[] } };
+    assert.equal(history.result.entries.length, 1);
+  });
+
+  it('nothing is saved while the stored value cannot be read, and a failed save says so in the audit', async () => {
+    const unread = setup(['Admin'], 200, 503);
+    assert.equal((await unread.req(PATH)).status, 503);
+    assert.equal((await unread.req(PATH, put({ required: true }))).status, 503);
+    assert.equal((await unread.audit()).length, 0);
+    const failed = setup(['Admin'], 503);
+    assert.equal((await failed.req(PATH, put({ required: true }))).status, 503);
+    assert.deepEqual(JSON.parse((await failed.audit())[0].new_value), { required: true, failed: true });
   });
 });

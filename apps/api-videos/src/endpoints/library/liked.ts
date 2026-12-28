@@ -8,6 +8,7 @@
  * DELETE /api/library/saved-posts/:postId       (idempotent)
  */
 
+import { withEffectiveComments } from '../../lib/contentFlags';
 import { withPostViews } from '../../lib/post-views';
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
@@ -65,7 +66,7 @@ export class LikedVideosList extends AuthenticatedRoute {
 			visible.push(video);
 			likedAt.set(video.id, page.items[i].likedAt);
 		}
-		const items = (await toLibraryVideoViews(c.env.channels, visible)).map((v) => ({
+		const items = (await withEffectiveComments(c.env, await toLibraryVideoViews(c.env.channels, visible))).map((v) => ({
 			...v,
 			likedAt: new Date(likedAt.get(v.id) || 0).toISOString(),
 		}));

@@ -286,7 +286,8 @@ export async function purgePostComment(env: ChannelCommentsJobEnv, postId: strin
 	for (let i = 0; i < keys.length; i += 1000) await bucket.delete(keys.slice(i, i + 1000));
 	if (parentId) {
 		await removeFromCommentIndex(bucket, `comments/${postId}/replies/${parentId}/index.json`, commentId);
-		await patchComment<never>(bucket, `comments/${postId}/top-level/${parentId}.json`, (parent) => {
+		// One that was never approved was never in its thread's count
+		if (!comment.waiting) await patchComment<never>(bucket, `comments/${postId}/top-level/${parentId}.json`, (parent) => {
 			parent.repliesCount = Math.max(0, (parent.repliesCount || 0) - 1);
 		});
 	} else {

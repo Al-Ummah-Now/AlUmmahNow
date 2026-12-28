@@ -1737,6 +1737,9 @@ export interface AppTranslations {
     approve: string;
     commentsOff: string;
     heldForReviewInfo: string;
+    postHeldForReviewInfo: string;
+    approvalSettingNote: string;
+    approvalQueueNote: string;
     seekTo: string;
     settingsLabel: string;
     settingsHelp: string;

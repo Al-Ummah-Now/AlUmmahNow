@@ -1,4 +1,5 @@
 'use client';
+import { CommentApprovalNote } from '@/components/comments-shared/CommentApprovalNote';
 import { BilingualPair } from '@/components/bulkEdit/BilingualPair';
 import { OptionCard } from '@/components/ui/OptionCard';
 import { inputClass } from '@/components/bulkEdit/RenameFields';
@@ -690,6 +691,7 @@ export default function VideoEdit({
         <fieldset data-testid="video-edit-comment-settings">
           <legend className="block text-sm font-medium mb-1 dark:text-white">{t.comments.settingsLabel}</legend>
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">{t.comments.settingsHelp}</p>
+          <CommentApprovalNote about="setting" className="mb-2" />
           <div className="space-y-2">
             {COMMENT_SETTING_OPTIONS.map((option) => (
               <label key={option} className="flex items-center gap-3 p-3 border dark:border-gray-600 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800">

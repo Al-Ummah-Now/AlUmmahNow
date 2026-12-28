@@ -23,7 +23,7 @@ import { STUDIO_REMOVED_RETENTION_DAYS } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { findStoredComment, removeStoredComment, type StoredComment } from '../comments';
 import { patchComment, removeFromCommentIndex, setCommentPinned, swapPinnedPointer } from '../community-comments';
-import { bumpPostComments } from '../community-posts';
+import { countPostComments, publishWaitingComment } from '../postCommentPublish';
 import { broadcastInBackground } from '../websocket-notify';
 import { executionCtxOf, indexPostComment, type IndexEnv } from './index';
 
@@ -264,9 +264,11 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 	let hardDeleted = false;
 	let wasPinned = false;
 	let wrote = false;
+	let waited: PostComment['waiting'];
 
 	const { data, rejected } = await patchComment<ModerationError>(bucket, located.key, (fresh) => {
 		wrote = false;
+		waited = undefined;
 		countDelta = 0;
 		hardDeleted = false;
 		wasPinned = fresh.isPinned === true;
@@ -279,7 +281,10 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 				if (fresh.status !== 'held') return false;
 				delete fresh.status;
 				delete fresh.heldBy;
-				countDelta = 1;
+				// Its first approval counts and announces it below; taken off here, so only one approval does
+				waited = fresh.waiting;
+				delete fresh.waiting;
+				countDelta = waited ? 0 : 1;
 				break;
 			case 'hold':
 				if (removedByChannel) return { reject: 'removed' };
@@ -337,7 +342,10 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 	if (rejected) return { ok: false, error: rejected };
 	if (!wrote) return { ok: true, changed: false };
 
-	if (countDelta !== 0) await bumpPostComments(bucket, postKey, countDelta);
+	if (waited) {
+		await publishWaitingComment(c as never, postKey, postChannelId, data, waited, async (id) => (await locatePostComment(bucket, postId, id))?.comment ?? null);
+	}
+	await countPostComments(bucket, postKey, postId, data.parentCommentId, countDelta);
 	if (wasPinned && (action === 'remove' || action === 'hold')) {
 		await swapPinnedPointer(bucket, postId, (current) => (current === commentId ? '' : false));
 	}

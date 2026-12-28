@@ -40,6 +40,8 @@ export interface PostComment extends SoftDelete, Moderation {
 
   // Viewer state (computed per request, never stored)
   isLikedByViewer?: boolean;         // Present when the request is authenticated
+  /** Waiting for the channel's approval; only its author gets it (computed per request, never stored) */
+  isHeld?: boolean;
   /** The member's public profile handle, on comments posted as the member (computed per request, never stored) */
   userHandle?: string;
 
@@ -48,6 +50,13 @@ export interface PostComment extends SoftDelete, Moderation {
   status?: 'published' | 'held';
   /** Who holds it: platform moderation or a channel block (silent); absent = the channel's review */
   heldBy?: 'moderation' | 'channel_block';
+  /**
+   * Set while the comment waits for its first approval (site-wide comment approval), and taken off by it:
+   * the approval then counts and announces the comment, once. `replies`: public replies under it, left out
+   * of the post's count until then. `replyToId`: the comment it answers, whose author is told on approval.
+   * Never sent to clients (they get `isHeld`).
+   */
+  waiting?: { replies: number; replyToId?: string };
   /** Set when the post's channel removed it (soft: restorable for 90 days, then purged) */
   removedBy?: 'channel';
   removedAt?: string;

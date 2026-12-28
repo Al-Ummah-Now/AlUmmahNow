@@ -8,6 +8,7 @@ import { buildSubscriptionFeed } from "../../lib/subscriptions";
 import { subscribedChannelIds } from "../../lib/subscription-store";
 import { feedVisitedAt } from "../../lib/subscription-activity";
 import { transformVideoToView } from "../../lib/transformations";
+import { withEffectiveComments } from "../../lib/contentFlags";
 import { subscriptionFeedIds } from "../../lib/feedIndex";
 import { FALLBACK_SCAN_OBJECTS } from "../../lib/scanBudget";
 
@@ -126,7 +127,7 @@ export class SubscriptionFeed extends AuthenticatedRoute {
 
 		return {
 			success: true,
-			data: videos,
+			data: await withEffectiveComments(c.env, videos),
 			cursor: feed.nextCursor,
 			total: feed.total,
 			...visit,

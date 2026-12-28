@@ -49,7 +49,8 @@ import { findStoredComment, type StoredComment } from '../comments';
 import { locatePostComment } from '../channelComments/moderation';
 import { indexPostComment } from '../channelComments/index';
 import { swapPinnedPointer } from '../community-comments';
-import { bumpPostComments, postChannelId } from '../community-posts';
+import { postChannelId } from '../community-posts';
+import { countPostComments } from '../postCommentPublish';
 import { moderateLive } from '../admin/liveModeration';
 import { streamKey } from '../live/streams';
 import { dropCopiesOfVideo, removeStreamThumbnails } from '../live/thumbnail';
@@ -258,7 +259,7 @@ async function hideComment(env: ContainEnv, caseId: string, r: CsamResolution): 
 	});
 	const channelId = saved ? await postChannelId({ community_posts: env.community_posts, SEARCH_DB: env.SEARCH_DB }, parentId) : null;
 	if (saved && channelId) {
-		if (changed) await bumpPostComments(env.community_posts, postKey(channelId, parentId), -1);
+		if (changed) await countPostComments(env.community_posts, postKey(channelId, parentId), parentId, located.comment.parentCommentId, -1);
 		await indexPostComment(env as never, undefined, parentId, channelId, saved as never);
 	}
 	await swapPinnedPointer(env.community_posts, parentId, (current) => (current === commentId ? '' : false)).catch(() => undefined);

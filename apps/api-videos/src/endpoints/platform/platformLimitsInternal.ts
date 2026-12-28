@@ -5,6 +5,8 @@
  *   PUT /internal/platform-limits/rate-limits         { limits: { BINDING: perMinute }, actorId }
  *   GET /internal/platform-limits/community-uploads   CommunityUploadLimitsView
  *   PUT /internal/platform-limits/community-uploads   { imageMb, gifMb, actorId }
+ *   GET /internal/platform-limits/comment-approval    CommentApprovalView
+ *   PUT /internal/platform-limits/comment-approval    { required, actorId }
  */
 import { z } from 'zod';
 import { Hono, type Context } from 'hono';
@@ -13,8 +15,10 @@ import { apiError } from '../../lib/api-error';
 import {
 	PlatformLimitsError,
 	PlatformLimitsReadError,
+	readCommentApprovalView,
 	readCommunityUploadLimitsView,
 	readEdgeRateLimitsView,
+	saveCommentApproval,
 	saveCommunityUploadLimits,
 	saveEdgeRateLimits,
 	type PlatformLimitsEnv,
@@ -54,6 +58,13 @@ export function createPlatformLimitsInternalRouter() {
 			if (error instanceof PlatformLimitsError) return apiError(c, 400, 'invalid_request', { reason: error.code, field: error.field, error: error.message });
 			throw error;
 		}
+	});
+
+	app.get('/comment-approval', (c) => freshRead(c, () => readCommentApprovalView(c.env)));
+	app.put('/comment-approval', async (c) => {
+		const parsed = z.object({ required: z.boolean(), actorId: RecordId.default('unknown') }).safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		return c.json({ success: true, result: await saveCommentApproval(c.env, parsed.data.required, parsed.data.actorId) });
 	});
 
 	return app;

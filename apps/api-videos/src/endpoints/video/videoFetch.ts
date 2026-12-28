@@ -2,7 +2,7 @@ import { can, channelRoleOf, featureGate, STUDIO_VIDEO_STATUSES, VIDEO_FAILURE_R
 import { publishedCaptionSources } from '../../lib/captions/sources';
 import { selectedThumbnailChoice, thumbnailChoicesFor } from '../../lib/media/thumbnail-choices';
 import { privateAnswer } from '../../lib/private-answer';
-import { kidsRulesApply } from '../../lib/contentFlags';
+import { kidsRulesApply, withEffectiveComments } from '../../lib/contentFlags';
 import { readPlaybackInputs, withPlayback } from '../../lib/media/playback';
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
@@ -228,6 +228,10 @@ export class VideoFetch extends OptionalAuthRoute {
 
 		// Match download resolution and leave the stored override intact for the editor.
 		if (!forEdit) videoView.allowDownloads = video.allowDownloads ?? channel?.defaultAllowDownloads ?? !channelReadFailed;
+
+		// What applies to a viewer; those who edit the video get its own setting, which their app may send back
+		const mayEdit = !!userId && (channel ? can(channelRoleOf(channel, userId), 'video.edit') : video.userId === userId);
+		if (!forEdit && !mayEdit) videoView.commentSettings = (await withEffectiveComments(c.env, [videoView]))[0].commentSettings;
 
 		// The watch page shows no comments or composer on a video made for kids (wiki E20 §5.5); the editor keeps the stored choice
 		if (!forEdit && (await kidsRulesApply(c.env, video))) Object.assign(videoView, { commentSettings: 'off' as const, comments: [], commentsCount: 0 });

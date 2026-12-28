@@ -24,6 +24,7 @@ const AREAS = [
   { area: '/social', nav: 'social-tabs', tab: 'social-tab-', tabs: ['/social', '/social/credentials', '/social/accounts', '/social/activity', '/social/history'] },
   { area: '/status', nav: 'status-tabs', tab: 'status-tab-', tabs: ['/status', '/status/new', '/status/checks', '/status/subscriptions', '/status/webhooks'] },
   { area: '/newsletter', nav: 'newsletter-tabs', tab: 'newsletter-tab-', tabs: ['/newsletter', '/newsletter/subscribers'] },
+  { area: '/comments', nav: 'comments-tabs', tab: 'comments-tab-', tabs: ['/comments', '/comments/settings'] },
   { area: '/users', nav: 'users-tabs', tab: 'users-tab-', tabs: ['/users', '/users/invites'] },
   { area: '/captions-settings', nav: 'captions-tabs', tab: 'captions-tab-', tabs: ['/captions-settings', '/captions-settings/transcription', '/captions-settings/translation', '/captions-settings/deepl-key', '/captions-settings/titles', '/captions-settings/quran', '/captions-settings/history'] },
 ] as const;

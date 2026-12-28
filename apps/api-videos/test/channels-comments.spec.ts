@@ -35,6 +35,7 @@ function env(buckets: Record<string, MemoryBucket> = {}) {
 		community_posts: buckets.community_posts ?? new MemoryBucket(),
 		channel_sections: buckets.channel_sections ?? new MemoryBucket(),
 		queue: new MemoryQueue(),
+		global_settings: new MemoryBucket(),
 	};
 }
 

@@ -1,5 +1,6 @@
 /**
- * /api/platform-limits — rate limits and community upload sizes (#1430; videos admin → Platform settings).
+ * /api/platform-limits — rate limits and community upload sizes (#1430; videos admin → Platform settings) and
+ * comment approval (videos admin → Comments → Settings).
  * api-videos stores them (R2 global_settings, 30 s cache); this router checks who may change them and
  * writes the audit row first (site_settings_log), removing it again if api-videos refuses.
  *
@@ -7,10 +8,13 @@
  *   PUT  /rate-limits { limits, undo? }        super admins (ops:manage); audited as platform:rate-limits
  *   GET  /community-uploads           { imageMb, gifMb, defaults, range }; canEdit (settings:manage)
  *   PUT  /community-uploads { imageMb, gifMb, undo? }  admins (settings:manage); audited as platform:community-uploads
- *   GET  /history?key=rate-limits|community-uploads    the latest changes, newest first
+ *   GET  /comment-approval            { required }; canEdit (settings:manage)
+ *   PUT  /comment-approval { required }        admins (settings:manage); audited as platform:comment-approval
+ *   GET  /history?key=rate-limits|community-uploads|comment-approval    the latest changes, newest first
  */
 import { Hono, type Context } from 'hono';
 import {
+  COMMENT_APPROVAL_AUDIT_KEY,
   COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY,
   communityUploadSizesProblem,
   EDGE_RATE_LIMIT_CEILINGS,
@@ -18,6 +22,7 @@ import {
   EDGE_RATE_LIMITS_AUDIT_KEY,
   edgeRateLimitsProblem,
   normaliseEdgeRateLimits,
+  type CommentApprovalView,
   type CommunityUploadLimitsView,
   type EdgeRateLimitsView,
 } from '@al-ummah/shared-types';
@@ -34,7 +39,8 @@ type C = Context<Env>;
 
 const RATE_PATH = '/internal/platform-limits/rate-limits';
 const COMMUNITY_PATH = '/internal/platform-limits/community-uploads';
-const HISTORY_KEYS = { 'rate-limits': EDGE_RATE_LIMITS_AUDIT_KEY, 'community-uploads': COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY } as const;
+const COMMENT_APPROVAL_PATH = '/internal/platform-limits/comment-approval';
+const HISTORY_KEYS = { 'rate-limits': EDGE_RATE_LIMITS_AUDIT_KEY, 'community-uploads': COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY, 'comment-approval': COMMENT_APPROVAL_AUDIT_KEY } as const;
 
 const app = new Hono<Env>();
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
@@ -144,10 +150,32 @@ app.put('/community-uploads', async (c) => {
   return c.json({ success: true, changed: true, result: { ...result, canEdit: true } });
 });
 
+app.get('/comment-approval', async (c) => {
+  const view = await callVideosInternal<CommentApprovalView>(c.env, COMMENT_APPROVAL_PATH);
+  return c.json({ success: true, result: { ...view, canEdit: may(c, 'settings:manage') } });
+});
+
+app.put('/comment-approval', async (c) => {
+  if (!may(c, 'settings:manage')) {
+    logger.warn('[PlatformLimits] Permission denied', { userId: actorOf(c), path: c.req.path });
+    return apiError(c, 403, 'forbidden', { error: 'The settings:manage permission is required' });
+  }
+  const body = (await c.req.json().catch(() => null)) as { required?: unknown } | null;
+  if (typeof body?.required !== 'boolean') return apiError(c, 400, 'bad_request', { error: 'required must be true or false' });
+  const { required } = body as { required: boolean };
+  const current = await callVideosInternal<CommentApprovalView>(c.env, COMMENT_APPROVAL_PATH);
+  if (current.required === required) return c.json({ success: true, changed: false, result: { ...current, canEdit: true } });
+  const result = await audited(c, COMMENT_APPROVAL_AUDIT_KEY, { required: current.required }, { required }, () =>
+    callVideosInternal<CommentApprovalView>(c.env, COMMENT_APPROVAL_PATH, { method: 'PUT', json: { required, actorId: actorOf(c) } }),
+  );
+  logger.info('[PlatformLimits] Comment approval changed', { actorId: actorOf(c), required });
+  return c.json({ success: true, changed: true, result: { ...result, canEdit: true } });
+});
+
 app.get('/history', async (c) => {
   const which = c.req.query('key') as keyof typeof HISTORY_KEYS;
   const key = HISTORY_KEYS[which];
-  if (!key) return apiError(c, 400, 'bad_request', { error: 'key must be rate-limits or community-uploads' });
+  if (!key) return apiError(c, 400, 'bad_request', { error: `key must be one of ${Object.keys(HISTORY_KEYS).join(', ')}` });
   const limit = pageLimit(c.req.query('limit'), 10);
   const { results } = await c.env.REPORTS_DB
     .prepare('SELECT id, old_value, new_value, actor_id, created_at FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')

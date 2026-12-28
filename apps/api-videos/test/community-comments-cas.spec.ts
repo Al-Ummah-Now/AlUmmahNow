@@ -56,6 +56,7 @@ function env() {
 		}),
 		channels: new MemoryBucket(channels),
 		queue: new MemoryQueue(),
+		global_settings: new MemoryBucket(),
 		NOTIFICATIONS_DB: createSqliteD1(),
 	};
 }

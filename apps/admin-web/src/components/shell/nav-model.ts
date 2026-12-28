@@ -301,6 +301,11 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'videos', href: '/moderation/review', label: 'nav.videoReview' },
     { id: 'kids', href: '/moderation/review/kids', label: 'subPages.review.kids' },
   ],
+  // Comments: the list, and whether every new comment waits for its channel (one Save per tab)
+  '/comments': [
+    { id: 'list', href: '/comments', label: 'nav.comments' },
+    { id: 'settings', href: '/comments/settings', label: 'subPages.comments.settings' },
+  ],
   '/users': [
     { id: 'users', href: '/users', label: 'nav.users' },
     { id: 'invites', href: '/users/invites', label: 'subPages.users.invites', requires: (a) => a.invites !== false },

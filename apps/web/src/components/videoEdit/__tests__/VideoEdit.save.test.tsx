@@ -29,6 +29,8 @@ jest.mock('../ScheduleSection', () => ({ __esModule: true, default: () => null }
 jest.mock('@/components/videoFormat/VideoFormatChoice', () => ({ VideoFormatChoice: () => null, formatChoiceOf: () => 'auto' }));
 jest.mock('@/lib/api/kids-check-client', () => ({ getKidsCheck: jest.fn(async () => null) }));
 jest.mock('@/lib/api/category-suggestion-client', () => ({ getCategorySuggestion: jest.fn(async () => null) }));
+let mockApproval = false;
+jest.mock('@/lib/comments/approval-policy', () => ({ useCommentApproval: () => mockApproval }));
 jest.mock('@/lib/api/channels', () => ({ getChannelForOwner: jest.fn(async () => null) }));
 
 const mockUpdateVideo = jest.fn();
@@ -141,5 +143,20 @@ describe('the video edit page has one Save, last', () => {
     expect(screen.queryByTestId('chapter-row')).toBeNull();
     expect(save()).toBeDisabled();
     expect(mockUpdateChapters).not.toHaveBeenCalled();
+  });
+
+  it('while all comments need approval the channel sees and saves its OWN comment setting', async () => {
+    mockApproval = true;
+    try {
+      await edit();
+      expect(screen.getByTestId('comment-approval-note')).toHaveTextContent('Your own setting stays saved');
+      expect(screen.getByTestId('video-edit-comments-on')).toBeChecked();
+      expect(screen.getByTestId('video-edit-comments-held')).not.toBeChecked();
+      fireEvent.change(screen.getByTestId('video-edit-title-en'), { target: { value: 'New title' } });
+      await press();
+      expect(mockUpdateVideo.mock.calls[0][1]).toMatchObject({ commentSettings: 'on' });
+    } finally {
+      mockApproval = false;
+    }
   });
 });
