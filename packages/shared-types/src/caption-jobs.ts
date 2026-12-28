@@ -154,8 +154,12 @@ export interface CaptionJob {
   sourceVersion: number | null;
   /** translate: whether the source was the language's draft or its published track (TA-20); null for transcribe */
   source: CaptionTranslationSource | null;
-  /** Replace a draft that exists in that language */
+  /** Kept for older apps: a run never replaces anything, it makes a version of its own */
   replace: boolean;
+  /** The caption version this run makes (caption-versions.ts); null for the kids check and for older jobs */
+  versionId?: string | null;
+  /** translate: the version it translates */
+  sourceVersionId?: string | null;
   /** `language` is a first guess until the first chunk's speech names it */
   detectLanguage?: true;
   provider: string;
@@ -252,7 +256,10 @@ export interface CaptionJobPayload {
   jobId: string;
   videoId: string;
   language: string;
+  /** Always true from an api-videos with versions: a processor from before them writes the draft, which becomes this version */
   replace: boolean;
+  /** The version to write (absent: a job from before versions, which writes the language's draft) */
+  versionId?: string;
   requestedBy: string;
   /** `review/…/manifest.json` or `captions-work/<jobId>/manifest.json` in the private media bucket */
   audioManifestKey: string;

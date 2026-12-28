@@ -248,8 +248,10 @@ export interface CaptionClaimPayload {
   /** The on-device engine, recorded on the draft (e.g. whisper.cpp, large-v3-turbo-q5_0) */
   engine?: { provider: string; model?: string };
   requestedBy: string;
-  /** Replace an existing draft of that language */
+  /** As in CaptionJobPayload: always true from an api-videos with versions */
   replace?: boolean;
+  /** The version to write, as in CaptionJobPayload */
+  versionId?: string;
   requestedAt: string;
 }
 
