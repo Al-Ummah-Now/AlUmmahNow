@@ -50,6 +50,16 @@ test.describe('menus stay inside the viewport', () => {
           }
         }
 
+        // No control in the bar lies over another (Search lay over the bell at 320px)
+        if (vp.width < 640) {
+          const over = await page.locator('header.aun-header').evaluate((header) => {
+            const boxes = [...header.querySelectorAll('button, a')].filter((el) => el.getClientRects().length && !el.closest('[popover]')).map((el) => ({ name: el.getAttribute('data-testid') ?? el.getAttribute('aria-label') ?? el.textContent, box: el.getBoundingClientRect() }));
+            return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 1).map((b) => `${a.name} / ${b.name}`));
+          });
+          expect.soft(over, 'controls over each other').toEqual([]);
+          await expect(page.locator('[data-aun-bottom-bar]').getByRole('button').first(), 'Search is in the bottom bar').toBeVisible();
+        }
+
         // the account menu in the top bar
         const trigger = page.getByTestId('account-menu-trigger');
         await trigger.click();
