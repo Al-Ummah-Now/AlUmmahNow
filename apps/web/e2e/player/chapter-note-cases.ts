@@ -56,7 +56,9 @@ function watchNote(page: Page, size: number, paused: boolean): Promise<Watched> 
         out.frames++;
         const note = document.querySelector<HTMLElement>('.vjs-fanous-chapter-toast');
         const style = note && getComputedStyle(note);
-        if (note && style && Number(style.opacity) > 0 && style.visibility === 'visible' && media.currentTime >= 30) {
+        // In the browser's fullscreen only the fullscreen element is painted, and the note stands beside it
+        const painted = !document.fullscreenElement || document.fullscreenElement.contains(note);
+        if (note && style && painted && Number(style.opacity) > 0 && style.visibility === 'visible' && media.currentTime >= 30) {
           out.shown++;
           const n = note.getBoundingClientRect();
           for (const cue of root.querySelectorAll('.vjs-text-track-display .vjs-text-track-cue > div')) {
