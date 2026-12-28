@@ -110,6 +110,7 @@ test.describe('all comments need channel approval', () => {
         await expect(page.getByTestId('comment-approval-setting')).toBeVisible();
         expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
         if (!SHOTS) continue;
+        await expect(page.getByTestId('comment-approval-last-changed').getByRole('link')).toBeVisible();
         await page.screenshot({ path: join(SHOTS, `admin-comments-settings-${size}-${locale}.png`), animations: 'disabled' });
         if (size === 'desktop') continue;
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
