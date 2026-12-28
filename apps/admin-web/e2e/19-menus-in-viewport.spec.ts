@@ -81,7 +81,8 @@ test.describe('menus stay inside the viewport', () => {
 
 /**
  * Larger text (docs/design/NAV.md "Larger text"): the bar's breakpoints are in rem, so a phone with larger text lays out as
- * a narrower one: 320px at 200% is 160px here, 390px at 200% 195px, 320px at 150% 213px, 320px at 130% 246px.
+ * a narrower one: 320px at 200% is 160px here, 390px at 200% 195px, 320px at 150% 213px, 320px at 130% 246px, 406px at 130% 312px
+ * (19.5rem: in English nothing has left the bar yet).
  */
 test.describe('larger text on a phone: controls leave the bar for the menu', () => {
   test.skip(({ isMobile }) => isMobile, 'viewports are set per test');
@@ -89,7 +90,7 @@ test.describe('larger text on a phone: controls leave the bar for the menu', () 
   for (const signedIn of [true, false]) {
     test.describe(signedIn ? 'signed in' : 'signed out', () => {
       if (!signedIn) test.use({ storageState: { cookies: [], origins: [] } });
-      for (const width of [160, 195, 213, 246, 300, 320] as const) {
+      for (const width of [160, 195, 213, 246, 300, 312, 320] as const) {
         for (const locale of ['en', 'ar'] as const) {
           test(`HEADER-TEXT ${width} ${locale}`, async ({ page }) => {
             await page.setViewportSize({ width, height: 640 });
@@ -121,6 +122,7 @@ test.describe('larger text on a phone: controls leave the bar for the menu', () 
             const inBar = Object.fromEntries(await Promise.all(Object.entries(controls).map(async ([name, sel]) => [name, await header.locator(sel).first().isVisible()] as const)));
             const left = Object.values(inBar).includes(false);
             const more = page.getByTestId('header-more');
+            if (!signedIn) await expect.soft(header.locator('.aun-menu-btn'), 'a menu button only while something is in the menu').toBeVisible({ visible: left });
             if (left) {
               await (signedIn ? page.getByTestId('nav-open') : header.locator('.aun-menu-btn')).click();
               await expect(more).toBeVisible();

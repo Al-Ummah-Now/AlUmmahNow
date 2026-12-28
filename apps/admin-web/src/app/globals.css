@@ -118,6 +118,14 @@
   }
 }
 
+/* Larger text (docs/design/NAV.md "Larger text"): Search is never in the admin's menu, so in English nothing leaves the
+   bar before light/dark does, below 19rem. Until there the menu for what left would open empty */
+@media (min-width: 19rem) {
+  .aun-more-menu:not(:lang(ar)) {
+    display: none !important;
+  }
+}
+
 /* The Light / Dark toggle (PreferencesControls): the Moon in light mode, the Sun in dark */
 html.dark .mode-moon,
 html:not(.dark) .mode-sun {
