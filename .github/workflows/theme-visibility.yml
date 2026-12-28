@@ -97,7 +97,19 @@ jobs:
 
       - name: Run theme visibility specs
         working-directory: apps/web
+        env:
+          # The round pictures on each page (round-things.spec.ts), for a person to look at
+          ROUND_SHOTS: ${{ runner.temp }}/round-pictures
         run: pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }}
+
+      - name: Upload the round pictures' screenshots
+        if: ${{ !cancelled() && matrix.project != 'phone-webkit' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: round-pictures-${{ matrix.project }}
+          path: ${{ runner.temp }}/round-pictures/
+          if-no-files-found: ignore
+          retention-days: 5
 
       - name: Upload screenshots and failure artefacts
         if: failure()

@@ -65,7 +65,7 @@ The owner asked for:
 - **Studio bulk actions** (Content → Videos, selection): "Transcribe", and "Translate subtitles to…". The dialog shows the total minutes and refuses the whole batch with a clear message if it doesn't fit. There are no partial surprises.
 - **Usage meter:** "Caption minutes: 86 / 120 this month · resets 1 Dec · +500 add-on". It appears in Studio → Subtitles, Studio → Settings → Plan, and in the confirm dialogs. A warning shows at 80%.
 - **Progress and failures**
-  - **Live progress:** a status chip with a step: *Preparing audio*, *Transcribing 3/7*, *Checking Quran*, *Translating*. Updates come over the existing websocket channel, with polling as a fallback.
+  - **Live progress:** a status chip with a step: *Preparing audio*, *Transcribing: 3 of 7*, *Checking Quran*, *Translating*. Updates come over the existing websocket channel, with polling as a fallback.
   - **When it finishes:** an in-app notification "Arabic subtitles ready to review".
   - **On failure:** a friendly en/ar message with a reference, and **minutes refunded automatically**. The failure is recorded through `reportNeedsAction` with a retry spec, as in error-reporting.md.
 - **Hard stop:** HTTP 402 `upgrade_required` with entitlement `captions.monthlyMinutes`. The UI shows the plan, the remaining minutes, add-on packs and the "contact admin" path. Partial jobs are never started.

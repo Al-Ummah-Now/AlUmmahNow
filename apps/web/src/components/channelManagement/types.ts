@@ -9,11 +9,6 @@ export interface ChannelCardProps {
   lang?: 'en' | 'ar';
 }
 
-export interface CreateChannelCardProps {
-  onClick: () => void;
-  lang?: 'en' | 'ar';
-}
-
 export interface ChannelGridProps {
   channels: Channel[];
   onEdit: (channel: Channel) => void;

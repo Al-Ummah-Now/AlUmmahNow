@@ -48,6 +48,9 @@ const playerMenus = `
     </div>
   </div>`;
 
+// jsdom's selector engine cannot read `:not(:where(x))`; it matches what `:not(x)` does (only its weight differs)
+const readable = (sel: string) => sel.replace(/:not\(:where\(([^()]+)\)\)/g, ':not($1)');
+
 describe('site theme CSS leaves the player menus to the player skin', () => {
   beforeEach(() => {
     document.body.innerHTML = playerMenus;
@@ -60,7 +63,7 @@ describe('site theme CSS leaves the player menus to the player skin', () => {
     for (const sel of selectors(fs.readFileSync(path.join(src, file), 'utf8'))) {
       if (sel === '*' || unmatchable.test(sel)) continue;
       // Anything else must parse: a selector jsdom rejects would slip past this check unseen
-      if (els.some((el) => el.matches(sel))) leaks.push(sel);
+      if (els.some((el) => el.matches(readable(sel)))) leaks.push(sel);
     }
     expect(leaks).toEqual([]);
   });

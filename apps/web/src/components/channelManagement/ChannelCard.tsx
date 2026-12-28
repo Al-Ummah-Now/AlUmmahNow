@@ -3,9 +3,12 @@ import { DeleteChannelDialog } from '@/components/channelManagement/DeleteChanne
 import { ChannelCardProps } from './types';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
-import { getLocalizedValue, formatNumber } from '@al-ummah/shared-types';
+import { formatCompact, formatCountNoun, getLocalizedValue } from '@al-ummah/shared-types';
 import { AvatarImage, CoverImage } from '@/components/media/ProfileImages';
 import { avatarInitial } from '@/lib/avatar-initial';
+
+const SUBSCRIBERS_ICON = 'M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z';
+const VIDEOS_ICON = 'M2 6a2 2 0 012-2h6a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V6zM14.553 7.106A1 1 0 0014 8v4a1 1 0 00.553.894l2 1A1 1 0 0018 13V7a1 1 0 00-1.447-.894l-2 1z';
 
 /**
  * ChannelCard Component
@@ -22,6 +25,11 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({
 
   const name = getLocalizedValue(channel.nameLocalized, channel.name, lang);
   const description = getLocalizedValue(channel.descriptionLocalized, channel.description, lang);
+
+  const stats = [
+    { noun: 'subscriber' as const, count: channel.subscribersCount ?? 0, icon: SUBSCRIBERS_ICON },
+    { noun: 'video' as const, count: channel.videosCount ?? 0, icon: VIDEOS_ICON },
+  ].filter(({ count }) => count > 0);
 
   // Opens the shared confirmation dialog (type-the-name, main-channel handling)
   const handleDelete = (e: React.MouseEvent) => {
@@ -40,19 +48,20 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({
 
   return (
     <div
-      className="bg-white dark:bg-gray-800 rounded-lg shadow-md hover:shadow-lg transition-shadow duration-200 overflow-hidden cursor-pointer"
+      className="flex h-full flex-col bg-white dark:bg-gray-800 rounded-lg shadow-md hover:shadow-lg transition-shadow duration-200 overflow-hidden cursor-pointer"
+      data-testid="channel-card"
       onClick={handleView}
       dir={dir}
     >
       {/* Channel Avatar/Cover (<img>s: theme rules cannot blank them) */}
       <div
-        className="relative h-32 overflow-hidden bg-[var(--fanous-color-hero-start,var(--fanous-color-surface))] flex items-center justify-center"
+        className="relative h-32 shrink-0 overflow-hidden bg-[var(--fanous-color-hero-start,var(--fanous-color-surface))] flex items-center justify-center"
         data-testid="channel-card-cover"
       >
-        {/* The cover fills the strip; the avatar always sits in its bottom corner (a card with a cover used to drop the avatar) */}
+        {/* The cover fills the strip; the avatar always sits in its bottom corner, on the name's side (a card with a cover used to drop the avatar) */}
         <CoverImage src={channel.coverUrl} alt="" testId="channel-card-cover-image" />
         <div
-          className="absolute bottom-2 left-3 z-10 w-16 h-16 rounded-full overflow-hidden flex items-center justify-center text-2xl font-bold bg-[var(--fanous-color-surface-raised)] text-[var(--fanous-color-text-primary)] ring-2 ring-[var(--fanous-color-surface-raised)] shadow-md"
+          className="absolute bottom-2 start-3 z-10 w-16 h-16 rounded-full overflow-hidden flex items-center justify-center text-2xl font-bold bg-[var(--fanous-color-surface-raised)] text-[var(--fanous-color-text-primary)] ring-2 ring-[var(--fanous-color-surface-raised)] shadow-md"
           data-testid="channel-card-avatar"
         >
           {/* The initial shows when there is no avatar or it fails to load (the image covers it otherwise) */}
@@ -62,14 +71,14 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({
       </div>
 
       {/* Channel Info */}
-      <div className="p-4">
+      <div className="flex flex-1 flex-col p-4">
         <div className="flex items-start justify-between mb-2">
           <div className="flex-1 min-w-0">
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white truncate">
               {name}
               {channel.isVerified && (
                 <svg
-                  className="inline-block ml-1 w-4 h-4 text-blue-500"
+                  className="inline-block ms-1 w-4 h-4 text-blue-500"
                   fill="currentColor"
                   viewBox="0 0 20 20"
                 >
@@ -95,24 +104,23 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({
           </p>
         )}
 
-        {/* Stats */}
-        <div className="flex items-center gap-4 text-sm text-gray-600 dark:text-gray-400 mb-4">
-          <div className="flex items-center gap-1">
-            <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-              <path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z" />
-            </svg>
-            <span>{formatNumber(lang, channel.subscribersCount ?? 0)}</span>
+        {/* A count of zero is left out, as elsewhere: a lone «٠» reads as a dot */}
+        {stats.length > 0 && (
+          <div className="flex items-center gap-4 text-sm text-gray-600 dark:text-gray-400 mb-4" data-testid="channel-card-stats">
+            {stats.map(({ noun, count, icon }) => (
+              <div key={noun} className="flex items-center gap-1">
+                <svg aria-hidden="true" className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                  <path d={icon} />
+                </svg>
+                <span aria-hidden="true">{formatCompact(lang, count)}</span>
+                <span className="sr-only">{formatCountNoun(lang, count, noun, { compact: true })}</span>
+              </div>
+            ))}
           </div>
-          <div className="flex items-center gap-1">
-            <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-              <path d="M2 6a2 2 0 012-2h6a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V6zM14.553 7.106A1 1 0 0014 8v4a1 1 0 00.553.894l2 1A1 1 0 0018 13V7a1 1 0 00-1.447-.894l-2 1z" />
-            </svg>
-            <span>{formatNumber(lang, channel.videosCount ?? 0)}</span>
-          </div>
-        </div>
+        )}
 
-        {/* Actions */}
-        <div className="flex gap-2">
+        {/* Actions: at the foot of the card, so they line up along a row of cards */}
+        <div className="mt-auto flex gap-2" data-testid="channel-card-actions">
           <Button
             variant="outline"
             size="sm"
