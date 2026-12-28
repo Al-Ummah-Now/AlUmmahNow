@@ -42,10 +42,11 @@ const FILTERED_ROUTES: RegExp[] = [
 	/^\/api\/channels\/[^/]+\/(videos|shorts|sections\/populated)$/,
 ];
 
-const normalizePath = (path: string) => path.replace(/^\/api\/v\d+(?=\/)/, '/api').replace(/\/+$/, '');
+/** The path without the version alias and a closing slash. */
+export const normalizeApiPath = (path: string) => path.replace(/^\/api\/v\d+(?=\/)/, '/api').replace(/\/+$/, '');
 
 export function isFilteredRoute(path: string): boolean {
-	const normalized = normalizePath(path);
+	const normalized = normalizeApiPath(path);
 	return FILTERED_ROUTES.some((re) => re.test(normalized));
 }
 
@@ -58,7 +59,7 @@ const SUGGESTION_ROUTES: RegExp[] = [
 
 /** GET /api/videos is a suggestion only as the site's own list: one channel's videos and a title search are not. */
 export function isSuggestionList(path: string, list: { channelId?: string; q?: string } = {}): boolean {
-	const normalized = normalizePath(path);
+	const normalized = normalizeApiPath(path);
 	if (normalized === '/api/videos') return !list.channelId && !list.q;
 	return SUGGESTION_ROUTES.some((re) => re.test(normalized));
 }
@@ -75,13 +76,19 @@ function isChannelRecord(x: Record<string, Json>): boolean {
 	return x.type === 'channel' || x.kind === 'channel' || ('handle' in x && ('subscriberCount' in x || 'subscribersCount' in x));
 }
 
-/** Whether an item is something a blocked channel published or a blocked person wrote, or a blocked channel itself. */
+/** The channels credited on a video (lib/credits.ts), also of the video a search result holds. */
+function creditedIds(x: Record<string, Json>): string[] {
+	const video = isObject(x.video) ? x.video : null;
+	return [x.collaborators, video?.collaborators].flatMap((list) => (Array.isArray(list) ? list.flatMap((ch) => (isObject(ch) && str(ch.id) ? [ch.id as string] : [])) : []));
+}
+
+/** Whether an item is something a blocked channel published or is credited on, a blocked person wrote, or a blocked channel itself. */
 export function isBlockedItem(x: Json, blocks: ViewerBlockSet): boolean {
 	if (!isObject(x)) return false;
 	const author = isObject(x.author) ? x.author : null;
 	const channel = isObject(x.channel) ? x.channel : null;
 	const channelIds = [str(x.channelId), str(x.channel_id), typeof x.channel === 'string' ? str(x.channel) : null, str(author?.channelId), str(channel?.id)];
-	if (channelIds.some((id) => id !== null && blocks.channels.has(id))) return true;
+	if (channelIds.some((id) => id !== null && blocks.channels.has(id)) || creditedIds(x).some((id) => blocks.channels.has(id))) return true;
 	if (isChannelRecord(x) && str(x.id) && blocks.channels.has(x.id as string)) return true;
 	const userIds = [str(x.userId), str(x.authorId), str(author?.userId)];
 	return userIds.some((id) => id !== null && blocks.users.has(id));

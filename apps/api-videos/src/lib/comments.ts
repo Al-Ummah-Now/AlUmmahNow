@@ -91,6 +91,9 @@ export interface CommentAuthor {
 	handle?: string;
 }
 
+/** Who wrote it, for the badge: the video's channel, or a channel credited on it (AUN-958, R21). */
+export type CommentAuthorRole = 'creator' | 'collaborator';
+
 export interface CommentListItem {
 	id: string;
 	userId: string;
@@ -114,6 +117,8 @@ export interface CommentListItem {
 	textVersion?: string;
 	parentCommentId: string | null;
 	author: CommentAuthor;
+	/** Left out for everyone else, and while collaborations are off */
+	authorRole?: CommentAuthorRole;
 }
 
 export interface CommentPage<T> {

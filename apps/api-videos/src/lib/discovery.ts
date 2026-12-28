@@ -16,7 +16,7 @@ import { isVideoPubliclyVisible } from './visibility';
 import { detectTextLanguage } from '@al-ummah/shared-types';
 import { PUBLIC_DISLIKES_COUNT } from "./reactions";
 import { channelNameFields } from './channelName';
-import { isInternalVideoKey } from '@al-ummah/shared-types';
+import { isInternalVideoKey, isMarkedForKids } from '@al-ummah/shared-types';
 import { countSubscribers } from './subscriptions';
 
 export interface DiscoveryVideo {
@@ -477,6 +477,7 @@ export function videoCard(video: DiscoveryVideo) {
     tags: video.tags || [],
     isPublic: video.isPublic !== false,
     isLive: video.isLive === true,
+    ...(isMarkedForKids(video as never) ? { madeForKids: true as const } : {}),
   };
 }
 
@@ -516,6 +517,7 @@ export function toVideoResponse(card: VideoCard, channels: Map<string, Discovery
     tags: card.tags,
     isPublic: card.isPublic,
     isLive: card.isLive,
+    ...(card.madeForKids ? { madeForKids: true } : {}),
   };
 }
 

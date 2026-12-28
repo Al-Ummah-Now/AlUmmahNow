@@ -88,6 +88,7 @@ import { purgeRemovedChat } from './lib/live/chat';
 import { loggingMiddleware } from "./middleware/logging";
 import { videoListInvalidation } from './lib/videoListCache';
 import { viewerBlockFilter } from './lib/viewer-block-filter';
+import { creditedChannels } from './lib/credits';
 import { withLogging } from "@al-ummah/logger";
 import { DEFAULT_TENANT_ID } from "@al-ummah/tenancy";
 import { savedSettingsFromSearchDb, tenantIdOf, withTenancy } from "@al-ummah/tenancy/worker";
@@ -320,6 +321,8 @@ app.use('/api/*', viewerBlockFilter);
 // Sign Bunny Stream URLs in responses for CDN token authentication
 // (no-op unless BUNNY_SIGN_URLS is "true"; see middleware/bunny-signing.ts)
 app.use('/api/*', bunnySigningMiddleware);
+// The channels credited on each video of an answer (AUN-958); inside the two above, which filter by them and sign their pictures
+app.use('/api/*', creditedChannels);
 // Admin video details carry play/thumbnail URLs for the admin player preview
 app.use('/internal/admin/*', bunnySigningMiddleware);
 

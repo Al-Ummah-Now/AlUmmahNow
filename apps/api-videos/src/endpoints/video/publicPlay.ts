@@ -33,6 +33,7 @@ export const PublicPlayItemSchema = z.object({
 	channelName: z.string(),
 	channelHandle: z.string().nullable().describe("The channel's @handle without the @, or null"),
 	channelId: z.string().nullable().describe("The channel's id, for a viewer's blocked channels (wiki AUN-VIEWER-BLOCKS), or null"),
+	madeForKids: z.boolean().optional().describe("Made for kids: names of channels are text, not links"),
 	width: z.number().nullable().describe("Encoded width in pixels"),
 	height: z.number().nullable().describe("Encoded height in pixels"),
 	durationSeconds: z.number().nullable(),

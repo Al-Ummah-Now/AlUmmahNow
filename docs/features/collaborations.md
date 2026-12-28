@@ -62,6 +62,19 @@ that reads a video belongs in the table of `test/collaborations-preview.spec.ts`
 A video that is hidden or in the trash has no preview. One moved to another channel ends its invitations; a credit goes with
 it, and so does its preview.
 
+## Names on every answer
+
+`apps/api-videos/src/lib/credits.ts` adds `collaborators` to the finished answer of every route that shows a video or a
+recording, after every cache was read, with one read of the index. So nothing caches the names, and a removed or hidden
+channel is gone with the server's next answer.
+
+- A new route that answers with videos: add it to `CREDITED_ROUTES`, or to the list with reasons in
+  `test/credits-routes.spec.ts`, which fails until one of the two is done.
+- The field is left out when there is nobody, while the switch is off, and when the read fails. It is never `[]`.
+- It runs inside `viewerBlockFilter`: a video that credits a channel the viewer blocked is left out of the lists that
+  filter by blocks. Its direct link still opens.
+- `authorRole` on a comment is `creator` or `collaborator`, by the channel it was posted as (`withAuthorRoles`).
+
 ## Notices
 
 `apps/api-videos/src/lib/collaborationNotices.ts`, in the app and as push, no email. The group is

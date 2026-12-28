@@ -592,7 +592,7 @@ describe('what hangs on a private video follows its channel of now, a move finis
 	it('watch history shows a private video\'s title of now only to who may open it', async () => {
 		const { env } = await open();
 		const entries = [{ videoId: 'vp', videoTitle: 'as it was' }];
-		for (const [who, title] of [[BEFORE, 'as it was'], [NOW, 'private lesson']] as const) assert.equal((await withLiveVideoFields(env as never, who, entries))[0].videoTitle, title, who);
+		for (const [who, title] of [[BEFORE, 'as it was'], [NOW, 'private lesson']] as const) assert.equal((await withLiveVideoFields(env as never, who, entries)).entries[0].videoTitle, title, who);
 	});
 
 	it('a comment on a closed video can no longer be edited by the account it named', async () => {

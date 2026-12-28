@@ -12,7 +12,7 @@
  * a list longer than FULL_SCAN_MAX is paged over the stored ids and the items a
  * viewer may not see are dropped from each page (`exact: false`).
  */
-import { isShort } from '@al-ummah/shared-types';
+import { hasKidsProtections, isShort } from '@al-ummah/shared-types';
 import type { VideoType } from './playlists';
 import { videoViewer, visibleVideos } from './videoViewer';
 import { loadPlaylistVideos } from './playlistOrder';
@@ -52,6 +52,7 @@ export interface QueueItem {
 	channelName?: string;
 	channelNameLocalized?: Record<string, string>;
 	isShort: boolean;
+	madeForKids?: boolean;
 	/** Encoded size, so a player sizes its box to the video (the embed does) */
 	width?: number;
 	height?: number;
@@ -181,6 +182,7 @@ export async function queueItems(
 			// Every language's name (lib/channelName.ts)
 			...(names.get(video.channelId) ?? { channelName: '' }),
 			isShort: isShort(video as never),
+			...(hasKidsProtections(video as never) ? { madeForKids: true } : {}),
 			...(typeof (video as { width?: unknown }).width === 'number' ? { width: (video as { width: number }).width } : {}),
 			...(typeof (video as { height?: unknown }).height === 'number' ? { height: (video as { height: number }).height } : {}),
 			...(extra.playUrl ? { playUrl: extra.playUrl } : {}),

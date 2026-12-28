@@ -18,7 +18,7 @@
  * scheduled videos, live streams, videos of a removed or private channel, and videos of
  * E2E test accounts (@e2e.alummahnow.net).
  */
-import { isShort, classifyVideoFormat, type MediaProviderId, type VideoFormat } from '@al-ummah/shared-types';
+import { hasKidsProtections, isShort, classifyVideoFormat, type MediaProviderId, type VideoFormat } from '@al-ummah/shared-types';
 import { bunnyLibraryForVideo, type BunnyLibrariesEnv, type BunnyLibrary } from '../bunny/libraries';
 import { bunnyDirectoryToken, bunnyFileToken, signedBunnyUrl, tokenExpiry, unsignedBunnyUrl } from '../bunny-signing';
 import { isVideoPubliclyVisible } from '../visibility';
@@ -41,6 +41,8 @@ export interface PublicPlayItem {
 	channelHandle: string | null;
 	/** The channel's id, so a viewer's blocks (wiki AUN-VIEWER-BLOCKS) can leave it out; null without one */
 	channelId: string | null;
+	/** Only when it is: the credited channels' names are then text, not links */
+	madeForKids?: true;
 	width: number | null;
 	height: number | null;
 	durationSeconds: number | null;
@@ -220,6 +222,7 @@ export async function buildPublicPlay(
 		...channelNameFields(channel),
 		channelHandle: channel?.handle ? channel.handle : null,
 		channelId: video.channelId || null,
+		...(hasKidsProtections(video as never) ? { madeForKids: true as const } : {}),
 		width: positive(video.width),
 		height: positive(video.height),
 		durationSeconds: positive(video.duration),

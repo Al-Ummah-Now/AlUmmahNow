@@ -12540,6 +12540,49 @@
                               "channelIsVerified": {
                                 "type": "boolean"
                               },
+                              "collaborators": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "nameLocalized": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "handle": {
+                                      "type": "string"
+                                    },
+                                    "avatarUrl": {
+                                      "type": "string"
+                                    },
+                                    "isVerified": {
+                                      "type": "boolean"
+                                    },
+                                    "subscriberCount": {
+                                      "type": "number",
+                                      "description": "On the video's own answer only"
+                                    },
+                                    "isSubscribed": {
+                                      "type": "boolean",
+                                      "description": "On the video's own answer, for a signed-in viewer"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name",
+                                    "isVerified"
+                                  ]
+                                },
+                                "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                              },
                               "dateCreated": {
                                 "type": "string",
                                 "format": "date-time"
@@ -14934,6 +14977,49 @@
                           },
                           "channelIsVerified": {
                             "type": "boolean"
+                          },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
                           },
                           "dateCreated": {
                             "type": "string",
@@ -17346,6 +17432,49 @@
                           "channelIsVerified": {
                             "type": "boolean"
                           },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                          },
                           "dateCreated": {
                             "type": "string",
                             "format": "date-time"
@@ -19008,6 +19137,49 @@
                           },
                           "channelIsVerified": {
                             "type": "boolean"
+                          },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
                           },
                           "dateCreated": {
                             "type": "string",
@@ -26979,6 +27151,9 @@
                               "channelName": {
                                 "type": "string"
                               },
+                              "madeForKids": {
+                                "type": "boolean"
+                              },
                               "duration": {
                                 "type": [
                                   "number",
@@ -27492,6 +27667,53 @@
                         "channelAvatarUrl": {
                           "type": "string"
                         },
+                        "collaborators": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "nameLocalized": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              },
+                              "handle": {
+                                "type": "string"
+                              },
+                              "avatarUrl": {
+                                "type": "string"
+                              },
+                              "isVerified": {
+                                "type": "boolean"
+                              },
+                              "subscriberCount": {
+                                "type": "number",
+                                "description": "On the video's own answer only"
+                              },
+                              "isSubscribed": {
+                                "type": "boolean",
+                                "description": "On the video's own answer, for a signed-in viewer"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "isVerified"
+                            ]
+                          },
+                          "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                        },
+                        "madeForKids": {
+                          "type": "boolean",
+                          "description": "Made for kids: the names in `collaborators` are text, not links"
+                        },
                         "dateCreated": {
                           "type": "string"
                         },
@@ -27794,6 +28016,53 @@
                                     },
                                     "channelAvatarUrl": {
                                       "type": "string"
+                                    },
+                                    "collaborators": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "name": {
+                                            "type": "string"
+                                          },
+                                          "nameLocalized": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "handle": {
+                                            "type": "string"
+                                          },
+                                          "avatarUrl": {
+                                            "type": "string"
+                                          },
+                                          "isVerified": {
+                                            "type": "boolean"
+                                          },
+                                          "subscriberCount": {
+                                            "type": "number",
+                                            "description": "On the video's own answer only"
+                                          },
+                                          "isSubscribed": {
+                                            "type": "boolean",
+                                            "description": "On the video's own answer, for a signed-in viewer"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "name",
+                                          "isVerified"
+                                        ]
+                                      },
+                                      "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                                    },
+                                    "madeForKids": {
+                                      "type": "boolean",
+                                      "description": "Made for kids: the names in `collaborators` are text, not links"
                                     },
                                     "dateCreated": {
                                       "type": "string"
@@ -38491,6 +38760,49 @@
                                 },
                                 "description": "Its names per language"
                               },
+                              "collaborators": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "nameLocalized": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "handle": {
+                                      "type": "string"
+                                    },
+                                    "avatarUrl": {
+                                      "type": "string"
+                                    },
+                                    "isVerified": {
+                                      "type": "boolean"
+                                    },
+                                    "subscriberCount": {
+                                      "type": "number",
+                                      "description": "On the video's own answer only"
+                                    },
+                                    "isSubscribed": {
+                                      "type": "boolean",
+                                      "description": "On the video's own answer, for a signed-in viewer"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name",
+                                    "isVerified"
+                                  ]
+                                },
+                                "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                              },
                               "dateCreated": {
                                 "type": "string",
                                 "format": "date-time"
@@ -38884,6 +39196,49 @@
                                 "type": "string"
                               },
                               "description": "Its names per language"
+                            },
+                            "collaborators": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "nameLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "handle": {
+                                    "type": "string"
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string"
+                                  },
+                                  "isVerified": {
+                                    "type": "boolean"
+                                  },
+                                  "subscriberCount": {
+                                    "type": "number",
+                                    "description": "On the video's own answer only"
+                                  },
+                                  "isSubscribed": {
+                                    "type": "boolean",
+                                    "description": "On the video's own answer, for a signed-in viewer"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "isVerified"
+                                ]
+                              },
+                              "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
                             },
                             "dateCreated": {
                               "type": "string",
@@ -39539,6 +39894,49 @@
                                 "type": "string"
                               },
                               "description": "Its names per language"
+                            },
+                            "collaborators": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "nameLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "handle": {
+                                    "type": "string"
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string"
+                                  },
+                                  "isVerified": {
+                                    "type": "boolean"
+                                  },
+                                  "subscriberCount": {
+                                    "type": "number",
+                                    "description": "On the video's own answer only"
+                                  },
+                                  "isSubscribed": {
+                                    "type": "boolean",
+                                    "description": "On the video's own answer, for a signed-in viewer"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "isVerified"
+                                ]
+                              },
+                              "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
                             },
                             "dateCreated": {
                               "type": "string",
@@ -44290,6 +44688,53 @@
                               "channelAvatarUrl": {
                                 "type": "string"
                               },
+                              "collaborators": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "nameLocalized": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "handle": {
+                                      "type": "string"
+                                    },
+                                    "avatarUrl": {
+                                      "type": "string"
+                                    },
+                                    "isVerified": {
+                                      "type": "boolean"
+                                    },
+                                    "subscriberCount": {
+                                      "type": "number",
+                                      "description": "On the video's own answer only"
+                                    },
+                                    "isSubscribed": {
+                                      "type": "boolean",
+                                      "description": "On the video's own answer, for a signed-in viewer"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name",
+                                    "isVerified"
+                                  ]
+                                },
+                                "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                              },
+                              "madeForKids": {
+                                "type": "boolean",
+                                "description": "Made for kids: the names in `collaborators` are text, not links"
+                              },
                               "dateCreated": {
                                 "type": "string"
                               },
@@ -44636,6 +45081,53 @@
                               },
                               "channelAvatarUrl": {
                                 "type": "string"
+                              },
+                              "collaborators": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "nameLocalized": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "handle": {
+                                      "type": "string"
+                                    },
+                                    "avatarUrl": {
+                                      "type": "string"
+                                    },
+                                    "isVerified": {
+                                      "type": "boolean"
+                                    },
+                                    "subscriberCount": {
+                                      "type": "number",
+                                      "description": "On the video's own answer only"
+                                    },
+                                    "isSubscribed": {
+                                      "type": "boolean",
+                                      "description": "On the video's own answer, for a signed-in viewer"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name",
+                                    "isVerified"
+                                  ]
+                                },
+                                "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                              },
+                              "madeForKids": {
+                                "type": "boolean",
+                                "description": "Made for kids: the names in `collaborators` are text, not links"
                               },
                               "dateCreated": {
                                 "type": "string"
@@ -57168,6 +57660,9 @@
                           "channelName": {
                             "type": "string"
                           },
+                          "madeForKids": {
+                            "type": "boolean"
+                          },
                           "views": {
                             "type": "number"
                           },
@@ -57216,6 +57711,9 @@
                           },
                           "channelName": {
                             "type": "string"
+                          },
+                          "madeForKids": {
+                            "type": "boolean"
                           },
                           "views": {
                             "type": "number"
@@ -58097,6 +58595,10 @@
                               "null"
                             ],
                             "description": "The channel's id, for a viewer's blocked channels (wiki AUN-VIEWER-BLOCKS), or null"
+                          },
+                          "madeForKids": {
+                            "type": "boolean",
+                            "description": "Made for kids: names of channels are text, not links"
                           },
                           "width": {
                             "type": [
@@ -67785,6 +68287,53 @@
                           "channelAvatarUrl": {
                             "type": "string"
                           },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                          },
+                          "madeForKids": {
+                            "type": "boolean",
+                            "description": "Made for kids: the names in `collaborators` are text, not links"
+                          },
                           "dateCreated": {
                             "type": "string"
                           },
@@ -67910,6 +68459,53 @@
                           },
                           "channelAvatarUrl": {
                             "type": "string"
+                          },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                          },
+                          "madeForKids": {
+                            "type": "boolean",
+                            "description": "Made for kids: the names in `collaborators` are text, not links"
                           },
                           "dateCreated": {
                             "type": "string"
@@ -69770,6 +70366,49 @@
                           "channelIsVerified": {
                             "type": "boolean"
                           },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                          },
                           "dateCreated": {
                             "type": "string",
                             "format": "date-time"
@@ -70529,6 +71168,49 @@
                             },
                             "channelIsVerified": {
                               "type": "boolean"
+                            },
+                            "collaborators": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "nameLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "handle": {
+                                    "type": "string"
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string"
+                                  },
+                                  "isVerified": {
+                                    "type": "boolean"
+                                  },
+                                  "subscriberCount": {
+                                    "type": "number",
+                                    "description": "On the video's own answer only"
+                                  },
+                                  "isSubscribed": {
+                                    "type": "boolean",
+                                    "description": "On the video's own answer, for a signed-in viewer"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "isVerified"
+                                ]
+                              },
+                              "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
                             },
                             "dateCreated": {
                               "type": "string",
@@ -74990,6 +75672,49 @@
                           "channelIsVerified": {
                             "type": "boolean"
                           },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                          },
                           "dateCreated": {
                             "type": "string",
                             "format": "date-time"
@@ -75595,6 +76320,53 @@
                           "channelAvatarUrl": {
                             "type": "string"
                           },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                          },
+                          "madeForKids": {
+                            "type": "boolean",
+                            "description": "Made for kids: the names in `collaborators` are text, not links"
+                          },
                           "dateCreated": {
                             "type": "string"
                           },
@@ -75957,6 +76729,53 @@
                           "channelAvatarUrl": {
                             "type": "string"
                           },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                          },
+                          "madeForKids": {
+                            "type": "boolean",
+                            "description": "Made for kids: the names in `collaborators` are text, not links"
+                          },
                           "dateCreated": {
                             "type": "string"
                           },
@@ -76276,6 +77095,53 @@
                           },
                           "channelAvatarUrl": {
                             "type": "string"
+                          },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                          },
+                          "madeForKids": {
+                            "type": "boolean",
+                            "description": "Made for kids: the names in `collaborators` are text, not links"
                           },
                           "dateCreated": {
                             "type": "string"
@@ -76599,6 +77465,53 @@
                           },
                           "channelAvatarUrl": {
                             "type": "string"
+                          },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                          },
+                          "madeForKids": {
+                            "type": "boolean",
+                            "description": "Made for kids: the names in `collaborators` are text, not links"
                           },
                           "dateCreated": {
                             "type": "string"
@@ -76967,6 +77880,53 @@
                           },
                           "channelAvatarUrl": {
                             "type": "string"
+                          },
+                          "collaborators": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameLocalized": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "handle": {
+                                  "type": "string"
+                                },
+                                "avatarUrl": {
+                                  "type": "string"
+                                },
+                                "isVerified": {
+                                  "type": "boolean"
+                                },
+                                "subscriberCount": {
+                                  "type": "number",
+                                  "description": "On the video's own answer only"
+                                },
+                                "isSubscribed": {
+                                  "type": "boolean",
+                                  "description": "On the video's own answer, for a signed-in viewer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "isVerified"
+                              ]
+                            },
+                            "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                          },
+                          "madeForKids": {
+                            "type": "boolean",
+                            "description": "Made for kids: the names in `collaborators` are text, not links"
                           },
                           "dateCreated": {
                             "type": "string"
@@ -79374,6 +80334,49 @@
                     "channelIsVerified": {
                       "type": "boolean"
                     },
+                    "collaborators": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "nameLocalized": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "handle": {
+                            "type": "string"
+                          },
+                          "avatarUrl": {
+                            "type": "string"
+                          },
+                          "isVerified": {
+                            "type": "boolean"
+                          },
+                          "subscriberCount": {
+                            "type": "number",
+                            "description": "On the video's own answer only"
+                          },
+                          "isSubscribed": {
+                            "type": "boolean",
+                            "description": "On the video's own answer, for a signed-in viewer"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "isVerified"
+                        ]
+                      },
+                      "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
+                    },
                     "dateCreated": {
                       "type": "string",
                       "format": "date-time"
@@ -80226,6 +81229,49 @@
                             },
                             "channelIsVerified": {
                               "type": "boolean"
+                            },
+                            "collaborators": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "nameLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "handle": {
+                                    "type": "string"
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string"
+                                  },
+                                  "isVerified": {
+                                    "type": "boolean"
+                                  },
+                                  "subscriberCount": {
+                                    "type": "number",
+                                    "description": "On the video's own answer only"
+                                  },
+                                  "isSubscribed": {
+                                    "type": "boolean",
+                                    "description": "On the video's own answer, for a signed-in viewer"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "isVerified"
+                                ]
+                              },
+                              "description": "Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save"
                             },
                             "dateCreated": {
                               "type": "string",
@@ -82358,6 +83404,14 @@
                                   "channelId",
                                   "displayName"
                                 ]
+                              },
+                              "authorRole": {
+                                "type": "string",
+                                "enum": [
+                                  "creator",
+                                  "collaborator"
+                                ],
+                                "description": "Posted as the video's channel, or as a channel credited on it: show the badge"
                               }
                             },
                             "required": [
@@ -82632,6 +83686,14 @@
                                 "channelId",
                                 "displayName"
                               ]
+                            },
+                            "authorRole": {
+                              "type": "string",
+                              "enum": [
+                                "creator",
+                                "collaborator"
+                              ],
+                              "description": "Posted as the video's channel, or as a channel credited on it: show the badge"
                             }
                           },
                           "required": [
@@ -84295,6 +85357,14 @@
                                   "channelId",
                                   "displayName"
                                 ]
+                              },
+                              "authorRole": {
+                                "type": "string",
+                                "enum": [
+                                  "creator",
+                                  "collaborator"
+                                ],
+                                "description": "Posted as the video's channel, or as a channel credited on it: show the badge"
                               }
                             },
                             "required": [
@@ -85540,6 +86610,10 @@
                         "null"
                       ],
                       "description": "The channel's id, for a viewer's blocked channels (wiki AUN-VIEWER-BLOCKS), or null"
+                    },
+                    "madeForKids": {
+                      "type": "boolean",
+                      "description": "Made for kids: names of channels are text, not links"
                     },
                     "width": {
                       "type": [
@@ -100099,6 +101173,9 @@
                           },
                           "videoThumbnail": {
                             "type": "string"
+                          },
+                          "madeForKids": {
+                            "type": "boolean"
                           },
                           "videoDuration": {
                             "type": "number"
