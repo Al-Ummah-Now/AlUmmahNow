@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PostType, VoteResults } from '@al-ummah/shared-types';
+import { PostType, shownAskedPost, VoteResults } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { openPost } from '../../lib/community-posts';
 import { readPostCounts, pollResultsFromCounts } from '../../lib/post-counters';
@@ -95,7 +95,7 @@ export class GetPollResults extends OptionalAuthRoute {
       }
 
       // Combine poll options with results
-      const options = post.poll.options.map(opt => ({
+      const options = shownAskedPost(post).poll!.options.map(opt => ({
         id: opt.id,
         text: opt.text,
         votes: results?.options[opt.id]?.count || 0,

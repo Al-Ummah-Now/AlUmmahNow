@@ -1,5 +1,5 @@
 import { hydrateDesignedCard } from '../../lib/cards/publish';
-import { isPostHeldByReview } from '@al-ummah/shared-types';
+import { isPostHeldByReview, shownAskedPost } from '@al-ummah/shared-types';
 import { openPost, postForViewer, withViewerState } from '../../lib/community-posts';
 import { recordPostView, withPostViews } from '../../lib/post-views';
 import { writeFreezeActive } from '../../lib/write-freeze';
@@ -80,7 +80,7 @@ export class GetCommunityPost extends OptionalAuthRoute {
       const viewed = await withViewerState(c.env.community_posts, [postForViewer(post, opened.reader.manager)], viewerId);
       const [named] = await withChannelNames(c.env.channels, viewed);
       if (viewerId || post.designedCard?.quran) c.header('Cache-Control', 'private, no-store');
-      return c.json(await hydrateDesignedCard(c.env, named));
+      return c.json(await hydrateDesignedCard(c.env, shownAskedPost(named)));
     } catch (error) {
       logger.error('Error getting community post:', error);
       return c.json({ error: 'Failed to get post' }, 500);

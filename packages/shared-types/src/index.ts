@@ -50,6 +50,7 @@ export * from './platform-limits';
 // PostV2: the one post format shared with the CMS and www (vendored by both; keep it self-contained)
 export * from './post-schema';
 export * from './post-comment';
+export * from './asked-post';
 export * from './queue';
 export * from './subtitle';
 export * from './upload';

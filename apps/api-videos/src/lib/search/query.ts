@@ -11,6 +11,7 @@ import {
   SEARCH_DURATION_BOUNDS,
   SEARCH_ENTITY_TYPES,
   SEARCH_TABLES,
+  shownPostContent,
   DEFAULT_SUGGESTION_TYPES,
   SUGGESTION_GROUP_ORDER,
   SearchChannelInfo,
@@ -205,6 +206,7 @@ export function toResultItem(type: SearchEntityType, row: IndexRow): SearchResul
     case 'post': {
       const post = parseJson<Extract<SearchResultItem, { type: 'post' }>['post']>(row.payload);
       if (!post) return null;
+      post.content = shownPostContent(post.postType, post.content);
       if (channel) {
         Object.assign(post, channelNameFields(channel, post.channelName ?? ''));
         post.channelAvatar = channel.avatarUrl ?? post.channelAvatar;
