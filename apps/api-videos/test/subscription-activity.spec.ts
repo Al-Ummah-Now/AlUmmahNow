@@ -194,7 +194,8 @@ describe('GET /api/profile/subscriptions/menu', () => {
 		const e = await world(FOUR);
 		e.SEARCH_DB.trace = [];
 		await get(e, '/menu');
-		assert.equal(e.SEARCH_DB.trace.length, 1);
+		// The feature switches are kept for 30 seconds, whoever asks
+		assert.equal(e.SEARCH_DB.trace.filter((q: { sql: string }) => !q.sql.includes('feature_switches')).length, 1);
 	});
 
 	it('nothing subscribed: an empty list', async () => {

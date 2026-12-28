@@ -331,19 +331,26 @@ export function creditedFeedQuery(channelIds: string[], floor: number, limit: nu
   };
 }
 
+/** Newest credits newestCreditSql looks at to find one the viewer may see. */
+const NEWEST_CREDITS = 5;
+
 /**
  * The date of the newest video a followed channel is credited on that is new to its subscribers: accepted
- * before it was published, and published after `since`. An SQL expression, one seek; `channel` and `since`
- * are expressions of the query it goes in. The index is named: the planner prefers one that covers more
- * and then reads every credit of the channel.
+ * before it was published, of a channel people can see and this viewer has not blocked, among the newest
+ * few. An SQL expression; `channel` and `viewer` are expressions of the query it goes in. The index is
+ * named: the planner prefers one that covers more and then reads every credit of the channel.
  */
-export function newestCreditSql(channel: string, since: string): string {
-  return `(SELECT item_at FROM ${COLLABORATIONS_TABLE} INDEXED BY idx_collaborations_news WHERE channel_id = ${channel} AND item_kind = 'video' AND ${LISTED} AND answered_at <= item_at AND item_at > ${since} ORDER BY item_at DESC LIMIT 1)`;
+export function newestCreditSql(channel: string, viewer: string): string {
+  return `(SELECT n.item_at FROM (SELECT item_at, owner_channel_id AS owner FROM ${COLLABORATIONS_TABLE} INDEXED BY idx_collaborations_news
+      WHERE channel_id = ${channel} AND item_kind = 'video' AND ${LISTED} AND answered_at <= item_at ORDER BY item_at DESC LIMIT ${NEWEST_CREDITS}) n
+    WHERE EXISTS (SELECT 1 FROM search_channels o WHERE o.id = n.owner AND o.visible = 1)
+      AND NOT EXISTS (SELECT 1 FROM viewer_blocks b WHERE b.user_id = ${viewer} AND b.kind = 'channel' AND b.target_id = n.owner)
+    ORDER BY n.item_at DESC LIMIT 1)`;
 }
 
-/** Whether the item is credited to the channel, for a query that already has its items: one seek per item. */
+/** Whether the video is credited to the channel, or to one of several (`IN (…)`), for a query that already has its items: one seek per item. */
 export function creditedToSql(item: string, channel: string): string {
-  return `EXISTS (SELECT 1 FROM ${COLLABORATIONS_TABLE} WHERE item_kind = 'video' AND item_id = ${item} AND state = 'accepted' AND channel_id = ${channel})`;
+  return `EXISTS (SELECT 1 FROM ${COLLABORATIONS_TABLE} WHERE item_kind = 'video' AND item_id = ${item} AND state = 'accepted' AND channel_id ${channel.startsWith('IN ') ? channel : `= ${channel}`})`;
 }
 
 /** The credited channels of up to a page of items, in the owner's order, with their public row. One seek per item. */

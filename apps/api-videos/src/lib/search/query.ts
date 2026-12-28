@@ -27,6 +27,7 @@ import {
   SuggestionType,
   getActiveVideoCategories,
   buildFtsQuery,
+  creditedToSql,
   detectTextLanguage,
   normalizeSearchText,
   rankSuggestions,
@@ -84,13 +85,16 @@ function parseJson<T>(text: string | null): T | undefined {
   }
 }
 
+/** `credits`: with `channelId` and text, also the videos the channel is credited on (AUN-958, R17). What it is credited on without text is on its tabs. */
+export type IndexQuery = SearchQuery & { credits?: boolean };
+
 /**
  * Build the SELECT for one entity type. `match` null = browse mode (no text query).
  */
 export function buildTypeStatement(
   db: SearchDb,
   type: SearchEntityType,
-  query: SearchQuery,
+  query: IndexQuery,
   match: string | null,
   take: number,
   offset: number,
@@ -125,7 +129,11 @@ export function buildTypeStatement(
     const kids = type === 'video' ? kidsListedSql(query.category, 'd.kids') : null;
     if (kids) where.push(kids);
   }
-  if (query.channelId) {
+  if (query.channelId && query.credits && type === 'video' && match) {
+    // One seek for each match
+    where.push(`(d.channel_id = ? OR ${creditedToSql('d.id', '?')})`);
+    binds.push(query.channelId, query.channelId);
+  } else if (query.channelId) {
     where.push('d.channel_id = ?');
     binds.push(query.channelId);
   }
@@ -242,7 +250,7 @@ interface TranscriptRow {
  * one per video, of visible videos of visible channels only, with the video filters of the search
  * (language is the video's, not the track's). The watch page opens at `startMs`.
  */
-export async function searchTranscripts(db: SearchDb, query: SearchQuery, match: string, now: number, limit = TRANSCRIPT_MATCH_LIMIT): Promise<SearchTranscriptMatch[]> {
+export async function searchTranscripts(db: SearchDb, query: IndexQuery, match: string, now: number, limit = TRANSCRIPT_MATCH_LIMIT): Promise<SearchTranscriptMatch[]> {
   const where = ['search_transcripts_fts MATCH ?', 'd.visible = 1', '(c.id IS NULL OR c.visible = 1)'];
   const binds: unknown[] = [match];
   if (query.language) { where.push('d.language = ?'); binds.push(query.language); }
@@ -252,7 +260,8 @@ export async function searchTranscripts(db: SearchDb, query: SearchQuery, match:
     const kids = kidsListedSql(query.category, 'd.kids');
     if (kids) where.push(kids);
   }
-  if (query.channelId) { where.push('d.channel_id = ?'); binds.push(query.channelId); }
+  if (query.channelId && query.credits) { where.push(`(d.channel_id = ? OR ${creditedToSql('d.id', '?')})`); binds.push(query.channelId, query.channelId); }
+  else if (query.channelId) { where.push('d.channel_id = ?'); binds.push(query.channelId); }
   if (query.duration) {
     const bounds = SEARCH_DURATION_BOUNDS[query.duration];
     if (bounds.min !== undefined) { where.push('d.duration >= ?'); binds.push(bounds.min); }
@@ -294,7 +303,7 @@ interface Ranked {
 async function runQuery(
   db: SearchDb,
   types: SearchEntityType[],
-  query: SearchQuery,
+  query: IndexQuery,
   match: string | null,
   limit: number,
   offset: number,
@@ -335,7 +344,7 @@ async function runQuery(
  */
 export async function searchIndex(
   db: SearchDb,
-  query: SearchQuery,
+  query: IndexQuery,
   options: { now?: number } = {},
 ): Promise<IndexSearchResult> {
   const now = options.now ?? Date.now();
@@ -379,6 +388,8 @@ export interface SuggestOptions {
   types?: SuggestionType[];
   /** Only videos and playlists of this channel (in-channel search) */
   channelId?: string;
+  /** With channelId: also the videos it is credited on */
+  credits?: boolean;
   now?: number;
 }
 
@@ -482,7 +493,7 @@ export async function suggestFromIndex(db: SearchDb, q: string, limit: number, o
   if (!match) return [];
   const lang = detectTextLanguage(q);
   const now = options.now ?? Date.now();
-  const scope: SearchQuery = options.channelId ? { channelId: options.channelId } : {};
+  const scope: IndexQuery = options.channelId ? { channelId: options.channelId, credits: options.credits } : {};
   // Over-fetch a little so re-ranking by match quality has candidates to choose from
   const take = Math.min(limit * 2, SEARCH_MAX_LIMIT);
 

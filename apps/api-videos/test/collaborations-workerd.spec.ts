@@ -16,7 +16,6 @@ import {
 	creditedFeedQuery,
 	creditedPageQuery,
 	creditedStreamsQuery,
-	creditedToSql,
 	creditedVideoArms,
 	newestCreditSql,
 	ownershipCompleteKey,
@@ -29,6 +28,8 @@ import {
 import { subscriptionFeedIds } from '../src/lib/feedIndex';
 import { subscriptionActivity } from '../src/lib/subscription-activity';
 import { channelFormatCountsFromIndex, videoListIds } from '../src/lib/search/ownership';
+import { searchIndex, suggestFromIndex } from '../src/lib/search/query';
+import { sectionFromIndex } from '../src/lib/sections/sectionIndex';
 import { videoFixture } from './helpers';
 import { workerdSearchDb, type CountedD1 } from './workerd-d1';
 
@@ -36,6 +37,7 @@ const VIDEOS = 30_000;
 const CHANNELS = 300;
 const NOW = Date.parse('2026-12-28T12:00:00Z');
 const PAGE = 24;
+const NEEDLES = 300;
 
 let d1: CountedD1;
 let db: SearchDb;
@@ -53,6 +55,8 @@ async function seed(): Promise<void> {
 		NOW,
 	);
 	await run("INSERT INTO search_videos (id, channel_id, visible, created_at, views, is_short, payload) SELECT id, channel_id, 1, created_at, views, is_short, json_object('id', id, 'title', id) FROM content_ownership WHERE kind = 'video'");
+	// Words for the text searches: on every hundredth video, a third of them of `big`
+	await run("INSERT INTO search_videos_fts (rowid, title, body) SELECT rowid, 'needle', '' FROM search_videos WHERE rowid % 100 = 0");
 	const credit = (where: string, channel: string) =>
 		run(
 			`INSERT INTO collaborations (id, item_kind, item_id, owner_channel_id, channel_id, state, invited_by, invited_at, expires_at, answered_at, item_at, item_views, item_short, item_listed)
@@ -164,9 +168,10 @@ for (const statistics of [false, true]) describe(`rows each list reads, ${statis
 	it('what is new in the side menu', async () => {
 		const followed = [...Array.from({ length: 88 }, (_, i) => `ch${i}`), 'guest'];
 		const own = await d1.measure(() => subscriptionActivity({ SEARCH_DB: db }, 'viewer', followed, NOW));
-		const more = await read({ sql: `SELECT j.value AS id, ${newestCreditSql('j.value', '?2')} AS latest FROM json_each(?1) j`, params: [JSON.stringify(followed), NOW - 14 * 86_400_000] });
+		const more = await read({ sql: `SELECT j.value AS id, ${newestCreditSql('j.value', '?2')} AS latest FROM json_each(?1) j`, params: [JSON.stringify(followed), 'viewer'] });
 		assert.ok(more.value.results.some((r) => r.latest));
-		line('New dots, 89 channels', own.read, more.read, 4 * followed.length + 5);
+		// The channel, its newest credits (index and table), their owner and the viewer's block of it: a constant for each
+		line('New dots, 89 channels', own.read, more.read, 6 * followed.length + 5);
 	});
 
 	it('suggestions from a seed channel', async () => {
@@ -178,12 +183,20 @@ for (const statistics of [false, true]) describe(`rows each list reads, ${statis
 	});
 
 	it('a text search inside a channel asks about each match', async () => {
-		const matches = Array.from({ length: 200 }, (_, i) => `v${String(i * 3).padStart(6, '0')}`);
-		const from = 'FROM json_each(?1) m CROSS JOIN search_videos d ON d.id = m.value';
-		const own = await d1.measure(() => d1.db.prepare(`SELECT d.id ${from} WHERE d.channel_id = 'guest'`).bind(JSON.stringify(matches)).all());
-		const all = await d1.measure(() => d1.db.prepare(`SELECT d.id ${from} WHERE d.channel_id = 'guest' OR ${creditedToSql('d.id', "'guest'")}`).bind(JSON.stringify(matches)).all());
-		assert.ok(all.value.results.length > 0);
-		line('Search in a channel, 200 matches', own.read, all.read - own.read, 3 * matches.length);
+		// 300 videos have the word; a third is the channel's own or credited to it
+		const run = (credits: boolean) => d1.measure(() => searchIndex(db, { q: 'needle', type: 'video', channelId: 'guest', limit: PAGE, credits }, { now: NOW }));
+		const [own, all] = [await run(false), await run(true)];
+		assert.equal(own.value.results.length, 0);
+		assert.equal(all.value.results.length, PAGE);
+		line('Search in a channel, 300 matches', own.read, all.read - own.read, 4 * NEEDLES);
+		const typed = async (credits: boolean) => d1.measure(() => suggestFromIndex(db, 'needle', 8, { types: ['video'], channelId: 'guest', credits, now: NOW }));
+		line('Suggestions in a channel, 300 matches', (await typed(false)).read, (await typed(true)).read - (await typed(false)).read, 4 * NEEDLES);
+	});
+
+	it('recent videos without the channels a viewer left out', async () => {
+		const run = (excludeCredited: boolean) => d1.measure(() => sectionFromIndex({ SEARCH_DB: db, videos: { get: async () => null } } as never, { sort: 'recent', limit: PAGE, offset: 0, excludeChannels: ['ch1', 'ch2'], excludeCredited }));
+		const [own, all] = [await run(false), await run(true)];
+		line('Recent videos, two channels left out', own.read, all.read - own.read, 2 * PAGE + 5);
 	});
 });
 

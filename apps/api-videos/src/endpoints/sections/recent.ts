@@ -8,7 +8,12 @@ import R2Repository from "../../lib/r2Repo";
 import { IndexManager } from "../../lib/indexManager";
 import { logger } from "../../lib/logger";
 import { emptyShelf } from "../../lib/shelf";
-import { sectionFromIndex, decodeOffset, encodeOffset } from "../../lib/sections/sectionIndex";
+import { loadChannelRecord } from "../../lib/channelAccess";
+import { collaborationsOn, showsCredits } from "../../lib/credits";
+import { withChannelNames } from "../../lib/channelNames";
+import { INDEX_CURSOR_PREFIX, channelVideosFromIndex, isIndexCursor } from "../../lib/search/channelVideoIndex";
+import { waitUntilOf } from "../../lib/search/ownership";
+import { MAX_SECTION_LIMIT, sectionFromIndex, decodeOffset, encodeOffset } from "../../lib/sections/sectionIndex";
 import { FeedVideoFields, RailInfoSchema, feedItem, railItems, readRail } from "../../lib/ranking/sectionResponse";
 import { railLabelFields, railScope } from "../../lib/ranking/serve";
 
@@ -43,10 +48,10 @@ export class RecentVideosSection extends PublicRoute {
           description: "Pagination cursor from previous response",
         }).optional(),
         channelId: Str({
-          description: "Filter by specific channel ID",
+          description: "Only this channel's videos, with those it is credited on where its tabs hold them (not together with `category` or `excludeChannels`)",
         }).optional(),
         category: z.string().regex(CATEGORY_SLUG_PATTERN).optional().describe("Filter by video category"),
-        excludeChannels: z.array(z.string()).optional().describe("Exclude specific channel IDs"),
+        excludeChannels: z.array(z.string()).optional().describe("Exclude specific channel IDs, and the videos they are credited on"),
       }),
     },
     responses: {
@@ -108,8 +113,39 @@ export class RecentVideosSection extends PublicRoute {
       const indexManager = new IndexManager(videoBucket);
       const videoRepo = new R2Repository<VideoObject>(videoBucket);
 
+      // One channel's list with the videos it is credited on, where its tabs hold them (R18). Their index has no category, so a
+      // category lists the channel's own. A position of this list goes on in it whatever was switched meanwhile: read as an
+      // offset, it would start over
+      const ofChannel = !!channelId && !category && !excludeChannels?.length;
+      const withCredits = ofChannel && (await loadChannelRecord(c.env as never, channelId).then((channel) => !!channel && showsCredits(c.env, channel as never), () => false));
+      const goesOn = isIndexCursor(cursor);
+      if (ofChannel && (withCredits || goesOn)) {
+        const listed = await channelVideosFromIndex<VideoObject>(c.env as never, {
+          channelId,
+          // An offset from before the switch still points at the channel's own videos
+          cursor: goesOn ? cursor : `${INDEX_CURSOR_PREFIX}${decodeOffset(cursor)}`,
+          limit: Math.min(MAX_SECTION_LIMIT, limit),
+          query: { sort: 'latest', privateFor: null, isPublic: true, notLive: true },
+          load: (id) => videoRepo.getObject(id),
+          isListed: (video): video is VideoObject => video?.channelId === channelId && isVideoPubliclyVisible(video),
+          credits: withCredits ? { format: 'all', isListed: (video) => isVideoPubliclyVisible(video) } : null,
+          waitUntil: waitUntilOf(c as never),
+        });
+        if (listed) {
+          return c.json({
+            success: true,
+            data: ((await withChannelNames(c.env.channels, listed.videos)) as VideoObject[]).map(transformVideoForResponse),
+            cursor: listed.cursor || undefined,
+            metadata: { lastUpdated: new Date().toISOString(), fromIndex: true },
+          });
+        }
+      }
+
+      // Such a position means nothing to the lists below, which would answer with their first page again
+      if (goesOn) return c.json({ success: true, data: [], cursor: undefined, metadata: { lastUpdated: new Date().toISOString(), fromIndex: false } });
+
       // From the D1 search index when it is bound (SCALABILITY-AUDIT AV-15)
-      const page = await sectionFromIndex(c.env, { sort: 'recent', limit, offset: decodeOffset(cursor), category, channelId, excludeChannels });
+      const page = await sectionFromIndex(c.env, { sort: 'recent', limit, offset: decodeOffset(cursor), category, channelId, excludeChannels, excludeCredited: !!excludeChannels?.length && (await collaborationsOn(c.env)) });
       if (page) {
         return c.json({
           success: true,

@@ -2,6 +2,7 @@ import { Num, Str, Bool } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { ageRulesOn } from "../../lib/contentFlags";
+import { collaborationsOn } from "../../lib/credits";
 import { logger } from "../../lib/logger";
 import {
   DiscoveryVideo,
@@ -97,6 +98,7 @@ export class SearchSuggestionsGet extends OptionalAuthRoute {
         limit: Num({ description: "Maximum suggestions (1-20)", default: 5 }).optional(),
         types: Str({ description: "Comma-separated kinds: video, channel, playlist, category" }).optional(),
         channelId: Str({ description: "Only this channel's videos and playlists" }).optional(),
+        collaborations: z.enum(["true", "false", "1", "0"]).optional().describe("With `channelId` and `q`: also videos of other channels that credit this one. For the search inside a channel; a picker of the channel's own videos leaves it out"),
       }),
     },
     responses: {
@@ -143,8 +145,9 @@ export class SearchSuggestionsGet extends OptionalAuthRoute {
       }
     }
     if (db) {
+      const credits = !!channelId && (query.collaborations === "true" || query.collaborations === "1") && (await collaborationsOn(c.env));
       try {
-        const suggestions = await withChannelHandles(c, await suggestFromIndex(db, q, limit, { types, channelId }));
+        const suggestions = await withChannelHandles(c, await suggestFromIndex(db, q, limit, { types, channelId, credits }));
         logger.debug("[SearchSuggestions] Served suggestions from index", { q, types, channelId, count: suggestions.length });
         c.header("Cache-Control", "public, max-age=60");
         return c.json(suggestions);

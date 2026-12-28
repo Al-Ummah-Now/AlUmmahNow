@@ -6473,6 +6473,7 @@ export interface Operations {
 			limit?: number;
 			types?: string;
 			channelId?: string;
+			collaborations?: "0" | "1" | "true" | "false";
 		};
 		headers: never;
 		body: never;

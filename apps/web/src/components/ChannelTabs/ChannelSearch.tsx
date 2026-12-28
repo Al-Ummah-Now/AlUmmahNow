@@ -53,7 +53,7 @@ export function ChannelSearch({ channelId }: { channelId: string }) {
 
   const load = useCallback(
     async (query: string, signal: AbortSignal) =>
-      suggestionOptions(await fetchSuggestions(query, { types: ['video', 'playlist'], channelId, limit: 8, signal }), lang),
+      suggestionOptions(await fetchSuggestions(query, { types: ['video', 'playlist'], channelId, collaborations: true, limit: 8, signal }), lang),
     [channelId, lang],
   );
 
