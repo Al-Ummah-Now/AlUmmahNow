@@ -27,6 +27,8 @@ export interface TagFieldTranslations {
   addAll: string;
   languages: Record<TagLanguage, string>;
   fromVideo: string;
+  /** The same on a live stream's form */
+  fromStream: string;
   /** Quietly, while more is being looked for */
   looking: string;
   /** Where in the video a tag was found */
@@ -51,6 +53,7 @@ const en: TagFieldTranslations = {
   addAll: 'Add all',
   languages: { ar: 'Arabic', en: 'English' },
   fromVideo: 'From this video',
+  fromStream: 'From the title and description',
   looking: 'Looking for more…',
   sources: { title: 'From the title', description: 'From the description', transcript: 'From the transcript', translation: 'From the translation' },
 };
@@ -73,6 +76,7 @@ const ar: TagFieldTranslations = {
   addAll: 'إضافة الكل',
   languages: { ar: 'العربية', en: 'الإنجليزية' },
   fromVideo: 'من هذا المرئي',
+  fromStream: 'من العنوان والوصف',
   looking: 'جارٍ البحث عن المزيد…',
   sources: { title: 'من العنوان', description: 'من الوصف', transcript: 'من النص المفرّغ', translation: 'من الترجمة' },
 };

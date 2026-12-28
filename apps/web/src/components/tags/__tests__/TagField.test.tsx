@@ -297,6 +297,28 @@ describe('From this video', () => {
     expect(mockFromVideo).toHaveBeenCalledTimes(3);
   });
 
+  it('a live stream’s form names the title and description, in Arabic too', async () => {
+    mockFromVideo.mockResolvedValue({ status: 'done', suggestions: found(['Fasting', 'title']) });
+    const { unmount } = render(<Harness video={VIDEO} isStream />);
+    await wait(1300);
+    expect(screen.getByRole('region', { name: 'From the title and description' })).toBeInTheDocument();
+    unmount();
+    mockLang = 'ar';
+    render(<Harness video={VIDEO} isStream />);
+    await wait(1300);
+    expect(screen.getByRole('region', { name: 'من العنوان والوصف' })).toBeInTheDocument();
+    expect(screen.queryByText('من هذا المرئي')).toBeNull();
+  });
+
+  it('a tag found in the video is not repeated among the channel’s', async () => {
+    mockSuggest.mockResolvedValue([{ tag: 'fasting', language: 'en', source: 'channel' }, { tag: 'Fiqh', language: 'en', source: 'channel' }]);
+    mockFromVideo.mockResolvedValue({ status: 'done', suggestions: found(['Fasting', 'title']) });
+    render(<Harness video={VIDEO} />);
+    await wait(1300);
+    expect(items()).toEqual(['Fasting']);
+    expect(screen.getAllByTestId('tags-channel-tags-item').map((el) => el.textContent)).toEqual(['Fiqh']);
+  });
+
   it('stops after a minute, and stops at once on a failure', async () => {
     mockFromVideo.mockResolvedValue({ status: 'pending', suggestions: [] });
     const { unmount } = render(<Harness video={VIDEO} />);

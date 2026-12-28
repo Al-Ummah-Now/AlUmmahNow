@@ -104,7 +104,8 @@ under the box, eight at most, after the other offers. The list opens while typin
 side, in either language. `lookWhenUsed` waits for the first focus (batch upload rows).
 `video` turns on the "From this video" group (`hooks/useTagsFromVideo.ts`): on the edit,
 upload and live forms, and in a batch upload's rows once their field is used. It shows ten at a time;
-the next follow as these are added or dismissed. Each says where it was found. Words: `packages/shared-types/src/i18n-tags.ts`.
+the next follow as these are added or dismissed. Each says where it was found. On a live stream's forms (`isStream`) the group is
+"From the title and description". Words: `packages/shared-types/src/i18n-tags.ts`.
 
 ## Tests
 
