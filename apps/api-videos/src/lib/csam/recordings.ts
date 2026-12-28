@@ -3,7 +3,7 @@
  * and its removal once the copy is in the store.
  *
  *   self-hosted  `live/<session>/…` in LIVE_MEDIA: the best rendition's init segment and segments, in order, are one
- *                playable file. Copied with the public files, with a list of what the copy holds; then each segment the
+ *                playable file (.mp4, or .ts from an encoder that sends MPEG-TS; one of each when it changed). Copied with the public files, with a list of what the copy holds; then each segment the
  *                list covers is deleted, and the rest of the session when nothing is left. A segment the list does
  *                not cover (it came in later, or changed) is copied first, whatever its size.
  *   Bunny        the library video with the stream's guid: copied from Bunny's best file, then deleted there.
@@ -93,13 +93,28 @@ export async function storedRecordings(env: RecordingEnv, streamId: string): Pro
 	return out;
 }
 
+/** Fragmented MP4 pieces and MPEG-TS ones are two files: together they would be one that nothing plays to its end. */
+export type RecordingFormat = 'mp4' | 'ts';
+const FORMAT_TYPE = { mp4: 'video/mp4', ts: 'video/mp2t' } as const satisfies Record<RecordingFormat, string>;
+const fileOf = (key: string) => key.slice(key.lastIndexOf('/') + 1);
+const formatOf = (key: string): RecordingFormat => (key.endsWith('.ts') ? 'ts' : 'mp4');
+
 /** The evidence files of the recordings (evidence.ts copies them). */
-export const recordingFiles = (recordings: StoredRecording[], after = 0): PlannedFile[] =>
-	recordings.flatMap((r, i): PlannedFile[] => {
-		const name = `06-live-recording-${after + i + 1}.mp4`;
-		if (r.provider === 'bunny') return [{ name, source: { type: 'bunny_live', guid: r.guid! }, contentType: 'video/mp4' }];
-		return r.rendition ? [{ name, source: { type: 'live', sessionId: r.sessionId, rendition: r.rendition }, contentType: 'video/mp4' }] : [];
-	});
+export async function recordingFiles(env: RecordingEnv, recordings: StoredRecording[], after = 0): Promise<PlannedFile[]> {
+	const files: PlannedFile[] = [];
+	for (const [i, r] of recordings.entries()) {
+		const name = `06-live-recording-${after + i + 1}`;
+		if (r.provider === 'bunny') files.push({ name: `${name}.mp4`, source: { type: 'bunny_live', guid: r.guid! }, contentType: 'video/mp4' });
+		else if (r.rendition) {
+			const segments = (await objectsUnder(env.LIVE_MEDIA!, `${prefixOf(r.sessionId)}${r.rendition}/`)).filter((o) => SEGMENT.test(fileOf(o.key)));
+			const formats = new Set(segments.map((o) => formatOf(o.key)));
+			for (const format of formats.size ? [...formats].sort() : (['mp4'] as const)) {
+				files.push({ name: `${name}.${format}`, source: { type: 'live', sessionId: r.sessionId, rendition: r.rendition, format }, contentType: FORMAT_TYPE[format] });
+			}
+		}
+	}
+	return files;
+}
 
 export interface RecordingPart {
 	key: string;
@@ -108,18 +123,18 @@ export interface RecordingPart {
 	etag: string;
 }
 
-/** One rendition's objects in playing order: its init segment, then its segments by number, each later init segment before the first segment it belongs to. */
-export async function recordingParts(env: RecordingEnv, sessionId: string, rendition: string): Promise<RecordingPart[]> {
+/** One rendition's objects of one format in playing order (MPEG-TS has no init segments): its init segment, then its segments by number, each later init segment before the first segment it belongs to. */
+export async function recordingParts(env: RecordingEnv, sessionId: string, rendition: string, format?: RecordingFormat): Promise<RecordingPart[]> {
 	const bucket = env.LIVE_MEDIA;
 	if (!bucket) return [];
 	const base = prefixOf(sessionId);
 	const objects = await objectsUnder(bucket, `${base}${rendition}/`);
-	const fileOf = (key: string) => key.slice(key.lastIndexOf('/') + 1);
 	const segments = objects
 		.map((o) => ({ ...o, seq: Number(SEGMENT.exec(fileOf(o.key))?.[1] ?? NaN) }))
-		.filter((o) => Number.isFinite(o.seq))
+		.filter((o) => Number.isFinite(o.seq) && (!format || formatOf(o.key) === format))
 		.sort((a, b) => a.seq - b.seq);
 	if (!segments.length) return [];
+	if (segments.every((o) => formatOf(o.key) === 'ts')) return placed(segments);
 	// The init segment its playlist names, beside it or at the session's root; else the only one there is
 	const playlist = await bucket.get(`${base}${rendition}/index.m3u8`);
 	const uri = playlist ? /#EXT-X-MAP:URI="([^"]+)"/.exec(await playlist.text())?.[1]?.split('/').pop() : undefined;
@@ -146,8 +161,12 @@ export async function recordingParts(env: RecordingEnv, sessionId: string, rendi
 			ordered.push(s);
 		}
 	} else ordered.push(...(init ? [init] : []), ...segments);
+	return placed(ordered);
+}
+
+function placed(objects: StoredObject[]): RecordingPart[] {
 	let offset = 0;
-	return ordered.map((o) => {
+	return objects.map((o) => {
 		const part = { key: o.key, offset, size: o.size, etag: o.etag };
 		offset += o.size;
 		return part;

@@ -6,7 +6,7 @@
  * the session's objects are deleted.
  */
 import { logger } from '../logger';
-import { initsFor } from './init-files';
+import { initsFor, lastInit } from './init-files';
 import type { LiveEnv } from './providers';
 import { readSession, recordEvent, updateSession, type LiveSessionRow } from './store';
 import { vodReady } from './vod-ready';
@@ -33,6 +33,21 @@ export function vodMediaPlaylist(segments: Pick<SegRow, 'seq' | 'uri' | 'duratio
 	}
 	lines.push('#EXT-X-ENDLIST', '');
 	return lines.join('\n');
+}
+
+const isTs = (s: Pick<SegRow, 'uri'>) => s.uri.endsWith('.ts');
+
+/**
+ * One playlist cannot hold MPEG-TS after fragmented MP4: an init file named in it counts for everything after it. An
+ * encoder set up again in the middle of a stream switches from one to the other; the recording is then the longer of
+ * the two. The other one stays stored.
+ */
+export function oneFormat<T extends Pick<SegRow, 'uri' | 'duration'>>(segments: T[]): T[] {
+	const ts = segments.filter(isTs);
+	if (!ts.length || ts.length === segments.length) return segments;
+	const mp4 = segments.filter((s) => !isTs(s));
+	const seconds = (list: T[]) => list.reduce((n, s) => n + s.duration, 0);
+	return seconds(ts) > seconds(mp4) ? ts : mp4;
 }
 
 /** The live master with each variant URI pointed at its VOD playlist. */
@@ -93,7 +108,10 @@ export async function finalizeSelfHosted(env: LiveEnv, session: LiveSessionRow, 
 		stored += segs.reduce((n, s) => n + (s.bytes || 0), 0);
 		const dir = `${base}${rendition}/`;
 		const inits = (await bucket.list({ prefix: `${dir}init`, limit: 1000 })).objects.map((o) => o.key.slice(dir.length));
-		await bucket.put(`${dir}vod.m3u8`, vodMediaPlaylist(segs, initsFor(inits, initUris.get(rendition) ?? null)), {
+		const kept = oneFormat(segs);
+		if (kept.length < segs.length) logger.warn('[Live] The encoder changed its format; the recording has the longer part', { sessionId: session.id, rendition, kept: kept.length, segments: segs.length });
+		const init = isTs(kept[0]!) ? null : (initUris.get(rendition) ?? lastInit(inits));
+		await bucket.put(`${dir}vod.m3u8`, vodMediaPlaylist(kept, initsFor(inits, init)), {
 			httpMetadata: { contentType: 'application/vnd.apple.mpegurl', cacheControl: VOD_CACHE },
 		});
 		writes++;

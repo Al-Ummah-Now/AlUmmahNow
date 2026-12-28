@@ -4,7 +4,8 @@
  *
  *   PUT  /ingest/{sessionId}/{key}/master.m3u8            encoder → R2
  *   PUT  /ingest/{sessionId}/{key}/{rendition}/index.m3u8 (indexes the segments)
- *   PUT  /ingest/{sessionId}/{key}/{rendition}/init.mp4 | init_{n}.mp4 | seg_{n}.m4s
+ *   PUT  /ingest/{sessionId}/{key}/{rendition}/init.mp4 | init_{n}.mp4 | seg_{n}.m4s   fragmented MP4
+ *   PUT  /ingest/{sessionId}/{key}/{rendition}/seg_{n}.ts  MPEG-TS, which needs no init file (OBS over HTTPS)
  *   DELETE /ingest/{sessionId}/{key}/…                     changes nothing; 204 while the session may stream (the RTMP
  *                                                          relay asks this before it takes an encoder)
  *   GET  /hls/{sessionId}/[{token}/]...                    R2 → edge cache → players, while the stream's state
@@ -22,6 +23,7 @@
 import { logger } from '../logger';
 import { isViewToken, mayFetch, sessionState, type SessionState } from './access';
 import { INIT_FILE as INIT } from './init-files';
+import { initSender } from './old-obs';
 import { verifySelfHostedKey, type LiveEnv } from './providers';
 import { addSessionCounters, readSession, recordEvent, updateSession, type LiveSessionRow } from './store';
 import { perTenant, tenantMap, tenantCacheKey } from '@al-ummah/shared-types';
@@ -33,6 +35,8 @@ const MAX_PLAYLIST = 256 * 1024;
 
 /** How long a browser or the edge may keep a stream's file: a playlist changes every few seconds, a segment never. */
 const cacheControlFor = (file: string) => (file.endsWith('.m3u8') ? 'public, max-age=1' : 'public, max-age=31536000, immutable');
+/** By the file's name, not by what was stored: Safari and iPhones may refuse MPEG-TS that is called MP4. */
+const contentTypeFor = (file: string) => (file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : file.endsWith('.ts') ? 'video/mp2t' : 'video/mp4');
 const RENDITION = /^[a-z0-9_]{1,16}$/;
 const SEGMENT = /^seg_\d{1,20}\.(m4s|ts|mp4)$/;
 const UUID = /^[0-9a-f-]{36}$/;
@@ -168,12 +172,12 @@ async function ingest(request: Request, env: LiveEnv, ctx: ExecutionContext, par
 		playlist = new TextDecoder().decode(body);
 		if (!isLocalLivePlaylist(playlist, kind)) return text(400, 'Unexpected playlist reference');
 	}
-	const isPlaylist = playlist !== null;
 	await env.LIVE_MEDIA!.put(`live/${sessionId}/${path}`, body, {
 		httpMetadata: {
-			contentType: isPlaylist ? 'application/vnd.apple.mpegurl' : 'video/mp4',
+			contentType: contentTypeFor(path),
 			cacheControl: cacheControlFor(path),
 		},
+		...(kind === 'init' ? { customMetadata: initSender(request) } : {}),
 	});
 	count(sessionId, { r2_writes: 1 });
 	if (kind === 'segment') {
@@ -313,6 +317,8 @@ async function deliver(request: Request, env: LiveEnv, ctx: ExecutionContext, pa
 	count(sessionId, { edge_requests: 1, delivered_bytes: request.method === 'HEAD' ? 0 : size, cache_hits: hit ? 1 : 0 });
 	ctx.waitUntil(flushEdgeCounters(env.SEARCH_DB!).catch(() => undefined));
 	const out = new Response(request.method === 'HEAD' ? null : response.body, response);
+	// Also for a piece stored, or kept at the edge, under another type
+	out.headers.set('content-type', contentTypeFor(file));
 	out.headers.set('x-live-cache', hit ? 'HIT' : 'MISS');
 	// Set on every answer: the zone's browser cache time replaces the header of a cached copy (hours, which froze live
 	// playlists in viewers' browsers). Not for everyone: no browser or proxy keeps it.

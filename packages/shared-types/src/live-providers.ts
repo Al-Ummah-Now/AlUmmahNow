@@ -181,6 +181,11 @@ export interface LiveStreamState {
   bitrateKbps: number | null;
   /** People watching now while live (AlUmmahNow#30); null when unknown or not live. Newer servers only. */
   viewers?: number | null;
+  /**
+   * For the stream's managers, and only when true: OBS sends with the old settings, which stop the stream when the
+   * internet drops; it has to be set up again.
+   */
+  oldObsSettings?: true;
 }
 
 // ---------------------------------------------------------------------------

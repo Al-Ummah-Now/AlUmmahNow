@@ -25,9 +25,10 @@ import { parseBeacon, QoeRejected, recordBeacon } from '../../lib/live/qoe';
 import { signLiveVodUrl } from '../../lib/live/vod-sign';
 import { privateAnswer } from '../../lib/private-answer';
 import { liveSessionAccess, signManagerUrl } from '../../lib/live/access';
+import { hasOldObsSettings } from '../../lib/live/old-obs';
 import { canManageLiveStream } from '../../lib/channelAccess';
 import { beatLiveViewer, countLiveViewers, isViewerId, viewerNet } from '../../lib/live/viewers';
-import { isLiveVodWithheld, liveRecordingWithheld } from '@al-ummah/shared-types';
+import { isLiveVodWithheld, liveRecordingWithheld, type LiveStreamState } from '@al-ummah/shared-types';
 import { checkLiveTier, streamTierContext, type LiveTierOp } from '../../lib/live/tier-gate';
 import type { SessionTier } from '../../lib/live/service';
 import { featureOff } from '../../lib/features/off';
@@ -163,10 +164,13 @@ export async function forManager(c: AppContext, stream: object, manages: boolean
 	return signManagerUrl(env(c), url);
 }
 
+/** What only the people who run the stream are told about its encoder. */
+const managerHints = async (c: AppContext, state: LiveStreamState): Promise<Pick<LiveStreamState, 'oldObsSettings'>> => ((await hasOldObsSettings(env(c), state)) ? { oldObsSettings: true } : {});
+
 /** The state the owner's endpoints answer with (ingest, start, end): its URLs play for them. */
 async function managerState(c: AppContext, stream: LiveStreamRecord) {
 	const state = await streamState(env(c), stream);
-	return { ...state, playbackUrl: await forManager(c, stream, true, state.playbackUrl), vodUrl: await forManager(c, stream, true, state.vodUrl) };
+	return { ...state, ...(await managerHints(c, state)), playbackUrl: await forManager(c, stream, true, state.playbackUrl), vodUrl: await forManager(c, stream, true, state.vodUrl) };
 }
 
 export class LiveStreamGet extends OptionalAuthRoute {
@@ -221,7 +225,7 @@ export class LiveStreamStateGet extends OptionalAuthRoute {
 		return {
 			success: true,
 			// serverNow: the player's clock offset for glass-to-glass latency (QoE beacons)
-			result: { ...state, playbackUrl: await forManager(c, stream, manages, state.playbackUrl), vodUrl: hideRecording ? null : await forManager(c, stream, manages, await signVod(c, state.vodUrl)), provider: stream.provider ?? null, qoe: { sampleRate: settings?.qoeSampleRate ?? 0 }, viewers, serverNow: Date.now(), ...liveAppState(stream, manages), eventType: shownEventType(stream, await switchOn(c, 'liveEvents')), ...chat, reminder },
+			result: { ...state, ...(manages ? await managerHints(c, state) : {}), playbackUrl: await forManager(c, stream, manages, state.playbackUrl), vodUrl: hideRecording ? null : await forManager(c, stream, manages, await signVod(c, state.vodUrl)), provider: stream.provider ?? null, qoe: { sampleRate: settings?.qoeSampleRate ?? 0 }, viewers, serverNow: Date.now(), ...liveAppState(stream, manages), eventType: shownEventType(stream, await switchOn(c, 'liveEvents')), ...chat, reminder },
 		};
 	}
 }

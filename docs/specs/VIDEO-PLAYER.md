@@ -437,6 +437,8 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
   renders as SVG with a non-empty box and no text glyph; the handle is fully visible at 0% and 100%;
   the settings panel stays inside the player at 360px wide; icon contrast over the bright and dark
   segments.
+- Live pieces (`live-pieces.spec.ts`): a live stream and its recording made of MPEG-TS pieces (OBS over HTTPS) and of
+  fragmented MP4 ones, made with OBS's ffmpeg options and answered with the live edge's content types.
 - Alignment (`alignment.spec.ts`), at device scale 1 and 2, left to right and right to left, failing at
   more than 1px. Positions are measured on the ink: each target is screenshotted drawn and hidden and the
   changed pixels give the box the viewer sees. Covered: the big play glyph (path centred in the viewBox,

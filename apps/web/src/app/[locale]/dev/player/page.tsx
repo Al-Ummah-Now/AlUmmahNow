@@ -7,6 +7,7 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { EmbedHarness } from './EmbedHarness';
+import { LiveHarness } from './LiveHarness';
 import { PlayerHarness } from './PlayerHarness';
 
 export const metadata: Metadata = { title: 'Player harness', robots: { index: false, follow: false } };
@@ -22,6 +23,8 @@ export default async function PlayerHarnessPage({ params, searchParams }: Props)
   const query = await searchParams;
   // ?embed=1: the embed frame's own player, with the embed's parameters (autoplay, gesture)
   if (query.embed === '1') return <EmbedHarness query={{ ...query, lang: locale }} />;
+  // ?live=ts.m3u8: the live player over that playlist
+  if (typeof query.live === 'string') return <LiveHarness src={query.live} lang={locale === 'ar' ? 'ar' : 'en'} />;
   return (
     <Suspense>
       <PlayerHarness lang={locale === 'ar' ? 'ar' : 'en'} />

@@ -984,6 +984,30 @@ describe('taking a live stream down', () => {
 		assert.ok((await manifestOf(t)).completedAt);
 	});
 
+	it('MPEG-TS pieces are kept as .ts; a session that changed its format as one file of each, and nothing is removed before both are kept', async () => {
+		const t = setup();
+		const put = (path: string, value: string) => t.env.LIVE_MEDIA.set(`live/${path}`, value);
+		put('sess-synth-01/720/index.m3u8', '#EXTM3U');
+		for (const n of [2, 1]) put(`sess-synth-01/720/seg_${n}.ts`, `${PLACEHOLDER}-${n}|`);
+		// Fragmented MP4 first; the init file of it is still there after the switch
+		put('sess-synth-02/720/index.m3u8', '#EXTM3U');
+		put('sess-synth-02/720/init.mp4', 'INIT|');
+		put('sess-synth-02/720/seg_1.m4s', 'one|');
+		put('sess-synth-02/720/seg_2.ts', 'two|');
+		const job = await start(t, [['sess-synth-01', 'selfhosted', null], ['sess-synth-02', 'selfhosted', null]]);
+		assert.equal(job.status, 'succeeded', job.lastError);
+		const file = async (name: string) => (await t.call('GET', `/cases/${CASE}/files/${name}`)).text();
+		assert.equal(await file('06-live-recording-1.ts'), `${PLACEHOLDER}-1|${PLACEHOLDER}-2|`);
+		assert.equal(await file('06-live-recording-2.mp4'), 'INIT|one|');
+		assert.equal(await file('06-live-recording-2.ts'), 'two|');
+		const { files } = await manifestOf(t);
+		const types = Object.fromEntries(files.map((f: { name: string; contentType: string }) => [f.name, f.contentType]));
+		assert.deepEqual([types['06-live-recording-1.ts'], types['06-live-recording-2.mp4'], types['06-live-recording-2.ts']], ['video/mp2t', 'video/mp4', 'video/mp2t']);
+		// What each copy holds is beside it, under a name of its own
+		for (const name of ['segments-of-recording-1-ts.json', 'segments-of-recording-2.json', 'segments-of-recording-2-ts.json']) assert.ok(name in types, `${name}: ${Object.keys(types)}`);
+		assert.deepEqual([...t.env.LIVE_MEDIA.store.keys()], []);
+	});
+
 	it('a Bunny recording is kept, then deleted at Bunny', async () => {
 		const t = setup();
 		(t.env as Record<string, unknown>).bunny_hostname = 'vz-synth.b-cdn.net';
