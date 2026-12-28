@@ -19,12 +19,14 @@
  * more, the claim is given back and nothing is recorded: a report never closes as acted on when
  * nothing happened.
  */
-import { hasContentPermission, REPORT_OUTCOME_PERMISSION, reportOutcomeOptions, type AdminLookupItem, type ModerationAction, type ReportableEntityType, type ReportDecisionEffect } from '@al-ummah/shared-types';
+import { hasContentPermission, REPORT_OUTCOME_PERMISSION, reportOutcomeOptions, type AdminLookupItem, type ModerationAction, type ReportableEntityType, type ReportDecisionEffect, type ReportRestoreResult } from '@al-ummah/shared-types';
 import { applyContentModeration } from '../contentModeration';
 import type { CasBucket } from '../r2Cas';
 import { banVideosUser } from '../content/userBan';
 import { callVideos, VideosError, type VideosClientEnv } from '../content/videosClient';
 import { dropAudit, writeAudit } from '../content/audit';
+import { recordCommentVisibility } from '../aiModeration';
+import { casesAbout } from '../csam';
 import { DELETED_USER_ID, NOBODY_ERASED, erasedKeysOf, itemKey, lookupMany } from './reportMeta';
 import { erasedUserIds } from '../errors-store';
 import { closeChildSafety } from './childSafety';
@@ -266,6 +268,64 @@ async function perform(
   };
 }
 
+interface CommentRef { on: 'video' | 'post'; parentId: string; commentId: string }
+
+/**
+ * Hides a comment, or shows one that moderation hid again: api-videos holds it, or lifts that hold. Kept in the audit
+ * log (written first, dropped when nothing changed) and, for the AI moderation list, in moderation_actions.
+ */
+async function setHeld(env: DecisionEnv, p: CommentRef & { hidden: boolean; actorId: string; notes: string | null; reportIds?: string[] }): Promise<{ found: boolean; changed: boolean; waiting?: boolean }> {
+  const { on, parentId, commentId, hidden, actorId, notes } = p;
+  const drop = (audit: string) => dropAudit(env.REPORTS_DB as never, audit).catch((e) => logger.error('[Moderation] Could not drop the audit row of a failed action', { audit, error: String(e) }));
+  const audit = await writeAudit(env.REPORTS_DB as never, { kind: 'comment', id: commentId, action: hidden ? 'hide' : 'restore', actorId, details: { on, parentId, ...reportDetails(p) } });
+  let result: { found: boolean; changed: boolean; waiting?: boolean };
+  try {
+    result = await callVideos(env, '/comment-moderation', { method: 'POST', json: { on, parentId, commentId, ...(hidden ? {} : { hidden }) }, actorId });
+  } catch (error) {
+    await drop(audit);
+    throw error;
+  }
+  if (!result.changed) await drop(audit);
+  else {
+    // The comment is changed and audited: a list that does not show it yet is no reason to say it failed
+    await recordCommentVisibility(env.REPORTS_DB as never, { on, commentId, hidden, actorId, reason: notes }).catch((e) =>
+      logger.error('[Moderation] Could not record how a comment stands for AI moderation', { commentId, hidden, error: String(e) }),
+    );
+  }
+  return result;
+}
+
+/** Hides or shows again a comment on a post for the AI moderation page, which keeps its own record of it. */
+export const setPostCommentHidden = (env: DecisionEnv, p: { postId: string; commentId: string; hidden: boolean; actorId: string }) =>
+  callVideos<{ found: boolean; changed: boolean }>(env, '/comment-moderation', { method: 'POST', json: { on: 'post', parentId: p.postId, commentId: p.commentId, hidden: p.hidden }, actorId: p.actorId });
+
+/**
+ * Shows a comment again that moderation hid (POST /api/moderation/queue/items/comment/:id/restore), for whoever may hide
+ * it. Its reports stay closed as they were decided. `waiting`: its channel still has to approve it. One that is under a
+ * takedown, or on something that is, is not shown from here, whoever asks.
+ */
+export async function restoreItem(env: DecisionEnv, p: { type: ReportableEntityType; id: string; notes: string | null; actorId: string }): Promise<ReportRestoreResult> {
+  if (p.type !== 'comment') throw refusal('not_for_type');
+  const item = await decidableItem(env, p.type, p.id);
+  if (!item) throw notApplied('The comment could not be read. Try again.');
+  if (!item.found || !item.parentId || !item.parentType) throw gone();
+  const cases = await casesAbout(env.REPORTS_DB as never, [{ type: 'comment', id: p.id }, { type: item.parentType, id: item.parentId }]);
+  if (cases.size > 0) throw refusal('taken_down');
+  const notes = p.notes?.trim() || null;
+  let result: Awaited<ReturnType<typeof setHeld>>;
+  try {
+    result = await setHeld(env, { on: item.parentType, parentId: item.parentId, commentId: p.id, hidden: false, actorId: p.actorId, notes });
+  } catch (error) {
+    logger.error('[Moderation] A comment could not be shown again', { commentId: p.id, error: error instanceof Error ? error.message : String(error) });
+    throw notApplied('The comment could not be shown again. Try again.');
+  }
+  if (!result.found) throw gone();
+  logger.info('[Moderation] Comment shown again', { commentId: p.id, on: item.parentType, changed: result.changed, waiting: result.waiting === true, actorId: p.actorId });
+  return { changed: result.changed, waiting: result.waiting === true };
+}
+const notApplied = (message: string) => new DecisionError(503, 'not_applied', message);
+const gone = () => new DecisionError(409, 'item_gone', 'The comment is not there any more');
+
 /** Changes the item itself. `changed: false` when it already is as the outcome wants it. */
 async function changeItem(
   env: DecisionEnv,
@@ -280,15 +340,8 @@ async function changeItem(
     if (p.action === 'deleted') {
       return adminDelete(env, p, 'comment', `/videos/${encodeURIComponent(parentId)}/comments/${encodeURIComponent(p.entityId)}`, { videoId: parentId });
     }
-    const audit = await writeAudit(env.REPORTS_DB as never, { kind: 'comment', id: p.entityId, action: 'hide', actorId: p.actorId, details: { on: parentType, parentId, ...reportDetails(p) } });
-    try {
-      const result = await callVideos<{ found: boolean; changed: boolean }>(env, '/comment-moderation', { method: 'POST', json: { on: parentType, parentId, commentId: p.entityId }, actorId: p.actorId });
-      if (!result.changed) await dropAudit(env.REPORTS_DB as never, audit);
-      return { ...result, note: 'Comment hidden' };
-    } catch (error) {
-      await dropAudit(env.REPORTS_DB as never, audit).catch((e) => logger.error('[Moderation] Could not drop the audit row of a failed action', { audit, error: String(e) }));
-      throw error;
-    }
+    const result = await setHeld(env, { on: parentType, parentId, commentId: p.entityId, hidden: true, actorId: p.actorId, notes: p.notes, reportIds: p.reportIds });
+    return { ...result, note: 'Comment hidden' };
   }
   if (p.entityType === 'post') {
     const channelId = p.item?.channelId;
@@ -314,7 +367,7 @@ async function changeItem(
   return { found: !!updated, changed: !!updated };
 }
 
-const reportDetails = (p: { notes: string | null; reportIds: string[] }) => ({ source: 'report', reportIds: p.reportIds, ...(p.notes ? { reason: p.notes } : {}) });
+const reportDetails = (p: { notes: string | null; reportIds?: string[] }) => ({ source: 'report', ...(p.reportIds ? { reportIds: p.reportIds } : {}), ...(p.notes ? { reason: p.notes } : {}) });
 
 /** The admin delete of the content lists (content.router.ts): audited first, restorable for 30 days. */
 async function adminDelete(env: DecisionEnv, p: { entityId: string; actorId: string; notes: string | null; reportIds: string[] }, kind: 'comment' | 'post', path: string, details: Record<string, unknown>): Promise<{ found: boolean; changed: boolean; note?: string }> {

@@ -5,6 +5,7 @@
  *   GET  /history                             History (ReportHistoryQuery → ReportHistoryResult)
  *   GET  /items/:entityType/:entityId         One item (→ ReportItemResult)
  *   POST /items/:entityType/:entityId/action  One decision for all its open reports (ReportDecisionInput → ReportDecisionResult)
+ *   POST /items/comment/:entityId/restore     Shows a comment again that moderation hid ({ notes? } → ReportRestoreResult)
  *
  * Behind authMiddleware + adminMiddleware (src/index.ts): every admin role
  * reads and decides, like the report page; the `banned` outcome also needs the
@@ -14,7 +15,7 @@ import { Hono, type Context } from 'hono';
 import { REPORT_ENTITY_TYPES, REPORT_OUTCOMES, type ModerationAction, type ReportableEntityType, type ReportDecisionResult } from '@al-ummah/shared-types';
 import { listHistory, listQueue, openReportsOf, parseHistoryQuery, parseQueueQuery, QueueQueryError, readItem } from '../lib/moderation/reportQueue';
 import { syncReportMeta } from '../lib/moderation/reportMeta';
-import { decide, DecisionError, type DecisionEnv } from '../lib/moderation/reportDecision';
+import { decide, restoreItem, DecisionError, type DecisionEnv } from '../lib/moderation/reportDecision';
 import { VideosError } from '../lib/content/videosClient';
 import { logger } from '../lib/logger';
 import type { AuthContext } from '../base/types';
@@ -56,6 +57,12 @@ function itemParams(c: C): { type: ReportableEntityType; id: string } {
   return { type: type as ReportableEntityType, id };
 }
 
+function notesOf(body: { notes?: unknown }): string | null {
+  if (body.notes === undefined || body.notes === null) return null;
+  if (typeof body.notes !== 'string' || body.notes.length > 2000) throw new QueueQueryError('notes must be text of at most 2000 characters');
+  return body.notes;
+}
+
 app.get('/', async (c) => {
   const query = parseQueueQuery(queryOf(c));
   await fillCopies(c);
@@ -83,20 +90,25 @@ app.post('/items/:entityType/:entityId/action', async (c) => {
   if (typeof body.action !== 'string' || !(REPORT_OUTCOMES as readonly string[]).includes(body.action)) {
     throw new QueueQueryError(`action must be one of ${REPORT_OUTCOMES.join(', ')}`);
   }
-  if (body.notes !== undefined && body.notes !== null && (typeof body.notes !== 'string' || body.notes.length > 2000)) {
-    throw new QueueQueryError('notes must be text of at most 2000 characters');
-  }
+  const notes = notesOf(body);
   const reports = await openReportsOf(c.env.REPORTS_DB, type, id);
   if (reports.length === 0) return c.json({ success: false, code: 'already_closed', error: 'This item has no open reports' }, 409);
   const auth = c.get('auth');
   const outcome = await decide(c.env, {
     reports,
     action: body.action as ModerationAction,
-    notes: (body.notes as string | null | undefined) ?? null,
+    notes,
     actorId: auth?.userId ?? 'unknown',
     roles: auth?.roles,
   });
   const result: ReportDecisionResult = outcome;
+  return c.json({ success: true, result });
+});
+
+app.post('/items/:entityType/:entityId/restore', async (c) => {
+  const { type, id } = itemParams(c);
+  const body = ((await c.req.json().catch(() => null)) ?? {}) as { notes?: unknown };
+  const result = await restoreItem(c.env, { type, id, notes: notesOf(body), actorId: c.get('auth')?.userId ?? 'unknown' });
   return c.json({ success: true, result });
 });
 

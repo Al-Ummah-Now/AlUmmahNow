@@ -41,6 +41,7 @@ import type { D1Database } from '../types';
 import { DELETED_USER_ID, NOBODY_ERASED, erasedKeysOf, itemKey, lookupMany, reportOwnerName, type Lookup, type MetaEnv } from './reportMeta';
 import { knownOwner } from './reportDecision';
 import { COUNT_CAP } from './reportList';
+import { getSubjectContent } from '../aiModeration';
 import { noCaseAboutSql } from '../csam';
 import { hiddenFrom, isHiddenItem, withheldExcerpt, withheldGroup, withheldHistory, withheldSummary, withoutCopies } from './takedown';
 import { logger } from '../logger';
@@ -520,6 +521,24 @@ export async function listHistory(env: MetaEnv, filters: ReturnType<typeof parse
   return { items: rows, total: Math.min(Number(total?.n) || 0, COUNT_CAP), page: query.page, pageSize: query.pageSize, counts };
 }
 
+/**
+ * A reported comment as it stands where it is stored: hidden, and whether by moderation (then it can be shown again)
+ * or only by its channel. The lists' index follows a moment later, and does not say who hid it.
+ */
+export async function withCommentState(env: { videos?: unknown; community_posts?: unknown }, item: ReportedItemSummary): Promise<ReportedItemSummary> {
+  if (item.type !== 'comment' || !item.found || !item.parentId || !item.parentType) return item;
+  try {
+    const content = await getSubjectContent(
+      { videos: env.videos as never, community_posts: env.community_posts as never },
+      { subject_type: item.parentType === 'post' ? 'post_comment' : 'comment', subject_id: item.id, parent_id: item.parentId, channel_id: item.channel?.id ?? null },
+    );
+    return content.available ? { ...item, isHidden: content.hidden, hiddenByModeration: content.hiddenByModeration } : item;
+  } catch (error) {
+    logger.warn('[ReportQueue] The state of a comment could not be read', { id: item.id, error: error instanceof Error ? error.message : String(error) });
+    return item;
+  }
+}
+
 /** One item: its open group (if any), every open report and its closed ones. */
 export async function readItem(env: MetaEnv, type: ReportableEntityType, id: string, roles?: readonly unknown[]): Promise<ReportItemResult> {
   const db = env.REPORTS_DB;
@@ -546,7 +565,7 @@ export async function readItem(env: MetaEnv, type: ReportableEntityType, id: str
   const hidden = await hiddenFrom(db, roles, [{ type, id }]);
   return {
     group: groups[0] ? (hidden.size ? withheldGroup(groups[0]) : groups[0]) : null,
-    item: hidden.size ? withheldSummary(itemSummary(copy, lookup)) : itemSummary(copy, lookup),
+    item: hidden.size ? withheldSummary(itemSummary(copy, lookup)) : await withCommentState(env as never, itemSummary(copy, lookup)),
     open: open.map((r) => excerpt(r, lookup)).map((e) => (hidden.size ? withheldExcerpt(e) : e)),
     history: closed.map((r) => historyRow(r, lookup)).map((h) => (hidden.size ? withheldHistory(h) : h)),
     outcomes: reportOutcomeOptions({ type, item: live, takenDown: hidden.size > 0, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, may: (p) => hasContentPermission(roles, p) }),

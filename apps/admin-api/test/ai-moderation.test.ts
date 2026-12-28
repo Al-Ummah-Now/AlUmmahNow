@@ -156,6 +156,33 @@ describe('AI moderation review (admin-api)', () => {
     assert.deepEqual(actions.map((a: any) => [a.action, a.actor_id]), [['hide', 'mod-1'], ['restore', 'mod-2']]);
   });
 
+  it('a comment on a post is hidden and shown again through api-videos, and audited', async () => {
+    insertSignal(db, { id: 'pc', subject_type: 'post_comment', subject_id: 'pc1', parent_id: 'p1', surface: 'post_comment' });
+    const sent: unknown[] = [];
+    const on = (answer: { found: boolean; changed: boolean }) => async (postId: string, id: string, hidden: boolean) => (sent.push([postId, id, hidden]), answer);
+    const set = (hidden: boolean, answer: { found: boolean; changed: boolean }) => setCommentHidden(db, videos, 'pc', hidden, 'mod-1', 'spam', undefined, undefined, on(answer));
+    assert.deepEqual(await set(true, { found: true, changed: true }), { ok: true, changed: true });
+    assert.deepEqual(await set(false, { found: true, changed: true }), { ok: true, changed: true });
+    assert.deepEqual(await set(false, { found: false, changed: false }), { ok: false, error: 'subject_missing' });
+    assert.deepEqual(sent, [['p1', 'pc1', true], ['p1', 'pc1', false], ['p1', 'pc1', false]]);
+    const actions = db.raw.prepare('SELECT action, subject_type FROM moderation_actions ORDER BY rowid').all();
+    assert.deepEqual(actions.map((a: any) => [a.action, a.subject_type]), [['hide', 'post_comment'], ['restore', 'post_comment']]);
+  });
+
+  it('the text and state of a comment on a post, and of a reply, come from where it is stored', async () => {
+    const posts = new Bucket();
+    const put = (key: string, value: unknown) => posts.data.set(key, JSON.stringify(value));
+    put('comments/p1/top-level/pc1.json', { id: 'pc1', content: 'A &amp; B', status: 'held', heldBy: 'moderation' });
+    put('comments/p1/replies/pc1/pr1.json', { id: 'pr1', content: 'a reply' });
+    put('comments/p1/reply-parents/pr1.json', { parentCommentId: 'pc1' });
+    put('comments/p1/top-level/pc2.json', { id: 'pc2', content: 'gone', deletedAt: '2026-12-01T00:00:00Z', status: 'held', heldBy: 'moderation' });
+    const read = (id: string) => getSubjectContent({ videos, community_posts: posts }, { subject_type: 'post_comment', subject_id: id, parent_id: 'p1', channel_id: 'ch1' });
+    assert.deepEqual(await read('pc1'), { available: true, text: 'A & B', hidden: true, hiddenByModeration: true, canHide: true });
+    assert.deepEqual(await read('pr1'), { available: true, text: 'a reply', hidden: false, hiddenByModeration: false, canHide: true });
+    assert.deepEqual([(await read('pc2')).hiddenByModeration, (await read('pc2')).canHide], [false, false]);
+    assert.equal((await read('nope')).available, false);
+  });
+
   it('hide refuses non-comment subjects and missing signals', async () => {
     insertSignal(db, { id: 'sv', subject_type: 'video', subject_id: 'v1', parent_id: null, surface: 'video_metadata' });
     assert.deepEqual(await setCommentHidden(db, videos, 'sv', true, 'mod-1'), { ok: false, error: 'unsupported' });

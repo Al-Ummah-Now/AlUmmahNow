@@ -10,6 +10,7 @@ import { apiError } from '../../lib/api-error';
 import { Str } from '../../lib/chanfana-params';
 import { callVideos } from '../../lib/content/videosClient';
 import { logger } from '../../lib/logger';
+import { setPostCommentHidden } from '../../lib/moderation/reportDecision';
 import { decideAppeal, getAppeal, listAppeals } from '../../lib/moderation/appeals';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { queueQuery, toFilters } from '../../lib/queue/schema';
@@ -63,6 +64,7 @@ export class AppealDecide extends AdminRoute {
       c.env.videos as unknown as R2Like,
       { id: params.id, outcome: body.outcome, note: body.note, reviewer: { id: auth.userId, email: auth.email || null }, superAdmin },
       (id, action) => callVideos<{ found: boolean; changed: boolean }>(c.env as never, '/live-moderation', { method: 'POST', json: { entityType: 'live_chat', entityId: id, action }, actorId: auth.userId }),
+      (postId, commentId, hidden) => setPostCommentHidden(c.env as never, { postId, commentId, hidden, actorId: auth.userId }),
     );
     if ('error' in done) return apiError(c, STATUS[done.error], done.error === 'unsupported' ? 'conflict' : done.error);
     logger.info('[Appeals] Decided', { id: params.id, outcome: body.outcome, restored: done.restored, reviewerId: auth.userId });

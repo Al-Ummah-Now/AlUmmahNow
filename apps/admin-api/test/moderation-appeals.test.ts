@@ -188,3 +188,14 @@ describe('a decision', () => {
     assert.equal((await status('a')).status, 'overturned');
   });
 });
+
+describe('a comment on a post', () => {
+  it('is shown again when its appeal is overturned', async () => {
+    await signal('p', { subject_type: 'post_comment', subject_id: 'pc1', parent_id: 'p1', surface: 'post_comment' });
+    await appeal('p', 21, { subject_type: 'post_comment', subject_id: 'pc1' });
+    const out = await as(['Moderator']).decide('p', { outcome: 'overturned' });
+    assert.equal(out.status, 200, JSON.stringify(out.json));
+    assert.deepEqual(await status('p'), { status: 'overturned', reviewer_id: 'usr_mod' });
+    assert.deepEqual((await audit()).map((a) => a[0]), ['restore', 'appeal_overturned']);
+  });
+});

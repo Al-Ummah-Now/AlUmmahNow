@@ -8,7 +8,8 @@
  *   (`isDeleted`, `removedBy: 'channel'`, `removedAt`, `removedByUserId`); the
  *   comment and its replies stay on record for 90 days and leave the public
  *   count. The author removing their own comment is a real deletion.
- * - restore: undoes a channel removal (never a platform moderation one).
+ * - restore: undoes a channel removal (never a platform moderation one). For the platform it lifts the
+ *   platform's own hold and nothing else: the comment is public again, or waits for its channel as before.
  * - approve / hold: publish a held comment, or hold a published one. A comment
  *   held by platform moderation is refused with `held_by_moderation`.
  * - approve also publishes a new text its writer gave a public comment (lib/commentEdits.ts);
@@ -23,7 +24,7 @@
  */
 import { mayDeleteOwn } from '../channelAccess';
 import type { CommentModerationRecord, CommunityPost, PostComment, StudioCommentAction, WaitingCommentText } from '@al-ummah/shared-types';
-import { placeModerationHold, shownPostCommentText, STUDIO_REMOVED_RETENTION_DAYS } from '@al-ummah/shared-types';
+import { liftModerationHold, placeModerationHold, shownPostCommentText, STUDIO_REMOVED_RETENTION_DAYS } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { toCommentListItems } from '../commentAuthors';
 import { announcePostCommentEdit, announceVideoCommentEdit, applyPendingEdit, dropPendingEdit, tellWriterReviewed, waitingText } from '../commentEdits';
@@ -46,7 +47,8 @@ export type ModerationError =
 	| 'text_changed'
 	| 'failed';
 
-export type ModerationOutcome = { ok: true; changed: boolean; hardDeleted?: boolean } | { ok: false; error: ModerationError; current?: WaitingCommentText };
+/** `held` (a platform restore): the comment is still not public, it waits for its channel. */
+export type ModerationOutcome = { ok: true; changed: boolean; hardDeleted?: boolean; held?: boolean } | { ok: false; error: ModerationError; current?: WaitingCommentText };
 
 /** What a refusal answers, besides its status. */
 export const refusalBody = (outcome: { error: ModerationError; current?: WaitingCommentText }) => ({ error: outcome.error, ...(outcome.current ? { current: outcome.current } : {}) });
@@ -68,7 +70,7 @@ export function moderationStatus(error: ModerationError): 400 | 403 | 404 | 409 
 export interface ModerationContext {
 	env: IndexEnv & { videos: R2Bucket; community_posts: R2Bucket; [binding: string]: unknown };
 	executionCtx?: { waitUntil(promise: Promise<unknown>): void };
-	/** A platform moderator acts, not the channel: `hold` marks the comment so the channel cannot release it. */
+	/** A platform moderator acts, not the channel: `hold` marks the comment so the channel cannot release it, `restore` lifts that hold. */
 	platform?: boolean;
 }
 
@@ -102,6 +104,7 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 	let after = null as StoredComment | null;
 	let wasVisible = false;
 	let editApproved = false;
+	let held = false;
 	let current: WaitingCommentText | undefined;
 	const stored = action === 'remove' ? findStoredComment(((await repository.getObject(videoId))?.comments ?? []) as StoredComment[], commentId)?.comment : undefined;
 	const own = stored?.userId === actorUserId && (await mayDeleteOwn(c.env as never, stored.channelId, actorUserId));
@@ -110,6 +113,7 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 		changed = false;
 		hardDeleted = false;
 		editApproved = false;
+		held = false;
 		current = undefined;
 		const comments = (fresh.comments ?? []) as StoredComment[];
 		const found = findStoredComment(comments, commentId);
@@ -172,6 +176,12 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 				break;
 			}
 			case 'restore': {
+				if (c.platform) {
+					const lifted = liftModerationHold(comment);
+					held = comment.status === 'held';
+					if (!lifted) return false;
+					break;
+				}
 				if (!removedByChannel) return { reject: 'not_removed' };
 				if (comment.removedAt && now.getTime() - new Date(comment.removedAt).getTime() > RETENTION_MS) return { reject: 'restore_expired' };
 				comment.isDeleted = false;
@@ -224,7 +234,7 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 		}
 		if (editApproved && after) await announceVideoCommentEdit(c, videoId, parentId, after);
 	}
-	return { ok: true, changed, ...(hardDeleted ? { hardDeleted } : {}) };
+	return { ok: true, changed, ...(hardDeleted ? { hardDeleted } : {}), ...(held ? { held } : {}) };
 }
 
 // ---------- post comments ----------
@@ -307,12 +317,14 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 	let wrote = false;
 	let waited: PostComment['waiting'];
 	let editApproved = false;
+	let held = false;
 	let current: WaitingCommentText | undefined;
 
 	const { data, rejected } = await patchComment<ModerationError>(bucket, located.key, (fresh) => {
 		wrote = false;
 		waited = undefined;
 		editApproved = false;
+		held = false;
 		current = undefined;
 		countDelta = 0;
 		hardDeleted = false;
@@ -379,6 +391,15 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 				break;
 			}
 			case 'restore':
+				if (c.platform) {
+					const lifted = liftModerationHold(fresh);
+					// Never approved yet: an older hold did not record that it waited (heldFrom)
+					if (lifted && fresh.waiting) fresh.status = 'held';
+					held = fresh.status === 'held';
+					if (!lifted) return false;
+					countDelta = isLive(fresh) ? 1 : 0;
+					break;
+				}
 				if (!removedByChannel) return { reject: 'not_removed' };
 				if (fresh.removedAt && now.getTime() - new Date(fresh.removedAt).getTime() > RETENTION_MS) return { reject: 'restore_expired' };
 				countDelta = fresh.removedCount ?? 0;
@@ -403,7 +424,7 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 	});
 	if (!data) return { ok: false, error: 'not_found' };
 	if (rejected) return { ok: false, error: rejected, ...(current ? { current } : {}) };
-	if (!wrote) return { ok: true, changed: false };
+	if (!wrote) return { ok: true, changed: false, ...(held ? { held } : {}) };
 
 	if (waited) {
 		await publishWaitingComment(c as never, postKey, postChannelId, data, waited, async (id) => (await locatePostComment(bucket, postId, id))?.comment ?? null);
@@ -422,5 +443,5 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 		tellWriterReviewed(c, data.userId, { kind: 'post', targetId: postId, commentId, parentCommentId: data.parentCommentId ?? null, comment: { id: commentId, text: shownPostCommentText(data.content), isEdited: data.isEdited === true } });
 	}
 	if (editApproved) await announcePostCommentEdit(c, postChannelId, data);
-	return { ok: true, changed: true, ...(hardDeleted ? { hardDeleted } : {}) };
+	return { ok: true, changed: true, ...(hardDeleted ? { hardDeleted } : {}), ...(held ? { held } : {}) };
 }

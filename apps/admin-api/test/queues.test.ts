@@ -279,7 +279,7 @@ describe('Everything checked (AI moderation, tab all)', () => {
     assert.deepEqual(place('comment'), ['video', 'Tafsir of Surah Al-Kahf', 'a rude reply about the lecture', true]);
     assert.deepEqual(place('title'), ['video', 'Tafsir of Surah Al-Kahf', 'Tafsir of Surah Al-Kahf', false]);
     assert.deepEqual(place('post'), ['channel', 'Noor Channel', 'Charity drive for the masjid', false]);
-    assert.deepEqual(place('on-post'), ['post', 'Charity drive for the masjid', 'a kind reply', false]);
+    assert.deepEqual(place('on-post'), ['post', 'Charity drive for the masjid', 'a kind reply', true]);
     assert.deepEqual(place('chat'), ['channel', 'Noor Channel', 'a rude chat message', true]);
     assert.deepEqual(read, ['p1/pc1']);
     const broken = await listAiQueue(db, search, aiFilters(), async () => { throw new Error('store down'); });

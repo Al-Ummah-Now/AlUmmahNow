@@ -39,7 +39,7 @@ const USERS: Record<string, any> = {
   usr_mod: { displayName: 'Maryam Moderator', isBanned: false },
 };
 
-interface FakeOptions { users?: typeof USERS; banStatus?: number; live?: { status?: number; found?: boolean; changed?: boolean }; hold?: { status?: number; found?: boolean; changed?: boolean }; deleteStatus?: number; lookupDown?: boolean; revokeStatus?: number }
+interface FakeOptions { users?: typeof USERS; banStatus?: number; live?: { status?: number; found?: boolean; changed?: boolean }; hold?: { status?: number; found?: boolean; changed?: boolean; waiting?: boolean }; deleteStatus?: number; lookupDown?: boolean; revokeStatus?: number }
 
 function fakeVideos(opts: FakeOptions = {}) {
   const calls: VideosCall[] = [];
@@ -55,8 +55,8 @@ function fakeVideos(opts: FakeOptions = {}) {
       calls.push(call);
       const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
       if (call.path === '/comment-moderation') {
-        const { status, found = true, changed = true } = opts.hold ?? {};
-        return status ? json(status, { success: false, code: 'boom', error: 'refused' }) : json(200, { success: true, result: { found, changed } });
+        const { status, found = true, changed = true, waiting } = opts.hold ?? {};
+        return status ? json(status, { success: false, code: 'boom', error: 'refused' }) : json(200, { success: true, result: { found, changed, ...(waiting === undefined ? {} : { waiting }) } });
       }
       if (call.method === 'DELETE' && /^\/(?:videos\/[^/]+\/comments|posts\/[^/]+)\/[^/]+$/.test(call.path)) {
         return opts.deleteStatus ? json(opts.deleteStatus, { success: false, code: 'boom', error: 'refused' }) : json(200, { success: true, result: { deleted: true } });
@@ -105,7 +105,8 @@ function setup(reports: Seed[], opts: FakeOptions = {}) {
   const videos = new MemoryR2();
   videos.set('v_1', { id: 'v_1', title: 'Bad video', userId: 'usr_owner' });
   const sent: unknown[] = [];
-  const env = { REPORTS_DB: db, VIDEOS: fetcher, INTERNAL_API_KEY: 'k', videos, channels: new MemoryR2(), playlists: new MemoryR2(), queue: { send: async (m: unknown) => void sent.push(m) } };
+  const posts = new MemoryR2();
+  const env = { REPORTS_DB: db, VIDEOS: fetcher, INTERNAL_API_KEY: 'k', videos, community_posts: posts, channels: new MemoryR2(), playlists: new MemoryR2(), queue: { send: async (m: unknown) => void sent.push(m) } };
 
   const app = new Hono();
   app.use('*', async (c, next) => {
@@ -125,7 +126,7 @@ function setup(reports: Seed[], opts: FakeOptions = {}) {
     return { status: res.status, body: (await res.json()) as any };
   };
   const rows = (sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args).all().then((r: any) => (r.results as any[]).map((row) => ({ ...row })));
-  return { db, env, call, calls, rows, sent, videos };
+  return { db, env, call, calls, rows, sent, videos, posts };
 }
 
 const BASE: Seed[] = [
@@ -378,6 +379,67 @@ describe('reports queue: decisions', () => {
         assert.deepEqual(await audit(t), [{ key: `content:comment:${id}`, by: 'usr_mod', action: 'hide', details: { on, parentId, source: 'report', reportIds: ['x1'], reason: 'why' } }]);
       });
     }
+
+    const restore = (t: ReturnType<typeof setup>, id: string, roles = 'moderator', type = 'comment') => t.call(`/api/moderation/queue/items/${type}/${id}/restore`, { method: 'POST', roles, json: { notes: ' fine after all ' } });
+    const visibility = (t: ReturnType<typeof setup>) => t.rows('SELECT signal_id, subject_type, subject_id, action, actor_type, actor_id, reason FROM moderation_actions ORDER BY rowid');
+
+    for (const [id, on, parentId, subject] of [['c_1', 'video', 'v_9', 'comment'], ['pc_1', 'post', 'p_1', 'post_comment']] as const) {
+      it(`a comment on a ${on} that was hidden is shown again, by whoever may hide it, audited`, async () => {
+        const t = setup(report('comment', id), { hold: { waiting: false } });
+        await act(t, 'comment', id, 'removed', 'moderator');
+        const res = await restore(t, id);
+        assert.deepEqual([res.status, res.body.result], [200, { changed: true, waiting: false }]);
+        const call = t.calls.filter((c) => c.path === '/comment-moderation').at(-1)!;
+        assert.deepEqual([call.body, call.actor], [{ on, parentId, commentId: id, hidden: false }, 'usr_mod']);
+        assert.deepEqual((await audit(t)).at(-1), { key: `content:comment:${id}`, by: 'usr_mod', action: 'restore', details: { on, parentId, source: 'report', reason: 'fine after all' } });
+        const row = { signal_id: null, subject_type: subject, subject_id: id, actor_type: 'user', actor_id: 'usr_mod' };
+        assert.deepEqual(await visibility(t), [{ ...row, action: 'hide', reason: 'why' }, { ...row, action: 'restore', reason: 'fine after all' }], 'AI moderation shows the item as it stands');
+        assert.deepEqual(await closed(t), { status: 'resolved', action: 'removed' }, 'the report keeps what was decided');
+      });
+    }
+
+    it('showing again: nothing to change, gone, refused and other kinds leave no record', async () => {
+      const cases: Array<[string, string, FakeOptions, number, unknown]> = [
+        ['comment', 'pc_1', { hold: { changed: false, waiting: true } }, 200, undefined],
+        ['comment', 'pc_1', { hold: { found: false, changed: false } }, 409, 'item_gone'],
+        ['comment', 'nope', {}, 409, 'item_gone'],
+        ['comment', 'pc_1', { lookupDown: true }, 503, 'not_applied'],
+        ['comment', 'pc_1', { hold: { status: 500 } }, 503, 'not_applied'],
+        ['video', 'v_1', {}, 409, 'outcome_not_available'],
+      ];
+      for (const [type, id, opts, status, code] of cases) {
+        const t = setup([], opts);
+        const res = await restore(t, id, 'admin', type);
+        assert.deepEqual([res.status, res.body.code], [status, code], `${type} ${id} ${JSON.stringify(opts)}`);
+        assert.deepEqual([await audit(t), await visibility(t)], [[], []]);
+      }
+    });
+
+    it('a comment under a takedown is shown again by nobody from here, super admins included', async () => {
+      for (const roles of ['Moderator', 'Super Admin']) {
+        const t = setup(report('comment', 'pc_1'));
+        await t.db.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES ('k', 'x', 'x', 'paste', 'contained', 'x', 'x', 'x', 'x', 'comment', 'pc_1')").run();
+        const res = await restore(t, 'pc_1', roles);
+        assert.deepEqual([res.status, res.body.code], [403, 'forbidden'], roles);
+        assert.equal(t.calls.filter((c) => c.path === '/comment-moderation').length, 0);
+      }
+    });
+
+    it('the report says whether moderation hid the comment, from where it is stored', async () => {
+      const state = async (t: ReturnType<typeof setup>) => [(await t.call('/api/moderation/reports/x1')).body.result.item, (await t.call(`/api/moderation/queue/items/comment/${t.id}`)).body.result.item].map((i: any) => [i.isHidden, i.hiddenByModeration]);
+      const on = (id: string, comment: object) => {
+        const t = Object.assign(setup(report('comment', id)), { id });
+        if (id === 'pc_1') t.posts.set('comments/p_1/top-level/pc_1.json', { id, content: 'rude reply', ...comment });
+        else t.videos.set('v_9', { id: 'v_9', comments: [{ id, text: 'rude words', ...comment }] });
+        return state(t as never);
+      };
+      for (const id of ['pc_1', 'c_1']) {
+        assert.deepEqual(await on(id, {}), [[false, false], [false, false]], id);
+        assert.deepEqual(await on(id, { status: 'held', heldBy: 'moderation' }), [[true, true], [true, true]], id);
+        assert.deepEqual(await on(id, { status: 'held' }), [[true, false], [true, false]], `${id}, held by its channel`);
+        assert.deepEqual((await on(id, { status: 'held', heldBy: 'moderation', isDeleted: true })).map((x) => x[1]), [false, false], `${id}, deleted`);
+      }
+    });
 
     it('deleted deletes a video comment through the admin delete, audited and restorable', async () => {
       const t = setup(report('comment', 'c_1'));

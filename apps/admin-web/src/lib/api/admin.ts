@@ -1,7 +1,7 @@
 'use server';
 
 import type { AiRow } from '@/lib/moderation/evidence';
-import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, AiFeedbackView, AiMissedCategory, AiQueuePage, AiQueueSummary, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, LongVideos, LongVideosView, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
+import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, AiFeedbackView, AiMissedCategory, AiQueuePage, AiQueueSummary, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, LongVideos, LongVideosView, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportRestoreResult, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
 import { VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, requestAdmin, navigateForPasskey } from './request';
@@ -95,6 +95,11 @@ export async function takeAction(reportId: string, params: TakeActionParams): Pr
 /** Marks an open report as under review, or puts it back to pending (#2015). */
 export async function setReportReview(reportId: string, reviewing: boolean): Promise<ActionResult<{ report: Report }>> {
   return mutate(`/api/moderation/reports/${encodeURIComponent(reportId)}/review`, 'POST', { reviewing });
+}
+
+/** Shows a reported comment again that moderation hid; `waiting`: its channel still has to approve it. */
+export async function restoreReportedComment(commentId: string): Promise<ActionResult<ReportRestoreResult>> {
+  return mutate(`/api/moderation/queue/items/comment/${encodeURIComponent(commentId)}/restore`, 'POST', {});
 }
 
 export async function getStats(): Promise<ReportStats> {

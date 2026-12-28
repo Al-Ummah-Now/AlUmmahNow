@@ -185,6 +185,8 @@ export interface ReportedItemSummary {
    */
   found: boolean | null;
   isHidden: boolean | null;
+  /** comment, on the page of one item: moderation hid it, so it can be shown again (POST …/items/comment/:id/restore). */
+  hiddenByModeration?: boolean;
   isDeleted: boolean | null;
 }
 
@@ -278,6 +280,14 @@ export interface ReportDecisionEffect {
   notes: string;
   /** `banned`: the owner who was banned (null when the item or its owner was not found). */
   bannedUserId?: string | null;
+}
+
+/** POST …/items/comment/:entityId/restore → result: a comment that moderation hid, shown again. */
+export interface ReportRestoreResult {
+  /** False: moderation was not hiding it. */
+  changed: boolean;
+  /** It is still not public: its channel has to approve it. */
+  waiting: boolean;
 }
 
 /** POST …/items/:entityType/:entityId/action → result */

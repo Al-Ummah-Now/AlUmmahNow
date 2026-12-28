@@ -84,7 +84,7 @@ Besides the names, every AI row carries:
 
 - `state`: how the item stands now. `waiting`, `not_checked`, `recorded`, `left_up`, `hidden`, `restored` or `passed`. `hiddenBy` says whether the AI or a person hid it, and `skipReason` why a check did not run.
 - `place`: the video, post or channel it was written on, with its name and link. For `video_metadata` it is the video itself. That check reads the title and description only. The picture and sound are a separate check (Videos in review, `docs/specs/VIDEO-REVIEW.md`).
-- `canHide`: whether hide and restore work on it (video comments and live chat messages).
+- `canHide`: whether hide and restore work on it (comments and live chat messages).
 - `answeredBefore`: it passed because a person had already called the same text of the same item fine (docs/specs/AI-MODERATION.md §6).
 - `missedCategory`: what a person says the AI missed in a text it let through.
 

@@ -1592,7 +1592,7 @@ const en = {
     hide: 'Hide it',
     restore: 'Show it again',
     hideHint: 'Hiding can be undone. The text stays stored and can be shown again.',
-    hideUnsupported: 'Only video comments and live chat messages can be hidden here.',
+    hideUnsupported: 'Only comments and live chat messages can be hidden here.',
     noteLabel: 'Note (optional)',
     working: 'Working...',
     actionFailed: 'The action failed. Please try again.',
@@ -1972,6 +1972,14 @@ const en = {
     resolvedOn: 'Resolved on {date}',
     closedTitle: 'Report Closed',
     closedDescription: 'This report has been {status}. No further action is required.',
+  },
+  reportRestore: {
+    title: 'Hidden comment',
+    body: 'Moderation hid this comment, so only its writer and the channel see it. You can show it again. If the channel had not approved it yet, it waits for the channel.',
+    show: 'Show it again',
+    done: 'The comment is shown again.',
+    waiting: 'Moderation no longer hides it. It is public once its channel approves it.',
+    unchanged: 'Moderation was not hiding this comment any more.',
   },
   reportReview: {
     title: 'Review',
@@ -3765,6 +3773,8 @@ const en = {
     back: 'Back to {section}',
     copied: 'Copied',
     errors: {
+      item_gone: 'The item is not there any more.',
+      not_applied: 'That did not work and nothing was changed. Try again.',
       feature_off: 'This feature is switched off.',
       webhook_deleted: 'This URL belongs to a recently deleted webhook. Restore it from Recently deleted, or delete it permanently first.',
       not_draft: 'This issue was already sent and can no longer be changed.',

@@ -43,6 +43,11 @@ const moderation = {
       tip: 'Choose what happens to the reported item, add a note if you like, then confirm. The report closes.',
       body: 'Each action says what it does: a warning keeps the item visible, removing hides it, banning hides everything of the owner, deleting removes it for good, and dismissing closes the report with no action. Actions that do not fit the item, or that your role does not allow, are greyed out with the reason. The note is kept with the report.',
     },
+    'report-restore': {
+      label: 'Hidden comment',
+      tip: 'Moderation hid this comment. If that was a mistake, show it again here.',
+      body: 'Shown when a person or the AI hid the reported comment, on a video or on a post. Showing it again puts it back in its place, and records who did it. A comment its channel had not approved yet goes back to waiting for the channel. The report stays closed as it was decided. A deleted comment cannot be shown again from here.',
+    },
     'report-closed': {
       label: 'Report closed',
       tip: 'This report is resolved or dismissed. Nothing more needs doing here.',
@@ -71,7 +76,7 @@ const moderation = {
     'ai-review': {
       label: 'What you can do',
       tip: 'Say whether the AI was right, and hide the text or show it again if needed. Hiding can always be undone.',
-      body: 'Press “Right” or “Wrong”. Your answer is saved with your note and takes the item off Needs you. You can change it or take it back later. In the list you can select several rows and answer them at once; what is about a child’s safety, and what the AI hid, needs its own answer. It does not hide anything by itself. It counts in How often the AI is right and in the suggested limits, on the settings page. After “Wrong”, the same text of the same item is not flagged again for that reason; changed text is checked afresh, and so is anything about child safety or under a report. If the AI hid the item, “Wrong” lets you show it again in the same step. On a text that passed you can say that the AI missed something. Hiding keeps the text stored, so it can be shown again, also when the AI hid it by itself. Only video comments and live chat messages can be hidden here.',
+      body: 'Press “Right” or “Wrong”. Your answer is saved with your note and takes the item off Needs you. You can change it or take it back later. In the list you can select several rows and answer them at once; what is about a child’s safety, and what the AI hid, needs its own answer. It does not hide anything by itself. It counts in How often the AI is right and in the suggested limits, on the settings page. After “Wrong”, the same text of the same item is not flagged again for that reason; changed text is checked afresh, and so is anything about child safety or under a report. If the AI hid the item, “Wrong” lets you show it again in the same step. On a text that passed you can say that the AI missed something. Hiding keeps the text stored, so it can be shown again, also when the AI hid it by itself. Only comments and live chat messages can be hidden here.',
     },
     'ai-caps': {
       label: 'AI moderation switches and budget',
