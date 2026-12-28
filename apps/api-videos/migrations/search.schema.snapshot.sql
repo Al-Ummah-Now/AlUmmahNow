@@ -176,6 +176,7 @@ CREATE TABLE caption_minute_holds (hold_id TEXT PRIMARY KEY, user_id TEXT NOT NU
 CREATE TABLE caption_minute_ledger (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, hold_id TEXT, kind TEXT NOT NULL CHECK (kind IN ('start', 'settle', 'cancel', 'refund', 'paydown')), minutes INTEGER NOT NULL, balance_after INTEGER, period TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE caption_minute_overdraft (user_id TEXT PRIMARY KEY, minutes INTEGER NOT NULL DEFAULT 0 CHECK (minutes >= 0), updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE caption_minute_usage (user_id TEXT NOT NULL, period TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0 CHECK (minutes >= 0), updated_at TEXT NOT NULL, PRIMARY KEY (user_id, period)) WITHOUT ROWID;
+CREATE TABLE caption_old_files (object_key TEXT PRIMARY KEY, video_id TEXT NOT NULL, language TEXT NOT NULL COLLATE NOCASE, mark TEXT NOT NULL, due_at TEXT NOT NULL, seen_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE caption_settings (path TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE caption_version_counters (video_id TEXT NOT NULL, language TEXT NOT NULL COLLATE NOCASE, last_number INTEGER NOT NULL DEFAULT 0, publish_seq INTEGER NOT NULL DEFAULT 0, synced_seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (video_id, language)) WITHOUT ROWID;
 CREATE TABLE caption_version_deletions (version_id TEXT PRIMARY KEY, video_id TEXT NOT NULL, language TEXT NOT NULL COLLATE NOCASE, legacy INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL) WITHOUT ROWID;
@@ -434,6 +435,7 @@ CREATE INDEX idx_caption_jobs_video ON caption_jobs (video_id, created_at);
 CREATE INDEX idx_caption_minute_grants_user ON caption_minute_grants (user_id, created_at);
 CREATE INDEX idx_caption_minute_holds_user ON caption_minute_holds (user_id, period);
 CREATE INDEX idx_caption_minute_ledger_user ON caption_minute_ledger (user_id, created_at);
+CREATE INDEX idx_caption_old_files_video ON caption_old_files (video_id);
 CREATE INDEX idx_caption_version_counters_unsynced ON caption_version_counters (video_id, language) WHERE publish_seq > synced_seq;
 CREATE INDEX idx_caption_version_deletions_video ON caption_version_deletions (video_id);
 CREATE INDEX idx_caption_versions_created_by ON caption_versions (created_by) WHERE created_by IS NOT NULL;

@@ -28,7 +28,7 @@ import {
   KidsAnswerError,
   captionCuesFromVtt,
   captionDraftVersionKey,
-  captionDraftsPrefix,
+  captionLanguageKey,
   captionVersionFiles,
   captionVersionSnapshotKey,
   publishedSubtitleTracks,
@@ -56,6 +56,7 @@ import {
   startKidsRun,
   syncSearchDocument,
   transcriptCoverage,
+  unadoptedDraftFiles,
   type AudioTrack,
   type CaptionDraft,
   type ContentFlagFields,
@@ -226,22 +227,19 @@ async function ownDrafts(env: KidsCheckEnv, videoId: string): Promise<CaptionDra
     return object ? (JSON.parse(await object.text()) as CaptionDraft) : null;
   };
   const files = await captionVersionFiles(env.subtitles as never, videoId);
-  const languages = [...new Set(files.map((f) => f.language))];
+  const languages = [...new Set(files.map((f) => captionLanguageKey(f.language)))];
   const heard = await Promise.all(
     languages.map(async (language) => {
-      for (const file of files.filter((f) => f.language === language)) {
+      for (const file of files.filter((f) => captionLanguageKey(f.language) === language)) {
         const draft = await read(file.key);
         if (heardByUs(draft)) return draft;
       }
       return null;
     }),
   );
-  const prefix = captionDraftsPrefix(videoId);
-  // One page, the current drafts only: versions are a level deeper
-  const listed = (await env.subtitles.list({ prefix, delimiter: '/' })).objects;
-  const drafts = await Promise.all(
-    listed.filter((o) => o.key.endsWith('.json') && !languages.includes(o.key.slice(prefix.length, -'.json'.length))).map(({ key }) => read(key)),
-  );
+  // One that became a version since is not here: when no version has it, it was deleted
+  const older = await unadoptedDraftFiles(env.subtitles as never, videoId);
+  const drafts = await Promise.all(older.filter((d) => !languages.includes(captionLanguageKey(d.language))).map(({ key }) => read(key)));
   return [...heard, ...drafts].filter(heardByUs);
 }
 

@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { CAPTION_VERSION_ID, QURAN_CURRENT_KEY, captionDraftKey, captionDraftVersionKey, captionVersionId, captionVersionKey, quranTextKey, readCurrentCaptions, readPublishedCaptionFile, kidsContentKey, type CaptionDraft, type CaptionVersion, type SubtitleTrack } from '@al-ummah/shared-types';
+import { CAPTION_VERSION_ID, QURAN_CURRENT_KEY, captionDraftKey, captionDraftVersionKey, captionVersionId, captionVersionKey, currentCaptionKeys, quranTextKey, readCurrentCaptions, readPublishedCaptionFile, kidsContentKey, type CaptionDraft, type CaptionVersion, type SubtitleTrack } from '@al-ummah/shared-types';
 import { CaptionDraftDelete, CaptionDraftGet, CaptionDraftPublish, CaptionDraftSave, CaptionDraftsList } from '../src/endpoints/captions/captionDrafts';
 import { CaptionVersionDelete, CaptionVersionDownload, CaptionVersionGet, CaptionVersionPublish, CaptionVersionSave, CaptionVersionsList, CaptionVersionUnpublish } from '../src/endpoints/captions/captionVersions';
 import { SubtitlesDelete } from '../src/endpoints/video/subtitlesDelete';
@@ -104,6 +104,14 @@ async function run(e: Env, text: string, over: Partial<NewVersion> & { cues?: Ca
 	return id;
 }
 const publish = (e: Env, id: string, baseVersion = 1, as: string | null = 'owner') => call(e, 'POST', `v1/captions/versions/${id}/publish`, { baseVersion }, as);
+
+/** More than an hour passes with the cron ticking, and the job for the files of the release before runs. */
+async function anHourLater(e: Env): Promise<void> {
+	await versionsDb(e.asEnv).prepare("UPDATE caption_old_files SET due_at = '2026-01-01T00:00:00.000Z'").run().catch(() => undefined);
+	await finishCaptionChangesIfPending(e as never);
+	await drainJobs(e as never);
+}
+const oldPlaces = (e: Env) => [...e.subtitles.store.keys()].filter((k) => /^v1\/(?:[^/]+\.(?:creator|machine)\.vtt|original\/.*|drafts\/.*)$/.test(k)).sort();
 
 beforeEach(() => clearQuranCopyCache());
 
@@ -468,7 +476,9 @@ describe('caption versions: what a video had before', () => {
 			assert.deepEqual(versions.map((v) => [v.kind, v.published]).sort(), [['transcribe', !creatorDefault], ['upload', creatorDefault]]);
 			assert.match(await live(e), creatorDefault ? /uploaded/ : /published then/);
 			assert.equal((await tracks(e)).length, 1);
+			await anHourLater(e);
 			assert.deepEqual([...e.subtitles.store.keys()].filter((k) => /^v1\/ar\..*vtt$/.test(k)), ['v1/ar.vtt']);
+			assert.equal((await list(e)).length, 2);
 			const mine = versions.find((v) => v.kind === 'upload')!;
 			await publish(e, mine.id);
 			assert.equal((await tracks(e))[0]!.label, 'My captions');
@@ -523,8 +533,15 @@ describe('caption versions: what a video had before', () => {
 		const [only] = await list(e);
 		assert.equal((await call(e, 'DELETE', `v1/captions/versions/${only!.id}`)).status, 200);
 		assert.deepEqual(await list(e), []);
-		assert.equal(await hasCaptions(e.asEnv, 'v1'), false);
-		assert.deepEqual([...e.subtitles.store.keys()].filter((k) => k.startsWith('v1/drafts/')), []);
+		const gone = async () => {
+			assert.deepEqual(await list(e), []);
+			assert.equal(await hasCaptions(e.asEnv, 'v1'), false);
+			assert.equal(await readCurrentCaptions(e.subtitles as never, 'v1', 'ar'), null, 'nobody reads it, also while the file is still there');
+		};
+		await gone();
+		await anHourLater(e);
+		assert.deepEqual(oldPlaces(e), []);
+		await gone();
 	});
 });
 
@@ -635,6 +652,11 @@ describe('caption versions: nothing is lost, mixed or left behind when a step fa
 
 		const next = await run(e, 'new words', {}, Date.now() + 5);
 		assert.equal((await publish(e, next)).status, 200);
+		// The old files may be there for an hour; this release never reads them
+		const now = async () => [await live(e), (await get(e, 'srt')).text, (await (await readPublishedCaptionFile(e.subtitles as never, 'v1', 'ar'))?.text()) ?? '', JSON.stringify(await tracks(e))];
+		assert.ok(oldPlaces(e).length);
+		for (const text of await now()) assert.doesNotMatch(text, /OLDTEXT/);
+		await anHourLater(e);
 		const replaced = await oldRelease(e, 'v1', 'ar');
 		for (const [way, text] of Object.entries(replaced)) assert.doesNotMatch(text, /OLDTEXT/, way);
 		assert.match(replaced.vtt!, /new words/);
@@ -643,6 +665,9 @@ describe('caption versions: nothing is lost, mixed or left behind when a step fa
 		assert.equal((await publish(e, old.id)).status, 200);
 		assert.match((await get(e, 'srt')).text, /OLDTEXT/);
 		assert.equal((await call(e, 'POST', `v1/captions/versions/${old.id}/unpublish`)).status, 200);
+		s.set('v1/ar.creator.vtt', 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOLDTEXT\n');
+		for (const text of await now()) assert.doesNotMatch(text, /OLDTEXT|new words/);
+		await e.subtitles.delete('v1/ar.creator.vtt');
 		const down = await oldRelease(e, 'v1', 'ar');
 		for (const [way, text] of Object.entries(down)) assert.doesNotMatch(text, /OLDTEXT|new words/, way);
 		assert.deepEqual([down.metadata, down.record], ['[]', '[]']);
@@ -683,7 +708,9 @@ describe('caption versions: nothing is lost, mixed or left behind when a step fa
 		await retryJob(e as never, jobs[0]!.id);
 		await drainJobs(e as never);
 		assert.equal((await listJobs(e as never, { limit: 10 } as never))[0]!.status, 'succeeded');
-		assert.deepEqual([...e.subtitles.store.keys()].filter((k) => k.includes(only!.id) || k.startsWith('v1/drafts/')), []);
+		assert.deepEqual(textKeys(e, only!.id), []);
+		await anHourLater(e);
+		assert.deepEqual(oldPlaces(e), []);
 
 		// A canceled run's text goes the same way, and the cron starts the job when its message was lost
 		const db = versionsDb(e.asEnv);
@@ -737,7 +764,174 @@ describe('caption versions: nothing is lost, mixed or left behind when a step fa
 	});
 });
 
+/**
+ * Runs `work` once for each storage call it makes, with `write` (what a worker of the release before does)
+ * landing just before that call, and once with it landing after the last one; then `check`.
+ */
+async function atEveryMoment(make: () => Promise<{ e: Env; work: () => Promise<unknown> }>, write: (e: Env) => Promise<void>, check: (e: Env, when: string) => Promise<void>): Promise<number> {
+	for (let at = 1; ; at++) {
+		const { e, work } = await make();
+		let calls = 0;
+		let landed = false;
+		const land = async () => {
+			landed = true;
+			await write(e);
+		};
+		const undo = (['get', 'head', 'put', 'list', 'delete'] as const).map((method) => {
+			const real = (e.subtitles as any)[method].bind(e.subtitles);
+			(e.subtitles as any)[method] = async (...args: unknown[]) => {
+				if (!landed && ++calls === at) await land();
+				return real(...args);
+			};
+			return () => void ((e.subtitles as any)[method] = real);
+		});
+		await work();
+		for (const back of undo) back();
+		const last = !landed;
+		if (last) await land();
+		await check(e, last ? 'after it' : `before storage call ${at}`);
+		if (last) return at;
+	}
+}
+
+describe('caption versions: what the release before writes during a rollout is never lost', () => {
+	const textsOf = async (e: Env) => Promise.all((await list(e)).map(async (v) => (await call(e, 'GET', `v1/captions/versions/${v.id}`)).data.cues[0].segments[0].text as string));
+	const LATE_VTT = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nLATE UPLOAD\n';
+	const LATE_SRT = '1\n00:00:01,000 --> 00:00:02,000\nLATE UPLOAD\n';
+	const lateFiles = async (e: Env) => {
+		await e.subtitles.put('v1/ar.creator.vtt', LATE_VTT, { customMetadata: { track: 'creator' } });
+		await e.subtitles.put('v1/original/ar.srt', LATE_SRT);
+	};
+	/** Its last step: the track on the list (the worker may also die before it) */
+	const listIt = (e: Env) => {
+		const metadata = e.subtitles.read('v1/metadata.json') as { tracks: SubtitleTrack[] } | null;
+		return e.subtitles.put('v1/metadata.json', JSON.stringify({ ...metadata, videoId: 'v1', tracks: [...(metadata?.tracks ?? []), { id: 'late', language: 'ar', label: 'Mine', kind: 'subtitles', uploadedBy: 'owner', uploadedAt: new Date().toISOString(), fileSize: 9, format: 'srt', url: 'x', status: 'ready', origin: 'upload', storedAs: 'creator' }] })).then(() => undefined);
+	};
+	/** A creator's file and a machine track of the release before, taken over by versions, and a new version */
+	const world = async () => {
+		const e = setup();
+		const track = (over: Partial<SubtitleTrack>): SubtitleTrack => ({ id: 't', language: 'ar', label: 'العربية', kind: 'subtitles', uploadedBy: 'owner', uploadedAt: '2026-11-02T00:00:00.000Z', fileSize: 1, format: 'srt', url: 'x', status: 'ready', origin: 'upload', ...over });
+		await e.subtitles.put('v1/ar.creator.vtt', LATE_VTT.replace('LATE UPLOAD', 'first upload'), { customMetadata: { track: 'creator' } });
+		await e.subtitles.put('v1/original/ar.srt', LATE_SRT.replace('LATE UPLOAD', 'first upload'));
+		await e.subtitles.put('v1/metadata.json', JSON.stringify({ videoId: 'v1', tracks: [track({ storedAs: 'creator', isDefault: true })], dateCreated: 'x', dateModified: 'x' }));
+		await list(e);
+		return { e, next: await run(e, 'new words', {}, Date.now() + 5) };
+	};
+	const kept = async (e: Env, when: string) => {
+		await anHourLater(e);
+		await anHourLater(e);
+		assert.ok((await textsOf(e)).includes('LATE UPLOAD'), `${when}: the text is a version`);
+		assert.ok([...e.subtitles.store].some(([k, v]) => k.startsWith('v1/versions/') && v === LATE_SRT), `${when}: with the file as it was uploaded`);
+		await anHourLater(e);
+		assert.deepEqual(oldPlaces(e), [], `${when}: and the old places are empty in the end`);
+	};
+
+	for (const listed of [false, true]) {
+		const late = async (e: Env) => {
+			await lateFiles(e);
+			if (listed) await listIt(e);
+		};
+		const title = listed ? 'whole upload' : 'upload that never reached the list';
+		it(`an older worker’s ${title}, at any moment of a publish or unpublish, becomes a version`, async () => {
+			const publishing = await atEveryMoment(async () => {
+				const { e, next } = await world();
+				return { e, work: () => publish(e, next) };
+			}, late, kept);
+			const down = await atEveryMoment(async () => {
+				const { e, next } = await world();
+				await publish(e, next);
+				return { e, work: () => call(e, 'POST', `v1/captions/versions/${next}/unpublish`) };
+			}, late, kept);
+			assert.ok(publishing > 10 && down > 5, `${publishing} and ${down} moments`);
+		});
+		it(`and at any moment of the background repair (${title})`, async () => {
+			const moments = await atEveryMoment(async () => {
+				const { e, next } = await world();
+				const mended = broken(e.videos, 'put');
+				await publish(e, next);
+				mended();
+				return { e, work: () => drainJobs(e as never) };
+			}, late, kept);
+			assert.ok(moments > 5, `${moments} moments`);
+		});
+	}
+
+	it('a file written again within its hour is kept, not removed, by the job', async () => {
+		const { e, next } = await world();
+		await publish(e, next);
+		await lateFiles(e);
+		await anHourLater(e);
+		assert.ok(e.subtitles.store.has('v1/ar.creator.vtt'), 'it waits its own hour');
+		assert.ok((await textsOf(e)).includes('LATE UPLOAD'));
+		await kept(e, 'then');
+	});
+
+	it('no request removes a file of the release before; the job does after an hour, and an hour more when that release was back', async () => {
+		const { e, next } = await world();
+		const removed: string[] = [];
+		const real = e.subtitles.delete.bind(e.subtitles);
+		e.subtitles.delete = async (keys: string | string[]) => {
+			removed.push(...[keys].flat());
+			return real(keys);
+		};
+		await publish(e, next);
+		await call(e, 'POST', `v1/captions/versions/${next}/unpublish`);
+		await call(e, 'DELETE', `v1/captions/versions/${next}`);
+		assert.ok(removed.length && removed.every((k) => k.startsWith('v1/versions/')), removed.join());
+		const start = Date.now();
+		const minutes = (n: number) => finishCaptionChangesIfPending(e as never, start + n * 60_000);
+		for (let m = 10; m <= 50; m += 10) assert.equal(await minutes(m), null, `${m} minutes`);
+		// This release was away: its cron comes back three hours later, when workers of the other one may still run
+		assert.equal(await minutes(230), null);
+		for (let m = 240; m <= 280; m += 10) assert.equal(await minutes(m), null, `${m} minutes`);
+		assert.equal(oldPlaces(e).length, 2);
+		assert.ok(await minutes(290));
+	});
+
+	it('an older worker’s newer draft, at any moment of deleting the version made from the draft before it, is kept with its history', async () => {
+		const draft = (version: number, text: string) => JSON.stringify({ v: 1, videoId: 'v1', language: 'ar', version, kind: 'source', origin: 'on_device', edited: true, cues: [cue(text)], createdAt: '2026-11-01T00:00:00.000Z', updatedAt: `2026-11-0${version}T00:00:00.000Z`, updatedBy: 'owner' });
+		const save = async (e: Env) => {
+			await e.subtitles.put(captionDraftVersionKey('v1', 'ar', 4), draft(4, 'EDIT PUBLISHED LATE'));
+			await e.subtitles.put(captionDraftKey('v1', 'ar'), draft(5, 'NEWER EDIT'));
+		};
+		const moments = await atEveryMoment(async () => {
+			const e = setup();
+			await e.subtitles.put(captionDraftVersionKey('v1', 'ar', 1), draft(1, 'before'));
+			await e.subtitles.put(captionDraftKey('v1', 'ar'), draft(3, 'older'));
+			const [only] = await list(e);
+			return { e, work: () => call(e, 'DELETE', `v1/captions/versions/${only!.id}`) };
+		}, save, async (e, when) => {
+			for (let hour = 0; hour < 3; hour++) {
+				assert.deepEqual(await textsOf(e), ['NEWER EDIT'], when);
+				assert.ok(e.subtitles.store.get(captionDraftVersionKey('v1', 'ar', 4))?.includes('EDIT PUBLISHED LATE'), `${when}: its history`);
+				await anHourLater(e);
+			}
+		});
+		assert.ok(moments > 3, `${moments} moments`);
+	});
+});
+
 describe('caption versions: apps from before them, and the other readers', () => {
+	it('a language is one, however its code is spelled', async () => {
+		const e = setup();
+		const [a] = [await run(e, 'published', { language: 'en-US' }), await run(e, 'newer', { language: 'en-us' }, T0 + 1)];
+		await publish(e, a);
+		assert.deepEqual([...(await currentCaptionKeys(e.subtitles as never, 'v1')).entries()], [['en-us', captionVersionKey('v1', 'en-US', a)]]);
+		for (const language of ['en-US', 'en-us', 'EN-us']) assert.equal((await readCurrentCaptions(e.subtitles as never, 'v1', language))!.key, captionVersionKey('v1', 'en-US', a));
+		await call(e, 'POST', `v1/captions/versions/${a}/unpublish`);
+		assert.match(JSON.stringify((await readCurrentCaptions(e.subtitles as never, 'v1', 'en-US'))!.draft), /newer/, 'nothing published: the newest of both');
+	});
+
+	it('and nobody finds a replaced text under its other spelling', async () => {
+		const e = setup();
+		const [a, b] = [await run(e, 'OLD', { language: 'en-US' }), await run(e, 'new', { language: 'en-us' }, T0 + 1)];
+		await publish(e, a);
+		await publish(e, b);
+		for (const language of ['en-US', 'en-us']) assert.match(await (await readPublishedCaptionFile(e.subtitles as never, 'v1', language))!.text(), /new/, language);
+		await call(e, 'POST', `v1/captions/versions/${b}/unpublish`);
+		for (const language of ['en-US', 'en-us']) assert.equal(await readPublishedCaptionFile(e.subtitles as never, 'v1', language), null, language);
+	});
+
 	it('drafts by language are the newest version viewers do not see, else the newest', async () => {
 		const e = setup();
 		const [a, b] = [await run(e, 'first'), await run(e, 'second', {}, T0 + 1)];
@@ -774,9 +968,10 @@ describe('caption versions: apps from before them, and the other readers', () =>
 		const people = (await versionsDb(e.asEnv).prepare('SELECT created_by, updated_by, published_by FROM caption_versions').all()).results;
 		assert.ok(people.every((p) => Object.values(p as object).every((v) => v === null)));
 		for (const video of ['v1', 'v2']) await versionsDb(e.asEnv).prepare("INSERT INTO caption_version_deletions (version_id, video_id, language, created_at) VALUES (?1, ?1, 'ar', '')").bind(video).run();
+		for (const video of ['v1', 'v2']) await versionsDb(e.asEnv).prepare("INSERT INTO caption_old_files (object_key, video_id, language, mark, due_at, seen_at) VALUES (?1, ?1, 'ar', '', '', '')").bind(video).run();
 		await deleteVideoSideRecords(e as never, 'v1');
 		assert.deepEqual([...e.subtitles.store.keys()].filter((k) => k.startsWith('v1/')), []);
-		for (const table of ['caption_versions', 'caption_version_counters', 'caption_version_deletions']) {
+		for (const table of ['caption_versions', 'caption_version_counters', 'caption_version_deletions', 'caption_old_files']) {
 			assert.deepEqual((await versionsDb(e.asEnv).prepare(`SELECT DISTINCT video_id FROM ${table}`).all<{ video_id: string }>()).results.map((r) => r.video_id), ['v2']);
 		}
 	});

@@ -21,7 +21,6 @@ import {
 	MessageType,
 	captionCuesFromVtt,
 	captionDraftKey,
-	captionDraftsPrefix,
 	captionVersionFolder,
 	captionVersionId,
 	captionVersionKey,
@@ -54,6 +53,7 @@ import { SubtitleService } from '../subtitles';
 import { patchVideo } from '../videoWrites';
 import Queue from '../queue';
 import { kickCaptionChanges } from './finish-changes';
+import { draftToRemove, keepOldFiles } from './oldFiles';
 import { containsQuranText } from './sources';
 
 export interface CaptionVersionsEnv {
@@ -68,8 +68,7 @@ export interface CaptionVersionsEnv {
 	ADMIN_JOBS_QUEUE?: unknown;
 }
 
-/** On a draft file from before versions: its text is a version now. */
-export const DRAFT_ADOPTED = 'adopted';
+export { CAPTION_DRAFT_ADOPTED as DRAFT_ADOPTED } from '@al-ummah/shared-types';
 
 export class CaptionVersionError extends Error {
 	constructor(readonly status: 400 | 404 | 409 | 503, readonly code: string, readonly extra: Record<string, unknown> = {}) {
@@ -271,7 +270,8 @@ const sameLanguage = (a: string, b: string) => a.toLowerCase() === b.toLowerCase
  * older one never lands on a newer one; run again it changes nothing.
  *
  * The file says which version it is and where that version's uploaded original is, so every format is
- * read from the one file viewers have. The files the release before versions read elsewhere are removed.
+ * read from the one file viewers have. The files the release before versions keeps elsewhere are kept as
+ * versions and removed an hour later (oldFiles.ts): nothing here reads them any more.
  *
  * A language taken down keeps an empty file marked `unpublished` (nobody is served it): removing it
  * could race with a publish, a conditional write cannot.
@@ -308,7 +308,8 @@ async function writePublished(env: CaptionVersionsEnv, videoId: string, language
 		if (heldSeq > seq) continue;
 		const current = held?.customMetadata?.seq === String(seq);
 		if (!current && (row || held)) {
-			if (held && !held.customMetadata?.versionId && held.customMetadata?.[CAPTION_UNPUBLISHED_FLAG] !== '1') await keepUnlistedFile(env, videoId, key, language, await held.text());
+			// Written there by the release before versions: kept as a version before it is written over
+			if (held && !held.customMetadata?.versionId && held.customMetadata?.[CAPTION_UNPUBLISHED_FLAG] !== '1') await keepOldFiles(env, videoId, language, key);
 			const customMetadata: Record<string, string> = row
 				? {
 						versionId: row.id,
@@ -330,7 +331,6 @@ async function writePublished(env: CaptionVersionsEnv, videoId: string, language
 		}
 
 		let newer = false;
-		let leftovers: string[] = [];
 		const metadata = await new R2Repository<SubtitleMetadata>(bucket).updateObject(
 			`${videoId}/metadata.json`,
 			(stored) => {
@@ -339,7 +339,6 @@ async function writePublished(env: CaptionVersionsEnv, videoId: string, language
 				const own = stored.tracks.filter((t) => sameLanguage(t.language, language));
 				const track = row && trackOf(env, row, file!, vtt, own);
 				if (track && opts.makeDefault) track.isDefault = true;
-				leftovers = own.map((t) => subtitleTrackKey(videoId, t)).filter((k) => k !== key);
 				const settled =
 					stored.publishSeq?.[language.toLowerCase()] === seq &&
 					own.length === (track ? 1 : 0) &&
@@ -356,7 +355,7 @@ async function writePublished(env: CaptionVersionsEnv, videoId: string, language
 			{ initial: () => new SubtitleService().createMetadata(videoId, []) },
 		);
 		if (newer) continue;
-		await removeOldFiles(env, videoId, row?.language ?? language, metadata!.tracks, leftovers);
+		await keepOldFiles(env, videoId, language, key);
 		const recorded = await copyTracksToVideo(env, videoId);
 		// The request that made the change may have died before it could say so
 		if (opts.repair) await tellOfChange(env, videoId, language);
@@ -375,31 +374,6 @@ async function tellOfChange(env: CaptionVersionsEnv, videoId: string, language: 
 	if (!env.queue) return;
 	const video = await new R2Repository<VideoObject>(env.videos).getObject(videoId);
 	if (video) await new Queue(env.queue).send(MessageType.VideoEdit, { videoId, userId: video.userId, channelId: video.channelId, timestamp: new Date().toISOString(), action: 'caption_publish', language });
-}
-
-/**
- * The places only the release before versions reads: a language's second track, and the file as it was
- * uploaded. That release runs on during a rollout and after a rollback, and would show their text after
- * it was replaced or taken down. The versions have it by now; a creator's file no list names becomes one first.
- */
-async function removeOldFiles(env: CaptionVersionsEnv, videoId: string, language: string, tracks: readonly SubtitleTrack[], leftovers: readonly string[]): Promise<void> {
-	const plain = subtitleTrackKey(videoId, { language });
-	const besides = [subtitleTrackKey(videoId, { language, storedAs: 'creator' }), subtitleTrackKey(videoId, { language, storedAs: 'machine' })];
-	const old = new Set([...leftovers, ...besides, ...['vtt', 'srt', 'sbv'].map((format) => `${videoId}/original/${language}.${format}`)]);
-	for (const track of tracks) old.delete(subtitleTrackKey(videoId, track));
-	old.delete(plain);
-	if (old.has(besides[0]!) && !leftovers.includes(besides[0]!)) {
-		const unlisted = await env.subtitles.get(besides[0]!);
-		if (unlisted) await keepUnlistedFile(env, videoId, besides[0]!, language, await unlisted.text());
-	}
-	await env.subtitles.delete([...old]);
-}
-
-/** A caption file no track lists (an import that stopped half way, before versions) becomes a version before another takes its place. */
-async function keepUnlistedFile(env: CaptionVersionsEnv, videoId: string, key: string, language: string, vtt: string): Promise<void> {
-	const tracks = ((await (await env.subtitles.get(`${videoId}/metadata.json`))?.json()) as SubtitleMetadata | undefined)?.tracks ?? [];
-	if (tracks.some((t) => subtitleTrackKey(videoId, t) === key) || !captionCuesFromVtt(vtt).length) return;
-	await addFileVersion(env, { videoId, language, kind: 'upload', vtt, original: vtt, format: 'vtt', userId: null, once: true });
 }
 
 /**
@@ -526,15 +500,16 @@ export async function unpublishVersion(env: CaptionVersionsEnv, videoId: string,
 	return { row: (await versionRow(env, videoId, id)) ?? { ...row, published: 0 }, tracks };
 }
 
-async function listKeys(bucket: R2Bucket, prefix: string): Promise<string[]> {
-	const keys: string[] = [];
+/** Every object under a prefix (with `delimiter`: not in the folders below). */
+export async function listObjects(bucket: R2Bucket, options: { prefix: string; delimiter?: string }): Promise<R2Object[]> {
+	const objects: R2Object[] = [];
 	let cursor: string | undefined;
 	do {
-		const page = await bucket.list({ prefix, ...(cursor ? { cursor } : {}) });
-		keys.push(...page.objects.map((o) => o.key));
+		const page = await bucket.list({ ...options, include: ['customMetadata'], ...(cursor ? { cursor } : {}) } as R2ListOptions);
+		objects.push(...page.objects);
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
-	return keys;
+	return objects;
 }
 
 /** A deleted version whose files may still be there (`caption_version_deletions`). */
@@ -555,17 +530,14 @@ export async function finishDeletion(env: Pick<CaptionVersionsEnv, 'SEARCH_DB' |
 		db.prepare('SELECT 1 AS found FROM caption_versions WHERE id = ?').bind(d.version_id),
 		db.prepare('SELECT 1 AS found FROM caption_versions WHERE video_id = ? AND language = ? AND legacy_ref IS NOT NULL LIMIT 1').bind(d.video_id, d.language),
 	]);
+	const after: D1PreparedStatement[] = [];
 	if (!same!.results.length) {
-		const row = { id: d.version_id, video_id: d.video_id, language: d.language };
-		await env.subtitles.delete([captionVersionKey(row.video_id, row.language, row.id), ...(await listKeys(env.subtitles, captionVersionFolder(row.video_id, row.language, row.id)))]);
-		// The older draft it was made from goes with the last version made from that language's drafts. One written again since is not that draft
-		if (Number(d.legacy) === 1 && !others!.results.length) {
-			const draft = captionDraftKey(d.video_id, d.language);
-			const held = await env.subtitles.head(draft);
-			if (!held || held.customMetadata?.[DRAFT_ADOPTED] === '1') await env.subtitles.delete([draft, ...(await listKeys(env.subtitles, `${captionDraftsPrefix(d.video_id)}${d.language}/`))]);
-		}
+		const files = await listObjects(env.subtitles, { prefix: captionVersionFolder(d.video_id, d.language, d.version_id) });
+		await env.subtitles.delete([captionVersionKey(d.video_id, d.language, d.version_id), ...files.map((o) => o.key)]);
+		// The older draft it was made from goes with the last version made from that language's drafts, when nobody can be writing it (oldFiles.ts)
+		if (Number(d.legacy) === 1 && !others!.results.length) after.push(...(await draftToRemove(env, d.video_id, captionDraftKey(d.video_id, d.language), d.language)));
 	}
-	await db.prepare('DELETE FROM caption_version_deletions WHERE version_id = ?').bind(d.version_id).run();
+	await db.batch([...after, db.prepare('DELETE FROM caption_version_deletions WHERE version_id = ?').bind(d.version_id)]);
 }
 
 const deletionOf = (env: Pick<CaptionVersionsEnv, 'SEARCH_DB'>, id: string) => versionsDb(env).prepare('SELECT version_id, video_id, language, legacy FROM caption_version_deletions WHERE version_id = ?').bind(id).first<VersionDeletion>();
@@ -626,6 +598,7 @@ export async function deleteVersionRows(db: Pick<D1Database, 'prepare'>, videoId
 	await db.prepare('DELETE FROM caption_versions WHERE video_id = ?').bind(videoId).run();
 	await db.prepare('DELETE FROM caption_version_counters WHERE video_id = ?').bind(videoId).run();
 	await db.prepare('DELETE FROM caption_version_deletions WHERE video_id = ?').bind(videoId).run();
+	await db.prepare('DELETE FROM caption_old_files WHERE video_id = ?').bind(videoId).run();
 }
 
 // --- New versions -------------------------------------------------------------------
@@ -662,11 +635,11 @@ export const captionTextHash = (vtt: string): Promise<string> => sha256Hex(vtt.r
  * An uploaded or imported file becomes a version. `file` is the WebVTT made from it, served exactly
  * as it is until somebody edits the version. With `once`, the same text already added this way is
  * that version again (an import that is tried again); `requestKey` says so for one import, whatever
- * its text.
+ * its text. `transcribe`: a machine track of the release before versions that nothing else has the text of.
  */
 export async function addFileVersion(
 	env: CaptionVersionsEnv,
-	d: { videoId: string; language: string; kind: 'upload' | 'import'; vtt: string; original: string; format: string; label?: string; userId: string | null; once?: boolean; requestKey?: string },
+	d: { videoId: string; language: string; kind: 'upload' | 'import' | 'transcribe'; vtt: string; original: string; format: string; label?: string; userId: string | null; once?: boolean; requestKey?: string },
 	now = new Date(),
 ): Promise<VersionRow> {
 	const db = versionsDb(env);
@@ -684,7 +657,7 @@ export async function addFileVersion(
 	}
 	const at = now.toISOString();
 	const id = captionVersionId(now.getTime());
-	const file = versionFile({ videoId: d.videoId, id, language: d.language, cues: captionCuesFromVtt(d.vtt), at });
+	const file = versionFile({ videoId: d.videoId, id, language: d.language, cues: captionCuesFromVtt(d.vtt), at, ...(d.kind === 'transcribe' ? { origin: 'transcription' as const, edited: true } : {}) });
 	await Promise.all([
 		env.subtitles.put(captionVersionVttKey(d.videoId, d.language, id), d.vtt, { httpMetadata: { contentType: 'text/vtt' } }),
 		env.subtitles.put(captionVersionOriginalKey(d.videoId, d.language, id, d.format), d.original, { httpMetadata: { contentType: 'text/plain' } }),
