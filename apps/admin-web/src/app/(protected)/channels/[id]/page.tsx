@@ -1,7 +1,8 @@
 import Link from '@/components/AppLink';
 import { notFound } from 'next/navigation';
-import { getChannel, getChannelDesign, getChannelLabelHistory, getChannelMoveOffers, getChannelTeam, getContentPermissions, type ChannelLabelEvent } from '@/lib/api/content';
-import type { AdminChannelTeamView, BulkTranscribeRun, ChannelDesignAdminView } from '@al-ummah/shared-types';
+import { getChannel, getChannelDesign, getCollaborations, getChannelLabelHistory, getChannelMoveOffers, getChannelTeam, getContentPermissions, type ChannelLabelEvent } from '@/lib/api/content';
+import type { AdminChannelTeamView, AdminCollaborationPage, BulkTranscribeRun, ChannelDesignAdminView } from '@al-ummah/shared-types';
+import { CollaborationsCard } from '@/components/content/CollaborationsCard';
 import { ChannelDesignCard } from './ChannelDesignCard';
 import { ChannelTeamPanel } from './ChannelTeamPanel';
 import { TranscribeMissingCard } from './TranscribeMissingCard';
@@ -37,6 +38,7 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
   let moveOffers: AdminChannelMoveOffer[] | null = [];
   let design: ChannelDesignAdminView | null = null;
   let team: AdminChannelTeamView | null = null;
+  let collaborations: AdminCollaborationPage | null = null;
   /** null: no card (not a super admin, a deleted channel, or transcription is off) */
   let transcribe: { run: BulkTranscribeRun | null | undefined } | null = null;
   try {
@@ -53,6 +55,10 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
     });
     team = channel.isDeleted ? null : await getChannelTeam(id).catch((e: unknown) => {
       logger.warn('[channels] Channel team not loaded', { id, error: e instanceof Error ? e.message : String(e) });
+      return null;
+    });
+    collaborations = channel.isDeleted ? null : await getCollaborations('channels', id).catch((e: unknown) => {
+      logger.warn('[channels] Collaborations not loaded', { id, error: e instanceof Error ? e.message : String(e) });
       return null;
     });
     if (!channel.isDeleted && isSuperAdmin((await getAdminSession())?.user.role)) {
@@ -202,6 +208,7 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
             moveOffers={moveOffers}
           />
           {!ch.isDeleted && <ChannelTeamPanel channelId={ch.id} initial={team} canManage={permissions.includes('channels:manage')} />}
+          {!ch.isDeleted && <CollaborationsCard of="channels" id={ch.id} page={collaborations} canManage={permissions.includes('videos:manage')} />}
           {!ch.isDeleted && <ChannelDesignCard channelId={ch.id} view={design} canReset={permissions.includes('channels:manage')} />}
           {transcribe && <TranscribeMissingCard channelId={ch.id} run={transcribe.run} />}
         </div>

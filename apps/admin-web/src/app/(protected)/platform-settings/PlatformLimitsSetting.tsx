@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from 'react';
 import {
   EDGE_RATE_LIMIT_NAMES,
   localizeDigits,
+  type CollaboratorLimitView,
   type CommunityUploadLimitsView,
   type CommunityUploadSizes,
   type EdgeRateLimitName,
@@ -21,7 +22,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, useSettingsRefresh, settingAnchorId, useDraft } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { HelpTip, SettingLabel } from '@/components/help/HelpTip';
-import { checkCommunityUploadInput, rateLimitHistoryDiff } from './platform-limits-form';
+import { checkCommunityUploadInput, rateLimitHistoryDiff, wholeInRange } from './platform-limits-form';
 import { Select } from '@/components/select/Select';
 
 export interface PlatformLimitsHistoryEntry {
@@ -420,6 +421,129 @@ export function CommunityUploadsSetting({
 
       <History entries={history} format={format} testId="community-uploads-history" />
       <RelatedSettings settingId="platform-community-uploads" />
+    </HelpCard>
+  );
+}
+
+/**
+ * Collaborators on a video (AUN-958): how many other channels one can have, open invitations counted.
+ * The API reads it on every invitation (30 s cache). Every admin role reads; settings:manage changes it.
+ */
+export function CollaboratorLimitSetting({
+  view,
+  history,
+  save: saveLimit,
+}: {
+  view: CollaboratorLimitView;
+  history: PlatformLimitsHistoryEntry[];
+  save: (max: number) => Promise<ActionResult<CollaboratorLimitView>>;
+}) {
+  const { t, locale } = useLanguage();
+  const refresh = useSettingsRefresh();
+  const ids = useId();
+  const canEdit = view.canEdit === true;
+  const [text, setText] = useDraft('collaborators', 'max', localizeDigits(locale, view.max));
+  const { busy, setBusy, error, setError, notice, setNotice } = useSaveState();
+  const n = (value: number) => formatNumber(value, locale);
+  const max = wholeInRange(text, view.range);
+  const [attempted, setAttempted] = useState(false);
+  const invalid = attempted && max === null;
+  const rangeError = t('platformSettings.collaboratorLimitRangeError', { min: n(view.range.min), max: n(view.range.max) });
+
+  const format = (entry: PlatformLimitsHistoryEntry) => {
+    const side = (raw: string | null) => {
+      const doc = parseJson(raw);
+      return typeof doc?.max === 'number' ? n(doc.max) : '—';
+    };
+    return { from: side(entry.oldValue), to: side(entry.newValue) };
+  };
+
+  async function save(): Promise<boolean> {
+    setAttempted(true);
+    if (max === null) {
+      setError(rangeError);
+      document.getElementById(`${ids}-max`)?.focus();
+      return false;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await saveLimit(max);
+      if (!result.ok) {
+        logger.warn('[platform-settings] Collaborator limit save failed', { status: result.status });
+        setError(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.collaboratorLimitSaveFailed'));
+        return false;
+      }
+      setAttempted(false);
+      setNotice(t('platformSettings.collaboratorLimitSaved'));
+      refresh();
+      return true;
+    } catch (e) {
+      logger.error('[platform-settings] Collaborator limit save request failed', { error: e instanceof Error ? e.message : String(e) });
+      setError(t('platformSettings.collaboratorLimitSaveFailed'));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <HelpCard
+      help="platform-settings.collaborators"
+      id={settingAnchorId('platform-collaborators')}
+      className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`}
+      aria-labelledby={`${ids}-title`}
+      data-testid="collaborators-setting"
+      data-max={view.max}
+    >
+      <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">
+        {t('platformSettings.collaboratorLimitTitle')}
+      </h2>
+      <p className="text-sm text-fg-muted mb-4">{t('platformSettings.collaboratorLimitSubtitle')}</p>
+
+      <SettingsForm id="collaborators" dirty={max !== view.max} busy={busy} canSave={canEdit} onSave={save}>
+        <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
+          <legend className="sr-only">{t('platformSettings.collaboratorLimitTitle')}</legend>
+          <div className="flex flex-col gap-1 text-sm text-fg-muted">
+            <SettingLabel htmlFor={`${ids}-max`} helpId="platform.collaborators.max">
+              {t('platformSettings.collaboratorLimitMax')}
+            </SettingLabel>
+            <input
+              id={`${ids}-max`}
+              data-help="platform.collaborators.max"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                setError(null);
+                setNotice(null);
+              }}
+              aria-describedby={invalid ? `${ids}-help ${ids}-error` : `${ids}-help`}
+              aria-invalid={invalid || undefined}
+              className={`${fieldClass} rtl:text-right`}
+              dir="ltr"
+              data-testid="collaborators-max"
+            />
+            <span id={`${ids}-help`} className="text-xs">
+              {t('platformSettings.collaboratorLimitHint', { min: n(view.range.min), max: n(view.range.max), defaultValue: n(view.default) })}
+            </span>
+            {invalid && (
+              <span id={`${ids}-error`} className="text-xs text-danger-fg" data-testid="collaborators-max-error">
+                {rangeError}
+              </span>
+            )}
+          </div>
+        </fieldset>
+
+        <LastChanged updatedAt={view.updatedAt} updatedBy={view.updatedBy} testId="collaborators-last-changed" />
+        <Footer canEdit={canEdit} readOnlyText={t('platformSettings.readOnly')} error={error} notice={notice} prefix="collaborators" />
+      </SettingsForm>
+
+      <History entries={history} format={format} testId="collaborators-history" />
+      <RelatedSettings settingId="platform-collaborators" />
     </HelpCard>
   );
 }

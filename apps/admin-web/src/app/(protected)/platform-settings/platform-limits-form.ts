@@ -4,21 +4,23 @@
  */
 import { EDGE_RATE_LIMIT_CEILINGS, parseDigits, type CommunityUploadSizes } from '@al-ummah/shared-types';
 
+/** The typed whole number, or null when it is not one or outside the range. */
+export function wholeInRange(text: string, range: { min: number; max: number }): number | null {
+  const trimmed = parseDigits(text.trim());
+  if (!/^\d+$/.test(trimmed)) return null;
+  const v = Number(trimmed);
+  return v >= range.min && v <= range.max ? v : null;
+}
+
 /** The first problem with the typed sizes, or null (whole MB within the range). */
 export function checkCommunityUploadInput(
   imageText: string,
   gifText: string,
   range: { min: number; max: number },
 ): { ok: true; value: CommunityUploadSizes } | { ok: false; field: 'imageMb' | 'gifMb' } {
-  const read = (text: string) => {
-    const trimmed = parseDigits(text.trim());
-    if (!/^\d+$/.test(trimmed)) return null;
-    const v = Number(trimmed);
-    return v >= range.min && v <= range.max ? v : null;
-  };
-  const imageMb = read(imageText);
+  const imageMb = wholeInRange(imageText, range);
   if (imageMb === null) return { ok: false, field: 'imageMb' };
-  const gifMb = read(gifText);
+  const gifMb = wholeInRange(gifText, range);
   if (gifMb === null) return { ok: false, field: 'gifMb' };
   return { ok: true, value: { imageMb, gifMb } };
 }

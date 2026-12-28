@@ -65,6 +65,16 @@ const videos = {
       tip: 'Every transcription, translation and uploaded caption file of this video, with its version ID.',
       body: 'Each one is a version of its language, with its own number and ID. Viewers get at most one version per language: the one marked Published. The others belong to the channel only. Copy the version ID when you follow up on a report or a job.',
     },
+    collaborations: {
+      label: 'Collaborators',
+      tip: 'Channels named on this video, with the state of each invitation.',
+      body: 'The owner channel invites other channels; each one is named once it accepts. Removing a credit takes the name off the video and the video off that channel’s page. Both channels are told, with your reason, and it is kept in the audit log. The video itself does not change.',
+    },
+    'collaboration-state': {
+      label: 'Invitation state',
+      tip: 'Accepted: viewers see the name. Waiting: not answered yet. Anything else: closed.',
+      body: 'An invitation waits for {#14} days. Viewers see only accepted channels.',
+    },
     details: {
       label: 'Details',
       tip: 'Views, likes, comments and open reports, then the channel, owner, dates, size, category and language.',

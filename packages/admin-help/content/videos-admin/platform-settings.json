@@ -796,6 +796,40 @@
       ]
     },
     {
+      "id": "platform.collaborators.max",
+      "anchor": "collaborators-max",
+      "label": {
+        "en": "Most channels on a video",
+        "ar": "أكبر عدد من القنوات على المرئي"
+      },
+      "summary": {
+        "en": "How many other channels a video can have. Open invitations count.",
+        "ar": "عدد القنوات الأخرى التي يمكن ذكرها على المرئي. تُحتسب الدعوات المفتوحة."
+      },
+      "what": {
+        "en": "A channel can invite others to a video or a live stream; each is named once it accepts. When the video is at this number, no more channels can be invited.",
+        "ar": "تستطيع القناة دعوة قنوات أخرى إلى مرئي أو بث مباشر، ويظهر اسم كل قناة بعد قبولها. وعند بلوغ هذا العدد لا يمكن دعوة قنوات أخرى إلى المرئي."
+      },
+      "changes": {
+        "en": "New invitations follow it within {#30} seconds. A lower number takes nobody off: channels already named and open invitations stay.",
+        "ar": "تتبعه الدعوات الجديدة خلال {#30} ثانية. وخفض العدد لا يزيل أحدًا: تبقى القنوات المذكورة والدعوات المفتوحة."
+      },
+      "default": {
+        "en": "{#10} channels",
+        "ar": "{#10} قنوات"
+      },
+      "range": {
+        "en": "{#1} to {#20} channels",
+        "ar": "من {#1} إلى {#20} قناة"
+      },
+      "cautions": [],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/PlatformLimitsSetting.tsx",
+        "packages/shared-types/src/platform-limits.ts"
+      ]
+    },
+    {
       "id": "platform.alertRecipients.lists",
       "anchor": "alert-recipients",
       "label": {

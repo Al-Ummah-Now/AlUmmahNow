@@ -30,6 +30,11 @@ const channels = {
       tip: 'How many videos, subscribers, views and playlists the channel has.',
       body: 'Large counts are shortened to thousands or millions.',
     },
+    collaborations: {
+      label: 'Collaborations',
+      tip: 'Videos of other channels this channel is named on, and the channels it invited.',
+      body: 'Remove a credit here or on the video’s page. Both channels are told, with your reason.',
+    },
     design: {
       label: 'Design',
       tip: 'The design the owner published for the channel pages: theme, light or dark modes, colour and fonts.',

@@ -43,6 +43,7 @@ export const ADMIN_HELP_USED_IDS: Record<string, readonly string[]> = {
     'mobile.apple.teamId',
     'mobile.attestation.enforceClientIds',
     'platform.alertRecipients.lists',
+    'platform.collaborators.max',
     'platform.communityUploads.gifMb',
     'platform.communityUploads.imageMb',
     'platform.credentials.token',
