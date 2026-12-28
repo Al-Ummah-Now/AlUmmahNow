@@ -115,11 +115,13 @@ for (const [name, place] of Object.entries(PLACES)) {
           await expect(page.locator(`${place.frame} .vjs-control-bar`).first(), at).toBeVisible();
           await page.waitForTimeout(500);
           if (!place.top) {
-            await page.locator(place.frame).first().evaluate((el) => {
-              const header = document.querySelector('header')!.getBoundingClientRect().bottom;
-              window.scrollBy({ top: el.getBoundingClientRect().top - header - 8, behavior: 'instant' as ScrollBehavior });
-            });
-            await page.waitForTimeout(200);
+            // Rows above it still come and go (the tag suggestions show a line for a moment, 48px): scroll until it stays
+            const top = () => page.locator(place.frame).first().evaluate((el) => el.getBoundingClientRect().top - document.querySelector('header')!.getBoundingClientRect().bottom);
+            await expect(async () => {
+              await page.evaluate((by) => window.scrollBy({ top: by, behavior: 'instant' as ScrollBehavior }), (await top()) - 8);
+              await page.waitForTimeout(500);
+              expect(Math.abs((await top()) - 8), `${at}: the player stays where it was scrolled to`).toBeLessThanOrEqual(1);
+            }).toPass({ timeout: 20_000 });
           }
           const m = await measure(page, place.frame);
           if (SHOTS) {
