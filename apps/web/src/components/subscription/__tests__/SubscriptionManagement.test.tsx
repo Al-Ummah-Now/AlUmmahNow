@@ -108,6 +108,14 @@ it('filters, sorts and searches on the server, over all pages', async () => {
   await waitFor(() => expect(items()).toHaveLength(24));
 });
 
+it('leaves a count of zero out of the filters', async () => {
+  rows = rows.map((r) => ({ ...r, hasNew: false, isLive: r.id === 'c0' }));
+  await open();
+  expect(screen.getByTestId('subscriptions-filter-all').textContent).toBe('All130');
+  expect(screen.getByTestId('subscriptions-filter-live').textContent).toBe('Live now1');
+  expect(screen.getByTestId('subscriptions-filter-new').textContent).toBe('New videos');
+});
+
 it('drops an answer to an older question', async () => {
   await open();
   let late!: (v: unknown) => void;
