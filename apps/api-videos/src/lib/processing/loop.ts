@@ -20,7 +20,7 @@
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { videoProviderRecords } from '../media/providers';
-import { bunnyCopyRefused, isTooLongRefused, usableBunnyRef } from '../media/source-changed';
+import { bunnyCopyRefused, isTooLongRefused, usableBunnyRef, waitsForBunny } from '../media/source-changed';
 import type { VideoMediaProviders } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
@@ -286,6 +286,11 @@ export async function syncVideoFromBunny(
 	const bunnyView = bunny
 		? { status: bunny.status, encodeProgress: bunny.encodeProgress, availableResolutions: bunny.availableResolutions, length: bunny.length }
 		: null;
+	// The file came whole and Bunny lost it: it is sent again from our original, nobody uploads it twice
+	if (!opts.dryRun && video.uploadStatus === 'processing' && (plan.outcome === 'needs_reupload' || phase === 'missing' || bunny?.status === 6)) {
+		const { sendAgainFromOriginal } = await import('../uploads/bunny-lost');
+		if (await sendAgainFromOriginal(env as never, videoId, bunnyId)) return { videoId, found: true, dryRun: false, bunny: bunnyView, ours: summary(video), changed: true };
+	}
 	const nothingToDo = Object.keys(plan.patch).length === 0 && plan.unset.length === 0;
 	if (opts.dryRun || nothingToDo) {
 		return { videoId, found: true, dryRun: !!opts.dryRun, plan, bunny: bunnyView, ours: summary(video), changed: false };
@@ -300,6 +305,8 @@ export async function syncVideoFromBunny(
 		transition = null;
 		refusedMeanwhile = isTooLongRefused(fresh) ? fresh : null;
 		if (bunnyCopyRefused(fresh) || isTooLongRefused(fresh)) return false;
+		// Bunny lost that upload meanwhile, or has the file under another id by now: this answer is about the lost one
+		if (usableBunnyRef(fresh) !== bunnyId) return false;
 		const freshPlan = planSync(fresh, bunny, syncOpts);
 		transition = freshPlan.terminalTransition;
 		const statusChanged = syncBunnyRefStatus(fresh as never, freshPlan, now, bunny);
@@ -491,6 +498,9 @@ export async function runProcessingCheck(env: ProcessingEnv, message: Processing
 	// so the queue retries and finally dead-letters (admins are alerted).
 	const unannounced = pendingProcessingResult(video);
 	if (unannounced) await announceAndRecordProcessingResult(env as never, video, unannounced);
+
+	// A check of an upload Bunny lost: the send starts a new loop once Bunny has the file (lib/uploads/bunny-send.ts)
+	if (waitsForBunny(video)) return { kind: 'drop', why: 'Bunny gets the file again first' };
 
 	// Bunny's id of the video (new videos: the stored GUID); syncVideoFromBunny ends the loop when Bunny holds no copy
 	const loopBunnyId = usableBunnyRef(video);
@@ -761,6 +771,19 @@ export async function sweepProcessingVideos(env: ProcessingEnv, opts: { now?: Da
 			if (status !== 'processing' && (video as { tusUpload?: unknown }).tusUpload) continue;
 			if (now.getTime() - (Date.parse(video.dateCreated || '') || 0) < minAge) continue;
 			if (stats.loopsStarted >= maxStarts) continue;
+			// Bunny gets the file from our storage first: the send is queued if it never was
+			const wait = waitsForBunny(video);
+			if (wait) {
+				try {
+					const { startBunnySend } = await import('../uploads/bunny-lost');
+					await startBunnySend(env as never, video.id, wait);
+					stats.alreadyActive++;
+				} catch (error) {
+					stats.errors++;
+					logger.error('[ProcessingSweep] Could not queue the send to Bunny', { videoId: video.id, error: error instanceof Error ? error.message : String(error) });
+				}
+				continue;
+			}
 			// Bunny holds no copy: R2's transcode makes it ready. One never queued (a lost job) is queued now, or failed
 			if (!usableBunnyRef(video)) {
 				const { recoverLostTranscode } = await import('../media/r2-delivery');

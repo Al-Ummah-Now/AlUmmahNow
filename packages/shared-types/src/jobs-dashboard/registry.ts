@@ -49,6 +49,7 @@ export const ADMIN_JOB_PIPELINES: Readonly<Record<AdminJobKind, JobPipeline>> = 
   'live.purge-streams': 'admin',
   'captions.finish-changes': 'captions',
   'media.sweep-originals': 'media',
+  'media.send-to-bunny': 'media',
   'duplicates.scan': 'duplicates',
   'duplicates.playlist-remove': 'duplicates',
   'duplicates.remove': 'duplicates',

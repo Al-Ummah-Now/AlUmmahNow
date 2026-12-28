@@ -202,6 +202,8 @@ planIngest(channel) ─► ingestTargets(settings, channel override)
   upload goes ahead.
   The release E2E suite treats Bunny still losing the upload after those retries as a vendor fault,
   not ours (see [Vendor faults in the release gate](#vendor-faults-in-the-release-gate)).
+- **Bunny loses the upload later** (404 or 410): it goes on in our own target, and a queued job sends Bunny the whole
+  file afterwards ([SLOW-UPLOADS.md](SLOW-UPLOADS.md#bunny-loses-an-upload)).
 - **Bunny not targeted:** our TUS proxy is the upload server (`lib/media/r2-tus.ts`). Each PATCH is
   written to the originals bucket in parts ([SLOW-UPLOADS.md](SLOW-UPLOADS.md)), at
   `src/<id>/<uploadKey>/<offset>`. The offset is the contiguous coverage of stored parts, so a resume
