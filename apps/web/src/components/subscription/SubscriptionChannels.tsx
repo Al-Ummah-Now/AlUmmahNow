@@ -35,7 +35,7 @@ function ChannelTile({ channel }: { channel: MenuChannel }) {
           <SubscribedAvatar avatarUrl={channel.avatarUrl} name={name} size={AVATAR} />
           {channel.isLive ? <span className="sub-live">{s.liveBadge}</span> : channel.hasNew && <span className="sub-dot" aria-hidden="true" />}
         </span>
-        <span className="sub-tile-name street-plate" dir="auto">{name}</span>
+        <span className="sub-tile-name street-plate text-center" dir="auto">{name}</span>
       </Link>
     </li>
   );
@@ -59,7 +59,7 @@ function MoreTile({ pages, failed, onMore }: { pages: number; failed: boolean; o
       {failed ? (
         <button type="button" className="sub-tile" onClick={onMore} aria-label={`${t.subscriptions.loadMoreFailed} ${t.subscriptions.tryAgain}`} data-testid="subscription-channels-more-retry">
           <span className="sub-tile-icon"><RefreshCw aria-hidden="true" /></span>
-          <span className="sub-tile-name street-plate">{t.subscriptions.tryAgain}</span>
+          <span className="sub-tile-name street-plate text-center">{t.subscriptions.tryAgain}</span>
         </button>
       ) : <SkeletonTile />}
     </li>
@@ -114,7 +114,7 @@ export function SubscriptionChannels({ row }: { row: SubscriptionRow }) {
           <li key="all">
             <Link href={manage} className="sub-tile" data-testid="subscription-channels-all">
               <span className="sub-tile-icon"><ChevronRight aria-hidden="true" /></span>
-              <span className="sub-tile-name street-plate">{s.menuAll}</span>
+              <span className="sub-tile-name street-plate text-center">{s.menuAll}</span>
             </Link>
           </li>,
         ]}
