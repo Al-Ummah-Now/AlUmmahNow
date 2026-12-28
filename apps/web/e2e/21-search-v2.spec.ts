@@ -12,7 +12,8 @@ import { target } from './release/targets';
  *
  * In beforeAll a new creator makes a channel, two public videos (Hadith, Tafsir; English and
  * Arabic titles) and a playlist, all carrying this run's random words TOKEN (Latin) and AR_TOKEN
- * (Arabic), so every query finds only this file's rows; afterAll deletes them.
+ * (Arabic), so every query finds only this file's rows; afterAll deletes them. The channel's name
+ * carries TOKEN too, so TOKEN also finds its third video (the helper's filler), whose title does not.
  */
 
 test.use({ storageState: ANONYMOUS_STATE });
@@ -40,9 +41,17 @@ const own = ownPublicVideos(
 
 /** The index is written after the API calls: wait until it has every row of this file */
 test.beforeAll(async () => {
-  const count = async (type: string, q: string) =>
-    (((await (await fetch(`${target().api}/api/search?q=${encodeURIComponent(q)}&type=${type}`)).json().catch(() => ({}))) as { results?: unknown[] }).results ?? []).length;
-  await expect.poll(() => count('video', TOKEN), { message: 'own videos in the search index', timeout: 60_000 }).toBe(2);
+  const found = async (type: string, q: string) =>
+    (((await (await fetch(`${target().api}/api/search?q=${encodeURIComponent(q)}&type=${type}`)).json().catch(() => ({}))) as { results?: { id: string }[] }).results ?? []).map((r) => r.id);
+  const count = async (type: string, q: string) => (await found(type, q)).length;
+  const titled = own.videos().map((v) => v.id).sort();
+  await expect
+    .poll(async () => {
+      const ids = await found('video', TOKEN);
+      return { byTitle: ids.slice(0, 2).sort(), thenByChannelName: ids.slice(2) };
+    }, { message: 'the two videos with the word in their title, then the one found by the channel’s name', timeout: 60_000 })
+    .toEqual({ byTitle: titled, thenByChannelName: [own.filler().id] });
+  // The Arabic word is in the titles alone
   await expect.poll(() => count('video', AR_TOKEN), { message: 'own Arabic titles in the search index', timeout: 60_000 }).toBe(2);
   await expect.poll(() => count('channel', TOKEN), { message: 'own channel in the search index', timeout: 60_000 }).toBeGreaterThan(0);
   await expect.poll(() => count('playlist', TOKEN), { message: 'own playlist in the search index', timeout: 60_000 }).toBeGreaterThan(0);

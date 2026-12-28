@@ -263,13 +263,15 @@ export function creditedVideoArms(query: {
   format: CreditFormat;
   limit: number;
   after?: { value: number; id: string } | null;
+  /** One more condition on `item_id` (from ` AND`); what it passes over is read too */
+  filter?: ListPart;
 }): ListPart[] {
   const column = query.sort === 'popular' ? 'item_views' : 'item_at';
   const [direction, past] = query.sort === 'oldest' ? ['ASC', '>'] : ['DESC', '<'];
   const base = `SELECT ${column} AS k0, item_id AS k1, owner_channel_id AS owner FROM ${COLLABORATIONS_TABLE} WHERE channel_id = ? AND item_kind = 'video' AND item_short = ? AND ${LISTED}`;
   const order = `${column} ${direction}, item_id ${direction}`;
   return SHORT_VALUES[query.format].flatMap((short) => {
-    const arm = (extra: string, params: unknown[]): ListPart => ({ sql: `SELECT * FROM (${base}${extra} ORDER BY ${order} LIMIT ?)`, params: [query.channelId, short, ...params, query.limit] });
+    const arm = (extra: string, params: unknown[]): ListPart => ({ sql: `SELECT * FROM (${base}${extra}${query.filter?.sql ?? ''} ORDER BY ${order} LIMIT ?)`, params: [query.channelId, short, ...params, ...(query.filter?.params ?? []), query.limit] });
     if (!query.after) return [arm('', [])];
     const { value, id } = query.after;
     // Two ranges, as keysetArms: one row-value comparison would walk everything before the position

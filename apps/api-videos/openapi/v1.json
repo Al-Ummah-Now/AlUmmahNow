@@ -57831,7 +57831,7 @@
           "Search"
         ],
         "summary": "Search (v2)",
-        "description": "🔓 Public. Ranked search across videos, channels, playlists and community posts using the search index. Filters: type, duration, format (short | video), date, language, category, verified, channelId (search within a channel; with `q` also the videos it is credited on). Without `q`, returns the newest items matching the filters. When no result contains every word, results containing any word are returned with `relaxed: true`. On the first page of a text search that includes videos, `transcripts` lists up to 6 videos whose published captions say every word, each with the best passage and where it starts (`startMs`; open the watch page at `?t=` seconds). Only visible videos of visible channels; Quran recitation is never indexed.",
+        "description": "🔓 Public. Ranked search across videos, channels, playlists and community posts using the search index. Filters: type, duration, format (short | video), date, language, category, verified, channelId (search within a channel; with `q` also the videos it is credited on). Without `q`, returns the newest items matching the filters. After the results whose text has every word come the videos of channels whose name has every word, with the videos these channels are credited on (up to 3 channels, `score` 0; not with channelId). Filters apply to them too: date (unless sorted by popular), type and format exactly; duration, language, category, verified, and date sorted by popular look among the newest 200 videos of each channel and the newest 200 it is credited on. When neither a text nor a channel's name has every word, results containing any word are returned with `relaxed: true`. On the first page of a text search that includes videos, `transcripts` lists up to 6 videos whose published captions say every word, each with the best passage and where it starts (`startMs`; open the watch page at `?t=` seconds). Only visible videos of visible channels; Quran recitation is never indexed.",
         "operationId": "get_SearchGet",
         "parameters": [
           {
@@ -57974,7 +57974,7 @@
           {
             "schema": {
               "type": "string",
-              "maxLength": 20,
+              "maxLength": 150,
               "description": "nextCursor from the previous page"
             },
             "required": false,

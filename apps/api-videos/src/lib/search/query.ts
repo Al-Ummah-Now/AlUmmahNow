@@ -38,6 +38,8 @@ import {
   kidsListedSql,
 } from '@al-ummah/shared-types';
 import { channelNameFields, localizedChannelNames } from '../channelName';
+import { logger } from '../logger';
+import { videosByChannelName, type NamePosition } from './nameMatches';
 
 export const SEARCH_MAX_LIMIT = 50;
 export const SEARCH_MAX_OFFSET = 500;
@@ -68,8 +70,20 @@ export function searchTypesFor(query: SearchQuery): SearchEntityType[] {
   return types;
 }
 
-/** `r` instead of `o`: the list holds results with any of the words, and its next page does too. */
-const ANY_WORD_CURSOR = /^r(?=\d)/;
+/**
+ * Where a text search goes on: `o` and an offset in the matches of every word, then `n` in the videos found by a
+ * channel's name (from their start, or after a video); `r` and an offset in the matches of any word.
+ */
+type SearchPosition = { part: 'all' | 'any'; offset: number } | { part: 'names'; from: NamePosition | null };
+
+const namesCursor = (from: NamePosition | null) => `n${from ? `${from.value.toString(36)}.${from.id}` : ''}`;
+
+function decodePosition(cursor: string | undefined | null): SearchPosition {
+  const names = /^n(?:([0-9a-z]{1,11})\.(.{1,128}))?$/.exec(cursor ?? '');
+  if (names) return { part: 'names', from: names[1] ? { value: parseInt(names[1], 36), id: names[2] } : null };
+  const offset = decodeCursor(cursor);
+  return { part: offset > 0 && cursor?.startsWith('r') ? 'any' : 'all', offset };
+}
 
 export function decodeCursor(cursor: string | undefined | null): number {
   if (!cursor) return 0;
@@ -87,7 +101,55 @@ function parseJson<T>(text: string | null): T | undefined {
 }
 
 /** `credits`: with `channelId` and text, also the videos the channel is credited on (AUN-958, R17). What it is credited on without text is on its tabs. */
-export type IndexQuery = SearchQuery & { credits?: boolean };
+export type IndexQuery = SearchQuery & {
+  credits?: boolean;
+  /** After the text matches, also the videos of channels with this name and, with `credits`, those they are credited on (nameMatches.ts) */
+  names?: boolean;
+};
+
+/** The filters of a search but the channel's, on `d` (the item) and `c` (its channel): the same for text matches, captions and videos found by a channel's name. */
+export function filterSql(type: SearchEntityType, query: SearchQuery, now: number): { where: string[]; params: unknown[] } {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (query.language) {
+    where.push('d.language = ?');
+    params.push(query.language);
+  }
+  if (query.category) {
+    where.push('d.category = ?');
+    params.push(query.category);
+    // A kids category lists only the videos found suitable for young children (kids-check.ts)
+    const kids = type === 'video' ? kidsListedSql(query.category, 'd.kids') : null;
+    if (kids) where.push(kids);
+  }
+  if (query.duration) {
+    const bounds = SEARCH_DURATION_BOUNDS[query.duration];
+    if (bounds.min !== undefined) {
+      where.push('d.duration >= ?');
+      params.push(bounds.min);
+    }
+    if (bounds.max !== undefined) {
+      where.push('d.duration < ?');
+      params.push(bounds.max);
+    }
+  }
+  if (query.format && type === 'video') {
+    // Shorts are never live; live streams are not long-form uploads either
+    where.push(query.format === 'short' ? 'd.is_short = 1' : '(d.is_short = 0 AND d.is_live = 0)');
+  }
+  if (query.date) {
+    where.push('d.created_at >= ?');
+    params.push(now - SEARCH_DATE_WINDOWS_MS[query.date]);
+  }
+  if (query.verified) {
+    // Channel verification comes from search_channels (c) at query time when the channel row exists,
+    // so unverifying a channel takes effect immediately even if denormalized rows (e.g. posts) lag (#380).
+    where.push(type === 'channel'
+      ? 'd.is_verified = 1'
+      : '((c.id IS NOT NULL AND c.is_verified = 1) OR (c.id IS NULL AND d.is_verified = 1))');
+  }
+  return { where, params };
+}
 
 /**
  * Build the SELECT for one entity type. `match` null = browse mode (no text query).
@@ -119,17 +181,9 @@ export function buildTypeStatement(
   from += ' LEFT JOIN search_channels c ON c.id = d.channel_id';
   where.push('d.visible = 1', '(c.id IS NULL OR c.visible = 1)');
 
-  if (query.language) {
-    where.push('d.language = ?');
-    binds.push(query.language);
-  }
-  if (query.category) {
-    where.push('d.category = ?');
-    binds.push(query.category);
-    // A kids category lists only the videos found suitable for young children (kids-check.ts)
-    const kids = type === 'video' ? kidsListedSql(query.category, 'd.kids') : null;
-    if (kids) where.push(kids);
-  }
+  const filters = filterSql(type, query, now);
+  where.push(...filters.where);
+  binds.push(...filters.params);
   if (query.channelId && query.credits && type === 'video' && match) {
     // One seek for each match
     where.push(`(d.channel_id = ? OR ${creditedToSql('d.id', '?')})`);
@@ -137,32 +191,6 @@ export function buildTypeStatement(
   } else if (query.channelId) {
     where.push('d.channel_id = ?');
     binds.push(query.channelId);
-  }
-  if (query.duration) {
-    const bounds = SEARCH_DURATION_BOUNDS[query.duration];
-    if (bounds.min !== undefined) {
-      where.push('d.duration >= ?');
-      binds.push(bounds.min);
-    }
-    if (bounds.max !== undefined) {
-      where.push('d.duration < ?');
-      binds.push(bounds.max);
-    }
-  }
-  if (query.format && type === 'video') {
-    // Shorts are never live; live streams are not long-form uploads either
-    where.push(query.format === 'short' ? 'd.is_short = 1' : '(d.is_short = 0 AND d.is_live = 0)');
-  }
-  if (query.date) {
-    where.push('d.created_at >= ?');
-    binds.push(now - SEARCH_DATE_WINDOWS_MS[query.date]);
-  }
-  if (query.verified) {
-    // Channel verification comes from search_channels (c) at query time when the channel row exists,
-    // so unverifying a channel takes effect immediately even if denormalized rows (e.g. posts) lag (#380).
-    where.push(type === 'channel'
-      ? 'd.is_verified = 1'
-      : '((c.id IS NOT NULL AND c.is_verified = 1) OR (c.id IS NULL AND d.is_verified = 1))');
   }
 
   const sort = query.sort ?? 'relevance';
@@ -255,23 +283,11 @@ interface TranscriptRow {
 export async function searchTranscripts(db: SearchDb, query: IndexQuery, match: string, now: number, limit = TRANSCRIPT_MATCH_LIMIT): Promise<SearchTranscriptMatch[]> {
   const where = ['search_transcripts_fts MATCH ?', 'd.visible = 1', '(c.id IS NULL OR c.visible = 1)'];
   const binds: unknown[] = [match];
-  if (query.language) { where.push('d.language = ?'); binds.push(query.language); }
-  if (query.category) {
-    where.push('d.category = ?');
-    binds.push(query.category);
-    const kids = kidsListedSql(query.category, 'd.kids');
-    if (kids) where.push(kids);
-  }
+  const filters = filterSql('video', query, now);
+  where.push(...filters.where);
+  binds.push(...filters.params);
   if (query.channelId && query.credits) { where.push(`(d.channel_id = ? OR ${creditedToSql('d.id', '?')})`); binds.push(query.channelId, query.channelId); }
   else if (query.channelId) { where.push('d.channel_id = ?'); binds.push(query.channelId); }
-  if (query.duration) {
-    const bounds = SEARCH_DURATION_BOUNDS[query.duration];
-    if (bounds.min !== undefined) { where.push('d.duration >= ?'); binds.push(bounds.min); }
-    if (bounds.max !== undefined) { where.push('d.duration < ?'); binds.push(bounds.max); }
-  }
-  if (query.format) where.push(query.format === 'short' ? 'd.is_short = 1' : '(d.is_short = 0 AND d.is_live = 0)');
-  if (query.date) { where.push('d.created_at >= ?'); binds.push(now - SEARCH_DATE_WINDOWS_MS[query.date]); }
-  if (query.verified) where.push('((c.id IS NOT NULL AND c.is_verified = 1) OR (c.id IS NULL AND d.is_verified = 1))');
   const sql = `SELECT t.video_id AS video_id, t.language AS language, t.start_ms AS start_ms, t.text AS text,
       d.payload AS payload, c.payload AS channel_payload
     FROM search_transcripts_fts
@@ -351,25 +367,51 @@ export async function searchIndex(
 ): Promise<IndexSearchResult> {
   const now = options.now ?? Date.now();
   const limit = Math.min(Math.max(Math.floor(query.limit ?? 20), 1), SEARCH_MAX_LIMIT);
-  const offset = decodeCursor(query.cursor);
   const types = searchTypesFor(query);
   if (types.length === 0) return { results: [], hasMore: false, nextCursor: null, relaxed: false };
 
-  const hasText = !!query.q && tokenizeSearchText(query.q).length > 0;
-  let relaxed = hasText && offset > 0 && ANY_WORD_CURSOR.test(query.cursor ?? '');
-  const first = hasText ? buildFtsQuery(query.q, { mode: relaxed ? 'any' : 'all' }) : null;
-  let { items, hasMore } = await runQuery(db, types, query, first, limit, offset, now);
+  const words = tokenizeSearchText(query.q).length;
+  const hasText = !!query.q && words > 0;
+  const position: SearchPosition = hasText ? decodePosition(query.cursor) : { part: 'all', offset: decodeCursor(query.cursor) };
+  const offset = position.part === 'names' ? 0 : position.offset;
+  const matchOf = (part: 'all' | 'any') => (hasText ? buildFtsQuery(query.q, { mode: part }) : null);
+  const wanted = (part: 'all' | 'any') => runQuery(db, types, query, matchOf(part), limit, offset, now);
+  const pageFrom = (letter: 'o' | 'r') => (offset + limit <= SEARCH_MAX_OFFSET ? `${letter}${offset + limit}` : null);
+  let relaxed = position.part === 'any';
+  let { items, hasMore } = position.part === 'names' ? { items: [] as Ranked[], hasMore: false } : await wanted(position.part);
+  let nextCursor = hasMore ? pageFrom(relaxed ? 'r' : 'o') : null;
 
-  // No result contains every word: fall back to results containing any word.
-  if (hasText && items.length === 0 && offset === 0 && tokenizeSearchText(query.q).length > 1) {
-    const loose = buildFtsQuery(query.q, { mode: 'any' });
-    ({ items, hasMore } = await runQuery(db, types, query, loose, limit, offset, now));
+  // The matches of every word have ended: the videos of channels with this name fill the page and go on after it
+  if (!hasMore && !relaxed && query.names && hasText && !query.channelId && types.includes('video')) {
+    try {
+      const named = await videosByChannelName(db, query, {
+        listed: matchOf('all')!,
+        filters: filterSql('video', query, now),
+        since: query.date ? now - SEARCH_DATE_WINDOWS_MS[query.date] : null,
+        limit: limit - items.length,
+        after: position.part === 'names' ? position.from : null,
+      });
+      for (const row of named.rows) {
+        const item = toResultItem('video', row);
+        if (item) items.push({ item, createdAt: row.created_at ?? 0, views: row.views });
+      }
+      hasMore = named.more;
+      nextCursor = named.more ? namesCursor(named.last) : null;
+    } catch (error) {
+      logger.error('[Search] Videos by channel name not read', { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  // Nothing has every word, neither a text nor a channel's name: results with any of the words
+  if (hasText && !query.cursor && items.length === 0 && words > 1) {
+    ({ items, hasMore } = await wanted('any'));
     relaxed = items.length > 0;
+    nextCursor = hasMore ? pageFrom('r') : null;
   }
 
   // Where videos say it: first page only, when videos are searched
   let transcripts: SearchTranscriptMatch[] | undefined;
-  if (hasText && offset === 0 && types.includes('video')) {
+  if (hasText && !query.cursor && types.includes('video')) {
     const match = buildFtsQuery(query.q, { mode: 'all' });
     transcripts = match ? await searchTranscripts(db, query, match, now).catch(() => undefined) : undefined;
   }
@@ -377,7 +419,7 @@ export async function searchIndex(
   return {
     results: items.map(r => r.item),
     hasMore,
-    nextCursor: hasMore && offset + limit <= SEARCH_MAX_OFFSET ? `${relaxed ? 'r' : 'o'}${offset + limit}` : null,
+    nextCursor,
     relaxed,
     ...(transcripts ? { transcripts } : {}),
   };

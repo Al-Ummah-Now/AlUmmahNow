@@ -28,6 +28,7 @@ import {
 import { subscriptionFeedIds } from '../src/lib/feedIndex';
 import { subscriptionActivity } from '../src/lib/subscription-activity';
 import { channelFormatCountsFromIndex, videoListIds } from '../src/lib/search/ownership';
+import { FILTER_WINDOW } from '../src/lib/search/nameMatches';
 import { searchIndex, suggestFromIndex } from '../src/lib/search/query';
 import { withCreditedChannels } from '../src/lib/credits';
 import { indexedCandidates } from '../src/lib/recommendations';
@@ -59,6 +60,7 @@ async function seed(): Promise<void> {
 	await run("INSERT INTO search_videos (id, channel_id, visible, created_at, views, is_short, payload) SELECT id, channel_id, 1, created_at, views, is_short, json_object('id', id, 'title', id) FROM content_ownership WHERE kind = 'video'");
 	// Words for the text searches: on every hundredth video, a third of them of `big`
 	await run("INSERT INTO search_videos_fts (rowid, title, body) SELECT rowid, 'needle', '' FROM search_videos WHERE rowid % 100 = 0");
+	await run("INSERT INTO search_channels_fts (rowid, title, body) SELECT rowid, CASE id WHEN 'big' THEN 'bigname needle' WHEN 'guest' THEN 'guestname needle' ELSE 'needle' END, '' FROM search_channels WHERE id IN ('big', 'guest', 'ch1')");
 	const credit = (where: string, channel: string) =>
 		run(
 			`INSERT INTO collaborations (id, item_kind, item_id, owner_channel_id, channel_id, state, invited_by, invited_at, expires_at, answered_at, item_at, item_views, item_short, item_listed)
@@ -199,6 +201,37 @@ for (const statistics of [false, true]) describe(`rows each list reads, ${statis
 		line('Search in a channel, 300 matches', own.read, all.read - own.read, 4 * NEEDLES);
 		const typed = async (credits: boolean) => d1.measure(() => suggestFromIndex(db, 'needle', 8, { types: ['video'], channelId: 'guest', credits, now: NOW }));
 		line('Suggestions in a channel, 300 matches', (await typed(false)).read, (await typed(true)).read - (await typed(false)).read, 4 * NEEDLES);
+	});
+
+	it('a search by a channel’s name, first and deep pages', async () => {
+		const run = (q: string, names: boolean, cursor?: string, sort?: 'popular') => d1.measure(() => searchIndex(db, { q, type: 'video', limit: PAGE, credits: true, names, cursor, sort }, { now: NOW }));
+		for (const q of ['bigname', 'guestname']) {
+			for (const sort of [undefined, 'popular'] as const) {
+				let page = await run(q, true, undefined, sort);
+				assert.equal(page.value.results.length, PAGE, q);
+				// Each video: its place in the list, its row, its channel, and once more to show it; at most two lists of a channel, each by format
+				const most = 16 * (PAGE + 1);
+				line(`Search "${q}"${sort ? ', most viewed' : ''}`, (await run(q, false, undefined, sort)).read, page.read, most);
+				for (let n = 0; n < 8; n++) page = await run(q, true, page.value.nextCursor!, sort);
+				line(`Search "${q}"${sort ? ', most viewed' : ''}, page 9`, 0, page.read, 2 * most);
+			}
+		}
+		assert.equal((await run('no such name', true)).value.results.length, 0);
+		line('Search that is no channel’s name', (await run('nosuchname', false)).read, (await run('nosuchname', true)).read, 5);
+		// The name of three channels, in 300 titles as well: those are passed over
+		const after = await run('needle', true, 'n');
+		assert.equal(after.value.results.length, PAGE);
+		line('Search, three channels of the name, after 300 text matches', (await run('needle', false)).read, after.read, 3 * 16 * (PAGE + 1) + 12 * NEEDLES);
+		// Newest 200 of its own and of the credited lists (long videos and Shorts are two): each looked at once, however many it has
+		for (const [filter, name] of [[{ duration: 'long' }, 'a duration nothing has'], [{ date: 'year', sort: 'popular' }, 'a date, most viewed']] as const) {
+			for (const q of ['bigname', 'guestname']) {
+				const page = await d1.measure(() => searchIndex(db, { q, type: 'video', limit: PAGE, credits: true, names: true, ...filter }, { now: NOW }));
+				line(`Search "${q}" with ${name}`, 0, page.read, 9 * FILTER_WINDOW);
+			}
+		}
+		const dated = await d1.measure(() => searchIndex(db, { q: 'bigname', type: 'video', limit: PAGE, credits: true, names: true, date: 'month' }, { now: NOW }));
+		assert.equal(dated.value.results.length, PAGE);
+		line('Search "bigname" with a date', 0, dated.read, 16 * (PAGE + 1));
 	});
 
 	it('recent videos without the channels a viewer left out', async () => {
