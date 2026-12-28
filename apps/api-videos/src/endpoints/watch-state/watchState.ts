@@ -9,7 +9,7 @@
  */
 import { kidsRulesApply, kidsVideo } from '../../lib/contentFlags';
 import { z } from 'zod';
-import type { WatchHistoryEntry, WatchHistoryEvent } from '@al-ummah/shared-types';
+import { hasKidsProtections, type WatchHistoryEntry, type WatchHistoryEvent } from '@al-ummah/shared-types';
 import { AuthenticatedRoute } from '../../base';
 import type { AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
@@ -202,6 +202,7 @@ const ContinueItem = z.object({
 		thumbnailUrl: z.string().nullable(),
 		channelId: z.string(),
 		channelName: z.string(),
+		madeForKids: z.boolean().optional(),
 		duration: z.number().nullable(),
 	}),
 });
@@ -271,6 +272,7 @@ export class ContinueWatchingList extends AuthenticatedRoute {
 					channelId: video.channelId || entry.channelId || '',
 					channelName: named[i].channelName,
 					...(named[i].channelNameLocalized ? { channelNameLocalized: named[i].channelNameLocalized } : {}),
+					...(hasKidsProtections(video) ? { madeForKids: true } : {}),
 					duration: typeof video.duration === 'number' ? video.duration : entry.videoDuration || null,
 				},
 			})),

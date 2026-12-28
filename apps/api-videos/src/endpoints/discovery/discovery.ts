@@ -68,6 +68,7 @@ const DiscoveryVideoSchema = z.object({
   titleLocalized: z.record(z.string(), z.string()).optional().describe("Title per language (e.g. { en, ar }): show the page language's, else title"),
   channelId: z.string(),
   channelName: z.string().optional(),
+  madeForKids: z.boolean().optional(),
   views: z.number(),
   likesCount: z.number(),
   commentsCount: z.number(),

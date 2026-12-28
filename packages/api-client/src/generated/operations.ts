@@ -2114,6 +2114,17 @@ export interface Operations {
 				channelName?: string;
 				channelNameLocalized?: Record<string, string>;
 				channelAvatarUrl?: string;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
+				madeForKids?: boolean;
 				dateCreated: string;
 				publishedAt?: string;
 				views: number;
@@ -2582,6 +2593,16 @@ export interface Operations {
 					channelAvatarUrl?: string;
 					channelCoverUrl?: string;
 					channelIsVerified?: boolean;
+					collaborators?: ({
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+						isVerified: boolean;
+						subscriberCount?: number;
+						isSubscribed?: boolean;
+					})[];
 					dateCreated: string;
 					dateModified: string;
 					views: number;
@@ -2857,6 +2878,16 @@ export interface Operations {
 				channelAvatarUrl?: string;
 				channelCoverUrl?: string;
 				channelIsVerified?: boolean;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
 				dateCreated: string;
 				dateModified: string;
 				views: number;
@@ -3271,6 +3302,16 @@ export interface Operations {
 				channelAvatarUrl?: string;
 				channelCoverUrl?: string;
 				channelIsVerified?: boolean;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
 				dateCreated: string;
 				dateModified: string;
 				views: number;
@@ -3494,6 +3535,16 @@ export interface Operations {
 				channelAvatarUrl?: string;
 				channelCoverUrl?: string;
 				channelIsVerified?: boolean;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
 				dateCreated: string;
 				dateModified: string;
 				views: number;
@@ -3799,6 +3850,7 @@ export interface Operations {
 						avatarUrl?: string;
 						handle?: string;
 					};
+					authorRole?: "creator" | "collaborator";
 				})[];
 				nextCursor: string | null;
 				total: number;
@@ -3851,6 +3903,7 @@ export interface Operations {
 						avatarUrl?: string;
 						handle?: string;
 					};
+					authorRole?: "creator" | "collaborator";
 				})[];
 				nextCursor: string | null;
 				total: number;
@@ -3878,6 +3931,7 @@ export interface Operations {
 					thumbnailUrl: string | null;
 					channelId: string;
 					channelName: string;
+					madeForKids?: boolean;
 					duration: number | null;
 				};
 			})[];
@@ -3917,6 +3971,17 @@ export interface Operations {
 				channelName?: string;
 				channelNameLocalized?: Record<string, string>;
 				channelAvatarUrl?: string;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
+				madeForKids?: boolean;
 				dateCreated: string;
 				publishedAt?: string;
 				views: number;
@@ -3979,6 +4044,17 @@ export interface Operations {
 						channelName?: string;
 						channelNameLocalized?: Record<string, string>;
 						channelAvatarUrl?: string;
+						collaborators?: ({
+							id: string;
+							name: string;
+							nameLocalized?: Record<string, string>;
+							handle?: string;
+							avatarUrl?: string;
+							isVerified: boolean;
+							subscriberCount?: number;
+							isSubscribed?: boolean;
+						})[];
+						madeForKids?: boolean;
 						dateCreated: string;
 						publishedAt?: string;
 						views: number;
@@ -4748,6 +4824,7 @@ export interface Operations {
 				videoTitle: string;
 				videoTitleLocalized?: Record<string, string>;
 				videoThumbnail?: string;
+				madeForKids?: boolean;
 				videoDuration: number;
 				channelId: string;
 				channelName: string;
@@ -4920,6 +4997,16 @@ export interface Operations {
 					channelId: string;
 					channelName?: string;
 					channelNameLocalized?: Record<string, string>;
+					collaborators?: ({
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+						isVerified: boolean;
+						subscriberCount?: number;
+						isSubscribed?: boolean;
+					})[];
 					dateCreated: string;
 					dateModified: string;
 					scheduledStartTime?: string;
@@ -5131,6 +5218,17 @@ export interface Operations {
 					channelName?: string;
 					channelNameLocalized?: Record<string, string>;
 					channelAvatarUrl?: string;
+					collaborators?: ({
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+						isVerified: boolean;
+						subscriberCount?: number;
+						isSubscribed?: boolean;
+					})[];
+					madeForKids?: boolean;
 					dateCreated: string;
 					publishedAt?: string;
 					views: number;
@@ -5612,6 +5710,17 @@ export interface Operations {
 				channelName?: string;
 				channelNameLocalized?: Record<string, string>;
 				channelAvatarUrl?: string;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
+				madeForKids?: boolean;
 				dateCreated: string;
 				publishedAt?: string;
 				views: number;
@@ -6075,6 +6184,17 @@ export interface Operations {
 				channelName?: string;
 				channelNameLocalized?: Record<string, string>;
 				channelAvatarUrl?: string;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
+				madeForKids?: boolean;
 				dateCreated: string;
 				publishedAt?: string;
 				views: number;
@@ -6121,6 +6241,7 @@ export interface Operations {
 				titleLocalized?: Record<string, string>;
 				channelId: string;
 				channelName?: string;
+				madeForKids?: boolean;
 				views: number;
 				likesCount: number;
 				commentsCount: number;
@@ -6133,6 +6254,7 @@ export interface Operations {
 				titleLocalized?: Record<string, string>;
 				channelId: string;
 				channelName?: string;
+				madeForKids?: boolean;
 				views: number;
 				likesCount: number;
 				commentsCount: number;
@@ -6170,6 +6292,17 @@ export interface Operations {
 				channelName?: string;
 				channelNameLocalized?: Record<string, string>;
 				channelAvatarUrl?: string;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
+				madeForKids?: boolean;
 				dateCreated: string;
 				publishedAt?: string;
 				views: number;
@@ -6486,6 +6619,7 @@ export interface Operations {
 				channelName: string;
 				channelHandle: string | null;
 				channelId: string | null;
+				madeForKids?: boolean;
 				width: number | null;
 				height: number | null;
 				durationSeconds: number | null;
@@ -7164,6 +7298,17 @@ export interface Operations {
 				channelName?: string;
 				channelNameLocalized?: Record<string, string>;
 				channelAvatarUrl?: string;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
+				madeForKids?: boolean;
 				dateCreated: string;
 				publishedAt?: string;
 				views: number;
@@ -7196,6 +7341,17 @@ export interface Operations {
 				channelName?: string;
 				channelNameLocalized?: Record<string, string>;
 				channelAvatarUrl?: string;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
+				madeForKids?: boolean;
 				dateCreated: string;
 				publishedAt?: string;
 				views: number;
@@ -7254,6 +7410,17 @@ export interface Operations {
 				channelName?: string;
 				channelNameLocalized?: Record<string, string>;
 				channelAvatarUrl?: string;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
+				madeForKids?: boolean;
 				dateCreated: string;
 				publishedAt?: string;
 				views: number;
@@ -7525,6 +7692,16 @@ export interface Operations {
 			channelAvatarUrl?: string;
 			channelCoverUrl?: string;
 			channelIsVerified?: boolean;
+			collaborators?: ({
+				id: string;
+				name: string;
+				nameLocalized?: Record<string, string>;
+				handle?: string;
+				avatarUrl?: string;
+				isVerified: boolean;
+				subscriberCount?: number;
+				isSubscribed?: boolean;
+			})[];
 			dateCreated: string;
 			dateModified: string;
 			views: number;
@@ -7653,6 +7830,7 @@ export interface Operations {
 			channelName: string;
 			channelHandle: string | null;
 			channelId: string | null;
+			madeForKids?: boolean;
 			width: number | null;
 			height: number | null;
 			durationSeconds: number | null;
@@ -7810,6 +7988,16 @@ export interface Operations {
 				channelAvatarUrl?: string;
 				channelCoverUrl?: string;
 				channelIsVerified?: boolean;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
 				dateCreated: string;
 				dateModified: string;
 				views: number;
@@ -8022,6 +8210,16 @@ export interface Operations {
 				channelAvatarUrl?: string;
 				channelCoverUrl?: string;
 				channelIsVerified?: boolean;
+				collaborators?: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+					isVerified: boolean;
+					subscriberCount?: number;
+					isSubscribed?: boolean;
+				})[];
 				dateCreated: string;
 				dateModified: string;
 				views: number;
@@ -8344,6 +8542,16 @@ export interface Operations {
 					channelId: string;
 					channelName?: string;
 					channelNameLocalized?: Record<string, string>;
+					collaborators?: ({
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+						isVerified: boolean;
+						subscriberCount?: number;
+						isSubscribed?: boolean;
+					})[];
 					dateCreated: string;
 					dateModified: string;
 					scheduledStartTime?: string;
@@ -9861,6 +10069,7 @@ export interface Operations {
 						avatarUrl?: string;
 						handle?: string;
 					};
+					authorRole?: "creator" | "collaborator";
 				};
 			};
 		};
@@ -10661,6 +10870,16 @@ export interface Operations {
 					channelId: string;
 					channelName?: string;
 					channelNameLocalized?: Record<string, string>;
+					collaborators?: ({
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+						isVerified: boolean;
+						subscriberCount?: number;
+						isSubscribed?: boolean;
+					})[];
 					dateCreated: string;
 					dateModified: string;
 					scheduledStartTime?: string;
@@ -10828,6 +11047,17 @@ export interface Operations {
 					channelName?: string;
 					channelNameLocalized?: Record<string, string>;
 					channelAvatarUrl?: string;
+					collaborators?: ({
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+						isVerified: boolean;
+						subscriberCount?: number;
+						isSubscribed?: boolean;
+					})[];
+					madeForKids?: boolean;
 					dateCreated: string;
 					publishedAt?: string;
 					views: number;
@@ -12535,6 +12765,16 @@ export interface Operations {
 					channelAvatarUrl?: string;
 					channelCoverUrl?: string;
 					channelIsVerified?: boolean;
+					collaborators?: ({
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+						isVerified: boolean;
+						subscriberCount?: number;
+						isSubscribed?: boolean;
+					})[];
 					dateCreated: string;
 					dateModified: string;
 					views: number;
@@ -14517,6 +14757,16 @@ export interface Operations {
 					channelAvatarUrl?: string;
 					channelCoverUrl?: string;
 					channelIsVerified?: boolean;
+					collaborators?: ({
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+						isVerified: boolean;
+						subscriberCount?: number;
+						isSubscribed?: boolean;
+					})[];
 					dateCreated: string;
 					dateModified: string;
 					views: number;

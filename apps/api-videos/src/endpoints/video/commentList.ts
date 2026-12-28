@@ -15,7 +15,7 @@ import {
 	publicCommentsCount,
 	StoredComment,
 } from "../../lib/comments";
-import { toCommentListItems } from "../../lib/commentAuthors";
+import { toCommentListItems, withAuthorRoles } from "../../lib/commentAuthors";
 import { reactorId } from "../../lib/reactions";
 import { commentSettingsOf } from "../../lib/contentFlags";
 import { isClosedTo } from '../../lib/videoReadAccess';
@@ -50,6 +50,7 @@ export const CommentListItemSchema = z.object({
 	textVersion: z.string().optional().describe('Only on a held comment, for who may approve it: which text this is; send it back with the approval'),
 	parentCommentId: z.string().nullable(),
 	author: CommentAuthorSchema,
+	authorRole: z.enum(['creator', 'collaborator']).optional().describe("Posted as the video's channel, or as a channel credited on it: show the badge"),
 });
 
 export class CommentList extends OptionalAuthRoute {
@@ -123,7 +124,7 @@ export class CommentList extends OptionalAuthRoute {
 			? { items: [] as StoredComment[], nextCursor: null, total: 0 }
 			: paginateComments(video.comments as unknown as StoredComment[], limit, cursor, sort, viewer);
 
-		const comments = await toCommentListItems(c.env, page.items, viewerChannelId, viewer, { videoId: id });
+		const comments = await withAuthorRoles(c.env, { id, channelId: video.channelId }, await toCommentListItems(c.env, page.items, viewerChannelId, viewer, { videoId: id }));
 
 		logger.debug('[CommentList] Listed comments', { videoId: id, count: comments.length, total: page.total, sort, commentSettings });
 

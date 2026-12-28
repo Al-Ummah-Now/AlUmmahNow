@@ -65,6 +65,19 @@ export const CommentView = z.object({
     // Use separate endpoint to get comment replies if needed
 });
 
+// A channel credited on a video beside its own (AUN-958), added by lib/credits.ts
+export const CollaboratorView = z.object({
+    id: Str(),
+    name: Str(),
+    nameLocalized: z.record(z.string(), z.string()).optional(),
+    handle: Str().optional(),
+    avatarUrl: Str().optional(),
+    isVerified: z.boolean(),
+    subscriberCount: z.number().optional().describe("On the video's own answer only"),
+    isSubscribed: z.boolean().optional().describe("On the video's own answer, for a signed-in viewer"),
+});
+export const Collaborators = z.array(CollaboratorView).optional().describe("Channels credited on the video, in the owner's order, without its own channel. Left out when there are none; ignored in a save");
+
 // Video view with computed counts and denormalized channel info
 export const VideoView = z.object({
     id: Str(),
@@ -89,6 +102,7 @@ export const VideoView = z.object({
     channelAvatarUrl: Str().optional(), // Denormalized for client convenience
     channelCoverUrl: Str().optional(), // Denormalized for client convenience
     channelIsVerified: z.boolean().optional(), // Scholar/institution badge (Epic 6.1)
+    collaborators: Collaborators,
     dateCreated: DateTime(),
     dateModified: DateTime(),
     views: z.number(),
@@ -340,6 +354,7 @@ export const LiveStreamView = z.object({
     channelId: Str(),
     channelName: Str().optional().describe("The channel's name"),
     channelNameLocalized: z.record(z.string(), z.string()).optional().describe("Its names per language"),
+    collaborators: Collaborators,
     dateCreated: DateTime(),
     dateModified: DateTime(),
     scheduledStartTime: DateTime().optional(),

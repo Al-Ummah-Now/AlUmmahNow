@@ -115,6 +115,8 @@ export const USER_FEATURE_KEYS = [
   'parentsGuide',
   /** The caller may hand their own channel to one of its channel admins (switch channelMove; any tier, wiki AUN-CHANNEL-CLAIM CC-D2) */
   'channelMove',
+  /** Channels credited on a video: the field, invitations, settings and badges (switch collaborations; any tier, AUN-958) */
+  'collaborations',
   /** Public app download pages, footer links and Studio app mention (switch appDownloads) */
   'appDownloads',
   /** The caller may connect AI assistants (MCP) and use the `aun` CLI (switch agentAccess; their own tier or an admin override, wiki AUN-AGENTS §6.4) */

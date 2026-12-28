@@ -11,6 +11,7 @@ import type { AppContext } from '../../base';
 import { publicCommentsCount } from '../comments';
 import { publicVideoFields } from '../transformations';
 import { PUBLIC_DISLIKES_COUNT } from '../reactions';
+import { Collaborators } from '../model/view';
 import { railPage, type RailEntry, type RailPage } from './serve';
 import type { RailId } from './job';
 
@@ -30,6 +31,8 @@ export const FeedVideoFields = {
 	channelName: z.string().optional(),
 	channelNameLocalized: Localized.optional().describe("The channel's name per language"),
 	channelAvatarUrl: z.string().optional(),
+	collaborators: Collaborators,
+	madeForKids: z.boolean().optional().describe('Made for kids: the names in `collaborators` are text, not links'),
 	dateCreated: z.string(),
 	publishedAt: z.string().optional().describe('Original publish date (imports keep theirs)'),
 	views: z.number(),
@@ -89,6 +92,7 @@ export function feedItem(video: VideoObject & Record<string, any>): Record<strin
 		duration: v.duration,
 		category: v.category,
 		isPublic: v.isPublic !== false,
+		...(hasKidsProtections(video) ? { madeForKids: true } : {}),
 		uploadStatus: v.uploadStatus || 'ready',
 		...(Number(v.width) > 0 ? { width: Number(v.width) } : {}),
 		...(Number(v.height) > 0 ? { height: Number(v.height) } : {}),

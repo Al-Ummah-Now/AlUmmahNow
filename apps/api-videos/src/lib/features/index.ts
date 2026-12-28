@@ -476,6 +476,8 @@ async function computeConfiguredFeatures(
 		// The Hijri calendar opens it in Ramadan; a published season adds its videos
 		ramadanMode: true,
 		appDownloads: hasDownloads,
+		// Who may edit, invite and answer is the role's to say, on each route (AUN-958)
+		collaborations: true,
 	};
 	if (!userId || !db) return features;
 	// Moving one's own channel is open to every tier once its switch is on (wiki AUN-CHANNEL-CLAIM CC-D2)
