@@ -1,5 +1,6 @@
-/** Caption style's font with vowel marks: what the cues become, and the choice among Video.js's settings (lib/video/caption-font.ts). */
-import { VOWEL_MARKS_CLASS, addVowelMarksFont, setVowelMarks } from '../caption-font';
+/** The vowel marks option: what the cues become, and when its font is fetched (lib/video/caption-font.ts). */
+import { addVowelMarks, setVowelMarks, VOWEL_MARKS_CLASS } from '../caption-font';
+import { SAVED_STYLE_KEY, SAVED_VOWEL_MARKS_KEY } from '../caption-style';
 
 const wrap = (text: string) => `<c.${VOWEL_MARKS_CLASS}>${text}</c>`;
 const track = (language: string, ...texts: string[]) => ({ language, mode: 'showing', kind: 'subtitles', cues: texts.map((text) => ({ text })), activeCues: [] });
@@ -41,39 +42,47 @@ describe('setVowelMarks', () => {
     expect(texts(t)).toEqual([wrap('أهلا بكم')]);
   });
 
-  test('other languages are left alone', () => {
-    const t = track('fa', 'سلام');
+  test('other languages are left alone, as in the apps', () => {
+    for (const [language, text] of [['fa', 'سلام'], ['ur', 'شکریہ'], ['en', 'Say شكرا to him']] as const) {
+      const t = track(language, text);
+      setVowelMarks(t, true);
+      expect(texts(t)).toEqual([text]);
+    }
+  });
+
+  test('English words and digits in an Arabic line keep the chosen font', () => {
+    const t = track('ar', 'شاهدوا <i>YouTube 2</i> معنا');
     setVowelMarks(t, true);
-    expect(texts(t)).toEqual(['سلام']);
+    expect(texts(t)).toEqual([`${wrap('شاهدوا')} <i>YouTube 2</i> ${wrap('معنا')}`]);
   });
 });
 
-describe('the choice in Caption style', () => {
-  function setup(saved?: string) {
-    document.body.innerHTML = '<div id="s"><fieldset class="vjs-font-family"><select><option value="proportionalSansSerif"></option><option value="casual"></option></select></fieldset></div>';
-    const el = document.getElementById('s')!;
-    const select = el.querySelector('select')!;
-    const settings = { el: () => el, restoreSettings: () => { if (saved) select.value = saved; } };
+describe('the option in Caption style', () => {
+  function setup(saved: Record<string, string | undefined> = {}) {
+    localStorage.clear();
+    for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value!);
+    const settings: { vowelMarks?: boolean } = {};
     const draw = jest.fn();
     const display = { updateDisplay: jest.fn(), updateForTrack: draw as (tracks: unknown) => void };
     const load = jest.fn().mockResolvedValue([]);
     Object.defineProperty(document, 'fonts', { configurable: true, value: { load } });
-    addVowelMarksFont({ getChild: (n: string) => (n === 'textTrackSettings' ? settings : display), textTracks: () => [], on: () => undefined });
-    return { select, display, draw, load };
+    addVowelMarks({ getChild: (n: string) => (n === 'textTrackSettings' ? settings : display), textTracks: () => [] });
+    return { settings, display, draw, load };
   }
 
-  test('is off, and its font not fetched, until picked', () => {
-    const { select, display, load } = setup();
-    expect(select.value).toBe('proportionalSansSerif');
+  test('is off, and its font not fetched until there is Arabic to draw', () => {
+    const { settings, display, load } = setup();
+    expect(settings.vowelMarks).toBe(false);
     display.updateForTrack(track('ar', 'أهلا'));
+    settings.vowelMarks = true;
+    for (const t of [track('en', 'Say شكرا'), track('fa', 'سلام'), track('ar', 'Welcome', '﴿قُلْ هُوَ﴾')]) display.updateForTrack(t);
     expect(load).not.toHaveBeenCalled();
-    select.value = 'vowel-marks';
     display.updateForTrack(track('ar', 'أهلا'));
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  test('a saved choice is back, wraps the cues before they are drawn, and loads the font once', () => {
-    const { display, draw, load } = setup('vowel-marks');
+  test.each([{ [SAVED_VOWEL_MARKS_KEY]: '1' }, { [SAVED_STYLE_KEY]: '{"fontFamily":"vowel-marks"}' }])('saved (%j), it wraps the cues before they are drawn, and loads the font once', (saved) => {
+    const { display, draw, load } = setup(saved);
     const t = track('ar', 'أهلا');
     draw.mockImplementation(() => expect(texts(t)).toEqual([wrap('أهلا')]));
     display.updateForTrack(t);

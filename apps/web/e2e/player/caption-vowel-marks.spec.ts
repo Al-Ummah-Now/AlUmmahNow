@@ -1,6 +1,6 @@
 /**
- * Caption style's font "With vowel marks" (lib/video/caption-font.ts; wiki AUN-CAPTIONS): Arabic
- * captions only, never Quran text, fetched only when chosen, remembered on the device.
+ * Caption style's option "With vowel marks" (lib/video/caption-font.ts; wiki AUN-CAPTIONS): Arabic
+ * captions only, never Quran text, fetched only when on, remembered on the device.
  * PLAYER_SHOTS=<folder> also saves the pictures of the setting and of each kind of cue.
  */
 import path from 'path';
@@ -26,7 +26,7 @@ const EN = `WEBVTT
 Welcome, everyone. Today we talk about patience.
 `;
 const COPY = {
-  en: { option: 'With vowel marks', hint: 'For Arabic captions. The marks are added automatically and can have mistakes.' },
+  en: { option: 'With vowel marks (tashkeel)', hint: 'For Arabic captions. The marks are added automatically and can have mistakes.' },
   ar: { option: 'بالتشكيل', hint: 'للترجمة العربية. تُضاف الحركات تلقائيًا وقد يقع فيها خطأ.' },
 } as const;
 const FONT = 'Tashkeel Captions';
@@ -90,16 +90,16 @@ for (const lang of ['en', 'ar'] as const) {
       await shot('1-arabic-usual-font');
 
       const layer = await openStyle(page, player);
-      const hint = layer.getByTestId('caption-vowel-marks-hint');
-      await expect(hint).toBeHidden();
-      // Its tile shows marks without the 1.9 MB font
+      const option = layer.getByRole('switch', { name: COPY[lang].option });
+      await expect(option).toHaveAccessibleDescription(COPY[lang].hint);
+      // The word beside it shows marks without the 1.9 MB font
       expect(fonts).toEqual([]);
-      await layer.getByRole('radio', { name: COPY[lang].option }).check();
-      await expect(hint).toHaveText(COPY[lang].hint);
-      // The font draws Arabic, so its sample is Arabic on every page
-      await expect(layer.getByTestId('caption-style-sample')).toHaveText('أهلا بكم');
+      await option.check();
+      // A line in Arabic and a line in English, on every page
+      await expect(layer.getByTestId('caption-style-sample-ar')).toHaveText('أهلا بكم');
+      await expect(layer.getByTestId('caption-style-sample-en')).toHaveText('Welcome');
       await animationsDone(layer);
-      await hint.scrollIntoViewIfNeeded();
+      await option.scrollIntoViewIfNeeded();
       await shot('2-setting', true);
       await layer.getByTestId('caption-style-done').click();
       await expect.poll(() => loaded(page)).toBe(true);
@@ -142,7 +142,7 @@ for (const lang of ['en', 'ar'] as const) {
 
       // Reset goes back to the usual font
       const again = await openStyle(page, player);
-      await expect(again.getByRole('radio', { name: COPY[lang].option })).toBeChecked();
+      await expect(again.getByRole('switch', { name: COPY[lang].option })).toBeChecked();
       await again.getByTestId('caption-style-reset').click();
       await again.getByTestId('caption-style-done').click();
       await expect.poll(() => pieces(player)).toEqual(usual);

@@ -162,7 +162,7 @@ describe('SettingsMenu', () => {
     expect(document.activeElement).toBe(f.el.querySelector('.vjs-fanous-settings'));
   });
 
-  it('caption style names every choice in Arabic, and explains the vowel marks only once chosen', () => {
+  it('caption style names every choice in Arabic, and vowel marks is an option beside the font', () => {
     const f = fakePlayer();
     render(<SettingsMenu player={f.player as unknown as Player} lang="ar" onShowShortcuts={jest.fn()} />);
     openMenu(f);
@@ -171,19 +171,26 @@ describe('SettingsMenu', () => {
     const dialog = screen.getByRole('dialog', { name: 'نمط الترجمة' });
     expect(dialog).toHaveAttribute('dir', 'rtl');
     const names = screen.getAllByRole('radio', { hidden: true }).map((r) => r.closest('label')!.cloneNode(true) as HTMLElement).map((l) => { l.querySelectorAll('[aria-hidden]').forEach((x) => x.remove()); return l.textContent; });
-    expect(names.length).toBeGreaterThan(40);
+    expect(names.length).toBeGreaterThan(39);
     for (const name of names) expect(name).toMatch(/^[\u0600-\u06FF ]+$/);
-    const hint = screen.getByTestId('caption-vowel-marks-hint');
-    expect(hint).not.toBeVisible();
-    fireEvent.click(screen.getByRole('radio', { name: 'بالتشكيل' }));
-    expect(hint).toBeVisible();
-    expect(f.captionStyle.getValues()).toMatchObject({ fontFamily: 'vowel-marks' });
+    const marks = screen.getByRole('switch', { name: 'بالتشكيل' });
+    expect(marks).toHaveAccessibleDescription(/وقد يقع فيها خطأ/);
+    expect(marks).not.toBeChecked();
+    fireEvent.click(marks);
+    expect(marks).toBeChecked();
+    expect(f.captionStyle).toMatchObject({ vowelMarks: true });
+    expect(f.captionStyle.getValues()).toMatchObject({ fontFamily: 'proportionalSansSerif' });
+    fireEvent.click(screen.getByRole('radio', { name: 'كلاسيكي' }));
+    expect(f.captionStyle.getValues()).toMatchObject({ fontFamily: 'proportionalSerif' });
+    expect(marks).toBeChecked();
     // A colour for a hidden band shows the band; Reset puts everything back
     fireEvent.click(screen.getByTestId('caption-style-more'));
     fireEvent.click(document.querySelector('[role="radiogroup"][aria-label="لون الشريط"] [data-value="#F00"] input')!);
     expect(f.captionStyle.getValues()).toMatchObject({ windowColor: '#F00', windowOpacity: '1' });
     fireEvent.click(screen.getByTestId('caption-style-reset'));
     expect(f.captionStyle.getValues()).toMatchObject({ fontFamily: 'proportionalSansSerif', windowOpacity: '0', windowColor: '#000' });
+    expect(marks).not.toBeChecked();
+    expect(f.captionStyle).toMatchObject({ vowelMarks: false });
   });
 
   it('has no shortcuts row where the player has none (the live page)', () => {

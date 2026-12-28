@@ -1,32 +1,18 @@
 /**
- * The caption font "With vowel marks" in the web player: one more font in Caption style
- * (caption-style.ts). The font adds the marks as it draws (public/fonts/tashkeel-captions-*, built by
- * scripts/fonts/build-tashkeel-captions.py); the browser fetches it only once a caption uses it.
+ * The option "With vowel marks" in the web player (caption-style.ts), the same as in the apps: Arabic
+ * captions are drawn in a font that adds the marks as it draws (public/fonts/tashkeel-captions-*, built by
+ * scripts/fonts/build-tashkeel-captions.py). Everything else keeps the font chosen in Caption style. The
+ * browser fetches the file only once a caption uses it.
  *
  * Only the parts of an Arabic cue that are not Quran text get the font (caption-vowel-marks.ts): each
  * is wrapped in a cue class in the cue's text before Video.js lays the cue out, so its box is measured
  * with the font's taller lines.
  */
 import { isArabicCaption, vowelMarkRuns } from './caption-vowel-marks';
-import { SAVED_STYLE_KEY, VOWEL_MARKS_FAMILY, VOWEL_MARKS_FONT, savedValues } from './caption-style';
+import { savedVowelMarks, VOWEL_MARKS_FAMILY, type CaptionSettingsStore } from './caption-style';
 import { isCreditedCue, liftQuranCredits, type CreditTrackLike } from './quran-credit';
 
 export const VOWEL_MARKS_CLASS = 'vjs-fanous-vowel-marks';
-const FONT_SELECT = '.vjs-font-family select';
-
-/** The player's saved choice, for Studio's caption preview, which has no player. */
-export const vowelMarksSaved = (): boolean => savedValues().fontFamily === VOWEL_MARKS_FONT;
-
-export function saveVowelMarks(on: boolean): void {
-  const style = savedValues();
-  if (on) style.fontFamily = VOWEL_MARKS_FONT;
-  else delete style.fontFamily;
-  try {
-    window.localStorage.setItem(SAVED_STYLE_KEY, JSON.stringify(style));
-  } catch {
-    // Storage blocked: the choice lasts until the page closes
-  }
-}
 
 interface CueLike {
   text?: string;
@@ -79,32 +65,22 @@ interface DisplayLike {
   updateDisplay(): void;
   updateForTrack(tracks: TrackLike | TrackLike[]): void;
 }
-interface SettingsLike {
-  el(): HTMLElement;
-  restoreSettings(): void;
-}
 interface CaptionFontPlayer {
   getChild(name: string): unknown;
   textTracks(): ArrayLike<TrackLike>;
-  on(event: string, fn: () => void): void;
   isDisposed?(): boolean;
 }
 
-/** Makes the font one of the values Video.js's settings can hold, and draws the captions with it. */
-export function addVowelMarksFont(player: CaptionFontPlayer, doc: Document = document): void {
-  const settings = player.getChild('textTrackSettings') as SettingsLike | undefined;
+/** Draws the captions with vowel marks while the option is on, as it was saved to start with. */
+export function addVowelMarks(player: CaptionFontPlayer, doc: Document = document): void {
+  const settings = player.getChild('textTrackSettings') as CaptionSettingsStore | undefined;
   const display = player.getChild('textTrackDisplay') as DisplayLike | undefined;
-  const select = settings?.el().querySelector<HTMLSelectElement>(FONT_SELECT);
-  if (!settings || !display || !select) return;
+  if (!settings || !display) return;
+  settings.vowelMarks = savedVowelMarks();
 
-  const option = doc.createElement('option');
-  option.value = VOWEL_MARKS_FONT;
-  select.append(option);
-
-  const chosen = () => select.value === VOWEL_MARKS_FONT;
   let loading = false;
   const loadFont = () => {
-    if (loading || !chosen()) return;
+    if (loading) return;
     loading = true;
     doc.fonts?.load(`16px "${VOWEL_MARKS_FAMILY}"`, 'ا').then(
       () => {
@@ -121,20 +97,9 @@ export function addVowelMarksFont(player: CaptionFontPlayer, doc: Document = doc
   const draw = display.updateForTrack.bind(display);
   display.updateForTrack = (tracks) => {
     const list = Array.isArray(tracks) ? tracks : [tracks];
-    const on = chosen();
-    if (on) loadFont();
+    const on = settings.vowelMarks === true;
     for (const track of list) setVowelMarks(track, on);
+    if (on && list.some((track) => Array.from(track.cues ?? []).some((cue) => cue?.text?.includes(VOWEL_MARKS_CLASS)))) loadFont();
     draw(tracks);
-    if (!on) return;
-    // Video.js has no face for this choice; what the font does not draw keeps the usual one
-    for (const track of list) {
-      for (const cue of Array.from(track.activeCues ?? [])) {
-        const box = cue?.displayState?.firstElementChild as HTMLElement | null | undefined;
-        if (box) box.style.fontFamily = 'sans-serif';
-      }
-    }
   };
-
-  // The saved choice was read before this option existed
-  settings.restoreSettings();
 }

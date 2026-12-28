@@ -871,9 +871,9 @@
   }
 }
 
-/* The caption font with vowel marks (lib/video/caption-font.ts): on Arabic words only, never on Quran
+/* The vowel marks option's font (lib/video/caption-font.ts): on Arabic words only, never on Quran
    text. The face is in theme/font-faces.css, fetched when a caption first uses it; the captions keep
-   their usual font until then. */
+   the usual font until then. */
 .video-js.vjs-fanous .vjs-fanous-vowel-marks {
   font-family: 'Tashkeel Captions', sans-serif;
   font-weight: 400;
@@ -1248,7 +1248,7 @@
 
 .vjs-fanous-layer .vjs-fanous-cs-preview {
   --cs-base: 16px;
-  --cs-marks-most: 53px;
+  --cs-marks-most: 32px;
   position: relative;
   flex: none;
   height: 136px;
@@ -1276,7 +1276,7 @@
   text-align: center;
 }
 
-/* Lines with vowel marks are more than twice the text's height: the largest size stops where they fit */
+/* With vowel marks there are two lines, one more than twice the text's height: the size stops where both fit */
 .vjs-fanous-layer .vjs-fanous-cs-cue[data-marks] {
   font-size: min(calc(var(--cs-base) * var(--cs-size, 1)), var(--cs-marks-most));
 }
@@ -1342,10 +1342,6 @@
   gap: var(--cs-gap);
 }
 
-.vjs-fanous-layer .vjs-fanous-cs-grid > .vjs-fanous-cs-hint {
-  grid-column: 1 / -1;
-}
-
 .vjs-fanous-cs-grid[data-columns="2"] { --cs-columns: 2; }
 .vjs-fanous-cs-grid[data-columns="4"] { --cs-columns: 4; }
 .vjs-fanous-cs-grid[data-columns="5"] { --cs-columns: 5; }
@@ -1388,6 +1384,7 @@
 }
 
 .vjs-fanous-layer .vjs-fanous-cs-choice:has(:focus-visible),
+.vjs-fanous-layer .vjs-fanous-cs-switch input:focus-visible,
 .vjs-fanous-layer .vjs-fanous-cs-step:focus-visible,
 .vjs-fanous-layer .vjs-fanous-cs-more:focus-visible,
 .vjs-fanous-layer .vjs-fanous-cs-button:focus-visible {
@@ -1581,6 +1578,80 @@
   font-weight: 400;
 }
 
+/* The vowel marks option: the whole row is the switch */
+.vjs-fanous-layer .vjs-fanous-cs-switch {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: var(--cs-tap);
+  margin-top: 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--cs-fill);
+  box-shadow: inset 0 0 0 1px var(--cs-edge);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .vjs-fanous-layer .vjs-fanous-cs-switch:hover {
+    background: var(--fanous-player-hover);
+  }
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-switch-text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-switch-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--fanous-player-icon);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-switch input {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fanous-player-tip-text);
+  box-shadow: inset 0 0 0 1.5px var(--fanous-player-dim);
+  cursor: pointer;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-switch input::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  inset-inline-start: 5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--fanous-player-dim);
+  transition: inset-inline-start 160ms ease;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-switch input:checked {
+  background: var(--fanous-player-accent);
+  box-shadow: none;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-switch input:checked::before {
+  inset-inline-start: 23px;
+  background: var(--fanous-player-tip-text);
+}
+
 .vjs-fanous-layer .vjs-fanous-cs-more {
   display: flex;
   align-items: center;
@@ -1723,7 +1794,7 @@
 
   .vjs-fanous-layer .vjs-fanous-cs-preview {
     --cs-base: 14px;
-    --cs-marks-most: 48px;
+    --cs-marks-most: 29px;
     height: 124px;
   }
 }
@@ -2866,6 +2937,22 @@
   .video-js.vjs-fanous .vjs-progress-holder .vjs-play-progress,
   .video-js.vjs-fanous .vjs-volume-bar .vjs-volume-level,
   .vjs-fanous-menu .vjs-fanous-mi-option[aria-checked="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-switch input {
+    border: 1px solid CanvasText;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-switch input::before {
+    top: 4px;
+    margin-inline-start: -1px;
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-switch input:checked {
     forced-color-adjust: none;
     background: Highlight;
   }
