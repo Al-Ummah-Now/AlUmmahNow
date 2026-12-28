@@ -54,7 +54,7 @@ export function SubscribedChannelItem({ channel, view, busy, onUnsubscribe }: Pr
         <h2>
           {/* The link covers the whole card or row; the button stands above it */}
           <Link href={channelPath(lang, channel)} className="sub-open" aria-label={spoken ? fillTemplate(lang, spoken, { name }) : name}>
-            <span dir="auto" className="sub-name">{name}</span>
+            <span dir="auto" className={grid ? 'sub-name text-center' : 'own-dir sub-name'}>{name}</span>
           </Link>
         </h2>
         {(subscribers || (!grid && handle)) && (

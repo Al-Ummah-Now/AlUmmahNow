@@ -114,7 +114,6 @@ html[lang=ar] .hr-title{line-height:1.6}
 .sub-who h2{margin:0;font-size:16px;font-weight:600;line-height:1.4}
 .sub-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;color:var(--fanous-color-text-primary)}
 .sub-name:dir(rtl){line-height:1.7}
-.sub-line .sub-name{text-align:start;text-align:-webkit-match-parent;text-align:match-parent}
 .sub-open::after{content:"";position:absolute;inset:0;border-radius:inherit}
 .sub-open:focus-visible{outline:none;box-shadow:none}
 .sub-open:focus-visible::after{outline:2px solid var(--fanous-color-focus-ring);outline-offset:-2px;border-radius:var(--r-md,10px)}
