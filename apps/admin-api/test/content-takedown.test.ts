@@ -25,6 +25,7 @@ function setup() {
     if (path === '/channels') return list(channels, query);
     if (path === '/videos') return list(videos, query);
     if (path.endsWith('/collaborations')) return { cursor: null, items: [['k1', 'video', 'v_1', 'ch_1', 'ch_3'], ['k2', 'stream', 's_1', 'ch_1', 'ch_3'], ['k3', 'video', 'v_3', 'ch_2', 'ch_3'], ['k4', 'video', 'v_3', 'ch_1', 'ch_3']].map(([id, kind, item, owner, guest]) => ({ id, item: { kind, id: item, title: 't' }, ownerChannel: { id: owner, name: 'o' }, channel: { id: guest, name: 'g' } })) };
+    if (path.endsWith('/remove')) return { id: 'k', channel: { id: 'ch_3', name: 'g' } };
     if (path === '/users/usr_1') return { id: 'usr_1', displayName: 'A', channels, counts: { videos: 3, playlists: 0, watchHistory: 0, subscriptions: 0, comments: 0 } };
     return { items: [] };
   };
@@ -41,18 +42,23 @@ function setup() {
       .prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES (?, 'u', ?, 'paste', ?, 'x', 'a', 'x', 'x', ?, ?)")
       .bind(`case-${id}`, id, status, type, id)
       .run();
-  const get = async <T>(path: string, role: string): Promise<T> => {
+  const request = (path: string, role: string, init: RequestInit = {}) => {
     const app = new Hono();
     app.use('*', async (c, next) => {
       c.set('auth' as never, { userId: 'admin-1', roles: [role] } as never);
       await next();
     });
     app.route('/api/content', contentRouter);
-    const res = await app.request(`/api/content${path}`, {}, { REPORTS_DB: db, VIDEOS: fetcher, INTERNAL_API_KEY: 'k' } as never);
+    return app.request(`/api/content${path}`, init, { REPORTS_DB: db, VIDEOS: fetcher, INTERNAL_API_KEY: 'k' } as never);
+  };
+  const get = async <T>(path: string, role: string): Promise<T> => {
+    const res = await request(path, role);
     assert.equal(res.status, 200, path);
     return ((await res.json()) as { result: T }).result;
   };
-  return { get, underCase, asked };
+  const post = (path: string, role: string, json: unknown) => request(path, role, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) });
+  const audited = async () => (await db.prepare("SELECT COUNT(*) AS n FROM site_settings_log").first<{ n: number }>())!.n;
+  return { get, post, underCase, asked, audited };
 }
 
 type Page = { items: { id: string }[]; total: number };
@@ -109,6 +115,23 @@ describe('channels and videos under a takedown', () => {
       assert.deepEqual(ids(await get<Page>(path, 'admin')), ['k4']);
       assert.equal(ids(await get<Page>(path, 'super_admin')).length, 4);
     }
+  });
+
+  it('ending a collaboration is refused before anything is changed or recorded, whether the item or a channel it names is under it', async () => {
+    const { post, underCase, asked, audited } = setup();
+    await underCase('video', 'v_1');
+    await underCase('livestream', 's_1');
+    await underCase('channel', 'ch_2');
+    const reason = { reason: 'The channel did not take part' };
+    for (const path of ['/videos/v_1/collaborations/k1/remove', '/live/streams/s_1/collaborations/k2/remove', '/videos/v_3/collaborations/k3/remove', '/live/streams/s_9/collaborations/k3/remove']) {
+      const res = await post(path, 'admin', reason);
+      assert.deepEqual([res.status, ((await res.json()) as { code: string }).code], [403, 'forbidden'], path);
+    }
+    assert.deepEqual([asked.filter((path) => path.endsWith('/remove')), await audited()], [[], 0]);
+    assert.equal((await post('/videos/v_3/collaborations/k4/remove', 'admin', reason)).status, 200);
+    const before = asked.length;
+    assert.equal((await post('/videos/v_3/collaborations/k3/remove', 'super_admin', reason)).status, 200);
+    assert.deepEqual([asked.slice(before), await audited()], [['/videos/v_3/collaborations/k3/remove'], 2], 'super admins act on it, and nothing more is read');
   });
 
   it('a channel comes back once its case is closed, and without cases nothing is asked twice', async () => {

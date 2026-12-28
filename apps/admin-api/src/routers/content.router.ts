@@ -697,6 +697,16 @@ for (const [base, kind] of [['/videos', 'video'], ['/live/streams', 'live-stream
     if (input.reason !== undefined && (reason === undefined || reason.length < min || reason.length > max)) {
       return apiError(c, 400, 'invalid_reason', { error: `A reason of ${min}-${max} characters is required` });
     }
+    if (!isSuperAdmin(auth(c)?.roles)) {
+      // The video itself is checked above for every change; a channel the row names may be under a takedown too.
+      // The first page has every row that can still be ended
+      const page = await videos<AdminCollaborationPage>(c, `${base}/${encodeURIComponent(id)}/collaborations`);
+      const items = page.items.filter((row) => row.id === collaborationId);
+      if ((await shownCollaborations(c, { ...page, items })).items.length < items.length) {
+        logger.warn('[Content] Collaboration with a channel under a takedown refused', { userId: actorOf(c), type: kind, id, collaborationId });
+        return apiError(c, 403, 'forbidden', { error: UNDER_REVIEW });
+      }
+    }
     return ok(c, await audited(c, { kind, id, action: reason ? 'collaboration-remove' : 'collaboration-cancel', details: { collaborationId, ...(reason ? { reason } : {}) } }, () =>
       videos<AdminCollaboration>(c, `${base}/${encodeURIComponent(id)}/collaborations/${encodeURIComponent(collaborationId)}/remove`, { method: 'POST', json: reason ? { reason } : {} }),
       (row) => ({ channelId: row.channel.id, channelName: row.channel.name })));

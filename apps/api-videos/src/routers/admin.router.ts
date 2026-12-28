@@ -529,6 +529,7 @@ app.get('/videos/:id/caption-versions', async (c) => {
 });
 // Collaborations (AUN-958, lib/admin/collaborations.ts). They work with the feature off too: a credit must be removable then
 app.get('/videos/:id/collaborations', async (c) => ok(c, await itemCollaborations(c.env as never, 'video', c.req.param('id'), c.req.query('cursor'))));
+app.get('/live/streams/:id/collaborations', async (c) => ok(c, await itemCollaborations(c.env as never, 'stream', c.req.param('id'), c.req.query('cursor'))));
 app.get('/channels/:id/collaborations', async (c) => ok(c, await channelCollaborationsForAdmin(c.env as never, c.req.param('id'), c.req.query('cursor'))));
 for (const [path, kind] of [['/videos/:id/collaborations/:collaborationId/remove', 'video'], ['/live/streams/:id/collaborations/:collaborationId/remove', 'stream']] as const) {
 	app.post(path, async (c) => {

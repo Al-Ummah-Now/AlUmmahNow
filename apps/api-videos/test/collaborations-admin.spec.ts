@@ -134,6 +134,7 @@ describe('ending one', () => {
 	it('works while the feature is off; the notices wait', async () => {
 		const t = await world({ on: false });
 		t.add('in', 'b', 'accepted', { kind: 'stream', item: 's1' });
+		assert.deepEqual((await t.admin('GET', '/live/streams/s1/collaborations')).body.result.items.map((row: { id: string; item: { kind: string } }) => [row.id, row.item.kind]), [['in', 'stream']]);
 		assert.equal((await t.admin('POST', '/live/streams/s1/collaborations/in/remove', { reason: REASON })).status, 200);
 		assert.deepEqual([t.row('in').state, t.told()], ['removed', []]);
 		assert.equal((t.sql.db.prepare('SELECT COUNT(*) AS n FROM collaboration_events WHERE notified_at IS NULL').get() as { n: number }).n, 1);

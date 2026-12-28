@@ -1345,6 +1345,7 @@ describe('collaborations of a video (AUN-958)', () => {
     let answer: { status?: number; body: unknown } = { body: { success: true, result: ended } };
     const { fetcher, calls } = fakeVideos({
       'GET /videos/v_1/collaborations': () => ({ body: { success: true, result: { items: [], cursor: null } } }),
+      'GET /live/streams/s_1/collaborations': () => ({ body: { success: true, result: { items: [], cursor: null } } }),
       'POST /videos/v_1/collaborations/k1/remove': () => answer,
       'POST /live/streams/s_1/collaborations/k1/remove': () => answer,
     });
