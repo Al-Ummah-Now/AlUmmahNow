@@ -16,7 +16,7 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 	schema = {
 		tags: ["Channels"],
 		summary: "Get channel tabs configuration",
-		description: "Retrieves the tabs configuration for a channel including visibility, order, and default tab, plus `counts`: public items per content tab (indexed reads), so the page can hide empty tabs from visitors; `live` counts what the Live tab lists for the caller (their private streams too, for the owner and members who manage live). `counts.hasCollaborations` says which tabs also hold videos and recordings of other channels that credit this one; the counts are of its own only. Returns ephemeral default if none exists (not persisted).",
+		description: "Retrieves the tabs configuration for a channel including visibility, order, and default tab, plus `counts`: public items per content tab (indexed reads), so the page can hide empty tabs from visitors; `live` counts what the Live tab lists for the caller (their private streams too, for the owner and members who manage live). `hasCollaborations`, beside the counts, says which tabs also hold videos and recordings of other channels that credit this one; the counts are of its own only. Returns ephemeral default if none exists (not persisted).",
 		request: {
 			params: z.object({
 				id: Str({ description: "Channel ID" }),
@@ -70,7 +70,7 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 			const viewer = this.getUserId(c);
 			const reading = channelRepository.getObject(id);
 			const managesLive = reading.then((found) => !!found && can(channelRoleOf(found, viewer), 'live.manage'));
-			const [channel, manages, stored, counts] = await Promise.all([
+			const [channel, manages, stored, held] = await Promise.all([
 				reading,
 				managesLive,
 				tabsRepository.getObject(`channel-tabs/${id}`),
@@ -110,7 +110,7 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 			// Theirs may count private streams: no cache keeps it for anyone else
 			if (manages) privateAnswer(c);
 			// Counts are never stored with the config (PUT keeps its own fields)
-			return counts ? { ...config, counts } : config;
+			return held ? { ...config, ...held } : config;
 		} catch (error) {
 			// Add context to error before re-throwing
 			const enrichedError = error instanceof Error ? error : new Error(String(error));

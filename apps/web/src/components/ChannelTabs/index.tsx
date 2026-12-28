@@ -99,7 +99,7 @@ export function ChannelTabBar({
 
     if (tabConfig) {
       // Use API configuration, without the tabs that are empty for a visitor
-      const empty = emptyTabs(tabConfig.counts, isOwner);
+      const empty = emptyTabs(tabConfig.counts, isOwner, tabConfig.hasCollaborations);
       return tabConfig.tabs
         .filter(tab => tab.visible && !(empty as string[]).includes(tab.id))
         .sort((a, b) => a.position - b.position)

@@ -38,6 +38,9 @@ async function world(options: { on?: boolean } = {}) {
 	return { ...t, credit, stream, list, ids };
 }
 
+/** Installed Android apps read `counts` as a map of numbers: anything else in it leaves the channel page without an answer. */
+const numbersOnly = (counts: Record<string, unknown>) => assert.deepEqual(Object.entries(counts).filter(([, n]) => typeof n !== 'number'), []);
+
 describe('a channel’s tabs with what it is credited on', () => {
 	it('Videos and Shorts hold them in their place, under the name of their own channel', async () => {
 		const t = await world();
@@ -141,8 +144,9 @@ describe('a channel’s tabs with what it is credited on', () => {
 			for (const kind of ['channel', 'video'] as const) await runOwnershipPass(t.env as never, kind);
 			if (how === 'setting') await t.channels.put('b', JSON.stringify(channel('b', 'bee', { collaborationSettings: { showInTabs: false, whoCanInvite: 'anyone' } })));
 			for (const tab of ['videos', 'shorts', 'live']) assert.deepEqual(await t.ids(tab), [], `${how} ${tab}`);
-			const { counts } = (await t.call(null, 'GET', '/api/channels/b/tabs')).body;
-			assert.deepEqual([counts.videos, counts.hasCollaborations], [0, undefined]);
+			const { counts, hasCollaborations } = (await t.call(null, 'GET', '/api/channels/b/tabs')).body;
+			assert.deepEqual([counts.videos, hasCollaborations], [0, undefined]);
+			numbersOnly(counts);
 		}
 	});
 
@@ -151,9 +155,10 @@ describe('a channel’s tabs with what it is credited on', () => {
 		for (const kind of ['channel', 'video'] as const) await runOwnershipPass(t.env as never, kind);
 		await t.video('a1', { ...SHORT, dateCreated: iso(1) });
 		await t.credit('a1');
-		const { counts } = (await t.call(null, 'GET', '/api/channels/b/tabs')).body;
+		const { counts, hasCollaborations } = (await t.call(null, 'GET', '/api/channels/b/tabs')).body;
 		assert.deepEqual([counts.videos, counts.shorts, counts.live], [0, 0, 0]);
-		assert.deepEqual(counts.hasCollaborations, { videos: false, shorts: true, live: false });
+		numbersOnly(counts);
+		assert.deepEqual(hasCollaborations, { videos: false, shorts: true, live: false });
 	});
 
 	it('pages of any size give each once and in order, while others are published and removed', async () => {
