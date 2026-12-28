@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({ t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS, lang: 'en', isRTL: false }),
@@ -161,5 +161,81 @@ describe('CaptionVersionEditor', () => {
     unmount();
     render(<CaptionVersionEditor videoId="v1" version={{ id: 'cv1', number: 2, language: 'ar', published: true }} languageLabel="Arabic" open onClose={jest.fn()} onChanged={jest.fn()} />);
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Viewers see this version. Your changes show once you publish them.');
+  });
+
+  describe('an edit made while a save is on its way', () => {
+    const field = () => screen.getAllByRole('textbox').find((el) => el.tagName === 'TEXTAREA')! as HTMLTextAreaElement;
+    const type = (text: string) => fireEvent.change(field(), { target: { value: text } });
+    const sent = () => saveCaptionVersion.mock.calls.map((c) => [c[2], (c[3] as Array<{ segments: Array<{ text?: string }> }>)[0]!.segments[0]!.text]);
+    const state = () => screen.getByTestId('caption-save-state').getAttribute('data-state');
+    let letThrough: Array<() => void>;
+    let onClose: jest.Mock;
+
+    beforeEach(async () => {
+      letThrough = [];
+      onClose = jest.fn();
+      saveCaptionVersion.mockImplementation(
+        (_v: string, _l: string, base: number) => new Promise((resolve) => letThrough.push(() => resolve({ ok: true, data: { ...draft, version: base + 1, cues: 3 } }))),
+      );
+      render(<CaptionVersionEditor videoId="v1" version={{ id: 'cv1', number: 2, language: 'ar', published: false }} languageLabel="Arabic" open onClose={onClose} onChanged={jest.fn()} />);
+      await loaded();
+    });
+    const release = async (n: number) => {
+      await waitFor(() => expect(letThrough).toHaveLength(n));
+      await act(async () => letThrough[n - 1]!());
+    };
+
+    it('stays unsaved, is saved next over the new version, and can be undone', async () => {
+      type('one');
+      await waitFor(() => expect(letThrough).toHaveLength(1), { timeout: 3000 });
+      type('two');
+      await release(1);
+      expect(field().value).toBe('two');
+      expect(state()).toBe('unsaved');
+      await waitFor(() => expect(letThrough).toHaveLength(2), { timeout: 3000 });
+      await release(2);
+      await waitFor(() => expect(state()).toBe('saved'));
+      expect(sent()).toEqual([[3, 'one'], [4, 'two']]);
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    });
+
+    it('is in what Publish publishes', async () => {
+      type('one');
+      fireEvent.click(screen.getByTestId('caption-publish'));
+      await waitFor(() => expect(letThrough).toHaveLength(1));
+      type('two');
+      await release(1);
+      await waitFor(() => expect(letThrough).toHaveLength(2));
+      expect(publishCaptionVersion).not.toHaveBeenCalled();
+      await release(2);
+      await waitFor(() => expect(publishCaptionVersion).toHaveBeenCalledWith('v1', 'cv1', 5));
+      expect(sent()).toEqual([[3, 'one'], [4, 'two']]);
+    });
+
+    it('is saved before the editor closes', async () => {
+      type('one');
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      await waitFor(() => expect(letThrough).toHaveLength(1));
+      type('two');
+      await release(1);
+      await waitFor(() => expect(letThrough).toHaveLength(2));
+      expect(onClose).not.toHaveBeenCalled();
+      await release(2);
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(sent()).toEqual([[3, 'one'], [4, 'two']]);
+    });
+
+    it('a save that fails says so, is not sent again by itself, and closing again leaves', async () => {
+      saveCaptionVersion.mockResolvedValue({ ok: false, status: 500, error: 'server_error' });
+      type('one');
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      await waitFor(() => expect(state()).toBe('error'));
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+      await act(async () => new Promise((r) => setTimeout(r, 1400)));
+      expect(saveCaptionVersion).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
   });
 });

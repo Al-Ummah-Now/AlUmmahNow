@@ -74,7 +74,10 @@ export default function CaptionVersionEditor({ videoId, version: opened, languag
   const [quranEdition, setQuranEdition] = useState<string | null>(null);
   const version = useRef(0);
   const savedCues = useRef<CaptionCue[] | null>(null);
-  const saving = useRef<Promise<boolean> | null>(null);
+  /** The save or publish on its way. Each names the version it builds on, so they go one at a time. */
+  const underWay = useRef<Promise<unknown>>(Promise.resolve());
+  /** The cues of a save that failed: not sent again until they change or the creator asks. */
+  const failedCues = useRef<CaptionCue[] | null>(null);
   const lastEditKey = useRef<string | undefined>(undefined);
   const caret = useRef<{ id: string; seg: number; pos: number } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -103,40 +106,50 @@ export default function CaptionVersionEditor({ videoId, version: opened, languag
 
   const cues = history?.present ?? null;
 
-  /** Saves the current cues over the loaded version. Resolves true when nothing is left unsaved. */
-  const save = useCallback(async (): Promise<boolean> => {
-    if (saving.current) await saving.current;
+  const inTurn = useCallback((work: () => Promise<boolean>): Promise<boolean> => {
+    const run = underWay.current.then(work, work);
+    underWay.current = run;
+    return run;
+  }, []);
+
+  /** Sends the cues as they are now. An edit made while they are on their way stays unsaved. */
+  const send = useCallback(async (): Promise<boolean> => {
     const current = historyRef.current?.present;
     if (!current || current === savedCues.current) return true;
-    const run = (async () => {
-      setSaveState('saving');
-      const res = await saveCaptionVersion(videoId, versionId, version.current, current);
-      if (res.ok) {
-        version.current = res.data.version;
-        savedCues.current = current;
-        setSaveState(historyRef.current?.present === current ? 'saved' : 'unsaved');
-        onChanged(res.data);
-        return true;
-      }
-      if (res.status === 409 && res.error === 'draft_conflict') {
-        setSaveState('conflict');
-        return false;
-      }
-      setSaveState('error');
-      reportError(new Error(`caption version save failed: ${res.error}`), { shown: true, status: res.status, extra: { videoId, versionId, language } });
-      return false;
-    })();
-    saving.current = run;
-    try {
-      return await run;
-    } finally {
-      saving.current = null;
+    setSaveState('saving');
+    const res = await saveCaptionVersion(videoId, versionId, version.current, current);
+    if (res.ok) {
+      version.current = res.data.version;
+      savedCues.current = current;
+      failedCues.current = null;
+      setSaveState(historyRef.current?.present === current ? 'saved' : 'unsaved');
+      onChanged(res.data);
+      return true;
     }
+    if (res.status === 409 && res.error === 'draft_conflict') {
+      setSaveState('conflict');
+      return false;
+    }
+    failedCues.current = current;
+    setSaveState('error');
+    reportError(new Error(`caption version save failed: ${res.error}`), { shown: true, status: res.status, extra: { videoId, versionId, language } });
+    return false;
   }, [videoId, versionId, language, onChanged]);
+
+  /** Saves until nothing is left unsaved, edits made on the way included. */
+  const sendAll = useCallback(async (): Promise<boolean> => {
+    while (historyRef.current && historyRef.current.present !== savedCues.current) {
+      if (!(await send())) return false;
+    }
+    return true;
+  }, [send]);
+
+  const save = useCallback(() => inTurn(send), [inTurn, send]);
 
   // Autosave a moment after the last edit
   useEffect(() => {
     if (!cues || cues === savedCues.current || saveState === 'conflict') return;
+    if (saveState === 'error' && cues === failedCues.current) return;
     setSaveState((s) => (s === 'saving' ? s : 'unsaved'));
     const timer = setTimeout(() => void save(), AUTOSAVE_MS);
     return () => clearTimeout(timer);
@@ -212,25 +225,30 @@ export default function CaptionVersionEditor({ videoId, version: opened, languag
     setPublishing(true);
     setNotice(null);
     try {
-      if (!(await save())) return;
-      const res = await publishCaptionVersion(videoId, versionId, version.current);
-      if (!res.ok) {
-        if (res.error === 'draft_conflict') setSaveState('conflict');
-        else {
-          setNotice(tc.publishFailed);
-          reportError(new Error(`caption version publish failed: ${res.error}`), { shown: true, status: res.status, extra: { videoId, versionId, language } });
+      await inTurn(async () => {
+        if (!(await sendAll())) return false;
+        const res = await publishCaptionVersion(videoId, versionId, version.current);
+        if (!res.ok) {
+          if (res.error === 'draft_conflict') setSaveState('conflict');
+          else {
+            setNotice(tc.publishFailed);
+            reportError(new Error(`caption version publish failed: ${res.error}`), { shown: true, status: res.status, extra: { videoId, versionId, language } });
+          }
+          return false;
         }
-        return;
-      }
-      setNotice(fillTemplate(lang, tc.versions.published, { number: res.data.version.number }));
-      onChanged(res.data.version);
+        setNotice(fillTemplate(lang, tc.versions.published, { number: res.data.version.number }));
+        onChanged(res.data.version);
+        return true;
+      });
     } finally {
       setPublishing(false);
     }
   };
 
   const close = async () => {
-    await save();
+    // A save that fails keeps the editor open to say so; closing again leaves without it
+    const told = saveState === 'error' || saveState === 'conflict';
+    if (!(await inTurn(sendAll)) && !told) return;
     onClose();
   };
 
