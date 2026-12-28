@@ -13,6 +13,8 @@
  * for approval (commentApprovalRequired), so none is lost and none is shown that should have waited.
  */
 import {
+	COLLABORATOR_LIMIT_KEY,
+	collaboratorLimitView,
 	COMMENT_APPROVAL_KEY,
 	commentApprovalView,
 	COMMUNITY_UPLOAD_LIMITS_KEY,
@@ -20,12 +22,16 @@ import {
 	communityUploadLimitsView,
 	communityUploadSizesProblem,
 	EDGE_RATE_LIMITS_KEY,
+	isCollaboratorLimit,
 	edgeRateLimitsProblem,
 	edgeRateLimitsView,
 	normaliseEdgeRateLimits,
+	parseCollaboratorLimitDoc,
 	parseCommentApprovalDoc,
 	parseCommunityUploadLimitsDoc,
 	PLATFORM_LIMITS_CACHE_MS,
+	type CollaboratorLimitDoc,
+	type CollaboratorLimitView,
 	type CommentApprovalDoc,
 	type CommentApprovalView,
 	type CommunityUploadLimits,
@@ -42,11 +48,13 @@ export type PlatformLimitsEnv = { global_settings?: R2Bucket };
 type Cached<T> = { at: number; value: T } | null;
 const rateCache = perTenant<Cached<EdgeRateLimitsDoc | null>>(() => null);
 const communityCache = perTenant<Cached<CommunityUploadLimitsDoc | null>>(() => null);
+const collaboratorCache = perTenant<Cached<CollaboratorLimitDoc | null>>(() => null);
 const approvalCache = perTenant<Cached<CommentApprovalDoc | null>>(() => null);
 
 export function clearPlatformLimitsCache(): void {
 	rateCache.value = null;
 	communityCache.value = null;
+	collaboratorCache.value = null;
 	approvalCache.value = null;
 }
 
@@ -138,6 +146,34 @@ export async function saveCommunityUploadLimits(env: PlatformLimitsEnv, value: {
 	communityCache.value = { at: now, value: doc };
 	logger.warn('[PlatformLimits] Community upload limits changed', { actorId, imageMb: doc.imageMb, gifMb: doc.gifMb });
 	return communityUploadLimitsView(doc);
+}
+
+async function collaboratorDoc(env: PlatformLimitsEnv, fresh: boolean, now: number): Promise<CollaboratorLimitDoc | null> {
+	if (!fresh && collaboratorCache.value && now - collaboratorCache.value.at < PLATFORM_LIMITS_CACHE_MS) return collaboratorCache.value.value;
+	const read = await readJson(env, COLLABORATOR_LIMIT_KEY, fresh);
+	if (read === READ_FAILED) return null;
+	const value = parseCollaboratorLimitDoc(read);
+	collaboratorCache.value = { at: now, value };
+	return value;
+}
+
+export async function readCollaboratorLimitView(env: PlatformLimitsEnv, fresh = false, now = Date.now()): Promise<CollaboratorLimitView> {
+	return collaboratorLimitView(await collaboratorDoc(env, fresh, now));
+}
+
+/** Collaborators one video can have now, waiting invitations included. */
+export async function maxCollaborators(env: object, now = Date.now()): Promise<number> {
+	return (await readCollaboratorLimitView(env as PlatformLimitsEnv, false, now)).max;
+}
+
+export async function saveCollaboratorLimit(env: PlatformLimitsEnv, max: unknown, actorId: string, now = Date.now()): Promise<CollaboratorLimitView> {
+	if (!env.global_settings) throw new Error('global_settings is not bound');
+	if (!isCollaboratorLimit(max)) throw new PlatformLimitsError('out_of_range', 'max');
+	const doc: CollaboratorLimitDoc = { max, updatedAt: new Date(now).toISOString(), updatedBy: actorId };
+	await env.global_settings.put(COLLABORATOR_LIMIT_KEY, JSON.stringify(doc), { httpMetadata: { contentType: 'application/json' } });
+	collaboratorCache.value = { at: now, value: doc };
+	logger.warn('[PlatformLimits] Collaborator limit changed', { actorId, max });
+	return collaboratorLimitView(doc);
 }
 
 /** The stored switch (null: never set). Throws when it can't be read or isn't one. */

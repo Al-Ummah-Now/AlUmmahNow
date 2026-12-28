@@ -190,7 +190,7 @@ export async function handleDeadLetterRequest(
   if (url.pathname === '/dlq/replay' && request.method === 'POST') {
     const body = (await request.json().catch(() => null)) as { id?: unknown } | null;
     if (!body || typeof body.id !== 'string' || !body.id) return json({ error: 'id is required' }, 400);
-    const outcome = await replayDeadLetter(env.NOTIFICATIONS_DB, env.MESSAGE_QUEUE, body.id);
+    const outcome = await replayDeadLetter(env.NOTIFICATIONS_DB, env.MESSAGE_QUEUE, body.id, Date.now(), env.SEARCH_DB);
     logger.info('[DLQ] Replay requested', { id: body.id, status: outcome.status });
     // Replayed by any caller: the item on the Errors page is done
     if (outcome.status === 'replayed') {

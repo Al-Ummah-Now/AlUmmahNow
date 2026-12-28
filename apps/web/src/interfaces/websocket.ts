@@ -114,6 +114,7 @@ export type RealtimeNotificationKey =
   | 'collaborationWithdrawn'
   | 'collaborationRemoved'
   | 'collaborationRemovedByTeam'
+  | 'collaborationCancelledByTeam'
   | 'collaborationFileReplaced'
   | 'collaborationAudienceChanged'
   | 'collaborationTakenDown'

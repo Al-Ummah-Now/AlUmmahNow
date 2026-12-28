@@ -66,6 +66,7 @@ function Icon({ item }: { item: NotificationItem }) {
     case 'collaborationWithdrawn':
     case 'collaborationRemoved':
     case 'collaborationRemovedByTeam':
+    case 'collaborationCancelledByTeam':
     case 'collaborationFileReplaced':
     case 'collaborationAudienceChanged':
     case 'collaborationTakenDown':

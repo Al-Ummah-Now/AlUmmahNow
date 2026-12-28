@@ -7,6 +7,7 @@
  * and the event's id is the notice's dedupe key, so sending one twice stores it once.
  */
 import {
+	CANCELLED_BY_TEAM,
 	COLLABORATION_EVENTS_TABLE,
 	COLLABORATIONS_TABLE,
 	featureGate,
@@ -88,7 +89,9 @@ function noticeOf(row: EventRow): Notice | null {
 			return { key: 'collaborationAudienceChanged', to: ['invited'], while: 'accepted' };
 		case 'taken_down':
 			return { key: 'collaborationTakenDown', to: ['invited'], while: 'accepted' };
-		// A cancelled or expired invitation simply leaves the list
+		case 'cancelled':
+			return row.reason === CANCELLED_BY_TEAM ? { key: 'collaborationCancelledByTeam', to: ['owner', 'invited'] } : null;
+		// An expired invitation simply leaves the list
 		default:
 			return null;
 	}
@@ -128,7 +131,7 @@ export async function sendCollaborationNotices(env: CollaborationNoticesEnv, sco
 	if (!db || !(await featureGate(env as never, 'collaborations')).on) return { sent: 0, failed: 0 };
 	if (scope === 'due') {
 		// Ends nobody is told about, however many ran out today
-		await db.prepare(`UPDATE ${COLLABORATION_EVENTS_TABLE} SET notified_at = ?1 WHERE notified_at IS NULL AND event IN ('expired', 'cancelled')`).bind(now).run();
+		await db.prepare(`UPDATE ${COLLABORATION_EVENTS_TABLE} SET notified_at = ?1 WHERE notified_at IS NULL AND event IN ('expired', 'cancelled') AND reason IS NOT '${CANCELLED_BY_TEAM}'`).bind(now).run();
 	}
 	const { results } = await unsent(db, scope, now).all<EventRow>();
 	const readChannel = channelReader({ channels: env.channels } as never);

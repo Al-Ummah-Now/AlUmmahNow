@@ -9,7 +9,6 @@ import {
 	COLLABORATION_INVITE_RATE,
 	COLLABORATION_REFUSALS_TABLE,
 	COLLABORATIONS_TABLE,
-	DEFAULT_MAX_COLLABORATORS,
 	MAX_COLLABORATION_DECLINES,
 	OWNERSHIP_TABLE,
 	acceptCollaborationStatement,
@@ -48,6 +47,7 @@ import type { AccessChannel, ChannelAccessEnv } from './channelAccess';
 import { streamIsRemoved, streamKey } from './live/streams';
 import { logger } from './logger';
 import { webOrigin } from './media/public-play';
+import { maxCollaborators } from './platform/limits';
 import R2Repository from './r2Repo';
 import { repairOwnership } from './search/repairs';
 import { isMemberSubscribedTo } from './subscription-store';
@@ -91,12 +91,12 @@ export class CollaborationError extends Error {
 	}
 }
 
-const database = (env: CollaborationsEnv): SearchDb => {
+export const database = (env: CollaborationsEnv): SearchDb => {
 	if (!env.SEARCH_DB) throw new CollaborationError(503, 'service_unavailable');
 	return env.SEARCH_DB as SearchDb;
 };
-const changesOf = (result: unknown): number => Number((result as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0);
-const iso = (ms: number | null): string | undefined => (ms ? new Date(ms).toISOString() : undefined);
+export const changesOf = (result: unknown): number => Number((result as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0);
+export const iso = (ms: number | null): string | undefined => (ms ? new Date(ms).toISOString() : undefined);
 
 // ---------------------------------------------------------------------------
 // Channels
@@ -356,7 +356,7 @@ async function editableItem(env: CollaborationsEnv, readChannel: ReadChannel, ki
 export async function readCollaborators(env: CollaborationsEnv, channels: ChannelAccessEnv, kind: CollaborationItemKind, id: string, userId: string, now = Date.now()): Promise<CollaboratorsView> {
 	const readChannel = channelReader(channels);
 	const { item } = await editableItem(env, readChannel, kind, id, userId);
-	return collaboratorsView(env, await itemRows(database(env), item), DEFAULT_MAX_COLLABORATORS, readChannel, now);
+	return collaboratorsView(env, await itemRows(database(env), item), await maxCollaborators(env, now), readChannel, now);
 }
 
 export interface SaveCollaborators {
@@ -381,7 +381,7 @@ export async function saveCollaborators(
 	const db = database(env);
 	const readChannel = channelReader(channels);
 	const { item, owner, role } = await editableItem(env, readChannel, kind, id, userId);
-	const limit = DEFAULT_MAX_COLLABORATORS;
+	const limit = await maxCollaborators(env, now);
 	const wanted = input.collaborators;
 	if (wanted.some((w) => w.channelId === owner.id)) throw new CollaborationError(400, 'own_channel');
 	if (new Set(wanted.map((w) => w.channelId)).size !== wanted.length) throw new CollaborationError(400, 'duplicate_channel');
@@ -486,7 +486,7 @@ export interface CollaborationView {
 }
 
 /** The item for a view: one broken record leaves its own line without a video, not the whole list unread. */
-async function shownItem(env: CollaborationsEnv, row: CollaborationRow): Promise<CollaborationItem | null> {
+export async function shownItem(env: CollaborationsEnv, row: Pick<CollaborationRow, 'item_kind' | 'item_id'>): Promise<CollaborationItem | null> {
 	try {
 		return await loadCollaborationItem(env, row.item_kind, row.item_id);
 	} catch (error) {
@@ -649,7 +649,7 @@ export async function channelCollaborations(
 	};
 }
 
-function parseCursor(cursor: string | undefined): [number, string] {
+export function parseCursor(cursor: string | undefined): [number, string] {
 	const match = /^(\d{1,15}):([\w-]{1,100})$/.exec(cursor ?? '');
 	// '~' sorts after every id
 	return match ? [Number(match[1]), match[2]] : [Number.MAX_SAFE_INTEGER, '~'];

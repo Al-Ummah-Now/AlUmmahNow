@@ -54,6 +54,7 @@ export const NOTIFICATION_CENTER_KEYS: readonly RealtimeNotificationKey[] = [
   'collaborationWithdrawn',
   'collaborationRemoved',
   'collaborationRemovedByTeam',
+  'collaborationCancelledByTeam',
   'collaborationFileReplaced',
   'collaborationAudienceChanged',
   'collaborationTakenDown',

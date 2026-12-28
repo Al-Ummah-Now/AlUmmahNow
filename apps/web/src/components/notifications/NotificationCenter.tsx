@@ -98,6 +98,7 @@ function KindIcon({ kind }: { kind: string }) {
     case 'collaborationWithdrawn':
     case 'collaborationRemoved':
     case 'collaborationRemovedByTeam':
+    case 'collaborationCancelledByTeam':
     case 'collaborationFileReplaced':
     case 'collaborationAudienceChanged':
     case 'collaborationTakenDown':

@@ -1338,6 +1338,42 @@ describe('channel design reset (wiki AUN-CHANNEL-DESIGN §14.4)', () => {
   });
 });
 
+describe('collaborations of a video (AUN-958)', () => {
+  it('are read by every role; ending one needs videos:manage, and is audited on the video with the reason and the channel', async () => {
+    const { db, log } = fakeDb();
+    const ended = { id: 'k1', channel: { id: 'ch_2', name: 'Guest' } };
+    let answer: { status?: number; body: unknown } = { body: { success: true, result: ended } };
+    const { fetcher, calls } = fakeVideos({
+      'GET /videos/v_1/collaborations': () => ({ body: { success: true, result: { items: [], cursor: null } } }),
+      'POST /videos/v_1/collaborations/k1/remove': () => answer,
+      'POST /live/streams/s_1/collaborations/k1/remove': () => answer,
+    });
+    const call = appFor({ REPORTS_DB: db, VIDEOS: fetcher });
+    const post = (path: string, json: unknown, roles = 'admin') => call(`/api/content${path}/collaborations/k1/remove`, { method: 'POST', roles, json });
+
+    assert.equal((await call('/api/content/videos/v_1/collaborations?cursor=5%3Ak9', { roles: 'moderator' })).status, 200);
+    assert.equal(calls.at(-1)!.search, '?cursor=5%3Ak9');
+    for (const reason of ['   short  ', 'x'.repeat(501), 5, null]) {
+      const res = await post('/videos/v_1', { reason });
+      assert.deepEqual([res.status, ((await res.json()) as { code: string }).code], [400, 'invalid_reason']);
+    }
+    assert.deepEqual([calls.filter((c) => c.method === 'POST').length, log.length], [0, 0]);
+
+    assert.equal((await post('/videos/v_1', { reason: '  Asked for by both channels ' })).status, 200);
+    assert.deepEqual([calls.at(-1)!.body, calls.at(-1)!.actor], [{ reason: 'Asked for by both channels' }, 'admin-1']);
+    assert.equal(log[0].key, 'content:video:v_1');
+    assert.deepEqual([JSON.parse(log[0].new_value), JSON.parse(log[0].old_value!)], [{ action: 'collaboration-remove', details: { collaborationId: 'k1', reason: 'Asked for by both channels' } }, { channelId: 'ch_2', channelName: 'Guest' }]);
+
+    assert.equal((await post('/live/streams/s_1', {})).status, 200);
+    assert.deepEqual([calls.at(-1)!.body, log[1].key, JSON.parse(log[1].new_value).action], [{}, 'content:live-stream:s_1', 'collaboration-cancel']);
+
+    // api-videos refuses: no audit row is left
+    answer = { status: 409, body: { success: false, code: 'invitation_closed' } };
+    assert.equal((await post('/videos/v_1', {})).status, 409);
+    assert.equal(log.length, 2);
+  });
+});
+
 describe('Shorts jobs (Operations)', () => {
   /** fakeDb plus ai_usage_daily for the range's AI spend; `spend` null = the table is missing. */
   function withAiSpend(base: ReturnType<typeof fakeDb>, spend: { usd: number; neurons: number; calls: number } | null, seen: unknown[][] = []) {

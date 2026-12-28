@@ -2,7 +2,7 @@ import type { Logger } from '@al-ummah/logger';
 import { emitJob, reportNeedsAction, type ErrorReporterEnv, type ExecutionContextLike, type JobsQueueEnv } from '@al-ummah/shared-types';
 import type { QueueEnvironment } from '../types';
 import { deadLetterJob, transcodeVideoOf } from './jobs';
-import { storeDeadLetter, toPrivateDeadLetterRecord, type DeadLetterRecord } from './store';
+import { newVideoNotice, storeDeadLetter, toPrivateDeadLetterRecord, type DeadLetterRecord } from './store';
 
 export interface DeadLetterQueueMessage {
   /** Queue message id (Cloudflare Queues). */
@@ -59,6 +59,24 @@ export function flagDeadLetter(env: ErrorReporterEnv, ctx: ExecutionContextLike 
       itemId: videoId ?? record.id,
       ...(videoId ? { itemUrl: `/videos/${videoId}` } : {}),
       ...(videoId && record.type_name === 'transcode' ? { retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/media/retry', body: { videoId } } } : {}),
+      extra: { dlq: record.dlq, type: record.type_name },
+    });
+    return;
+  }
+  // Nobody else would notice: the video is there, its subscribers just never hear of it
+  const video = newVideoNotice(record);
+  if (video) {
+    const begun = !!video.afterUserId || !!video.credited?.turn;
+    reportNeedsAction('processor', env, ctx, {
+      key: `dlq:${record.id}`.slice(0, 160),
+      source: 'dlq',
+      title: 'New-video notices not sent',
+      message: `${begun ? 'Some subscribers got no notice of this new video' : 'The subscribers got no notice of this new video'}. Sending again reaches only those who have not had it. Cause: ${record.failure_reason || 'the queue gave up after its retries'}`,
+      itemType: 'video',
+      itemId: video.entityId,
+      itemUrl: `/videos/${encodeURIComponent(video.entityId)}`,
+      retry: { kind: 'service', service: 'processor', path: '/dlq/replay', body: { id: record.id } },
+      retryLabel: 'Send the notices',
       extra: { dlq: record.dlq, type: record.type_name },
     });
     return;

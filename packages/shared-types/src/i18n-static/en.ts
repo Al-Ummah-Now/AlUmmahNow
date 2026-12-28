@@ -1930,6 +1930,8 @@ export const EN_TRANSLATIONS: AppTranslations = {
       collaborationRemovedMessage: '\u2068{ownerChannel}\u2069 removed \u2068{channel}\u2069 from the collaborators on “\u2068{videoTitle}\u2069”.',
       collaborationRemovedByTeamTitle: 'Collaboration removed',
       collaborationRemovedByTeamMessage: 'The {brand} team removed \u2068{channel}\u2069 from the collaborators on “\u2068{videoTitle}\u2069”. Reason: \u2068{reason}\u2069',
+      collaborationCancelledByTeamTitle: 'Invitation cancelled',
+      collaborationCancelledByTeamMessage: 'The {brand} team cancelled the invitation for \u2068{channel}\u2069 to collaborate on “\u2068{videoTitle}\u2069”.',
       collaborationFileReplacedTitle: 'A video was replaced',
       collaborationFileReplacedMessage: '\u2068{ownerChannel}\u2069 replaced the video file of “\u2068{videoTitle}\u2069”, which \u2068{channel}\u2069 collaborates on. You can leave the collaboration.',
       collaborationAudienceChangedTitle: 'A video’s audience changed',
