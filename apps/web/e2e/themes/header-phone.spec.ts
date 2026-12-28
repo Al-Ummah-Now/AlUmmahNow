@@ -7,7 +7,7 @@ import { applyTheme, LANGS, MODES, mockApi, signIn, THEMES } from './harness';
  * search button ran over the logo and the "English" button. The QA and STAGE badges are put in by the
  * test, as this server has no environment name. HEADER_SHOTS=<folder> saves the pictures.
  */
-const WIDTHS = [320, 360, 390, 400, 430];
+const WIDTHS = [320, 344, 360, 375, 390, 400, 414, 430];
 const BADGES = ['', 'QA', 'STAGE'];
 /** Less than the bar's own 4px between controls, more than a rounding error */
 const MIN_GAP = 3;
@@ -15,7 +15,8 @@ const MIN_GAP = 3;
 for (const lang of LANGS) {
   for (const signedIn of [false, true]) {
     test(`header controls keep apart ${lang} ${signedIn ? 'signed in' : 'signed out'}`, async ({ page, context, baseURL }, info) => {
-      test.skip(info.project.name !== 'phone', 'phone layout');
+      test.skip(!info.project.name.startsWith('phone'), 'phone layout');
+      test.setTimeout(240_000);
       if (signedIn) await signIn(context, baseURL!);
       await mockApi(page);
       await page.goto(`/${lang}`);
@@ -34,7 +35,7 @@ for (const lang of LANGS) {
                 }
                 await document.fonts.ready;
                 await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-                const names = { logo: '.aun-brand', badge: '.aun-env', search: '.aun-search-open', bell: '[data-testid="notification-bell"]', language: '.aun-lang', mode: '.aun-mode', account: signedIn ? '.aun-acct-btn' : '.aun-signin' };
+                const names = { menu: '.aun-menu-btn', logo: '.aun-brand', badge: '.aun-env', search: '.aun-search-open', bell: '[data-testid="notification-bell"]', language: '.aun-lang', mode: '.aun-mode', account: signedIn ? '.aun-acct-btn' : '.aun-signin' };
                 const boxes = Object.entries(names).flatMap(([name, selector]) => {
                   const el = [...document.querySelectorAll<HTMLElement>(`.aun-header ${selector}`)].find((e) => e.getClientRects().length);
                   if (!el) return [];
@@ -53,13 +54,13 @@ for (const lang of LANGS) {
                 if (b.cut) problems.push(`${at}: ${b.name} is cut`);
                 if (b.width < 36 || b.height < 40) problems.push(`${at}: ${b.name} is ${b.width.toFixed(0)}x${b.height.toFixed(0)}`);
               }
-              // The badge stands on the logo's corner on purpose
+              // Below 400px the badge stands on the logo's corner on purpose; from there it is beside it
               const row = seen.boxes.filter((b) => b.name !== 'badge');
               const mark = seen.boxes.find((b) => b.name === 'badge');
               row.forEach((b, i) => {
                 const next = row[i + 1];
                 if (next && next.left - b.right < MIN_GAP) problems.push(`${at}: ${b.name} and ${next.name} are ${(next.left - b.right).toFixed(1)}px apart`);
-                if (mark && b.name !== 'logo' && Math.min(b.right, mark.right) - Math.max(b.left, mark.left) > -MIN_GAP) problems.push(`${at}: the badge reaches ${b.name}`);
+                if (mark && (b.name !== 'logo' || width >= 400) && Math.min(b.right, mark.right) - Math.max(b.left, mark.left) > -MIN_GAP) problems.push(`${at}: the badge reaches ${b.name}`);
               });
               if (process.env.HEADER_SHOTS && badge !== 'QA') {
                 await page.screenshot({ path: `${process.env.HEADER_SHOTS}/${mode}-${theme}-${lang}-${signedIn ? 'signed-in' : 'signed-out'}-${width}${badge ? '-stage' : ''}.png`, clip: { x: 0, y: 0, width, height: 72 } });

@@ -343,7 +343,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/themes/studio-filters-shots.spec.ts': { placement: 'local', reason: 'owner review screenshots of the Studio filter bar (SHOTS=1 only): mock-server.mjs + cookie signIn, axe, 3:1 selected edge, one-line bar' },
   'apps/web/e2e/themes/composer-shots.spec.ts': { placement: 'local', reason: 'owner review screenshots of the comment composer avatar (SHOTS=1 only): next dev + mock-server.mjs' },
   'apps/web/e2e/themes/channel-layer.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs per-token channel fixtures (docs/design/NAV.md context slot)' },
-  'apps/web/e2e/themes/header-phone.spec.ts': { placement: 'local', reason: 'local: next dev + mock-server.mjs + cookie signIn (the shared header at 320, 360 and 390px, docs/design/NAV.md)' },
+  'apps/web/e2e/themes/header-phone.spec.ts': { placement: 'local', reason: 'local: next dev + mock-server.mjs + cookie signIn (the shared header from 320 to 430px, docs/design/NAV.md)' },
   'apps/web/e2e/themes/account-menu.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs + cookie signIn (shared nav, docs/design/NAV.md)' },
   'apps/web/e2e/themes/notifications.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs + cookie signIn' },
   'apps/web/e2e/themes/home-hero.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs (the featured art has no light-mode fade, #1556)' },
