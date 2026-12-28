@@ -11,6 +11,9 @@ import { isSha256State, ResumableSha256, type Sha256State } from './resumable-sh
  */
 export const MEDIA_SLICE_BYTES = 64 * 1024 * 1024;
 
+/** Parts one delivery reads at most: a slow upload is stored in thousands of small ones, and a delivery's requests are limited. */
+export const MAX_SLICE_PARTS = 500;
+
 /** Where a sliced hash got to: the object it reads, pinned by its etag, and the SHA-256 state after `offset` bytes. */
 export interface HashProgress {
   key: string;
@@ -80,8 +83,14 @@ export async function hashOriginalSlice(
     parts = partsFromKeys(objects, videoId, manifest.uploadId);
   }
   const offset = from?.offset ?? 0;
-  const end = Math.min(manifest.size, offset + maxBytes) - 1;
-  const ranges = planOriginalRange(parts, offset, end);
+  let end = Math.min(manifest.size, offset + maxBytes) - 1;
+  let ranges = planOriginalRange(parts, offset, end);
+  if (ranges.length > MAX_SLICE_PARTS) {
+    const read = ranges.slice(0, MAX_SLICE_PARTS).reduce((total, range) => total + range.to - range.from + 1, 0);
+    // The state between two slices is saved on a SHA-256 block
+    end = offset + Math.max(64, read - (read % 64)) - 1;
+    ranges = planOriginalRange(parts, offset, end);
+  }
   const bytes = ranges.reduce((total, range) => total + range.to - range.from + 1, 0);
   if (bytes !== end - offset + 1) throw new Error('Original parts do not cover the file');
 

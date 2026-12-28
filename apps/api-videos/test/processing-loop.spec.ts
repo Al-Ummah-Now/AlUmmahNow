@@ -1400,3 +1400,30 @@ describe('Bunny thumbnail count (2026-12-06: a 20 s short has 2 frames, the pick
 		assert.equal(none.media.providers.bunny.thumbnailCount, undefined);
 	});
 });
+
+describe('an upload that is not finished yet', () => {
+	const waiting = { uploadStatus: 'uploading' as const, tusUpload: { sessionId: 'k', bunnyUploadUrl: 'u', fileSize: 9, createdAt: NOW.toISOString() } };
+	const DAYS_AGO = (d: number) => new Date(NOW.getTime() - d * 24 * 3600_000).toISOString();
+
+	it('is never failed by the processing check, however long it takes', () => {
+		for (const days of [0.3, 5, 13, 30]) {
+			const plan = planSync(stuck({ ...waiting, dateCreated: DAYS_AGO(days) }), { guid: ID, status: 0 }, { host: HOST, now: NOW });
+			assert.deepEqual([plan.outcome, plan.patch], ['pending', {}], `${days} days`);
+		}
+		// One whose upload never began: as long as an unfinished upload is kept
+		const none = (days: number) => planSync(stuck({ uploadStatus: 'initiated', dateCreated: DAYS_AGO(days) }), { guid: ID, status: 0 }, { host: HOST, now: NOW }).outcome;
+		assert.deepEqual([none(13), none(14.1)], ['pending', 'needs_reupload']);
+	});
+
+	it('the sweep starts no check for it, and a check that runs out of turns leaves it as it is', async () => {
+		const env = makeEnv();
+		await env.videos.put(ID, JSON.stringify(stuck({ ...waiting, dateCreated: DAYS_AGO(3) })));
+		assert.equal((await sweepProcessingVideos(env, { now: NOW })).loopsStarted, 0);
+		bunnyResponses[ID] = { status: 200, body: { guid: ID, status: 0 } };
+		await startProcessingLoop(env, ID, { reason: 'poll', now: NOW });
+		const message = { ...env.PROCESSING_CHECK_QUEUE.sent[0].body, attempt: MAX_CHECK_ATTEMPTS - 1 };
+		await handleProcessingCheckBatch({ messages: [{ body: message, attempts: 1, ack: () => undefined, retry: () => assert.fail('retried') }] }, env);
+		assert.deepEqual([env.videos.read(ID).uploadStatus, env.videos.read(ID).processingIssue], ['uploading', undefined]);
+		assert.equal(env.queue.sent.length, 0);
+	});
+});

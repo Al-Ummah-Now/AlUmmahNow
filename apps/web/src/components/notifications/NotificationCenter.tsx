@@ -54,6 +54,7 @@ function KindIcon({ kind }: { kind: string }) {
     case 'newVideo':
       return <Video {...props} />;
     case 'uploadFailed':
+    case 'uploadExpiring':
       return <AlertCircle {...props} />;
     case 'newComment':
     case 'postCommentHeld':

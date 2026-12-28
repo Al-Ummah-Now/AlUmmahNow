@@ -62,6 +62,38 @@ How long a piece lasts, on "slow and broken" (128 kbit/s, cut every 20 to 90 s),
   them once.
 - **Memory.** An upload holds at most two parts. When more than 6 uploads share an isolate, parts get smaller (1 MB at least).
 
+## An unfinished upload stays 14 days
+
+- **Counted from the last piece that came whole,** or anything else its creator did with it (opened it again, edited its
+  details). Every whole piece starts the 14 days again; a piece that broke on its way never reaches us and does not count. Code: `apps/api-videos/src/lib/uploads/keep.ts`, `reaper.ts`.
+- **Waiting is not failing.** An upload that waits, or moves slowly for days, is never marked failed and its creator hears
+  nothing. The hourly sweep (`lifecycle.ts`) only finishes the ones whose bytes are all here, and marks the ones Bunny
+  lost. The processing check leaves unfinished uploads alone.
+- **Marked failed all the same** (its app gave up, or a server from before this rule did): its next piece opens it again.
+- **The creator is told 2 days before,** in the app and by push (`uploadExpiring`), when some of the file is here. The
+  notice names the last day; nothing goes before that day is over everywhere on earth. A piece after the notice voids it.
+  An upload with nothing stored goes after 14 days without a notice.
+- **Only what is done is promised.** Removal is the upload reaper's, so it happens only while an admin has automatic
+  deletion on (Admin, Stale uploads). In a dry run nothing is removed, nobody is told and no answer names a day: the upload
+  just stays and can go on. When deletion is turned on, everything unfinished has at least 2 more days, and earlier notices no longer count.
+- **`finishBy`** (a date, `2027-01-11`) is that last day, in the answers of upload initiate, batch initiate, resume and
+  `GET /api/videos/:id/upload-status` (`finish-by.ts`). Absent: name no day. The stored parts go with the upload.
+- **Upload sessions live 15 days;** after that the copy on the video's record answers.
+- **How far each upload came** is in the table `upload_progress` (migration 0194, `progress.ts`), from the moment the upload
+  is created: bytes, speed, interruptions, last piece, app and version, why it stopped. No file name, no address, no account.
+  The row stays 14 days after the upload finished; it goes at once when the upload is cancelled or removed, or the video or
+  its owner's account is deleted. It is written at most every 15 seconds while pieces come and at each interruption, and
+  never decides an offset.
+- **An interruption is counted when the app comes back** and asks HEAD, once until its next piece. The server never sees the
+  break itself, so a pause and going on later counts too. A piece our storage did not take is counted as that.
+- **Speed is a piece's size over the time since the request before it ended,** since each piece is handed over at once.
+
+## Readers of the original
+
+A slow upload can leave thousands of parts. The duplicate check hashes at most 500 parts in one delivery
+(`duplicates/hash-original.ts`), and the copy for a child-safety case counts the parts it reads against the limit of one
+step (`csam/evidence.ts`). Everything else lists and deletes in pages.
+
 ## Limits on the way
 
 | Where | Limit | What it means for a piece |

@@ -287,6 +287,8 @@ async function openSource(env: EvidenceEnv, source: EvidenceSource, state: CopyS
 		if (!parts.length) return null;
 		return {
 			size: source.size,
+			// A slow upload is stored in many small parts. One chunk of them is never too much to read, only alone in its step
+			reads: (offset, length) => Math.min(STEP_READS, parts.filter((part) => part.offset < offset + length && part.offset + part.size > offset).length),
 			async read(offset, length) {
 				const out = new Uint8Array(Math.min(length, source.size - offset));
 				let filled = 0;

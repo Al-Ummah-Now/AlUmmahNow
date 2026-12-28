@@ -102,14 +102,16 @@ class BinaryBucket {
 	}
 	async list(o: { prefix?: string; cursor?: string; limit?: number; delimiter?: string; startAfter?: string } = {}) {
 		const all = [...this.store.entries()]
-			.filter(([k]) => (!o.prefix || k.startsWith(o.prefix)) && (!o.startAfter || k > o.startAfter))
+			.filter(([k]) => (!o.prefix || k.startsWith(o.prefix)) && (!o.startAfter || k > o.startAfter) && (!o.cursor || k > o.cursor))
 			.sort(([a], [b]) => (a < b ? -1 : 1))
 			.map(([key, v]) => ({ key, size: v.bytes.byteLength, etag: etagOf(v.bytes) }));
 		const rest = (key: string) => key.slice((o.prefix ?? '').length);
 		const inside = (key: string) => !!o.delimiter && rest(key).includes(o.delimiter);
 		const delimitedPrefixes = [...new Set(all.filter((x) => inside(x.key)).map((x) => `${o.prefix ?? ''}${rest(x.key).split(o.delimiter!)[0]}${o.delimiter}`))];
 		const objects = all.filter((x) => !inside(x.key));
-		return { objects: objects.slice(0, o.limit ?? 1000), delimitedPrefixes, truncated: objects.length > (o.limit ?? 1000) };
+		const page = objects.slice(0, o.limit ?? 1000);
+		const truncated = objects.length > page.length;
+		return { objects: page, delimitedPrefixes, truncated, ...(truncated ? { cursor: page.at(-1)?.key } : {}) };
 	}
 	private upload(key: string, uploadId: string) {
 		return {
@@ -1124,6 +1126,31 @@ describe('taking a live stream down', () => {
 		for (let n = 0; n < 700; n++) t.env.LIVE_MEDIA.store.set(`live/sess-synth-01/720/seg_${n}.m4s`, { bytes: new Uint8Array(10), meta: undefined });
 		await assert.rejects(copyStep(t.env as never, keys, CASE, plan, { file: 0, parts: [], chunk: 0, chunkSha256: [], bytes: 0 }), /too many to read/);
 		assert.equal(t.env.CSAM_EVIDENCE.uploads.size, 0);
+	});
+
+	it('an original of 3,000 small parts (a slow upload) is copied within the reads of a step, however small the parts are', async () => {
+		const t = setup();
+		const keys = { current: { key: await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']), version: 1 } } as never;
+		let reads = 0;
+		const get = t.env.MEDIA_ORIGINALS.get.bind(t.env.MEDIA_ORIGINALS);
+		(t.env.MEDIA_ORIGINALS as any).get = async (key: string, opts: never) => ((reads += 1), get(key, opts));
+		// Of 40,000 bytes: 210 in a chunk. Of 10,000: 839 in a chunk, more than a step takes beside other chunks
+		for (const [size, most] of [[40_000, STEP_READS], [10_000, Math.ceil(CHUNK_BYTES / 10_000) + 1]] as const) {
+			t.env.MEDIA_ORIGINALS.store.clear();
+			for (let n = 0; n < 3000; n++) t.env.MEDIA_ORIGINALS.set(originalPartKey('vid-synth-01', 'u1', n * size), new Uint8Array(size).fill(n % 251));
+			const plan = { name: '02-video-original', source: { type: 'original' as const, videoId: 'vid-synth-01', uploadId: 'u1', size: 3000 * size }, contentType: 'application/octet-stream' };
+			let state: CopyState = { file: 0, parts: [], chunk: 0, chunkSha256: [], bytes: 0 };
+			for (;;) {
+				reads = 0;
+				const step = await copyStep(t.env as never, keys, CASE, plan, state);
+				assert.ok(reads <= most, `${reads} reads`);
+				if (step.status === 'file_done') {
+					assert.equal(step.file!.bytes, 3000 * size);
+					break;
+				}
+				state = step.state;
+			}
+		}
 	});
 
 	it('a step that has run long enough leaves the rest to the next one', async () => {

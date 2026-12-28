@@ -8,7 +8,7 @@
 
 import type { AppTranslations } from '../i18n';
 import { DISLIKES_DISABLED_MESSAGE } from '../video-reactions';
-import { HELD_COMMENT_NOTICES } from '../held-comment-notices';
+import { HELD_COMMENT_NOTICES, UPLOAD_EXPIRING_NOTICE } from '../held-comment-notices';
 import { LIBRARY_AR, NOTIFICATION_CENTER_AR } from '../i18n-library';
 import { BULK_EDIT_AR } from '../i18n-bulk-edit';
 import { STUDIO_AR } from '../i18n-studio';
@@ -1870,6 +1870,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
       newCommentTitle: 'تعليق جديد',
       newCommentMessage: 'علّق شخص ما على مرئيك "{videoTitle}"',
       ...HELD_COMMENT_NOTICES.ar,
+      ...UPLOAD_EXPIRING_NOTICE.ar,
       newSubscriberTitle: 'مشترك جديد',
       newSubscriberMessage: 'لدى {channelName} مشترك جديد',
       uploadReadyTitle: 'المرئي جاهز',

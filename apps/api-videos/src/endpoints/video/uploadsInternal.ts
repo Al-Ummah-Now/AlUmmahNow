@@ -38,7 +38,7 @@ import {
 import { listPurgeAudit, purgeAllowed, readPurgeState, startPurge, stopPurge, type PurgeEnv } from '../../lib/uploads/testLibraryPurge';
 
 const MAX_IDS = 100;
-const STATUSES = ['checking', 'would_delete', 'deleted', 'kept', 'skipped', 'failed'] as const;
+const STATUSES = ['checking', 'warned', 'would_delete', 'deleted', 'kept', 'skipped', 'failed'] as const;
 
 type Env = PurgeEnv & { NOTIFICATIONS_DB?: D1Database };
 
@@ -160,7 +160,7 @@ export function createUploadsInternalRouter() {
 		return c.json({ success: true, result: { results } });
 	};
 
-	// Delete now: forced (skips the 24 h wait and dry-run), still a confirming
+	// Delete now: forced (skips the 14 days, the notice and dry-run), still a confirming
 	// second check, and still never deletes a ready/encoding video or a record
 	// that finished.
 	app.post('/delete', loopAction(true, 'admin-delete'));

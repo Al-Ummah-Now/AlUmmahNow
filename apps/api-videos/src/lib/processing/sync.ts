@@ -12,6 +12,7 @@
  */
 
 import { markPublished } from '../published';
+import { KEEP_UPLOAD_MS } from '../uploads/keep';
 
 export interface BunnyVideoState {
 	guid?: string;
@@ -47,6 +48,8 @@ export interface SyncableVideo {
 	/** Bunny's auto thumbnail does not exist yet: clients show the placeholder */
 	thumbnailPending?: boolean;
 	processingIssue?: { kind: 'encode_failed' | 'needs_reupload' | 'stalled'; reason?: string; at: string };
+	/** The upload whose bytes are not all here yet (lib/uploads/lifecycle.ts) */
+	tusUpload?: unknown;
 	/** First time Bunny's playlist played (time to playable vs R2, epic #687) */
 	playableAt?: string;
 	/** Publish state (lib/published.ts): a public video that becomes ready is published then */
@@ -83,7 +86,7 @@ export interface SyncOptions {
 	/** CDN host of the Bunny library the record's video lives in */
 	host: string;
 	now: Date;
-	/** No bytes at Bunny this long after the record was created → needs re-upload */
+	/** No bytes at Bunny this long after the record was created → needs re-upload (a file still waited for: KEEP_UPLOAD_MS) */
 	uploadTimeoutMs?: number;
 	/** Still encoding this long after the loop started → stalled */
 	stallAfterMs?: number;
@@ -276,7 +279,10 @@ export function planSync(video: SyncableVideo, bunny: BunnyVideoState | null, op
 	}
 
 	if (phase === 'awaiting_upload') {
-		const timeout = opts.uploadTimeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS;
+		// Its bytes still arrive or are waited for, however slowly: the upload's own rules decide (lib/uploads/reaper.ts)
+		const waiting = video.uploadStatus === 'initiated' || video.uploadStatus === 'uploading';
+		if (waiting && video.tusUpload) return finish('pending');
+		const timeout = opts.uploadTimeoutMs ?? (waiting ? KEEP_UPLOAD_MS : DEFAULT_UPLOAD_TIMEOUT_MS);
 		if (now - created >= timeout) {
 			const reason = 'Upload never reached Bunny';
 			if (opts.otherCopy) return finish('failed', reason);

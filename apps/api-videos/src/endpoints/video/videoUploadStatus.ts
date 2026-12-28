@@ -11,6 +11,7 @@ import R2Repository from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
 import { syncVideoFromBunny } from "../../lib/processing/loop";
 import { bunnyPhase, uploadStatusView } from "../../lib/processing/sync";
+import { finishByOf } from "../../lib/uploads/finish-by";
 import { ownerR2View } from "../../lib/media/r2-delivery";
 
 // Upload status type
@@ -19,6 +20,7 @@ const UploadStatus = z.object({
 	status: z.enum(["uploading", "processing", "ready", "failed", "deleted"]),
 	progress: z.number().min(0).max(100).describe("Upload/processing progress percentage"),
 	message: z.string().optional().describe("Status message or error description"),
+	finishBy: z.string().optional().describe("The last day to finish this upload (a date, YYYY-MM-DD); after it the upload is removed. Every byte moves it to 14 days later. Absent when nothing is removed: then name no day"),
 	encodingStatus: z.object({
 		isProcessing: z.boolean(),
 		encodingProgress: z.number().min(0).max(100),
@@ -249,6 +251,7 @@ export class VideoUploadStatus extends OptionalAuthRoute {
 				processingStarted: undefined, // Could be tracked separately
 				processingCompleted: status === "ready" ? video.dateModified : undefined,
 			},
+			...(status === 'uploading' || status === 'failed' ? await finishByOf(c.env as never, id, video as never) : {}),
 			...(await ownerR2Field(c.env, video)),
 		};
 

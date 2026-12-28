@@ -25,9 +25,11 @@ import { markExpectedRetry } from '../../../middleware/logging';
 import { clearTusRetryTracker, recordTusTransientRetry, resetTusTransientRetries } from './retryTracker';
 import { getAuthContext } from '../../../middleware/auth';
 import { bunnyUploadMetadata, bunnyTusRequestHeaders, getTusSessionKey, parseTusMetadata, tusUploadIndexKey, type TusProxySession } from '../../../lib/bunny/tus';
-import { markUploadComplete } from '../../../lib/uploads/lifecycle';
+import { markUploadComplete, reopenStoppedUpload } from '../../../lib/uploads/lifecycle';
+import { UPLOAD_SESSION_TTL_SECONDS } from '../../../lib/uploads/keep';
+import { cameBack, forgetProgress, newPace, NOTE_EVERY_MS, noteProgress, noteRefused, STOP_OF, uploaderApp, type Pace } from '../../../lib/uploads/progress';
 import { BunnyOffsetUnconfirmed, BunnyPartRefused, bunnyPartStore } from '../../../lib/media/bunny-tus-store';
-import { storeArriving } from '../../../lib/media/store-arriving';
+import { storeArriving, type Arrival } from '../../../lib/media/store-arriving';
 import { uploadsToBunny } from '../../../lib/media/ingest';
 import { isUploadClosed } from '../../../lib/media/source-changed';
 import { deleteR2Upload, forgetParts, MAX_R2_PATCH_BYTES, newPartMemory, R2PartConflict, r2PartStore, r2UploadOffset, readParts, type PartMemory } from '../../../lib/media/r2-tus';
@@ -71,7 +73,10 @@ async function fetchBunnyUpload(url: string, init: RequestInit): Promise<Respons
  * read afterwards, so a long life costs nothing; 1 hour made a big file (or a
  * bulk queue) outlive its session, and every later HEAD/PATCH got 404.
  */
-export const TUS_UPLOAD_SESSION_TTL_SECONDS = 7 * 24 * 3600;
+export const TUS_UPLOAD_SESSION_TTL_SECONDS = UPLOAD_SESSION_TTL_SECONDS;
+
+/** A gap longer than this between two requests is no sending time: the device was away. */
+const LONGEST_PIECE_MS = 10 * 60_000;
 
 /** Seconds a client should wait before retrying a transient failure. */
 const RETRY_AFTER_SECONDS = 5;
@@ -216,9 +221,12 @@ export class TusProxy {
   private insideGate: boolean;
   /** Where this upload's stored parts end, kept by its gate between two requests */
   private parts: PartMemory;
+  /** How fast its pieces come, kept there too */
+  private pace: Pace;
 
-  constructor(env: any, authContext: any, insideGate = false, parts = newPartMemory()) {
+  constructor(env: any, authContext: any, insideGate = false, parts = newPartMemory(), pace = newPace()) {
     this.parts = parts;
+    this.pace = pace;
     this.env = env;
     this.authContext = authContext;
     this.insideGate = insideGate;
@@ -436,6 +444,7 @@ export class TusProxy {
         return closed ? { kind: 'closed' } : { kind: 'open', record };
       }
       logger.info('[TUS Proxy] The uploader may not upload to this channel (any more)', { videoId: session.videoId, channelId: record.channelId });
+      await noteRefused(this.env, session.videoId);
       return { kind: 'gone' };
     } catch (error) {
       logger.warn('[TUS Proxy] Video or channel record unavailable', { videoId: session.videoId, error: error instanceof Error ? error.message : String(error) });
@@ -471,6 +480,7 @@ export class TusProxy {
       return this.headRetryLater();
     }
     if (session.fileSize > 0 && offset >= session.fileSize) await this.markUploaded(session, uploadId);
+    else await this.noteReturn(session, uploadId, offset);
     return new Response(null, {
       status: 200,
       headers: {
@@ -481,6 +491,39 @@ export class TusProxy {
         'Access-Control-Expose-Headers': 'Upload-Offset, Upload-Length, Tus-Resumable',
       },
     });
+  }
+
+  /**
+   * Writes down how far the upload came, for the admin and the 14-day rule. The edge hands a piece over whole, so its
+   * time on the line runs from the end of the request before it to `began`.
+   */
+  private async note(c: Context, session: TusUploadSession, uploadId: string, from: number, began: number, arrival: Arrival): Promise<void> {
+    const { pace } = this;
+    const now = Date.now();
+    const bytes = arrival.offset - from;
+    const since = pace.clock ?? (from === 0 ? Date.parse(session.createdAt) : NaN);
+    const ms = began - since;
+    if (bytes > 0) pace.came = true;
+    if (bytes > 0 && ms > 0 && ms <= LONGEST_PIECE_MS) {
+      pace.bytes += bytes;
+      pace.ms += ms;
+    }
+    const stopped = STOP_OF[arrival.end];
+    if (!stopped && arrival.offset < session.fileSize && now - pace.notedAt < NOTE_EVERY_MS) return;
+    const { came, bytes: timed, ms: took } = pace;
+    Object.assign(pace, { notedAt: now, came: false, bytes: 0, ms: 0 });
+    await noteProgress(this.env, {
+      videoId: session.videoId, uploadKey: parseTusUploadId(uploadId)?.sessionId ?? uploadId, target: session.target === 'r2' ? 'r2' : 'bunny', fileSize: session.fileSize,
+      stored: arrival.offset, came, bytes: timed, ms: took, stopped, ...uploaderApp(c.req.raw.headers),
+    });
+  }
+
+  /** A client asks HEAD when it comes back to an upload: something stopped it since its last piece. */
+  private async noteReturn(session: TusUploadSession, uploadId: string, stored: number): Promise<void> {
+    if (stored >= session.fileSize) return;
+    // The next piece is noted at once: it says that the upload goes on
+    this.pace.notedAt = 0;
+    await cameBack(this.env, { videoId: session.videoId, uploadKey: parseTusUploadId(uploadId)?.sessionId ?? uploadId, stored });
   }
 
   /** The body ended before all of it was here. HEAD answers what is stored and the client goes on from there. */
@@ -500,7 +543,7 @@ export class TusProxy {
    * Our own target: a PATCH is stored in parts from its offset. The offset must be where the stored bytes
    * end (409 otherwise: the client asks HEAD and resumes); the length must be known (411).
    */
-  private async patchR2(c: any, session: TusUploadSession, uploadId: string, record: UploadRecord): Promise<Response> {
+  private async patchR2(c: any, session: TusUploadSession, uploadId: string, record: UploadRecord, began: number): Promise<Response> {
     const uploadKey = parseTusUploadId(uploadId)?.sessionId ?? uploadId;
     const offsetHeader = c.req.header('Upload-Offset');
     const lengthHeader = c.req.header('Content-Length');
@@ -513,23 +556,24 @@ export class TusProxy {
     const body = c.req.raw.body as ReadableStream<Uint8Array> | null;
     if (!body && length > 0) return c.json({ error: 'No request body' }, 400);
     if (this.ownTargetFinished(record)) {
-      // Failed before every byte arrived (the hourly sweep gave up waiting, or it was flagged for a re-upload): not
-      // complete, so not 409 "already completed", which a client can only ask HEAD about again. 410: every client
-      // (web, aun-core, Admin Tools) opens it again through initiate or resume, which sets it back to uploading on
-      // this same upload, from where the stored bytes end. The bytes of a failed video that has them all never change.
+      // Failed before every byte arrived (its app gave up, or an older sweep did): this piece opens it again. When it
+      // may not go on, not 409 "already completed", which a client can only ask HEAD about again, but 410: every
+      // client opens it through initiate or resume. The bytes of a failed video that has them all never change.
+      let reopened = false;
       if (record.uploadStatus === 'failed') {
         let stored: number;
         try {
           stored = await r2UploadOffset(this.env, session.videoId, uploadKey);
+          reopened = stored < session.fileSize && (await reopenStoppedUpload(this.env, session.videoId, uploadKey));
         } catch (error) {
           return this.transientRetry(c, uploadId, 'Upload storage unavailable, retry', 'originals_store_unavailable', {
             uploadId,
             error: error instanceof Error ? error.message : String(error),
           });
         }
-        if (stored < session.fileSize) return c.json({ error: 'Upload stopped before it was complete: open it again to go on', code: 'upload_stopped' }, 410);
+        if (!reopened && stored < session.fileSize) return c.json({ error: 'Upload stopped before it was complete: open it again to go on', code: 'upload_stopped' }, 410);
       }
-      return c.json({ error: 'Upload already completed' }, 409);
+      if (!reopened) return c.json({ error: 'Upload already completed' }, 409);
     }
     // The gate remembers where the last PATCH ended. After a resume or a new gate the parts are listed once
     try {
@@ -545,6 +589,7 @@ export class TusProxy {
     }
     if (length > 0) {
       const arrival = await storeArriving({ body: body!, offset, length, room: length, store: r2PartStore(this.env, { videoId: session.videoId, uploadKey, memory: this.parts }) });
+      await this.note(c, session, uploadId, offset, began, arrival);
       if (arrival.end === 'store_failed') {
         const { error } = arrival;
         const message = error instanceof Error ? error.message : String(error);
@@ -827,6 +872,8 @@ export class TusProxy {
       if (kvWrite.status === 'rejected') logger.warn('[TUS Proxy] KV session write failed; the video record holds it', { videoId, error: String(kvWrite.reason) });
       if (durableWrite.status === 'rejected') logger.warn('[TUS Proxy] Video record session write failed; KV holds it', { videoId, error: String(durableWrite.reason) });
       cacheSession(uploadKey, session);
+      // Listed from here on, also when its first piece never comes
+      await noteProgress(this.env, { videoId, uploadKey, target: toBunny ? 'bunny' : 'r2', fileSize, stored: 0, came: false, bytes: 0, ms: 0, stopped: null, ...uploaderApp(c.req.raw.headers) });
       resetTusTransientRetries(`post:${tusSessionId}`);
       resetTusTransientRetries(`post:${videoId}`);
 
@@ -916,6 +963,8 @@ export class TusProxy {
       // now (idempotent).
       if (session.fileSize > 0 && parseInt(uploadOffset, 10) >= session.fileSize) {
         await this.markUploaded(session, uploadId);
+      } else {
+        await this.noteReturn(session, uploadId, parseInt(uploadOffset, 10));
       }
 
       return new Response(null, {
@@ -940,6 +989,7 @@ export class TusProxy {
    * This is the most critical method - must stream data efficiently
    */
   async handlePatch(c: any, uploadId: string): Promise<Response> {
+    const began = Date.now();
     try {
       // Parse headers
       const uploadOffset = c.req.header('Upload-Offset');
@@ -975,7 +1025,7 @@ export class TusProxy {
       if (live.kind === 'gone') return c.json({ error: 'Upload not found' }, 404);
       if (live.kind === 'closed') return c.json({ error: 'Upload closed' }, 410);
 
-      if (session.target === 'r2') return await this.patchR2(c, session, uploadId, live.record);
+      if (session.target === 'r2') return await this.patchR2(c, session, uploadId, live.record, began);
 
       const upstream = bunnyUploadLocation(session.bunnyUploadUrl ?? null);
       if (!upstream) {
@@ -1002,6 +1052,8 @@ export class TusProxy {
         logger.warn('[TUS Proxy] PATCH past the announced length refused', { uploadId, fileSize: session.fileSize, offset: offsetAt, length: declaredLength });
         return apiError(c, 413, 'payload_too_large', { error: 'This chunk goes past the length announced when the upload was created' });
       }
+      // An upload marked failed before all of it arrived goes on with this piece
+      if (live.record.uploadStatus === 'failed') await reopenStoppedUpload(this.env, session.videoId, parseTusUploadId(uploadId)?.sessionId ?? uploadId);
       // Each part of the chunk is a PATCH of its own at Bunny and an object in our own copy (docs/media-delivery/ORIGINALS.md)
       let arrival: Awaited<ReturnType<typeof storeArriving>>;
       try {
@@ -1028,6 +1080,7 @@ export class TusProxy {
         });
       }
 
+      await this.note(c, session, uploadId, offsetAt, began, arrival);
       if (arrival.end === 'overflow') {
         logger.warn('[TUS Proxy] PATCH body ran past the announced length', { uploadId, fileSize: session.fileSize, offset: offsetAt });
         return apiError(c, 413, 'payload_too_large', { error: 'This chunk goes past the length announced when the upload was created' });
@@ -1156,6 +1209,7 @@ export class TusProxy {
         });
       }
 
+      await forgetProgress(this.env, session.videoId);
       // Delete session from KV
       const parsed = parseTusUploadId(uploadId);
       if (parsed) {
@@ -1212,6 +1266,7 @@ export const GATE_WAIT_MS = 10_000;
 export class TusUploadGate {
   private running: Promise<void> | null = null;
   private readonly parts = newPartMemory();
+  private readonly pace = newPace();
   private readonly router = new Hono();
   /** Its tenant's */
   readonly env: ConstructorParameters<typeof TusProxy>[0];
@@ -1237,7 +1292,7 @@ export class TusUploadGate {
       this.running = new Promise((resolve) => { finished = resolve; });
       try {
         const uploadId = decodeURIComponent(c.req.path.split('/').pop()!);
-        const proxy = new TusProxy(env, { userId }, true, this.parts);
+        const proxy = new TusProxy(env, { userId }, true, this.parts, this.pace);
         switch (c.req.method) {
           case 'HEAD': return await proxy.handleHead(c, uploadId);
           case 'PATCH': return await proxy.handlePatch(c, uploadId);
@@ -1245,6 +1300,7 @@ export class TusUploadGate {
           default: return apiError(c, 405, 'method_not_allowed');
         }
       } finally {
+        this.pace.clock = Date.now();
         this.running = null;
         finished();
       }

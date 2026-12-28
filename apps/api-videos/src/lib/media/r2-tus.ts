@@ -31,15 +31,22 @@ export const MIN_TUS_CHUNK_BYTES = 64 * 1024;
  */
 export const R2_TUS_CHUNK_BYTES = 64 * 1024 * 1024;
 
-async function listParts(bucket: R2Bucket, videoId: string, uploadKey: string): Promise<{ key: string; size: number }[]> {
-	const out: { key: string; size: number }[] = [];
+async function listParts(bucket: R2Bucket, videoId: string, uploadKey: string): Promise<{ key: string; size: number; uploaded?: Date }[]> {
+	const out: { key: string; size: number; uploaded?: Date }[] = [];
 	let cursor: string | undefined;
 	do {
 		const page = await bucket.list({ prefix: `${originalPrefix(videoId)}${uploadKey}/`, cursor, limit: 1000 });
-		for (const o of page.objects) out.push({ key: o.key, size: o.size });
+		for (const o of page.objects) out.push({ key: o.key, size: o.size, uploaded: o.uploaded });
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
 	return out;
+}
+
+/** When the newest part of an upload was stored (also our copy of an upload Bunny takes); null without a part. */
+export async function lastPartStoredAt(env: OriginalsEnv, videoId: string, uploadKey: string): Promise<number | null> {
+	if (!env.MEDIA_ORIGINALS) return null;
+	const times = (await listParts(env.MEDIA_ORIGINALS, videoId, uploadKey)).map((o) => o.uploaded?.getTime() ?? NaN).filter(Number.isFinite);
+	return times.length ? times.reduce((a, b) => Math.max(a, b)) : null;
 }
 
 /** Bytes stored from 0 without a gap. Throws when the bucket fails (the client retries). */

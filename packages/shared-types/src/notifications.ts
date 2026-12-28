@@ -68,6 +68,8 @@ export const NOTIFICATION_KEYS = [
   'newSubscriber',
   'uploadReady',
   'uploadFailed',
+  /** An unfinished upload is removed after `date` (params: videoTitle, date and percent, each also as _en and _ar) */
+  'uploadExpiring',
   /** A moderator warned the account (params: reason = ReportReason code, count = warnings so far). */
   'accountWarning',
   /** Pre-publication review (wiki AUN-VIDEO-REVIEW): a person approved the creator's video (params: videoTitle) */
@@ -157,6 +159,7 @@ export const NOTIFICATION_KEY_CATEGORY: Record<NotificationKey, NotificationCate
   newSubscriber: 'subscribers',
   uploadReady: 'uploads',
   uploadFailed: 'uploads',
+  uploadExpiring: 'uploads',
   accountWarning: 'account',
   reviewApproved: 'account',
   reviewRejected: 'account',
@@ -210,6 +213,7 @@ export const NOTIFICATION_KEY_TYPE: Record<NotificationKey, RealtimeNotification
   newSubscriber: 'subscription',
   uploadReady: 'upload',
   uploadFailed: 'upload',
+  uploadExpiring: 'upload',
   accountWarning: 'system',
   reviewApproved: 'system',
   reviewRejected: 'system',

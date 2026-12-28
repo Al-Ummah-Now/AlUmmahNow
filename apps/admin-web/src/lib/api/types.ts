@@ -365,7 +365,7 @@ export interface SyncResponse { dryRun: boolean; results: SyncPreview[] }
 
 // Stale uploads (admin-api /api/uploads/stale → api-videos /internal/uploads; lib/uploads/reaper.ts)
 export type StaleUploadTarget = 'abandoned' | 'orphan';
-export type StaleUploadStatus = 'checking' | 'would_delete' | 'deleted' | 'kept' | 'skipped' | 'failed';
+export type StaleUploadStatus = 'checking' | 'warned' | 'would_delete' | 'deleted' | 'kept' | 'skipped' | 'failed';
 export type ReaperMode = 'dry-run' | 'live';
 
 export interface StaleUploadItem {
