@@ -1,4 +1,3 @@
-import { sanitizePostContent } from '../../lib/post-content';
 import { openPost } from '../../lib/community-posts';
 import { withPostViews } from '../../lib/post-views';
 import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
@@ -19,7 +18,7 @@ import { scanInBackground, communityPostScanText } from '../../lib/moderation-sc
 import { goLive, markScheduled } from '../../lib/scheduled-posts';
 import { postScheduleProblem } from '../../lib/post-schedule';
 import { checkPostScheduleAllowed } from '../../lib/studioLimits';
-import { can, isAskedPost, parsePostFields, shownAskedPost, storedAskedText, type PostV2Fields } from '@al-ummah/shared-types';
+import { can, parsePostFields, shownPost, storedPostText, type PostV2Fields } from '@al-ummah/shared-types';
 import { roleOnChannel } from '../../lib/channelAccess';
 import { platformMediaHost, postFieldsMessage } from '../../lib/post-v2';
 import { postTitleText } from '../../lib/videoTitle';
@@ -224,7 +223,7 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
         if (fresh.status === PostStatus.DELETED) return { reject: 'deleted' };
         if ((body.scheduledAt !== undefined || body.publishNow) && fresh.status !== PostStatus.SCHEDULED) return { reject: 'not_scheduled' };
         if (body.content !== undefined) {
-          fresh.content = isAskedPost(fresh.type) ? storedAskedText(body.content) : sanitizePostContent(body.content);
+          fresh.content = storedPostText(body.content);
         }
         // `members` got here only as the post's own unchanged value
         if (body.visibility !== undefined && body.visibility !== PostVisibility.MEMBERS) {
@@ -287,7 +286,7 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
       // Like / vote totals live in D1 (the document's may be stale)
       await withPostCounts(c.env.NOTIFICATIONS_DB, [post]);
       await withPostViews(c.env.NOTIFICATIONS_DB, [post]);
-      return c.json({ success: true, post: shownAskedPost(post) });
+      return c.json({ success: true, post: shownPost(post) });
     } catch (error) {
       rethrowBusy(error);
       logger.error('Error updating community post:', error);

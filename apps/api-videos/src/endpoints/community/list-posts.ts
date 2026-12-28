@@ -10,7 +10,7 @@ import {
   ListCommunityPostsResponse,
 } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, AppContext } from '../../base';
-import { shownAskedPost } from '@al-ummah/shared-types';
+import { shownPost } from '@al-ummah/shared-types';
 import { withPostCounts } from '../../lib/post-counters';
 import { logger } from '../../lib/logger';
 import { withChannelNames } from '../../lib/channelNames';
@@ -151,7 +151,7 @@ export class ListCommunityPosts extends OptionalAuthRoute {
       const viewed = await withViewerState(c.env.community_posts, posts, viewerId);
 
       if (viewerId || posts.some((post) => post.designedCard?.quran)) c.header('Cache-Control', 'private, no-store');
-      const hydrated = await Promise.all(viewed.map((post) => hydrateDesignedCard(c.env, shownAskedPost(post))));
+      const hydrated = await Promise.all(viewed.map((post) => hydrateDesignedCard(c.env, shownPost(post))));
       return c.json({
         // The channel's name in every language (lib/channelNames.ts), posts stored before it included
         posts: await withChannelNames(c.env.channels, hydrated),

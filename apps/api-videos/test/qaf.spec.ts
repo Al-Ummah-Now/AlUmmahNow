@@ -4,7 +4,7 @@ import { buildApp, MemoryBucket } from './helpers';
 import { QafAvailability, QafSearch, QafReadPassage, QafCatalogLookup } from '../src/endpoints/community/qaf';
 import { SqliteD1 } from './search-sqlite-d1';
 import { parseQafQuote, writeQafQuote } from '@al-ummah/shared-types';
-import { sanitizePostContent } from '../src/lib/post-content';
+import { shownPostText, storedPostText } from '@al-ummah/shared-types';
 import { QafError, queryQaf, readQafSettings, saveQafSettings } from '../src/lib/qaf/service';
 
 const id = 'd9335f69-e54b-59ae-a78c-50db734b8d50';
@@ -142,9 +142,13 @@ test('rejects unsafe citation origins and preserves Qaf payloads as escaped text
   });
   assert.deepEqual(result, { results: [injected] });
   const raw = writeQafQuote(injected.text, injected.book.title, injected.url);
-  assert.equal(sanitizePostContent(raw), raw);
+  assert.equal(storedPostText(raw), raw);
+  assert.equal(shownPostText(raw), raw);
   assert.deepEqual(parseQafQuote(raw), { text: injected.text, label: injected.book.title, url: injected.url });
-  assert.equal(sanitizePostContent(`<img src=x onerror="alert(1)">\n\n${raw}\n\n<a href="javascript:alert(3)">click</a>`), `\n\n${raw}\n\n<a>click</a>`);
+  // Text around a quotation is kept as typed; the quotation still reads as one
+  const typed = `<img src=x onerror="alert(1)"> & more\n\n${raw}\n\n<a href="javascript:alert(3)">click</a>`;
+  assert.equal(storedPostText(typed), `&lt;img src=x onerror="alert(1)"&gt; &amp; more\n\n${raw}\n\n&lt;a href="javascript:alert(3)"&gt;click&lt;/a&gt;`);
+  assert.equal(shownPostText(storedPostText(typed)), typed);
 });
 
 test('authenticated source routes block callers without posting access and report upstream refusals to Errors', async (t) => {

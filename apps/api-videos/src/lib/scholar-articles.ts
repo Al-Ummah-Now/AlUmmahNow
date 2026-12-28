@@ -10,7 +10,7 @@
  *   belong to that user and be neither suspended nor deleted. An article already posted is decided by the
  *   channel it is on, as it is now: after a move it is its new owner's. The stored `userId` is who posted it.
  */
-import { PostStatus, PostType, PostVisibility, parsePostFields, type Channel, type CommunityPost, type PostV2Fields } from '@al-ummah/shared-types';
+import { PostStatus, PostType, PostVisibility, parsePostFields, storedPostText, type Channel, type CommunityPost, type PostV2Fields } from '@al-ummah/shared-types';
 import R2Repository from './r2Repo';
 import { logger } from './logger';
 import { roleOnRecord } from './channelAccess';
@@ -129,7 +129,7 @@ export async function upsertArticle(env: ArticleEnv, userId: string, externalId:
       // Converted to a full post (PostV2): Studio owns it now; a late CMS mirror call changes nothing.
       if (typeof p.article?.body === 'string' || p.type === PostType.CARDS) return false;
       p.article = article;
-      p.content = input.excerpt ?? undefined;
+      p.content = input.excerpt ? storedPostText(input.excerpt) : undefined;
       p.status = PostStatus.PUBLISHED;
       p.channelName = channel.name;
       p.channelAvatar = channel.avatarUrl;
@@ -152,7 +152,7 @@ export async function upsertArticle(env: ArticleEnv, userId: string, externalId:
     channelId: input.channelId,
     userId,
     type: PostType.ARTICLE,
-    content: input.excerpt ?? undefined,
+    content: input.excerpt ? storedPostText(input.excerpt) : undefined,
     article,
     likes: 0,
     comments: 0,
@@ -228,7 +228,7 @@ function applyConvert(p: CommunityPost, externalId: string, input: ConvertInput,
   if (p.article) {
     p.article.url = input.www.url;
     p.article.externalId = externalId;
-    p.content = p.article.excerpt ?? undefined;
+    p.content = p.article.excerpt ? storedPostText(p.article.excerpt) : undefined;
   } else {
     delete p.article;
     p.content = undefined;

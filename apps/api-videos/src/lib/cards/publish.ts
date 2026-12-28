@@ -1,6 +1,6 @@
 import {
   PostStatus, PostType, PostVisibility, writeQafQuote,
-  reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type AdminJob, type Channel, type CommunityPost,
+  reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type AdminJob, storedPostText, type Channel, type CommunityPost,
 } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { communityPostAccess } from '../community/post-access';
@@ -10,7 +10,6 @@ import { channelNameFields } from '../channelName';
 import Queue, { MessageType } from '../queue';
 import { addToChannelIndex, writeCommunityPost, type WritePostEnv } from '../community/writePost';
 import { rememberPostLocation } from '../community-posts';
-import { sanitizePostContent } from '../post-content';
 import { cardPages } from './paginate';
 import { captureCard } from './capture';
 import { cardDesignSchema, cardDimensions, cardDocument } from './design';
@@ -161,7 +160,7 @@ export async function runCardPublish(env: AppBindings, job: AdminJob, ctx: Pick<
     type: PostType.CARDS, locale, title: locale === 'ar' ? 'بطاقة مجتمع' : 'Community card',
     content: quran ? undefined : source.kind === 'qaf' && copy.sourceUrl
       ? writeQafQuote(copy.text, copy.citation, copy.sourceUrl)
-      : sanitizePostContent(cardPostCopy(copy).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')),
+      : storedPostText(cardPostCopy(copy)),
     slides,
     designedCard: quran && source.kind === 'quran' ? { quran: { surah: source.surah, ayah: source.ayah }, design } : {},
     likes: 0, comments: 0, shares: 0, views: 0,

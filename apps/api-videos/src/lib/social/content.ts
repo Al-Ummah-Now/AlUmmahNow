@@ -11,7 +11,7 @@ import {
 	isVideoPubliclyVisible,
 	localizedChannelNames,
 	shortLinkUrl,
-	shownAskedPost,
+	shownPost,
 	type CommunityPost,
 	type SocialEvent,
 	type SocialLanguage,
@@ -208,7 +208,7 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 	if (!env.community_posts) return null;
 	const obj = await env.community_posts.get(`posts/${channelId}/${entityId}.json`);
 	if (!obj) return null;
-	let post = shownAskedPost((await obj.json()) as CommunityPost);
+	let post = shownPost((await obj.json()) as CommunityPost);
 	if (post.status !== PostStatus.PUBLISHED && post.status !== PostStatus.SCHEDULED) return null;
 	if (!canOpenPost(post, ANY_READER)) return null;
 	// A Quran card keeps its verse in Content Sync: its text and the images of the current copy are filled in the way

@@ -1,5 +1,4 @@
 import { communityPostAccess, postAccessError } from '../../lib/community/post-access';
-import { sanitizePostContent } from '../../lib/post-content';
 import { z } from 'zod';
 import {
   CommunityPost,
@@ -17,7 +16,7 @@ import { writeCommunityPost } from '../../lib/community/writePost';
 import { channelNameFields } from '../../lib/channelName';
 import { postScheduleProblem } from '../../lib/post-schedule';
 import { checkPostScheduleAllowed } from '../../lib/studioLimits';
-import { isAskedPost, parsePostFields, shownAskedPost, storedAskedText } from '@al-ummah/shared-types';
+import { parsePostFields, shownPost, storedAskedText, storedPostText } from '@al-ummah/shared-types';
 import { platformMediaHost, postFieldsMessage } from '../../lib/post-v2';
 import { postTitleText } from '../../lib/videoTitle';
 
@@ -223,7 +222,7 @@ export class CreateCommunityPost extends AuthenticatedRoute {
         ...(ownerId !== userId ? { authorId: userId } : {}),
         type: body.type,
         ...v2.value,
-        content: body.content ? (isAskedPost(body.type) ? storedAskedText(body.content) : sanitizePostContent(body.content)) : undefined,
+        content: body.content ? storedPostText(body.content) : undefined,
         images: body.images, // Images should be pre-uploaded via /api/community/media/upload/images
         videoId: body.videoId,
         gif: body.gif, // GIF should be pre-uploaded via /api/community/media/upload/gif
@@ -270,7 +269,7 @@ export class CreateCommunityPost extends AuthenticatedRoute {
       // Stored with the same checks as an imported post (lib/community/writePost.ts)
       await writeCommunityPost(c as never, post, { userId, channelId: userChannelId });
 
-      return c.json({ success: true, post: shownAskedPost(post) });
+      return c.json({ success: true, post: shownPost(post) });
     } catch (error) {
       rethrowBusy(error);
       logger.error('Error creating community post:', error);

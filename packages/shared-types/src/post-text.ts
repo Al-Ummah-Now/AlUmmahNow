@@ -1,21 +1,25 @@
 /**
- * The text of polls and quizzes: the question, the options, a quiz's explanation, and the post's own text (which
- * repeats the question). It is plain text, unlike the text of other posts, which may hold formatting.
+ * The text of community posts of every kind: the post's own text, and a poll's or quiz's question, options and
+ * explanation. It is plain text.
  *
  * Stored as typed with its markup characters escaped (as posts always were), and turned back once when it is read,
  * so posts stored earlier show right too. The result is to be shown as text, never as HTML.
  */
 import { shownPostCommentText, storedPostCommentText } from './post-comment';
+import { splitQafQuotes, writeQafQuote } from './qaf';
 
-export const isAskedPost = (type: unknown): boolean => type === 'poll' || type === 'quiz';
-
-/** The stored form of a poll's or quiz's text. */
+/** The stored form of a poll's or quiz's question, option or explanation. */
 export const storedAskedText = storedPostCommentText;
 
-/** A post's stored text as it is shown: a poll's or quiz's as typed, any other post's unchanged. */
-export function shownPostContent(type: unknown, content: string): string {
-  return isAskedPost(type) ? shownPostCommentText(content) : content;
+/** The stored form of a post's own text. A quotation from a source keeps its Markdown, whose text is encoded already. */
+export function storedPostText(typed: string): string {
+  return splitQafQuotes(typed)
+    .map(({ source, quote }) => (quote ? writeQafQuote(quote.text, quote.label, quote.url) : storedPostCommentText(source)))
+    .join('');
 }
+
+/** A post's stored text as it was typed. */
+export const shownPostText = shownPostCommentText;
 
 type Option = { text?: string };
 type Asked = { question?: string; options?: Option[]; explanation?: string };
@@ -28,12 +32,11 @@ function shownAsked<T extends Asked>(asked: T): T {
   return out;
 }
 
-/** A stored post as it is sent to readers. A copy, made once per answer; other kinds of post come back as they are. */
-export function shownAskedPost<T extends { type?: unknown; content?: unknown; poll?: unknown; quiz?: unknown }>(post: T): T {
-  if (!isAskedPost(post.type)) return post;
+/** A stored post, of any kind, as it is sent to readers. A copy, made once per answer. */
+export function shownPost<T extends { type?: unknown; content?: unknown; poll?: unknown; quiz?: unknown }>(post: T): T {
   return {
     ...post,
-    ...(typeof post.content === 'string' ? { content: shownPostCommentText(post.content) } : {}),
+    ...(typeof post.content === 'string' ? { content: shownPostText(post.content) } : {}),
     ...(post.poll ? { poll: shownAsked(post.poll as Asked) } : {}),
     ...(post.quiz ? { quiz: shownAsked(post.quiz as Asked) } : {}),
   };
