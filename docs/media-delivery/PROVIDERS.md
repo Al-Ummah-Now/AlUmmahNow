@@ -193,7 +193,7 @@ planIngest(channel) ─► ingestTargets(settings, channel override)
 ```
 
 - **Bunny targeted:** the bytes stream to Bunny through our TUS proxy as before (signed with the
-  GUID). The proxy tees them into the originals bucket, and R2, when targeted, transcodes from that
+  GUID). The proxy copies them into the originals bucket, and R2, when targeted, transcodes from that
   original once the upload completes.
   Bunny can answer 201 for an upload it then does not have: every HEAD and PATCH on it is 404 for good
   (7 of 48 creates measured on stage, 2026-12-14). So the proxy asks for the new upload once (HEAD)
@@ -203,9 +203,9 @@ planIngest(channel) ─► ingestTargets(settings, channel override)
   The release E2E suite treats Bunny still losing the upload after those retries as a vendor fault,
   not ours (see [Vendor faults in the release gate](#vendor-faults-in-the-release-gate)).
 - **Bunny not targeted:** our TUS proxy is the upload server (`lib/media/r2-tus.ts`). Each PATCH is
-  written to the originals bucket at `src/<id>/<uploadKey>/<offset>`, the keys the tee uses. The
-  offset is the contiguous coverage of stored parts, so a retried chunk rewrites the same key and a
-  resume continues where the bytes end. POST needs `Upload-Length` (at most 5 GiB, and equal to the
+  written to the originals bucket in parts while it arrives ([SLOW-UPLOADS.md](SLOW-UPLOADS.md)), at
+  `src/<id>/<uploadKey>/<offset>`. The offset is the contiguous coverage of stored parts, so a resume
+  continues where the bytes end, also in the middle of a chunk that broke. POST needs `Upload-Length` (at most 5 GiB, and equal to the
   size announced at initiate). PATCH needs `Content-Length` (411), refuses a wrong offset with 409 and
   the stored offset, and refuses anything once the upload finished (409). DELETE removes the parts of
   an unfinished upload only. Completion runs the same `markUploadComplete`: the original is completed

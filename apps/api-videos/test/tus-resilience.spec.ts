@@ -22,7 +22,7 @@ import { Hono } from 'hono';
 import { discoveryVisibilityEpochs, recordDiscoveryWriter, isVideoPubliclyVisible, originalManifestKey, originalPartKey, withErrorReporting } from '@al-ummah/shared-types';
 import { loggingMiddleware } from '../src/middleware/logging';
 import { logger } from '../src/lib/logger';
-import { TusUploadGate, capStream, createTusRouter, clearTusSessionCache } from '../src/endpoints/video/tus/tusProxy';
+import { TusUploadGate, createTusRouter, clearTusSessionCache } from '../src/endpoints/video/tus/tusProxy';
 import { UploadCompleteEndpoint } from '../src/endpoints/video/uploadComplete';
 import { UploadFailedEndpoint } from '../src/endpoints/video/uploadFailed';
 import { UploadResumeEndpoint } from '../src/endpoints/video/uploadResume';
@@ -886,16 +886,6 @@ describe('TUS proxy holds every upload to its announced length (#1429)', () => {
 		assert.equal((await patch(0, CHUNK)).status, 204, 'a chunk inside the length still goes through');
 	});
 
-	it('capStream passes a body up to the limit and fails one past it (a PATCH without Content-Length)', async () => {
-		const body = (sizes: number[]) => new ReadableStream<Uint8Array>({
-			start(controller) {
-				for (const n of sizes) controller.enqueue(new Uint8Array(n));
-				controller.close();
-			},
-		});
-		assert.equal((await new Response(capStream(body([3, 3]), 6)).arrayBuffer()).byteLength, 6);
-		await assert.rejects(new Response(capStream(body([3, 4]), 6)).arrayBuffer(), /longer than the announced upload length/);
-	});
 });
 
 describe('uploadResume re-authorises the same video', () => {

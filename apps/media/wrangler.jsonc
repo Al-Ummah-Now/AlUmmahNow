@@ -10,6 +10,8 @@
 	"compatibility_flags": ["nodejs_compat", "enable_ctx_exports", "enable_request_signal"],
 	"workers_dev": false,
 	"preview_urls": false,
+	// One read of a whole original is one R2 get per part, and an upload over a slow line has many (docs/media-delivery/SLOW-UPLOADS.md)
+	"limits": { "subrequests": 100000 },
 	// Logging policy (docs/operations/logging.md): this worker logs warn/error only
 	"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
 	// Private renditions (/priv/*) and Web Download attachment helper (/dl/*) run this Worker; /pub/* is the R2 custom domain + Cache Rule

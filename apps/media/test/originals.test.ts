@@ -220,6 +220,16 @@ describe('serving a kept original', () => {
 		assert.equal(res!.headers.get('x-media-source'), 'original');
 		assert.equal(await res!.text(), 'efghijkl');
 	});
+	it('reads an original of thousands of small parts (an upload over a slow line)', async () => {
+		const v = '7c3c2a1e-1111-2222-3333-444455556666';
+		const parts = Array.from({ length: 3000 }, (_, i) => ({ key: originalPartKey(v, 'up1', i * 3), size: 3 }));
+		const text = parts.map((_, i) => String(i % 1000).padStart(3, '0'));
+		const store = {
+			[originalManifestKey(v)]: JSON.stringify({ uploadId: 'up1', size: 9000, parts: 3000, completedAt: 'x', partIndex: parts }),
+			...Object.fromEntries(parts.map((p, i) => [p.key, text[i]!])),
+		};
+		assert.equal(await (await serveOriginal({ MEDIA_ORIGINALS: bucket(store) as never }, v, null))!.text(), text.join(''));
+	});
 	it('reads verified parts from the manifest without listing R2', async () => {
 		const v = '6b3c2a1e-1111-2222-3333-444455556666';
 		const key = originalPartKey(v, 'up1', 0);
