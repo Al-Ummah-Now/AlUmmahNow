@@ -383,6 +383,122 @@ test('the vowel marks font saved by an earlier version turns the option on', asy
   expect(await saved(page)).toMatchObject({ fontFamily: 'proportionalSansSerif', color: '#FF0' });
 });
 
+type Rgb = readonly [number, number, number];
+
+/** What is on the screen in a box, in device pixels: rows of colours */
+async function screen(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<Rgb[][]> {
+  const png = (await page.screenshot({ clip, animations: 'disabled' })).toString('base64');
+  return page.evaluate(async (png) => {
+    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [image.width, image.height];
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    return Array.from({ length: image.height }, (_, y) =>
+      Array.from({ length: image.width }, (_, x) => [...data.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 3)] as unknown as [number, number, number]));
+  }, png);
+}
+/** The colours along `width` CSS pixels of the screen from a point */
+const line = async (page: Page, x: number, y: number, width: number) => (await screen(page, { x: Math.floor(x), y: Math.floor(y), width, height: 1 }))[0]!;
+const contrast = (a: Rgb, b: Rgb) => {
+  const light = (c: Rgb) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+  const [x, y] = [light(a), light(b)].sort((p, q) => q - p);
+  return (x! + 0.05) / (y! + 0.05);
+};
+
+for (const lang of ['en', 'ar'] as const) {
+  for (const colorScheme of ['dark', 'light'] as const) {
+    test(`forced colors: every control has an edge and shows what is chosen, ${lang} ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ forcedColors: 'active', colorScheme });
+      const player = await withCaption(page, { lang });
+      // Playwright's WebKit answers the media query but keeps the page's own colours
+      const forced = await page.evaluate(() => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.color = 'rgb(1, 2, 3)';
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color !== 'rgb(1, 2, 3)';
+      });
+      test.skip(!forced, 'this browser does not force colors');
+
+      // The system's colours as they are drawn: Highlight can be see-through
+      await page.evaluate(() => {
+        for (const [i, color] of ['Canvas', 'Highlight'].entries()) {
+          const probe = document.body.appendChild(document.createElement('i'));
+          probe.dataset.probe = '';
+          probe.style.cssText = `forced-color-adjust: none; position: fixed; z-index: 9999; left: ${i * 4}px; top: 0; width: 4px; height: 4px; background: linear-gradient(${color}, ${color}), Canvas`;
+        }
+      });
+      const probes = await line(page, 0, 1, 8);
+      const [canvas, chosen] = [probes[Math.floor(probes.length / 4)]!, probes[Math.floor((probes.length * 3) / 4)]!];
+      await page.evaluate(() => document.querySelectorAll('[data-probe]').forEach((el) => el.remove()));
+      const dialog = await openStyle(page, player);
+      await page.getByTestId('caption-style-more').click();
+      const near = (a: Rgb, b: Rgb) => a.every((v, i) => Math.abs(v - b[i]!) <= 6);
+      expect(near(canvas, chosen)).toBe(false);
+      const faults: string[] = [];
+      const out = (fault: string) => faults.push(fault);
+      const boxOf = async (target: Locator) => {
+        await target.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        return (await target.boundingBox())!;
+      };
+
+      // Across each side edge at half height, from 1px outside to 5px in
+      const tiles = '.vjs-fanous-cs-choice:not(.vjs-fanous-cs-segment)';
+      const controls = await dialog.locator(`${tiles}, .vjs-fanous-cs-step, .vjs-fanous-cs-switch, .vjs-fanous-cs-more, .vjs-fanous-cs-segments, .vjs-fanous-cs-button`).all();
+      expect(controls.length).toBeGreaterThan(25);
+      for (const control of controls) {
+        const { name, checked, tile } = await control.evaluate((el, tiles) => ({
+          name: `${el.className} ${el.getAttribute('data-value') ?? el.textContent}`,
+          checked: el.hasAttribute('data-checked'),
+          tile: el.matches(tiles),
+        }), tiles);
+        const box = await boxOf(control);
+        const left = Math.floor(box.x) - 1;
+        const width = Math.ceil(box.x + box.width) + 1 - left;
+        const row = await line(page, left, box.y + box.height / 2, width);
+        const one = row.length / width;
+        for (const side of ['left', 'right'] as const) {
+          const across = side === 'left' ? row.slice(0, 6 * one) : row.slice(-6 * one);
+          const outer = side === 'left' ? across.slice(0, Math.ceil(2.5 * one)) : across.slice(-Math.ceil(2.5 * one));
+          if (!outer.some((c) => near(c, chosen) || contrast(c, canvas) >= 3)) out(`no ${side} edge: ${name} ${outer.join(' ')}`);
+          // Only a chosen tile has the thick edge in the system's chosen colour
+          const thick = across.filter((c) => near(c, chosen)).length >= 2 * one;
+          if (tile && thick !== checked) out(`${checked ? 'does not look chosen' : 'looks chosen'} (${side}): ${name} ${across.join(' ')}`);
+        }
+      }
+      // A joined row fills its chosen part
+      for (const segment of await dialog.locator('.vjs-fanous-cs-segment').all()) {
+        const checked = (await segment.getAttribute('data-checked')) !== null;
+        const box = await boxOf(segment);
+        const [fill] = await line(page, box.x + 4, box.y + box.height / 2, 1);
+        if (near(fill!, chosen) !== checked) out(`${checked ? 'does not look chosen' : 'looks chosen'}: ${await segment.textContent()} ${fill}`);
+      }
+      // The colours to choose from keep their own colour
+      for (const swatch of await dialog.locator('.vjs-fanous-cs-swatch').all()) {
+        const value = (await swatch.getAttribute('data-value'))!;
+        const box = await boxOf(swatch.locator('.vjs-fanous-cs-dot'));
+        const [dot] = await line(page, box.x + 12, box.y + 12, 1);
+        if (!near(dot!, [1, 2, 3].map((i) => parseInt(value[i]!.repeat(2), 16)) as unknown as Rgb)) out(`wrong colour: ${value} ${dot}`);
+      }
+      // The size slider at 100%, the third of nine stops: the part before the thumb, the thumb (above the line) and the part after it
+      const slider = await boxOf(dialog.locator('.vjs-fanous-cs-slider'));
+      const place = (stop: number) => {
+        const x = 11 + (stop / 8) * (slider.width - 22);
+        return slider.x + (lang === 'ar' ? slider.width - x : x);
+      };
+      const at = async (stop: number, y: number) => (await line(page, place(stop), slider.y + y, 1))[0]!;
+      const [before, thumb, after] = [await at(0.5, 22), await at(2, 15), await at(5.5, 22)];
+      if (!near(before, chosen)) out(`slider, before the thumb: ${before}`);
+      if (!near(thumb, chosen)) out(`slider, the thumb: ${thumb}`);
+      if (contrast(after, canvas) < 3 || near(after, chosen)) out(`slider, after the thumb: ${after}`);
+      expect(faults).toEqual([]);
+    });
+  }
+}
+
 test.describe('review pictures', () => {
   const dir = process.env.PLAYER_SHOTS;
   test.skip(!dir, 'only with PLAYER_SHOTS');
@@ -463,14 +579,29 @@ test.describe('review pictures', () => {
       await marksOn(page);
       await shoot(page, `${lang}-dark-fullscreen-vowel-marks`);
     });
-    test(`forced colors ${lang}`, async ({ page }) => {
-      await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
-      await page.setViewportSize({ width: 390, height: 844 });
-      await openStyle(page, await withCaption(page, { lang, src: 'bright' }));
-      await shoot(page, `${lang}-forced-colors-1-open`);
-      await marksOn(page);
-      await shoot(page, `${lang}-forced-colors-2-vowel-marks`);
-    });
+    for (const scheme of ['dark', 'light'] as const) {
+      for (const view of ['wide', 'phone'] as const) {
+        test(`forced colors ${lang} ${scheme} ${view}`, async ({ page }) => {
+          await page.emulateMedia({ forcedColors: 'active', colorScheme: scheme });
+          const [width, height] = views[view];
+          await page.setViewportSize({ width, height });
+          await openStyle(page, await withCaption(page, { lang, src: 'bright' }));
+          const name = `${lang}-forced-colors-${scheme}-${view}`;
+          await shoot(page, `${name}-1-open`);
+          await marksOn(page);
+          await font(page, 'monospaceSerif').check();
+          await page.getByTestId('caption-size').fill('0');
+          await page.getByTestId('caption-style-more').click();
+          await page.getByTestId('player-caption-style-body').evaluate((el) => { el.scrollTop = 0; });
+          await shoot(page, `${name}-2-changed`);
+          await page.getByTestId('caption-style-more').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+          await shoot(page, `${name}-3-more`);
+          await page.getByTestId('player-caption-style-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+          await page.keyboard.press('Tab');
+          await shoot(page, `${name}-4-more-end`);
+        });
+      }
+    }
   }
   for (const lang of ['en', 'ar'] as const) {
     for (const view of ['wide', 'phone', 'landscape'] as const) {
