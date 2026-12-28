@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { type ChildProcess, fork } from 'node:child_process';
 import { once } from 'node:events';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 export interface Message {
@@ -42,6 +43,23 @@ export interface ContainerOptions {
 	onStart?: (server: ChildProcess) => void;
 }
 
+/**
+ * A container ends with every process in it. Here FFmpeg outlives a killed server for a moment and goes on
+ * writing to the disk the next life clears, so what is left of the server's process group goes too.
+ */
+async function endGroup(pid: number): Promise<void> {
+	for (let tries = 0; tries < 200; tries++) {
+		try {
+			process.kill(-pid, 'SIGKILL');
+		} catch (error) {
+			// Anything else: they are ending (macOS answers EPERM for one not yet collected)
+			if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+		}
+		await sleep(25);
+	}
+	throw new Error(`processes of container ${pid} are still there`);
+}
+
 /** One container life: until its last event, or until `stop` ends it at the first progress it says yes to. */
 export async function runContainer(dir: string, name: string, source: string, o: ContainerOptions = {}): Promise<Run> {
 	const server = fork(fileURLToPath(new URL('../../container/server.mjs', import.meta.url)), [], {
@@ -60,6 +78,8 @@ export async function runContainer(dir: string, name: string, source: string, o:
 			...o.env,
 		},
 		silent: true,
+		// Its own process group (endGroup)
+		detached: true,
 	});
 	let log = '';
 	let answer: Run['answer'];
@@ -107,6 +127,7 @@ export async function runContainer(dir: string, name: string, source: string, o:
 			answer = { status: res.status, body: (await res.json()) as NonNullable<Run['answer']>['body'] };
 			server.kill('SIGKILL');
 			await closed;
+			await endGroup(server.pid!);
 			return { last, code: null, log, answer };
 		}
 		const res = await fetch(`http://127.0.0.1:${port}/${o.help ? 'windows' : 'jobs'}`, { method: 'POST', body: JSON.stringify(o.help ? { jobId: 'resume-job', ...o.help } : { jobId: 'resume-job', prefix: PREFIX, ...(o.onePass ? { onePass: true } : {}), ...o.job }) });
@@ -114,8 +135,10 @@ export async function runContainer(dir: string, name: string, source: string, o:
 		await res.body?.cancel();
 	} catch (error) {
 		server.kill('SIGKILL');
+		if (server.pid) await endGroup(server.pid);
 		throw error;
 	}
 	const [code] = await closed;
+	await endGroup(server.pid!);
 	return { last, code, log, ...(left ? { left, helped } : {}) };
 }
