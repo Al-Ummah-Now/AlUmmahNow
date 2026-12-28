@@ -231,7 +231,7 @@ function JobRow({ job, names, resetsAt, canManage, action, onCancelAsk }: { job:
         {job.kind === 'translate' && job.sourceLanguage && <span className="block text-xs text-fg-muted">{t('captionJobs.fromLanguage', { language: languageName(job.sourceLanguage, locale) })}</span>}
         <StartedBy job={job} names={names} />
         {job.versionId && (
-          <span className="mt-1 block text-xs text-fg-muted">
+          <span className="mt-1 flex flex-wrap items-center gap-x-1 text-xs text-fg-muted">
             {t('captionVersions.id')} <CellValue value={job.versionId} kind="id" className="text-xs" testId="caption-job-version-id" />
           </span>
         )}

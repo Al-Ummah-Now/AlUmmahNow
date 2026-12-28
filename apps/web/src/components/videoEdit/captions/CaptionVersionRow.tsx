@@ -65,17 +65,18 @@ export default function CaptionVersionRow(props: CaptionVersionRowProps) {
   const refunded = v.state === 'failed' && job && job.minutesReserved > 0 && !job.waived ? fillTemplate(lang, t.jobs.refunded, { minutes: job.minutesReserved }) : null;
 
   return (
-    <li data-testid="caption-version" data-version-id={v.id} data-number={v.number} data-state={look} className="p-4">
+    <li data-testid="caption-version" data-version-id={v.id} data-number={v.number} data-state={look} className="relative p-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
+          {/* On a phone "More" sits in the corner beside these two lines, not on a line of its own under the actions */}
+          <div className="flex flex-wrap items-center gap-2 pe-12 md:pe-0">
             <h5 className="text-sm font-semibold text-foreground">{name}</h5>
             <span data-testid="caption-version-state" role={look === 'in_progress' ? 'status' : undefined} className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${BADGE[look]}`}>
               {look === 'in_progress' && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
               {step || tv.state[look]}
             </span>
           </div>
-          <p className="text-xs text-muted-foreground">{joinMeta(lang, facts, '·')}</p>
+          <p className="pe-12 text-xs text-muted-foreground md:pe-0">{joinMeta(lang, facts, '·').replaceAll(' ·', '\u00a0·')}</p>
           {v.sourceLanguage && v.sourceNumber !== undefined && (
             <p data-testid="caption-version-source" className="text-xs text-muted-foreground">
               {fillTemplate(lang, tv.from, { number: v.sourceNumber, language: label(v.sourceLanguage) })}
@@ -157,7 +158,7 @@ export default function CaptionVersionRow(props: CaptionVersionRowProps) {
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" data-testid="caption-version-more" aria-label={named(tv.more)} title={tv.more} className={`${secondary} w-10 !px-0`}>
+              <button type="button" data-testid="caption-version-more" aria-label={named(tv.more)} title={tv.more} className={`${secondary} absolute end-4 top-4 w-10 !px-0 md:static`}>
                 {working === 'delete' || working === 'download' || (look === 'outdated' && working === 'unpublish') ? spinner : <MoreHorizontal className="h-4 w-4" aria-hidden />}
               </button>
             </DropdownMenuTrigger>

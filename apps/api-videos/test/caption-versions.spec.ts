@@ -162,6 +162,23 @@ describe('caption versions: list, edit, publish, delete', () => {
 		assert.deepEqual(e.queue.messages.map((m) => m.payload.action), ['caption_publish', 'caption_publish', 'caption_publish'], 'each swap refreshes search and the pages');
 	});
 
+	it('a browser that has the captions asks again on each use, so it shows the new version at once', async () => {
+		const e = setup();
+		const [a, b] = [await run(e, 'one', {}, T0), await run(e, 'two', {}, T0 + 1000)];
+		await publish(e, a);
+		const first = await call(e, 'GET', 'v1/subtitles/ar', undefined, null);
+		assert.equal(first.headers.get('cache-control'), 'public, no-cache');
+		const etag = first.headers.get('etag')!;
+		assert.match(etag, /^"[^"]+"$/);
+		const again = (tag: string) => app(null).request('/api/videos/v1/subtitles/ar', { headers: { 'If-None-Match': tag } }, e as never);
+		assert.equal((await again(etag)).status, 304, 'nothing new: no second download');
+		assert.equal((await again(`W/${etag}`)).status, 304, 'compressed on the way');
+		await publish(e, b);
+		const swapped = await again(etag);
+		assert.equal(swapped.status, 200);
+		assert.match(await swapped.text(), /two/);
+	});
+
 	it('unpublish leaves the version and gives viewers none; doing it twice is fine', async () => {
 		const e = setup();
 		const a = await run(e, 'first');

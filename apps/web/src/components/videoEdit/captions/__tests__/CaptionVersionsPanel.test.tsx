@@ -89,7 +89,7 @@ describe('CaptionVersionsPanel: the versions of a language', () => {
     expect(within(cards[1]!).getByTestId('caption-language-seen')).toHaveTextContent('Viewers have no captions in this language yet.');
     expect(row(2)).toHaveTextContent('Edited since publishing');
     expect(row(2)).toHaveTextContent('By Maryam');
-    expect(row(2).textContent).toMatch(/Automatic transcription · Dec 2, 2026, \d+:\d\d [AP]M · 42 lines/);
+    expect(row(2)).toHaveTextContent(/Automatic transcription · Dec 2, 2026, \d+:\d\d [AP]M · 42 lines/);
     expect(row(3)).toHaveTextContent('From Version 2 · Arabic');
     expect(row(3)).toHaveTextContent('Machine translation: check it before publishing.');
   });
