@@ -106,8 +106,11 @@ test.describe('a hidden comment on a post', () => {
     });
     await page.goto(`/moderation/reports/${report.id}`);
     await waitForHydration(button);
+    await expect(page.getByTestId('report-details').getByText('Hidden', { exact: true })).toBeVisible();
     await button.click();
     await expect(page.getByTestId('content-action-message')).toBeVisible();
+    // The page says so itself, with no reload
+    await expect(page.getByTestId('report-details').getByText('Hidden', { exact: true })).toHaveCount(0);
     if (SHOTS) await page.screenshot({ path: join(SHOTS, 'report-shown-again-desktop-en.png'), animations: 'disabled' });
     await expect.poll(publicText, { timeout: 30_000 }).toBe(TEXT);
     await page.reload();
