@@ -40,9 +40,10 @@ import { beginStart, type PlaybackStart } from '@/lib/video/start-playback';
 import { watchHref as listWatchHref } from '@/lib/playlists/playback';
 import { shareLink } from '@/lib/share/short-link';
 import { useEmbedMessaging } from './useEmbedMessaging';
-// Black backdrop and a player that fills the host's frame, in every theme and mode
+// The theme's night colour behind a player that fills the host's frame, in every theme and mode
 import './embed-frame.css';
-import { channelLabel } from '@/lib/channel-name';
+import { creditChannels, creditNames } from '@/lib/collaborations/credit';
+import { ChannelNamesIn } from '@/components/collaborations/ChannelCredit';
 
 export interface EmbedPlayerProps {
   videos: EmbedVideo[];
@@ -193,7 +194,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
       upNext: nextVideo
         ? {
             title: titleOf(nextVideo, lang),
-            channel: removeUnwantedChars(channelLabel(nextVideo, lang)),
+            channel: creditNames(nextVideo, lang),
             thumbnail: nextVideo.poster,
             badge: `${formatNumber(lang, index + 2)} / ${formatNumber(lang, videos.length)}`,
             go: goToNext,
@@ -389,7 +390,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
 
           {params.showTitle && !activated && (
             <div
-              className={`embed-title-bar pointer-events-none absolute top-0 inset-x-0 p-3 flex items-start gap-2 bg-gradient-to-b from-black/60 to-transparent ${
+              className={`embed-title-bar pointer-events-none absolute top-0 inset-x-0 p-3 pb-10 flex items-start gap-2 bg-gradient-to-b from-[color-mix(in_srgb,var(--fanous-c-nav-bg)_96%,transparent)] via-[color-mix(in_srgb,var(--fanous-c-nav-bg)_94%,transparent)] via-60% to-transparent ${
                 compactLink ? (playlist && videos.length > 1 ? 'pe-28' : 'pe-12') : 'pe-48'
               }`}
               data-has-playlist={playlist && videos.length > 1 ? '1' : undefined}
@@ -404,9 +405,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
                 >
                   {title}
                 </a>
-                {channelLabel(video, lang) && (
-                  <p dir="auto" className="own-dir truncate text-xs text-gray-300">{removeUnwantedChars(channelLabel(video, lang))}</p>
-                )}
+                {creditNames(video, lang) && <div className="text-xs text-gray-300"><ChannelNamesIn channels={creditChannels(video, lang)} lang={lang} /></div>}
               </div>
             </div>
           )}

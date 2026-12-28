@@ -8,6 +8,7 @@ import { buildWatchMetadata } from '@/lib/embed/watch-metadata';
 import { loadSiteLink, siteWatchCanonical } from '@/lib/seo/site-link';
 import { ContentUnavailableError } from '@/lib/seo/availability';
 import { videoAvailability } from '@/lib/seo/availability-server';
+import { channelLabel } from '@/lib/channel-name';
 import { breadcrumbLd, videoObjectLd } from '@/lib/seo/structured-data';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { notFoundMetadata } from '@/lib/seo/not-found-metadata';
@@ -76,7 +77,7 @@ async function WatchStructuredData({ id, locale }: { id: string; locale: string 
   if (onSite) ld.url = onSite.canonical;
   const crumbs = video.channelName && (video.channelHandle || video.channelId)
     ? [breadcrumbLd([
-        { name: video.channelName, url: video.channelHandle ? `${origin}/${lang}/@${video.channelHandle}` : `${origin}/${lang}/channels/${video.channelId}` },
+        { name: channelLabel(video, lang), url: video.channelHandle ? `${origin}/${lang}/@${video.channelHandle}` : `${origin}/${lang}/channels/${video.channelId}` },
         { name: ld.name, url: ld.url },
       ])]
     : [];

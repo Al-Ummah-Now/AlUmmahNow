@@ -24,6 +24,21 @@ describe('structured data (wiki AUN-SEO)', () => {
     expect(ld).not.toHaveProperty('contentUrl');
   });
 
+  it('names every channel of a video as an author, its own first, in the page’s language (AUN-958)', () => {
+    const video = { id: 'v1', title: 'Talk', playUrl: 'x', channelId: 'c1', channelName: 'Noor', channelNameLocalized: { ar: 'نور' }, channelHandle: 'noor', collaborators: [{ id: 'c2', name: 'Circle', nameLocalized: { ar: 'حلقة' }, handle: 'circle', isVerified: false }, { id: 'c3', name: 'Seerah', isVerified: false }] } as Parameters<typeof videoObjectLd>[0];
+    const en = videoObjectLd(video, 'en', O);
+    expect(en.author).toEqual([
+      { '@type': 'Organization', name: 'Noor', url: `${O}/en/@noor` },
+      { '@type': 'Organization', name: 'Circle', url: `${O}/en/@circle` },
+      { '@type': 'Organization', name: 'Seerah', url: `${O}/en/channels/c3` },
+    ]);
+    expect(en.description).toBe('Watch “Talk” from Noor and 2 more on Al Ummah Now.');
+    expect(en.url).toBe(`${O}/en/video/v1`);
+    const ar = videoObjectLd({ ...video, collaborators: video.collaborators?.slice(0, 1) }, 'ar', O);
+    expect(ar.author).toMatchObject([{ name: 'نور' }, { name: 'حلقة' }]);
+    expect(ar.description).toContain('من نور وحلقة على');
+  });
+
   it('VideoObject in Arabic uses the Arabic title and fallback', () => {
     const ld = videoObjectLd({ id: 'v1', title: 'Talk', titleLocalized: { ar: 'محاضرة' }, playUrl: 'x' }, 'ar', O);
     expect(ld.name).toBe('محاضرة');

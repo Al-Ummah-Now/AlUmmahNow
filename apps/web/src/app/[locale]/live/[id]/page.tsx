@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import { shortVideoTitle } from '@al-ummah/shared-types';
 import { LiveWatch } from '@/components/live/LiveWatch';
 import { loadPublicLiveStream } from '@/lib/embed/content';
+import { creditNames } from '@/lib/collaborations/credit';
 import { originFromHost } from '@/lib/embed/request-origin';
 import { loadChannelById } from '@/lib/channel-loaders';
 import { LARGE_CARD, ogImages, ogLocale, twitterSite, twitterImages } from '@/lib/seo/site-share-image';
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const stream = await loadPublicLiveStream(id);
   if (!stream) return generic;
   const channel = stream.channelId ? await loadChannelById(stream.channelId).catch(() => null) : null;
-  const channelName = (channel?.nameLocalized?.[lang] || channel?.name || '').trim();
+  const channelName = channel ? creditNames({ channelName: channel.name, channelNameLocalized: channel.nameLocalized, collaborators: stream.collaborators }, lang) : '';
   const name = shortVideoTitle(stream.title) || t.liveWatch.live;
   const host = (await headers()).get('host');
   const origin = host ? originFromHost(host) : null;

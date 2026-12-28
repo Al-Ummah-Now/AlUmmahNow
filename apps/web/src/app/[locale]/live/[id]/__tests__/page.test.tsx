@@ -40,6 +40,13 @@ describe('live page metadata', () => {
     expect(meta.description).toBe('Live · Noor');
   });
 
+  it('a recording of several channels names them all (AUN-958)', async () => {
+    stream.mockResolvedValue({ id: ID, title: 'An evening together', channelId: 'c1', status: 'ended', collaborators: [{ id: 'c2', name: 'Circle', nameLocalized: { ar: 'حلقة' } }] });
+    channel.mockResolvedValue({ id: 'c1', name: 'Noor', nameLocalized: { ar: 'نور' } });
+    expect((await generateMetadata(params('en'))).description).toBe('Live · Noor and Circle');
+    expect((await generateMetadata(params('ar'))).description).toContain('نور وحلقة');
+  });
+
   it('Arabic: the Arabic URL, the Arabic channel card and name', async () => {
     stream.mockResolvedValue({ id: ID, title: 'خطبة الجمعة', channelId: 'c1', status: 'live' });
     channel.mockResolvedValue({ id: 'c1', name: 'Noor', nameLocalized: { ar: 'نور' }, coverUrl: 'https://img/b.jpg' });

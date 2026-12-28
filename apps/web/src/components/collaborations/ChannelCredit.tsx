@@ -40,8 +40,12 @@ function OwnerAndMore({ owner, others, lang, className, ...rest }: { owner: stri
  * "A and 1 more". The stylesheet decides (.credit-two, theme/system.css), so a card needs no script, and a
  * screen reader always gets both names.
  */
-export function ChannelNames({ channels, className }: { channels: readonly CreditChannel[]; className?: string }) {
-  const { lang } = useLanguage();
+export function ChannelNames(props: { channels: readonly CreditChannel[]; className?: string }) {
+  return <ChannelNamesIn {...props} lang={useLanguage().lang} />;
+}
+
+/** The same for a page that knows its language and has no site around it (embeds) */
+export function ChannelNamesIn({ channels, lang, className }: { channels: readonly CreditChannel[]; lang: string; className?: string }) {
   const [owner, second] = channels;
   if (!owner) return null;
   if (!second) return <span dir="auto" className={cn('own-dir block truncate', className)}>{owner.name}</span>;

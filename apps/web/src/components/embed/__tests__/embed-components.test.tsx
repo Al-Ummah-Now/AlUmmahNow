@@ -152,6 +152,14 @@ describe('EmbedPlayer', () => {
     expect(screen.getByTestId('embed-facade')).toBeInTheDocument();
   });
 
+  it('names every channel in the title bar and on the end screen (AUN-958)', () => {
+    const others = [{ id: 'c2', name: 'Circle', nameLocalized: { ar: 'حلقة' } }, { id: 'c3', name: 'Seerah' }];
+    const list = [{ ...video('v1'), collaborators: others.slice(0, 1) }, { ...video('v2'), collaborators: others }] as EmbedVideo[];
+    render(<EmbedPlayer videos={list} params={parseEmbedParams({})} playlist={{ id: 'p1', title: 'Series' }} />);
+    expect(screen.getByTestId('channel-names')).toHaveTextContent('QA Channel and Circle');
+    expect(getPlayerUi().upNext?.channel).toBe('QA Channel and 2 more');
+  });
+
   it('shows a facade first and loads the player on press, at the start position', () => {
     render(<EmbedPlayer videos={[video('v1')]} params={parseEmbedParams({ start: '30' })} />);
     expect(screen.queryByTestId('mock-player')).toBeNull();

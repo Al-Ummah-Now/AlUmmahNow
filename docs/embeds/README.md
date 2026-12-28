@@ -154,6 +154,7 @@ Response `200 application/json`:
 - For a playlist URL, `type` is still `video`, `html` points at `/embed/p/{id}`, `aun_playlist_id` replaces
   `aun_video_id`, and `aun_duration` is omitted.
 - `author_name` / `author_url` / `thumbnail_*` / `aun_duration` are omitted when unknown (legacy videos).
+- A video of several channels names them all in `author_name` ("A and B", "A and 3 more"); `author_url` is the page of the channel the video belongs to.
 - Errors: **400** missing or malformed `url`, **404** URL not recognized or the content is not public / not
   available, **501** non-JSON `format`. Error bodies are `{ "error": "…" }`.
 

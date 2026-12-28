@@ -4,6 +4,8 @@
  * signed CDN URL; the Organization @id is shared with www. The site's default description comes
  * from the root layout (D-SEO-6, the copy PR); nothing here sets one.
  */
+import { creditChannels, creditNames } from '@/lib/collaborations/credit';
+import { channelPath } from '@/lib/channel-url';
 import { videoLanguages } from '@/lib/video/audio-tracks';
 import type { Metadata } from 'next';
 import type { EmbedVideo, PublicChapter } from '@/lib/embed/content';
@@ -110,12 +112,14 @@ export function videoObjectLd(video: EmbedVideo, locale: string, origin: string,
   const page = canonicalWatchUrl(origin, lang, video);
   const duration = isoDuration(video.duration);
   const clips = chapterClips(chapters, page, lang, video.duration);
+  const authors = creditChannels(video, lang).filter((channel) => channel.name)
+    .map(({ id, name: channel, handle }) => ({ '@type': 'Organization', name: channel, ...(id || handle ? { url: `${origin}${channelPath(lang, { id: id ?? '', handle })}` } : {}) }));
   return {
     '@context': 'https://schema.org',
     '@type': 'VideoObject',
     '@id': `${page}#video`,
     name,
-    description: (own || watchFallbackDescription(lang, name, video.channelName)).slice(0, 2048),
+    description: (own || watchFallbackDescription(lang, name, creditNames(video, lang))).slice(0, 2048),
     ...(video.poster ? { thumbnailUrl: [shareImageUrl(origin, video.id)] } : {}),
     ...(video.uploadDate ? { uploadDate: video.uploadDate } : {}),
     ...(duration ? { duration } : {}),
@@ -128,9 +132,8 @@ export function videoObjectLd(video: EmbedVideo, locale: string, origin: string,
     ...(typeof video.views === 'number'
       ? { interactionStatistic: { '@type': 'InteractionCounter', interactionType: { '@type': 'WatchAction' }, userInteractionCount: video.views } }
       : {}),
-    ...(video.channelName
-      ? { author: { '@type': 'Organization', name: video.channelName, ...(video.channelHandle ? { url: `${origin}/${lang}/@${video.channelHandle}` } : {}) } }
-      : {}),
+    // Every channel named on the video, its own first (AUN-958); one channel is one author, as before
+    ...(authors.length ? { author: authors.length > 1 ? authors : authors[0] } : {}),
     publisher: { '@id': wwwOrganizationId() },
     ...(video.isLive ? { publication: { '@type': 'BroadcastEvent', isLiveBroadcast: true } } : {}),
     ...(clips.length && !video.isLive ? { hasPart: clips } : {}),
