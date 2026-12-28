@@ -8,15 +8,15 @@
  *   captions  one entry per language: a caption job working on it or failed, a published track, or a
  *             machine draft waiting for a person (AUN-CAPTIONS)
  *
- * Reads only: one video object, one subtitles metadata object and one drafts listing per video, and two
- * D1 queries for the whole page (admin jobs, caption jobs).
+ * Reads only: one video object, one subtitles metadata object and one drafts listing per video, and three
+ * D1 queries for the whole page (admin jobs, caption jobs, caption versions).
  */
 import {
 	ADMIN_IMPORT_PAGE_SIZE,
 	CAPTION_JOB_TERMINAL,
 	captionDraftsPrefix,
 	IMPORT_SIDECAR_PARTS,
-	preferredSubtitleTrack,
+	publishedSubtitleTrack,
 	type AdminImportItemStatus,
 	type AdminJob,
 	captionJobErrorOf,
@@ -56,7 +56,7 @@ const needsReupload = (video: object) => {
 
 interface CaptionRow { video_id: string; language: string; kind: string; status: CaptionJobStatus; error: string | null; created_at: string }
 
-/** The languages a video has drafts in (keys only: `<videoId>/drafts/<lang>.json`). */
+/** The languages a video has drafts from before versions in (keys only: `<videoId>/drafts/<lang>.json`). */
 async function draftLanguages(bucket: Bucket, videoId: string): Promise<string[]> {
 	const prefix = captionDraftsPrefix(videoId);
 	const page = await bucket.list({ prefix, limit: 100 });
@@ -88,9 +88,10 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 	const videoIds = [...new Set(items.map((q) => q.videoId))];
 	const jobIds = [...new Set(items.map((q) => q.attachJobId).filter((id): id is string => !!id))];
 
-	const [jobRows, captionRows] = await Promise.all([
+	const [jobRows, captionRows, versionRows] = await Promise.all([
 		jobIds.length ? db.prepare(`SELECT * FROM admin_jobs WHERE id IN (${marks(jobIds.length)})`).bind(...jobIds).all<Parameters<typeof toJob>[0]>() : Promise.resolve({ results: [] }),
 		db.prepare(`SELECT video_id, language, kind, status, error, created_at FROM caption_jobs WHERE video_id IN (${marks(videoIds.length)}) AND kids_media IS NULL ORDER BY created_at DESC`).bind(...videoIds).all<CaptionRow>(),
+		db.prepare(`SELECT DISTINCT video_id, language FROM caption_versions WHERE state = 'ready' AND video_id IN (${marks(videoIds.length)})`).bind(...videoIds).all<{ video_id: string; language: string }>(),
 	]);
 	const jobs = new Map<string, AdminJob>((jobRows.results ?? []).map((r) => [r.id, toJob(r)]));
 	// The newest caption job per video and language
@@ -105,7 +106,7 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 		await Promise.all(
 			videoIds.map(async (videoId) => {
 				let unreadable = false;
-				const [video, tracks, drafts] = await Promise.all([
+				const [video, tracks, legacyDrafts] = await Promise.all([
 					repo.getObject(videoId).catch(() => {
 						unreadable = true;
 						return null;
@@ -116,8 +117,8 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 					}),
 					draftLanguages(env.subtitles, videoId).catch(() => [] as string[]),
 				]);
-				// The creator's track of a language before its machine one (preferredSubtitleTrack)
-				const trackBy = new Map<string, SubtitleTrack>(tracks.map((t) => [t.language, preferredSubtitleTrack(tracks, t.language) ?? t] as const));
+				const trackBy = new Map<string, SubtitleTrack>(tracks.map((t) => [t.language, publishedSubtitleTrack(tracks, t.language) ?? t] as const));
+				const drafts = [...legacyDrafts, ...(versionRows.results ?? []).filter((r) => r.video_id === videoId).map((r) => r.language)];
 				const languages = new Set<string>([...trackBy.keys(), ...drafts]);
 				for (const key of latest.keys()) if (key.startsWith(`${videoId}\u0000`)) languages.add(key.slice(videoId.length + 1));
 				const draftSet = new Set(drafts);

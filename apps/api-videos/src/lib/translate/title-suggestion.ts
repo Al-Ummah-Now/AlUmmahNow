@@ -1,6 +1,6 @@
 import {
-	captionDraftsPrefix, captionCuesFromVtt, captionTitleExcerpt, cleanTitleExcerpt, INLINE_TRANSLATE_MODELS,
-	findSubtitleTrack, parseCaptionTitleReviewPair, parseTitleSuggestion, subtitleTrackKey, TITLE_EXCERPT_MAX, titleExcerptIssue,
+	currentCaptionKeys, captionCuesFromVtt, captionTitleExcerpt, cleanTitleExcerpt, INLINE_TRANSLATE_MODELS,
+	publishedSubtitleTrack, parseCaptionTitleReviewPair, parseTitleSuggestion, subtitleTrackKey, TITLE_EXCERPT_MAX, titleExcerptIssue,
 	type CaptionCue, type CaptionTitleReviewPair, type SubtitleTrack, type TitleSuggestion,
 } from '@al-ummah/shared-types';
 import { listDrafts } from '../captions/drafts';
@@ -102,11 +102,8 @@ const speechExcerpt = (cues: CaptionCue[]) => captionTitleExcerpt(cues.map(({ st
 })));
 
 export async function hasTitleCaptions(bucket: Pick<R2Bucket, 'get' | 'list'>, videoId: string): Promise<boolean> {
-	const [tracks, drafts] = await Promise.all([
-		readTracks(bucket, videoId),
-		bucket.list({ prefix: captionDraftsPrefix(videoId), delimiter: '/', limit: 20 }),
-	]);
-	return tracks.some((track) => !track.status || track.status === 'ready') || drafts.objects.some(({ key }) => key.endsWith('.json'));
+	const [tracks, current] = await Promise.all([readTracks(bucket, videoId), currentCaptionKeys(bucket, videoId)]);
+	return tracks.some((track) => !track.status || track.status === 'ready') || current.size > 0;
 }
 
 export async function titleCaptionSource(bucket: Pick<R2Bucket, 'get' | 'list'>, videoId: string): Promise<{ excerpt: string; hasCaptions: boolean }> {
@@ -116,16 +113,15 @@ export async function titleCaptionSource(bucket: Pick<R2Bucket, 'get' | 'list'>,
 		.sort((a, b) => languageRank(a) - languageRank(b));
 	let shortExcerpt = '';
 	for (const language of languages) {
-		// The creator's own words, then the draft (it has their corrections), then the published machine track
+		// The current version (what viewers see, with the corrections since), then the published file itself
 		const draft = drafts.find((d) => d.language === language);
 		const trackExcerpt = async (track: SubtitleTrack | undefined) => {
 			const object = track ? await bucket.get(subtitleTrackKey(videoId, track)) : null;
 			return object ? speechExcerpt(captionCuesFromVtt(await object.text())) : '';
 		};
 		for (const read of [
-			() => trackExcerpt(findSubtitleTrack(published, language, 'creator')),
 			async () => (draft ? speechExcerpt(draft.cues) : ''),
-			() => trackExcerpt(findSubtitleTrack(published, language, 'machine')),
+			() => trackExcerpt(publishedSubtitleTrack(published, language)),
 		]) {
 			const excerpt = await read();
 			if (!titleExcerptIssue(excerpt)) return { excerpt, hasCaptions: true };

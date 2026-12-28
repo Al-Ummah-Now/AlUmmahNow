@@ -475,12 +475,11 @@ async function attachCaptions(env: YtJobsEnv, row: ImportRow, itemId: string, ct
 	for (const lang of todo) {
 		const object = await env.subtitles.get(captionStagingKey(row.id, item.yt_video_id, lang));
 		if (!object) throw new Error(`The staged ${lang} captions could not be found`);
-		const saved = await storeSubtitleTrack({ videos: env.videos, subtitles: env.subtitles }, video, {
+		const saved = await storeSubtitleTrack({ ...env, videos: env.videos, subtitles: env.subtitles }, video, {
 			file: await object.text(),
 			language: lang,
 			userId: row.user_id,
-			apiBaseUrl: (env.Audience ?? '').replace(/\/$/, ''),
-			isDefault: false,
+			automatic: true,
 		}).catch((error: unknown) => {
 			throw new Error(`Could not attach the ${lang} captions: ${errorText(error)}`, { cause: error });
 		});

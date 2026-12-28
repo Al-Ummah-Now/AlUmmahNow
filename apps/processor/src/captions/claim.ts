@@ -1,5 +1,6 @@
 /**
- * The creator claimed the video review's transcript as a caption draft (VR11, AlUmmahNow#1296).
+ * The creator claimed the video review's transcript, or sent one made on their computer, as a caption
+ * version (VR11, AlUmmahNow#1296).
  *
  * MessageType.CaptionClaimTranscript on the videos queue: read the transcript from the private
  * media bucket, run the AUN-CAPTIONS matcher over it with our Quran Foundation copy, and write a
@@ -13,7 +14,8 @@
 import type { Logger } from '@al-ummah/logger';
 import {
   MessageType,
-  captionClaimKey,
+  captionClaimStateKey,
+  isCaptionVersionId,
   reportNeedsAction,
   resolveNeedsAction,
   type CaptionClaimPayload,
@@ -55,7 +57,7 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 /** Retry delays: 2, 4, 8 minutes (the Quran copy may be syncing). */
 export const claimRetryDelaySeconds = (attempts: number) => Math.min(1800, 120 * 2 ** Math.max(0, attempts - 1));
 
-export const claimNeedsActionKey = (videoId: string, language: string) => `caption-claim:${videoId}:${language}`;
+export const claimNeedsActionKey = (videoId: string, language: string, versionId?: string) => `caption-claim:${videoId}:${versionId ?? language}`;
 
 export function captionClaimMessage(payload: CaptionClaimPayload, now = Date.now()) {
   return { id: crypto.randomUUID(), type: MessageType.CaptionClaimTranscript, payload, timestamp: now };
@@ -73,6 +75,7 @@ export function isClaimPayload(p: unknown): p is CaptionClaimPayload {
     SAFE_ID.test(x.videoId) &&
     typeof x.language === 'string' &&
     LANGUAGE.test(x.language) &&
+    (x.versionId === undefined || isCaptionVersionId(x.versionId)) &&
     typeof x.transcriptKey === 'string' &&
     transcriptKeyAllowed(x as CaptionClaimPayload) &&
     (x.engine === undefined || (typeof x.engine?.provider === 'string' && x.engine.provider.length <= 40 && (x.engine.model === undefined || (typeof x.engine.model === 'string' && x.engine.model.length <= 80)))) &&
@@ -83,7 +86,7 @@ export function isClaimPayload(p: unknown): p is CaptionClaimPayload {
 
 /** Only this video's own transcript: its review transcript, or the on-device one Studio uploaded. */
 function transcriptKeyAllowed(x: CaptionClaimPayload): boolean {
-  if (x.source === 'on_device') return x.transcriptKey === onDeviceTranscriptKey(x.videoId, x.language);
+  if (x.source === 'on_device') return x.transcriptKey === onDeviceTranscriptKey(x.videoId, x.language, x.versionId);
   if (x.source !== undefined && x.source !== 'review') return false;
   return (
     x.transcriptKey.startsWith('review/') &&
@@ -119,6 +122,7 @@ export async function runCaptionClaim(env: CaptionClaimEnv, p: CaptionClaimPaylo
     {
       videoId: p.videoId,
       language: p.language,
+      ...(p.versionId ? { versionId: p.versionId } : {}),
       replace: !!p.replace,
       requestedBy: p.requestedBy,
       origin: onDevice ? 'on_device' : 'review_transcript',
@@ -136,12 +140,12 @@ export async function runCaptionClaim(env: CaptionClaimEnv, p: CaptionClaimPaylo
 async function markClaim(env: CaptionClaimEnv, p: CaptionClaimPayload, error: CaptionClaimState['error'] | null): Promise<void> {
   const subtitles = env.subtitles as WriteBucket | undefined;
   if (!subtitles) return;
-  const key = captionClaimKey(p.videoId, p.language);
+  const key = captionClaimStateKey(p);
   if (!error) {
     await subtitles.delete(key);
     return;
   }
-  const state: CaptionClaimState = { language: p.language, status: 'failed', requestedAt: p.requestedAt, requestedBy: p.requestedBy, error };
+  const state: CaptionClaimState = { language: p.language, status: 'failed', requestedAt: p.requestedAt, requestedBy: p.requestedBy, error, ...(p.versionId ? { versionId: p.versionId } : {}) };
   await subtitles.put(key, JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });
 }
 
@@ -163,7 +167,7 @@ export async function processCaptionClaimMessages(messages: CaptionClaimQueueMes
         logger.job({ job: 'caption-claim', outcome: 'refused', videoId: p.videoId, language: p.language, reason: (outcome as Extract<Outcome, { status: 'failed' }>).error, durationMs: Date.now() - startedAt });
       } else {
         await markClaim(env, p, null);
-        resolveNeedsAction(env, ctx, [claimNeedsActionKey(p.videoId, p.language)]);
+        resolveNeedsAction(env, ctx, [claimNeedsActionKey(p.videoId, p.language, p.versionId)]);
         const done = outcome as Extract<Outcome, { status: 'drafted' }>;
         logger.job({ job: 'caption-claim', outcome: 'ok', videoId: p.videoId, language: p.language, cues: done.cues, quran: done.quran, durationMs: Date.now() - startedAt });
       }
@@ -178,7 +182,7 @@ export async function processCaptionClaimMessages(messages: CaptionClaimQueueMes
       logger.error('[Captions] Claim gave up', { videoId: p.videoId, language: p.language, attempts, reason });
       await markClaim(env, p, 'failed').catch(() => undefined);
       reportNeedsAction('processor', env, ctx, {
-        key: claimNeedsActionKey(p.videoId, p.language),
+        key: claimNeedsActionKey(p.videoId, p.language, p.versionId),
         source: 'queue',
         title: p.source === 'on_device' ? 'Caption draft from an on-device transcript failed' : 'Caption draft from the review transcript failed',
         message: reason,
@@ -194,6 +198,7 @@ export async function processCaptionClaimMessages(messages: CaptionClaimQueueMes
             transcriptKey: p.transcriptKey,
             requestedBy: p.requestedBy,
             replace: p.replace ? 1 : 0,
+            ...(p.versionId ? { versionId: p.versionId } : {}),
             ...(p.source === 'on_device' ? { source: 'on_device', ...(p.engine ? { engineProvider: p.engine.provider, engineModel: p.engine.model ?? '' } : {}) } : {}),
           },
         },
@@ -216,6 +221,7 @@ export function claimFromRetryBody(body: unknown, now = new Date()): CaptionClai
     // Retry bodies carry strings: replace arrives as "1" / "0"
     replace: b?.replace === 1 || b?.replace === '1' || b?.replace === true,
     requestedAt: now.toISOString(),
+    ...(typeof b?.versionId === 'string' ? { versionId: b.versionId } : {}),
     ...(b?.source === 'on_device'
       ? {
           source: 'on_device' as const,

@@ -10,27 +10,13 @@ import { MessageType, captionDraftKey, type VideoObject } from '@al-ummah/shared
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { cancelJob, finishJob, listJobs, onAudioReport, onProgress, readCaptionSettings, requestCaptionJob, retryJob, type CaptionJobsEnv } from '../src/lib/captions/jobs';
 import { captionSubject, readUsage } from '../src/lib/captions/minutes';
+import { ensureVersions } from '../src/lib/captions/versionAdopt';
+import { RecordBucket, runWrote } from './caption-fixtures';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const NOV = new Date('2026-11-14T12:00:00.000Z');
 
-function bucket(objects: Record<string, string> = {}) {
-	return {
-		objects,
-		async get(key: string) {
-			return key in objects ? { text: async () => objects[key] } : null;
-		},
-		async head(key: string) {
-			return key in objects ? {} : null;
-		},
-		async list({ prefix }: { prefix: string }) {
-			return { objects: Object.keys(objects).filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false };
-		},
-		async delete(keys: string | string[]) {
-			for (const k of [keys].flat()) delete objects[k];
-		},
-	};
-}
+const bucket = (objects: Record<string, string> = {}) => new RecordBucket(objects);
 function queue() {
 	const sent: unknown[] = [];
 	return { sent, fail: false, async send(m: unknown) { if (this.fail) throw new Error('queue down'); sent.push(m); } };
@@ -61,6 +47,7 @@ async function setup(minutes = 10) {
 		SEARCH_DB: d1,
 		MEDIA_PRIVATE: bucket(),
 		subtitles: bucket(),
+		videos: bucket({ v1: JSON.stringify(video()) }),
 		global_settings: bucket(),
 		queue: queue(),
 		TRANSCODE_QUEUE: queue(),
@@ -71,8 +58,8 @@ async function setup(minutes = 10) {
 	return { env, d1, remaining, asEnv: env as unknown as CaptionJobsEnv };
 }
 
-const ask = (env: CaptionJobsEnv, over: Partial<{ video: VideoObject; replace: boolean; language: string; userId: string }> = {}) =>
-	requestCaptionJob(env, { video: over.video ?? video(), userId: over.userId ?? 'alice', language: over.language ?? 'ar', replace: over.replace ?? false }, NOV);
+const ask = (env: CaptionJobsEnv, over: Partial<{ video: VideoObject; onlyIfNone: boolean; language: string; userId: string }> = {}) =>
+	requestCaptionJob(env, { video: over.video ?? video(), userId: over.userId ?? 'alice', language: over.language ?? 'ar', onlyIfNone: over.onlyIfNone }, NOV);
 
 describe('caption jobs', () => {
 	it('settings default per environment and take a valid override', async () => {
@@ -126,7 +113,7 @@ describe('caption jobs', () => {
 	});
 
 	it('the same request while a job runs returns that job and reserves nothing more', async () => {
-		const { asEnv, remaining } = await setup(10);
+		const { env, asEnv, remaining } = await setup(10);
 		const first = await ask(asEnv);
 		const again = await ask(asEnv);
 		assert.ok('job' in first && 'job' in again);
@@ -138,7 +125,7 @@ describe('caption jobs', () => {
 	});
 
 	it('starts with too few minutes and goes negative; refuses once the balance is 0 or below', async () => {
-		const { asEnv, remaining } = await setup(2);
+		const { env, asEnv, remaining } = await setup(2);
 		const started = await ask(asEnv);
 		assert.ok('job' in started, 'a balance above 0 starts a job that costs more');
 		assert.equal(await remaining(), -1);
@@ -149,17 +136,19 @@ describe('caption jobs', () => {
 		assert.equal(refused.usage.overdraft, 1);
 		assert.equal((await listJobs(asEnv, 'v1')).length, 1);
 		// The started job runs to the end and is charged in full
+		await runWrote(env, started.job.id);
 		await finishJob(asEnv, started.job.id, { outcome: 'ready', minutesUsed: 3 }, undefined, NOV);
 		assert.equal((await listJobs(asEnv, 'v1'))[0].minutesCharged, 3);
 		assert.equal(await remaining(), -1);
 	});
 
-	it('keeps an existing draft unless replace', async () => {
+	it('captions the language has never stand in the way: it is one more version; only a run nobody asked for stops', async () => {
 		const { env, asEnv } = await setup(10);
 		env.subtitles.objects[captionDraftKey('v1', 'ar')] = '{}';
-		await assert.rejects(ask(asEnv, { video: video({ duration: 30 }) }), /draft_exists/);
-		const replaced = await ask(asEnv, { video: video({ duration: 30 }), replace: true });
-		assert.ok('job' in replaced && replaced.job.replace);
+		await assert.rejects(ask(asEnv, { video: video({ duration: 30 }), onlyIfNone: true }), /draft_exists/);
+		const asked = await ask(asEnv, { video: video({ duration: 30 }) });
+		assert.ok('job' in asked && !asked.existing);
+		assert.equal((await ensureVersions(asEnv as never, 'v1')).length, 2);
 	});
 
 	it('refuses a video that is not ready', async () => {
@@ -168,16 +157,16 @@ describe('caption jobs', () => {
 		await assert.rejects(ask(asEnv, { video: video({ duration: 0 }) }), /video_not_ready/);
 	});
 
-	it('a job that cannot be sent is failed and charges nothing', async () => {
+	it('a job that cannot be sent charges nothing and leaves nothing', async () => {
 		const { env, asEnv, remaining } = await setup(10);
 		env.TRANSCODE_QUEUE.fail = true;
 		await assert.rejects(ask(asEnv), /queue_unavailable/);
 		assert.equal(await remaining(), 10);
-		assert.equal((await listJobs(asEnv, 'v1'))[0].status, 'failed');
+		assert.deepEqual([await listJobs(asEnv, 'v1'), await ensureVersions(asEnv as never, 'v1')], [[], []]);
 	});
 
 	it('cancel charges only what was transcribed; the rest comes back', async () => {
-		const { asEnv, remaining } = await setup(10);
+		const { env, asEnv, remaining } = await setup(10);
 		const out = await ask(asEnv, { video: video({ duration: 8 * 60 }) });
 		assert.ok('job' in out);
 		assert.equal(await remaining(), 2, 'the estimate counts from the start');
@@ -190,7 +179,7 @@ describe('caption jobs', () => {
 	});
 
 	it('cancel gives the minutes back and stops progress', async () => {
-		const { asEnv, remaining } = await setup(10);
+		const { env, asEnv, remaining } = await setup(10);
 		const out = await ask(asEnv);
 		assert.ok('job' in out);
 		const cancelled = await cancelJob(asEnv, 'v1', out.job.id, NOV);
@@ -210,6 +199,7 @@ describe('caption jobs', () => {
 		assert.equal((env.queue.sent[0] as { payload: { audioManifestKey: string } }).payload.audioManifestKey, `captions-work/${id}/manifest.json`);
 		await assert.rejects(onAudioReport(asEnv, id, { ok: true, manifestKey: 'x' }, 'A talk', undefined, NOV), /job_not_extracting/);
 		assert.equal(await onProgress(asEnv, id, { status: 'transcribing', done: 1, total: 1 }, NOV), true);
+		await runWrote(env, id);
 		const ready = await finishJob(asEnv, id, { outcome: 'ready', minutesUsed: 2 }, undefined, NOV);
 		assert.equal(ready.status, 'ready');
 		assert.equal(ready.minutesCharged, 2);
@@ -218,15 +208,16 @@ describe('caption jobs', () => {
 	});
 
 	it('a newer job for the same video and language that ends ready closes the older failed job\'s item too (#2198)', async () => {
-		const { asEnv } = await setup(10);
+		const { env, asEnv } = await setup(10);
 		const first = await ask(asEnv);
 		assert.ok('job' in first);
 		await onAudioReport(asEnv, first.job.id, { ok: false, error: 'ffmpeg exited 1', retryable: false }, 'A talk', undefined, NOV);
 		const later = new Date(NOV.getTime() + 60_000);
-		const second = await requestCaptionJob(asEnv, { video: video(), userId: 'alice', language: 'ar', replace: true }, later);
+		const second = await requestCaptionJob(asEnv, { video: video(), userId: 'alice', language: 'ar' }, later);
 		assert.ok('job' in second && second.job.id !== first.job.id);
 		await onAudioReport(asEnv, second.job.id, { ok: true, manifestKey: `captions-work/${second.job.id}/manifest.json` }, 'A talk', undefined, later);
 		reports = [];
+		await runWrote(env, second.job.id);
 		await finishJob(asEnv, second.job.id, { outcome: 'ready', minutesUsed: 2 }, undefined, later);
 		const resolved = reports.flatMap((r) => r.resolved ?? []).map((x) => x.key);
 		assert.ok(resolved.includes(`caption-job:${second.job.id}`));
@@ -245,6 +236,7 @@ describe('caption jobs', () => {
 		env.MEDIA_PRIVATE.objects['captions-work/other-job/a0.mp3'] = 'x';
 		await onAudioReport(asEnv, id, { ok: true, manifestKey: `captions-work/${id}/manifest.json` }, 'A talk', undefined, NOV);
 		assert.equal((env.queue.sent[0] as { payload: { dailyBudgetUsd: number } }).payload.dailyBudgetUsd, 1);
+		await runWrote(env, id);
 		await finishJob(asEnv, id, { outcome: 'ready', minutesUsed: 3 }, undefined, NOV);
 		assert.deepEqual(Object.keys(env.MEDIA_PRIVATE.objects).sort(), ['captions-work/other-job/a0.mp3', 'review/v1/3/manifest.json']);
 
@@ -257,7 +249,7 @@ describe('caption jobs', () => {
 	});
 
 	it('an audio failure refunds and flags the admin, except a video with no audio track', async () => {
-		const { asEnv, remaining } = await setup(10);
+		const { env, asEnv, remaining } = await setup(10);
 		const out = await ask(asEnv);
 		assert.ok('job' in out);
 		const failed = await onAudioReport(asEnv, out.job.id, { ok: false, error: 'ffmpeg exited 1', retryable: false }, 'A talk', undefined, NOV);
@@ -283,6 +275,7 @@ describe('caption jobs', () => {
 		assert.equal(retried.status, 'extracting');
 		assert.equal(retried.waived, true);
 		assert.equal(env.TRANSCODE_QUEUE.sent.length, 2);
+		await runWrote(env, out.job.id);
 		const ready = await finishJob(asEnv, out.job.id, { outcome: 'ready', minutesUsed: 3 }, undefined, NOV);
 		assert.equal(ready.minutesCharged, 0);
 		assert.equal(await remaining(), 10, 'a waived job charges nothing');
@@ -320,17 +313,18 @@ describe('caption jobs: erase', () => {
 	});
 
 	it('a job writing its draft can no longer be cancelled (no free draft)', async () => {
-		const { asEnv, remaining } = await setup(10);
+		const { env, asEnv, remaining } = await setup(10);
 		const out = await ask(asEnv);
 		assert.ok('job' in out);
 		assert.equal(await onProgress(asEnv, out.job.id, { status: 'postprocessing', done: 1, total: 1 }, NOV), true);
 		await assert.rejects(cancelJob(asEnv, 'v1', out.job.id, NOV), /job_finishing/);
+		await runWrote(env, out.job.id);
 		assert.equal((await finishJob(asEnv, out.job.id, { outcome: 'ready', minutesUsed: 3 }, undefined, NOV)).minutesCharged, 3);
 		assert.equal(await remaining(), 7);
 	});
 
 	it('a job stuck writing its draft may be cancelled once stale; progress never moves it back', async () => {
-		const { asEnv, remaining } = await setup(10);
+		const { env, asEnv, remaining } = await setup(10);
 		const out = await ask(asEnv);
 		assert.ok('job' in out);
 		await onProgress(asEnv, out.job.id, { status: 'postprocessing', done: 1, total: 1 }, NOV);

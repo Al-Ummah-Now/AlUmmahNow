@@ -2,7 +2,7 @@
  * Caption versions (AUN-CAPTIONS): every transcription, translation, upload and import is a version
  * with its own id. Viewers see at most one version per language; the others are the channel's only.
  *
- * - The row (SEARCH_DB `caption_versions`, search migration 0187) says what exists, its number and
+ * - The row (SEARCH_DB `caption_versions`, search migration 0189) says what exists, its number and
  *   which version is published: a unique index allows one per video and language.
  * - The text is one file per version in the subtitles bucket, under the video's own prefix, so
  *   whatever deletes a video's caption files deletes every version. Quran is verse keys only there,
@@ -10,7 +10,7 @@
  * - Viewers' readers never open a version: they read the published track (publishedSubtitleTrack).
  */
 import { captionDraftKey, captionDraftsPrefix, type CaptionCue, type CaptionDraft } from './captions';
-import type { SubtitleMetadata, SubtitleTrack } from './subtitle';
+import { subtitleTrackKey, subtitleTrackKeysByPreference, type SubtitleMetadata, type SubtitleTrack } from './subtitle';
 
 export const CAPTION_VERSION_KINDS = ['transcribe', 'translate', 'upload', 'device', 'import', 'review'] as const;
 export type CaptionVersionKind = (typeof CAPTION_VERSION_KINDS)[number];
@@ -50,6 +50,13 @@ export interface CaptionVersion {
   publishedAt?: string;
   /** The `version` that is live: lower than `version` when it was edited since */
   publishedVersion?: number;
+}
+
+/** A version as the videos admin sees it: also who made it by id, and what wrote it. */
+export interface AdminCaptionVersion extends CaptionVersion {
+  createdById: string | null;
+  provider: string | null;
+  model: string | null;
 }
 
 /** `GET …/versions/{versionId}`: with its text. */
@@ -123,9 +130,9 @@ export async function captionVersionFiles(bucket: CaptionsBucket, videoId: strin
 }
 
 /**
- * Where "the captions the channel works on" are, per language: the newest version that is not
- * published, else the newest. A language no version was made for yet (a video from before versions
- * that nobody opened since) has its draft.
+ * Where a video's current captions are, per language: the version viewers see (with the channel's
+ * corrections since), else the newest one. A language no version was made for yet (a video from
+ * before versions that nobody opened since) has its draft.
  */
 export async function currentCaptionKeys(bucket: CaptionsBucket, videoId: string): Promise<Map<string, string>> {
   const [files, legacy, metadata] = await Promise.all([
@@ -138,7 +145,7 @@ export async function currentCaptionKeys(bucket: CaptionsBucket, videoId: string
   const out = new Map<string, string>();
   for (const language of new Set(files.map((f) => f.language))) {
     const own = files.filter((f) => f.language === language);
-    out.set(language, (own.find((f) => !published.has(f.id)) ?? own[0]!).key);
+    out.set(language, (own.find((f) => published.has(f.id)) ?? own[0]!).key);
   }
   for (const rest of legacy) {
     const language = LEGACY_DRAFT.exec(rest)?.[1];
@@ -170,6 +177,31 @@ const source = (track: SubtitleTrack) => (track.origin ? track.origin === 'uploa
 export function publishedSubtitleTrack<T extends SubtitleTrack>(tracks: readonly T[], language: string): T | undefined {
   const own = tracks.filter((t) => t.language.toLowerCase() === language.toLowerCase());
   return own.find((t) => t.isDefault) ?? own.find((t) => source(t) === 'creator') ?? own[0];
+}
+
+interface PublishedFile {
+  text(): Promise<string>;
+  customMetadata?: Record<string, string>;
+}
+
+/**
+ * The WebVTT file viewers get in a language, for readers that have only the bucket (search, the
+ * category and kids checks); null when there is none. A published version says so on the file itself,
+ * so it is found also in the moment before the metadata lists it.
+ */
+export async function readPublishedCaptionFile<T extends PublishedFile>(bucket: { get(key: string): Promise<T | null> }, videoId: string, language: string): Promise<T | null> {
+  const plainKey = subtitleTrackKey(videoId, { language });
+  const plain = await bucket.get(plainKey);
+  if (plain?.customMetadata?.[CAPTION_UNPUBLISHED_FLAG] === '1') return null;
+  if (plain?.customMetadata?.versionId) return plain;
+  // From before versions: the metadata says which of the language's files it is
+  const metadata = await bucket.get(`${videoId}/metadata.json`);
+  const track = metadata ? publishedSubtitleTrack((JSON.parse(await metadata.text()) as SubtitleMetadata).tracks ?? [], language) : undefined;
+  for (const key of new Set([...(track ? [subtitleTrackKey(videoId, track)] : []), ...subtitleTrackKeysByPreference(videoId, language)])) {
+    const file = key === plainKey ? plain : await bucket.get(key);
+    if (file) return file;
+  }
+  return null;
 }
 
 /** One track per language, in their stored order: what viewers' lists, players and search may use. */

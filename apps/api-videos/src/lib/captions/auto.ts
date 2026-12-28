@@ -13,17 +13,17 @@
  * (jobs.ts). A request that cannot even start flags the admin here, with a Retry that runs this
  * again (POST /internal/captions/auto { videoId, step, sourceLanguage? }).
  */
-import { autoTranslateLanguages, captionDraftsPrefix, reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type ExecutionContextLike, type VideoObject } from '@al-ummah/shared-types';
+import { autoTranslateLanguages, reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type ExecutionContextLike, type VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../logger';
+import { hasCaptions } from './versionAdopt';
 import { AUTO_CAPTIONS_REQUESTER, CaptionJobHttpError, readCaptionSettings, requestCaptionJob, requestTranslationJob, translatedLanguages, type CaptionJobsEnv, type CaptionSettings } from './jobs';
 
 type Ctx = ExecutionContextLike | undefined;
-type ListBucket = { list(options: { prefix: string; limit?: number }): Promise<{ objects: Array<{ key: string }> }> };
 
 export const autoCaptionsNeedsActionKey = (videoId: string, step: 'transcribe' | 'translate') => `caption-auto:${step}:${videoId}`;
 
 /** Codes that mean "nothing to do", not a failure. */
-const QUIET = new Set(['draft_exists', 'video_not_ready', 'language_cap', 'language_not_offered', 'same_language', 'translation_paused', 'source_missing', 'source_is_translation']);
+const QUIET = new Set(['draft_exists', 'video_not_ready', 'language_cap', 'language_not_offered', 'same_language', 'translation_paused', 'source_missing', 'source_is_translation', 'version_not_found']);
 
 function flag(env: CaptionJobsEnv, ctx: Ctx, videoId: string, step: 'transcribe' | 'translate', reason: string, extra: Record<string, string | number | boolean> = {}): void {
 	reportNeedsAction('api-videos', env as ErrorReporterEnv, ctx, {
@@ -61,10 +61,9 @@ export async function autoTranscribe(env: CaptionJobsEnv & { subtitles?: unknown
 			return 'skipped';
 		}
 		if (video.hasSubtitles || video.subtitles?.length) return 'skipped';
-		const drafts = await (env.subtitles as ListBucket | undefined)?.list({ prefix: captionDraftsPrefix(video.id), limit: 1 });
-		if (drafts?.objects.length) return 'skipped';
+		if (await hasCaptions(env as never, video.id)) return 'skipped';
 		const language = t.sourceLanguage !== 'auto' ? t.sourceLanguage : firstGuessLanguage(video, settings);
-		const out = await requestCaptionJob(env, { video, userId: AUTO_CAPTIONS_REQUESTER, roles: null, language, replace: false, waive: true });
+		const out = await requestCaptionJob(env, { video, userId: AUTO_CAPTIONS_REQUESTER, roles: null, language, onlyIfNone: true, waive: true });
 		if ('job' in out) {
 			logger.info('[AutoCaptions] Transcription started', { videoId: video.id, jobId: out.job.id, language, detect: t.sourceLanguage === 'auto' });
 			resolveNeedsAction(env as ErrorReporterEnv, ctx, autoCaptionsNeedsActionKey(video.id, 'transcribe'));
@@ -83,9 +82,10 @@ export async function autoTranscribe(env: CaptionJobsEnv & { subtitles?: unknown
 
 /**
  * A machine transcript in `sourceLanguage` is ready (or an import brought one): translate it into
- * the admin's automatic languages, within the per-video cap. Returns the languages started.
+ * the admin's automatic languages, within the per-video cap. `sourceVersionId`: the version the run
+ * made, whatever viewers see. A language that has captions is left alone. Returns the languages started.
  */
-export async function autoTranslate(env: CaptionJobsEnv, video: VideoObject, sourceLanguage: string, ctx: Ctx, opts: { throwOnFailure?: boolean } = {}): Promise<string[]> {
+export async function autoTranslate(env: CaptionJobsEnv, video: VideoObject, sourceLanguage: string, ctx: Ctx, opts: { throwOnFailure?: boolean; sourceVersionId?: string } = {}): Promise<string[]> {
 	const started: string[] = [];
 	let settings;
 	try {
@@ -105,7 +105,7 @@ export async function autoTranslate(env: CaptionJobsEnv, video: VideoObject, sou
 	const failures: string[] = [];
 	for (const language of todo) {
 		try {
-			const out = await requestTranslationJob(env, { video, userId: AUTO_CAPTIONS_REQUESTER, roles: null, sourceLanguage, language, replace: false, waive: true });
+			const out = await requestTranslationJob(env, { video, userId: AUTO_CAPTIONS_REQUESTER, roles: null, sourceLanguage, sourceVersionId: opts.sourceVersionId, language, onlyIfNone: true, waive: true });
 			if ('job' in out) started.push(language);
 		} catch (error) {
 			const code = codeOf(error);

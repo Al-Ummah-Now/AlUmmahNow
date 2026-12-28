@@ -1,22 +1,18 @@
 /**
- * Where a video's caption tracks are stored. A language holds one track from the creator and one
- * machine track. The first of them is at `<videoId>/<lang>.vtt`, as every track was before; the
- * second goes beside it (`<lang>.creator.vtt` or `<lang>.machine.vtt`) and its metadata says so
- * (`storedAs`). A stored file never moves, so existing keys and URLs keep working.
- *
- * Each file written here carries its source in `customMetadata.track`, so a track written but not
- * yet in the metadata is not taken for a leftover.
+ * Reading what viewers get of a video's captions: at most one track per language, the published
+ * version (lib/captions/versions.ts writes it). A video from before versions that nobody opened since
+ * can still list two; its readers take the one publishedSubtitleTrack picks.
  */
 import {
 	CAPTIONS_AR,
 	CAPTIONS_EN,
-	findSubtitleTrack,
+	CAPTION_UNPUBLISHED_FLAG,
+	publishedSubtitleTrack,
+	publishedSubtitleTracks,
 	subtitleTrackKey,
-	subtitleTrackKeysByPreference,
 	subtitleTrackNote,
 	type SubtitleMetadata,
 	type SubtitleTrack,
-	type SubtitleTrackSource,
 } from '@al-ummah/shared-types';
 
 type Bucket = any;
@@ -30,67 +26,29 @@ export async function readTracks(bucket: Bucket, videoId: string): Promise<Subti
 	return (await readSubtitleMetadata(bucket, videoId))?.tracks ?? [];
 }
 
-/**
- * A language's WebVTT: the track named by `source`, else the one it gets without choosing (the
- * creator's, then the machine's). Null when there is none.
- */
-export async function readTrackFile(bucket: Bucket, videoId: string, language: string, source?: SubtitleTrackSource): Promise<any | null> {
-	if (source) {
-		const track = findSubtitleTrack(await readTracks(bucket, videoId), language, source);
-		return track ? bucket.get(subtitleTrackKey(videoId, track)) : null;
-	}
-	for (const key of subtitleTrackKeysByPreference(videoId, language)) {
-		const file = await bucket.get(key);
-		if (file) return file;
+/** A language's published track with its WebVTT file. Null when viewers have none in it. */
+export async function readPublishedTrack(bucket: Bucket, videoId: string, language: string): Promise<{ track?: SubtitleTrack; file: any } | null> {
+	// The second look: the file moved between the two reads (a language that had two tracks now has one)
+	for (let look = 0; look < 2; look++) {
+		const metadata = await readSubtitleMetadata(bucket, videoId);
+		const track = metadata ? publishedSubtitleTrack(metadata.tracks, language) : undefined;
+		if (metadata && !track) return null;
+		// Tracks from before the metadata file are only at their place
+		const file = await bucket.get(subtitleTrackKey(videoId, track ?? { language }));
+		if (file && file.customMetadata?.[CAPTION_UNPUBLISHED_FLAG] !== '1') return { ...(track ? { track } : {}), file };
 	}
 	return null;
-}
-
-/**
- * Writes a track's WebVTT to its own place and answers where (`storedAs`, for the track's
- * metadata). It never writes over the language's other track; with `createOnly` it writes over
- * nothing, and answers null when a file of this source (or of no known source) is there.
- */
-export async function writeTrackFile(
-	bucket: Bucket,
-	videoId: string,
-	language: string,
-	source: SubtitleTrackSource,
-	vtt: string,
-	opts: { customMetadata?: Record<string, string>; createOnly?: boolean } = {},
-): Promise<Pick<SubtitleTrack, 'storedAs'> | null> {
-	const createOnly = { onlyIf: { etagDoesNotMatch: '*' } };
-	const options = { httpMetadata: { contentType: 'text/vtt' }, customMetadata: { ...opts.customMetadata, track: source }, ...(opts.createOnly ? createOnly : {}) };
-	const tracks = await readTracks(bucket, videoId);
-	const own = findSubtitleTrack(tracks, language, source);
-	if (own?.language === language) {
-		if (!(await bucket.put(subtitleTrackKey(videoId, own), vtt, options))) return null;
-		return own.storedAs ? { storedAs: own.storedAs } : {};
-	}
-	const otherSource: SubtitleTrackSource = source === 'creator' ? 'machine' : 'creator';
-	const other = findSubtitleTrack(tracks, language, otherSource);
-	if (!other || other.storedAs) {
-		const plain = subtitleTrackKey(videoId, { language });
-		if (await bucket.put(plain, vtt, { ...options, ...createOnly })) return {};
-		// A file in no track: a leftover is replaced, unless it is the other track being published now
-		const held = await bucket.head(plain);
-		if (held?.customMetadata?.track !== otherSource) {
-			if (opts.createOnly) return null;
-			const onlyIf = held ? { etagMatches: held.etag } : { etagDoesNotMatch: '*' };
-			if (await bucket.put(plain, vtt, { ...options, onlyIf })) return {};
-		}
-	}
-	return (await bucket.put(subtitleTrackKey(videoId, { language, storedAs: source }), vtt, options)) ? { storedAs: source } : null;
 }
 
 const withNote = (label: string, note: string) => (label.endsWith(`(${note})`) ? label : `${label} (${note})`);
 
 /**
- * The tracks as viewers' players get them: a machine track's label says so, because players list
- * tracks by `label` and a language can have two. Stored labels stay bare.
+ * The tracks as viewers' players get them: one per language, and a machine track's label says so,
+ * because players list tracks by `label`. Stored labels stay bare.
  */
 export function servedTracks(tracks: readonly SubtitleTrack[]): SubtitleTrack[] {
-	return tracks.map((track) => {
+	return publishedSubtitleTracks(tracks).map((stored) => {
+		const track = { ...stored, url: (stored.url ?? '').split('?')[0]! };
 		const note = subtitleTrackNote(track);
 		if (!note) return track;
 		const key = note === 'auto_translated' ? 'autoTranslated' : 'autoGenerated';

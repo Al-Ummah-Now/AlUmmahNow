@@ -79,12 +79,14 @@ export class MemoryBucket {
 		}
 	}
 
-	async list(opts: { limit?: number; cursor?: string; prefix?: string; startAfter?: string; include?: string[] } = {}) {
+	async list(opts: { limit?: number; cursor?: string; prefix?: string; startAfter?: string; include?: string[]; delimiter?: string } = {}) {
 		this.calls++;
 		// Key-based cursor like R2: resumes after the last returned key, so
 		// deleting objects between pages does not skip any.
 		const keys = [...this.store.keys()]
 			.filter((k) => !opts.prefix || k.startsWith(opts.prefix))
+			// Like R2: what is in a folder below comes as `delimitedPrefixes`, which nothing here reads
+			.filter((k) => !opts.delimiter || !k.slice(opts.prefix?.length ?? 0).includes(opts.delimiter))
 			.sort()
 			.filter((k) => !opts.cursor || k > opts.cursor)
 			.filter((k) => !opts.startAfter || k > opts.startAfter);

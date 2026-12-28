@@ -6,12 +6,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { MessageType, ON_DEVICE_TRANSCRIPT_LIMITS, captionClaimKey, captionDraftKey, onDeviceTranscriptKey, validateOnDeviceTranscript } from '@al-ummah/shared-types';
 import { OnDeviceTranscriptSubmit } from '../src/endpoints/captions/captionDrafts';
+import { ensureVersions } from '../src/lib/captions/versionAdopt';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 
 function env(opts: { draft?: boolean } = {}) {
 	const subtitles = new MemoryBucket();
 	if (opts.draft) subtitles.store.set(captionDraftKey('v1', 'ar'), JSON.stringify({ v: 1, videoId: 'v1', language: 'ar', version: 2, cues: [] }));
-	return { MEDIA_PRIVATE: new MemoryBucket(), subtitles, videos: new MemoryBucket({ v1: videoFixture({}) }), queue: new MemoryQueue() };
+	return { SEARCH_DB: new SqliteD1(), MEDIA_PRIVATE: new MemoryBucket(), subtitles, videos: new MemoryBucket({ v1: videoFixture({}) }), queue: new MemoryQueue() };
 }
 
 const app = (userId = 'owner') => buildApp((r) => r.post('/api/videos/:videoId/captions/drafts/:language/transcript', OnDeviceTranscriptSubmit), { userId });
@@ -33,28 +35,36 @@ describe('on-device transcript → caption draft', () => {
 		const e = env();
 		const res = await submit(e, { segments: SEGMENTS, engine: ENGINE });
 		assert.equal(res.status, 202);
-		assert.deepEqual(((await res.json()) as any).data, { status: 'queued', segments: 2 });
-		const stored = e.subtitles.read(onDeviceTranscriptKey('v1', 'ar'));
+		const { versionId, ...data } = ((await res.json()) as any).data;
+		assert.deepEqual(data, { status: 'queued', segments: 2, number: 1 });
+		const { transcriptKey } = e.queue.messages[0].payload;
+		const stored = e.subtitles.read(transcriptKey);
 		assert.deepEqual(stored.segments[0], { startMs: 0, endMs: 2400, text: 'بسم الله الرحمن الرحيم' });
 		assert.equal(e.queue.messages.length, 1);
 		const msg = e.queue.messages[0];
 		assert.equal(msg.type, MessageType.CaptionClaimTranscript);
 		assert.deepEqual(
 			{ ...msg.payload, requestedAt: 'x' },
-			{ videoId: 'v1', language: 'ar', transcriptKey: 'v1/on-device/ar.json', source: 'on_device', engine: ENGINE, requestedBy: 'owner', requestedAt: 'x' },
+			{ videoId: 'v1', language: 'ar', transcriptKey, source: 'on_device', engine: ENGINE, requestedBy: 'owner', requestedAt: 'x', replace: true, versionId },
 		);
-		assert.equal(e.subtitles.read(captionClaimKey('v1', 'ar')).status, 'queued');
 
 		const again = await submit(e, { segments: SEGMENTS, engine: ENGINE });
-		assert.deepEqual([again.status, ((await again.json()) as any).error], [409, 'claim_pending']);
+		assert.deepEqual([again.status, ((await again.json()) as any).data.versionId], [202, versionId], 'a client that sends no requestId gets the one at work');
+		assert.equal(e.queue.messages.length, 1);
 	});
 
-	it('keeps an existing draft unless replace is set', async () => {
-		const kept = await submit(env({ draft: true }), { segments: SEGMENTS, engine: ENGINE });
-		assert.deepEqual([kept.status, ((await kept.json()) as any).error], [409, 'draft_exists']);
+	it('is one more version beside what the language has; two presses are two versions, each with its own transcript', async () => {
 		const e = env({ draft: true });
-		assert.equal((await submit(e, { segments: SEGMENTS, engine: ENGINE, replace: true })).status, 202);
-		assert.equal(e.queue.messages[0].payload.replace, true);
+		const press = async (requestId: string, text: string) => {
+			const res = await submit(e, { segments: [{ startMs: 0, endMs: 1000, text }], engine: ENGINE, requestId });
+			assert.equal(res.status, 202);
+			return ((await res.json()) as any).data.versionId;
+		};
+		const ids = [await press('press-0001', 'one'), await press('press-0001', 'one'), await press('press-0002', 'two')];
+		assert.equal(ids[0], ids[1]);
+		assert.notEqual(ids[0], ids[2]);
+		assert.deepEqual((await ensureVersions(e as never, 'v1')).map((r) => [r.number, r.kind, r.state]), [[3, 'device', 'in_progress'], [2, 'device', 'in_progress'], [1, 'transcribe', 'ready']]);
+		assert.deepEqual(e.queue.messages.map((m) => e.subtitles.read(m.payload.transcriptKey).segments[0].text), ['one', 'two']);
 	});
 
 	it('owner or channel editor only; supported language; sane engine names', async () => {

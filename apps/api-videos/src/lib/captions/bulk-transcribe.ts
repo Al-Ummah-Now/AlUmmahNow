@@ -2,7 +2,7 @@
  * Bulk transcription of one channel, or of the videos chosen on it (shared-types bulk-transcribe.ts).
  *
  * One admin job per run goes through those videos page by page and keeps those without
- * captions (bulk_transcribe_videos), then works through them a few at a time and starts each one's
+ * captions (bulk_transcribe_videos; of chosen videos, also those that have some: a new version), then works through them a few at a time and starts each one's
  * ordinary caption job (jobs.ts requestCaptionJob): same minutes, refunds, daily budget wait and
  * Errors page item. Every video is checked again when its turn comes, so one captioned meanwhile is
  * left alone, a repeated step links the job it already started, and one that no longer fits in the
@@ -16,6 +16,7 @@
  * read live from `caption_jobs`.
  */
 import {
+	CAPTION_UNPUBLISHED_FLAG,
 	BULK_TRANSCRIBE_AUTO,
 	BULK_TRANSCRIBE_FINAL_ERRORS,
 	BULK_TRANSCRIBE_JOB,
@@ -46,7 +47,7 @@ import R2Repository from '../r2Repo';
 import { channelVideosAfter, type ChannelVideoPlace } from '../search/ownership';
 import { sha256Hex } from '../translate/inline';
 import { firstGuessLanguage } from './auto';
-import { listClaims } from './claim';
+import { hasCaptions as hasVersions } from './versionAdopt';
 import { CaptionJobHttpError, readCaptionSettings, requestCaptionJob, videoDurationSeconds, type CaptionJobsEnv, type CaptionSettings } from './jobs';
 import { captionSubject, readUsage } from './minutes';
 
@@ -110,10 +111,10 @@ const videoRepo = (env: BulkTranscribeEnv) => new R2Repository<VideoObject>(env.
 /** A caption track, a draft in any language, or the review's transcript being turned into one. */
 async function hasCaptions(env: BulkTranscribeEnv, video: VideoObject): Promise<boolean> {
 	if (video.hasSubtitles || video.subtitles?.length) return true;
-	const { objects } = await env.subtitles.list({ prefix: `${video.id}/` });
-	if (objects.some((o) => o.key.startsWith(`${video.id}/drafts/`) || /^[^/]+\.vtt$/.test(o.key.slice(video.id.length + 1)))) return true;
-	if (!objects.some((o) => o.key.startsWith(`${video.id}/claims/`))) return false;
-	return (await listClaims(env.subtitles, video.id)).some((claim) => claim.status === 'queued');
+	if (await hasVersions(env as never, video.id, undefined, { alsoWaiting: true })) return true;
+	// A file in no track, as before versions; one that was taken down is nobody's captions
+	const { objects } = await env.subtitles.list({ prefix: `${video.id}/`, delimiter: '/', include: ['customMetadata'] } as R2ListOptions);
+	return objects.some((o) => /^[^/]+\.vtt$/.test(o.key.slice(video.id.length + 1)) && o.customMetadata?.[CAPTION_UNPUBLISHED_FLAG] !== '1');
 }
 
 /** The video's length when it can be transcribed now, else null. */
@@ -129,7 +130,10 @@ async function activeJobs(env: BulkTranscribeEnv, videoIds: string[]): Promise<M
 	return new Map((results ?? []).map((r) => [r.video_id, r.id]));
 }
 
-/** One page of the channel: its videos with no captions and nothing at work. Null: the index can't be read. */
+/**
+ * One page of the channel: its videos with no captions and nothing at work. Of videos somebody chose (`only`), also
+ * those with captions. Null: the index can't be read.
+ */
 async function missingCaptions(env: BulkTranscribeEnv, channelId: string, cursor: string | undefined, only: readonly string[] | undefined) {
 	const read = await channelVideosAfter(env as never, channelId, placeOf(cursor), BULK_TRANSCRIBE_PAGE + 1, only);
 	if (!read) return null;
@@ -139,7 +143,7 @@ async function missingCaptions(env: BulkTranscribeEnv, channelId: string, cursor
 		activeJobs(env, page.map((place) => place.id)),
 		Promise.all(page.map(async (place) => {
 			const video = await repo.getObject(place.id);
-			return video && !video.isDeleted && video.channelId === channelId ? { video, place, seconds: readySeconds(video), captioned: await hasCaptions(env, video) } : null;
+			return video && !video.isDeleted && video.channelId === channelId ? { video, place, seconds: readySeconds(video), captioned: !only && (await hasCaptions(env, video)) } : null;
 		})),
 	]);
 	const videos = found.filter((item) => item !== null);
@@ -327,7 +331,7 @@ async function startOne(env: BulkTranscribeEnv, job: AdminJob, videoId: string, 
 		// Started meanwhile, or by this step before it was cut off: this run follows that job
 		const active = (await activeJobs(env, [videoId])).get(videoId);
 		if (active) return { status: 'started', captionJobId: active };
-		if (await hasCaptions(env, video)) return { status: 'has_captions' };
+		if (!params.videoIds && (await hasCaptions(env, video))) return { status: 'has_captions' };
 		const seconds = readySeconds(video);
 		if (!seconds) return { status: 'not_ready' };
 		const payer = bulkTranscribePayer(channel, actorOf(job));
@@ -341,7 +345,9 @@ async function startOne(env: BulkTranscribeEnv, job: AdminJob, videoId: string, 
 			payer,
 			language: detect ? firstGuessLanguage(video, settings) : params.language,
 			detect,
-			replace: false,
+			onlyIfNone: !params.videoIds,
+			// A step that was cut off after it started the job finds that job, also when it ended since
+			requestId: `${job.id}:${videoId}`,
 			// One chosen video is an ordinary transcription, however it was started
 			bulkRun: new Set(params.videoIds).size !== 1,
 		});

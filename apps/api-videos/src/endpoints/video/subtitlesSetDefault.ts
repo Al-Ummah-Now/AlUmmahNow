@@ -11,10 +11,11 @@ import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
-import { patchVideo } from '../../lib/videoWrites';
-import { SubtitleService } from '../../lib/subtitles';
+import { ensureVersions } from '../../lib/captions/versionAdopt';
+import { syncPublished } from '../../lib/captions/versions';
+import { captionsEnv } from '../captions/captionDrafts';
 import Queue, { MessageType } from '../../lib/queue';
-import { findSubtitleTrack, preferredSubtitleTrack, VideoObject, SubtitleMetadata } from '@al-ummah/shared-types';
+import type { VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
 
 const ErrorSchema = z.object({ success: z.boolean(), error: z.string() });
@@ -33,7 +34,7 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
           videoId: RecordId.describe('Video ID'),
           language: SubtitleLanguage.describe('ISO 639-1 language code of the track to make default'),
         }),
-        query: z.object({ track: SubtitleTrackParam }),
+        query: z.object({ track: SubtitleTrackParam.describe('Ignored: a language has one published track') }),
       },
       responses: {
         '200': {
@@ -62,12 +63,9 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
     const userId = this.getUserId(c);
     const request = await this.getValidatedData<typeof this.schema>();
     const { videoId, language } = request.params;
-    const { track: source } = request.query;
 
     try {
-      const subtitleService = new SubtitleService();
       const videoRepo = new R2Repository<VideoObject>(c.env.videos);
-      const subtitleBucket = c.env.subtitles;
 
       const video = await videoRepo.getObject(videoId);
       if (!video) {
@@ -78,24 +76,12 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
         return c.json({ success: false, error: 'You do not have permission to modify this video' }, 403);
       }
 
-      // Conditional writes (SCALABILITY-AUDIT AV-3)
-      const metadataKey = `${videoId}/metadata.json`;
-      const { data: updatedMetadata, rejected } = await new R2Repository<SubtitleMetadata>(subtitleBucket).updateObjectOrReject<true>(metadataKey, (current) => {
-        if (!(source ? findSubtitleTrack(current.tracks, language, source) : preferredSubtitleTrack(current.tracks, language))) return { reject: true };
-        Object.assign(current, subtitleService.setDefaultTrack(current, language, source));
-        return true;
-      });
-      if (!updatedMetadata) {
-        return c.json({ success: false, error: 'No subtitles found for this video' }, 404);
-      }
-      if (rejected) {
+      const env = captionsEnv(c);
+      const live = (await ensureVersions(env, videoId)).find((r) => Number(r.published) === 1 && r.language.toLowerCase() === language.toLowerCase());
+      if (!live) {
         return c.json({ success: false, error: `No subtitle found for language: ${language}` }, 404);
       }
-
-      await patchVideo(videoRepo, videoId, {
-        subtitles: updatedMetadata.tracks,
-        dateModified: new Date().toISOString(),
-      }, { ownerId: video.userId });
+      const tracks = await syncPublished(env, videoId, live.language, { makeDefault: true });
 
       const queue = new Queue(c.env.queue);
       await queue.send(MessageType.VideoEdit, {
@@ -112,7 +98,7 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
       return c.json({
         success: true,
         data: {
-          tracks: updatedMetadata.tracks,
+          tracks,
           defaultLanguage: language,
         },
       });

@@ -14,6 +14,7 @@ import { createShortsInternalRouter } from '../src/endpoints/shorts/suggestionsI
 import { AUTO_SUGGEST_REQUESTER, maybeAutoSuggestShorts, resumeShortSuggestionRuns } from '../src/lib/shorts/suggestions';
 import { memberMayActAs } from '../src/lib/channelAccess';
 import worker from '../src/index';
+import { RecordBucket as Bucket } from './caption-fixtures';
 import { SqliteD1 } from './search-sqlite-d1';
 import { MemoryBucket, buildApp } from './helpers';
 
@@ -21,16 +22,6 @@ const NOW = new Date();
 const MONTH = NOW.toISOString().slice(0, 7);
 const REV = 'r20261208a';
 
-class Bucket {
-	constructor(public objects: Record<string, string> = {}) {}
-	async get(key: string) {
-		const body = this.objects[key];
-		return body === undefined ? null : { text: async () => body, json: async () => JSON.parse(body) };
-	}
-	async head(key: string) {
-		return key in this.objects ? {} : null;
-	}
-}
 function queue() {
 	const sent: any[] = [];
 	return { sent, async send(m: unknown) { sent.push(m); } };

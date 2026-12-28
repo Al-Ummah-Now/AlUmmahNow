@@ -4486,6 +4486,18 @@ const ar: Messages = {
     deleteTitle: 'حذف هذا المنشور؟',
     deleteBody: 'يُحذف المنشور وتعليقاته.',
   },
+  captionVersions: {
+    title: 'الترجمة النصية',
+    none: 'لا ترجمة نصية لهذا المرئي.',
+    name: '{language}، الإصدار {number}',
+    states: { published: 'منشور', ready: 'غير منشور', in_progress: 'قيد التشغيل', failed: 'فشل' },
+    kinds: { transcribe: 'تحويل الكلام إلى نص', translate: 'ترجمة', upload: 'ملف مرفوع', device: 'تفريغ على حاسوب', import: 'ملف مستورد', review: 'من تفريغ المراجعة' },
+    from: 'من {language}، الإصدار {number}',
+    fromLanguage: 'من {language}',
+    created: 'أُنشئ {when}',
+    createdBy: 'أُنشئ {when}، أنشأه {who}',
+    id: 'معرّف الإصدار',
+  },
   captionJobs: {
     title: 'مهام الترجمة النصية',
     subtitle: 'مهام تحويل الكلام إلى نص والترجمة. المهمة التي تتجاوز ميزانية اليوم تنتظر اليوم التالي، ويبدأ عند منتصف الليل بالتوقيت العالمي.',

@@ -13,7 +13,7 @@
 import { CAPTION_JOB_STALLED, captionJobLostCutoffs, captionJobLostSql, isCaptionJobLost, type VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
-import { CaptionJobHttpError, audioMessage, endJob, flagAdmin, jobMessage, readCaptionSettings, readRow, reviewAudioManifest, snapshotPublishedSource, toJob, translateMessage, type CaptionJobsEnv, type JobRow } from './jobs';
+import { CaptionJobHttpError, audioMessage, endJob, flagAdmin, jobMessage, readCaptionSettings, readRow, reviewAudioManifest, snapshotSource, toJob, translateMessage, withVersion, type CaptionJobsEnv, type JobRow } from './jobs';
 
 /** Jobs looked after per run; the rest wait for the next minute. */
 export const LOST_JOBS_PER_RUN = 20;
@@ -47,7 +47,7 @@ export async function handleLostCaptionJob(env: CaptionJobsEnv, jobId: string, v
 
 /** The message that goes on where the job stopped, and the state it waits in; null when its work so far is gone. */
 async function nextMessage(env: CaptionJobsEnv, row: JobRow, run: number, video: VideoObject, now: Date): Promise<{ status: 'queued' | 'extracting'; send: () => Promise<unknown>; manifest: string | null } | null> {
-	const job = toJob(row);
+	const job = toJob(await withVersion(env, row));
 	const later = { delaySeconds: RESEND_DELAY_SECONDS };
 	if (job.kind === 'translate') {
 		const { queue } = env;
@@ -57,7 +57,7 @@ async function nextMessage(env: CaptionJobsEnv, row: JobRow, run: number, video:
 			status: 'queued',
 			manifest: null,
 			send: async () => {
-				if (job.source === 'published') await snapshotPublishedSource(env, job, { keep: true });
+				if (job.source === 'published' || job.sourceVersionId) await snapshotSource(env, job, { keep: true });
 				await queue.send(message, later);
 			},
 		};

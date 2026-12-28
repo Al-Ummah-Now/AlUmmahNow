@@ -195,12 +195,12 @@ export async function runImportAttach(env: AttachEnv, job: AdminJob): Promise<Jo
 
 	// A failed language can retry after processing, while the other tracks and parts carry on.
 	if (sidecars.captions?.length && !done.has('captions')) {
-		const apiBaseUrl = String(env.Audience ?? '').replace(/\/$/, '');
 		const waiting = later.length > 0 && video.uploadStatus !== 'ready';
 		for (const track of sidecars.captions) {
 			if (captionsAttached.has(track.language) || (waiting && captionFailures.has(track.language))) continue;
 			try {
-				const stored = await storeSubtitleTrack(env, { id: video.id as string, userId: ownerId }, { file: track.content, language: track.language, label: track.label, isDefault: track.isDefault, userId: job.actorId, apiBaseUrl });
+				// Captions viewers have by now stay: the file is then a version beside them
+				const stored = await storeSubtitleTrack(env, { id: video.id as string }, { file: track.content, language: track.language, label: track.label, isDefault: track.isDefault, userId: job.actorId, automatic: true });
 				if (stored.status !== 'ok') return { done: true, result: { ...result(), skipped: 'video_deleted' } };
 				captionsAttached.add(track.language);
 				captionFailures.delete(track.language);

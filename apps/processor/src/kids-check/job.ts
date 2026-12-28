@@ -29,6 +29,10 @@ import {
   captionCuesFromVtt,
   captionDraftVersionKey,
   captionDraftsPrefix,
+  captionVersionFiles,
+  captionVersionSnapshotKey,
+  publishedSubtitleTracks,
+  readPublishedCaptionFile,
   decideKids,
   editedMediaOf,
   finishKidsRun,
@@ -50,8 +54,6 @@ import {
   parkKidsRun,
   resolveKidsCheckConfig,
   startKidsRun,
-  subtitleTrackKey,
-  subtitleTrackKeysByPreference,
   syncSearchDocument,
   transcriptCoverage,
   type AudioTrack,
@@ -185,6 +187,10 @@ async function reviewTranscript(env: KidsCheckEnv, manifestKey: string | undefin
 
 /** The copy of the draft a machine track was published from. Only this service writes it, so it says what the track cannot. */
 async function publishedDraft(env: KidsCheckEnv, videoId: string, track: SubtitleTrack): Promise<CaptionDraft | null> {
+  if (track.origin === 'machine' && track.versionId && track.versionEdit) {
+    const object = await env.subtitles?.get(captionVersionSnapshotKey(videoId, track.language, track.versionId, track.versionEdit));
+    return object ? (JSON.parse(await object.text()) as CaptionDraft) : null;
+  }
   if (track.origin !== 'machine' || !track.version) return null;
   const object = await env.subtitles?.get(captionDraftVersionKey(videoId, track.language, track.version));
   const draft = object ? (JSON.parse(await object.text()) as CaptionDraft) : null;
@@ -209,18 +215,34 @@ async function kidsTranscript(env: KidsCheckEnv, video: StoredVideo, logger: Log
   }
 }
 
-/** Our own transcripts still waiting in Studio, as we wrote them: they say what was heard, published or not. */
+/**
+ * Our own transcripts in Studio, as we wrote them: they say what was heard, published or not. The newest
+ * such version of each language; the drafts of a language from before versions.
+ */
 async function ownDrafts(env: KidsCheckEnv, videoId: string): Promise<CaptionDraft[]> {
-  const prefix = captionDraftsPrefix(videoId);
-  // One page, the current drafts only: versions are a level deeper
-  const listed = (await env.subtitles?.list({ prefix, delimiter: '/' }))?.objects ?? [];
-  const drafts = await Promise.all(
-    listed.filter((o) => o.key.endsWith('.json')).map(async ({ key }) => {
-      const object = await env.subtitles!.get(key);
-      return object ? (JSON.parse(await object.text()) as CaptionDraft) : null;
+  if (!env.subtitles) return [];
+  const read = async (key: string) => {
+    const object = await env.subtitles!.get(key);
+    return object ? (JSON.parse(await object.text()) as CaptionDraft) : null;
+  };
+  const files = await captionVersionFiles(env.subtitles as never, videoId);
+  const languages = [...new Set(files.map((f) => f.language))];
+  const heard = await Promise.all(
+    languages.map(async (language) => {
+      for (const file of files.filter((f) => f.language === language)) {
+        const draft = await read(file.key);
+        if (heardByUs(draft)) return draft;
+      }
+      return null;
     }),
   );
-  return drafts.filter(heardByUs);
+  const prefix = captionDraftsPrefix(videoId);
+  // One page, the current drafts only: versions are a level deeper
+  const listed = (await env.subtitles.list({ prefix, delimiter: '/' })).objects;
+  const drafts = await Promise.all(
+    listed.filter((o) => o.key.endsWith('.json') && !languages.includes(o.key.slice(prefix.length, -'.json'.length))).map(({ key }) => read(key)),
+  );
+  return [...heard, ...drafts].filter(heardByUs);
 }
 
 /**
@@ -261,13 +283,13 @@ async function readTranscript(env: KidsCheckEnv, video: StoredVideo, logger: Log
     lines.push(...found);
     if (found.length && draft.origin === 'transcription') whole = true;
   };
-  const published = (video.subtitles ?? []).filter((t) => t?.language && t.status !== 'error' && t.status !== 'processing');
+  const published = publishedSubtitleTracks((video.subtitles ?? []).filter((t) => t?.language)).filter((t) => t?.language && t.status !== 'error' && t.status !== 'processing');
   const tracks: Array<{ track: SubtitleTrack; draft: CaptionDraft | null }> = [];
   for (const track of published) {
     try {
       const draft = await publishedDraft(env, video.id!, track);
       // Our translation of a version that is read itself says nothing new; of anything else, it is read
-      const source = track.machineTranslation && draft?.sourceVersion ? published.find((t) => !t.machineTranslation && t.language === draft.sourceLanguage && t.version === draft.sourceVersion) : undefined;
+      const source = track.machineTranslation && draft?.sourceVersion ? published.find((t) => !t.machineTranslation && t.language === draft.sourceLanguage && (draft.sourceVersionId ? t.versionId === draft.sourceVersionId && t.versionEdit === draft.sourceVersion : t.version === draft.sourceVersion)) : undefined;
       if (!source) tracks.push({ track, draft });
     } catch (error) {
       note(track.language, error);
@@ -280,9 +302,7 @@ async function readTranscript(env: KidsCheckEnv, video: StoredVideo, logger: Log
         ours(draft);
         continue;
       }
-      const keys = [...new Set([subtitleTrackKey(video.id!, track), ...subtitleTrackKeysByPreference(video.id!, track.language)])];
-      let object: Awaited<ReturnType<ReadBucket['get']>> = null;
-      for (const key of keys) if ((object = (await env.subtitles?.get(key)) ?? null)) break;
+      const object = env.subtitles ? await readPublishedCaptionFile(env.subtitles, video.id!, track.language) : null;
       if (!object) throw new Error('file missing');
       const found = kidsLinesFromCues(captionCuesFromVtt(await object.text()));
       if (!found.length) continue;
@@ -294,7 +314,7 @@ async function readTranscript(env: KidsCheckEnv, video: StoredVideo, logger: Log
   }
   if (!whole && draftsCount) {
     try {
-      const drafts = (await ownDrafts(env, video.id!)).filter((d) => !ordered.some(({ draft }) => draft?.language === d.language && draft.version === d.version));
+      const drafts = (await ownDrafts(env, video.id!)).filter((d) => !ordered.some(({ draft }) => heardByUs(draft) && draft.language === d.language));
       for (const draft of drafts.slice(0, KIDS_TEXT_LIMITS.tracks)) ours(draft);
     } catch (error) {
       warn('drafts', error);

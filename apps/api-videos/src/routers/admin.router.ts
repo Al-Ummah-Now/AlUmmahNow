@@ -1,6 +1,6 @@
 import { bulkTranscribeCursor, bulkTranscribeStart } from '../endpoints/video/bulkTranscribe';
 import { bulkTranscribeRun, findBulkTranscribe, previewBulkTranscribe, retryBulkTranscribe, startBulkTranscribe, type BulkTranscribeEnv } from '../lib/captions/bulk-transcribe';
-import { AUDIO_TRACK_MAX_BYTES, importAudioTrackLanguage, type AudioTrack } from '@al-ummah/shared-types';
+import { type AdminCaptionVersion, AUDIO_TRACK_MAX_BYTES, importAudioTrackLanguage, type AudioTrack } from '@al-ummah/shared-types';
 import { addTrack, AudioTrackError, queueTrackJob, storedBytes, trackAllowance, videoSeconds, writeChunk, type AudioTracksEnv } from '../lib/audio-tracks/service';
 import { DuplicateVideoBusy } from '../lib/duplicates/leases';
 import { bodyLimit } from 'hono/body-limit';
@@ -106,9 +106,11 @@ import { ERRORS_RETRY_SUPER_ADMIN_KINDS, getJob as getAdminJob, retryJob as retr
 import { importStatus, type ImportStatusEnv } from '../lib/admin/importStatus';
 import { OnDeviceSegmentSchema, submitOnDeviceTranscript } from '../endpoints/captions/captionDrafts';
 import { CaptionJobHttpError, requestTranslationJob } from '../lib/captions/jobs';
+import { ensureVersions } from '../lib/captions/versionAdopt';
+import { creatorNames, toVersion, versionRow, type CaptionVersionsEnv } from '../lib/captions/versions';
 import { adminCancelCaptionJob, adminRetryCaptionJob, cancelDuplicateCaptionJobs, listAdminCaptionJobs } from '../lib/captions/adminJobs';
 import { SubtitleService } from '../lib/subtitles';
-import { normalizeSubtitleLanguage, ADMIN_CAPTION_JOB_FILTERS, type ExecutionContextLike, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
+import { normalizeSubtitleLanguage, ADMIN_CAPTION_JOB_FILTERS, type ExecutionContextLike, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, CAPTION_REQUEST_ID, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
 import { cancelRenditions, completeRenditions, putRenditionFile, stageRenditions, type PrebuiltEnv, type PrebuiltOutcome, type StagePlan, type WithPrebuilt } from '../lib/media/prebuiltUploads';
 import { readMediaSettings } from '../lib/media/settings';
 import { featureSwitchState, forgetFeatureSettings, transcriptionOn } from '../lib/features';
@@ -516,6 +518,12 @@ app.patch('/videos/:id', async (c) => {
 	if (edit.tags) inBackground(c as never, 'tag-suggestions', () => recordKeptTags(c.env, c.req.param('id'), edit.tags!, actor(c)));
 	return ok(c, saved);
 });
+app.get('/videos/:id/caption-versions', async (c) => {
+	const env = c.env as unknown as CaptionVersionsEnv;
+	const rows = await ensureVersions(env, c.req.param('id'));
+	const names = await creatorNames(env, rows.map((r) => r.created_by));
+	return ok(c, { versions: rows.map((r): AdminCaptionVersion => ({ ...toVersion(r, names), createdById: r.created_by, provider: r.provider, model: r.model })) });
+});
 app.post('/videos/:id/thumbnail', async (c) => {
 	const form = await c.req.parseBody();
 	const file = checkImage(form.photo);
@@ -824,10 +832,12 @@ app.post('/import/videos/:videoId/audio-tracks/:trackId/complete', (c) => import
 }));
 
 // Admin Tools transcript (TA-7): made on the admin's computer, Quran spans already references (QF
-// terms: never the words). The same claim job as desktop Studio drafts it; requestedBy is the admin.
+// terms: never the words). The same claim job as desktop Studio makes it a new caption version; requestedBy
+// is the admin. `replace` from older tools is ignored.
 const ImportTranscript = z.object({
 	segments: z.array(OnDeviceSegmentSchema),
 	engine: z.object({ provider: z.string(), model: z.string().optional() }),
+	requestId: z.string().regex(CAPTION_REQUEST_ID).optional(),
 	replace: z.boolean().optional(),
 });
 app.post('/import/videos/:videoId/captions/:language/transcript', async (c) => {
@@ -835,24 +845,30 @@ app.post('/import/videos/:videoId/captions/:language/transcript', async (c) => {
 	const video = await importVideo(c);
 	const language = captionLanguage(c.req.param('language'));
 	const input = parse(ImportTranscript, await body(c));
-	const out = await submitOnDeviceTranscript(c.env as never, { videoId: video.id, language, segments: input.segments, engine: input.engine, replace: input.replace, requestedBy: adminId });
+	const out = await submitOnDeviceTranscript(c.env as never, { videoId: video.id, language, segments: input.segments, engine: input.engine, requestId: input.requestId, requestedBy: adminId });
 	if (out.ok === false) {
 		const { ok: _ok, status, error, ...detail } = out;
 		return c.json({ success: false, code: error, error, ...detail }, status);
 	}
-	return ok(c, { status: 'queued', segments: out.segments });
+	return ok(c, { status: 'queued', segments: out.segments, versionId: out.versionId, number: out.number });
 });
-// Admin Tools translations (TA-7) of the video's source draft: one caption job per language, no
-// caption minutes (an admin import). Quran stays references, rendered in the channel's edition.
-// With no draft in sourceLanguage the source is its published track, e.g. the sidecar captions the
-// importer just attached (TA-20); each result's `source` says which was used.
+// Admin Tools translations (TA-7) of one of the video's versions (`sourceVersionId`, else what viewers
+// see in sourceLanguage, else its newest): one caption job and one new version per language, no caption
+// minutes (an admin import). Quran stays references, rendered in the channel's edition.
 // The languages asked for, then the admin's automatic languages; at most the per-video language cap
 // (admin › Captions & translation), checked again per language with what the video already has.
 const ImportTranslations = z.object({
 	sourceLanguage: z.string().min(2).max(35),
 	languages: z.array(z.string().min(2).max(12)).min(1).max(CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS.max),
+	sourceVersionId: z.string().max(64).optional(),
+	requestId: z.string().regex(CAPTION_REQUEST_ID).optional(),
 	replace: z.boolean().optional(),
 });
+/** "Version 3" of the version a job makes. */
+const versionNumber = async (env: CaptionVersionsEnv, job: { videoId: string; versionId?: string | null }) => {
+	const row = job.versionId ? await versionRow(env, job.videoId, job.versionId) : null;
+	return row ? { number: Number(row.number) } : {};
+};
 app.post('/import/videos/:videoId/translations', async (c) => {
 	const adminId = importingAdmin(c);
 	const video = await importVideo(c);
@@ -864,15 +880,15 @@ app.post('/import/videos/:videoId/translations', async (c) => {
 	if (asked.length > settings.translation.maxLanguagesPerVideo) {
 		return apiError(c, 400, 'language_cap', { max: settings.translation.maxLanguagesPerVideo });
 	}
-	const results: Array<{ language: string; jobId?: string; status?: string; existing?: boolean; source?: string | null; error?: string; automatic?: boolean }> = [];
+	const results: Array<{ language: string; jobId?: string; versionId?: string | null; status?: string; existing?: boolean; source?: string | null; number?: number; error?: string; automatic?: boolean }> = [];
 	const automatic = autoTranslateLanguages(settings).filter((l) => l !== sourceLanguage.split('-')[0] && !asked.includes(l));
 	for (const language of [...asked, ...automatic]) {
 		try {
 			captionLanguage(language);
-			const out = await requestTranslationJob(c.env as never, { video, userId: adminId, roles: null, sourceLanguage, language, replace: !!input.replace, waive: true, origin: 'import' });
+			const out = await requestTranslationJob(c.env as never, { video, userId: adminId, roles: null, sourceLanguage, language, sourceVersionId: input.sourceVersionId, requestId: input.requestId, waive: true, origin: 'import' });
 			// Waived jobs never meet the minutes check, so a refusal cannot come back here
 			const auto = automatic.includes(language) ? { automatic: true } : {};
-			if ('job' in out) results.push({ language, jobId: out.job.id, status: out.job.status, existing: out.existing, source: out.job.source, ...auto });
+			if ('job' in out) results.push({ language, jobId: out.job.id, versionId: out.job.versionId, ...(await versionNumber(c.env as never, out.job)), status: out.job.status, existing: out.existing, source: out.job.source, ...auto });
 			else results.push({ language, error: out.refused, ...auto });
 		} catch (error) {
 			if (error instanceof CaptionJobHttpError) results.push({ language, error: error.code });

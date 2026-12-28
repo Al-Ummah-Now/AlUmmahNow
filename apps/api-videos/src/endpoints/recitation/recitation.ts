@@ -3,6 +3,7 @@ import {
   captionAcceptedRecitationSpans,
   QURAN_CREDIT,
   QURAN_FOUNDATION_URL,
+  publishedSubtitleTracks,
   subtitleTrackKey,
   type CaptionRecitationSpan,
   type VideoObject,
@@ -88,7 +89,7 @@ export class VideoRecitationGet extends OptionalAuthRoute {
     const video = await loadVideoRecord<VideoObject>(c.env as never, path.videoId);
     const access = await videoReadAccess(c.env, video as never, this.getUserId(c));
     if (!access) return c.json(VIDEO_NOT_FOUND, 404);
-    const tracks = (await readTracks(c.env.subtitles, path.videoId))
+    const tracks = publishedSubtitleTracks(await readTracks(c.env.subtitles, path.videoId))
       .filter((track) => (track.origin === 'machine' || track.origin === 'machine_edited') && track.status === 'ready')
       .sort((a, b) => a.language.localeCompare(b.language))
       .slice(0, TRACK_READ_MAX);

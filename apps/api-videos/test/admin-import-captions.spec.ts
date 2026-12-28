@@ -6,8 +6,9 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { MessageType, captionDraftKey, onDeviceTranscriptKey, type CaptionDraft } from '@al-ummah/shared-types';
+import { MessageType, captionDraftKey, type CaptionDraft } from '@al-ummah/shared-types';
 import adminInternalRouter from '../src/routers/admin.router';
+import { ensureVersions } from '../src/lib/captions/versionAdopt';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -39,6 +40,7 @@ async function harness() {
 	const env = {
 		videos: new MemoryBucket(),
 		subtitles: new MemoryBucket(),
+		MEDIA_PRIVATE: new MemoryBucket(),
 		global_settings: new MemoryBucket(),
 		queue: new MemoryQueue(),
 		SEARCH_DB: new SqliteD1() as unknown as D1Database,
@@ -70,11 +72,13 @@ describe('admin import transcript', () => {
 		const { env, post } = await harness();
 		const res = await post('v1/captions/ar/transcript', transcript);
 		assert.equal(res.status, 200, JSON.stringify(res.body));
-		assert.deepEqual(res.body.result, { status: 'queued', segments: 2 });
-		const stored = JSON.parse(env.subtitles.store.get(onDeviceTranscriptKey('v1', 'ar'))!);
-		assert.deepEqual(stored.segments[1], { startMs: 2000, endMs: 6000, text: '', quran: { range: '112:1:1-112:4:5', status: 'confirmed' } });
+		const { versionId, ...result } = res.body.result;
+		assert.deepEqual(result, { status: 'queued', segments: 2, number: 1 });
 		const msg = env.queue.messages.find((m: any) => m.type === MessageType.CaptionClaimTranscript) as any;
 		assert.ok(msg, 'claim queued');
+		assert.equal(msg.payload.versionId, versionId);
+		const stored = JSON.parse(env.subtitles.store.get(msg.payload.transcriptKey)!);
+		assert.deepEqual(stored.segments[1], { startMs: 2000, endMs: 6000, text: '', quran: { range: '112:1:1-112:4:5', status: 'confirmed' } });
 		assert.equal(msg.payload.requestedBy, ADMIN);
 		assert.equal(msg.payload.source, 'on_device');
 	});
@@ -90,13 +94,13 @@ describe('admin import transcript', () => {
 		assert.equal((await post('v1/captions/ar/transcript', transcript, 'admin')).status, 400);
 	});
 
-	it('an existing draft needs replace', async () => {
+	it('is a version beside what the language has; the same request twice is one', async () => {
 		const { env, post } = await harness();
 		await env.subtitles.put(captionDraftKey('v1', 'ar'), JSON.stringify(sourceDraft));
-		const res = await post('v1/captions/ar/transcript', transcript);
-		assert.equal(res.status, 409);
-		assert.equal(res.body.code, 'draft_exists');
-		assert.equal((await post('v1/captions/ar/transcript', { ...transcript, replace: true })).status, 200);
+		const send = async (requestId: string) => (await post('v1/captions/ar/transcript', { ...transcript, requestId })).body.result;
+		const [a, again, b] = [await send('import-0001'), await send('import-0001'), await send('import-0002')];
+		assert.deepEqual([a.number, again.versionId, b.number], [2, a.versionId, 3]);
+		assert.deepEqual((await ensureVersions(env as never, 'v1')).map((r) => [r.kind, r.state]), [['device', 'in_progress'], ['device', 'in_progress'], ['device', 'ready']]);
 	});
 });
 
@@ -110,10 +114,24 @@ describe('admin import translations', () => {
 		const byLang = Object.fromEntries(res.body.result.results.map((r: any) => [r.language, r]));
 		assert.equal(Object.keys(byLang).length, 3, 'duplicates once');
 		assert.ok(byLang.en.jobId);
-		assert.equal(byLang.fr.error, 'draft_exists');
+		assert.ok(byLang.fr.jobId, 'one more version of the language');
+		assert.deepEqual([byLang.en.number, byLang.fr.number], [1, 2]);
 		assert.equal(byLang.ar.error, 'same_language');
 		const row = await env.SEARCH_DB.prepare('SELECT waived, requested_by FROM caption_jobs WHERE id = ?').bind(byLang.en.jobId).first<{ waived: number; requested_by: string }>();
 		assert.deepEqual({ ...row }, { waived: 1, requested_by: ADMIN });
+	});
+
+	it('reads the version named, and the same request twice is one job per language', async () => {
+		const { env, post } = await harness();
+		await env.subtitles.put(captionDraftKey('v1', 'ar'), JSON.stringify(sourceDraft));
+		const [source] = await ensureVersions(env as never, 'v1');
+		const send = async (body: object) => (await post('v1/translations', { sourceLanguage: 'ar', languages: ['en', 'fr'], ...body })).body.result.results;
+		const first = await send({ requestId: 'import-0001', sourceVersionId: source!.id });
+		const again = await send({ requestId: 'import-0001', sourceVersionId: source!.id });
+		assert.deepEqual(again.map((r: any) => [r.jobId, r.versionId]), first.map((r: any) => [r.jobId, r.versionId]));
+		const made = (await ensureVersions(env as never, 'v1')).filter((r) => r.kind === 'translate');
+		assert.deepEqual(made.map((r) => [r.language, r.source_version_id]).sort(), [['en', source!.id], ['fr', source!.id]]);
+		assert.deepEqual((await send({ requestId: 'import-0002', sourceVersionId: 'cv_00000000000000000000000000' })).map((r: any) => r.error), ['version_not_found', 'version_not_found']);
 	});
 
 	it('no source draft: every language says source_missing', async () => {

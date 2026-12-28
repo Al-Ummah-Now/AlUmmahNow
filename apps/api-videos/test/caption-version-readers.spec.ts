@@ -60,10 +60,10 @@ describe('the current captions of a video and language', () => {
   const meta = (versionId: string) => ({ 'v/metadata.json': { tracks: [track({ versionId })] } });
   const current = async (objects: Record<string, unknown>) => (await readCurrentCaptions(bucket(objects), 'v', 'ar'))?.key;
 
-  it('are the newest version that is not published, else the newest', async () => {
-    assert.equal(await current({ ...files, ...meta(ids[1]!) }), captionVersionKey('v', 'ar', ids[2]!));
-    assert.equal(await current({ ...files, ...meta(ids[2]!) }), captionVersionKey('v', 'ar', ids[1]!));
-    assert.equal(await current({ [captionVersionKey('v', 'ar', ids[0]!)]: {}, ...meta(ids[0]!) }), captionVersionKey('v', 'ar', ids[0]!));
+  it('are the published version, else the newest', async () => {
+    assert.equal(await current({ ...files, ...meta(ids[1]!) }), captionVersionKey('v', 'ar', ids[1]!));
+    assert.equal(await current({ ...files, ...meta(ids[0]!) }), captionVersionKey('v', 'ar', ids[0]!));
+    assert.equal(await current(files), captionVersionKey('v', 'ar', ids[2]!));
   });
 
   it('fall back to the draft of a language that has no version yet', async () => {

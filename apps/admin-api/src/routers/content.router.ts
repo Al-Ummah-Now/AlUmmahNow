@@ -42,6 +42,7 @@ import {
   type AdminContentPermission,
   type AdminPage,
   type AdminUserDetail,
+  type AdminCaptionVersion,
   type AdminVideoDetail,
   type AdminVideoRow,
   type LegacyRestorePlan,
@@ -640,13 +641,18 @@ app.get('/videos', async (c) => {
 app.get('/videos/:id', async (c) => {
   const id = c.req.param('id');
   const video = await videos<AdminVideoDetail>(c, `/videos/${encodeURIComponent(id)}`);
-  const [counts, reports, audit, jobs] = await Promise.all([
+  const [captions, counts, reports, audit, jobs] = await Promise.all([
+    // The page shows without them when they cannot be read
+    videos<{ versions: AdminCaptionVersion[] }>(c, `/videos/${encodeURIComponent(id)}/caption-versions`).catch((error) => {
+      logger.warn('[Content] Caption versions not read', { id, error: error instanceof Error ? error.message : String(error) });
+      return null;
+    }),
     openReportCounts(c.env.REPORTS_DB, 'video', [id]),
     recentReports(c.env.REPORTS_DB, [{ type: 'video', ids: [id] }], auth(c)?.roles),
     readAudit(c.env.REPORTS_DB, { kind: 'video', id, limit: 20 }),
     jobsFor(c, 'video', id),
   ]);
-  return ok(c, { ...video, openReports: counts.get(id) ?? 0, reports, audit, jobs });
+  return ok(c, { ...video, ...(captions ? { captionVersions: captions.versions } : {}), openReports: counts.get(id) ?? 0, reports, audit, jobs });
 });
 
 app.patch('/videos/:id', async (c) => {

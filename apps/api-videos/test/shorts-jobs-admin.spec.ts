@@ -11,6 +11,7 @@ import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { listShortsJobs, shortsJobDetail, shortsJobFullLog, shortsJobsSummary, statusesFor } from '../src/lib/shorts/adminJobs';
 import { adminCancelShortSuggestionRun, adminRetryShortSuggestionRun, resumeShortSuggestionRuns } from '../src/lib/shorts/suggestions';
 import { createShortsInternalRouter } from '../src/endpoints/shorts/suggestionsInternal';
+import { RecordBucket as Bucket } from './caption-fixtures';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const NOW = new Date();
@@ -20,16 +21,6 @@ const RANGE = { from: new Date(NOW.getTime() - 6 * 86_400_000).toISOString().sli
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 const REV = 'r20261208a';
 
-class Bucket {
-	constructor(public objects: Record<string, string> = {}) {}
-	async get(key: string) {
-		const body = this.objects[key];
-		return body === undefined ? null : { text: async () => body, json: async () => JSON.parse(body) };
-	}
-	async head(key: string) {
-		return key in this.objects ? {} : null;
-	}
-}
 const queue = () => {
 	const sent: unknown[] = [];
 	return { sent, async send(m: unknown) { sent.push(m); } };

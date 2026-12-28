@@ -15,7 +15,7 @@ export class SubtitlesList extends OptionalAuthRoute {
   schema = {
     tags: ['Subtitles'],
     summary: 'List subtitle tracks for a video',
-    description: 'Get all available subtitle tracks for a video. A language has at most two: the creator\'s own, listed first, and a machine one, whose label says so ("English (auto-translated)"; `labelLocalized` in en and ar). Each track\'s `url` fetches that track.',
+    description: 'Get all available subtitle tracks for a video. A language has at most one: the published caption version. A machine track\'s label says so ("English (auto-translated)"; `labelLocalized` in en and ar).',
     request: {
       headers: z.object({
           channelId: z.string().optional().nullable(),
@@ -100,7 +100,8 @@ export class SubtitlesList extends OptionalAuthRoute {
       }
 
       // Find default language
-      const defaultTrack = metadata.tracks.find((t) => t.isDefault);
+      const tracks = servedTracks(metadata.tracks);
+      const defaultTrack = tracks.find((t) => t.isDefault);
       const defaultLanguage = defaultTrack?.language;
 
       const userId = this.getUserId(c);
@@ -109,7 +110,7 @@ export class SubtitlesList extends OptionalAuthRoute {
       return c.json({
         success: true,
         data: {
-          tracks: servedTracks(metadata.tracks),
+          tracks,
           defaultLanguage,
           ...(pending ? { pending } : {}),
           restricted,

@@ -1,11 +1,12 @@
 /**
- * A transcript becomes a caption draft (AUN-CAPTIONS §3.3): the Quran matcher over the speech,
+ * A transcript becomes a caption version (AUN-CAPTIONS §3.3): the Quran matcher over the speech,
  * cues whose Quran spans are references only, written to the subtitles bucket. Shared by the
  * review-transcript claim (claim.ts) and on-demand transcription (job.ts).
  */
 import {
   captionCuesFromTranscript,
   captionDraftKey,
+  captionVersionKey,
   matchQuran,
   transcriptWords,
   kidsTranscriptKey,
@@ -13,6 +14,7 @@ import {
   type CaptionCue,
   type CaptionDraft,
   type CaptionDraftOrigin,
+  type CaptionVersionFile,
   type KidsTranscriptFile,
   type QuranIndex,
   type ReviewTranscriptFile,
@@ -52,7 +54,11 @@ export async function writeKidsTranscript(
 }
 
 /**
- * Writes the draft of `language`. Without `replace` an existing draft is kept (draft_exists);
+ * Writes the text of the run's caption version (`versionId`): its own file, so nothing else is touched,
+ * and only the first time. An earlier delivery's stays: the creator may have changed it since.
+ *
+ * Without `versionId` (asked for by an api-videos from before versions) it is the draft of `language`:
+ * without `replace` an existing draft is kept (draft_exists);
  * with it the new draft takes the next version. The job's own draft (`machine.jobId`) stays as it is: an
  * earlier delivery wrote it, and the creator may have changed it since. Throws when the cues fail validation.
  */
@@ -62,6 +68,7 @@ export async function writeTranscriptDraft(
   d: {
     videoId: string;
     language: string;
+    versionId?: string;
     replace: boolean;
     requestedBy: string;
     origin: CaptionDraftOrigin;
@@ -87,10 +94,18 @@ export async function writeTranscriptDraft(
     updatedAt: at,
     updatedBy: d.requestedBy,
   };
+  const said = { status: 'drafted' as const, cues: cues.length, quran: quranSpans(cues) };
+  if (d.versionId) {
+    await subtitles.put(captionVersionKey(d.videoId, d.language, d.versionId), JSON.stringify({ ...draft, versionId: d.versionId } satisfies CaptionVersionFile), {
+      httpMetadata: { contentType: 'application/json' },
+      onlyIf: { etagDoesNotMatch: '*' },
+    });
+    return said;
+  }
   const key = captionDraftKey(d.videoId, d.language);
   const existing = await subtitles.get(key);
   const previous = existing ? (JSON.parse(await existing.text()) as CaptionDraft) : null;
-  if (previous && d.machine.jobId && previous.machine?.jobId === d.machine.jobId) return { status: 'drafted', cues: cues.length, quran: quranSpans(cues) };
+  if (previous && d.machine.jobId && previous.machine?.jobId === d.machine.jobId) return said;
   if (d.replace) {
     if (previous) draft.version = (previous.version ?? 0) + 1;
     await subtitles.put(key, JSON.stringify(draft), { httpMetadata: { contentType: 'application/json' } });
@@ -98,5 +113,5 @@ export async function writeTranscriptDraft(
     const written = await subtitles.put(key, JSON.stringify(draft), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagDoesNotMatch: '*' } });
     if (!written) return { status: 'draft_exists' };
   }
-  return { status: 'drafted', cues: cues.length, quran: quranSpans(cues) };
+  return said;
 }

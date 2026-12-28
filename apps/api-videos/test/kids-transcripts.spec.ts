@@ -39,6 +39,7 @@ import { deleteVideoSideRecords } from '../src/lib/videoSideRecords';
 import { sendKidsChecks } from '../src/lib/kidsChecks';
 import { KIDS_TRANSCRIPTS_AT_ONCE, kidsTranscript, sweepKidsTranscripts } from '../src/lib/kidsTranscripts';
 import { buildApp, videoFixture } from './helpers';
+import { runWrote } from './caption-fixtures';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const NOW = new Date('2026-12-23T12:00:00.000Z');
@@ -242,6 +243,7 @@ describe('the transcript', () => {
 		// The same draft after a creator's own job is translated: the test would see it
 		const theirs = await requestCaptionJob(t.asEnv, { video: kid(), userId: 'alice', language, replace: true }, later(1));
 		assert.ok('job' in theirs);
+		await runWrote(t.env, theirs.job.id);
 		assert.equal((await finish(theirs.job.id)).status, 200);
 		assert.deepEqual(t.jobs().map((j) => j.kind).sort(), ['transcribe', 'transcribe', 'translate']);
 	});

@@ -17,6 +17,7 @@ import { apiError } from '../../lib/api-error';
 import R2Repository from '../../lib/r2Repo';
 import Queue, { MessageType } from '../../lib/queue';
 import { acceptPending, dismissPending, readPending } from '../../lib/subtitles/pending';
+import { captionsEnv } from '../captions/captionDrafts';
 import { RecordId, SubtitleLanguage } from '../../validation/identifiers';
 
 const params = z.object({
@@ -73,7 +74,7 @@ export class SubtitlesPendingAccept extends AuthenticatedRoute {
 		{
 			tags: ['Subtitles'],
 			summary: 'Use imported captions as the creator\'s track',
-			description: 'Replaces the creator\'s track of the language with the imported file, keeping its name and whether it is the default. A machine track of the language stays.',
+			description: 'The imported file becomes a new caption version and is published in the language, keeping the track\'s name and whether it is the default. What viewers saw before stays as a version.',
 			request: { params },
 			responses: {
 				'200': { description: 'The track now in use', content: { 'application/json': { schema: z.object({ success: z.literal(true), data: z.object({ track: z.any() }) }) } } },
@@ -88,12 +89,9 @@ export class SubtitlesPendingAccept extends AuthenticatedRoute {
 		const userId = this.getUserId(c);
 		const video = await editableVideo(c, path.videoId, userId);
 		if (video instanceof Response) return video;
-		const result = await acceptPending({ videos: c.env.videos, subtitles: c.env.subtitles }, video, path.language, {
-			userId,
-			apiBaseUrl: c.env.Audience || new URL(c.req.url).origin,
-		});
+		const result = await acceptPending(captionsEnv(c), video, path.language, { userId });
 		if (result.status === 'none') return apiError(c, 404, 'pending_subtitle_not_found');
-		if (result.status !== 'ok') return result.status === 'forbidden' ? apiError(c, 403, 'forbidden') : apiError(c, 404, 'video_not_found');
+		if (result.status !== 'ok') return apiError(c, 404, 'video_not_found');
 		await changed(c, video, userId, 'subtitle_import_accept', path.language);
 		return c.json({ success: true, data: { track: (result as Extract<typeof result, { status: 'ok' }>).track } });
 	}

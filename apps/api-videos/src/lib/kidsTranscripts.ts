@@ -92,7 +92,7 @@ export async function kidsTranscript(env: CaptionJobsEnv, video: VideoObject, ct
 	if (longest !== null && seconds > longest * 60) return { state: 'off', why: 'too_long' };
 
 	try {
-		const out = await requestCaptionJob(env, { video, userId: KIDS_CHECK_REQUESTER, roles: null, language: firstGuessLanguage(video, settings), replace: false, waive: true, detect: true, origin: 'kids_check', atMost: KIDS_TRANSCRIPTS_AT_ONCE }, now);
+		const out = await requestCaptionJob(env, { video, userId: KIDS_CHECK_REQUESTER, roles: null, language: firstGuessLanguage(video, settings), waive: true, detect: true, origin: 'kids_check', atMost: KIDS_TRANSCRIPTS_AT_ONCE }, now);
 		if (!('job' in out)) throw new Error('The transcript was refused');
 		if (!out.existing) logger.info('[KidsCheck] Transcript started', { videoId: video.id, jobId: out.job.id });
 		return { state: 'waiting', jobId: out.job.id };

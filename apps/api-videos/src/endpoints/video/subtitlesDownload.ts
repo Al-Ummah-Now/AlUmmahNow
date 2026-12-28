@@ -18,7 +18,7 @@ import { Enumeration } from '../../lib/chanfana-params';
 import { fillServedTrack } from '../../lib/captions/drafts';
 import { subtitleDownload, type SubtitleDownloadFormat } from '../../lib/captions/download';
 import { editionFor } from '../../lib/quran/translations';
-import { readTrackFile } from '../../lib/subtitles/tracks';
+import { readPublishedTrack } from '../../lib/subtitles/tracks';
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, type AppContext } from '../../base';
 import { loadVideoRecord, videoReadAccess, VIDEO_NOT_FOUND } from '../../lib/videoReadAccess';
@@ -43,7 +43,7 @@ export class SubtitlesDownload extends OptionalAuthRoute {
 			}),
 			query: z.object({
 				format: Enumeration({ description: 'File format', values: ['vtt', 'srt'], default: 'vtt' }),
-				track: SubtitleTrackParam,
+				track: SubtitleTrackParam.describe('Ignored: a language has one published track'),
 			}),
 		},
 		responses: {
@@ -68,7 +68,7 @@ export class SubtitlesDownload extends OptionalAuthRoute {
 				const allowed = !!userId && (isAdminRole(roles) || (!!video && (await canOnVideo(c.env as never, video, userId, 'video.edit'))));
 				if (!allowed) return featureOff(c, 'viewerCaptionDownload');
 			}
-			const track = await readTrackFile(c.env.subtitles, videoId, language, query.track);
+			const track = (await readPublishedTrack(c.env.subtitles, videoId, language))?.file;
 			if (!track) return c.json({ success: false, error: `Subtitle not found for language: ${language}` }, 404);
 
 			const raw = await track.text();

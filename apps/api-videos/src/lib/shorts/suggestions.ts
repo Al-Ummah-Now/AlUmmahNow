@@ -18,6 +18,9 @@ import {
 	SHORT_MAX_SECONDS,
 	SHORT_SUGGEST_PROMPT_VERSION,
 	captionDraftKey,
+	captionVersionKey,
+	publishedSubtitleTracks,
+	readCurrentCaptions,
 	findSubtitleTrack,
 	isMediaRev,
 	isShortSuggestionRunActive,
@@ -228,9 +231,9 @@ async function readJson<T>(bucket: Bucket | undefined, key: string): Promise<T |
 }
 
 /**
- * The transcript a run reads (§5.1), all free: the source-language draft (newest, with the
- * creator's corrections and Quran spans) unless the creator has a track of their own in that
- * language, which always wins over machine text; else a published track that is not a machine
+ * The transcript a run reads (§5.1), all free: the current captions of the source language (what
+ * viewers see with the creator's corrections since, else the newest version), unless what viewers see
+ * is a file of the creator's own; else a published track that is not a machine
  * translation, else the review transcript while the review media still hold it. The video's
  * language first, then Arabic, then English, then any other.
  */
@@ -238,20 +241,21 @@ export async function resolveSuggestTranscript(env: ShortSuggestionsEnv, video: 
 	const subtitles = env.subtitles as Bucket | undefined;
 	const tracks = (await readJson<SubtitleMetadata>(subtitles, `${video.id}/metadata.json`).catch(() => null))?.tracks ?? [];
 	const preferred = [video.language, 'ar', 'en'].filter((l): l is string => typeof l === 'string' && LANGUAGE.test(l));
-	const sourceTracks = tracks.filter((t) => t.status === 'ready' && !t.machineTranslation && LANGUAGE.test(t.language));
+	const sourceTracks = publishedSubtitleTracks(tracks).filter((t) => t.status === 'ready' && !t.machineTranslation && LANGUAGE.test(t.language));
 	const languages = [...new Set([...preferred, ...sourceTracks.map((t) => t.language)])];
 	const published = async (track: SubtitleTrack | undefined): Promise<SuggestTranscript | null> => {
 		if (!track) return null;
 		const key = subtitleTrackKey(video.id, track);
 		const exists = subtitles?.head ? await subtitles.head(key) : await subtitles?.get(key);
-		return exists ? { source: 'published', language: track.language, key, hash: await sha256(`published|${track.language}|${track.version ?? ''}|${track.uploadedAt}|${track.fileSize}|v${SHORT_SUGGEST_PROMPT_VERSION}`) } : null;
+		return exists ? { source: 'published', language: track.language, key, hash: await sha256(`published|${track.language}|${track.versionId ? `${track.versionId}.${track.versionEdit}` : (track.version ?? '')}|${track.uploadedAt}|${track.fileSize}|v${SHORT_SUGGEST_PROMPT_VERSION}`) } : null;
 	};
 	for (const language of languages) {
-		const draft = await readJson<CaptionDraft>(subtitles, captionDraftKey(video.id, language)).catch(() => null);
+		const current = subtitles ? await readCurrentCaptions(subtitles as never, video.id, language).catch(() => null) : null;
+		const draft = current?.draft;
 		if (draft && draft.kind === 'source' && draft.cues?.length) {
 			const own = await published(findSubtitleTrack(sourceTracks, language, 'creator'));
 			if (own) return own;
-			return { source: 'draft', language, key: captionDraftKey(video.id, language), hash: await sha256(`draft|${language}|${draft.version}|${draft.updatedAt}|v${SHORT_SUGGEST_PROMPT_VERSION}`) };
+			return { source: 'draft', language, key: current!.key, hash: await sha256(`draft|${language}|${draft.version}|${draft.updatedAt}|v${SHORT_SUGGEST_PROMPT_VERSION}`) };
 		}
 	}
 	for (const language of languages) {
@@ -594,7 +598,7 @@ export async function onAudioProfileReport(env: ShortSuggestionsEnv, runId: stri
  * A caption job ended (captions/jobs.ts finishJob): the runs waiting on it go ahead with the new
  * draft, or fail with `captions_failed` (they held no hours).
  */
-export async function resumeShortSuggestionRuns(env: ShortSuggestionsEnv, job: { id: string; videoId: string; language: string; ok: boolean }, now = new Date()): Promise<number> {
+export async function resumeShortSuggestionRuns(env: ShortSuggestionsEnv, job: { id: string; videoId: string; language: string; versionId?: string; ok: boolean }, now = new Date()): Promise<number> {
 	if (!env.SEARCH_DB) return 0;
 	const rows = (await db(env).prepare("SELECT * FROM short_suggestion_runs WHERE caption_job_id = ? AND status = 'waiting_captions'").bind(job.id).all<RunRow>()).results ?? [];
 	for (const run of rows) {
@@ -602,7 +606,7 @@ export async function resumeShortSuggestionRuns(env: ShortSuggestionsEnv, job: {
 			await failRun(env, run.id, 'captions_failed', now);
 			continue;
 		}
-		const key = captionDraftKey(job.videoId, job.language);
+		const key = job.versionId ? captionVersionKey(job.videoId, job.language, job.versionId) : captionDraftKey(job.videoId, job.language);
 		const draft = await readJson<CaptionDraft>(env.subtitles as Bucket | undefined, key).catch(() => null);
 		if (!draft?.cues?.length) {
 			await failRun(env, run.id, 'no_transcript', now);

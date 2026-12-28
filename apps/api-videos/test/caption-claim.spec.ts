@@ -6,7 +6,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { MessageType, captionClaimKey, captionDraftKey } from '@al-ummah/shared-types';
 import { CaptionDraftsList, ReviewTranscriptClaim } from '../src/endpoints/captions/captionDrafts';
+import { ensureVersions } from '../src/lib/captions/versionAdopt';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 
 const MANIFEST = 'review/v1/r1/manifest.json';
 const TRANSCRIPT = 'review/v1/r1/transcript.json';
@@ -17,7 +19,7 @@ function env(opts: { transcript?: boolean; draft?: boolean; review?: boolean } =
 	const subtitles = new MemoryBucket();
 	if (opts.draft) subtitles.store.set(captionDraftKey('v1', 'ar'), JSON.stringify({ v: 1, videoId: 'v1', language: 'ar', version: 2, cues: [] }));
 	const video = videoFixture(opts.review === false ? {} : { review: { status: 'approved', reviewId: 'r1', timing: 'pre', since: 'x', manifestKey: MANIFEST } });
-	return { MEDIA_PRIVATE, subtitles, videos: new MemoryBucket({ v1: video }), queue: new MemoryQueue() };
+	return { SEARCH_DB: new SqliteD1(), MEDIA_PRIVATE, subtitles, videos: new MemoryBucket({ v1: video }), queue: new MemoryQueue() };
 }
 
 const app = (userId = 'owner') =>
@@ -36,15 +38,17 @@ describe('claim the review transcript', () => {
 		assert.equal(e.queue.messages.length, 1);
 		const msg = e.queue.messages[0];
 		assert.equal(msg.type, MessageType.CaptionClaimTranscript);
-		assert.deepEqual({ ...msg.payload, requestedAt: 'x' }, { videoId: 'v1', language: 'ar', transcriptKey: TRANSCRIPT, requestedBy: 'owner', requestedAt: 'x' });
-		assert.equal(e.subtitles.read(captionClaimKey('v1', 'ar')).status, 'queued');
+		const { versionId, number } = ((await res.json()) as any).data;
+		assert.equal(number, 1);
+		// `replace`: the processor of the release before would otherwise stop at captions the language has
+		assert.deepEqual({ ...msg.payload, requestedAt: 'x' }, { videoId: 'v1', language: 'ar', transcriptKey: TRANSCRIPT, requestedBy: 'owner', requestedAt: 'x', replace: true, versionId });
 
 		const list = (await (await app().request('/api/videos/v1/captions/drafts', {}, e as never)).json()) as any;
 		assert.equal(list.data.transcriptAvailable, true);
 		assert.deepEqual(list.data.claims.map((c: any) => [c.language, c.status]), [['ar', 'queued']]);
 
 		const again = await claim(e, { language: 'ar' });
-		assert.deepEqual([again.status, ((await again.json()) as any).error], [409, 'claim_pending']);
+		assert.deepEqual([again.status, ((await again.json()) as any).data.versionId], [202, versionId], 'a client that sends no requestId gets the one at work');
 		assert.equal(e.queue.messages.length, 1);
 	});
 
@@ -62,12 +66,14 @@ describe('claim the review transcript', () => {
 		}
 	});
 
-	it('an existing draft is replaced only when asked', async () => {
+	it('captions the language has stay: the transcript is one more version, and the same press twice is one', async () => {
 		const e = env({ draft: true });
-		const res = await claim(e, { language: 'ar' });
-		assert.deepEqual([res.status, ((await res.json()) as any).error], [409, 'draft_exists']);
-		assert.equal((await claim(e, { language: 'ar', replace: true })).status, 202);
-		assert.equal(e.queue.messages[0].payload.replace, true);
+		const press = async (requestId?: string) => ((await (await claim(e, { language: 'ar', requestId })).json()) as any).data?.versionId;
+		const first = await press('press-0001');
+		assert.ok(first);
+		assert.equal(await press('press-0001'), first);
+		assert.equal(e.queue.messages.length, 1);
+		assert.deepEqual((await ensureVersions(e as never, 'v1')).map((r) => [r.number, r.state]), [[2, 'in_progress'], [1, 'ready']]);
 	});
 
 	it('a queue failure is 503 and leaves no claim behind', async () => {
@@ -77,6 +83,7 @@ describe('claim the review transcript', () => {
 		};
 		assert.equal((await claim(e, { language: 'ar' })).status, 503);
 		assert.equal(e.subtitles.read(captionClaimKey('v1', 'ar')), null);
+		assert.deepEqual(await ensureVersions(e as never, 'v1'), []);
 	});
 });
 

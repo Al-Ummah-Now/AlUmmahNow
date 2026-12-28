@@ -1,4 +1,4 @@
-import { can, channelRoleOf, featureGate, STUDIO_VIDEO_STATUSES, VIDEO_FAILURE_REASONS, studioTranscodeState, studioVideoStatus, type SubtitleTrack } from '@al-ummah/shared-types';
+import { can, channelRoleOf, featureGate, publishedSubtitleTracks, STUDIO_VIDEO_STATUSES, VIDEO_FAILURE_REASONS, studioTranscodeState, studioVideoStatus, type SubtitleTrack } from '@al-ummah/shared-types';
 import { publishedCaptionSources } from '../../lib/captions/sources';
 import { selectedThumbnailChoice, thumbnailChoicesFor } from '../../lib/media/thumbnail-choices';
 import { privateAnswer } from '../../lib/private-answer';
@@ -220,7 +220,7 @@ export class VideoFetch extends OptionalAuthRoute {
 
 		if (!forEdit && video.subtitles?.length) {
 			Object.assign(videoView, { subtitles: servedTracks(video.subtitles) });
-			const sources = await publishedCaptionSources(c.env.subtitles, id, video.subtitles);
+			const sources = await publishedCaptionSources(c.env.subtitles, id, publishedSubtitleTracks(video.subtitles));
 			if (sources && (await featureGate(c.env, 'quranText').catch(() => ({ on: false }))).on) {
 				videoView.captionSources = sources;
 			}

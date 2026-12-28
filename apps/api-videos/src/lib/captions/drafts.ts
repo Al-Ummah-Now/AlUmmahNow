@@ -1,31 +1,24 @@
 /**
- * Caption drafts (AUN-CAPTIONS §3.3, §5.6) in the subtitles bucket: `<videoId>/drafts/<lang>.json`,
- * and a copy of each published version at `<videoId>/drafts/<lang>/v<n>.json`. Drafts are created
- * by the claim of a review transcript (#1296) and by caption jobs; the creator edits and publishes.
- * Publishing writes the track's WebVTT with a marker per Quran span, filled when it is served.
+ * Captions as the channel works on them, one per language: what clients from before caption versions
+ * call a draft (versions.ts has the versions), and the readers that need the channel's own text. Also
+ * filling a served track's Quran markers.
  */
 import {
-	findSubtitleTrack,
-	captionDraftKey,
-	captionDraftVersionKey,
-	captionDraftsPrefix,
+	currentCaptionKeys,
 	fillCaptionQuranMarkers,
-	hasCaptionQuranMarkers,
 	parseQuranRange,
-	pendingQuranSuggestions,
+	publishedSubtitleTrack,
 	quranCueText,
-	renderCaptionVtt,
+	quranTranslationCueText,
+	readCurrentCaptions,
+	subtitleTrackSource,
 	type CaptionDraft,
-	type SubtitleMetadata,
+	type QuranTranslationEdition,
 	type SubtitleTrack,
 } from '@al-ummah/shared-types';
-import R2Repository from '../r2Repo';
-import { containsQuranText } from './sources';
-import { SubtitleService } from '../subtitles';
-import { readTracks, writeTrackFile } from '../subtitles/tracks';
+import type { VersionRow } from './versions';
 import { readQuranCurrent, readQuranPassage } from '../quran/copy';
 import { spanTranslation, type QfTranslationEnv } from '../quran/translations';
-import { quranTranslationCueText, type QuranTranslationEdition } from '@al-ummah/shared-types';
 
 type Bucket = any;
 
@@ -39,157 +32,54 @@ export interface CaptionDraftSummary {
 	pendingQuran: number;
 	linesNeedingReview: number;
 	updatedAt: string;
-	/** A machine translation: the draft and version it was made from */
+	/** A machine translation: the language it was made from */
 	sourceLanguage?: string;
-	sourceVersion?: number;
-	/** Translated from the source language's published track (TA-20) */
-	sourceTrack?: 'published';
 	publishedVersion?: number;
 	publishedAt?: string;
-	/** Whether the language's machine track is live: what publishing this draft writes */
+	/** Whether what viewers see in the language is machine captions */
 	track: 'none' | 'machine';
-	/** The creator's own track of this language is live too: it stays, and is the one picked automatically */
+	/** Whether what viewers see in the language is a file the creator uploaded */
 	creatorTrack: boolean;
 }
 
-export function summariseDraft(draft: CaptionDraft, tracks: readonly SubtitleTrack[]): CaptionDraftSummary {
+/** Origins as clients from before versions know them; an uploaded file is words the channel sent. */
+const ORIGINS: Record<VersionRow['kind'], CaptionDraft['origin']> = { transcribe: 'transcription', translate: 'translation', review: 'review_transcript', device: 'on_device', upload: 'on_device', import: 'on_device' };
+
+/** A version as the by-language draft endpoints answer it. */
+export function summariseVersion(row: VersionRow, tracks: readonly SubtitleTrack[]): CaptionDraftSummary {
+	const live = publishedSubtitleTrack(tracks, row.language);
+	const source = live && subtitleTrackSource(live);
 	return {
-		language: draft.language,
-		version: draft.version,
-		kind: draft.kind,
-		origin: draft.origin,
-		edited: draft.edited,
-		cues: draft.cues.length,
-		pendingQuran: pendingQuranSuggestions(draft.cues),
-		linesNeedingReview: draft.cues.filter((cue) => cue.translationNeedsReview).length,
-		updatedAt: draft.updatedAt,
-		...(draft.kind === 'translation' && draft.sourceLanguage
-			? { sourceLanguage: draft.sourceLanguage, ...(draft.sourceVersion ? { sourceVersion: draft.sourceVersion } : {}), ...(draft.sourceTrack === 'published' ? { sourceTrack: 'published' as const } : {}) }
-			: {}),
-		...(draft.publishedVersion ? { publishedVersion: draft.publishedVersion, publishedAt: draft.publishedAt } : {}),
-		track: findSubtitleTrack(tracks, draft.language, 'machine') ? 'machine' : 'none',
-		creatorTrack: !!findSubtitleTrack(tracks, draft.language, 'creator'),
+		language: row.language,
+		version: Number(row.edit_version),
+		kind: row.kind === 'translate' ? 'translation' : 'source',
+		origin: ORIGINS[row.kind],
+		edited: Number(row.edited) === 1,
+		cues: Number(row.cues),
+		pendingQuran: Number(row.pending_quran),
+		linesNeedingReview: Number(row.lines_needing_review),
+		updatedAt: row.updated_at,
+		...(row.kind === 'translate' && row.source_language ? { sourceLanguage: row.source_language } : {}),
+		...(Number(row.published) === 1 ? { publishedVersion: Number(row.published_version), publishedAt: row.published_at ?? row.updated_at } : {}),
+		track: source === 'machine' ? 'machine' : 'none',
+		creatorTrack: source === 'creator',
 	};
 }
-
-export async function readDraft(bucket: Bucket, videoId: string, language: string): Promise<CaptionDraft | null> {
-	const obj = await bucket.get(captionDraftKey(videoId, language));
-	return obj ? ((await obj.json()) as CaptionDraft) : null;
-}
-
-/** Every draft of a video (one per language). */
-export async function listDrafts(bucket: Bucket, videoId: string): Promise<CaptionDraft[]> {
-	const prefix = captionDraftsPrefix(videoId);
-	const keys: string[] = [];
-	let cursor: string | undefined;
-	do {
-		const page = await bucket.list({ prefix, cursor, limit: 1000 });
-		for (const o of page.objects) if (/^[^/]+\.json$/.test(o.key.slice(prefix.length))) keys.push(o.key);
-		cursor = page.truncated ? page.cursor : undefined;
-	} while (cursor);
-	const drafts = await Promise.all(keys.map(async (k) => ((await bucket.get(k)) as { json(): Promise<CaptionDraft> } | null)?.json()));
-	return drafts.filter((d): d is CaptionDraft => !!d).sort((a, b) => a.language.localeCompare(b.language));
-}
-
-/** Deletes a draft and its published copies; the live track stays. */
-export async function deleteDraft(bucket: Bucket, videoId: string, language: string): Promise<void> {
-	const keys = [captionDraftKey(videoId, language)];
-	let cursor: string | undefined;
-	do {
-		const page = await bucket.list({ prefix: `${captionDraftsPrefix(videoId)}${language}/`, cursor, limit: 1000 });
-		keys.push(...page.objects.map((o: { key: string }) => o.key));
-		cursor = page.truncated ? page.cursor : undefined;
-	} while (cursor);
-	await bucket.delete(keys);
-}
-
-export type SaveOutcome = { status: 'ok'; draft: CaptionDraft } | { status: 'missing' } | { status: 'conflict'; version: number };
-
-/** Saves edited cues over `baseVersion` (the version the editor loaded): a newer save wins nothing silently. */
-export async function saveDraftCues(bucket: Bucket, videoId: string, language: string, baseVersion: number, cues: CaptionDraft['cues'], userId: string): Promise<SaveOutcome> {
-	const repo = new R2Repository<CaptionDraft>(bucket);
-	const { data, rejected } = await repo.updateObjectOrReject<number>(captionDraftKey(videoId, language), (draft) => {
-		if (draft.version !== baseVersion) return { reject: draft.version };
-		const changed = JSON.stringify(draft.cues) !== JSON.stringify(cues);
-		if (!changed) return false;
-		draft.cues = cues;
-		draft.edited = true;
-		draft.version += 1;
-		draft.updatedAt = new Date().toISOString();
-		draft.updatedBy = userId;
-		return true;
-	});
-	if (!data) return { status: 'missing' };
-	if (rejected !== undefined) return { status: 'conflict', version: rejected };
-	return { status: 'ok', draft: data };
-}
-
-export type PublishOutcome =
-	| { status: 'ok'; draft: CaptionDraft; track: SubtitleTrack; tracks: SubtitleTrack[] }
-	| { status: 'missing' }
-	| { status: 'conflict'; version: number }
-	| { status: 'empty' };
 
 /**
- * Publishes the draft version the creator is looking at: the track's WebVTT (Quran as markers),
- * a copy of that version, and the track in the subtitle metadata. It is the language's machine
- * track: one the creator uploaded in the same language stays beside it.
+ * The captions the channel works on in a language, as a draft: for what reads them on its behalf (title
+ * and Short suggestions, a copied Short), never for viewers. The version viewers see with the
+ * corrections made since, else the newest (shared-types readCurrentCaptions).
  */
-export async function publishDraft(
-	bucket: Bucket,
-	opts: { videoId: string; language: string; baseVersion: number; userId: string; apiBaseUrl: string },
-): Promise<PublishOutcome> {
-	const { videoId, language, baseVersion, userId } = opts;
-	const draft = await readDraft(bucket, videoId, language);
-	if (!draft) return { status: 'missing' };
-	if (draft.version !== baseVersion) return { status: 'conflict', version: draft.version };
-	const existing = findSubtitleTrack(await readTracks(bucket, videoId), language, 'machine');
+export async function readDraft(bucket: Bucket, videoId: string, language: string): Promise<CaptionDraft | null> {
+	return (await readCurrentCaptions(bucket, videoId, language))?.draft ?? null;
+}
 
-	const vtt = renderCaptionVtt(draft);
-	// A WebVTT cue timing line, so a draft whose cues all rendered empty is not published
-	if (!vtt.includes(' --> ')) return { status: 'empty' };
-	const place = await writeTrackFile(bucket, videoId, language, 'machine', vtt, {
-		customMetadata: hasCaptionQuranMarkers(vtt) ? { quran: '1', ...(draft.kind === 'translation' ? { qtr: '1' } : {}) } : {},
-	});
-	await bucket.put(captionDraftVersionKey(videoId, language, draft.version), JSON.stringify(draft), { httpMetadata: { contentType: 'application/json' } });
-
-	const service = new SubtitleService();
-	const now = new Date().toISOString();
-	const track: SubtitleTrack = {
-		id: crypto.randomUUID(),
-		language,
-		label: existing?.label ?? service.getLanguageLabel(language),
-		kind: 'subtitles',
-		isDefault: existing?.isDefault ?? false,
-		isAutoGenerated: true,
-		...place,
-		origin: draft.edited ? 'machine_edited' : 'machine',
-		...(draft.kind === 'translation' ? { machineTranslation: true, sourceLanguage: draft.sourceLanguage } : {}),
-		version: draft.version,
-		draftOrigin: draft.origin,
-		hasQuranText: containsQuranText(vtt),
-		uploadedBy: userId,
-		uploadedAt: now,
-		fileSize: new TextEncoder().encode(vtt).length,
-		format: 'vtt',
-		url: `${opts.apiBaseUrl}/api/videos/${videoId}/subtitles/${language}`,
-		status: 'ready',
-	};
-	const metadata = await new R2Repository<SubtitleMetadata>(bucket).updateObject(
-		`${videoId}/metadata.json`,
-		(current) => {
-			Object.assign(current, service.addTrack(current, track));
-		},
-		{ initial: () => service.createMetadata(videoId, []) },
-	);
-	// Record what was published (a save that landed meanwhile keeps its own version)
-	const marked = await new R2Repository<CaptionDraft>(bucket).updateObject(captionDraftKey(videoId, language), (d) => {
-		if (d.version !== draft.version) return false;
-		d.publishedVersion = draft.version;
-		d.publishedAt = now;
-		return true;
-	});
-	return { status: 'ok', draft: marked ?? { ...draft, publishedVersion: draft.version, publishedAt: now }, track: findSubtitleTrack(metadata.tracks, language, 'machine') ?? track, tracks: metadata.tracks };
+/** The same of every language of a video (one per language). */
+export async function listDrafts(bucket: Bucket, videoId: string): Promise<CaptionDraft[]> {
+	const keys = await currentCaptionKeys(bucket, videoId);
+	const drafts = await Promise.all([...keys.values()].map(async (k) => ((await bucket.get(k)) as { json(): Promise<CaptionDraft> } | null)?.json()));
+	return drafts.filter((d): d is CaptionDraft => !!d).sort((a, b) => a.language.localeCompare(b.language));
 }
 
 /** The copy version a served track's Quran text comes from ('none' with no fresh copy): part of its ETag. */

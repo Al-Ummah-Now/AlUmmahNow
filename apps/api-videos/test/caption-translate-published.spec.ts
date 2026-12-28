@@ -1,8 +1,7 @@
 /**
- * Translate from the published track (TA-20, wiki AUN-CAPTIONS §5.7): a language with no caption
- * draft (sidecar captions an import attached, or a file the creator uploaded) is translated from its
- * published track. A draft still wins; source_missing only when neither exists. The result is the
- * same machine-translated draft, the same minutes and the same refusals; Quran markers stay references.
+ * What a translation starts from (TA-20, wiki AUN-CAPTIONS §5.7): the version viewers see (made here,
+ * or a file the creator or an import brought), else the newest; source_missing only when the language
+ * has none. The text goes with the job as it was when it was asked for; Quran markers stay references.
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +11,8 @@ import {
 	captionCuesFromVtt,
 	captionDraftKey,
 	captionPublishedSourceKey,
+	captionSourceWorkKey,
+	captionVersionKey,
 	renderCaptionVtt,
 	type CaptionDraft,
 	type SubtitleMetadata,
@@ -21,9 +22,11 @@ import {
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { CaptionJobHttpError, finishJob, requestTranslationJob, resolveTranslationSource, retryJob, type CaptionJobsEnv } from '../src/lib/captions/jobs';
 import { captionSubject, readUsage } from '../src/lib/captions/minutes';
+import { ensureVersions } from '../src/lib/captions/versionAdopt';
 import { CaptionTranslateCreate } from '../src/endpoints/captions/captionJobs';
 import adminInternalRouter from '../src/routers/admin.router';
 import { MemoryBucket, MemoryQueue, buildApp } from './helpers';
+import { runWrote } from './caption-fixtures';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const NOV = new Date('2026-11-22T12:00:00.000Z');
@@ -86,32 +89,35 @@ async function setup(opts: { minutes?: number; draft?: CaptionDraft | null; publ
 	return { env, d1, asEnv: env as unknown as CaptionJobsEnv, remaining };
 }
 
-const translate = (env: CaptionJobsEnv, over: Partial<{ language: string; replace: boolean; waive: boolean }> = {}) =>
-	requestTranslationJob(env, { video: video(), userId: 'alice', sourceLanguage: 'ar', language: over.language ?? 'en', replace: over.replace ?? false, waive: over.waive }, NOV);
+const translate = (env: CaptionJobsEnv, over: Partial<{ language: string; sourceVersionId: string; waive: boolean }> = {}) =>
+	requestTranslationJob(env, { video: video(), userId: 'alice', sourceLanguage: 'ar', language: over.language ?? 'en', sourceVersionId: over.sourceVersionId, waive: over.waive }, NOV);
+/** The version a translation from `language` reads when none is named. */
+const sourceOf = async (env: CaptionJobsEnv, language: string) => resolveTranslationSource(env, await ensureVersions(env as never, 'v1'), language);
 
 describe('the source of a translation (TA-20)', () => {
 	it('reads a legacy mixed-case regional key for a normalized translation request', async () => {
 		const { env, asEnv } = await setup({ published: { vtt: SIDECAR_VTT, track: { language: 'ar-EG-orig' } } });
 		await env.subtitles.put('v1/ar-EG-orig.vtt', SIDECAR_VTT);
-		const result = await resolveTranslationSource(asEnv, 'v1', 'ar-eg-orig');
-		assert.equal(result.source, 'published');
+		const result = await sourceOf(asEnv, 'ar-eg-orig');
+		assert.deepEqual([result.kind, Number(result.published)], ['upload', 1]);
 	});
-	it('a draft wins over the published track', async () => {
+	it('what viewers see comes before a newer draft; any version can be named', async () => {
 		const { env, asEnv } = await setup({ draft: sourceDraft(), published: { vtt: SIDECAR_VTT } });
-		assert.deepEqual(await resolveTranslationSource(asEnv, 'v1', 'ar'), { source: 'draft', version: 3 });
-		const out = await translate(asEnv);
+		assert.equal((await sourceOf(asEnv, 'ar')).kind, 'upload');
+		const draft = (await ensureVersions(asEnv as never, 'v1')).find((r) => r.kind === 'transcribe')!;
+		const out = await translate(asEnv, { sourceVersionId: draft.id });
 		assert.ok('job' in out);
-		assert.equal(out.job.source, 'draft');
+		assert.equal(out.job.sourceVersionId, draft.id);
 		assert.equal(out.job.sourceVersion, 3);
-		assert.equal(env.MEDIA_PRIVATE.store.size, 0, 'no copy of the published track');
-		assert.equal(env.queue.messages[0].payload.source, 'draft');
+		const copy = env.MEDIA_PRIVATE.store.get(captionSourceWorkKey(out.job.id))!;
+		assert.match(copy, /قال الله تعالى/, 'its text as it was when asked for');
+		assert.ok(!copy.includes('نبدأ'));
+		await assert.rejects(translate(asEnv, { language: 'fr', sourceVersionId: 'cv_unknown' }), /version_not_found/);
 	});
 
 	it('no draft: the published track, copied into the job’s work prefix and sent as source published', async () => {
 		const { env, asEnv } = await setup({ published: { vtt: SIDECAR_VTT } });
-		const resolved = await resolveTranslationSource(asEnv, 'v1', 'ar');
-		assert.equal(resolved.source, 'published');
-		assert.equal(resolved.version, 1, 'an upload without a version is 1');
+		assert.equal(Number((await sourceOf(asEnv, 'ar')).edit_version), 1, 'an upload without a version is 1');
 		const out = await translate(asEnv);
 		assert.ok('job' in out && !out.existing);
 		assert.equal(out.job.kind, 'translate');
@@ -146,20 +152,19 @@ describe('the source of a translation (TA-20)', () => {
 		const out = await translate(asEnv);
 		assert.ok('job' in out);
 		assert.equal(out.job.source, 'published');
-		assert.ok(failed.has('v1/metadata.json') && failed.has('v1/ar.vtt'), 'each read failed once first');
+		assert.ok(failed.has('v1/metadata.json') && [...failed].some((k) => k.startsWith('v1/versions/ar/')), 'each read failed once first');
 	});
 
 	it('a draft with no cues counts as none: the published track is used', async () => {
 		const { asEnv } = await setup({ draft: sourceDraft({ cues: [] }), published: { vtt: SIDECAR_VTT, track: { version: 4, origin: 'machine' } } });
-		assert.deepEqual({ ...(await resolveTranslationSource(asEnv, 'v1', 'ar')), vtt: undefined }, { source: 'published', version: 4, vtt: undefined });
+		const source = await sourceOf(asEnv, 'ar');
+		assert.deepEqual([Number(source.published), Number(source.edit_version)], [1, 4]);
 	});
 
-	it('neither a draft nor a published track: source_missing (also for an empty or unreadable track)', async () => {
+	it('no captions in the language, or only an empty file: source_missing', async () => {
 		let s = await setup();
 		await assert.rejects(translate(s.asEnv), (e: CaptionJobHttpError) => e.status === 404 && e.code === 'source_missing');
 		s = await setup({ published: { vtt: 'WEBVTT\n\n' } });
-		await assert.rejects(translate(s.asEnv), /source_missing/);
-		s = await setup({ published: { vtt: SIDECAR_VTT, track: { status: 'processing' } } });
 		await assert.rejects(translate(s.asEnv), /source_missing/);
 		assert.equal(await s.remaining(), 10, 'nothing reserved');
 	});
@@ -170,11 +175,12 @@ describe('the source of a translation (TA-20)', () => {
 	});
 
 	it('the same minutes: reserved per language, charged when it ends, back when it fails; 402 when none are left', async () => {
-		const { asEnv, remaining } = await setup({ minutes: 10, published: { vtt: SIDECAR_VTT } });
+		const { env, asEnv, remaining } = await setup({ minutes: 10, published: { vtt: SIDECAR_VTT } });
 		const a = await translate(asEnv);
 		assert.ok('job' in a);
 		assert.equal(a.job.minutesReserved, 3, '125 s = 3 minutes');
 		assert.equal(await remaining(), 7);
+		await runWrote(env, a.job.id);
 		await finishJob(asEnv, a.job.id, { outcome: 'ready', minutesUsed: 0 }, undefined, NOV);
 		assert.equal(await remaining(), 7);
 		const b = await translate(asEnv, { language: 'fr' });
@@ -187,12 +193,10 @@ describe('the source of a translation (TA-20)', () => {
 		assert.equal(none.env.MEDIA_PRIVATE.store.size, 0, 'nothing copied when refused');
 	});
 
-	it('the same refusals: draft_exists unless replace, translation_paused', async () => {
+	it('captions the target language has are no refusal; translation_paused is', async () => {
 		const { env, asEnv } = await setup({ published: { vtt: SIDECAR_VTT } });
 		await env.subtitles.put(captionDraftKey('v1', 'en'), JSON.stringify(sourceDraft({ language: 'en', kind: 'translation' })));
-		await assert.rejects(translate(asEnv), /draft_exists/);
-		const replaced = await translate(asEnv, { replace: true });
-		assert.ok('job' in replaced && replaced.job.source === 'published' && replaced.job.replace);
+		assert.ok('job' in (await translate(asEnv)));
 		await env.global_settings.put('captions/settings.json', JSON.stringify({ translation: { enabled: false } }));
 		await assert.rejects(translate(asEnv, { language: 'de' }), /translation_paused/);
 	});
@@ -208,9 +212,10 @@ describe('the source of a translation (TA-20)', () => {
 		assert.equal(retried.source, 'published');
 		assert.equal(env.MEDIA_PRIVATE.store.get(captionPublishedSourceKey(out.job.id)), SIDECAR_VTT);
 		assert.equal(env.queue.messages.at(-1).payload.source, 'published');
-		// The track removed since: the retry fails as source_missing
+		// The version deleted since: the retry fails as source_missing
 		await finishJob(asEnv, out.job.id, { outcome: 'failed', error: 'translation_failed' }, undefined, NOV);
-		await env.subtitles.delete('v1/ar.vtt');
+		const [source] = await ensureVersions(asEnv as never, 'v1');
+		await env.subtitles.delete(captionVersionKey('v1', 'ar', source!.id));
 		await assert.rejects(retryJob(asEnv, out.job.id, video(), NOV), /source_missing/);
 		const row = await env.SEARCH_DB.prepare('SELECT status, error FROM caption_jobs WHERE id = ?').bind(out.job.id).first<{ status: string; error: string }>();
 		assert.deepEqual({ ...row }, { status: 'failed', error: 'source_missing' });
@@ -258,17 +263,21 @@ describe('POST /api/videos/:videoId/captions/translations (Studio)', () => {
 		app.request('/api/videos/v1/captions/translations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env as never);
 	const studio = () => buildApp((router) => router.post('/api/videos/:videoId/captions/translations', CaptionTranslateCreate), { userId: 'alice' });
 
-	it('answers each job’s source: published without a draft, draft with one', async () => {
+	it('answers each job’s source and the version it makes, which `sourceVersionId` picks', async () => {
 		let s = await setup({ published: { vtt: SIDECAR_VTT } });
 		let res = await post(studio(), s.env, { sourceLanguage: 'ar', languages: ['en', 'fr'] });
 		assert.equal(res.status, 202, await res.clone().text());
-		let body = (await res.json()) as { data: { jobs: Array<{ language: string; source: string; kind: string }> } };
+		let body = (await res.json()) as { data: { jobs: Array<{ language: string; source: string; kind: string; versionId?: string; sourceVersionId?: string }> } };
 		assert.deepEqual(body.data.jobs.map((j) => [j.language, j.kind, j.source]), [['en', 'translate', 'published'], ['fr', 'translate', 'published']]);
 
 		s = await setup({ draft: sourceDraft(), published: { vtt: SIDECAR_VTT } });
-		res = await post(studio(), s.env, { sourceLanguage: 'ar', languages: ['en'] });
+		const draft = (await ensureVersions(s.asEnv as never, 'v1')).find((r) => r.kind === 'transcribe')!;
+		res = await post(studio(), s.env, { sourceLanguage: 'ar', languages: ['en'], sourceVersionId: draft.id });
 		body = (await res.json()) as typeof body;
-		assert.equal(body.data.jobs[0]!.source, 'draft');
+		const [job] = body.data.jobs;
+		assert.equal(job!.sourceVersionId, draft.id);
+		const made = (await ensureVersions(s.asEnv as never, 'v1')).find((r) => r.id === job!.versionId)!;
+		assert.deepEqual([made.kind, made.language, made.source_version_id, made.source_number], ['translate', 'en', draft.id, draft.number]);
 	});
 
 	it('404 source_missing only when neither exists', async () => {
@@ -305,10 +314,8 @@ describe('POST /internal/admin/import/videos/:videoId/translations (Admin Tools,
 		assert.deepEqual({ ...row }, { waived: 1, source_kind: 'published', origin: 'import' });
 	});
 
-	it('a draft still wins; source_missing only when neither exists', async () => {
-		let s = await importer({ draft: sourceDraft(), published: { vtt: SIDECAR_VTT } });
-		assert.equal((await s.post({ sourceLanguage: 'ar', languages: ['en'] })).body.result.results[0].source, 'draft');
-		s = await importer({});
+	it('source_missing only when the language has no captions', async () => {
+		const s = await importer({});
 		assert.deepEqual((await s.post({ sourceLanguage: 'ar', languages: ['en'] })).body.result.results, [{ language: 'en', error: 'source_missing' }]);
 	});
 });
