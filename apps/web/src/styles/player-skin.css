@@ -2957,6 +2957,80 @@
     background: Highlight;
   }
 
+  /* Caption style: its edges are shadows and its chosen states fills, and forced colours draw neither.
+     The edge is a layer over the control, so nothing moves and the outline stays free for focus. */
+  .vjs-fanous-layer .vjs-fanous-cs-step,
+  .vjs-fanous-layer .vjs-fanous-cs-switch,
+  .vjs-fanous-layer .vjs-fanous-cs-more,
+  .vjs-fanous-layer .vjs-fanous-cs-segments,
+  .vjs-fanous-layer .vjs-fanous-cs-button {
+    position: relative;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-choice::after,
+  .vjs-fanous-layer .vjs-fanous-cs-step::after,
+  .vjs-fanous-layer .vjs-fanous-cs-switch::after,
+  .vjs-fanous-layer .vjs-fanous-cs-more::after,
+  .vjs-fanous-layer .vjs-fanous-cs-segments::after,
+  .vjs-fanous-layer .vjs-fanous-cs-button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1px solid CanvasText;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-choice[data-checked]::after {
+    border: 3px solid Highlight;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-button[data-primary]::after {
+    border-width: 2px;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-step[aria-disabled="true"] {
+    opacity: 1;
+    color: GrayText;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-step[aria-disabled="true"]::after {
+    border-color: GrayText;
+  }
+
+  /* A joined row has one edge, and its chosen part is filled */
+  .vjs-fanous-layer .vjs-fanous-cs-segment::after {
+    content: none;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-segment[data-checked] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  /* The colours to choose from are shown as they are */
+  .vjs-fanous-layer .vjs-fanous-cs-dot {
+    forced-color-adjust: none;
+    box-shadow: 0 0 0 1px Canvas, 0 0 0 2px CanvasText;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-slider {
+    --cs-edge: CanvasText;
+    --fanous-player-dim: CanvasText;
+    --fanous-player-accent: Highlight;
+    --fanous-player-tip-text: Canvas;
+    forced-color-adjust: none;
+  }
+
+  /* The rest of the line starts where the filled part ends, and is thinner: Highlight can be see-through or close to CanvasText */
+  .vjs-fanous-layer .vjs-fanous-cs-slider::before {
+    top: 21px;
+    inset-inline-start: calc(var(--cs-thumb) / 2 + (100% - var(--cs-thumb)) * var(--cs-at));
+    width: calc((100% - var(--cs-thumb)) * (1 - var(--cs-at)));
+    height: 2px;
+  }
+
   .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button:focus-visible,
   .vjs-fanous-menu .vjs-fanous-mi:focus-visible {
     outline: 2px solid Highlight;
