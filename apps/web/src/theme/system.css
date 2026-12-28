@@ -45,6 +45,12 @@ html[lang=ar] :is(h1,h2,h3) [dir=auto]:dir(ltr){letter-spacing:-.01em}:is(h1,h2,
 .nv[aria-current=page]::after{content:"";position:absolute;inset-inline-start:-14px;top:50%;width:44px;height:44px;margin-block-start:-22px;background:radial-gradient(closest-side,var(--m-glow),transparent);pointer-events:none}
 .nv-foot{display:flex;flex-direction:column;align-items:center;gap:2px;padding:var(--fanous-spacing-sm);border-block-start:1px solid var(--fanous-c-drawer-divider)}.ic-sm{width:44px;height:44px;color:var(--fanous-c-drawer-icon)}.ic-sm svg{width:18px;height:18px}@media(hover:hover){.ic-sm:hover{background:var(--m-hover)}}.nv-lang span{display:none}.nv-close{display:none}
 html[data-rail=open] .nv-panel{width:264px}html[data-rail=open] .nv{flex-direction:row;gap:var(--fanous-spacing-md);padding:0 var(--fanous-spacing-md);height:44px;font-size:14px;text-align:start}html[data-rail=open] .nv-heading{display:block}html[data-rail=open] .nv-foot{flex-direction:row;justify-content:flex-start;padding-inline:var(--fanous-spacing-md)}html[data-rail=open] .nv-lang{width:auto;padding-inline:var(--fanous-spacing-sm);gap:6px;font-size:13px}html[data-rail=open] .nv-lang span{display:inline}
+/* What a bar along the bottom of the screen must know, in one place, and it follows the tab bar itself:
+   --tabbar-space is the height the phone tab bar covers (0 from 1024px, and on a page that renders none, such as
+   Studio's video edit page); --bottom-inset is the phone's safe area that such a bar must pad itself, 0 while the
+   tab bar already covers it. */
+:root{--tabbar-space:0px;--bottom-inset:env(safe-area-inset-bottom,0px)}
+@media(max-width:1023px){:root:has(nav.tabbar){--tabbar-space:calc(56px + env(safe-area-inset-bottom,0px));--bottom-inset:0px}}
 .nv-scrim{display:none}.tabbar{display:none}
 @media(min-width:1024px){#page-content{padding-inline-start:var(--rail)}html[data-rail-moving] #page-content{transition:padding 220ms cubic-bezier(.2,0,0,1)}html[data-rail=open] #page-content{padding-inline-start:264px}}
 /* The rail, the drawer and the page padding animate only while the menu is toggled (html[data-rail-moving], rail-breakpoint.ts): never when the layout crosses the breakpoint (a rotation, a foldable unfolding), whatever order the browser reports the change in */
