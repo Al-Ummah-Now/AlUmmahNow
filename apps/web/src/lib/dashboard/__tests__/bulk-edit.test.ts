@@ -1,18 +1,17 @@
-import { applyChangesLocally, buildBulkChanges, CLEAR_CATEGORY, EMPTY_BULK_EDIT, parseTags } from '../bulk-edit';
+import { applyChangesLocally, buildBulkChanges, CLEAR_CATEGORY, EMPTY_BULK_EDIT } from '../bulk-edit';
 
 describe('bulk edit helpers (Epic 5.3)', () => {
-  it('parses Latin and Arabic comma separated tags, trimmed and deduplicated', () => {
-    expect(parseTags(' Tafsir, Seerah، رمضان ,tafsir,, ')).toEqual(['Tafsir', 'Seerah', 'رمضان']);
-    expect(parseTags('')).toEqual([]);
+  it('sends the text still in the tag box with the tags', () => {
+    expect(buildBulkChanges({ ...EMPTY_BULK_EDIT, addTags: { tags: ['Tafsir'], draft: ' Seerah، رمضان ,tafsir,, ' } })).toEqual({ addTags: ['Tafsir', 'Seerah', 'رمضان'] });
   });
 
   it('returns null when the form changes nothing', () => {
     expect(buildBulkChanges(EMPTY_BULK_EDIT)).toBeNull();
-    expect(buildBulkChanges({ ...EMPTY_BULK_EDIT, addTags: ' , ، ' })).toBeNull();
+    expect(buildBulkChanges({ ...EMPTY_BULK_EDIT, addTags: { tags: [], draft: ' , ، ' } })).toBeNull();
   });
 
   it('maps every field to the API shape', () => {
-    expect(buildBulkChanges({ visibility: 'private', category: CLEAR_CATEGORY, addTags: 'a', removeTags: 'b, c' })).toEqual({
+    expect(buildBulkChanges({ visibility: 'private', category: CLEAR_CATEGORY, addTags: { tags: ['a'], draft: '' }, removeTags: { tags: ['b'], draft: 'c' } })).toEqual({
       isPublic: false,
       visibility: 'private',
       category: null,

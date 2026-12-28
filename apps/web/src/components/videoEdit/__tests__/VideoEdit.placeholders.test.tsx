@@ -28,7 +28,7 @@ jest.mock('@/hooks/useCreatorAccess', () => ({
   useCreatorAccess: () => ({ status: 'ready', access: { termsAccepted: true } }),
 }));
 
-jest.mock('@/hooks/useChannelTags', () => ({ useChannelTags: () => [] }));
+jest.mock('@/lib/api/tag-client', () => ({ getTagSuggestions: async () => [], getTagCounterparts: async () => [] }));
 jest.mock('@/hooks/useCategorySuggestion', () => ({ useCategorySuggestion: () => ({ suggestion: null, loading: false }) }));
 jest.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => ({ confirm: jest.fn(async () => true), dialog: null }) }));
 jest.mock('@/components/videoPreview/index', () => ({ __esModule: true, default: () => <div data-testid="preview" /> }));

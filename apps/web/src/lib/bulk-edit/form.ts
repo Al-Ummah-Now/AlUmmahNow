@@ -4,6 +4,7 @@
  * videos, PATCH /api/videos/bulk) and the upload queue's "Set values"
  * (initial values of queued files). Only ticked fields ever leave the form.
  */
+import { commitTags, EMPTY_TAGS, tagProblem, type TagFieldValue } from '@/lib/tags/field';
 import {
   inWrongField,
   orderedSubjects,
@@ -92,7 +93,8 @@ export interface BulkFormState {
   /** Also put the selection, in the rename order, together in the playlists it is added to */
   playlistOrder: boolean;
   tagsMode: TagsMode;
-  tags: string;
+  /** The tag field's tags and the text still in its box */
+  tags: TagFieldValue;
   /** datetime-local value (the creator's zone) */
   scheduleStart: string;
   scheduleEvery: number;
@@ -142,7 +144,7 @@ export function emptyBulkForm(uiLanguage: TitleLanguage = 'en'): BulkFormState {
     playlistsRemove: [],
     playlistOrder: false,
     tagsMode: 'add',
-    tags: '',
+    tags: EMPTY_TAGS,
     scheduleStart: '',
     scheduleEvery: 1,
     scheduleUnit: 'days',
@@ -285,21 +287,11 @@ export function descriptionPreview(form: BulkFormState, subjects: readonly Renam
   return rows.map((row) => ({ ...row, problems: row.problems.filter((p) => p !== 'duplicate') }));
 }
 
-/** "Tafsir, Seerah، رمضان" → ["Tafsir", "Seerah", "رمضان"] (Latin and Arabic commas, deduplicated). */
-export function parseTagList(input: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of input.split(/[,،]/)) {
-    const tag = raw.trim().slice(0, 50);
-    if (!tag || seen.has(tag.toLowerCase())) continue;
-    seen.add(tag.toLowerCase());
-    out.push(tag);
-  }
-  return out;
-}
+/** The field's tags, the text still in its box included. */
+export const formTags = (form: Pick<BulkFormState, 'tags'>): string[] => commitTags(form.tags).tags;
 
 /** Why a ticked field can't be applied yet ('' when it can). */
-export type FieldProblem = '' | 'rename_empty' | 'no_titles' | 'description_empty' | 'category_empty' | 'playlists_empty' | 'tags_empty' | 'schedule_empty';
+export type FieldProblem = '' | 'rename_empty' | 'no_titles' | 'description_empty' | 'category_empty' | 'playlists_empty' | 'tags_empty' | 'tags_unfit' | 'schedule_empty';
 
 export function fieldProblem(form: BulkFormState, field: BulkField, preview?: RenameRow[], descriptions?: RenameRow[]): FieldProblem {
   switch (field) {
@@ -324,13 +316,17 @@ export function fieldProblem(form: BulkFormState, field: BulkField, preview?: Re
     case 'playlists':
       return form.playlistsAdd.length + form.playlistsRemove.length > 0 ? '' : 'playlists_empty';
     case 'tags':
-      return form.tagsMode === 'replace' || parseTagList(form.tags).length > 0 ? '' : 'tags_empty';
+      if (tagProblem(form.tags)) return 'tags_unfit';
+      return form.tagsMode === 'replace' || formTags(form).length > 0 ? '' : 'tags_empty';
     case 'schedule':
       return form.scheduleStart && !Number.isNaN(new Date(form.scheduleStart).getTime()) ? '' : 'schedule_empty';
     default:
       return '';
   }
 }
+
+/** Text under Tags that can't be a tag: nothing is applied until it is corrected, or it would be lost. */
+export const hasUnfitTags = (form: BulkFormState): boolean => form.ticked.includes('tags') && tagProblem(form.tags) !== null;
 
 /** Ticked fields that can be applied. */
 export function readyFields(form: BulkFormState, preview?: RenameRow[], descriptions?: RenameRow[]): BulkField[] {
@@ -415,7 +411,7 @@ export function buildBulkRequest(form: BulkFormState, subjects: readonly RenameS
     if (form.playlistsRemove.length) changes.removePlaylists = [...form.playlistsRemove];
   }
   if (ready.has('tags')) {
-    const tags = parseTagList(form.tags);
+    const tags = formTags(form);
     if (form.tagsMode === 'add') changes.addTags = tags;
     else if (form.tagsMode === 'remove') changes.removeTags = tags;
     else changes.replaceTags = tags;

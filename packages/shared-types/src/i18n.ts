@@ -942,9 +942,6 @@ export interface AppTranslations {
     setAsDefault?: string;
     currentThumbnail?: string;
     videoTags?: string;
-    addTag?: string;
-    enterTag?: string;
-    removeTag?: string;
     videoCategory?: string;
     selectCategory?: string;
     videoLanguage?: string;
@@ -2512,8 +2509,6 @@ export interface AppTranslations {
     useVariables?: string;
     useVariablesArabic?: string;
     tags?: string;
-    tagsPlaceholder?: string;
-    tagsExample?: string;
     visibility?: string;
     public?: string;
     private?: string;

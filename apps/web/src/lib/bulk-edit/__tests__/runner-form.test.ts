@@ -1,4 +1,4 @@
-import { buildBulkRequest, emptyBulkForm, fieldProblem, isEmptyRequest, readyFields, type BulkFormState } from '../form';
+import { buildBulkRequest, emptyBulkForm, fieldProblem, hasUnfitTags, isEmptyRequest, readyFields, type BulkFormState } from '../form';
 import { failureReasons, groupByChannel, newOperationId, runInBatches } from '../runner';
 
 describe('bulk form', () => {
@@ -18,13 +18,20 @@ describe('bulk form', () => {
     expect(readyFields({ ...form, tagsMode: 'replace' })).toEqual(['tags']);
   });
 
+  it('waits while text under Tags can\'t be a tag', () => {
+    const form: BulkFormState = { ...emptyBulkForm('en'), ticked: ['tags', 'visibility'], tags: { tags: ['a'], draft: 'x'.repeat(60) } };
+    expect(fieldProblem(form, 'tags')).toBe('tags_unfit');
+    expect(hasUnfitTags(form)).toBe(true);
+    expect(hasUnfitTags({ ...form, ticked: ['visibility'] })).toBe(false);
+  });
+
   it('maps tag modes and description edits', () => {
     const base = emptyBulkForm('en');
     const form: BulkFormState = {
       ...base,
       ticked: ['tags', 'description', 'visibility', 'playlists'],
       tagsMode: 'remove',
-      tags: 'a, b',
+      tags: { tags: ['a'], draft: 'b' },
       visibility: 'public',
       playlistsAdd: ['p1'],
       description: { en: { enabled: true, mode: 'prepend', text: 'Intro' }, ar: { enabled: true, mode: 'replace', text: '' } },

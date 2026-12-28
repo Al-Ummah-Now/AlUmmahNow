@@ -3,13 +3,13 @@ import { CommentApprovalNote } from '@/components/comments-shared/CommentApprova
 import { BilingualPair } from '@/components/bulkEdit/BilingualPair';
 import { OptionCard } from '@/components/ui/OptionCard';
 import { inputClass } from '@/components/bulkEdit/RenameFields';
-import { TagAutocomplete } from '@/components/ui/TagAutocomplete';
-import { useChannelTags } from '@/hooks/useChannelTags';
+import { TagField } from '@/components/tags/TagField';
+import { commitTags, tagProblem, type TagFieldValue } from '@/lib/tags/field';
 import { logger } from '@/lib/logger-client';
 import { getTranslations } from '@/lib/i18n';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { X, Plus, FileText, Edit3, ArrowLeft } from 'lucide-react';
+import { FileText, Edit3, ArrowLeft } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
 import { PageSave } from '@/components/common/PageSave';
@@ -18,12 +18,12 @@ import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { captionTitleText } from '@/lib/caption-title-text';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { VideoObject } from '@/interfaces';
-import { fillTemplate, hasOnlyPlaceholderTitles, languageFields, placeholderTitleSnapshot, CHAPTER_TITLE_MAX, longerThan, TITLE_TOO_LONG, VIDEO_TITLE_TOO_LONG, type CaptionTitleStatus, type VideoCommentSettings as CommentSettings, type VideoCategory } from '@al-ummah/shared-types';
+import { fillTemplate, tagFieldTranslations, hasOnlyPlaceholderTitles, languageFields, placeholderTitleSnapshot, CHAPTER_TITLE_MAX, longerThan, TITLE_TOO_LONG, VIDEO_TITLE_TOO_LONG, type CaptionTitleStatus, type VideoCommentSettings as CommentSettings, type VideoCategory } from '@al-ummah/shared-types';
 import { updateVideo } from '@/lib/api/videos';
 import { getChannelForOwner } from '@/lib/api/channels';
 import { getChapters, updateChapters, type Chapter } from '@/lib/api/chapters';
 import { CategorySelector } from '@/components/videoUpload/CategorySelector';
-import { getInitialEditMetadata, normalizeTag, haveTagsChanged } from './edit-metadata';
+import { getInitialEditMetadata, haveTagsChanged } from './edit-metadata';
 import { applySuggestion, formText, newDraftKey, pickCategory, type CategoryFormState, type CategorySuggestionView } from '@/lib/category-suggestion/form';
 import { getCategorySuggestion } from '@/lib/api/category-suggestion-client';
 import { useCategorySuggestion } from '@/hooks/useCategorySuggestion';
@@ -80,6 +80,7 @@ type EditFormData = {
   format: VideoFormatChoiceValue;
 };
 
+const TAGS_INPUT = 'video-edit-tags';
 const COMMENT_SETTING_OPTIONS: CommentSettings[] = ['on', 'held', 'off'];
 
 function initialCommentSettings(video: { commentSettings?: unknown }): CommentSettings {
@@ -102,8 +103,6 @@ export default function VideoEdit({
   // shows an Arabic placeholder even when the page is in English.
   const boxText = (box: 'en' | 'ar') => (box === lang ? t : getTranslations(box)).video;
   const { confirm: confirmDiscard, dialog: discardDialog } = useConfirm();
-  // The channel's own tags, suggested as you type a new one
-  const knownTags = useChannelTags([video.channelId || channelId]);
   const [isSaving, setIsSaving] = useState(false);
   const [detailsChanged, setDetailsChanged] = useState(false);
   // Open chapter edits are saved by the page's one Save, with the rest
@@ -120,7 +119,8 @@ export default function VideoEdit({
   const [success, setSuccess] = useState<string | null>(null);
   // Saves so far: each may change the kids check
   const [savedCount, setSavedCount] = useState(0);
-  const [tagInput, setTagInput] = useState('');
+  // Text in the tag box that is not a tag yet
+  const [tagDraft, setTagDraft] = useState('');
   const [chapterMode, setChapterMode] = useState<'none' | 'manual' | 'upload'>('none');
   const [chapters, setChapters] = useState<Chapter[]>([]);
 
@@ -273,10 +273,11 @@ export default function VideoEdit({
       formData.category !== original.category ||
       formData.format !== formatChoiceOf(video) ||
       confirmsAiCategory ||
-      haveTagsChanged(original.tags, formData.tags);
+      haveTagsChanged(original.tags, formData.tags) ||
+      tagDraft.trim() !== '';
 
     setDetailsChanged(hasChanges);
-  }, [formData, video, confirmsAiCategory, allowDownloadsChanged]);
+  }, [formData, tagDraft, video, confirmsAiCategory, allowDownloadsChanged]);
 
   const handleInputChange = (field: keyof EditFormData, value: string | boolean) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -294,24 +295,11 @@ export default function VideoEdit({
     setSuccess(null);
   };
 
-  const handleAddTag = (raw: string = tagInput) => {
-    const tag = normalizeTag(raw);
-    if (tag && !formData.tags.includes(tag)) {
-      setFormData((prev) => ({
-        ...prev,
-        tags: [...prev.tags, tag],
-      }));
-      setError(null);
-      setSuccess(null);
-    }
-    setTagInput('');
-  };
-
-  const handleRemoveTag = (tag: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      tags: prev.tags.filter((t) => t !== tag),
-    }));
+  const setTags = (next: TagFieldValue) => {
+    setFormData((prev) => ({ ...prev, tags: next.tags }));
+    setTagDraft(next.draft);
+    setError(null);
+    setSuccess(null);
   };
 
   const closeChapters = () => {
@@ -327,6 +315,15 @@ export default function VideoEdit({
     // Validation
     if (!formData.titleEn.trim() && !formData.titleAr.trim()) {
       setError(t.validation.required);
+      return;
+    }
+
+    // Text still in the tag box is saved as tags too; what can't be one stops the save with its reason
+    const tags = commitTags({ tags: formData.tags, draft: tagDraft });
+    if (tagDraft) setTags(tags);
+    if (tagProblem(tags)) {
+      setError(tagFieldTranslations(lang).notAdded);
+      document.getElementById(TAGS_INPUT)?.focus();
       return;
     }
 
@@ -368,7 +365,8 @@ export default function VideoEdit({
           isUnlisted: !formData.isPublic && formData.isUnlisted,
           visibility: formData.isPublic ? 'public' : formData.isUnlisted ? 'unlisted' : 'private',
         }),
-        tags: formData.tags,
+        // Only when changed: an older video may hold tags the rules refuse now
+        ...(haveTagsChanged(getInitialEditMetadata(video).tags, tags.tags) ? { tags: tags.tags } : {}),
         // null clears a previously set category
         category: formData.category || null,
         commentSettings: formData.commentSettings,
@@ -581,55 +579,13 @@ export default function VideoEdit({
           />
         </div>
 
-        {/* Tags */}
-        <div>
-          <label className="block text-sm font-medium mb-2 dark:text-white">
-            {t.video.videoTags}
-          </label>
-          <div className="flex gap-2 mb-3">
-            <TagAutocomplete
-              className="flex-1"
-              value={tagInput}
-              onValueChange={setTagInput}
-              tags={knownTags}
-              used={formData.tags}
-              onAdd={(tag) => handleAddTag(tag)}
-              label={t.video.enterTag ?? t.video.addTag ?? t.search.searchInputLabel}
-              testId="video-edit-tag-input"
-              inputClassName="w-full px-4 py-2 border dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-800 dark:text-white"
-            />
-            <button
-              type="button"
-              data-testid="video-edit-add-tag"
-              onClick={() => handleAddTag()}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
-            >
-              <Plus size={16} />
-              {t.video.addTag}
-            </button>
-          </div>
-          {formData.tags.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {formData.tags.map((tag) => (
-                <span
-                  key={tag}
-                  data-testid="video-edit-tag"
-                  className="inline-flex items-center gap-2 px-3 py-1 bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 rounded-full text-sm"
-                >
-                  {tag}
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveTag(tag)}
-                    className="hover:text-red-500 transition-colors"
-                    aria-label={t.video.removeTag}
-                  >
-                    <X size={14} />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        <TagField
+          value={{ tags: formData.tags, draft: tagDraft }}
+          onChange={setTags}
+          channelId={video.channelId || channelId}
+          inputId={TAGS_INPUT}
+          testId="video-edit-tags"
+        />
 
         {/* Category */}
         <CategorySelector

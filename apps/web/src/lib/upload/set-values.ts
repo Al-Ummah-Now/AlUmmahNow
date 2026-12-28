@@ -17,7 +17,7 @@
  * size, date) and channel, never by its title (lib/upload/resume-store.ts).
  */
 import { stripExtension, staggeredTimes, type RenameSubject, type TitleLanguage } from '@al-ummah/shared-types';
-import { buildBulkRequest, parseTagList, readyFields, type BulkFormState, type CommentSetting, type ContentLanguage } from '@/lib/bulk-edit/form';
+import { buildBulkRequest, formTags, readyFields, type BulkFormState, type CommentSetting, type ContentLanguage } from '@/lib/bulk-edit/form';
 
 export type RowField = 'titleEn' | 'titleAr' | 'descriptionEn' | 'descriptionAr' | 'language' | 'visibility' | 'tags' | 'comments' | 'publishAt';
 
@@ -127,7 +127,7 @@ export function applySetValues(
     if (ready.has('language')) put(id, 'language', { language: form.language });
     if (ready.has('visibility')) put(id, 'visibility', { isPublic: form.visibility === 'public', isUnlisted: form.visibility === 'unlisted' });
     if (ready.has('comments')) put(id, 'comments', { commentSettings: form.comments });
-    if (ready.has('tags')) put(id, 'tags', { tags: parseTagList(form.tags) });
+    if (ready.has('tags')) put(id, 'tags', { tags: formTags(form) });
     if (request.publishAt[id]) put(id, 'publishAt', { publishAt: request.publishAt[id], isPublic: false, isUnlisted: false });
   }
   return { rows: next, changed: Array.from(changed), skipped };

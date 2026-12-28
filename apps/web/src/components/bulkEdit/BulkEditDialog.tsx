@@ -5,8 +5,9 @@
  */
 'use client';
 
-import { fillTemplate } from '@al-ummah/shared-types';
-import { TagAutocomplete } from '@/components/ui/TagAutocomplete';
+import { fillTemplate, tagFieldTranslations } from '@al-ummah/shared-types';
+import { TagField } from '@/components/tags/TagField';
+import { tagProblem } from '@/lib/tags/field';
 import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import React, { useEffect, useState } from 'react';
 import { useVideoCategories } from '@/hooks/useVideoCategories';
@@ -37,8 +38,8 @@ interface BulkEditDialogProps {
   onEdit?: () => void;
   /** Tags of the selected videos (suggested for "remove") */
   selectedTags?: string[];
-  /** Tags used on the creator's videos (suggested for "add") */
-  knownTags?: string[];
+  /** The channel whose tags are suggested for "add" */
+  channelId?: string | null;
   /** Said above the buttons (what keeps the last try from finishing). */
   notice?: React.ReactNode;
 }
@@ -47,7 +48,7 @@ const fieldClass =
   'mt-1 block w-full min-h-11 rounded-md border border-gray-300 bg-white px-3 text-sm text-gray-900 ' +
   'dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-600';
 
-export function BulkEditDialog({ open, count, onOpenChange, onApply, onEdit, selectedTags = [], knownTags = [], notice }: BulkEditDialogProps) {
+export function BulkEditDialog({ open, count, onOpenChange, onApply, onEdit, selectedTags = [], channelId, notice }: BulkEditDialogProps) {
   const { t, lang, isRTL } = useLanguage();
   const { active: activeCategories } = useVideoCategories();
   const b = t.bulkEdit;
@@ -69,6 +70,10 @@ export function BulkEditDialog({ open, count, onOpenChange, onApply, onEdit, sel
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (tagProblem(form.addTags) || tagProblem(form.removeTags)) {
+      setError(tagFieldTranslations(lang).notAdded);
+      return;
+    }
     const changes = buildBulkChanges(form);
     if (!changes) {
       setError(b.nothingToApply);
@@ -115,19 +120,8 @@ export function BulkEditDialog({ open, count, onOpenChange, onApply, onEdit, sel
               </ThemedSelectField>
             </label>
 
-            {/* A listbox inside a <label> would join its accessible name, so these use label/htmlFor */}
-            <div>
-              <label htmlFor="bulk-edit-add-tags" className="block text-sm font-medium">{b.addTags}</label>
-              <TagAutocomplete mode="list" inputId="bulk-edit-add-tags" value={form.addTags} onValueChange={(v) => set('addTags', v)}
-                tags={knownTags} label={b.addTags} placeholder="" describedBy="bulk-edit-tags-hint" testId="bulk-edit-add-tags" inputClassName={fieldClass} />
-            </div>
-
-            <div>
-              <label htmlFor="bulk-edit-remove-tags" className="block text-sm font-medium">{b.removeTags}</label>
-              <TagAutocomplete mode="list" inputId="bulk-edit-remove-tags" value={form.removeTags} onValueChange={(v) => set('removeTags', v)}
-                tags={selectedTags} label={b.removeTags} placeholder="" describedBy="bulk-edit-tags-hint" testId="bulk-edit-remove-tags" inputClassName={fieldClass} />
-            </div>
-            <p id="bulk-edit-tags-hint" className="text-xs text-gray-600 dark:text-gray-400">{b.tagsHint}</p>
+            <TagField value={form.addTags} onChange={(v) => set('addTags', v)} channelId={channelId} label={b.addTags} testId="bulk-edit-add-tags" />
+            <TagField value={form.removeTags} onChange={(v) => set('removeTags', v)} choices={selectedTags} label={b.removeTags} hint={b.removeTagsHint} testId="bulk-edit-remove-tags" />
 
             {error && (
               <p role="alert" className="text-sm text-red-700 dark:text-red-400" data-testid="bulk-edit-error">{error}</p>

@@ -1,7 +1,6 @@
 import {
   getInitialEditMetadata,
   haveTagsChanged,
-  normalizeTag,
   parseVideoCategory,
   parseVideoTags,
 } from '../edit-metadata';
@@ -43,10 +42,8 @@ describe('edit-metadata', () => {
     expect(getInitialEditMetadata({})).toEqual({ tags: [], category: '' });
   });
 
-  it('normalizeTag collapses whitespace and caps length', () => {
-    expect(normalizeTag('  islamic   history ')).toBe('islamic history');
-    expect(normalizeTag('x'.repeat(80))).toHaveLength(50);
-    expect(normalizeTag('   ')).toBe('');
+  it('shows a tag from before the length limit whole', () => {
+    expect(parseVideoTags(['  islamic   history ', 'x'.repeat(80)])).toEqual(['islamic history', 'x'.repeat(80)]);
   });
 
   it('haveTagsChanged detects additions, removals and reordering', () => {

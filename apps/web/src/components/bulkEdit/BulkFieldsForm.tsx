@@ -11,7 +11,7 @@
 import { CommentApprovalNote } from '@/components/comments-shared/CommentApprovalNote';
 import React, { useMemo } from 'react';
 import { useLanguage } from '@/hooks/useLanguage';
-import { TagAutocomplete } from '@/components/ui/TagAutocomplete';
+import { TagField } from '@/components/tags/TagField';
 import { PlaylistPicker } from '@/components/videoUpload/PlaylistPicker';
 import type { PlaylistWithVideos } from '@/lib/api/playlists';
 import type { NewPlaylistInput } from '@/lib/api/upload-playlists-client';
@@ -52,7 +52,8 @@ interface BulkFieldsFormProps {
   /** Fields offered, in order */
   fields: BulkField[];
   playlists?: PlaylistSource | null;
-  knownTags?: string[];
+  /** The channel whose tags are suggested */
+  channelId?: string | null;
   selectedTags?: string[];
   hideTokens?: string[];
   /** Quick sorts offered in the rename order */
@@ -66,7 +67,7 @@ interface BulkFieldsFormProps {
   perVideo?: { descriptions: RenameSubject[]; engines?: Record<BulkTranslateField, Record<TitleLanguage, BulkTranslateEngine>> };
 }
 
-export function BulkFieldsForm({ variant, form, onChange, subjects, fields, playlists, knownTags = [], selectedTags = [], hideTokens, orderKeys = ['list', 'title', 'filename', 'uploaded', 'published', 'duration'], loadExistingTitles, perVideo }: BulkFieldsFormProps) {
+export function BulkFieldsForm({ variant, form, onChange, subjects, fields, playlists, channelId, selectedTags = [], hideTokens, orderKeys = ['list', 'title', 'filename', 'uploaded', 'published', 'duration'], loadExistingTitles, perVideo }: BulkFieldsFormProps) {
   const { t, lang: ui } = useLanguage();
   const tt = bulkTranslateText(ui);
   const b = t.bulkEdit;
@@ -290,11 +291,8 @@ export function BulkFieldsForm({ variant, form, onChange, subjects, fields, play
                 ))}
               </div>
             )}
-            <label htmlFor={`bulk-${variant}-tags`} className={labelClass}>{f.tags}</label>
-            <TagAutocomplete mode="list" inputId={`bulk-${variant}-tags`} value={form.tags} onValueChange={(v) => set('tags', v)}
-              tags={form.tagsMode === 'remove' ? selectedTags : knownTags} label={f.tags} placeholder=""
-              describedBy={`bulk-${variant}-tags-hint`} testId={`bulk-${variant}-tags`} inputClassName={inputClass} />
-            <p id={`bulk-${variant}-tags-hint`} className={hintClass}>{b.tagsHint}</p>
+            <TagField key={form.tagsMode === 'remove' ? 'remove' : 'add'} value={form.tags} onChange={(v) => set('tags', v)} channelId={channelId}
+              {...(form.tagsMode === 'remove' ? { choices: selectedTags, hint: b.removeTagsHint } : {})} label={f.tags} testId={`bulk-${variant}-tags`} />
           </div>
         );
       case 'schedule':
@@ -352,7 +350,7 @@ export function BulkFieldsForm({ variant, form, onChange, subjects, fields, play
               </span>
             </div>
             {on && <div className="mt-3">{body(field)}</div>}
-            {on && problem && problem !== 'no_titles' && (
+            {on && problem && problem !== 'no_titles' && problem !== 'tags_unfit' && (
               <p className="mt-2 text-xs text-[var(--fanous-color-error-text)]" data-testid={`bulk-${variant}-problem-${field}`}>{b.fieldIncomplete}</p>
             )}
           </section>

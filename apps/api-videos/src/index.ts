@@ -498,6 +498,16 @@ app.use('/api/videos/category-suggestions', rateLimitMiddleware('category_sugges
 	methods: ['POST'],
 }));
 
+// Tag field: suggestions follow typing, counterparts follow each added tag
+app.use('/api/channels/:channelId/tag-suggestions', rateLimitMiddleware('tag_suggest', {
+	limits: () => ({ perMinute: 90, perHour: 1500, perDay: 6000, maxConcurrent: 5 }),
+	methods: ['GET'],
+}));
+app.use('/api/channels/:channelId/tag-counterparts', rateLimitMiddleware('tag_counterpart', {
+	limits: () => ({ perMinute: 30, perHour: 300, perDay: 1000, maxConcurrent: 5 }),
+	methods: ['POST'],
+}));
+
 // ==========================================
 // TUS PROXY
 // ==========================================

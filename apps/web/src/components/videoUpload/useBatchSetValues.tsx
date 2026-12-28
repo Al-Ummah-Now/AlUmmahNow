@@ -9,6 +9,7 @@
  *   useBatchUpload({ ..., initiateValuesFor: seed.initiateValuesFor });
  *   const setValues = useBatchSetValues({ seed, files, ... });
  */
+import { TagField } from '@/components/tags/TagField';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
 import type { RenameSubject, TitleLanguage, UploadQueueItem, VideoCategory } from '@al-ummah/shared-types';
@@ -22,6 +23,18 @@ import { inputClass } from '@/components/bulkEdit/RenameFields';
 import type { PlaylistSource } from '@/components/bulkEdit/BulkFieldsForm';
 import { BatchSetValuesPanel, type SetScope } from './BatchSetValuesPanel';
 import { apiErrorMessage } from '@/lib/brand';
+
+/** One file's tags: the row keeps the tags (saved as they change), the box its unfinished text. */
+function BatchRowTags({ tags, onChange, ...field }: { tags?: string[]; onChange: (tags: string[]) => void; channelId: string; label: string; testId: string }) {
+  const [draft, setDraft] = useState('');
+  return (
+    <TagField {...field} value={{ tags: tags ?? [], draft }}
+      onChange={(next) => {
+        setDraft(next.draft);
+        if (JSON.stringify(next.tags) !== JSON.stringify(tags ?? [])) onChange(next.tags);
+      }} />
+  );
+}
 
 export interface SetValuesSeed {
   seeded: WeakMap<File, RowValues>;
@@ -202,6 +215,10 @@ export function useBatchSetValues({ seed, files, channelId, channelName, playlis
             })}
           </div>
         </details>
+        <div className="sm:col-span-2">
+          <BatchRowTags tags={row.values.tags} onChange={(tags) => edit(file.id, 'tags', { tags })} channelId={channelId} testId="batch-file-tags"
+            label={row.touched.includes('tags') ? `${t.bulkEdit.fields.tags} (${b.rowEdited})` : t.bulkEdit.fields.tags} />
+        </div>
         {state && (
           <p role="status" className={`text-xs sm:col-span-2 ${state === 'failed' || state === 'terms' || state === 'title_too_long' ? 'text-[var(--fanous-color-error-text)]' : 'text-[var(--fanous-color-text-secondary)]'}`}
             data-testid="batch-file-values-save" data-state={state}>
@@ -246,7 +263,7 @@ export function useBatchSetValues({ seed, files, channelId, channelName, playlis
 
   const panel = (
     <BatchSetValuesPanel open={open} onOpenChange={setOpen} all={subjects} selected={chosen} initial={seed.defaultsRef.current}
-      playlists={playlists} onApply={apply}
+      playlists={playlists} channelId={channelId} onApply={apply}
       loadExistingTitles={channelId ? () => loadChannelTitles(channelId, new Set(files.flatMap((f) => (f.videoId ? [f.videoId] : [])))) : undefined} />
   );
 

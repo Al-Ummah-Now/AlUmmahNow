@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { ChannelTranslationSettingsGet, ChannelTranslationSettingsSet } from '../endpoints/translate/translate';
+import { ChannelTagCounterparts, ChannelTagSuggestions } from '../endpoints/channel/channelTags';
 import { ChannelQuranTranslationReset, ChannelQuranTranslationSet, ChannelQuranTranslationsGet } from '../endpoints/quran/quranTranslations';
 import { fromHono } from 'chanfana';
 import { ChannelReprocess } from '../endpoints/channel/channelReprocess';
@@ -83,6 +84,8 @@ channelRouter.put('/:channelId/quran-translations/:language', ChannelQuranTransl
 channelRouter.delete('/:channelId/quran-translations/:language', ChannelQuranTranslationReset);
 channelRouter.get('/:channelId/translation-settings', ChannelTranslationSettingsGet);
 channelRouter.put('/:channelId/translation-settings', ChannelTranslationSettingsSet);
+channelRouter.get('/:channelId/tag-suggestions', ChannelTagSuggestions);
+channelRouter.post('/:channelId/tag-counterparts', ChannelTagCounterparts);
 channelRouter.get('/:channelId/events.ics', ChannelEventsCalendarIcs);
 
 // Get channel by ID (public)

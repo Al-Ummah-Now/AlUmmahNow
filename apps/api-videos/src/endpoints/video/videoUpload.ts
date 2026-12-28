@@ -1,3 +1,4 @@
+import { newTagsText } from '../../lib/tagInput';
 import { completeOriginal, putWholeOriginal } from '../../lib/media/originals';
 import { enqueueTranscode } from '../../lib/media/r2-delivery';
 import { planIngest } from '../../lib/media/ingest';
@@ -19,7 +20,7 @@ import { validateVideoMagicBytes, readFileHeader } from "../../lib/security/magi
 import { logger } from '../../lib/logger';
 import { apiError } from '../../lib/api-error';
 import { videoTitleText } from '../../lib/videoTitle';
-import { CREATOR_ERROR_CODES, tierUploadLimits, VIDEO_TITLE_TOO_LONG } from '@al-ummah/shared-types';
+import { cleanTagList, CREATOR_ERROR_CODES, tierUploadLimits, VIDEO_TITLE_TOO_LONG } from '@al-ummah/shared-types';
 import type { ResolvedCreator } from '../../lib/creatorTiers';
 
 /** This route takes the whole file in one request body: 100 MB at most, whatever the plan allows. */
@@ -29,7 +30,7 @@ const DirectUploadForm = z.object({
 	file: z.custom<File>((value) => value instanceof File),
 	title: z.string().trim().min(1).pipe(videoTitleText()),
 	description: z.string().max(5000).nullish(),
-	tags: z.string().max(2000).nullish(),
+	tags: newTagsText().nullish(),
 	isPublic: z.enum(['true', 'false']).nullish(),
 	isLive: z.enum(['true', 'false']).nullish(),
 });
@@ -227,7 +228,7 @@ export class VideoUpload extends AuthenticatedRoute {
                 dislikes: [],
                 isPublic,
                 isLive,
-                tags: tags ? tags.split(',').map(tag => tag.trim()) : [],
+                tags: cleanTagList(tags),
                 fileSize: file.size,
                 originalFormat: file.type,
                 uploadStatus: 'uploading' as const,

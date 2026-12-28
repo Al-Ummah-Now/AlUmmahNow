@@ -112,6 +112,7 @@ export const OPERATIONS = {
 	get_ChannelSectionsListPopulated: { method: "GET", path: "/api/v1/channels/{channelId}/sections/populated" },
 	get_ChannelShortsList: { method: "GET", path: "/api/v1/channels/{id}/shorts" },
 	get_ChannelTabsFetch: { method: "GET", path: "/api/v1/channels/{id}/tabs" },
+	get_ChannelTagSuggestions: { method: "GET", path: "/api/v1/channels/{channelId}/tag-suggestions" },
 	get_ChannelTopContent: { method: "GET", path: "/api/v1/channels/{id}/analytics/top-content" },
 	get_ChannelTranslationSettingsGet: { method: "GET", path: "/api/v1/channels/{channelId}/translation-settings" },
 	get_ChannelVideosList: { method: "GET", path: "/api/v1/channels/{id}/videos" },
@@ -291,6 +292,7 @@ export const OPERATIONS = {
 	post_ChannelMoveOfferCreate: { method: "POST", path: "/api/v1/channels/{id}/move-offers" },
 	post_ChannelReprocess: { method: "POST", path: "/api/v1/channels/{id}/content/reprocess" },
 	post_ChannelSectionCreate: { method: "POST", path: "/api/v1/channels/{channelId}/sections" },
+	post_ChannelTagCounterparts: { method: "POST", path: "/api/v1/channels/{channelId}/tag-counterparts" },
 	post_ClientAnalyticsEventsCreate: { method: "POST", path: "/api/v1/analytics/events" },
 	post_CommentApprove: { method: "POST", path: "/api/v1/videos/{id}/comments/{cid}/approve" },
 	post_CommentCreate: { method: "POST", path: "/api/v1/videos/{id}/comments" },
@@ -3180,6 +3182,28 @@ export interface Operations {
 				playlists: number;
 				community: number;
 				channels: number;
+			};
+		};
+	};
+	/** GET /api/v1/channels/{channelId}/tag-suggestions — Suggest tags while typing */
+	get_ChannelTagSuggestions: {
+		path: {
+			channelId: string;
+		};
+		query: {
+			q?: string;
+			limit?: number;
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				suggestions: ({
+					tag: string;
+					language: "ar" | "en";
+					source: "channel" | "glossary";
+				})[];
 			};
 		};
 	};
@@ -9063,6 +9087,29 @@ export interface Operations {
 			success?: boolean;
 			result: {
 				section?: unknown;
+			};
+		};
+	};
+	/** POST /api/v1/channels/{channelId}/tag-counterparts — Tags in the other language */
+	post_ChannelTagCounterparts: {
+		path: {
+			channelId: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			tags: string[];
+		};
+		response: {
+			success: true;
+			data: {
+				counterparts: ({
+					tag: string;
+					language: "ar" | "en";
+					counterpart: string | null;
+					counterpartLanguage: "ar" | "en" | null;
+					source: "glossary" | "machine" | null;
+				})[];
 			};
 		};
 	};

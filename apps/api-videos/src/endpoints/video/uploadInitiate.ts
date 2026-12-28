@@ -1,3 +1,4 @@
+import { newTagsText } from '../../lib/tagInput';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { apiError } from '../../lib/api-error';
 import { uploadIdentity } from "../../lib/channelAccess";
@@ -25,7 +26,7 @@ import { adoptOrRequestSuggestion } from '../../lib/categorySuggestions';
 import { logger } from '../../lib/logger';
 import { scanInBackground, videoScanAbout, videoScanText } from '../../lib/moderation-scan';
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { VIDEO_VISIBILITIES } from '@al-ummah/shared-types';
+import { cleanTagList, VIDEO_VISIBILITIES } from '@al-ummah/shared-types';
 import { uploadVisibility } from '../../lib/visibility';
 import { planIngest, uploadsToBunny } from "../../lib/media/ingest";
 import { storeCustomThumbnail } from "../../lib/thumbnail/store";
@@ -48,7 +49,7 @@ export const InitiateBodySchema = z.object({
 	isPublic: z.boolean().optional().default(true),
 	visibility: z.enum(VIDEO_VISIBILITIES).optional().describe("public | unlisted | private (wins over isPublic; a draft is always private)"),
 	isDraft: z.boolean().optional().describe("Save without publishing. A draft is always private"),
-	tags: z.string().optional().describe("Comma-separated tags"),
+	tags: newTagsText().optional(),
 	// The web uploader sends these; they were stripped by the schema, so the
 	// Arabic title/description and the category chosen on upload were lost
 	titleLocalized: videoTitleMap().optional().describe("Multi-language titles, e.g. {en, ar}"),
@@ -302,7 +303,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			// A draft is always private (docs/specs/CREATOR-STUDIO.md §4.4.1); unlisted is D-SEO-5
 			...uploadVisibility(isDraft, visibility, isPublic),
 			...(isDraft ? { isDraft: true } : {}),
-			tags: tags ? tags.split(',').map(tag => tag.trim()).filter(Boolean) : [],
+			tags: cleanTagList(tags),
 			...(titleLocalized && { titleLocalized }),
 			...(descriptionLocalized && { descriptionLocalized }),
 			// A category submitted with the form is the uploader's (confirming or replacing the AI suggestion)

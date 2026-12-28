@@ -11,7 +11,7 @@ import { formatNumber } from '@al-ummah/shared-types';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '@/hooks/useLanguage';
 import type { OrderKey, RenameSubject, TitleLanguage } from '@al-ummah/shared-types';
-import { emptyBulkForm, readyFields, renamePreview, type BulkField, type BulkFormState } from '@/lib/bulk-edit/form';
+import { emptyBulkForm, hasUnfitTags, readyFields, renamePreview, type BulkField, type BulkFormState } from '@/lib/bulk-edit/form';
 import { BulkDrawer } from '@/components/bulkEdit/BulkDrawer';
 import { BulkFieldsForm, type PlaylistSource } from '@/components/bulkEdit/BulkFieldsForm';
 
@@ -32,13 +32,14 @@ interface BatchSetValuesPanelProps {
   /** The values last set for all files (start from them) */
   initial?: BulkFormState | null;
   playlists?: PlaylistSource | null;
-  knownTags?: string[];
+  /** The channel whose tags are suggested */
+  channelId?: string | null;
   onApply: (form: BulkFormState, scope: SetScope, overwrite: boolean) => void;
   /** Titles already on the channel ("Continue numbering after") */
   loadExistingTitles?: () => Promise<string[]>;
 }
 
-export function BatchSetValuesPanel({ open, onOpenChange, all, selected, initial, playlists, knownTags = [], onApply, loadExistingTitles }: BatchSetValuesPanelProps) {
+export function BatchSetValuesPanel({ open, onOpenChange, all, selected, initial, playlists, channelId, onApply, loadExistingTitles }: BatchSetValuesPanelProps) {
   const { t, lang } = useLanguage();
   const b = t.bulkEdit;
   const ui: TitleLanguage = lang === 'ar' ? 'ar' : 'en';
@@ -67,7 +68,7 @@ export function BatchSetValuesPanel({ open, onOpenChange, all, selected, initial
       <button
         type="button"
         className="b b-primary"
-        disabled={ready.length === 0 || (scope === 'selected' && selected.length === 0)}
+        disabled={ready.length === 0 || hasUnfitTags(form) || (scope === 'selected' && selected.length === 0)}
         onClick={() => {
           onApply(form, scope, overwrite);
           onOpenChange(false);
@@ -103,7 +104,7 @@ export function BatchSetValuesPanel({ open, onOpenChange, all, selected, initial
           </span>
         </label>
         <BulkFieldsForm variant="set" form={form} onChange={setForm} subjects={subjects} fields={UPLOAD_SET_FIELDS.filter((f) => f !== 'playlists' || !!playlists)}
-          playlists={playlists} knownTags={knownTags} orderKeys={UPLOAD_ORDER_KEYS} loadExistingTitles={loadExistingTitles} />
+          playlists={playlists} channelId={channelId} orderKeys={UPLOAD_ORDER_KEYS} loadExistingTitles={loadExistingTitles} />
       </div>
     </BulkDrawer>
   );

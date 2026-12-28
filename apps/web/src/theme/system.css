@@ -92,6 +92,19 @@ html[data-rail=open] .nv-panel{width:264px}html[data-rail=open] .nv{flex-directi
 /* Tabs and chips */
 .tabs{display:flex;gap:var(--fanous-spacing-xs);border-block-end:1px solid var(--fanous-c-tabs-border);overflow-x:auto}
 .chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding-inline:14px;border-radius:var(--r-pill);border:1px solid var(--fanous-c-button-secondary-border);background:var(--m-control);color:var(--fanous-color-text-primary);font-size:14px;cursor:pointer;font-weight:500}.chip.is-hover{background:var(--m-hover)}@media(hover:hover){.chip:hover{background:var(--m-hover)}}.chip[aria-pressed=true]{background:var(--aun-btn-filled-bg);box-shadow:none;border-color:transparent;color:var(--aun-btn-filled-fg)}
+/* Tag field (components/tags): chips and the text being typed share one input box. A chip never grows past its row: the
+   text ends in "…", in its own direction. The inner input has no box of its own (:not(#_) wins over the input rule above). */
+.tag-box{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:44px;padding:5px var(--fanous-spacing-sm);background:var(--m-control);box-shadow:var(--m-control-edge);border:1px solid var(--fanous-c-form-input-border);border-radius:var(--r-md);cursor:text}
+.tag-box:focus-within{outline:2px solid var(--fanous-color-focus-ring);outline-offset:-1px}.tag-box[data-problem]{border-color:var(--fanous-color-error-text)}
+.tag-box[data-disabled]{background:var(--fanous-c-button-secondary-disabled-bg);cursor:default}
+.tag-box-input{flex:1 1 9rem;min-width:0}
+.tag-box-input input:not(#_):not(#_):not(#_){width:100%;min-height:32px;padding:0 var(--fanous-spacing-xs);background:transparent!important;border:0!important;box-shadow:none!important;outline:none;font-size:14px}
+.tag-chip,.tag-offer{display:inline-flex;align-items:center;min-width:0;max-width:100%;min-height:32px;border-radius:var(--r-pill);border:1px solid var(--fanous-c-button-secondary-border);color:var(--fanous-color-text-primary);font-size:14px;font-weight:500}
+.tag-chip{padding-inline:12px 2px;background:var(--m-raised);cursor:default}.tag-chip-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag-offer{border-style:dashed;background:transparent}.tag-offer-add{display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:30px;padding-inline:10px 4px;border-radius:var(--r-pill)}
+.tag-x{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:var(--r-pill);color:var(--fanous-color-text-secondary)}
+@media(hover:hover){.tag-offer-add:hover,.tag-x:hover{background:var(--m-hover);color:var(--fanous-color-text-primary)}}
+@media(pointer:coarse){.tag-chip,.tag-offer{min-height:38px}.tag-offer-add{min-height:36px}.tag-x{width:36px;height:36px}}
 /* List filters (Studio Videos, Comments, Live, Shorts suggestions): one selected state in every theme (owner 2026-12-15, "filters dont show selected state").
    A pressed choice (aria-pressed=true) is filled like a primary button; a filter that holds a value (data-active=true: a select off "Any", the phone Filters button
    while any are set) keeps its own surface with a 2px primary edge, a light accent tint and semibold text. Pressed keeps

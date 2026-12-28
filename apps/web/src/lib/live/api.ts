@@ -16,6 +16,7 @@ export interface LiveStreamRow {
   id: string;
   title: string;
   description?: string;
+  tags?: string[];
   status: LiveStreamState['status'];
   isPrivate?: boolean;
   channelId?: string | null;
@@ -164,7 +165,7 @@ export async function listOnAir(query: OnAirQuery, signal?: AbortSignal): Promis
 
 const sendJson = (body: object) => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-export async function createStream(channelId: string, input: { title: string; description?: string; isPrivate: boolean } & LiveOptions): Promise<LiveStreamRow> {
+export async function createStream(channelId: string, input: { title: string; description?: string; tags?: string[]; isPrivate: boolean } & LiveOptions): Promise<LiveStreamRow> {
   const { chat, eventType, scheduledStartTime, description, ...rest } = input;
   const res = await request('/api/live-streams', {
     auth: 'required',
@@ -175,7 +176,7 @@ export async function createStream(channelId: string, input: { title: string; de
   return (await json<{ stream: LiveStreamRow }>(res)).stream;
 }
 
-export async function updateStream(id: string, patch: { title?: string; isPrivate?: boolean; scheduledStartTime?: string; eventType?: LiveEventType | null; status?: 'cancelled' }): Promise<LiveStreamRow> {
+export async function updateStream(id: string, patch: { title?: string; tags?: string[]; isPrivate?: boolean; scheduledStartTime?: string; eventType?: LiveEventType | null; status?: 'cancelled' }): Promise<LiveStreamRow> {
   return (await json<{ stream: LiveStreamRow }>(await request(streamPath(id), { auth: 'required', method: 'PATCH', ...sendJson(patch) }))).stream;
 }
 

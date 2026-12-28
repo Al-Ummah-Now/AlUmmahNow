@@ -7,7 +7,9 @@ import { filterToggle } from '@/lib/studio/filter-state';
  * "New live stream" form. Creating a stream assigns its provider (Bunny or
  * self-hosted, D3) on the server; nothing here depends on which one.
  */
-import { VIDEO_TITLE_TOO_LONG, dateTimeFormat } from '@al-ummah/shared-types';
+import { TagField } from '@/components/tags/TagField';
+import { commitTags, EMPTY_TAGS, tagProblem } from '@/lib/tags/field';
+import { VIDEO_TITLE_TOO_LONG, dateTimeFormat, tagFieldTranslations } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import Link from '@/components/common/AppLink';
 import { useRouter } from 'next/navigation';
@@ -65,6 +67,7 @@ export function LiveTab({ locale, channelId, role, offers = STREAMS_ONLY }: Prop
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [tags, setTags] = useState(EMPTY_TAGS);
   const [isPrivate, setIsPrivate] = useState(false);
   const [start, setStart] = useState(NO_START);
   const [options, setOptions] = useState(() => optionsOf());
@@ -107,12 +110,19 @@ export function LiveTab({ locale, channelId, role, offers = STREAMS_ONLY }: Prop
       setFormError(at === 'past' ? text.apps.timeTooSoon : text.apps.timeRequired);
       return;
     }
+    const settled = commitTags(tags);
+    setTags(settled);
+    if (tagProblem(settled)) {
+      setFormError(tagFieldTranslations(lang).notAdded);
+      document.getElementById(`${ids}-tags`)?.focus();
+      return;
+    }
     if (terms.askFirst(creator, undefined)) return;
     setCreating(true);
     setFormError('');
     setFormErrorCode('');
     try {
-      const stream = await createStream(channelId, { title: title.trim(), description: description.trim(), isPrivate, ...(typeof at === 'string' ? {} : { scheduledStartTime: at.iso }), ...offeredOptions(options, offers) });
+      const stream = await createStream(channelId, { title: title.trim(), description: description.trim(), ...(settled.tags.length ? { tags: settled.tags } : {}), isPrivate, ...(typeof at === 'string' ? {} : { scheduledStartTime: at.iso }), ...offeredOptions(options, offers) });
       router.push(studioLiveHref(locale, channelId, stream.id));
     } catch (error) {
       // Live was switched off meanwhile: the page re-renders without it (not found)
@@ -234,6 +244,7 @@ export function LiveTab({ locale, channelId, role, offers = STREAMS_ONLY }: Prop
             <label htmlFor={`${ids}-description`} className="text-sm font-medium text-foreground">{text.form.description}</label>
             <Textarea id={`${ids}-description`} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={5000} rows={3} dir="auto" data-testid="studio-live-description" />
           </div>
+          <TagField value={tags} onChange={setTags} channelId={channelId} inputId={`${ids}-tags`} testId="studio-live-tags" />
           <div className="flex items-center gap-3">
             <Switch id={`${ids}-private`} checked={isPrivate} onCheckedChange={setIsPrivate} aria-labelledby={`${ids}-private-label`} aria-describedby={`${ids}-private-hint`} data-testid="studio-live-private" />
             <div>

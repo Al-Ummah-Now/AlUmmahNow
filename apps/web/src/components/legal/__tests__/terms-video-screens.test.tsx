@@ -50,7 +50,7 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('next/dynamic', () => function mockDynamic() { return () => null; });
 jest.mock('next/image', () => ({ __esModule: true, default: () => <span /> }));
-jest.mock('@/hooks/useChannelTags', () => ({ useChannelTags: () => [] }));
+jest.mock('@/lib/api/tag-client', () => ({ getTagSuggestions: async () => [], getTagCounterparts: async () => [] }));
 jest.mock('@/hooks/useCategorySuggestion', () => ({ useCategorySuggestion: () => ({ suggestion: null, pending: false }) }));
 jest.mock('@/hooks/useVideoCategories', () => ({ useVideoCategories: () => ({ active: [], all: [] }) }));
 jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: { upload: true, bulkSchedule: true } }), refreshFeatures: jest.fn() }));

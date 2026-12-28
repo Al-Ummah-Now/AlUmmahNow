@@ -50,11 +50,18 @@ export interface AdminFieldTranslateInput {
 	field: string;
 }
 
-const usageKey = (userId: string) => `staff:${userId}`;
+/** Who the translation is for: its own daily allowance and its name in the audit. */
+export interface AdminFieldPurpose {
+	usageKey(userId: string): string;
+	dailyItems: number;
+	auditPrefix: string;
+}
 
-export async function readStaffUsage(env: InlineTranslateEnv, userId: string, now = new Date()): Promise<AdminFieldTranslateResponse['usage']> {
-	const row = await db(env).prepare('SELECT items FROM inline_translation_usage WHERE user_id = ? AND day = ?').bind(usageKey(userId), utcDay(now)).first<{ items: number }>();
-	return { used: Number(row?.items ?? 0), limit: ADMIN_FIELD_TRANSLATE_DAILY_ITEMS, resetsAt: nextUtcMidnight(now) };
+const STAFF: AdminFieldPurpose = { usageKey: (userId) => `staff:${userId}`, dailyItems: ADMIN_FIELD_TRANSLATE_DAILY_ITEMS, auditPrefix: 'admin' };
+
+export async function readStaffUsage(env: InlineTranslateEnv, userId: string, now = new Date(), purpose = STAFF): Promise<AdminFieldTranslateResponse['usage']> {
+	const row = await db(env).prepare('SELECT items FROM inline_translation_usage WHERE user_id = ? AND day = ?').bind(purpose.usageKey(userId), utcDay(now)).first<{ items: number }>();
+	return { used: Number(row?.items ?? 0), limit: purpose.dailyItems, resetsAt: nextUtcMidnight(now) };
 }
 
 export function validateAdminFields(input: AdminFieldTranslateInput): void {
@@ -75,7 +82,7 @@ export function validateAdminFields(input: AdminFieldTranslateInput): void {
 
 type Answer = { text: string; quran?: Array<{ range: string; label: string }>; refused?: AdminFieldRefusal };
 
-export async function translateAdminFields(env: InlineTranslateEnv, input: AdminFieldTranslateInput, now = new Date()): Promise<AdminFieldTranslateResponse> {
+export async function translateAdminFields(env: InlineTranslateEnv, input: AdminFieldTranslateInput, now = new Date(), purpose = STAFF): Promise<AdminFieldTranslateResponse> {
 	validateAdminFields(input);
 	const settings = await readCaptionSettings(env);
 	if (!settings.inline.enabled) throw new TranslateHttpError(503, 'translation_paused');
@@ -103,8 +110,8 @@ export async function translateAdminFields(env: InlineTranslateEnv, input: Admin
 	let provider = misses.length ? 'workers-ai' : 'cache';
 	let model = 'cache';
 	if (misses.length) {
-		if (!(await takeFairUse(env, usageKey(input.userId), misses.length, ADMIN_FIELD_TRANSLATE_DAILY_ITEMS, now))) {
-			const usage = await readStaffUsage(env, input.userId, now);
+		if (!(await takeFairUse(env, purpose.usageKey(input.userId), misses.length, purpose.dailyItems, now))) {
+			const usage = await readStaffUsage(env, input.userId, now, purpose);
 			throw new TranslateHttpError(429, 'daily_limit', usage);
 		}
 		let answer: InternalTranslateResponse;
@@ -119,7 +126,7 @@ export async function translateAdminFields(env: InlineTranslateEnv, input: Admin
 				mode: 'admin_field',
 			});
 		} catch (error) {
-			await giveBackFairUse(env, usageKey(input.userId), misses.length, now);
+			await giveBackFairUse(env, purpose.usageKey(input.userId), misses.length, now);
 			throw error;
 		}
 		provider = answer.provider;
@@ -145,7 +152,7 @@ export async function translateAdminFields(env: InlineTranslateEnv, input: Admin
 		{
 			userId: input.userId,
 			kind: 'inline',
-			field: `admin:${input.field}`,
+			field: `${purpose.auditPrefix}:${input.field}`,
 			from: input.from,
 			to: input.to,
 			items: input.texts.length,
@@ -160,6 +167,6 @@ export async function translateAdminFields(env: InlineTranslateEnv, input: Admin
 		items: input.texts.map((_, n) => results.get(n) ?? { text: '', cached: false }),
 		provider,
 		machineTranslation: true,
-		usage: await readStaffUsage(env, input.userId, now),
+		usage: await readStaffUsage(env, input.userId, now, purpose),
 	};
 }

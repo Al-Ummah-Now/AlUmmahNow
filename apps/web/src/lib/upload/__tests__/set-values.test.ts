@@ -64,7 +64,7 @@ describe('set values for queued files', () => {
       ticked: ['language', 'visibility', 'tags', 'comments', 'schedule', 'description'],
       language: 'ar',
       visibility: 'public',
-      tags: 'Tafsir، Quran',
+      tags: { tags: ['Tafsir'], draft: 'Quran' },
       comments: 'held',
       scheduleStart: '2030-01-01T10:00',
       scheduleEvery: 1,

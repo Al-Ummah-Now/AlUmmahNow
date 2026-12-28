@@ -1,3 +1,4 @@
+import { newTagsText } from '../../lib/tagInput';
 import { contentFlagFields } from '@al-ummah/shared-types';
 import { contentFlagRefusal } from '../../lib/contentFlags';
 import { fileReusedVideo, uploadCollection } from "../../lib/channelCollection";
@@ -23,7 +24,7 @@ import { addAuthToSchema } from "../../lib/openapi-auth";
 import { requestVideoSuggestion } from '../../lib/categorySuggestions';
 import { logger } from '../../lib/logger';
 import { scanInBackground, videoScanAbout, videoScanText } from '../../lib/moderation-scan';
-import { baseName, UPLOAD_BATCH_FILES_CEILING, VIDEO_VISIBILITIES } from '@al-ummah/shared-types';
+import { baseName, cleanTagList, UPLOAD_BATCH_FILES_CEILING, VIDEO_VISIBILITIES } from '@al-ummah/shared-types';
 import { videoTitleText } from '../../lib/videoTitle';
 import { uploadVisibility } from '../../lib/visibility';
 
@@ -38,7 +39,7 @@ const BatchVideoSchema = z.object({
 	mimeType: Str({ description: "MIME type of the video file", required: true }),
 	isPublic: z.boolean().optional(),
 	visibility: z.enum(VIDEO_VISIBILITIES).optional().describe("public | unlisted | private (wins over isPublic; a draft is always private)"),
-	tags: z.string().optional().describe("Comma-separated tags"),
+	tags: newTagsText().optional(),
 	titleLocalized: z.object({ en: videoTitleText().optional(), ar: videoTitleText().optional() }).optional().describe("Titles per language (set for all / per file on the upload page)"),
 	descriptionLocalized: z.object({ en: z.string().max(5000).optional(), ar: z.string().max(5000).optional() }).optional().describe("Descriptions per language"),
 	language: z.enum(['en', 'ar', 'ur', 'fr']).optional().describe("Primary language of the video"),
@@ -217,7 +218,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 					title: videoData.title,
 					description: videoData.description || '',
 					...uploadVisibility(false, videoData.visibility ?? sharedMetadata?.visibility, videoData.isPublic ?? sharedMetadata?.isPublic),
-					tags: videoData.tags ? videoData.tags.split(',').map(tag => tag.trim()).filter(Boolean) : [],
+					tags: cleanTagList(videoData.tags),
 					...(sharedMetadata?.category ? { category: sharedMetadata.category, categorySource: 'uploader' as const } : {}),
 					...(videoData.format && videoData.format !== 'auto' ? { format: videoData.format } : {}),
 					...contentFlagFields(videoData),

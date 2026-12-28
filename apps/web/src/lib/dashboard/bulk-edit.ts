@@ -2,6 +2,9 @@
  * Bulk edit form → POST /api/videos/bulk-update changes (Epic 5.3).
  */
 
+import { tagKey } from '@al-ummah/shared-types';
+import { commitTags, EMPTY_TAGS, type TagFieldValue } from '@/lib/tags/field';
+
 export type VisibilityChoice = '' | 'public' | 'unlisted' | 'private';
 /** '' no change, '__clear__' remove the category, otherwise a VideoCategory value */
 export type CategoryChoice = string;
@@ -10,8 +13,8 @@ export const CLEAR_CATEGORY = '__clear__';
 export interface BulkEditForm {
   visibility: VisibilityChoice;
   category: CategoryChoice;
-  addTags: string;
-  removeTags: string;
+  addTags: TagFieldValue;
+  removeTags: TagFieldValue;
 }
 
 export interface BulkVideoChanges {
@@ -23,20 +26,7 @@ export interface BulkVideoChanges {
   removeTags?: string[];
 }
 
-export const EMPTY_BULK_EDIT: BulkEditForm = { visibility: '', category: '', addTags: '', removeTags: '' };
-
-/** "Tafsir, Seerah، رمضان" → ["Tafsir", "Seerah", "رمضان"] (Latin and Arabic commas, deduplicated). */
-export function parseTags(input: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of input.split(/[,،]/)) {
-    const tag = raw.trim().slice(0, 50);
-    if (!tag || seen.has(tag.toLowerCase())) continue;
-    seen.add(tag.toLowerCase());
-    out.push(tag);
-  }
-  return out;
-}
+export const EMPTY_BULK_EDIT: BulkEditForm = { visibility: '', category: '', addTags: EMPTY_TAGS, removeTags: EMPTY_TAGS };
 
 /** The API changes for the form, or null when nothing would change. */
 export function buildBulkChanges(form: BulkEditForm): BulkVideoChanges | null {
@@ -46,8 +36,8 @@ export function buildBulkChanges(form: BulkEditForm): BulkVideoChanges | null {
     changes.visibility = form.visibility;
   }
   if (form.category) changes.category = form.category === CLEAR_CATEGORY ? null : form.category;
-  const add = parseTags(form.addTags);
-  const remove = parseTags(form.removeTags);
+  const add = commitTags(form.addTags).tags;
+  const remove = commitTags(form.removeTags).tags;
   if (add.length) changes.addTags = add;
   if (remove.length) changes.removeTags = remove;
   return Object.keys(changes).length ? changes : null;
@@ -60,10 +50,10 @@ export function applyChangesLocally<T extends { isPublic?: boolean; isUnlisted?:
   if (changes.visibility !== undefined) next.isUnlisted = changes.visibility === 'unlisted';
   if (changes.category !== undefined) next.category = changes.category ?? undefined;
   if (changes.addTags || changes.removeTags) {
-    const remove = new Set((changes.removeTags ?? []).map((t) => t.toLowerCase()));
-    const kept = (video.tags ?? []).filter((t) => !remove.has(t.toLowerCase()));
-    const seen = new Set(kept.map((t) => t.toLowerCase()));
-    next.tags = [...kept, ...(changes.addTags ?? []).filter((t) => !seen.has(t.toLowerCase()))];
+    const remove = new Set((changes.removeTags ?? []).map(tagKey));
+    const kept = (video.tags ?? []).filter((t) => !remove.has(tagKey(t)));
+    const seen = new Set(kept.map(tagKey));
+    next.tags = [...kept, ...(changes.addTags ?? []).filter((t) => !seen.has(tagKey(t)))];
   }
   return next;
 }

@@ -91,7 +91,7 @@ test.describe('Upload templates - settings page', () => {
     // Tags is a live autocomplete (01e81c4f): its suggestion listbox is also named "Tags"
     const tags = dialog.getByRole('combobox', { name: 'Tags' });
     await tags.fill('khutbah, friday');
-    await tags.press('Tab'); // closes the suggestions without picking one
+    await tags.press('Tab'); // leaving the field makes tags of the text, without picking a suggestion
     await chooseThemedOption(dialog.getByLabel('Category'), 'khutbah');
     await chooseThemedOption(dialog.getByLabel('Visibility'), 'private');
     await dialog.getByTestId('template-editor-save').click();
@@ -136,7 +136,7 @@ test.describe('Upload templates - settings page', () => {
     await card(page, template).getByTestId('template-edit').click();
     const dialog = page.getByRole('dialog', { name: 'Edit Template' });
     await expect(dialog.getByTestId('template-name-en')).toHaveValue(name);
-    await expect(dialog.getByTestId('template-tags')).toHaveValue('e2e, lecture');
+    await expect(dialog.getByTestId('template-tags-tag')).toHaveText(['e2e', 'lecture']);
     await expect(dialog.getByTestId('template-visibility')).toHaveValue('private');
     await dialog.getByTestId('template-title-en').fill('Edited lecture {{year}}');
     await dialog.getByTestId('template-editor-save').click();

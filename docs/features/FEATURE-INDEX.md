@@ -260,9 +260,9 @@ This index tracks the implementation status of all planned features for the Al U
 ---
 
 ### 25. Tag Suggestions
-**Status**: 📋 PLANNED
+**Status**: 🚧 IN PROGRESS
 **File**: `25-tag-suggestions.md`
-**Implementation**: Not started
+**Implementation**: One tag field and rules, channel and glossary suggestions, tags in the other language
 
 ---
 

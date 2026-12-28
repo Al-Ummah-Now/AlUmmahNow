@@ -250,7 +250,6 @@ export function VideosTab({ locale, channelId, role }: Props) {
   // "Continue numbering after": every title on the channel except the selection
   const loadExistingTitles = useCallback(() => loadChannelTitles(channelId, selected), [channelId, selected]);
   const panelTags = useMemo(() => (bulkEditOpen ? collectTags(items.filter((v) => selected.has(v.id))) : []), [bulkEditOpen, items, selected]);
-  const knownTags = useMemo(() => (bulkEditOpen ? collectTags(items) : []), [bulkEditOpen, items]);
 
   const run = async (work: () => Promise<unknown>, success: string) => {
     terms.clear();
@@ -665,7 +664,7 @@ export function VideosTab({ locale, channelId, role }: Props) {
         }}
         videos={panelVideos}
         playlists={canBulkPlaylists ? { list: channelPlaylists.playlists, loading: channelPlaylists.loading, failed: channelPlaylists.failed, create: channelPlaylists.create } : null}
-        knownTags={knownTags}
+        channelId={channelId}
         selectedTags={panelTags}
         loadExistingTitles={loadExistingTitles}
       />
