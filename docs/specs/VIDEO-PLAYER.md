@@ -468,7 +468,8 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
   tiles of a row equal, nothing cut, spilling or too small to press, no sideways scroll, and the sample
   whole at the largest size in every font. The vowel marks switch and the font never change each other,
   on Arabic, English and mixed captions; the choice saved as a font by an earlier version turns the switch
-  on. `PLAYER_SHOTS=<folder>` saves the review pictures.
+  on. The switch works by touch in phone Chrome and Safari (`mobile-caption-vowel-marks.spec.ts`).
+  `PLAYER_SHOTS=<folder>` saves the review pictures.
 - Layers (`overlays.spec.ts`), in Chrome, WebKit and the installed Firefox, left to right and right to
   left. For every overlay (settings menu and a submenu, progress tooltip with a chapter, shortcuts dialog
   at desktop and phone widths, caption style dialog, and the menu and dialog in fullscreen),
