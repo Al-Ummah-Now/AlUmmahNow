@@ -486,7 +486,7 @@ export default function VideoEdit({
           {unsaved}
         </div>
       )}
-      <div className={studio ? 'space-y-6 py-5' : 'space-y-6 p-6'}>
+      <div className={studio ? 'space-y-6 pt-5' : 'space-y-6 p-6'}>
         {studio ? <h1 className="text-xl font-bold">{t.video.editVideoDetails}</h1> : preview}
         {studio?.processingNotice}
 
