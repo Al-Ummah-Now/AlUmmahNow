@@ -79,6 +79,7 @@ app.get('/:channelId/:postId', async (c) => {
 		delete post.viewerHasLiked;
 		delete post.viewerPollVote;
 		if (post.designedCard?.quran) c.header('Cache-Control', 'private, no-store');
+		// As stored: the website's summary (post-schema.ts postSummary) turns the text into plain text itself
 		return c.json({ post: await hydrateDesignedCard(c.env as never, post) });
 	} catch (error) {
 		rethrowBusy(error);

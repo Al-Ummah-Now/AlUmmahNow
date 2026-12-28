@@ -1,7 +1,6 @@
 import { communityPostAccess, postAccessError } from '../../lib/community/post-access';
-import { postSanitizeOptions, sanitizePostContent } from '../../lib/post-content';
+import { sanitizePostContent } from '../../lib/post-content';
 import { z } from 'zod';
-import sanitizeHtml from 'sanitize-html';
 import {
   CommunityPost,
   PostType,
@@ -18,7 +17,7 @@ import { writeCommunityPost } from '../../lib/community/writePost';
 import { channelNameFields } from '../../lib/channelName';
 import { postScheduleProblem } from '../../lib/post-schedule';
 import { checkPostScheduleAllowed } from '../../lib/studioLimits';
-import { parsePostFields } from '@al-ummah/shared-types';
+import { isAskedPost, parsePostFields, shownAskedPost, storedAskedText } from '@al-ummah/shared-types';
 import { platformMediaHost, postFieldsMessage } from '../../lib/post-v2';
 import { postTitleText } from '../../lib/videoTitle';
 
@@ -224,18 +223,18 @@ export class CreateCommunityPost extends AuthenticatedRoute {
         ...(ownerId !== userId ? { authorId: userId } : {}),
         type: body.type,
         ...v2.value,
-        content: body.content ? sanitizePostContent(body.content) : undefined,
+        content: body.content ? (isAskedPost(body.type) ? storedAskedText(body.content) : sanitizePostContent(body.content)) : undefined,
         images: body.images, // Images should be pre-uploaded via /api/community/media/upload/images
         videoId: body.videoId,
         gif: body.gif, // GIF should be pre-uploaded via /api/community/media/upload/gif
         poll: body.poll ? {
           ...body.poll,
-          question: sanitizeHtml(body.poll.question, postSanitizeOptions),
+          question: storedAskedText(body.poll.question),
           totalVotes: 0,
           showResults: false,
           options: body.poll.options.map((opt, idx) => ({
             id: `option-${idx}`,
-            text: opt.text ? sanitizeHtml(opt.text, postSanitizeOptions) : undefined,
+            text: opt.text ? storedAskedText(opt.text) : undefined,
             image: opt.image, // Poll option images should be pre-uploaded
             votes: 0,
             percentage: 0
@@ -243,13 +242,13 @@ export class CreateCommunityPost extends AuthenticatedRoute {
         } : undefined,
         quiz: body.quiz ? {
           ...body.quiz,
-          question: sanitizeHtml(body.quiz.question, postSanitizeOptions),
-          explanation: body.quiz.explanation ? sanitizeHtml(body.quiz.explanation, postSanitizeOptions) : undefined,
+          question: storedAskedText(body.quiz.question),
+          explanation: body.quiz.explanation ? storedAskedText(body.quiz.explanation) : undefined,
           totalAttempts: 0,
           correctAttempts: 0,
           options: body.quiz.options.map((opt, idx) => ({
             id: `quiz-option-${idx}`,
-            text: sanitizeHtml(opt.text, postSanitizeOptions),
+            text: storedAskedText(opt.text),
             image: opt.image, // Quiz option images should be pre-uploaded
           }))
         } : undefined,
@@ -271,7 +270,7 @@ export class CreateCommunityPost extends AuthenticatedRoute {
       // Stored with the same checks as an imported post (lib/community/writePost.ts)
       await writeCommunityPost(c as never, post, { userId, channelId: userChannelId });
 
-      return c.json({ success: true, post });
+      return c.json({ success: true, post: shownAskedPost(post) });
     } catch (error) {
       rethrowBusy(error);
       logger.error('Error creating community post:', error);

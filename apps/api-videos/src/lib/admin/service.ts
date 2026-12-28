@@ -121,7 +121,7 @@ import {
 	adminR2Detail,
 } from './directory';
 import { settleTitleReview } from '../videoTitle';
-import { resolveDisplayName, tierAllowsChannels, type NameFields } from '@al-ummah/shared-types';
+import { resolveDisplayName, shownPostContent, tierAllowsChannels, type NameFields } from '@al-ummah/shared-types';
 import { markPublished, type PublishableState } from '../published';
 import { runContainStep, type ContainEnv } from '../csam/contain';
 import { runDownloadRevokeJob, type DownloadRevokeEnv } from '../downloads/revocations';
@@ -2377,7 +2377,7 @@ export async function listPosts(env: AdminServiceEnv, query: { q?: string; chann
 			channelId: (p.channelId as string) || POST_KEY.exec(key)![1],
 			ownerId: p.userId ?? null,
 			type: p.type ?? null,
-			text: typeof p.content === 'string' ? p.content : '',
+			text: typeof p.content === 'string' ? shownPostContent(p.type, p.content) : '',
 			likes: Number(p.likes) || 0,
 			comments: Number(p.comments) || 0,
 			createdAt: p.createdAt ?? null,
@@ -2408,7 +2408,7 @@ export async function deletePost(env: AdminServiceEnv, channelId: string, postId
 		kind: 'post',
 		id: postId,
 		parentId: channelId,
-		title: typeof saved.content === 'string' ? saved.content : '',
+		title: typeof saved.content === 'string' ? shownPostContent(saved.type, saved.content) : '',
 		ownerId: saved.userId ?? null,
 		channelId,
 		deletedBy: actorId,
