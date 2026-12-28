@@ -19934,7 +19934,7 @@
             }
           },
           "409": {
-            "description": "invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; item_not_ready, accepting only: the video or recording cannot be shown yet. In both the invitation still waits, with the same end date",
+            "description": "invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; item_not_ready, accepting only: the video or recording cannot be shown yet. In both the invitation still waits, with the same end date. channel_moving, not when leaving: one of the channels is being given to another person",
             "content": {
               "application/json": {
                 "schema": {
@@ -20248,7 +20248,7 @@
             }
           },
           "409": {
-            "description": "invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; item_not_ready, accepting only: the video or recording cannot be shown yet. In both the invitation still waits, with the same end date",
+            "description": "invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; item_not_ready, accepting only: the video or recording cannot be shown yet. In both the invitation still waits, with the same end date. channel_moving, not when leaving: one of the channels is being given to another person",
             "content": {
               "application/json": {
                 "schema": {
@@ -20546,7 +20546,7 @@
             }
           },
           "409": {
-            "description": "invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; item_not_ready, accepting only: the video or recording cannot be shown yet. In both the invitation still waits, with the same end date",
+            "description": "invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; item_not_ready, accepting only: the video or recording cannot be shown yet. In both the invitation still waits, with the same end date. channel_moving, not when leaving: one of the channels is being given to another person",
             "content": {
               "application/json": {
                 "schema": {
@@ -41201,7 +41201,7 @@
             }
           },
           "409": {
-            "description": "changed_elsewhere (`data` is the list as it is now), collaborator_limit or live_not_ended; nothing was saved",
+            "description": "changed_elsewhere (`data` is the list as it is now), collaborator_limit, live_not_ended or channel_moving; nothing was saved",
             "content": {
               "application/json": {
                 "schema": {
@@ -81832,7 +81832,7 @@
             }
           },
           "409": {
-            "description": "changed_elsewhere (`data` is the list as it is now), collaborator_limit or live_not_ended; nothing was saved",
+            "description": "changed_elsewhere (`data` is the list as it is now), collaborator_limit, live_not_ended or channel_moving; nothing was saved",
             "content": {
               "application/json": {
                 "schema": {

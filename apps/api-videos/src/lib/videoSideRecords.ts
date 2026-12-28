@@ -14,15 +14,19 @@
  *   claim `{ userId, channelId, videoId }`, found through the record's `uploadFingerprint`, released
  *   only while it still points at this video.
  *
+ * - SEARCH_DB: its machine translations, suggestions and collaborations (lib/collaborationsLifecycle.ts).
+ *
  * Every delete path calls this: the purge job (lib/admin/service.ts purgeVideo, which the creator's
  * "Delete permanently" and the 30-day cleanup run), the GDPR erase (lib/privacy/user-data.ts) and
  * the run-account erase (lib/privacy/run-user-erase.ts). Idempotent; missing buckets are skipped.
  */
+import type { SearchDb } from '@al-ummah/shared-types';
 import { UPLOAD_MARKER_PREFIX } from './uploads/reaper';
 import { releaseClaimFor } from './uploads/initiateOnce';
 import { PLAYLIST_ADD_PREFIX } from './playlistUploadAdds';
 import { deleteVersionRows } from './captions/versions';
 import { bunnyRef } from './media/providers/bunny';
+import { purgeItemCollaborationsStatements } from './collaborationsLifecycle';
 
 interface ListableBucket {
 	list(options: { prefix: string; cursor?: string; limit?: number }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
@@ -93,6 +97,9 @@ export async function deleteVideoSideRecords(
 			await search.prepare(`DELETE FROM ${table} WHERE video_id = ?`).bind(videoId).run();
 			deleted.push(`search_db/${table}/${videoId}`);
 		}
+		const db = env.SEARCH_DB as SearchDb;
+		await db.batch(purgeItemCollaborationsStatements(db, 'video', videoId));
+		deleted.push(`search_db/collaborations/${videoId}`);
 		// Every caption version; their texts are in the subtitles folder
 		await deleteVersionRows(search as never, videoId);
 		deleted.push(`search_db/caption_versions/${videoId}`);

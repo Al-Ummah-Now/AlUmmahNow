@@ -106,6 +106,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   live_not_ended: { action: 'none', en: 'You can invite collaborators once the live stream has ended and its recording is ready.', ar: 'يمكنك دعوة المتعاونين بعد انتهاء البث المباشر وتوفر تسجيله.' },
   accept_after_live: { action: 'none', en: 'This stream is live again. You can accept once it has ended and its recording is ready.', ar: 'عاد هذا البث إلى الهواء. يمكنك القبول بعد انتهائه وتوفر تسجيله.' },
   item_not_ready: { action: 'none', en: "This can't be shown yet, so you can't accept now. Your invitation is still waiting.", ar: 'لا يمكن عرض هذا المحتوى بعد، لذا لا يمكنك القبول الآن. ما زالت دعوتك في الانتظار.' },
+  channel_moving: { action: 'retry', en: 'This channel is being moved to a new owner. Please try again later.', ar: 'يجري نقل هذه القناة إلى مالك جديد. يُرجى المحاولة لاحقًا.' },
   invitation_closed: { action: 'none', en: 'This invitation is no longer open.', ar: 'لم تعد هذه الدعوة مفتوحة.' },
   cannot_invite: { action: 'none', en: 'This channel can’t be invited.', ar: 'لا يمكن دعوة هذه القناة.' },
   owner_changed: { action: 'none', en: 'The channel’s owner changed since the offer was made.', ar: 'تغيّر مالك القناة منذ تقديم العرض.' },

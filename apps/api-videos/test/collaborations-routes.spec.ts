@@ -401,6 +401,66 @@ describe('the invited channel', () => {
 		assert.equal((await t.call('bee', 'POST', `/api/collaborations/${t.id}/accept`)).status, 200);
 	});
 
+	it('nothing is sent or answered while either channel is being given to another person; leaving is always possible', async () => {
+		for (const moving of ['a', 'b']) {
+			const t = await invited();
+			const job = (status: string) => t.sql.db.prepare("INSERT OR REPLACE INTO admin_jobs (id, kind, target_kind, target_id, status, actor_id, params, created_at, updated_at) VALUES ('move', 'channel.transfer', 'channel', ?, ?, 'admin', '{}', '2026-12-28T00:00:00Z', '2026-12-28T00:00:00Z')").run(moving, status);
+			t.sql.db.prepare("INSERT INTO channel_transfer_locks VALUES (?, 'move', '2026-12-28T00:00:00Z')").run(moving);
+			for (const status of ['queued', 'running', 'failed']) {
+				job(status);
+				for (const answer of ['accept', 'decline']) assert.deepEqual(code(await t.call('bee', 'POST', `/api/collaborations/${t.id}/${answer}`, answer === 'decline' ? { refuseChannel: true } : undefined)), [409, 'channel_moving'], `${moving} ${status} ${answer}`);
+			}
+			const save = await t.save(moving === 'a' ? ['b', 'c'] : ['c']);
+			if (moving === 'a') assert.deepEqual(code(save), [409, 'channel_moving']);
+			else {
+				assert.deepEqual(states(save.body.data), ['c:waiting'], 'taking it off the list is still possible');
+				assert.deepEqual((await t.save(['c', 'b'])).body.data.refused, [{ channelId: 'b', code: 'cannot_invite' }]);
+			}
+			assert.equal(t.sql.count('collaboration_refusals'), 0);
+			// Over, its lock not released: it holds nothing
+			job('succeeded');
+			assert.equal((await t.save(['b'])).status, 200);
+			const [{ id }] = t.rows("channel_id = 'b' AND state = 'waiting'");
+			assert.equal((await t.call('bee', 'POST', `/api/collaborations/${id}/accept`)).status, 200);
+			job('running');
+			assert.equal((await t.call('bee', 'POST', `/api/collaborations/${id}/withdraw`)).status, 200);
+		}
+	});
+
+	it('a move of the inviting channel, before or during a save, saves none of it', async () => {
+		const lock = (t: any) => t.sql.db.exec("INSERT INTO channel_transfer_locks VALUES ('a', '', '" + new Date().toISOString() + "')");
+		const saves: Record<string, string[]> = { 'removes and invites': ['c', 'd'], 'removes only': ['c'], 'reorders only': ['c', 'b'] };
+		for (const [name, list] of Object.entries(saves)) for (const during of [false, true]) {
+			const t = await setup();
+			await t.save(['b', 'c']);
+			const before = t.rows();
+			const { revision } = await t.read();
+			if (during) {
+				// Begins after every check, just before the write
+				const batch = t.sql.batch.bind(t.sql);
+				t.sql.batch = (async (statements: any) => (t.sql.count('channel_transfer_locks') || lock(t), batch(statements))) as never;
+			} else lock(t);
+			assert.deepEqual(code(await t.save(list, { revision })), [409, 'channel_moving'], `${name}, ${during ? 'during' : 'before'}`);
+			assert.deepEqual(t.rows(), before);
+		}
+	});
+
+	it('a video that went to another channel during a save keeps its collaborators as they were', async () => {
+		const t = await setup();
+		await t.save(['mine']);
+		const before = t.rows();
+		assert.equal(before[0].state, 'accepted');
+		const { revision } = await t.read();
+		const batch = t.sql.batch.bind(t.sql);
+		t.sql.batch = (async (statements: any) => {
+			t.sql.batch = batch;
+			await t.video('v1', { channelId: 'd', userId: 'dee' });
+			return batch(statements);
+		}) as never;
+		assert.deepEqual(code(await t.save([], { revision })), [404, 'not_found']);
+		assert.deepEqual(t.rows(), before);
+	});
+
 	it('a storage failure is not a video that is gone: nothing is answered or closed by it', async () => {
 		const t = await invited();
 		const get = t.videos.get.bind(t.videos);
@@ -491,7 +551,7 @@ describe('a channel’s settings', () => {
 });
 
 it('every code has its words in both languages', () => {
-	for (const c of ['own_channel', 'duplicate_channel', 'collaborator_limit', 'changed_elsewhere', 'live_not_ended', 'invitation_closed', 'accept_after_live', 'item_not_ready', 'cannot_invite']) {
+	for (const c of ['own_channel', 'duplicate_channel', 'collaborator_limit', 'changed_elsewhere', 'live_not_ended', 'invitation_closed', 'accept_after_live', 'item_not_ready', 'channel_moving', 'cannot_invite']) {
 		assert.ok(API_ERROR_CATALOGUE[c]?.en && API_ERROR_CATALOGUE[c]?.ar, c);
 	}
 });

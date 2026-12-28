@@ -76,6 +76,7 @@ import { claimSessionRefund } from '../uploads/lifecycle';
 import { channelPlaylistIds, countChannelPlaylists } from '../channelPlaylists';
 import { dropVideoReferences, eraseCaptionJobs, eraseChannelPostImages, erasePostImages, eraseVideoImages } from './purgeCopies';
 import { deleteVideoSideRecords, scheduleKey } from '../videoSideRecords';
+import { cancelInvitationsOfMovedChannel, purgeChannelCollaborations } from '../collaborationsLifecycle';
 import { endSession, ensureProviderStopped } from '../live/service';
 import type { LiveSessionRow } from '../live/store';
 import { notifyTeam, recordTeamActivity } from '../channelTeam';
@@ -670,6 +671,24 @@ export async function openTransferJob(env: Pick<AdminServiceEnv, 'SEARCH_DB'>, c
 	const lock = await readTransferLock(env, channelId);
 	if (!lock || lock.status === 'succeeded' || lock.status === 'missing') return null;
 	return lock.jobId || 'starting';
+}
+
+/**
+ * Which of these channels are being moved, and the locks of moves that are over but not released, as a
+ * statement compares them (`channel:job:taken at`): it guards its write against every other lock.
+ */
+export async function transferLocks(env: Pick<AdminServiceEnv, 'SEARCH_DB'>, channelIds: string[]): Promise<{ moving: Set<string>; over: string[] }> {
+	const moving = new Set<string>();
+	const over: string[] = [];
+	await Promise.all(
+		[...new Set(channelIds)].map(async (id) => {
+			const lock = await readTransferLock(env, id);
+			if (!lock) return;
+			if (lock.status === 'succeeded' || lock.status === 'missing') over.push(`${id}:${lock.heldAs}:${lock.createdAt}`);
+			else moving.add(id);
+		}),
+	);
+	return { moving, over };
 }
 
 /** A lock with no job this old is stale: its worker died between taking it and creating the job (#1935). */
@@ -1529,8 +1548,9 @@ async function transferSteps(env: AdminServiceEnv, job: AdminJob, state: MoveSta
 	// The new owner was erased meanwhile (their profile goes before the erasure's last look at their subscriptions)
 	if (subscriptions && !(await repo(env.profiles).getObject(newOwnerId))) await eraseUserSubscriptions(env.NOTIFICATIONS_DB as D1Database, newOwnerId);
 	const invitesCancelled = await cancelInvitesToNewOwner(env, id, newOwnerId, newOwnerEmail);
+	const collaborationsCancelled = env.SEARCH_DB ? await cancelInvitationsOfMovedChannel(env.SEARCH_DB as never, id, Date.parse(saved.transferredAt) || new Date(job.createdAt).getTime()) : 0;
 	const failed = videos.failed + discarded.failed + schedules.failed + live.failed + playlists.failed + posts.failed;
-	const result = { videos: videos.changed, uploadsStopped: discarded.done, schedules: schedules.changed, liveStreams: live.changed, liveSessionsEnded: live.rotated, playlists: playlists.changed, posts: posts.changed, subscriptions, invitesCancelled, anomalies, previousOwnerId };
+	const result = { videos: videos.changed, uploadsStopped: discarded.done, schedules: schedules.changed, liveStreams: live.changed, liveSessionsEnded: live.rotated, playlists: playlists.changed, posts: posts.changed, subscriptions, invitesCancelled, collaborationsCancelled, anomalies, previousOwnerId };
 	if (failed === 0) {
 		const problems = await verifyTransfer(env, id, previousOwnerId, newOwnerId, videoIds);
 		if (problems.length) throw new Error(`Channel move verify found records on the previous owner (${problems.join(', ')}); retrying`);
@@ -1800,6 +1820,7 @@ async function purgeChannel(env: AdminServiceEnv, job: AdminJob): Promise<JobOut
 			env.SEARCH_DB.prepare('DELETE FROM duplicate_scan_state WHERE channel_id = ?').bind(id),
 			env.SEARCH_DB.prepare('DELETE FROM duplicate_groups WHERE channel_id = ?').bind(id),
 		]);
+		if (env.SEARCH_DB) await purgeChannelCollaborations(env.SEARCH_DB as never, id);
 		const { posts, sections } = removed;
 		const result = { videos: videoIds.length, posts, sections, postImages };
 		return { done: false, params: { ...p, stage: 'playlists', ...result, playlists: 0, scanned: 0 }, result };
