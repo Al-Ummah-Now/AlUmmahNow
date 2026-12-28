@@ -30,9 +30,9 @@ import {
   rankTopVideos,
   reconcileLifetimeViews,
   sumSeries,
-  videoAnalytics,
   totalsUpdatedAt,
 } from "../../lib/analytics";
+import { videoAnalyticsInRange } from "../../lib/analytics/video-range";
 import { isInternalVideoKey } from '@al-ummah/shared-types';
 
 const ErrorSchema = z.object({ success: z.boolean(), error: z.string() });
@@ -340,26 +340,7 @@ export class AnalyticsVideoGet extends AuthenticatedRoute {
         return c.json({ success: false, error: "You can only view analytics for your own videos" }, 403);
       }
       const range = parseRange(query.dateFrom, query.dateTo, undefined, query.tz);
-      const wantLifetime = query.includeLifetime !== false;
-      const [rollups, rollupLifetime] = await Promise.all([
-        loadRollups(c.env, "video", [video.id], range),
-        wantLifetime ? loadLifetimeRollupViews(c.env, "video", [video.id]) : Promise.resolve(0),
-      ]);
-      const daily = buildDailySeries(range, [video], [], rollups);
-      const inRange = sumSeries(daily);
-      const stats = videoAnalytics(video, rollups, range);
-      const views = reconcileLifetimeViews(stats.views, rollupLifetime, inRange.views);
-      return c.json({
-        ...stats,
-        views,
-        engagementRate: engagementRate(views, stats.likes, stats.comments),
-        rangeViews: inRange.views,
-        rangeLikes: inRange.likes,
-        rangeComments: inRange.comments,
-        recentMetrics: daily,
-        traffic: buildTraffic(rollups, range),
-        totalsUpdatedAt: totalsUpdatedAt(rollups),
-      });
+      return c.json(await videoAnalyticsInRange(c.env, video, range, query.includeLifetime !== false));
     } catch (error) {
       logger.error("[Analytics] Video analytics failed", { userId, videoId: params.videoId, error });
       return c.json({ success: false, error: "Failed to load video analytics" }, 500);

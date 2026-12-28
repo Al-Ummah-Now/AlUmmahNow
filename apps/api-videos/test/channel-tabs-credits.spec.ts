@@ -150,6 +150,16 @@ describe('a channel’s tabs with what it is credited on', () => {
 		}
 	});
 
+	it('collaborations=false lists its own only, in the order and pages it always had (a scholar site)', async () => {
+		const t = await world();
+		await t.video('b1', { ...LONG, channelId: 'b', userId: 'bee', dateCreated: iso(1) });
+		await t.video('a2', { ...LONG, dateCreated: iso(0) });
+		await t.video('a3', { ...SHORT, dateCreated: iso(0) });
+		for (const id of ['a2', 'a3']) await t.credit(id);
+		assert.deepEqual([await t.ids('videos'), await t.ids('shorts')], [['a2', 'b1'], ['a3']]);
+		assert.deepEqual([await t.ids('videos', '&collaborations=false'), await t.ids('shorts', '&collaborations=false')], [['b1'], []]);
+	});
+
 	it('the tabs say where there are some, and count its own only (R18)', async () => {
 		const t = await world();
 		for (const kind of ['channel', 'video'] as const) await runOwnershipPass(t.env as never, kind);

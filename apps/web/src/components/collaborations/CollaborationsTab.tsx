@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Clock, LogOut, Play, Users, VideoOff } from 'lucide-react';
+import { BarChart3, Clock, LogOut, Play, Users, VideoOff } from 'lucide-react';
 import { fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { ChannelLine } from './ChannelLine';
@@ -22,6 +22,7 @@ import { toCreditChannel } from '@/lib/collaborations/field';
 import { formatAbsoluteDateTime } from '@/lib/format/videoMeta';
 import { playbackList } from '@/lib/video/delivery';
 import { getSubtitleLabel, type PlayerTextTrack } from '@/lib/video/subtitle-tracks';
+import { joinMeta } from '@/lib/i18n/meta-separator';
 import { logger } from '@/lib/logger-client';
 import { pluralText } from '@/lib/notifications/toast-queue';
 import { filterToggle } from '@/lib/studio/filter-state';
@@ -40,6 +41,8 @@ const watchHref = (item: NonNullable<Collaboration['item']>, lang: string) => `/
 interface CardProps {
   row: Collaboration;
   view: CollaborationView;
+  /** Where this video's shared numbers are */
+  analyticsHref: string;
   busy: boolean;
   onOpen: () => void;
   onAccept: () => void;
@@ -47,7 +50,7 @@ interface CardProps {
   onLeave: () => void;
 }
 
-function Card({ row, view, busy, onOpen, onAccept, onDecline, onLeave }: CardProps) {
+function Card({ row, view, analyticsHref, busy, onOpen, onAccept, onDecline, onLeave }: CardProps) {
   const { t, lang } = useLanguage();
   const text = collaborationTexts(lang);
   const owner = toCreditChannel(row.ownerChannel, lang);
@@ -81,7 +84,10 @@ function Card({ row, view, busy, onOpen, onAccept, onDecline, onLeave }: CardPro
               <Button type="button" className="min-h-11! max-sm:flex-1" disabled={busy || !item} aria-busy={busy || undefined} onClick={onAccept} data-testid="collab-accept">{text.accept}</Button>
             </>
           ) : <p className="text-xs text-muted-foreground">{text.ownerDecides}</p> : (
-            row.canAnswer && <Button type="button" variant="outline" className="min-h-11! max-sm:flex-1" disabled={busy} onClick={onLeave} data-testid="collab-leave"><LogOut aria-hidden="true" className="size-4 rtl:-scale-x-100" />{text.leave}</Button>
+            <>
+              {row.canAnswer && row.analytics && item?.kind === 'video' && <Button asChild variant="outline" className="min-h-11! max-sm:flex-1"><Link href={analyticsHref} aria-label={joinMeta(lang, [text.analytics, title], '·')} data-testid="collab-analytics"><BarChart3 aria-hidden="true" className="size-4" />{text.analytics}</Link></Button>}
+              {row.canAnswer && <Button type="button" variant="outline" className="min-h-11! max-sm:flex-1" disabled={busy} onClick={onLeave} data-testid="collab-leave"><LogOut aria-hidden="true" className="size-4 rtl:-scale-x-100" />{text.leave}</Button>}
+            </>
           )}
         </div>
       </div>
@@ -272,7 +278,7 @@ export function CollaborationsTab({ locale, channelId, view, open }: { locale: s
           {view === 'invitations' && <p className="max-w-2xl text-sm text-muted-foreground">{text.invitationsHelp}</p>}
           <ul className="space-y-4">
             {rows.map((row) => (
-              <Card key={row.id} row={row} view={view} busy={busy === row.id} onOpen={() => setOpened({ row, dialog: 'preview' })}
+              <Card key={row.id} row={row} view={view} analyticsHref={`${base}/${encodeURIComponent(row.id)}/analytics`} busy={busy === row.id} onOpen={() => setOpened({ row, dialog: 'preview' })}
                 onAccept={() => void answer(row, 'accept', text.acceptedNotice)} onDecline={() => setOpened({ row, dialog: 'decline' })} onLeave={() => void leave(row)} />
             ))}
           </ul>

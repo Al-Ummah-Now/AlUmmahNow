@@ -50,6 +50,7 @@ export function StateChip({ state }: { state: RowState }) {
 
 interface RowProps {
   row: CollaboratorRow;
+  sharesAnalytics: boolean;
   index: number;
   last: number;
   onChange: (patch: Partial<CollaboratorRow>) => void;
@@ -60,7 +61,7 @@ interface RowProps {
   disabled?: boolean;
 }
 
-function Row({ row, index, last, onChange, onMove, onRemove, onCopy, canInvite, disabled }: RowProps) {
+function Row({ row, sharesAnalytics, index, last, onChange, onMove, onRemove, onCopy, canInvite, disabled }: RowProps) {
   const { t, lang } = useLanguage();
   const text = collaborationTexts(lang);
   const name = row.channel.name;
@@ -85,7 +86,7 @@ function Row({ row, index, last, onChange, onMove, onRemove, onCopy, canInvite, 
       </div>
       <div className="col-span-2 col-start-2 row-start-2 flex min-h-11! flex-wrap items-center justify-between gap-x-4 gap-y-1 sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:justify-end">
         <StateChip state={row.state} />
-        {live && (
+        {live && sharesAnalytics && (
           <label className="flex min-h-11! cursor-pointer items-center gap-2 text-xs text-muted-foreground">
             <span aria-hidden="true">{t.studio.nav.analytics}</span>
             <Switch checked={row.analytics} disabled={disabled} onCheckedChange={(analytics) => onChange({ analytics })} aria-label={joinMeta(lang, [text.shareAnalytics, name], '·')} />
@@ -120,10 +121,12 @@ interface CollaboratorsFieldProps {
   status?: 'loading' | 'ready' | 'failed';
   onRetry?: () => void;
   kids?: boolean;
+  /** A recording has no analytics of its own to share */
+  sharesAnalytics?: boolean;
   disabled?: boolean;
 }
 
-export function CollaboratorsField({ channelId, rows, onChange, max, status = 'ready', onRetry, kids, disabled }: CollaboratorsFieldProps) {
+export function CollaboratorsField({ channelId, rows, onChange, max, status = 'ready', onRetry, kids, sharesAnalytics = true, disabled }: CollaboratorsFieldProps) {
   const { t, lang } = useLanguage();
   const text = collaborationTexts(lang);
   const id = useId().replace(/:/g, '');
@@ -196,7 +199,7 @@ export function CollaboratorsField({ channelId, rows, onChange, max, status = 'r
               <SortableContext items={ids} strategy={verticalListSortingStrategy}>
                 <ol className="mt-2 divide-y divide-border">
                   {rows.map((row, index) => (
-                    <Row key={row.channel.id} row={row} index={index} last={used - 1} canInvite={!full} disabled={disabled} onMove={(to) => onChange(moveRow(rows, index, to))}
+                    <Row key={row.channel.id} row={row} sharesAnalytics={sharesAnalytics} index={index} last={used - 1} canInvite={!full} disabled={disabled} onMove={(to) => onChange(moveRow(rows, index, to))}
                       onChange={(patch) => onChange(openFirst(rows.map((item) => (item === row ? { ...item, ...patch } : item))))} onRemove={() => void remove(row)} onCopy={() => void copy(row.link!)} />
                   ))}
                 </ol>

@@ -250,6 +250,8 @@ export interface SiteSettings {
   seo?: SiteSeo;
   /** Path redirects on the site (old addresses), checked before anything else. */
   redirects?: SiteRedirect[];
+  /** Other channels' videos that credit this one show on the site too (AUN-958); absent is off. */
+  showCollaborations?: boolean;
   /** Bumped on every save: part of the sites Worker's cache key. */
   configVersion: number;
   /** Set while `revoked`: when it happened. Its hosts redirect to the channel for SITE_OFFLINE_DAYS from here. */
@@ -312,6 +314,7 @@ export interface SiteSettingsUpdate {
   home?: SiteHome;
   seo?: SiteSeo;
   redirects?: SiteRedirect[];
+  showCollaborations?: boolean;
 }
 
 export type SiteSettingsProblem =
@@ -399,6 +402,7 @@ export interface PublicSite {
     home?: SiteHome;
     seo?: SiteSeo;
     redirects?: SiteRedirect[];
+    showCollaborations: boolean;
     platformMark: SitePlatformMark;
     primaryHost: string;
     /** `custom`: the primary host is the scholar's own domain (videos canonical on the site, SS7). */

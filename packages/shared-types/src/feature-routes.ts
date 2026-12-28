@@ -214,6 +214,7 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('api-videos', 'GET', '/api/collaborations/:id', 'collaborations'),
   r('api-videos', 'GET', '/api/collaborations/:id/preview', 'collaborations'),
   r('api-videos', 'GET', '/api/collaborations/:id/preview/captions/:language', 'collaborations'),
+  r('api-videos', 'GET', '/api/collaborations/:id/analytics', 'collaborations'),
   r('api-videos', 'POST', '/api/collaborations/:id/accept', 'collaborations'),
   r('api-videos', 'POST', '/api/collaborations/:id/decline', 'collaborations'),
   r('api-videos', 'POST', '/api/collaborations/:id/withdraw', 'collaborations'),

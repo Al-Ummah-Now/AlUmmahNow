@@ -1,7 +1,8 @@
 /** Studio → Site settings (SS16): the checklist, the home page pick, SEO validation in words, the page menu kind. */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SITE_THEME_CHOICES, SITE_TIER_SEEDS } from '@al-ummah/shared-types';
+import { saveSiteSettings } from '@/lib/studio/site-client';
 import { SiteSettingsEditor } from '../SiteSettingsEditor';
 
 jest.mock('@/hooks/useLanguage', () => ({
@@ -58,5 +59,19 @@ describe('SiteSettingsEditor', () => {
     fireEvent.change(screen.getByTestId('studio-site-seo-title'), { target: { value: 'No placeholder' } });
     expect(screen.getByTestId('studio-site-message')).toHaveTextContent('the title needs %s');
     expect(screen.getByTestId('studio-site-save')).toBeDisabled();
+  });
+
+  it('offers the videos this channel joined only while collaborations are on, and saves the choice', async () => {
+    const initial = { site, etag: 'e1', primaryHost: 'scholar.alummahnow.org', themes: [] };
+    const { rerender } = render(<SiteSettingsEditor locale="en" channelId="ch1" channelName="Scholar" initial={initial} />);
+    expect(screen.queryByRole('switch', { name: 'Show joined videos' })).toBeNull();
+    rerender(<SiteSettingsEditor key="b" locale="en" channelId="ch1" channelName="Scholar" initial={initial} collaborations />);
+    const choice = screen.getByRole('switch', { name: 'Show joined videos' });
+    expect(choice).not.toBeChecked();
+    fireEvent.click(choice);
+    jest.mocked(saveSiteSettings).mockResolvedValue({ ok: true, data: { site: { ...(site as object), showCollaborations: true } as never, etag: 'e2' } });
+    fireEvent.click(screen.getByTestId('studio-site-save'));
+    await waitFor(() => expect(saveSiteSettings).toHaveBeenCalledWith('ch1', expect.objectContaining({ showCollaborations: true }), 'e1'));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Show joined videos' })).toBeChecked());
   });
 });

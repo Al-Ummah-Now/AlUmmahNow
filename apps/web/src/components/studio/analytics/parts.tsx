@@ -86,9 +86,9 @@ function countryName(code: string, locale: string): string {
 
 /**
  * Where viewers watch (request origin): app or site, device, country (top 10 + other), interface
- * language and campaign links. Shown only once something was collected, each list only when it has rows.
+ * language and campaign links; `shared` for a video shared by another channel, whose campaigns stay out. Shown only once something was collected, each list only when it has rows.
  */
-export function ViewerOrigins({ traffic, locale }: { traffic: TrafficData; locale: string }) {
+export function ViewerOrigins({ traffic, locale, shared = false }: { traffic: TrafficData; locale: string; shared?: boolean }) {
   const { t } = useLanguage();
   const text = t.studio.analytics.origin;
   const number = numberFormat(locale);
@@ -108,7 +108,7 @@ export function ViewerOrigins({ traffic, locale }: { traffic: TrafficData; local
   return (
     <section aria-labelledby="studio-origin" data-testid="studio-origin">
       <h2 id="studio-origin" className="mb-1 text-base font-semibold text-foreground">{text.title}</h2>
-      <p className="mb-3 text-xs text-muted-foreground">{text.note}</p>
+      <p className="mb-3 text-xs text-muted-foreground">{shared ? text.sharedNote : text.note}</p>
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
         {lists.map((list) => (
           <div key={list.id} data-testid={`studio-origin-${list.id}`}>

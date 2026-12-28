@@ -273,4 +273,12 @@ describe('Short suggestions tab (wiki AUN-SHORTS-SUGGEST §9.3)', () => {
   it('has no deeper pages', () => {
     expect(checkPath('owner', [...path, 'x'], ON)).toEqual({ status: 'unknown' });
   });
+
+  it('opens the shared analytics of a joined video to owners and admins only, and nothing else below the tab', () => {
+    const on = { collaborations: true };
+    const page = (role: Parameters<typeof checkPath>[0], ...rest: string[]) => checkPath(role, ['content', 'collaborations', ...rest], on).status;
+    expect([page('owner', 'c1', 'analytics'), page('admin', 'c1', 'analytics'), page('editor', 'c1', 'analytics')]).toEqual(['ok', 'ok', 'forbidden']);
+    expect([page('owner', 'c1'), page('owner', 'c1', 'edit'), page('owner', 'c1', 'analytics', 'x')]).toEqual(['unknown', 'unknown', 'unknown']);
+    expect(checkPath('owner', ['content', 'collaborations', 'c1', 'analytics'], {}).status).toBe('unknown');
+  });
 });

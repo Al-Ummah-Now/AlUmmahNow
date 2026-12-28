@@ -35,6 +35,7 @@ export class ChannelShortsList extends OptionalAuthRoute {
 				}),
 				cursor: string().describe("The last cursor returned from the previous request for pagination").optional(),
 				sort: z.enum(["latest", "popular", "oldest"]).optional().default("latest").describe("Sort order for shorts"),
+				collaborations: z.enum(["true", "false"]).optional().describe("false: only the channel's own, without the ones it is credited on"),
 			}),
 			headers: z.object({
 				channelId: Str({ description: "User's selected channel ID" }).optional().nullable(),
@@ -153,7 +154,7 @@ export class ChannelShortsList extends OptionalAuthRoute {
 
 			// Ownership index (D1): filter, sort and page by channel, then load only
 			// this page's objects. A bucket slice almost never contains a new short (#296).
-			const withCredits = await showsCredits(c.env as never, channel);
+			const withCredits = request.query.collaborations !== 'false' && (await showsCredits(c.env as never, channel));
 			const page = await channelVideosFromIndex<VideoType>(c.env as never, {
 				channelId,
 				cursor,

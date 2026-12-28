@@ -6,7 +6,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useLanguage } from '@/hooks/useLanguage';
-import { getStudioVideoAnalytics, getVideoRetention, type RetentionCurve, type StudioVideoAnalytics } from '@/lib/api/studio-analytics';
+import { getCollaborationAnalytics, getStudioVideoAnalytics, getVideoRetention, type RetentionCurve, type StudioVideoAnalytics } from '@/lib/api/studio-analytics';
 import { logger } from '@/lib/logger-client';
 import { formatCompact, formatCountNoun, formatDuration, formatWatchTime, watchTimeUnit, dateTimeFormat, numberFormat, fillTemplate } from '@al-ummah/shared-types';
 import { RANGE_PRESETS, rangeDates, type RangePreset } from '@/lib/studio/analytics';
@@ -22,10 +22,12 @@ interface Props {
   backHref: string;
   backLabel: string;
   created?: string;
+  /** The video of another channel that shares its numbers with this one (AUN-958) */
+  collaborationId?: string;
 }
 
 /** Per-video stats, retention and traffic (spec §4.6). */
-export function VideoAnalytics({ locale, channelId, videoId, title, duration, backHref, backLabel, created }: Props) {
+export function VideoAnalytics({ locale, channelId, videoId, title, duration: knownDuration, backHref, backLabel, created: knownCreated, collaborationId }: Props) {
   const { t } = useLanguage();
   const text = t.studio.analytics;
   const [range, setRange] = useState<RangePreset>('28');
@@ -33,6 +35,10 @@ export function VideoAnalytics({ locale, channelId, videoId, title, duration, ba
   const [data, setData] = useState<StudioVideoAnalytics | null>(null);
   const [retention, setRetention] = useState<RetentionCurve | null>(null);
   const [failed, setFailed] = useState(false);
+  // A shared video's length and date come with its numbers
+  const [facts, setFacts] = useState<{ duration?: number; created?: string }>({});
+  const duration = knownDuration ?? facts.duration;
+  const created = range === 'all' ? knownCreated ?? facts.created : undefined;
   const request = useRef(0);
   const window = useMemo(() => rangeDates(range, new Date(), created).current, [range, created]);
 
@@ -44,16 +50,18 @@ export function VideoAnalytics({ locale, channelId, videoId, title, duration, ba
       logger.error('[Studio] Could not load video analytics', { channelId, videoId, error });
       return null;
     };
-    const [stats, curve] = await Promise.all([
+    const shared = collaborationId ? await getCollaborationAnalytics(collaborationId, window).catch(onError) : null;
+    const [stats, curve] = collaborationId ? [shared?.stats ?? null, shared?.retention ?? null] : await Promise.all([
       getStudioVideoAnalytics(videoId, window).catch(onError),
       getVideoRetention(videoId, window).catch(onError),
     ]);
     if (id !== request.current) return;
+    if (shared) setFacts({ duration: shared.duration, created: shared.created });
     setData(stats);
     setRetention(curve);
     setFailed(!stats);
     setLoading(false);
-  }, [channelId, videoId, window]);
+  }, [channelId, videoId, collaborationId, window]);
 
   useEffect(() => {
     void load();
@@ -142,7 +150,7 @@ export function VideoAnalytics({ locale, channelId, videoId, title, duration, ba
           </section>
 
           <TrafficSources traffic={data.traffic} locale={locale} />
-          <ViewerOrigins traffic={data.traffic} locale={locale} />
+          <ViewerOrigins traffic={data.traffic} locale={locale} shared={!!collaborationId} />
         </div>
       )}
     </div>

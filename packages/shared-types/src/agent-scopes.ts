@@ -202,6 +202,7 @@ export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = O
 		'GET /api/analytics/videos/{id}',
 		'GET /api/analytics/videos/{id}/retention',
 		'GET /api/channels/{id}/analytics/top-content',
+		'GET /api/collaborations/{id}/analytics',
 	],
 	'channels:read': [
 		'GET /api/channels',
