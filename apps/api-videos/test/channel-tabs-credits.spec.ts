@@ -231,3 +231,158 @@ describe('a channel’s tabs with what it is credited on', () => {
 		assert.equal(t.sql.trace.filter((q: { sql: string }) => q.sql.includes('FROM collaborations')).length, 1);
 	});
 });
+
+describe('the Collaborations section of a channel’s Home tab', () => {
+	const sectionsOf = async (t: Awaited<ReturnType<typeof world>>, user: string | null = null, headers: Record<string, string> = {}) => (await t.call(user, 'GET', '/api/channels/b/sections/populated?limit=50', undefined, headers)).body.result.sections as Array<Record<string, any>>;
+	const add = (t: Awaited<ReturnType<typeof world>>, extra: Record<string, unknown> = {}) => t.call('bee', 'POST', '/api/channels/b/sections', { type: 'collaborations', title: 'Together', ...extra });
+	const idsOf = (section: Record<string, any> | undefined) => section && [section.populatedContent.videos ?? [], section.populatedContent.streams ?? []].map((list: Array<{ id: string }>) => list.map((x) => x.id));
+
+	it('fills itself with the newest videos, Shorts and recordings of others, under their own channel’s name', async () => {
+		const t = await world();
+		await t.video('mine1', { ...LONG, channelId: 'b', userId: 'bee', dateCreated: iso(0) });
+		await t.video('a1', { ...LONG, dateCreated: iso(1) });
+		await t.stream('s2', 'a', { actualEndTime: iso(2) });
+		await t.video('a3', { ...SHORT, dateCreated: iso(3) });
+		await t.video('a4', { ...LONG, dateCreated: iso(4) });
+		for (const id of ['a1', 'a3', 'a4']) await t.credit(id);
+		await t.credit('s2', 'stream');
+		assert.equal((await add(t, { itemCount: 3 })).status, 201);
+		assert.equal((await add(t)).status, 409, 'one per channel');
+		const [section] = await sectionsOf(t);
+		// Three in all, whichever they are
+		assert.deepEqual(idsOf(section), [['a1', 'a3'], ['s2']]);
+		const [video, stream] = [section.populatedContent.videos[0], section.populatedContent.streams[0]];
+		assert.deepEqual([video.channelName, video.collaborators[0].id, stream.channelName, stream.collaborators[0].id], ['Name a', 'b', 'Name a', 'b']);
+		// What a client puts the two lists in one row by
+		assert.deepEqual([video.publishedAt ?? video.dateCreated, stream.actualEndTime], [iso(1), iso(2)]);
+		// The channel's choice is about its tabs (R14)
+		await t.channels.put('b', JSON.stringify(channel('b', 'bee', { collaborationSettings: { showInTabs: false, whoCanInvite: 'anyone' } })));
+		assert.deepEqual(idsOf((await sectionsOf(t))[0]), [['a1', 'a3'], ['s2']]);
+	});
+
+	it('holds only what anyone may see, and nothing of a channel the viewer blocked', async () => {
+		const t = await world();
+		for (const [id, over] of Object.entries({ open: {}, priv: { isPublic: false }, held: { review: { state: 'pending', status: 'pending' } }, moved: { channelId: 'c' } })) {
+			await t.video(id, { ...LONG, dateCreated: iso(1) });
+			await t.credit(id);
+			await t.video(id, { ...LONG, dateCreated: iso(1), ...over }, false);
+		}
+		await t.stream('s1', 'a');
+		await t.credit('s1', 'stream');
+		await t.videos.put('livestream:s1', JSON.stringify({ ...RECORDING, id: 's1', channelId: 'a', title: 'x', isPublic: false, isPrivate: true, dateCreated: iso(1), actualStartTime: iso(1), actualEndTime: iso(0) }));
+		await add(t);
+		for (const user of [null, 'bee']) assert.deepEqual(idsOf((await sectionsOf(t, user))[0]), [['open'], []], String(user));
+		const blocks = { [VIEWER_BLOCKS_HEADER]: encodeViewerBlocks([{ kind: 'channel', id: 'a' }] as never) };
+		assert.deepEqual((await sectionsOf(t, null, blocks)).flatMap((s) => idsOf(s)!.flat()), []);
+		t.sql.db.exec("UPDATE search_channels SET visible = 0 WHERE id = 'a'");
+		assert.deepEqual(await sectionsOf(t), []);
+	});
+
+	it('says what is made for kids beside its names', async () => {
+		const t = await world();
+		await t.video('a1', { ...LONG, madeForKids: true });
+		await t.stream('s1', 'a', { madeForKids: true, titleLocalized: { en: 'Lesson', ar: 'درس' } });
+		await t.credit('a1');
+		await t.credit('s1', 'stream');
+		await add(t);
+		const { videos, streams } = (await sectionsOf(t))[0].populatedContent;
+		assert.deepEqual([videos[0], streams[0]].map((x) => [x.collaborators[0].id, x.madeForKids]), [['b', true], ['b', true]]);
+		assert.deepEqual([streams[0].titleLocalized.ar, streams[0].channelNameLocalized.ar], ['درس', 'قناة a']);
+	});
+
+	it('has a title that an app from before the section can show, also from the kept answer', async () => {
+		const t = await world();
+		await t.video('a1', { ...LONG, dateCreated: iso(1) });
+		await t.credit('a1');
+		await add(t, { title: 'collaborations section' });
+		const app = { 'X-AUN-Client': 'aun-ios/0.1.28 (iOS 26.0)' };
+		const titles = async (headers: Record<string, string>, user: string | null = null) => (await sectionsOf(t, user, headers)).map((s) => s.title);
+		const store = new Map<string, string>();
+		const before = (globalThis as { caches?: unknown }).caches;
+		(globalThis as { caches?: unknown }).caches = {
+			default: {
+				match: async (url: string) => (store.has(url) ? new Response(store.get(url)) : undefined),
+				put: async (url: string, res: Response) => void store.set(url, await res.text()),
+				delete: async (url: string) => store.delete(url),
+			},
+		};
+		try {
+			for (const round of ['built', 'kept']) {
+				assert.deepEqual(await titles({ ...app, 'Accept-Language': 'ar-EG,en;q=0.8' }), ['التعاونات'], round);
+				assert.deepEqual(await titles({ ...app, 'Accept-Language': 'fr' }), ['Collaborations'], round);
+				assert.deepEqual(await titles({ ...app, 'X-App-Locale': 'ar', 'Accept-Language': 'en' }), ['التعاونات'], round);
+				assert.deepEqual(await titles({}), ['collaborations section'], 'the website has its own word');
+			}
+			assert.equal(store.size, 1);
+		} finally {
+			(globalThis as { caches?: unknown }).caches = before;
+		}
+		assert.deepEqual((await sectionsOf(t, null, app))[0].titleLocalized, { en: 'Collaborations', ar: 'التعاونات' });
+		assert.deepEqual(await titles(app, 'bee'), ['collaborations section'], 'an editor would save it as its own');
+		const named = await world();
+		await named.video('a1', { ...LONG, dateCreated: iso(1) });
+		await named.credit('a1');
+		await add(named);
+		assert.equal((await sectionsOf(named, null, app))[0].title, 'Together', 'a title of its own stays');
+	});
+
+	it('with the switch off cannot be added, and one from before is gone for its owner too', async () => {
+		const t = await world();
+		await t.video('a1', { ...LONG, dateCreated: iso(1) });
+		await t.credit('a1');
+		await add(t);
+		assert.equal((await sectionsOf(t, 'bee')).length, 1);
+		t.sql.db.exec("UPDATE feature_switches SET enabled = 0 WHERE key = 'collaborations'");
+		forgetFeatureSwitches();
+		assert.deepEqual([await sectionsOf(t), await sectionsOf(t, 'bee')], [[], []]);
+		assert.deepEqual((await t.call('bee', 'GET', '/api/channels/b/sections')).body.result.sections, []);
+		const refused = await add(t);
+		assert.deepEqual([refused.status, refused.body.code], [404, 'feature_off']);
+	});
+
+	it('a channel that is taken off or leaves is gone from the kept answer at once', async () => {
+		const store = new Map<string, string>();
+		const before = (globalThis as { caches?: unknown }).caches;
+		(globalThis as { caches?: unknown }).caches = {
+			default: {
+				match: async (url: string | Request) => (store.has(typeof url === 'string' ? url : url.url) ? new Response(store.get(typeof url === 'string' ? url : url.url)) : undefined),
+				put: async (url: string | Request, res: Response) => void store.set(typeof url === 'string' ? url : url.url, await res.text()),
+				delete: async (url: string | Request) => store.delete(typeof url === 'string' ? url : url.url),
+			},
+		};
+		try {
+			for (const how of ['removed', 'left']) {
+				const t = await world();
+				store.clear();
+				await t.video('a1', { ...LONG, dateCreated: iso(1) });
+				await t.credit('a1');
+				await t.video('a2', { ...LONG, dateCreated: iso(2) });
+				await t.credit('a2');
+				await add(t);
+				assert.deepEqual(idsOf((await sectionsOf(t))[0]), [['a1', 'a2'], []]);
+				assert.ok([...store.keys()].some((key) => key.includes('channel-sections')), 'the answer is kept');
+				const res = how === 'removed' ? await t.save([], { id: 'a1' }) : await t.call('bee', 'POST', '/api/collaborations/credit-a1/withdraw');
+				assert.equal(res.status, 200, how);
+				assert.deepEqual(idsOf((await sectionsOf(t))[0]), [['a2'], []], how);
+			}
+		} finally {
+			(globalThis as { caches?: unknown }).caches = before;
+		}
+	});
+
+	it('two bounded reads of the index, and one record for each item shown', async () => {
+		const t = await world();
+		for (let n = 0; n < 40; n++) {
+			await t.video(`a${n + 10}`, { ...(n % 2 ? LONG : SHORT), dateCreated: iso(n) });
+			await t.credit(`a${n + 10}`);
+		}
+		await add(t, { itemCount: 12 });
+		t.sql.trace = [];
+		let records = 0;
+		const get = t.videos.get.bind(t.videos);
+		t.videos.get = ((key: string) => (records++, get(key))) as never;
+		assert.equal((await sectionsOf(t))[0].populatedContent.videos.length, 12);
+		assert.equal(records, 12);
+		assert.equal(t.sql.trace.filter((q: { sql: string }) => q.sql.includes('FROM collaborations')).length, 2);
+	});
+});

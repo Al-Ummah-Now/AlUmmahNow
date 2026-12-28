@@ -9,6 +9,7 @@ import { SectionHeader } from './SectionHeader';
 import { VideoShelf } from './shelves/VideoShelf';
 import { PlaylistShelf } from './shelves/PlaylistShelf';
 import { LiveShelf } from './shelves/LiveShelf';
+import { CollaborationShelf } from './shelves/CollaborationShelf';
 import { CommunityShelf } from './shelves/CommunityShelf';
 import { SpotlightSection } from './shelves/SpotlightSection';
 import { resolveSectionTitle, sectionLabelKey, type PopulatedChannelSection } from './sectionData';
@@ -28,6 +29,7 @@ const SECTION_KIND: Record<PopulatedChannelSection['type'], string> = {
   popular_uploads: 'videos',
   shorts: 'shorts',
   live_streams: 'events',
+  collaborations: 'videos',
   liked_videos: 'videos',
   single_playlist: 'playlist',
   multiple_playlists: 'playlists',
@@ -85,6 +87,9 @@ export function ChannelSectionRenderer({ section, channelId, leading = false }: 
     case 'live_streams':
       body = content.streams?.length ? <LiveShelf streams={content.streams} channelId={channelId} /> : null;
       viewAllHref = tabHref('live');
+      break;
+    case 'collaborations':
+      body = content.videos?.length || content.streams?.length ? <CollaborationShelf content={content} channelId={channelId} leading={leading} /> : null;
       break;
     case 'single_playlist':
       body = content.videos?.length ? <VideoShelf videos={content.videos} leading={leading} /> : null;

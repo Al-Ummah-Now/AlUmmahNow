@@ -42,6 +42,9 @@ export interface LiveTabViewer {
 
 const ANYONE: LiveTabViewer = { manages: false, premieresOn: false };
 
+/** A past stream anyone may watch now, whoever asks: the only kind shown on a channel that is only credited on it. */
+export const isListedRecording = (stream: LiveStreamRecord, now = Date.now()): boolean => tabPosition(projectLiveMetadata(stream.id, stream), ANYONE, now)?.place === PAST;
+
 export type ChannelStreamsEnv = OwnershipEnv & { videos: R2Bucket };
 
 /** The premieres switch; off while it cannot be read. */
@@ -135,7 +138,7 @@ export async function channelLiveStreams(env: ChannelStreamsEnv, query: ChannelS
 		return position && places.includes(position.place) ? position : null;
 	};
 	/** Somebody else's recording: only what anyone may watch, whoever asks. */
-	const isListedCredit = (stream: LiveStreamRecord): boolean => isOwnersRecord(stream, owners.get(stream.id)) && tabPosition(projectLiveMetadata(stream.id, stream), ANYONE, now)?.place === PAST;
+	const isListedCredit = (stream: LiveStreamRecord): boolean => isOwnersRecord(stream, owners.get(stream.id)) && isListedRecording(stream, now);
 	const db = env.SEARCH_DB as SearchDb | undefined;
 	if (db) {
 		const rows = tabRows(channelId, viewer, now, places);

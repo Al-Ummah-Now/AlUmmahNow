@@ -5373,6 +5373,7 @@
                 "popular_uploads",
                 "shorts",
                 "live_streams",
+                "collaborations",
                 "liked_videos",
                 "single_playlist",
                 "multiple_playlists",
@@ -5481,7 +5482,7 @@
           "Channel Sections"
         ],
         "summary": "Create a new channel section",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\n\n        Creates a new section for organizing channel content.\n\n        **Authorization:**\n        - User must be authenticated\n        - User must be able to edit the channel layout (owner; channel admin once channel roles exist)\n        - subscribed_channels / liked_videos: channel owner only, with `consent: true`\n\n        **Position:**\n        - Appended last; a channel_spotlight is always first\n        - Use PATCH /sections/reorder to change order\n\n        **Limits:** 12 sections per channel; one of each automatic type (shorts and\n        live_streams: one per sort / filter); one spotlight.\n\n        **Errors** carry a stable `code`: validation_failed, section_limit,\n        section_type_limit (409), owner_consent_required (403), consent_required,\n        invalid_video, invalid_playlist, invalid_channel.\n      ",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\n\n        Creates a new section for organizing channel content.\n\n        **Authorization:**\n        - User must be authenticated\n        - User must be able to edit the channel layout (owner; channel admin once channel roles exist)\n        - subscribed_channels / liked_videos: channel owner only, with `consent: true`\n\n        **Position:**\n        - Appended last; a channel_spotlight is always first\n        - Use PATCH /sections/reorder to change order\n\n        **Limits:** 12 sections per channel; one of each automatic type (shorts and\n        live_streams: one per sort / filter); one spotlight. `collaborations` answers 404 `feature_off` while channel collaborations are off.\n\n        **Errors** carry a stable `code`: validation_failed, section_limit,\n        section_type_limit (409), owner_consent_required (403), consent_required,\n        invalid_video, invalid_playlist, invalid_channel.\n      ",
         "operationId": "post_ChannelSectionCreate",
         "parameters": [
           {
@@ -5521,6 +5522,7 @@
                       "popular_uploads",
                       "shorts",
                       "live_streams",
+                      "collaborations",
                       "liked_videos",
                       "single_playlist",
                       "multiple_playlists",
@@ -5851,6 +5853,7 @@
                 "popular_uploads",
                 "shorts",
                 "live_streams",
+                "collaborations",
                 "liked_videos",
                 "single_playlist",
                 "multiple_playlists",

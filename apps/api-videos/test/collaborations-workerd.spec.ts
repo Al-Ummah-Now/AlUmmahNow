@@ -126,6 +126,10 @@ for (const statistics of [false, true]) describe(`rows each list reads, ${statis
 	it('which tabs a channel has', async () => {
 		const own = await d1.measure(() => channelFormatCountsFromIndex(env(), 'big'));
 		line('Tab counts', own.read, (await read(creditTabsQuery('guest'))).read, 5);
+		// Twelve in all, of long videos, Shorts and recordings: each may be the newest
+		const [videos, recordings] = [creditedPageQuery(creditedVideoArms({ channelId: 'guest', sort: 'latest', format: 'all', limit: 12 })), creditedPageQuery([creditedStreamsQuery('guest', 12)])];
+		line('Home section, 12 items', 0, (await read(videos)).read + (await read(recordings)).read, 2 * 3 * 12 + 5);
+		await assertNoScan(videos, 'Home section');
 		line('Live tab, past streams', 0, (await read(creditedPageQuery([creditedStreamsQuery('guest', PAGE + 1)]))).read, 2 * (PAGE + 1) + 5);
 	});
 
