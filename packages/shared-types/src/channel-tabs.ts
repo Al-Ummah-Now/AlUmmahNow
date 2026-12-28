@@ -32,10 +32,12 @@ export interface ChannelTabCounts {
   playlists: number; // Public playlists
   community: number; // Public posts
   channels: number; // Channels on the Channels tab (featured, plus 1 for public subscriptions)
+  /** Tabs that also hold what the channel is credited on; never part of the counts (R18) */
+  hasCollaborations?: { videos: boolean; shorts: boolean; live: boolean };
 }
 
 /** Tabs that are hidden from visitors while empty (Home, Videos and About always show) */
-export const HIDE_WHEN_EMPTY_TABS: ReadonlyArray<keyof ChannelTabCounts> = ['shorts', 'live', 'playlists', 'community', 'channels'];
+export const HIDE_WHEN_EMPTY_TABS: ReadonlyArray<Exclude<keyof ChannelTabCounts, 'hasCollaborations'>> = ['shorts', 'live', 'playlists', 'community', 'channels'];
 
 export interface ChannelTabConfig {
   channelId: string; // Channel this config belongs to

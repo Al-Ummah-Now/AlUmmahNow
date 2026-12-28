@@ -14,6 +14,7 @@ import {
 	collaboratorsOfQuery,
 	creditTabsQuery,
 	creditedFeedQuery,
+	creditedPageQuery,
 	creditedStreamsQuery,
 	creditedToSql,
 	creditedVideoArms,
@@ -64,10 +65,12 @@ async function seed(): Promise<void> {
 }
 
 const read = (part: ListPart) => d1.measure(() => d1.db.prepare(part.sql).bind(...part.params).all<Record<string, any>>());
-const arms = (options: Parameters<typeof creditedVideoArms>[0]) => {
+/** With the owner's row of each, as the tabs read them; the list of all formats has no reader yet, so its credits alone. */
+const pageOf = (options: Parameters<typeof creditedVideoArms>[0]): ListPart => {
 	const parts = creditedVideoArms(options);
-	return read({ sql: parts.map((p) => p.sql).join(' UNION ALL '), params: parts.flatMap((p) => p.params) });
+	return options.format === 'all' ? { sql: parts.map((p) => p.sql).join(' UNION ALL '), params: parts.flatMap((p) => p.params) } : creditedPageQuery(parts);
 };
+const arms = (options: Parameters<typeof creditedVideoArms>[0]) => read(pageOf(options));
 
 /** One line of the table, and the rule: the collaborations' part reads at most `most` rows. */
 function line(name: string, now: number, more: number, most: number): void {
@@ -116,15 +119,14 @@ for (const statistics of [false, true]) describe(`rows each list reads, ${statis
 			const ownDeep = await d1.measure(() => videoListIds(env(), 'big', { sort, limit: PAGE, privateFor: null, isPublic: true, ...query, after: { sort, values: [after.value, after.id] } }));
 			const deep = await arms({ channelId: 'guest', sort, format, limit: PAGE + 1, after });
 			line(`${name}, deep page`, ownDeep.read, deep.read, 4 * (PAGE + 1) + 5);
-			const parts = creditedVideoArms({ channelId: 'guest', sort, format, limit: PAGE + 1, after });
-			await assertNoScan({ sql: parts.map((p) => p.sql).join(' UNION ALL '), params: parts.flatMap((p) => p.params) }, name);
+			await assertNoScan(pageOf({ channelId: 'guest', sort, format, limit: PAGE + 1, after }), name);
 		}
 	});
 
 	it('which tabs a channel has', async () => {
 		const own = await d1.measure(() => channelFormatCountsFromIndex(env(), 'big'));
 		line('Tab counts', own.read, (await read(creditTabsQuery('guest'))).read, 5);
-		line('Live tab, past streams', 0, (await read(creditedStreamsQuery('guest', PAGE + 1))).read, PAGE + 5);
+		line('Live tab, past streams', 0, (await read(creditedPageQuery([creditedStreamsQuery('guest', PAGE + 1)]))).read, 2 * (PAGE + 1) + 5);
 	});
 
 	it('the names on a page of cards', async () => {

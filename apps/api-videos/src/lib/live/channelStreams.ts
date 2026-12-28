@@ -15,11 +15,12 @@
  * Read from live_stream_metadata, written with every write of a stream's record; each record is loaded and checked
  * against the same rule again (`tabPosition`), so a stale row is never shown.
  */
-import { LIVE_METADATA_TABLE, featureGate, projectLiveMetadata, type LiveMetadataRow, type SearchDb } from '@al-ummah/shared-types';
+import { LIVE_METADATA_TABLE, creditedStreamsQuery, featureGate, projectLiveMetadata, type LiveMetadataRow, type SearchChannelPayload, type SearchDb } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { NonVideoRepository } from '../r2Repo';
 import { FALLBACK_SCAN_OBJECTS } from '../scanBudget';
 import { PAST_SCHEDULED_GRACE_MS } from '../events/calendar';
+import { isOwnersRecord, mergeCredits, readCredits, type CreditOwners } from '../search/creditedPage';
 import { isIndexPageCursor, pageFromIndex } from '../search/indexPage';
 import { IndexUnavailableError } from '../search/index-unavailable';
 import { isOwnershipComplete, scheduleOwnershipHeal, type KeysetPage, type KeysetPosition, type OwnershipEnv } from '../search/ownership';
@@ -38,6 +39,8 @@ export interface LiveTabViewer {
 	/** The `livePremieres` switch */
 	premieresOn: boolean;
 }
+
+const ANYONE: LiveTabViewer = { manages: false, premieresOn: false };
 
 export type ChannelStreamsEnv = OwnershipEnv & { videos: R2Bucket };
 
@@ -113,19 +116,26 @@ export interface ChannelStreamsQuery {
 	limit: number;
 	cursor?: string | null;
 	places?: readonly LiveTabPlace[];
+	/** Also the recordings the channel is credited on, among its past streams (R14) */
+	withCredits?: boolean;
 	now?: number;
 	waitUntil?: ((work: Promise<unknown>) => void) | null;
 }
 
 /** One page of the channel's streams in the tab's order. Throws IndexUnavailableError when D1 fails. */
-export async function channelLiveStreams(env: ChannelStreamsEnv, query: ChannelStreamsQuery): Promise<{ streams: LiveStreamRecord[]; cursor: string }> {
+export async function channelLiveStreams(env: ChannelStreamsEnv, query: ChannelStreamsQuery): Promise<{ streams: LiveStreamRecord[]; cursor: string; owners: Map<string, SearchChannelPayload> }> {
 	const { channelId, viewer, limit, cursor, places = EVERY_PLACE, now = Date.now() } = query;
 	const repo = new NonVideoRepository<LiveStreamRecord>(env.videos);
+	/** The channel each credited recording belongs to */
+	const owners: CreditOwners = new Map();
+	const credited = !!query.withCredits && places.includes(PAST);
 	const positionOf = (stream: LiveStreamRecord | null) => {
 		const row = stream && stream.channelId === channelId ? projectLiveMetadata(stream.id, stream) : null;
 		const position = row && tabPosition(row, viewer, now);
 		return position && places.includes(position.place) ? position : null;
 	};
+	/** Somebody else's recording: only what anyone may watch, whoever asks. */
+	const isListedCredit = (stream: LiveStreamRecord): boolean => isOwnersRecord(stream, owners.get(stream.id)) && tabPosition(projectLiveMetadata(stream.id, stream), ANYONE, now)?.place === PAST;
 	const db = env.SEARCH_DB as SearchDb | undefined;
 	if (db) {
 		const rows = tabRows(channelId, viewer, now, places);
@@ -136,21 +146,35 @@ export async function channelLiveStreams(env: ChannelStreamsEnv, query: ChannelS
 					cursor: cursor && !cursor.startsWith('ks:') ? 'ks:' : cursor,
 					sort: SORT,
 					limit,
-					fetch: (after, pageLimit) => readPage(db, rows, after, pageLimit),
-					load: (id) => repo.getObject(`livestream:${id}`),
-					isListed: (stream): stream is LiveStreamRecord => positionOf(stream) !== null,
+					fetch: async (after, pageLimit) => {
+						const own = readPage(db, rows, after, pageLimit);
+						if (!credited) return own;
+						// Past streams come last: until the position is among them, the credits are read from their top
+						const [place, at, id] = after?.values ?? [];
+						const query = creditedStreamsQuery(channelId, pageLimit + 1, place === PAST ? { value: -Number(at), id: String(id) } : null);
+						const [page, credits] = await Promise.all([own, readCredits(db, [query])]);
+						const merged = mergeCredits(page, credits, SORT, pageLimit, (row) => [PAST, -Number(row.k0), row.k1]);
+						for (const [item, owner] of merged.owners) owners.set(item, owner);
+						return merged;
+					},
+					load: async (id) => (owners.get(id) === null ? null : repo.getObject(`livestream:${id}`)),
+					isListed: (stream): stream is LiveStreamRecord => !!stream && (owners.has(stream.id) ? isListedCredit(stream) : positionOf(stream) !== null),
 				}),
 				cursor ? true : isOwnershipComplete(db, 'stream'),
 			]);
 			if (!complete) scheduleOwnershipHeal(env, query.waitUntil ?? null, 'stream');
-			return { streams: page!.items, cursor: page!.cursor };
+			const listed = page!.items.flatMap((stream): Array<[string, SearchChannelPayload]> => {
+				const owner = owners.get(stream.id);
+				return owner ? [[stream.id, owner]] : [];
+			});
+			return { streams: page!.items, cursor: page!.cursor, owners: new Map(listed) };
 		} catch (error) {
 			logger.error('[Live] The streams of a channel cannot be read', { channelId, error: error instanceof Error ? error.message : String(error) });
 			throw new IndexUnavailableError();
 		}
 	}
 	// Without an index (a local run): one bounded read of the bucket, answered in one page
-	if (isIndexPageCursor(cursor)) return { streams: [], cursor: '' };
+	if (isIndexPageCursor(cursor)) return { streams: [], cursor: '', owners: new Map() };
 	const listed = await env.videos.list({ prefix: 'livestream:', limit: FALLBACK_SCAN_OBJECTS });
 	const loaded = await Promise.all(listed.objects.map((o) => repo.getObject(o.key).catch(() => null)));
 	const streams = loaded
@@ -159,5 +183,5 @@ export async function channelLiveStreams(env: ChannelStreamsEnv, query: ChannelS
 			return position ? [{ stream: stream!, ...position }] : [];
 		})
 		.sort((a, b) => a.place - b.place || a.at - b.at || (a.stream.id < b.stream.id ? -1 : 1));
-	return { streams: streams.slice(0, limit).map((s) => s.stream), cursor: '' };
+	return { streams: streams.slice(0, limit).map((s) => s.stream), cursor: '', owners: new Map() };
 }
