@@ -16,9 +16,9 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { COLLABORATION_ITEM_KINDS, collaboratorsOfQuery, creditedChannelIdsQuery, featureGate, hasKidsProtections, type CollaborationItemKind, type SearchChannelPayload, type SearchDb, type VideoCollaborator } from '@al-ummah/shared-types';
 import { logger } from './logger';
-import { normalizeApiPath } from './viewer-block-filter';
+import { normalizeApiPath } from './apiPath';
 import { subscribedAmong } from './subscription-store';
-import { collaborationSettingsOf } from './collaborations';
+import { collaborationSettingsOf } from './collaborationRows';
 
 type Json = Record<string, unknown>;
 

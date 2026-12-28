@@ -19,7 +19,7 @@ import {
 	type SearchDb,
 } from '@al-ummah/shared-types';
 import { creatorNames } from '../captions/versions';
-import { changesOf, channelReader, database, iso, isShownToInvited, parseCursor, readItemRecord, shownItem, stateNow, titleOf, type CollaborationChannelRecord, type CollaborationsEnv } from '../collaborations';
+import { changesOf, channelReader, database, iso, isShownToInvited, parseCursor, readItemRecord, shownItem, stateNow, titleOf, type CollaborationChannelRecord, type CollaborationsEnv } from '../collaborationRows';
 import { logger } from '../logger';
 import { bumpVideoListGenerationNow } from '../videoListCache';
 import { AdminError } from './service';

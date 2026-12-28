@@ -19,6 +19,7 @@
  */
 import type { MiddlewareHandler } from 'hono';
 import { decodeNotInterested, decodeViewerBlocks, MAX_GUEST_VIEWER_BLOCKS, NOT_INTERESTED_HEADER, VIEWER_BLOCKS_HEADER, type SearchDb } from '@al-ummah/shared-types';
+import { normalizeApiPath } from './apiPath';
 import { isSectionContentEmpty, type SectionContent } from './channelSectionPopulator';
 import { logger } from './logger';
 import { notInterestedSet } from './notInterested';
@@ -41,9 +42,6 @@ const FILTERED_ROUTES: RegExp[] = [
 	/^\/api\/profile\/subscriptions\/feed$/,
 	/^\/api\/channels\/[^/]+\/(videos|shorts|live|sections\/populated)$/,
 ];
-
-/** The path without the version alias and a closing slash. */
-export const normalizeApiPath = (path: string) => path.replace(/^\/api\/v\d+(?=\/)/, '/api').replace(/\/+$/, '');
 
 export function isFilteredRoute(path: string): boolean {
 	const normalized = normalizeApiPath(path);

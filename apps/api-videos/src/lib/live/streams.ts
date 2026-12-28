@@ -15,6 +15,7 @@ import { announceLiveStarted } from '../notification-events';
 import type { LiveEnv } from './providers';
 import { currentBitrateKbps, endSession, provisionSession, refreshBunnySession, sessionIngest, sessionState, startSession, setOnSessionEnded, type SessionTier } from './service';
 import { readSession, type LiveSessionRow } from './store';
+import { streamIsRemoved, streamKey } from './streamRecord';
 import { removeStreamThumbnails } from './thumbnail';
 import { setOnVodReady } from './vod-ready';
 import { startLiveVodReview, type LiveReviewEnv } from '../review/live';
@@ -40,10 +41,10 @@ export interface LiveStreamRecord {
 	[k: string]: unknown;
 }
 
+export { streamIsRemoved, streamKey };
 export type StreamsEnv = LiveEnv & { videos: R2Bucket; channels?: R2Bucket; queue?: Queue; NOTIFICATIONS_DB?: D1Database };
 
 const repo = (env: StreamsEnv) => new NonVideoRepository<LiveStreamRecord>(env.videos);
-export const streamKey = (id: string) => `livestream:${id}`;
 
 export async function readStream(env: StreamsEnv, id: string): Promise<LiveStreamRecord | null> {
 	return repo(env).getObject(streamKey(id));
@@ -200,12 +201,6 @@ export async function endOpenSession(env: StreamsEnv, stream: LiveStreamRecord, 
 	const session = stream.sessionId && env.SEARCH_DB ? await readSession(env.SEARCH_DB, stream.sessionId) : null;
 	if (session && (session.status === 'provisioned' || session.status === 'live')) await endSession(env, session, reason, now);
 }
-
-/** Hidden or deleted by a moderator (or a suspension): nothing is provisioned for it, and it does not go on air. */
-export const streamIsRemoved = (stream: object): boolean => {
-	const { isHidden, isDeleted } = stream as { isHidden?: boolean; isDeleted?: boolean };
-	return isHidden === true || isDeleted === true;
-};
 
 /**
  * Owner deletes a stream: a session still open (provisioned or live) is ended
