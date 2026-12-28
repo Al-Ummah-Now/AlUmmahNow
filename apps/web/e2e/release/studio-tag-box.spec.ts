@@ -9,6 +9,8 @@ import { apiFetch, expectHydrated, type WebUser } from './web-session';
 test.use({ trace: 'off', video: 'off' });
 
 const LONG = 'a talk about the etiquette of seeking knowledge and its people';
+/** As long as a tag can be: wider than a phone's form */
+const LONGEST = 'The etiquette of seeking knowledge and its people';
 
 /** Pastes as a person does: through the field's own paste event. */
 async function paste(page: Page, text: string): Promise<void> {
@@ -43,7 +45,7 @@ test.describe('Release: tag field', () => {
         ownData.createVideo(creator.user, channelId, { title: 'Tag field' }),
         ownData.createVideo(creator.user, channelId, { title: 'Another talk' }),
       ]);
-      await setTags(creator.user, channelId, other.id, ['Kitab circle']);
+      await setTags(creator.user, channelId, other.id, ['Kitab circle', LONGEST]);
       // The channel's own tags are read from the index, which the queue fills
       await expect.poll(async () => {
         const res = await apiFetch(creator.user, `/api/channels/${channelId}/tag-suggestions?q=kit`, { headers: { channelId } });
@@ -130,6 +132,15 @@ test.describe('Release: tag field', () => {
           const res = await apiFetch(creator.user, `/api/videos/${video.id}`, { headers: { channelId } });
           return ((await res.json()) as { tags?: string[] }).tags;
         }, { timeout: 30_000 }).toEqual(['fiqh basics', 'Seerah', 'Friday talk', 'درس الفجر', 'Kitab circle', 'Fasting', 'صيام', 'left in the box']);
+
+        // The new stream's form is a grid: the channel's longest tag is cut to fit, the form keeps its width
+        await page.goto(`${target().web}/${locale}/studio/${channelId}/content/live`);
+        const longest = page.getByTestId('studio-live-tags-channel-tags-item').filter({ hasText: LONGEST });
+        await expect(longest).toBeVisible({ timeout: 20_000 });
+        const [form, chip] = await Promise.all([page.getByTestId('studio-live-form').boundingBox(), longest.boundingBox()]);
+        expect(chip!.x).toBeGreaterThanOrEqual(form!.x);
+        expect(chip!.x + chip!.width).toBeLessThanOrEqual(form!.x + form!.width);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
       } finally {
         await context.close();
       }

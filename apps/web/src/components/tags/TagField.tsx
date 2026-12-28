@@ -141,7 +141,8 @@ export function TagField({ value, onChange, channelId, lookWhenUsed, choices, la
     const after = () => {
       window.removeEventListener('pointerup', after);
       window.removeEventListener('pointercancel', after);
-      setTimeout(() => { if (active.current) commit(); }, 0);
+      // Back in the field by then (the box itself was pressed, or Save sent it back): still being typed
+      setTimeout(() => { if (active.current && document.activeElement !== input.current) commit(); }, 0);
     };
     window.addEventListener('pointerup', after);
     window.addEventListener('pointercancel', after);
@@ -188,7 +189,8 @@ export function TagField({ value, onChange, channelId, lookWhenUsed, choices, la
   const dismiss = (tag: string) => setDismissed((prev) => new Set(prev).add(tagKey(tag)));
 
   return (
-    <div data-testid={`${testId}-field`}>
+    // min-w-0: a long tag is cut with "…", it never widens a form laid out as a grid
+    <div className="min-w-0" data-testid={`${testId}-field`}>
       <label htmlFor={id} className={hideLabel ? 'sr-only' : labelClass}>{name}</label>
       <div className="relative mt-1">
         {/* A press anywhere in the box goes to the text, as in any text field */}
@@ -224,7 +226,7 @@ export function TagField({ value, onChange, channelId, lookWhenUsed, choices, la
             popupHost={popupHost}
             popupBelow
             inputProps={{
-              placeholder: value.tags.length ? undefined : t.placeholder,
+              placeholder: value.tags.length || choices ? undefined : t.placeholder,
               disabled,
               enterKeyHint: 'done',
               'aria-describedby': `${id}-hint${problem ? ` ${id}-problem` : ''}`,

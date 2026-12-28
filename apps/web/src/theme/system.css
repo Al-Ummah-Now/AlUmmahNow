@@ -102,7 +102,7 @@ html[data-rail=open] .nv-panel{width:264px}html[data-rail=open] .nv{flex-directi
 /* Typed text starts beside the last chip, on the page's side, whatever language is typed */[dir=rtl] .tag-box-input input:not(#_):not(#_):not(#_){text-align:right}
 .tag-chip,.tag-offer{display:inline-flex;align-items:center;min-width:0;max-width:100%;min-height:32px;border-radius:var(--r-pill);border:1px solid var(--fanous-c-button-secondary-border);color:var(--fanous-color-text-primary);font-size:14px;font-weight:500}
 .tag-chip{padding-inline:12px 2px;background:var(--m-raised);cursor:default}.tag-chip-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tag-offer{border-style:dashed;background:transparent}.tag-offer-add{display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:30px;padding-inline:10px 4px;border-radius:var(--r-pill)}
+.tag-offer{border-style:dashed;background:transparent}.tag-offer-add{display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:30px;padding-inline:10px 4px;border-radius:var(--r-pill)}.tag-offer-add:only-child{padding-inline-end:12px}
 .tag-x{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:var(--r-pill);color:var(--fanous-color-text-secondary)}
 @media(hover:hover){.tag-offer-add:hover,.tag-x:hover{background:var(--m-hover);color:var(--fanous-color-text-primary)}}
 @media(pointer:coarse){.tag-chip,.tag-offer{min-height:38px}.tag-offer-add{min-height:36px}.tag-x{width:36px;height:36px}}

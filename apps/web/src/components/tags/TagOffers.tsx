@@ -47,7 +47,7 @@ export function TagOffers({ title, offers, onAdd, onDismiss, addAll, addLabel = 
           <li key={offer.tag} className="tag-offer" data-testid={`${testId}-item`}>
             <button
               type="button"
-              className={`tag-offer-add${onDismiss ? '' : ' pe-3'}`}
+              className="tag-offer-add"
               onClick={() => onAdd([offer.tag])}
               title={[offer.tag, offer.about].filter(Boolean).join(' · ')}
               aria-label={[fillTemplate(lang, addLabel || t.add, { tag: offer.tag }), offer.note, offer.about].filter(Boolean).join(', ')}
