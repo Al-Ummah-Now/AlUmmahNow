@@ -34,6 +34,7 @@ import { cachedPendingUserDeletion } from '../../lib/admin/pendingUserDeletion';
 import { enforceCreatorTerms, invitationOnly, UPLOAD_SESSION_OPERATION } from '../../middleware/upload-limits';
 import { windowStart } from '../../middleware/rate-limit';
 import { liveAccess } from '../../lib/live/tier-gate';
+import { maxCollaborators } from '../../lib/platform/limits';
 
 type RolesAuth = { payload?: { roles?: string[] } } | undefined;
 
@@ -206,7 +207,7 @@ export async function handleCreatorAccess(c: Context) {
 	const userId = c.get('userId') as string | undefined;
 	if (!userId) return c.json({ success: false, error: 'Authentication required' }, 401);
 	try {
-		const [access, deletion, mode] = await Promise.all([
+		const [access, deletion, mode, collaborators] = await Promise.all([
 			creatorAccess(c.env.SEARCH_DB, userId, rolesOf(c), c.env as SwitchesEnv),
 			cachedPendingUserDeletion(c.env.SEARCH_DB, userId),
 			// The header pill follows the Upgrade page's mode; if it cannot be read there is no mode and no pill
@@ -214,11 +215,12 @@ export async function handleCreatorAccess(c: Context) {
 				logger.warn('[Creator] Upgrade page mode not read; the header pill is hidden', { userId, error: error instanceof Error ? error.message : String(error) });
 				return undefined;
 			}),
+			maxCollaborators(c.env),
 		]);
 		// A pending admin deletion of their videos data refuses every upload and create (#701)
 		const result: CreatorAccess = deletion
-			? { ...access, canUpload: false, canCreateChannel: false, uploadChannelIds: [], channelUploadLimits: {}, live: { ...access.live, allowed: false, reason: 'pending_deletion' }, pendingDeletion: true, ...(mode ? { upgradeMode: mode } : {}) }
-			: { ...access, ...(mode ? { upgradeMode: mode } : {}) };
+			? { ...access, canUpload: false, canCreateChannel: false, uploadChannelIds: [], channelUploadLimits: {}, live: { ...access.live, allowed: false, reason: 'pending_deletion' }, pendingDeletion: true, maxCollaborators: collaborators, ...(mode ? { upgradeMode: mode } : {}) }
+			: { ...access, maxCollaborators: collaborators, ...(mode ? { upgradeMode: mode } : {}) };
 		return c.json({ success: true, result });
 	} catch (error) {
 		return unavailable(c, 'access_lookup', error);

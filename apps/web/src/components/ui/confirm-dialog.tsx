@@ -114,12 +114,12 @@ export function ConfirmDialog({
             </div>
           )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <AlertDialogPrimitive.Cancel className="b b-secondary w-full sm:w-auto" data-testid={`${testId}-cancel`}>
+            <AlertDialogPrimitive.Cancel className="b b-secondary w-full max-sm:min-h-11! sm:w-auto" data-testid={`${testId}-cancel`}>
               {cancelLabel ?? t.common.cancel}
             </AlertDialogPrimitive.Cancel>
             <button
               type="button"
-              className={`b ${danger ? 'b-danger' : 'b-primary'} w-full sm:w-auto`}
+              className={`b ${danger ? 'b-danger' : 'b-primary'} w-full max-sm:min-h-11! sm:w-auto`}
               disabled={!ready}
               onClick={() => finish(true)}
               data-testid={`${testId}-confirm`}

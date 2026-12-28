@@ -121,6 +121,8 @@ export interface AutocompleteProps {
   onRemove?: (option: AutocompleteOption) => void;
   /** Hide "No matches" (e.g. free-text fields where any value is fine) */
   hideNoMatches?: boolean;
+  /** Instead of 'No matches for “…”' */
+  noMatchesText?: string;
   /** overlay: popup under the input; inline: the list sits in the page flow (pickers inside dialogs) */
   mode?: 'overlay' | 'inline';
   /** Accessible name when there is no <label for> */
@@ -194,7 +196,7 @@ export function Autocomplete(props: AutocompleteProps) {
   const {
     value, onValueChange, onSelect, onSubmit, options, load, loadKey, loadInitial, emptyOptions, emptyHeader, emptyFooter,
     emptyText, errorText, groups, decorate, queryOf, debounceMs = DEFAULT_DEBOUNCE_MS, maxOptions = 12, keepOpenOnSelect, onRemove,
-    hideNoMatches, mode = 'overlay', label, listLabel, inputId, inputClassName, className, popupClassName,
+    hideNoMatches, noMatchesText, mode = 'overlay', label, listLabel, inputId, inputClassName, className, popupClassName,
     testId, popupTestId, optionTestId, removeTestId, inputRef, inputProps, children, renderTrailing, popupHost, popupBelow,
   } = props;
   const minChars = props.minChars ?? (load ? 2 : 1);
@@ -629,7 +631,7 @@ export function Autocomplete(props: AutocompleteProps) {
       )}
       {showNoMatches && (
         <p className="px-4 py-3 text-sm text-[var(--fanous-color-text-secondary)]" data-testid="autocomplete-no-matches">
-          {a.noMatches.replace('{query}', query)}
+          {noMatchesText ?? a.noMatches.replace('{query}', query)}
         </p>
       )}
       {!query && emptyFooter}

@@ -315,7 +315,7 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
       {phase !== 'ended' && ingest && <EncoderSettings ingest={ingest} />}
 
       {offers?.chat && phase !== 'ended' && <HeldReview streamId={streamId} />}
-      {offers && stream && <LiveSettings stream={stream} offers={offers} onSaved={() => void getStream(streamId).then(setStream, () => undefined)} />}
+      {offers && stream && <LiveSettings stream={stream} offers={offers} recorded={settled} onSaved={() => void getStream(streamId).then(setStream, () => undefined)} />}
 
       <ConfirmDialog
         open={confirmEnd}

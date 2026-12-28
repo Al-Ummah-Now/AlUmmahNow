@@ -22,6 +22,10 @@ import { fillTemplate, tagFieldTranslations, hasOnlyPlaceholderTitles, languageF
 import { updateVideo } from '@/lib/api/videos';
 import { getChannelForOwner } from '@/lib/api/channels';
 import { getChapters, updateChapters, type Chapter } from '@/lib/api/chapters';
+import { collaborationTexts } from '@/components/collaborations/strings';
+import { CollaboratorsField } from '@/components/collaborations/CollaboratorsField';
+import { useCollaborators } from '@/hooks/useCollaborators';
+import { collaborationErrorText } from '@/lib/collaborations/api';
 import { CategorySelector } from '@/components/videoUpload/CategorySelector';
 import { getInitialEditMetadata, haveTagsChanged } from './edit-metadata';
 import { applySuggestion, formText, newDraftKey, pickCategory, type CategoryFormState, type CategorySuggestionView } from '@/lib/category-suggestion/form';
@@ -108,7 +112,9 @@ export default function VideoEdit({
   // Open chapter edits are saved by the page's one Save, with the rest
   const [chaptersChanged, setChaptersChanged] = useState(false);
   const chapterEditor = useRef<ChapterEditorHandle>(null);
-  const hasUnsavedChanges = detailsChanged || chaptersChanged;
+  const collabOn = useFeatures(video.channelId || channelId || null).features.collaborations && !!studio;
+  const collab = useCollaborators({ itemId: video.id, channelId: video.channelId || channelId || '', enabled: collabOn, lang });
+  const hasUnsavedChanges = detailsChanged || chaptersChanged || collab.dirty;
   const acceptedSuggestion = useRef(false);
   const suggestionText = captionTitleText(lang);
   const allowLeaving = useRef(false);
@@ -342,8 +348,28 @@ export default function VideoEdit({
         }
         setChapters(editedChapters);
         closeChapters();
-        if (!detailsChanged) {
+        if (!detailsChanged && !collab.dirty) {
           setSuccess(t.video.updateSuccess ?? null);
+          return;
+        }
+      }
+
+      if (collab.dirty) {
+        // A channel that can't be invited stays marked in the field; the rest is saved
+        let allInvited: boolean;
+        try {
+          allInvited = await collab.save();
+        } catch (err) {
+          logger.warn('[VideoEdit] Collaborators not saved', { videoId: video.id, error: err });
+          setError(collaborationErrorText(err, lang));
+          return;
+        }
+        if (!allInvited) {
+          setError(collaborationTexts(lang).notInvited);
+          requestAnimationFrame(() => document.querySelector('[data-testid=collab-row][data-state=refused]')?.scrollIntoView({ block: 'center' }));
+        }
+        if (!detailsChanged) {
+          if (allInvited) setSuccess(t.video.updateSuccess ?? null);
           return;
         }
       }
@@ -603,6 +629,12 @@ export default function VideoEdit({
         />
         <KidsCheckNotice videoId={video.id} channelId={video.channelId || channelId} savedCount={savedCount} />
 
+        {collabOn && (
+          // The rows stand on a plate, not on the lantern street; on the upload page they are inside its card
+          <div className="street-plate w-full!">
+          <CollaboratorsField channelId={video.channelId || channelId || ''} rows={collab.rows} onChange={collab.setRows} max={collab.max} status={collab.status} onRetry={() => void collab.retry()} kids={(video as { madeForKids?: boolean }).madeForKids === true} disabled={isSaving} />
+          </div>
+        )}
         {studio && (
           <section aria-labelledby="video-edit-playlists" className="space-y-2">
             <h2 id="video-edit-playlists" className="text-sm font-semibold">{t.studio.nav.playlists}</h2>

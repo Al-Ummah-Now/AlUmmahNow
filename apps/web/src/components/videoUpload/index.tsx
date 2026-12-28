@@ -1,5 +1,5 @@
 'use client';
-import { fillTemplate, formatBytes, formatPercent, isolateText, tagFieldTranslations, type ChannelNameFields, type TierUploadLimits } from '@al-ummah/shared-types';
+import { DEFAULT_MAX_COLLABORATORS, fillTemplate, formatBytes, formatPercent, isolateText, tagFieldTranslations, type ChannelNameFields, type TierUploadLimits } from '@al-ummah/shared-types';
 import { hasAnyLanguage, primaryText } from '@/lib/localized-input';
 import { logger } from '@/lib/logger-client';
 import { withoutErrorForwarding } from '@/lib/errors/reporter';
@@ -36,6 +36,9 @@ import { commitTags, tagProblem, type TagFieldValue } from "@/lib/tags/field";
 import { TemplateSelector } from "./TemplateSelector";
 import { ScheduleDateTimeSelector, ScheduleData } from "./ScheduleDateTimeSelector";
 import { PlaylistPicker } from "./PlaylistPicker";
+import { CollaboratorsField } from "@/components/collaborations/CollaboratorsField";
+import type { CollaboratorRow } from "@/lib/collaborations/field";
+import { inviteCollaborators, type InviteOutcome } from "@/lib/collaborations/api";
 import type { PlaylistWithVideos } from "@/lib/api/playlists";
 import type { NewPlaylistInput } from "@/lib/api/upload-playlists-client";
 import { applySuggestion, formText, isKnownCategory, newDraftKey, pickCategory, type CategoryFormState } from "@/lib/category-suggestion/form";
@@ -72,6 +75,8 @@ interface VideoUploadProps {
   };
   /** The video record exists (initiate answered): the page queues its playlist adds */
   onVideoReady?: (videoId: string, playlistIds: string[]) => void;
+  /** The channels chosen as collaborators were invited, or not all of them could be */
+  onCollaborators?: (videoId: string, channelId: string, outcome: InviteOutcome) => void;
   /**
    * The channel the video goes to: the upload page's channel picker (the one
    * source of truth). The page remounts this form when it changes.
@@ -85,6 +90,8 @@ interface VideoUploadProps {
   termsNotice?: React.ReactNode;
   /** The account tier's upload limits (#1429): largest file and longest video; none when not given */
   uploadLimits?: TierUploadLimits;
+  /** Collaborators one video can have now (the admin setting) */
+  maxCollaborators?: number;
 }
 
 export interface UploadDestination {
@@ -135,11 +142,13 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   resumeTitles,
   playlists,
   onVideoReady,
+  onCollaborators,
   channel,
   onWorkChange,
   termsAccepted = 0,
   termsNotice,
   uploadLimits = NO_UPLOAD_LIMITS,
+  maxCollaborators = DEFAULT_MAX_COLLABORATORS,
 }) => {
   const { t, lang } = useLanguage();
 
@@ -179,6 +188,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   // Category: AI suggests (preselected when confident), the uploader confirms or changes it
   const [categoryState, setCategoryState] = useState<CategoryFormState>({ aiApplied: false, touched: false });
   const [categoryDraftKey, setCategoryDraftKey] = useState(() => newDraftKey('upload'));
+  // Channels to invite once the video record exists
+  const [collaborators, setCollaborators] = useState<CollaboratorRow[]>([]);
   // Playlists the new video is added to as soon as its record exists
   const [selectedPlaylists, setSelectedPlaylists] = useState<string[]>([]);
   const [playlistsRequested, setPlaylistsRequested] = useState(false);
@@ -201,7 +212,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   );
   // Never blocks the upload: suggestions are only asked for while the form is being filled in
   // Hidden when off: no AI category hint unless features.aiCategorySuggest is on
-  const aiCategoryOn = useFeatures(activeChannel?.id ?? null).features.aiCategorySuggest;
+  const { aiCategorySuggest: aiCategoryOn, collaborations: collaborationsOn } = useFeatures(activeChannel?.id ?? null).features;
   const { suggestion: categorySuggestion, loading: categorySuggesting } = useCategorySuggestion({
     draftKey: categoryDraftKey,
     text: categoryText,
@@ -543,7 +554,10 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         rememberUpload(selectedFile, channelId, videoId);
       }
       videoIdRef.current = videoId;
-      // The record exists: queue its playlist adds now (never blocks or fails the upload)
+      // The record exists: invite its collaborators and queue its playlist adds now (never blocks or fails the upload)
+      if (collaborators.length > 0 && !resumeVideoId) {
+        void inviteCollaborators(channelId, videoId, collaborators).then((outcome) => onCollaborators?.(videoId, channelId, outcome));
+      }
       if (selectedPlaylists.length > 0 && !resumeVideoId) {
         onVideoReady?.(videoId, selectedPlaylists);
         setPlaylistsRequested(true);
@@ -808,6 +822,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     setScheduleError(null);
     setCategoryState({ aiApplied: false, touched: false });
     setCategoryDraftKey(newDraftKey('upload'));
+    setCollaborators([]);
     setSelectedPlaylists([]);
     setPlaylistsRequested(false);
     setTagDraft('');
@@ -1079,6 +1094,10 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
               disabled={uploadProgress?.state === 'uploading'}
               locked={playlistsRequested}
             />
+          )}
+
+          {collaborationsOn && !resumeVideoId && activeChannel?.id && (
+            <CollaboratorsField channelId={activeChannel.id} rows={collaborators} onChange={setCollaborators} max={maxCollaborators} disabled={uploadProgress?.state === 'uploading'} />
           )}
 
           {/* Upload as Short / as video (wins over detection) */}

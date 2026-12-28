@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { API_ERROR_CATALOGUE, DEFAULT_MAX_COLLABORATORS, syncLiveMetadata } from '@al-ummah/shared-types';
 import { transformChannelToView } from '../src/lib/transformations';
 import { writeBan } from '../src/lib/admin/bans';
+import { saveCollaboratorLimit } from '../src/lib/platform/limits';
 import { sendCollaborationNotices } from '../src/lib/collaborationNotices';
 import { DAY, channel, code, setup, states, useCollaborationsApp } from './collaborations-app';
 import type { MemoryQueue } from './helpers';
@@ -82,6 +83,15 @@ describe('the owner side’s Save', () => {
 		const many = Array.from({ length: DEFAULT_MAX_COLLABORATORS + 1 }, (_, i) => `x${i}`);
 		assert.deepEqual(code(await t.save(many)), [409, 'collaborator_limit']);
 		assert.equal(t.rows().length, 0);
+	});
+
+	it('the limit an admin set is the one the upload page reads, and the one Save holds to', async () => {
+		const t = await setup();
+		for (const max of [3, DEFAULT_MAX_COLLABORATORS + 5]) {
+			await saveCollaboratorLimit(t.env as never, max, 'admin');
+			assert.equal((await t.call('owner', 'GET', '/api/me/creator')).body.result.maxCollaborators, max);
+			assert.deepEqual(code(await t.save(Array.from({ length: max + 1 }, (_, i) => `x${i}`))), [409, 'collaborator_limit']);
+		}
 	});
 
 	it('someone who owns both channels is credited at once, an editor who owns the other is not (R8)', async () => {

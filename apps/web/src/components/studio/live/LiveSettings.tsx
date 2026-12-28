@@ -6,6 +6,10 @@ import { tagFieldTranslations } from '@al-ummah/shared-types';
 import { TagField } from '@/components/tags/TagField';
 import { byLanguage } from '@/hooks/useTagsFromVideo';
 import { commitTags, tagProblem, tagsOf } from '@/lib/tags/field';
+import { CollaboratorsField } from '@/components/collaborations/CollaboratorsField';
+import { collaborationTexts } from '@/components/collaborations/strings';
+import { useCollaborators } from '@/hooks/useCollaborators';
+import { CollaborationError, collaborationErrorText } from '@/lib/collaborations/api';
 import { PageSave } from '@/components/common/PageSave';
 import { Switch } from '@/components/common/Switch';
 import { Button } from '@/components/ui/button';
@@ -19,7 +23,7 @@ import { ThumbnailField, type ThumbnailChange } from './ThumbnailField';
 import { apiErrorMessage } from '@/lib/brand';
 import { creatorRefusalMessage } from '@/lib/upload/friendly-error';
 
-export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRow; offers: LiveOffers; onSaved: () => void }) {
+export function LiveSettings({ stream, offers, recorded = false, onSaved }: { stream: LiveStreamRow; offers: LiveOffers; /** It ended and its recording is ready: other channels can be named on it */ recorded?: boolean; onSaved: () => void }) {
   const { t, lang } = useLanguage();
   const text = t.studio.live.apps;
   const id = useId();
@@ -31,6 +35,8 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
   const [isPrivate, setIsPrivate] = useState(stream.isPrivate === true);
   const [tags, setTags] = useState(() => tagsOf(stream.tags));
   const [options, setOptions] = useState(() => optionsOf(stream));
+  const collabOn = offers.collaborations === true && recorded && !premiere && !!stream.channelId;
+  const collab = useCollaborators({ itemId: stream.id, kind: 'stream', channelId: stream.channelId ?? '', enabled: collabOn, lang });
   const [thumbnail, setThumbnail] = useState<ThumbnailChange>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -65,9 +71,18 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
         await saveThumbnail(stream.id, thumbnail === 'remove' ? null : thumbnail.file);
         setThumbnail(null);
       }
+      if (collab.dirty && !(await collab.save())) {
+        // The rest is saved; the channel stays marked in the field
+        setNotice({ text: collaborationTexts(lang).notInvited, bad: true });
+        return onSaved();
+      }
       setNotice({ text: text.saved });
       onSaved();
     } catch (error) {
+      if (error instanceof CollaborationError) {
+        logger.warn('[StudioLive] Collaborators not saved', { streamId: stream.id, error });
+        return setNotice({ text: collaborationErrorText(error, lang), bad: true });
+      }
       const api = error instanceof LiveApiError ? error : null;
       if (!api?.code) logger.error('[StudioLive] Settings not saved', { streamId: stream.id, error });
       // The upload limit says how long to wait
@@ -95,6 +110,7 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
         )}
         {timed && <StartFields value={start} onChange={setStart} required={premiere} />}
         {(offers.events || offers.chat) && <LiveOptionsFields value={options} onChange={setOptions} offers={offers} />}
+        {collabOn && <CollaboratorsField channelId={stream.channelId!} rows={collab.rows} onChange={collab.setRows} max={collab.max} status={collab.status} onRetry={() => void collab.retry()} kids={stream.madeForKids === true} disabled={busy} />}
         <PageSave>
           <p role="status" className={`text-sm empty:hidden ${notice?.bad ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}`} data-testid="studio-live-settings-notice">{notice?.text ?? ''}</p>
           <Button type="submit" variant="outline" disabled={busy} className="min-h-11" data-testid="studio-live-save">{busy ? text.saving : text.save}</Button>
