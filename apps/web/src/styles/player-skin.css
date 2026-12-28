@@ -843,14 +843,15 @@
 
 /* ---------- Captions ---------- */
 
+/* Above the controls and inside the picture, whichever is higher (lib/video/caption-area.ts) */
 .video-js.vjs-fanous .vjs-text-track-display {
-  bottom: 88px;
+  bottom: max(88px, var(--fanous-letterbox, 0px));
   z-index: 2;
   transition: bottom 200ms ease;
 }
 
 .video-js.vjs-fanous.vjs-user-inactive.vjs-playing:not(.vjs-menu-open) .vjs-text-track-display {
-  bottom: 16px;
+  bottom: max(16px, var(--fanous-letterbox, 0px));
 }
 
 /* Video.js sizes cue text at 5% of the caption area's height, and the area stops above the control
@@ -868,13 +869,6 @@
     top: auto !important;
     height: auto !important;
   }
-}
-
-/* The theme's caption style, until the viewer sets their own in Caption style */
-.video-js.vjs-fanous:not(.vjs-fanous-custom-captions) .vjs-text-track-cue > div {
-  background-color: var(--fanous-player-cue) !important;
-  color: var(--fanous-player-icon) !important;
-  border-radius: 4px;
 }
 
 /* The caption font with vowel marks (lib/video/caption-font.ts): on Arabic words only, never on Quran
@@ -902,11 +896,11 @@
    captions (QF 2026-11-23). */
 
 .video-js.vjs-fanous.vjs-fanous-caption-credit .vjs-text-track-display {
-  bottom: calc(88px + var(--fanous-link-row, 24px));
+  bottom: calc(max(88px, var(--fanous-letterbox, 0px)) + var(--fanous-link-row, 24px));
 }
 
 .video-js.vjs-fanous.vjs-fanous-caption-credit.vjs-user-inactive.vjs-playing:not(.vjs-menu-open) .vjs-text-track-display {
-  bottom: calc(16px + var(--fanous-link-row, 24px));
+  bottom: calc(max(16px, var(--fanous-letterbox, 0px)) + var(--fanous-link-row, 24px));
 }
 
 /* The cue boxes grow up from the bottom of the (raised) caption box, whatever size Video.js laid them
@@ -919,7 +913,7 @@
 .video-js.vjs-fanous .vjs-fanous-links[data-placement="caption-end"] {
   position: absolute;
   z-index: 3;
-  bottom: 88px;
+  bottom: max(88px, var(--fanous-letterbox, 0px));
   inset-inline-end: var(--fanous-credit-end, 12px);
   display: flex;
   gap: 8px;
@@ -929,7 +923,7 @@
 }
 
 .video-js.vjs-fanous.vjs-user-inactive.vjs-playing:not(.vjs-menu-open) .vjs-fanous-links[data-placement="caption-end"] {
-  bottom: 16px;
+  bottom: max(16px, var(--fanous-letterbox, 0px));
 }
 
 .video-js.vjs-fanous .vjs-fanous-link {
@@ -959,144 +953,6 @@
 }
 
 .video-js.vjs-fanous .vjs-fanous-link:focus-visible {
-  outline: 2px solid var(--fanous-player-accent);
-  outline-offset: 2px;
-}
-
-/* Caption style, opened in the player layer (lib/video/components.ts layerCaptionSettings) */
-.vjs-fanous-layer .vjs-modal-dialog.vjs-text-track-settings.vjs-fanous-caption-dialog {
-  position: relative;
-  inset: auto;
-  width: min(640px, 100%);
-  height: auto;
-  max-height: min(560px, 100%);
-  overflow: auto;
-  overscroll-behavior: contain;
-  border-radius: 16px;
-  background: var(--fanous-player-menu);
-  box-shadow: var(--fanous-player-menu-edge);
-  color: var(--fanous-player-icon);
-  font-size: 13px;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-modal-dialog-content {
-  position: relative;
-  padding: 20px 20px 4px;
-  font-size: 13px;
-}
-
-/* Two columns that never outgrow the dialog on a phone, in either direction */
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-modal-dialog-content {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  column-gap: 12px;
-}
-
-@media (max-width: 480px) {
-  .vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-modal-dialog-content {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  }
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog fieldset {
-  min-width: 0;
-  margin: 10px 0;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog fieldset > span {
-  padding-inline: 0 8px;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-setting > select {
-  max-width: 100%;
-  margin-inline: 0;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-settings-controls {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding-bottom: 16px;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-settings-controls button {
-  margin: 0;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog legend {
-  color: var(--fanous-player-icon);
-  font-size: 14px;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog select {
-  min-height: 32px;
-  padding: 0 6px;
-  border: 1px solid var(--fanous-player-pill-edge);
-  border-radius: 6px;
-  background: var(--fanous-player-pill);
-  color: var(--fanous-player-icon);
-  font: inherit;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-fanous-caption-hint {
-  margin: 6px 0 0;
-  max-width: 30em;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-settings-controls button {
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--fanous-player-pill-edge);
-  border-radius: 999px;
-  background: var(--fanous-player-hover);
-  background-image: none;
-  color: var(--fanous-player-icon);
-  font-weight: 600;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-settings-controls .vjs-done-button {
-  border-color: transparent;
-  background: var(--fanous-player-accent);
-  color: var(--fanous-player-tip-text);
-}
-
-/* Outside `.video-js`, Video.js's own rules for these two no longer apply: the text for screen readers
-   stays off the screen, and the close button shows its X */
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-control-text {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-close-button::before {
-  content: '';
-  width: 14px;
-  height: 14px;
-  background:
-    linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat,
-    linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
-  transform: rotate(45deg);
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-close-button {
-  position: absolute;
-  top: 8px;
-  inset-inline-end: 8px;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-}
-
-.vjs-fanous-layer .vjs-fanous-caption-dialog :focus-visible {
   outline: 2px solid var(--fanous-player-accent);
   outline-offset: 2px;
 }
@@ -1326,6 +1182,606 @@
   white-space: nowrap;
 }
 
+/* ---------- Caption style (components/VideoPlayer/CaptionStyleDialog.tsx) ---------- */
+
+/*
+  Everything sits on one grid: --cs-pad from the window's sides, tiles --cs-gap apart, controls at
+  least --cs-tap tall. The sample, the title and the buttons stay in place; only the choices scroll.
+  It stands at the end side over a light scrim with no blur, so the video's own captions stay in sight.
+*/
+.vjs-fanous-layer.vjs-fanous-cs-layer {
+  place-items: center end;
+  padding: 12px 24px;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.vjs-fanous-layer.vjs-fanous-cs-layer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--fanous-player-tip-text);
+  opacity: 0.2;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs {
+  --cs-pad: 20px;
+  --cs-gap: 8px;
+  --cs-tap: 40px;
+  --cs-edge: var(--fanous-player-pill-edge);
+  --cs-fill: var(--fanous-player-menu-hover);
+  position: relative;
+  isolation: isolate;
+  width: min(420px, 100%);
+  max-height: min(780px, 100%);
+  /* With no blur behind it, a glass theme's surface needs a solid ground: the page never shows through */
+  background: var(--fanous-player-tip-text);
+  animation: vjs-fanous-cs-in 180ms ease both;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--fanous-player-menu);
+}
+
+@keyframes vjs-fanous-cs-in {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-head {
+  flex: none;
+  align-items: center;
+  padding: 8px 10px;
+  padding-inline-start: var(--cs-pad);
+  box-shadow: none;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-head .vjs-fanous-dialog-close {
+  margin: 0;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-preview {
+  --cs-base: 16px;
+  position: relative;
+  flex: none;
+  height: 136px;
+  margin: 0 var(--cs-pad) 6px;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-backdrop {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* As Video.js lays a cue out: a band across the video, the words centred on their own background */
+.vjs-fanous-layer .vjs-fanous-cs-cue {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 10px;
+  font: calc(var(--cs-base) * var(--cs-size, 1)) / normal sans-serif;
+  text-align: center;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-cue > div {
+  display: inline;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 var(--cs-pad) 12px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  /* The last of what shows fades: there is more under it. At the end only this padding fades */
+  -webkit-mask-image: linear-gradient(black calc(100% - 12px), transparent);
+  mask-image: linear-gradient(black calc(100% - 12px), transparent);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-section {
+  display: grid;
+  gap: var(--cs-gap);
+  padding-top: 14px;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-section:first-child {
+  padding-top: 10px;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  line-height: 20px;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-label h3 {
+  margin: 0;
+  color: var(--fanous-player-icon);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-label span {
+  color: var(--fanous-player-dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-hint {
+  margin: 0;
+  text-wrap: balance;
+  color: var(--fanous-player-dim);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cs-columns), minmax(0, 1fr));
+  gap: var(--cs-gap);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-grid > .vjs-fanous-cs-hint {
+  grid-column: 1 / -1;
+}
+
+.vjs-fanous-cs-grid[data-columns="2"] { --cs-columns: 2; }
+.vjs-fanous-cs-grid[data-columns="4"] { --cs-columns: 4; }
+.vjs-fanous-cs-grid[data-columns="5"] { --cs-columns: 5; }
+
+/* One choice: the radio covers its tile and draws nothing; the tile shows chosen, hover and focus */
+.vjs-fanous-layer .vjs-fanous-cs-choice {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--cs-fill);
+  box-shadow: inset 0 0 0 1px var(--cs-edge);
+  color: var(--fanous-player-icon);
+  font-size: 13px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-choice > input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .vjs-fanous-layer .vjs-fanous-cs-choice:hover {
+    background: var(--fanous-player-hover);
+  }
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-choice[data-checked] {
+  background: var(--fanous-player-menu-selected);
+  box-shadow: inset 0 0 0 2px var(--fanous-player-accent);
+  font-weight: 700;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-choice:has(:focus-visible),
+.vjs-fanous-layer .vjs-fanous-cs-step:focus-visible,
+.vjs-fanous-layer .vjs-fanous-cs-more:focus-visible,
+.vjs-fanous-layer .vjs-fanous-cs-button:focus-visible {
+  outline: 2px solid var(--fanous-player-accent);
+  outline-offset: 2px;
+}
+
+/* A small picture over its name (looks, edges) */
+.vjs-fanous-layer .vjs-fanous-cs-picture-tile {
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 7px;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-thumb-text {
+  position: relative;
+  padding: 0 4px;
+  font: 400 18px/1.35 sans-serif;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-name {
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* The size: a smaller and a larger letter either side of a slider with a stop for each size */
+.vjs-fanous-layer .vjs-fanous-cs-size {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--cs-fill);
+  box-shadow: inset 0 0 0 1px var(--cs-edge);
+  font-weight: 700;
+  line-height: 1;
+}
+
+@media (hover: hover) {
+  .vjs-fanous-layer .vjs-fanous-cs-step:hover {
+    background: var(--fanous-player-hover);
+  }
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-step[aria-disabled="true"] {
+  background: none;
+  opacity: 0.45;
+  cursor: default;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-slider {
+  --cs-thumb: 22px;
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+}
+
+/* The line, then its filled part, both between the centres of the first and last stop */
+.vjs-fanous-layer .vjs-fanous-cs-slider::before,
+.vjs-fanous-layer .vjs-fanous-cs-slider::after {
+  content: '';
+  position: absolute;
+  top: 20px;
+  inset-inline-start: calc(var(--cs-thumb) / 2);
+  width: calc(100% - var(--cs-thumb));
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cs-edge);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-slider::after {
+  width: calc((100% - var(--cs-thumb)) * var(--cs-at));
+  background: var(--fanous-player-accent);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-stops {
+  position: absolute;
+  inset: 0 calc(var(--cs-thumb) / 2 - 4px);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-stops i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fanous-player-dim);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-stops i[data-on] {
+  background: var(--fanous-player-accent);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-slider input {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: none;
+  /* The ring is on the thumb */
+  outline: none;
+  cursor: pointer;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-slider input::-webkit-slider-runnable-track {
+  height: 44px;
+  background: none;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-slider input::-moz-range-track,
+.vjs-fanous-layer .vjs-fanous-cs-slider input::-moz-range-progress {
+  height: 44px;
+  background: none;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-slider input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--cs-thumb);
+  height: var(--cs-thumb);
+  margin-top: 11px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fanous-player-accent);
+  box-shadow: 0 0 0 3px var(--fanous-player-tip-text);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-slider input::-moz-range-thumb {
+  width: var(--cs-thumb);
+  height: var(--cs-thumb);
+  border: 0;
+  border-radius: 50%;
+  background: var(--fanous-player-accent);
+  box-shadow: 0 0 0 3px var(--fanous-player-tip-text);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-slider input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--fanous-player-tip-text), 0 0 0 5px var(--fanous-player-accent);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-slider input:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 3px var(--fanous-player-tip-text), 0 0 0 5px var(--fanous-player-accent);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-font {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--cs-tap);
+  padding: 3px 12px;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-font-name {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 17px;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-font-sample {
+  flex: none;
+  color: var(--fanous-player-dim);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 14px;
+  scroll-margin-top: 8px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--cs-fill);
+  box-shadow: inset 0 0 0 1px var(--cs-edge);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-more svg {
+  width: 20px;
+  height: 20px;
+  transition: transform 160ms ease;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-more[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  .vjs-fanous-layer .vjs-fanous-cs-more:hover {
+    background: var(--fanous-player-hover);
+  }
+}
+
+/* A joined row of two or three */
+.vjs-fanous-layer .vjs-fanous-cs-segments {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--cs-fill);
+  box-shadow: inset 0 0 0 1px var(--cs-edge);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-segment {
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--cs-tap) - 6px);
+  padding: 0 6px;
+  border-radius: 7px;
+  background: none;
+  box-shadow: none;
+  text-align: center;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-segment[data-checked] {
+  background: var(--fanous-player-accent);
+  box-shadow: none;
+  color: var(--fanous-player-tip-text);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-swatch {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px 6px;
+}
+
+/* A light ring in a dark one: every colour stands out on every surface */
+.vjs-fanous-layer .vjs-fanous-cs-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--fanous-player-tip-text), 0 0 0 1.5px var(--fanous-player-dim);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-foot {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cs-gap);
+  padding: 12px var(--cs-pad);
+  box-shadow: inset 0 1px 0 var(--cs-edge);
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-button {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--fanous-player-pill-edge);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-button[data-primary] {
+  background: var(--fanous-player-accent);
+  box-shadow: none;
+  color: var(--fanous-player-tip-text);
+}
+
+@media (hover: hover) {
+  .vjs-fanous-layer .vjs-fanous-cs-button:not([data-primary]):hover {
+    background: var(--fanous-player-hover);
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-button[data-primary]:hover {
+    filter: brightness(1.08);
+  }
+}
+
+@media (pointer: coarse) {
+  .vjs-fanous-layer .vjs-fanous-cs {
+    --cs-tap: 48px;
+  }
+}
+
+/* An upright tablet has its video at the top: the window goes under it */
+@media (max-width: 1023px) and (orientation: portrait) {
+  .vjs-fanous-layer.vjs-fanous-cs-layer {
+    place-items: end center;
+  }
+}
+
+/* Phones: a sheet from the bottom edge */
+@media (max-width: 599px) {
+  .vjs-fanous-layer.vjs-fanous-cs-layer {
+    place-items: end stretch;
+    padding: 0;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs {
+    --cs-pad: 16px;
+    --cs-tap: 48px;
+    width: 100%;
+    max-height: 88vh;
+    max-height: 88dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 16px 16px 0 0;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-preview {
+    --cs-base: 14px;
+    height: 124px;
+  }
+}
+
+/* The narrowest phones: names keep room to be read */
+@media (max-width: 359px) {
+  .vjs-fanous-cs-looks[data-columns] {
+    --cs-columns: 2;
+  }
+
+  .vjs-fanous-cs-picture-tile .vjs-fanous-cs-name {
+    font-size: 11px;
+  }
+}
+
+/* A phone on its side: title, sample and buttons beside the choices */
+@media (max-height: 500px) and (min-width: 560px) {
+  .vjs-fanous-layer.vjs-fanous-cs-layer {
+    place-items: center;
+    padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs {
+    --cs-pad: 16px;
+    display: grid;
+    grid-template: "head body" auto "preview body" minmax(0, 1fr) "foot body" auto / minmax(0, 2fr) minmax(0, 3fr);
+    width: min(840px, 100%);
+    height: 100%;
+    max-height: 440px;
+    padding-bottom: 0;
+    border-radius: 16px;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-head { grid-area: head; }
+
+  .vjs-fanous-layer .vjs-fanous-cs-preview {
+    --cs-base: 14px;
+    grid-area: preview;
+    height: auto;
+    margin-bottom: 0;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-foot {
+    grid-area: foot;
+    box-shadow: none;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-body {
+    grid-area: body;
+    padding-inline-start: 4px;
+    margin-top: 4px;
+  }
+}
+
+/* A very short window (a zoomed-in page): the whole of it scrolls, so the choices keep room */
+@media (max-height: 400px) and (max-width: 559px) {
+  .vjs-fanous-layer .vjs-fanous-cs {
+    display: block;
+    max-height: 100%;
+    overflow: hidden auto;
+  }
+
+  .vjs-fanous-layer .vjs-fanous-cs-body {
+    overflow: visible;
+  }
+}
+
 /*
   The progress bar's hover tooltip: time, and the chapter above it when there is one. Each line is
   as tall as the theme's font draws it (`normal`): Noto Kufi Arabic and Amiri draw well past a fixed
@@ -1370,7 +1826,7 @@
 */
 .vjs-fanous-layer.vjs-fanous-menu,
 .vjs-fanous-shortcuts-body,
-.vjs-fanous-layer .vjs-fanous-caption-dialog {
+.vjs-fanous-cs-body {
   scrollbar-width: thin;
   scrollbar-color: var(--fanous-player-buffered) transparent;
 }

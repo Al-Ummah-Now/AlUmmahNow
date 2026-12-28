@@ -5,6 +5,8 @@
  * Ensures type safety and completeness across all translations.
  */
 
+import type { CaptionColorName, CaptionEdge, CaptionFont, CaptionLookName, CaptionOpacity } from '../caption-style';
+
 /**
  * Video error types for i18n translations
  *
@@ -167,6 +169,36 @@ export interface VideoPlayerTranslations {
     captionStyle: string;
     /** Caption style's font that adds vowel marks (lib/video/caption-font.ts) */
     captionFonts: { label: string; usual: string; vowelMarks: string; vowelMarksHint: string };
+    /** The Caption style window (components/VideoPlayer/CaptionStyleDialog.tsx) */
+    captionStyleDialog: {
+      preview: string;
+      /** The sample caption; the Arabic one also shows the vowel marks font in English */
+      sample: { en: string; ar: string };
+      /** Letters on the small pictures, and on the size buttons */
+      letters: string;
+      letter: string;
+      look: string;
+      looks: Record<CaptionLookName, string>;
+      size: string;
+      smaller: string;
+      larger: string;
+      font: string;
+      fonts: Record<CaptionFont, string>;
+      more: string;
+      textColor: string;
+      colors: Record<CaptionColorName, string>;
+      textStrength: string;
+      opacities: Record<CaptionOpacity, string>;
+      edge: string;
+      edges: Record<CaptionEdge, string>;
+      background: string;
+      backgroundColor: string;
+      band: string;
+      bandHint: string;
+      bandColor: string;
+      reset: string;
+      done: string;
+    };
     /** Downloads the shown caption track as a file (QF 2026-11-22: one video per file) */
     downloadCaptions: string;
     live: string;

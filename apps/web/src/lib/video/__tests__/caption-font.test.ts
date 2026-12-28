@@ -1,6 +1,5 @@
-/** Caption style's font with vowel marks: what the cues become, and the choice in the dialog (lib/video/caption-font.ts). */
+/** Caption style's font with vowel marks: what the cues become, and the choice among Video.js's settings (lib/video/caption-font.ts). */
 import { VOWEL_MARKS_CLASS, addVowelMarksFont, setVowelMarks } from '../caption-font';
-import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '../i18n/translations';
 
 const wrap = (text: string) => `<c.${VOWEL_MARKS_CLASS}>${text}</c>`;
 const track = (language: string, ...texts: string[]) => ({ language, mode: 'showing', kind: 'subtitles', cues: texts.map((text) => ({ text })), activeCues: [] });
@@ -49,56 +48,37 @@ describe('setVowelMarks', () => {
   });
 });
 
-describe.each([['en', EN_TRANSLATIONS], ['ar', AR_TRANSLATIONS]] as const)('the choice in Caption style, %s', (_lang, translations) => {
+describe('the choice in Caption style', () => {
   function setup(saved?: string) {
-    document.body.innerHTML = '<div id="s"><fieldset class="vjs-font-family"><select><option value="proportionalSansSerif"></option><option value="casual"></option></select></fieldset><button class="vjs-default-button"></button></div>';
+    document.body.innerHTML = '<div id="s"><fieldset class="vjs-font-family"><select><option value="proportionalSansSerif"></option><option value="casual"></option></select></fieldset></div>';
     const el = document.getElementById('s')!;
     const select = el.querySelector('select')!;
-    const closed: (() => void)[] = [];
-    const settings = {
-      el: () => el,
-      on: (_e: string, fn: () => void) => closed.push(fn),
-      restoreSettings: () => { if (saved) select.value = saved; },
-      saveSettings: jest.fn(),
-      updateDisplay: jest.fn(),
-    };
+    const settings = { el: () => el, restoreSettings: () => { if (saved) select.value = saved; } };
     const draw = jest.fn();
     const display = { updateDisplay: jest.fn(), updateForTrack: draw as (tracks: unknown) => void };
     const load = jest.fn().mockResolvedValue([]);
     Object.defineProperty(document, 'fonts', { configurable: true, value: { load } });
-    addVowelMarksFont({ getChild: (n: string) => (n === 'textTrackSettings' ? settings : display), textTracks: () => [], on: () => undefined }, translations.chrome.captionFonts);
-    return { el, select, settings, display, draw, load, close: () => closed.forEach((fn) => fn()) };
+    addVowelMarksFont({ getChild: (n: string) => (n === 'textTrackSettings' ? settings : display), textTracks: () => [], on: () => undefined });
+    return { select, display, draw, load };
   }
-  const hint = (el: HTMLElement) => el.querySelector<HTMLElement>('.vjs-fanous-caption-hint')!;
 
-  test('is second, described by its line, and off until picked', () => {
-    const { el, select, display, load } = setup();
-    expect(select.options[1]!.textContent).toBe(translations.chrome.captionFonts.vowelMarks);
+  test('is off, and its font not fetched, until picked', () => {
+    const { select, display, load } = setup();
     expect(select.value).toBe('proportionalSansSerif');
-    expect(hint(el).hidden).toBe(true);
     display.updateForTrack(track('ar', 'أهلا'));
     expect(load).not.toHaveBeenCalled();
     select.value = 'vowel-marks';
-    select.dispatchEvent(new Event('change'));
-    expect(hint(el).hidden).toBe(false);
-    expect(hint(el).textContent).toBe(translations.chrome.captionFonts.vowelMarksHint);
-    expect(select.getAttribute('aria-describedby')).toBe(hint(el).id);
+    display.updateForTrack(track('ar', 'أهلا'));
+    expect(load).toHaveBeenCalledTimes(1);
   });
 
   test('a saved choice is back, wraps the cues before they are drawn, and loads the font once', () => {
-    const { el, display, draw, load } = setup('vowel-marks');
-    expect(hint(el).hidden).toBe(false);
+    const { display, draw, load } = setup('vowel-marks');
     const t = track('ar', 'أهلا');
     draw.mockImplementation(() => expect(texts(t)).toEqual([wrap('أهلا')]));
     display.updateForTrack(t);
     display.updateForTrack([t]);
     expect(draw).toHaveBeenCalledTimes(2);
     expect(load).toHaveBeenCalledTimes(1);
-  });
-
-  test('is saved however the dialog closes', () => {
-    const { settings, close } = setup();
-    close();
-    expect(settings.saveSettings).toHaveBeenCalled();
   });
 });

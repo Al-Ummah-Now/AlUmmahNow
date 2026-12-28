@@ -8,7 +8,8 @@ import videojsArabic from 'video.js/dist/lang/ar.json';
 import { logger } from '@/lib/logger-client';
 import type { QualityLevelList } from '@/lib/video/videojs';
 import { setupClickOnlyMenus } from '@/lib/video/menu-interaction';
-import { applyBuiltInIcons, layerCaptionSettings, registerFanousComponents, syncCustomCaptions, type ChromeCopy } from '@/lib/video/components';
+import { applyBuiltInIcons, registerFanousComponents, type ChromeCopy } from '@/lib/video/components';
+import { keepCaptionsOverBar } from '@/lib/video/caption-area';
 import { addVowelMarksFont } from '@/lib/video/caption-font';
 import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '@/lib/video/i18n/translations';
 import { guardNativePipToggle } from '@/lib/video/native-pip-toggle';
@@ -163,9 +164,8 @@ export function createVideoPlayer(
       if (player) applyBuiltInIcons(player.el());
       if (player) trackQualityLevelAvailability(player);
       if (player) {
-        addVowelMarksFont(player as unknown as Parameters<typeof addVowelMarksFont>[0], (lang === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS).chrome.captionFonts);
-        syncCustomCaptions(player as unknown as Parameters<typeof syncCustomCaptions>[0]);
-        layerCaptionSettings(player as unknown as Parameters<typeof layerCaptionSettings>[0]);
+        keepCaptionsOverBar(player as unknown as Parameters<typeof keepCaptionsOverBar>[0]);
+        addVowelMarksFont(player as unknown as Parameters<typeof addVowelMarksFont>[0]);
         // Firefox's own Picture-in-Picture toggle would take presses meant for the controls
         const releasePipToggle = guardNativePipToggle(player.el()?.querySelector('video'));
         player.on('dispose', releasePipToggle);

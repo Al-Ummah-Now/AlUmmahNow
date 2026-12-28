@@ -15,6 +15,8 @@ import { getPlayerUi, setAutoplayNext } from '@/lib/video/player-ui';
 import { SETTINGS_TOGGLE_EVENT } from '@/lib/video/components';
 import { PLAYER_LAYER_ATTR } from '@/lib/video/player-layer';
 import { isLivePlayback } from '@/lib/video/live-state';
+import type { CaptionSettingsStore } from '@/lib/video/caption-style';
+import { CaptionStyleDialog } from './CaptionStyleDialog';
 import { usePlayerLayerHost } from './usePlayerLayerHost';
 import { useVideoPlayerI18n, type SupportedLanguage } from '@/lib/video/i18n';
 import { quranPlayerCredit } from './useQuranCaptionCredit';
@@ -65,7 +67,7 @@ interface PlayerApi {
   audioTracks?(): Tracks<AudioTrackLike>;
   playbackRate(): number;
   playbackRate(r: number): void;
-  getChild(name: string): { open?(): void } | undefined;
+  getChild(name: string): object | undefined;
   liveTracker?: { isLive(): boolean };
   duration(): number;
 }
@@ -115,7 +117,8 @@ function valueText(value: string) {
 export interface SettingsMenuProps {
   player: Player;
   lang: SupportedLanguage;
-  onShowShortcuts: () => void;
+  /** Left out where the player has no keyboard shortcuts of its own (the live page) */
+  onShowShortcuts?: () => void;
   /** The API's audio tracks (wiki AUN-MULTI-AUDIO), in the package master's order: labels and the saved choice */
   audioTracks?: AudioTrackView[];
   /**
@@ -130,6 +133,8 @@ export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, capti
   const p = player as unknown as PlayerApi;
   const { t, dir } = useVideoPlayerI18n(lang);
   const [open, setOpen] = useState(false);
+  const [styling, setStyling] = useState(false);
+  const closeStyling = useCallback(() => setStyling(false), []);
   const [panel, setPanel] = useState<PanelId>('root');
   const [direction, setDirection] = useState<'forward' | 'back'>('forward');
   const [, refresh] = useReducer((n: number) => n + 1, 0);
@@ -299,7 +304,10 @@ export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, capti
     return Array.from(viewRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []);
   }
 
-  if (!open || !host) return null;
+  if (!host || !(open || styling)) return null;
+  const captionSettings = (p.getChild('textTrackSettings') ?? p.getChild('TextTrackSettings')) as CaptionSettingsStore | undefined;
+  if (styling && captionSettings) return <CaptionStyleDialog settings={captionSettings} playerElement={p.el()} lang={lang} onClose={closeStyling} />;
+  if (!open) return null;
 
   const levels = p.qualityLevels?.();
   const qualities = qualityOptions(levels, t.quality, lang);
@@ -341,7 +349,6 @@ export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, capti
     if (meta) writeAudioPreference({ language: meta.language, kind: meta.kind });
     selectAudio(playerAudio, id);
   };
-  const captionStyle = p.getChild('textTrackSettings') ?? p.getChild('TextTrackSettings');
 
   const rows = rootRows({
     labels: { quality: t.controls.quality, speed: t.controls.speed, captions: t.controls.captions, audio: t.chrome.audioTrack, shortcuts: t.chrome.shortcuts },
@@ -349,7 +356,7 @@ export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, capti
     speed: live ? undefined : speedLabel(p.playbackRate(), t.speed.normal, lang),
     captions: captions.length ? captions.find((o) => o.id === captionId)?.label : undefined,
     audio: audio.length ? audio.find((o) => o.id === audioId)?.label : undefined,
-  });
+  }).filter((r) => r.id !== 'shortcuts' || onShowShortcuts);
 
   const go = (next: PanelId, from?: string) => {
     setDirection(next === 'root' ? 'back' : 'forward');
@@ -457,7 +464,7 @@ export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, capti
             data-row={r.id}
             aria-haspopup={r.id === 'shortcuts' ? 'dialog' : 'menu'}
             tabIndex={-1}
-            onClick={() => (r.id === 'shortcuts' ? (close(false), onShowShortcuts()) : go(r.id, undefined))}
+            onClick={() => (r.id === 'shortcuts' ? (close(false), onShowShortcuts?.()) : go(r.id, undefined))}
           >
             <span className="vjs-fanous-mi-icon" aria-hidden="true">{createElement(ROW_ICONS[r.id])}</span>
             <span className="vjs-fanous-mi-label">{r.label}</span>
@@ -484,7 +491,7 @@ export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, capti
         )}
         {panel === 'quality' && sub(t.controls.quality, qualities, qualityId, (id) => selectQuality(levels, id))}
         {panel === 'speed' && sub(t.controls.speed, speedOptions(rates, t.speed.normal, lang), String(p.playbackRate()), (id) => p.playbackRate(Number(id)))}
-        {panel === 'captions' && sub(t.controls.captions, captions, captionId, (id) => selectCaption(text, id), captionStyle?.open ? { label: t.chrome.captionStyle, run: () => captionStyle.open?.() } : undefined, downloadHref ? { label: t.chrome.downloadCaptions, href: downloadHref } : undefined, credit)}
+        {panel === 'captions' && sub(t.controls.captions, captions, captionId, (id) => selectCaption(text, id), captionSettings ? { label: t.chrome.captionStyle, run: () => setStyling(true) } : undefined, downloadHref ? { label: t.chrome.downloadCaptions, href: downloadHref } : undefined, credit)}
         {panel === 'audio' && sub(t.chrome.audioTrack, audio, audioId, chooseAudio)}
       </div>
     </div>,

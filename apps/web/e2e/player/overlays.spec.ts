@@ -242,19 +242,20 @@ for (const lang of ['en', 'ar'] as const) {
       await menu.locator('[data-row="captions"]').click();
       await menu.locator('[data-row="extra"]').click();
       const layer = page.getByTestId('player-caption-style-layer');
-      const dialog = layer.locator('.vjs-text-track-settings');
+      const dialog = page.getByTestId('player-caption-style-dialog');
       await expect(dialog).toBeVisible();
       expect(await layer.evaluate((el) => el.closest('.video-js') === null)).toBe(true);
       await expectOnTop(dialog, 'caption style dialog');
       await expect.poll(() => coveredByLayer(page, page.locator('header').first())).toBe(true);
-      // Centred in the visible area: a classic scrollbar (stock Linux Firefox) is not part of it
+      // In the visible area: a classic scrollbar (stock Linux Firefox) is not part of it
       const visibleWidth = await page.evaluate(() => document.documentElement.clientWidth);
-      near((await layoutBox(dialog)).cx, visibleWidth / 2, 'caption style centred');
+      // At the end side, 24px in, so the video's own captions stay in sight
+      const box = await layoutBox(dialog);
+      near(lang === 'ar' ? box.x : visibleWidth - box.right, 24, 'caption style at the end side');
       expect(await page.evaluate(() => document.body.style.overflow), 'page scroll locked').toBe('hidden');
       await page.keyboard.press('Escape');
       await expect(layer).toHaveCount(0);
       expect(await page.evaluate(() => document.body.style.overflow), 'page scroll restored').toBe('');
-      expect(await player.evaluate((el) => !!el.querySelector('.vjs-text-track-settings'))).toBe(true);
     });
 
     test('in fullscreen the menu and dialogs open inside the fullscreen element', async ({ page }) => {

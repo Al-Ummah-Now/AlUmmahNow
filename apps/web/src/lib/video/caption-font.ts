@@ -1,6 +1,6 @@
 /**
- * The caption font "With vowel marks" in the web player: one more choice in Caption style's Font
- * Family. The font adds the marks as it draws (public/fonts/tashkeel-captions-*, built by
+ * The caption font "With vowel marks" in the web player: one more font in Caption style
+ * (caption-style.ts). The font adds the marks as it draws (public/fonts/tashkeel-captions-*, built by
  * scripts/fonts/build-tashkeel-captions.py); the browser fetches it only once a caption uses it.
  *
  * Only the parts of an Arabic cue that are not Quran text get the font (caption-vowel-marks.ts): each
@@ -8,39 +8,21 @@
  * with the font's taller lines.
  */
 import { isArabicCaption, vowelMarkRuns } from './caption-vowel-marks';
+import { SAVED_STYLE_KEY, VOWEL_MARKS_FAMILY, VOWEL_MARKS_FONT, savedValues } from './caption-style';
 import { isCreditedCue, liftQuranCredits, type CreditTrackLike } from './quran-credit';
 
-export const VOWEL_MARKS_FONT = 'vowel-marks';
 export const VOWEL_MARKS_CLASS = 'vjs-fanous-vowel-marks';
-export const VOWEL_MARKS_FAMILY = 'Tashkeel Captions';
 const FONT_SELECT = '.vjs-font-family select';
 
-export interface CaptionFontCopy {
-  vowelMarks: string;
-  vowelMarksHint: string;
-}
-
-/** Where Video.js keeps Caption style on the device */
-const SAVED_STYLE = 'vjs-text-track-settings';
-
-const savedStyle = (): Record<string, unknown> => {
-  try {
-    const saved: unknown = JSON.parse(window.localStorage.getItem(SAVED_STYLE) ?? '{}');
-    return saved && typeof saved === 'object' ? { ...saved } : {};
-  } catch {
-    return {};
-  }
-};
-
 /** The player's saved choice, for Studio's caption preview, which has no player. */
-export const vowelMarksSaved = (): boolean => savedStyle().fontFamily === VOWEL_MARKS_FONT;
+export const vowelMarksSaved = (): boolean => savedValues().fontFamily === VOWEL_MARKS_FONT;
 
 export function saveVowelMarks(on: boolean): void {
-  const style = savedStyle();
+  const style = savedValues();
   if (on) style.fontFamily = VOWEL_MARKS_FONT;
   else delete style.fontFamily;
   try {
-    window.localStorage.setItem(SAVED_STYLE, JSON.stringify(style));
+    window.localStorage.setItem(SAVED_STYLE_KEY, JSON.stringify(style));
   } catch {
     // Storage blocked: the choice lasts until the page closes
   }
@@ -99,10 +81,7 @@ interface DisplayLike {
 }
 interface SettingsLike {
   el(): HTMLElement;
-  on(event: string, fn: () => void): void;
   restoreSettings(): void;
-  saveSettings(): void;
-  updateDisplay(): void;
 }
 interface CaptionFontPlayer {
   getChild(name: string): unknown;
@@ -111,7 +90,8 @@ interface CaptionFontPlayer {
   isDisposed?(): boolean;
 }
 
-export function addVowelMarksFont(player: CaptionFontPlayer, copy: CaptionFontCopy, doc: Document = document): void {
+/** Makes the font one of the values Video.js's settings can hold, and draws the captions with it. */
+export function addVowelMarksFont(player: CaptionFontPlayer, doc: Document = document): void {
   const settings = player.getChild('textTrackSettings') as SettingsLike | undefined;
   const display = player.getChild('textTrackDisplay') as DisplayLike | undefined;
   const select = settings?.el().querySelector<HTMLSelectElement>(FONT_SELECT);
@@ -119,15 +99,7 @@ export function addVowelMarksFont(player: CaptionFontPlayer, copy: CaptionFontCo
 
   const option = doc.createElement('option');
   option.value = VOWEL_MARKS_FONT;
-  option.textContent = copy.vowelMarks;
-  // After the player's usual font, before Video.js's other faces
-  select.insertBefore(option, select.options[1] ?? null);
-  const hint = doc.createElement('p');
-  hint.className = 'vjs-fanous-caption-hint';
-  hint.id = `${settings.el().id || 'captions'}-vowel-marks-hint`;
-  hint.textContent = copy.vowelMarksHint;
-  select.after(hint);
-  select.setAttribute('aria-describedby', hint.id);
+  select.append(option);
 
   const chosen = () => select.value === VOWEL_MARKS_FONT;
   let loading = false;
@@ -163,14 +135,6 @@ export function addVowelMarksFont(player: CaptionFontPlayer, copy: CaptionFontCo
     }
   };
 
-  const showHint = () => {
-    hint.hidden = !chosen();
-  };
   // The saved choice was read before this option existed
   settings.restoreSettings();
-  showHint();
-  select.addEventListener('change', showHint);
-  settings.el().querySelector('.vjs-default-button')?.addEventListener('click', () => queueMicrotask(showHint));
-  // Every way out keeps the look on screen (Video.js saves on Done only)
-  settings.on('modalclose', () => settings.saveSettings());
 }
