@@ -126,22 +126,31 @@ for (const lang of ['en', 'ar'] as const) {
     await page.touchscreen.tap(p.x + p.width / 2, p.y + p.height / 2);
     await expect(hint).toBeVisible();
     const bar = (await player.locator('.vjs-progress-control').boundingBox())!;
-    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
-    await expect(label).toBeVisible();
-    await expect(hint).toHaveCount(0);
-    // It stays away for as long as the label is there
-    const over = await page.evaluate(async () => {
-      let frames = 0;
-      const until = performance.now() + 1500;
-      while (performance.now() < until) {
-        await new Promise(requestAnimationFrame);
+    // Counting starts before the mouse arrives, right before each paint
+    await page.evaluate(() => {
+      const seen = { label: 0, over: 0 };
+      const probe = document.body.appendChild(document.createElement('div'));
+      probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;visibility:hidden';
+      new ResizeObserver(() => {
         const h = document.querySelector('.vjs-gesture-hint')?.getBoundingClientRect();
         const l = document.querySelector('.vjs-fanous-tip')?.getBoundingClientRect();
-        if (h && l && Math.min(h.right, l.right) > Math.max(h.left, l.left) && Math.min(h.bottom, l.bottom) > Math.max(h.top, l.top)) frames++;
-      }
-      return frames;
+        if (l) seen.label++;
+        if (h && l && Math.min(h.right, l.right) > Math.max(h.left, l.left) && Math.min(h.bottom, l.bottom) > Math.max(h.top, l.top)) seen.over++;
+      }).observe(probe);
+      requestAnimationFrame(function tick() {
+        probe.style.width = probe.style.width === '1px' ? '2px' : '1px';
+        requestAnimationFrame(tick);
+      });
+      Object.assign(window, { hintUnderLabel: seen });
     });
-    expect(over, 'frames with the label over the hint').toBe(0);
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+    await expect(label).toBeVisible();
+    // Long enough for the hint to try to come back
+    await page.waitForTimeout(1000);
+    const seen = await page.evaluate(() => (window as unknown as { hintUnderLabel: { label: number; over: number } }).hintUnderLabel);
+    expect(seen.label, 'frames with the label').toBeGreaterThan(5);
+    expect(seen.over, 'frames with the label over the hint').toBe(0);
+    await expect(label).toBeVisible();
     if (process.env.PLAYER_SHOTS) await player.screenshot({ path: path.join(process.env.PLAYER_SHOTS, `${info.project.name}-hint-label-${lang}-320.png`) });
     await page.mouse.move(bar.x + bar.width / 2, bar.y + 400);
     await expect(label).toHaveCount(0);
