@@ -1,0 +1,61 @@
+/**
+ * Channel collaborations on a video (AUN-958, docs/features/collaborations.md): the owner channel invites
+ * other channels, and each one that accepts is named on the video and shows it on its own page. It gives
+ * nobody a role (that is channel-roles.ts): only the owner channel edits the video.
+ */
+
+/** What can carry a credit: a video (Shorts and premieres too), or the recording of an ended live stream. */
+export const COLLABORATION_ITEM_KINDS = ['video', 'stream'] as const;
+export type CollaborationItemKind = (typeof COLLABORATION_ITEM_KINDS)[number];
+
+/** `waiting` and `accepted` are open; every other state is final, and inviting again makes a new row. */
+export const COLLABORATION_STATES = ['waiting', 'accepted', 'declined', 'cancelled', 'expired', 'removed', 'withdrawn'] as const;
+export type CollaborationState = (typeof COLLABORATION_STATES)[number];
+
+/** Changes to the video its collaborators are told about; the states are events too. */
+export const COLLABORATION_ITEM_EVENTS = ['file_replaced', 'audience_changed', 'taken_down'] as const;
+export type CollaborationEvent = CollaborationState | (typeof COLLABORATION_ITEM_EVENTS)[number];
+
+/** Collaborators one video can have, waiting invitations included, until an admin changes it. */
+export const DEFAULT_MAX_COLLABORATORS = 10;
+/** What an admin may set it to. */
+export const MAX_COLLABORATORS_RANGE = { min: 1, max: 20 } as const;
+/** Days an invitation waits for its answer. */
+export const COLLABORATION_INVITE_DAYS = 14;
+/** After this many declines for one video, the channel is not asked about it again. */
+export const MAX_COLLABORATION_DECLINES = 2;
+/** Invitations one person can send per hour, and one channel per day. Counted apart from team invitations. */
+export const COLLABORATION_INVITE_RATE = { perInviterHour: 30, perChannelDay: 100 } as const;
+
+/** Who may invite a channel. */
+export const COLLABORATION_AUDIENCES = ['anyone', 'subscribed', 'nobody'] as const;
+export type CollaborationAudience = (typeof COLLABORATION_AUDIENCES)[number];
+
+/** One credited channel on a public answer, in the owner's order. */
+export interface VideoCollaborator {
+  id: string;
+  name: string;
+  nameLocalized?: Record<string, string>;
+  handle?: string;
+  avatarUrl?: string;
+  isVerified: boolean;
+  /** The video's own page only */
+  subscriberCount?: number;
+  /** The video's own page, for a signed-in viewer */
+  isSubscribed?: boolean;
+}
+
+/**
+ * On every video and stream answer. Left out when there is none, the feature is off or they could not be
+ * read: a client then shows the owner channel alone. Never an empty list.
+ */
+export interface WithCollaborators {
+  collaborators?: VideoCollaborator[];
+}
+
+export const isCollaborationState = (value: unknown): value is CollaborationState =>
+  typeof value === 'string' && (COLLABORATION_STATES as readonly string[]).includes(value);
+export const isCollaborationItemKind = (value: unknown): value is CollaborationItemKind =>
+  typeof value === 'string' && (COLLABORATION_ITEM_KINDS as readonly string[]).includes(value);
+export const isCollaborationAudience = (value: unknown): value is CollaborationAudience =>
+  typeof value === 'string' && (COLLABORATION_AUDIENCES as readonly string[]).includes(value);

@@ -10,6 +10,7 @@ export * from './transcripts';
 export * from './subscribers';
 export * from './repairs';
 export * from './live-metadata';
+export * from './collaborations';
 export * from './views';
 export * from './admin-posts';
 export * from './kids-checks';
