@@ -1,4 +1,6 @@
 /** Who hears of a collaboration, when, once; retries and the admin's Retry; and the changes to a video its collaborators are told of (AUN-958). */
+import { deleteVideo, setVideoPublished } from '../src/lib/admin/service';
+import { moderateLive } from '../src/lib/admin/liveModeration';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { COLLABORATIONS_TABLE, removeCollaborationStatement, tellCollaboratorsStatement, type SearchDb } from '@al-ummah/shared-types';
@@ -356,5 +358,49 @@ describe('a change to the video (R10)', () => {
 		const res = await createCollaborationsInternalRouter().request('/notices/retry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action.retry.body) }, t.env);
 		assert.equal(res.status, 200);
 		assert.equal(t.told().length, 2);
+	});
+});
+
+describe('taken down by the team (R24)', () => {
+	const DOWN = ['bee collaborationTakenDown /studio/collaborations/c1', 'bee-admin collaborationTakenDown /studio/collaborations/c1'];
+
+	it('unpublished, then deleted: told once; shown and taken down again: told again', async () => {
+		const t = setup();
+		t.add('c1', 'accepted');
+		t.quiet();
+		await setVideoPublished(t.env, 'v1', false, 'staff');
+		assert.equal(t.queue.sent.find((p) => p.notificationKey === 'collaborationTakenDown').params.channel, 'Name b');
+		const told = () => t.told().filter((line) => line.includes('collaboration'));
+		assert.deepEqual(told(), DOWN);
+		await setVideoPublished(t.env, 'v1', false, 'staff');
+		assert.deepEqual(told(), []);
+		await setVideoPublished(t.env, 'v1', true, 'staff');
+		assert.deepEqual(told(), []);
+		await deleteVideo(t.env, 'v1', 'staff', 'spam');
+		assert.deepEqual(told(), DOWN);
+	});
+
+	it('deleted while hidden: nothing new', async () => {
+		const t = setup();
+		t.add('c1', 'accepted');
+		t.quiet();
+		await setVideoPublished(t.env, 'v1', false, 'staff');
+		t.told();
+		await deleteVideo(t.env, 'v1', 'staff');
+		assert.deepEqual(t.told().filter((line) => line.includes('collaboration')), []);
+	});
+
+	it('a recording, by a moderator’s decision, once; a warning tells nobody', async () => {
+		const t = setup();
+		await t.env.videos.put('livestream:s1', JSON.stringify({ id: 's1', userId: 'owner', channelId: 'a', title: 'Halqa', status: 'ended', dateCreated: '2026-11-20T10:00:00.000Z' }));
+		t.add('c1', 'accepted', { kind: 'stream', item: 's1' });
+		t.quiet();
+		const act = async (action: 'warning' | 'removed' | 'deleted') => {
+			await moderateLive(t.env, { entityType: 'livestream', entityId: 's1', action, actorId: 'staff' });
+			return t.told().filter((line) => line.includes('collaboration'));
+		};
+		assert.deepEqual(await act('warning'), []);
+		assert.deepEqual(await act('removed'), DOWN);
+		assert.deepEqual(await act('deleted'), []);
 	});
 });

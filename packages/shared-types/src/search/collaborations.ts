@@ -387,6 +387,27 @@ export function creditedChannelIdsQuery(videoIds: string[]): ListPart {
   };
 }
 
+/**
+ * The channels a video named when it came out (`at`), in the owner's order, with their public row, for its
+ * new-video notices: one that accepted later announces nothing (R15).
+ */
+export function creditedWhenPublishedQuery(videoId: string, at: number): ListPart {
+  return {
+    sql: `SELECT k.channel_id, c.payload FROM ${COLLABORATIONS_TABLE} k CROSS JOIN search_channels c ON c.id = k.channel_id AND c.visible = 1
+      WHERE k.item_kind = 'video' AND k.item_id = ?1 AND k.state = 'accepted' AND k.answered_at <= ?2 ORDER BY k.position, k.channel_id`,
+    params: [videoId, at],
+  };
+}
+
+/** Who of the people with an id after `after`, up to `last`, blocked one of these channels: one seek per channel. */
+export function blockersOfQuery(channelIds: string[], after: string, last: string): ListPart {
+  return {
+    sql: `SELECT DISTINCT b.user_id FROM json_each(?1) j CROSS JOIN viewer_blocks b INDEXED BY idx_viewer_blocks_target
+      ON b.kind = 'channel' AND b.target_id = j.value AND b.user_id > ?2 AND b.user_id <= ?3`,
+    params: [JSON.stringify(channelIds), after, last],
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Repair
 // ---------------------------------------------------------------------------

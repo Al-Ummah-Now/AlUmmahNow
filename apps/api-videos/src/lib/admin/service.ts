@@ -130,6 +130,7 @@ import { backfillImageOwnersStep } from '../csam/imageOwners';
 type Row = Record<string, any>;
 
 import { DuplicateVideoBusy, withDuplicateVideoLeases, type DuplicateVideoLease } from '../duplicates/leases';
+import { tellCollaborators } from '../collaborationNotices';
 
 export interface AdminServiceEnv extends AdminEnv {
 	queue?: Queue | { send(message: unknown): Promise<void> };
@@ -2021,14 +2022,16 @@ async function runMove(env: AdminServiceEnv, job: AdminJob, lease?: DuplicateVid
 export const ADMIN_UNPUBLISH_HOLD = 'admin:unpublished';
 
 /** Unpublish hides the video for everyone (the owner cannot undo it); republish lifts it. */
-export async function setVideoPublished(env: AdminServiceEnv, id: string, published: boolean, lease?: DuplicateVideoLease): Promise<Row> {
-	if (env.SEARCH_DB && !lease) return withDuplicateVideoLeases(env.SEARCH_DB, [id], (held) => setVideoPublished(env, id, published, held));
+export async function setVideoPublished(env: AdminServiceEnv, id: string, published: boolean, actorId: string, lease?: DuplicateVideoLease): Promise<Row> {
+	if (env.SEARCH_DB && !lease) return withDuplicateVideoLeases(env.SEARCH_DB, [id], (held) => setVideoPublished(env, id, published, actorId, held));
 	await lease?.assert();
+	let takenDown = false;
 	const saved = await repo(env.videos).updateObject(id, (fresh) => {
 		const before = { ...fresh };
 		const changed = published
 			? liftSuspensionHold(fresh as SuspendableRecord, ADMIN_UNPUBLISH_HOLD)
 			: applySuspensionHold(fresh as SuspendableRecord, ADMIN_UNPUBLISH_HOLD);
+		takenDown = changed && !published && before.isHidden !== true;
 		if (changed) fresh.dateModified = now();
 		// Republished and visible again: a video never published before is published now (lib/published.ts)
 		if (changed && published) markPublished(before as PublishableState, fresh as PublishableState, now());
@@ -2036,6 +2039,7 @@ export async function setVideoPublished(env: AdminServiceEnv, id: string, publis
 	});
 	if (!saved) throw new AdminError(404, 'video_not_found');
 	await send(env, MessageType.VideoEdit, { videoId: id, userId: saved.userId, channelId: saved.channelId, action: published ? 'republished' : 'unpublished' });
+	if (takenDown) await tellCollaborators(env as never, 'video', id, 'taken_down', actorId);
 	return saved;
 }
 
@@ -2072,8 +2076,10 @@ export async function deleteVideo(env: AdminServiceEnv, id: string, actorId: str
 	await lease?.assert();
 	const at = now();
 	const mark: AdminDeletionMark = { at, by: actorId, ...(cleanReason(reason) ? { reason: cleanReason(reason) } : {}) };
+	let wasHidden = false;
 	const saved = await repo(env.videos).updateObject(id, (fresh) => {
 		if (fresh.isDeleted === true) return false;
+		wasHidden = fresh.isHidden === true;
 		fresh.isDeleted = true;
 		fresh.deletedAt = at;
 		fresh.adminDeletion = mark;
@@ -2095,6 +2101,8 @@ export async function deleteVideo(env: AdminServiceEnv, id: string, actorId: str
 	// Its notifications leave the lists at once and come back on restore (#702)
 	await hideNotificationsOf(env, [id], true);
 	await send(env, MessageType.VideoEdit, { videoId: id, userId: saved.userId, channelId: saved.channelId, action: 'deleted' });
+	// The channels credited on it (AUN-958, R24); not again when it was hidden before
+	if (!wasHidden) await tellCollaborators(env as never, 'video', id, 'taken_down', actorId);
 	return { deletion };
 }
 
