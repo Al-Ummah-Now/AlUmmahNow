@@ -37,7 +37,7 @@ concurrency:
 
 jobs:
   theme-visibility:
-    name: Theme visibility - ${{ matrix.project }}
+    name: Theme visibility - ${{ matrix.project }} ${{ matrix.shard }}/2
     runs-on: ubuntu-24.04  # Playwright 1.56 has no browser builds for ubuntu-latest (26.04)
     timeout-minutes: 20
 
@@ -45,6 +45,8 @@ jobs:
       fail-fast: false
       matrix:
         project: [desktop, phone, phone-webkit]
+        # Two halves side by side: one job took 18 of its 20 minutes
+        shard: [1, 2]
 
     env:
       CI: true
@@ -122,13 +124,13 @@ jobs:
             [[ "$REPEAT_EACH" =~ ^[0-9]+$ ]] && [ "$REPEAT_EACH" -ge 1 ] && [ "$REPEAT_EACH" -le 50 ] || { echo "::error::repeat_each must be 1-50"; exit 1; }
             REPEAT=("$REPEAT_SPEC" --repeat-each="$REPEAT_EACH" --pass-with-no-tests)
           fi
-          pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }} "${REPEAT[@]}"
+          pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2 "${REPEAT[@]}"
 
       - name: Upload the tag suggestions' pictures
         if: ${{ !cancelled() && matrix.project != 'phone-webkit' }}
         uses: actions/upload-artifact@v4
         with:
-          name: tag-pictures-${{ matrix.project }}
+          name: tag-pictures-${{ matrix.project }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/tag-pictures/
           if-no-files-found: ignore
           retention-days: 5
@@ -137,7 +139,7 @@ jobs:
         if: ${{ !cancelled() && matrix.project != 'phone-webkit' }}
         uses: actions/upload-artifact@v4
         with:
-          name: round-pictures-${{ matrix.project }}
+          name: round-pictures-${{ matrix.project }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/round-pictures/
           if-no-files-found: ignore
           retention-days: 5
@@ -146,7 +148,7 @@ jobs:
         if: ${{ !cancelled() && matrix.project != 'desktop' }}
         uses: actions/upload-artifact@v4
         with:
-          name: header-pictures-${{ matrix.project }}
+          name: header-pictures-${{ matrix.project }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/header-pictures/
           if-no-files-found: ignore
           retention-days: 5
@@ -155,6 +157,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: theme-visibility-${{ matrix.project }}
+          name: theme-visibility-${{ matrix.project }}-${{ matrix.shard }}
           path: apps/web/test-results-themes/
           retention-days: 5
