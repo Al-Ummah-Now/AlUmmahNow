@@ -1,16 +1,71 @@
 /**
  * The subscription feed from the D1 search index
- * (docs/architecture/SCALABILITY-AUDIT.md, AV-16).
- *
- * The newest discoverable videos (search_videos: public, ready, not
- * scheduled, not removed) of the subscribed channels, one query per 90
- * channels, all in one D1 batch. The feed used to list up to 1000 objects
- * of the videos bucket on every request.
- *
- * Returns null when SEARCH_DB is not bound or the query fails.
+ * (docs/architecture/SCALABILITY-AUDIT.md, AV-16): the newest discoverable
+ * videos (search_videos: public, ready, not scheduled, not removed) of the
+ * subscribed channels and, while collaborations are on, the ones these
+ * channels are credited on (AUN-958, R15).
  */
-import { buildFtsQuery, kidsListedSql } from '@al-ummah/shared-types';
+import { BEFORE_EVERY_DATE, buildFtsQuery, creditedFeedQuery, kidsListedSql, type FeedPosition, type SearchDb } from '@al-ummah/shared-types';
+import { collaborationsOn } from './credits';
 import { logger } from './logger';
+
+/** The cursor of a feed: `<date>.<id>` of the last video looked at, the date negative before 1970. An older one is a number, the offset. */
+export const feedCursor = (position: FeedPosition): string => `${position.at.toString(36)}.${position.id}`;
+
+export function feedPosition(cursor: string | null | undefined): FeedPosition | null {
+	const match = /^(-?[0-9a-z]{1,11})\.(.{1,128})$/.exec(cursor ?? '');
+	return match ? { at: parseInt(match[1], 36), id: match[2] } : null;
+}
+
+/**
+ * The own videos: the newest `?2`, after `?3` and `?4`. Among the newest video of each channel, the date of the `?2`th is as
+ * far back as the page can reach, so of each channel only what is newer is read: a page costs a seek for each channel
+ * and at most a page of each that has something in it, however many videos they hold.
+ */
+const ownFeedSql = (after: boolean) => {
+	const next = `channel_id = f.value AND visible = 1 AND created_at IS NOT NULL${after ? ' AND created_at <= ?3 AND (created_at < ?3 OR id > ?4)' : ''}`;
+	return `WITH newest AS MATERIALIZED (
+			SELECT f.value AS value, (SELECT created_at FROM search_videos INDEXED BY idx_search_videos_channel_created WHERE ${next} ORDER BY created_at DESC LIMIT 1) AS at FROM json_each(?1) f),
+		reach AS MATERIALIZED (SELECT at FROM newest WHERE at IS NOT NULL ORDER BY at DESC LIMIT 1 OFFSET ?2 - 1)
+		SELECT v.id AS id, v.created_at AS at FROM newest f CROSS JOIN search_videos v ON f.at IS NOT NULL AND v.rowid IN (
+			SELECT rowid FROM search_videos INDEXED BY idx_search_videos_channel_created WHERE ${next} AND created_at >= COALESCE((SELECT at FROM reach), ${BEFORE_EVERY_DATE}) ORDER BY created_at DESC, id LIMIT ?2)
+		ORDER BY v.created_at DESC, v.id LIMIT ?2`;
+};
+
+export interface FeedPage {
+	ids: string[];
+	/** Of these, the ones a followed channel is credited on */
+	credited: Set<string>;
+	next: FeedPosition | null;
+}
+
+/** One page of the feed after a position, newest first. Null when the index can't be read. */
+export async function subscriptionFeedPage(env: { SEARCH_DB?: unknown }, channelIds: string[], limit: number, after: FeedPosition | null = null): Promise<FeedPage | null> {
+	const db = env.SEARCH_DB as SearchDb | undefined;
+	if (!db) return null;
+	const channels = [...new Set(channelIds.filter(Boolean))];
+	if (!channels.length) return { ids: [], credited: new Set(), next: null };
+	// One more says whether there is a next page
+	const take = limit + 1;
+	const rowsOf = async (sql: string, params: unknown[]) => ((await db.prepare(sql).bind(...params).all<{ id: string; at: number }>()).results ?? []).map((row) => ({ id: row.id, at: Number(row.at) }));
+	try {
+		const own = await rowsOf(ownFeedSql(!!after), [JSON.stringify(channels), take, ...(after ? [after.at, after.id] : [])]);
+		let credited: FeedPosition[] = [];
+		if (await collaborationsOn(env)) {
+			const part = creditedFeedQuery(channels, own.length < take ? BEFORE_EVERY_DATE : own[own.length - 1].at, take, after);
+			credited = await rowsOf(`SELECT id, created_at AS at FROM (${part.sql})`, part.params).catch((error) => {
+				logger.error('[SubscriptionFeed] Credited videos not read; the page holds the own ones', { error: error instanceof Error ? error.message : String(error) });
+				return [];
+			});
+		}
+		const all = [...own, ...credited].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+		const page = all.slice(0, limit);
+		return { ids: page.map((v) => v.id), credited: new Set(credited.map((v) => v.id)), next: all.length > limit ? page[page.length - 1] : null };
+	} catch (error) {
+		logger.warn('[SubscriptionFeed] Search index query failed; scanning a bounded page', { error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
+}
 
 const CHANNELS_PER_QUERY = 90;
 /** Deepest offset served. */
@@ -21,6 +76,10 @@ interface Db {
 	batch(statements: unknown[]): Promise<Array<{ results?: unknown[] }>>;
 }
 
+/**
+ * One page of the own videos by offset, for an older app that still holds a number as its cursor, with their total:
+ * one query per 90 channels, in one batch. Null when the index can't be read.
+ */
 export async function subscriptionFeedIds(
 	env: { SEARCH_DB?: unknown },
 	channelIds: string[],

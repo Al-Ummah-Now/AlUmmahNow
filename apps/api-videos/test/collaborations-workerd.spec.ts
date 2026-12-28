@@ -13,19 +13,20 @@ import assert from 'node:assert/strict';
 import {
 	collaboratorsOfQuery,
 	creditTabsQuery,
-	creditedFeedQuery,
 	creditedPageQuery,
 	creditedStreamsQuery,
 	creditedVideoArms,
 	newestCreditSql,
+	forgetFeatureSwitches,
 	ownershipCompleteKey,
 	syncOwnership,
 	syncSearchDocument,
 	syncVideoViews,
+	type FeedPosition,
 	type ListPart,
 	type SearchDb,
 } from '@al-ummah/shared-types';
-import { subscriptionFeedIds } from '../src/lib/feedIndex';
+import { subscriptionFeedIds, subscriptionFeedPage } from '../src/lib/feedIndex';
 import { subscriptionActivity } from '../src/lib/subscription-activity';
 import { channelFormatCountsFromIndex, videoListIds } from '../src/lib/search/ownership';
 import { FILTER_WINDOW } from '../src/lib/search/nameMatches';
@@ -154,19 +155,28 @@ for (const statistics of [false, true]) describe(`rows each list reads, ${statis
 
 	it('the subscription feed', async () => {
 		const followed = [...Array.from({ length: 88 }, (_, i) => `ch${i}`), 'guest'];
-		for (const offset of [0, 480]) {
-			const limit = offset + PAGE;
-			const own = await d1.measure(() => subscriptionFeedIds({ SEARCH_DB: db }, followed, PAGE, offset));
-			const last = await d1.db.prepare(`SELECT created_at FROM search_videos WHERE id = ?`).bind(own.value!.ids[own.value!.ids.length - 1]).first<{ created_at: number }>();
-			const part = creditedFeedQuery(followed, last!.created_at, limit);
-			const more = await read(part);
-			assert.ok(more.value.results.length > 0);
-			// Every credit in the page's time span is a candidate (read, looked up, sorted twice); per followed channel a constant.
-			// Paging is by offset, as today: page 21 looks at the 20 before it
-			const inSpan = await d1.db.prepare(`SELECT COUNT(*) AS n FROM collaborations WHERE item_at >= ? AND channel_id IN (SELECT value FROM json_each(?))`).bind(last!.created_at, JSON.stringify(followed)).first<{ n: number }>();
-			line(`Feed of 89 channels, ${offset ? `page ${offset / PAGE + 1}` : 'page 1'} (${inSpan!.n} credits in its time span)`, own.read, more.read, 8 * inSpan!.n + 8 * followed.length + 5);
-			await assertNoScan(part, 'feed');
+		const sees = async (on: boolean) => {
+			forgetFeatureSwitches();
+			await d1.db.prepare("INSERT OR REPLACE INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', ?, 1, 'admin', 'now')").bind(on ? 1 : 0).run();
+		};
+		let [ownAfter, bothAfter]: Array<FeedPosition | null> = [null, null];
+		for (let page = 1; page <= 21; page++) {
+			await sees(false);
+			const own = await d1.measure(() => subscriptionFeedPage({ SEARCH_DB: db }, followed, PAGE, ownAfter));
+			await sees(true);
+			const both = await d1.measure(() => subscriptionFeedPage({ SEARCH_DB: db }, followed, PAGE, bothAfter));
+			assert.equal(both.value!.ids.length, PAGE);
+			if (page === 1 || page === 21) {
+				const before = await d1.measure(() => subscriptionFeedIds({ SEARCH_DB: db }, followed, PAGE, (page - 1) * PAGE));
+				if (page === 1) assert.deepEqual(own.value!.ids, before.value!.ids);
+				table.push(`| Feed of 89 channels, page ${page}: by offset with a total, then from a position | ${before.read} | ${own.read} | |`);
+				assert.ok(own.read <= 6 * followed.length + 6 * (PAGE + 1), `the own part read ${own.read} rows`);
+				assert.ok(both.value!.credited.size > 0);
+				line(`Feed of 89 channels, page ${page}, with credits`, own.read, both.read - own.read, 12 * followed.length + 12 * (PAGE + 1));
+			}
+			[ownAfter, bothAfter] = [own.value!.next, both.value!.next];
 		}
+		await sees(false);
 	});
 
 	it('what is new in the side menu', async () => {

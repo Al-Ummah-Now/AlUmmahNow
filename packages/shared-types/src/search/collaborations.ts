@@ -316,20 +316,31 @@ export function creditedStreamsQuery(channelId: string, limit: number, after?: {
   };
 }
 
+/** Where a feed goes on: the date and id of the last video looked at. Newest first; videos of one moment by id. */
+export interface FeedPosition {
+  at: number;
+  id: string;
+}
+
+/** Earlier than any video, one dated before 1970 as well. */
+export const BEFORE_EVERY_DATE = -9e15;
+
 /**
- * The credited videos that belong among the newest `limit` of a subscription feed. `floor` is the date of
- * the feed's last own video (0 when the own videos end before the page does): older credits are not read.
+ * The credited videos of a subscription feed's page: the newest `limit` after `after`. `floor` is the date of
+ * the page's last own video (BEFORE_EVERY_DATE when the own videos end before the page does): older credits are not read.
  * Videos of a followed channel are the own part's, and a video credited to several followed channels comes
- * once. Only channels people can see count.
+ * once. Only channels people can see count, on both sides.
  */
-export function creditedFeedQuery(channelIds: string[], floor: number, limit: number): ListPart {
-  const arm = (short: number) => `SELECT * FROM (SELECT rowid FROM ${COLLABORATIONS_TABLE} WHERE channel_id = f.value AND item_kind = 'video' AND item_short = ${short} AND ${LISTED} AND item_at >= ?2 ORDER BY item_at DESC, item_id LIMIT ?3)`;
+export function creditedFeedQuery(channelIds: string[], floor: number, limit: number, after: FeedPosition | null = null): ListPart {
+  const past = after ? ' AND item_at <= ?4 AND (item_at < ?4 OR item_id > ?5)' : '';
+  const arm = (short: number) => `SELECT * FROM (SELECT rowid FROM ${COLLABORATIONS_TABLE} WHERE channel_id = f.value AND item_kind = 'video' AND item_short = ${short} AND ${LISTED} AND item_at >= ?2${past}
+      AND NOT EXISTS (SELECT 1 FROM search_channels o WHERE o.id = owner_channel_id AND o.visible = 0) ORDER BY item_at DESC, item_id LIMIT ?3)`;
   return {
     sql: `SELECT k.item_id AS id, MAX(k.item_at) AS created_at FROM json_each(?1) f
       CROSS JOIN ${COLLABORATIONS_TABLE} k ON k.rowid IN (${arm(0)} UNION ALL ${arm(1)}) AND k.owner_channel_id NOT IN (SELECT value FROM json_each(?1))
       CROSS JOIN search_channels c ON c.id = f.value AND c.visible = 1
       GROUP BY k.item_id ORDER BY created_at DESC, id LIMIT ?3`,
-    params: [JSON.stringify(channelIds), floor, limit],
+    params: [JSON.stringify(channelIds), floor, limit, ...(after ? [after.at, after.id] : [])],
   };
 }
 

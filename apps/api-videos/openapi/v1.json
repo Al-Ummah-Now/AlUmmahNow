@@ -56223,7 +56223,7 @@
           "Subscriptions"
         ],
         "summary": "Videos from channels the current user is subscribed to",
-        "description": "Returns publicly visible, published videos from subscribed channels, newest first.",
+        "description": "Returns publicly visible, published videos of subscribed channels and those these channels are credited on, newest first, each once. `cursor` is opaque: send back what the previous page gave. It holds a place in the list, so a video published, hidden or removed in between neither repeats nor skips another. A page may hold fewer than `limit` items; the list ends when `cursor` is null.",
         "operationId": "get_SubscriptionFeed",
         "parameters": [
           {
@@ -56269,7 +56269,8 @@
                       ]
                     },
                     "total": {
-                      "type": "number"
+                      "type": "number",
+                      "description": "Only with an older app's cursor (a number), and 0 without subscriptions"
                     },
                     "lastVisitAt": {
                       "type": [
@@ -56282,8 +56283,7 @@
                   "required": [
                     "success",
                     "data",
-                    "cursor",
-                    "total"
+                    "cursor"
                   ]
                 }
               }
