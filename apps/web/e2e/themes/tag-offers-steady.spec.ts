@@ -38,6 +38,8 @@ for (const lang of LANGS) {
     test(`tag suggestions never move the page: ${answers.name}, ${lang}`, async ({ context, page, baseURL }) => {
       await signIn(context, baseURL!, { channel: true });
       await mockApi(page);
+      // The video's side panels (share kit, audio tracks, kids check) have nothing here: the mock server answers them with a list of videos, which is not their shape
+      await page.route(/\/api\/(videos\/v1\/.|social\/channel\/)/, (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': baseURL!, 'access-control-allow-credentials': 'true' }, json: { success: false } }));
       await answer(page, answers);
       await page.addInitScript(() => {
         try { localStorage.setItem('theme', 'dark'); } catch { /* storage blocked */ }
