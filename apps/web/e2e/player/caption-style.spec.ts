@@ -190,6 +190,8 @@ for (const lang of ['en', 'ar'] as const) {
       await page.getByTestId('caption-size').focus();
       await page.keyboard.press(lang === 'ar' ? 'ArrowLeft' : 'ArrowRight');
       await expect(page.getByTestId('caption-size')).toHaveValue('3');
+      await page.keyboard.press(lang === 'ar' ? 'ArrowRight' : 'ArrowLeft');
+      await expect(page.getByTestId('caption-size')).toHaveValue('2');
       await page.keyboard.press('Home');
       await expect(page.getByTestId('caption-size-smaller')).toHaveAttribute('aria-disabled', 'true');
       await page.keyboard.press('End');
@@ -226,6 +228,8 @@ for (const lang of ['en', 'ar'] as const) {
           return [...el.getClientRects()].every((r) => r.top >= frame.top && r.bottom <= frame.bottom && r.left >= frame.left && r.right <= frame.right);
         });
         await page.getByTestId('caption-size').fill(String(SIZES - 1));
+        // Its lines are the tallest, and it is fetched only when chosen: measured once it is there
+        await page.evaluate(() => document.fonts.load('16px "Tashkeel Captions"', 'ا'));
         for (const input of await dialog.locator('.vjs-fanous-cs-font input').all()) {
           await input.check();
           expect(await inside(), await input.getAttribute('value') ?? '').toBe(true);
