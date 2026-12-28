@@ -2,7 +2,7 @@
  * What is new from the channels a member subscribes to (Story 29.15, #375).
  *
  * For each language a new viewer subscribes to this spec's own channel; its creator then publishes a video.
- * The side menu marks the channel, My Subscriptions finds it with the "New videos" filter and by its name,
+ * The side menu marks the channel, All subscriptions finds it with the "New videos" filter and by its name,
  * and the Subscriptions page has the video and the marked channel in its row. Opening the channel clears the
  * mark, in the menu, in the row and on the page. The users, channel and videos are this spec's own, removed by the data scope afterwards.
  */

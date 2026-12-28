@@ -17430,6 +17430,22 @@
                         },
                         "subscriberCount": {
                           "type": "number"
+                        },
+                        "unsubscribed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "With `scope=all`, for Undo: who was subscribed, `me` (the member) or one of their channel ids"
+                        },
+                        "bell": {
+                          "type": "string",
+                          "enum": [
+                            "all",
+                            "highlights",
+                            "none"
+                          ],
+                          "description": "With `scope=all`, for Undo: the notification choice that went with it"
                         }
                       },
                       "required": [
