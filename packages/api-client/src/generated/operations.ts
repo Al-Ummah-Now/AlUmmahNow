@@ -13537,7 +13537,7 @@ export interface Operations {
 			};
 			locale?: string;
 			appVersion?: string;
-			categories?: ("new_videos" | "live" | "posts" | "replies" | "comments" | "subscribers" | "uploads" | "account")[];
+			categories?: ("new_videos" | "live" | "posts" | "replies" | "comments" | "subscribers" | "uploads" | "collaborations" | "account")[];
 		};
 		response: undefined;
 	};
@@ -13667,6 +13667,7 @@ export interface Operations {
 				comments?: boolean;
 				subscribers?: boolean;
 				uploads?: boolean;
+				collaborations?: boolean;
 			};
 			email?: {
 				account?: boolean;

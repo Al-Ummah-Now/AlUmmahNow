@@ -41,6 +41,7 @@ import { handlePlaylistAddBatch, isPlaylistAddMessage } from './lib/playlistUplo
 import { handleChannelCommentsBatch, isChannelCommentsMessage, startCommentPurge } from './lib/channelComments/jobs';
 import { createChannelCommentsInternalRouter } from './endpoints/channel/channelCommentsInternal';
 import { createPlaylistAddsInternalRouter } from './endpoints/playlist/playlistAddsInternal';
+import { createCollaborationsInternalRouter } from './endpoints/collaboration/collaborationsInternal';
 import { createAudioUploadRouter } from './endpoints/audio/upload';
 import { createAudioTracksInternalRouter } from './endpoints/audio/audioTracksInternal';
 import { sweepLostCaptionJobs } from './lib/captions/lost';
@@ -67,6 +68,8 @@ import { sweepAgentUsage } from './lib/agents/gate';
 import { handlePullBatch, handlePullDeadLetters, isPullDeadLetterQueue, isPullQueue } from './lib/agents/pull';
 import { expireInvites, pruneTeamActivity, resolveStaleClaims } from "./lib/channelTeam";
 import { expireCollaborations } from "./lib/collaborationsLifecycle";
+import { forgetOldChanges } from "./lib/collaborationChanges";
+import { sendCollaborationNotices } from "./lib/collaborationNotices";
 import { roleOnChannel } from "./lib/channelAccess";
 import { videosBanMiddleware } from "./middleware/videos-ban";
 import { videosPendingDeletionMiddleware } from "./middleware/videos-pending-deletion";
@@ -548,6 +551,8 @@ app.route('/internal/video-format', createVideoFormatInternalRouter() as never);
 app.route('/internal/privacy/footprints', createFootprintsInternalRouter() as never);
 // New uploads → playlists: the admin Errors page's Retry on a failed add
 app.route('/internal/playlist-adds', createPlaylistAddsInternalRouter() as never);
+// Collaborations: the admin Errors page's Retry on a notice that could not be sent
+app.route('/internal/collaborations', createCollaborationsInternalRouter() as never);
 // Studio comments: Retry of an index rebuild or the removed-comment purge (lib/channelComments/jobs.ts)
 app.route('/internal/channel-comments', createChannelCommentsInternalRouter() as never);
 // Caption jobs: media audio reports, processor progress/finish, admin retry (AUN-CAPTIONS §5.1)
@@ -888,6 +893,18 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				checkHelpWiki(rawEnv as never, controller.scheduledTime, ctx)
 					.then((r) => (r && r.result !== 'unchanged' ? logger.info('[HelpSync] Check', { result: r.result, commit: r.commit, error: r.error }) : undefined))
 					.catch((error) => logger.warn('[HelpSync] Check failed', { error: error instanceof Error ? error.message : String(error) })),
+			);
+		}
+		// Every 5 minutes: notices of collaborations their request did not send (lib/collaborationNotices.ts)
+		if (controller.cron !== '* * * * *' || new Date(controller.scheduledTime).getUTCMinutes() % 5 === 0) {
+			ctx.waitUntil(
+				sendCollaborationNotices(rawEnv as never, 'due', ctx).then(
+					(r) => (r.sent || r.failed ? logger.info('[Collaborations] Notices sent by the sweep', r) : undefined),
+					(error) => {
+						logger.error('[Collaborations] Notice sweep failed', { error: error instanceof Error ? error.message : String(error) });
+						reportJobFailure(rawEnv, ctx, 'collaborations', error);
+					},
+				),
 			);
 		}
 		return;
@@ -1260,6 +1277,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			try {
 				const expired = await expireCollaborations(rawEnv);
 				if (expired) logger.info('[Collaborations] Invitations expired', { expired });
+				await forgetOldChanges(rawEnv);
 			} catch (error) {
 				logger.error('[Collaborations] Expiry failed', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'collaborations', error);

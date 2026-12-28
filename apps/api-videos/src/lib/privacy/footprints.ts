@@ -88,7 +88,7 @@ export function videoUserIds(video: unknown): string[] {
 	const ids: Array<string | null> = [];
 	const v = (video ?? {}) as Json;
 	// The channel member who uploaded or created it (docs/specs/CHANNEL-ROLES.md §7)
-	ids.push(userIdOf(v.uploadedBy), userIdOf(v.createdBy));
+	ids.push(userIdOf(v.uploadedBy), userIdOf(v.createdBy), userIdOf(v.r2?.replacedBy));
 	for (const kind of ['likes', 'dislikes']) {
 		if (Array.isArray(v[kind])) for (const r of v[kind]) ids.push(userIdOf(r?.userId));
 	}

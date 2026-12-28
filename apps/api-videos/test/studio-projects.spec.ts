@@ -379,7 +379,13 @@ test('only an editor can seek through the retained original after replacement', 
 	assert.equal((await app('moderator').request(url, { headers: { Range: 'bytes=2-5' } }, env)).status, 403);
 });
 
-test('replace and restore use the normal transcode without an upload session and preserve the video', async () => {
+function withSwitch(key: string): SqliteD1 {
+	const db = new SqliteD1();
+	db.db.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES (?, 1, 1, 'admin', 'now')").run(key);
+	return db;
+}
+
+for (const collaborations of [false, true]) test(`replace and restore use the normal transcode without an upload session and preserve the video${collaborations ? ', with collaborations on' : ''}`, async () => {
 	const { enqueueTranscode, applyJobEvent } = await import('../src/lib/media/r2-delivery');
 	const { bunnyProvider } = await import('../src/lib/media/providers/bunny');
 	const videos = new Bucket();
@@ -389,6 +395,7 @@ test('replace and restore use the normal transcode without an upload session and
 	const messages: import('@al-ummah/shared-types').TranscodeJobMessage[] = [];
 	const env = {
 		videos, channels, MEDIA_PRIVATE: privateStore, TRANSCODE_QUEUE: { async send(message: typeof messages[number]) { messages.push(message); } },
+		...(collaborations ? { SEARCH_DB: withSwitch('collaborations') } : {}),
 	};
 	const mediaEnv = env as unknown as import('../src/lib/media/r2-delivery').MediaEnv;
 	const revision = crypto.randomUUID();
@@ -412,6 +419,7 @@ test('replace and restore use the normal transcode without an upload session and
 	assert.equal(messages[0]?.studioSource, revision);
 	const queued = await (await videos.get(video.id))!.json();
 	assert.equal(bunnyProvider.record(queued)?.status, 'ready');
+	assert.equal(queued.r2.replacedBy, collaborations ? 'owner' : undefined, 'who replaced it is known until the new file is live, for the collaborators alone');
 
 	const complete = async (jobId: string) => applyJobEvent(mediaEnv, undefined, {
 		videoId: video.id, jobId, at: new Date().toISOString(), type: 'ready', attempt: 1,
@@ -421,6 +429,7 @@ test('replace and restore use the normal transcode without an upload session and
 	const edited = await (await videos.get(video.id))!.json();
 	assert.equal(bunnyProvider.record(edited), null);
 	assert.deepEqual([edited.id, edited.views, edited.commentsCount], [video.id, 82, 4]);
+	assert.equal(edited.r2.replacedBy, undefined);
 	assert.equal(edited.studioMedia.active, revision);
 	assert.equal(edited.studioMedia.captionTimingReview, true);
 	const acknowledged = await app.request(`/api/studio/projects/${video.id}/caption-timing-review`, { method: 'DELETE' }, env as never);

@@ -26,6 +26,7 @@
 --   apps/processor/migrations-notifications/0025_analytics_lake.sql
 --   apps/processor/migrations-notifications/0026_analytics_entity_views.sql
 --   apps/processor/migrations-notifications/0027_subscription_visits.sql
+--   apps/processor/migrations-notifications/0028_collaboration_actor.sql
 
 CREATE TABLE analytics_daily (entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, day TEXT NOT NULL, metric TEXT NOT NULL, dim TEXT NOT NULL DEFAULT '', value REAL NOT NULL DEFAULT 0, PRIMARY KEY (entity_type, entity_id, day, metric, dim)) WITHOUT ROWID;
 CREATE TABLE analytics_dedupe (day_bucket TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (day_bucket, message_id)) WITHOUT ROWID;
@@ -70,6 +71,7 @@ CREATE INDEX idx_liked_videos_liked_at ON liked_videos (liked_at);
 CREATE INDEX idx_liked_videos_user ON liked_videos(user_id, liked_at DESC, video_id);
 CREATE INDEX idx_liked_videos_video ON liked_videos(video_id);
 CREATE INDEX idx_live_reminders_user ON live_reminders (user_id, created_at, stream_id);
+CREATE INDEX idx_notifications_collaboration_actor ON notifications (actor_id) WHERE category = 'collaborations' AND actor_id IS NOT NULL;
 CREATE INDEX idx_notifications_created ON notifications(created_at);
 CREATE UNIQUE INDEX idx_notifications_dedupe ON notifications(user_id, dedupe_key) WHERE dedupe_key IS NOT NULL;
 CREATE INDEX idx_notifications_entity ON notifications (entity_id) WHERE entity_id IS NOT NULL;

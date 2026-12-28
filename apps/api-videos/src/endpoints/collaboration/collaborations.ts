@@ -13,6 +13,7 @@ import { COLLABORATION_AUDIENCES, COLLABORATION_ITEM_KINDS, COLLABORATION_STATES
 import { AppContext, AuthenticatedRoute } from '../../base';
 import { apiError } from '../../lib/api-error';
 import { requestChannels } from '../../lib/channelAccess';
+import { executionCtxOf } from '../../lib/channelComments';
 import {
 	CollaborationError,
 	REFUSED_CHANNELS_PAGE,
@@ -27,6 +28,8 @@ import {
 	type CollaborationsEnv,
 } from '../../lib/collaborations';
 import { ResponseError } from '../../lib/types';
+import { sendCollaborationNotices, type NoticeScope } from '../../lib/collaborationNotices';
+import { inBackground } from '../../lib/websocket-notify';
 import { NO_STORE } from '../channel/channelMembers';
 
 const Id = z.string().min(1).max(200);
@@ -100,6 +103,8 @@ async function answered(c: AppContext, work: () => Promise<unknown>): Promise<Re
 	}
 }
 const envOf = (c: AppContext) => c.env as unknown as CollaborationsEnv;
+/** After the answer: what this request changed is told to the other side; the sweep has whatever this misses. */
+const notify = (c: AppContext, scope: NoticeScope) => inBackground(c as never, 'collaboration-notices', () => sendCollaborationNotices(c.env as never, scope, executionCtxOf(c)));
 
 abstract class CollaboratorsRead extends AuthenticatedRoute {
 	abstract kind: CollaborationItemKind;
@@ -142,7 +147,11 @@ abstract class CollaboratorsSave extends AuthenticatedRoute {
 	};
 	async handle(c: AppContext) {
 		const { params, body } = await this.getValidatedData<typeof this.schema>();
-		return answered(c, () => saveCollaborators(envOf(c), requestChannels(c as never), this.kind, params.id, this.getUserId(c), body));
+		return answered(c, async () => {
+			const saved = await saveCollaborators(envOf(c), requestChannels(c as never), this.kind, params.id, this.getUserId(c), body);
+			notify(c, { itemKind: this.kind, itemId: params.id });
+			return saved;
+		});
 	}
 }
 
@@ -199,7 +208,11 @@ abstract class CollaborationAnswerRoute extends AuthenticatedRoute {
 	abstract answer: CollaborationAnswer;
 	async handle(c: AppContext) {
 		const { params } = await this.getValidatedData<{ request: { params: typeof IdParams } }>();
-		return answered(c, () => answerCollaboration(envOf(c), requestChannels(c as never), params.id, this.getUserId(c), this.answer));
+		return answered(c, async () => {
+			const done = await answerCollaboration(envOf(c), requestChannels(c as never), params.id, this.getUserId(c), this.answer);
+			notify(c, { collaborationId: params.id });
+			return done;
+		});
 	}
 }
 
@@ -226,7 +239,11 @@ export class CollaborationDecline extends AuthenticatedRoute {
 	};
 	async handle(c: AppContext) {
 		const { params, body } = await this.getValidatedData<typeof this.schema>();
-		return answered(c, () => answerCollaboration(envOf(c), requestChannels(c as never), params.id, this.getUserId(c), 'decline', { refuseChannel: body?.refuseChannel === true }));
+		return answered(c, async () => {
+			const done = await answerCollaboration(envOf(c), requestChannels(c as never), params.id, this.getUserId(c), 'decline', { refuseChannel: body?.refuseChannel === true });
+			notify(c, { collaborationId: params.id });
+			return done;
+		});
 	}
 }
 

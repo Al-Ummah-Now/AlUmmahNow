@@ -75,6 +75,7 @@ import {
 	type VideoMediaProviders,
 	studioFailureKind,
 	perTenant,
+	featureGate,
 } from '@al-ummah/shared-types';
 import { queueReviewScan, reviewExtractionFor } from '../review/scan';
 import { getSecret } from '../env-helpers';
@@ -306,6 +307,8 @@ const repo = (env: MediaEnv) => new R2Repository<MediaVideo>(env.videos);
 /** For a job's progress only: writes that no index reads (applyProgress) */
 const progressRepo = (env: MediaEnv) => new R2Repository<MediaVideo>(unindexed(env.videos));
 
+const replacedBy = (userId: string | undefined) => (userId ? { replacedBy: userId } : {});
+
 /**
  * Dual write: queue an R2 transcode for a video whose upload just completed
  * (or an admin retry). Never throws: the Bunny path must not notice.
@@ -314,7 +317,7 @@ export async function enqueueTranscode(
 	env: MediaEnv,
 	videoId: string,
 	reason: TranscodeJobMessage['reason'],
-	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string; studioPublish?: StudioSourceChoice; captionTimingReview?: boolean; studioRetry?: { channelId: string; jobId?: string; dateModified?: string }; reopenFailed?: boolean } = {},
+	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string; studioPublish?: StudioSourceChoice; replacedBy?: string; captionTimingReview?: boolean; studioRetry?: { channelId: string; jobId?: string; dateModified?: string }; reopenFailed?: boolean } = {},
 ): Promise<{ queued: boolean; why?: string; jobId?: string }> {
 	try {
 		if (!env.TRANSCODE_QUEUE) return { queued: false, why: 'transcode queue not bound' };
@@ -335,6 +338,8 @@ export async function enqueueTranscode(
 		// A video refused as too long is held to it again, even if an earlier rendition left a `previous`
 		const limitFor = isTooLongRefused(current) ? { ...current, r2: undefined } : current;
 		const maxDurationSeconds = lengthLimitApplies(limitFor as never, reason) ? (await ownerUploadLimits(env as never, current as never))?.maxDurationSeconds ?? null : null;
+		// Kept for the notice to collaborators alone, so only while there are any
+		const namesReplacer = !!(opts.replacedBy || current.r2?.replacedBy) && (await featureGate(env as never, 'collaborations').catch(() => ({ on: false }))).on;
 		let message: TranscodeJobMessage | null = null;
 		let replacing = false;
 		let failedState: VideoR2State | undefined;
@@ -476,6 +481,8 @@ export async function enqueueTranscode(
 				queuedAt: job.queuedAt,
 				...(previous ? { previous } : {}),
 				...(retired.length ? { retired } : {}),
+				// A retry of the replacement is still that person's
+				...replacedBy(namesReplacer ? (opts.studioPublish ? opts.replacedBy : video.studioMedia?.pending ? r2?.replacedBy : undefined) : undefined),
 				// The sweep's own re-queue counts: a job that keeps dying is failed (sweepMedia), not re-queued forever
 				...(reason === 'sweep' ? { sweeps: (r2?.sweeps ?? 0) + 1 } : {}),
 			};
@@ -902,12 +909,14 @@ export async function applyJobEvent(
 	let transition: 'ready' | 'failed' | null = null;
 	let droppedGuid: string | undefined;
 	let touchJob = false;
+	let replaced: { by: string | null } | null = null;
 	const saved = await repo(env).updateObject(ev.videoId, (video) => {
 		why = undefined;
 		transition = null;
 		retired = undefined;
 		droppedGuid = undefined;
 		touchJob = false;
+		replaced = null;
 		const r2 = video.r2;
 		if (!r2 || r2.jobId !== ev.jobId) {
 			why = 'stale job';
@@ -945,6 +954,8 @@ export async function applyJobEvent(
 			delete r2.progress;
 			delete r2.progressAt;
 			if (video.studioMedia?.pending?.jobId === ev.jobId) {
+				replaced = { by: r2.replacedBy ?? null };
+				delete r2.replacedBy;
 				video.studioMedia = {
 					active: video.studioMedia.pending.choice,
 					captionTimingReview: video.studioMedia.pending.captionTimingReview,
@@ -1019,6 +1030,12 @@ export async function applyJobEvent(
 			await reconcileRenditions(env, saved);
 		}
 		return { applied: false, why };
+	}
+	if (replaced) {
+		// The channels credited on it agreed to the file before (AUN-958). First of all that follows: the record no
+		// longer knows of the replacement, so an event delivered again would not tell them
+		const { tellCollaborators } = await import('../collaborationNotices');
+		await tellCollaborators(env as never, 'video', ev.videoId, 'file_replaced', (replaced as { by: string | null }).by, ctx, `file-${ev.jobId}`);
 	}
 	if (transition) {
 		// Same downstream path as Bunny's: uploader notification, subscriber fan-out (lib/notification-events.ts)

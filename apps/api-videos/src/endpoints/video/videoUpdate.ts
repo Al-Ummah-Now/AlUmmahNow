@@ -5,7 +5,7 @@ import { bunnyClientForVideo, type LibraryHints } from '../../lib/bunny/librarie
 import { verifyThumbnailUrl } from "../../lib/thumbnail/repair";
 import { unsignedBunnyUrl } from "../../lib/bunny-signing";
 import { canOnVideo } from "../../lib/channelAccess";
-import { applyContentFlags, applyFormatChoice, hasOnlyPlaceholderTitles, kidsCategoryConflict, placeholderTitleSnapshot, type ContentFlagProblem } from "@al-ummah/shared-types";
+import { applyContentFlags, applyFormatChoice, isMadeForKids, hasOnlyPlaceholderTitles, kidsCategoryConflict, placeholderTitleSnapshot, type ContentFlagProblem } from "@al-ummah/shared-types";
 import { contentFlagProblem, contentFlagRefusal } from '../../lib/contentFlags';
 import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
@@ -13,6 +13,7 @@ import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import { VideoUpdateInput } from "../../lib/model/input";
 import { settleTitleReview } from "../../lib/videoTitle";
 import { executionCtxOf } from "../../lib/channelComments";
+import { tellCollaborators } from "../../lib/collaborationNotices";
 import { VideoView } from "../../lib/model/view";
 import { pinThumbnailChoice } from '../../lib/media/thumbnail-choices';
 import { transformVideoToView } from "../../lib/transformations";
@@ -323,6 +324,11 @@ export class VideoUpdate extends AuthenticatedRoute {
 
 		// Held for a premiere: its stream follows a video that became made for kids (marked, or moved to a kids category)
 		await premiereFollowsKids(c.env as never, updatedVideo as never);
+
+		// Made for kids now, or no longer: the channels credited on it agreed to another audience (AUN-958)
+		if (isMadeForKids(previous) !== isMadeForKids(updatedVideo)) {
+			inBackground(c, 'collaborators-told', () => tellCollaborators(c.env as never, 'video', id, 'audience_changed', effectiveUserId, executionCtxOf(c)));
+		}
 
 		// Made public after processing: tell subscribers (processor de-duplicates per video)
 		if (previous.isPublic === false && updatedVideo.isPublic !== false) {

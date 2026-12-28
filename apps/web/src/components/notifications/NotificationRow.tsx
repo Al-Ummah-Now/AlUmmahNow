@@ -60,6 +60,15 @@ function Icon({ item }: { item: NotificationItem }) {
     case 'channelMoveDeclined':
     case 'channelMoveCancelled':
     case 'channelMoveStopped':
+    case 'collaborationInvited':
+    case 'collaborationAccepted':
+    case 'collaborationDeclined':
+    case 'collaborationWithdrawn':
+    case 'collaborationRemoved':
+    case 'collaborationRemovedByTeam':
+    case 'collaborationFileReplaced':
+    case 'collaborationAudienceChanged':
+    case 'collaborationTakenDown':
       return <Users className={cls} aria-hidden="true" />;
     case 'reviewApproved':
       return <Video className={cls} aria-hidden="true" />;

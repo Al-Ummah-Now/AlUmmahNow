@@ -108,6 +108,15 @@ export type RealtimeNotificationKey =
   | 'channelMoveDeclined'
   | 'channelMoveCancelled'
   | 'channelMoveStopped'
+  | 'collaborationInvited'
+  | 'collaborationAccepted'
+  | 'collaborationDeclined'
+  | 'collaborationWithdrawn'
+  | 'collaborationRemoved'
+  | 'collaborationRemovedByTeam'
+  | 'collaborationFileReplaced'
+  | 'collaborationAudienceChanged'
+  | 'collaborationTakenDown'
   /** Move from YouTube finished (params: ready, failed, channelTitle; wiki AUN-YT-IMPORT) */
   | 'youtubeImportFinished';
 

@@ -397,6 +397,8 @@ export interface VideoR2State extends R2Rendition {
 	error?: string;
 	/** Who cancelled it (status cancelled) */
 	cancelledBy?: string;
+	/** Who replaced the video's file, until the new one is live: they are not told of it themselves (AUN-958) */
+	replacedBy?: string;
 	/**
 	 * Times the media sweep found this video's job stuck and queued it again (api-videos r2-delivery.ts sweepMedia).
 	 * Carried over only by the sweep's own re-queue; past MAX_SWEEP_REQUEUES the job is marked failed (stalled).

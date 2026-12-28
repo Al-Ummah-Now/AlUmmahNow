@@ -51,6 +51,36 @@ video, live stream and channel routes.
   (`refuseChannels`) or takes off (`allowChannels`) single ones.
 - A record that can't be read throws. Never treat it as a video that is gone.
 
+## Notices
+
+`apps/api-videos/src/lib/collaborationNotices.ts`, in the app and as push, no email. The group is
+`collaborations`: on by default, people can turn it off, and the settings list it only while the feature is on.
+
+| Event | Notice | Told |
+|---|---|---|
+| `waiting` | `collaborationInvited` | invited channel |
+| `accepted`, `declined`, `withdrawn` | `collaborationAccepted`, `…Declined`, `…Withdrawn` | the video's channel |
+| `removed` | `collaborationRemoved`; with an admin's reason `…RemovedByTeam` | credited channel; both |
+| `file_replaced`, `audience_changed`, `taken_down` | `collaborationFileReplaced`, `…AudienceChanged`, `…TakenDown` | credited channels |
+
+- Told means the channel's owner and admins, never the person who acted. The notice does not say who that was.
+  A replaced file keeps who replaced it in `r2.replacedBy` until it is live, only while the switch is on.
+- The invited side's title follows `isShownToInvited`; otherwise the notice says "Title not shown". A removal
+  keeps the title of that moment on its event (`title`, migration 0192) until the notice is sent.
+- Nobody banned or waiting for their account's deletion is told.
+- The trigger writes the event with the change. The request sends it after answering; a sweep every 5 minutes
+  sends the rest. After 5 tries it is on the Errors page with Retry. Storage that can't be read is a failed
+  try, not a video that is gone.
+- A notice that is no longer true (the invitation was cancelled) or older than a week is closed unsent.
+- Changes to a video or recording that are not a state of a collaboration go through `tellCollaborators`. Each
+  has one id (a replaced file: its encode job), and its events are `<id>_<collaboration id>`, so a retry writes
+  and sends the same notice, not another.
+- A change goes to the channels credited when it happened (`answered_at` not after it), also when Retry writes it later.
+  One that could not be written is kept in global_settings `ops/collaboration-changes/` with who made it
+  (`lib/collaborationChanges.ts`) until Retry or for 30 days; the Errors page has its id alone.
+- Retry skips the age limit only: an invitation that ran out, or a credit that ended, is judged by the time it is sent.
+- While the switch is off nothing is written or sent, and Retry answers `feature_off`.
+
 ## When something else ends
 
 `apps/api-videos/src/lib/collaborationsLifecycle.ts`:
@@ -62,8 +92,8 @@ video, live stream and channel routes.
 | The video moves to another channel | the trigger cancels what waits and ends the new channel's own credit |
 | Video in the trash, channel banned or deleted but restorable | nothing is written; reads hide the credit until it returns |
 | Video, recording or channel deleted for good | rows and history go, a channel's refusals both ways, in the job that deletes it |
-| An account's export | what the person sent, answered or ended, and the channels they refused (`collaborations`) |
-| An account erased | its id leaves every row; the other channels' credits stay. Erasure and deletion run whatever the switch says |
+| An account's export | what the person sent, answered or ended, the channels they refused, a file they are replacing and a change not told yet (`collaborations`). The videos in an export name nobody else |
+| An account erased | its id leaves every row, the notices others hold, the kept changes and `r2.replacedBy`; the other channels' credits stay. Erasure and deletion run whatever the switch says |
 
 ## Order and visibility
 

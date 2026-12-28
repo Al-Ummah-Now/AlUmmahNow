@@ -241,6 +241,9 @@ export class NotificationsDelete extends AuthenticatedRoute {
 	}
 }
 
+/** The category is listed only while the feature is on, so no client offers a switch for it before. */
+const collaborationsOn = async (c: AppContext): Promise<boolean> => (await featureGate(c.env as never, "collaborations").catch(() => ({ on: false as const }))).on;
+
 async function quietHoursAllowed(c: AppContext): Promise<boolean> {
 	return (await featureGate(c.env as never, "quietHours").catch(() => ({ on: false as const }))).on;
 }
@@ -258,11 +261,11 @@ export class NotificationSettingsGet extends AuthenticatedRoute {
 		if (!db) return storeUnavailable(c);
 		const userId = this.getUserId(c);
 		const includeQuietHours = await quietHoursAllowed(c);
-		return { success: true, result: await settingsResult(db, userId, includeQuietHours, c.env.profiles) };
+		return { success: true, result: await settingsResult(db, userId, includeQuietHours, await collaborationsOn(c), c.env.profiles) };
 	}
 }
 
-async function settingsResult(db: D1Database, userId: string, includeQuietHours: boolean, profiles?: R2Bucket): Promise<NotificationSettingsResult> {
+async function settingsResult(db: D1Database, userId: string, includeQuietHours: boolean, collaborations: boolean, profiles?: R2Bucket): Promise<NotificationSettingsResult> {
 	const [settings, email, quietHours] = await Promise.all([
 		getSettings(db, userId),
 		getEmailSettings(db, userId),
@@ -270,7 +273,7 @@ async function settingsResult(db: D1Database, userId: string, includeQuietHours:
 	]);
 	return {
 		settings,
-		categories: NOTIFICATION_CATEGORIES,
+		categories: collaborations ? NOTIFICATION_CATEGORIES : NOTIFICATION_CATEGORIES.filter((category) => category !== 'collaborations'),
 		alwaysOn: ALWAYS_ON_NOTIFICATION_CATEGORIES,
 		email,
 		...(quietHours !== undefined ? { quietHours } : {}),
@@ -356,7 +359,7 @@ export class NotificationSettingsUpdate extends AuthenticatedRoute {
 		if (validatedQuietHours !== undefined) {
 			await updateQuietHours(db, userId, validatedQuietHours, Date.now(), c.env.profiles);
 		}
-		const result = await settingsResult(db, userId, quietOn, c.env.profiles);
+		const result = await settingsResult(db, userId, quietOn, await collaborationsOn(c), c.env.profiles);
 		logger.debug("[Notifications] Settings updated", { userId, settings: result.settings, email: result.email, quietHours: result.quietHours });
 		return { success: true, result };
 	}

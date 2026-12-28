@@ -45,6 +45,7 @@ import { BudgetExhausted, OperationBudget, asBucket, deleteKeys, readJson, type 
 import { DELETED_USER_ID, eraseWorkflowText, type ErasureHooks, type PrivacyBuckets } from './user-data';
 import { anonymizeTeamActivity, cancelInvitesOfUser } from '../channelTeam';
 import { eraseMoveOffers } from '../channelMoveData';
+import { anonymizeKeptChanges } from '../collaborationChanges';
 import { anonymizeCollaborations, purgeChannelCollaborations } from '../collaborationsLifecycle';
 import { eraseImageOwners } from '../csam/imageOwners';
 import { eraseProfileEmailReports } from '../admin/profile-email-reports';
@@ -299,6 +300,7 @@ export async function eraseRunUserData(
 			await eraseCreatorTermsAcceptance(db as unknown as D1Database, userId);
 			budget.spend();
 			await anonymizeCollaborations(db as never, userId, DELETED_USER_ID);
+			await anonymizeKeptChanges(env as never, userId, () => budget.spend());
 			budget.spend();
 			await anonymizeStudioRetries(db as unknown as D1Database, userId);
 			// Move from YouTube: imports, snapshots, consents, staged captions (Google token revoked)

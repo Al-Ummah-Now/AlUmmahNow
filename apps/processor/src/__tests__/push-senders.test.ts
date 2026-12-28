@@ -329,6 +329,7 @@ describe('FCM HTTP v1', () => {
     ['replies', 'comments'],
     ['subscribers', 'comments'],
     ['account', 'account'],
+    ['collaborations', 'account'],
     ['future_category', 'general'],
     ['constructor', 'general'],
   ])('sends category %s on Android channel %s', async (category, channelId) => {

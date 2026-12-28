@@ -398,7 +398,7 @@ async function stageDraftOriginal(bucket: R2Bucket, originals: R2Bucket, key: st
 	}
 }
 
-export async function replaceStudioMedia(c: AppContext, bucket: R2Bucket, video: VideoObject, exportId: string, mode: 'replace' | 'revert') {
+export async function replaceStudioMedia(c: AppContext, bucket: R2Bucket, video: VideoObject, exportId: string, mode: 'replace' | 'revert', userId: string) {
 	const source = video as PublicationVideo;
 	const current = await publicationStatus(c, video, exportId, mode);
 	if (current && current.status !== 'failed') return { ...current, reused: true };
@@ -417,7 +417,7 @@ export async function replaceStudioMedia(c: AppContext, bucket: R2Bucket, video:
 		return tracks.length > 0 || drafts.length > 0;
 	};
 	const captionTimingReview = (parsed?.data?.captionTimingReview && await hasCaptions()) || undefined;
-	const result = await enqueueTranscode(c.env as unknown as MediaEnv, video.id, 'upload', { force: true, studioPublish: choice, captionTimingReview });
+	const result = await enqueueTranscode(c.env as unknown as MediaEnv, video.id, 'upload', { force: true, studioPublish: choice, replacedBy: userId, captionTimingReview });
 	if (!result.queued) {
 		const latest = await publicationStatus(c, video, exportId, mode);
 		if (latest && latest.status !== 'failed') return { ...latest, reused: true };
