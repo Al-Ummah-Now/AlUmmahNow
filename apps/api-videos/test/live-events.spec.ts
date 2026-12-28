@@ -267,3 +267,21 @@ describe('the list filters', () => {
 		}
 	});
 });
+
+describe('a recording made for kids or not', () => {
+	it('its collaborators are told, once per change', async () => {
+		const t = await setup();
+		await t.flip('collaborations', true);
+		await t.env.channels.put('ch2', JSON.stringify({ id: 'ch2', userId: 'guest', name: 'Guest', members: [] }));
+		await t.put('s1', { status: 'ended' });
+		t.db.db.prepare("INSERT INTO collaborations (id, item_kind, item_id, owner_channel_id, channel_id, state, invited_by, invited_at, expires_at) VALUES ('c1', 'stream', 's1', 'ch1', 'ch2', 'waiting', 'owner', 1, 9e15)").run();
+		t.db.db.prepare("UPDATE collaborations SET state = 'accepted', answered_at = 1 WHERE id = 'c1'").run();
+		const told = () => (t.db.db.prepare("SELECT COUNT(*) AS n FROM collaboration_events WHERE event = 'audience_changed'").get() as { n: number }).n;
+		for (const [body, n] of [[{ madeForKids: true }, 1], [{ madeForKids: true }, 1], [{ title: 'New title' }, 1], [{ madeForKids: false }, 2]] as const) {
+			const res = await t.call('owner', 'PATCH', 'live-streams/s1', body);
+			assert.equal(res.status, 200, JSON.stringify(res.json));
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			assert.equal(told(), n, JSON.stringify(body));
+		}
+	});
+});

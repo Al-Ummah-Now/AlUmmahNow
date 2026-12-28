@@ -41,6 +41,15 @@ const KEY_TO_TEXT: Record<Exclude<RealtimeNotificationKey, 'accountWarning'>, { 
   channelMoveDeclined: { title: 'channelMoveDeclinedTitle', message: 'channelMoveDeclinedMessage' },
   channelMoveCancelled: { title: 'channelMoveCancelledTitle', message: 'channelMoveCancelledMessage' },
   channelMoveStopped: { title: 'channelMoveStoppedTitle', message: 'channelMoveStoppedMessage' },
+  collaborationInvited: { title: 'collaborationInvitedTitle', message: 'collaborationInvitedMessage' },
+  collaborationAccepted: { title: 'collaborationAcceptedTitle', message: 'collaborationAcceptedMessage' },
+  collaborationDeclined: { title: 'collaborationDeclinedTitle', message: 'collaborationDeclinedMessage' },
+  collaborationWithdrawn: { title: 'collaborationWithdrawnTitle', message: 'collaborationWithdrawnMessage' },
+  collaborationRemoved: { title: 'collaborationRemovedTitle', message: 'collaborationRemovedMessage' },
+  collaborationRemovedByTeam: { title: 'collaborationRemovedByTeamTitle', message: 'collaborationRemovedByTeamMessage' },
+  collaborationFileReplaced: { title: 'collaborationFileReplacedTitle', message: 'collaborationFileReplacedMessage' },
+  collaborationAudienceChanged: { title: 'collaborationAudienceChangedTitle', message: 'collaborationAudienceChangedMessage' },
+  collaborationTakenDown: { title: 'collaborationTakenDownTitle', message: 'collaborationTakenDownMessage' },
   youtubeImportFinished: { title: 'youtubeImportFinishedTitle', message: 'youtubeImportFinishedMessage' },
 };
 

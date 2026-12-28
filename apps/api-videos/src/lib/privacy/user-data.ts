@@ -75,6 +75,7 @@ import { eraseImageOwners } from '../csam/imageOwners';
 import { eraseProfileEmailReports } from '../admin/profile-email-reports';
 import { ADMIN_BACKUPS_UNBOUND_ERROR, eraseLegacyRestoreBackups } from '../admin/legacy-restore';
 import { eraseChannelComments, eraseCommentsOfChannel } from '../channelComments';
+import { anonymizeKeptChanges, exportKeptChanges } from '../collaborationChanges';
 import { anonymizeCollaborations, exportCollaborations, purgeChannelCollaborations } from '../collaborationsLifecycle';
 import { purgePostComment } from '../channelComments/jobs';
 import { anonymizeTeamActivity, cancelInvitesOfUser } from '../channelTeam';
@@ -89,8 +90,8 @@ export const DELETED_CHANNEL_ID = 'deleted-channel';
 
 export const EXPORT_FORMAT_VERSION = 1;
 
-/** Format of the export's progress: raise it when its phase list changes (2: move offers, 3: indexes, #184). */
-const EXPORT_STATE_VERSION = 3;
+/** Format of the export's progress: raise it when its phase list changes (2: move offers, 3: indexes, #184, 4: kept changes, AUN-958). */
+const EXPORT_STATE_VERSION = 4;
 /** The export's channels phase in its phase list, and where a further round of channels begins. */
 const EXPORT_CHANNELS_PHASE = 4;
 /** The indexes an export run reads instead of scanning, as kept in its progress (`i`). */
@@ -538,10 +539,21 @@ function filedReport(report: Json, outcomes: Map<string, FiledOutcome> | null): 
 	return { ...filed, outcome: decision.outcome, decidedAt: decision.decidedAt };
 }
 
-function summariseOwnedVideo(video: Json): Json {
+/** Fields of a video's record that name the person who did something to it: a member of the channel's team, or staff. */
+const PERSON_FIELDS = new Set(['uploadedBy', 'createdBy', 'scheduledBy', 'replacedBy', 'cancelledBy', 'deletedBy', 'hiddenByUserId', 'reviewerId', 'actorId']);
+
+/** The metadata without other people's ids, at any depth. */
+function withoutOthers(value: unknown, userId: string, top = true): any {
+	if (Array.isArray(value)) return value.map((item) => withoutOthers(item, userId, false));
+	if (!value || typeof value !== 'object') return value;
+	const others = ([key, field]: [string, unknown]) => (PERSON_FIELDS.has(key) || (key === 'userId' && !top)) && typeof field === 'string' && field !== userId;
+	return Object.fromEntries(Object.entries(value).filter((entry) => !others(entry)).map(([key, field]) => [key, withoutOthers(field, userId, false)]));
+}
+
+function summariseOwnedVideo(video: Json, userId: string): Json {
 	const { comments, likes, dislikes, ...metadata } = video;
 	return {
-		...metadata,
+		...withoutOthers(metadata, userId),
 		commentsCount: Array.isArray(comments) ? comments.length : 0,
 		likesCount: Array.isArray(likes) ? likes.length : 0,
 		dislikesCount: Array.isArray(dislikes) ? dislikes.length : 0,
@@ -701,8 +713,10 @@ export async function collectUserData(
 		const videoId = video.id ?? key;
 		// Later rounds: only what others put on that round's channels (the rest came with the first)
 		const again = !!c.checkpoint.r;
-		if ((!again || video.userId !== userId) && (await own.isMine(c, video))) out.videos.push(summariseOwnedVideo(video));
+		if ((!again || video.userId !== userId) && (await own.isMine(c, video))) out.videos.push(summariseOwnedVideo(video, userId));
 		if (again) return;
+		// A file they are replacing, until it is live and the channels credited on the video are told
+		if (video.r2?.replacedBy === userId) out.collaborations.push({ action: 'replacing_file', itemKind: 'video', itemId: videoId, at: video.r2.queuedAt ?? null });
 		for (const kind of ['likes', 'dislikes'] as const) {
 			for (const reaction of (video[kind] as Reaction[] | undefined) ?? []) {
 				if (reaction?.userId === userId) out.videoReactions.push({ ...reaction, videoId, kind });
@@ -994,6 +1008,8 @@ export async function collectUserData(
 			}),
 		// What the account did with collaborations (idx_collaboration_events_actor)
 		(ctx) => exportPages(ctx, env.SEARCH_DB as D1Database | undefined, (d, user, cursor) => exportCollaborations(d as unknown as SearchDb, user, cursor), out.collaborations),
+		// Changes they made that the collaborators could not be told of yet
+		(ctx) => atomically(async () => void out.collaborations.push(...(await exportKeptChanges(env, userId, () => ctx.budget.spend())))),
 		// Creator Terms acceptance record (SEARCH_DB creator_terms_acceptances)
 		(ctx) =>
 			atomically(async () => {
@@ -1131,8 +1147,8 @@ function anonymizeVideoComments(comments: unknown, userId: string, summary: Eras
 	return changed;
 }
 
-/** Format of the erase's progress: raise it when its phase list changes (2: #1073, 3: wiki E17, 4: kept by the server, 5: move offers). */
-const ERASE_STATE_VERSION = 5;
+/** Format of the erase's progress: raise it when its phase list changes (2: #1073, 3: wiki E17, 4: kept by the server, 5: move offers, 6: kept changes, AUN-958). */
+const ERASE_STATE_VERSION = 6;
 /** The erase's channels phase in its phase list, and where a further round of channels begins. */
 const ERASE_CHANNELS_PHASE = 4;
 
@@ -1332,6 +1348,7 @@ export async function eraseUserData(
 		const namedAs = (record: Json) => (['uploadedBy', 'createdBy'] as const).filter((field) => record[field] === userId);
 		const needsChange = (['likes', 'dislikes'] as const).some((kind) => stripUserReactions(video[kind], userId).removed > 0)
 			|| namedAs(video).length > 0
+			|| video.r2?.replacedBy === userId
 			|| standing.kind === 'follow'
 			|| anonymizeVideoComments(structuredClone(video.comments), userId, newErasureSummary());
 		if (!needsChange) return;
@@ -1350,6 +1367,11 @@ export async function eraseUserData(
 			for (const field of namedAs(fresh)) {
 				fresh[field] = DELETED_USER_ID;
 				bump(attempt.anonymized, 'memberUploads');
+				changed = true;
+			}
+			// A file they are replacing goes on; nobody is named for it
+			if (fresh.r2?.replacedBy === userId) {
+				delete fresh.r2.replacedBy;
 				changed = true;
 			}
 			if (followChannel(fresh, standing, video.channelId)) {
@@ -1766,6 +1788,7 @@ export async function eraseUserData(
 			ctx.budget.spend();
 			bump(summary.anonymized, 'collaborations', await anonymizeCollaborations(db, userId, DELETED_USER_ID));
 		},
+		async (ctx) => bump(summary.anonymized, 'collaborations', await anonymizeKeptChanges(env, userId, () => ctx.budget.spend())),
 
 		// Subscriptions in D1 (SCALABILITY-AUDIT AV-4), the footprints, then the profile
 		async (ctx) => {

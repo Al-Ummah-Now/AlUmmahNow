@@ -5,7 +5,7 @@
  * Every change of state is one guarded statement, so two at once cannot both win and none needs a lock.
  * Every list read names the literals of its partial index (LISTED), or SQLite would not use it.
  */
-import { COLLABORATION_INVITE_DAYS, MAX_COLLABORATION_DECLINES, type CollaborationItemKind, type CollaborationState } from '../collaborations';
+import { COLLABORATION_INVITE_DAYS, MAX_COLLABORATION_DECLINES, type COLLABORATION_ITEM_EVENTS, type CollaborationItemKind, type CollaborationState } from '../collaborations';
 import { LIVE_METADATA_TABLE } from './live-metadata';
 import { OWNERSHIP_TABLE } from './ownership';
 import type { SearchDb, SearchStatement } from './store';
@@ -140,6 +140,11 @@ export function removeCollaborationStatement(db: SearchDb, id: string, userId: s
     .bind(id, userId, now, reason);
 }
 
+/** Right after removeCollaborationStatement, in its batch: the title for the removed channel's notice, as it is now. */
+export function keepRemovedTitleStatement(db: SearchDb, id: string, title: string): SearchStatement {
+  return db.prepare(`UPDATE ${COLLABORATION_EVENTS_TABLE} SET title = ?2 WHERE collaboration_id = ?1 AND event = 'removed' AND notified_at IS NULL`).bind(id, title);
+}
+
 /** Saves a credited or invited channel's place in the owner's order and whether it may see the analytics. */
 export function arrangeCollaborationStatement(db: SearchDb, id: string, position: number, analytics: boolean): SearchStatement {
   return db.prepare(`UPDATE ${COLLABORATIONS_TABLE} SET position = ?2, analytics = ?3 WHERE id = ?1 AND state IN ('waiting', 'accepted')`).bind(id, position, analytics ? 1 : 0);
@@ -188,6 +193,29 @@ export function assertNotMovingStatement(db: SearchDb, channelId: string, locksO
 
 /** Whether a batch failed because assertNotMovingStatement found a move. */
 export const isMovingConflict = (error: unknown): boolean => /NOT NULL constraint failed: collaborations\.item_kind/i.test(error instanceof Error ? error.message : String(error));
+
+/** One change to a video or recording: its id stays the same however often telling the collaborators is tried. */
+export interface CollaborationItemChange {
+  id: string;
+  /** Who made it; they are not told */
+  actorId: string | null;
+  at: number;
+  reason?: string | null;
+}
+
+/**
+ * Notes for every channel credited on the item when something about it changed (`change.at`), for the notices
+ * (R10, R24); one that joined after that agreed to the item as it is, however late this runs.
+ * One note per change and collaboration: the same change written again adds nothing. `changes`: how many.
+ */
+export function tellCollaboratorsStatement(db: SearchDb, kind: CollaborationItemKind, itemId: string, event: (typeof COLLABORATION_ITEM_EVENTS)[number], change: CollaborationItemChange): SearchStatement {
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO ${COLLABORATION_EVENTS_TABLE} (id, collaboration_id, event, actor_id, reason, at)
+       SELECT ?5 || '_' || id, id, '${event}', ?2, ?3, ?4 FROM ${COLLABORATIONS_TABLE} WHERE item_kind = '${kind}' AND item_id = ?1 AND state = 'accepted' AND answered_at <= ?4`,
+    )
+    .bind(itemId, change.actorId, change.reason ?? null, change.at, change.id);
+}
 
 /** Closes invitations that ran out, the oldest first; readers already treat them as closed. */
 export function expireCollaborationsStatement(db: SearchDb, now: number, limit = 500): SearchStatement {

@@ -19,6 +19,9 @@ import { apiError } from '../../lib/api-error';
 import { cancelPremiere, isPremiere, premiereTimeProblem } from '../../lib/live/premieres';
 import { streamIsRemoved } from '../../lib/live/streams';
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
+import { isMadeForKids } from '@al-ummah/shared-types';
+import { executionCtxOf } from '../../lib/channelComments';
+import { tellCollaborators } from '../../lib/collaborationNotices';
 import { channelSuspendedError } from '../../lib/brand';
 
 export class LiveStreamUpdate extends AuthenticatedRoute {
@@ -170,6 +173,7 @@ export class LiveStreamUpdate extends AuthenticatedRoute {
 			// (SCALABILITY-AUDIT AV-3)
 			let previousStatus = existingStream.status;
 			let wasPrivate = existingStream.isPrivate === true;
+			let wasForKids = false;
 			const { data: updatedStream, rejected } = await repository.updateObjectOrReject<true | 'premiere_started' | 'removed'>(`livestream:${id}`, (fresh) => {
 				// The stream's owner and channel never change under an update
 				if (fresh.userId !== existingStream.userId || fresh.channelId !== existingStream.channelId || hasSuspensionHolds(fresh as Record<string, unknown>)) return { reject: true };
@@ -179,6 +183,7 @@ export class LiveStreamUpdate extends AuthenticatedRoute {
 				if (isPremiere(fresh) && updateData.scheduledStartTime !== undefined && fresh.status !== 'scheduled') return { reject: 'premiere_started' };
 				previousStatus = fresh.status;
 				wasPrivate = fresh.isPrivate === true;
+				wasForKids = isMadeForKids(fresh as never);
 				Object.assign(fresh, updateData, { dateModified: new Date().toISOString() });
 
 				// Handle status changes
@@ -205,6 +210,11 @@ export class LiveStreamUpdate extends AuthenticatedRoute {
 				inBackground(c, 'live-started', () =>
 					announceLiveStarted(c.env, { id, channelId: updatedStream.channelId || channelId, userId, title: updatedStream.title, madeForKids: (updatedStream as { madeForKids?: boolean }).madeForKids }),
 				);
+			}
+
+			// The channels credited on its recording agreed to another audience (AUN-958), as for a video
+			if (wasForKids !== isMadeForKids(updatedStream as never)) {
+				inBackground(c, 'collaborators-told', () => tellCollaborators(c.env as never, 'stream', id, 'audience_changed', userId, executionCtxOf(c)));
 			}
 
 			// Send queue message for live stream update

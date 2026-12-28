@@ -188,7 +188,7 @@ export function NotificationSettingsPanel() {
 
       {state && (
         <ul className="divide-y divide-[var(--fanous-color-divider)]">
-          {OPTIONAL_NOTIFICATION_CATEGORIES.map((category, index) => {
+          {OPTIONAL_NOTIFICATION_CATEGORIES.filter((category) => state.categories.includes(category)).map((category, index) => {
             // Ids come from useId(), never from the category name: page CSS
             // matches substrings such as [id*=comments] (the watch page).
             const id = `${uid}-${index}`;

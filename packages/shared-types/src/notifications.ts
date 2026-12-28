@@ -23,6 +23,8 @@ export const OPTIONAL_NOTIFICATION_CATEGORIES = [
   'comments',
   'subscribers',
   'uploads',
+  /** Invitations to be credited on a video, their answers, and changes to a video a channel is credited on (AUN-958) */
+  'collaborations',
 ] as const;
 export type OptionalNotificationCategory = (typeof OPTIONAL_NOTIFICATION_CATEGORIES)[number];
 
@@ -113,6 +115,28 @@ export const NOTIFICATION_KEYS = [
   'channelMoveCancelled',
   /** Channel moves by owners (wiki AUN-CHANNEL-CLAIM §5). To both: the team stopped the offer. params: channel; always on */
   'channelMoveStopped',
+  /**
+   * Collaborations on a video (AUN-958, docs/features/collaborations.md). Every one has params ownerChannel,
+   * channel (the invited or credited one) and videoTitle, each also per language. To the owner and admins of
+   * the invited channel.
+   */
+  'collaborationInvited',
+  /** To the owner and admins of the video's channel */
+  'collaborationAccepted',
+  /** To the owner and admins of the video's channel */
+  'collaborationDeclined',
+  /** The credited channel left. To the owner and admins of the video's channel */
+  'collaborationWithdrawn',
+  /** The video's channel ended it. To the owner and admins of the credited channel */
+  'collaborationRemoved',
+  /** The team ended it. To both sides; params: reason */
+  'collaborationRemovedByTeam',
+  /** To the owner and admins of the credited channel: another file is behind the video */
+  'collaborationFileReplaced',
+  /** To the owner and admins of the credited channel: the video became made for kids, or no longer is */
+  'collaborationAudienceChanged',
+  /** To the owner and admins of the credited channel: the team took the video down */
+  'collaborationTakenDown',
 ] as const;
 export type NotificationKey = (typeof NOTIFICATION_KEYS)[number];
 
@@ -155,6 +179,15 @@ export const NOTIFICATION_KEY_CATEGORY: Record<NotificationKey, NotificationCate
   channelMoveDeclined: 'account',
   channelMoveCancelled: 'account',
   channelMoveStopped: 'account',
+  collaborationInvited: 'collaborations',
+  collaborationAccepted: 'collaborations',
+  collaborationDeclined: 'collaborations',
+  collaborationWithdrawn: 'collaborations',
+  collaborationRemoved: 'collaborations',
+  collaborationRemovedByTeam: 'collaborations',
+  collaborationFileReplaced: 'collaborations',
+  collaborationAudienceChanged: 'collaborations',
+  collaborationTakenDown: 'collaborations',
 };
 
 /** Legacy realtime notification type (drives the toast icon). */
@@ -198,6 +231,15 @@ export const NOTIFICATION_KEY_TYPE: Record<NotificationKey, RealtimeNotification
   channelMoveDeclined: 'system',
   channelMoveCancelled: 'system',
   channelMoveStopped: 'system',
+  collaborationInvited: 'system',
+  collaborationAccepted: 'system',
+  collaborationDeclined: 'system',
+  collaborationWithdrawn: 'system',
+  collaborationRemoved: 'system',
+  collaborationRemovedByTeam: 'system',
+  collaborationFileReplaced: 'system',
+  collaborationAudienceChanged: 'system',
+  collaborationTakenDown: 'system',
 };
 
 /** Per-channel bell: every upload, live & post; highlights (long-form uploads, live & posts); or nothing. */

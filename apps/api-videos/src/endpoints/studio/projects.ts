@@ -163,7 +163,7 @@ export class StudioPublicationCreate extends AuthenticatedRoute {
 		const userId = this.getUserId(c);
 		return withProject(c, params.videoId, userId, async (bucket, video, ownerId) => {
 			if (body.mode === 'draft') return publishStudioDraft(c, bucket, video, ownerId, userId, params.exportId);
-			const data = await replaceStudioMedia(c, bucket, video, params.exportId, body.mode);
+			const data = await replaceStudioMedia(c, bucket, video, params.exportId, body.mode, userId);
 			return c.json({ success: true, data });
 		}, true);
 	}

@@ -2,6 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { COLLABORATIONS_TABLE, syncOwnership, type SearchDb } from '@al-ummah/shared-types';
+import { keepChange, readChange } from '../src/lib/collaborationChanges';
 import { anonymizeCollaborations, cancelInvitationsOfMovedChannel, COLLABORATION_EXPORT_PAGE, expireCollaborations, exportCollaborations, purgeChannelCollaborations } from '../src/lib/collaborationsLifecycle';
 import { runLivePurgeStep } from '../src/lib/live/metadata';
 import { OperationBudget } from '../src/lib/privacy/scan';
@@ -151,9 +152,11 @@ describe('an account (R30)', () => {
 	it('through the export and the erasure themselves: own channel’s rows go, the rest lose the name', async () => {
 		const t = setup();
 		const channel = (id: string, userId: string) => ({ id, userId, name: id, subscriptions: [] });
-		const video = (id: string, channelId: string, userId: string) => videoFixture({ id, channelId, userId });
+		// Each is replacing the file on the other's channel, as a member there
+		const video = (id: string, channelId: string, userId: string) => videoFixture({ id, channelId, userId, uploadedBy: userId === 'me' ? 'you' : 'me', r2: { status: 'transcoding', jobId: 'j', rev: 'r', queuedAt: '2026-12-28T00:00:00Z', replacedBy: userId === 'me' ? 'you' : 'me' } } as never);
 		const env = {
 			SEARCH_DB: t.sql,
+			global_settings: new MemoryBucket(),
 			profiles: new MemoryBucket({ me: { id: 'me' }, you: { id: 'you' } }),
 			channels: new MemoryBucket({ mine: channel('mine', 'me'), theirs: channel('theirs', 'you') }),
 			videos: new MemoryBucket({ v1: video('v1', 'mine', 'me'), v2: video('v2', 'theirs', 'you') }),
@@ -165,12 +168,18 @@ describe('an account (R30)', () => {
 		t.add({ id: 'on-theirs', item: 'v2', owner: 'theirs', channel: 'mine', by: 'you', state: 'accepted', answeredBy: 'me' });
 		// Sent as a member of their channel, to a third one
 		t.add({ id: 'as-member', item: 'v2', owner: 'theirs', channel: 'third', by: 'me' });
+		for (const by of ['me', 'you']) await keepChange(env, `change-${by}`, by, { itemKind: 'video', itemId: 'v2', event: 'audience_changed', at: NOW });
 		const data = await collectUserData(env as never, 'me', new OperationBudget(10_000));
-		assert.deepEqual(data.collaborations.map((r) => r.collaborationId).sort(), ['as-member', 'on-mine', 'on-theirs']);
+		assert.deepEqual(data.collaborations.filter((r) => r.collaborationId).map((r) => r.collaborationId).sort(), ['as-member', 'on-mine', 'on-theirs']);
+		assert.deepEqual(data.collaborations.filter((r) => !r.collaborationId).map((r) => [r.action, r.itemId]).sort(), [['audience_changed', 'v2'], ['replacing_file', 'v2']]);
+		assert.deepEqual(data.videos.map((v) => [v.id, v.userId, v.uploadedBy, v.r2]), [['v1', 'me', undefined, { status: 'transcoding', jobId: 'j', rev: 'r', queuedAt: '2026-12-28T00:00:00Z' }]], 'nobody else is named');
 		const summary = await eraseUserData(env as never, 'me', new OperationBudget(10_000), {});
 		assert.equal(summary.complete, true);
 		assert.deepEqual(t.states(), ['as-member:waiting']);
 		assert.equal((t.sql.db.prepare(`SELECT invited_by AS v FROM ${COLLABORATIONS_TABLE}`).get() as { v: string }).v, DELETED_USER_ID);
 		assert.equal(t.orphans(), 0);
+		assert.equal(JSON.stringify([...env.global_settings.store.keys()]).includes('/me.json'), false);
+		assert.equal((await readChange(env, 'change-me'))?.actorId, null);
+		assert.equal((await readChange(env, 'change-you'))?.actorId, 'you');
 	});
 });
