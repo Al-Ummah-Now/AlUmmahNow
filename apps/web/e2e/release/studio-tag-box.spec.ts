@@ -64,6 +64,13 @@ test.describe('Release: tag field', () => {
         await box.focus();
         await expect(box).toHaveCSS('outline-style', 'none');
 
+        // Nothing typed: the channel's most used tags are chips under the box, and no list covers the form
+        await box.click();
+        const own = page.getByTestId('video-edit-tags-channel-tags-item').filter({ hasText: 'Kitab circle' });
+        await expect(own).toBeVisible({ timeout: 20_000 });
+        await expect(page.getByRole('option')).toHaveCount(0);
+        await expect(box).toHaveAttribute('aria-expanded', 'false');
+
         // A pasted list, with hashtags and Arabic: tags at once
         await paste(page, '#fiqh_basics #Seerah, Friday talk،درس الفجر');
         await expect(chips).toHaveText(['fiqh basics', 'Seerah', 'Friday talk', 'درس الفجر']);
@@ -82,6 +89,18 @@ test.describe('Release: tag field', () => {
 
         // Suggestions: the channel's own tag, then a term from the glossary
         await box.fill('kit');
+        // English or Arabic, what is typed starts beside the tags, on the page's side; the list opens under the box
+        const option = page.getByRole('option').filter({ hasText: 'Kitab circle' });
+        await expect(option).toBeVisible();
+        for (const typed of ['fas', 'صي']) {
+          await box.fill(typed);
+          await expect(box).toHaveCSS('text-align', ar ? 'right' : 'left');
+          await expect(box).toHaveCSS('direction', typed === 'fas' ? 'ltr' : 'rtl');
+        }
+        await box.fill('kit');
+        await expect(option).toBeVisible();
+        const [field, list] = await Promise.all([box.boundingBox(), option.boundingBox()]);
+        expect(list!.y).toBeGreaterThan(field!.y);
         await page.getByRole('option').filter({ hasText: 'Kitab circle' }).click();
         await box.fill('fasti');
         await page.getByRole('option').filter({ hasText: /^Fasting$/ }).click();

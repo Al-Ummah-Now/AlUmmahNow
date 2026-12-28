@@ -20,6 +20,9 @@ export interface TagFieldTranslations {
   channelTags: string;
   islamicTerms: string;
   otherLanguage: string;
+  /** Tags of the chosen videos, to pick the ones to remove */
+  choices: string;
+  choose: string;
   addAll: string;
   languages: Record<TagLanguage, string>;
 }
@@ -37,6 +40,8 @@ const en: TagFieldTranslations = {
   channelTags: 'Your channel’s tags',
   islamicTerms: 'Islamic terms',
   otherLanguage: 'In the other language',
+  choices: 'On these videos',
+  choose: 'Choose tag {tag}',
   addAll: 'Add all',
   languages: { ar: 'Arabic', en: 'English' },
 };
@@ -54,6 +59,8 @@ const ar: TagFieldTranslations = {
   channelTags: 'وسوم قناتك',
   islamicTerms: 'مصطلحات إسلامية',
   otherLanguage: 'باللغة الأخرى',
+  choices: 'على هذه المرئيات',
+  choose: 'اختيار الوسم {tag}',
   addAll: 'إضافة الكل',
   languages: { ar: 'العربية', en: 'الإنجليزية' },
 };

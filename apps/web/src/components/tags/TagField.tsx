@@ -4,8 +4,9 @@
  * The website's one tag field (docs/features/25-tag-suggestions.md): tags as chips with a remove
  * button, in the same box as the text being typed. A comma, a hashtag, Enter, a paste or leaving
  * the field makes tags of the text; what can't be a tag stays in the box with the reason. It
- * suggests the channel's own tags and Islamic terms, and after a tag is added offers it in the
- * other language. Nothing is ever added without a tap.
+ * offers the channel's most used tags under the box, lists its tags and Islamic terms while typing
+ * (never before: a list would cover the form), and after a tag is added offers it in the other
+ * language. Nothing is ever added without a tap.
  *
  * The form keeps the value (`{ tags, draft }`) and calls `commitTags` on Save, so text left in the
  * box is never lost.
@@ -14,7 +15,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Tag, X } from 'lucide-react';
 import {
   fillTemplate, MAX_TAGS, splitTagDraft, tagFieldTranslations, tagKey, tagLanguage, tagProblemText,
-  type TagSuggestion,
+  type TagLanguage, type TagSuggestion,
 } from '@al-ummah/shared-types';
 import { Autocomplete, type AutocompleteOption } from '@/components/ui/Autocomplete';
 import { hintClass, labelClass } from '@/components/bulkEdit/RenameFields';
@@ -29,6 +30,8 @@ interface TagFieldProps {
   onChange: (value: TagFieldValue) => void;
   /** Whose tags are suggested; without it there are no suggestions */
   channelId?: string | null;
+  /** Look things up only once the field is used (a page with many of them) */
+  lookWhenUsed?: boolean;
   /** Tags to choose from in place of the channel's (tags to remove): no other-language offers */
   choices?: readonly string[];
   /** Default: "Tags" */
@@ -44,7 +47,7 @@ interface TagFieldProps {
 const typedPart = (text: string) => splitTagDraft(text).draft.replace(/^[#＃\s]+/, '');
 const MAX_SHOWN = 8;
 
-export function TagField({ value, onChange, channelId, choices, label, hideLabel, hint, disabled, inputId, testId }: TagFieldProps) {
+export function TagField({ value, onChange, channelId, lookWhenUsed, choices, label, hideLabel, hint, disabled, inputId, testId }: TagFieldProps) {
   const { lang } = useLanguage();
   const t = tagFieldTranslations(lang);
   const ownId = useId().replace(/:/g, '');
@@ -58,7 +61,7 @@ export function TagField({ value, onChange, channelId, choices, label, hideLabel
   const input = useRef<HTMLInputElement>(null);
   const [popupHost, setPopupHost] = useState<HTMLDivElement | null>(null);
 
-  const [offered, setOffered] = useState<Array<TagOffer & { from: string }>>([]);
+  const [offered, setOffered] = useState<Array<TagOffer & { language: TagLanguage; from: string }>>([]);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const active = useRef(true);
   useEffect(() => {
@@ -146,16 +149,19 @@ export function TagField({ value, onChange, channelId, choices, label, hideLabel
 
   // --- Suggestions while typing -------------------------------------------------------------
   const [mostUsed, setMostUsed] = useState<TagSuggestion[]>([]);
-  // Asked for when the field is first used: a page can show many of them
   const [used, setUsed] = useState(false);
+  const waiting = !!lookWhenUsed && !used;
   useEffect(() => {
-    if (!used || !channelId || choices) return;
+    if (waiting || !channelId || choices) return;
     let current = true;
     getTagSuggestions(channelId, '', 50)
       .then((list) => { if (current) setMostUsed(list); })
       .catch((error: unknown) => logger.debug('[TagField] No tag suggestions', { error }));
-    return () => { current = false; };
-  }, [used, channelId, choices]);
+    return () => {
+      current = false;
+      setMostUsed([]);
+    };
+  }, [waiting, channelId, choices]);
 
   const taken = useMemo(() => new Set(value.tags.map(tagKey)), [value.tags]);
   const toOption = useCallback((tag: string, group: string): AutocompleteOption => ({ id: `tag:${tagKey(tag)}`, label: tag, group, value: tag, icon: <Tag className="h-4 w-4" /> }), []);
@@ -173,6 +179,12 @@ export function TagField({ value, onChange, channelId, choices, label, hideLabel
     .filter((o) => !taken.has(tagKey(o.tag)) && !dismissed.has(tagKey(o.tag)))
     .map((o) => ({ ...o, note: t.languages[o.language] }));
   const addOffers = (tags: string[]) => update(addTags(latest.current, tags, MAX_TAGS), false);
+  // --- The channel's most used tags, or the tags to choose from ------------------------------
+  const shownKeys = new Set(offers.map((o) => tagKey(o.tag)));
+  const own = (choices ?? mostUsed.map((s) => s.tag))
+    .filter((tag) => !taken.has(tagKey(tag)) && !dismissed.has(tagKey(tag)) && !shownKeys.has(tagKey(tag)))
+    .slice(0, MAX_SHOWN)
+    .map((tag) => ({ tag, language: tagLanguage(tag) }));
   const dismiss = (tag: string) => setDismissed((prev) => new Set(prev).add(tagKey(tag)));
 
   return (
@@ -196,7 +208,6 @@ export function TagField({ value, onChange, channelId, choices, label, hideLabel
             value={value.draft}
             onValueChange={(text) => update(typeTags(latest.current, text))}
             options={options}
-            emptyOptions={options}
             load={load}
             loadKey={channelId ?? ''}
             minChars={1}
@@ -211,6 +222,7 @@ export function TagField({ value, onChange, channelId, choices, label, hideLabel
             testId={testId}
             inputRef={input}
             popupHost={popupHost}
+            popupBelow
             inputProps={{
               placeholder: value.tags.length ? undefined : t.placeholder,
               disabled,
@@ -237,7 +249,10 @@ export function TagField({ value, onChange, channelId, choices, label, hideLabel
         <p id={`${id}-problem`} role="alert" className="mt-1 text-sm text-[var(--fanous-color-error-text)]" data-testid={`${testId}-problem`}>{tagProblemText(lang, problem)}</p>
       )}
       <p id={`${id}-hint`} className={hintClass}>{hint ?? t.hint}</p>
-      {!disabled && <TagOffers title={t.otherLanguage} offers={offers} onAdd={addOffers} onDismiss={dismiss} testId={`${testId}-other-language`} />}
+      {!disabled && <TagOffers title={t.otherLanguage} offers={offers} addAll onAdd={addOffers} onDismiss={dismiss} testId={`${testId}-other-language`} />}
+      {!disabled && (choices
+        ? <TagOffers title={t.choices} offers={own} addLabel={t.choose} onAdd={(tags) => update(addTags(latest.current, tags, Infinity))} testId={`${testId}-choices`} />
+        : <TagOffers title={t.channelTags} offers={own} onAdd={(tags) => update(addTags(latest.current, tags, MAX_TAGS))} onDismiss={dismiss} testId={`${testId}-channel-tags`} />)}
     </div>
   );
 }

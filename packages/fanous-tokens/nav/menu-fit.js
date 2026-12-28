@@ -17,6 +17,7 @@
  * coverBar() places the other kind of sheet, the header search below 1024px, over its bar.
  * While a popup is fitted it is re-fitted when its own size changes (results arriving after it opened:
  * measuring only at open let a picker grow past the edge) and on resize or orientation change.
+ * A popup marked `data-fit-below` never opens upwards: what is above its field stays readable.
  * Popups placed by a positioning library (Radix collision handling) do not need it.
  */
 const GUTTER = 8;
@@ -114,7 +115,7 @@ export function fitToViewport(el) {
   if (cap !== null) {
     // Not enough room below: open upwards when the anchor (the positioned box it hangs from) has
     // more room above it. A fixed popup (a phone sheet) has no anchor to flip around.
-    const anchor = sheet ? null : el.offsetParent;
+    const anchor = sheet || el.hasAttribute?.('data-fit-below') ? null : el.offsetParent;
     if (anchor && anchor !== document.body && anchor !== document.documentElement) {
       const a = anchor.getBoundingClientRect();
       const gap = Math.max(0, r.top - a.bottom);

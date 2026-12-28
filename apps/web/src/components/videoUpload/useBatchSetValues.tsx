@@ -28,7 +28,7 @@ import { apiErrorMessage } from '@/lib/brand';
 function BatchRowTags({ tags, onChange, ...field }: { tags?: string[]; onChange: (tags: string[]) => void; channelId: string; label: string; testId: string }) {
   const [draft, setDraft] = useState('');
   return (
-    <TagField {...field} value={{ tags: tags ?? [], draft }}
+    <TagField {...field} lookWhenUsed value={{ tags: tags ?? [], draft }}
       onChange={(next) => {
         setDraft(next.draft);
         if (JSON.stringify(next.tags) !== JSON.stringify(tags ?? [])) onChange(next.tags);

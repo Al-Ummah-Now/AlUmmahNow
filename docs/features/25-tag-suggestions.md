@@ -64,7 +64,10 @@ an entry in the admin's Errors, and the client shows nothing.
 `apps/web/src/components/tags/TagField.tsx` is the only tag input. A form keeps
 `{ tags, draft }` (`lib/tags/field.ts`) and calls `commitTags` on Save; `tagProblem` says when text is
 left that can't be a tag. `choices` gives a fixed list instead of suggestions (tags to remove in a
-bulk edit). Words: `packages/shared-types/src/i18n-tags.ts`.
+bulk edit). With nothing typed no list opens: the channel's most used tags (or the `choices`) are chips
+under the box, eight at most, after the other offers. The list opens while typing, always below the box
+(`popupBelow`; the page scrolls to make room). What is typed starts beside the last chip, on the page's
+side, in either language. `lookWhenUsed` waits for the first focus (batch upload rows). Words: `packages/shared-types/src/i18n-tags.ts`.
 
 ## Tests
 

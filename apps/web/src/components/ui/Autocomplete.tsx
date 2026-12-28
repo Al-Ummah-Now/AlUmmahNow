@@ -144,6 +144,8 @@ export interface AutocompleteProps {
    * absolutely positionable below the input.
    */
   popupHost?: HTMLElement | null;
+  /** Never open the popup upwards over what is above the field: the page scrolls to make room below */
+  popupBelow?: boolean;
   /** Rendered next to the input inside the wrapper (icons, clear buttons) */
   children?: ReactNode;
   /** Extra content at the end of an option row (e.g. a Plus icon) */
@@ -193,7 +195,7 @@ export function Autocomplete(props: AutocompleteProps) {
     value, onValueChange, onSelect, onSubmit, options, load, loadKey, loadInitial, emptyOptions, emptyHeader, emptyFooter,
     emptyText, errorText, groups, decorate, queryOf, debounceMs = DEFAULT_DEBOUNCE_MS, maxOptions = 12, keepOpenOnSelect, onRemove,
     hideNoMatches, mode = 'overlay', label, listLabel, inputId, inputClassName, className, popupClassName,
-    testId, popupTestId, optionTestId, removeTestId, inputRef, inputProps, children, renderTrailing, popupHost,
+    testId, popupTestId, optionTestId, removeTestId, inputRef, inputProps, children, renderTrailing, popupHost, popupBelow,
   } = props;
   const minChars = props.minChars ?? (load ? 2 : 1);
   const { t, lang } = useLanguage();
@@ -346,6 +348,13 @@ export function Autocomplete(props: AutocompleteProps) {
   useLayoutEffect(() => {
     if (expanded && !inline) fitToViewport(popupRef.current);
   }, [expanded, inline]);
+  useLayoutEffect(() => {
+    const popup = popupRef.current;
+    if (!popupBelow || !expanded || inline || !popup) return;
+    popup.style.removeProperty('max-block-size');
+    popup.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+    fitToViewport(popup);
+  }, [popupBelow, expanded, inline, ordered.length]);
 
   // Keep the highlighted option valid as the list changes
   useEffect(() => {
@@ -574,9 +583,10 @@ export function Autocomplete(props: AutocompleteProps) {
       ref={popupRef}
       data-testid={popupTestId ?? 'autocomplete-popup'}
       hidden={!expanded}
+      data-fit-below={popupBelow || undefined}
       className={inline
         ? `mt-2 overflow-hidden rounded-md border border-border ${popupClassName ?? ''}`
-        : `search-dd absolute inset-x-0 top-full z-[var(--z-popover,1000)] mt-1 overflow-y-auto overscroll-contain text-start ${popupClassName ?? ''}`}
+        : `search-dd absolute inset-x-0 top-full z-[var(--z-popover,1000)] mt-1 overflow-y-auto overscroll-contain text-start ${popupBelow ? 'scroll-mb-20 ' : ''}${popupClassName ?? ''}`}
     >
       {!query && emptyHeader}
       {!query && ordered.length === 0 && emptyText && !initialLoading && !initialFailed && (

@@ -98,7 +98,8 @@ html[data-rail=open] .nv-panel{width:264px}html[data-rail=open] .nv{flex-directi
 .tag-box:focus-within{outline:2px solid var(--fanous-color-focus-ring);outline-offset:-1px}.tag-box[data-problem]{border-color:var(--fanous-color-error-text)}
 .tag-box[data-disabled]{background:var(--fanous-c-button-secondary-disabled-bg);cursor:default}
 .tag-box-input{flex:1 1 9rem;min-width:0}
-.tag-box-input input:not(#_):not(#_):not(#_){width:100%;min-height:32px;padding:0 var(--fanous-spacing-xs);background:transparent!important;border:0!important;box-shadow:none!important;outline:none!important;font-size:14px}
+.tag-box-input input:not(#_):not(#_):not(#_){width:100%;min-height:32px;padding:0 var(--fanous-spacing-xs);background:transparent!important;border:0!important;box-shadow:none!important;outline:none!important;font-size:14px;text-align:left}
+/* Typed text starts beside the last chip, on the page's side, whatever language is typed */[dir=rtl] .tag-box-input input:not(#_):not(#_):not(#_){text-align:right}
 .tag-chip,.tag-offer{display:inline-flex;align-items:center;min-width:0;max-width:100%;min-height:32px;border-radius:var(--r-pill);border:1px solid var(--fanous-c-button-secondary-border);color:var(--fanous-color-text-primary);font-size:14px;font-weight:500}
 .tag-chip{padding-inline:12px 2px;background:var(--m-raised);cursor:default}.tag-chip-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tag-offer{border-style:dashed;background:transparent}.tag-offer-add{display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:30px;padding-inline:10px 4px;border-radius:var(--r-pill)}
