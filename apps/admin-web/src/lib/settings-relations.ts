@@ -79,6 +79,7 @@ export const SETTING_IDS = [
   'platform-retention',
   'platform-rate-limits',
   'platform-community-uploads',
+  'platform-collaborators',
   'platform-qaf',
   'platform-youtube-import',
   'platform-credentials',
@@ -167,6 +168,7 @@ export const SETTING_IDS = [
   'features-ai-category-suggest',
   'features-site-domains',
   'features-tier-requests',
+  'features-collaborations',
   'features-newsletter',
   'features-offline-downloads',
   'features-app-updates',
@@ -228,6 +230,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     route: '/platform-settings',
     anchor: 'community-uploads',
     labelKey: 'relatedSettings.items.platformCommunityUploads',
+    pageLabelKey: 'nav.platformSettings',
+    access: 'any_admin',
+  },
+  'platform-collaborators': {
+    id: 'platform-collaborators',
+    route: '/platform-settings',
+    anchor: 'collaborators',
+    labelKey: 'relatedSettings.items.platformCollaborators',
     pageLabelKey: 'nav.platformSettings',
     access: 'any_admin',
   },
@@ -850,6 +860,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     pageLabelKey: 'nav.features',
     access: 'any_admin',
   },
+  'features-collaborations': {
+    id: 'features-collaborations',
+    route: '/features',
+    anchor: 'collaborations',
+    labelKey: 'relatedSettings.items.featuresCollaborations',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
   'features-newsletter': {
     id: 'features-newsletter',
     route: '/features',
@@ -1019,6 +1037,7 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'platform-rate-limits', to: 'features-live-chat', kind: 'affects' },
 
   { from: 'platform-community-uploads', to: 'costs-bunny', kind: 'affects' },
+  { from: 'platform-collaborators', to: 'features-collaborations', kind: 'depends_on' },
 
   { from: 'platform-qaf', to: 'caption-translation', kind: 'affects' },
 

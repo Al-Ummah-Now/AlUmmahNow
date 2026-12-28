@@ -1,7 +1,7 @@
 import { VideoPinAction } from '@/components/discovery/VideoPinAction';
 import Link from '@/components/AppLink';
 import { notFound } from 'next/navigation';
-import { getContentPermissions, getVideo, listJobs } from '@/lib/api/content';
+import { getCollaborations, getContentPermissions, getVideo, listJobs } from '@/lib/api/content';
 import type { AdminContentPermission, AdminJob, VideoDetailView } from '@/lib/api/content-types';
 import { AdminApiError } from '@/lib/api/errors';
 import { getI18n } from '@/i18n/server';
@@ -15,6 +15,7 @@ import { getAdminSession } from '@/lib/auth';
 import { canManageMedia } from '@/lib/roles';
 import { videoFailuresById } from '@/lib/api/failures';
 import { FailureWhy } from '@/components/content/failure';
+import { CollaborationsCard } from '@/components/content/CollaborationsCard';
 import { VideoActions } from './VideoActions';
 import { VideoPlayer } from './VideoPlayer';
 import { ProcessingCard } from './ProcessingCard';
@@ -100,6 +101,10 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
   const v = video;
   const mayHaveFailed = v.status === 'failed' || v.r2?.status === 'failed' || !!v.processingIssue;
   const failure = mayHaveFailed && canManageMedia(session?.user.role) ? ((await videoFailuresById([v.id]))[v.id] ?? null) : null;
+  const collaborations = await getCollaborations('videos', v.id).catch((e: unknown) => {
+    logger.warn('[videos] Collaborations not loaded', { id, error: e instanceof Error ? e.message : String(e) });
+    return null;
+  });
   const statusLabel = v.status ? t(`videos.statusLabels.${v.status}` as MessageKey) : t('content.none');
   const holds = v.suspensionHolds.map((h) => HOLD_LABEL[h.split(':')[0]]).filter(Boolean);
   const unpublished = v.suspensionHolds.includes('admin:unpublished');
@@ -216,6 +221,8 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
             )}
             {v.description && <p className="own-dir mt-4 text-sm text-fg whitespace-pre-wrap break-words" dir="auto">{v.description}</p>}
           </SectionCard>
+
+          <CollaborationsCard of="videos" id={v.id} page={collaborations} canManage={permissions.includes('videos:manage')} />
 
           <VideoActions
             key={v.id}

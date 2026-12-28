@@ -6,7 +6,7 @@
  * Reads throw (the pages show an error); changes return an ActionResult so the
  * client can show what went wrong.
  */
-import type { ChannelDesignAdminView, ChannelDesignReset } from '@al-ummah/shared-types';
+import type { AdminCollaboration, AdminCollaborationPage, ChannelDesignAdminView, ChannelDesignReset } from '@al-ummah/shared-types';
 import type { ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
 import type { AdminChannelMoveOffer, AdminUsersPage, RetryFailedProgress } from '@al-ummah/shared-types';
@@ -243,6 +243,23 @@ export async function videoAction(id: string, action: 'unpublish' | 'republish' 
 /** Soft delete (restorable for 30 days under Recently deleted). */
 export async function deleteVideo(id: string, reason?: string): Promise<ActionResult<unknown>> {
   return toResult(() => fetchAdmin(`${BASE}/videos/${enc(id)}`, json('DELETE', reasonBody(reason))));
+}
+
+// Collaborations: the channels named on a video, and a channel's own (docs/features/collaborations.md)
+
+export async function getCollaborations(of: 'videos' | 'channels', id: string, cursor?: string): Promise<AdminCollaborationPage> {
+  return fetchAdmin(withQuery(`/${of}/${enc(id)}/collaborations`, { cursor }));
+}
+
+/** The next page, for the card's Load more. */
+export async function moreCollaborations(of: 'videos' | 'channels', id: string, cursor: string): Promise<ActionResult<AdminCollaborationPage>> {
+  return toResult(() => getCollaborations(of, id, cursor));
+}
+
+/** With a reason: takes the channel's name off. Without one: cancels an invitation nobody answered. Both channels are told. */
+export async function endCollaboration(item: { kind: AdminCollaboration['item']['kind']; id: string }, collaborationId: string, reason?: string): Promise<ActionResult<AdminCollaboration>> {
+  const base = item.kind === 'stream' ? 'live/streams' : 'videos';
+  return toResult(() => fetchAdmin<AdminCollaboration>(`${BASE}/${base}/${enc(item.id)}/collaborations/${enc(collaborationId)}/remove`, json('POST', reasonBody(reason))));
 }
 
 // Comments, playlists, community posts

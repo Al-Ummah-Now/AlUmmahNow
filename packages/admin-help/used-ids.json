@@ -41,6 +41,7 @@
       "mobile.apple.teamId",
       "mobile.attestation.enforceClientIds",
       "platform.alertRecipients.lists",
+      "platform.collaborators.max",
       "platform.communityUploads.gifMb",
       "platform.communityUploads.imageMb",
       "platform.credentials.token",

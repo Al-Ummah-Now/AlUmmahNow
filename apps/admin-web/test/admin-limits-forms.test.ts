@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { checkRetentionInput } from '../src/app/(protected)/media/providers/limit-form';
-import { checkCommunityUploadInput, rateLimitHistoryDiff } from '../src/app/(protected)/platform-settings/platform-limits-form';
+import { checkCommunityUploadInput, rateLimitHistoryDiff, wholeInRange } from '../src/app/(protected)/platform-settings/platform-limits-form';
 import { DEFAULT_CREATOR_TIER, EDGE_RATE_LIMIT_CEILINGS, type CreatorTier } from '@al-ummah/shared-types';
 import { tierEffect, tierToForm, validateTierForm } from '../src/lib/creator-tiers';
 import { auditSummary } from '../src/components/creators/CreatorTiersView';
@@ -41,6 +41,13 @@ describe('community upload sizes input', () => {
     assert.deepEqual(checkCommunityUploadInput('2.5', '5', range), { ok: false, field: 'imageMb' });
     assert.deepEqual(checkCommunityUploadInput('5', '26', range), { ok: false, field: 'gifMb' });
     assert.deepEqual(checkCommunityUploadInput('0', '5', range), { ok: false, field: 'imageMb' });
+  });
+});
+
+describe('collaborators on a video input', () => {
+  it('takes a whole number in the range, Arabic digits too, and nothing else', () => {
+    const range = { min: 1, max: 20 };
+    assert.deepEqual(['1', ' ٢٠ ', '0', '21', '2.5', '', 'ten'].map((text) => wholeInRange(text, range)), [1, 20, null, null, null, null, null]);
   });
 });
 

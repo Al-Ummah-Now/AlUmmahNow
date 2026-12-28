@@ -16,6 +16,11 @@ const platformSettings = {
       tip: 'Set separate size limits for images and GIFs in community posts.',
       body: 'Enter the maximum size in megabytes for each file type. The post form and the API both enforce these limits.',
     },
+    collaborators: {
+      label: 'Collaborators on a video',
+      tip: 'Set how many other channels a video can have.',
+      body: 'Open invitations count too. A lower number only stops new invitations: channels already named on a video stay.',
+    },
     purge: {
       label: 'Purge run',
       tip: 'Track the scheduled or manually started cleanup for this retention period.',
