@@ -7538,6 +7538,7 @@ export interface Operations {
 				tusUploadId?: string;
 				tusUploadFileSize?: number;
 				expiresAt: string;
+				finishBy?: string;
 				chunkSize: number;
 				minChunkSize: number;
 				resumable: boolean;
@@ -8185,6 +8186,7 @@ export interface Operations {
 				status: "uploading" | "processing" | "ready" | "failed" | "deleted";
 				progress: number;
 				message?: string;
+				finishBy?: string;
 				encodingStatus?: {
 					isProcessing: boolean;
 					encodingProgress: number;
@@ -12378,6 +12380,7 @@ export interface Operations {
 				videoId: string;
 				tusSessionId: string;
 				expiresAt: string;
+				finishBy?: string;
 				chunkSize: number;
 				minChunkSize: number;
 				resumable: boolean;
@@ -12524,6 +12527,7 @@ export interface Operations {
 				reused?: boolean;
 				tusUploadId?: string;
 				expiresAt?: string;
+				finishBy?: string;
 				thumbnailUrl?: string;
 				thumbnailSizes?: {
 					hd?: string;

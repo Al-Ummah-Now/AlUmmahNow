@@ -36,6 +36,7 @@ const LINKS: Record<(typeof NOTIFICATION_KEYS)[number], string[]> = {
   newSubscriber: ['/channels/:x'],
   uploadReady: ['/video/:x'],
   uploadFailed: ['/video/:x/edit'],
+  uploadExpiring: ['/upload?resume=:x&title=:x&size=:x&channel=:x'],
   accountWarning: ['/community-guidelines'],
   reviewApproved: ['/studio/video/:x/edit', '/studio/:x/content/live/:x', '/studio', '/studio/:x/content/posts'],
   reviewRejected: ['/studio/video/:x/edit', '/studio/:x/content/live/:x', '/studio', '/studio/:x/content/posts'],

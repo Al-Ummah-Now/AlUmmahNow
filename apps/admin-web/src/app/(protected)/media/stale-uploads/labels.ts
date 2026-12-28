@@ -4,11 +4,12 @@
 import type { MessageKey, Translator } from '@/i18n/translate';
 import type { StaleUploadItem, StaleUploadStatus, StaleUploadTarget } from '@/lib/api/types';
 
-export const STALE_FILTERS = ['open', 'would_delete', 'failed', 'kept', 'checking', 'deleted', 'all'] as const;
+export const STALE_FILTERS = ['open', 'warned', 'would_delete', 'failed', 'kept', 'checking', 'deleted', 'all'] as const;
 export type StaleFilter = (typeof STALE_FILTERS)[number];
 
 export const FILTER_LABEL: Record<StaleFilter, MessageKey> = {
   open: 'staleUploads.filterOpen',
+  warned: 'staleUploads.stateWarned',
   would_delete: 'staleUploads.filterWouldDelete',
   failed: 'staleUploads.filterFailed',
   kept: 'staleUploads.filterKept',
@@ -34,6 +35,7 @@ export const TYPE_LABEL: Record<StaleUploadTarget, MessageKey> = {
 
 export const STATE_LABEL: Record<StaleUploadStatus, MessageKey> = {
   checking: 'staleUploads.stateChecking',
+  warned: 'staleUploads.stateWarned',
   would_delete: 'staleUploads.stateWouldDelete',
   deleted: 'staleUploads.stateDeleted',
   kept: 'staleUploads.stateKept',
@@ -44,6 +46,7 @@ export const STATE_LABEL: Record<StaleUploadStatus, MessageKey> = {
 /** Chip colours per state, from the admin theme tokens. */
 export const STATE_TONE: Record<StaleUploadStatus, string> = {
   checking: 'bg-chip-reviewing-bg text-chip-reviewing-fg',
+  warned: 'bg-chip-pending-bg text-chip-pending-fg',
   would_delete: 'bg-chip-pending-bg text-chip-pending-fg',
   deleted: 'bg-chip-dismissed-bg text-chip-dismissed-fg',
   kept: 'bg-chip-resolved-bg text-chip-resolved-fg',
@@ -96,6 +99,6 @@ export function actionsFor(item: StaleUploadItem): { delete: boolean; keep: bool
   return {
     delete: item.status !== 'deleted' && item.status !== 'checking',
     keep: item.status !== 'deleted' && item.status !== 'kept',
-    retry: item.status === 'failed' || item.status === 'kept' || item.status === 'skipped' || item.status === 'would_delete',
+    retry: item.status === 'failed' || item.status === 'kept' || item.status === 'skipped' || item.status === 'would_delete' || item.status === 'warned',
   };
 }

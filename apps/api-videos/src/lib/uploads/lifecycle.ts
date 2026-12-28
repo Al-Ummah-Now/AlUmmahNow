@@ -4,15 +4,18 @@
  * - markUploadComplete: Bunny holds every byte -> `processing`, once
  *   (idempotent), and the post-upload steps are enqueued.
  * - flagNeedsReupload: an upload that cannot finish (the browser gave up, the
- *   bytes are gone at Bunny, it stopped and never came back) -> `failed` with
+ *   bytes are gone at Bunny) -> `failed` with
  *   `processingIssue { kind: 'needs_reupload' }`, and a VideoUploadFailed
  *   message. The processor stores the uploader's notification; the uploader's
  *   video list shows a Re-upload action; admins see it in the processing-health
  *   view (`processingIssue.kind === 'needs_reupload'`, lib/processing).
  * - sweepStalledUploads: the hourly safety net for uploads nobody reports
- *   (tab closed for good): checks Bunny and either completes or flags them.
+ *   (tab closed for good): completes the ones whose bytes are all here and flags
+ *   the ones whose bytes are gone. One that only waits is left alone: it is kept
+ *   14 days after its last byte, then removed after a notice (reaper.ts).
  *
- * Re-uploading the same video (uploadResume) clears the flag; completing does too.
+ * Re-uploading the same video (uploadResume) or its next piece (reopenStoppedUpload)
+ * clears the flag; completing does too.
  */
 import { isSourceChanged, isUploadClosed, usableBunnyRef } from '../media/source-changed';
 import { r2UploadOffset } from '../media/r2-tus';
@@ -29,6 +32,8 @@ import { enqueueTranscode, type MediaEnv } from '../media/r2-delivery';
 import { completeOriginal } from '../media/originals';
 import { reviewGateFor, type ReviewGateEnv } from '../review/gate';
 import { queueReviewScan } from '../review/scan';
+import { KEEP_UPLOAD_MS } from './keep';
+import { dropForgottenProgress, endProgress } from './progress';
 
 export interface VideoTusUpload {
   sessionId: string;
@@ -44,15 +49,10 @@ export interface VideoTusUpload {
   uploadRound?: number;
 }
 
-/** Last Bunny offset the sweep saw, to tell a slow upload from a stopped one. */
-export interface UploadWatch {
-  offset: number;
-  at: string;
-}
-
 export type UploadVideo = z.infer<typeof BusinessVideo> & {
   tusUpload?: VideoTusUpload;
-  uploadWatch?: UploadWatch;
+  /** Written by the sweep until 2026-12-28; removed when the record is next written */
+  uploadWatch?: unknown;
 };
 
 interface SecretLike { text?(): Promise<string>; get?(): Promise<string> }
@@ -66,6 +66,7 @@ export interface UploadLifecycleEnv {
   'bunny-stream-key': SecretLike | string;
   bunny_stream_library_id: SecretLike | string;
   global_settings?: unknown;
+  MEDIA_ORIGINALS?: R2Bucket;
   VIDEO_REVIEW_ALLOWED?: string;
 }
 
@@ -151,6 +152,7 @@ export async function markUploadComplete(
       return true;
     });
     if (!changed) return false;
+    await endProgress(env, upload.videoId);
 
     await new Queue(env.queue).send(MessageType.VideoUploadCompleted, {
       videoId: upload.videoId,
@@ -296,15 +298,38 @@ export function reopenForReupload(video: UploadVideo): boolean {
   return true;
 }
 
-/** No bytes moved at Bunny for this long: the upload has stopped. */
-export const STALLED_AFTER_MS = 6 * 3600 * 1000;
-/** Initiated but never started (no TUS upload created) for this long. */
-export const NEVER_STARTED_AFTER_MS = 24 * 3600 * 1000;
+/**
+ * The next piece of an upload that was marked failed before all of it arrived (its app gave up, or a sweep of an
+ * older version did): it goes on where it stopped. False when it may not: closed, removed, or not this upload.
+ */
+export async function reopenStoppedUpload(env: Pick<UploadLifecycleEnv, 'videos'>, videoId: string, uploadKey: string): Promise<boolean> {
+  let open = false;
+  await new R2Repository<UploadVideo>(env.videos).updateObject(videoId, (video) => {
+    open = !isStoppedUpload(video) && !isUploadClosed(video);
+    if (!open || video.uploadStatus !== 'failed') return false;
+    // Completing takes tusUpload off the record: while it is there, bytes are missing
+    open = video.tusUpload?.sessionId === uploadKey || video.processingIssue?.kind === 'needs_reupload';
+    if (!open) return false;
+    video.uploadStatus = 'uploading';
+    clearUploadFlags(video);
+    delete video.processingIssue;
+    video.dateModified = new Date().toISOString();
+    return true;
+  });
+  return open;
+}
+
+/** An upload whose record nobody wrote for this long is looked at: its last step may have been lost. */
+export const QUIET_AFTER_MS = 3600 * 1000;
+/** Initiated but never started (no TUS upload created) for this long. A queued file may wait for days on a slow line. */
+export const NEVER_STARTED_AFTER_MS = KEEP_UPLOAD_MS;
+/** Where the last sweep stopped (global_settings) */
+export const SWEEP_CURSOR_KEY = 'ops/upload-sweep.json';
 const SWEEP_LIMIT = 50;
 
 export interface StalledSweepStats {
   candidates: number;
-  watching: number;
+  waiting: number;
   completed: number;
   flagged: number;
   expired: number;
@@ -318,12 +343,11 @@ function ageMs(iso: string | undefined, now: Date): number {
 }
 
 /**
- * Hourly: unfinished uploads that went quiet (content_ownership: upload_status
- * initiated/uploading, not modified for STALLED_AFTER_MS). For each, Bunny
- * decides: every byte there -> complete; upload gone -> flag; offset unchanged
- * since the last sweep for STALLED_AFTER_MS -> flag (the user can still resume
- * by picking the same file); never started for NEVER_STARTED_AFTER_MS -> expire quietly.
- * Bunny or storage trouble skips the video until the next run.
+ * Hourly: unfinished uploads whose record is quiet (content_ownership: upload_status initiated/uploading, not
+ * modified for QUIET_AFTER_MS), a page a run in id order, so that uploads that wait for days never keep others from
+ * their turn. For each, the stored bytes decide: every byte there -> complete; upload gone at Bunny -> flag; some of it
+ * missing -> it waits; never started for NEVER_STARTED_AFTER_MS -> expire quietly.
+ * Bunny or storage trouble skips the video until the next round.
  */
 export async function sweepStalledUploads(
   env: UploadLifecycleEnv,
@@ -331,18 +355,23 @@ export async function sweepStalledUploads(
 ): Promise<StalledSweepStats> {
   const now = opts.now ?? new Date();
   const doFetch = opts.fetchImpl ?? fetch;
-  const stats: StalledSweepStats = { candidates: 0, watching: 0, completed: 0, flagged: 0, expired: 0, skipped: 0, errors: 0 };
+  const stats: StalledSweepStats = { candidates: 0, waiting: 0, completed: 0, flagged: 0, expired: 0, skipped: 0, errors: 0 };
   if (!env.SEARCH_DB) return stats;
 
-  const cutoff = now.getTime() - STALLED_AFTER_MS;
+  const cutoff = now.getTime() - QUIET_AFTER_MS;
+  const limit = opts.limit ?? SWEEP_LIMIT;
+  const settings = env.global_settings as R2Bucket | undefined;
+  const after = (await (await settings?.get(SWEEP_CURSOR_KEY))?.json<{ after?: string }>().catch(() => null))?.after ?? '';
+  // One seek of (kind, upload_status, id) for each status
   const rows = await env.SEARCH_DB.prepare(
-    `SELECT id FROM content_ownership
-      WHERE kind = 'video' AND is_deleted = 0 AND upload_status IN ('initiated', 'uploading')
-        AND COALESCE(updated_at, created_at, 0) < ?1
-      ORDER BY COALESCE(updated_at, created_at, 0) ASC LIMIT ?2`,
-  ).bind(cutoff, opts.limit ?? SWEEP_LIMIT).all<{ id: string }>();
-  const ids = (rows.results ?? []).map((r) => r.id);
+    ['initiated', 'uploading'].map((status) => `SELECT * FROM (SELECT id FROM content_ownership
+      WHERE kind = 'video' AND upload_status = '${status}' AND id > ?1 AND is_deleted = 0 AND COALESCE(updated_at, created_at, 0) < ?2
+      ORDER BY id LIMIT ?3)`).join(' UNION ALL '),
+  ).bind(after, cutoff, limit).all<{ id: string }>();
+  const ids = (rows.results ?? []).map((r) => r.id).sort().slice(0, limit);
   stats.candidates = ids.length;
+  await settings?.put(SWEEP_CURSOR_KEY, JSON.stringify({ after: ids.length < limit ? '' : ids[ids.length - 1] }), { httpMetadata: { contentType: 'application/json' } });
+  await dropForgottenProgress(env, now).catch((error) => logger.warn('[Uploads] Old upload progress not removed', { error: error instanceof Error ? error.message : String(error) }));
 
   const repository = new R2Repository<UploadVideo>(env.videos);
   for (const videoId of ids) {
@@ -365,9 +394,8 @@ export async function sweepStalledUploads(
           if (isStoppedUpload(fresh) || (fresh.uploadStatus !== 'initiated' && fresh.uploadStatus !== 'uploading')) return false;
           if (fresh.tusUpload?.target === 'r2' || fresh.tusUpload?.bunnyUploadUrl) return false;
           if (ageMs(fresh.dateModified || fresh.dateCreated, now) < NEVER_STARTED_AFTER_MS) return false;
-          // Leave the record eligible for the existing abandoned-upload reaper.
+          // Its date stays, so the reaper removes it now
           fresh.uploadStatus = 'failed';
-          fresh.dateModified = now.toISOString();
           delete fresh.uploadWatch;
           refund = claimSessionRefund(fresh, now.toISOString());
           expired = true;
@@ -417,25 +445,7 @@ export async function sweepStalledUploads(
         continue;
       }
 
-      const watch = video.uploadWatch;
-      if (watch && watch.offset === offset && ageMs(watch.at, now) >= STALLED_AFTER_MS) {
-        const mb = (n: number) => `${Math.round(n / (1024 * 1024))} MB`;
-        const r = await flagNeedsReupload(env, videoId, {
-          reason: `The upload stopped at ${mb(offset)} of ${mb(upload.fileSize)}. Pick the same file again to continue, or upload it again.`,
-          source: 'sweep',
-          now,
-        });
-        if (r === 'flagged') stats.flagged++; else stats.skipped++;
-        continue;
-      }
-      if (!watch || watch.offset !== offset) {
-        await repository.updateObject(videoId, (fresh) => {
-          if (fresh.uploadStatus !== 'initiated' && fresh.uploadStatus !== 'uploading') return false;
-          fresh.uploadWatch = { offset, at: now.toISOString() };
-          return true;
-        });
-      }
-      stats.watching++;
+      stats.waiting++;
     } catch (error) {
       stats.errors++;
       logger.error('[Uploads] Stalled-upload sweep failed for a video', { videoId, error: error instanceof Error ? error.message : String(error) });

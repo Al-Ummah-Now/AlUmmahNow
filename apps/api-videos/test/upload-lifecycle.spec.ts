@@ -5,7 +5,7 @@
  *   + one VideoUploadFailed message (uploader notification; the flag is what
  *   the processing-health view lists);
  * - the hourly sweep completes uploads whose bytes are all at Bunny and flags
- *   the ones that stopped, lost their bytes or never started;
+ *   the ones that lost their bytes; one that only waits is left alone;
  * - re-uploading the same video (uploadResume) reopens it; completing clears it.
  */
 import { describe, it } from 'node:test';
@@ -13,8 +13,9 @@ import assert from 'node:assert/strict';
 import { UploadFailedEndpoint } from '../src/endpoints/video/uploadFailed';
 import { UploadResumeEndpoint } from '../src/endpoints/video/uploadResume';
 import { MessageType } from '../src/lib/queue';
-import { STALLED_AFTER_MS, NEVER_STARTED_AFTER_MS, markUploadComplete, sweepStalledUploads } from '../src/lib/uploads/lifecycle';
+import { NEVER_STARTED_AFTER_MS, markUploadComplete, sweepStalledUploads } from '../src/lib/uploads/lifecycle';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 
 const NOW = new Date('2026-11-10T12:00:00.000Z');
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3600 * 1000).toISOString();
@@ -157,13 +158,14 @@ describe('hourly stalled-upload sweep', () => {
 	it('expires an upload that never started without flagging or notifying', async () => {
 		const e = env({
 			old: videoFixture({ id: 'old', userId: 'alice', uploadStatus: 'initiated', dateModified: new Date(NOW.getTime() - NEVER_STARTED_AFTER_MS - 1).toISOString() }),
-			recent: videoFixture({ id: 'recent', userId: 'alice', uploadStatus: 'initiated', dateModified: hoursAgo(7) }),
+			recent: videoFixture({ id: 'recent', userId: 'alice', uploadStatus: 'initiated', dateModified: hoursAgo(13 * 24) }),
 		});
 		const stats = await sweepStalledUploads(e, { now: NOW, fetchImpl: bunny(500) });
 		assert.equal(stats.expired, 1);
 		assert.equal(stats.flagged, 0);
 		assert.equal(e.videos.read('old').uploadStatus, 'failed');
 		assert.equal(e.videos.read('old').processingIssue, undefined);
+		assert.ok(Date.parse(e.videos.read('old').dateModified) < NOW.getTime() - NEVER_STARTED_AFTER_MS, 'its age stays');
 		assert.equal(e.videos.read('recent').uploadStatus, 'initiated');
 		assert.equal(failedMessages(e).length, 0);
 	});
@@ -184,26 +186,33 @@ describe('hourly stalled-upload sweep', () => {
 		assert.equal(failedMessages(e).length, 0);
 	});
 
-	it('watches a partial upload, flags it only once its offset has not moved for the stall window', async () => {
-		const e = env({ vid: videoFixture({ id: 'vid', userId: 'alice', uploadStatus: 'uploading', tusUpload: tus(100) }) });
-		let s = await sweepStalledUploads(e, { now: NOW, fetchImpl: bunny(200, 40) });
-		assert.equal(s.watching, 1);
-		assert.deepEqual(e.videos.read('vid').uploadWatch, { offset: 40, at: NOW.toISOString() });
+	it('an upload that only waits is never failed, and its creator hears nothing', async () => {
+		const e = env({ vid: videoFixture({ id: 'vid', userId: 'alice', uploadStatus: 'uploading', dateModified: hoursAgo(13 * 24), tusUpload: { ...tus(100), createdAt: hoursAgo(13 * 24) } }) });
+		const before = e.videos.store.get('vid');
+		for (const hours of [0, 1, 7, 23]) {
+			const s = await sweepStalledUploads(e, { now: new Date(NOW.getTime() + hours * 3600 * 1000), fetchImpl: bunny(200, 40) });
+			assert.deepEqual([s.waiting, s.flagged], [1, 0]);
+		}
+		assert.equal(e.videos.store.get('vid'), before);
+		assert.equal(e.queue.messages.length, 0);
+	});
 
-		// Moved since: still uploading (slowly), watch moves on
-		const later = new Date(NOW.getTime() + STALLED_AFTER_MS);
-		s = await sweepStalledUploads(e, { now: later, fetchImpl: bunny(200, 60) });
-		assert.equal(s.flagged, 0);
-		assert.equal(e.videos.read('vid').uploadWatch.offset, 60);
-
-		// Not moved for the whole window: flagged, with where it stopped
-		const muchLater = new Date(later.getTime() + STALLED_AFTER_MS);
-		s = await sweepStalledUploads(e, { now: muchLater, fetchImpl: bunny(200, 60) });
-		assert.equal(s.flagged, 1);
-		const v = e.videos.read('vid');
-		assert.equal(v.uploadStatus, 'failed');
-		assert.match(v.processingIssue.reason, /Pick the same file again/);
-		assert.equal(v.tusUpload.bunnyUploadUrl, 'https://bunny.test/tusupload/b1', 'still resumable by picking the same file');
+	it('uploads that wait never keep others from their turn', async () => {
+		const at = Date.parse(hoursAgo(3));
+		const ids = ['a', 'b', 'c', 'd', 'e'];
+		const db = new SqliteD1();
+		for (const id of ids) await db.prepare("INSERT INTO content_ownership (kind, id, channel_id, upload_status, updated_at) VALUES ('video', ?, 'ch', ?, ?)").bind(id, id === 'b' ? 'initiated' : 'uploading', at).run();
+		const e = {
+			...env(Object.fromEntries(ids.map((id) => [id, videoFixture({ id, userId: 'alice', uploadStatus: 'uploading', tusUpload: { ...tus(100), bunnyUploadUrl: `https://bunny.test/tusupload/${id}` } })]))),
+			SEARCH_DB: db, global_settings: new MemoryBucket(),
+		};
+		// Only the last one is all there
+		const fetchImpl = (async (url: string) => new Response(null, { status: 200, headers: { 'Upload-Offset': url.endsWith('/e') ? '100' : '10' } })) as unknown as typeof fetch;
+		const runs = [];
+		for (let i = 0; i < 3; i++) runs.push((await sweepStalledUploads(e as never, { now: NOW, limit: 2, fetchImpl })).candidates);
+		assert.deepEqual(runs, [2, 2, 1]);
+		assert.equal(e.videos.read('e').uploadStatus, 'processing');
+		assert.equal((await sweepStalledUploads(e as never, { now: NOW, limit: 2, fetchImpl })).waiting, 2, 'and then from the start again');
 	});
 
 	it('skips on Bunny trouble and for videos that finished meanwhile', async () => {

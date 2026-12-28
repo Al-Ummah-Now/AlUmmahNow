@@ -1,3 +1,4 @@
+import { finishByOfOpened } from '../../lib/uploads/finish-by';
 import { bunnyLibraryForVideo, type LibraryHints } from '../../lib/bunny/libraries';
 import { can } from '@al-ummah/shared-types';
 import { apiError } from '../../lib/api-error';
@@ -54,6 +55,7 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 								tusUploadId: z.string().optional().describe("Proxy upload id of the earlier upload, when Bunny may still hold its bytes: resume at /api/videos/tus/<tusUploadId>"),
 								tusUploadFileSize: z.number().optional().describe("Size in bytes of the earlier upload (tusUploadId); a different file must start a new upload instead of resuming it"),
 								expiresAt: z.string().describe("ISO 8601 datetime when the session expires"),
+								finishBy: z.string().optional().describe("The last day to finish this upload (a date, YYYY-MM-DD); after it the upload is removed. Every byte moves it to 14 days later. Absent when nothing is removed: then name no day"),
 								chunkSize: z.number().describe("Recommended chunk size in bytes"),
 								minChunkSize: z.number().describe("Smallest chunk worth sending on a slow or broken line, in bytes: a chunk that breaks is lost whole, so size it by the measured speed"),
 								resumable: z.boolean().describe("Whether upload supports resume"),
@@ -234,6 +236,7 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 					tusSessionId,
 					...(tusUploadId ? { tusUploadId, tusUploadFileSize: durable?.fileSize } : {}),
 					expiresAt: new Date(Date.now() + TUS_PROXY_SESSION_TTL_SECONDS * 1000).toISOString(),
+					...(await finishByOfOpened(c.env as never)),
 					// Our own target takes bigger chunks (lib/media/r2-tus.ts); a resumed upload's earlier parts may be smaller
 					chunkSize: uploadsToBunny(video as never) ? tusConfig.chunkSize : R2_TUS_CHUNK_BYTES,
 					minChunkSize: MIN_TUS_CHUNK_BYTES,

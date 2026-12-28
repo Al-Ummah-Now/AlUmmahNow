@@ -71,7 +71,7 @@ export { TusProxy, createTusRouter } from './tusProxy';
  * - JWT authentication required for all operations
  * - Bunny.net credentials never exposed to client
  * - Upload sessions bound to authenticated user
- * - Sessions written once, kept 7 days (KV + a durable copy on the video record)
+ * - Sessions written once, kept 15 days (KV + a durable copy on the video record)
  * - Video ownership verification
  *
  * Protocol Support:

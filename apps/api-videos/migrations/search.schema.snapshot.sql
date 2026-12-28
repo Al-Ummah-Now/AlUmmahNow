@@ -143,6 +143,7 @@
 --   apps/api-videos/migrations/search/0191_collaboration_refusals.sql
 --   apps/api-videos/migrations/search/0192_collaboration_event_title.sql
 --   apps/api-videos/migrations/search/0193_collaborations_admin.sql
+--   apps/api-videos/migrations/search/0194_upload_progress.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -364,6 +365,7 @@ CREATE TABLE test_library_purge_log (id INTEGER PRIMARY KEY AUTOINCREMENT, run_i
 CREATE TABLE tier_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tier_id TEXT NOT NULL, tier_name TEXT NOT NULL, from_tier_id TEXT NOT NULL, name TEXT NOT NULL, about TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'declined', 'withdrawn')), decline_reason TEXT, created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT, notified_at TEXT, email_status TEXT, email_error TEXT) WITHOUT ROWID;
 CREATE TABLE translation_audit (id TEXT PRIMARY KEY, at TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('inline', 'caption', 'viewer')), video_id TEXT, field TEXT, from_lang TEXT NOT NULL, to_lang TEXT NOT NULL, items INTEGER NOT NULL, chars INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, cached INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
 CREATE TABLE upload_limit_hits (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, period TEXT NOT NULL, tier_id TEXT, hit_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE upload_progress (video_id TEXT PRIMARY KEY, upload_key TEXT NOT NULL, target TEXT NOT NULL CHECK (target IN ('r2', 'bunny')), file_size INTEGER NOT NULL, stored INTEGER NOT NULL, timed_bytes INTEGER NOT NULL, timed_ms INTEGER NOT NULL, started_at TEXT NOT NULL, last_byte_at TEXT, speed INTEGER, breaks INTEGER NOT NULL DEFAULT 0, last_break_at TEXT, stopped TEXT CHECK (stopped IN ('interrupted', 'storage', 'refused')), app TEXT, app_version TEXT, ended_at TEXT, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE upload_rate_leases (user_id TEXT NOT NULL, operation TEXT NOT NULL, lease_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (user_id, operation, lease_id)) WITHOUT ROWID;
 CREATE TABLE upload_rate_windows (user_id TEXT NOT NULL, operation TEXT NOT NULL, period TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user_id, operation, period)) WITHOUT ROWID;
 CREATE TABLE video_categories (value TEXT PRIMARY KEY, label_en TEXT NOT NULL, label_ar TEXT NOT NULL, hint TEXT, position INTEGER NOT NULL, retired INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, kids INTEGER NOT NULL DEFAULT 0);
@@ -736,6 +738,7 @@ CREATE INDEX idx_translation_audit_at ON translation_audit (at);
 CREATE INDEX idx_translation_audit_user ON translation_audit (user_id, at);
 CREATE INDEX idx_upload_limit_hits_at ON upload_limit_hits (hit_at);
 CREATE INDEX idx_upload_limit_hits_user ON upload_limit_hits (user_id, hit_at);
+CREATE INDEX idx_upload_progress_updated ON upload_progress (updated_at, video_id);
 CREATE INDEX idx_upload_rate_leases_expires ON upload_rate_leases (expires_at);
 CREATE INDEX idx_upload_rate_windows_start ON upload_rate_windows (window_start);
 CREATE INDEX idx_video_notes_user_updated ON video_notes (user_id, updated_at, id);

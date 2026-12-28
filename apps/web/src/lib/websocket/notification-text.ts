@@ -13,6 +13,7 @@ const KEY_TO_TEXT: Record<Exclude<RealtimeNotificationKey, 'accountWarning'>, { 
   newSubscriber: { title: 'newSubscriberTitle', message: 'newSubscriberMessage' },
   uploadReady: { title: 'uploadReadyTitle', message: 'uploadReadyMessage' },
   uploadFailed: { title: 'uploadFailedTitle', message: 'uploadFailedMessage' },
+  uploadExpiring: { title: 'uploadExpiringTitle', message: 'uploadExpiringMessage' },
   newVideo: { title: 'newVideoTitle', message: 'newVideoMessage' },
   liveStarted: { title: 'liveStartedTitle', message: 'liveStartedMessage' },
   liveSoon: { title: 'liveSoonTitle', message: 'liveSoonMessage' },

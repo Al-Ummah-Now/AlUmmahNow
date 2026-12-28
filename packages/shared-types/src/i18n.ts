@@ -2089,6 +2089,8 @@ export interface AppTranslations {
       uploadReadyMessage: string;
       uploadFailedTitle: string;
       uploadFailedMessage: string;
+      uploadExpiringTitle: string;
+      uploadExpiringMessage: string;
       youtubeImportFinishedTitle: string;
       youtubeImportFinishedMessage: string;
       newVideoTitle: string;

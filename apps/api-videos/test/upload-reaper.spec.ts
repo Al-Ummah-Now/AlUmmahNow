@@ -6,8 +6,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	ABANDON_AFTER_MS,
-	FLAGGED_GRACE_MS,
 	isAbandonedCandidate,
 	markUploadCreated,
 	belongsToEnv,
@@ -28,11 +26,16 @@ import {
 	type ReapInput,
 	type ReaperMessage,
 } from '../src/lib/uploads/reaper';
+import { KEEP_UPLOAD_MS, removableAt, WARN_BEFORE_MS } from '../src/lib/uploads/keep';
+import { noteProgress, readProgress } from '../src/lib/uploads/progress';
+import { originalPartKey, pushTextOf } from '@al-ummah/shared-types';
+import { SqliteD1 } from './search-sqlite-d1';
 import { claimObjectKey } from '../src/lib/uploads/initiateOnce';
 import { MemoryBucket, videoFixture } from './helpers';
 
 const NOW = new Date('2026-11-10T12:00:00.000Z');
 const H = 3600 * 1000;
+const D = 24 * H;
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
 const ID = '11111111-2222-4333-8444-555555555555';
 const ORPHAN = '99999999-2222-4333-8444-555555555555';
@@ -46,6 +49,14 @@ class DelayQueue {
 }
 
 const LEGACY_LIBRARY = '999999';
+
+/** Lists sizes, like R2 */
+class SizedBucket extends MemoryBucket {
+	async list(opts?: Parameters<MemoryBucket['list']>[0]) {
+		const page = await super.list(opts);
+		return { ...page, objects: page.objects.map((o) => ({ ...o, size: this.store.get(o.key)!.length })) };
+	}
+}
 
 /** Bunny stub: videos by guid, TUS offsets, a library listing; records every DELETE. */
 function bunnyStub() {
@@ -104,6 +115,9 @@ function makeEnv(prefix = '') {
 	} as any;
 }
 
+/** Deletion was turned on long before anything here */
+const LIVE_SINCE = new Date(NOW.getTime() - 30 * 24 * 3600_000);
+
 function placeholder(overrides: Record<string, unknown> = {}) {
 	return videoFixture({
 		id: ID,
@@ -111,10 +125,10 @@ function placeholder(overrides: Record<string, unknown> = {}) {
 		channelId: 'ch1',
 		uploadStatus: 'uploading',
 		fileSize: 1000,
-		dateCreated: ago(30 * H),
-		dateModified: ago(30 * H),
+		dateCreated: ago(20 * D),
+		dateModified: ago(20 * D),
 		uploadFingerprint: 'fp1',
-		tusUpload: { sessionId: 'up1', bunnyUploadUrl: `https://video.bunnycdn.com/tusupload/${ID}`, fileSize: 1000, createdAt: ago(30 * H) },
+		tusUpload: { sessionId: 'up1', bunnyUploadUrl: `https://video.bunnycdn.com/tusupload/${ID}`, fileSize: 1000, createdAt: ago(20 * D) },
 		...overrides,
 	});
 }
@@ -131,24 +145,28 @@ function input(over: Partial<ReapInput> = {}): ReapInput {
 		prefix: '',
 		offsetNow: 200,
 		offsetBefore: 200,
+		warnedAt: NOW.getTime() - 4 * D,
 		...over,
 	};
 }
 
 describe('decideReap: abandoned placeholders', () => {
-	it('quiet for 24 h with no progress: confirm first, delete on the second check', () => {
-		assert.deepEqual(decideReap(input({ check: 0 })), { action: 'confirm', delaySeconds: CONFIRM_DELAY_SECONDS, reason: 'No upload progress for 24 hours; Bunny status 0' });
+	it('quiet for 14 days, its creator told: confirm first, delete on the second check', () => {
+		assert.deepEqual(decideReap(input({ check: 0 })), { action: 'confirm', delaySeconds: CONFIRM_DELAY_SECONDS, reason: 'No upload progress for 14 days; Bunny status 0' });
 		assert.equal(decideReap(input()).action, 'delete');
 	});
 
-	it('the 24-hour threshold counts the latest activity (created, modified, resumed, initiated, upload created)', () => {
-		const just = ABANDON_AFTER_MS - 60_000;
+	it('the 14 days count the latest activity (created, modified, resumed, initiated, upload created)', () => {
+		const just = KEEP_UPLOAD_MS - 60_000;
 		for (const field of ['dateCreated', 'dateModified', 'lastResumeAt', 'lastInitiateAt']) {
 			assert.equal(decideReap(input({ record: placeholder({ [field]: ago(just) }) as any })).action, 'keep', field);
 		}
 		const tus = placeholder({ tusUpload: { sessionId: 's', bunnyUploadUrl: 'u', fileSize: 1000, createdAt: ago(just) } });
 		assert.equal(decideReap(input({ record: tus as any })).action, 'keep');
-		assert.equal(decideReap(input({ record: placeholder({ dateCreated: ago(ABANDON_AFTER_MS), dateModified: ago(ABANDON_AFTER_MS) }) as any })).action, 'delete');
+		assert.equal(decideReap(input({ lastByteAt: NOW.getTime() - just })).action, 'keep', 'a byte');
+		const quietFor = (ms: number) => ({ dateCreated: ago(ms), dateModified: ago(ms), tusUpload: { ...(placeholder() as any).tusUpload, createdAt: ago(ms) } });
+		assert.equal(decideReap(input({ record: placeholder(quietFor(KEEP_UPLOAD_MS)) as any, offsetNow: 0, offsetBefore: 0 })).action, 'keep', 'the last day is not over yet');
+		assert.equal(decideReap(input({ record: placeholder(quietFor(KEEP_UPLOAD_MS + 1.5 * D)) as any, offsetNow: 0, offsetBefore: 0 })).action, 'delete', 'nothing stored, nobody to tell');
 	});
 
 	it('keeps finished uploads and anything whose bytes arrived at Bunny (never touches ready videos)', () => {
@@ -162,8 +180,8 @@ describe('decideReap: abandoned placeholders', () => {
 	});
 
 	it('UploadFailed (6) is deletable; a placeholder Bunny no longer has is only marked', () => {
-		assert.deepEqual(decideReap(input({ bunny: { status: 6 } })), { action: 'delete', reason: 'No upload progress for 24 hours; Bunny status 6', deleteBunny: true });
-		assert.deepEqual(decideReap(input({ bunny: null, offsetNow: null, offsetBefore: null })), { action: 'delete', reason: 'No upload progress for 24 hours; not at Bunny', deleteBunny: false });
+		assert.deepEqual(decideReap(input({ bunny: { status: 6 } })), { action: 'delete', reason: 'No upload progress for 14 days; Bunny status 6', deleteBunny: true });
+		assert.deepEqual(decideReap(input({ bunny: null, offsetNow: null, offsetBefore: null })), { action: 'delete', reason: 'No upload progress for 14 days; not at Bunny', deleteBunny: false });
 	});
 
 	it('dry-run records "would delete" after the confirming check and changes nothing', () => {
@@ -171,22 +189,51 @@ describe('decideReap: abandoned placeholders', () => {
 		assert.equal(decideReap(input({ mode: 'dry-run' })).action, 'would_delete');
 	});
 
-	it('an admin "Delete now" skips the 24-hour wait and dry-run, with a short confirming check', () => {
+	it('an admin "Delete now" skips the wait, the notice and dry-run, with a short confirming check', () => {
 		const fresh = placeholder({ dateCreated: ago(H), dateModified: ago(H) }) as any;
-		assert.deepEqual(decideReap(input({ record: fresh, force: true, check: 0, mode: 'dry-run' })), { action: 'confirm', delaySeconds: FORCE_CONFIRM_DELAY_SECONDS, reason: 'No upload progress for 24 hours; Bunny status 0' });
+		assert.deepEqual(decideReap(input({ record: fresh, force: true, check: 0, mode: 'dry-run' })), { action: 'confirm', delaySeconds: FORCE_CONFIRM_DELAY_SECONDS, reason: 'Deleted by an admin; Bunny status 0' });
 		assert.equal(decideReap(input({ record: fresh, force: true, mode: 'dry-run' })).action, 'delete');
 		assert.equal(decideReap(input({ force: true, record: placeholder({ uploadStatus: 'ready' }) as any })).action, 'keep', 'force never deletes a finished video');
 	});
 
-	it('an upload flagged for re-upload keeps its Re-upload for 7 days after the flag; Delete now still can', () => {
-		const flagged = (at: string) => placeholder({ uploadStatus: 'failed', processingIssue: { kind: 'needs_reupload', reason: 'stalled', at } }) as any;
-		assert.deepEqual(decideReap(input({ record: flagged(ago(FLAGGED_GRACE_MS - H)) })), { action: 'keep', reason: 'Flagged for re-upload; the uploader has 7 days to re-upload' });
-		assert.equal(isAbandonedCandidate(flagged(ago(FLAGGED_GRACE_MS - H)), NOW.getTime()), false);
-		assert.equal(decideReap(input({ record: flagged(ago(FLAGGED_GRACE_MS - H)), force: true })).action, 'delete');
-		assert.equal(decideReap(input({ record: flagged(ago(FLAGGED_GRACE_MS + H)) })).action, 'delete');
-		assert.equal(isAbandonedCandidate(flagged(ago(FLAGGED_GRACE_MS + H)), NOW.getTime()), true);
-		const otherIssue = placeholder({ uploadStatus: 'failed', processingIssue: { kind: 'stalled', at: ago(H) } }) as any;
-		assert.equal(decideReap(input({ record: otherIssue })).action, 'delete');
+	it('its creator is told 2 days before, once for each quiet time; a byte or a visit after that starts the 14 days again', () => {
+		const quiet = (days: number, over: Partial<ReapInput> = {}) => {
+			const at = ago(days * D);
+			return decideReap(input({ check: 0, warnedAt: null, record: placeholder({ dateCreated: at, dateModified: at, tusUpload: { ...(placeholder() as any).tusUpload, createdAt: at } }) as any, ...over }));
+		};
+		assert.equal(quiet(11.9).action, 'keep');
+		assert.equal(quiet(12).action, 'warn');
+		assert.equal(quiet(12, { offsetNow: 0 }).action, 'keep', 'nothing stored: nobody is told');
+		assert.equal(quiet(12, { mode: 'dry-run' }).action, 'keep', 'nothing is removed in a dry run, so nobody is told');
+		const told = NOW.getTime() - 1 * D;
+		assert.deepEqual(quiet(13, { warnedAt: told }), { action: 'keep', reason: 'Its creator was told; the last day has not passed', warned: true });
+		assert.equal(quiet(40).action, 'warn', 'also an old one is not removed without a word');
+		assert.equal(quiet(40, { warnedAt: told }).action, 'keep', 'and then has its two days');
+		assert.equal(quiet(40, { warnedAt: told, now: removableAt({ last: 0, liveSince: 0, warnedAt: told }) }).action, 'confirm');
+		assert.equal(quiet(40, { warnedAt: NOW.getTime() - 20 * D, lastByteAt: NOW.getTime() - 12.5 * D }).action, 'warn', 'a byte came after the notice: told again');
+		assert.equal(isAbandonedCandidate(placeholder({ dateCreated: ago(KEEP_UPLOAD_MS), dateModified: ago(KEEP_UPLOAD_MS - WARN_BEFORE_MS - H), tusUpload: undefined }) as any, NOW.getTime()), false);
+	});
+
+	it('deletion turned on after a long dry run: nothing goes at once, everyone is told first', () => {
+		const liveSince = NOW.getTime() - H;
+		const old = (over: Partial<ReapInput>) => decideReap(input({ liveSince, ...over })).action;
+		assert.equal(old({}), 'warn', 'a notice from before that no longer counts');
+		assert.equal(old({ warnedAt: null, offsetNow: 0, offsetBefore: 0 }), 'keep', 'nothing stored: 2 days all the same');
+		assert.equal(old({ warnedAt: null, offsetNow: 0, offsetBefore: 0, now: liveSince + 4 * D }), 'delete');
+		assert.equal(old({ warnedAt: liveSince + 1, now: liveSince + 4 * D }), 'delete');
+	});
+
+	it('the promised day is over everywhere on earth before anything goes', () => {
+		for (const at of ['2026-11-10T00:00:00.000Z', '2026-11-10T23:59:59.000Z']) {
+			assert.equal(new Date(removableAt({ last: 0, liveSince: 0, warnedAt: Date.parse(at) })).toISOString(), '2026-11-13T12:00:00.000Z');
+		}
+	});
+
+	it('a failed upload stays as long as any other; Delete now still can', () => {
+		const flagged = (at: string) => placeholder({ uploadStatus: 'failed', dateModified: at, processingIssue: { kind: 'needs_reupload', reason: 'gone', at } }) as any;
+		assert.equal(decideReap(input({ record: flagged(ago(13 * D)), warnedAt: null })).action, 'warn');
+		assert.equal(decideReap(input({ record: flagged(ago(13 * D)), force: true })).action, 'delete');
+		assert.equal(decideReap(input({ record: flagged(ago(16 * D)) })).action, 'delete');
 	});
 
 	it('allowlist: only an unfinished upload (initiated, uploading, failed) an upload flow wrote is abandoned, even for Delete now', () => {
@@ -274,13 +321,13 @@ describe('reaper loop', () => {
 
 	it('live: abandoned placeholder → confirm → Bunny delete, record soft-removed, audit row with backup, claim released', async () => {
 		const env = makeEnv();
-		await writeReaperConfig(env, 'live', 'admin@test');
+		await writeReaperConfig(env, 'live', 'admin@test', LIVE_SINCE);
 		await env.videos.put(ID, JSON.stringify(placeholder()));
 		await env.global_settings.put(claimObjectKey('fp1'), JSON.stringify({ key: 'fp1', state: 'bound', videoId: ID }));
 		bunny.videos.set(ID, { guid: ID, title: 'Lecture', status: 0, dateUploaded: ago(30 * H) });
 		bunny.offset.set(ID, 200);
 
-		assert.equal((await startReaperLoop(env, ID, 'abandoned', { reason: 'test', now: NOW })).started, true);
+		assert.equal((await startReaperLoop(env, ID, 'abandoned', { reason: 'test', now: NOW, seed: { warnedAt: ago(4 * D) } })).started, true);
 		const first = await runQueued(env);
 		assert.equal(first.length, 1);
 		assert.equal(env.PROCESSING_CHECK_QUEUE.sent[0].delaySeconds, CONFIRM_DELAY_SECONDS);
@@ -303,12 +350,73 @@ describe('reaper loop', () => {
 		assert.equal(audit.backup.record.id, ID);
 	});
 
+	it('live: the creator is told through the queue, and what arrived goes with the upload when the days are over', async () => {
+		const env = { ...makeEnv(), SEARCH_DB: new SqliteD1(), MEDIA_ORIGINALS: new SizedBucket() } as any;
+		await writeReaperConfig(env, 'live', 'admin@test', LIVE_SINCE);
+		const at = ago(12.5 * D);
+		await env.videos.put(ID, JSON.stringify(placeholder({ title: 'Talk', uploadedBy: 'editor', dateCreated: at, dateModified: at, tusUpload: { sessionId: 'up1', target: 'r2', bunnyUploadUrl: '', fileSize: 1000, createdAt: at }, mediaProviders: undefined })));
+		const part = originalPartKey(ID, 'up1', 0);
+		await env.MEDIA_ORIGINALS.put(part, 'x'.repeat(200));
+		env.MEDIA_ORIGINALS.uploaded.set(part, new Date(at));
+		bunny.videos.set(ID, { guid: ID, title: 'Talk', status: 0, dateUploaded: at });
+		await noteProgress(env, { videoId: ID, uploadKey: 'up1', target: 'r2', fileSize: 1000, stored: 200, came: true, bytes: 200, ms: 1000, stopped: 'interrupted' }, new Date(at));
+
+		// The queue is down: the check fails and is tried again, nobody is taken for told
+		const send = env.queue.send;
+		env.queue.send = async () => { throw new Error('queue down'); };
+		await startReaperLoop(env, ID, 'abandoned', { reason: 'sweep', now: NOW });
+		const body = env.PROCESSING_CHECK_QUEUE.sent[0].body as ReaperMessage;
+		await assert.rejects(runReaperCheck(env, body, NOW), /could not be queued/);
+		assert.equal(env.global_settings.read(itemKey(ID)).warnedAt, undefined);
+		env.queue.send = send;
+
+		await runQueued(env);
+		const notices = env.queue.sent.map((m: any) => m.body.payload);
+		assert.equal(notices.length, 1);
+		assert.deepEqual([notices[0].notificationKey, notices[0].recipientUserId], ['uploadExpiring', 'editor']);
+		assert.deepEqual(pushTextOf('uploadExpiring', notices[0].params, 'en'), { title: 'Finish your upload by November 12', body: '“Talk” is 20% uploaded. Open Studio to go on, or it is removed.' });
+		const ar = pushTextOf('uploadExpiring', notices[0].params, 'ar')!;
+		assert.match(ar.title, /^أكمل الرفع قبل نهاية ١٢ نوفمبر$/);
+		assert.match(ar.body, /^رُفع ٢٠٪\u061c? من «Talk»\. افتح الاستوديو للمتابعة، وإلا أُزيل\.$/);
+		assert.equal(notices[0].actionUrl, `/upload?resume=${ID}&title=Talk&size=1000&channel=ch1`);
+		assert.equal(env.global_settings.read(itemKey(ID)).status, 'warned');
+
+		// The day after: still there, not told again
+		const next = new Date(NOW.getTime() + D);
+		await startReaperLoop(env, ID, 'abandoned', { reason: 'sweep', now: next });
+		await runQueued(env, next);
+		assert.equal(env.queue.sent.length, 1);
+		assert.equal(env.global_settings.read(itemKey(ID)).status, 'warned');
+
+		const over = new Date(removableAt({ last: 0, liveSince: 0, warnedAt: NOW.getTime() }));
+		await startReaperLoop(env, ID, 'abandoned', { reason: 'sweep', now: over });
+		await runQueued(env, over);
+		await runQueued(env, new Date(over.getTime() + CONFIRM_DELAY_SECONDS * 1000));
+		assert.equal(env.videos.read(ID).isDeleted, true);
+		assert.equal(env.MEDIA_ORIGINALS.store.has(part), false, 'the bytes');
+		assert.equal(await readProgress(env, ID), null, 'and the progress');
+	});
+
+	it('a part stored since then keeps an upload whose record says nothing for weeks', async () => {
+		const env = { ...makeEnv(), SEARCH_DB: new SqliteD1(), MEDIA_ORIGINALS: new SizedBucket() } as any;
+		await writeReaperConfig(env, 'live', 'a', LIVE_SINCE);
+		await env.videos.put(ID, JSON.stringify(placeholder({ tusUpload: { sessionId: 'up1', target: 'r2', bunnyUploadUrl: '', fileSize: 1000, createdAt: ago(20 * D) } })));
+		const part = originalPartKey(ID, 'up1', 0);
+		await env.MEDIA_ORIGINALS.put(part, 'x'.repeat(200));
+		env.MEDIA_ORIGINALS.uploaded.set(part, new Date(NOW.getTime() - 2 * D));
+		await startReaperLoop(env, ID, 'abandoned', { reason: 'test', now: NOW, seed: { warnedAt: ago(4 * D) } });
+		await runQueued(env);
+		assert.equal(env.PROCESSING_CHECK_QUEUE.sent.length, 0);
+		assert.equal(env.queue.sent.length, 0);
+		assert.equal(env.videos.read(ID).isDeleted, undefined);
+	});
+
 	it('dry-run (the default): the same item is only marked "would delete"', async () => {
 		const env = makeEnv();
 		await env.videos.put(ID, JSON.stringify(placeholder()));
 		bunny.videos.set(ID, { guid: ID, title: 'Lecture', status: 0, dateUploaded: ago(30 * H) });
 		bunny.offset.set(ID, 200);
-		await startReaperLoop(env, ID, 'abandoned', { reason: 'test', now: NOW });
+		await startReaperLoop(env, ID, 'abandoned', { reason: 'test', now: NOW, seed: { warnedAt: ago(4 * D) } });
 		await runQueued(env);
 		await runQueued(env, new Date(NOW.getTime() + CONFIRM_DELAY_SECONDS * 1000));
 		assert.equal(bunny.deleted.length, 0);
@@ -318,11 +426,11 @@ describe('reaper loop', () => {
 
 	it('an upload that moves between the checks is kept', async () => {
 		const env = makeEnv();
-		await writeReaperConfig(env, 'live', 'a');
+		await writeReaperConfig(env, 'live', 'a', LIVE_SINCE);
 		await env.videos.put(ID, JSON.stringify(placeholder()));
 		bunny.videos.set(ID, { guid: ID, title: 'Lecture', status: 0, dateUploaded: ago(30 * H) });
 		bunny.offset.set(ID, 200);
-		await startReaperLoop(env, ID, 'abandoned', { reason: 'test', now: NOW });
+		await startReaperLoop(env, ID, 'abandoned', { reason: 'test', now: NOW, seed: { warnedAt: ago(4 * D) } });
 		await runQueued(env);
 		bunny.offset.set(ID, 400);
 		await runQueued(env, new Date(NOW.getTime() + CONFIRM_DELAY_SECONDS * 1000));
@@ -332,9 +440,9 @@ describe('reaper loop', () => {
 
 	it('orphan double check: a record that appears before the second check saves the video', async () => {
 		const env = makeEnv();
-		await writeReaperConfig(env, 'live', 'a');
+		await writeReaperConfig(env, 'live', 'a', LIVE_SINCE);
 		bunny.videos.set(ORPHAN, { guid: ORPHAN, title: 'Lecture', status: 0, dateUploaded: ago(30 * H) });
-		await startReaperLoop(env, ORPHAN, 'orphan', { reason: 'test', now: NOW });
+		await startReaperLoop(env, ORPHAN, 'orphan', { reason: 'test', now: NOW, seed: { warnedAt: ago(4 * D) } });
 		await runQueued(env);
 		await env.videos.put(ORPHAN, JSON.stringify(placeholder({ id: ORPHAN })));
 		await runQueued(env, new Date(NOW.getTime() + CONFIRM_DELAY_SECONDS * 1000));
@@ -343,10 +451,10 @@ describe('reaper loop', () => {
 
 	it('orphan confirmed on the second check is deleted (no record write)', async () => {
 		const env = makeEnv();
-		await writeReaperConfig(env, 'live', 'a');
+		await writeReaperConfig(env, 'live', 'a', LIVE_SINCE);
 		bunny.videos.set(ORPHAN, { guid: ORPHAN, title: 'Lecture', status: 6, dateUploaded: ago(30 * H) });
 		await markUploadCreated(env.global_settings as never, ORPHAN, { userId: 'alice', channelId: 'ch1' });
-		await startReaperLoop(env, ORPHAN, 'orphan', { reason: 'test', now: NOW });
+		await startReaperLoop(env, ORPHAN, 'orphan', { reason: 'test', now: NOW, seed: { warnedAt: ago(4 * D) } });
 		await runQueued(env);
 		await runQueued(env, new Date(NOW.getTime() + CONFIRM_DELAY_SECONDS * 1000));
 		assert.deepEqual(bunny.deleted, [ORPHAN]);
@@ -355,9 +463,9 @@ describe('reaper loop', () => {
 
 	it('an orphan without the upload marker, or one a live stream refers to, is kept', async () => {
 		const env = makeEnv();
-		await writeReaperConfig(env, 'live', 'a');
+		await writeReaperConfig(env, 'live', 'a', LIVE_SINCE);
 		bunny.videos.set(ORPHAN, { guid: ORPHAN, title: 'Lecture', status: 0, dateUploaded: ago(30 * H) });
-		await startReaperLoop(env, ORPHAN, 'orphan', { reason: 'test', now: NOW });
+		await startReaperLoop(env, ORPHAN, 'orphan', { reason: 'test', now: NOW, seed: { warnedAt: ago(4 * D) } });
 		await runQueued(env);
 		assert.deepEqual(bunny.deleted, []);
 		await env.videos.put('livestream:ls1', JSON.stringify({ id: 'ls1', streamUrl: `https://iframe.mediadelivery.net/embed/1/${ORPHAN}` }));

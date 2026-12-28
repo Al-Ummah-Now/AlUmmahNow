@@ -52,6 +52,7 @@ import { getEmailSettings, getQuietHours, getSeenAt, getSettings } from '../noti
 import { defaultPointerPrefix } from '../uploadDefaultPointer';
 import { readAssets, readBrandKit, studioPrefix } from '../studio/brandKit';
 import { deleteVideoSideRecords } from '../videoSideRecords';
+import { deleteUploadProgress } from '../uploads/progress';
 import { sectionOrderKey } from '../channelSectionOrder';
 import { BucketLike, BudgetExhausted, OperationBudget, asBucket, deleteKeys, readJson, updateJson, writeJson } from './scan';
 import { isReportClaimOf, reportClaimKey } from '../report-claims';
@@ -1337,6 +1338,7 @@ export async function eraseUserData(
 				bump(summary.deleted, 'subtitles', await deleteKeys(subtitles, await allKeys(subtitles, `${videoId}/`, ctx.budget), ctx.budget));
 			}
 			if (env.SEARCH_DB) await deleteVersionRows(env.SEARCH_DB as D1Database, videoId);
+			if (env.SEARCH_DB) await deleteUploadProgress(env.SEARCH_DB as D1Database, videoId);
 			// The scheduler entry and upload marker name the user too (lib/videoSideRecords.ts)
 			await deleteVideoSideRecords({ global_settings: env.global_settings, SCHEDULED_VIDEOS: env.SCHEDULED_VIDEOS ?? env['scheduled-videos'] }, videoId, video);
 			return;

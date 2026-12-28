@@ -13,7 +13,9 @@ import { getContractDocument, listServedRoutes } from '../src/index';
 import { UPLOAD_SESSION_PATHS } from '../src/middleware/upload-limits';
 import { UploadCompleteEndpoint } from '../src/endpoints/video/uploadComplete';
 import { VideoChaptersUpdate } from '../src/endpoints/video/chaptersUpdate';
+import { noteProgress, readProgress } from '../src/lib/uploads/progress';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 
 const OWNER = { userId: 'owner' };
 const OTHER = { userId: 'someone-else' };
@@ -49,11 +51,11 @@ describe('POST /api/videos/upload/stream', () => {
 
 describe('POST /api/videos/upload/complete ownership', () => {
 	const routes = (r: any) => r.post('/api/videos/upload/complete', UploadCompleteEndpoint);
-	const complete = (auth: { userId: string } | null, videos: MemoryBucket) =>
+	const complete = (auth: { userId: string } | null, videos: MemoryBucket, more: Record<string, unknown> = {}) =>
 		buildApp(routes, auth).request(
 			'/api/videos/upload/complete',
 			{ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ videoId: 'v1', fileSize: 1024 }) },
-			env(videos),
+			{ ...env(videos), ...more },
 		);
 
 	it('rejects unauthenticated callers with 401', async () => {
@@ -73,6 +75,17 @@ describe('POST /api/videos/upload/complete ownership', () => {
 		const res = await complete(OWNER, videos);
 		assert.equal(res.status, 200);
 		assert.equal(stored(videos).uploadStatus, 'processing');
+	});
+
+	it('the list of uploads says it finished, and only for the owner', async () => {
+		const SEARCH_DB = new SqliteD1();
+		await noteProgress({ SEARCH_DB } as any, { videoId: 'v1', uploadKey: 'k', target: 'bunny', fileSize: 1024, stored: 1000, came: true, bytes: 1000, ms: 10, stopped: 'interrupted', app: null, appVersion: null });
+		const row = async () => { const r = await readProgress({ SEARCH_DB } as any, 'v1'); return [r?.stored, r?.stopped, r?.ended_at !== null]; };
+		const videos = uploadingVideo();
+		await complete(OTHER, videos, { SEARCH_DB });
+		assert.deepEqual(await row(), [1000, 'interrupted', false]);
+		await complete(OWNER, videos, { SEARCH_DB });
+		assert.deepEqual(await row(), [1024, null, true]);
 	});
 
 	it('a video refused as longer than the plan allows (#1429) is not completed: 413 video_too_long, still failed', async () => {

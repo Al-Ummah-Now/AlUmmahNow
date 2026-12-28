@@ -178,7 +178,7 @@ describe('the general first page for signed-in viewers (#864)', () => {
 
 describe('the upload sweep reads only unfinished uploads (#864)', () => {
 	const NOW = new Date('2026-11-10T12:00:00.000Z');
-	const old = '2026-11-09T00:00:00.000Z';
+	const old = '2026-10-20T00:00:00.000Z';
 	const realFetch = globalThis.fetch;
 	afterEach(() => {
 		globalThis.fetch = realFetch;

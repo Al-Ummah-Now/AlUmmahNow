@@ -1,3 +1,4 @@
+import { finishByOfOpened } from '../../lib/uploads/finish-by';
 import { newTagsText } from '../../lib/tagInput';
 import { MIN_TUS_CHUNK_BYTES } from '../../lib/media/r2-tus';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
@@ -108,6 +109,7 @@ export class UploadInitiateEndpoint extends AuthenticatedRoute {
 								reused: z.boolean().optional().describe("True when an unfinished upload of the same file was reused (same videoId)"),
 								tusUploadId: z.string().optional().describe("Proxy upload id of the reused video's earlier upload: resume at /api/videos/tus/<tusUploadId>"),
 								expiresAt: z.string().optional().describe("ISO 8601 datetime when the TUS session expires"),
+								finishBy: z.string().optional().describe("The last day to finish this upload (a date, YYYY-MM-DD); after it the upload is removed. Every byte moves it to 14 days later. Absent when nothing is removed: then name no day"),
 								// Thumbnail fields
 								thumbnailUrl: z.string().optional().describe("Primary thumbnail URL"),
 								thumbnailSizes: z.object({
@@ -539,6 +541,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 				minChunkSize: MIN_TUS_CHUNK_BYTES,
 				resumable: session.resumable,
 				expiresAt: session.expiresAt,
+				...(await finishByOfOpened(c.env as never)),
 				reused,
 				// Thumbnail fields (a stored thumbnail only; Bunny's comes once the video plays)
 				thumbnailUrl: thumbnailUrl || undefined,

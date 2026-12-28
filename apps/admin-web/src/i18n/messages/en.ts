@@ -3165,7 +3165,7 @@ const en = {
   },
   staleUploads: {
     title: 'Stale uploads',
-    subtitle: 'Upload placeholders whose bytes never arrived, and Bunny videos with no video record. Ready videos are never deleted.',
+    subtitle: 'Uploads that nothing arrived for in {#14} days, and Bunny videos with no video record. The creator is told {#2} days before an upload with stored data is deleted. Ready videos are never deleted.',
     noAccess: 'Only admins can manage stale uploads.',
     loadFailed: 'Could not load stale uploads',
     reaperTitle: 'Automatic clean-up',
@@ -3204,6 +3204,7 @@ const en = {
     typeAbandoned: 'Abandoned placeholder',
     typeOrphan: 'Orphan (no record)',
     stateChecking: 'Checking',
+    stateWarned: 'Creator told',
     stateWouldDelete: 'Would delete',
     stateDeleted: 'Deleted',
     stateKept: 'Kept',

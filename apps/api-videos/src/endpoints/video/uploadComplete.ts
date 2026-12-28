@@ -2,6 +2,7 @@ import { can } from '@al-ummah/shared-types';
 import { apiError } from '../../lib/api-error';
 import { roleOnRecord } from "../../lib/channelAccess";
 import { isStoppedUpload } from '../../lib/uploads/lifecycle';
+import { endProgress } from '../../lib/uploads/progress';
 import { OpenAPIRoute } from "chanfana";
 import { Str } from "../../lib/chanfana-params";
 import { AuthenticatedRoute, AppContext } from '../../base';
@@ -174,6 +175,8 @@ export class UploadCompleteEndpoint extends AuthenticatedRoute {
 			if (refusedMeanwhile) {
 				return apiError(c, 413, 'upload_too_large', { error: 'This video is longer than this account may upload', problem: 'video_too_long' });
 			}
+
+			await endProgress(c.env, videoId);
 
 			// Send analytics event for completed upload
 			const queue = new Queue(c.env.queue);

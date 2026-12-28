@@ -502,6 +502,10 @@ export async function runProcessingCheck(env: ProcessingEnv, message: Processing
 	const outcome = result.plan?.outcome ?? 'pending';
 	if (outcome === 'ready') await flagUnclassifiable(repo, message.videoId, now);
 	let decision = decideNext(outcome, message.attempt);
+	if (decision.kind === 'done' && decision.outcome === 'attempts_exhausted' && result.plan?.phase === 'awaiting_upload' && video.uploadStatus !== 'processing') {
+		// Nothing to check before the file is here; the sweep starts another loop
+		decision = { kind: 'done', outcome: 'awaiting_upload' };
+	}
 	if (decision.kind === 'done' && decision.outcome === 'attempts_exhausted') {
 		// Out of attempts while Bunny still is not done: flag it for admins.
 		await flagStalled(env, message.videoId, `No result from Bunny after ${message.attempt + 1} checks`, now);
@@ -753,6 +757,8 @@ export async function sweepProcessingVideos(env: ProcessingEnv, opts: { now?: Da
 			if (status !== 'processing' && status !== 'uploading' && status !== 'initiated') continue;
 			stats.notReady++;
 			if (video.processingIssue) continue; // flagged: an admin decides
+			// Its bytes still arrive or are waited for: nothing to process (lib/uploads/lifecycle.ts sweepStalledUploads completes it)
+			if (status !== 'processing' && (video as { tusUpload?: unknown }).tusUpload) continue;
 			if (now.getTime() - (Date.parse(video.dateCreated || '') || 0) < minAge) continue;
 			if (stats.loopsStarted >= maxStarts) continue;
 			// Bunny holds no copy: R2's transcode makes it ready. One never queued (a lost job) is queued now, or failed
