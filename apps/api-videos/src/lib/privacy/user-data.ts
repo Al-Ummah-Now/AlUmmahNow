@@ -539,15 +539,15 @@ function filedReport(report: Json, outcomes: Map<string, FiledOutcome> | null): 
 	return { ...filed, outcome: decision.outcome, decidedAt: decision.decidedAt };
 }
 
-/** Fields of a video's record that name the person who did something to it: a member of the channel's team, or staff. */
-const PERSON_FIELDS = new Set(['uploadedBy', 'createdBy', 'scheduledBy', 'replacedBy', 'cancelledBy', 'deletedBy', 'hiddenByUserId', 'reviewerId', 'actorId']);
+/** Fields of a video's record that name a person: who owns it, or did something to it (a member of the channel's team, or staff). */
+const PERSON_FIELDS = new Set(['userId', 'uploadedBy', 'createdBy', 'updatedBy', 'scheduledBy', 'replacedBy', 'cancelledBy', 'deletedBy', 'hiddenByUserId', 'reviewerId', 'actorId']);
 
 /** The metadata without other people's ids, at any depth. */
-function withoutOthers(value: unknown, userId: string, top = true): any {
-	if (Array.isArray(value)) return value.map((item) => withoutOthers(item, userId, false));
+function withoutOthers(value: unknown, userId: string): any {
+	if (Array.isArray(value)) return value.map((item) => withoutOthers(item, userId));
 	if (!value || typeof value !== 'object') return value;
-	const others = ([key, field]: [string, unknown]) => (PERSON_FIELDS.has(key) || (key === 'userId' && !top)) && typeof field === 'string' && field !== userId;
-	return Object.fromEntries(Object.entries(value).filter((entry) => !others(entry)).map(([key, field]) => [key, withoutOthers(field, userId, false)]));
+	const others = ([key, field]: [string, unknown]) => PERSON_FIELDS.has(key) && typeof field === 'string' && field !== userId;
+	return Object.fromEntries(Object.entries(value).filter((entry) => !others(entry)).map(([key, field]) => [key, withoutOthers(field, userId)]));
 }
 
 function summariseOwnedVideo(video: Json, userId: string): Json {

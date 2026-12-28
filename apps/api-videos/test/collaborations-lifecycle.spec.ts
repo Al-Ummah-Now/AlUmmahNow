@@ -173,6 +173,13 @@ describe('an account (R30)', () => {
 		assert.deepEqual(data.collaborations.filter((r) => r.collaborationId).map((r) => r.collaborationId).sort(), ['as-member', 'on-mine', 'on-theirs']);
 		assert.deepEqual(data.collaborations.filter((r) => !r.collaborationId).map((r) => [r.action, r.itemId]).sort(), [['audience_changed', 'v2'], ['replacing_file', 'v2']]);
 		assert.deepEqual(data.videos.map((v) => [v.id, v.userId, v.uploadedBy, v.r2]), [['v1', 'me', undefined, { status: 'transcoding', jobId: 'j', rev: 'r', queuedAt: '2026-12-28T00:00:00Z' }]], 'nobody else is named');
+		// A member's upload on the own channel, whose reciter a member set
+		await env.videos.put('v3', JSON.stringify({ ...video('v3', 'mine', 'you'), uploadedBy: undefined, recitation: { reciter: { name: 'Reciter' }, updatedAt: 'x', updatedBy: 'you' } }));
+		await syncOwnership(t.db, 'video', 'v3', { id: 'v3', channelId: 'mine', userId: 'you' }, NOW, 1);
+		const v3 = (await collectUserData(env as never, 'me', new OperationBudget(10_000))).videos.find((v) => v.id === 'v3')!;
+		assert.deepEqual(['userId' in v3, v3.channelId, v3.recitation], [false, 'mine', { reciter: { name: 'Reciter' }, updatedAt: 'x' }]);
+		await env.videos.delete('v3');
+		t.sql.db.exec("DELETE FROM content_ownership WHERE id = 'v3'");
 		const summary = await eraseUserData(env as never, 'me', new OperationBudget(10_000), {});
 		assert.equal(summary.complete, true);
 		assert.deepEqual(t.states(), ['as-member:waiting']);
