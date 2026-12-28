@@ -138,8 +138,8 @@ Focus everywhere is a 2px outline in `--fanous-c-nav-active-text`, offset 2px.
   and the logo stays (the text stays the link's name).
 - **Environment badge.** 20px tall pill, 11px/700, letter-spacing 0.06em, `--fanous-c-nav-active-text`
   background with `--fanous-c-nav-bg` text. Its name is "QA environment" / "بيئة الاختبار QA".
-  Below 400px it sits on the logo's lower inline-end corner (ringed in `--fanous-c-nav-bg`), so it
-  takes no room of its own.
+  Below 400px it is 16px tall with 9px letters and sits on the logo's lower inline-end corner (ringed in
+  `--fanous-c-nav-bg`), so it takes no room of its own.
 - **Language** (`.aun-lang`). Shows the other language's own name in its own `lang`
   (`<span lang="ar">العربية</span>`), `hreflang` on the link. Its name starts with the action in the
   page's language and contains the visible label: "Switch to Arabic: العربية" /
@@ -158,7 +158,9 @@ Focus everywhere is a 2px outline in `--fanous-c-nav-active-text`, offset 2px.
   the caret is hidden too and the button is the avatar alone. Apps with no sign-in (status) have no
   account control.
 - **Sign in** (`.aun-signin`). Solid pill, `--fanous-c-nav-active-text` background, `--fanous-c-nav-bg`
-  text, 15px/600, padding-inline 16px.
+  text, 15px/600, padding-inline 16px (12px below 400px). Below 360px, signed out, Sign in and the language
+  button go to 13px, Sign in to 8px a side, and the icon buttons to 36px wide (still 40px tall): with a search
+  button, the Arabic «تسجيل الدخول» was wider than a 320px bar. `e2e/themes/header-phone.spec.ts` measures it.
 
 **Phone** (below 640px): 56px bar, the account name is hidden (from
 768px), the brand logo shrinks to 32px; below 400px only the logo shows. Apps with a long primary

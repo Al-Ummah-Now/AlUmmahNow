@@ -592,10 +592,15 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   .aun-acct-btn {
     padding-inline: var(--fanous-spacing-xs, 4px);
   }
-  .aun-env {
+  .aun-header .aun-env {
     align-self: flex-end;
     margin-block-end: 0.625rem;
-    margin-inline-start: -1.375rem;
+    /* small enough to stand on the logo whole: "STAGE" at the full size took 25px of a bar with none to spare */
+    margin-inline-start: -2.375rem;
+    height: 1rem;
+    padding-inline: 3px;
+    font-size: 0.5625rem;
+    letter-spacing: 0.02em;
     box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
     position: relative;
   }
@@ -650,6 +655,22 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   }
   .aun-signin {
     padding-inline: var(--fanous-spacing-md, 12px);
+  }
+}
+/* below 360px, signed out: «تسجيل الدخول» beside a search button is still up to 36px wider than a 320px
+   bar in a theme with a wide Arabic face (Zujaj), and the search button, whose group shrinks to nothing,
+   ran over the logo and the language button. The two words go down to 13px, Sign in to 8px a side, and the
+   icon buttons to 36px wide; every control stays 40px tall */
+@media (max-width: 22.49rem) {
+  .aun-lang:has(~ .aun-signin, ~ * .aun-signin),
+  .aun-signin {
+    font-size: 0.8125rem;
+  }
+  .aun-signin {
+    padding-inline: var(--fanous-spacing-sm, 8px);
+  }
+  .aun-header:has(.aun-signin) .aun-icon-btn {
+    min-width: 2.25rem;
   }
 }
 

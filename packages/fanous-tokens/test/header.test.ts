@@ -166,6 +166,10 @@ test('the stylesheet defines every class the builders use, one control height an
   const tight = css.indexOf('@media (max-width: 24.99rem) {\n  .aun-lang:has(~ .aun-signin, ~ * .aun-signin) {');
   assert.ok(tight > css.indexOf('.aun-signin {') && tight > css.indexOf('.aun-lang {\n  display'), 'the 400px Sign in / language rule comes after theirs');
   assert.match(css.slice(tight, css.indexOf('\n}\n', tight)), /\.aun-signin \{\n    padding-inline: var\(--fanous-spacing-md, 12px\);/);
+  // below 360px, signed out, they narrow again, after the 400px rules (apps/web/e2e/themes/header-phone.spec.ts measures it)
+  const tightest = css.indexOf('@media (max-width: 22.49rem) {');
+  assert.ok(tightest > tight, 'the 360px rule comes after the 400px one');
+  assert.match(css.slice(tightest, css.indexOf('\n}\n', tightest)), /\.aun-signin \{\n    font-size: 0\.8125rem;/);
 });
 
 test('the account name has one width, so switching who you act as never moves the header (AUDIT-2 2026-11-21)', () => {
