@@ -105,10 +105,7 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
       )}
 
       {/* Poll Question */}
-      <div className={cn(
-        'font-semibold text-lg text-gray-900 dark:text-gray-100',
-        isRTL && 'text-right'
-      )}>
+      <div dir="auto" className="text-start font-semibold text-lg text-gray-900 dark:text-gray-100">
         {question}
       </div>
 
@@ -187,13 +184,13 @@ export default function PollPost({ post, isRTL = false, locale = 'en', channelId
                       </div>
                       {option.image?.caption && (
                         <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
-                          {option.image.caption}
+                          <bdi>{option.image.caption}</bdi>
                         </p>
                       )}
                     </div>
                   ) : (
                     <span className="flex-1 text-gray-900 dark:text-gray-100">
-                      {option.text}
+                      <bdi>{option.text}</bdi>
                     </span>
                   );
                 })()}
