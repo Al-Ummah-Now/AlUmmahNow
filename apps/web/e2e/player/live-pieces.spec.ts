@@ -5,8 +5,8 @@
  */
 import fs from 'fs';
 import path from 'path';
-import type { Page } from '@playwright/test';
-import { expect, test } from './harness';
+import { expect, type Page } from '@playwright/test';
+import { test } from './harness';
 
 const FIXTURES = path.join(__dirname, 'fixtures/live');
 const FIRST = 1_766_900_000;
