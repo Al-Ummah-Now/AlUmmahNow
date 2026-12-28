@@ -3,11 +3,13 @@
 import React from 'react';
 import Link from '@/components/common/AppLink';
 import VideoThumbnail, { THUMBNAIL_16_9 } from '@/components/VideoThumbnail';
-import { getLocalizedValue, formatClock, formatNumber } from '@al-ummah/shared-types';
+import { getLocalizedValue, formatClock, formatNumber, type VideoCollaborator } from '@al-ummah/shared-types';
 import { VideoMeta, type DatedVideo } from '@/components/VideoDate';
 import { useLanguage } from '@/hooks/useLanguage';
 import { removeUnwantedChars } from '@/lib/utility';
 import { channelLabel } from '@/lib/channel-name';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { creditChannels } from '@/lib/collaborations/credit';
 
 export interface LibraryTileVideo extends DatedVideo {
   views?: number | string | null;
@@ -18,6 +20,8 @@ export interface LibraryTileVideo extends DatedVideo {
   channelName?: string;
   channelNameLocalized?: Record<string, string>;
   channel?: string;
+  channelId?: string | null;
+  collaborators?: VideoCollaborator[];
   duration?: number;
   /** Share watched, 0-100: shows a progress bar under the thumbnail */
   percentWatched?: number;
@@ -67,7 +71,7 @@ export function LibraryVideoTile({ video, subtitle, testId = 'library-video', hr
       </div>
       <p dir="auto" className="own-dir mt-2 line-clamp-2 text-sm font-medium text-gray-900 group-hover:underline dark:text-white">{title}</p>
       {channelLabel(video, lang) && (
-        <p dir="auto" className="own-dir truncate text-xs text-gray-600 dark:text-gray-400">{channelLabel(video, lang)}</p>
+        <ChannelNames channels={creditChannels(video, lang)} className="text-xs text-gray-600 dark:text-gray-400" />
       )}
       <p className="text-xs text-muted-foreground"><VideoMeta video={video} lang={lang} /></p>
       {subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{subtitle}</p>}

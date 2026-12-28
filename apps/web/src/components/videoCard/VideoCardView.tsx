@@ -9,6 +9,7 @@ import { removeUnwantedChars } from "@/lib/utility";
 import { keepLastWordsTogether } from "@/lib/format/titleWrap";
 import { VideoCardMenu } from "@/components/library/VideoCardMenu";
 import { channelLabel } from "@/lib/channel-name";
+import { CardCredit } from "@/components/collaborations/ChannelCredit";
 import { blockNames } from '@/lib/viewer-blocks/store';
 import { VideoMeta } from "@/components/VideoDate";
 import type { MetaLang } from "@/lib/format/videoMeta";
@@ -69,7 +70,7 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
                     <h3 dir="auto" className="own-dir text-lg truncate font-[Tahoma]">
                         {keepLastWordsTogether(cleanTitle)}
                     </h3>
-                    <p dir="auto" className="own-dir text-sm truncate">{channelLabel(video, locale)}</p>
+                    <CardCredit video={video} lang={locale} />
                     <p className="text-sm">
                         <VideoMeta video={video} lang={locale} />
                     </p>

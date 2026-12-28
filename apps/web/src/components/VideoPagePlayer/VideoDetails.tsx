@@ -7,6 +7,8 @@ import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { removeUnwantedChars } from '@/lib/utility';
 import { WatchChannelMeta } from './WatchSubscribe';
+import { WatchCredit } from '@/components/collaborations/WatchCredit';
+import { creditChannels } from '@/lib/collaborations/credit';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useViewerTranslation } from '@/hooks/useViewerTranslation';
 import type { PlayerOptions } from './interface';
@@ -46,6 +48,7 @@ export function VideoDetails({ title, channelName, channelHref, options, avatarA
   const nameNode = channelHref
     ? <Link href={channelHref} data-testid="watch-channel-link" className={nameClass}>{nameAndBadge}</Link>
     : <span className={nameClass}>{nameAndBadge}</span>;
+  const channels = creditChannels(options, lang);
   return (
     <div className="watch-details">
       <h1 className="watch-title" {...(viewer.showing ? { lang: viewer.translation!.lang, dir: 'auto' } : {})} data-testid="watch-title" data-machine-translation={viewer.showing || undefined}>
@@ -60,6 +63,7 @@ export function VideoDetails({ title, channelName, channelHref, options, avatarA
         </p>
       )}
       <div className="watch-channel" data-testid="watch-channel">
+        {channels.length > 1 ? <WatchCredit channels={channels} kids={options.madeForKids === true} /> : <>
         {channelHref ? <Link href={channelHref} className="watch-avatar" tabIndex={-1} aria-hidden={avatarAlt ? undefined : true}>{avatar}</Link> : <span className="watch-avatar">{avatar}</span>}
         {options.channelId ? (
           <WatchChannelMeta
@@ -73,6 +77,7 @@ export function VideoDetails({ title, channelName, channelHref, options, avatarA
             onCount={rememberCount}
           />
         ) : nameNode}
+        </>}
       </div>
     </div>
   );

@@ -14,7 +14,7 @@ export interface OnAirQuery {
 }
 
 /** A stream on air as the rows need it: the API's answer has much more, and Home puts it in its HTML */
-export type OnAirStream = Pick<ApiLiveStream, 'id' | 'title' | 'titleLocalized' | 'channelId' | 'channelName' | 'channelNameLocalized' | 'thumbnailUrl' | 'status' | 'kind' | 'eventType' | 'actualStartTime' | 'currentViewers'>;
+export type OnAirStream = Pick<ApiLiveStream, 'id' | 'title' | 'titleLocalized' | 'channelId' | 'channelName' | 'channelNameLocalized' | 'collaborators' | 'thumbnailUrl' | 'status' | 'kind' | 'eventType' | 'actualStartTime' | 'currentViewers'>;
 
 export function onAirPath({ q, channelId, subscribed, limit = 12 }: OnAirQuery): string {
   const params = new URLSearchParams({ status: 'live', limit: String(limit) });
@@ -30,7 +30,7 @@ export function parseOnAir(body: unknown): OnAirStream[] | null {
   if (!Array.isArray(data)) return null;
   return data
     .filter((s) => s.status === 'live' && !s.isPrivate)
-    .map(({ id, title, titleLocalized, channelId, channelName, channelNameLocalized, thumbnailUrl, status, kind, eventType, actualStartTime, currentViewers }) => ({
-      id, title, titleLocalized, channelId, channelName, channelNameLocalized, thumbnailUrl, status, kind, eventType, actualStartTime, currentViewers,
+    .map(({ id, title, titleLocalized, channelId, channelName, channelNameLocalized, collaborators, thumbnailUrl, status, kind, eventType, actualStartTime, currentViewers }) => ({
+      id, title, titleLocalized, channelId, channelName, channelNameLocalized, ...(collaborators ? { collaborators } : {}), thumbnailUrl, status, kind, eventType, actualStartTime, currentViewers,
     }));
 }

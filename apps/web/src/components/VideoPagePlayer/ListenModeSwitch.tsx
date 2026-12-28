@@ -10,6 +10,8 @@ export interface ListenModeSwitchProps {
   videoId: string;
   title: string;
   channelName: string;
+  /** Each channel's name, the owner first, when others are named on the video too */
+  channelNames?: string[];
   thumbnailUrl?: string;
   duration?: number;
   /** Returns the current video player timestamp and playback speed when switching to Listen mode. */
@@ -30,6 +32,7 @@ export function ListenModeSwitch({
   videoId,
   title,
   channelName,
+  channelNames,
   thumbnailUrl,
   duration,
   getVideoPlaybackState,
@@ -85,6 +88,7 @@ export function ListenModeSwitch({
           videoId,
           title,
           channelName,
+          channelNames,
           thumbnailUrl,
           audioUrl: resolved.url,
           contentType: resolved.contentType,
@@ -113,6 +117,7 @@ export function ListenModeSwitch({
       videoId,
       title,
       channelName,
+      channelNames,
       thumbnailUrl,
       duration,
     });

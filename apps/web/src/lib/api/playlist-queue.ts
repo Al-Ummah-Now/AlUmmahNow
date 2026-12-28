@@ -8,6 +8,7 @@
  */
 
 import { getApiUrl } from '@/lib/runtime-config';
+import type { VideoCollaborator } from '@al-ummah/shared-types';
 import { getClientAuthHeaders } from '@/lib/auth/client-token';
 import { logger } from '@/lib/logger-client';
 
@@ -39,6 +40,8 @@ export interface QueueItem {
   channelId?: string;
   channelName?: string;
   channelNameLocalized?: Record<string, string>;
+  /** The other channels named on the video (missing when there are none) */
+  collaborators?: VideoCollaborator[];
   isShort: boolean;
   /** The URL the API chose to play (R2 or Bunny); used to preload the next item's manifest */
   playUrl?: string;

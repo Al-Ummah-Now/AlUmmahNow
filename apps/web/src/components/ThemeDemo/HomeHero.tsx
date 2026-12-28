@@ -10,7 +10,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { resolveUrl } from '@/lib/utility';
 import { aspectOf } from '@/lib/video/aspect';
 import { heroSrcSet, heroThumbFit, type HeroThumbnailSizes, type HeroVideo } from '@/lib/video/hero';
-import { channelLabel } from '@/lib/channel-name';
+import { creditNames } from '@/lib/collaborations/credit';
 import { thumbSrcSet } from '@/lib/embed/share-image';
 import { glueDashes } from '@/lib/format/glueDashes';
 import { heroTitleWrap, keepLastWordsTogether } from '@/lib/format/titleWrap';
@@ -114,7 +114,7 @@ export function HomeHero({ video }: { video: VideoObject }) {
         {/* A long title (creators' series titles run to ~100 characters) gets a smaller size and more lines, never an ellipsis */}
         <h2 dir="auto" className="own-dir" style={heroTitleWrap(title, lang)} data-long={title.length > LONG_TITLE ? '' : undefined}>{keepLastWordsTogether(glueDashes(title))}</h2>
         <p>
-          {channelLabel(video, lang)}
+          {creditNames(video, lang)}
           <span className="block"><VideoMeta video={video} lang={lang} /></span>
         </p>
         <Link href={href} className="b b-primary"><Play aria-hidden="true" />{copy.watch}</Link>

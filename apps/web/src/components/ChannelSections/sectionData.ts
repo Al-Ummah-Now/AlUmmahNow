@@ -1,4 +1,4 @@
-import type { Channel, ChannelSection, ChannelSectionType, LiveEventType, LiveStream, LiveStreamKind, VideoObject } from '@al-ummah/shared-types';
+import type { Channel, ChannelSection, ChannelSectionType, LiveEventType, LiveStream, LiveStreamKind, VideoCollaborator, VideoObject } from '@al-ummah/shared-types';
 import { brandLogoLarge } from '@/components/brand/BrandLogo';
 import { channelLabel } from '@/lib/channel-name';
 
@@ -130,6 +130,8 @@ export interface ApiLiveStream {
   channelId: string;
   channelName?: string;
   channelNameLocalized?: Record<string, string>;
+  /** The other channels named on the stream (missing when there are none) */
+  collaborators?: VideoCollaborator[];
   thumbnailUrl?: string;
   status: 'scheduled' | 'live' | 'ended' | 'cancelled';
   currentViewers?: number;
@@ -181,6 +183,7 @@ export function toLiveStreamCardModel(stream: ApiLiveStream, channelName = '', l
       id: stream.channelId,
       name: channelLabel(stream, lang) || channelName,
     },
+    ...(stream.collaborators?.length ? { collaborators: stream.collaborators } : {}),
     startedAt: toDate(stream.actualStartTime),
     scheduledStartTime: toDate(stream.scheduledStartTime),
     endedAt: toDate(stream.actualEndTime),

@@ -14,6 +14,8 @@ import React, { useState, useMemo, useCallback } from 'react';
 import Image from 'next/image';
 import { Play, ImageOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { creditChannels, creditNames } from '@/lib/collaborations/credit';
 import { LiveTeamNote } from '@/components/live/LiveTeamNote';
 import { LiveKindBadges } from '@/components/live/LiveKindBadges';
 import { StreamStatusBadgeRTL } from '../../StreamStatusBadge/rtl';
@@ -112,6 +114,9 @@ export const LiveStreamCardRTL = React.memo<LiveStreamCardProps>(
     className,
     priority = false,
   }) => {
+    // The names line of a stream with collaborators: "A and B" (AUN-958)
+    const credit = { channelId: stream.channel.id, channelName: stream.channel.name, collaborators: stream.collaborators };
+    const names = creditNames(credit, 'ar');
     const [imageLoaded, setImageLoaded] = useState(false);
     const [imageError, setImageError] = useState(false);
 
@@ -154,8 +159,8 @@ export const LiveStreamCardRTL = React.memo<LiveStreamCardProps>(
         stream.status === 'live' && stream.viewerCount
           ? `، ${formatCountNoun('ar', stream.viewerCount, 'viewer')}`
           : '';
-      return `بث مباشر: ${stream.title} بواسطة ${stream.channel.name}${viewerText}`;
-    }, [stream.title, stream.channel.name, stream.status, stream.viewerCount]);
+      return `بث مباشر: ${stream.title} بواسطة ${names}${viewerText}`;
+    }, [stream.title, names, stream.status, stream.viewerCount]);
 
     return (
       <article
@@ -270,9 +275,7 @@ export const LiveStreamCardRTL = React.memo<LiveStreamCardProps>(
                   />
                 </div>
               )}
-              <span className="text-xs md:text-sm text-gray-600 dark:text-gray-400 truncate text-right">
-                {stream.channel.name}
-              </span>
+              <ChannelNames channels={creditChannels(credit, 'ar')} className="text-xs md:text-sm text-gray-600 dark:text-gray-400" />
             </div>
           )}
 

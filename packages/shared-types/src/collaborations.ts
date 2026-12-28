@@ -91,16 +91,21 @@ export const isCollaborationAudience = (value: unknown): value is CollaborationA
 /** What an invited channel reads of other channels' videos: not for a banned person or an account waiting for deletion. */
 export const COLLABORATION_READS: readonly RegExp[] = [/^\/api\/collaborations\//, /^\/api\/channels\/[^/]+\/collaborations\/?$/];
 
+/** How many channels follow the first one: "and 3 more"; «وقناة أخرى», «وقناتان أخريان», «و٣ قنوات أخرى», «و١١ قناة أخرى». */
+export function moreChannels(more: number, lang: string): string {
+  if (lang !== 'ar') return `and ${formatNumber(lang, more)} more`;
+  if (more === 1) return 'وقناة أخرى';
+  if (more === 2) return 'وقناتان أخريان';
+  return `و${formatNumber('ar', more)} ${more <= 10 ? 'قنوات' : 'قناة'} أخرى`;
+}
+
 /**
- * The channels of a video in one line, the owner first (R11): "A and B", "A and 3 more"; «أ وب», «أ وقناتان
- * أخريان», «أ و٣ قنوات أخرى», «أ و١١ قناة أخرى». «و» joins an Arabic word and takes a space before any other.
+ * The channels of a video in one line, the owner first (R11): "A and B", "A and 3 more"; «أ وب», «أ و٣ قنوات أخرى».
+ * «و» joins an Arabic word and takes a space before any other.
  */
 export function joinedChannelNames(names: readonly string[], lang: string): string {
   const [first = '', second] = names;
-  const more = names.length - 1;
   if (second === undefined) return first;
-  if (lang !== 'ar') return more === 1 ? `${first} and ${second}` : `${first} and ${formatNumber(lang, more)} more`;
-  if (more === 1) return `${first} و${/^\p{Script=Arabic}/u.test(second) ? '' : ' '}${second}`;
-  if (more === 2) return `${first} وقناتان أخريان`;
-  return `${first} و${formatNumber('ar', more)} ${more <= 10 ? 'قنوات' : 'قناة'} أخرى`;
+  if (names.length > 2) return `${first} ${moreChannels(names.length - 1, lang)}`;
+  return lang === 'ar' ? `${first} و${/^\p{Script=Arabic}/u.test(second) ? '' : ' '}${second}` : `${first} and ${second}`;
 }

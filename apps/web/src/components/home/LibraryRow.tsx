@@ -20,7 +20,7 @@
  * two or three.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, type ReactNode } from 'react';
 import Link from '@/components/common/AppLink';
 import { ChevronRight, Library as LibraryIcon, Play } from 'lucide-react';
 import { formatNumber, getLocalizedValue } from '@al-ummah/shared-types';
@@ -47,6 +47,8 @@ import { keepLastWordsTogether } from '@/lib/format/titleWrap';
 import { formatVideoCount, keepNumbersWithUnits } from '@/lib/format/videoMeta';
 import { watchHref } from '@/lib/playlists/playback';
 import { channelLabel } from '@/lib/channel-name';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { creditChannels } from '@/lib/collaborations/credit';
 import { removeUnwantedChars } from '@/lib/utility';
 import { logger } from '@/lib/logger-client';
 import '@/theme/home-rails.css';
@@ -98,7 +100,7 @@ interface NextItem {
   title: string;
   thumbnail?: string;
   /** The channel, or how far it was watched */
-  detail: string;
+  detail: ReactNode;
   metadata?: React.ReactNode;
 }
 
@@ -274,7 +276,7 @@ export function LibraryRow({ initialCards, initialPartial = false, initialUserId
                 stack="always"
                 parts={[
                   { key: 'title', node: <strong dir="auto" className="plc-meta-title own-dir">{keepLastWordsTogether(title)}</strong> },
-                  ...(channel ? [{ key: 'channel', node: <span dir="auto" className="plc-meta-line own-dir">{channel}</span> }] : []),
+                  ...(channel ? [{ key: 'channel', node: <ChannelNames channels={creditChannels(top, lang)} className="plc-meta-line" /> }] : []),
                 ]}
               />
               <span className="plc-meta-line block"><VideoMeta video={top} lang={lang} /></span>
@@ -284,7 +286,7 @@ export function LibraryRow({ initialCards, initialPartial = false, initialUserId
             <UpNext
               label={t.library.upNext}
               testId={`${testId}-next`}
-              items={next.map((video) => ({ key: video.id, title: videoTitle(video), thumbnail: video.thumbnailUrl, detail: channelLabel(video, lang), metadata: <VideoMeta video={video} lang={lang} /> }))}
+              items={next.map((video) => ({ key: video.id, title: videoTitle(video), thumbnail: video.thumbnailUrl, detail: <ChannelNames channels={creditChannels(video, lang)} />, metadata: <VideoMeta video={video} lang={lang} /> }))}
             />
           }
           action={

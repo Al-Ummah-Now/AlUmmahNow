@@ -55,7 +55,7 @@ export function LiveTabContent({ channelId }: LiveTabContentProps) {
               <li key={item.id} className="min-w-0">
                 <Card
                   stream={toLiveStreamCardModel(toChannelLiveStream(item), '', locale)}
-                  showChannel={item.channelId !== channelId}
+                  showChannel={item.channelId !== channelId || !!item.collaborators?.length}
                   onPlay={() => router.push(`/${locale}/live/${encodeURIComponent(item.id)}`)}
                 />
               </li>

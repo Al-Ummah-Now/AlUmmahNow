@@ -31,6 +31,8 @@ import type { AppTranslations } from '@/lib/i18n/types';
 import { formatAbsoluteDate, formatRelativeTime, formatVideoCount, keepNumbersWithUnits } from '@/lib/format/videoMeta';
 import { MetaParts } from '@/components/common/MetaParts';
 import { channelLabel } from '@/lib/channel-name';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { creditChannels } from '@/lib/collaborations/credit';
 import { removeUnwantedChars } from '@/lib/utility';
 import { LibrarySignedOutState } from '@/components/library/LibrarySignInLink';
 import '@/theme/history.css';
@@ -96,7 +98,7 @@ export function ContinueCard({ entry, lang, t, onRemove }: EntryProps) {
         <Thumb entry={entry} lang={lang} sizes="(max-width: 639px) 50vw, (max-width: 1023px) 33vw, 320px" />
         <span className="hx-body">
           <h3 className="own-dir hx-title" dir="auto">{keepLastWordsTogether(title)}</h3>
-          {entry.channelName && <span className="own-dir hx-channel" dir="auto">{channelLabel(entry, lang)}</span>}
+          {entry.channelName && <ChannelNames channels={creditChannels(entry, lang)} className="hx-channel" />}
           <p className="hx-meta">
             {/* Two-column phone cards: one part per line, so a separator never starts a line */}
             <MetaParts
@@ -128,7 +130,10 @@ export function HistoryRow({ entry, lang, t, onRemove }: EntryProps) {
         <Link href={href} className="own-dir hx-row-title line-clamp-2" dir="auto">
           {keepLastWordsTogether(titleOf(entry, lang))}
         </Link>
-        {entry.channelName && entry.channelId ? (
+        {entry.collaborators?.length ? (
+          // Several channels: plain names, no link to one of them
+          <ChannelNames channels={creditChannels(entry, lang)} className="hx-row-names" />
+        ) : entry.channelName && entry.channelId ? (
           <Link href={`/${lang}/channels/${entry.channelId}`} className="hx-row-channel" dir="auto">{channelLabel(entry, lang)}</Link>
         ) : entry.channelName ? (
           // Legacy videos have a channel name but no channel page

@@ -17,6 +17,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useLanguage } from '@/hooks/useLanguage';
+import { WatchCredit } from '@/components/collaborations/WatchCredit';
+import { creditChannels } from '@/lib/collaborations/credit';
 import { channelPath } from '@/lib/channel-url';
 import { LiveApiError, getPublicChannel, getState, getStream, type LiveChannelView, type LiveStreamRow, type TimedState } from '@/lib/live/api';
 import { logger } from '@/lib/logger-client';
@@ -215,7 +217,11 @@ export function LiveWatch({ streamId }: { streamId: string }) {
           {text.watching.replace('{count}', numberFormat(lang === 'ar' ? 'ar' : 'en').format(viewers))}
         </p>
       )}
-      {channel && channelName && (
+      {channel && channelName && stream?.collaborators?.length ? (
+        <div className="watch-channel mt-3" data-testid="live-watch-channels">
+          <WatchCredit kids={stream.madeForKids === true} channels={creditChannels({ channelId: channel.id, channelName: channel.name, channelNameLocalized: channel.nameLocalized, channelHandle: channel.handle, channelAvatar: channel.avatarUrl, channelVerified: channel.isVerified, collaborators: stream.collaborators }, lang)} />
+        </div>
+      ) : channel && channelName && (
         <p className="mt-1 text-sm text-muted-foreground">
           <Link href={channelPath(lang, channel)} className="hover:underline" dir="auto" data-testid="live-watch-channel">{channelName}</Link>
         </p>

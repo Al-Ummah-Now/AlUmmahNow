@@ -2,9 +2,9 @@
  * Map search index payloads onto the shapes existing cards expect (Story 29.8).
  */
 
-import type { SearchVideoPayload, VideoObject } from '@al-ummah/shared-types';
+import type { SearchVideoPayload, VideoObject, WithCollaborators } from '@al-ummah/shared-types';
 
-export function searchVideoToVideoObject(video: SearchVideoPayload, channelName?: string): VideoObject {
+export function searchVideoToVideoObject(video: SearchVideoPayload & WithCollaborators, channelName?: string): VideoObject {
   return {
     id: video.id,
     title: video.title,
@@ -17,6 +17,7 @@ export function searchVideoToVideoObject(video: SearchVideoPayload, channelName?
     channel: channelName ?? video.channelName ?? '',
     channelName: channelName ?? video.channelName ?? '',
     ...(video.channelNameLocalized ? { channelNameLocalized: video.channelNameLocalized } : {}),
+    ...(video.collaborators ? { collaborators: video.collaborators } : {}),
     channelAvatarUrl: video.channelAvatarUrl ?? '',
     duration: video.duration,
     views: video.views,

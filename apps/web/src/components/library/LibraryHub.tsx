@@ -120,6 +120,7 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
           thumbnailUrl: e.videoThumbnail,
           channelName: e.channelName,
           channelNameLocalized: e.channelNameLocalized,
+          collaborators: e.collaborators,
           duration: e.videoDuration,
         })),
       };

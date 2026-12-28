@@ -10,6 +10,7 @@
  * be reached). Only the failure is an error the viewer can retry (#1552).
  */
 import type { VideoInfo, VideoObject } from '@/interfaces';
+import type { WithCollaborators } from '@al-ummah/shared-types';
 
 /** Videos the shelf aims to show. */
 export const RELATED_LIMIT = 15;
@@ -18,7 +19,7 @@ export const RELATED_RETRY_DELAY_MS = 500;
 /** sessionStorage key of the most recent non-empty shelf. */
 export const LAST_GOOD_SHELF_KEY = 'related:last-good-shelf';
 
-type ApiVideo = Partial<VideoObject> & {
+type ApiVideo = Partial<VideoObject> & WithCollaborators & {
   id: string;
   thumbnailUrl?: string;
   videoUrl?: string;
@@ -39,6 +40,8 @@ export function toVideoInfo(video: ApiVideo): VideoInfo {
     channelId: video.channelId ?? null,
     channelName: video.channelName ?? '',
     ...(video.channelNameLocalized ? { channelNameLocalized: video.channelNameLocalized } : {}),
+    ...(video.collaborators ? { collaborators: video.collaborators } : {}),
+    ...(video.channelAvatarUrl ? { channelAvatarUrl: video.channelAvatarUrl } : {}),
     thumbnail: video.thumbnailUrl ?? '',
     video: video.videoUrl ?? video.playUrl ?? '',
     views: `${video.views || 0}`,

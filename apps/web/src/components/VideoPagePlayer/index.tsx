@@ -9,6 +9,7 @@ import { getLocalizedValue } from "@al-ummah/shared-types";
 import { useLanguage } from "@/hooks/useLanguage";
 import { VideoDetails } from "@/components/VideoPagePlayer/VideoDetails";
 import { playerChannelHref, playerChannelName } from "@/lib/video/player-channel";
+import { creditChannels, creditNames } from '@/lib/collaborations/credit';
 import { useDeliveryPlayback } from "./useDeliveryPlayback";
 import { ListenModeSwitch } from "./ListenModeSwitch";
 import { useWatchPlayer } from "./useWatchPlayer";
@@ -76,7 +77,8 @@ const VideoPlayer: React.FC<WatchPlayerProps> = ({ options, startTime, onPlayerR
         <ListenModeSwitch
           videoId={options.id}
           title={removeUnwantedChars(title)}
-          channelName={removeUnwantedChars(channelName)}
+          channelName={removeUnwantedChars(creditNames(options, locale))}
+          channelNames={options.collaborators?.length ? creditChannels(options, locale).map((channel) => channel.name) : undefined}
           thumbnailUrl={posterUrl}
           duration={options.duration}
           getVideoPlaybackState={() => {

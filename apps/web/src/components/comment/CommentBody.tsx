@@ -13,6 +13,7 @@ import { ThumbsUp, Pencil, MessageSquare, Check } from "lucide-react";
 import { Trash2 } from "@/components/ui/lucide-legacy-icons";
 import Link from "@/components/common/AppLink";
 import { useLanguage } from "@/hooks/useLanguage";
+import { CommentRoleBadge } from "@/components/collaborations/CommentRoleBadge";
 import { dispatchPlayerSeek, parseCommentTimestamps } from "@/lib/video/comment-timestamps";
 
 export interface CommentProps {
@@ -22,6 +23,8 @@ export interface CommentProps {
   text: string;
   time: string;
   avatar: string;
+  /** The video's channel, or a channel named on it */
+  authorRole?: 'creator' | 'collaborator';
   isEdited?: boolean;
   /** Held for the video owner's review (shown to the author and the owner) */
   isHeld?: boolean;
@@ -93,6 +96,7 @@ export function CommentBody({
   text,
   time,
   avatar,
+  authorRole,
   isEdited,
   isHeld,
   isEditHeld,
@@ -145,6 +149,7 @@ export function CommentBody({
           <h4 className="font-bold">
             {authorHref ? <Link href={authorHref} className="hover:underline" data-testid="comment-author-link"><bdi>{author}</bdi></Link> : <bdi>{author}</bdi>}
           </h4>
+          {authorRole && <CommentRoleBadge role={authorRole} />}
           <p className="text-sm text-gray-500 dark:text-gray-400">
             {time}
             {isEdited && <span className="ms-1" data-testid="comment-edited">{t.comments.edited}</span>}

@@ -11,6 +11,8 @@ export interface ListenQueueItem {
   videoId: string;
   title: string;
   channelName: string;
+  /** Each channel's name, the owner first, when others are named on the video too */
+  channelNames?: string[];
   thumbnailUrl?: string;
   duration?: number;
 }

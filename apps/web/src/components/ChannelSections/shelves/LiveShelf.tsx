@@ -12,7 +12,7 @@ export function LiveShelfCard({ stream, channelId, className }: { stream: ApiLiv
   const { locale, isRTL } = useLanguage();
   const router = useRouter();
   const Card = isRTL ? LiveStreamCardRTL : LiveStreamCard;
-  return <Card className={className} stream={toLiveStreamCardModel(stream, '', locale)} showChannel={!!channelId && stream.channelId !== channelId} onPlay={() => router.push(`/${locale}/live/${encodeURIComponent(stream.id)}`)} />;
+  return <Card className={className} stream={toLiveStreamCardModel(stream, '', locale)} showChannel={!!stream.collaborators?.length || (!!channelId && stream.channelId !== channelId)} onPlay={() => router.push(`/${locale}/live/${encodeURIComponent(stream.id)}`)} />;
 }
 
 /** Live, scheduled or past streams; the server already ordered them. */

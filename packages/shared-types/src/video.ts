@@ -8,6 +8,7 @@ import { Timestamps, SoftDelete, Moderation } from './common';
 import { SubtitleTrack } from './subtitle';
 import { VideoCategory } from './upload-defaults';
 import type { VideoFormat } from './video-format';
+import type { VideoCollaborator } from './collaborations';
 import type { AudioPackageState, AudioTrack, AudioTrackView, DetectedAudioStream } from './audio-tracks';
 
 export interface VideoReciter {
@@ -164,6 +165,8 @@ export interface VideoObject extends Timestamps, SoftDelete, Moderation {
   isPremiered?: boolean;
   premiereDate?: string;
   premiereCountdownStarted?: boolean;
+  /** The other channels named on the video, in the owner's order (missing when there are none) */
+  collaborators?: VideoCollaborator[];
 }
 
 /** Provenance stored on a Short extracted from a channel video (AUN-SHORTS-EXTRACT SE10). */
@@ -381,6 +384,8 @@ export interface LiveStream {
     name: string;
     avatarUrl?: string;
   };
+  /** The other channels named on the stream (missing when there are none) */
+  collaborators?: VideoCollaborator[];
   category?: string;
   startedAt?: Date;
   scheduledStartTime?: Date;
