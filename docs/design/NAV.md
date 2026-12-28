@@ -227,6 +227,9 @@ React renders the same elements (videos web: `HeaderSearch`, checked against the
 `HeaderSearch.test.tsx`); the CMS renders them around its suggestions (checked by its
 `admin-shell.test.ts`). Auth (profile, admin) and the scholar sites have no header search.
 
+The input's line is 2.25rem and its hint may stand outside the first font's line, so the marks of Arabic letters (the
+hamza of «أضف») are whole, typed and in the hint.
+
 ```
 button.aun-icon-btn.aun-search-open[popovertarget=<id>]          the icon, below 1024px
 div.aun-search-slot#<id>[popover=auto]

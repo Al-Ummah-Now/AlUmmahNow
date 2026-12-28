@@ -94,6 +94,12 @@ test('the stylesheet inlines no images and fetches nothing', () => {
   assert.ok(css.length < 48_000, `aun-nav.css is ${css.length} bytes`);
 });
 
+// A browser cuts typed text at the input's line and a hint at the first font's line: the hamza of «أضف» was sliced
+test('the header search has room for the marks of Arabic letters', () => {
+  assert.match(css, /input\.aun-search-input \{\s*line-height: 2\.25rem;/);
+  assert.match(css, /input\.aun-search-input::placeholder \{\s*overflow: clip visible;/);
+});
+
 // Production 2026-11-13 (owner's browser, profile and videos admin): the lines vanished and the
 // admin menu was see-through, from values that failed to resolve. The menu must survive that:
 test('light-dark() only picks between plain values (no color-mix() nested inside it)', () => {
