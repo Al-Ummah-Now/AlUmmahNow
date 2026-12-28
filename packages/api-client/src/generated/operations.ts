@@ -6682,10 +6682,13 @@ export interface Operations {
 			lastVisitAt?: string | null;
 		};
 	};
-	/** GET /api/v1/profile/subscriptions/menu — The subscribed channels for the side menu */
+	/** GET /api/v1/profile/subscriptions/menu — The subscribed channels for the side menu and the Subscriptions page */
 	get_SubscriptionMenu: {
 		path: never;
-		query: never;
+		query: {
+			page?: number;
+			pageSize?: number;
+		};
 		headers: never;
 		body: never;
 		response: {
@@ -6700,6 +6703,9 @@ export interface Operations {
 				hasNew: boolean;
 			})[];
 			total: number;
+			page?: number;
+			pageSize?: number;
+			hasMore?: boolean;
 		};
 	};
 	/** GET /api/v1/channels/{id}/subscriptions/status — Get the current viewer's subscription status for a channel */
