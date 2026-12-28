@@ -6,7 +6,7 @@
 
 'use client';
 
-import type { ReactNode } from 'react';
+import type { Ref } from 'react';
 import type { VideoChapter } from '@al-ummah/shared-types';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -43,11 +43,11 @@ interface ChapterNavProps {
   currentChapter: VideoChapter | null;
   onPrevious: () => void;
   onNext: () => void;
-  /** The chapter list, whose button stands at the bar's end */
-  children?: ReactNode;
+  /** The place at the bar's end for the chapter list's button */
+  listButtonSlot?: Ref<HTMLSpanElement>;
 }
 
-export function ChapterNav({ chapters, currentChapterIndex, currentChapter, onPrevious, onNext, children }: ChapterNavProps) {
+export function ChapterNav({ chapters, currentChapterIndex, currentChapter, onPrevious, onNext, listButtonSlot }: ChapterNavProps) {
   const { t, isRTL, lang } = useLanguage();
   const PrevIcon = isRTL ? ChevronRight : ChevronLeft;
   const NextIcon = isRTL ? ChevronLeft : ChevronRight;
@@ -93,7 +93,7 @@ export function ChapterNav({ chapters, currentChapterIndex, currentChapter, onPr
         <span className="sr-only sm:hidden">{t.video.nextChapter}</span>
         <NextIcon className="h-5 w-5" aria-hidden="true" />
       </button>
-      {children}
+      <span ref={listButtonSlot} className="contents" />
     </nav>
   );
 }

@@ -14,7 +14,7 @@ const CAPTIONS = {
 };
 type PlayerEl = HTMLElement & {
   player: {
-    textTrackSettings: { setValues(v: object): void; updateDisplay(): void };
+    textTrackSettings: { setDefaults(): void; setValues(v: object): void; updateDisplay(): void };
     textTracks(): ArrayLike<{ language: string; mode: string; kind: string }>;
   };
 };
@@ -36,6 +36,7 @@ for (const lang of ['en', 'ar'] as const) {
         const seen = await player.evaluate(async (el, { code, fontPercent }) => {
           const { player: vjs } = el as PlayerEl;
           const media = el.querySelector('video')!;
+          vjs.textTrackSettings.setDefaults();
           vjs.textTrackSettings.setValues({ fontPercent });
           vjs.textTrackSettings.updateDisplay();
           const out = { frames: 0, hint: 0, note: 0, captions: 0, overCaption: 0, withNote: 0, hidden: 0 };

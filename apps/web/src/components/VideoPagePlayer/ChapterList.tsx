@@ -19,6 +19,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import type { VideoChapter } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { getChapterTitle } from '@/lib/video/chapters';
+import { createPortal } from 'react-dom';
 import { ChevronUp, List, X } from 'lucide-react';
 import { CHAPTER_NAV_BUTTON } from './ChapterNav';
 
@@ -30,6 +31,12 @@ interface ChapterListProps {
   isOpen: boolean;
   onToggle: () => void;
   className?: string;
+  /**
+   * Where the button stands: the chapter bar (ChapterNav). Never over the page: on a phone held sideways the player
+   * fills the screen, and a button that floats there covers one of its controls. The panel stays out of the bar,
+   * whose glass would hold a fixed panel inside it. Null until the bar is there; left out, the button stands here.
+   */
+  buttonSlot?: HTMLElement | null;
 }
 
 /**
@@ -47,6 +54,7 @@ export function ChapterList({
   isOpen,
   onToggle,
   className = '',
+  buttonSlot,
 }: ChapterListProps) {
   const { t, isRTL, lang } = useLanguage();
   const currentChapterRef = useRef<HTMLButtonElement>(null);
@@ -114,31 +122,33 @@ export function ChapterList({
     return null;
   }
 
+  const button = (
+    <button
+      ref={toggleButtonRef}
+      type="button"
+      onClick={onToggle}
+      className={`${CHAPTER_NAV_BUTTON} flex-none ${className}`}
+      aria-expanded={isOpen}
+      aria-controls="video-chapter-list"
+    >
+      {/* Name comes from the content, so the visible count badge is part of it (WCAG 2.5.3 label in name) */}
+      <span className="sr-only">{isOpen ? t.video.hideChapters : t.video.showChapters}</span>
+      {isOpen ? (
+        <X className="h-5 w-5" aria-hidden="true" />
+      ) : (
+        <List className="h-5 w-5" aria-hidden="true" />
+      )}
+      {chapters.length > 0 && !isOpen && (
+        <span className="tabular-nums">
+          {localizeDigits(lang, chapters.length)}
+        </span>
+      )}
+    </button>
+  );
+
   return (
     <>
-      {/* In the chapter bar (ChapterNav), not over the page: on a phone held sideways the player fills the screen, and a
-          button that floats there covers one of its controls */}
-      <button
-        ref={toggleButtonRef}
-        type="button"
-        onClick={onToggle}
-        className={`${CHAPTER_NAV_BUTTON} flex-none ${className}`}
-        aria-expanded={isOpen}
-        aria-controls="video-chapter-list"
-      >
-        {/* Name comes from the content, so the visible count badge is part of it (WCAG 2.5.3 label in name) */}
-        <span className="sr-only">{isOpen ? t.video.hideChapters : t.video.showChapters}</span>
-        {isOpen ? (
-          <X className="h-5 w-5" aria-hidden="true" />
-        ) : (
-          <List className="h-5 w-5" aria-hidden="true" />
-        )}
-        {chapters.length > 0 && !isOpen && (
-          <span className="tabular-nums">
-            {localizeDigits(lang, chapters.length)}
-          </span>
-        )}
-      </button>
+      {buttonSlot === undefined ? button : buttonSlot && createPortal(button, buttonSlot)}
 
       {/* Chapter List Panel */}
       {isOpen && (
