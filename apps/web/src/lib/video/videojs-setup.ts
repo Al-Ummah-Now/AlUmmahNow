@@ -15,6 +15,7 @@ import { addVowelMarks } from '@/lib/video/caption-font';
 import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '@/lib/video/i18n/translations';
 import { guardNativePipToggle } from '@/lib/video/native-pip-toggle';
 import { syncDurationWithPlaylist } from '@/lib/video/live-state';
+import { startWaitingAutoplay } from '@/lib/video/autoplay-start';
 import { keepSeekBarOnPlayhead } from '@/lib/video/seek-bar-sync';
 import { keepBarTappableWhileItFades } from '@/lib/video/bar-fade';
 import { setupTouchSeekGate } from '@/lib/video/touch-seek-gate';
@@ -156,6 +157,8 @@ export function createVideoPlayer(
         ...((options.controlBar as Record<string, unknown> | undefined) ?? {})
       }
     });
+    // Before the first loadstart: autoplay is asked for then
+    player.on('dispose', startWaitingAutoplay(player as unknown as Parameters<typeof startWaitingAutoplay>[0]));
     // The skin (player-skin.css) is scoped to this class
     player.el()?.classList.add('vjs-fanous');
     applyBuiltInIcons(player.el());
