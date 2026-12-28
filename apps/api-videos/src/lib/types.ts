@@ -322,6 +322,8 @@ export const Channel = z.object({
     })).optional(),
     // When each person last lost or changed a role here (lib/channelTeam.ts stampMemberChanges); never in views
     memberChangedAt: z.record(z.string(), Str()).optional(),
+    // Collaborations (lib/collaborations.ts, read and saved through its own route); never in views
+    collaborationSettings: z.object({ showInTabs: z.boolean(), whoCanInvite: z.enum(['anyone', 'subscribed', 'nobody']) }).optional(),
     // Soft delete and moderation fields
     ...SoftDeleteFields,
     ...ModerationFields,

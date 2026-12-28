@@ -1,3 +1,4 @@
+import { StreamCollaboratorsFetch, StreamCollaboratorsUpdate } from '../endpoints/collaboration/collaborations';
 import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { LiveStreamCreate } from '../endpoints/live/liveStreamCreate';
@@ -36,6 +37,9 @@ liveRouter.post('/:id/reminders', LiveReminderSet);
 liveRouter.delete('/:id/reminders', LiveReminderClear);
 // Premieres (wiki E17): another video before the start
 liveRouter.patch('/:id/premiere', PremiereSwap);
+// Channels credited on the recording of an ended stream (AUN-958)
+liveRouter.get('/:id/collaborators', StreamCollaboratorsFetch);
+liveRouter.put('/:id/collaborators', StreamCollaboratorsUpdate);
 // Live chat (wiki E17), behind the liveChat switch
 liveRouter.get('/:id/chat', LiveChatList);
 liveRouter.get('/:id/chat/held', LiveChatHeld);

@@ -111,6 +111,7 @@ test('defaults keep today’s behaviour (the live app features, creator terms ga
     'accountEvents',
     'parentsGuide',
     'channelMove',
+    'collaborations',
     'agentAccess',
     'jobsDashboard',
     'jobsDashboardActions',

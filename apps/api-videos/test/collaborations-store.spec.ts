@@ -126,6 +126,20 @@ describe('inviting (R1, R2, R7, R26)', () => {
 		assert.ok(await s.invite({ itemKind: 'stream', itemId: 'done' }));
 	});
 
+	it('accepting asks of the item what inviting asked: a stream on air again, or without a recording, takes no credit', async () => {
+		const s = new Store();
+		await s.stream('s', 'own');
+		const id = await s.invite({ itemKind: 'stream', itemId: 's' });
+		const accept = () => changes(acceptCollaborationStatement(s.db, id!, 'u2', NOW));
+		await s.stream('s', 'own', { status: 'live', vodUrl: null, actualEndTime: null });
+		assert.equal(await accept(), 0);
+		await s.stream('s', 'own', { vodUrl: null });
+		assert.equal(await accept(), 0);
+		assert.equal(s.row(id!).state, 'waiting');
+		await s.stream('s', 'own');
+		assert.equal(await accept(), 1);
+	});
+
 	it('counts what one person and one channel sent, up to the limits', async () => {
 		const s = new Store();
 		for (let i = 0; i < 6; i++) {

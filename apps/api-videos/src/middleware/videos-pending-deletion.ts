@@ -11,7 +11,7 @@
  *   community posts, Studio, watch history, profile create/edit.
  * - GET /api/profile answers the same code, so clients show the state instead
  *   of the "create your profile" flow; so do GET /api/videos/upload/resume/:id
- *   and the channel move reads (CHANNEL_MOVE_READS).
+ *   and the channel move and collaboration reads (CHANNEL_MOVE_READS, COLLABORATION_READS).
  * - Allowed: /api/privacy/* (export or erase one's own data), playback
  *   counters a visitor also sends (view, watch-time, retention, client
  *   analytics events) and push-device registration (part of a native sign-in).
@@ -20,7 +20,7 @@
  * A ban (videos-ban.ts) runs first and wins. Clients: docs/native-apps/videos-account-states.md.
  */
 import type { Context, Next } from 'hono';
-import { VIDEOS_ACCOUNT_PENDING_DELETION_CODE, VIDEOS_ACCOUNT_PENDING_DELETION_MESSAGE, type SearchDb } from '@al-ummah/shared-types';
+import { COLLABORATION_READS, VIDEOS_ACCOUNT_PENDING_DELETION_CODE, VIDEOS_ACCOUNT_PENDING_DELETION_MESSAGE, type SearchDb } from '@al-ummah/shared-types';
 import { cachedPendingUserDeletion } from '../lib/admin/pendingUserDeletion';
 import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
@@ -36,7 +36,7 @@ const ALLOWED_WRITES: Array<[method: string, path: RegExp]> = [
 	['DELETE', /^\/api\/devices\/[^/]+$/],
 ];
 /** Signed-in reads that only make sense for an active account (resume hands out upload credentials). */
-const BLOCKED_READS = [/^\/api\/profile$/, /^\/api\/videos\/upload\/resume(\/|$)/, ...CHANNEL_MOVE_READS];
+const BLOCKED_READS = [/^\/api\/profile$/, /^\/api\/videos\/upload\/resume(\/|$)/, ...CHANNEL_MOVE_READS, ...COLLABORATION_READS];
 
 export function isBlockedForPendingDeletion(method: string, path: string): boolean {
 	const m = method.toUpperCase();

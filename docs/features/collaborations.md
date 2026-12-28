@@ -2,6 +2,7 @@
 
 A video, or the recording of an ended live stream, can credit other channels as collaborators. The owner's
 channel invites, the other channel accepts, and the video then also belongs to that channel's lists.
+Switch: `collaborations` (admin → Feature switches), off by default. Data stays when it is off.
 
 ## Where a credit is kept
 
@@ -22,6 +23,31 @@ waiting → declined | expired | cancelled (owner, video moved)
 A closed row never opens again; another invitation is a new row. Every change is one guarded statement
 (`packages/shared-types/src/search/collaborations.ts`), so of two at once only the first wins. Limits are in
 `packages/shared-types/src/collaborations.ts`.
+
+## Inviting and answering
+
+`apps/api-videos/src/lib/collaborations.ts`, routes in `src/routers/collaborations.router.ts` and beside the
+video, live stream and channel routes.
+
+- **Save** (`PUT …/collaborators`) sends the whole list with the `revision` it was read at. Everything is one
+  batch; its first statement fails the batch when the open rows changed since, and the answer is 409
+  `changed_elsewhere` with the current list.
+- An invitation past its date that the daily job has not closed yet is closed as `expired` in that batch,
+  before the new one is written.
+- A video whose index row is missing (just uploaded, or a failed write) gets it first. When that fails, the
+  answer is 503 and nothing is saved.
+- `cannot_invite` never says why. The cause goes to the log.
+- A role is needed on the invited channel to open an invitation; without one the answer is 404.
+- **What the invited side is shown of a video** has one rule, `isShownToInvited`: nothing that review holds or
+  rejected, also after it accepted, and nothing while the invited channel is suspended or hidden. Everything that
+  answers that side asks it. Banned people and accounts waiting for deletion get 403 (`COLLABORATION_READS`).
+- A channel's choices are `collaborationSettings` on its record, left out of the public channel.
+- Accepting asks again what inviting asked (`checkAccept`, and the statement itself): both channels open, no block between
+  them, the video still there. A stream on air again answers `accept_after_live` and the invitation keeps waiting. The
+  invited channel's own choices are not asked again.
+- Refused channels have no limit. The settings give one page (`refusedCursor` for the next); a save adds
+  (`refuseChannels`) or takes off (`allowChannels`) single ones.
+- A record that can't be read throws. Never treat it as a video that is gone.
 
 ## Order and visibility
 

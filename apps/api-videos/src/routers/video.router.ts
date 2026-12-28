@@ -30,6 +30,7 @@ import { VideoBulkSchedule } from '../endpoints/video/videoBulkStudio';
 import { VideoBulkPurge, VideoBulkRestore } from '../endpoints/video/videoTrash';
 import { VideoRestore } from '../endpoints/video/videoRestore';
 import { VideoPermanentDelete } from '../endpoints/video/videoPermanentDelete';
+import { VideoCollaboratorsFetch, VideoCollaboratorsUpdate } from '../endpoints/collaboration/collaborations';
 import { VideoUploadStatus } from '../endpoints/video/videoUploadStatus';
 import { VideoThumbnailUpload } from '../endpoints/video/videoThumbnailUpload';
 
@@ -150,6 +151,10 @@ videoRouter.delete('/:id/permanent', VideoPermanentDelete);
 
 // Get video upload status (authenticated)
 videoRouter.get('/:id/upload-status', VideoUploadStatus);
+
+// Channels credited on the video (AUN-958)
+videoRouter.get('/:id/collaborators', VideoCollaboratorsFetch);
+videoRouter.put('/:id/collaborators', VideoCollaboratorsUpdate);
 
 // Upload custom thumbnail (authenticated, owner only)
 videoRouter.post('/:id/thumbnail', VideoThumbnailUpload);

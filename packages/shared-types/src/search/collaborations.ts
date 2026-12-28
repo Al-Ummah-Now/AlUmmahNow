@@ -41,16 +41,22 @@ export interface CollaborationRow {
 // Writes
 // ---------------------------------------------------------------------------
 
-/** The item as its index has it: on this channel, and not deleted (a recording: ended, with an address). */
-const ITEM_SOURCE: Record<CollaborationItemKind, { columns: string; from: string }> = {
+/**
+ * The item as its index has it, able to carry a credit: on this channel and not deleted; a recording: ended,
+ * with an address. `where` takes the SQL for the item's id and its channel's, so an invitation and its
+ * acceptance ask the same thing.
+ */
+const ITEM_SOURCE: Record<CollaborationItemKind, { columns: string; from: string; where: (id: string, channel: string) => string }> = {
   video: {
     columns: `COALESCE(o.created_at, 0), o.views, o.is_short,
       (o.is_public = 1 AND o.is_hidden = 0 AND (o.upload_status IS NULL OR o.upload_status = 'ready') AND (o.schedule_status IS NULL OR o.schedule_status NOT IN ('scheduled', 'publishing')))`,
-    from: `${OWNERSHIP_TABLE} o WHERE o.kind = 'video' AND o.id = ?2 AND o.channel_id = ?3 AND o.is_deleted = 0`,
+    from: `${OWNERSHIP_TABLE} o`,
+    where: (id, channel) => `o.kind = 'video' AND o.id = ${id} AND o.channel_id = ${channel} AND o.is_deleted = 0`,
   },
   stream: {
     columns: "COALESCE(o.ended_at, o.started_at, o.created_at, 0), 0, 0, (o.visibility = 'public' AND o.recording_withheld = 0)",
-    from: `${LIVE_METADATA_TABLE} o WHERE o.stream_id = ?2 AND o.channel_id = ?3 AND o.status = 'ended' AND o.has_recording = 1 AND o.kind = 'live' AND o.visibility <> 'deleted' AND o.purge_pending = 0`,
+    from: `${LIVE_METADATA_TABLE} o`,
+    where: (id, channel) => `o.stream_id = ${id} AND o.channel_id = ${channel} AND o.status = 'ended' AND o.has_recording = 1 AND o.kind = 'live' AND o.visibility <> 'deleted' AND o.purge_pending = 0`,
   },
 };
 
@@ -73,13 +79,13 @@ export interface CollaborationInvite {
  * the channel declined it too often; a second open row for the channel throws on the unique index.
  */
 export function inviteCollaboratorStatement(db: SearchDb, invite: CollaborationInvite, now: number): SearchStatement {
-  const { columns, from } = ITEM_SOURCE[invite.itemKind];
+  const { columns, from, where } = ITEM_SOURCE[invite.itemKind];
   return db
     .prepare(
       `INSERT INTO ${COLLABORATIONS_TABLE} (id, item_kind, item_id, owner_channel_id, channel_id, state, position, analytics, invited_by, invited_at, expires_at, answered_by, answered_at,
          item_at, item_views, item_short, item_listed)
        SELECT ?1, '${invite.itemKind}', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ${columns}
-       FROM ${from} AND ?3 <> ?4
+       FROM ${from} WHERE ${where('?2', '?3')} AND ?3 <> ?4
          AND (SELECT COUNT(*) FROM ${COLLABORATIONS_TABLE} n WHERE n.item_kind = '${invite.itemKind}' AND n.item_id = ?2 AND (n.state = 'accepted' OR (n.state = 'waiting' AND n.expires_at > ?9))) < ?13
          AND (SELECT COUNT(*) FROM ${COLLABORATIONS_TABLE} d WHERE d.item_kind = '${invite.itemKind}' AND d.item_id = ?2 AND d.state = 'declined' AND d.channel_id = ?4) < ${MAX_COLLABORATION_DECLINES}`,
     )
@@ -90,15 +96,15 @@ export function inviteCollaboratorStatement(db: SearchDb, invite: CollaborationI
 }
 
 /**
- * Accepts an invitation still waiting, on an item still there and still on the channel that sent it.
- * `changes` 0: it was answered, removed, or ran out, or the video was deleted or moved, a moment before.
+ * Accepts an invitation still waiting, on an item it could be sent for now: still on the channel that sent
+ * it, and a recording not on air again. `changes` 0: something of that changed a moment before.
  */
 export function acceptCollaborationStatement(db: SearchDb, id: string, userId: string, now: number): SearchStatement {
-  const there = `CASE item_kind
-      WHEN 'video' THEN EXISTS (SELECT 1 FROM ${OWNERSHIP_TABLE} o WHERE o.kind = 'video' AND o.id = ${COLLABORATIONS_TABLE}.item_id AND o.is_deleted = 0 AND o.channel_id = ${COLLABORATIONS_TABLE}.owner_channel_id)
-      ELSE EXISTS (SELECT 1 FROM ${LIVE_METADATA_TABLE} s WHERE s.stream_id = ${COLLABORATIONS_TABLE}.item_id AND s.visibility <> 'deleted' AND s.purge_pending = 0 AND s.channel_id = ${COLLABORATIONS_TABLE}.owner_channel_id) END`;
+  const there = (Object.keys(ITEM_SOURCE) as CollaborationItemKind[])
+    .map((kind) => `(item_kind = '${kind}' AND EXISTS (SELECT 1 FROM ${ITEM_SOURCE[kind].from} WHERE ${ITEM_SOURCE[kind].where(`${COLLABORATIONS_TABLE}.item_id`, `${COLLABORATIONS_TABLE}.owner_channel_id`)}))`)
+    .join(' OR ');
   return db
-    .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'accepted', answered_by = ?2, answered_at = ?3 WHERE id = ?1 AND state = 'waiting' AND expires_at > ?3 AND ${there}`)
+    .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'accepted', answered_by = ?2, answered_at = ?3 WHERE id = ?1 AND state = 'waiting' AND expires_at > ?3 AND (${there})`)
     .bind(id, userId, now);
 }
 
@@ -122,6 +128,41 @@ export function removeCollaborationStatement(db: SearchDb, id: string, userId: s
     )
     .bind(id, userId, now, reason);
 }
+
+/** Saves a credited or invited channel's place in the owner's order and whether it may see the analytics. */
+export function arrangeCollaborationStatement(db: SearchDb, id: string, position: number, analytics: boolean): SearchStatement {
+  return db.prepare(`UPDATE ${COLLABORATIONS_TABLE} SET position = ?2, analytics = ?3 WHERE id = ?1 AND state IN ('waiting', 'accepted')`).bind(id, position, analytics ? 1 : 0);
+}
+
+/** Closes this item's invitations that ran out, before new ones: the daily job may not have, and their open row would refuse the channel. */
+export function expireItemCollaborationsStatement(db: SearchDb, kind: CollaborationItemKind, itemId: string, now: number): SearchStatement {
+  return db.prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'expired', ended_at = ?2 WHERE item_kind = '${kind}' AND item_id = ?1 AND state = 'waiting' AND expires_at <= ?2`).bind(itemId, now);
+}
+
+/** What an editor's save depends on: the item's open rows as one text, the same in SQL (assertOpenRowsStatement). */
+export function openRowsText(rows: Array<Pick<CollaborationRow, 'id' | 'state' | 'position' | 'analytics' | 'expires_at'>>, now: number): string {
+  return rows
+    .filter((r) => r.state === 'accepted' || (r.state === 'waiting' && r.expires_at > now))
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+    .map((r) => `${r.id}:${r.state}:${r.position}:${r.analytics}`)
+    .join(',');
+}
+
+/** First in a save's batch: fails the whole batch (NOT NULL on `id`) when the open rows are not `expected` any more. */
+export function assertOpenRowsStatement(db: SearchDb, kind: CollaborationItemKind, itemId: string, expected: string, now: number): SearchStatement {
+  return db
+    .prepare(
+      `INSERT INTO ${COLLABORATIONS_TABLE} (id, item_kind, item_id, channel_id, state, invited_by, invited_at, expires_at)
+       SELECT NULL, '${kind}', ?1, '', 'cancelled', '', 0, 0
+       WHERE COALESCE((SELECT group_concat(line, ',') FROM (
+         SELECT id || ':' || state || ':' || position || ':' || analytics AS line FROM ${COLLABORATIONS_TABLE}
+         WHERE item_kind = '${kind}' AND item_id = ?1 AND (state = 'accepted' OR (state = 'waiting' AND expires_at > ?3)) ORDER BY id)), '') <> ?2`,
+    )
+    .bind(itemId, expected, now);
+}
+
+/** Whether a batch failed because assertOpenRowsStatement found other rows. */
+export const isOpenRowsConflict = (error: unknown): boolean => /NOT NULL constraint failed: collaborations\.id/i.test(error instanceof Error ? error.message : String(error));
 
 /** Closes invitations that ran out, the oldest first; readers already treat them as closed. */
 export function expireCollaborationsStatement(db: SearchDb, now: number, limit = 500): SearchStatement {
