@@ -20,7 +20,7 @@ export const HELD_COMMENT_NOTICES = {
     videoCommentHeldTitle: 'تعليق بانتظار موافقتك',
     videoCommentHeldMessage: 'تعليق على مرئيك «{videoTitle}» بانتظار موافقتك',
     commentEditHeldTitle: 'تعليق معدّل بانتظار موافقتك',
-    commentEditHeldMessage: 'عُدّل تعليق في قناة {channel}، والنص الجديد بانتظار موافقتك',
+    commentEditHeldMessage: 'عُدّل تعليق لدى {channel}، والنص الجديد بانتظار موافقتك',
   },
 } as const;
 
