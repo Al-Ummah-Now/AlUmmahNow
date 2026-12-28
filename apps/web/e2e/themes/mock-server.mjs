@@ -54,6 +54,8 @@ const LONG_CHANNEL = {
 // channel-design-render.spec.ts's own copy of CHANNEL: only c2 and c3 carry the design, so specs running beside it
 // (pages.spec.ts on c1) never see it
 const DESIGN_CHANNEL = { ...CHANNEL, id: 'c3', handle: 'noor-design' };
+// round-things.spec.ts: a channel page that never has a design
+const PLAIN_CHANNEL = { ...CHANNEL, id: 'c7', handle: 'noor-plain' };
 // The channels' published design (channel-design-render.spec.ts sets it; null: none)
 let DESIGN = null;
 const designSummary = (d) => d && { version: d.version, themeId: d.themeRef ? d.themeRef.split('@')[0] : null, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout ?? null, derivedFor: d.derivedFor, tokens: d.tokens };
@@ -206,8 +208,10 @@ function answer(path, params = new URLSearchParams()) {
   if (path === '/api/channels/c4' || path === `/api/channels/by-handle/${DESIGN_V2_CHANNEL.handle}`) return { ...DESIGN_V2_CHANNEL, design: designSummary(DESIGN_V2) };
   if (path === '/api/channels/c2/design' || path === '/api/channels/c3/design') return { success: true, result: { design: DESIGN, themeCss: null, summary: designSummary(DESIGN) } };
   // The channel page's Home sections: none yet (its empty state, not an error)
-  if (/^\/api\/channels\/c[23]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
+  if (/^\/api\/channels\/c[237]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
   if (path === '/api/channels/c2' || path === `/api/channels/by-handle/${LONG_CHANNEL.handle}`) return withDesign(LONG_CHANNEL);
+  if (path === '/api/channels/c7' || path === `/api/channels/by-handle/${PLAIN_CHANNEL.handle}`) return PLAIN_CHANNEL;
+  if (path === '/api/channels/c7/design') return { success: true, result: { design: null, themeCss: null, summary: null } };
   if (path === '/api/channels/c3' || path === `/api/channels/by-handle/${DESIGN_CHANNEL.handle}`) return withDesign(DESIGN_CHANNEL);
   if (/^\/api\/channels\/c1(\/owner)?$/.test(path)) return CHANNEL;
   // Studio Content > Videos: one row per status, and the tab counts
