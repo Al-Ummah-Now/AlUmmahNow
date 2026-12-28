@@ -52,6 +52,8 @@ const findSquares = (page: Page) => page.evaluate(() => {
     // A round picture (or its letter): as wide as high, and clipped to its circle or the image itself
     if (Math.abs(w - h) > 2 || w < 24 || !(el.tagName === 'IMG' || getComputedStyle(el).overflow === 'hidden')) continue;
     pictures++;
+    // Whole: the fade of a cover once lay on the channel's picture where there was no cover
+    for (const part of [el, ...el.querySelectorAll('img')]) if (getComputedStyle(part).maskImage !== 'none') found.add(`a round picture fades out: ${name(part)}`);
     for (let box = el.parentElement; box && box.offsetWidth <= w + 32 && box.offsetHeight <= h + 32; box = box.parentElement) {
       const paint = paints(box);
       if (paint && !isRound(box)) found.add(`square (${paint}) behind a round picture: ${name(box)} (${box.offsetWidth}x${box.offsetHeight})`);
