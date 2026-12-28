@@ -110,17 +110,6 @@
     white-space: nowrap;
   }
 }
-/* The logo stands alone up to 639px here, so the QA / STAGE badge stands on it up to 479px, as every header's does
-   below 400px: beside it, Search ran over the bell */
-@media (min-width: 25rem) and (max-width: 29.99rem) {
-  .aun-header .aun-env {
-    align-self: flex-end;
-    margin-block-end: 0.625rem;
-    margin-inline-start: calc(-2.25rem - var(--aun-header-gap));
-    box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
-    position: relative;
-  }
-}
 /* Below 360px the bar has no room for Search as well: it lay over the bell. The bottom bar has the same button */
 @media (max-width: 22.49rem) {
   .shell-header .aun-search-open {
