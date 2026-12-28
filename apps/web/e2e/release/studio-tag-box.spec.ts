@@ -142,6 +142,9 @@ test.describe('Release: tag field', () => {
           return ((await res.json()) as { tags?: string[] }).tags;
         }, { timeout: 30_000 }).toEqual(['fiqh basics', 'Seerah', 'Friday talk', 'درس الفجر', 'Kitab circle', 'Fasting', 'Nisab of gold', 'صيام', 'left in the box']);
 
+        // Saving goes back to the video list. Leaving before that move ends is refused in WebKit
+        await page.waitForURL((url) => url.pathname.endsWith(`/studio/${channelId}/content/videos`), { timeout: 30_000 });
+
         // The new stream's form is a grid: the channel's longest tag is cut to fit, the form keeps its width
         await page.goto(`${target().web}/${locale}/studio/${channelId}/content/live`);
         const longest = page.getByTestId('studio-live-tags-channel-tags-item').filter({ hasText: LONGEST });
