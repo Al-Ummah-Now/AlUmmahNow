@@ -59,18 +59,20 @@ export async function startServer() {
 	const compatibilityDate = /"compatibility_date": "([\d-]+)"/.exec(config)![1]!;
 	const compatibilityFlags = JSON.parse(/"compatibility_flags": (\[[^\]]*\])/.exec(config)![1]!) as string[];
 	const bunny = fakeBunny();
-	const mf = new Miniflare({
+	const options = {
 		modules: true, script: outputFiles[0].text, compatibilityDate, compatibilityFlags,
 		durableObjects: { TUS_UPLOAD_GATE: { className: 'TusUploadGate', useSQLite: true } },
 		r2Buckets: ['videos', 'global_settings', 'MEDIA_ORIGINALS'], kvNamespaces: ['TUS_SESSIONS'], queueProducers: ['queue'],
 		bindings: { 'bunny-stream-key': 'k', bunny_stream_library_id: '123', LOG_LEVEL: 'error', TUS_VERSION: '1.0.0' },
 		outboundService: (request: Request) => bunny.fetch(request),
+	};
+	const mf = new Miniflare(options);
+	let url: URL = await mf.ready;
+	const edge = await startEdge({ target: () => url.host, idleMs: 3000 });
+	const stores = async () => ({
+		videos: await mf.getR2Bucket('videos'), originals: await mf.getR2Bucket('MEDIA_ORIGINALS'), sessions: await mf.getKVNamespace('TUS_SESSIONS'),
 	});
-	const url: URL = await mf.ready;
-	const edge = await startEdge({ target: url.host, idleMs: 3000 });
-	const videos = await mf.getR2Bucket('videos');
-	const originals = await mf.getR2Bucket('MEDIA_ORIGINALS');
-	const sessions = await mf.getKVNamespace('TUS_SESSIONS');
+	let { videos, originals, sessions } = await stores();
 
 	return {
 		/** The edge: nothing reaches the server past it */
@@ -81,6 +83,14 @@ export async function startServer() {
 			await edge.close();
 			await mf.dispose();
 		},
+		/** The server ends in the middle of everything and comes back with what it had stored. */
+		async restart() {
+			await mf.setOptions(options);
+			url = await mf.ready;
+			({ videos, originals, sessions } = await stores());
+		},
+		/** The upload's session ran out; only the video's record still knows it. */
+		forgetSession: (path: string) => sessions.delete(`tus:upload:${path.split('/').pop()!.split('.')[0]}`) as Promise<void>,
 		/** What initiate leaves behind; answers the upload's path. */
 		async create(id: string, size: number, to: 'r2' | 'bunny' = 'r2'): Promise<string> {
 			await videos.put(id, JSON.stringify(videoFixture({

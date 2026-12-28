@@ -36,6 +36,8 @@ export async function startEdge({ target, port = 0, host = '127.0.0.1', idleMs =
 			res.writeHead(answer.statusCode, answer.headers);
 			answer.on('error', () => res.destroy()).pipe(res);
 		});
+		// A server may answer before it has read the body and close: its answer counts
+		onward.on('socket', (socket) => socket.on('error', () => undefined));
 		onward.on('error', () => res.destroy()).end(Buffer.concat(body));
 	});
 	server.requestTimeout = 0;

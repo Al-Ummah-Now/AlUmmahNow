@@ -3,7 +3,8 @@
 **When a line breaks, the piece on its way is lost, and only that piece.** So the client sizes its pieces to the line, and
 the server says exactly where to go on. Code: `apps/api-videos/src/lib/media/store-arriving.ts` (both targets), `r2-tus.ts`
 (our own target), `bunny-tus-store.ts` (Bunny), `TusUploadGate` in `endpoints/video/tus/tusProxy.ts`. Tests:
-`apps/api-videos/test/slow-uploads.spec.ts` over `scripts/slow-line`.
+`apps/api-videos/test/slow-uploads.spec.ts` over `scripts/slow-line`, and `slow-uploads-away.spec.ts` (a sign-in that ends,
+a server that goes down, a device away for longer than every retry).
 
 ## Why the server cannot keep part of a piece
 
