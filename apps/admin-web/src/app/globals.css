@@ -110,6 +110,13 @@
     white-space: nowrap;
   }
 }
+/* Below 360px the bar has no room for Search as well: it lay over the bell. The bottom bar has the same button */
+@media (max-width: 22.49rem) {
+  .shell-header .aun-search-open {
+    display: none;
+  }
+}
+
 /* The Light / Dark toggle (PreferencesControls): the Moon in light mode, the Sun in dark */
 html.dark .mode-moon,
 html:not(.dark) .mode-sun {
