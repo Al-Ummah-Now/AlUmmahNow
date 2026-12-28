@@ -67,6 +67,7 @@ import { postLocationKey } from '../community-posts';
 import { eraseChannelHandleHistory } from './handle-history';
 import { footprintTargets, footprintsComplete, footprintsOf, forgetFootprints } from './footprints';
 import { eraseCaptionMinutes } from '../captions/minutes';
+import { deleteVersionRows } from '../captions/versions';
 import { eraseYoutubeImports } from '../youtube-import/erase';
 import { eraseLiveSessionOwner } from '../live/store';
 import { LIVE_DELETE_BATCH, eraseLiveChat, eraseLiveReminders, exportLiveChat, exportLiveReminders, isMissingTable } from '../live/metadata';
@@ -1309,6 +1310,7 @@ export async function eraseUserData(
 				const subtitles = asBucket(env.subtitles);
 				bump(summary.deleted, 'subtitles', await deleteKeys(subtitles, await allKeys(subtitles, `${videoId}/`, ctx.budget), ctx.budget));
 			}
+			if (env.SEARCH_DB) await deleteVersionRows(env.SEARCH_DB as D1Database, videoId);
 			// The scheduler entry and upload marker name the user too (lib/videoSideRecords.ts)
 			await deleteVideoSideRecords({ global_settings: env.global_settings, SCHEDULED_VIDEOS: env.SCHEDULED_VIDEOS ?? env['scheduled-videos'] }, videoId, video);
 			return;

@@ -54,6 +54,8 @@ export interface CaptionDraft {
   /** Translations: the source draft's language and the version they were made from */
   sourceLanguage?: string;
   sourceVersion?: number;
+  /** Translations: the caption version they were made from (caption-versions.ts); `sourceVersion` is which save of it */
+  sourceVersionId?: string;
   origin: CaptionDraftOrigin;
   /** The creator changed the machine output (the published track is then `machine_edited`) */
   edited: boolean;
@@ -93,6 +95,8 @@ export const captionDraftsPrefix = (videoId: string) => `${videoId}/drafts/`;
 
 /** A claim of the review transcript being turned into a draft (#1296): `<videoId>/claims/<lang>.json`. */
 export const captionClaimKey = (videoId: string, language: string) => `${videoId}/claims/${language}.json`;
+/** A claim's state: under its version's id; under the language when an older api-videos queued it. */
+export const captionClaimStateKey = (claim: { videoId: string; language: string; versionId?: string }) => captionClaimKey(claim.videoId, claim.versionId ?? claim.language);
 export const captionClaimsPrefix = (videoId: string) => `${videoId}/claims/`;
 
 /**
@@ -100,7 +104,7 @@ export const captionClaimsPrefix = (videoId: string) => `${videoId}/claims/`;
  * whisper.cpp). It waits here, in the subtitles bucket so it goes with the video, until the claim
  * job runs the Quran matcher over it and writes the draft; the job deletes it once drafted.
  */
-export const onDeviceTranscriptKey = (videoId: string, language: string) => `${videoId}/on-device/${language}.json`;
+export const onDeviceTranscriptKey = (videoId: string, language: string, versionId?: string) => `${videoId}/on-device/${versionId ?? language}.json`;
 
 /**
  * Limits of an on-device transcript (POST …/captions/drafts/:language/transcript): per segment
@@ -178,6 +182,8 @@ export interface CaptionClaimState {
   requestedBy: string;
   /** failed: `transcript_gone` (purged meanwhile), `draft_exists`, or `failed` (the job gave up; the admin is flagged) */
   error?: 'transcript_gone' | 'draft_exists' | 'failed';
+  /** The version it makes; the state is then under that id (captionClaimStateKey) */
+  versionId?: string;
 }
 
 /** The review transcript as `processor` writes it (`review/…/transcript.json`). */

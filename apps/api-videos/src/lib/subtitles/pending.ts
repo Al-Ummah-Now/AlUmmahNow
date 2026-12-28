@@ -6,15 +6,11 @@
 import { pendingSubtitleKey, type PendingSubtitle, type SubtitleMetadata, type VideoObject } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { SubtitleService } from './index';
+import { captionTextHash, type CaptionVersionsEnv } from '../captions/versions';
 import { storeSubtitleTrack, type StoreSubtitleResult } from './store';
 import { readSubtitleMetadata } from './tracks';
 
-const normalize = (text: string) => text.replace(/\r\n?/g, '\n').trim();
-
-export async function subtitleTextHash(vtt: string): Promise<string> {
-	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalize(vtt)));
-	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+export { captionTextHash as subtitleTextHash };
 
 const matches = (language: string) => (p: PendingSubtitle) => p.language.toLowerCase() === language.toLowerCase();
 
@@ -61,16 +57,16 @@ export async function readPending(bucket: R2Bucket, videoId: string, language: s
 	return pending && object ? { pending, file: await object.text() } : null;
 }
 
-/** The creator uses the import: it becomes their track of that language, keeping its name and default. */
+/** The creator uses the import: a new version, published in place of their track of that language, keeping its name and default. */
 export async function acceptPending(
-	env: { videos: R2Bucket; subtitles: R2Bucket },
-	video: Pick<VideoObject, 'id' | 'userId'>,
+	env: CaptionVersionsEnv,
+	video: Pick<VideoObject, 'id'>,
 	language: string,
-	opts: { userId: string; apiBaseUrl: string },
+	opts: { userId: string },
 ): Promise<StoreSubtitleResult | { status: 'none' }> {
 	const found = await readPending(env.subtitles, video.id, language);
 	if (!found) return { status: 'none' };
-	const stored = await storeSubtitleTrack(env, video, { ...opts, file: found.file, language: found.pending.language, keepNameAndDefault: true });
+	const stored = await storeSubtitleTrack(env, video, { ...opts, file: found.file, language: found.pending.language, keepName: true });
 	if (stored.status === 'ok') await clearPending(env.subtitles, video.id, found.pending, false);
 	return stored;
 }

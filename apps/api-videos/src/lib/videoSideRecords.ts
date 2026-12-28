@@ -1,7 +1,8 @@
 /**
  * What a video leaves outside its own record, removed when the video is deleted for good.
  *
- * - subtitles `<videoId>/…`: the tracks and their metadata (`uploadedBy` names the uploader).
+ * - subtitles `<videoId>/…`: the tracks and their metadata (`uploadedBy` names the uploader), and the
+ *   text of every caption version; SEARCH_DB `caption_versions`: their rows (who made each).
  * - global_settings `ops/upload-reaper/created/<id>` (lib/uploads/reaper.ts): the upload
  *   marker `{ userId, channelId, at }`. The upload flows key it by the Bunny GUID, which is no
  *   longer the video id on new records (lib/media/ingest.ts), so both keys are deleted.
@@ -20,6 +21,7 @@
 import { UPLOAD_MARKER_PREFIX } from './uploads/reaper';
 import { releaseClaimFor } from './uploads/initiateOnce';
 import { PLAYLIST_ADD_PREFIX } from './playlistUploadAdds';
+import { deleteVersionRows } from './captions/versions';
 import { bunnyRef } from './media/providers/bunny';
 
 interface ListableBucket {
@@ -91,6 +93,9 @@ export async function deleteVideoSideRecords(
 			await search.prepare(`DELETE FROM ${table} WHERE video_id = ?`).bind(videoId).run();
 			deleted.push(`search_db/${table}/${videoId}`);
 		}
+		// Every caption version; their texts are in the subtitles folder
+		await deleteVersionRows(search as never, videoId);
+		deleted.push(`search_db/caption_versions/${videoId}`);
 	}
 	const scheduled = (env.SCHEDULED_VIDEOS ?? env['scheduled-videos']) as DeletableBucket | undefined;
 	const when = typeof record?.scheduledPublishDate === 'string' ? new Date(record.scheduledPublishDate) : null;

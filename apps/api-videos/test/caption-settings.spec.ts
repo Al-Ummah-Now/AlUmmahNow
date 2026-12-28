@@ -23,30 +23,12 @@ import {
 	type CaptionJobsEnv,
 } from '../src/lib/captions/jobs';
 import { autoTranscribe, autoTranslate } from '../src/lib/captions/auto';
+import { RecordBucket } from './caption-fixtures';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const NOV = new Date('2026-11-14T12:00:00.000Z');
 
-function bucket(objects: Record<string, string> = {}) {
-	return {
-		objects,
-		async get(key: string) {
-			return key in objects ? { text: async () => objects[key], uploaded: NOV } : null;
-		},
-		async put(key: string, value: string) {
-			objects[key] = value;
-		},
-		async head(key: string) {
-			return key in objects ? {} : null;
-		},
-		async list({ prefix }: { prefix: string }) {
-			return { objects: Object.keys(objects).filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false };
-		},
-		async delete(keys: string | string[]) {
-			for (const k of [keys].flat()) delete objects[k];
-		},
-	};
-}
+const bucket = (objects: Record<string, string> = {}) => new RecordBucket(objects);
 function queue() {
 	const sent: Array<{ type: MessageType; payload: Record<string, unknown> }> = [];
 	return { sent, async send(m: never) { sent.push(m); } };
@@ -82,6 +64,7 @@ async function setup(drafts: Record<string, string> = {}) {
 		SEARCH_DB: d1,
 		MEDIA_PRIVATE: bucket(),
 		subtitles: bucket(drafts),
+		videos: bucket({ v1: JSON.stringify(video()), v2: JSON.stringify(video({ id: 'v2' })) }),
 		global_settings: bucket(),
 		queue: queue(),
 		TRANSCODE_QUEUE: queue(),
@@ -131,6 +114,7 @@ describe('caption settings store', () => {
 	it('still reads the old settings file (shown as such) until an admin saves the value here', async () => {
 		const { env, asEnv, d1 } = await setup();
 		env.global_settings.objects['captions/settings.json'] = JSON.stringify({ monthlyBudgetUsd: 70, translation: { deepl: true } });
+		env.global_settings.uploaded.set('captions/settings.json', NOV);
 		const read = await readCaptionSettingsWithSources(asEnv);
 		assert.equal(read.settings.monthlyBudgetUsd, 70);
 		assert.deepEqual(read.sources.monthlyBudgetUsd, { kind: 'legacy', at: NOV.toISOString() });

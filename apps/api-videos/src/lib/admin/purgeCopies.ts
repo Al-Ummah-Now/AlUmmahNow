@@ -7,7 +7,7 @@
  * | R2 record (`videos`)                             | purgeVideo                                  |
  * | Bunny Stream video                               | purgeVideo                                  |
  * | R2 renditions, R2 custom thumbnails, original    | purgeVideoMedia (lib/media/r2-delivery.ts)  |
- * | Subtitles, drafts, metadata (`subtitles/{id}/`)  | deleteVideoSideRecords (#814)               |
+ * | Subtitles, caption versions (`subtitles/{id}/`)  | deleteVideoSideRecords (#814), rows too     |
  * | Upload marker, playlist-add records, schedule    | deleteVideoSideRecords                      |
  * | Bunny Storage custom thumbnails                  | eraseVideoImages (here)                     |
  * | Caption jobs + their work files                  | eraseCaptionJobs (here)                     |

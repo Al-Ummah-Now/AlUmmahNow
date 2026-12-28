@@ -39,6 +39,9 @@ import {
   captionCuesFromTranscript,
   captionCuesFromVtt,
   captionDraftKey,
+  captionVersionKey,
+  isCaptionVersionId,
+  type CaptionVersionFile,
   captionPublishedSourceKey,
   captionSourceWorkKey,
   matchQuran,
@@ -151,6 +154,8 @@ export function isCaptionTranslatePayload(p: unknown): p is CaptionTranslatePayl
     (x.source === undefined || x.source === 'draft' || x.source === 'published') &&
     Number.isInteger(x.nextBatch) &&
     (x.nextBatch as number) >= 0 &&
+    (x.versionId === undefined || isCaptionVersionId(x.versionId)) &&
+    (x.sourceVersionId === undefined || isCaptionVersionId(x.sourceVersionId)) &&
     typeof x.replace === 'boolean' &&
     typeof x.requestedBy === 'string' &&
     (x.provider === 'workers-ai' || x.provider === 'deepl') &&
@@ -690,8 +695,8 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     version: 1,
     kind: 'translation',
     sourceLanguage: p.sourceLanguage,
-    // From a published track there is no source draft version to compare with (TA-20)
-    ...(published ? { sourceTrack: 'published' as const } : { sourceVersion: p.sourceVersion }),
+    // From a published track of before versions there is no source draft version to compare with (TA-20)
+    ...(p.sourceVersionId ? { sourceVersionId: p.sourceVersionId, sourceVersion: p.sourceVersion } : published ? { sourceTrack: 'published' as const } : { sourceVersion: p.sourceVersion }),
     origin: 'translation',
     edited: false,
     machine: { provider: partial?.provider ?? p.provider, model: partial?.model ?? p.model, jobId: p.jobId },
@@ -700,6 +705,14 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     updatedAt: at,
     updatedBy: p.requestedBy,
   };
+  if (p.versionId) {
+    // The run's own version: nothing else is touched. An earlier delivery's stays, the creator may have changed it since
+    await subtitles.put(captionVersionKey(p.videoId, p.language, p.versionId), JSON.stringify({ ...draft, versionId: p.versionId } satisfies CaptionVersionFile), {
+      httpMetadata: { contentType: 'application/json' },
+      onlyIf: { etagDoesNotMatch: '*' },
+    });
+    return { status: 'ready', cues: draft.cues.length, linesNeedingReview: reviewCueIds.size };
+  }
   const key = captionDraftKey(p.videoId, p.language);
   const existing = await subtitles.get(key);
   const previous = existing ? (JSON.parse(await existing.text()) as CaptionDraft) : null;

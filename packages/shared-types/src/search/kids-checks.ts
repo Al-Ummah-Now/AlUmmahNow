@@ -99,6 +99,9 @@ export function kidsDubs(video: unknown): AudioTrack[] {
 const shownFrame = (url: unknown): unknown =>
   typeof url === 'string' && url.endsWith(`/${MEDIA_THUMBNAIL}`) ? url.replace(/^(https?:\/\/[^/]+)\/priv\/[^/]+\//, '$1/pub/') : url;
 
+/** Which save of the captions is live, the same number before and after a track became a caption version: that alone changes nothing. */
+const captionEdit = (t: Raw): unknown => (t.versionId ? (t.origin === 'upload' && t.versionEdit === 1 ? 0 : t.versionEdit) : (t.version ?? 0));
+
 /**
  * What a result is about: title, description, tags, thumbnail, captions, added audio tracks, an age restriction and which Studio edit plays. Views, likes and other edits leave
  * it alone, so a person's decision stands until one of these changes.
@@ -108,7 +111,7 @@ export async function kidsContentKey(video: unknown): Promise<string> {
   const thumbnail = v.thumbnailPending === true && v.thumbnailType !== 'custom' ? null : shownFrame(v.thumbnailUrl);
   const captions = (Array.isArray(v.subtitles) ? (v.subtitles as Raw[]) : [])
     .filter((t) => t?.status !== 'error' && t?.status !== 'processing')
-    .map((t) => [t.language, t.storedAs ?? '', t.id, t.version ?? 0, t.uploadedAt, t.fileSize].map((x) => String(x ?? '')).join('|'))
+    .map((t) => [t.language, t.storedAs ?? '', t.id, captionEdit(t), t.uploadedAt, t.fileSize].map((x) => String(x ?? '')).join('|'))
     .sort();
   const dubs = kidsDubs(v)
     .map((t) => [t.id, t.language, t.jobId, t.review?.reviewId].map((x) => String(x ?? '')).join('|'))
@@ -305,7 +308,7 @@ export async function wakeKidsTranscripts(db: SearchDb, slots: number, now = Dat
     db
       .prepare(
         `UPDATE ${KIDS_CHECKS_TABLE} SET ${DUE_NOW} WHERE video_id IN (SELECT video_id FROM ${KIDS_CHECKS_TABLE} INDEXED BY idx_kids_checks_transcript WHERE ${NEEDS_TRANSCRIPT} AND transcript_job IS NULL ORDER BY created_at, video_id
-           LIMIT max(0, ?2 - (SELECT COUNT(*) FROM caption_jobs j WHERE j.kids_media IS NOT NULL AND ${JOB_ACTIVE})))`,
+           LIMIT max(0, ?2 - (SELECT COUNT(*) FROM caption_jobs j INDEXED BY idx_caption_jobs_kids_active WHERE j.kids_media IS NOT NULL AND ${JOB_ACTIVE})))`,
       )
       .bind(now, slots),
   ]);
@@ -316,7 +319,7 @@ export async function wakeKidsTranscripts(db: SearchDb, slots: number, now = Dat
 export async function unneededKidsTranscripts(db: SearchDb): Promise<Array<{ id: string; videoId: string }>> {
   const found = await db
     .prepare(
-      `SELECT j.id AS id, j.video_id AS videoId FROM caption_jobs j WHERE j.kids_media IS NOT NULL AND ${JOB_ACTIVE}
+      `SELECT j.id AS id, j.video_id AS videoId FROM caption_jobs j INDEXED BY idx_caption_jobs_kids_active WHERE j.kids_media IS NOT NULL AND ${JOB_ACTIVE}
          AND NOT EXISTS (SELECT 1 FROM ${KIDS_CHECKS_TABLE} k WHERE k.video_id = j.video_id AND k.active = 1 AND (k.state = 'waiting' OR (k.state = 'needs_person' AND k.transcript_job = j.id)))
        LIMIT 50`,
     )

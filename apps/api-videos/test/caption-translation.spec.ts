@@ -16,30 +16,12 @@ import { channelAllowsViewerTitles, deleteViewerTranslations, readFairUse, saveV
 import { readCaptionSettings } from '../src/lib/captions/jobs';
 import { readStaffUsage, translateAdminFields } from '../src/lib/translate/admin-fields';
 import { createTranslateInternalRouter } from '../src/endpoints/translate/translateInternal';
+import { RecordBucket, runWrote } from './caption-fixtures';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const NOV = new Date('2026-11-14T12:00:00.000Z');
 
-function bucket(objects: Record<string, string> = {}) {
-	return {
-		objects,
-		async get(key: string) {
-			return key in objects ? { text: async () => objects[key] } : null;
-		},
-		async put(key: string, value: string) {
-			objects[key] = value;
-		},
-		async head(key: string) {
-			return key in objects ? {} : null;
-		},
-		async list({ prefix }: { prefix: string }) {
-			return { objects: Object.keys(objects).filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false };
-		},
-		async delete(keys: string | string[]) {
-			for (const k of [keys].flat()) delete objects[k];
-		},
-	};
-}
+const bucket = (objects: Record<string, string> = {}) => new RecordBucket(objects);
 function queue() {
 	const sent: Array<{ type: MessageType; payload: Record<string, unknown> }> = [];
 	return { sent, async send(m: never) { sent.push(m); } };
@@ -90,6 +72,7 @@ async function setup(minutes = 10) {
 		SEARCH_DB: d1,
 		MEDIA_PRIVATE: bucket(),
 		subtitles: bucket({ [captionDraftKey('v1', 'ar')]: JSON.stringify(source()) }),
+		videos: bucket({ v1: JSON.stringify(video()) }),
 		global_settings: bucket(),
 		queue: queue(),
 		TRANSCODE_QUEUE: queue(),
@@ -108,8 +91,8 @@ async function setup(minutes = 10) {
 	return { env, d1, remaining, asEnv: env as unknown as CaptionJobsEnv, processorCalls, answer: (f: typeof processorAnswer) => (processorAnswer = f) };
 }
 
-const translate = (env: CaptionJobsEnv, over: Partial<{ video: VideoObject; language: string; sourceLanguage: string; replace: boolean }> = {}) =>
-	requestTranslationJob(env, { video: over.video ?? video(), userId: 'alice', sourceLanguage: over.sourceLanguage ?? 'ar', language: over.language ?? 'en', replace: over.replace ?? false }, NOV);
+const translate = (env: CaptionJobsEnv, over: Partial<{ video: VideoObject; language: string; sourceLanguage: string; onlyIfNone: boolean }> = {}) =>
+	requestTranslationJob(env, { video: over.video ?? video(), userId: 'alice', sourceLanguage: over.sourceLanguage ?? 'ar', language: over.language ?? 'en', onlyIfNone: over.onlyIfNone }, NOV);
 
 describe('transcript translation jobs', () => {
 	it('queues a translate job on the source version, reserving the video’s minutes per language', async () => {
@@ -167,12 +150,14 @@ describe('transcript translation jobs', () => {
 	});
 
 	it('the minutes are charged when it ends, and come back when it fails', async () => {
-		const { asEnv, remaining } = await setup(10);
+		const { env, asEnv, remaining } = await setup(10);
 		const a = await translate(asEnv);
 		assert.ok('job' in a);
+		await runWrote(env, a.job.id);
 		const finished = await finishJob(asEnv, a.job.id, { outcome: 'ready', minutesUsed: 0, linesNeedingReview: 2 }, undefined, NOV);
 		assert.equal(finished.status, 'ready');
 		assert.equal(finished.linesNeedingReview, 2);
+		await runWrote(env, a.job.id);
 		const repeated = await finishJob(asEnv, a.job.id, { outcome: 'ready', minutesUsed: 0 }, undefined, NOV);
 		assert.equal(repeated.linesNeedingReview, 2);
 		assert.equal(await remaining(), 7);
@@ -183,10 +168,11 @@ describe('transcript translation jobs', () => {
 	});
 
 	it('an admin import is waived: no minutes reserved or charged, even with none left', async () => {
-		const { asEnv, remaining } = await setup(0);
-		const out = await requestTranslationJob(asEnv, { video: video(), userId: 'alice', sourceLanguage: 'ar', language: 'en', replace: false, waive: true }, NOV);
+		const { env, asEnv, remaining } = await setup(0);
+		const out = await requestTranslationJob(asEnv, { video: video(), userId: 'alice', sourceLanguage: 'ar', language: 'en', waive: true }, NOV);
 		assert.ok('job' in out);
 		assert.equal(out.job.waived, true);
+		await runWrote(env, out.job.id);
 		await finishJob(asEnv, out.job.id, { outcome: 'ready', minutesUsed: 0 }, undefined, NOV);
 		assert.equal(await remaining(), 0);
 		const refused = await translate(asEnv, { language: 'fr' });
@@ -196,25 +182,26 @@ describe('transcript translation jobs', () => {
 	it('a waived job reads no tier: a super admin translating on their own channel keeps their automatic Unlimited row', async () => {
 		const { asEnv, d1 } = await setup();
 		await d1.prepare("INSERT INTO creator_tier_assignments (user_id, tier_id, source, assigned_by, assigned_at) VALUES ('boss', 'unlimited', 'admin', 'system:super-admin', 'now')").run();
-		const own = await requestTranslationJob(asEnv, { video: video({ userId: 'boss' }), userId: 'boss', roles: null, sourceLanguage: 'ar', language: 'en', replace: false, waive: true }, NOV);
+		const own = await requestTranslationJob(asEnv, { video: video({ userId: 'boss' }), userId: 'boss', roles: null, sourceLanguage: 'ar', language: 'en', waive: true }, NOV);
 		assert.ok('job' in own);
 		const row = await d1.prepare("SELECT tier_id, assigned_by FROM creator_tier_assignments WHERE user_id = 'boss'").first();
 		assert.deepEqual({ ...row }, { tier_id: 'unlimited', assigned_by: 'system:super-admin' });
 		const subject = await d1.prepare('SELECT subject_id, waived FROM caption_jobs WHERE id = ?').bind(own.job.id).first();
 		assert.deepEqual({ ...subject }, { subject_id: 'boss', waived: 1 });
 		// On someone else's video the job is recorded against the channel owner, as before
-		const other = await requestTranslationJob(asEnv, { video: video(), userId: 'boss', roles: null, sourceLanguage: 'ar', language: 'fr', replace: false, waive: true }, NOV);
+		const other = await requestTranslationJob(asEnv, { video: video(), userId: 'boss', roles: null, sourceLanguage: 'ar', language: 'fr', waive: true }, NOV);
 		assert.ok('job' in other);
 		assert.equal((await d1.prepare('SELECT subject_id FROM caption_jobs WHERE id = ?').bind(other.job.id).first<{ subject_id: string }>())?.subject_id, 'alice');
 	});
 
-	it('refuses: same language, no source, a translation as source, an existing draft, a video not ready, paused by the admin', async () => {
+	it('refuses: same language, no source, a translation as source, a video not ready, paused by the admin', async () => {
 		const { env, asEnv } = await setup();
 		await assert.rejects(translate(asEnv, { language: 'ar' }), /same_language/);
 		await assert.rejects(translate(asEnv, { sourceLanguage: 'fr' }), /source_missing/);
 		env.subtitles.objects[captionDraftKey('v1', 'en')] = JSON.stringify(source({ language: 'en', kind: 'translation' }));
 		await assert.rejects(translate(asEnv, { sourceLanguage: 'en', language: 'fr' }), /source_is_translation/);
-		await assert.rejects(translate(asEnv), /draft_exists/);
+		await assert.rejects(translate(asEnv, { onlyIfNone: true }), /draft_exists/, 'only a run nobody asked for stops at captions the language has');
+		assert.ok('job' in (await translate(asEnv)));
 		await assert.rejects(translate(asEnv, { language: 'de', video: video({ duration: 0 } as never) }), /video_not_ready/);
 		env.global_settings.objects['captions/settings.json'] = JSON.stringify({ translation: { enabled: false } });
 		await assert.rejects(translate(asEnv, { language: 'de' }), /translation_paused/);

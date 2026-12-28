@@ -1,5 +1,5 @@
 /**
- * Delete subtitle track
+ * Take down the captions viewers see in a language
  */
 
 import { RecordId, SubtitleLanguage, SubtitleTrackParam } from '../../validation/identifiers';
@@ -9,11 +9,12 @@ import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
-import { patchVideo } from '../../lib/videoWrites';
-import { SubtitleService } from '../../lib/subtitles';
-import { apiError } from '../../lib/api-error';
+import { ensureVersions } from '../../lib/captions/versionAdopt';
+import { unpublishVersion } from '../../lib/captions/versions';
+import { readTracks } from '../../lib/subtitles/tracks';
+import { captionsEnv } from '../captions/captionDrafts';
 import Queue, { MessageType } from '../../lib/queue';
-import { findSubtitleTrack, subtitleTrackKey, subtitleTrackSource, subtitleVideoFields, VideoObject, SubtitleMetadata, type SubtitleTrack } from '@al-ummah/shared-types';
+import { publishedSubtitleTrack, subtitleTrackSource, type VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
 
 export class SubtitlesDelete extends AuthenticatedRoute {
@@ -21,7 +22,7 @@ export class SubtitlesDelete extends AuthenticatedRoute {
     {
       tags: ['Subtitles'],
       summary: 'Delete subtitle track',
-      description: 'Delete a subtitle track of a language. When the language has both the creator\'s track and a machine one, `track` must say which: 409 `subtitle_track_required` otherwise. The other track stays.',
+      description: 'Takes down the captions viewers see in a language. They stay as a caption version (GET /captions/versions) that can be published again or deleted. With `track`, only when the published ones are of that source.',
       request: {
         headers: z.object({
           channelId: Str({ description: "User's selected channel ID" }).optional().nullable(),
@@ -77,10 +78,6 @@ export class SubtitlesDelete extends AuthenticatedRoute {
             },
           },
         },
-        '409': {
-          description: 'The language has two tracks and `track` was not given (code subtitle_track_required)',
-          content: { 'application/json': { schema: z.object({ success: z.boolean(), code: z.string() }) } },
-        },
         '500': {
           description: 'Internal server error',
           content: {
@@ -107,9 +104,7 @@ export class SubtitlesDelete extends AuthenticatedRoute {
       const { track: source } = request.query;
 
       // Initialize services
-      const subtitleService = new SubtitleService();
       const videoRepo = new R2Repository<VideoObject>(c.env.videos);
-      const subtitleBucket = c.env.subtitles;
 
       // Get video
       const video = await videoRepo.getObject(videoId);
@@ -134,45 +129,15 @@ export class SubtitlesDelete extends AuthenticatedRoute {
         );
       }
 
-      // Remove the track with a conditional write (SCALABILITY-AUDIT AV-3). An
-      // emptied metadata file is kept (with no tracks), not deleted, so a
-      // concurrent upload of another language cannot be lost; the list
-      // endpoint answers the same for both.
-      let removed: SubtitleTrack | undefined;
-      const metadataKey = `${videoId}/metadata.json`;
-      const { data: metadata, rejected } = await new R2Repository<SubtitleMetadata>(subtitleBucket).updateObjectOrReject<'none' | 'which'>(metadataKey, (current) => {
-        const found = (['creator', 'machine'] as const).flatMap((s) => (!source || s === source ? findSubtitleTrack(current.tracks, language, s) ?? [] : []));
-        if (!found.length) return { reject: 'none' };
-        if (found.length > 1) return { reject: 'which' };
-        removed = found[0];
-        Object.assign(current, subtitleService.removeTrack(current, language, subtitleTrackSource(removed!)));
-        return true;
-      });
-      if (!metadata) {
-        return c.json({ success: false, error: 'No subtitles found for this video' }, 404);
-      }
-      if (rejected === 'which') return apiError(c, 409, 'subtitle_track_required');
-      if (rejected || !removed) {
+      // The version stays the channel's: it can be published again (lib/captions/versions.ts)
+      const env = captionsEnv(c);
+      const rows = await ensureVersions(env, videoId);
+      const live = rows.find((r) => Number(r.published) === 1 && r.language.toLowerCase() === language.toLowerCase());
+      const track = publishedSubtitleTrack(await readTracks(env.subtitles, videoId), language);
+      if (!live || (source && track && subtitleTrackSource(track) !== source)) {
         return c.json({ success: false, error: `No subtitle found for language: ${language}` }, 404);
       }
-
-      // Delete subtitle files
-      await subtitleBucket.delete(subtitleTrackKey(videoId, removed));
-
-      // Try to delete original file (may not exist); it is the creator's
-      const formats = subtitleTrackSource(removed) === 'creator' ? ['srt', 'vtt', 'sbv'] : [];
-      for (const format of formats) {
-        try {
-          await subtitleBucket.delete(`${videoId}/original/${language}.${format}`);
-        } catch (error) {
-          // Ignore errors - file may not exist
-        }
-      }
-
-      await patchVideo(videoRepo, videoId, {
-        ...subtitleVideoFields(metadata.tracks),
-        dateModified: new Date().toISOString(),
-      }, { ownerId: video.userId });
+      await unpublishVersion(env, videoId, live.id);
 
       // Send queue message for subtitle deletion
       const queue = new Queue(c.env.queue);

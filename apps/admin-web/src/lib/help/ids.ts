@@ -319,6 +319,7 @@ export const HELP_REGISTRY = {
     preview: card,
     processing: card,
     providers: card,
+    captions: card,
     details: card,
     edit: card,
     publish: card,

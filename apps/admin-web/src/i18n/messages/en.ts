@@ -4494,6 +4494,18 @@ const en = {
     deleteTitle: 'Delete this post?',
     deleteBody: 'The post and its comments are removed.',
   },
+  captionVersions: {
+    title: 'Captions',
+    none: 'This video has no captions.',
+    name: '{language}, version {number}',
+    states: { published: 'Published', ready: 'Not published', in_progress: 'Running', failed: 'Failed' },
+    kinds: { transcribe: 'Transcription', translate: 'Translation', upload: 'Uploaded file', device: 'Transcribed on a computer', import: 'Imported file', review: 'From the review transcript' },
+    from: 'From {language}, version {number}',
+    fromLanguage: 'From {language}',
+    created: 'Created {when}',
+    createdBy: 'Created {when} by {who}',
+    id: 'Version ID',
+  },
   captionJobs: {
     title: 'Captions jobs',
     subtitle: 'Transcription and translation jobs. A job over the day’s caption budget waits for the next day, which starts at midnight UTC.',

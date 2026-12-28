@@ -11,7 +11,7 @@ import type { Logger } from '@al-ummah/logger';
 import {
   MessageType,
   TRANSCRIPT_TRACK_KEY,
-  subtitleTrackKeysByPreference,
+  readPublishedCaptionFile,
   reportNeedsAction,
   resolveNeedsAction,
   syncTranscriptTrack,
@@ -22,7 +22,7 @@ import {
 } from '@al-ummah/shared-types';
 
 interface ReadBucket {
-  get(key: string): Promise<{ text(): Promise<string>; uploaded?: Date } | null>;
+  get(key: string): Promise<{ text(): Promise<string>; uploaded?: Date; customMetadata?: Record<string, string> } | null>;
 }
 
 export interface TranscriptIndexEnv extends ErrorReporterEnv {
@@ -71,12 +71,8 @@ export async function runTranscriptIndex(env: TranscriptIndexEnv, p: TranscriptI
   const db = env.SEARCH_DB as SearchDb | undefined;
   const bucket = env.subtitles as ReadBucket | undefined;
   if (!db || !bucket) throw new Error('SEARCH_DB or subtitles not bound');
-  // One entry per language: the creator's track when the machine's is there too
-  let object: Awaited<ReturnType<ReadBucket['get']>> = null;
-  for (const key of subtitleTrackKeysByPreference(p.videoId, p.language)) {
-    object = await bucket.get(key);
-    if (object) break;
-  }
+  // What viewers see in the language now: the published version, whatever the message was about
+  const object = await readPublishedCaptionFile(bucket, p.videoId, p.language);
   const vtt = object ? await object.text() : null;
   // The stored file's own time when there is one: a later write always indexes over this
   const version = object?.uploaded ? Math.max(p.version, new Date(object.uploaded).getTime()) : p.version;

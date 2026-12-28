@@ -573,6 +573,8 @@ export async function eraseCaptionMinutes(db: D1Database, userId: string, now = 
 		if ((changed.meta?.changes ?? 0) > 0) await releaseMinutes(db, id, now);
 	}
 	await db.prepare("UPDATE caption_jobs SET requested_by = 'erased-user' WHERE requested_by = ? AND subject_id != ?").bind(userId, userId).run();
+	// Caption versions stay with the video; who made, edited or published them goes
+	for (const column of ['created_by', 'updated_by', 'published_by']) await db.prepare(`UPDATE caption_versions SET ${column} = NULL WHERE ${column} = ?`).bind(userId).run();
 	for (const table of ['caption_minute_usage', 'caption_minute_holds', 'caption_minute_grants', 'caption_minute_overdraft', 'caption_minute_ledger']) {
 		await db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(userId).run();
 	}

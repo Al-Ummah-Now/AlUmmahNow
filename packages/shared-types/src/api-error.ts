@@ -110,6 +110,17 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   video_not_found: { action: 'none', en: 'This video isn’t available.', ar: 'هذا المرئي غير متاح.' },
   // Captions & translation settings (admin) and the per-video language rules they set
   language_cap: { action: 'none', en: 'This video already has the most translated languages allowed.', ar: 'بلغ هذا المرئي أقصى عدد مسموح به من لغات الترجمة.' },
+  // Caption versions (caption-versions.ts)
+  version_not_found: { action: 'none', en: 'This version is no longer here. Refresh the page.', ar: 'لم تعد هذه النسخة موجودة. حدّث الصفحة.' },
+  version_published: { action: 'none', en: 'Viewers see this version. Unpublish it or publish another one, then delete it.', ar: 'هذه النسخة معروضة للمشاهدين. ألغِ نشرها أو انشر غيرها ثم احذفها.' },
+  version_in_progress: { action: 'none', en: 'This version is still being made. Cancel it instead.', ar: 'ما زال إعداد هذه النسخة جاريًا. يمكنك إلغاؤه.' },
+  version_not_ready: { action: 'none', en: 'This version has no text yet.', ar: 'لا نص في هذه النسخة بعد.' },
+  draft_not_found: { action: 'none', en: 'These captions are no longer here. Refresh the page.', ar: 'لم تعد هذه الترجمة النصية موجودة. حدّث الصفحة.' },
+  draft_conflict: { action: 'none', en: 'These captions changed since you opened them. Open them again.', ar: 'تغيّرت هذه الترجمة النصية بعد أن فتحتها. افتحها من جديد.' },
+  draft_empty: { action: 'none', en: 'No line has text yet.', ar: 'لا نص في أي سطر بعد.' },
+  source_language_mismatch: { action: 'none', en: 'That version is in another language. Choose the version again.', ar: 'تلك النسخة بلغة أخرى. اختر النسخة من جديد.' },
+  queue_unavailable: { action: 'retry', en: 'This couldn’t be started. Try again in a moment.', ar: 'تعذّر البدء. حاول مرة أخرى بعد قليل.' },
+  transcript_not_found: { action: 'none', en: 'There is no transcript to use for this video.', ar: 'لا يوجد نص مفرّغ لهذا المرئي.' },
   language_not_offered: { action: 'none', en: 'Captions aren’t translated into this language.', ar: 'لا تُترجم النصوص إلى هذه اللغة.' },
   invalid_setting: { action: 'none', en: 'A setting isn’t valid. Check the highlighted field.', ar: 'أحد الإعدادات غير صحيح. راجع الحقل المُعلَّم.' },
   job_not_active: { action: 'none', en: 'This caption job has already finished or stopped.', ar: 'انتهت مهمة الترجمة النصية هذه أو توقفت.' },

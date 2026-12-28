@@ -13,6 +13,7 @@ import { SubtitleValidator } from '../src/lib/subtitles/validator';
 import { findTimingOverlaps } from '../src/lib/subtitles/parser';
 import { storeSubtitleTrack } from '../src/lib/subtitles/store';
 import { MemoryBucket, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 /** 12.5 s → "00:00:12.500" with the given millisecond separator. */
@@ -105,10 +106,11 @@ describe('storeSubtitleTrack (import.attach, Studio upload, YouTube import)', ()
   it('stores an overlapping SRT track on the video', async () => {
     const videos = new MemoryBucket({ v1: videoFixture() });
     const subtitles = new MemoryBucket();
-    const saved = await storeSubtitleTrack({ videos: videos as never, subtitles: subtitles as never }, { id: 'v1', userId: 'owner' }, { file: srt(), language: 'en', userId: 'owner', apiBaseUrl: 'https://api.test' });
+    const saved = await storeSubtitleTrack({ SEARCH_DB: new SqliteD1() as never, videos: videos as never, subtitles: subtitles as never }, { id: 'v1', userId: 'owner' }, { file: srt(), language: 'en', userId: 'owner', apiBaseUrl: 'https://api.test' });
     assert.equal(saved.status, 'ok');
     assert.ok(subtitles.store.get('v1/en.vtt')?.includes(`${CUE_95}\nLine 95`));
-    assert.equal(subtitles.store.get('v1/original/en.srt'), srt());
+    const original = [...subtitles.store.keys()].find((k) => /^v1\/versions\/en\/cv_\w+\/original\.srt$/.test(k));
+    assert.equal(subtitles.store.get(original!), srt());
     assert.deepEqual(videos.read('v1').subtitleLanguages, ['en']);
   });
 });

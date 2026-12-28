@@ -6,11 +6,13 @@
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_SUBTITLE_FILE_SIZE, type AdminJob } from '@al-ummah/shared-types';
+import { MAX_SUBTITLE_FILE_SIZE, captionVersionVttKey, type AdminJob } from '@al-ummah/shared-types';
 import { ATTACH_MAX_WAITS, ATTACH_WAIT_SECONDS, MAX_THUMBNAIL_BYTES, resumeImportAttachments, runImportAttach, stageImportSidecars, validateSidecars } from '../src/lib/admin/importAttach';
 import { SubtitleFileError, SubtitleService } from '../src/lib/subtitles';
 import { errorEnvelope } from '../src/middleware/error-envelope';
 import { ADMIN_JOB_MAX_ATTEMPTS, getJob, retryJob } from '../src/lib/admin/jobs';
+import { ensureVersions } from '../src/lib/captions/versionAdopt';
+import { storeSubtitleTrack } from '../src/lib/subtitles/store';
 import { importStatus } from '../src/lib/admin/importStatus';
 import { SqliteD1 } from './search-sqlite-d1';
 import { clearMediaSettingsCache } from '../src/lib/media/settings';
@@ -46,6 +48,7 @@ function harness(video: Record<string, unknown>) {
 		queue: new MemoryQueue(),
 		'scheduled-videos': new MemoryBucket(),
 		Audience: 'https://videos.api.test/',
+		SEARCH_DB: new SqliteD1(),
 	};
 	const v = { id: 'vid-1', userId: OWNER, channelId: 'ch1', title: 'Lesson', isPublic: false, uploadStatus: 'processing', ...video };
 	return {
@@ -114,7 +117,7 @@ describe('attachExistingSidecar', () => {
 		assert.equal(h.env.MEDIA.store.size, 1);
 	});
 
-	it('keeps custom, manually selected and legacy images and keeps a different caption of unknown origin, the import waiting beside it', async () => {
+	it('keeps custom, manually selected and legacy images; a caption file no track lists stays as a version of its own', async () => {
 		for (const flags of [{ thumbnailType: 'custom' }, { thumbnailType: 'auto', thumbnailSource: 'selected' }, { thumbnailType: 'auto' }, {}]) {
 			const h = harness({ ...ready, ...flags, thumbnailUrl: 'https://img/own.jpg' });
 			await h.init(thumbnail);
@@ -122,8 +125,12 @@ describe('attachExistingSidecar', () => {
 			assert.equal(h.video().thumbnailUrl, 'https://img/own.jpg');
 			assert.equal(h.env.MEDIA.store.size, 0);
 			await h.env.subtitles.put('vid-1/ar.vtt', VTT);
-			assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: SRT } }, operation, ADMIN), 'pending');
-			assert.equal(h.env.subtitles.store.get('vid-1/ar.vtt'), VTT);
+			assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: SRT } }, operation, ADMIN), 'added');
+			assert.match(h.env.subtitles.store.get('vid-1/ar.vtt')!, /Hello/);
+			const rows = await ensureVersions(h.env as never, 'vid-1');
+			assert.deepEqual(rows.map((r) => [r.kind, Number(r.published)]).sort(), [['import', 1], ['upload', 0]]);
+			const kept = rows.find((r) => r.kind === 'upload')!;
+			assert.equal(h.env.subtitles.store.get(captionVersionVttKey('vid-1', 'ar', kept.id)), VTT);
 		}
 	});
 
@@ -148,11 +155,14 @@ describe('attachExistingSidecar', () => {
 		await h.init(thumbnail);
 		const put = h.env.subtitles.put.bind(h.env.subtitles);
 		h.env.subtitles.put = async (key, value, options) => {
-			if (key === 'vid-1/ar.vtt') await put(key, VTT);
+			if (key.startsWith('vid-1/versions/ar/')) {
+				h.env.subtitles.put = put;
+				await storeSubtitleTrack(h.env as never, h.video(), { file: VTT, language: 'ar', userId: OWNER });
+			}
 			return put(key, value, options);
 		};
-		assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: SRT } }, operation, ADMIN), 'pending');
-		assert.equal(h.env.subtitles.store.get('vid-1/ar.vtt'), VTT);
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: SRT } }, operation, ADMIN), 'added_beside');
+		assert.match(h.env.subtitles.store.get('vid-1/ar.vtt')!, /بسم الله/);
 	});
 
 	it('retries a caption after interruption between writing its bytes and registering its metadata', async () => {
@@ -536,7 +546,8 @@ it('normalizes a long caption through upload, existing-video import and queued i
 	assert.equal((await response.json() as { data: { track: { longCuesSplit: number } } }).data.track.longCuesSplit, 1);
 	const stored = h.env.subtitles.store.get('vid-1/en.vtt');
 	assert.ok(stored && stored.split('-->').length > 3);
-	assert.equal(h.env.subtitles.store.get('vid-1/original/en.srt'), caption.content);
+	const original = [...h.env.subtitles.store.keys()].find((k) => /^vid-1\/versions\/en\/cv_\w+\/original\.srt$/.test(k));
+	assert.equal(h.env.subtitles.store.get(original!), caption.content);
 	assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { ...caption, language: 'ar' } }, 'c'.repeat(32), ADMIN), 'added');
 	assert.equal(h.env.subtitles.store.get('vid-1/ar.vtt'), stored);
 

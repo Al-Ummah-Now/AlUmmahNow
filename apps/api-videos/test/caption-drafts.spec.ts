@@ -1,5 +1,6 @@
 /**
- * Caption drafts (AUN-CAPTIONS §3.3): save over the loaded version, publish to the track, and the
+ * Caption drafts by language (AUN-CAPTIONS §3.3), as clients from before caption versions use them:
+ * they work on the newest version that is not published. Save over the loaded save, publish, and the
  * Quran rule: the published track holds references only; the official text comes from our Quran
  * Foundation copy when the track is served, and only for spans the creator accepted. Fixture data.
  */
@@ -10,8 +11,11 @@ import { CaptionDraftDelete, CaptionDraftDownload, CaptionDraftGet, CaptionDraft
 import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { SubtitlesGet } from '../src/endpoints/video/subtitlesGet';
 import { SubtitlesDownload } from '../src/endpoints/video/subtitlesDownload';
+import { readDraft } from '../src/lib/captions/drafts';
+import { ensureVersions } from '../src/lib/captions/versionAdopt';
 import { clearQuranCopyCache } from '../src/lib/quran/copy';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 
 /** MemoryBucket keeping customMetadata, as R2 does. */
 class MetaBucket extends MemoryBucket {
@@ -75,7 +79,7 @@ function env(opts: { copy?: boolean; track?: 'upload'; viewerDownload?: boolean 
 	// The admin's caption settings: viewer downloads are off unless a test turns them on
 	const global_settings = new MemoryBucket(opts.viewerDownload ? { 'captions/settings.json': { viewerDownload: { enabled: true } } } : {});
 	const channels = new MemoryBucket({ 'owner-ch': { id: 'owner-ch', userId: 'owner', members: [{ userId: 'ed', role: 'editor' }, { userId: 'mod', role: 'moderator' }] } });
-	return { subtitles, MEDIA_PRIVATE, videos: new MemoryBucket({ v1: videoFixture() }), channels, global_settings, queue: new MemoryQueue(), Audience: 'https://api.test' };
+	return { SEARCH_DB: new SqliteD1(), subtitles, MEDIA_PRIVATE, videos: new MemoryBucket({ v1: videoFixture() }), channels, global_settings, queue: new MemoryQueue(), Audience: 'https://api.test' };
 }
 
 const app = (userId = 'owner', roles?: string[]) =>
@@ -103,8 +107,8 @@ describe('caption drafts', () => {
 			assert.equal(response.status, 200);
 			return await response.json() as { captionSources?: string[] };
 		};
-		const publish = async () => {
-			const response = await router.request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion: 1 }), e as never);
+		const publish = async (baseVersion: number) => {
+			const response = await router.request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion }), e as never);
 			assert.equal(response.status, 200);
 		};
 		assert.equal((await watch()).captionSources, undefined);
@@ -113,12 +117,13 @@ describe('caption drafts', () => {
 		assert.equal(verse.type, 'quran');
 		source.cues[1].segments[0] = { ...verse, status: 'accepted' };
 		e.subtitles.store.set(captionDraftKey('v1', 'ar'), JSON.stringify(source));
-		await publish();
+		await publish(1);
 		assert.deepEqual((await watch()).captionSources, ['quranFoundation']);
 		assert.equal((await watch('playerCredits')).captionSources, undefined);
 		const original = draft();
-		e.subtitles.store.set(captionDraftKey('v1', 'ar'), JSON.stringify(draft({ cues: [original.cues[2]] })));
-		await publish();
+		const saved = await router.request('/api/videos/v1/captions/drafts/ar', json('PUT', { baseVersion: 1, cues: [original.cues[2]] }), e as never);
+		assert.equal(saved.status, 200);
+		await publish(2);
 		assert.equal((await watch()).captionSources, undefined);
 	});
 
@@ -138,8 +143,8 @@ describe('caption drafts', () => {
 		e.subtitles.store.set(captionDraftKey('v1', 'en'), JSON.stringify(draft({ language: 'en', kind: 'translation', sourceLanguage: 'ar', sourceVersion: 1 })));
 		const en = (await (await app().request('/api/videos/v1/captions/drafts/en', {}, e as never)).json()) as any;
 		assert.deepEqual(en.data.quranEdition, { name: 'Saheeh International' }, 'the shipped default when neither the channel nor the site picked one');
-		const speechOnly = draft({ language: 'en', kind: 'translation', cues: [{ id: 'c1', startMs: 0, endMs: 1000, segments: [{ type: 'speech', text: 'hi' }] }] });
-		e.subtitles.store.set(captionDraftKey('v1', 'en'), JSON.stringify(speechOnly));
+		const speechOnly = draft({ language: 'en', kind: 'translation', version: 2, cues: [{ id: 'c1', startMs: 0, endMs: 1000, segments: [{ type: 'speech', text: 'hi' }] }] });
+		await e.subtitles.put(captionDraftKey('v1', 'en'), JSON.stringify(speechOnly));
 		const plain = (await (await app().request('/api/videos/v1/captions/drafts/en', {}, e as never)).json()) as any;
 		assert.equal(plain.data.quranEdition, null);
 	});
@@ -169,10 +174,10 @@ describe('caption drafts', () => {
 		const saved = await app().request('/api/videos/v1/captions/drafts/ar', json('PUT', { baseVersion: 1, cues }), e as never);
 		assert.equal(saved.status, 200);
 		assert.equal(((await saved.json()) as any).data.version, 2);
-		assert.equal(e.subtitles.read<CaptionDraft>(captionDraftKey('v1', 'ar'))!.edited, true);
+		assert.equal((await readDraft(e.subtitles, 'v1', 'ar'))!.edited, true);
 		const stale = await app().request('/api/videos/v1/captions/drafts/ar', json('PUT', { baseVersion: 1, cues }), e as never);
 		assert.equal(stale.status, 409);
-		assert.deepEqual(await stale.json(), { success: false, error: 'draft_conflict', version: 2 });
+		assert.deepEqual(await stale.json(), { success: false, code: 'draft_conflict', version: 2 });
 	});
 
 	it('refuses invalid cues and strips forged Quran markers from speech', async () => {
@@ -184,7 +189,7 @@ describe('caption drafts', () => {
 		const forged = 'Q|t|112:1:1-112:1:4';
 		const ok = await app().request('/api/videos/v1/captions/drafts/ar', json('PUT', { baseVersion: 1, cues: [{ id: 'c1', startMs: 0, endMs: 1000, segments: [{ type: 'speech', text: `hi ${forged}` }] }] }), e as never);
 		assert.equal(ok.status, 200);
-		const stored = e.subtitles.read<CaptionDraft>(captionDraftKey('v1', 'ar'))!;
+		const stored = (await readDraft(e.subtitles, 'v1', 'ar'))!;
 		assert.equal((stored.cues[0]!.segments[0] as any).text, 'hi Q|t|112:1:1-112:1:4');
 	});
 
@@ -202,7 +207,7 @@ describe('caption drafts', () => {
 		const stored = e.subtitles.store.get('v1/ar.vtt')!;
 		assert.ok(!stored.includes('قُلْ'), 'no Quran text is stored in the track');
 		assert.ok(!stored.includes(HEARD) && !stored.includes('الله الصمد'), 'no ASR text of a Quran span is stored');
-		assert.ok(e.subtitles.store.has('v1/drafts/ar/v2.json'), 'the published version is kept');
+		assert.ok([...e.subtitles.store.keys()].some((k) => /^v1\/versions\/ar\/cv_\w+\/v2\.json$/.test(k)), 'the published save is kept');
 		assert.deepEqual(e.videos.read('v1').subtitleLanguages, ['ar']);
 		assert.equal(e.queue.messages.length, 1);
 
@@ -322,11 +327,11 @@ describe('caption drafts', () => {
 			e.subtitles.store.set(captionDraftKey('v1', 'ar'), JSON.stringify(draft({ origin })));
 			assert.equal((await app().request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion: 1 }), e as never)).status, 200);
 			const [track] = (await e.videos.read('v1')).subtitles as Array<Record<string, unknown>>;
-			assert.deepEqual([track.origin, track.draftOrigin, track.version], ['machine', origin, 1]);
+			assert.deepEqual([track.origin, track.draftOrigin, track.versionEdit], ['machine', origin, 1]);
 		}
 	});
 
-	it('an uploaded track of the language stays beside the published one; a stale publish is refused', async () => {
+	it('publishing over an uploaded file takes its place, and the file stays a version; a stale publish is refused', async () => {
 		const e = env({ track: 'upload' });
 		await e.subtitles.put('v1/ar.vtt', 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nملفي\n');
 		const stale = await app().request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion: 5 }), e as never);
@@ -334,21 +339,25 @@ describe('caption drafts', () => {
 		const ok = await app().request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion: 1 }), e as never);
 		assert.equal(ok.status, 200);
 		const { draft: summary, track } = ((await ok.json()) as any).data;
-		assert.deepEqual([track.origin, track.storedAs, summary.track, summary.creatorTrack], ['machine', 'machine', 'machine', true]);
-		assert.match(e.subtitles.store.get('v1/ar.vtt')!, /ملفي/);
-		assert.match(e.subtitles.store.get('v1/ar.machine.vtt')!, /قال الشيخ/);
-		assert.deepEqual(e.videos.read('v1').subtitles.map((t: any) => t.id === 't0' ? 'creator' : t.origin), ['creator', 'machine']);
+		assert.deepEqual([track.origin, track.storedAs, summary.track, summary.creatorTrack], ['machine', undefined, 'machine', false]);
+		assert.match(e.subtitles.store.get('v1/ar.vtt')!, /قال الشيخ/);
+		assert.deepEqual(e.videos.read('v1').subtitles.map((t: any) => t.origin), ['machine']);
+		assert.deepEqual((await ensureVersions(e as never, 'v1')).map((r) => [r.kind, Number(r.published)]).sort(), [['review', 1], ['upload', 0]]);
 		assert.deepEqual(e.videos.read('v1').subtitleLanguages, ['ar']);
 	});
 
-	it('deleting a draft removes it and its published copies; the live track stays', async () => {
+	it('deletes captions nobody sees; what viewers see is refused and stays', async () => {
 		const e = env();
+		const del = () => app().request('/api/videos/v1/captions/drafts/ar', json('DELETE'), e as never);
 		await app().request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion: 1 }), e as never);
-		const del = await app().request('/api/videos/v1/captions/drafts/ar', json('DELETE'), e as never);
-		assert.equal(del.status, 200);
-		assert.ok(!e.subtitles.store.has(captionDraftKey('v1', 'ar')));
-		assert.ok(!e.subtitles.store.has('v1/drafts/ar/v1.json'));
+		const refused = await del();
+		assert.deepEqual([refused.status, ((await refused.json()) as any).code], [409, 'version_published']);
 		assert.ok(e.subtitles.store.has('v1/ar.vtt'));
+
+		const other = env();
+		assert.equal((await app().request('/api/videos/v1/captions/drafts/ar', json('DELETE'), other as never)).status, 200);
+		assert.deepEqual([...other.subtitles.store.keys()], [], 'nothing of it is left');
+		assert.deepEqual(await ensureVersions(other as never, 'v1'), []);
 	});
 });
 
@@ -367,6 +376,7 @@ describe('caption draft download (Studio, QF 2026-11-22)', () => {
 
 	it('the owner downloads a private video\'s draft: accepted verse text filled, suggestion a reference, attribution inside, nothing stored', async () => {
 		const e = privateEnv();
+		await ensureVersions(e as never, 'v1');
 		const keys = [...e.subtitles.store.keys()].sort();
 		const res = await get('owner', '/api/videos/v1/captions/drafts/ar/download', e);
 		assert.equal(res.status, 200);
@@ -406,8 +416,8 @@ describe('caption draft download (Studio, QF 2026-11-22)', () => {
 		e.subtitles.store.set(captionDraftKey('v1', 'en'), JSON.stringify(draft({ language: 'en', cues: [{ id: 'c1', startMs: 0, endMs: 1000, segments: [{ type: 'speech', text: '  ' }] }] })));
 		const empty = await get('owner', '/api/videos/v1/captions/drafts/en/download', e);
 		assert.equal(empty.status, 400);
-		assert.deepEqual(await empty.json(), { success: false, error: 'draft_empty' });
-		e.subtitles.store.set(captionDraftKey('v1', 'en'), JSON.stringify(draft({ language: 'en', cues: [{ id: 'c1', startMs: 0, endMs: 2500, segments: [{ type: 'speech', text: 'Hello & welcome' }] }] })));
+		assert.deepEqual(await empty.json(), { success: false, code: 'draft_empty' });
+		await e.subtitles.put(captionDraftKey('v1', 'en'), JSON.stringify(draft({ language: 'en', version: 2, cues: [{ id: 'c1', startMs: 0, endMs: 2500, segments: [{ type: 'speech', text: 'Hello & welcome' }] }] })));
 		assert.equal(await (await get('owner', '/api/videos/v1/captions/drafts/en/download', e)).text(), 'WEBVTT\n\nc1\n00:00:00.000 --> 00:00:02.500\nHello &amp; welcome\n');
 	});
 });

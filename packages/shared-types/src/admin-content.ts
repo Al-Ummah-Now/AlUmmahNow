@@ -10,6 +10,7 @@
  * them (Auth and Videos are separate apps).
  */
 
+import type { AdminCaptionVersion } from './caption-versions';
 import { daysUntil, isSoftDeleteDue, restorableUntil, softDeleteDaysFor } from './retention';
 import type { CreatorTierAssignment, CreatorTierOrigin } from './creator-tiers';
 import { normalizeRole } from './roles';
@@ -379,6 +380,8 @@ export interface AdminVideoDetail extends AdminVideoRow {
   r2?: AdminVideoR2 | null;
   /** Which providers hold the video and how it plays (docs/media-delivery/PROVIDERS.md). Absent from older api-videos. */
   media?: AdminVideoMedia | null;
+  /** Every caption version, newest first. Only on the video's own page; absent when it could not be read. */
+  captionVersions?: AdminCaptionVersion[];
 }
 
 /** One provider's copy of a video as the admin sees it (no provider-side ids). */

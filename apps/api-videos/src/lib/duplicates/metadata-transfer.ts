@@ -1,6 +1,7 @@
-import { subtitleTrackKey, subtitleTrackSource, subtitleVideoFields, type SubtitleMetadata, type SubtitleTrack, type VideoChapterData } from '@al-ummah/shared-types';
+import { captionVersionOriginalKey, publishedSubtitleTracks, subtitleTrackKey, subtitleTrackSource, subtitleVideoFields, type SubtitleMetadata, type SubtitleTrack, type VideoChapterData } from '@al-ummah/shared-types';
 import { parseChapters } from '../chapters/parser';
 import R2Repository, { CREATE_ONLY } from '../r2Repo';
+import { deleteVersion, unpublishVersion, versionRow, type CaptionVersionsEnv } from '../captions/versions';
 import type { EvidenceVideo } from './index-evidence';
 import type { RemovalEnv } from './removal-job';
 
@@ -29,8 +30,11 @@ async function metadataJournal(env: RemovalEnv, videoId: string) {
   ).bind(videoId).all<MetadataRow>()).results;
 }
 
-/** One journal row per track; a language's second track (storedAs) has its own. */
+/** One journal row per track. Only transfers from before caption versions have a `storedAs` one. */
 const captionItem = (track: SubtitleTrack) => 'caption:' + track.language + (track.storedAs ? '.' + track.storedAs : '');
+
+/** What a copied file keeps of its source's: not which version of the other video it is, nor that video's publish count. */
+const COPIED_FLAGS = ['track', 'quran', 'qtr'];
 
 function captionUrl(track: SubtitleTrack, keeperId: string): string {
   const path = '/api/videos/' + encodeURIComponent(keeperId) + '/subtitles/' + encodeURIComponent(track.language) + (new URL(track.url, 'https://relative.invalid').search);
@@ -55,21 +59,26 @@ export async function transferDuplicateMetadata(env: RemovalEnv, source: Evidenc
   const metadata = bucket && new R2Repository<SubtitleMetadata>(bucket);
   const keeperMeta = await metadata?.getObject(keeper.id + '/metadata.json');
   if (bucket && !keeper.subtitles?.length && !keeperMeta?.tracks?.length) {
-    for (const track of source.subtitles ?? []) {
+    // What viewers see of the source; it becomes the keeper's own caption version (lib/captions/versionAdopt.ts)
+    for (const track of publishedSubtitleTracks(source.subtitles ?? [])) {
       if (track.status !== 'ready' || !/^[a-zA-Z0-9-]{1,40}$/.test(track.language) ||
         !['vtt', 'srt', 'sbv'].includes(track.format)) continue;
-      const suffixes = [subtitleTrackKey('', track)];
-      // The file as uploaded is the creator's
-      if (subtitleTrackSource(track) === 'creator') suffixes.push('/original/' + track.language + '.' + track.format);
-      const objects: CaptionCopy['objects'] = [];
-      for (const suffix of suffixes) {
-        const copy = await bucket.head(source.id + suffix);
-        if (copy) objects.push({ source: source.id + suffix, target: keeper.id + suffix, etag: copy.etag });
-        else if (suffix === suffixes[0]) break;
-      }
-      if (objects.length) await writeMetadataJournal(env, source.id, captionItem(track), {
-        track: { ...track, id: crypto.randomUUID(), url: captionUrl(track, keeper.id) }, objects,
+      const files = [{ from: subtitleTrackKey(source.id, track), to: subtitleTrackKey(keeper.id, { language: track.language }) }];
+      // The file as uploaded is the creator's, until it was edited
+      const original = '/original/' + track.language + '.' + track.format;
+      if (subtitleTrackSource(track) === 'creator' && (!track.versionId || track.versionEdit === 1)) files.push({
+        from: track.versionId ? captionVersionOriginalKey(source.id, track.language, track.versionId, track.format) : source.id + original,
+        to: keeper.id + original,
       });
+      const objects: CaptionCopy['objects'] = [];
+      for (const { from, to } of files) {
+        const copy = await bucket.head(from);
+        if (copy) objects.push({ source: from, target: to, etag: copy.etag });
+        else if (!objects.length) break;
+      }
+      const { versionId, versionEdit: _edit, storedAs: _place, ...copied } = track;
+      const moved = { ...copied, ...(versionId && subtitleTrackSource(track) === 'machine' ? { version: 1 } : {}), id: crypto.randomUUID(), url: captionUrl(track, keeper.id) };
+      if (objects.length) await writeMetadataJournal(env, source.id, captionItem(moved), { track: moved, objects });
     }
   }
 
@@ -99,7 +108,7 @@ export async function transferDuplicateMetadata(env: RemovalEnv, source: Evidenc
         const written = await bucket.put(object.target, from.body, {
           onlyIf: CREATE_ONLY,
           httpMetadata: from.httpMetadata,
-          customMetadata: { ...from.customMetadata, duplicateSourceEtag: object.etag, duplicateSourceVideo: source.id },
+          customMetadata: { ...Object.fromEntries(Object.entries(from.customMetadata ?? {}).filter(([name]) => COPIED_FLAGS.includes(name))), duplicateSourceEtag: object.etag, duplicateSourceVideo: source.id },
         });
         if (written) object.targetEtag = written.etag;
         else complete = false;
@@ -134,6 +143,18 @@ export async function transferDuplicateMetadata(env: RemovalEnv, source: Evidenc
   });
 }
 
+/** A copied track that became one of the keeper's versions meanwhile goes with its version, unless someone worked on it. */
+async function removeAdoptedCopy(env: RemovalEnv, keeperId: string, tracks: readonly SubtitleTrack[], copy: SubtitleTrack): Promise<boolean> {
+  const live = publishedSubtitleTracks(tracks).find((track) => track.language === copy.language);
+  if (!live?.versionId || live.uploadedAt !== copy.uploadedAt || live.uploadedBy !== copy.uploadedBy || live.fileSize !== copy.fileSize) return false;
+  const versions = env as unknown as CaptionVersionsEnv;
+  const row = await versionRow(versions, keeperId, live.versionId);
+  if (!row || row.updated_at !== row.created_at) return false;
+  await unpublishVersion(versions, keeperId, row.id);
+  await deleteVersion(versions, keeperId, row.id);
+  return true;
+}
+
 export async function reverseDuplicateMetadata(env: RemovalEnv, sourceId: string, keeperId: string): Promise<void> {
   const planned = await metadataJournal(env, sourceId);
   if (!planned.length) return;
@@ -148,6 +169,7 @@ export async function reverseDuplicateMetadata(env: RemovalEnv, sourceId: string
   const meta = await metadata?.getObject(keeperId + '/metadata.json');
   if (bucket && metadata) {
     for (const copy of copies) {
+      if (await removeAdoptedCopy(env, keeperId, meta?.tracks ?? [], copy.track)) continue;
       const live = meta?.tracks.find((track) => track.language === copy.track.language && subtitleTrackSource(track) === subtitleTrackSource(copy.track));
       if (live && JSON.stringify(live) !== JSON.stringify(copy.track)) continue;
       const objects = await Promise.all(copy.objects.map(async (object) => ({

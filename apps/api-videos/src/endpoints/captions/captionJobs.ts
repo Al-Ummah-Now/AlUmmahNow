@@ -1,14 +1,14 @@
 /**
  * On-demand transcription (AUN-CAPTIONS §5.1): a creator asks for captions of a
  * video in the language spoken in it; the job runs in the background and ends
- * with a caption draft the creator reviews (captionDrafts.ts).
+ * with a new caption version the creator reviews (captionVersions.ts).
  *
- *   POST /api/videos/:videoId/captions/jobs                  { language, replace? } start (or return the active job)
+ *   POST /api/videos/:videoId/captions/jobs                  { language, requestId? } start; every press is a new version
  *   GET  /api/videos/:videoId/captions/jobs                  recent jobs of the video
  *   POST /api/videos/:videoId/captions/jobs/:jobId/cancel    cancel; the minutes come back
  *   GET  /api/videos/:videoId/captions/minutes               caption minutes left for this video's channel
- *   POST /api/videos/:videoId/captions/translations          { sourceLanguage, languages[], replace? } translate a draft (§5.7),
- *                                                            or the published track when the language has no draft (TA-20)
+ *   POST /api/videos/:videoId/captions/translations          { sourceLanguage, languages[], sourceVersionId?, requestId? } translate a version (§5.7):
+ *                                                            the one picked, else the published one, else the newest
  *
  * Owner or a channel role with `video.edit`. Minutes come from the channel
  * owner's creator tier and admin grants (lib/captions/minutes.ts); 402
@@ -25,21 +25,23 @@ import { captionFeatureFor } from '../../lib/features';
 import { CaptionJobHttpError, cancelJob, checkLanguageCap, listJobs, minutesForVideo, readCaptionSettings, readJob, requestCaptionJob, requestTranslationJob, translatedLanguages } from '../../lib/captions/jobs';
 import { CaptionMinutesError } from '../../lib/captions/minutes';
 import { logger } from '../../lib/logger';
-import { editableVideo } from './captionDrafts';
+import { Replace, RequestId, editableVideo } from './captionDrafts';
 import { apiError } from '../../lib/api-error';
 
 const Job = z.object({
 	id: z.string(),
 	videoId: z.string(),
-	kind: z.enum(CAPTION_JOB_KINDS).describe('transcribe: speech to a draft; translate: a draft into another language'),
-	language: z.string().describe("The draft's language (spoken, or the translation's target)"),
-	sourceLanguage: z.string().nullable().describe('translate: the source draft'),
-	sourceVersion: z.number().nullable().describe('translate: the source draft version translated (the published track\'s version when `source` is `published`)'),
+	kind: z.enum(CAPTION_JOB_KINDS).describe('transcribe: speech to a version; translate: a version into another language'),
+	versionId: z.string().optional().describe('The caption version it makes (GET /captions/versions); absent on a run that ended before versions'),
+	language: z.string().describe("The version's language (spoken, or the translation's target)"),
+	sourceLanguage: z.string().nullable().describe('translate: the source language'),
+	sourceVersionId: z.string().optional().describe('translate: the version it is made from'),
+	sourceVersion: z.number().nullable().describe('translate: which save of the source was translated'),
 	source: z
 		.enum(CAPTION_TRANSLATION_SOURCES)
 		.nullable()
-		.describe('translate: `draft` when the source language had a caption draft (it wins), `published` when its published track was translated instead (an imported or uploaded file); null for transcribe'),
-	replace: z.boolean().describe('Replaces the existing draft of the language when it ends'),
+		.describe('translate: `published` when the source was read as viewers see it or as it was when the run started, `draft` for runs from before versions; null for transcribe'),
+	replace: z.boolean().describe('Means nothing any more: a run always makes a new version'),
 	status: z.enum(CAPTION_JOB_STATUSES),
 	progress: z.object({ done: z.number(), total: z.number() }).nullable().describe('Audio chunks transcribed'),
 	minutesReserved: z.number(),
@@ -89,19 +91,20 @@ export class CaptionJobCreate extends AuthenticatedRoute {
 	schema = addAuthToSchema(
 		{
 			tags: ['Captions'],
-			summary: 'Transcribe a video into a caption draft',
+			summary: 'Transcribe a video into a new caption version',
 			description:
 				'Starts a background job that transcribes the language spoken in the video; Quran recitation is written from the official text. ' +
-				'Asking again while a job of the same language runs returns that job (200). ' +
+				'Always a new version, which never changes or replaces another; nothing is published. The same `requestId` again returns the same job (200). ' +
+				'Without a `requestId` (older clients), asking again while a job of the same language runs returns that job (200). ' +
 				'Reserves `ceil(duration in minutes)` caption minutes; a failed or canceled job gives them back. ' +
-				'409 `draft_exists` unless `replace`; 402 `upgrade_required` when the balance is 0 or below. ' +
+				'402 `upgrade_required` when the balance is 0 or below. ' +
 				'The estimate is charged at the start and may take the balance below 0: a started job always runs to the end.',
 			request: {
 				params: videoParams,
-				body: { content: { 'application/json': { schema: z.object({ language: Str({ description: 'ISO 639-1 code of the speech' }), replace: z.boolean().optional() }) } } },
+				body: { content: { 'application/json': { schema: z.object({ language: Str({ description: 'ISO 639-1 code of the speech' }), requestId: RequestId, replace: Replace }) } } },
 			},
 			responses: {
-				'200': { description: 'A job of this language is already running', content: { 'application/json': { schema: z.object({ success: z.literal(true), data: z.object({ job: Job, existing: z.literal(true) }) }) } } },
+				'200': { description: 'This press already started a job (or, without `requestId`, one of this language runs)', content: { 'application/json': { schema: z.object({ success: z.literal(true), data: z.object({ job: Job, existing: z.literal(true) }) }) } } },
 				'202': { description: 'Started', content: { 'application/json': { schema: z.object({ success: z.literal(true), data: z.object({ job: Job, existing: z.literal(false) }) }) } } },
 				'400': { description: 'Unsupported language', content: Err },
 				'402': {
@@ -114,7 +117,7 @@ export class CaptionJobCreate extends AuthenticatedRoute {
 				},
 				'403': { description: 'Not allowed', content: Err },
 				'404': { description: 'Video not found', content: Err },
-				'409': { description: '`draft_exists` or `video_not_ready`', content: Err },
+				'409': { description: '`video_not_ready`', content: Err },
 				'503': { description: 'Could not start the job; nothing was charged', content: Err },
 			},
 		},
@@ -131,7 +134,7 @@ export class CaptionJobCreate extends AuthenticatedRoute {
 		try {
 			// Off, unconfigured or no caption minutes in the owner's plan: hidden in Studio (404 feature_off)
 			if (!(await captionFeatureFor(c.env as never, 'transcribe', { userId, roles: rolesOf(c), channelOwnerId: access.video.userId }))) return featureOff(c, 'captionsTranscribe');
-			const outcome = await requestCaptionJob(c.env as never, { video: access.video, userId, roles: rolesOf(c), language, replace: body.replace === true });
+			const outcome = await requestCaptionJob(c.env as never, { video: access.video, userId, roles: rolesOf(c), language, requestId: body.requestId });
 			if ('refused' in outcome) {
 				return c.json({ success: false, error: 'upgrade_required', entitlement: CAPTION_MINUTES_ENTITLEMENT, minutesNeeded: outcome.minutes, usage: outcome.usage }, 402);
 			}
@@ -259,24 +262,26 @@ export class CaptionTranslateCreate extends AuthenticatedRoute {
 	schema = addAuthToSchema(
 		{
 			tags: ['Captions'],
-			summary: 'Translate a caption draft into other languages',
+			summary: 'Translate a caption version into other languages',
 			description:
-				'Starts one background job per target language over the source draft as it is now (the creator\'s corrected text). ' +
-				'With no draft in the source language, the source is its published track (captions imported or uploaded as a file), copied when the job starts; each job\'s `source` says which. ' +
-				'The result is always a machine-translated draft the creator reviews and publishes. ' +
+				'Starts one background job per target language over `sourceVersionId` as it is now (the creator\'s corrected text), copied when the job starts. ' +
+				'Without `sourceVersionId` the source is the published version of `sourceLanguage`, else its newest. ' +
+				'Each is a new machine-translated version the creator reviews and publishes; the same `requestId` again returns the same jobs. ' +
 				'Quran is never machine-translated: Quran spans stay references and the player shows the official translation of the channel\'s edition. ' +
 				'Each language reserves `ceil(duration in minutes)` caption minutes; 402 `upgrade_required` refuses the whole request (nothing starts). ' +
 				'400 `language_not_offered` when the admin does not offer that language; 409 `language_cap` (with `max`) when the video would have more translation languages than the admin allows. ' +
-				'409 `draft_exists` (with `language`) unless `replace`; 404 `source_missing` when the language has neither a draft nor a published track; 503 `translation_paused` while an admin has it switched off.',
+				'404 `source_missing` when the source language has no captions, `version_not_found` when the video has no version `sourceVersionId`; 400 `source_language_mismatch` when that version is in another language; 503 `translation_paused` while an admin has it switched off.',
 			request: {
 				params: videoParams,
 				body: {
 					content: {
 						'application/json': {
 							schema: z.object({
-								sourceLanguage: Str({ description: 'The source language: its draft, or its published track when it has no draft' }),
+								sourceLanguage: Str({ description: 'The source language' }),
+								sourceVersionId: z.string().optional().describe('The version to translate; default: the published one, else the newest'),
 								languages: z.array(z.string()).min(1).max(MAX_TRANSLATION_TARGETS),
-								replace: z.boolean().optional(),
+								requestId: RequestId,
+								replace: Replace,
 							}),
 						},
 					},
@@ -287,8 +292,8 @@ export class CaptionTranslateCreate extends AuthenticatedRoute {
 				'400': { description: 'Unsupported or same language', content: Err },
 				'402': { description: 'Not enough caption minutes', content: Err },
 				'403': { description: 'Not allowed', content: Err },
-				'404': { description: 'Video not found, or `source_missing`: no draft and no published track in the source language', content: Err },
-				'409': { description: '`draft_exists`, or `source_is_translation` (the source draft or published track is itself a machine translation)', content: Err },
+				'404': { description: 'Video not found; `source_missing`: no captions in the source language; `version_not_found`', content: Err },
+				'409': { description: '`source_is_translation` (the source is itself a machine translation), `version_not_ready` or `language_cap`', content: Err },
 				'503': { description: 'Translation is paused or could not start; nothing was charged', content: Err },
 			},
 		},
@@ -327,11 +332,10 @@ export class CaptionTranslateCreate extends AuthenticatedRoute {
 			for (const language of languages) {
 				let outcome: Awaited<ReturnType<typeof requestTranslationJob>>;
 				try {
-					outcome = await requestTranslationJob(c.env as never, { video: access.video, userId, roles: rolesOf(c), sourceLanguage, language, replace: body.replace === true });
+					outcome = await requestTranslationJob(c.env as never, { video: access.video, userId, roles: rolesOf(c), sourceLanguage, language, sourceVersionId: body.sourceVersionId, requestId: body.requestId });
 				} catch (error) {
 					// No partial surprises: the jobs this request started are cancelled and refunded
 					await this.undo(c, params.videoId, started);
-					if (error instanceof CaptionJobHttpError && error.code === 'draft_exists') return c.json({ success: false, error: 'draft_exists', language }, 409);
 					throw error;
 				}
 				if ('refused' in outcome) {

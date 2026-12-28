@@ -1,14 +1,14 @@
 /**
- * Storing a creator's subtitle track on a video (a machine track of the language stays): the WebVTT file, the original as a
- * backup, the track in the subtitle metadata and on the video record. Used by
- * the subtitle upload endpoint and by the YouTube import (captions brought
- * from YouTube, lib/youtube-import/jobs.ts).
+ * A caption file someone brings to a video (uploaded, or imported) becomes a caption version
+ * (lib/captions/versions.ts) and is published. Used by the subtitle upload endpoint, an accepted
+ * import (pending.ts), the importer's sidecars and the YouTube import.
  */
-import { findSubtitleTrack, subtitleVideoFields, type SubtitleMetadata, type SubtitleTrack, type VideoObject } from '@al-ummah/shared-types';
+import { publishedSubtitleTrack, subtitleTrackSource, type SubtitleTrack, type VideoObject } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
-import { patchVideo } from '../videoWrites';
+import { ensureVersions } from '../captions/versionAdopt';
+import { addFileVersion, publishVersion, type CaptionVersionsEnv } from '../captions/versions';
 import { SubtitleService } from './index';
-import { writeTrackFile } from './tracks';
+import { readTracks } from './tracks';
 
 export interface StoreSubtitleInput {
 	/** The subtitle file as text (.srt, .vtt, .sbv) */
@@ -16,61 +16,45 @@ export interface StoreSubtitleInput {
 	language: string;
 	label?: string;
 	isDefault?: boolean;
-	/** The file replaces the creator's track of the language: its name and default stay */
-	keepNameAndDefault?: boolean;
-	/** Who added it (recorded on the track) */
+	/** The file replaces the creator's track of the language: its name stays */
+	keepName?: boolean;
+	/** Who added it (recorded on the version and the track) */
 	userId: string;
-	/** Origin the track URL is served from (the API's own) */
-	apiBaseUrl: string;
+	/**
+	 * An import nobody presses Publish for: it never takes the place of what viewers see (it is then a
+	 * version beside it), and the same file brought again is the same version
+	 */
+	automatic?: boolean;
 }
 
 export type StoreSubtitleResult =
-	| { status: 'ok'; track: SubtitleTrack; video: VideoObject }
-	| { status: 'missing' | 'forbidden' };
+	| { status: 'ok'; track: SubtitleTrack; video: VideoObject; versionId: string }
+	| { status: 'missing' };
 
-export async function storeSubtitleTrack(
-	env: { videos: R2Bucket; subtitles: R2Bucket },
-	video: Pick<VideoObject, 'id' | 'userId'>,
-	input: StoreSubtitleInput,
-): Promise<StoreSubtitleResult> {
-	const subtitleService = new SubtitleService();
-	const videoId = video.id;
-	const result = await subtitleService.processSubtitle(input.file, input.language, input.userId);
+export async function storeSubtitleTrack(env: CaptionVersionsEnv, video: Pick<VideoObject, 'id'>, input: StoreSubtitleInput): Promise<StoreSubtitleResult> {
+	const result = await new SubtitleService().processSubtitle(input.file, input.language, input.userId);
+	const videos = new R2Repository<VideoObject>(env.videos);
+	if (!(await videos.getObject(video.id))) return { status: 'missing' };
+	await ensureVersions(env, video.id);
 
-	const place = await writeTrackFile(env.subtitles, videoId, input.language, 'creator', result.webvttContent);
-	// The original file, as a backup
-	await env.subtitles.put(`${videoId}/original/${input.language}.${result.originalFormat}`, input.file, { httpMetadata: { contentType: 'text/plain' } });
+	const before = input.keepName ? publishedSubtitleTrack(await readTracks(env.subtitles, video.id), input.language) : undefined;
+	const kept = before && subtitleTrackSource(before) === 'creator' ? before.label : undefined;
+	const version = await addFileVersion(env, {
+		videoId: video.id,
+		language: input.language,
+		kind: input.automatic || input.keepName ? 'import' : 'upload',
+		vtt: result.webvttContent,
+		original: input.file,
+		format: result.originalFormat,
+		label: kept ?? input.label,
+		userId: input.userId,
+		once: input.automatic,
+	});
+	const { tracks } = await publishVersion(env, { videoId: video.id, id: version.id, userId: input.userId, makeDefault: input.isDefault, onlyIfNone: input.automatic });
 
-	// Subtitles are served by the API itself (no separate CDN)
-	const track: SubtitleTrack = {
-		...result.track,
-		...place,
-		origin: 'upload',
-		url: `${input.apiBaseUrl}/api/videos/${videoId}/subtitles/${input.language}`,
-		label: input.label || result.track.label,
-		isDefault: input.isDefault || false,
-	};
-
-	// Conditional writes (SCALABILITY-AUDIT AV-3): two languages stored at once both
-	// stay, and concurrent changes to the video are not overwritten.
-	const metadata = await new R2Repository<SubtitleMetadata>(env.subtitles).updateObject(
-		`${videoId}/metadata.json`,
-		(current) => {
-			const replaced = input.keepNameAndDefault ? findSubtitleTrack(current.tracks, input.language, 'creator') : undefined;
-			Object.assign(current, subtitleService.addTrack(current, replaced ? { ...track, label: replaced.label, isDefault: !!replaced.isDefault } : track));
-		},
-		{ initial: () => subtitleService.createMetadata(videoId, []) },
-	);
-
-	const saved = await patchVideo(
-		new R2Repository<VideoObject>(env.videos),
-		videoId,
-		{
-			...subtitleVideoFields(metadata.tracks),
-			dateModified: new Date().toISOString(),
-		},
-		{ ownerId: video.userId },
-	);
-	if (saved.status !== 'ok') return { status: saved.status === 'forbidden' ? 'forbidden' : 'missing' };
-	return { status: 'ok', track: findSubtitleTrack(metadata.tracks, input.language, 'creator') ?? track, video: saved.video as VideoObject };
+	const saved = await videos.getObject(video.id);
+	const track = publishedSubtitleTrack(tracks, input.language);
+	if (!saved || !track) return { status: 'missing' };
+	const { longCuesSplit } = result.track;
+	return { status: 'ok', versionId: version.id, video: saved, track: { ...track, ...(longCuesSplit && track.versionId === version.id ? { longCuesSplit } : {}) } };
 }

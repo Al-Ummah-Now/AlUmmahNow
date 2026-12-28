@@ -160,7 +160,7 @@ export function createCaptionJobsInternalRouter() {
 		// The kids check's transcript is for the check alone
 		if (job.kind === 'transcribe' && job.origin !== 'kids_check' && job.status === 'ready' && parsed.data.outcome === 'ready') {
 			const v = await video(c.env, job.videoId);
-			if (v) await autoTranslate(c.env, v, job.language, ctxOf(c as never));
+			if (v) await autoTranslate(c.env, v, job.language, ctxOf(c as never), { sourceVersionId: job.versionId });
 		}
 		return c.json({ success: true, result: { status: job.status } });
 	});

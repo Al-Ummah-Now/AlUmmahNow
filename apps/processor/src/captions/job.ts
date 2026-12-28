@@ -41,6 +41,7 @@ import {
   type ExecutionContextLike,
   type QuranIndex,
   type ReviewTranscriptFile,
+  isCaptionVersionId,
 } from '@al-ummah/shared-types';
 import { isBudgetSpent, reserveBudget, settleBudget, type BudgetPeriod } from '../moderation/budget';
 import { captionBudgetCap, captionBudgetTurn, captionTurnWaitSeconds, isTurnReportDue, recordCaptionJobSpend } from './budget-order';
@@ -221,6 +222,7 @@ export function isCaptionJobPayload(p: unknown): p is CaptionJobPayload {
     keyOk &&
     typeof x.language === 'string' &&
     LANGUAGE.test(x.language) &&
+    (x.versionId === undefined || isCaptionVersionId(x.versionId)) &&
     typeof x.replace === 'boolean' &&
     typeof x.requestedBy === 'string' &&
     Number.isInteger(x.nextChunk) &&
@@ -445,6 +447,7 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     {
       videoId: p.videoId,
       language,
+      ...(p.versionId ? { versionId: p.versionId } : {}),
       replace: p.replace,
       requestedBy: p.requestedBy,
       origin: 'transcription',

@@ -42,7 +42,7 @@ import { handleInternalTranslate, isMetadataTranslateMessage, processMetadataTra
 import { isCaptionTranslateMessage, processCaptionTranslateMessages, type CaptionTranslateEnv, type CaptionTranslateQueueMessage } from './captions/translate';
 import { captionClaimMessage, claimFromRetryBody, isCaptionClaimMessage, processCaptionClaimMessages, type CaptionClaimEnv, type CaptionClaimQueueMessage } from './captions/claim';
 import { isTranscriptIndexMessage, processTranscriptIndexMessages, transcriptIndexFromRetryBody, transcriptIndexMessage, type TranscriptIndexEnv, type TranscriptIndexQueueMessage } from './search/transcripts';
-import { captionClaimKey, type CaptionClaimState } from '@al-ummah/shared-types';
+import { captionClaimStateKey, type CaptionClaimState } from '@al-ummah/shared-types';
 import type { SearchDb } from '@al-ummah/shared-types';
 import { processReviewAlertBatch } from './review-alerts/consumer';
 import { handleReviewAlertsInternal } from './review-alerts/internal';
@@ -231,8 +231,8 @@ export async function handleCaptionClaimRequest(request: Request, env: QueueEnvi
   const payload = claimFromRetryBody(await request.json().catch(() => null));
   if (!payload) return json({ error: 'Invalid claim' }, 400);
   const subtitles = env.subtitles as { put(key: string, value: string, o?: unknown): Promise<unknown> } | undefined;
-  const state: CaptionClaimState = { language: payload.language, status: 'queued', requestedAt: payload.requestedAt, requestedBy: payload.requestedBy };
-  await subtitles?.put(captionClaimKey(payload.videoId, payload.language), JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });
+  const state: CaptionClaimState = { language: payload.language, status: 'queued', requestedAt: payload.requestedAt, requestedBy: payload.requestedBy, ...(payload.versionId ? { versionId: payload.versionId } : {}) };
+  await subtitles?.put(captionClaimStateKey(payload), JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });
   await env.MESSAGE_QUEUE.send(captionClaimMessage(payload) as unknown as AlUmmahMessage);
   logger.info('[Captions] Claim queued again by an admin', { videoId: payload.videoId, language: payload.language });
   return json({ queued: true }, 202);

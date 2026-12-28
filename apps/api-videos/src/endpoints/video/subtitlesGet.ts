@@ -5,10 +5,10 @@
 import { RecordId, SubtitleLanguage, SubtitleTrackParam } from '../../validation/identifiers';
 import { Enumeration } from '../../lib/chanfana-params';
 import { z } from 'zod';
-import { captionMarkerRanges, featureGate } from '@al-ummah/shared-types';
+import { captionMarkerRanges, captionVersionOriginalKey, featureGate, subtitleTrackSource } from '@al-ummah/shared-types';
 import { fillServedTrack, quranCopyTag } from '../../lib/captions/drafts';
 import { editionFor } from '../../lib/quran/translations';
-import { readTrackFile } from '../../lib/subtitles/tracks';
+import { readPublishedTrack } from '../../lib/subtitles/tracks';
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { loadVideoRecord, videoReadAccess, VIDEO_NOT_FOUND } from '../../lib/videoReadAccess';
@@ -27,7 +27,7 @@ export class SubtitlesGet extends OptionalAuthRoute {
         language: SubtitleLanguage.describe('ISO 639-1 language code (e.g., en, ar, ur)'),
       }),
       query: z.object({
-        track: SubtitleTrackParam,
+        track: SubtitleTrackParam.describe('Ignored: a language has one published track'),
         format: Enumeration({
           description: 'Output format',
           values: ['vtt', 'srt', 'sbv'],
@@ -74,7 +74,7 @@ export class SubtitlesGet extends OptionalAuthRoute {
       // Get validated data
       const request = await this.getValidatedData<typeof this.schema>();
       const { videoId, language } = request.params;
-      const { format, track } = request.query;
+      const { format } = request.query;
 
       // The video's own read rule (GET /api/videos/:id): a removed video, or one not open to
       // anyone that this viewer may not see, answers the same 404 as a missing video
@@ -87,12 +87,18 @@ export class SubtitlesGet extends OptionalAuthRoute {
 
       const subtitleBucket = c.env.subtitles;
 
-      // WebVTT, or the file as the creator uploaded it (a machine track has none)
+      // The published track as WebVTT, or the file as the creator uploaded it: a machine track has none,
+      // nor has a version edited since
       const isVtt = format === 'vtt' || !format;
       const contentType = isVtt ? 'text/vtt; charset=utf-8' : 'text/plain; charset=utf-8';
-      const subtitleObject = isVtt
-        ? await readTrackFile(subtitleBucket, videoId, language, track)
-        : track === 'machine' ? null : await subtitleBucket.get(`${videoId}/original/${language}.${format}`);
+      const published = await readPublishedTrack(subtitleBucket, videoId, language);
+      const original = () => {
+        const track = published?.track;
+        if (!published || (track && (subtitleTrackSource(track) !== 'creator' || track.format !== format))) return null;
+        if (!track?.versionId) return subtitleBucket.get(`${videoId}/original/${language}.${format}`);
+        return track.versionEdit === 1 ? subtitleBucket.get(captionVersionOriginalKey(videoId, track.language, track.versionId, format!)) : null;
+      };
+      const subtitleObject = isVtt ? (published?.file ?? null) : await original();
 
       if (!subtitleObject) {
         return c.json(

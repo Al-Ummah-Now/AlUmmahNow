@@ -18,6 +18,7 @@ import { FailureWhy } from '@/components/content/failure';
 import { VideoActions } from './VideoActions';
 import { VideoPlayer } from './VideoPlayer';
 import { ProcessingCard } from './ProcessingCard';
+import { CaptionVersionsCard } from './CaptionVersionsCard';
 import { VideoChecksCard } from './VideoChecksCard';
 import { VideoProvidersPanel } from './VideoProvidersPanel';
 import { formatBytes, intlLocale, localizeDigits } from '@al-ummah/shared-types';
@@ -166,6 +167,8 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
               <VideoProvidersPanel videoId={v.id} media={v.media} canManage={canManageMedia(session?.user.role)} />
             </SectionCard>
           )}
+
+          {v.captionVersions && <CaptionVersionsCard versions={v.captionVersions} />}
 
           <SectionCard help="videos.details" title={t('videos.detailsTitle')} id="video-details">
             <StatGrid

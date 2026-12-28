@@ -1,12 +1,13 @@
 import {
-	captionCuesFromVtt, findSubtitleTrack, subtitleTrackKey, subtitleTrackSource, subtitleVideoFields, TransientStorageError, withSubtitleTrack,
-	type SubtitleMetadata, type SubtitleTrack, type VideoObject,
+	captionCuesFromVtt, subtitleTrackSource, type VideoObject,
 } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { patchVideo } from '../videoWrites';
 import { SubtitleFileError, SubtitleService } from '../subtitles';
-import { keepPending, subtitleTextHash } from '../subtitles/pending';
-import { readTracks, writeTrackFile } from '../subtitles/tracks';
+import { keepPending } from '../subtitles/pending';
+import { readPublishedTrack } from '../subtitles/tracks';
+import { ensureVersions } from '../captions/versionAdopt';
+import { addFileVersion, captionTextHash, publishVersion, type CaptionVersionsEnv } from '../captions/versions';
 import { storeCustomThumbnail } from '../thumbnail/store';
 import { checkThumbnailShape, imageSize, resolveVideoSize } from '../thumbnail/shape';
 import { fetchBunnyVideo } from '../processing/loop';
@@ -17,7 +18,7 @@ export type ExistingSidecar = { caption: NonNullable<ImportSidecars['captions']>
 	| { thumbnail: NonNullable<ImportSidecars['thumbnail']> };
 
 /**
- * Captions: `added` (the language had none), `added_beside` (it had a machine track, which stays),
+ * Captions: `added` (the language had none), `added_beside` (viewers see machine captions, which stay: it is a version the creator can publish),
  * `unchanged` (a track has this text), `pending` (the creator's own track differs: Studio asks them),
  * `differs` (they already kept theirs over this text). `kept` is a thumbnail's.
  */
@@ -34,11 +35,6 @@ export function existingSidecarReply(outcome: Exclude<ExistingSidecarOutcome, ob
 	if (outcome === 'pending') return { outcome: 'differs', pending: true };
 	return { outcome };
 }
-
-/** Times an import looks again when the language's captions change under it */
-const IMPORT_CAPTION_ATTEMPTS = 4;
-
-const normalize = (text: string) => text.replace(/\r\n?/g, '\n').trim();
 
 export async function attachExistingSidecar(
 	env: AttachEnv, video: VideoObject, input: ExistingSidecar, operationId: string, actorId: string,
@@ -103,75 +99,30 @@ async function addCaption(
 		const detail = error instanceof SubtitleFileError ? error.message.slice(0, 300).replace(/[\p{Cc}\s]+/gu, ' ').trim() : '';
 		return { outcome: 'invalid_caption', detail: detail || 'The caption file could not be read as SRT, VTT, or SBV' };
 	}
-	const metadataKey = `${video.id}/metadata.json`;
-	const plainKey = subtitleTrackKey(video.id, { language });
-	const isThisImport = (file: R2Object | null) => file?.customMetadata?.importOperation === operationId;
+	const fresh = await new R2Repository<VideoObject>(env.videos).getObject(video.id);
+	if (!fresh || fresh.isDeleted === true || fresh.channelId !== video.channelId) return 'video_gone';
 
-	// A creator's upload or a Studio publish of this language may land meanwhile: look again and decide on what is there then
-	for (let attempt = 0; attempt < IMPORT_CAPTION_ATTEMPTS; attempt++) {
-		const stored = await readTracks(env.subtitles, video.id);
-		// Tracks from before the metadata file are only on the video record
-		const tracks = [...stored, ...(video.subtitles ?? []).filter(t => !findSubtitleTrack(stored, t.language, subtitleTrackSource(t)))];
-		const creatorTrack = findSubtitleTrack(tracks, language, 'creator');
-		const machineTrack = findSubtitleTrack(tracks, language, 'machine');
-		let creatorFile = creatorTrack ? await env.subtitles.get(subtitleTrackKey(video.id, creatorTrack)) : null;
-		const machineFile = machineTrack ? await env.subtitles.get(subtitleTrackKey(video.id, machineTrack)) : null;
-		if (!creatorTrack) {
-			// A file in no track counts as the creator's unless a publish just wrote it: it is never written over
-			creatorFile = await env.subtitles.get(subtitleTrackKey(video.id, { language, storedAs: 'creator' }));
-			if (!creatorFile && (!machineTrack || machineTrack.storedAs)) {
-				const unlisted = await env.subtitles.get(plainKey);
-				if (unlisted?.customMetadata?.track !== 'machine') creatorFile = unlisted;
-			}
-		}
-		const sameText = async (file: R2ObjectBody | null) => !!file && normalize(await file.text()) === normalize(processed.webvttContent);
-
-		if (creatorFile && !isThisImport(creatorFile)) {
-			const same = await sameText(creatorFile);
-			if (same && creatorTrack) return 'unchanged';
-			// The same text in no track: an import that stopped before listing it, finished below
-			if (!same) return keepPending(env.subtitles, video.id, {
-				id: operationId, language, format: processed.track.format, fileSize: processed.track.fileSize,
-				cues: captionCuesFromVtt(processed.webvttContent).length,
-				hash: await subtitleTextHash(processed.webvttContent),
-				addedAt: new Date().toISOString(), addedBy: actorId,
-			}, caption.content);
-		}
-		if (!creatorFile && await sameText(machineFile)) return 'unchanged';
-
-		const place = creatorFile
-			? { storedAs: creatorFile.key === plainKey ? undefined : 'creator' as const }
-			: await writeTrackFile(env.subtitles, video.id, language, 'creator', processed.webvttContent, { createOnly: true, customMetadata: { importOperation: operationId } });
-		if (!place) continue;
-		const key = subtitleTrackKey(video.id, { language, ...place });
-		await env.subtitles.put(`${video.id}/original/${language}.${processed.originalFormat}`, caption.content, {
-			httpMetadata: { contentType: 'text/plain' }, onlyIf: { etagDoesNotMatch: '*' },
-		});
-		const track: SubtitleTrack = {
-			...processed.track,
-			...(place.storedAs ? { storedAs: place.storedAs } : {}),
-			origin: 'upload',
-			url: `${String(env.Audience ?? '').replace(/\/$/, '')}/api/videos/${video.id}/subtitles/${language}`,
-			isDefault: false,
-		};
-		const registered = await new R2Repository<SubtitleMetadata>(env.subtitles).updateObject(metadataKey, current => {
-			if (findSubtitleTrack(current.tracks, language, 'creator')) return false;
-			Object.assign(current, service.addTrack(current, track));
-			return true;
-		}, { initial: () => service.createMetadata(video.id, []) });
-		const savedTrack = (registered && findSubtitleTrack(registered.tracks, language, 'creator')) ?? track;
-		const patched = await patchVideo(new R2Repository<VideoObject>(env.videos), video.id, fresh => {
-			if (findSubtitleTrack(fresh.subtitles ?? [], language, 'creator')) return false;
-			const fields = subtitleVideoFields(withSubtitleTrack(fresh.subtitles ?? [], savedTrack));
-			return {
-				...fields,
-				subtitleLanguages: [...new Set([...(fresh.subtitleLanguages ?? []), ...fields.subtitleLanguages])],
-				dateModified: new Date().toISOString(),
-			};
-		}, { ownerId: video.userId, gone: v => v.isDeleted === true || v.channelId !== video.channelId });
-		if (patched.status !== 'ok') return 'video_gone';
-		const written = await env.subtitles.get(key);
-		if (isThisImport(written) || await sameText(written)) return machineTrack ? 'added_beside' : 'added';
+	const versions = env as unknown as CaptionVersionsEnv;
+	const requestKey = `import|${operationId}|${language}`;
+	const rows = (await ensureVersions(versions, video.id)).filter((r) => r.language.toLowerCase() === language);
+	const mine = rows.find((r) => r.request_key === requestKey);
+	const live = rows.find((r) => Number(r.published) === 1);
+	const hash = await captionTextHash(processed.webvttContent);
+	if (live && live.id !== mine?.id) {
+		const file = await readPublishedTrack(env.subtitles, video.id, language);
+		if (file && (await captionTextHash(await file.file.text())) === hash) return 'unchanged';
+		// The creator's own captions: they decide
+		if (file?.track && subtitleTrackSource(file.track) === 'creator') return keepPending(env.subtitles, video.id, {
+			id: operationId, language, format: processed.track.format, fileSize: processed.track.fileSize,
+			cues: captionCuesFromVtt(processed.webvttContent).length,
+			hash, addedAt: new Date().toISOString(), addedBy: actorId,
+		}, caption.content);
 	}
-	throw new TransientStorageError('put', new Error('The captions of this language kept changing during the import'), IMPORT_CAPTION_ATTEMPTS);
+	const version = mine ?? await addFileVersion(versions, {
+		videoId: video.id, language, kind: 'import', vtt: processed.webvttContent, original: caption.content,
+		format: processed.originalFormat, userId: actorId, once: true, requestKey,
+	});
+	// Never in place of what viewers see, also when somebody publishes in this very moment
+	const { row } = await publishVersion(versions, { videoId: video.id, id: version.id, userId: actorId, onlyIfNone: true });
+	return Number(row.published) === 1 ? 'added' : 'added_beside';
 }

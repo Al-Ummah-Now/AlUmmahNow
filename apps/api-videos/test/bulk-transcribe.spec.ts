@@ -14,6 +14,7 @@ import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { forgetFeatureSettings } from '../src/lib/features';
 import adminRouter from '../src/routers/admin.router';
 import { JobsQueue, MemoryBucket, buildApp, drainJobs } from './helpers';
+import { runWrote } from './caption-fixtures';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const OWNER = 'usr_' + 'a'.repeat(32);
@@ -108,7 +109,7 @@ describe('bulk transcribe', () => {
 		await h.put('processing', { uploadStatus: 'processing' });
 		await h.put('deleted', { isDeleted: true });
 		await h.put('busy');
-		await requestCaptionJob(h.env, { video: h.env.videos.read('busy'), userId: OWNER, language: 'ar', replace: false });
+		await requestCaptionJob(h.env, { video: h.env.videos.read('busy'), userId: OWNER, language: 'ar' });
 		const { preview } = await h.call({ action: 'preview', channelId: CHANNEL });
 		assert.deepEqual(preview!.items.map((i) => [i.videoId, i.minutes]), [['plain', 3], ['short', 1]]);
 		assert.deepEqual([preview!.notReady, preview!.captioned, preview!.inProgress], [1, 4, 1]);
@@ -199,6 +200,7 @@ describe('bulk transcribe', () => {
 		assert.deepEqual(h.env.queue.sent.map((m: { type: MessageType; payload: { detectLanguage?: boolean } }) => m.payload.detectLanguage), [true, true]);
 		assert.equal(await adoptDetectedLanguage(h.env, en.id, 'en'), true);
 		assert.equal(await adoptDetectedLanguage(h.env, xx.id, 'zz'), false);
+		await runWrote(h.env, en.id);
 		await finishJob(h.env, en.id, { outcome: 'ready', minutesUsed: 3 }, undefined);
 		const run = await h.status();
 		assert.deepEqual(run.items.map((i) => [i.videoId, i.state, i.language, i.error]), [['xx', 'failed', null, 'language_unsupported'], ['en', 'ready', 'en', null]]);
@@ -224,6 +226,7 @@ describe('bulk transcribe', () => {
 		await drainJobs(h.env);
 		const [bad, good] = await h.captionJobs();
 		await finishJob(h.env, bad.id, { outcome: 'failed', error: 'transcription_failed' }, undefined);
+		await runWrote(h.env, good.id);
 		await finishJob(h.env, good.id, { outcome: 'ready', minutesUsed: 3 }, undefined);
 		assert.equal((await h.status()).retryable, 1);
 		const retry = () => h.call({ action: 'retry', channelId: CHANNEL, jobId: first.id }, EDITOR);
@@ -255,7 +258,7 @@ describe('bulk transcribe', () => {
 		await drainJobs(h.env);
 		const run = await h.status();
 		assert.deepEqual([run.status, run.counts.failed, run.retryable], ['failed', 1, 1]);
-		assert.equal((await h.captionJobs()).length, 3, 'three rounds');
+		assert.equal((await h.captionJobs()).length, 0, 'runs that never started leave nothing');
 		assert.equal(await h.remaining(), 100, 'nothing charged');
 		assert.deepEqual(flagged(), [`admin-job:${started.id}`]);
 		h.env.TRANSCODE_QUEUE.fail = false;
@@ -316,7 +319,7 @@ describe('bulk transcribe', () => {
 		assert.deepEqual([run.checking, run.total, run.counts.running], [false, total, total]);
 	});
 
-	it('a selection: the preview and the run take only the chosen videos, over more than one page, and Retry keeps to them', async () => {
+	it('a selection: the preview and the run take the chosen videos, captioned ones too, over more than one page, and Retry keeps to them', async () => {
 		const h = await harness(1000);
 		const ids = Array.from({ length: BULK_TRANSCRIBE_PAGE + 10 }, (_, i) => `v${i}`);
 		for (const id of ids) await h.put(id, id === 'v1' ? { hasSubtitles: true } : {});
@@ -325,15 +328,15 @@ describe('bulk transcribe', () => {
 		const videoIds = [...ids, 'elsewhere'];
 		const first = (await h.call({ action: 'preview', channelId: CHANNEL, videoIds })).preview!;
 		const second = (await h.call({ action: 'preview', channelId: CHANNEL, videoIds, cursor: first.nextCursor! })).preview!;
-		assert.deepEqual([first.items.length + second.items.length, first.captioned, first.checked, second.checked, second.nextCursor], [ids.length - 1, 1, BULK_TRANSCRIBE_PAGE, 10, null]);
+		assert.deepEqual([first.items.length + second.items.length, first.captioned, first.checked, second.checked, second.nextCursor], [ids.length, 0, BULK_TRANSCRIBE_PAGE, 10, null]);
 		const started = (await h.start({ videoIds })).run!;
 		await drainJobs(h.env, 1);
 		await cancelAdminJob(h.env, started.id);
 		await h.call({ action: 'retry', channelId: CHANNEL, jobId: started.id });
 		await drainJobs(h.env);
 		const run = await h.status();
-		assert.deepEqual([run.status, run.total, run.counts.running], ['succeeded', ids.length - 1, ids.length - 1]);
-		assert.ok(!(await h.captionJobs()).some((job) => ['other', 'elsewhere', 'v1'].includes(job.video_id)));
+		assert.deepEqual([run.status, run.total, run.counts.running], ['succeeded', ids.length, ids.length]);
+		assert.ok(!(await h.captionJobs()).some((job) => ['other', 'elsewhere'].includes(job.video_id)));
 		assert.equal((await h.as(OWNER)({ action: 'start', channelId: CHANNEL, operationId: crypto.randomUUID(), language: 'auto', videoIds: [] })).status, 400);
 	});
 

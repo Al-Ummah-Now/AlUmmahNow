@@ -12,6 +12,7 @@ import R2Repository from '../../lib/r2Repo';
 import { SubtitleFileError } from '../../lib/subtitles';
 import { apiError } from '../../lib/api-error';
 import { storeSubtitleTrack, type StoreSubtitleResult } from '../../lib/subtitles/store';
+import { captionsEnv } from '../captions/captionDrafts';
 import Queue, { MessageType } from '../../lib/queue';
 import { normalizeSubtitleLanguage, VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
@@ -22,7 +23,7 @@ export class SubtitlesUpload extends AuthenticatedRoute {
       tags: ['Subtitles'],
       summary: 'Upload subtitle track for a video',
       description:
-        'Upload a subtitle file (.srt, .vtt, .sbv) for a video. Converts to WebVTT format automatically.',
+        'Upload a subtitle file (.srt, .vtt, .sbv) for a video. Converts to WebVTT format automatically. The file becomes a new caption version and is published in its language; what viewers saw before stays as a version.',
       request: {
         headers: z.object({
           channelId: z.string().optional().nullable(),
@@ -140,7 +141,6 @@ export class SubtitlesUpload extends AuthenticatedRoute {
 
       // Initialize services
       const videoRepo = new R2Repository<VideoObject>(c.env.videos);
-      const subtitleBucket = c.env.subtitles;
 
       // Get video
       const video = await videoRepo.getObject(videoId);
@@ -165,22 +165,18 @@ export class SubtitlesUpload extends AuthenticatedRoute {
         );
       }
 
-      // The WebVTT file, its original, the metadata and the video record (lib/subtitles/store.ts)
-      const saved = await storeSubtitleTrack({ videos: c.env.videos, subtitles: subtitleBucket }, video, {
+      // A new version, published at once (lib/subtitles/store.ts)
+      const saved = await storeSubtitleTrack(captionsEnv(c), video, {
         file,
         language,
         label,
         isDefault,
         userId,
-        apiBaseUrl: c.env.Audience || new URL(c.req.url).origin,
       });
       if (saved.status === 'missing') {
         return c.json({ success: false, error: 'Video not found' }, 404);
       }
-      if (saved.status === 'forbidden') {
-        return c.json({ success: false, error: 'You do not have permission to modify this video' }, 403);
-      }
-      const { track, video: updatedVideo } = saved as Extract<StoreSubtitleResult, { status: 'ok' }>;
+      const { track, video: updatedVideo, versionId } = saved as Extract<StoreSubtitleResult, { status: 'ok' }>;
 
       // Send queue message for subtitle upload
       const queue = new Queue(c.env.queue);
@@ -197,6 +193,7 @@ export class SubtitlesUpload extends AuthenticatedRoute {
         success: true,
         data: {
           track,
+          versionId,
           video: updatedVideo,
         },
       });

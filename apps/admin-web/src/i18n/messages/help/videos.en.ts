@@ -60,6 +60,11 @@ const videos = {
       tip: 'Which providers hold a copy of this video and which one it plays from.',
       body: 'Each provider’s copy and its status, then where the video plays from: the Delivery settings, its channel’s override, or a pin set here for this one video. Pin playback when one copy is broken; follow the settings again to undo it.',
     },
+    captions: {
+      label: 'Captions',
+      tip: 'Every transcription, translation and uploaded caption file of this video, with its version ID.',
+      body: 'Each one is a version of its language, with its own number and ID. Viewers get at most one version per language: the one marked Published. The others belong to the channel only. Copy the version ID when you follow up on a report or a job.',
+    },
     details: {
       label: 'Details',
       tip: 'Views, likes, comments and open reports, then the channel, owner, dates, size, category and language.',

@@ -12,6 +12,7 @@ import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { cancelJob, finishJob, listJobs, onProgress, requestCaptionJob, requestTranslationJob, retryJob, type CaptionJobsEnv } from '../src/lib/captions/jobs';
 import { LOST_JOBS_PER_RUN, sweepLostCaptionJobs } from '../src/lib/captions/lost';
 import { captionSubject, readUsage } from '../src/lib/captions/minutes';
+import { RecordBucket, runWrote } from './caption-fixtures';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const NOW = new Date('2026-12-07T12:00:00.000Z');
@@ -19,16 +20,7 @@ const at = (ms: number) => new Date(NOW.getTime() + ms);
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-function bucket(objects: Record<string, string> = {}) {
-	return {
-		objects,
-		async get(key: string) { return key in objects ? { text: async () => objects[key], json: async () => JSON.parse(objects[key]) } : null; },
-		async put(key: string, value: string) { objects[key] = value; return {}; },
-		async head(key: string) { return key in objects ? {} : null; },
-		async list({ prefix }: { prefix: string }) { return { objects: Object.keys(objects).filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }; },
-		async delete(keys: string | string[]) { for (const k of [keys].flat()) delete objects[k]; },
-	};
-}
+const bucket = (objects: Record<string, string> = {}) => new RecordBucket(objects);
 const queue = () => {
 	const sent: any[] = [];
 	return { sent, fail: false, during: null as null | (() => Promise<unknown>), async send(m: any, options?: { delaySeconds?: number }) { if (this.fail) throw new Error('queue down'); await this.during?.(); sent.push({ ...m, delaySeconds: options?.delaySeconds }); } };
@@ -72,13 +64,13 @@ async function setup() {
 type T = Awaited<ReturnType<typeof setup>>;
 
 const ask = async (t: T, over: Partial<Parameters<typeof requestCaptionJob>[1]> = {}, now = NOW) => {
-	const out = await requestCaptionJob(t.asEnv, { video: video(), userId: 'alice', language: 'ar', replace: false, ...over }, now);
+	const out = await requestCaptionJob(t.asEnv, { video: video(), userId: 'alice', language: 'ar', ...over }, now);
 	assert.ok('job' in out);
 	return out;
 };
 const askTranslation = async (t: T, over: Partial<Parameters<typeof requestTranslationJob>[1]> = {}, now = NOW) => {
 	t.env.subtitles.objects[captionDraftKey('v1', 'ar')] = JSON.stringify({ v: 1, videoId: 'v1', language: 'ar', version: 3, kind: 'source', cues: [{ id: 'a', startMs: 0, endMs: 1000, segments: [{ type: 'speech', text: 'كلام' }] }] });
-	const out = await requestTranslationJob(t.asEnv, { video: video(), userId: 'alice', sourceLanguage: 'ar', language: 'en', replace: false, ...over }, now);
+	const out = await requestTranslationJob(t.asEnv, { video: video(), userId: 'alice', sourceLanguage: 'ar', language: 'en', ...over }, now);
 	assert.ok('job' in out);
 	return out;
 };
@@ -227,7 +219,10 @@ describe('a job that went silent', () => {
 			const t = await setup();
 			const { job } = await askTranslation(t);
 			t.db.db.prepare("UPDATE caption_jobs SET source_kind = 'published'").run();
+			// Its source went with the job when it was asked for
+			for (const key of Object.keys(t.env.MEDIA_PRIVATE.objects)) delete t.env.MEDIA_PRIVATE.objects[key];
 			if (copy) t.env.MEDIA_PRIVATE.objects[captionPublishedSourceKey(job.id)] = 'WEBVTT copy';
+			else for (const key of Object.keys(t.env.subtitles.objects)) if (key.startsWith('v1/versions/ar/')) delete t.env.subtitles.objects[key];
 			clear(t);
 			assert.deepEqual(await t.sweep(at(CAPTION_JOB_LOST_MS + MINUTE)), copy ? { resent: 1, ended: 0 } : { resent: 0, ended: 1 });
 			if (copy) assert.equal(t.env.MEDIA_PRIVATE.objects[captionPublishedSourceKey(job.id)], 'WEBVTT copy');
@@ -277,6 +272,8 @@ describe('Retry of a job that was given up on', () => {
 		for (const run of [1, 2]) assert.deepEqual(await t.report(job.id, 'finish', { outcome: 'failed', error: 'audio_unavailable', run }), { status: 409, error: 'job_superseded' });
 		assert.equal(t.row(job.id).status, 'extracting');
 		assert.equal((await t.report(job.id, 'audio', { ok: true, manifestKey, run: 3 })).status, 200);
+		assert.equal((await t.report(job.id, 'finish', { outcome: 'ready', minutesUsed: 10, run: 3 })).status, 503, 'its text is not there yet: the processor writes it and reports again');
+		await runWrote(t.env, job.id);
 		assert.equal((await t.report(job.id, 'finish', { outcome: 'ready', minutesUsed: 10, run: 3 })).status, 200);
 		assert.deepEqual([t.row(job.id).status, t.row(job.id).minutes_charged], ['ready', 0]);
 		assert.equal(await t.remaining(), 100);
