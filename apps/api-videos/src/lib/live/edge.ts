@@ -35,7 +35,7 @@ const MAX_PLAYLIST = 256 * 1024;
 
 /** How long a browser or the edge may keep a stream's file: a playlist changes every few seconds, a segment never. */
 const cacheControlFor = (file: string) => (file.endsWith('.m3u8') ? 'public, max-age=1' : 'public, max-age=31536000, immutable');
-/** By the file's name, not by what was stored: Safari and iPhones may refuse MPEG-TS that is called MP4. */
+/** By the file's name, not by what was stored: MPEG-TS pieces were stored as MP4 before they had a type of their own. */
 const contentTypeFor = (file: string) => (file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : file.endsWith('.ts') ? 'video/mp2t' : 'video/mp4');
 const RENDITION = /^[a-z0-9_]{1,16}$/;
 const SEGMENT = /^seg_\d{1,20}\.(m4s|ts|mp4)$/;
