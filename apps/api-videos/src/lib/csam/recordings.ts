@@ -3,9 +3,10 @@
  * and its removal once the copy is in the store.
  *
  *   self-hosted  `live/<session>/…` in LIVE_MEDIA: the best rendition's init segment and segments, in order, are one
- *                playable file (.mp4, or .ts from an encoder that sends MPEG-TS; one of each when it changed). Copied with the public files, with a list of what the copy holds; then each segment the
- *                list covers is deleted, and the rest of the session when nothing is left. A segment the list does
- *                not cover (it came in later, or changed) is copied first, whatever its size.
+ *                playable file (.mp4, or .ts from an encoder that sends MPEG-TS; one of each when it changed). Copied
+ *                with the public files, with a list of what the copy holds; then each segment the list covers is
+ *                deleted, and the rest of the session when nothing is left. A segment the list does not cover (it came
+ *                in later, or changed) is copied first, whatever its size.
  *   Bunny        the library video with the stream's guid: copied from Bunny's best file, then deleted there.
  */
 import type { PlannedFile, EvidenceEnv } from './evidence';
@@ -123,7 +124,10 @@ export interface RecordingPart {
 	etag: string;
 }
 
-/** One rendition's objects of one format in playing order (MPEG-TS has no init segments): its init segment, then its segments by number, each later init segment before the first segment it belongs to. */
+/**
+ * One rendition's objects of one format in playing order: its init segment (MPEG-TS has none), then its segments by
+ * number, each later init segment before the first segment it belongs to.
+ */
 export async function recordingParts(env: RecordingEnv, sessionId: string, rendition: string, format?: RecordingFormat): Promise<RecordingPart[]> {
 	const bucket = env.LIVE_MEDIA;
 	if (!bucket) return [];
