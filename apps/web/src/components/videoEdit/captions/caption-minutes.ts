@@ -27,7 +27,7 @@ function costText(t: CostTexts, lang: string, usage: CaptionMinutesUsage, minute
 export const transcribeCostText = (t: CaptionsTranslations, lang: string, usage: CaptionMinutesUsage, minutes: number) => costText(t.jobs, lang, usage, minutes);
 export const translateCostText = (t: CaptionsTranslations, lang: string, usage: CaptionMinutesUsage, minutes: number) => costText(t.translate, lang, usage, minutes);
 
-/** The step a run is at ("Transcribing 3/7"); '' once it ended. */
+/** The step a run is at ("Transcribing: 3 of 7"); '' once it ended. */
 export function jobStepText(t: CaptionsTranslations['jobs'], job: Pick<CaptionJobView, 'status' | 'progress'>, lang = 'en'): string {
   const { progress } = job;
   const counted = (template: string, start: string) =>

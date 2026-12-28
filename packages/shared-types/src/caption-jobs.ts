@@ -165,7 +165,7 @@ export interface CaptionJob {
   provider: string;
   model: string;
   status: CaptionJobStatus;
-  /** Chunks transcribed (or cue batches translated) so far, of `total` (Studio's "Transcribing 3/7") */
+  /** Chunks transcribed (or cue batches translated) so far, of `total` (Studio's "Transcribing: 3 of 7") */
   progress: { done: number; total: number } | null;
   minutesReserved: number;
   minutesCharged: number | null;

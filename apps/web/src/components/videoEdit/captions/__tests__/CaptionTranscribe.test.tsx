@@ -58,7 +58,7 @@ afterEach(() => jest.useRealTimers());
 
 describe('CaptionTranscribe helpers', () => {
   it('names each step, with the chunks while transcribing', () => {
-    expect(jobStepText(CAPTIONS_EN.jobs, job() as never)).toBe('Transcribing 3/7');
+    expect(jobStepText(CAPTIONS_EN.jobs, job() as never)).toBe('Transcribing: 3 of 7');
     expect(jobStepText(CAPTIONS_EN.jobs, job({ progress: null }) as never)).toBe('Transcribing');
     expect(jobStepText(CAPTIONS_EN.jobs, job({ status: 'extracting' }) as never)).toBe('Preparing audio');
     expect(jobStepText(CAPTIONS_EN.jobs, job({ status: 'postprocessing' }) as never)).toBe('Checking Quran');
@@ -215,7 +215,7 @@ describe('CaptionVersionsPanel: Transcribe', () => {
     setup({ jobs: [job()], versions: [version(1, { state: 'in_progress', jobId: 'j1' })] });
     cancelCaptionJob.mockResolvedValueOnce({ ok: false, status: 409, error: 'job_finishing' });
     render(panel());
-    expect(await screen.findByTestId('caption-version-state')).toHaveTextContent('Transcribing 3/7');
+    expect(await screen.findByTestId('caption-version-state')).toHaveTextContent('Transcribing: 3 of 7');
     fireEvent.click(screen.getByTestId('caption-version-cancel'));
     expect(await screen.findByRole('button', { name: 'Keep transcribing' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel transcription' }));

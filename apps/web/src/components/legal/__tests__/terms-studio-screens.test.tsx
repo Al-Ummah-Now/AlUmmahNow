@@ -9,7 +9,6 @@ import { PremiereForm } from '@/components/studio/live/PremiereForm';
 import { PremiereManage } from '@/components/studio/live/PremiereManage';
 import { StudioNoChannel } from '@/components/studio/StudioNoChannel';
 import { ChannelManagementSection } from '@/components/channelManagement';
-import { ChannelManagementSection as ChannelManagementRtl } from '@/components/channelManagement/rtl';
 import { accept, asksOnceAndGoesOn, doesNotAskInALoop, modal } from './terms-testkit';
 
 const mockT = { ...mockEn };
@@ -185,15 +184,15 @@ describe('a channel', () => {
   });
 
   const refused = { data: null, status: 403, errorBody: { code: 'terms_required' } };
-  it.each([['English', ChannelManagementSection, 'Create channel'], ['Arabic', ChannelManagementRtl, 'إنشاء القناة']] as const)('is created after accepting from the channels page (%s), and the next form is empty', async (_name, Section, label) => {
+  it('is created after accepting from the channels page, and the next form is empty', async () => {
     const openForm = async () => fireEvent.click((await screen.findAllByRole('button')).find((b) => b.textContent && /channel|قنا/i.test(b.textContent))!);
-    const name = () => document.getElementById(_name === 'English' ? 'channel-name-en' : 'channel-name-ar') as HTMLInputElement;
+    const name = () => document.getElementById('channel-name-en') as HTMLInputElement;
     await asksOnceAndGoesOn({
       act: async () => {
-        render(<Section initialChannels={[]} />);
+        render(<ChannelManagementSection initialChannels={[]} />);
         await openForm();
         fireEvent.change(name(), { target: { value: 'Noor channel' } });
-        fireEvent.click(screen.getByRole('button', { name: label }));
+        fireEvent.click(screen.getByRole('button', { name: 'Create channel' }));
       },
       call: mockApi.createChannelResult, refuse: (m) => m.mockResolvedValueOnce(refused), ok: (m) => m.mockResolvedValue({ data: { success: true }, status: 200 }), review: 'create-channel-review-terms',
     });

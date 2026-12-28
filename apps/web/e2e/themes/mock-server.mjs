@@ -120,6 +120,22 @@ export const CHANNEL_FIXTURES = {
   'c1-live': { channels: [{ ...ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true), avatarUrl: null }], creator: tier(), features: { live: true } },
   // The same, with premieres (live-titles.spec.ts)
   'c1-premieres': { channels: [{ ...ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true), avatarUrl: null }], creator: tier(), features: { live: true, livePremieres: true } },
+  // round-things.spec.ts: the same account with a photo and without one, and its channels as the cards of
+  // "My channels" show them (a cover or none, a photo or none, cards of different heights, counts of zero)
+  'round-photo': {
+    channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier(),
+    profile: { displayNameLocalized: { ar: 'سارة نور' }, displayName: 'Sara Noor', avatarUrl: 'https://img.example.test/thumb/5.svg', coverUrl: 'https://img.example.test/thumb/8.svg' },
+    owned: [
+      { id: 'c1', userId: USER, name: 'Noor Channel', nameLocalized: { ar: 'قناة نور' }, handle: 'noor', isMain: true, isVerified: true, description: 'Weekly videos on patience, gratitude and the Quran, with a question from the viewers at the end of each one.', descriptionLocalized: { ar: 'مرئيات أسبوعية عن الصبر والشكر والقرآن، وفي آخر كل منها سؤال من المشاهدين.' }, avatarUrl: 'https://img.example.test/thumb/7.svg', coverUrl: 'https://img.example.test/thumb/8.svg', subscribersCount: 1230, videosCount: 56 },
+      { id: 'c5', userId: USER, name: 'Tafsir Lessons', nameLocalized: { ar: 'دروس التفسير' }, handle: 'tafsir', avatarUrl: 'https://img.example.test/thumb/3.svg', subscribersCount: 0, videosCount: 0 },
+      { id: 'c6', userId: USER, name: 'Hadith Circle', nameLocalized: { ar: 'حلقة الحديث' }, handle: 'hadith', description: 'One hadith a day.', descriptionLocalized: { ar: 'حديث كل يوم.' }, coverUrl: 'https://img.example.test/thumb/2.svg', subscribersCount: 5, videosCount: 0 },
+    ],
+  },
+  'round-letter': {
+    channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier(),
+    profile: { displayNameLocalized: { ar: 'سارة نور' }, displayName: 'Sara Noor' },
+    owned: [{ id: 'c6', userId: USER, name: 'Hadith Circle', nameLocalized: { ar: 'حلقة الحديث' }, handle: 'hadith', subscribersCount: 0, videosCount: 3 }],
+  },
   // A viewer: no channel, no creator tier (no uploads, no channels)
   'nav-viewer': {
     channels: [],
@@ -147,6 +163,7 @@ function fixtureAnswer(path, token, method) {
   if (!f) return undefined;
   if (path === '/api/channels/access') return { status: 200, body: { success: true, data: f.channels } };
   if ((path === '/api/profile' || path === '/api/profiles/me') && f.profile) return { status: 200, body: { ...PROFILE, ...f.profile } };
+  if (path === '/api/channels' && method === 'GET' && f.owned) return { status: 200, body: { data: f.owned, cursor: '', limit: 100 } };
   if (path === '/api/me/creator') return { status: 200, body: { success: true, result: f.creator } };
   if (path === '/api/me/features' && f.features) return { status: 200, body: { success: true, features: f.features } };
   // Creating a channel past the tier's limit is refused the way api-videos refuses it
@@ -157,7 +174,17 @@ function fixtureAnswer(path, token, method) {
   return undefined;
 }
 
+// Public profiles (round-things.spec.ts): @sara has a photo, @plain has none
+const PUBLIC_CHANNELS = [CHANNEL, { id: 'c6', name: 'Hadith Circle', nameLocalized: { ar: 'حلقة الحديث' }, handle: 'hadith' }];
+const publicProfile = (handle) => ({
+  id: `u-${handle}`, handle, displayName: 'Sara Noor', resolvedDisplayName: 'Sara Noor', displayNameLocalized: { ar: 'سارة نور' }, dateCreated: iso(9000),
+  bio: 'I collect lessons on patience.', bioLocalized: { ar: 'أجمع دروسًا عن الصبر.' }, channels: PUBLIC_CHANNELS, sections: { subscriptions: true, playlists: false },
+  ...(handle === 'sara' && { avatarUrl: 'https://img.example.test/thumb/5.svg', coverUrl: 'https://img.example.test/thumb/8.svg' }),
+});
+
 function answer(path, params = new URLSearchParams()) {
+  const reader = path.match(/^\/api\/users\/by-handle\/(sara|plain)(\/subscriptions)?$/);
+  if (reader) return { success: true, result: reader[2] ? { items: PUBLIC_CHANNELS, page: 1, hasMore: false } : { profile: publicProfile(reader[1]) } };
   if (path.startsWith('/thumb/')) return null;
   if (path === '/api/profile' || path === '/api/profiles/me') return PROFILE;
   if (path === '/api/me/features') return { success: true, features: FEATURES };

@@ -10,8 +10,8 @@ export type Mode = (typeof MODES)[number];
 export const USER_ID = 'theme-sweep-user';
 
 /** A local signed-in session (SessionManager reads the cookie as is; nothing is verified or sent anywhere). */
-export async function signIn(context: BrowserContext, baseURL: string, opts: { channel?: boolean } = {}) {
-  // With `channel`, the account owns the mock API's channel c1 (Studio pages)
+export async function signIn(context: BrowserContext, baseURL: string, opts: { channel?: boolean; token?: string } = {}) {
+  // `token` picks the mock API's fixture (CHANNEL_FIXTURES). With `channel`, the account owns the mock API's channel c1 (Studio pages)
   const channels = opts.channel ? [{ id: 'c1', name: 'Noor Channel', handle: 'noor', isMain: true, userId: USER_ID }] : [];
   const session = {
     activeUserId: USER_ID,
@@ -19,7 +19,7 @@ export async function signIn(context: BrowserContext, baseURL: string, opts: { c
     accounts: {
       [USER_ID]: {
         userId: USER_ID, email: 'sweep@example.test', displayName: 'Theme Sweep',
-        accessToken: 'local-sweep-token', refreshToken: '', channels, activeChannelId: channels[0]?.id ?? null, lastActivity: Date.now(),
+        accessToken: opts.token ?? 'local-sweep-token', refreshToken: '', channels, activeChannelId: channels[0]?.id ?? null, lastActivity: Date.now(),
       },
     },
   };

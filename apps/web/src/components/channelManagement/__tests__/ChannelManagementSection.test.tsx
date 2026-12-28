@@ -6,12 +6,15 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ChannelManagementSection } from '../index';
-import { ChannelManagementSection as ChannelManagementSectionRTL } from '../rtl';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn() };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter, useSearchParams: () => new URLSearchParams() }));
+let mockLang: 'en' | 'ar' = 'en';
 jest.mock('@/hooks/useLanguage', () => ({
-  useLanguage: () => ({ t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS, lang: 'en', dir: 'ltr', isRTL: false }),
+  useLanguage: () => ({
+    t: mockLang === 'ar' ? jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS : jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS,
+    lang: mockLang, dir: mockLang === 'ar' ? 'rtl' : 'ltr', isRTL: mockLang === 'ar',
+  }),
 }));
 jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
@@ -39,6 +42,7 @@ jest.mock('@/hooks/useCreatorAccess', () => ({
 
 describe('ChannelManagementSection, hidden when off', () => {
   beforeEach(() => {
+    mockLang = 'en';
     mockChannels = [];
     mockCreateChannel.mockReset();
     capturedOnTermsRequired = undefined;
@@ -100,14 +104,15 @@ describe('ChannelManagementSection, hidden when off', () => {
     expect(screen.queryByTestId('channel-toast')).toBeNull();
   });
 
-  it.each([['English', ChannelManagementSection, /create channel/i, /channel name/i], ['Arabic', ChannelManagementSectionRTL, /قناة جديدة/, /اسم القناة/]] as const)('%s: what was refused is not offered again once the draft is edited', async (_name, Section, create, label) => {
+  it.each([['en', /create channel/i, /channel name/i], ['ar', /إنشاء قناة|إنشاء القناة|قناة جديدة/, /اسم القناة/]] as const)('%s: what was refused is not offered again once the draft is edited', async (lang, create, label) => {
+    mockLang = lang;
     mockChannels = [{ id: 'c1', name: 'Noor', userId: 'u1' }];
     mockAccess = { tier: { id: 'creator', channels: true }, canCreateChannel: true, maxChannels: 3, pendingDeletion: false, termsAccepted: true };
     mockCreateChannel.mockImplementation(async () => {
       capturedOnTermsRequired?.();
       return false;
     });
-    render(<Section initialChannels={[]} />);
+    render(<ChannelManagementSection initialChannels={[]} />);
     fireEvent.click(screen.getByRole('button', { name: create }));
     const name = screen.getByLabelText(label) as HTMLInputElement;
     fireEvent.change(name, { target: { value: 'First name' } });
