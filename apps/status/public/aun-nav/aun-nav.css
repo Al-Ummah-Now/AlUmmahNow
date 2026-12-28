@@ -381,6 +381,13 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   -webkit-appearance: none;
   appearance: none;
 }
+/* room for the marks of Arabic letters, typed and in the hint */
+input.aun-search-input {
+  line-height: 2.25rem;
+}
+input.aun-search-input::placeholder {
+  overflow: clip visible;
+}
 .aun-search-input::placeholder,
 .aun-search-launch .aun-search-input {
   color: var(--fanous-c-nav-search-placeholder);
@@ -393,9 +400,7 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   appearance: none;
 }
 /* the clear button an app adds inside .aun-search-field once there is text. A flex item after the input,
-   not laid over it: the input ends where the button starts, so text never runs under it whatever the
-   query's direction (a Latin query on /ar is left to right inside a right-to-left field, which put an
-   input-side padding on the wrong side) */
+   not laid over it, so text never runs under it whatever the query's direction */
 .aun-search-clear {
   position: static;
   flex: none;
