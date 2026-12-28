@@ -279,7 +279,7 @@ test('ordinary video writes report a conflict while duplicate management holds t
         assert.equal(result.status, 409);
         assert.equal((await result.json() as { code: string }).code, 'job_in_progress');
       }
-      await assert.rejects(setVideoPublished(env as never, 'video', false), DuplicateVideoBusy);
+      await assert.rejects(setVideoPublished(env as never, 'video', false, 'admin'), DuplicateVideoBusy);
     });
     assert.equal(videos.read('video')?.isDeleted, undefined);
   } finally {

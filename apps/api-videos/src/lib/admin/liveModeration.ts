@@ -11,6 +11,7 @@ import { endOpenSession, readStream, streamEnd, streamKey, type LiveStreamRecord
 import { NonVideoRepository } from '../r2Repo';
 import { broadcast } from '../websocket-notify';
 import { hasSuspensionHolds } from './frozen';
+import { tellCollaborators } from '../collaborationNotices';
 
 export type LiveModerationAction = 'removed' | 'warning' | 'banned' | 'deleted' | 'restored';
 
@@ -51,10 +52,12 @@ async function moderateStream(env: StreamsEnv, input: LiveModerationInput, now: 
 	const at = new Date(now).toISOString();
 	const reason = input.notes?.trim() || null;
 	let held = false;
+	let wasHidden = false;
 	const saved = await new NonVideoRepository<LiveStreamRecord>(env.videos).updateObject(streamKey(input.entityId), (fresh) => {
 		// Held (a takedown, a suspended channel or owner): lifting this decision does not show it again
 		held = input.action === 'restored' && (!!(fresh as { csamTakedown?: unknown }).csamTakedown || hasSuspensionHolds(fresh as never));
 		if (held) return false;
+		wasHidden = (fresh as { isHidden?: boolean }).isHidden === true;
 		// The same flags admin-api's contentModeration puts on videos, channels and playlists
 		if (input.action === 'warning') Object.assign(fresh, { hasWarning: true, warningAt: at, warningReason: reason ?? 'Content flagged for policy violation' });
 		else if (input.action === 'restored') Object.assign(fresh, { isHidden: false, isDeleted: false });
@@ -68,6 +71,8 @@ async function moderateStream(env: StreamsEnv, input: LiveModerationInput, now: 
 	if (!saved) return { found: false, changed: false };
 	if (held) return { found: true, changed: false };
 	if (input.action === 'warning' || input.action === 'restored') return { found: true, changed: true };
+	// The channels credited on its recording (AUN-958), once however often it is hidden
+	if (!wasHidden) await tellCollaborators(env as never, 'stream', input.entityId, 'taken_down', input.actorId);
 	// Hidden: it ends whatever its status, with its session, and a premiere does not start. Go live and the
 	// encoder settings are refused while it is hidden (endpoints/live/liveSession.ts)
 	const stream = await readStream(env, input.entityId);

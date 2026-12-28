@@ -129,10 +129,11 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
     throw new DecisionError(409, 'already_closed', 'Report is already closed');
   }
 
+  let takenDownAt: string | undefined;
   let effect: ReportDecisionEffect = { performed: false, action, notes: 'No action taken' };
   if (action !== 'dismissed') {
     try {
-      effect = await perform(env, { entityType, entityId, action, notes, actorId, reportIds: claimed, item, ownerId, roles: input.roles });
+      ({ effect, takenDownAt } = await perform(env, { entityType, entityId, action, notes, actorId, reportIds: claimed, item, ownerId, roles: input.roles }));
     } catch (error) {
       logger.error('[Moderation] Decision could not be applied; reopening the reports', {
         entityType,
@@ -168,6 +169,8 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
       // force status to 'resolved' and wipe the notes of dismissed reports.
       status,
       moderatorNotes: notes ?? undefined,
+      // The processor tells the channels credited on the video (AUN-958)
+      ...(takenDownAt ? { takenDownAt } : {}),
       timestamp: now,
     });
   }
@@ -220,7 +223,7 @@ async function perform(
     ownerId: string | null;
     roles: readonly unknown[] | undefined;
   },
-): Promise<ReportDecisionEffect> {
+): Promise<{ effect: ReportDecisionEffect; takenDownAt?: string }> {
   const notes: string[] = [];
   let bannedUserId: string | null | undefined;
 
@@ -245,10 +248,12 @@ async function perform(
 
   let found = false;
   let changed = false;
+  let takenDownAt: string | undefined;
   try {
     const result = await changeItem(env, p);
     found = result.found;
     changed = result.changed;
+    takenDownAt = result.takenDownAt;
     notes.push(!found ? `${p.entityType} not found: ${p.entityId}` : changed ? result.note ?? describe(p.action, p.notes) : 'Nothing to change');
   } catch (error) {
     // Once the owner is banned the decision stands (the ban already hides their videos and channels)
@@ -261,10 +266,13 @@ async function perform(
   if (!found && !bannedUserId) throw refusal('item_gone');
 
   return {
-    performed: changed || !!bannedUserId,
-    action: p.action,
-    notes: notes.join('; '),
-    ...(bannedUserId !== undefined ? { bannedUserId } : {}),
+    effect: {
+      performed: changed || !!bannedUserId,
+      action: p.action,
+      notes: notes.join('; '),
+      ...(bannedUserId !== undefined ? { bannedUserId } : {}),
+    },
+    ...(takenDownAt ? { takenDownAt } : {}),
   };
 }
 
@@ -326,11 +334,11 @@ export async function restoreItem(env: DecisionEnv, p: { type: ReportableEntityT
 const notApplied = (message: string) => new DecisionError(503, 'not_applied', message);
 const gone = () => new DecisionError(409, 'item_gone', 'The comment is not there any more');
 
-/** Changes the item itself. `changed: false` when it already is as the outcome wants it. */
+/** Changes the item itself. `changed: false` when it already is as the outcome wants it; `takenDownAt`: since when a decision hides this video. */
 async function changeItem(
   env: DecisionEnv,
   p: { entityType: string; entityId: string; action: Exclude<ModerationAction, 'dismissed'>; notes: string | null; actorId: string; reportIds: string[]; item: AdminLookupItem | null; roles: readonly unknown[] | undefined },
-): Promise<{ found: boolean; changed: boolean; note?: string }> {
+): Promise<{ found: boolean; changed: boolean; note?: string; takenDownAt?: string }> {
   if (LIVE.has(p.entityType)) {
     return callVideos<{ found: boolean; changed: boolean }>(env, '/live-moderation', { method: 'POST', json: { entityType: p.entityType, entityId: p.entityId, action: p.action, notes: p.notes }, actorId: p.actorId });
   }
@@ -364,7 +372,8 @@ async function changeItem(
       json: { eventId: `admin:${actionId}`, reason: p.notes ?? undefined },
     });
   }
-  return { found: !!updated, changed: !!updated };
+  const since = updated && p.entityType === 'video' && p.action !== 'warning' ? updated.value.hiddenAt : undefined;
+  return { found: !!updated, changed: !!updated, ...(typeof since === 'string' ? { takenDownAt: since } : {}) };
 }
 
 const reportDetails = (p: { notes: string | null; reportIds?: string[] }) => ({ source: 'report', ...(p.reportIds ? { reportIds: p.reportIds } : {}), ...(p.notes ? { reason: p.notes } : {}) });

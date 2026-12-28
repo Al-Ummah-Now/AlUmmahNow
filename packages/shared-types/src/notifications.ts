@@ -314,6 +314,11 @@ export interface NotificationFanoutPayload {
   /** live_soon: the start it announces (epoch ms); a moved stream is announced again */
   startsAt?: number;
   /**
+   * Processor only (AUN-958): the channels a new video names beside its owner, and whose subscribers this
+   * message is for: 0 the owner's, then each of `channels` in turn, one after the other.
+   */
+  credited?: { channels: string[]; turn: number };
+  /**
    * Paging (processor only): the fan-out covers subscribers with user_id
    * greater than this, one page per message; producers leave it unset.
    */

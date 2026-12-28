@@ -190,10 +190,12 @@ describe('paged fan-out', () => {
       expect([r.result, r.stored, r.t.pushDispatched.length, r.t.social.length]).toEqual(['failed', 0, 0, 0]);
     });
 
-    it('any other video never reads the switch', async () => {
-      const r = await run(() => { throw new Error('D1 down'); }, fanout());
+    it('any other video: notified whatever the age rules; tried again while its collaborators can’t be read (AUN-958)', async () => {
+      const r = await run(() => row(1), fanout());
       expect(r.result).toBe('ok');
       expect(r.stored).toBeGreaterThan(0);
+      const down = await run(() => { throw new Error('D1 down'); }, fanout());
+      expect([down.result, down.stored, down.t.social.length]).toEqual(['failed', 0, 0]);
     });
   });
 });
