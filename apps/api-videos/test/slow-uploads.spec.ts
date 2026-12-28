@@ -21,13 +21,14 @@ const CASES = [
 	{ name: 'good, 5 MiB pieces, to Bunny', line: LINES.good, size: 20 * MiB, piece: 5 * MiB, to: 'bunny' as const, parts: 4 },
 ];
 
-describe('uploads on slow lines', { concurrency: true }, () => {
+describe('uploads on slow lines', () => {
 	let server: Awaited<ReturnType<typeof startServer>>;
 	before(async () => { server = await startServer(); });
 	after(() => server.close());
 
-	for (const [i, c] of CASES.entries()) {
-		it(c.name, async (t) => {
+	const run = (cases: typeof CASES) => {
+		for (const c of cases) it(c.name, async (t) => {
+			const i = CASES.indexOf(c);
 			const id = `00000000-0000-4000-8000-00000000000${i}`;
 			const data = randomBytes(c.size);
 			const got = await upload(server, c.line, id, data, { ...c, seed: i + 1, limitMs: Number(process.env.SLOW_UPLOADS_LIMIT_MS ?? 100_000) });
@@ -40,5 +41,8 @@ describe('uploads on slow lines', { concurrency: true }, () => {
 			assert.ok(got.sent <= 1.15, `sent ${got.sent} times the file`);
 			if (c.parts) assert.ok(stored.parts <= c.parts, `${stored.parts} parts`);
 		});
-	}
+	};
+	describe('at the same time', { concurrency: true }, () => run(CASES.filter((c) => !c.parts)));
+	// Uploads that share the server's memory get smaller parts (partBytesFor), so parts are counted for one alone
+	describe('one alone', () => run(CASES.filter((c) => c.parts)));
 });
