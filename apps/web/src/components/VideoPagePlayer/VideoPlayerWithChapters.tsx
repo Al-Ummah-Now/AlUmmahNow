@@ -174,16 +174,16 @@ export function VideoPlayerWithChapters({
             currentChapterIndex={currentChapterIndex}
             onPrevious={previousChapter}
             onNext={nextChapter}
-          />
-
-          <ChapterList
-            chapters={chapters}
-            currentChapter={currentChapter}
-            currentChapterIndex={currentChapterIndex}
-            onSeek={seekToChapter}
-            isOpen={isChapterListOpen}
-            onToggle={toggleChapterList}
-          />
+          >
+            <ChapterList
+              chapters={chapters}
+              currentChapter={currentChapter}
+              currentChapterIndex={currentChapterIndex}
+              onSeek={seekToChapter}
+              isOpen={isChapterListOpen}
+              onToggle={toggleChapterList}
+            />
+          </ChapterNav>
         </>
       )}
     </div>

@@ -20,6 +20,7 @@ import type { VideoChapter } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { getChapterTitle } from '@/lib/video/chapters';
 import { ChevronUp, List, X } from 'lucide-react';
+import { CHAPTER_NAV_BUTTON } from './ChapterNav';
 
 interface ChapterListProps {
   chapters: VideoChapter[];
@@ -115,63 +116,25 @@ export function ChapterList({
 
   return (
     <>
-      {/* Toggle Button */}
+      {/* In the chapter bar (ChapterNav), not over the page: on a phone held sideways the player fills the screen, and a
+          button that floats there covers one of its controls */}
       <button
         ref={toggleButtonRef}
         type="button"
         onClick={onToggle}
-        className={`
-          fixed
-          ${isRTL ? 'left-4' : 'right-4'}
-          bottom-24
-          md:bottom-32
-          z-50
-          w-12
-          h-12
-          md:w-14
-          md:h-14
-          bg-black/80
-          backdrop-blur-sm
-          text-white
-          rounded-full
-          flex
-          items-center
-          justify-center
-          transition-all
-          duration-200
-          hover:bg-black/90
-          hover:scale-110
-          active:scale-95
-          shadow-lg
-          ${className}
-        `}
+        className={`${CHAPTER_NAV_BUTTON} flex-none ${className}`}
         aria-expanded={isOpen}
         aria-controls="video-chapter-list"
       >
         {/* Name comes from the content, so the visible count badge is part of it (WCAG 2.5.3 label in name) */}
         <span className="sr-only">{isOpen ? t.video.hideChapters : t.video.showChapters}</span>
         {isOpen ? (
-          <X className="w-6 h-6" aria-hidden="true" />
+          <X className="h-5 w-5" aria-hidden="true" />
         ) : (
-          <List className="w-6 h-6" aria-hidden="true" />
+          <List className="h-5 w-5" aria-hidden="true" />
         )}
         {chapters.length > 0 && !isOpen && (
-          <span
-            className="
-              absolute
-              -top-1
-              -end-1
-              w-5
-              h-5
-              bg-primary
-              text-white
-              text-xs
-              rounded-full
-              flex
-              items-center
-              justify-center
-            "
-          >
+          <span className="tabular-nums">
             {localizeDigits(lang, chapters.length)}
           </span>
         )}
