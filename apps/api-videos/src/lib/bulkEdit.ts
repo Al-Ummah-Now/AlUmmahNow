@@ -6,13 +6,10 @@
  * previous and new value of each field it touched, so an undo can put back
  * exactly those fields, and only while nobody changed them since.
  */
-import { applyTextEdit, charCount, kidsCategoryConflict, languageFields, otherTitleLanguage, textByLanguage, TITLE_LANGUAGES, VIDEO_DESCRIPTION_MAX, VIDEO_TITLE_MAX, type TextEdit, type TitleLanguage } from '@al-ummah/shared-types';
+import { applyTextEdit, charCount, cleanTagList, MAX_TAGS, tagKey, kidsCategoryConflict, languageFields, otherTitleLanguage, textByLanguage, TITLE_LANGUAGES, VIDEO_DESCRIPTION_MAX, VIDEO_TITLE_MAX, type TextEdit, type TitleLanguage } from '@al-ummah/shared-types';
 import type { ContentFlagFields, VideoVisibility } from '@al-ummah/shared-types';
 import { applyVisibilityInput } from './visibility';
 
-/** Same limits as the single-video update (VideoUpdateInput). */
-export const MAX_TAGS = 30;
-export const MAX_TAG_LENGTH = 50;
 /** Videos per request; the studio sends larger selections in batches. */
 export const MAX_BULK_VIDEOS = 50;
 /** Playlists one request may add to or remove from. */
@@ -109,18 +106,8 @@ export function isEmptyChange(changes: BulkVideoChanges, perVideo?: Record<strin
     && !hasTitles;
 }
 
-const cleanTags = (tags: string[] | undefined) =>
-  (tags ?? []).map((t) => t.trim()).filter((t) => t.length > 0 && t.length <= MAX_TAG_LENGTH);
-
-function dedupe(tags: string[], seen = new Set<string>()): string[] {
-  const out: string[] = [];
-  for (const tag of tags) {
-    if (seen.has(tag.toLowerCase())) continue;
-    seen.add(tag.toLowerCase());
-    out.push(tag);
-  }
-  return out;
-}
+/** Every tag of a request, following the shared rules; the 30-tag limit is judged on the result. */
+const cleanTags = (tags: string[] | undefined) => cleanTagList(tags, { maxTags: Infinity });
 
 /** The English title as the edit form reads it (the legacy `title` is English). */
 const englishTitle = (v: Editable) => languageFields(v.title, v.titleLocalized).en;
@@ -170,13 +157,15 @@ export function applyBulkChanges<T extends Editable>(
   const current = video.tags ?? [];
   let tags = current;
   if (changes.replaceTags !== undefined) {
-    tags = dedupe(cleanTags(changes.replaceTags));
+    tags = cleanTags(changes.replaceTags);
   } else if (changes.addTags?.length || changes.removeTags?.length) {
-    const remove = new Set(cleanTags(changes.removeTags).map((t) => t.toLowerCase()));
-    const kept = current.filter((t) => !remove.has(t.toLowerCase()));
-    tags = [...kept, ...dedupe(cleanTags(changes.addTags), new Set(kept.map((t) => t.toLowerCase())))];
+    // An older tag that breaks a rule (longer than 50) is removed by its own text
+    const remove = new Set([...cleanTags(changes.removeTags), ...(changes.removeTags ?? [])].map(tagKey));
+    const kept = current.filter((t) => !remove.has(tagKey(t)));
+    const have = new Set(kept.map(tagKey));
+    tags = [...kept, ...cleanTags(changes.addTags).filter((t) => !have.has(tagKey(t)))];
   }
-  if (tags.length > MAX_TAGS) return { ok: false, error: 'too_many_tags' };
+  if (tags !== current && tags.length > MAX_TAGS && tags.length >= current.length) return { ok: false, error: 'too_many_tags' };
 
   const next: T = { ...video };
   if (changes.isPublic !== undefined || changes.visibility !== undefined) applyVisibilityInput(next, { isPublic: changes.isPublic, visibility: changes.visibility });

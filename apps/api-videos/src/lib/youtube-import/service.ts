@@ -28,6 +28,7 @@ import {
 	youtubeImportScopes,
 	YT_SCOPE_CAPTIONS,
 	YT_SCOPE_READONLY,
+	cleanTagList,
 	type ImportedFrom,
 	type VideoVisibility,
 	type YtFileMatch,
@@ -664,7 +665,7 @@ export async function prepareImportUpload(env: YtEnv, who: YtCaller, channelId: 
 	const metadata: ImportUpload['metadata'] = {
 		title: plain.title || plain.ytVideoId,
 		description: plain.description,
-		tags: plain.tags.join(','),
+		tags: cleanTagList(plain.tags).join(','),
 		...(Object.keys(plain.titleLocalized).length ? { titleLocalized: plain.titleLocalized } : {}),
 		...(Object.keys(plain.descriptionLocalized).length ? { descriptionLocalized: plain.descriptionLocalized } : {}),
 		...(plain.language ? { language: plain.language } : {}),

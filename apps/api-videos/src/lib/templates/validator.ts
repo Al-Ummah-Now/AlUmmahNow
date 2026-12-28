@@ -3,6 +3,7 @@
  * Validates upload template data and ensures integrity
  */
 
+import { editedTags } from '../tagInput';
 import { videoTitleText } from '../videoTitle';
 import { z } from 'zod';
 import { VideoVisibility, CommentModeration, VideoLicense, LocalizedText, TemplateFields, CreateTemplateRequest, UpdateTemplateRequest, CATEGORY_SLUG_PATTERN } from '@al-ummah/shared-types';
@@ -51,7 +52,7 @@ export const TemplateFieldsSchema = z.object({
   titleLocalized: z.object({ en: videoTitleText(), ar: videoTitleText() }).optional(),
   description: z.string().max(5000).optional(),
   descriptionLocalized: LocalizedTextSchema.optional(),
-  tags: z.array(z.string().max(50)).max(30).optional(),
+  tags: editedTags('Tags every upload from this template starts with').optional(),
   category: z.string().regex(CATEGORY_SLUG_PATTERN).optional(),
   visibility: z.enum(['public', 'private', 'unlisted'] as const).optional(),
   language: z.enum(['en', 'ar', 'ur', 'fr'] as const).optional(),

@@ -1,4 +1,5 @@
 export * from './normalize';
+export * from './glossary';
 export * from './documents';
 export * from './store';
 export * from './entitlements';

@@ -11,7 +11,7 @@
  * - playUrl on the library's CDN host and bunnyLibraryId, so every later
  *   Bunny call (processing check, delete, signing) uses that library.
  */
-import { contentFlagFields } from '@al-ummah/shared-types';
+import { cleanTagList, contentFlagFields } from '@al-ummah/shared-types';
 import type { z } from 'zod';
 import type { VideoMediaProviders } from '@al-ummah/shared-types';
 import type { Video as BusinessVideo } from '../types';
@@ -88,7 +88,7 @@ export function createUploadRecord(input: UploadRecordInput): VideoRecord {
 		isPublic: input.isPublic ?? true,
 		...(input.isPublic === false && input.isUnlisted ? { isUnlisted: true } : {}),
 		isLive: false,
-		tags: input.tags ? input.tags.split(',').map((tag) => tag.trim()).filter(Boolean) : [],
+		tags: cleanTagList(input.tags),
 		...(input.titleLocalized ? { titleLocalized: input.titleLocalized } : {}),
 		...(input.descriptionLocalized ? { descriptionLocalized: input.descriptionLocalized } : {}),
 		...(input.category ? { category: input.category } : {}),

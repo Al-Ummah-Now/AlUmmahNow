@@ -4,19 +4,10 @@
 
 import { CATEGORY_SLUG_PATTERN, type VideoCategory } from '@al-ummah/shared-types';
 
-const MAX_TAG_LENGTH = 50;
-
-/**
- * Normalize a single user-entered tag (trim, collapse whitespace, cap length).
- * Returns an empty string for blank input.
- */
-export function normalizeTag(input: string): string {
-  return input.trim().replace(/\s+/g, ' ').slice(0, MAX_TAG_LENGTH);
-}
-
 /**
  * Parse tags as stored on a video. The API stores an array, but older records
- * (and some create paths) may carry a comma-separated string.
+ * (and some create paths) may carry a comma-separated string. A tag from before the
+ * length limit is shown whole.
  */
 export function parseVideoTags(raw: unknown): string[] {
   const list = Array.isArray(raw)
@@ -29,7 +20,7 @@ export function parseVideoTags(raw: unknown): string[] {
   const tags: string[] = [];
   for (const item of list) {
     if (typeof item !== 'string') continue;
-    const tag = normalizeTag(item);
+    const tag = item.trim().replace(/\s+/g, ' ');
     if (tag && !seen.has(tag)) {
       seen.add(tag);
       tags.push(tag);

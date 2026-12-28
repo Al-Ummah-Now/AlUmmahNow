@@ -6667,6 +6667,609 @@
         }
       }
     },
+    "/api/v1/channels/{channelId}/tag-counterparts": {
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Tags in the other language",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nEach tag's Arabic or English counterpart, in the order asked: from the shared glossary, else machine translated. `counterpart` is null when there is none or translation is not available; that is never an error. For the channel's owner, admins and editors.",
+        "operationId": "post_ChannelTagCounterparts",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "required": true,
+            "name": "channelId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "minItems": 1,
+                    "maxItems": 30
+                  }
+                },
+                "required": [
+                  "tags"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "counterparts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "tag": {
+                                "type": "string"
+                              },
+                              "language": {
+                                "type": "string",
+                                "enum": [
+                                  "ar",
+                                  "en"
+                                ]
+                              },
+                              "counterpart": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "counterpartLanguage": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "enum": [
+                                  "ar",
+                                  "en",
+                                  null
+                                ]
+                              },
+                              "source": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "enum": [
+                                  "glossary",
+                                  "machine",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "tag",
+                              "language",
+                              "counterpart",
+                              "counterpartLanguage",
+                              "source"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "counterparts"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "en",
+                        "ar"
+                      ]
+                    },
+                    "action": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code",
+                    "message",
+                    "lang",
+                    "action"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - missing or invalid authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": false
+                    },
+                    "error": {
+                      "type": "string",
+                      "example": "Missing or invalid Authorization header. Expected: Bearer <token>"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "en",
+                        "ar"
+                      ]
+                    },
+                    "action": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code",
+                    "message",
+                    "lang",
+                    "action"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "en",
+                        "ar"
+                      ]
+                    },
+                    "action": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code",
+                    "message",
+                    "lang",
+                    "action"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "en",
+                        "ar"
+                      ]
+                    },
+                    "action": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code",
+                    "message",
+                    "lang",
+                    "action"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tag-suggestions": {
+      "get": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Suggest tags while typing",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nThe channel's own tags, most used first, then terms from the shared Islamic glossary. Without `q`: the channel's most used tags. `q` ignores case, tashkeel and tatweel. For the channel's owner, admins and editors.",
+        "operationId": "get_ChannelTagSuggestions",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "required": true,
+            "name": "channelId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "suggestions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "tag": {
+                                "type": "string"
+                              },
+                              "language": {
+                                "type": "string",
+                                "enum": [
+                                  "ar",
+                                  "en"
+                                ]
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "channel",
+                                  "glossary"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "tag",
+                              "language",
+                              "source"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "suggestions"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "en",
+                        "ar"
+                      ]
+                    },
+                    "action": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code",
+                    "message",
+                    "lang",
+                    "action"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - missing or invalid authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": false
+                    },
+                    "error": {
+                      "type": "string",
+                      "example": "Missing or invalid Authorization header. Expected: Bearer <token>"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "en",
+                        "ar"
+                      ]
+                    },
+                    "action": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code",
+                    "message",
+                    "lang",
+                    "action"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "en",
+                        "ar"
+                      ]
+                    },
+                    "action": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code",
+                    "message",
+                    "lang",
+                    "action"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "en",
+                        "ar"
+                      ]
+                    },
+                    "action": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "code",
+                    "message",
+                    "lang",
+                    "action"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/channels/{channelId}/translation-settings": {
       "get": {
         "tags": [
@@ -35837,7 +36440,8 @@
                     "type": "array",
                     "items": {
                       "type": "string"
-                    }
+                    },
+                    "description": "Tags for search. Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; the first 30 are kept"
                   }
                 },
                 "required": [
@@ -36484,7 +37088,8 @@
                     "type": "array",
                     "items": {
                       "type": "string"
-                    }
+                    },
+                    "description": "Tags for search. Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; the first 30 are kept"
                   },
                   "status": {
                     "type": "string",
@@ -64739,10 +65344,10 @@
                       "tags": {
                         "type": "array",
                         "items": {
-                          "type": "string",
-                          "maxLength": 50
+                          "type": "string"
                         },
-                        "maxItems": 30
+                        "maxItems": 500,
+                        "description": "Tags every upload from this template starts with. Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; at most 30"
                       },
                       "category": {
                         "type": "string",
@@ -65191,10 +65796,10 @@
                       "tags": {
                         "type": "array",
                         "items": {
-                          "type": "string",
-                          "maxLength": 50
+                          "type": "string"
                         },
-                        "maxItems": 30
+                        "maxItems": 500,
+                        "description": "Tags every upload from this template starts with. Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; at most 30"
                       },
                       "category": {
                         "type": "string",
@@ -66801,7 +67406,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "Video tags for search and categorization"
+                    "description": "Video tags for search and categorization. Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; the first 30 are kept"
                   },
                   "language": {
                     "type": "string",
@@ -67508,30 +68113,27 @@
                       "addTags": {
                         "type": "array",
                         "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 50
+                          "type": "string"
                         },
-                        "maxItems": 30
+                        "maxItems": 500,
+                        "description": "Tags to add. Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; at most 30"
                       },
                       "removeTags": {
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 50
+                          "maxLength": 500
                         },
-                        "maxItems": 30
+                        "maxItems": 30,
+                        "description": "Tags to remove, whatever their case, tashkeel or tatweel"
                       },
                       "replaceTags": {
                         "type": "array",
                         "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 50
+                          "type": "string"
                         },
-                        "maxItems": 30,
-                        "description": "The whole tag list (not with addTags/removeTags)"
+                        "maxItems": 500,
+                        "description": "The whole tag list (not with addTags/removeTags). Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; at most 30"
                       },
                       "language": {
                         "type": "string",
@@ -68562,30 +69164,27 @@
                       "addTags": {
                         "type": "array",
                         "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 50
+                          "type": "string"
                         },
-                        "maxItems": 30
+                        "maxItems": 500,
+                        "description": "Tags to add. Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; at most 30"
                       },
                       "removeTags": {
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 50
+                          "maxLength": 500
                         },
-                        "maxItems": 30
+                        "maxItems": 30,
+                        "description": "Tags to remove, whatever their case, tashkeel or tatweel"
                       },
                       "replaceTags": {
                         "type": "array",
                         "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 50
+                          "type": "string"
                         },
-                        "maxItems": 30,
-                        "description": "The whole tag list (not with addTags/removeTags)"
+                        "maxItems": 500,
+                        "description": "The whole tag list (not with addTags/removeTags). Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; at most 30"
                       },
                       "language": {
                         "type": "string",
@@ -73891,7 +74490,7 @@
                         },
                         "tags": {
                           "type": "string",
-                          "description": "Comma-separated tags"
+                          "description": "Comma-separated tags. Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; the first 30 are kept"
                         },
                         "titleLocalized": {
                           "type": "object",
@@ -74710,7 +75309,7 @@
                   },
                   "tags": {
                     "type": "string",
-                    "description": "Comma-separated tags"
+                    "description": "Comma-separated tags. Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; the first 30 are kept"
                   },
                   "titleLocalized": {
                     "type": "object",
@@ -75141,8 +75740,7 @@
                   },
                   "tags": {
                     "type": "string",
-                    "maxLength": 500,
-                    "description": "Comma-separated tags"
+                    "description": "Comma-separated tags. Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; the first 30 are kept"
                   },
                   "titleLocalized": {
                     "type": "object",
@@ -76488,12 +77086,10 @@
                   "tags": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 50
+                      "type": "string"
                     },
-                    "maxItems": 30,
-                    "description": "Video tags for search and categorization (replaces existing tags)"
+                    "maxItems": 500,
+                    "description": "Video tags for search and categorization (replaces existing tags). Trimmed, duplicates dropped; a tag over 50 characters is shortened at its last whole word; at most 30"
                   },
                   "language": {
                     "type": "string",

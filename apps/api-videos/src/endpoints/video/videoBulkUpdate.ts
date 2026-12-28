@@ -1,9 +1,10 @@
+import { editedTags } from '../../lib/tagInput';
 import { bunnyRef } from '../../lib/media/providers';
 import { categoryRefusal } from "../../lib/categories";
 import { bunnyClientForVideo, type LibraryHints } from '../../lib/bunny/libraries';
 import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { VIDEO_VISIBILITIES, CATEGORY_SLUG_PATTERN, kidsCategoryConflict } from "@al-ummah/shared-types";
+import { VIDEO_VISIBILITIES, CATEGORY_SLUG_PATTERN, kidsCategoryConflict, MAX_TAGS } from "@al-ummah/shared-types";
 import { Video as BusinessVideo, Playlist as BusinessPlaylist, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import Queue, { MessageType } from "../../lib/queue";
@@ -22,8 +23,6 @@ import {
 	revertFields,
 	MAX_BULK_PLAYLISTS,
 	MAX_BULK_VIDEOS,
-	MAX_TAG_LENGTH,
-	MAX_TAGS,
 	type BulkEditError,
 	type BulkVideoChanges,
 	type PerVideoChanges,
@@ -59,7 +58,6 @@ const MESSAGES = {
 } as const;
 type FailureCode = keyof typeof MESSAGES;
 
-const tag = z.string().trim().min(1).max(MAX_TAG_LENGTH);
 const textEdit = z.object({ mode: z.enum(['append', 'prepend', 'replace']), text: z.string().max(5000) });
 const translated = z.object({ onlyEmpty: z.boolean() });
 const languageText = <T extends z.ZodTypeAny>(value: T) => z.object({ en: value.optional(), ar: value.optional() });
@@ -71,9 +69,9 @@ const Changes = z.object({
 	isPublic: z.boolean().optional(),
 	visibility: z.enum(VIDEO_VISIBILITIES).optional().describe("public | unlisted | private (wins over isPublic)"),
 	category: z.string().regex(CATEGORY_SLUG_PATTERN).nullable().optional(),
-	addTags: z.array(tag).max(MAX_TAGS).optional(),
-	removeTags: z.array(tag).max(MAX_TAGS).optional(),
-	replaceTags: z.array(tag).max(MAX_TAGS).optional().describe("The whole tag list (not with addTags/removeTags)"),
+	addTags: editedTags('Tags to add').optional(),
+	removeTags: z.array(z.string().max(500)).max(MAX_TAGS).optional().describe('Tags to remove, whatever their case, tashkeel or tatweel'),
+	replaceTags: editedTags('The whole tag list (not with addTags/removeTags)').optional(),
 	language: z.enum(['en', 'ar', 'ur', 'fr']).optional(),
 	commentSettings: z.enum(['on', 'held', 'off']).optional(),
 	description: languageText(textEdit).optional().describe("Per language: append, prepend or replace"),

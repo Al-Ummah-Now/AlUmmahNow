@@ -1,3 +1,4 @@
+import { editedTags, newTags } from '../tagInput';
 import { CHANNEL_LINK_TITLE_MAX, DESCRIPTION_TOO_LONG, LINK_TITLE_TOO_LONG, MAX_CHANNEL_LINKS, PLAYLIST_DESCRIPTION_MAX, PLAYLIST_TITLE_MAX, TITLE_TOO_LONG, PLAYLIST_SORT_DIRECTIONS, PLAYLIST_SORT_FIELDS, PLAYLIST_SORT_MODES, CATEGORY_SLUG_PATTERN, LIVE_CHAT_AI_HOLDS, LIVE_EVENT_TYPES, isLiveChatSlowMode } from "@al-ummah/shared-types";
 import { Bool, DateTime, Str } from "../chanfana-params";
 import { z } from "zod";
@@ -34,7 +35,7 @@ export const VideoInput = z.object({
     isLive: z.boolean().optional(),
     allowDownloads: z.boolean().optional().describe("Allow viewers to download this video offline (defaults to channel default / true)"),
     category: z.string().regex(CATEGORY_SLUG_PATTERN).optional().describe("Video category (e.g., 'quran_recitation', 'hadith_studies')"),
-    tags: z.array(z.string()).optional().describe("Video tags for search and categorization"),
+    tags: newTags("Video tags for search and categorization").optional(),
     language: z.enum(['en', 'ar', 'ur', 'fr']).optional().describe("Primary language of the video content"),
     format: z.enum(['short', 'video', 'auto']).optional().describe("Publish as a Short or as a video; 'auto' (default) detects it"),
 });
@@ -98,7 +99,7 @@ export const VideoUpdateInput = z.object({
     isLive: z.boolean().optional(),
     allowDownloads: z.boolean().optional().describe("Allow viewers to download this video offline (defaults to channel default / true)"),
     category: z.string().regex(CATEGORY_SLUG_PATTERN).nullable().optional().describe("Video category (e.g., 'quran_recitation', 'hadith_studies'); null clears it"),
-    tags: z.array(z.string().trim().min(1).max(50)).max(30).optional().describe("Video tags for search and categorization (replaces existing tags)"),
+    tags: editedTags("Video tags for search and categorization (replaces existing tags)").optional(),
     language: z.enum(['en', 'ar', 'ur', 'fr']).optional().describe("Primary language of the video content"),
     commentSettings: z.enum(['on', 'held', 'off']).optional().describe("Comments: on, held for the owner's review, or off"),
     ageRestricted: z.boolean().optional().describe("Signed-in viewers of 18 or over only. Not available yet: 404 feature_off"),
@@ -185,7 +186,7 @@ export const LiveStreamInput = z.object({
     allowChat: z.boolean().optional(),
     ...LiveStreamAppFields,
     maxViewers: z.number().optional(),
-    tags: z.array(z.string()).optional(),
+    tags: newTags().optional(),
 });
 
 export const LiveStreamUpdateInput = z.object({
@@ -196,7 +197,7 @@ export const LiveStreamUpdateInput = z.object({
     allowChat: z.boolean().optional(),
     ...LiveStreamAppFields,
     maxViewers: z.number().optional(),
-    tags: z.array(z.string()).optional(),
+    tags: newTags().optional(),
     status: z.enum(['scheduled', 'live', 'ended', 'cancelled']).optional(),
 });
 

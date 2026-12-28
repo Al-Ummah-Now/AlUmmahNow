@@ -1,0 +1,115 @@
+/** The website's tag field (docs/features/25-tag-suggestions.md), on the Studio video editor. */
+import { expect, type Page } from '@playwright/test';
+import { test } from './builders';
+import { skipUntilStudioDeployed } from './studio';
+import { target } from './targets';
+import { apiFetch, expectHydrated, type WebUser } from './web-session';
+
+// Sign-in pages carry the test password: never record them.
+test.use({ trace: 'off', video: 'off' });
+
+const LONG = 'a talk about the etiquette of seeking knowledge and its people';
+
+/** Pastes as a person does: through the field's own paste event. */
+async function paste(page: Page, text: string): Promise<void> {
+  await page.getByTestId('video-edit-tags').focus();
+  await page.getByTestId('video-edit-tags').evaluate((el, value) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', value);
+    const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+    // Firefox makes an empty clipboard for an event built by a page
+    if (!event.clipboardData?.getData('text')) Object.defineProperty(event, 'clipboardData', { value: data });
+    el.dispatchEvent(event);
+  }, text);
+}
+
+async function setTags(user: WebUser, channelId: string, videoId: string, tags: string[]): Promise<void> {
+  const res = await apiFetch(user, `/api/videos/${videoId}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json', channelId }, body: JSON.stringify({ tags }),
+  });
+  expect(res.ok, await res.clone().text()).toBe(true);
+}
+
+test.describe('Release: tag field', () => {
+  test.beforeEach(skipUntilStudioDeployed);
+
+  for (const [locale, width] of [['en', 1280], ['ar', 390]] as const) {
+    test(`pasted lists, hashtags, long tags, suggestions and the other language (${locale}, ${width} px)`, async ({ browser, ownData }) => {
+      test.setTimeout(180_000);
+      const ar = locale === 'ar';
+      const creator = await ownData.createCreator(browser, `studio-tag-box-${locale}`);
+      const channelId = creator.channelIds[0]!;
+      const [video, other] = await Promise.all([
+        ownData.createVideo(creator.user, channelId, { title: 'Tag field' }),
+        ownData.createVideo(creator.user, channelId, { title: 'Another talk' }),
+      ]);
+      await setTags(creator.user, channelId, other.id, ['Kitab circle']);
+      // The channel's own tags are read from the index, which the queue fills
+      await expect.poll(async () => {
+        const res = await apiFetch(creator.user, `/api/channels/${channelId}/tag-suggestions?q=kit`, { headers: { channelId } });
+        return ((await res.json()) as { data?: { suggestions?: Array<{ tag: string }> } }).data?.suggestions?.map((s) => s.tag);
+      }, { timeout: 60_000 }).toContain('Kitab circle');
+
+      const context = await browser.newContext({ storageState: creator.state, colorScheme: 'dark', viewport: { width, height: 900 } });
+      try {
+        const page = await context.newPage();
+        await page.goto(`${target().web}/${locale}/studio/${channelId}/content/videos/${video.id}/edit`);
+        const consent = page.getByTestId('consent-banner');
+        if (await consent.isVisible()) await consent.getByRole('button', { name: ar ? 'رفض الكل' : 'Reject all' }).click();
+        const box = page.getByTestId('video-edit-tags');
+        const chips = page.getByTestId('video-edit-tags-tag');
+        await expectHydrated(box);
+
+        // A pasted list, with hashtags and Arabic: tags at once
+        await paste(page, '#fiqh_basics #Seerah, Friday talk،درس الفجر');
+        await expect(chips).toHaveText(['fiqh basics', 'Seerah', 'Friday talk', 'درس الفجر']);
+        await expect(box).toHaveValue('');
+
+        // Too long: it stays with the reason, the others are added, and Save waits for it
+        await paste(page, `patience, ${LONG}`);
+        await expect(chips).toHaveCount(5);
+        await expect(box).toHaveValue(LONG);
+        await expect(page.getByTestId('video-edit-tags-problem')).toContainText(ar ? '٥٠ حرفًا على الأكثر' : '50 characters at most');
+        await page.getByTestId('video-edit-save').click();
+        await expect(page.getByTestId('video-edit-tags-problem')).toBeVisible();
+        await expect(box).toHaveValue(LONG);
+        await box.fill('');
+        await expect(page.getByTestId('video-edit-tags-problem')).toHaveCount(0);
+
+        // Suggestions: the channel's own tag, then a term from the glossary
+        await box.fill('kit');
+        await page.getByRole('option').filter({ hasText: 'Kitab circle' }).click();
+        await box.fill('fasti');
+        await page.getByRole('option').filter({ hasText: /^Fasting$/ }).click();
+        await expect(chips.filter({ hasText: 'Kitab circle' })).toBeVisible();
+
+        // The other language: offered, and added by a tap only
+        const offer = page.getByTestId('video-edit-tags-other-language-item').filter({ hasText: 'صيام' });
+        await expect(offer).toBeVisible({ timeout: 20_000 });
+        await expect(offer).toContainText(ar ? 'العربية' : 'Arabic');
+        await expect(chips.filter({ hasText: 'صيام' })).toHaveCount(0);
+        await offer.getByRole('button', { name: ar ? /^إضافة الوسم صيام/ : /^Add tag صيام/ }).click();
+        await expect(chips.filter({ hasText: 'صيام' })).toBeVisible();
+        await expect(offer).toHaveCount(0);
+
+        // Its button removes a tag; Backspace in the empty box the last one; what is left typed is saved
+        await chips.filter({ hasText: 'patience' }).getByRole('button').click();
+        await expect(chips.filter({ hasText: 'patience' })).toHaveCount(0);
+        await box.fill('mistake,');
+        await expect(chips.last()).toHaveText('mistake');
+        await box.press('Backspace');
+        await expect(chips.filter({ hasText: 'mistake' })).toHaveCount(0);
+        await box.fill('left in the box');
+        // The page never scrolls sideways
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+        await page.getByTestId('video-edit-save').click();
+        await expect.poll(async () => {
+          const res = await apiFetch(creator.user, `/api/videos/${video.id}`, { headers: { channelId } });
+          return ((await res.json()) as { tags?: string[] }).tags;
+        }, { timeout: 30_000 }).toEqual(['fiqh basics', 'Seerah', 'Friday talk', 'درس الفجر', 'Kitab circle', 'Fasting', 'صيام', 'left in the box']);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+});

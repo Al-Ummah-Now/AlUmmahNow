@@ -10,10 +10,9 @@
 import { useVideoCategories } from '@/hooks/useVideoCategories';
 import { hasAnyLanguage, primaryText, trimPair } from '@/lib/localized-input';
 import { pickerCategories } from '@/lib/api/categories';
-import { TagAutocomplete } from '@/components/ui/TagAutocomplete';
-import { useChannelTags } from '@/hooks/useChannelTags';
+import { TagField } from '@/components/tags/TagField';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
-import { splitTagList } from '@/lib/search/tags';
+import { commitTags, EMPTY_TAGS, tagProblem, tagsOf, type TagFieldValue } from '@/lib/tags/field';
 import { BodyPortal } from '@/components/ui/BodyPortal';
 import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { useState, useEffect } from 'react';
@@ -24,6 +23,7 @@ import {
   CreateTemplateRequest,
   UpdateTemplateRequest,
   VideoCategory,
+  tagFieldTranslations,
 } from '@al-ummah/shared-types';
 import { VariableGuide } from './VariableGuide';
 import { createTemplate, updateTemplate } from '@/lib/api/upload-defaults';
@@ -54,10 +54,9 @@ export function TemplateEditorModal({
   const [titleAr, setTitleAr] = useState('');
   const [descriptionEn, setDescriptionEn] = useState('');
   const [descriptionAr, setDescriptionAr] = useState('');
-  const [tags, setTags] = useState('');
-  // Tags from the creator's channels, suggested as they type
+  const [tags, setTags] = useState<TagFieldValue>(EMPTY_TAGS);
+  // The tags suggested are those of the template's channel, else the creator's first
   const { user: account } = useMultiAccount();
-  const knownTags = useChannelTags((account?.channels ?? []).map((c) => c.id));
   const [category, setCategory] = useState<VideoCategory | ''>('');
   const [visibility, setVisibility] = useState<'public' | 'private' | 'unlisted'>('public');
   const [language, setLanguage] = useState<'en' | 'ar'>('en');
@@ -78,7 +77,7 @@ export function TemplateEditorModal({
       setTitleAr(template.template.titleLocalized?.ar || '');
       setDescriptionEn(template.template.descriptionLocalized?.en || template.template.description || '');
       setDescriptionAr(template.template.descriptionLocalized?.ar || '');
-      setTags(template.template.tags?.join(', ') || '');
+      setTags(tagsOf(template.template.tags));
       setCategory(template.template.category || '');
       setVisibility(template.template.visibility || 'public');
       // Only set language if it's 'en' or 'ar' (filter out other locales)
@@ -109,7 +108,7 @@ export function TemplateEditorModal({
       setTitleAr('');
       setDescriptionEn('');
       setDescriptionAr('');
-      setTags('');
+      setTags(EMPTY_TAGS);
       setCategory('');
       setVisibility('public');
       setLanguage('en');
@@ -157,8 +156,14 @@ export function TemplateEditorModal({
         return;
       }
 
-      // Parse tags
-      const tagArray = splitTagList(tags);
+      // Text still in the tag box is saved as tags too
+      const settled = commitTags(tags);
+      setTags(settled);
+      if (tagProblem(settled)) {
+        setError(tagFieldTranslations(lang).notAdded);
+        document.getElementById('template-tags')?.focus();
+        return;
+      }
 
       // Build request
       const templateData: CreateTemplateRequest | UpdateTemplateRequest = {
@@ -171,7 +176,7 @@ export function TemplateEditorModal({
           titleLocalized: titleAr.trim() ? trimPair({ en: titleEn, ar: titleAr }) : undefined,
           description: descriptionEn || undefined,
           descriptionLocalized: descriptionAr ? { en: descriptionEn, ar: descriptionAr } : undefined,
-          tags: tagArray.length > 0 ? tagArray : undefined,
+          tags: settled.tags.length > 0 || mode === 'edit' ? settled.tags : undefined,
           category: category || undefined,
           visibility,
           language,
@@ -520,26 +525,7 @@ export function TemplateEditorModal({
                 </div>
               </div>
 
-              {/* Tags */}
-              <div>
-                <label htmlFor="template-tags" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  {isRTL ? 'الوسوم' : 'Tags'}
-                </label>
-                <TagAutocomplete
-                  mode="list"
-                  inputId="template-tags"
-                  testId="template-tags"
-                  value={tags}
-                  onValueChange={setTags}
-                  tags={knownTags}
-                  label={isRTL ? 'الوسوم' : 'Tags'}
-                  placeholder={isRTL ? 'افصل الوسوم بفواصل' : 'Separate tags with commas'}
-                  inputClassName="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-primary focus:border-transparent"
-                />
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  {isRTL ? 'مثال: قرآن، رمضان، أسئلة وأجوبة' : 'e.g., Quran, Ramadan, Q&A'}
-                </p>
-              </div>
+              <TagField value={tags} onChange={setTags} channelId={template?.channelId ?? account?.channels?.[0]?.id} inputId="template-tags" testId="template-tags" />
 
               {/* Category, Visibility, Language */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

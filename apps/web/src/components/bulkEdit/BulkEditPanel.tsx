@@ -28,6 +28,7 @@ import {
   emptyBulkForm,
   isEmptyRequest,
   orderedForRename,
+  hasUnfitTags,
   readyFields,
   renamePreview,
   withDescriptionMode,
@@ -83,7 +84,8 @@ interface BulkEditPanelProps {
   videos: BulkPanelVideo[];
   /** The channel's playlists (null when the selection spans channels) */
   playlists?: PlaylistSource | null;
-  knownTags?: string[];
+  /** The channel whose tags are suggested */
+  channelId?: string | null;
   selectedTags?: string[];
   fields?: BulkField[];
   /** After a run or an undo: the videos that changed (refresh them) */
@@ -108,7 +110,7 @@ export function toSubject(video: BulkPanelVideo, listIndex = 0): RenameSubject {
 
 const isTermsRefusal = (o: BulkOutcome) => !o.success && o.code === 'terms_required';
 
-export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, knownTags = [], selectedTags = [], fields = STUDIO_BULK_FIELDS, onApplied, loadExistingTitles }: BulkEditPanelProps) {
+export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, channelId, selectedTags = [], fields = STUDIO_BULK_FIELDS, onApplied, loadExistingTitles }: BulkEditPanelProps) {
   const { t, lang } = useLanguage();
   const b = t.bulkEdit;
   const ui: TitleLanguage = lang === 'ar' ? 'ar' : 'en';
@@ -315,7 +317,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error && <p role="alert" className="me-auto text-sm text-[var(--fanous-color-error-text)]" data-testid="bulk-edit-error">{error}</p>}
       <button type="button" className="b b-secondary" onClick={() => onOpenChange(false)}>{b.cancel}</button>
-      <button type="button" className="b b-primary" disabled={ready.length === 0} onClick={() => { setError(null); setStep('confirm'); }} data-testid="bulk-edit-review">
+      <button type="button" className="b b-primary" disabled={ready.length === 0 || hasUnfitTags(form)} onClick={() => { setError(null); setStep('confirm'); }} data-testid="bulk-edit-review">
         {b.review}
       </button>
     </div>
@@ -354,7 +356,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
         <>
         {canTranslate && allEngines.some((e) => e.earlier) && <div className="mb-4 space-y-3">{allEngines.map((e) => <React.Fragment key={`${e.field}-${e.to}`}>{e.earlier}</React.Fragment>)}</div>}
         <BulkFieldsForm variant="edit" form={form} onChange={setForm} subjects={subjects} fields={offered}
-          playlists={playlists} knownTags={knownTags} selectedTags={selectedTags} hideTokens={hideTokens} loadExistingTitles={loadExistingTitles}
+          playlists={playlists} channelId={channelId} selectedTags={selectedTags} hideTokens={hideTokens} loadExistingTitles={loadExistingTitles}
           perVideo={{ descriptions: descriptionSubjects, engines }} />
         </>
       )}

@@ -2,6 +2,9 @@
 
 /** The settings of one stream or premiere, changed on its own page (wiki E17). The chat's apply at once. */
 import { useId, useState, type FormEvent } from 'react';
+import { tagFieldTranslations } from '@al-ummah/shared-types';
+import { TagField } from '@/components/tags/TagField';
+import { commitTags, tagProblem, tagsOf } from '@/lib/tags/field';
 import { PageSave } from '@/components/common/PageSave';
 import { Switch } from '@/components/common/Switch';
 import { Button } from '@/components/ui/button';
@@ -25,6 +28,7 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
   const [start, setStart] = useState(() => startOf(stream.scheduledStartTime));
   // A premiere is for everyone
   const [isPrivate, setIsPrivate] = useState(stream.isPrivate === true);
+  const [tags, setTags] = useState(() => tagsOf(stream.tags));
   const [options, setOptions] = useState(() => optionsOf(stream));
   const [thumbnail, setThumbnail] = useState<ThumbnailChange>(null);
   const [busy, setBusy] = useState(false);
@@ -42,6 +46,13 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
       patch.scheduledStartTime = at.iso;
     }
     if (!premiere && isPrivate !== (stream.isPrivate === true)) patch.isPrivate = isPrivate;
+    const settled = commitTags(tags);
+    setTags(settled);
+    if (tagProblem(settled)) {
+      document.getElementById(`${id}-tags`)?.focus();
+      return setNotice({ text: tagFieldTranslations(lang).notAdded, bad: true });
+    }
+    if (JSON.stringify(settled.tags) !== JSON.stringify(stream.tags ?? [])) patch.tags = settled.tags;
     if (offers.events && options.eventType !== before.eventType) patch.eventType = options.eventType;
     const chat = offers.chat && JSON.stringify(options.chat) !== JSON.stringify(before.chat) ? options.chat : null;
     setBusy(true);
@@ -71,6 +82,7 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
       <h2 id={`${id}-title`} className="mb-3 text-base font-semibold text-foreground">{text.settings}</h2>
       <form className="grid gap-4" onSubmit={(e) => void submit(e)} noValidate>
         <ThumbnailField stream={stream} value={thumbnail} onChange={setThumbnail} disabled={busy} />
+        {!premiere && <TagField value={tags} onChange={setTags} channelId={stream.channelId} disabled={busy} inputId={`${id}-tags`} testId="studio-live-settings-tags" />}
         {!premiere && (
           <div className="flex items-center gap-3">
             <Switch id={`${id}-private`} checked={isPrivate} onCheckedChange={setIsPrivate} disabled={busy} aria-labelledby={`${id}-private-label`} aria-describedby={`${id}-private-hint`} data-testid="studio-live-settings-private" />

@@ -107,6 +107,8 @@ export * from './i18n-live';
 export * from './bulk-rename';
 export * from './video-title';
 export * from './text-limits';
+export * from './tags';
+export * from './i18n-tags';
 export * from './bulk-order';
 export * from './natural-title';
 export * from './i18n-community-guidelines';

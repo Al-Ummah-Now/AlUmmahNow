@@ -5,7 +5,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { VideoBulkUpdate } from '../src/endpoints/video/videoBulkUpdate';
-import { applyBulkChanges, isEmptyChange, MAX_TAGS } from '../src/lib/bulkEdit';
+import { MAX_TAGS } from '@al-ummah/shared-types';
+import { applyBulkChanges, isEmptyChange } from '../src/lib/bulkEdit';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 
 function routes(r: any) {

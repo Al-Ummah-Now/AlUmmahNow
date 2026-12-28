@@ -1,5 +1,5 @@
 'use client';
-import { fillTemplate, formatBytes, formatPercent, isolateText, type ChannelNameFields, type TierUploadLimits } from '@al-ummah/shared-types';
+import { fillTemplate, formatBytes, formatPercent, isolateText, tagFieldTranslations, type ChannelNameFields, type TierUploadLimits } from '@al-ummah/shared-types';
 import { hasAnyLanguage, primaryText } from '@/lib/localized-input';
 import { logger } from '@/lib/logger-client';
 import { withoutErrorForwarding } from '@/lib/errors/reporter';
@@ -31,6 +31,8 @@ import { useLeaveGuard } from "@/hooks/useLeaveGuard";
 import { UploadButton } from "@/components/UploadButton";
 import { ThumbnailUploadSection, ThumbnailData } from "./ThumbnailUploadSection";
 import { CategorySelector } from "./CategorySelector";
+import { TagField } from "@/components/tags/TagField";
+import { commitTags, tagProblem, type TagFieldValue } from "@/lib/tags/field";
 import { TemplateSelector } from "./TemplateSelector";
 import { ScheduleDateTimeSelector, ScheduleData } from "./ScheduleDateTimeSelector";
 import { PlaylistPicker } from "./PlaylistPicker";
@@ -155,6 +157,12 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     isPublic: true,
     format: 'auto',
   });
+  // Text in the tag box that is not a tag yet
+  const [tagDraft, setTagDraft] = useState('');
+  const setTags = (next: TagFieldValue) => {
+    setMetadata((prev) => ({ ...prev, tags: next.tags }));
+    setTagDraft(next.draft);
+  };
   const [saveAsDraft, setSaveAsDraft] = useState(false);
   const [showMetadataForm, setShowMetadataForm] = useState(false);
   // The picked file was already uploaded from this browser (finished): shown instead of the form,
@@ -380,6 +388,15 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   const uploadVideo = async () => {
     if (!selectedFile) return;
 
+    // Text still in the tag box goes with the video; what can't be a tag is said before anything uploads
+    const tags = commitTags({ tags: metadata.tags ?? [], draft: tagDraft });
+    if (tagDraft) setTags(tags);
+    if (tagProblem(tags)) {
+      onError(tagFieldTranslations(lang).notAdded);
+      document.getElementById('upload-tags')?.focus();
+      return;
+    }
+
     // Check authentication
     if (!auth.user) {
       onError(t.upload.authRequired || VIDEO_UPLOAD_ERRORS.AUTH_REQUIRED);
@@ -401,7 +418,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       setUploadProgress({ percentage: 5, state: 'uploading' });
       onProgress(5);
 
-      const tagsString = metadata.tags?.join(',') || '';
+      const tagsString = tags.tags.join(',');
       const endpoint = tusEndpointFor(getApiUrl());
 
       // The same file picked again after a reload or a crash resumes its
@@ -793,6 +810,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     setCategoryDraftKey(newDraftKey('upload'));
     setSelectedPlaylists([]);
     setPlaylistsRequested(false);
+    setTagDraft('');
     setMetadata({
       title: '',
       titleEn: '',
@@ -1027,6 +1045,11 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
               />
             )}
           </BilingualPair>
+
+          {/* A re-upload keeps the tags its video has */}
+          {!resumeVideoId && (
+            <TagField value={{ tags: metadata.tags ?? [], draft: tagDraft }} onChange={setTags} channelId={activeChannel?.id} disabled={uploading} inputId="upload-tags" testId="upload-tags" />
+          )}
 
           {/* Category Selector */}
           <CategorySelector

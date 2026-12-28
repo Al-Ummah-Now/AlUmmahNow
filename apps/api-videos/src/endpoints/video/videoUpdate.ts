@@ -224,8 +224,8 @@ export class VideoUpdate extends AuthenticatedRoute {
 			// Preserve localized fields if provided
 			titleLocalized: videoUpdateInput.titleLocalized ?? base.titleLocalized,
 			descriptionLocalized: videoUpdateInput.descriptionLocalized ?? base.descriptionLocalized,
-			// Tags replace the existing list (deduplicated); omitted keeps current tags
-			tags: tags !== undefined ? Array.from(new Set(tags)) : base.tags,
+			// Tags replace the existing list (cleaned by the schema); omitted keeps current tags
+			tags: tags ?? base.tags,
 			// Category: undefined keeps current value, null clears it. A category the owner
 			// sends is theirs (confirming or replacing an AI suggestion).
 			category: category === undefined ? base.category : (category ?? undefined),

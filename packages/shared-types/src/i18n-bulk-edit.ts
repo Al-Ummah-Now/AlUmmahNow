@@ -142,7 +142,7 @@ export interface BulkEditTranslations {
   clearCategory: string;
   addTags: string;
   removeTags: string;
-  tagsHint: string;
+  removeTagsHint: string;
   apply: string;
   applying: string;
   cancel: string;
@@ -476,7 +476,7 @@ export const BULK_EDIT_EN: BulkEditTranslations = {
   clearCategory: 'Remove category',
   addTags: 'Add tags',
   removeTags: 'Remove tags',
-  tagsHint: 'Separate tags with commas',
+  removeTagsHint: 'Choose from the tags on the selected videos, or type one.',
   apply: 'Apply changes',
   applying: 'Applying…',
   cancel: 'Cancel',
@@ -581,7 +581,7 @@ export const BULK_EDIT_AR: BulkEditTranslations = {
   clearCategory: 'إزالة التصنيف',
   addTags: 'إضافة وسوم',
   removeTags: 'إزالة وسوم',
-  tagsHint: 'افصل بين الوسوم بفواصل',
+  removeTagsHint: 'اختر من وسوم المرئيات المحددة، أو اكتب وسمًا.',
   apply: 'تطبيق التغييرات',
   applying: 'جارٍ التطبيق…',
   cancel: 'إلغاء',

@@ -274,15 +274,14 @@ test.describe('Video Edit - saving', () => {
   test('should add and remove tags', async ({ page }) => {
     await openEditor(page, video!);
 
-    await page.getByTestId('video-edit-tag-input').fill('patience');
-    await page.getByTestId('video-edit-add-tag').click();
-    await page.getByTestId('video-edit-tag-input').fill('sabr');
-    await page.getByTestId('video-edit-tag-input').press('Enter');
-    await expect(page.getByTestId('video-edit-tag').filter({ hasText: 'patience' })).toBeVisible();
-    await expect(page.getByTestId('video-edit-tag').filter({ hasText: 'sabr' })).toBeVisible();
+    await page.getByTestId('video-edit-tags').fill('patience,');
+    await page.getByTestId('video-edit-tags').fill('sabr');
+    await page.getByTestId('video-edit-tags').press('Enter');
+    await expect(page.getByTestId('video-edit-tags-tag').filter({ hasText: 'patience' })).toBeVisible();
+    await expect(page.getByTestId('video-edit-tags-tag').filter({ hasText: 'sabr' })).toBeVisible();
 
-    await page.getByTestId('video-edit-tag').filter({ hasText: 'sabr' }).getByRole('button').click();
-    await expect(page.getByTestId('video-edit-tag').filter({ hasText: 'sabr' })).toHaveCount(0);
+    await page.getByTestId('video-edit-tags-tag').filter({ hasText: 'sabr' }).getByRole('button').click();
+    await expect(page.getByTestId('video-edit-tags-tag').filter({ hasText: 'sabr' })).toHaveCount(0);
     await save(page);
 
     await expect

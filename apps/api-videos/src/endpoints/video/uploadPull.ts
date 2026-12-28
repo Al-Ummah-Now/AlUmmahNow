@@ -11,6 +11,7 @@
  *
  * Retrying the same link to the same channel reuses its unfinished video (the file claim).
  */
+import { newTagsText } from '../../lib/tagInput';
 import { z } from 'zod';
 import { VIDEO_VISIBILITIES, CATEGORY_SLUG_PATTERN, tierUploadLimits } from '@al-ummah/shared-types';
 import type { ResolvedCreator } from '../../lib/creatorTiers';
@@ -36,7 +37,7 @@ export const PullBodySchema = z
 		description: z.string().max(5000).optional(),
 		visibility: z.enum(VIDEO_VISIBILITIES).optional().describe('public | unlisted | private; left out, the channel’s upload default'),
 		isDraft: z.boolean().optional(),
-		tags: z.string().max(500).optional().describe('Comma-separated tags'),
+		tags: newTagsText().optional(),
 		titleLocalized: videoTitleMap().optional(),
 		descriptionLocalized: z.record(z.string(), z.string()).optional(),
 		category: z.string().regex(CATEGORY_SLUG_PATTERN).optional(),

@@ -12,7 +12,7 @@ jest.mock('@/hooks/useLanguage', () => {
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }) }));
 jest.mock('@/hooks/useCreatorAccess', () => ({ useCreatorAccess: () => ({ status: 'ready', access: { termsAccepted: true } }) }));
-jest.mock('@/hooks/useChannelTags', () => ({ useChannelTags: () => [] }));
+jest.mock('@/lib/api/tag-client', () => ({ getTagSuggestions: async () => [], getTagCounterparts: async () => [] }));
 jest.mock('@/hooks/useCategorySuggestion', () => ({ useCategorySuggestion: () => ({ suggestion: null, loading: false }) }));
 jest.mock('uuid', () => ({ v4: () => 'new-chapter' }));
 jest.mock('@/hooks/useLeaveGuard', () => ({ useLeaveGuard: () => null }));
