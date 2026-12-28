@@ -118,6 +118,8 @@ failure and offers Retry.
   at a time). It works in pages of 200 on the partial index `idx_media_originals_sweep`, deletes due
   originals (`src/<videoId>/`) and marks the D1 rows, retrying through the jobs queue. The
   30-day purge, promote-to-permanent and erase also delete them, along with the renditions.
+- **Kept longer:** the original of a video that Bunny gets again (`bunnyCopy` on the record,
+  [SLOW-UPLOADS.md](SLOW-UPLOADS.md)) stays until Bunny confirmed the file.
 - **Leftovers:** a bucket lifecycle rule deletes anything under `src/` older than 120 days (the
   default maximum + 30), for parts of uploads that never completed. It is why the setting stops at 90
   days: raise the rule first before allowing more.

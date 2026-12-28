@@ -11,7 +11,7 @@
  */
 import { originalManifestKey, originalPartKey, originalPrefix, partsCover, partsFromKeys, type OriginalManifest } from '@al-ummah/shared-types';
 import { logger } from '../logger';
-import { isTooLongRefused, usableBunnyRef } from './source-changed';
+import { isTooLongRefused, usableBunnyRef, waitsForBunny } from './source-changed';
 import { effectiveOriginalsRetention } from './originals-retention';
 
 export interface OriginalsEnv {
@@ -112,7 +112,7 @@ export async function deleteOriginal(env: OriginalsEnv, videoId: string): Promis
  * originals of removed videos); no videos binding keeps it (nothing can be checked). Throws when the bucket fails
  * (the sweep skips the row this run). A video refused as too long is no copy's master (it expires at the maximum).
  */
-async function isSoleCopyMaster(env: OriginalsEnv, videoId: string): Promise<boolean> {
+async function isSoleCopyMaster(env: OriginalsEnv, videoId: string): Promise<boolean | 'waiting'> {
 	if (!env.videos) return true;
 	const object = await env.videos.get(videoId);
 	if (!object) return false;
@@ -120,6 +120,8 @@ async function isSoleCopyMaster(env: OriginalsEnv, videoId: string): Promise<boo
 	// Refused as longer than the plan allows: nothing plays it, so its original is kept for a retry after a
 	// plan upgrade until the maximum, then swept like any other (never kept for good as a sole copy)
 	if (isTooLongRefused(video)) return false;
+	// Bunny gets the file from this original (uploads/bunny-send.ts): kept until Bunny confirmed it, then swept like any other
+	if (waitsForBunny(video)) return 'waiting';
 	return !usableBunnyRef(video);
 }
 
@@ -168,7 +170,12 @@ export async function sweepOriginalsPage(
 	let failed = 0;
 	for (const r of rows) {
 		try {
-			if (await isSoleCopyMaster(env, r.video_id)) {
+			const master = await isSoleCopyMaster(env, r.video_id);
+			if (master === 'waiting') {
+				kept++;
+				continue;
+			}
+			if (master) {
 				await env.SEARCH_DB.prepare("UPDATE media_originals SET keep = 'sole_copy' WHERE video_id = ?1").bind(r.video_id).run();
 				kept++;
 				continue;

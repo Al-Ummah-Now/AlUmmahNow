@@ -54,4 +54,22 @@ describe('uploads on slow lines', () => {
 	});
 	// Uploads that share the server's memory get smaller parts (partBytesFor), so parts are counted for one alone
 	describe('one alone', () => run(CASES.filter((c) => c.parts)));
+
+	it('slow and broken, and Bunny loses the upload in the middle: it goes on, and Bunny gets the whole file from us', async (t) => {
+		const sending = await startServer('send-worker.ts');
+		t.after(() => sending.close());
+		const id = '00000000-0000-4000-8000-000000000009';
+		const data = randomBytes(6 * MiB);
+		sending.bunny.loseAt(id, 3 * MiB);
+		const got = await upload(sending, scaleLine(LINES['slow-broken'], 20), id, data, { to: 'bunny', seed: 9, limitMs: 100_000 });
+		assert.ok(got.finished, `stopped at ${got.offset} of ${data.length}`);
+		assert.equal(got.wentBack, 0, 'the client never sends again what it sent');
+		assert.equal((await sending.stored(id)).hash, sha(data));
+		assert.equal(sending.bunny.data(id), undefined, 'Bunny has nothing');
+		const sent = await fetch(`http://${sending.host}/send/${id}`, { method: 'POST' });
+		t.diagnostic(JSON.stringify({ ...got, parts: (await sending.stored(id)).parts, send: await sent.clone().json() }));
+		assert.equal(sent.status, 200, await sent.text());
+		assert.equal(sha(sending.bunny.data(id)), sha(data));
+		assert.ok(got.sent <= 1.15, `sent ${got.sent} times the file`);
+	});
 });

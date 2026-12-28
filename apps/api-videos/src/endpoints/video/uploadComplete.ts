@@ -14,7 +14,8 @@ import { BunnyStreamClient as stream } from "../../lib/bunny/stream";
 import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
 import { startProcessingLoop } from '../../lib/processing/loop';
-import { isSourceChanged, isTooLongRefused, isUploadClosed } from '../../lib/media/source-changed';
+import { startBunnySend } from '../../lib/uploads/bunny-lost';
+import { isSourceChanged, isTooLongRefused, isUploadClosed, waitsForBunny } from '../../lib/media/source-changed';
 
 export class UploadCompleteEndpoint extends AuthenticatedRoute {
 	schema = {
@@ -142,6 +143,17 @@ export class UploadCompleteEndpoint extends AuthenticatedRoute {
 			// Refused as longer than the plan allows (lib/uploads/too-long.ts): finishing it again never reopens it
 			if (isTooLongRefused(video)) {
 				return apiError(c, 413, 'upload_too_large', { error: 'This video is longer than this account may upload', problem: 'video_too_long' });
+			}
+
+			// Bunny lost this upload: the send of the whole file is queued first (lib/uploads/bunny-lost.ts)
+			const wait = waitsForBunny(video);
+			if (wait) {
+				try {
+					await startBunnySend(c.env as never, videoId, wait);
+				} catch (error) {
+					logger.warn('[UploadComplete] Could not queue the send; the client asks again', { videoId, error: error instanceof Error ? error.message : String(error) });
+					return apiError(c, 503, 'service_unavailable', undefined, { 'Retry-After': '5' });
+				}
 			}
 
 			// Update video status to processing with a conditional write on the

@@ -790,6 +790,11 @@ export const ADMIN_JOB_KINDS = [
    * lib/media/originals-sweep-job.ts): queued daily, a page per step. Target 'video' / 'media-originals'.
    */
   'media.sweep-originals',
+  /**
+   * Bunny lost an upload that is whole in our own storage: the file is sent to it again (api-videos
+   * lib/uploads/bunny-send.ts). One job for each upload. Target: the video.
+   */
+  'media.send-to-bunny',
   'duplicates.scan',
   'duplicates.playlist-remove',
   'duplicates.remove',
@@ -957,6 +962,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'live.purge-streams': ['videos:manage'],
   'captions.finish-changes': ['videos:manage'],
   'media.sweep-originals': ['videos:manage'],
+  'media.send-to-bunny': ['videos:manage'],
   // Support jobs book money that has already moved; retrying them moves none (wiki AUN-MEMBERS §9.6 Jobs)
   'support.webhook': ['support:manage'],
   'support.release': ['support:manage'],

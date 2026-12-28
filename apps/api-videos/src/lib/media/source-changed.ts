@@ -48,5 +48,19 @@ export function bunnyCopyRefused(video: unknown): boolean {
 	return bunny?.status === 'failed' && (bunny.error === SOURCE_CHANGED || bunny.error === TOO_LONG);
 }
 
-/** Bunny's GUID of a copy that counts; null when Bunny holds none, or one that is refused. */
-export const usableBunnyRef = (video: unknown): string | null => (bunnyCopyRefused(video) ? null : bunnyRef(video as never));
+/** Bunny lost this upload and gets the file again from our own storage (uploads/bunny-lost.ts). */
+export interface BunnyCopyWait {
+	/** The upload whose parts are the file */
+	uploadKey: string;
+	fileSize: number;
+	lostAt: string;
+}
+
+/** Bunny holds nothing of this video yet: the queued send gives it the file. */
+export function waitsForBunny(video: unknown): BunnyCopyWait | null {
+	const wait = (video as { bunnyCopy?: BunnyCopyWait } | null | undefined)?.bunnyCopy;
+	return wait && !bunnyCopyRefused(video) ? wait : null;
+}
+
+/** Bunny's GUID of a copy that counts; null when Bunny holds none, one that is refused, or gets the file again first. */
+export const usableBunnyRef = (video: unknown): string | null => (bunnyCopyRefused(video) || waitsForBunny(video) ? null : bunnyRef(video as never));

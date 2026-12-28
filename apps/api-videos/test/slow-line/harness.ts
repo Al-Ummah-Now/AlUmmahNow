@@ -22,19 +22,34 @@ const { build } = fromWrangler('esbuild');
 /** Bunny's upload service: keeps what came of a broken PATCH, and says so only in HEAD. */
 function fakeBunny() {
 	const uploads = new Map<string, Buffer>();
+	const lengths = new Map<string, number>();
+	/** Uploads to forget, once, when they hold so many bytes */
+	const loseAt = new Map<string, number>();
 	const answer = (status: number, headers: Record<string, string> = {}) => new Response(null, { status, headers });
 	return {
 		/** What Bunny holds of one of our videos */
 		data: (video: string) => uploads.get(`/tusupload/${video}`)!,
+		loseAt: (video: string, bytes: number) => void loseAt.set(`/tusupload/${video}`, bytes),
 		async fetch(request: Request): Promise<Response> {
 			const path = new URL(request.url).pathname;
 			if (request.method === 'POST' && path === '/tusupload') {
 				const id = `/tusupload/${request.headers.get('VideoId')}`;
 				uploads.set(id, Buffer.alloc(0));
+				lengths.set(id, Number(request.headers.get('Upload-Length')));
 				return answer(201, { Location: id });
+			}
+			const video = /^\/library\/123\/videos\/([^/]+)$/.exec(path);
+			if (video) {
+				const held = uploads.get(`/tusupload/${video[1]}`)?.length;
+				return Response.json({ guid: video[1], status: held !== undefined && held === lengths.get(`/tusupload/${video[1]}`) ? 1 : 0 });
 			}
 			const data = uploads.get(path);
 			if (!data) return answer(404);
+			if (data.length >= (loseAt.get(path) ?? Infinity)) {
+				loseAt.delete(path);
+				uploads.delete(path);
+				return answer(404);
+			}
 			if (request.method === 'HEAD') return answer(200, { 'Upload-Offset': String(data.length) });
 			if (Number(request.headers.get('Upload-Offset')) !== data.length) return answer(409);
 			const got: Uint8Array[] = [];
@@ -48,10 +63,10 @@ function fakeBunny() {
 	};
 }
 
-export async function startServer() {
+export async function startServer(entry = 'worker.ts') {
 	const src = process.env.SLOW_UPLOADS_SRC;
 	const { outputFiles } = await build({
-		entryPoints: [join(HERE, 'worker.ts')], bundle: true, write: false, format: 'esm', platform: 'node', target: 'es2024',
+		entryPoints: [join(HERE, entry)], bundle: true, write: false, format: 'esm', platform: 'node', target: 'es2024',
 		conditions: ['workerd', 'worker', 'browser', 'import'], external: ['cloudflare:*', 'node:*'], logLevel: 'error',
 		...(src ? { plugins: [{ name: 'src', setup: (b: any) => b.onResolve({ filter: /^\.\.\/\.\.\/src\// }, (a: any) => ({ path: `${resolve(src, a.path.slice('../../src/'.length))}.ts` })) }] } : {}),
 	});
@@ -62,7 +77,7 @@ export async function startServer() {
 	const options = {
 		modules: true, script: outputFiles[0].text, compatibilityDate, compatibilityFlags,
 		durableObjects: { TUS_UPLOAD_GATE: { className: 'TusUploadGate', useSQLite: true } },
-		r2Buckets: ['videos', 'global_settings', 'MEDIA_ORIGINALS'], kvNamespaces: ['TUS_SESSIONS'], queueProducers: ['queue'],
+		r2Buckets: ['videos', 'global_settings', 'MEDIA_ORIGINALS'], kvNamespaces: ['TUS_SESSIONS'], queueProducers: ['queue', 'ADMIN_JOBS_QUEUE'], d1Databases: ['SEARCH_DB'],
 		bindings: { 'bunny-stream-key': 'k', bunny_stream_library_id: '123', LOG_LEVEL: 'error', TUS_VERSION: '1.0.0' },
 		outboundService: (request: Request) => bunny.fetch(request),
 	};
@@ -73,6 +88,10 @@ export async function startServer() {
 		videos: await mf.getR2Bucket('videos'), originals: await mf.getR2Bucket('MEDIA_ORIGINALS'), sessions: await mf.getKVNamespace('TUS_SESSIONS'),
 	});
 	let { videos, originals, sessions } = await stores();
+	// The tables an upload and its admin job write
+	const tables = readFileSync(join(HERE, '../../migrations/search.schema.snapshot.sql'), 'utf8').split(/;\s*\n/)
+		.map((sql) => sql.replace(/^\s*--.*$/gm, '').trim()).filter((sql) => /^CREATE TABLE (IF NOT EXISTS )?"?(admin_job\w*|upload_progress|media_originals)\b/i.test(sql));
+	await (await mf.getD1Database('SEARCH_DB')).batch(await Promise.all(tables.map(async (sql) => (await mf.getD1Database('SEARCH_DB')).prepare(sql))));
 
 	return {
 		/** The edge: nothing reaches the server past it */

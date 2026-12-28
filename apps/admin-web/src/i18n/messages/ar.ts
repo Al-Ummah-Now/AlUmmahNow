@@ -2397,6 +2397,7 @@ const ar: Messages = {
       livePurgeStreams: 'إزالة محادثات البث المحذوف',
       captionsFinishChanges: 'إكمال تغييرات الترجمة النصية',
       mediaSweepOriginals: 'حذف أصول الرفع بعد انتهاء مدة الاحتفاظ',
+      mediaSendToBunny: 'إرسال ملف مرفوع محفوظ إلى Bunny مرة أخرى',
       supportWebhook: 'حدث دفع للدعم',
       supportRelease: 'إتاحة الهدايا المحجوزة',
       supportReconcile: 'مطابقة أموال الدعم مع البنك وخدمة الدفع',

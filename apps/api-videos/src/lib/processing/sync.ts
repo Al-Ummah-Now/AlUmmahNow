@@ -259,6 +259,11 @@ export function planSync(video: SyncableVideo, bunny: BunnyVideoState | null, op
 		return finish('ready');
 	}
 
+	// Its bytes still arrive or are waited for, however slowly: the upload's own rules decide (lib/uploads/reaper.ts), also
+	// when Bunny lost what it had (lib/uploads/bunny-lost.ts)
+	const waiting = video.uploadStatus === 'initiated' || video.uploadStatus === 'uploading';
+	if (waiting && video.tusUpload && (phase === 'missing' || phase === 'awaiting_upload' || bunny?.status === 6)) return finish('pending');
+
 	if (opts.otherCopy && (phase === 'failed' || phase === 'missing')) {
 		// Only Bunny's copy failed; the video follows its other provider (lib/media/r2-delivery.ts)
 		return finish('failed', phase === 'failed' && bunny ? failureReason(bunny) : 'Video not found at Bunny');
@@ -279,9 +284,6 @@ export function planSync(video: SyncableVideo, bunny: BunnyVideoState | null, op
 	}
 
 	if (phase === 'awaiting_upload') {
-		// Its bytes still arrive or are waited for, however slowly: the upload's own rules decide (lib/uploads/reaper.ts)
-		const waiting = video.uploadStatus === 'initiated' || video.uploadStatus === 'uploading';
-		if (waiting && video.tusUpload) return finish('pending');
 		const timeout = opts.uploadTimeoutMs ?? (waiting ? KEEP_UPLOAD_MS : DEFAULT_UPLOAD_TIMEOUT_MS);
 		if (now - created >= timeout) {
 			const reason = 'Upload never reached Bunny';

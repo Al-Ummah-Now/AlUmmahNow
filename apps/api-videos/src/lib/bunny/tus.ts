@@ -340,7 +340,7 @@ export async function deleteTusProxySession(kv: KVNamespace, userId: string, tus
 
 interface SecretLike { text?(): Promise<string>; get?(): Promise<string> }
 
-/** Library and Bunny GUID of recent uploads (neither ever changes): one record read per video and isolate, not per TUS chunk */
+/** Library and Bunny GUID of recent uploads, for callers without the record. Pass the record where the id may have changed (uploads/bunny-send.ts) */
 const uploadLibraries = tenantMap<string, { libraryId: number; guid: string }>();
 function rememberUploadLibrary(videoId: string, libraryId: number, guid: string): void {
   if (uploadLibraries.size >= 500) uploadLibraries.delete(uploadLibraries.keys().next().value as string);
