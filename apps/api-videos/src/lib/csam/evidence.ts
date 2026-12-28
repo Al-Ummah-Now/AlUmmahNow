@@ -24,7 +24,7 @@ import { findStoredComment, type StoredComment } from '../comments';
 import { locatePostComment } from '../channelComments/moderation';
 import { streamKey } from '../live/streams';
 import { readBunnyRecording } from '../live/providers';
-import { copiedList, readParts, readsOf, recordingFiles, recordingParts, storedRecordings, type CopiedList, type RecordingEnv } from './recordings';
+import { copiedList, readParts, readsOf, recordingFiles, recordingParts, storedRecordings, type CopiedList, type RecordingEnv, type RecordingFormat } from './recordings';
 import { sourceCandidates, type MediaEnv } from '../media/r2-delivery';
 import { imagePathOf } from './imageOwners';
 import { erasedRecord, erasedTargets, type EraseTarget } from '../privacy/erase-targets';
@@ -52,8 +52,8 @@ export type EvidenceSource =
 	| { type: 'original'; videoId: string; uploadId: string; size: number }
 	| { type: 'image'; path: string }
 	| { type: 'bunny'; videoId: string }
-	/** A self-hosted live session's rendition, as one file (recordings.ts) */
-	| { type: 'live'; sessionId: string; rendition: string }
+	/** A self-hosted live session's rendition, as one file (recordings.ts). `format`: only its pieces of that one */
+	| { type: 'live'; sessionId: string; rendition: string; format?: RecordingFormat }
 	/** A Bunny live recording */
 	| { type: 'bunny_live'; guid: string };
 
@@ -157,7 +157,7 @@ export async function readKeptJson<T>(env: EvidenceEnv, keys: EvidenceKeys, case
 }
 
 /** The list of what a recording's copy holds, beside it. */
-export const listNameOf = (recording: string) => recording.replace(/^06-live-recording-(.+)\.mp4$/, 'segments-of-recording-$1.json');
+export const listNameOf = (recording: string) => recording.replace(/^06-live-recording-(.+)\.(mp4|ts)$/, (_, n, format) => `segments-of-recording-${n}${format === 'ts' ? '-ts' : ''}.json`);
 
 /**
  * What to keep for a case: snapshots of the records (sealed at once, they are small) and the files
@@ -224,7 +224,7 @@ export async function planEvidence(env: EvidenceEnv, keys: EvidenceKeys, caseId:
 		else if (stored?.key.startsWith(`pub/thumbs/${r.streamId}/`) && stored.key !== media?.key) files.push({ name: `04-custom-thumbnail.${extOf(stored.key, 'jpg')}`, source: { type: 'r2', ...stored }, contentType: typeOf(extOf(stored.key, 'jpg')) });
 		const sessions = await env.SEARCH_DB?.prepare('SELECT * FROM live_sessions WHERE stream_id = ? ORDER BY created_at LIMIT 100').bind(r.streamId).all();
 		if (sessions?.results?.length) await snapshot('record-live-sessions.json', `live_sessions/${r.streamId}`, sessions.results);
-		files.push(...recordingFiles(await storedRecordings(env as RecordingEnv, r.streamId)));
+		files.push(...(await recordingFiles(env as RecordingEnv, await storedRecordings(env as RecordingEnv, r.streamId))));
 	}
 	if (r.channelId) await snapshot('record-channel.json', `channels/${r.channelId}`, await json(env.channels, r.channelId));
 	if (r.uploaderId) await snapshot('record-uploader-profile.json', `profiles/${r.uploaderId}`, await json(env.profiles, r.uploaderId));
@@ -312,7 +312,7 @@ async function openSource(env: EvidenceEnv, source: EvidenceSource, state: CopyS
 		return rangedHttp(`https://storage.bunnycdn.com/${env.ZONE}${source.path.split('/').map(encodeURIComponent).join('/')}`, { AccessKey: key });
 	}
 	if (source.type === 'live') {
-		const parts = await recordingParts(env as RecordingEnv, source.sessionId, source.rendition);
+		const parts = await recordingParts(env as RecordingEnv, source.sessionId, source.rendition, source.format);
 		if (!parts.length) return null;
 		const list = copiedList(source.sessionId, source.rendition, parts);
 		return {

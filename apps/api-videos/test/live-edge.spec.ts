@@ -279,6 +279,20 @@ describe('signed URLs', () => {
 		assert.equal((await read(hidden, 'owner')).body.result.stream.vodUrl, `https://${HOST}/hls/${A}/vod.m3u8`);
 	});
 
+	it('old OBS settings are told to the stream\'s managers only', async () => {
+		const t = await setup();
+		await updateSession(t.db as never, A, { status: 'live', ended_at: null, first_segment_at: now - 60_000, last_segment_at: now + ACCESS_TTL_MS });
+		await t.write({ status: 'live' });
+		(t.raw.LIVE_MEDIA as Json).head = async () => ({ uploaded: new Date(now), customMetadata: { sender: 'ffmpeg' } });
+		const read = async (userId?: string) => {
+			const app = buildApp((r) => r.get('/api/live-streams/:id/state', LiveStreamStateGet), userId ? { userId } : {});
+			return ((await (await app.request('/api/live-streams/s1/state', {}, t.env as never)).json()) as Json).result as Json;
+		};
+		const owner = await read('owner');
+		assert.deepEqual([owner.receiving, owner.oldObsSettings], [true, true]);
+		for (const viewer of [undefined, 'someone']) assert.equal('oldObsSettings' in (await read(viewer)), false);
+	});
+
 	it('every answer that carries one is the caller\'s alone: ingest, start, end and the list too', async () => {
 		const t = await setup({ isPrivate: true });
 		await updateSession(t.db as never, A, { status: 'live', ended_at: null });

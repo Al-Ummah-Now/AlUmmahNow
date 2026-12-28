@@ -138,7 +138,7 @@ describe('GoLive', () => {
     fireEvent.click(screen.getByTestId('studio-golive-copy-obs-url'));
     expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(`${hls.url}/K2/%v/index.m3u8`);
     fireEvent.click(screen.getByTestId('studio-golive-copy-obs-muxer'));
-    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(expect.stringContaining(`hls_segment_filename=${hls.url}/K2/%v/seg_%d.m4s`));
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(expect.stringContaining(`hls_segment_filename=${hls.url}/K2/%v/seg_%d.ts`));
     fireEvent.click(screen.getByTestId('studio-golive-reveal'));
     expect(url).toHaveTextContent(`${hls.url}/K2/%v/index.m3u8`);
     await waitFor(() => expect(screen.getByTestId('studio-golive-copy-obs-muxer')).toHaveTextContent(text.copied));
@@ -179,6 +179,18 @@ describe('GoLive', () => {
     // People watching now (AlUmmahNow#30), from the polled state
     expect(screen.getByTestId('studio-golive-viewers')).toHaveTextContent(text.watching.replace('{count}', '1,234'));
     expect(screen.getByTestId('studio-golive-preview')).toHaveAttribute('data-src', state().playbackUrl);
+  });
+
+  it('on air with old OBS settings: says to set OBS up again, and only then', async () => {
+    jest.useFakeTimers();
+    const onAir = state({ status: 'live', sessionStatus: 'live', receiving: true });
+    setup(hls, onAir);
+    expect(await screen.findByTestId('studio-golive-status')).toHaveTextContent(text.live);
+    expect(screen.queryByTestId('studio-golive-old-obs')).toBeNull();
+    getState.mockResolvedValue({ state: { ...onAir, oldObsSettings: true }, sentAt: 0, receivedAt: 0, dateHeader: null });
+    await act(async () => { jest.advanceTimersByTime(STUDIO_POLL_MS); });
+    expect(await screen.findByTestId('studio-golive-old-obs')).toHaveTextContent(text.oldObs);
+    expect(screen.getByTestId('studio-golive-status')).toHaveTextContent(text.live);
   });
 
   it('End stream asks in the in-app dialog; Cancel keeps it live', async () => {

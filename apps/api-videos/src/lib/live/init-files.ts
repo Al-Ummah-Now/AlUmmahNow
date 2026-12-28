@@ -12,6 +12,12 @@ export function initFirstSegment(file: string): number | null {
 	return n && n.length > 3 ? Number(n) : null;
 }
 
+/** The init file sent last, for a rendition whose live playlist names none any more (its encoder went on with MPEG-TS). */
+export function lastInit(files: string[]): string | null {
+	const inits = files.filter((file) => INIT_FILE.test(file));
+	return inits.sort((a, b) => Number(INIT_FILE.exec(a)![1] ?? -1) - Number(INIT_FILE.exec(b)![1] ?? -1)).at(-1) ?? null;
+}
+
 /**
  * Which init file each segment of a rendition needs. `listed` is the one the live playlist names: right for every
  * segment unless it carries a segment number.

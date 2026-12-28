@@ -47,6 +47,12 @@ library and no new server. The app encodes with the device's hardware encoder an
 - The stream key is never logged, shown on this page, or put in an error report. Other failures are reported with the
   request and response, key removed.
 
+OBS over HTTPS (`apps/web/src/lib/live/obs-recording.ts`, and the same profile from Studio for desktop) sends MPEG-TS pieces,
+`720/seg_<n>.ts`, and no init file: OBS ends its output for good when a request for an init file fails. The edge serves each
+piece by its name (`.ts` as `video/mp2t`, the rest as `video/mp4`). A playlist cannot hold MPEG-TS after fragmented MP4, so the
+recording of a stream that changed from one to the other is the longer part. OBS that still sends with the settings before
+that is found by its init file, sent with every piece (`lib/live/old-obs.ts`), and the Go live page says to set it up again.
+
 | Platform | Capture | Encode and package |
 |---|---|---|
 | Apple | `AVCaptureSession` | `AVAssetWriter` with the `mpeg4AppleHLS` profile (segments from the delegate) |

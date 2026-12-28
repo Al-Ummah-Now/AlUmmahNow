@@ -631,8 +631,9 @@ async function banUploader(env: ContainEnv, p: ContainParams): Promise<{ result:
 	const isDone = new Set([...(p.copied ?? []), ...(p.missing ?? [])].map((f) => f.name));
 	const planned = (p.files ?? []).filter((f) => f.source.type === 'live' || f.source.type === 'bunny_live').length;
 	const late = unkept.filter((r) => plannedFor(p, r).every((f) => isDone.has(f.name)));
-	if (late.length && planned + late.length <= MAX_RECORDING_FILES) {
-		return { again: { ...p, phase: 'copy-public', file: 0, copy: undefined, files: fileStages([...(p.files ?? []), ...recordingFiles(late, planned)]) } };
+	const more = await recordingFiles(env as RecordingEnv, late, planned);
+	if (more.length && planned + more.length <= MAX_RECORDING_FILES) {
+		return { again: { ...p, phase: 'copy-public', file: 0, copy: undefined, files: fileStages([...(p.files ?? []), ...more]) } };
 	}
 	const missing = [
 		...(p.missing ?? []).filter((m) => !m.name.startsWith('06-live-recording') || !left.length),

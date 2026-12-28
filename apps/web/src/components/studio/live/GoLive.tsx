@@ -271,6 +271,9 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
               {text.watching.replace('{count}', numberFormat(locale === 'ar' ? 'ar' : 'en').format(state.viewers))}
             </p>
           )}
+          {phase === 'live' && state?.oldObsSettings && (
+            <p role="status" className="mt-2 text-sm text-foreground" data-testid="studio-golive-old-obs">{text.oldObs}</p>
+          )}
           {error && (
             <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--fanous-color-error-text)]" data-testid="studio-golive-error" data-code={errorCode}>
               <span>{error}</span>
