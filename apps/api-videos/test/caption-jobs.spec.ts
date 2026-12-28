@@ -235,6 +235,24 @@ describe('caption jobs', () => {
 		assert.equal(await remaining(), 8, 'cancelling again changes nothing');
 	});
 
+	it('the same report delivered again, also at the same moment, settles the minutes once', async () => {
+		for (const outcome of ['ready', 'failed'] as const) {
+			const { env, asEnv, remaining } = await setup(10);
+			const out = await ask(asEnv);
+			assert.ok('job' in out);
+			assert.equal(await remaining(), 7);
+			await runWrote(env, out.job.id);
+			const report = () => finishJob(asEnv, out.job.id, outcome === 'ready' ? { outcome, minutesUsed: 2 } : { outcome, error: 'provider_error' as never }, undefined, NOV);
+			await Promise.all([report(), report(), report()]);
+			await report();
+			// A late one that says otherwise changes nothing either
+			await finishJob(asEnv, out.job.id, outcome === 'ready' ? { outcome: 'failed', error: 'provider_error' as never } : { outcome: 'ready', minutesUsed: 3 }, undefined, NOV).catch(() => undefined);
+			await cancelJob(asEnv, 'v1', out.job.id, NOV);
+			assert.equal(await remaining(), outcome === 'ready' ? 8 : 10, outcome);
+			assert.equal((await ensureVersions(asEnv as never, 'v1')).length, 1);
+		}
+	});
+
 	it('cancel gives the minutes back and stops progress', async () => {
 		const { env, asEnv, remaining } = await setup(10);
 		const out = await ask(asEnv);

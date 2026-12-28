@@ -66,7 +66,7 @@ import { eraseNotInterested, listNotInterested } from '../notInterested';
 import { postLocationKey } from '../community-posts';
 import { eraseChannelHandleHistory } from './handle-history';
 import { footprintTargets, footprintsComplete, footprintsOf, forgetFootprints } from './footprints';
-import { eraseCaptionMinutes } from '../captions/minutes';
+import { eraseCaptionMinutes, exportCaptionVersions } from '../captions/minutes';
 import { deleteVersionRows } from '../captions/versions';
 import { eraseYoutubeImports } from '../youtube-import/erase';
 import { eraseLiveSessionOwner } from '../live/store';
@@ -465,6 +465,8 @@ export interface UserDataExport {
 	viewerBlocks: Json[];
 	/** Videos the account asked not to be suggested (SEARCH_DB viewer_not_interested, Epic 29.11). */
 	notInterested: Json[];
+	/** Caption versions the account made, edited or published (SEARCH_DB caption_versions); Studio downloads their text. */
+	captionVersions: Json[];
 }
 
 /** Array sections of the export; partial exports are merged by concatenating these. */
@@ -497,6 +499,7 @@ export const EXPORT_LIST_FIELDS = [
 	'channelMoveOffers',
 	'viewerBlocks',
 	'notInterested',
+	'captionVersions',
 ] as const;
 
 const exportNotes = (brand: Brand) => [
@@ -998,6 +1001,7 @@ export async function collectUserData(
 					if (!isMissingTable(error)) throw error;
 				}
 			}),
+		(ctx) => exportPages(ctx, env.SEARCH_DB as D1Database | undefined, exportCaptionVersions, out.captionVersions),
 	];
 
 	const result = await runPhases(phases, budget, options.resumeToken, options.pageSize ?? DEFAULT_PAGE_SIZE, env, { purpose: 'export', userId, version: EXPORT_STATE_VERSION }, begin);

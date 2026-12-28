@@ -707,7 +707,7 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
   };
   if (p.versionId) {
     // The run's own version: nothing else is touched. An earlier delivery's stays, the creator may have changed it since
-    await subtitles.put(captionVersionKey(p.videoId, p.language, p.versionId), JSON.stringify({ ...draft, versionId: p.versionId } satisfies CaptionVersionFile), {
+    await subtitles.put(captionVersionKey(p.videoId, p.language, p.versionId), JSON.stringify({ ...draft, updatedBy: '', versionId: p.versionId } satisfies CaptionVersionFile), {
       httpMetadata: { contentType: 'application/json' },
       onlyIf: { etagDoesNotMatch: '*' },
     });

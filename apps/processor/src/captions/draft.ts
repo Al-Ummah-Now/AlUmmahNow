@@ -96,7 +96,7 @@ export async function writeTranscriptDraft(
   };
   const said = { status: 'drafted' as const, cues: cues.length, quran: quranSpans(cues) };
   if (d.versionId) {
-    await subtitles.put(captionVersionKey(d.videoId, d.language, d.versionId), JSON.stringify({ ...draft, versionId: d.versionId } satisfies CaptionVersionFile), {
+    await subtitles.put(captionVersionKey(d.videoId, d.language, d.versionId), JSON.stringify({ ...draft, updatedBy: '', versionId: d.versionId } satisfies CaptionVersionFile), {
       httpMetadata: { contentType: 'application/json' },
       onlyIf: { etagDoesNotMatch: '*' },
     });

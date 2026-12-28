@@ -123,6 +123,7 @@ import { adminJobFailed } from './lib/admin/jobFailed';
 import { ADMIN_JOB_HANDLERS, reverifyRecentTransfers, runDeletionSafetyNet } from './lib/admin/service';
 import { startIndexReconcile } from './lib/search/reconcileJobs';
 import { kickRepairJobIfPending } from './lib/search/repairs';
+import { finishCaptionChangesIfPending } from './lib/captions/finish-changes';
 import { API_VERSION_HEADER, deprecationHeaders, findDeprecation, resolveApiVersion, unsupportedVersionResponse } from './lib/api-version';
 import { buildContractDocument } from './lib/api-contract';
 
@@ -997,6 +998,13 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				),
 			);
 		}
+		// Caption changes a request could not finish (lib/captions/finish-changes.ts)
+		ctx.waitUntil(
+			finishCaptionChangesIfPending(rawEnv as never).catch((error) => {
+				logger.error('[CaptionVersions] Could not start the job for unfinished changes', { error: error instanceof Error ? error.message : String(error) });
+				reportJobFailure(rawEnv, ctx, 'captions-finish-changes', error);
+			}),
+		);
 		// Safety net for per-object index repairs (lib/search/repairs.ts): a lost job message
 		ctx.waitUntil(
 			kickRepairJobIfPending(rawEnv as never).catch((error) =>

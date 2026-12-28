@@ -145,7 +145,7 @@ async function markClaim(env: CaptionClaimEnv, p: CaptionClaimPayload, error: Ca
     await subtitles.delete(key);
     return;
   }
-  const state: CaptionClaimState = { language: p.language, status: 'failed', requestedAt: p.requestedAt, requestedBy: p.requestedBy, error, ...(p.versionId ? { versionId: p.versionId } : {}) };
+  const state: CaptionClaimState = { language: p.language, status: 'failed', requestedAt: p.requestedAt, requestedBy: p.versionId ? '' : p.requestedBy, error, ...(p.versionId ? { versionId: p.versionId } : {}) };
   await subtitles.put(key, JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });
 }
 

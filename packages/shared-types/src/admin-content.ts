@@ -781,6 +781,11 @@ export const ADMIN_JOB_KINDS = [
    */
   'live.purge-streams',
   /**
+   * Caption changes a request could not finish: what viewers get after a publish, and the text of deleted
+   * versions (api-videos lib/captions/finish-changes.ts). One job for all videos, target 'caption-versions'.
+   */
+  'captions.finish-changes',
+  /**
    * Kept upload originals past their retention (admin › Video providers › Cloudflare R2 settings; api-videos
    * lib/media/originals-sweep-job.ts): queued daily, a page per step. Target 'video' / 'media-originals'.
    */
@@ -950,6 +955,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'search.repair-objects': ['videos:manage'],
   'search.reconcile': ['videos:manage'],
   'live.purge-streams': ['videos:manage'],
+  'captions.finish-changes': ['videos:manage'],
   'media.sweep-originals': ['videos:manage'],
   // Support jobs book money that has already moved; retrying them moves none (wiki AUN-MEMBERS §9.6 Jobs)
   'support.webhook': ['support:manage'],

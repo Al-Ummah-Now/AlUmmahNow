@@ -44,6 +44,7 @@ import { logger } from '../logger';
 import R2Repository, { CREATE_ONLY } from '../r2Repo';
 import { SubtitleService } from '../subtitles';
 import {
+	DRAFT_ADOPTED,
 	completeVersion,
 	dropRunVersion,
 	failVersion,
@@ -52,15 +53,12 @@ import {
 	syncPublished,
 	versionCounts,
 	versionFile,
-	versionRows,
 	versionsDb,
 	type CaptionVersionsEnv,
 	type NewVersion,
 	type VersionRow,
 } from './versions';
 
-/** On a draft file: its text is a version now. */
-export const DRAFT_ADOPTED = 'adopted';
 /** A claim nobody finished in this time never will be (the processor retries for about 15 minutes). */
 export const CLAIM_STALE_MS = 30 * 60_000;
 
@@ -152,7 +150,6 @@ async function fromTrack(bucket: R2Bucket, videoId: string, track: SubtitleTrack
 			id,
 			language: track.language,
 			cues: captionCuesFromVtt(vtt),
-			userId: track.uploadedBy ?? '',
 			at,
 			version,
 			edited: track.origin === 'machine_edited',
@@ -199,13 +196,13 @@ async function store(env: CaptionVersionsEnv, adopted: Adopted[]): Promise<void>
 	for (const a of adopted) {
 		const { id, video_id: videoId, language } = a.row;
 		const put = (key: string, text: string, contentType: string) => env.subtitles.put(key, text, { httpMetadata: { contentType }, onlyIf: CREATE_ONLY });
-		const stored = { ...a.file, versionId: id };
+		const stored = { ...a.file, versionId: id, updatedBy: '' };
 		// The older draft said itself what was published; here the row does
 		delete stored.publishedVersion;
 		delete stored.publishedAt;
 		await Promise.all([
 			put(captionVersionKey(videoId, language, id), JSON.stringify(stored), 'application/json'),
-			...(a.published ? [put(captionVersionSnapshotKey(videoId, language, id, a.published.version), JSON.stringify(a.published.file), 'application/json')] : []),
+			...(a.published ? [put(captionVersionSnapshotKey(videoId, language, id, a.published.version), JSON.stringify({ ...a.published.file, updatedBy: '' }), 'application/json')] : []),
 			...(a.vtt ? [put(captionVersionVttKey(videoId, language, id), a.vtt, 'text/vtt')] : []),
 			...(a.original ? [put(captionVersionOriginalKey(videoId, language, id, a.original.format), a.original.text, 'text/plain')] : []),
 		]);
@@ -222,9 +219,18 @@ async function store(env: CaptionVersionsEnv, adopted: Adopted[]): Promise<void>
 	);
 }
 
-/** Marks the draft file as adopted, unless it was written again meanwhile. */
+/** The same without who saved it: that is on the version's row now, where an account erasure finds it. */
+const unnamed = (text: string) => JSON.stringify({ ...(JSON.parse(text) as CaptionDraft), updatedBy: '' });
+
+/** Marks the draft file as adopted, unless it was written again meanwhile; it and its published saves name nobody any more. */
 async function markAdopted(bucket: R2Bucket, key: string, text: string, etag: string): Promise<void> {
-	await bucket.put(key, text, { ...JSON_FILE, customMetadata: { [DRAFT_ADOPTED]: '1' }, onlyIf: { etagMatches: etag } });
+	const saves = await bucket.list({ prefix: `${key.slice(0, -'.json'.length)}/` });
+	for (const { key: save } of saves.objects) {
+		const object = await bucket.get(save);
+		const held = await object?.text();
+		if (held && (JSON.parse(held) as CaptionDraft).updatedBy) await bucket.put(save, unnamed(held), { ...JSON_FILE, onlyIf: { etagMatches: object!.etag } });
+	}
+	await bucket.put(key, unnamed(text), { ...JSON_FILE, customMetadata: { [DRAFT_ADOPTED]: '1' }, onlyIf: { etagMatches: etag } });
 }
 
 /**
@@ -240,7 +246,7 @@ async function giveToRun(env: CaptionVersionsEnv, rows: readonly VersionRow[], d
 	if (!row) return false;
 	// The run's version has its text: this is an edit made in the old place since, a version of its own
 	if (row.state === 'ready') return false;
-	const file = { ...draft, versionId: row.id };
+	const file = { ...draft, versionId: row.id, updatedBy: '' };
 	delete file.publishedVersion;
 	delete file.publishedAt;
 	await env.subtitles.put(captionVersionKey(row.video_id, row.language, row.id), JSON.stringify(file), { ...JSON_FILE, onlyIf: CREATE_ONLY });
@@ -257,7 +263,7 @@ export async function collectRun(env: CaptionVersionsEnv, row: VersionRow): Prom
 	const text = await object.text();
 	const draft = JSON.parse(text) as CaptionDraft;
 	if (!row.job_id || draft.machine?.jobId !== row.job_id) return false;
-	await env.subtitles.put(captionVersionKey(row.video_id, row.language, row.id), JSON.stringify({ ...draft, versionId: row.id }), { ...JSON_FILE, onlyIf: CREATE_ONLY });
+	await env.subtitles.put(captionVersionKey(row.video_id, row.language, row.id), JSON.stringify({ ...draft, versionId: row.id, updatedBy: '' }), { ...JSON_FILE, onlyIf: CREATE_ONLY });
 	await markAdopted(env.subtitles, key, text, object.etag);
 	return true;
 }
@@ -368,25 +374,29 @@ export async function ensureVersions(given: CaptionVersionsEnv, videoId: string,
 	const env = { ...given, subtitles: steadyReads(given.subtitles) };
 	const db = versionsDb(env);
 	const bucket = env.subtitles;
+	// The versions and the jobs of their runs, always of one moment: a run that started between two reads must not look like one without a job
+	const read = () => db.batch([
+		db.prepare('SELECT * FROM caption_versions WHERE video_id = ? ORDER BY created_at DESC, number DESC').bind(videoId),
+		db.prepare('SELECT language, publish_seq, synced_seq FROM caption_version_counters WHERE video_id = ?').bind(videoId),
+		db
+			.prepare(
+				`SELECT ${JOB_FACTS} FROM caption_jobs WHERE video_id = ?1 AND kids_media IS NULL AND ((version_id IS NULL AND status NOT IN ('ready', 'failed', 'cancelled'))
+				 OR id IN (SELECT job_id FROM caption_versions WHERE video_id = ?1 AND state = 'in_progress' AND job_id IS NOT NULL))`,
+			)
+			.bind(videoId),
+	]);
 	const [found, drafts, metadataObject] = await Promise.all([
-		db.batch([
-			db.prepare('SELECT * FROM caption_versions WHERE video_id = ? ORDER BY created_at DESC, number DESC').bind(videoId),
-			db.prepare('SELECT language, publish_seq FROM caption_version_counters WHERE video_id = ?').bind(videoId),
-			db
-				.prepare(
-					`SELECT ${JOB_FACTS} FROM caption_jobs WHERE video_id = ?1 AND kids_media IS NULL AND ((version_id IS NULL AND status NOT IN ('ready', 'failed', 'cancelled'))
-					 OR id IN (SELECT job_id FROM caption_versions WHERE video_id = ?1 AND state = 'in_progress' AND job_id IS NOT NULL))`,
-				)
-				.bind(videoId),
-		]),
+		read(),
 		unadoptedDrafts(bucket, videoId),
 		bucket.get(`${videoId}/metadata.json`),
 	]);
 	let rows = found[0]!.results as VersionRow[];
-	const counters = found[1]!.results as Array<{ language: string; publish_seq: number }>;
-	const jobs = found[2]!.results as JobFacts[];
+	const counters = found[1]!.results as Array<{ language: string; publish_seq: number; synced_seq: number }>;
+	let jobs = found[2]!.results as JobFacts[];
 	const reread = async () => {
-		rows = await versionRows(env, videoId);
+		const again = await read();
+		rows = again[0]!.results as VersionRow[];
+		jobs = again[2]!.results as JobFacts[];
 	};
 
 	const unattached = jobs.filter((j) => !j.version_id);
@@ -461,9 +471,13 @@ export async function ensureVersions(given: CaptionVersionsEnv, videoId: string,
 	}
 	if (work.size) await reread();
 
-	// A swap whose files were not all written (its request died half way) is finished here
+	// A swap whose files or video record were not all written (its request died half way) is finished here. The
+	// versions are what they are while storage does not take it: the queue goes on with it (finish-changes.ts)
 	for (const c of counters) {
-		if (Number(c.publish_seq) > 0 && !work.has(c.language.toLowerCase()) && (metadata?.publishSeq?.[c.language.toLowerCase()] ?? 0) < Number(c.publish_seq)) await syncPublished(env, videoId, c.language);
+		if (Number(c.publish_seq) <= Number(c.synced_seq) || work.has(c.language.toLowerCase())) continue;
+		await syncPublished(env, videoId, c.language, { repair: true }).catch((error: unknown) =>
+			logger.warn('[CaptionVersions] A swap is still not finished', { videoId, language: c.language, error: error instanceof Error ? error.message : String(error) }),
+		);
 	}
 
 	if (await settleRuns(env, rows, new Map(jobs.map((j) => [j.id, j])), now)) await reread();

@@ -75,7 +75,7 @@ import { logger } from '../logger';
 import { captionSubject, endJobWithMinutes, readUsage, releaseMinutes, reserveMinutes } from './minutes';
 import { overlaySwitch } from '../features/switches';
 import { attachRun, collectRun, ensureVersions, hasCaptions, versionAuthor, type JobFacts } from './versionAdopt';
-import { completeVersion, deleteVersionFiles, dropRunVersion, failVersion, insertVersion, publishedRow, versionRow, type CaptionVersionsEnv, type NewVersion, type VersionRow } from './versions';
+import { completeVersion, dropRunVersion, failVersion, forgetVersion, insertVersion, publishedRow, versionRow, type CaptionVersionsEnv, type NewVersion, type VersionRow } from './versions';
 import { maybeAutoSuggestShortsById, resumeShortSuggestionRuns } from '../shorts/suggestions';
 
 export const CAPTION_PROVIDER = 'workers-ai';
@@ -1247,7 +1247,7 @@ export async function finishJob(env: CaptionJobsEnv, jobId: string, end: JobOutc
 	const ended = (await readRow(env, jobId))!;
 	if (ended.status === 'cancelled') {
 		// Canceled while its text was being written: there is no such version, so its text goes too
-		if (row.version_id && !(await versionRow(env, row.video_id, row.version_id))) await deleteVersionFiles(versionsOf(env).subtitles, { id: row.version_id, video_id: row.video_id, language: row.language });
+		if (row.version_id && !(await versionRow(env, row.video_id, row.version_id))) await forgetVersion(versionsOf(env), { id: row.version_id, video_id: row.video_id, language: row.language });
 		throw new CaptionJobHttpError(409, 'job_cancelled');
 	}
 	// Given up on and flagged: whoever still worked on it stops, and says nothing more about it

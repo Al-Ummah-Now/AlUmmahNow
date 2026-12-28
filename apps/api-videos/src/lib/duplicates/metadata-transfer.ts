@@ -88,10 +88,12 @@ export async function transferDuplicateMetadata(env: RemovalEnv, source: Evidenc
   const copies = planned.filter(({ item }) => item.startsWith('caption:')).map(({ value_json }) => JSON.parse(value_json) as CaptionCopy);
   const copied: SubtitleTrack[] = [];
   if (bucket && metadata && copies.length &&
-    (!keeper.subtitles?.length || keeper.subtitles.every((track) => copies.some((copy) => copy.track.id === track.id)))) {
+    (!keeper.subtitles?.length || keeper.subtitles.every((track) => !track.versionId && copies.some((copy) => copy.track.id === track.id)))) {
     for (const copy of copies) {
       let complete = true;
       for (const object of copy.objects) {
+        // Its file is something else by now: the original must not come back without it
+        if (!complete) break;
         const target = await bucket.head(object.target);
         if (target) {
           if (target.customMetadata?.duplicateSourceEtag !== object.etag ||
@@ -146,7 +148,7 @@ export async function transferDuplicateMetadata(env: RemovalEnv, source: Evidenc
 /** A copied track that became one of the keeper's versions meanwhile goes with its version, unless someone worked on it. */
 async function removeAdoptedCopy(env: RemovalEnv, keeperId: string, tracks: readonly SubtitleTrack[], copy: SubtitleTrack): Promise<boolean> {
   const live = publishedSubtitleTracks(tracks).find((track) => track.language === copy.language);
-  if (!live?.versionId || live.uploadedAt !== copy.uploadedAt || live.uploadedBy !== copy.uploadedBy || live.fileSize !== copy.fileSize) return false;
+  if (!live?.versionId || live.uploadedAt !== copy.uploadedAt || live.fileSize !== copy.fileSize) return false;
   const versions = env as unknown as CaptionVersionsEnv;
   const row = await versionRow(versions, keeperId, live.versionId);
   if (!row || row.updated_at !== row.created_at) return false;

@@ -550,6 +550,29 @@ export async function revokeGrant(db: D1Database, userId: string, grantId: strin
 	return toGrant({ ...row, revoked_at: at, revoked_by: actorId, revoke_reason: reason });
 }
 
+/** Versions of one page of the export. */
+const VERSIONS_PAGE = 500;
+
+/** Data export: a page of the caption versions the person made, edited or published, after `cursor` (a version id). Their texts are in Studio, as downloads. */
+export async function exportCaptionVersions(db: D1Database, userId: string, cursor: string | null): Promise<{ rows: Record<string, unknown>[]; cursor: string | null }> {
+	const { results } = await db
+		.prepare(
+			`SELECT id, video_id, language, number, kind, state, cues, created_at, updated_at, published_at, created_by, updated_by, published_by FROM caption_versions
+			 WHERE (created_by = ?1 OR updated_by = ?1 OR published_by = ?1) AND id > ?2 ORDER BY id LIMIT ?3`,
+		)
+		.bind(userId, cursor ?? '', VERSIONS_PAGE)
+		.all<Record<string, string | number | null>>();
+	const page = results ?? [];
+	return {
+		rows: page.map((r) => ({
+			id: r.id, videoId: r.video_id, language: r.language, number: Number(r.number), kind: r.kind, state: r.state, lines: Number(r.cues), createdAt: r.created_at, updatedAt: r.updated_at,
+			...(r.published_by === userId ? { publishedAt: r.published_at } : {}),
+			created: r.created_by === userId, edited: r.updated_by === userId, published: r.published_by === userId,
+		})),
+		cursor: page.length === VERSIONS_PAGE ? String(page.at(-1)!.id) : null,
+	};
+}
+
 /**
  * Account erasure: the user's caption-minute usage, holds, grants and the jobs they paid for go
  * with the account. Jobs they asked for on someone else's minutes (a channel editor on the
@@ -566,11 +589,9 @@ export async function eraseCaptionMinutes(db: D1Database, userId: string, now = 
 				.all<{ id: string }>()
 		).results ?? [];
 	for (const { id } of running) {
-		const changed = await db
-			.prepare("UPDATE caption_jobs SET status = 'cancelled', finished_at = ?, updated_at = ? WHERE id = ? AND status NOT IN ('ready', 'failed', 'cancelled', 'postprocessing')")
-			.bind(at, at, id)
-			.run();
-		if ((changed.meta?.changes ?? 0) > 0) await releaseMinutes(db, id, now);
+		// The job and its minutes in one step: a second try finds neither half done
+		const end = { set: "status = 'cancelled', finished_at = ?, updated_at = ?", setValues: [at, at], where: "status NOT IN ('ready', 'failed', 'cancelled', 'postprocessing')", whereValues: [] };
+		await endJobWithMinutes(db, id, 0, 'refund', end, now);
 	}
 	await db.prepare("UPDATE caption_jobs SET requested_by = 'erased-user' WHERE requested_by = ? AND subject_id != ?").bind(userId, userId).run();
 	// Caption versions stay with the video; who made, edited or published them goes

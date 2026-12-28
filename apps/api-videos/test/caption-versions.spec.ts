@@ -15,12 +15,15 @@ import { SubtitlesList } from '../src/endpoints/video/subtitlesList';
 import { SubtitlesSetDefault } from '../src/endpoints/video/subtitlesSetDefault';
 import { SubtitlesUpload } from '../src/endpoints/video/subtitlesUpload';
 import { ensureVersions, hasCaptions } from '../src/lib/captions/versionAdopt';
-import { addFileVersion, completeVersion, failVersion, insertVersion, publishVersion, unpublishVersion, versionRow, versionsDb, type CaptionVersionsEnv, type NewVersion } from '../src/lib/captions/versions';
-import { eraseCaptionMinutes } from '../src/lib/captions/minutes';
+import { addFileVersion, completeVersion, dropRunVersion, failVersion, insertVersion, publishVersion, unpublishVersion, versionRow, versionsDb, type CaptionVersionsEnv, type NewVersion } from '../src/lib/captions/versions';
+import { finishCaptionChangesIfPending } from '../src/lib/captions/finish-changes';
+import { listJobs, retryJob } from '../src/lib/admin/jobs';
+import { eraseCaptionMinutes, exportCaptionVersions } from '../src/lib/captions/minutes';
 import { deleteVideoSideRecords } from '../src/lib/videoSideRecords';
 import { clearQuranCopyCache } from '../src/lib/quran/copy';
 import adminRouter from '../src/routers/admin.router';
-import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
+import { JobsQueue, MemoryBucket, MemoryQueue, buildApp, drainJobs, videoFixture } from './helpers';
+import { oldRelease } from './caption-old-reader';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const COPY = '20261113T034100Z';
@@ -41,6 +44,7 @@ function setup() {
 		profiles: new MemoryBucket({ owner: { id: 'owner', displayName: 'Channel Owner', email: 'owner@example.com' }, ed: { id: 'ed', displayName: 'ed@example.com' } }),
 		global_settings: new MemoryBucket(),
 		queue: new MemoryQueue(),
+		ADMIN_JOBS_QUEUE: new JobsQueue(),
 		Audience: 'https://api.test',
 	};
 	return { ...env, asEnv: env as unknown as CaptionVersionsEnv };
@@ -94,7 +98,7 @@ async function run(e: Env, text: string, over: Partial<NewVersion> & { cues?: Ca
 	const db = versionsDb(e.asEnv);
 	const iso = new Date(at).toISOString();
 	await db.batch(insertVersion(db, { id, video_id: video, language, kind: 'transcribe', state: 'in_progress', created_by: 'owner', created_at: iso, ...row }));
-	const file = { v: 1, versionId: id, videoId: video, language, version: 1, kind: row.kind === 'translate' ? 'translation' : 'source', origin: row.kind === 'translate' ? 'translation' : 'transcription', edited: false, machine: { provider: 'workers-ai', model: 'm', jobId: row.job_id ?? undefined }, cues: cues ?? [cue(text)], createdAt: iso, updatedAt: iso, updatedBy: 'owner' };
+	const file = { v: 1, versionId: id, videoId: video, language, version: 1, kind: row.kind === 'translate' ? 'translation' : 'source', origin: row.kind === 'translate' ? 'translation' : 'transcription', edited: false, machine: { provider: 'workers-ai', model: 'm', jobId: row.job_id ?? undefined }, cues: cues ?? [cue(text)], createdAt: iso, updatedAt: iso, updatedBy: '' };
 	await e.subtitles.put(captionVersionKey(video, language, id), JSON.stringify(file));
 	assert.equal(await completeVersion(e.asEnv, (await versionRow(e.asEnv, video, id))!), true);
 	return id;
@@ -524,6 +528,215 @@ describe('caption versions: what a video had before', () => {
 	});
 });
 
+/** An upload in Studio or an older app. */
+const uploadFile = (e: Env, text: string, type: 'srt' | 'vtt' = 'srt') => {
+	const form = new FormData();
+	form.set('subtitle', type === 'srt' ? `1\n00:00:01,000 --> 00:00:02,000\n${text}\n` : `WEBVTT\n\n00:01.000 --> 00:02.000\n${text}\n`);
+	form.set('language', 'ar');
+	return call(e, 'POST', 'v1/subtitles', form);
+};
+const get = (e: Env, format: string) => call(e, 'GET', `v1/subtitles/ar?format=${format}`, undefined, null);
+
+/** From now on `method` of the bucket fails where `when` says so; the answer ends it. */
+function broken(bucket: MemoryBucket, method: 'put' | 'delete' | 'list', when: (key: string) => boolean = () => true): () => void {
+	const real = (bucket as any)[method].bind(bucket);
+	(bucket as any)[method] = async (arg: any, ...rest: any[]) => {
+		const keys = method === 'list' ? [arg?.prefix ?? ''] : [arg].flat();
+		if (keys.some(when)) throw new Error('storage is down');
+		return real(arg, ...rest);
+	};
+	return () => void ((bucket as any)[method] = real);
+}
+
+describe('caption versions: nothing is lost, mixed or left behind when a step fails', () => {
+	const addJob = (e: Env, id: string, versionId: string | null, status: string) =>
+		versionsDb(e.asEnv)
+			.prepare(
+				`INSERT INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, model, provider, status, minutes_reserved, created_at, updated_at, version_id)
+				 VALUES (?1, ?1, 'v1', 'owner-ch', 'owner', 'owner', 'transcribe', 'ar', 'm', 'workers-ai', ?2, 1, ?3, ?3, ?4)`,
+			)
+			.bind(id, status, new Date().toISOString(), versionId);
+
+	it('a run that starts while the list is being read keeps its version and its text', async () => {
+		const e = setup();
+		// An older draft makes the read take longer: it becomes a version, and the rows are read again
+		e.subtitles.store.set(captionDraftKey('v1', 'ar'), JSON.stringify({ v: 1, videoId: 'v1', language: 'ar', version: 1, kind: 'source', origin: 'on_device', edited: false, cues: [cue('older')], createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', updatedBy: 'owner' }));
+		const started = captionVersionId(Date.now());
+		const read = e.subtitles.get.bind(e.subtitles);
+		let once = true;
+		e.subtitles.get = async (key: string) => {
+			if (key === captionDraftKey('v1', 'ar') && once) {
+				once = false;
+				const db = versionsDb(e.asEnv);
+				await db.batch([...insertVersion(db, { id: started, video_id: 'v1', language: 'ar', kind: 'transcribe', state: 'in_progress', job_id: 'job-new', created_at: new Date().toISOString() }), addJob(e, 'job-new', started, 'transcribing')]);
+				await e.subtitles.put(captionVersionKey('v1', 'ar', started), JSON.stringify({ versionId: started, cues: [cue('just written')] }));
+			}
+			return read(key);
+		};
+		const versions = await list(e);
+		assert.deepEqual(versions.map((v) => [v.id === started, v.state]), [[true, 'in_progress'], [false, 'ready']]);
+		assert.ok(e.subtitles.store.has(captionVersionKey('v1', 'ar', started)));
+	});
+
+	it('only the version of a canceled run is dropped, whoever asks and whatever they had read', async () => {
+		const e = setup();
+		const db = versionsDb(e.asEnv);
+		const id = captionVersionId(T0);
+		await db.batch([...insertVersion(db, { id, video_id: 'v1', language: 'ar', kind: 'transcribe', state: 'in_progress', job_id: 'job-1', created_at: new Date(T0).toISOString() }), addJob(e, 'job-1', id, 'queued')]);
+		const row = (await versionRow(e.asEnv, 'v1', id))!;
+		await dropRunVersion(e.asEnv, row);
+		assert.ok(await versionRow(e.asEnv, 'v1', id), 'its run is at work');
+		await failVersion(e.asEnv, id, 'failed');
+		assert.equal((await versionRow(e.asEnv, 'v1', id))!.state, 'in_progress', 'its run was started again');
+		await db.prepare("UPDATE caption_jobs SET status = 'cancelled' WHERE id = 'job-1'").run();
+		await dropRunVersion(e.asEnv, row);
+		assert.equal(await versionRow(e.asEnv, 'v1', id), null);
+	});
+
+	it('every format viewers can ask for is of the one published version, also when a swap stops half way', async () => {
+		const e = setup();
+		assert.equal((await uploadFile(e, 'first file')).status, 200);
+		const machine = await run(e, 'machine words', {}, Date.now() + 5);
+		const mended = broken(e.subtitles, 'put', (key) => key === 'v1/metadata.json');
+		assert.notEqual((await publish(e, machine)).status, 200);
+		assert.match(await live(e), /machine words/);
+		assert.equal((await get(e, 'srt')).status, 404, 'the machine version has no uploaded file');
+		mended();
+		await list(e);
+		assert.equal((await get(e, 'srt')).status, 404);
+
+		// Between two uploads
+		await uploadFile(e, 'second file');
+		const stop = broken(e.subtitles, 'put', (key) => key === 'v1/metadata.json');
+		assert.notEqual((await uploadFile(e, 'third file')).status, 200);
+		assert.match(await live(e), /third file/);
+		assert.match((await get(e, 'srt')).text, /third file/);
+		stop();
+	});
+
+	it('the release before this one never shows a text that was replaced or taken down', async () => {
+		const file = (text: string) => `1\n00:00:01,000 --> 00:00:02,000\n${text}\n`;
+		const e = setup();
+		// What that release left: an uploaded SubRip file with its original, and a machine track beside it, and files no list names
+		const track = (over: Partial<SubtitleTrack>): SubtitleTrack => ({ id: 't', language: 'ar', label: 'العربية', kind: 'subtitles', uploadedBy: 'owner', uploadedAt: '2026-11-02T00:00:00.000Z', fileSize: 1, format: 'srt', url: 'https://api.test/api/videos/v1/subtitles/ar', status: 'ready', origin: 'upload', ...over });
+		const listed = [track({ id: 'mine', isDefault: true }), track({ id: 'machine', format: 'vtt', origin: 'machine', isAutoGenerated: true, storedAs: 'machine', version: 1 })];
+		const s = e.subtitles.store;
+		s.set('v1/ar.vtt', 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOLDTEXT\n');
+		s.set('v1/ar.machine.vtt', 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOLDTEXT\n');
+		s.set('v1/original/ar.srt', file('OLDTEXT'));
+		s.set('v1/metadata.json', JSON.stringify({ videoId: 'v1', tracks: listed, dateCreated: 'x', dateModified: 'x' }));
+		e.videos.store.set('v1', JSON.stringify({ ...(e.videos.read('v1') as object), subtitles: listed, hasSubtitles: true }));
+		assert.match((await oldRelease(e, 'v1', 'ar')).srt!, /OLDTEXT/);
+
+		const old = (await list(e)).find((v) => v.kind === 'upload')!;
+		assert.match((await get(e, 'srt')).text, /OLDTEXT/, 'the version has the original');
+		s.set('v1/ar.creator.vtt', 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOLDTEXT\n');
+		s.set('v1/original/ar.sbv', '0:00:01.000,0:00:02.000\nOLDTEXT\n');
+
+		const next = await run(e, 'new words', {}, Date.now() + 5);
+		assert.equal((await publish(e, next)).status, 200);
+		const replaced = await oldRelease(e, 'v1', 'ar');
+		for (const [way, text] of Object.entries(replaced)) assert.doesNotMatch(text, /OLDTEXT/, way);
+		assert.match(replaced.vtt!, /new words/);
+
+		// The old one again, then taken down: nothing of either
+		assert.equal((await publish(e, old.id)).status, 200);
+		assert.match((await get(e, 'srt')).text, /OLDTEXT/);
+		assert.equal((await call(e, 'POST', `v1/captions/versions/${old.id}/unpublish`)).status, 200);
+		const down = await oldRelease(e, 'v1', 'ar');
+		for (const [way, text] of Object.entries(down)) assert.doesNotMatch(text, /OLDTEXT|new words/, way);
+		assert.deepEqual([down.metadata, down.record], ['[]', '[]']);
+		assert.equal((await publish(e, old.id)).status, 200, 'and it is still a version');
+		assert.match((await get(e, 'srt')).text, /OLDTEXT/);
+	});
+
+	const textKeys = (e: Env, id: string) => [...e.subtitles.store.keys()].filter((k) => k.includes(id));
+
+	it('a deletion whose files could not be removed is finished by asking again', async () => {
+		const e = setup();
+		const a = await run(e, 'one');
+		await publish(e, a);
+		await publish(e, await run(e, 'two', {}, T0 + 1));
+		assert.ok(textKeys(e, a).length >= 2);
+		const mended = broken(e.subtitles, 'delete');
+		await call(e, 'DELETE', `v1/captions/versions/${a}`);
+		assert.ok(textKeys(e, a).length, 'storage was down');
+		mended();
+		assert.equal((await call(e, 'DELETE', `v1/captions/versions/${a}`)).status, 200);
+		assert.deepEqual(textKeys(e, a), []);
+		assert.equal((await call(e, 'DELETE', `v1/captions/versions/${a}`)).code, 'version_not_found');
+		assert.equal((await call(e, 'DELETE', `v2/captions/versions/${a}`)).code, 'version_not_found');
+	});
+
+	it('or by the queue when nobody asks again; while it fails the admin sees a failed job, and its Retry finishes it', async () => {
+		const e = setup();
+		e.subtitles.store.set(captionDraftKey('v1', 'ar'), JSON.stringify({ v: 1, videoId: 'v1', language: 'ar', version: 1, kind: 'source', origin: 'on_device', edited: false, cues: [cue('older')], createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', updatedBy: 'owner' }));
+		const [only] = await list(e);
+		let mended = broken(e.subtitles, 'delete');
+		assert.equal((await call(e, 'DELETE', `v1/captions/versions/${only!.id}`)).status, 200, 'it is gone for the channel');
+		assert.deepEqual(await list(e), []);
+		await drainJobs(e as never);
+		const jobs = await listJobs(e as never, { limit: 10 } as never);
+		assert.deepEqual(jobs.map((j) => [j.kind, j.status]), [['captions.finish-changes', 'failed']]);
+		assert.match(jobs[0]!.lastError!, /storage is down/);
+		mended();
+		await retryJob(e as never, jobs[0]!.id);
+		await drainJobs(e as never);
+		assert.equal((await listJobs(e as never, { limit: 10 } as never))[0]!.status, 'succeeded');
+		assert.deepEqual([...e.subtitles.store.keys()].filter((k) => k.includes(only!.id) || k.startsWith('v1/drafts/')), []);
+
+		// A canceled run's text goes the same way, and the cron starts the job when its message was lost
+		const db = versionsDb(e.asEnv);
+		const id = captionVersionId(T0);
+		await db.batch([...insertVersion(db, { id, video_id: 'v1', language: 'ar', kind: 'transcribe', state: 'in_progress', job_id: 'job-1', created_at: new Date(T0).toISOString() }), addJob(e, 'job-1', id, 'cancelled')]);
+		await e.subtitles.put(captionVersionKey('v1', 'ar', id), '{}');
+		const queue = e.ADMIN_JOBS_QUEUE.send;
+		e.ADMIN_JOBS_QUEUE.send = async () => { throw new Error('queue is down'); };
+		mended = broken(e.subtitles, 'delete');
+		await dropRunVersion(e.asEnv, (await versionRow(e.asEnv, 'v1', id))!);
+		mended();
+		e.ADMIN_JOBS_QUEUE.send = queue;
+		assert.equal(textKeys(e, id).length, 1);
+		await finishCaptionChangesIfPending(e as never, Date.now() + 2 * 3600_000);
+		await drainJobs(e as never);
+		assert.deepEqual(textKeys(e, id), []);
+		assert.equal(await finishCaptionChangesIfPending(e as never), null, 'nothing is left to do');
+	});
+
+	it('a video record that could not be written is written by the next read, or by the queue, and search hears of it', async () => {
+		for (const by of ['read', 'queue', 'cron'] as const) {
+			const e = setup();
+			const [a, b] = [await run(e, 'one'), await run(e, 'two', {}, T0 + 1)];
+			await publish(e, a);
+			const mended = broken(e.videos, 'put');
+			assert.notEqual((await publish(e, b)).status, 200, 'it is not said to be done');
+			const onRecord = () => (e.videos.read('v1') as { subtitles: SubtitleTrack[] }).subtitles.map((t) => t.versionId);
+			assert.deepEqual(onRecord(), [a]);
+			mended();
+			e.queue.messages.length = 0;
+			if (by === 'cron') {
+				e.ADMIN_JOBS_QUEUE.sent.length = 0;
+				await versionsDb(e.asEnv).prepare('DELETE FROM admin_jobs').run();
+				await finishCaptionChangesIfPending(e as never);
+			}
+			if (by === 'read') await list(e);
+			else await drainJobs(e as never);
+			assert.deepEqual(onRecord(), [b], by);
+			assert.equal(e.queue.messages.filter((m: any) => m.payload?.videoId === 'v1').length, 1, by);
+		}
+	});
+
+	it('the default language too', async () => {
+		const e = setup();
+		await publish(e, await run(e, 'one'));
+		const mended = broken(e.videos, 'put');
+		assert.notEqual((await call(e, 'PUT', 'v1/subtitles/ar/default')).status, 200);
+		mended();
+		await list(e);
+		assert.deepEqual((e.videos.read('v1') as { subtitles: SubtitleTrack[] }).subtitles.map((t) => t.isDefault), [true]);
+	});
+});
+
 describe('caption versions: apps from before them, and the other readers', () => {
 	it('drafts by language are the newest version viewers do not see, else the newest', async () => {
 		const e = setup();
@@ -560,11 +773,37 @@ describe('caption versions: apps from before them, and the other readers', () =>
 		await eraseCaptionMinutes(e.SEARCH_DB as never, 'owner');
 		const people = (await versionsDb(e.asEnv).prepare('SELECT created_by, updated_by, published_by FROM caption_versions').all()).results;
 		assert.ok(people.every((p) => Object.values(p as object).every((v) => v === null)));
+		for (const video of ['v1', 'v2']) await versionsDb(e.asEnv).prepare("INSERT INTO caption_version_deletions (version_id, video_id, language, created_at) VALUES (?1, ?1, 'ar', '')").bind(video).run();
 		await deleteVideoSideRecords(e as never, 'v1');
 		assert.deepEqual([...e.subtitles.store.keys()].filter((k) => k.startsWith('v1/')), []);
-		for (const table of ['caption_versions', 'caption_version_counters']) {
+		for (const table of ['caption_versions', 'caption_version_counters', 'caption_version_deletions']) {
 			assert.deepEqual((await versionsDb(e.asEnv).prepare(`SELECT DISTINCT video_id FROM ${table}`).all<{ video_id: string }>()).results.map((r) => r.video_id), ['v2']);
 		}
+	});
+
+	it('an erased person’s id is in no caption file or track of a video that stays; their export lists what they made', async () => {
+		const e = setup();
+		// From before versions: a draft they edited, one they published, a file they uploaded
+		const old = { v: 1, videoId: 'v1', language: 'ar', kind: 'source', origin: 'on_device', edited: true, cues: [cue('older')], createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-02T00:00:00.000Z', updatedBy: 'ed' };
+		e.subtitles.store.set(captionDraftKey('v1', 'ar'), JSON.stringify({ ...old, version: 2 }));
+		e.subtitles.store.set(captionDraftVersionKey('v1', 'ar', 1), JSON.stringify({ ...old, version: 1 }));
+		const adopted = (await call(e, 'GET', 'v1/captions/versions', undefined, 'ed')).data.versions[0] as CaptionVersion;
+		assert.equal((await call(e, 'PUT', `v1/captions/versions/${adopted.id}`, { baseVersion: 2, cues: [cue('edited')] }, 'ed')).status, 200);
+		assert.equal((await publish(e, adopted.id, 3, 'ed')).status, 200);
+		const form = new FormData();
+		form.set('subtitle', '1\n00:00:01,000 --> 00:00:02,000\nuploaded\n');
+		form.set('language', 'en');
+		assert.equal((await call(e, 'POST', 'v1/subtitles', form, 'ed')).status, 200);
+		await run(e, 'of the owner', {}, T0 + 1);
+
+		const exported = await exportCaptionVersions(e.SEARCH_DB as never, 'ed', null);
+		assert.deepEqual(exported.rows.map((r) => [r.videoId, r.language, r.kind, r.created, r.edited, r.published]).sort(), [['v1', 'ar', 'device', true, true, true], ['v1', 'en', 'upload', true, false, true]]);
+		assert.equal(exported.cursor, null);
+
+		await eraseCaptionMinutes(e.SEARCH_DB as never, 'ed');
+		assert.deepEqual((await exportCaptionVersions(e.SEARCH_DB as never, 'ed', null)).rows, []);
+		for (const [key, value] of [...e.subtitles.store, ...e.videos.store]) assert.doesNotMatch(value, /"ed"/, key);
+		assert.equal((await list(e)).length, 3, 'the versions stay with the video');
 	});
 
 	it('the admin video page lists every version with who made it and with what; an unknown video has none', async () => {
