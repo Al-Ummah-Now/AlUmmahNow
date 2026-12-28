@@ -7,8 +7,8 @@ import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import {
-	captionDraftKey, MessageType, QURAN_CURRENT_KEY, QuranIndex, quranIndexKey, recordVideoSuggestJob, VIDEO_SUGGEST_RETRY_MS,
-	type CaptionDraft, type VideoSuggestPayload, type VideoTagSuggestion,
+	captionDraftKey, captionVersionId, captionVersionKey, MessageType, QURAN_CURRENT_KEY, QuranIndex, quranIndexKey, recordVideoSuggestJob, subtitleTrackKey, VIDEO_SUGGEST_RETRY_MS,
+	type CaptionDraft, type SubtitleTrack, type VideoSuggestPayload, type VideoTagSuggestion,
 } from '@al-ummah/shared-types';
 import { ChannelTagsFromVideo } from '../src/endpoints/channel/channelTags';
 import { VideoUpdate } from '../src/endpoints/video/videoUpdate';
@@ -50,12 +50,23 @@ function world({ quran = true }: { quran?: boolean } = {}) {
 		return ((await response.json()) as { data: Answer }).data;
 	};
 	const video = (id: string, extra: object = {}) => videos.put(id, JSON.stringify(videoFixture({ id, userId: 'owner', channelId: 'c1', title: 'Untitled', description: '', tags: [], ...extra } as never)));
-	const captions = (videoId: string, language: string, lines: string[], kind: CaptionDraft['kind'] = 'source') => subtitles.put(captionDraftKey(videoId, language), JSON.stringify({
+	const captions = (videoId: string, language: string, lines: string[], kind: CaptionDraft['kind'] = 'source', key = captionDraftKey(videoId, language)) => subtitles.put(key, JSON.stringify({
 		v: 1, videoId, language, version: 1, kind, origin: 'transcribed', edited: false, createdAt: syncedAt, updatedAt: syncedAt, updatedBy: 'owner',
 		cues: lines.map((text, i) => ({ id: `c${i}`, startMs: i * 2000, endMs: i * 2000 + 1900, segments: [{ type: 'speech', text }] })),
 	}));
+	/** A caption version's text, made on that day of the month; returns its id */
+	const version = async (videoId: string, language: string, day: number, lines: string[], kind?: CaptionDraft['kind']) => {
+		const id = captionVersionId(Date.UTC(2026, 11, day));
+		await captions(videoId, language, lines, kind, captionVersionKey(videoId, language, id));
+		return id;
+	};
+	/** What viewers get: each track's file, and the list that names them */
+	const published = async (videoId: string, tracks: Array<Partial<SubtitleTrack> & { language: string; text: string }>) => {
+		for (const { text, ...track } of tracks) await subtitles.put(subtitleTrackKey(videoId, track), `WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n${text}\n`);
+		await subtitles.put(`${videoId}/metadata.json`, JSON.stringify({ videoId, tracks: tracks.map(({ text, ...track }) => ({ status: 'ready', ...track, size: text.length })) }));
+	};
 	const finish = (tags: VideoTagSuggestion[], n = 0) => recordVideoSuggestJob(db as never, sent[n]!.payload.id, { status: 'done', result: tags });
-	return { db, env, ask, data, video, captions, sent, finish, subtitles };
+	return { db, env, ask, data, video, captions, sent, finish, subtitles, version, published };
 }
 const names = (a: Answer) => a.suggestions.map((s) => s.tag);
 
@@ -116,6 +127,46 @@ describe('POST /api/channels/:channelId/tag-suggestions', () => {
 		// What the form has typed wins over what is stored
 		const typed = await w.data(w.ask('owner', { videoId: 'v1', title: { en: 'Hajj' } }));
 		assert.ok(names(typed).includes('Hajj') && !names(typed).includes('Friday sermon'));
+	});
+
+	it('reads the caption version in use of each language, never an older, a newer unpublished or a replaced one', async () => {
+		const w = world();
+		await w.video('v1');
+		const heard = async () => {
+			const found = await w.data(w.ask('owner', { videoId: 'v1', title: { en: `Look ${w.sent.length}` } }));
+			return { tags: names(found), sent: JSON.stringify(w.sent.at(-1)!.payload.sections) };
+		};
+		// From before versions, taken over by them since: neither the old draft nor the old file is read
+		await w.captions('v1', 'ar', ['الحج الحج الحج']);
+		await w.version('v1', 'ar', 1, ['الصلاة الصلاة الصلاة']);
+		const inUse = await w.version('v1', 'ar', 2, ['الزكاة الزكاة الزكاة مصححة']);
+		await w.version('v1', 'ar', 3, ['الصيام الصيام الصيام']);
+		// The uploaded file viewers have is version 2; its corrections are only in the version
+		await w.published('v1', [{ language: 'ar', origin: 'upload', isDefault: true, versionId: inUse, text: 'الزكاة الزكاة الزكاة' }]);
+		await w.version('v1', 'en', 1, ['Hajj, Hajj, Hajj'], 'translation');
+		await w.version('v1', 'en', 2, ['Zakat, Zakat, Zakat'], 'translation');
+		const first = await heard();
+		assert.ok(first.sent.includes('مصححة'), 'the version with its corrections');
+		assert.ok(first.tags.includes('زكاة') && first.tags.includes('Zakat'), 'nothing published in English: its newest');
+		for (const other of ['الحج', 'الصلاة', 'الصيام', 'Hajj']) assert.ok(!first.sent.includes(other), `sent: ${other}`);
+		for (const other of ['حج', 'صلاة', 'صيام', 'Hajj']) assert.ok(!first.tags.includes(other), other);
+
+		// Another version is put in use: that one, from then on
+		const [, , newest] = [...w.subtitles.store.keys()].filter((k) => k.startsWith('v1/versions/ar/')).sort();
+		await w.published('v1', [{ language: 'ar', isAutoGenerated: true, isDefault: true, versionId: newest!.slice('v1/versions/ar/'.length, -'.json'.length), text: 'الصيام الصيام الصيام' }]);
+		const second = await heard();
+		assert.ok(second.tags.includes('صيام') && !second.tags.includes('زكاة'));
+	});
+
+	it('a video from before caption versions: the one track viewers get of a language that lists two', async () => {
+		const w = world();
+		await w.video('v1');
+		await w.published('v1', [
+			{ language: 'en', origin: 'upload', storedAs: 'creator', text: 'Hajj, Hajj, Hajj' },
+			{ language: 'en', isAutoGenerated: true, isDefault: true, text: 'Zakat, Zakat, Zakat' },
+		]);
+		const found = names(await w.data(w.ask('owner', { videoId: 'v1' })));
+		assert.ok(found.includes('Zakat') && !found.includes('Hajj'), found.join());
 	});
 
 	it('no captions still answers done with what the text gives, and nothing at all answers done with nothing', async () => {
