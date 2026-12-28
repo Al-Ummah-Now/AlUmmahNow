@@ -1,7 +1,7 @@
 import { getLocalizedValue } from '@al-ummah/shared-types';
 import { loadPublicVideo, type EmbedVideo } from '@/lib/embed/content';
 import { isValidContentId } from '@/lib/embed/params';
-import { channelLabel } from '@/lib/channel-name';
+import { creditNames } from '@/lib/collaborations/credit';
 import { channelPath } from '@/lib/channel-url';
 import type { WatchHint } from '@/components/video/WatchPageSkeleton';
 
@@ -21,8 +21,9 @@ export async function loadWatchHint(id: string | undefined, locale: string): Pro
     const description = getLocalizedValue(video.descriptionLocalized, video.description ?? '', locale)?.trim();
     return {
       title: video.titleLocalized?.[locale] || video.title,
-      channelName: channelLabel(video, locale),
-      ...(video.channelId ? { channelHref: channelPath(locale, { id: video.channelId, handle: video.channelHandle }) } : {}),
+      channelName: creditNames(video, locale),
+      // Several channels: the names open a list there, not one page
+      ...(video.channelId && !video.collaborators?.length ? { channelHref: channelPath(locale, { id: video.channelId, handle: video.channelHandle }) } : {}),
       ...(description ? { description } : {}),
       poster: video.poster,
       ...(video.width && video.height ? { width: video.width, height: video.height } : {}),

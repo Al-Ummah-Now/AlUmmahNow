@@ -11,7 +11,8 @@ import VideoThumbnail, { THUMBNAIL_16_9 } from '@/components/VideoThumbnail';
 import { MetaParts } from '@/components/common/MetaParts';
 import { formatVideoCount } from '@/lib/format/videoMeta';
 import { keepLastWordsTogether } from '@/lib/format/titleWrap';
-import { channelLabel } from '@/lib/channel-name';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { creditChannels } from '@/lib/collaborations/credit';
 import { removeUnwantedChars } from '@/lib/utility';
 import '@/theme/library-list.css';
 import '@/theme/history.css';
@@ -285,7 +286,7 @@ export function LibraryListPage({ kind, dir }: Props) {
               {videos.map((video, index) => {
                 const title = removeUnwantedChars(getLocalizedValue(video.titleLocalized, video.title || '', lang));
                 const duration = video.duration && video.duration > 0 ? formatClock(lang, Math.floor(video.duration)) : null;
-                const channel = channelLabel(video, lang);
+                const channels = creditChannels(video, lang);
                 return (
                   <li key={video.id} className="lbl-row" data-testid="library-list-item" data-video-id={video.id}>
                     <span className="lbl-index" aria-hidden="true">{formatNumber(lang, index + 1)}</span>
@@ -297,7 +298,7 @@ export function LibraryListPage({ kind, dir }: Props) {
                       </span>
                       <span className="lbl-row-text">
                         <span className="own-dir lbl-row-title line-clamp-2" dir="auto">{keepLastWordsTogether(title)}</span>
-                        {channel && <span className="own-dir lbl-row-sub" dir="auto">{channel}</span>}
+                        {channels[0].name && <ChannelNames channels={channels} className="lbl-row-sub" />}
                         {video.likedAt && (
                           <span className="lbl-row-sub">{fillTemplate(texts.likedOn, { date: formatDate(lang, new Date(video.likedAt), {}) })}</span>
                         )}

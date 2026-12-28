@@ -28,6 +28,9 @@ export interface PlayerOptions {
   channelAvatar: string;
   /** Channel has the scholar/institution badge (Epic 6.1) */
   channelVerified?: boolean;
+  /** Other channels named on the video (AUN-958), in the owner's order; none: left out */
+  collaborators?: import('@al-ummah/shared-types').VideoCollaborator[];
+  madeForKids?: boolean;
   channelCover?: string;
   description: string;
   views: string;

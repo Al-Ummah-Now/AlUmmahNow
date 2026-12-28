@@ -157,7 +157,8 @@ function QueueHelper() {
           listen.addToQueue({
             videoId: 'vid-100',
             title: 'Third Lecture',
-            channelName: 'Scholar 3',
+            channelName: 'Scholar 3 and 2 more',
+            channelNames: ['Scholar 3', 'Scholar 4', 'Scholar 5'],
             duration: 320,
           })
         }
@@ -321,6 +322,7 @@ describe('Web Listen mode & persistent mini bar (E14-S6)', () => {
     const thirdBtn = screen.getByTestId('listen-queue-item-vid-100').querySelector('button')!;
     fireEvent.click(thirdBtn);
     await waitFor(() => expect(screen.getByTestId('listen-track-title').textContent).toBe('Third Lecture'));
+    expect(screen.getByTestId('listen-track-link')).toHaveTextContent('Scholar 3 and 2 more');
     expect(mockFetchVideoAudio).toHaveBeenCalledTimes(3);
     expect(mockFetchVideoAudio).toHaveBeenLastCalledWith('vid-100');
   });

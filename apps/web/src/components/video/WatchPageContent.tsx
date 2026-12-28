@@ -53,6 +53,7 @@ import { pickUpNext, recordWatched, watchedThisSession } from "@/lib/video/up-ne
 import { useAutoplaySetting } from "@/hooks/useAutoplaySetting";
 import { navigateOrLoad } from "@/lib/navigation/navigate-or-load";
 import { channelLabel } from '@/lib/channel-name';
+import { creditNames } from '@/lib/collaborations/credit';
 import { WatchMetaDetail, WatchMetaSummary } from '@/components/VideoDate';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 
@@ -148,7 +149,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
   useEffect(() => enableWatchPageFeatures(), []);
   const nextId = next?.id;
   const nextTitle = next?.title;
-  const nextChannel = channelLabel(next, lang);
+  const nextChannel = creditNames(next, lang);
   const nextThumbnail = next?.thumbnail;
   // Playlist playback (docs/specs/PLAYLIST-PLAYBACK.md): with a list in the URL, up next is the
   // list's next item and the related video never follows the list
@@ -189,7 +190,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
             go: (opts) => goTo(nextId, opts?.auto === true),
           }
         : null,
-      suggestions: suggestions.map((v) => ({ id: v.id, title: getLocalizedValue(v.titleLocalized, v.title, lang), channel: channelLabel(v, lang), thumbnail: v.thumbnail, go: () => goTo(v.id) })),
+      suggestions: suggestions.map((v) => ({ id: v.id, title: getLocalizedValue(v.titleLocalized, v.title, lang), channel: creditNames(v, lang), thumbnail: v.thumbnail, go: () => goTo(v.id) })),
     });
     // suggestionKey stands for the suggestions (a new array each render)
     // eslint-disable-next-line react-hooks/exhaustive-deps

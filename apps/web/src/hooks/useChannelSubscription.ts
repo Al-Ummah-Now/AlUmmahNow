@@ -18,6 +18,17 @@ interface SubscriptionApiResponse {
   error?: string;
 }
 
+/** Whether the active account subscribes to a channel, and its count; null when the API did not say. */
+export async function readSubscriptionStatus(channelId: string): Promise<SubscriptionStatusResult | null> {
+  const headers = await getClientAuthHeaders();
+  const response = await fetch(`${getApiUrl()}/api/channels/${channelId}/subscriptions/status`, { headers });
+  if (!response.ok) {
+    logger.warn('[useChannelSubscription] Status request failed', { channelId, status: response.status });
+    return null;
+  }
+  return ((await response.json()) as SubscriptionApiResponse).result ?? null;
+}
+
 export interface UseChannelSubscriptionOptions {
   /** Target channel id */
   channelId: string;
@@ -69,16 +80,10 @@ export function useChannelSubscription({
       }
       setIsChecking(true);
       try {
-        const headers = await getClientAuthHeaders();
-        const response = await fetch(`${getApiUrl()}/api/channels/${channelId}/subscriptions/status`, { headers });
-        if (!response.ok) {
-          logger.warn('[useChannelSubscription] Status request failed', { channelId, status: response.status });
-          return;
-        }
-        const data: SubscriptionApiResponse = await response.json();
-        if (!cancelled && data.result) {
-          setIsSubscribed(data.result.isSubscribed);
-          setSubscriberCount(data.result.subscriberCount);
+        const status = await readSubscriptionStatus(channelId);
+        if (!cancelled && status) {
+          setIsSubscribed(status.isSubscribed);
+          setSubscriberCount(status.subscriberCount);
         }
       } catch (err) {
         logger.error('[useChannelSubscription] Error checking subscription status', { channelId, error: err });

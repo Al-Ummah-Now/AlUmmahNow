@@ -23,6 +23,7 @@ import { logger } from '@/lib/logger-client';
 
 import { EncryptedStorage } from '@/lib/storage/EncryptedStorage';
 import { getApiUrl } from '@/lib/runtime-config';
+import type { VideoCollaborator } from '@al-ummah/shared-types';
 import { getClientAuthHeaders } from '@/lib/auth/client-token';
 import { parseWatchHistoryPage } from '@/lib/watch-history/parse-page';
 
@@ -45,6 +46,8 @@ export interface WatchHistoryItem {
   channelName: string;
   /** The channel's name per language (lib/channel-name.ts) */
   channelNameLocalized?: Record<string, string>;
+  /** The other channels named on the video (missing when there are none) */
+  collaborators?: VideoCollaborator[];
   firstWatchedAt: string;
   lastWatchedAt: string;
   watchCount: number;

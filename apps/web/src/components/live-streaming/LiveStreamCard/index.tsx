@@ -13,6 +13,8 @@ import Image from 'next/image';
 import { Play, ImageOff } from 'lucide-react';
 import { formatDateTime } from '@al-ummah/shared-types';
 import { cn } from '@/lib/utils';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { creditChannels, creditNames } from '@/lib/collaborations/credit';
 import { LiveTeamNote } from '@/components/live/LiveTeamNote';
 import { LiveKindBadges } from '@/components/live/LiveKindBadges';
 import { StreamStatusBadge } from '../StreamStatusBadge';
@@ -84,6 +86,9 @@ export const LiveStreamCard = React.memo<LiveStreamCardProps>(
     className,
     priority = false,
   }) => {
+    // The names line of a stream with collaborators: "A and B" (AUN-958)
+    const credit = { channelId: stream.channel.id, channelName: stream.channel.name, collaborators: stream.collaborators };
+    const names = creditNames(credit, 'en');
     const [imageLoaded, setImageLoaded] = useState(false);
     const [imageError, setImageError] = useState(false);
 
@@ -129,7 +134,7 @@ export const LiveStreamCard = React.memo<LiveStreamCardProps>(
       [handleClick]
     );
 
-    const ariaLabel = `Live stream: ${stream.title} by ${stream.channel.name}${
+    const ariaLabel = `Live stream: ${stream.title} by ${names}${
       stream.status === 'live' && stream.viewerCount
         ? `, ${stream.viewerCount} viewers`
         : ''
@@ -245,9 +250,7 @@ export const LiveStreamCard = React.memo<LiveStreamCardProps>(
                   />
                 </div>
               )}
-              <span className="text-xs md:text-sm text-gray-600 dark:text-gray-400 truncate">
-                {stream.channel.name}
-              </span>
+              <ChannelNames channels={creditChannels(credit, 'en')} className="text-xs md:text-sm text-gray-600 dark:text-gray-400" />
             </div>
           )}
 

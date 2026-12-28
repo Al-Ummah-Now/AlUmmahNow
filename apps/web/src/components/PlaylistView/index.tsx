@@ -36,6 +36,8 @@ import {
 import { formatDuration, getPlayAllHref, getWatchHref, moveItem, storedIndexOf } from '@/lib/playlists/playlist-utils';
 import type { VideoObject } from '@/interfaces';
 import { channelLabel } from '@/lib/channel-name';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { creditChannels } from '@/lib/collaborations/credit';
 import { LEADING_CARDS } from '@/components/VideoThumbnail/leading';
 import { mergeFresh } from '@/lib/ssr/merge-fresh';
 
@@ -311,7 +313,7 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                           {keepLastWordsTogether(videoTitle)}
                         </h2>
                         {video.channelName && (
-                          <p dir="auto" className="own-dir text-xs text-gray-600 dark:text-gray-400 truncate">{channelLabel(video, lang)}</p>
+                          <ChannelNames channels={creditChannels(video, lang)} className="text-xs text-gray-600 dark:text-gray-400" />
                         )}
                         <p className="text-xs text-muted-foreground"><VideoMeta video={video} lang={lang} /></p>
                       </div>

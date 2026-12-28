@@ -176,6 +176,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
       text: comment.text,
       time: formatRelativeTime(comment.dateCreated, lang),
       avatar: authorAvatar,
+      authorRole: comment.authorRole,
       isEdited: comment.isEdited,
       isHeld: comment.isHeld,
       isEditHeld: comment.isEditHeld,

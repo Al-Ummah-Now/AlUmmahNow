@@ -18,6 +18,8 @@ import { formatDuration, getPlaylistHref } from '@/lib/playlists/playlist-utils'
 import type { QueueItem } from '@/lib/api/playlist-queue';
 import type { PlaylistQueueState } from '@/hooks/usePlaylistQueue';
 import { channelLabel } from '@/lib/channel-name';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { creditChannels } from '@/lib/collaborations/credit';
 
 export interface PlaylistPaneProps {
   queue: PlaylistQueueState;
@@ -227,7 +229,7 @@ export function PlaylistPane(props: PlaylistPaneProps) {
                       <span className="min-w-0 flex-1">
                         <span dir="auto" className={`own-dir line-clamp-2 text-sm ${current ? 'font-semibold' : 'font-medium'} text-[var(--fanous-color-text-primary)]`}>{itemTitle}</span>
                         {item.channelName && summary?.kind !== 'playlist' && (
-                          <span dir="auto" className="own-dir block truncate text-xs text-[var(--fanous-color-text-secondary)]">{channelLabel(item, lang)}</span>
+                          <ChannelNames channels={creditChannels(item, lang)} className="text-xs text-[var(--fanous-color-text-secondary)]" />
                         )}
                       </span>
                     </a>

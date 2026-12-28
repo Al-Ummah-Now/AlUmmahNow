@@ -14,7 +14,9 @@ import VideoThumbnail from '@/components/VideoThumbnail';
 import { VideoMeta } from '@/components/VideoDate';
 import { useLanguage } from '@/hooks/useLanguage';
 import { removeUnwantedChars } from '@/lib/utility';
-import { channelLabel } from '@/lib/channel-name';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { creditChannels } from '@/lib/collaborations/credit';
+import { cn } from '@/lib/utils';
 import { SUPPORTED_LANGUAGES } from '@/lib/api/subtitles-types';
 
 import { MetaSep } from '@/components/ui/MetaSep';
@@ -56,6 +58,9 @@ export function SearchTranscriptMatches({ matches, query }: { matches: SearchTra
         {matches.map((m) => {
           const title = removeUnwantedChars(getLocalizedValue(m.video.titleLocalized, m.video.title, lang));
           const time = passageTime(m.startMs, lang);
+          const channels = creditChannels({ ...m.video, channelName: m.channel?.name ?? m.video.channelName ?? '', channelNameLocalized: m.channel?.nameLocalized ?? m.video.channelNameLocalized }, lang);
+          // Several names need a phone's whole line
+          const several = channels.length > 1;
           const otherLanguage = m.language.split('-')[0] !== lang;
           return (
             <li key={m.videoId} data-testid="search-transcript" data-video-id={m.videoId} data-start-ms={m.startMs}>
@@ -72,12 +77,10 @@ export function SearchTranscriptMatches({ matches, query }: { matches: SearchTra
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
                   <p dir="auto" className="own-dir line-clamp-2 text-sm font-semibold text-foreground">{title}</p>
-                  <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                  <p className={cn('flex min-w-0 items-center gap-1 text-xs text-muted-foreground', several && 'max-sm:flex-col max-sm:items-start max-sm:gap-0')}>
                     <span className="shrink-0">{fill(t.search.saidAt, { time })}</span>
-                    <MetaSep lang={lang} en="·" gap="0.25rem" />
-                    <span dir="auto" className="own-dir truncate">
-                      {channelLabel({ channelName: m.channel?.name ?? m.video.channelName ?? '', channelNameLocalized: m.channel?.nameLocalized ?? m.video.channelNameLocalized }, lang)}
-                    </span>
+                    <span className={several ? 'max-sm:hidden' : undefined}><MetaSep lang={lang} en="·" gap="0.25rem" /></span>
+                    <ChannelNames channels={channels} className={several ? 'max-sm:max-w-full' : undefined} />
                   </p>
                   <p className="text-xs text-muted-foreground"><VideoMeta video={{ ...m.video, dateCreated: m.video.dateCreated || m.video.addedAt }} lang={lang} /></p>
                   <blockquote dir="auto" lang={m.language} data-testid="search-transcript-text" className="line-clamp-3 border-s-2 border-brand ps-2 text-sm text-foreground">

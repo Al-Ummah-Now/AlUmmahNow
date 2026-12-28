@@ -6,7 +6,7 @@
  * (Bunny Stream Live and self-hosted): Studio and the watch page never branch
  * on the provider except to read the ingest protocol's help text.
  */
-import { FEATURE_OFF_CODE, type LiveChatAction, type LiveChatAiHold, type LiveChatMessage, type LiveEventType, type LiveStreamKind, type LiveChatSettings, type LiveIngest, type LiveProviderId, type LiveStreamState } from '@al-ummah/shared-types';
+import { FEATURE_OFF_CODE, type LiveChatAction, type LiveChatAiHold, type LiveChatMessage, type LiveEventType, type LiveStreamKind, type LiveChatSettings, type LiveIngest, type LiveProviderId, type LiveStreamState, type VideoCollaborator } from '@al-ummah/shared-types';
 import { fetchClientAuthInfo } from '@/lib/auth/client-token';
 import { getApiUrl } from '@/lib/runtime-config';
 import { toChannelLiveStream, type ChannelLiveItem, type ChannelLiveStream } from './channel-live';
@@ -36,6 +36,9 @@ export interface LiveStreamRow {
   premiereVideoId?: string | null;
   eventType?: LiveEventType | null;
   reminderCount?: number;
+  /** The other channels named on the stream (missing when there are none) */
+  collaborators?: VideoCollaborator[];
+  madeForKids?: boolean;
   /** Chat settings, for the stream's team; absent = as a new stream has them */
   allowChat?: boolean;
   chatReplay?: boolean;
@@ -263,6 +266,7 @@ export interface LiveChannelView {
   nameLocalized?: Record<string, string>;
   handle?: string | null;
   avatarUrl?: string | null;
+  isVerified?: boolean;
 }
 
 /** The stream's channel for the watch page header (public fields). */

@@ -12,7 +12,8 @@ import VideoThumbnail from '@/components/VideoThumbnail';
 import { Button } from '@/components/ui/button';
 import { useOptionalAuth } from '@/components/AuthProvider/authContext';
 import { useLanguage } from '@/hooks/useLanguage';
-import { channelLabel } from '@/lib/channel-name';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { creditChannels } from '@/lib/collaborations/credit';
 import { fetchAccountList, fetchDeviceVideos, type NotInterestedItem } from '@/lib/not-interested/api';
 import { readDeviceList } from '@/lib/not-interested/device';
 import { showUndoToast } from '@/lib/undo-toast';
@@ -85,7 +86,7 @@ export function NotInterestedSettings() {
                       ) : (
                         <span className="block font-semibold text-foreground">{title}</span>
                       )}
-                      {video && <span dir="auto" className="own-dir block truncate text-xs text-muted-foreground">{channelLabel(video, lang)}</span>}
+                      {video && <ChannelNames channels={creditChannels(video, lang)} className="text-xs text-muted-foreground" />}
                     </span>
                     <Button
                       variant="outline"

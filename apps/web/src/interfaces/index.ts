@@ -1,3 +1,4 @@
+import type { VideoCollaborator } from '@al-ummah/shared-types';
 import type { StudioProcessingFailure, StudioVideoStatus, SystemCreditId, UploadIssueCode, VideoCategory } from '@al-ummah/shared-types';
 export type PaginationResponse<T> = {
     cursor: string;
@@ -26,6 +27,8 @@ export interface VideoObject {
     userId: string;
     channel: string;
     channelId: string | null;
+    /** The other channels named on the video (missing when there are none) */
+    collaborators?: VideoCollaborator[];
     channelAvatarUrl: string; // Updated to match shared-types interface
     channelIsVerified?: boolean;
     channelCoverUrl?: string; // Channel cover/banner image
@@ -103,6 +106,9 @@ export interface VideoInfo {
     channelName: string;
     /** The channel's name per language (lib/channel-name.ts) */
     channelNameLocalized?: Record<string, string>;
+    channelAvatarUrl?: string | null;
+    /** The other channels named on the video (missing when there are none) */
+    collaborators?: VideoCollaborator[];
     thumbnail: string;
     video: string;
     views: string;
@@ -219,6 +225,8 @@ export interface Comments {
     repliesCount: number;    // Changed from replies array to count
     isEdited: boolean;       // Made required to match API spec
     isDeleted: boolean;      // Made required to match API spec
+    /** The author's channel owns the video, or collaborates on it */
+    authorRole?: 'creator' | 'collaborator';
     isPinned: boolean;       // Made required to match API spec
     isLiked?: boolean;       // Viewer channel liked this comment (GET /api/videos/:id/comments)
     isDisliked?: boolean;    // Always false: comment dislikes are hidden (2026-11-12)

@@ -12,7 +12,7 @@ import { normalizeImageUrl } from '@/lib/image-url';
 import { cache } from 'react';
 import { logger } from '@/lib/logger-server';
 import { playbackSourcesOf } from '@/lib/video/delivery';
-import { getLocalizedValue, isVideoOpenToAnyone, type ChannelDesignSummary, type PublicChannelDesign } from '@al-ummah/shared-types';
+import { getLocalizedValue, isVideoOpenToAnyone, type ChannelDesignSummary, type PublicChannelDesign, type VideoCollaborator } from '@al-ummah/shared-types';
 import { channelCardColour } from '@/lib/channel-design/card-colour';
 import { shareImagePath } from './share-image';
 import { audioTracksOf } from '@/lib/video/audio-tracks';
@@ -37,6 +37,8 @@ export interface EmbedVideo {
   /** The channel's name per language (lib/channel-name.ts) */
   channelNameLocalized?: Record<string, string>;
   channelHandle?: string | null;
+  /** Other channels named on the video (AUN-958) */
+  collaborators?: VideoCollaborator[];
   /** The API's flag: the video has chapters */
   hasChapters?: boolean;
   /** Which source the API chose for playUrl (a label; the player only plays playUrl) */
@@ -74,6 +76,7 @@ export interface EmbedPlaylist {
 }
 
 interface ApiVideo {
+  collaborators?: VideoCollaborator[];
   /** Imported from YouTube (wiki AUN-YT-IMPORT): its true first publish date is the YouTube one */
   importedFrom?: { publishedAt?: string | null } | null;
   id?: string;
@@ -161,6 +164,7 @@ export function toEmbedVideo(video: ApiVideo | null | undefined): EmbedVideo | n
     channelName: video.channelName,
     ...(video.channelNameLocalized ? { channelNameLocalized: video.channelNameLocalized } : {}),
     channelHandle: video.channelHandle ?? null,
+    ...(video.collaborators?.length ? { collaborators: video.collaborators } : {}),
     hasChapters: video.hasChapters === true || undefined,
     ...(positiveSize(video.width) && positiveSize(video.height) ? { width: Number(video.width), height: Number(video.height) } : {}),
     ...(video.isShort === true ? { isShort: true } : {}),

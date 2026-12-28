@@ -70,12 +70,13 @@ html[lang=ar] .hx-title,.hx-title:dir(rtl){line-height:1.65}
 .hx-row-title{overflow-wrap:anywhere;font-size:16px;font-weight:600;line-height:1.4;color:var(--fanous-color-text-primary)}
 html[lang=ar] .hx-row-title{line-height:1.6}
 .hx-row-title:hover,.hx-row-channel:is(a):hover{text-decoration:underline}
+.hx-row-names{font-size:14px;line-height:24px;color:var(--fanous-color-text-secondary)}
 .hx-row-channel{display:inline-flex;align-items:center;min-block-size:24px;font-size:14px;color:var(--fanous-color-text-secondary);align-self:flex-start}
 .hx-row-remove{flex:none;display:grid;place-items:center;inline-size:36px;block-size:36px;border-radius:999px;color:var(--fanous-color-text-secondary)}
 .hx-row-remove svg{inline-size:18px;block-size:18px}
 .hx-row-remove:hover{color:var(--fanous-color-text-primary);background:var(--m-hover,color-mix(in srgb,var(--fanous-color-text-primary) 10%,transparent))}
 .hx-row-title:focus-visible,.hx-row-channel:focus-visible,.hx-row-remove:focus-visible{outline:2px solid var(--fanous-color-focus-ring);outline-offset:2px;border-radius:6px}
-@media(max-width:639px){.hx-row{gap:12px;padding:6px 0}.hx-row-thumb{flex-basis:144px}.hx-row-title{font-size:15px}.hx-row-channel{font-size:13px}}
+@media(max-width:639px){.hx-row{gap:12px;padding:6px 0}.hx-row-thumb{flex-basis:144px}.hx-row-title{font-size:15px}.hx-row-channel,.hx-row-names{font-size:13px}}
 
 /* Side column: search, Pause, Clear all */
 .hx-side{display:flex;flex-direction:column;gap:16px}

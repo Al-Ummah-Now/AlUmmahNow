@@ -10,6 +10,7 @@ const beatViewer = jest.fn();
 const leaveViewer = jest.fn();
 
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { liveWatch: mockText }, lang: 'ar', isRTL: true }) }));
+jest.mock('@/components/collaborations/WatchCredit', () => ({ WatchCredit: (p: { channels: { name: string }[]; kids: boolean }) => <div data-testid="credit" data-kids={p.kids}>{p.channels.map((c) => c.name).join(' + ')}</div> }));
 jest.mock('@/lib/live/api', () => {
   const actual = jest.requireActual('@/lib/live/api');
   return {
@@ -61,6 +62,15 @@ describe('LiveWatch', () => {
     expect(screen.getByTestId('live-watch-badge')).toHaveTextContent(mockText.live);
     expect(screen.getByTestId('live-watch-title')).toHaveTextContent('Friday lecture');
     expect(await screen.findByTestId('live-watch-channel')).toHaveAttribute('href', '/ar/@mine');
+  });
+
+  it('a stream with collaborators names every channel, the owner first', async () => {
+    getState.mockResolvedValue(timed({ status: 'live', sessionStatus: 'live' }));
+    getStream.mockResolvedValue({ id: 's1', title: 'Friday lecture', status: 'live', channelId: 'c1', madeForKids: true, collaborators: [{ id: 'c2', name: 'Guest', nameLocalized: { ar: 'ضيف' }, isVerified: false }] });
+    render(<LiveWatch streamId="s1" />);
+    expect(await screen.findByTestId('credit')).toHaveTextContent('My channel + ضيف');
+    expect(screen.getByTestId('credit')).toHaveAttribute('data-kids', 'true');
+    expect(screen.queryByTestId('live-watch-channel')).toBeNull();
   });
 
   it('shows Starting soon while scheduled', async () => {

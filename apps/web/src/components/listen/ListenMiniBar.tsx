@@ -6,7 +6,11 @@ import { Moon, Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { fillTemplate, localizeDigits, metaSeparator } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { useLanguage } from '@/hooks/useLanguage';
-import { LISTEN_SPEEDS, SLEEP_PRESETS, useListenAudio, type SleepTimerSetting } from './listen-context';
+import { LISTEN_SPEEDS, SLEEP_PRESETS, useListenAudio, type ListenQueueItem, type SleepTimerSetting } from './listen-context';
+import { ChannelNames } from '@/components/collaborations/ChannelCredit';
+import { cn } from '@/lib/utils';
+
+const namesOf = (item: ListenQueueItem) => (item.channelNames ?? [item.channelName]).map((name) => ({ name }));
 
 function formatClock(seconds: number, locale: string): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
@@ -53,6 +57,7 @@ export function ListenMiniBar() {
 
   if (!enabled || !current) return null;
 
+  const severalNames = namesOf(current).length > 1;
   const listen = t.listen;
   const labels = {
     listenMode: listen?.listenMode ?? 'Listen',
@@ -182,7 +187,7 @@ export function ListenMiniBar() {
                     className="min-w-0 flex-1 text-start"
                   >
                     <div dir="auto" className="own-dir text-sm font-medium text-[var(--fanous-color-text-primary)] truncate">{item.title}</div>
-                    <div dir="auto" className="own-dir text-xs text-[var(--fanous-color-text-secondary)] truncate">{item.channelName}</div>
+                    <ChannelNames channels={namesOf(item)} className="text-xs text-[var(--fanous-color-text-secondary)]" />
                   </button>
                   <button
                     type="button"
@@ -251,9 +256,11 @@ export function ListenMiniBar() {
             <div dir="auto" className="own-dir text-xs sm:text-sm font-semibold text-[var(--fanous-color-text-primary)] truncate" data-testid="listen-track-title">
               {current.title}
             </div>
-            <div className="text-[11px] sm:text-xs text-[var(--fanous-color-text-secondary)] truncate">
-              {current.channelName}{metaSeparator(lang)}
-              <bdi dir="ltr">
+            <div className="flex min-w-0 text-[11px] sm:text-xs text-[var(--fanous-color-text-secondary)]">
+              <ChannelNames channels={namesOf(current)} />
+              {/* Several names need the phone's whole line; the seek bar still shows where it is */}
+              <span className={cn('shrink-0 whitespace-pre', severalNames && 'max-sm:hidden')}>{metaSeparator(lang)}</span>
+              <bdi dir="ltr" className={cn('shrink-0', severalNames && 'max-sm:hidden')}>
                 <bdi>{formatClock(currentTime, lang)}</bdi>
                 {' / '}
                 <bdi>{formatClock(duration, lang)}</bdi>
