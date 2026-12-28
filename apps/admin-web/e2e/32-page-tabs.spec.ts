@@ -124,7 +124,8 @@ test.describe('page tabs', () => {
     await page.goto('/media/troubleshooting');
     await ready(page, 'media-tabs');
     const sidebar = page.getByRole('navigation', { name: 'Main navigation' });
-    await expect(sidebar.locator('a[href^="/media"]')).toHaveCount(1);
+    // Visible ones: the language button's row for larger text (NAV.md) links to this same page, out of sight here
+    await expect(sidebar.locator('a[href^="/media"]:visible')).toHaveCount(1);
     await expect(sidebar.locator('a[href="/media"]')).toHaveAttribute('aria-current', 'page');
     // Never two entries called "Videos": the catalogue is Content › Videos, the pipeline's list is Processing
     await expect(sidebar.getByRole('link', { name: 'Videos', exact: true })).toHaveCount(1);

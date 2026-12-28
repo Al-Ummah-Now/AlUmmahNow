@@ -23,7 +23,7 @@ import { test, expect } from './support/fixtures';
 import { adminApi, readTokens } from './support/api';
 import { LOCAL_RUN_ROLES, RUN_ID, RUN_TAG, VIDEOS_API_URL, accounts, storageStatePath, type Account } from './support/env';
 import { getAccessToken } from './support/oauth';
-import { createRunUser, createVideosProfile } from './support/profiles';
+import { createRunUser, ensureVideosProfile } from './support/profiles';
 import { purgeChannel } from './support/cleanup';
 import { expectDirection, expectNoAxeViolations, setPreferences } from './support/ui';
 
@@ -122,7 +122,7 @@ test.describe('channel transfer', () => {
     test.skip(testInfo.project.name !== 'chromium', 'One project only: the tests change channel ownership');
     test.setTimeout(180_000);
     // The local stack's super admin is this job's own account: it needs a videos profile to own channels
-    if (LOCAL_RUN_ROLES) await createVideosProfile(superToken(), accounts.superadmin.email, `Admin E2E super admin ${RUN_TAG}`);
+    if (LOCAL_RUN_ROLES) await ensureVideosProfile(superToken(), accounts.superadmin.email, `Admin E2E super admin ${RUN_TAG}`);
     // PR runs hit QA, which follows main: skip until admin-api has the user search there
     const probe = await adminApi<{ items: SearchItem[] }>(`/api/content/users/search?q=${encodeURIComponent(accounts.superadmin.email)}`, { token: superToken() });
     test.skip(probe.status === 404, 'admin-api on QA does not have the transfer user search yet');

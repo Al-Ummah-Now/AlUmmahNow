@@ -644,6 +644,11 @@ html[data-rail=open] .nv-hub .nv-chev,.nv-panel[data-open=true] .nv-hub .nv-chev
 .tabbar{grid-auto-columns:auto}.tabbar .tb{padding-inline:2px}.tabbar .tb>span{text-align:center;line-height:1.2;white-space:nowrap}
 .tabbar .tb[aria-disabled=true],.tabbar .tb[aria-disabled=true] svg{color:var(--fanous-c-button-icon-disabled-text)!important;cursor:not-allowed}
 @media(max-width:39.99rem) and (max-width:1023px){.ah .ah-menu,.ah-end .upload-action{display:none}.tabbar .tb-phone{display:flex}}
+/* A page zoomed further than its phone is wide (360px at 200% is 180px): every tab stays on the screen, More above all, which
+   opens the menu. Below 320px a label is cut where there is no room for it, and below 240px the icons stand alone (the
+   labels stay their names) */
+@media(max-width:319.98px){.tabbar .tb{min-width:0}.tabbar .tb>span{max-width:100%;overflow:hidden;text-overflow:ellipsis}}
+@media(max-width:239.98px){.tabbar{grid-auto-columns:minmax(0,1fr)}.tabbar .tb>span{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
 /* With larger text (below 20rem) controls leave the bar for the drawer (aun-nav.css "larger text"), which More in the tab
    bar opens: no second menu button. So the bar has only the logo beside the bell and the account or Sign in. The widths
    are in rem: they follow the reader's text size, as the shared bar's do */

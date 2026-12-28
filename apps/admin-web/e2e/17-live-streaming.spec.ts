@@ -19,7 +19,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { adminApi, readTokens } from './support/api';
 import { RUN_ID, VIDEOS_API_URL, ADMIN_WEB_URL, accounts } from './support/env';
-import { createVideosProfile } from './support/profiles';
+import { ensureVideosProfile } from './support/profiles';
 import { pickOption } from './support/ui';
 
 interface LiveSettings {
@@ -87,7 +87,7 @@ test.describe('live streaming', () => {
     let res = await createChannel();
     // The shared-state job starts on a fresh stack: the super admin has no videos profile there yet
     if (res.status === 404) {
-      await createVideosProfile(superToken(), accounts.superadmin.email, 'E2E super admin');
+      await ensureVideosProfile(superToken(), accounts.superadmin.email, 'E2E super admin');
       res = await createChannel();
     }
     const created = (await res.json().catch(() => ({}))) as { result?: { channel?: { id?: string } } };

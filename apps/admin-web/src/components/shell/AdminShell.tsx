@@ -122,7 +122,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
   const railHide = rail ? 'md:sr-only' : '';
   const railGone = rail ? 'md:hidden' : '';
 
-  const moreRow = `flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-sm text-drawer-text hover:bg-surface-hover [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-drawer-icon ${focusRing}`;
+  const moreRow = `flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 max-[19.99rem]:gap-2 max-[19.99rem]:px-2 [overflow-wrap:anywhere] text-start text-sm text-drawer-text hover:bg-surface-hover [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-drawer-icon ${focusRing}`;
 
   const navLink = (item: NavItem) => {
     const active = item === current;

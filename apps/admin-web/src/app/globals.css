@@ -683,6 +683,15 @@ html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav)
   --tw-ring-shadow: 0 0 #0000 !important;
 }
 
+/* Larger text on a phone (below 20rem, docs/design/NAV.md "Larger text"): a word longer than the line breaks, so it never
+   makes the page wider than the screen */
+@media not all and (min-width: 20rem) {
+  #main-content {
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+}
+
 /* Data tables on a phone (owner: admin tables stack, never a box of cut-off columns). A table with
    `stack-table` keeps its table layout from md; below md each row is a block and each cell a line
    that starts with its column's name, taken from the cell's data-label (components/stack-table.ts).

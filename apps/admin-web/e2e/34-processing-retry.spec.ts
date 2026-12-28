@@ -15,7 +15,8 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { adminApi, readTokens } from './support/api';
-import { LOCAL_STACK, RUN_ID, VIDEOS_API_URL } from './support/env';
+import { accounts, LOCAL_RUN_ROLES, LOCAL_STACK, RUN_ID, VIDEOS_API_URL } from './support/env';
+import { ensureVideosProfile } from './support/profiles';
 import { stackR2 } from './support/local-stack';
 import { setPreferences, waitForHydration } from './support/ui';
 
@@ -86,6 +87,8 @@ test.describe('processing retry', () => {
     test.skip(!LOCAL_STACK, 'turns records into failed transcodes through the local stack R2 fast path');
     test.skip(testInfo.project.name !== 'chromium', 'One project only: the tests change their own videos');
     const tag = `${RUN_ID || 'local'}-${Date.now().toString(36)}`;
+    // The local stack's super admin is this job's own account: it needs a videos profile to own channels
+    if (LOCAL_RUN_ROLES) await ensureVideosProfile(superToken(), accounts.superadmin.email, 'Admin E2E super admin');
     const access = await videosApi('/api/me/creator');
     const termsVersion = (access.body.result as { termsVersion?: string } | undefined)?.termsVersion;
     if (termsVersion) await videosApi('/api/me/creator/terms', { method: 'POST', body: JSON.stringify({ version: termsVersion }) });
