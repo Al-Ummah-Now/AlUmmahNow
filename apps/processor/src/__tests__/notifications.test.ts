@@ -360,4 +360,14 @@ describe('eraseUserNotifications', () => {
     expect(db.raw.prepare('SELECT user_id FROM notification_email_prefs').all()).toEqual([{ user_id: 'kept' }]);
     expect(db.raw.prepare('SELECT user_id FROM notification_quiet_hours').all()).toEqual([{ user_id: 'kept' }]);
   });
+
+  it('takes the person out of the collaboration notices other people hold', async () => {
+    const { insertNotification, eraseUserNotifications } = await import('../lib/notifications-store');
+    const db = createSqliteD1();
+    for (const [id, actorUserId] of [['n1', 'gone'], ['n2', 'kept']]) {
+      await insertNotification(db as unknown as D1Database, { notificationId: id, recipientUserId: 'other', notificationKey: 'collaborationInvited', params: {}, actorUserId, createdAt: Date.now() } as never);
+    }
+    await eraseUserNotifications(db as unknown as D1Database, 'gone');
+    expect(db.raw.prepare('SELECT id, actor_id FROM notifications ORDER BY id').all()).toEqual([{ id: 'n1', actor_id: null }, { id: 'n2', actor_id: 'kept' }]);
+  });
 });

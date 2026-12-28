@@ -27,7 +27,8 @@ export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 export const STAFF_CHANNEL_ID = 'staff_alerts';
 
 // Android exposes four settings for the viewer and Studio (E22). Replies and subscriber
-// activity share the audience-interaction channel; posts and upload status share the content channel.
+// activity share the audience-interaction channel; posts and upload status share the content channel, and
+// what other channels ask of yours the account channel, beside team invitations.
 const notificationChannels = {
   live: 'live',
   new_videos: 'new_videos',
@@ -37,6 +38,7 @@ const notificationChannels = {
   replies: 'comments',
   subscribers: 'comments',
   account: 'account',
+  collaborations: 'account',
 } as const satisfies Record<PushMessage['category'], string>;
 
 interface FcmCredentials {

@@ -11,6 +11,7 @@ import { __resetClientForTests } from '../src/lib/openauth-client';
 import { clearRevocationCache } from '../src/lib/token-revocation';
 import { transformChannelToView } from '../src/lib/transformations';
 import { writeBan } from '../src/lib/admin/bans';
+import { sendCollaborationNotices } from '../src/lib/collaborationNotices';
 import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 import { createSqliteD1 } from './sqlite-d1';
@@ -508,6 +509,39 @@ describe('the invited channel', () => {
 			cursor = data.cursor;
 		} while (cursor);
 		assert.deepEqual([seen.length, new Set(seen).size, seen[0]], [45, 45, 'row-44']);
+	});
+});
+
+describe('notices follow the request (AUN-958)', () => {
+	it('Save tells the invited channel, the answer tells the video’s; the category is listed while the feature is on', async () => {
+		const t = await setup();
+		const keys = () => (t.env.queue as MemoryQueue).messages.map((m: any) => `${m.payload?.recipientUserId} ${m.payload?.notificationKey}`).filter((k) => k.includes('collaboration')).sort();
+		await t.save(['b']);
+		assert.deepEqual(keys(), ['bee collaborationInvited', 'bee-admin collaborationInvited']);
+		const [{ id }] = t.rows();
+		await t.call('bee', 'POST', `/api/collaborations/${id}/accept`);
+		assert.deepEqual(keys().slice(2), ['boss collaborationAccepted', 'owner collaborationAccepted']);
+		const listed = async (x: typeof t) => (await x.call('owner', 'GET', '/api/notifications/settings')).body.result.categories.includes('collaborations');
+		assert.deepEqual([await listed(t), await listed(await setup({ on: false }))], [true, false]);
+	});
+
+	it('a late notice of a removal has the title from that moment, not one the video got since', async () => {
+		const t = await setup();
+		const queue = t.env.queue as MemoryQueue;
+		const later = () => sendCollaborationNotices(t.env as never, 'due', undefined, Date.now() + 3 * 3_600_000);
+		await t.save(['b']);
+		await t.call('bee', 'POST', `/api/collaborations/${t.rows()[0].id}/accept`);
+		const send = queue.send.bind(queue);
+		queue.send = (async () => { throw new Error('queue down'); }) as never;
+		await t.save([]);
+		await t.video('v1', { isPublic: false, title: 'Renamed since' });
+		queue.send = send as never;
+		queue.messages.length = 0;
+		await later();
+		const told = queue.messages.map((m: any) => m.payload).filter((p) => p?.notificationKey === 'collaborationRemoved');
+		assert.deepEqual(told.map((p) => [p.recipientUserId, p.params.videoTitle]).sort(), [['bee', 'Video v1'], ['bee-admin', 'Video v1']]);
+		assert.doesNotMatch(JSON.stringify(told), /Renamed since/);
+		assert.equal(t.sql.db.prepare('SELECT COUNT(*) AS n FROM collaboration_events WHERE title IS NOT NULL').get()!.n, 0, 'kept no longer than it is needed');
 	});
 });
 

@@ -68,6 +68,8 @@ function fixture() {
 					}),
 				],
 			}),
+			// The user is replacing its file as a member of the channel
+			'v-replacing': videoFixture({ id: 'v-replacing', userId: OTHER, channelId: 'ch-other', r2: { status: 'transcoding', jobId: 'j1', rev: 'r1', replacedBy: ME } } as never),
 			'v-untouched': videoFixture({ id: 'v-untouched', userId: OTHER, channelId: 'ch-other', likes: [{ id: 'l3', userId: THIRD }] }),
 			'livestream:ls-mine': { id: 'ls-mine', userId: ME, channelId: 'ch-me', title: 'my stream' },
 			'livestream:ls-other': { id: 'ls-other', userId: OTHER, channelId: 'ch-other' },

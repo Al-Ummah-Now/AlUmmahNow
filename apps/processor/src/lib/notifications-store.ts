@@ -432,6 +432,8 @@ export async function trimNotificationInboxes(db: D1Database, now = Date.now(), 
 export async function eraseUserNotifications(db: D1Database, userId: string): Promise<void> {
   await db.batch([
     db.prepare('DELETE FROM notifications WHERE user_id = ?').bind(userId),
+    // Named in other people's as who acted on a collaboration (AUN-958; idx_notifications_collaboration_actor)
+    db.prepare("UPDATE notifications SET actor_id = NULL WHERE category = 'collaborations' AND actor_id = ?").bind(userId),
     db.prepare('DELETE FROM notification_settings WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM notification_email_prefs WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM notification_quiet_hours WHERE user_id = ?').bind(userId),

@@ -92,6 +92,15 @@ function KindIcon({ kind }: { kind: string }) {
     case 'channelMoveDeclined':
     case 'channelMoveCancelled':
     case 'channelMoveStopped':
+    case 'collaborationInvited':
+    case 'collaborationAccepted':
+    case 'collaborationDeclined':
+    case 'collaborationWithdrawn':
+    case 'collaborationRemoved':
+    case 'collaborationRemovedByTeam':
+    case 'collaborationFileReplaced':
+    case 'collaborationAudienceChanged':
+    case 'collaborationTakenDown':
       return <Users {...props} />;
     case 'reviewApproved':
       return <Video {...props} />;

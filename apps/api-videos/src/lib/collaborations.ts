@@ -22,6 +22,7 @@ import {
 	declineCollaborationStatement,
 	expireItemCollaborationsStatement,
 	inviteCollaboratorStatement,
+	keepRemovedTitleStatement,
 	isReviewCleared,
 	isInternalVideoKey,
 	isMovingConflict,
@@ -183,16 +184,16 @@ export interface CollaborationItem {
 	record: Raw;
 }
 
-/** The record under a key; null only when it is not there. A failed read or a broken record throws: neither means the video is gone. */
-async function readRecord(env: CollaborationsEnv, key: string): Promise<Raw | null> {
-	const stored = await withStorageRetry('get', () => env.videos.get(key), { retries: 2, baseDelayMs: 100 });
+/** The item's record; null only when it is not there. A failed read or a broken record throws: neither means the video is gone. */
+export async function readItemRecord(env: CollaborationsEnv, kind: CollaborationItemKind, id: string): Promise<Raw | null> {
+	if (kind === 'video' && isInternalVideoKey(id)) return null;
+	const stored = await withStorageRetry('get', () => env.videos.get(kind === 'video' ? id : streamKey(id)), { retries: 2, baseDelayMs: 100 });
 	return stored ? await stored.json<Raw>() : null;
 }
 
 /** The item with its channel; null when it is missing, in the trash, on no channel, or a stream that is a premiere (its video carries the credit). Throws when it can't be read. */
 export async function loadCollaborationItem(env: CollaborationsEnv, kind: CollaborationItemKind, id: string): Promise<CollaborationItem | null> {
-	if (kind === 'video' && isInternalVideoKey(id)) return null;
-	const record = await readRecord(env, kind === 'video' ? id : streamKey(id));
+	const record = await readItemRecord(env, kind, id);
 	if (!record || typeof record.channelId !== 'string' || !record.channelId) return null;
 	if (kind === 'video' ? isVideoRemoved(record) : record.isDeleted || record.kind === 'premiere') return null;
 	return { kind, id, channelId: record.channelId, record };
@@ -207,6 +208,12 @@ export async function loadCollaborationItem(env: CollaborationsEnv, kind: Collab
 export function isShownToInvited(item: CollaborationItem | null, row: Pick<CollaborationRow, 'owner_channel_id'>, invited: CollaborationChannelRecord | null): item is CollaborationItem {
 	return !!item && item.channelId === row.owner_channel_id && isReviewCleared(item.record.review) && !!invited && !invited.isDeleted && !invited.isHidden && !invited.isSuspended;
 }
+
+export interface ItemTitle {
+	title: string;
+	titleLocalized?: Record<string, string | null>;
+}
+export const titleOf = (record: Raw): ItemTitle => ({ title: typeof record.title === 'string' ? record.title : '', ...(record.titleLocalized ? { titleLocalized: record.titleLocalized } : {}) });
 
 export interface CollaborationItemView {
 	kind: CollaborationItemKind;
@@ -226,8 +233,7 @@ function itemView(item: CollaborationItem): CollaborationItemView {
 	return {
 		kind,
 		id,
-		title: typeof record.title === 'string' ? record.title : '',
-		...(record.titleLocalized ? { titleLocalized: record.titleLocalized } : {}),
+		...(titleOf(record) as { title: string; titleLocalized?: Record<string, string> }),
 		...(shown.thumbnailUrl ? { thumbnailUrl: shown.thumbnailUrl } : {}),
 		visibility: kind === 'video' ? videoVisibility(record) : record.isPrivate ? 'private' : 'public',
 		isShort: kind === 'video' && isShort(record),
@@ -410,6 +416,7 @@ export async function saveCollaborators(
 	for (const row of open.values()) {
 		if (keep.has(row.channel_id)) continue;
 		statements.push(removeCollaborationStatement(db, row.id, userId, now));
+		if (row.state === 'accepted' && isShownToInvited(item, row, await readChannel(row.channel_id))) statements.push(keepRemovedTitleStatement(db, row.id, JSON.stringify(titleOf(item.record))));
 		visible ||= row.state === 'accepted';
 	}
 	const firstInvite = new Map<string, number>();

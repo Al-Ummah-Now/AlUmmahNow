@@ -130,6 +130,7 @@ export interface NotificationCenterTranslations {
     comments: string;
     subscribers: string;
     uploads: string;
+    collaborations: string;
   };
   categoryDescriptions: {
     new_videos: string;
@@ -139,6 +140,7 @@ export interface NotificationCenterTranslations {
     comments: string;
     subscribers: string;
     uploads: string;
+    collaborations: string;
   };
   channelBell: {
     label: string;
@@ -336,6 +338,7 @@ export const NOTIFICATION_CENTER_EN: NotificationCenterTranslations = {
     comments: 'Comments on my videos',
     subscribers: 'New subscribers',
     uploads: 'Upload processing',
+    collaborations: 'Collaborations',
   },
   categoryDescriptions: {
     new_videos: 'New uploads from channels you subscribe to (per-channel bell applies)',
@@ -345,6 +348,7 @@ export const NOTIFICATION_CENTER_EN: NotificationCenterTranslations = {
     comments: 'Comments on videos you uploaded',
     subscribers: 'Someone subscribes to your channel',
     uploads: 'Your video finished processing or failed',
+    collaborations: 'Invitations to collaborate on videos, their answers, and changes to videos your channel collaborates on',
   },
   channelBell: {
     label: 'Notification settings for this channel',
@@ -462,6 +466,7 @@ export const NOTIFICATION_CENTER_AR: NotificationCenterTranslations = {
     comments: 'التعليقات على مرئياتي',
     subscribers: 'مشتركون جدد',
     uploads: 'معالجة الرفع',
+    collaborations: 'التعاون بين القنوات',
   },
   categoryDescriptions: {
     new_videos: 'المرئيات الجديدة من القنوات التي تشترك فيها (حسب جرس كل قناة)',
@@ -471,6 +476,7 @@ export const NOTIFICATION_CENTER_AR: NotificationCenterTranslations = {
     comments: 'التعليقات على المرئيات التي رفعتها',
     subscribers: 'عندما يشترك أحد في قناتك',
     uploads: 'اكتملت معالجة مرئيك أو فشلت',
+    collaborations: 'دعوات التعاون على المرئيات والردود عليها، وما يتغيّر في مرئيات تتعاون عليها قناتك',
   },
   channelBell: {
     label: 'إعدادات إشعارات هذه القناة',

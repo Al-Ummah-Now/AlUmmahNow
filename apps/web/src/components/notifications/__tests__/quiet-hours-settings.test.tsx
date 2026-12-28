@@ -44,6 +44,7 @@ const initialResult = () => ({
     comments: true,
     subscribers: true,
     uploads: true,
+    collaborations: true,
     account: true,
   },
   categories: NOTIFICATION_CATEGORIES,
@@ -85,6 +86,17 @@ describe('NotificationSettingsPanel — Quiet hours & prayer windows (E22-S5)', 
 
     expect(await screen.findByTestId('notification-email-settings')).toBeInTheDocument();
     expect(screen.queryByTestId('notification-quiet-hours')).not.toBeInTheDocument();
+  });
+
+  it('offers a category only when the API lists it (a feature that is off)', async () => {
+    const base = initialResult();
+    const { unmount } = render(<NotificationSettingsPanel />);
+    expect(await screen.findByTestId('notification-setting-collaborations')).toBeInTheDocument();
+    unmount();
+    mockSettings.mockResolvedValue({ ...base, categories: base.categories.filter((c) => c !== 'collaborations') });
+    render(<NotificationSettingsPanel />);
+    expect(await screen.findByTestId('notification-setting-uploads')).toBeInTheDocument();
+    expect(screen.queryByTestId('notification-setting-collaborations')).not.toBeInTheDocument();
   });
 
   it('renders quiet hours controls and saves daily window and time range changes', async () => {

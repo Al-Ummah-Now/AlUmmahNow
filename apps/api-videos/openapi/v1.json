@@ -26954,10 +26954,11 @@
                         "comments",
                         "subscribers",
                         "uploads",
+                        "collaborations",
                         "account"
                       ]
                     },
-                    "maxItems": 8
+                    "maxItems": 9
                   }
                 },
                 "required": [
@@ -45402,6 +45403,9 @@
                         "type": "boolean"
                       },
                       "uploads": {
+                        "type": "boolean"
+                      },
+                      "collaborations": {
                         "type": "boolean"
                       }
                     }

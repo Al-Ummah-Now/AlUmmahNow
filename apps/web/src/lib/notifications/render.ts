@@ -48,6 +48,15 @@ export const NOTIFICATION_CENTER_KEYS: readonly RealtimeNotificationKey[] = [
   'channelMoveDeclined',
   'channelMoveCancelled',
   'channelMoveStopped',
+  'collaborationInvited',
+  'collaborationAccepted',
+  'collaborationDeclined',
+  'collaborationWithdrawn',
+  'collaborationRemoved',
+  'collaborationRemovedByTeam',
+  'collaborationFileReplaced',
+  'collaborationAudienceChanged',
+  'collaborationTakenDown',
   'youtubeImportFinished',
 ];
 
