@@ -60,6 +60,10 @@ test.describe('Release: tag field', () => {
         const chips = page.getByTestId('video-edit-tags-tag');
         await expectHydrated(box);
 
+        // One focus ring, around the whole box
+        await box.focus();
+        await expect(box).toHaveCSS('outline-style', 'none');
+
         // A pasted list, with hashtags and Arabic: tags at once
         await paste(page, '#fiqh_basics #Seerah, Friday talk،درس الفجر');
         await expect(chips).toHaveText(['fiqh basics', 'Seerah', 'Friday talk', 'درس الفجر']);

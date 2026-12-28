@@ -30,7 +30,7 @@ export function TagOffers({ title, offers, onAdd, onDismiss, pending, testId }: 
   if (!offers.length && !pending) return null;
   return (
     <section className="mt-2" aria-label={title} data-testid={testId}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
         <h4 className="text-xs font-semibold text-[var(--fanous-color-text-secondary)]">{title}</h4>
         {offers.length > 1 && (
           <button type="button" className="b b-ghost b-sm" onClick={() => onAdd(offers.map((o) => o.tag))} data-testid={`${testId}-add-all`}>{t.addAll}</button>
