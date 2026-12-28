@@ -117,6 +117,38 @@ for (const lang of ['en', 'ar'] as const) {
     });
   }
 
+  test(`touch hint gives way to the progress bar label under a mouse, ${lang}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    const player = await openHarness(page, { lang, chapterTitles: lang === 'en' ? ['Opening', 'Patience in hardship and in ease', 'Closing'] : ['المقدمة', 'الصبر في الشدة والرخاء', 'الخاتمة'] });
+    const hint = page.locator('.vjs-gesture-hint');
+    const label = page.getByTestId('player-progress-tooltip');
+    const p = (await player.locator('.vjs-big-play-button').boundingBox())!;
+    await page.touchscreen.tap(p.x + p.width / 2, p.y + p.height / 2);
+    await expect(hint).toBeVisible();
+    const bar = (await player.locator('.vjs-progress-control').boundingBox())!;
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+    await expect(label).toBeVisible();
+    await expect(hint).toHaveCount(0);
+    // It stays away for as long as the label is there
+    const over = await page.evaluate(async () => {
+      let frames = 0;
+      const until = performance.now() + 1500;
+      while (performance.now() < until) {
+        await new Promise(requestAnimationFrame);
+        const h = document.querySelector('.vjs-gesture-hint')?.getBoundingClientRect();
+        const l = document.querySelector('.vjs-fanous-tip')?.getBoundingClientRect();
+        if (h && l && Math.min(h.right, l.right) > Math.max(h.left, l.left) && Math.min(h.bottom, l.bottom) > Math.max(h.top, l.top)) frames++;
+      }
+      return frames;
+    });
+    expect(over, 'frames with the label over the hint').toBe(0);
+    if (process.env.PLAYER_SHOTS) await player.screenshot({ path: path.join(process.env.PLAYER_SHOTS, `${info.project.name}-hint-label-${lang}-320.png`) });
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + 400);
+    await expect(label).toHaveCount(0);
+    await expect(hint).toBeVisible();
+    if (process.env.PLAYER_SHOTS) await player.screenshot({ path: path.join(process.env.PLAYER_SHOTS, `${info.project.name}-hint-label-gone-${lang}-320.png`) });
+  });
+
   test(`touch hint can be dismissed and stays away, ${lang}`, async ({ page }) => {
     const player = await openHarness(page, { lang });
     await startPlayback(page, player);
