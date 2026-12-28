@@ -44,7 +44,7 @@ export const SearchQuerySchema = z.object({
   verified: z.enum(["true", "false", "1", "0"]).optional().describe("Only verified channels and their content"),
   channelId: Str({ description: "Search within one channel" }).max(100).optional(),
   sort: z.enum(["relevance", "date", "popular"]).optional().describe("Default relevance (newest first when q is empty)"),
-  cursor: Str({ description: "nextCursor from the previous page" }).max(20).optional(),
+  cursor: Str({ description: "nextCursor from the previous page" }).max(150).optional(),
   limit: Num({ description: `Results per page (1-${SEARCH_MAX_LIMIT})`, default: 20 }).optional(),
 });
 
@@ -73,7 +73,7 @@ export class SearchGet extends OptionalAuthRoute {
   schema = {
     tags: ["Search"],
     summary: "Search (v2)",
-    description: "🔓 Public. Ranked search across videos, channels, playlists and community posts using the search index. Filters: type, duration, format (short | video), date, language, category, verified, channelId (search within a channel; with `q` also the videos it is credited on). Without `q`, returns the newest items matching the filters. When no result contains every word, results containing any word are returned with `relaxed: true`. On the first page of a text search that includes videos, `transcripts` lists up to 6 videos whose published captions say every word, each with the best passage and where it starts (`startMs`; open the watch page at `?t=` seconds). Only visible videos of visible channels; Quran recitation is never indexed.",
+    description: "🔓 Public. Ranked search across videos, channels, playlists and community posts using the search index. Filters: type, duration, format (short | video), date, language, category, verified, channelId (search within a channel; with `q` also the videos it is credited on). Without `q`, returns the newest items matching the filters. After the results whose text has every word come the videos of channels whose name has every word, with the videos these channels are credited on (up to 3 channels, `score` 0; not with channelId). Filters apply to them too: date (unless sorted by popular), type and format exactly; duration, language, category, verified, and date sorted by popular look among the newest 200 videos of each channel and the newest 200 it is credited on. When neither a text nor a channel's name has every word, results containing any word are returned with `relaxed: true`. On the first page of a text search that includes videos, `transcripts` lists up to 6 videos whose published captions say every word, each with the best passage and where it starts (`startMs`; open the watch page at `?t=` seconds). Only visible videos of visible channels; Quran recitation is never indexed.",
     request: { query: SearchQuerySchema },
     responses: {
       "200": {
@@ -115,7 +115,7 @@ export class SearchGet extends OptionalAuthRoute {
     }
 
     try {
-      const result = await searchIndex(db, { ...search, credits: !!search.q && !!search.channelId && (await collaborationsOn(c.env)) });
+      const result = await searchIndex(db, { ...search, names: true, credits: !!search.q && (await collaborationsOn(c.env)) });
       await attachSearchPlaylistCovers(c.env, result.results);
       await attachLiveChannelVideoCounts(c.env as never, channelCards(result.results));
       const searchTime = Date.now() - started;
