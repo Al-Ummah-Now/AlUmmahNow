@@ -62,9 +62,16 @@ export function sizeCaptions(area: HTMLElement, percent: number): void {
   // Smaller only as far as it takes, and never under the usual size: longer text than that stays as it is
   draw(wanted);
   const fits = () => sum(cues) <= height && cues.every((cue) => words(cue).width <= cue.clientWidth + 1);
-  for (let size = wanted; size > usual && !fits();) {
-    size = Math.max(usual, size * 0.94);
-    draw(size);
+  if (wanted > usual && !fits()) {
+    // The largest size that fits: a bigger step never comes out smaller than the one before it
+    let [small, large] = [usual, wanted];
+    while (large - small > 0.25) {
+      const size = (small + large) / 2;
+      draw(size);
+      if (fits()) small = size;
+      else large = size;
+    }
+    draw(small);
   }
 
   // Each grows away from the edge it is nearer to, and one after the other

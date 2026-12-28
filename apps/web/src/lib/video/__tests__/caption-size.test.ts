@@ -57,6 +57,18 @@ describe('sizeCaptions', () => {
     expect(parseFloat(cues[1]!.style.bottom) + size(cues[1]!) * 1.4).toBeLessThanOrEqual(150.01);
   });
 
+  it('never draws a bigger step smaller than the one before it', () => {
+    // One line in a low frame: 300% just fits, 400% does not
+    for (const height of [55, 56, 57, 60, 64, 70]) {
+      const { el, cues } = area(height, [0]);
+      sizeCaptions(el, 3);
+      const three = size(cues[0]!);
+      sizeCaptions(el, 4);
+      expect(size(cues[0]!)).toBeGreaterThanOrEqual(three);
+      expect(size(cues[0]!) * 1.4).toBeLessThanOrEqual(height);
+    }
+  });
+
   it('leaves a large player as Video.js laid it out', () => {
     const { el, cues } = area(600, [0]);
     sizeCaptions(el, 1);
