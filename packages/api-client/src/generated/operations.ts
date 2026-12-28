@@ -293,6 +293,7 @@ export const OPERATIONS = {
 	post_ChannelReprocess: { method: "POST", path: "/api/v1/channels/{id}/content/reprocess" },
 	post_ChannelSectionCreate: { method: "POST", path: "/api/v1/channels/{channelId}/sections" },
 	post_ChannelTagCounterparts: { method: "POST", path: "/api/v1/channels/{channelId}/tag-counterparts" },
+	post_ChannelTagsFromVideo: { method: "POST", path: "/api/v1/channels/{channelId}/tag-suggestions" },
 	post_ClientAnalyticsEventsCreate: { method: "POST", path: "/api/v1/analytics/events" },
 	post_CommentApprove: { method: "POST", path: "/api/v1/videos/{id}/comments/{cid}/approve" },
 	post_CommentCreate: { method: "POST", path: "/api/v1/videos/{id}/comments" },
@@ -9124,6 +9125,37 @@ export interface Operations {
 					counterpart: string | null;
 					counterpartLanguage: "ar" | "en" | null;
 					source: "glossary" | "machine" | null;
+				})[];
+			};
+		};
+	};
+	/** POST /api/v1/channels/{channelId}/tag-suggestions — Suggest tags from a video */
+	post_ChannelTagsFromVideo: {
+		path: {
+			channelId: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			videoId?: string;
+			title?: {
+				ar?: string;
+				en?: string;
+			};
+			description?: {
+				ar?: string;
+				en?: string;
+			};
+			tags?: string[];
+		};
+		response: {
+			success: true;
+			data: {
+				status: "done" | "pending";
+				suggestions: ({
+					tag: string;
+					language: "ar" | "en";
+					source: "title" | "description" | "transcript" | "translation";
 				})[];
 			};
 		};

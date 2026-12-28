@@ -15,9 +15,11 @@ jest.mock('@/hooks/useLanguage', () => ({
 }));
 const mockSuggest = jest.fn();
 const mockCounterparts = jest.fn();
+const mockFromVideo = jest.fn();
 jest.mock('@/lib/api/tag-client', () => ({
   getTagSuggestions: (...args: unknown[]) => mockSuggest(...args),
   getTagCounterparts: (...args: unknown[]) => mockCounterparts(...args),
+  getTagsFromVideo: (...args: unknown[]) => mockFromVideo(...args),
 }));
 
 const onChange = jest.fn();
@@ -40,6 +42,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockSuggest.mockResolvedValue([]);
   mockCounterparts.mockResolvedValue([]);
+  mockFromVideo.mockResolvedValue({ status: 'done', suggestions: [] });
 });
 
 describe('TagField', () => {
@@ -244,5 +247,110 @@ describe('TagField', () => {
     expect(chips()).toEqual(['x'.repeat(70), 'old tag']);
     expect(mockSuggest).not.toHaveBeenCalled();
     expect(mockCounterparts).not.toHaveBeenCalled();
+  });
+});
+
+describe('From this video', () => {
+  const VIDEO = { videoId: 'v1', title: { en: 'Fasting in Ramadan', ar: '' }, description: { en: '', ar: '' } };
+  const found = (...tags: Array<[string, 'title' | 'description' | 'transcript' | 'translation']>) => tags.map(([tag, source]) => ({ tag, language: 'en', source }));
+  const items = () => screen.queryAllByTestId('tags-from-video-item').map((el) => el.textContent);
+  const wait = async (ms: number) => { await act(async () => { await jest.advanceTimersByTimeAsync(ms); }); };
+
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('asks after a pause, says where each tag is from, and adds only on a tap', async () => {
+    mockFromVideo.mockResolvedValue({ status: 'done', suggestions: found(['Fasting', 'title'], ['Taqwa', 'transcript'], ['mercy', 'translation']) });
+    render(<Harness video={VIDEO} start={['Mercy']} />);
+    await wait(1000);
+    expect(mockFromVideo).not.toHaveBeenCalled();
+    await wait(300);
+    expect(mockFromVideo).toHaveBeenCalledWith('c1', { videoId: 'v1', title: { en: 'Fasting in Ramadan' }, description: {}, tags: ['Mercy'] });
+    expect(items()).toEqual(['Fasting', 'Taqwa']);
+    const group = screen.getByRole('region', { name: 'From this video' });
+    const add = within(group).getByRole('button', { name: 'Add tag Taqwa, From the transcript' });
+    expect(add).toHaveAttribute('title', 'Taqwa · From the transcript');
+    expect(chips()).toEqual(['Mercy']);
+    fireEvent.click(add);
+    expect(chips()).toEqual(['Mercy', 'Taqwa']);
+    expect(items()).toEqual(['Fasting']);
+    // Adding a tag asks for its other language, not for the video again
+    expect(mockCounterparts).toHaveBeenCalledWith('c1', ['Taqwa']);
+    await wait(5000);
+    expect(mockFromVideo).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again every 3 seconds while more is coming, new ones after the old, and says so quietly', async () => {
+    mockFromVideo
+      .mockResolvedValueOnce({ status: 'pending', suggestions: found(['Fasting', 'title'], ['Ramadan', 'title']) })
+      .mockResolvedValueOnce({ status: 'pending', suggestions: found(['Fasting', 'title'], ['Ramadan', 'title']) })
+      .mockResolvedValue({ status: 'done', suggestions: found(['Taqwa', 'transcript'], ['Ramadan', 'title'], ['Fasting', 'title']) });
+    render(<Harness video={VIDEO} />);
+    await wait(1300);
+    expect(screen.getByTestId('tags-from-video-pending')).toHaveTextContent('Looking for more…');
+    await wait(3000);
+    expect(mockFromVideo).toHaveBeenCalledTimes(2);
+    await wait(3000);
+    expect(items()).toEqual(['Fasting', 'Ramadan', 'Taqwa']);
+    expect(screen.queryByTestId('tags-from-video-pending')).toBeNull();
+    await wait(10_000);
+    expect(mockFromVideo).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops after a minute, and stops at once on a failure', async () => {
+    mockFromVideo.mockResolvedValue({ status: 'pending', suggestions: [] });
+    const { unmount } = render(<Harness video={VIDEO} />);
+    await wait(1300 + 60_000);
+    const calls = mockFromVideo.mock.calls.length;
+    expect(calls).toBe(21);
+    expect(screen.queryByTestId('tags-from-video-pending')).toBeNull();
+    await wait(30_000);
+    expect(mockFromVideo).toHaveBeenCalledTimes(calls);
+    unmount();
+    mockFromVideo.mockReset().mockRejectedValue(new Error('offline'));
+    render(<Harness video={VIDEO} />);
+    await wait(10_000);
+    expect(mockFromVideo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('tags-from-video')).toBeNull();
+  });
+
+  it('refreshes when the text changes; a dismissed tag stays away', async () => {
+    mockFromVideo.mockResolvedValue({ status: 'done', suggestions: found(['Fasting', 'title'], ['Hajj', 'title']) });
+    const { rerender } = render(<Harness video={VIDEO} />);
+    await wait(1300);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss Hajj' }));
+    expect(items()).toEqual(['Fasting']);
+    rerender(<Harness video={{ ...VIDEO, title: { en: 'Hajj', ar: '' } }} />);
+    await wait(1300);
+    expect(mockFromVideo).toHaveBeenLastCalledWith('c1', expect.objectContaining({ title: { en: 'Hajj' } }));
+    expect(items()).toEqual(['Fasting']);
+  });
+
+  it('shows ten at a time, fills up as they are added, and "Add all" stops at 30 tags', async () => {
+    mockFromVideo.mockResolvedValue({ status: 'done', suggestions: found(...Array.from({ length: 12 }, (_, i) => [`topic ${i}`, 'transcript'] as [string, 'transcript'])) });
+    render(<Harness video={VIDEO} start={Array.from({ length: 21 }, (_, i) => `t${i}`)} />);
+    await wait(1300);
+    expect(items()).toHaveLength(10);
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag topic 0, From the transcript' }));
+    expect(items()).toHaveLength(10);
+    expect(items()).toContain('topic 10');
+    fireEvent.click(screen.getByTestId('tags-from-video-add-all'));
+    expect(chips()).toHaveLength(30);
+  });
+
+  it('a new upload sends its text only; nothing is asked for an empty form, a list of choices or an unused batch row', async () => {
+    mockLang = 'ar';
+    mockFromVideo.mockResolvedValue({ status: 'done', suggestions: [{ tag: 'صيام', language: 'ar', source: 'title' }] });
+    const none = render(<><Harness video={{ title: { en: ' ' } }} /><Harness video={VIDEO} choices={['a']} testId="b" /><Harness video={VIDEO} lookWhenUsed testId="row" /></>);
+    await wait(2000);
+    expect(mockFromVideo).not.toHaveBeenCalled();
+    fireEvent.focus(screen.getByTestId('row'));
+    await wait(2000);
+    expect(mockFromVideo).toHaveBeenCalledTimes(1);
+    none.unmount();
+    render(<Harness video={{ title: { ar: 'الصيام' }, description: {} }} />);
+    await wait(1300);
+    expect(mockFromVideo).toHaveBeenLastCalledWith('c1', { title: { ar: 'الصيام' }, tags: [] });
+    expect(within(screen.getByRole('region', { name: 'من هذا المرئي' })).getByRole('button', { name: 'إضافة الوسم صيام, من العنوان' })).toBeInTheDocument();
   });
 });

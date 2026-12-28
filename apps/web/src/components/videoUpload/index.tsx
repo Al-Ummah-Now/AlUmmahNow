@@ -1048,7 +1048,9 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
 
           {/* A re-upload keeps the tags its video has */}
           {!resumeVideoId && (
-            <TagField value={{ tags: metadata.tags ?? [], draft: tagDraft }} onChange={setTags} channelId={activeChannel?.id} disabled={uploading} inputId="upload-tags" testId="upload-tags" />
+            <TagField value={{ tags: metadata.tags ?? [], draft: tagDraft }} onChange={setTags} channelId={activeChannel?.id}
+              video={{ title: { ar: metadata.titleAr, en: metadata.titleEn }, description: { ar: metadata.descriptionAr, en: metadata.descriptionEn } }}
+              disabled={uploading} inputId="upload-tags" testId="upload-tags" />
           )}
 
           {/* Category Selector */}

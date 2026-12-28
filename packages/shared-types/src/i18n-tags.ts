@@ -4,6 +4,7 @@
  */
 import { fillTemplate, isArabicLocale, type FormatLocale } from './locale-format';
 import { MAX_TAG_LENGTH, MAX_TAGS, type TagLanguage } from './tags';
+import type { VideoTagSource } from './video-suggestions';
 
 export interface TagFieldTranslations {
   label: string;
@@ -25,6 +26,11 @@ export interface TagFieldTranslations {
   choose: string;
   addAll: string;
   languages: Record<TagLanguage, string>;
+  fromVideo: string;
+  /** Quietly, while more is being looked for */
+  looking: string;
+  /** Where in the video a tag was found */
+  sources: Record<VideoTagSource, string>;
 }
 
 const en: TagFieldTranslations = {
@@ -44,6 +50,9 @@ const en: TagFieldTranslations = {
   choose: 'Choose tag {tag}',
   addAll: 'Add all',
   languages: { ar: 'Arabic', en: 'English' },
+  fromVideo: 'From this video',
+  looking: 'Looking for more…',
+  sources: { title: 'From the title', description: 'From the description', transcript: 'From the transcript', translation: 'From the translation' },
 };
 
 const ar: TagFieldTranslations = {
@@ -63,6 +72,9 @@ const ar: TagFieldTranslations = {
   choose: 'اختيار الوسم {tag}',
   addAll: 'إضافة الكل',
   languages: { ar: 'العربية', en: 'الإنجليزية' },
+  fromVideo: 'من هذا المرئي',
+  looking: 'جارٍ البحث عن المزيد…',
+  sources: { title: 'من العنوان', description: 'من الوصف', transcript: 'من النص المفرّغ', translation: 'من الترجمة' },
 };
 
 export function tagFieldTranslations(locale: FormatLocale): TagFieldTranslations {

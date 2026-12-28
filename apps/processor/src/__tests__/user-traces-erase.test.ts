@@ -47,6 +47,8 @@ function seed() {
     search.raw
       .prepare(`INSERT INTO category_suggestions (subject_id, subject_type, user_id, reason, status, created_at, updated_at) VALUES (?, 'video', ?, 'upload', 'done', 1, 1)`)
       .run(subject, userId);
+    search.raw.prepare("INSERT INTO video_suggestion_jobs (id, field, channel_id, user_id, status, created_at, updated_at) VALUES (?, 'tags', 'c1', ?, 'done', 1, 1)").run(`job_${subject}`, userId);
+    search.raw.prepare("INSERT INTO video_suggestions (video_id, field, source, value, state, decided_by, created_at, updated_at) VALUES (?, 'tags', 'ai', '[]', 'accepted', ?, 1, 1)").run(subject, userId);
   }
   for (const userId of [USER, OTHER]) {
     search.raw.prepare(`INSERT INTO upload_rate_windows (user_id, operation, period, window_start, count) VALUES (?, 'upload', 'day', 1, 3)`).run(userId);
@@ -132,7 +134,7 @@ describe('eraseUserTraces (#1059)', () => {
   it('deletes invites, error-group membership and category suggestions; anonymises error events, keeping the errors', async () => {
     const { reports, search } = seed();
     const result = await eraseUserTraces(reports, search, USER, ERASED);
-    expect(result).toEqual({ invites: 1, errorUsers: 1, errorEvents: 2, errorRefs: 1, errorDiagnostics: 1, categorySuggestions: 1, rateLimits: 3, creatorTier: 1, creatorTotals: 1, creatorTerms: 1, captionMinutes: 5, tierRequests: 2, billing: 6, support: 5, adminDeletions: 0, adminJobs: 0, reviewAnswers: 0, jobActions: 3, jobs: 1 });
+    expect(result).toEqual({ invites: 1, errorUsers: 1, errorEvents: 2, errorRefs: 1, errorDiagnostics: 1, categorySuggestions: 1, videoSuggestions: 2, rateLimits: 3, creatorTier: 1, creatorTotals: 1, creatorTerms: 1, captionMinutes: 5, tierRequests: 2, billing: 6, support: 5, adminDeletions: 0, adminJobs: 0, reviewAnswers: 0, jobActions: 3, jobs: 1 });
 
     expect(reports.raw.prepare('SELECT id FROM creator_invites ORDER BY id').all()).toEqual([{ id: 'inv_2' }]);
     // The admin Creators index keeps no row of the erased user; the other user's row and the counts stay right
@@ -156,6 +158,8 @@ describe('eraseUserTraces (#1059)', () => {
     // The group and its counts survive
     expect(reports.raw.prepare('SELECT users, occurrences FROM error_groups').all()).toEqual([{ users: 2, occurrences: 3 }]);
     expect(search.raw.prepare('SELECT subject_id FROM category_suggestions').all()).toEqual([{ subject_id: 'vid_2' }]);
+    expect(search.raw.prepare('SELECT id FROM video_suggestion_jobs').all()).toEqual([{ id: 'job_vid_2' }]);
+    expect(search.raw.prepare('SELECT decided_by FROM video_suggestions ORDER BY video_id').all()).toEqual([{ decided_by: ERASED }, { decided_by: OTHER }]);
     expect(search.raw.prepare('SELECT user_id FROM upload_rate_windows').all()).toEqual([{ user_id: OTHER }]);
     expect(search.raw.prepare('SELECT user_id FROM upload_rate_leases').all()).toEqual([{ user_id: OTHER }]);
     expect(search.raw.prepare('SELECT user_id FROM creator_tier_assignments').all()).toEqual([{ user_id: OTHER }]);
@@ -198,7 +202,7 @@ describe('eraseUserTraces (#1059)', () => {
   it('is idempotent and works without the search database', async () => {
     const { reports, search } = seed();
     await eraseUserTraces(reports, search, USER, ERASED);
-    expect(await eraseUserTraces(reports, search, USER, ERASED)).toEqual({ invites: 0, errorUsers: 0, errorEvents: 0, errorRefs: 0, errorDiagnostics: 0, categorySuggestions: 0, rateLimits: 0, creatorTier: 0, creatorTotals: 0, creatorTerms: 0, captionMinutes: 0, tierRequests: 0, billing: 0, support: 0, adminDeletions: 0, adminJobs: 0, reviewAnswers: 0, jobActions: 0, jobs: 0 });
+    expect(await eraseUserTraces(reports, search, USER, ERASED)).toEqual({ invites: 0, errorUsers: 0, errorEvents: 0, errorRefs: 0, errorDiagnostics: 0, categorySuggestions: 0, videoSuggestions: 0, rateLimits: 0, creatorTier: 0, creatorTotals: 0, creatorTerms: 0, captionMinutes: 0, tierRequests: 0, billing: 0, support: 0, adminDeletions: 0, adminJobs: 0, reviewAnswers: 0, jobActions: 0, jobs: 0 });
     expect((await eraseUserTraces(reports, undefined, OTHER, ERASED)).categorySuggestions).toBe(0);
   });
 

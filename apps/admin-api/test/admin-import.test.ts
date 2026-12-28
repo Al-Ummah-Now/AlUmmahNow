@@ -13,7 +13,7 @@ import { sqliteD1 } from './d1-sqlite';
 const ADMIN = 'usr_' + 'a'.repeat(32);
 const OWNER = 'usr_' + 'b'.repeat(32);
 
-function setup(roles: string[], videos: { noProfile?: boolean; refuse?: { status: number; code: string } } = {}) {
+function setup(roles: string[], videos: { noProfile?: boolean; refuse?: { status: number; code: string }; result?: unknown } = {}) {
   const calls: { path: string; method: string; body: any; actor: string | null }[] = [];
   let profileMade = !videos.noProfile;
   const env = {
@@ -31,6 +31,7 @@ function setup(roles: string[], videos: { noProfile?: boolean; refuse?: { status
           return json(200, { success: true, result: { profile: { id: body.userId }, created: true } });
         }
         if (videos.refuse) return json(videos.refuse.status, { success: false, code: videos.refuse.code, error: 'refused' });
+        if (videos.result) return json(200, { success: true, result: videos.result });
         if (!profileMade) return json(404, { success: false, code: 'user_not_found', error: 'The user has no videos profile' });
         return json(200, { success: true, result: { channel: { id: 'ch_new', name: body?.name, handle: body?.handle ?? 'auto' } } });
       },
@@ -88,6 +89,36 @@ describe('/api/admin/import', () => {
     const missing = setup(['Admin'], { refuse: { status: 404, code: 'channel_not_found' } });
     assert.equal((await missing.req(`${base}/tag-counterparts`, post({ tags: ['a'] }))).status, 404);
     assert.equal((await missing.audit()).length, 0);
+  });
+
+  it('tags from a video: only with imports:manage; one audit entry for each AI job it starts', async () => {
+    const path = '/api/admin/import/channels/ch%201/tag-suggestions';
+    const body = { videoId: 'v1', title: { en: 'Hajj' } };
+    const refused = setup(['Moderator']);
+    assert.equal((await refused.req(path, post(body))).status, 403);
+    assert.equal(refused.calls.length, 0);
+
+    const suggestions = [{ tag: 'Hajj', language: 'en', source: 'title' }];
+    const started = setup(['Admin'], { result: { status: 'pending', suggestions, queued: true } });
+    const res = await started.req(path, post(body));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { success: true, result: { status: 'pending', suggestions } });
+    assert.deepEqual(started.calls.map((x) => [x.method, x.path, x.actor, x.body]), [['POST', '/internal/admin/import/channels/ch%201/tag-suggestions', ADMIN, body]]);
+    const [row] = await started.audit();
+    assert.equal(row.key, 'content:import:ch 1');
+    assert.equal(row.actor_id, ADMIN);
+    assert.deepEqual(JSON.parse(row.new_value), { action: 'tags:suggest', details: { videoId: 'v1' } });
+
+    const waiting = setup(['Admin'], { result: { status: 'done', suggestions, queued: false } });
+    assert.equal((await waiting.req(path, post(body))).status, 200);
+    assert.equal((await waiting.audit()).length, 0, 'asking again is not a new job');
+
+    // A video of another channel
+    const other = setup(['Admin'], { refuse: { status: 404, code: 'video_not_found' } });
+    const missing = await other.req(path, post(body));
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).code, 'video_not_found');
+    assert.equal((await other.audit()).length, 0);
   });
 
   it('GET /me names the admin and what they may do', async () => {

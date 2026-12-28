@@ -147,6 +147,9 @@ export enum MessageType {
   // Kids check of one video (kids-check.ts, processor kids-check/): is it suitable for young children?
   // Moderation queue, retry with backoff, then the DLQ and the admin Errors page. Payload: KidsCheckPayload.
   KidsCheck = 236,
+  // `video.suggest`: tags suggested by AI from a video's own text (payload: VideoSuggestPayload,
+  // video-suggestions.ts). Moderation queue, retry with backoff, then the DLQ and the admin Errors page.
+  VideoSuggest = 237,
 
   // Admin content job (api-videos lib/admin/jobs.ts), on the admin-jobs queue. Payload: { jobId }.
   AdminJob = 240,

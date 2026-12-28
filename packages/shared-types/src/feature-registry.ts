@@ -611,10 +611,10 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     key: 'aiCategorySuggest',
     group: 'organize',
     name: { en: 'AI category suggestions', ar: 'اقتراحات التصنيف الآلية' },
-    line: { en: 'Suggest categories while uploading and editing', ar: 'اقتراح التصنيفات عند الرفع والتعديل' },
+    line: { en: 'Suggest categories and tags while uploading and editing', ar: 'اقتراح التصنيفات والوسوم عند الرفع والتعديل' },
     help: {
-      en: 'The upload and edit forms stop suggesting categories. Creators still pick categories themselves.',
-      ar: 'تتوقف نماذج الرفع والتعديل عن اقتراح التصنيفات. يختار صنّاع المحتوى التصنيفات بأنفسهم.',
+      en: 'The upload and edit forms stop suggesting categories, and suggest tags by word matching only. Creators still pick categories themselves.',
+      ar: 'تتوقف نماذج الرفع والتعديل عن اقتراح التصنيفات، وتقترح الوسوم بمطابقة الكلمات فقط. يختار صنّاع المحتوى التصنيفات بأنفسهم.',
     },
     default: true,
     toggle: 'admin',

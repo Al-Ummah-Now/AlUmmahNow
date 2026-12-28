@@ -10,6 +10,7 @@
  *   const setValues = useBatchSetValues({ seed, files, ... });
  */
 import { TagField } from '@/components/tags/TagField';
+import type { TagSourceVideo } from '@/hooks/useTagsFromVideo';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
 import type { RenameSubject, TitleLanguage, UploadQueueItem, VideoCategory } from '@al-ummah/shared-types';
@@ -25,7 +26,7 @@ import { BatchSetValuesPanel, type SetScope } from './BatchSetValuesPanel';
 import { apiErrorMessage } from '@/lib/brand';
 
 /** One file's tags: the row keeps the tags (saved as they change), the box its unfinished text. */
-function BatchRowTags({ tags, onChange, ...field }: { tags?: string[]; onChange: (tags: string[]) => void; channelId: string; label: string; testId: string }) {
+function BatchRowTags({ tags, onChange, ...field }: { tags?: string[]; onChange: (tags: string[]) => void; channelId: string; label: string; testId: string; video: TagSourceVideo }) {
   const [draft, setDraft] = useState('');
   return (
     <TagField {...field} lookWhenUsed value={{ tags: tags ?? [], draft }}
@@ -217,6 +218,7 @@ export function useBatchSetValues({ seed, files, channelId, channelName, playlis
         </details>
         <div className="sm:col-span-2">
           <BatchRowTags tags={row.values.tags} onChange={(tags) => edit(file.id, 'tags', { tags })} channelId={channelId} testId="batch-file-tags"
+            video={{ title: { ar: row.values.titleAr, en: row.values.titleEn }, description: { ar: row.values.descriptionAr, en: row.values.descriptionEn } }}
             label={row.touched.includes('tags') ? `${t.bulkEdit.fields.tags} (${b.rowEdited})` : t.bulkEdit.fields.tags} />
         </div>
         {state && (

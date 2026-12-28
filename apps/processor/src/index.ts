@@ -30,6 +30,7 @@ import { purgeExpiredAnalyticsDedupe } from './lib/analytics-counters';
 import { resumeStalledImports } from './lib/post-counters';
 import { isCategorizeMessage, processCategorizeMessages, sweepCategorySuggestions, type CategorizeQueueMessage } from './categorize/queue';
 import type { CategorizeEnv } from './categorize/job';
+import { isVideoSuggestMessage, processVideoSuggestMessages, purgeVideoSuggestJobs, type SuggestTagsEnv } from './suggest-tags/job';
 import { KIDS_CHECK_RETRY_PATH, handleKidsCheckRetry, isKidsCheckMessage, processKidsCheckMessages, type KidsCheckQueueMessage } from './kids-check/queue';
 import type { KidsCheckEnv } from './kids-check/job';
 import { isShortsSuggestMessage, processShortsSuggestMessages, type ShortsSuggestQueueMessage } from './shorts/queue';
@@ -398,6 +399,7 @@ export async function runCaptionSpendRetention(env: QueueEnvironment, ctx: Execu
 export async function runCategorizeSweep(env: QueueEnvironment, budget: boolean, now = Date.now()) {
   const logger = loggerFor(env);
   try {
+    if (budget) await purgeVideoSuggestJobs(env.SEARCH_DB as unknown as SearchDb | undefined, now);
     return await sweepCategorySuggestions(env.SEARCH_DB as unknown as SearchDb | undefined, env.MESSAGE_QUEUE, logger, { budget, now });
   } catch (error) {
     logger.error('[Categorize] Sweep failed', error);
@@ -543,6 +545,13 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
   if (categorize.length) {
     await inTime<CategorizeQueueMessage>(categorize, (one) => processCategorizeMessages(one, env as unknown as CategorizeEnv, logger));
     batch = { ...batch, messages: batch.messages.filter((m) => !isCategorizeMessage(m)) };
+    if (batch.messages.length === 0) return;
+  }
+  // Tags suggested from a video's text ride on both queues too
+  const suggest = batch.messages.filter(isVideoSuggestMessage);
+  if (suggest.length) {
+    await inTime<CategorizeQueueMessage>(suggest, (one) => processVideoSuggestMessages(one, env as unknown as SuggestTagsEnv, logger));
+    batch = { ...batch, messages: batch.messages.filter((m) => !isVideoSuggestMessage(m)) };
     if (batch.messages.length === 0) return;
   }
   // The kids check rides on both queues too

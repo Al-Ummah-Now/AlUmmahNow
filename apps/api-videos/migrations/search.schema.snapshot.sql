@@ -137,6 +137,7 @@
 --   apps/api-videos/migrations/search/0185_analytics_video_tallies.sql
 --   apps/api-videos/migrations/search/0186_live_has_recording.sql
 --   apps/api-videos/migrations/search/0187_comment_edit_waiting.sql
+--   apps/api-videos/migrations/search/0188_video_suggestions.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -357,6 +358,8 @@ CREATE TABLE video_categories (value TEXT PRIMARY KEY, label_en TEXT NOT NULL, l
 CREATE TABLE video_notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER, body TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
 CREATE TABLE video_pull_jobs (video_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, channel_id TEXT NOT NULL, client_id TEXT, source_url TEXT, source_host TEXT NOT NULL, upload_key TEXT NOT NULL, bytes INTEGER NOT NULL, stored INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL CHECK (status IN ('queued', 'pulling', 'done', 'failed')), attempts INTEGER NOT NULL DEFAULT 0, error_code TEXT, error_detail TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE video_search_copies (video_id TEXT PRIMARY KEY, version INTEGER NOT NULL, index_views INTEGER NOT NULL DEFAULT 0, record TEXT NOT NULL);
+CREATE TABLE video_suggestion_jobs (id TEXT PRIMARY KEY, field TEXT NOT NULL, channel_id TEXT NOT NULL, video_id TEXT, user_id TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT, model TEXT, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE video_suggestions (video_id TEXT NOT NULL, field TEXT NOT NULL, source TEXT NOT NULL, value TEXT NOT NULL, score REAL, state TEXT NOT NULL DEFAULT 'pending', decided_by TEXT, decided_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (video_id, field, source));
 CREATE TABLE videos_bans (user_id TEXT PRIMARY KEY, reason TEXT, banned_by TEXT NOT NULL, banned_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE viewer_blocks (user_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('channel', 'user')), target_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, kind, target_id)) WITHOUT ROWID;
 CREATE TABLE viewer_not_interested (user_id TEXT NOT NULL, video_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, video_id)) WITHOUT ROWID;
@@ -699,6 +702,10 @@ CREATE INDEX idx_video_notes_user_video ON video_notes (user_id, video_id, start
 CREATE INDEX idx_video_pull_jobs_status ON video_pull_jobs (status, updated_at);
 CREATE INDEX idx_video_pull_jobs_updated ON video_pull_jobs (updated_at);
 CREATE INDEX idx_video_pull_jobs_user ON video_pull_jobs (user_id);
+CREATE INDEX idx_video_suggestion_jobs_updated ON video_suggestion_jobs (updated_at);
+CREATE INDEX idx_video_suggestion_jobs_user ON video_suggestion_jobs (user_id);
+CREATE INDEX idx_video_suggestion_jobs_video ON video_suggestion_jobs (video_id) WHERE video_id IS NOT NULL;
+CREATE INDEX idx_video_suggestions_decided_by ON video_suggestions (decided_by) WHERE decided_by IS NOT NULL;
 CREATE INDEX idx_viewer_blocks_target ON viewer_blocks (kind, target_id);
 CREATE INDEX idx_viewer_blocks_user_created ON viewer_blocks (user_id, created_at);
 CREATE INDEX idx_viewer_not_interested_user_created ON viewer_not_interested (user_id, created_at);

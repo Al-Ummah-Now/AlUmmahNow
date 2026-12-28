@@ -503,6 +503,11 @@ app.use('/api/channels/:channelId/tag-suggestions', rateLimitMiddleware('tag_sug
 	limits: () => ({ perMinute: 90, perHour: 1500, perDay: 6000, maxConcurrent: 5 }),
 	methods: ['GET'],
 }));
+// Asked again every 3 seconds while the AI step works, for a minute at most
+app.use('/api/channels/:channelId/tag-suggestions', rateLimitMiddleware('tags_from_video', {
+	limits: () => ({ perMinute: 45, perHour: 600, perDay: 3000, maxConcurrent: 5 }),
+	methods: ['POST'],
+}));
 app.use('/api/channels/:channelId/tag-counterparts', rateLimitMiddleware('tag_counterpart', {
 	limits: () => ({ perMinute: 30, perHour: 300, perDay: 1000, maxConcurrent: 5 }),
 	methods: ['POST'],

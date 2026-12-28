@@ -27,6 +27,7 @@ import { AuthenticatedRoute, AppContext } from '../../base';
 import { scanInBackground, videoScanAbout, videoScanText } from '../../lib/moderation-scan';
 import { queueEditCheck } from '../../lib/review/scan';
 import { recordOwnerCategory, requestVideoSuggestion } from '../../lib/categorySuggestions';
+import { recordKeptTags } from '../../lib/tags/from-video';
 import { markPublished } from "../../lib/published";
 import { applyVisibilityInput } from '../../lib/visibility';
 import { agentScopeRefusal, asksForPublic, isListedPublic } from '../../lib/agents/gate';
@@ -344,6 +345,8 @@ export class VideoUpdate extends AuthenticatedRoute {
 			// Pre-publication review: the new text is checked on its own (docs/specs/VIDEO-REVIEW.md §2)
 			inBackground(c, 'review-metadata-scan', () => queueEditCheck(c.env as never, id));
 		}
+
+		if (tags) inBackground(c, 'tag-suggestions', () => recordKeptTags(c.env, id, updatedVideo.tags ?? [], effectiveUserId));
 
 		// AI category: record what the owner kept; re-suggest when the text changed and no
 		// person has chosen a category (queued, never blocks the save)
