@@ -90,6 +90,22 @@ for (const lang of ['en', 'ar'] as const) {
     }
   }
 
+  for (const width of [320, 344, 390]) {
+    test(`touch hint never takes a tap meant for Play, ${lang}, ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const player = await openHarness(page, { lang });
+      const hint = page.locator('.vjs-gesture-hint');
+      await expect(hint).toBeVisible();
+      const h = (await hint.boundingBox())!;
+      const play = (await player.locator('.vjs-big-play-button').boundingBox())!;
+      // On a small player the hint reaches over the button: tap Play there, where only the hint could take it
+      const y = Math.min(h.y + h.height - 3, play.y + play.height / 2);
+      expect(y, 'a point on Play').toBeGreaterThan(play.y + 3);
+      await page.touchscreen.tap(play.x + play.width / 2, y);
+      await expect(player).toHaveClass(/vjs-has-started/);
+    });
+  }
+
   test(`touch hint can be dismissed and stays away, ${lang}`, async ({ page }) => {
     await openHarness(page, { lang });
     const hint = page.locator('.vjs-gesture-hint');
