@@ -580,8 +580,7 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   }
 }
 /* below 400px the bar is at its tightest: 4px between groups, the account button is the avatar alone
-   (the caret goes; the name stays its accessible name) and the environment badge sits on the logo's
-   corner instead of beside it, so language, light/dark and the account still fit on a 320px phone */
+   (the caret goes; the name stays its accessible name), so language, light/dark and the account still fit on a 320px phone */
 @media (max-width: 24.99rem) {
   .aun-header {
     --aun-header-gap: var(--fanous-spacing-xs, 4px);
@@ -592,25 +591,31 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   .aun-acct-btn {
     padding-inline: var(--fanous-spacing-xs, 4px);
   }
-  /* the small badge (below) stands on the logo whole and takes no room: its width and the bar's gap, taken back */
-  .aun-header .aun-env {
-    align-self: flex-end;
-    margin-block-end: 0.625rem;
-    margin-inline-start: calc(-2.25rem - var(--aun-header-gap));
-    box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
-    position: relative;
-  }
 }
-/* below 480px the badge is small and one width, whatever the font: "STAGE" at its own width ran up to 32px of
-   controls into each other */
+/* below 480px the environment badge stands on the logo whole and takes no room, whatever the font: its width and the
+   bar's gap, taken back. Beside the logo it ran the controls into each other. The logo stands alone with it, as every
+   logo does below 400px; without a badge (production) nothing changes */
 @media (max-width: 29.99rem) {
   .aun-header .aun-env {
+    align-self: flex-end;
     justify-content: center;
     width: 2.25rem;
     height: 1rem;
+    margin-block-end: 0.625rem;
+    margin-inline-start: calc(-2.25rem - var(--aun-header-gap));
     padding-inline: 0;
     font-size: 0.5625rem;
     letter-spacing: 0.02em;
+    box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
+    position: relative;
+  }
+  .aun-header:has(.aun-env) .aun-brand-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

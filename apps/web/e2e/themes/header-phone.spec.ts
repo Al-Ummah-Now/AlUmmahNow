@@ -54,13 +54,13 @@ for (const lang of LANGS) {
                 if (b.cut) problems.push(`${at}: ${b.name} is cut`);
                 if (b.width < 36 || b.height < 40) problems.push(`${at}: ${b.name} is ${b.width.toFixed(0)}x${b.height.toFixed(0)}`);
               }
-              // Below 400px the badge stands on the logo's corner on purpose; from there it is beside it
+              // The badge stands on the logo's corner on purpose
               const row = seen.boxes.filter((b) => b.name !== 'badge');
               const mark = seen.boxes.find((b) => b.name === 'badge');
               row.forEach((b, i) => {
                 const next = row[i + 1];
                 if (next && next.left - b.right < MIN_GAP) problems.push(`${at}: ${b.name} and ${next.name} are ${(next.left - b.right).toFixed(1)}px apart`);
-                if (mark && (b.name !== 'logo' || width >= 400) && Math.min(b.right, mark.right) - Math.max(b.left, mark.left) > -MIN_GAP) problems.push(`${at}: the badge reaches ${b.name}`);
+                if (mark && b.name !== 'logo' && Math.min(b.right, mark.right) - Math.max(b.left, mark.left) > -MIN_GAP) problems.push(`${at}: the badge reaches ${b.name}`);
               });
               if (process.env.HEADER_SHOTS && badge !== 'QA') {
                 await page.screenshot({ path: `${process.env.HEADER_SHOTS}/${mode}-${theme}-${lang}-${signedIn ? 'signed-in' : 'signed-out'}-${width}${badge ? '-stage' : ''}.png`, clip: { x: 0, y: 0, width, height: 72 } });
