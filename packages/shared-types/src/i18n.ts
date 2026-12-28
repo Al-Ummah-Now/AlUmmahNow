@@ -1438,7 +1438,16 @@ export interface AppTranslations {
     lastUpdated: string;
     refresh: string;
     loadingFeed: string;
+    /** Title without videos: when the subscriptions are not known, when there are none, when there are some */
     noVideosInFeed: string;
+    notSubscribed: string;
+    noVideosFromChannels: string;
+    channelsHaveNoVideos: string;
+    /** The row of subscribed channels; the two with {name} are what a screen reader says */
+    yourChannels: string;
+    channelsFailed: string;
+    channelLiveNow: string;
+    channelHasNew: string;
     subscribeToSeeVideos: string;
     discoverChannels: string;
     loadMore: string;

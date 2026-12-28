@@ -126,7 +126,7 @@ export const SubscriptionManagement: React.FC = () => {
         new: Math.max(0, n.new - (channel.hasNew ? 1 : 0)),
         live: Math.max(0, n.live - (channel.isLive ? 1 : 0)),
       }));
-      subscriptionsChanged();
+      subscriptionsChanged(channel.id);
       // The last one shown is gone, and more pages match
       if (left.length === 0 && total > 1) void load();
     } catch (error) {

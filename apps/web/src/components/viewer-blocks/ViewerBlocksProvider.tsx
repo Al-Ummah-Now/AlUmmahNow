@@ -23,6 +23,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useLanguage } from '@/hooks/useLanguage';
 import { browserStorage } from '@/lib/home/sign-in-banner';
 import { logger } from '@/lib/logger-client';
+import { subscriptionsChanged } from '@/lib/subscriptions/menu-store';
 import { showUndoToast } from '@/lib/undo-toast';
 import { addBlock, fetchBlocks, mergeBlocks, removeBlock } from '@/lib/viewer-blocks/api';
 import { GUEST_BLOCKS_COOKIE, GUEST_COOKIE_MIRROR_KEY, MAX_GUEST_BLOCKS, blocksCookie, encodeGuestBlocks } from '@/lib/viewer-blocks/cookie';
@@ -193,7 +194,11 @@ export function ViewerBlocksProvider({ children, initial }: { children: ReactNod
     save(addEntry(before, { kind: target.kind, id: target.id, name: target.name, ...(Object.keys(names).length ? { names } : {}), blockedAt: new Date().toISOString() }));
     if (!userId) return [];
     const result = await addBlock(target.kind, target.id);
-    if (result.ok) return result.unsubscribed ?? [];
+    if (result.ok) {
+      // A block ends the subscriptions to the channel
+      if (result.unsubscribed?.length) subscriptionsChanged(target.id);
+      return result.unsubscribed ?? [];
+    }
     save(removeEntry(entriesRef.current, target.kind, target.id));
     notice(result.error === 'limit' ? text.limitReached : text.failed);
     return null;
@@ -210,6 +215,7 @@ export function ViewerBlocksProvider({ children, initial }: { children: ReactNod
       if (removed) save(addEntry(entriesRef.current, removed));
       return false;
     }
+    if (userId && kind === 'channel') subscriptionsChanged();
     return true;
   }, [save, userId]);
 

@@ -5,7 +5,7 @@
  * recorded once: going around the channel's tabs, or reloading, within VISIT_MS sends nothing.
  */
 import { SubscriptionsService } from '@/services/api/subscriptions';
-import { clearMenuDots } from './menu-store';
+import { clearMenuDots, hasMenuDot } from './menu-store';
 
 export const VISIT_MS = 30 * 60 * 1000;
 const CHANNELS_KEY = 'aun:subscription-visits';
@@ -31,7 +31,8 @@ function write(key: string, value: unknown): void {
 export async function visitChannel(userId: string, channelId: string, now = Date.now()): Promise<void> {
   const kept = read<{ userId: string; at: Record<string, number> }>(CHANNELS_KEY);
   const at = Object.fromEntries(Object.entries(kept?.userId === userId ? kept.at : {}).filter(([, time]) => now - time < VISIT_MS));
-  if (at[channelId]) return;
+  // Seen a moment ago, unless a video came out since
+  if (at[channelId] && !hasMenuDot(userId, channelId)) return;
   clearMenuDots(userId, channelId);
   // Before the answer: a second render must not send it twice
   write(CHANNELS_KEY, { userId, at: { ...at, [channelId]: now } });

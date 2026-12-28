@@ -2,7 +2,7 @@
 import { fillTemplate, formatTime } from '@al-ummah/shared-types';
 import { HelpLink } from '@/components/help/HelpLink';
 import { logger } from '@/lib/logger-client';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { VideoObject } from '@/interfaces';
@@ -11,12 +11,13 @@ import VideoCardRTL from '@/components/videoCard/rtl';
 import { Button } from '@/components/ui/button';
 import { RefreshCw, Users } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
-import Link from '@/components/common/AppLink';
 import { getSubscriptionFeed } from '@/lib/api/channels';
+import { useSubscriptionRow } from '@/lib/subscriptions/menu-store';
 import { visitFeed } from '@/lib/subscriptions/visits';
 import { LiveNowRow } from '@/components/live/LiveNowRow';
 import { useOnAir } from '@/hooks/useOnAir';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
+import { SubscriptionChannels } from './SubscriptionChannels';
 
 const FEED_PAGE_SIZE = 24;
 
@@ -45,6 +46,17 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
 
   const { streams: onAir } = useOnAir({ subscribed: true }, { enabled: !!userId, userId });
+
+  const row = useSubscriptionRow(userId ?? null);
+  const { refresh: refreshRow } = row;
+  // Who is live is asked every half minute for the live row: when that changes, so does the channels' order
+  const liveChannels = onAir.map((stream) => stream.channelId).sort().join();
+  const shownLive = useRef(liveChannels);
+  useEffect(() => {
+    if (shownLive.current === liveChannels) return;
+    shownLive.current = liveChannels;
+    refreshRow();
+  }, [liveChannels, refreshRow]);
 
   const loadSubscriptionFeed = useCallback(async () => {
     setIsLoading(true);
@@ -97,12 +109,17 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
   }, [isAuthenticated, user, loadSubscriptionFeed]);
 
   const refreshFeed = () => {
+    refreshRow();
     loadSubscriptionFeed();
   };
 
   if (!isAuthenticated) {
     return <SignInPrompt title={t.subscriptions.subscriptionFeed} message={t.subscriptions.loginToSeeVideos} />;
   }
+
+  // Without videos the page says why, so it waits for the channels too (their failure is an answer)
+  const waiting = videos.length === 0 && !loadError && (isLoading || !lastRefresh || (!row.menu && !row.failed));
+  const emptyTitle = !row.menu ? t.subscriptions.noVideosInFeed : row.menu.total === 0 ? t.subscriptions.notSubscribed : t.subscriptions.noVideosFromChannels;
 
   const isNew = (video: VideoObject) => lastVisit !== null && Date.parse(String(video.publishedAt ?? video.dateCreated ?? '')) > lastVisit;
   const fresh = videos.filter(isNew);
@@ -121,7 +138,6 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
       <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <div className="min-w-0">
           <h1 className="street-plate text-3xl font-bold">{t.subscriptions.subscriptionFeed}</h1>
-          <Link href={`/${lang}/subscriptions/manage`} data-testid="subscriptions-manage-link" className="street-plate inline-block text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">{t.subscriptions.manage}</Link>
           <p className="street-plate text-gray-600 dark:text-gray-400 mt-1">
             {t.subscriptions.latestVideos}
           </p>
@@ -146,9 +162,11 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
         </div>
       </div>
 
+      <SubscriptionChannels row={row} />
+
       <LiveNowRow streams={onAir} testId="subscriptions-live-now" />
 
-      {isLoading && videos.length === 0 ? (
+      {waiting ? (
         <div className="flex justify-center py-12">
           <div className="flex items-center gap-3">
             <RefreshCw className="w-5 h-5 animate-spin" />
@@ -165,9 +183,9 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
       ) : videos.length === 0 ? (
         <div className="text-center py-12" data-testid="feed-empty">
           <Users className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-          <h2 className="text-xl font-semibold mb-2">{t.subscriptions.noVideosInFeed}</h2>
+          <h2 className="text-balance text-xl font-semibold mb-2">{emptyTitle}</h2>
           <p className="text-gray-600 dark:text-gray-400 mb-4">
-            {t.subscriptions.subscribeToSeeVideos}
+            {row.menu && row.menu.total > 0 ? t.subscriptions.channelsHaveNoVideos : t.subscriptions.subscribeToSeeVideos}
           </p>
           <p className="mb-4 mt-2"><HelpLink topic="identity" section="what-you-can-do" /></p>
           <Button variant="outline" onClick={() => router.push(`/${lang}`)}>

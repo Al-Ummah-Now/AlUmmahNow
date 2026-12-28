@@ -53217,9 +53217,31 @@
         "tags": [
           "Subscriptions"
         ],
-        "summary": "The subscribed channels for the side menu",
-        "description": "Up to 8 channels: live first, then those with videos newer than the member's last visit, then by their newest video.",
+        "summary": "The subscribed channels for the side menu and the Subscriptions page",
+        "description": "Live first, then those with videos newer than the member's last visit, then by their newest video. Up to 8 channels; with `page` or `pageSize`, all of them page by page. Channels that are not public, and those the member blocked, are left out but counted in `total`: read on while `hasMore` is true.",
         "operationId": "get_SubscriptionMenu",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "description": "Page number (1-indexed)"
+            },
+            "required": false,
+            "description": "Page number (1-indexed)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "description": "Channels per page (max 100; 30 when only `page` is sent)"
+            },
+            "required": false,
+            "description": "Channels per page (max 100; 30 when only `page` is sent)",
+            "name": "pageSize",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Channels and how many the member is subscribed to",
@@ -53270,7 +53292,20 @@
                       }
                     },
                     "total": {
-                      "type": "number"
+                      "type": "number",
+                      "description": "Every channel the member is subscribed to"
+                    },
+                    "page": {
+                      "type": "number",
+                      "description": "With `page` or `pageSize`"
+                    },
+                    "pageSize": {
+                      "type": "number",
+                      "description": "With `page` or `pageSize`"
+                    },
+                    "hasMore": {
+                      "type": "boolean",
+                      "description": "Another page follows (with `page` or `pageSize`)"
                     }
                   },
                   "required": [

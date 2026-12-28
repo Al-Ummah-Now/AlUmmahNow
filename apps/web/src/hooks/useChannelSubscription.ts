@@ -119,7 +119,7 @@ export function useChannelSubscription({
       }
       setIsSubscribed(data.result?.isSubscribed ?? !isSubscribed);
       if (data.result) setSubscriberCount(data.result.subscriberCount);
-      subscriptionsChanged();
+      subscriptionsChanged(method === 'DELETE' ? channelId : undefined);
       return true;
     } catch (err) {
       logger.error('[useChannelSubscription] Subscription update error', { channelId, method, error: err });
