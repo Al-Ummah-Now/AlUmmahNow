@@ -18,6 +18,7 @@ html[lang=ar] .hp-title{line-height:1.45}
 .hp-search-box{position:relative}
 .hp-search-icon{position:absolute;inset-inline-start:14px;top:50%;width:18px;height:18px;transform:translateY(-50%);color:var(--fanous-color-text-muted);pointer-events:none;z-index:1}
 .hp-search-input{width:100%;min-height:46px;padding-block:11px;padding-inline:42px 14px;font:inherit;font-size:16px;color:var(--fanous-color-text-primary);background:var(--m-control);border:1px solid var(--fanous-color-divider);border-radius:var(--r-pill,999px);box-shadow:var(--m-control-edge)}
+.hp-search-input:not(#_){min-height:48px}
 .hp-search-input:focus-visible{outline:2px solid var(--fanous-color-focus-ring);outline-offset:2px;border-color:var(--fanous-color-primary)}
 
 /* Cards */
