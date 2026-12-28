@@ -1,7 +1,8 @@
 /**
  * Viewer blocks applied by the API (wiki AUN-VIEWER-BLOCKS): for a signed-in viewer with blocks, the public
  * lists they read (home, featured, feeds, Explore, search, recommendations and up next, Shorts, trending,
- * sections, live streams and chat, video and post comments, community posts, a channel's videos and Shorts)
+ * sections, live streams and chat, video and post comments, community posts, a channel's videos, Shorts and
+ * the sections of its Home tab)
  * leave out what the blocked channels published and what blocked people wrote, before the answer leaves the
  * API. Every client gets the same: the web's server rendering (it sends the viewer's token), the browser and
  * the native apps. One indexed D1 read per such request, read while the list is built.
@@ -18,6 +19,7 @@
  */
 import type { MiddlewareHandler } from 'hono';
 import { decodeNotInterested, decodeViewerBlocks, MAX_GUEST_VIEWER_BLOCKS, NOT_INTERESTED_HEADER, VIEWER_BLOCKS_HEADER, type SearchDb } from '@al-ummah/shared-types';
+import { isSectionContentEmpty, type SectionContent } from './channelSectionPopulator';
 import { logger } from './logger';
 import { notInterestedSet } from './notInterested';
 import { viewerBlockSet, type ViewerBlockSet } from './viewerBlocks';
@@ -37,7 +39,7 @@ const FILTERED_ROUTES: RegExp[] = [
 	/^\/api\/live-streams$/,
 	/^\/api\/live-streams\/[^/]+\/chat$/,
 	/^\/api\/profile\/subscriptions\/feed$/,
-	/^\/api\/channels\/[^/]+\/(videos|shorts)$/,
+	/^\/api\/channels\/[^/]+\/(videos|shorts|sections\/populated)$/,
 ];
 
 const normalizePath = (path: string) => path.replace(/^\/api\/v\d+(?=\/)/, '/api').replace(/\/+$/, '');
@@ -114,6 +116,22 @@ export function stripBlocked(value: Json, blocks: ViewerBlockSet, hiddenVideos: 
 	return { value: walk(value), removed };
 }
 
+/**
+ * The sections of a channel's Home tab without blocked items. A section left with nothing is left out, as the
+ * route does for one that is empty (an app would show its title over nothing). Who edits the layout gets it as
+ * visitors do, whatever they blocked: a section that visitors see must not read as an empty one.
+ */
+function stripHomeSections(body: Json, blocks: ViewerBlockSet): { value: Json; removed: number } {
+	const listed = isObject(body) && isObject(body.result) ? body.result.sections : null;
+	if (Array.isArray(listed) && listed.some((section) => isObject(section) && section.canEdit === true)) return { value: body, removed: 0 };
+	const stripped = stripBlocked(body, blocks);
+	const result = isObject(stripped.value) ? stripped.value.result : null;
+	if (!stripped.removed || !isObject(result) || !Array.isArray(result.sections)) return stripped;
+	result.sections = result.sections.filter((section) => !isObject(section) || !isObject(section.populatedContent) || !isSectionContentEmpty(String(section.type), section.populatedContent as SectionContent));
+	if (isObject(result.pagination)) result.pagination.total = (result.sections as Json[]).length;
+	return stripped;
+}
+
 /** A signed-out viewer's list from the X-Viewer-Blocks header; null when absent or empty. */
 export function guestBlockSet(header: string | undefined): ViewerBlockSet | null {
 	if (!header) return null;
@@ -167,7 +185,7 @@ export const viewerBlockFilter: MiddlewareHandler = async (c, next) => {
 	} catch {
 		return;
 	}
-	const { value, removed } = stripBlocked(body, blocks ?? NO_BLOCKS, hiddenVideos);
+	const { value, removed } = /\/sections\/populated\/?$/.test(c.req.path) ? stripHomeSections(body, blocks ?? NO_BLOCKS) : stripBlocked(body, blocks ?? NO_BLOCKS, hiddenVideos);
 	if (removed) c.res = new Response(JSON.stringify(value), { status: res.status, statusText: res.statusText, headers: res.headers });
 	// Set after the swap: Hono copies the old answer's headers onto a new one
 	c.res.headers.set('Cache-Control', 'private, no-store');

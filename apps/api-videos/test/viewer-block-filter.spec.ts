@@ -52,7 +52,7 @@ describe('viewer block filter: what counts as blocked', () => {
 	});
 
 	it('covers the public lists, with or without the /api/v1 alias, and nothing else', () => {
-		for (const path of ['/api/discovery/home', '/api/discovery/featured', '/api/recommendations', '/api/shorts', '/api/trending', '/api/explore', '/api/search', '/api/search/suggestions', '/api/videos', '/api/v1/videos', '/api/videos/sections/popular', '/api/videos/v1/comments', '/api/videos/v1/comments/c1/replies', '/api/community/channels/ch/posts', '/api/community/channels/ch/posts/p/comments', '/api/live-streams', '/api/live-streams/s1/chat', '/api/profile/subscriptions/feed', '/api/channels/ch/videos', '/api/channels/ch/shorts']) {
+		for (const path of ['/api/discovery/home', '/api/discovery/featured', '/api/recommendations', '/api/shorts', '/api/trending', '/api/explore', '/api/search', '/api/search/suggestions', '/api/videos', '/api/v1/videos', '/api/videos/sections/popular', '/api/videos/v1/comments', '/api/videos/v1/comments/c1/replies', '/api/community/channels/ch/posts', '/api/community/channels/ch/posts/p/comments', '/api/live-streams', '/api/live-streams/s1/chat', '/api/profile/subscriptions/feed', '/api/channels/ch/videos', '/api/channels/ch/shorts', '/api/channels/ch/sections/populated']) {
 			assert.equal(isFilteredRoute(path), true, path);
 		}
 		for (const path of ['/api/videos/v1', '/api/channels/ch', '/api/blocked-channels', '/api/channels/ch/content', '/api/studio/x', '/api/library/watch-later', '/api/watch-history']) {
@@ -109,6 +109,48 @@ describe('viewer block filter: the middleware', () => {
 		assert.match(res.headers.get('vary') ?? '', /X-Viewer-Blocks/);
 		assert.equal(guestBlockSet('not a list!'), null, 'nonsense is ignored');
 		assert.equal(guestBlockSet(undefined), null);
+	});
+});
+
+describe("viewer block filter: a channel's Home tab", () => {
+	const video = (id: string, channelId: string) => ({ id, channelId, title: id });
+	const section = (id: string, type: string, populatedContent: unknown, extra: object = {}) => ({ id, type, channelId: 'ch', title: id, isEmpty: false, populatedContent, ...extra });
+	const sections = (extra: object = {}) => [
+		section('mixed', 'featured_videos', { videos: [video('v1', 'ch-bad'), video('v2', 'ch-ok')] }, extra),
+		section('emptied', 'liked_videos', { videos: [video('v3', 'ch-bad')] }, extra),
+		section('channels', 'featured_channels', { channels: [{ id: 'ch-bad', name: 'x', handle: 'x', subscribersCount: 1 }] }, extra),
+		section('playlist', 'single_playlist', { playlist: { id: 'p', channelId: 'ch' }, videos: [video('v4', 'ch-bad')] }, extra),
+		section('own', 'recent_uploads', { videos: [video('v5', 'ch')] }, extra),
+	];
+	const read = async (user: string | null, list: unknown[], headers: Record<string, string> = {}) => {
+		const db = new SqliteD1();
+		await addViewerBlock(db as never, 'u1', 'channel', 'ch-bad');
+		const app = new Hono();
+		app.use('/api/*', async (c, next) => {
+			if (user) c.set('userId' as never, user as never);
+			await next();
+		});
+		app.use('/api/*', viewerBlockFilter);
+		app.get('/api/channels/:id/sections/populated', (c) => c.json({ success: true, result: { sections: list, pagination: { cursor: '', hasMore: false, total: list.length } } } as never));
+		return ((await (await app.request('/api/channels/ch/sections/populated', { headers }, { SEARCH_DB: db } as never)).json()) as any).result;
+	};
+	const shown = (result: any) => result.sections.map((s: any) => [s.id, (s.populatedContent.videos ?? s.populatedContent.channels).map((v: any) => v.id)]);
+
+	it('holds nothing of a blocked channel, and no section that this leaves empty', async () => {
+		const header = { [VIEWER_BLOCKS_HEADER]: encodeViewerBlocks([{ kind: 'channel', id: 'ch-bad' }]) };
+		for (const result of [await read('u1', sections()), await read(null, sections(), header)]) {
+			assert.deepEqual(shown(result), [['mixed', ['v2']], ['own', ['v5']]]);
+			assert.equal(result.pagination.total, 2);
+		}
+		assert.equal((await read('u2', sections())).sections.length, 5, 'a viewer without blocks gets every section');
+	});
+
+	it('is an empty list, not a list of empty sections, when every section was of blocked channels', async () => {
+		assert.deepEqual(await read('u1', sections().slice(1, 4)), { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } });
+	});
+
+	it('stays whole for who edits the layout: visitors do see those sections', async () => {
+		assert.deepEqual((await read('u1', sections({ canEdit: true }))).sections, sections({ canEdit: true }));
 	});
 });
 
