@@ -27,7 +27,7 @@ const STREAM_WITHIN_MS = 15_000;
 const HELD_BYTES_MAX = 96_000_000;
 const PART_BYTES_MIN = 1_000_000;
 
-let active = 0;
+let active = 0; // tenant-safe: they share the memory of the isolate, whosever they are
 
 /** The part size now: smaller parts when many uploads share the isolate's memory. */
 export function partBytesFor(uploads: number): number {
