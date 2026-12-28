@@ -83,6 +83,7 @@ html[lang=ar] .upg-step::before{content:counter(upg-step,arabic-indic)}
 .upg-field{display:flex;flex-direction:column;gap:6px}
 .upg-field label{font-weight:600;font-size:14px}
 .upg-input{width:100%;min-height:44px;padding:10px 12px;border-radius:var(--r-md,10px);border:1px solid var(--fanous-color-outline,var(--fanous-color-divider));background:var(--fanous-color-surface);color:var(--fanous-color-text-primary);font:inherit;font-size:15px;line-height:1.55}
+input.upg-input:not(#_){min-height:46px}
 .upg-textarea{min-height:140px;resize:vertical}
 .upg-input:focus-visible{outline:2px solid var(--fanous-color-focus-ring);outline-offset:1px;box-shadow:none}
 .upg-input[aria-invalid=true]{border-color:var(--fanous-color-error-fill)}
