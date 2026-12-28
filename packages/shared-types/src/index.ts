@@ -16,6 +16,7 @@ export * from './review-tuning.ts';
 export * from './review-appeals';
 export * from './quran';
 export * from './captions';
+export * from './caption-versions';
 export * from './caption-minutes';
 export * from './caption-jobs';
 export * from './audio-tracks';

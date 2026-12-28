@@ -44,9 +44,14 @@ export interface CaptionTranslatePayload {
    * at `captions-work/<jobId>/published.vtt`. Absent or `draft`: the draft at `sourceVersion`.
    */
   source?: 'draft' | 'published';
+  /** The version it translates; api-videos copied its text into the job's work folder (`source`: `published`) */
+  sourceVersionId?: string;
   /** The target language (the new draft's language) */
   language: string;
+  /** As in CaptionJobPayload */
   replace: boolean;
+  /** The version to write, as in CaptionJobPayload */
+  versionId?: string;
   requestedBy: string;
   /** The first batch this delivery translates (a long transcript takes several deliveries) */
   nextBatch: number;

@@ -23,8 +23,11 @@ export interface SubtitleTrack {
    * already has it: `<lang>.creator.vtt` or `<lang>.machine.vtt` (subtitleTrackKey).
    */
   storedAs?: SubtitleTrackSource;
-  /** Machine tracks: the caption draft version that was published (captions.ts) */
+  /** Machine tracks from before caption versions: the draft version that was published (captions.ts) */
   version?: number;
+  /** The caption version viewers see here, and which save of it (caption-versions.ts) */
+  versionId?: string;
+  versionEdit?: number;
   /**
    * Machine tracks: where the published draft came from. `on_device` is words the channel sent us, not our own
    * speech-to-text (kids-check.ts counts only the latter as heard). Absent on tracks published before 2026-12-23.
@@ -81,6 +84,8 @@ export interface SubtitleMetadata {
   pending?: PendingSubtitle[];
   /** Per language, the `hash` of the import the creator last decided against: it is not offered again */
   dismissedImports?: Record<string, string>;
+  /** Per language, the last publish or unpublish these tracks reflect: an older one never overwrites a newer */
+  publishSeq?: Record<string, number>;
   dateCreated: string;
   dateModified: string;
 }
