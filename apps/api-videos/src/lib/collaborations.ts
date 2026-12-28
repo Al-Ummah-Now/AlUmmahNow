@@ -14,6 +14,7 @@ import {
 	OWNERSHIP_TABLE,
 	acceptCollaborationStatement,
 	arrangeCollaborationStatement,
+	assertNotMovingStatement,
 	assertOpenRowsStatement,
 	can,
 	channelRoleOf,
@@ -23,6 +24,7 @@ import {
 	inviteCollaboratorStatement,
 	isReviewCleared,
 	isInternalVideoKey,
+	isMovingConflict,
 	isOpenRowsConflict,
 	isShort,
 	openRowsText,
@@ -40,6 +42,7 @@ import {
 	type SearchDb,
 	type SearchStatement,
 } from '@al-ummah/shared-types';
+import { transferLocks } from './admin/service';
 import type { AccessChannel, ChannelAccessEnv } from './channelAccess';
 import { streamKey } from './live/streams';
 import { logger } from './logger';
@@ -394,11 +397,15 @@ export async function saveCollaborators(
 		await ensureIndexed(env, db, item, now);
 	}
 
-	const causes = await Promise.all(asked.map(async (w) => refusalOf(env, item, owner, await readChannel(w.channelId))));
+	// Also for a save that only removes or reorders: what waits belongs to the move until it is done
+	const locks = await transferLocks({ SEARCH_DB: db as never }, [owner.id, ...asked.map((w) => w.channelId)]);
+	if (locks.moving.has(owner.id)) throw new CollaborationError(409, 'channel_moving');
+	const causes = await Promise.all(asked.map(async (w) => (locks.moving.has(w.channelId) ? 'channel_moving' : refusalOf(env, item, owner, await readChannel(w.channelId)))));
 	const invited = asked.filter((w, i) => (causes[i] ? (refuse(w.channelId, causes[i]!), false) : true));
 
 	const keep = new Set(wanted.map((w) => w.channelId));
-	const statements: SearchStatement[] = [assertOpenRowsStatement(db, kind, id, openRowsText(rows, now), now), expireItemCollaborationsStatement(db, kind, id, now)];
+	const checks: SearchStatement[] = [assertNotMovingStatement(db, owner.id, locks.over), assertOpenRowsStatement(db, kind, id, owner.id, openRowsText(rows, now), now), expireItemCollaborationsStatement(db, kind, id, now)];
+	const statements = [...checks];
 	let visible = false;
 	for (const row of open.values()) {
 		if (keep.has(row.channel_id)) continue;
@@ -418,20 +425,25 @@ export async function saveCollaborators(
 			const accepted = role === 'owner' && (await readChannel(w.channelId))?.userId === userId;
 			firstInvite.set(w.channelId, statements.length);
 			statements.push(
-				inviteCollaboratorStatement(db, { id: crypto.randomUUID(), itemKind: kind, itemId: id, ownerChannelId: owner.id, channelId: w.channelId, position, analytics: w.analytics === true, invitedBy: userId, accepted, limit }, now),
+				inviteCollaboratorStatement(db, { id: crypto.randomUUID(), itemKind: kind, itemId: id, ownerChannelId: owner.id, channelId: w.channelId, position, analytics: w.analytics === true, invitedBy: userId, accepted, limit }, now, locks.over),
 			);
 			visible ||= accepted;
 		}
 	}
-	if (statements.length > 2) {
+	if (statements.length > checks.length) {
 		let results: unknown[];
 		try {
 			results = (await db.batch(statements)) as unknown[];
 		} catch (error) {
-			if (isOpenRowsConflict(error)) throw await changedElsewhere();
+			if (isMovingConflict(error)) throw new CollaborationError(409, 'channel_moving');
+			if (isOpenRowsConflict(error)) {
+				// The item may have left the channel: then its list is not this person's to see
+				await editableItem(env, channelReader(channels), kind, id, userId);
+				throw await changedElsewhere();
+			}
 			throw error;
 		}
-		// The item left its channel or a decline arrived between the checks and the write
+		// The invited channel began a move, or the item was deleted, between the checks and the write: the rest is saved
 		for (const [channelId, index] of firstInvite) if (changesOf(results[index]) !== 1) refuse(channelId, 'changed_during_save');
 		if (visible) await bumpVideoListGenerationNow(env);
 	}
@@ -537,8 +549,15 @@ export async function answerCollaboration(env: CollaborationsEnv, channels: Chan
 	const readChannel = channelReader(channels);
 	const { row, invited, role } = await rowForInvited(env, readChannel, id, userId);
 	if (!can(role, 'channel.edit')) throw new CollaborationError(403, 'forbidden');
-	if (answer === 'accept') await checkAccept(env, row, invited, readChannel, now);
-	const statement = answer === 'accept' ? acceptCollaborationStatement : answer === 'decline' ? declineCollaborationStatement : withdrawCollaborationStatement;
+	const check = async () => {
+		// A collaborator may leave at any time; what waits belongs to the move until it is done
+		const { moving, over } = answer === 'withdraw' ? { moving: null, over: [] } : await transferLocks({ SEARCH_DB: db as never }, [row.channel_id, row.owner_channel_id ?? '']);
+		if (moving?.size) throw new CollaborationError(409, 'channel_moving');
+		if (answer === 'accept') await checkAccept(env, row, invited, readChannel, now);
+		return over;
+	};
+	const locksOver = await check();
+	const statement: typeof acceptCollaborationStatement = answer === 'accept' ? acceptCollaborationStatement : answer === 'decline' ? declineCollaborationStatement : withdrawCollaborationStatement;
 	const refusal =
 		answer === 'decline' && options.refuseChannel && row.owner_channel_id
 			? [
@@ -548,10 +567,10 @@ export async function answerCollaboration(env: CollaborationsEnv, channels: Chan
 						.bind(id, userId, now),
 				]
 			: [];
-	const [done] = (await db.batch([statement(db, id, userId, now), ...refusal])) as unknown[];
+	const [done] = (await db.batch([statement(db, id, userId, now, locksOver), ...refusal])) as unknown[];
 	if (changesOf(done) !== 1) {
-		// Closed, unless the stream went on air between the check and the write
-		if (answer === 'accept') await checkAccept(env, row, invited, readChannel, now);
+		// Closed, unless the stream went on air or a move began between the check and the write
+		await check();
 		throw new CollaborationError(409, 'invitation_closed');
 	}
 	if (answer !== 'decline') await bumpVideoListGenerationNow(env);

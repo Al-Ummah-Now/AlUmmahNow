@@ -9,6 +9,7 @@ import { LIVE_METADATA_TABLE, type AdminJob, type SearchDb } from '@al-ummah/sha
 import { createJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
 import { releaseHold } from './premieres';
+import { purgeItemCollaborationsStatements } from '../collaborationsLifecycle';
 import { startOwnershipRebuild, type OwnershipRebuildEnv } from '../search/ownershipRebuild';
 
 export const LIVE_PURGE_JOB = 'live.purge-streams' as const;
@@ -80,7 +81,10 @@ export async function runLivePurgeStep(env: LivePurgeEnv, job: AdminJob): Promis
 			totals.reminders += n = await deleteStreamReminders(env.NOTIFICATIONS_DB, streamId);
 		}
 		// A repair may have found the record alive meanwhile and cleared the mark
-		await db.prepare(`DELETE FROM ${LIVE_METADATA_TABLE} WHERE stream_id = ? AND purge_pending = 1`).bind(streamId).run();
+		await db.batch([
+			...purgeItemCollaborationsStatements(db, 'stream', streamId, `EXISTS (SELECT 1 FROM ${LIVE_METADATA_TABLE} WHERE stream_id = ?1 AND purge_pending = 1)`),
+			db.prepare(`DELETE FROM ${LIVE_METADATA_TABLE} WHERE stream_id = ? AND purge_pending = 1`).bind(streamId),
+		]);
 		totals.streams++;
 	}
 	return (results?.length ?? 0) < 20 ? { done: true, result: totals } : { done: false, params: totals, result: totals };

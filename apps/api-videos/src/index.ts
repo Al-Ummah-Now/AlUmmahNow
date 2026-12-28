@@ -66,6 +66,7 @@ import { authMiddleware, optionalAuthMiddleware, channelIdMiddleware } from "./m
 import { sweepAgentUsage } from './lib/agents/gate';
 import { handlePullBatch, handlePullDeadLetters, isPullDeadLetterQueue, isPullQueue } from './lib/agents/pull';
 import { expireInvites, pruneTeamActivity, resolveStaleClaims } from "./lib/channelTeam";
+import { expireCollaborations } from "./lib/collaborationsLifecycle";
 import { roleOnChannel } from "./lib/channelAccess";
 import { videosBanMiddleware } from "./middleware/videos-ban";
 import { videosPendingDeletionMiddleware } from "./middleware/videos-pending-deletion";
@@ -1249,6 +1250,19 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			} catch (error) {
 				logger.error('[ChannelTeam] Daily sweep failed', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'channel-team', error);
+			}
+		})(),
+	);
+	ctx.waitUntil(
+		(async () => {
+			// Collaboration invitations past 14 days (AUN-958)
+			if (!rawEnv.SEARCH_DB) return;
+			try {
+				const expired = await expireCollaborations(rawEnv);
+				if (expired) logger.info('[Collaborations] Invitations expired', { expired });
+			} catch (error) {
+				logger.error('[Collaborations] Expiry failed', { error: error instanceof Error ? error.message : String(error) });
+				reportJobFailure(rawEnv, ctx, 'collaborations', error);
 			}
 		})(),
 	);

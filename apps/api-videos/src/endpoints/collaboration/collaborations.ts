@@ -135,7 +135,7 @@ abstract class CollaboratorsSave extends AuthenticatedRoute {
 			'400': refusal('own_channel or duplicate_channel'),
 			'403': FORBIDDEN,
 			'404': NOT_FOUND,
-			'409': refusal('changed_elsewhere (`data` is the list as it is now), collaborator_limit or live_not_ended; nothing was saved'),
+			'409': refusal('changed_elsewhere (`data` is the list as it is now), collaborator_limit, live_not_ended or channel_moving; nothing was saved'),
 			'429': refusal('rate_limited; nothing was saved'),
 			'503': refusal('service_unavailable; nothing was saved'),
 		},
@@ -191,7 +191,7 @@ const answerResponses = {
 	'200': data('The collaboration as it is now', Collaboration),
 	'403': FORBIDDEN,
 	'404': NOT_FOUND,
-	'409': refusal('invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; item_not_ready, accepting only: the video or recording cannot be shown yet. In both the invitation still waits, with the same end date'),
+	'409': refusal('invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; item_not_ready, accepting only: the video or recording cannot be shown yet. In both the invitation still waits, with the same end date. channel_moving, not when leaving: one of the channels is being given to another person'),
 	'503': refusal('service_unavailable; nothing was changed'),
 };
 

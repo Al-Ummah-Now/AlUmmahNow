@@ -42,7 +42,7 @@ import { LiveStreamUpdate } from '../src/endpoints/live/liveStreamUpdate';
 import { deliverScheduledJobs, MemoryBucket, MemoryQueue, buildApp, commentFixture, videoFixture } from './helpers';
 import { LiveStreamStart } from '../src/endpoints/live/liveSession';
 import { backoffSeconds, retryJob, type JobMessage } from '../src/lib/admin/jobs';
-import { ADMIN_JOB_HANDLERS, openTransferJob, purgeDeletion, runDeletionSafetyNet, runRetentionPurgeJob, startRetentionPurge, REVERIFY_SQL, reverifyRecentTransfers, STARTED_JOB_SQL, TRANSFER_LOCK_SQL } from '../src/lib/admin/service';
+import { ADMIN_JOB_HANDLERS, openTransferJob, purgeDeletion, runDeletionSafetyNet, runRetentionPurgeJob, startRetentionPurge, REVERIFY_SQL, reverifyRecentTransfers, STARTED_JOB_SQL, TRANSFER_LOCK_SQL, transferLocks } from '../src/lib/admin/service';
 import { cancelJob, createJob, getJob } from '../src/lib/admin/jobs';
 import { windowStart } from '../src/middleware/rate-limit';
 import { UPLOAD_SESSION_OPERATION } from '../src/middleware/upload-limits';
@@ -570,7 +570,7 @@ describe('channel actions', () => {
 	});
 
 	it("a move takes the channel's own subscriptions and bells, and closes invitations to the new owner (CC-1b)", async () => {
-		const { env, call, jobOf, db } = await setup();
+		const { env, call, jobs, jobOf, db } = await setup();
 		const notifications = createSqliteD1();
 		(env as Record<string, unknown>).NOTIFICATIONS_DB = notifications;
 		const n = notifications.raw;
@@ -583,9 +583,19 @@ describe('channel actions', () => {
 			('i2', 'ch1', 'admin', NULL, ?, 1, ?, 'pending', '2026-01-01', ?),
 			('i3', 'ch1', 'editor', 'usr_someone', NULL, 0, ?, 'pending', '2026-01-01', ?)`).run(OTHER, OWNER, when, `${OTHER}@example.com`, OWNER, when, OWNER, when);
 
-		const job = await jobOf(await call('POST', '/channels/ch1/transfer', { newOwnerId: OTHER }));
+		// Collaborations: what waits is cancelled, the credit moves with the channel
+		for (const [id, state] of [['w', 'waiting'], ['c', 'accepted']]) db.db.prepare(`INSERT INTO collaborations (id, item_kind, item_id, owner_channel_id, channel_id, state, invited_by, invited_at, expires_at) VALUES (?, 'video', ?, 'ch1', 'chX', ?, ?, 1, 9e15)`).run(id, `v-${id}`, state, OWNER);
+		const queued = await call('POST', '/channels/ch1/transfer', { newOwnerId: OTHER }, { hold: true });
+		assert.deepEqual([...(await transferLocks(env as never, ['ch1', 'chX'])).moving], ['ch1'], 'collaborations stand still from here until what waits is cancelled');
+		const cancelledAt = () => db.db.prepare("SELECT (SELECT state FROM collaborations WHERE id = 'w') AS state, (SELECT COUNT(*) FROM channel_transfer_locks) AS locks").get() as { state: string; locks: number };
+		db.db.exec("CREATE TEMP TRIGGER released BEFORE DELETE ON channel_transfer_locks WHEN EXISTS (SELECT 1 FROM collaborations WHERE state = 'waiting') BEGIN SELECT RAISE(FAIL, 'released before the invitations were cancelled'); END");
+		await jobs.drain(env);
+		assert.deepEqual({ ...cancelledAt() }, { state: 'cancelled', locks: 0 });
+		const job = await jobOf(queued);
 		assert.equal(job.status, 'succeeded', JSON.stringify(job));
 		assert.equal(job.result.subscriptions, 1);
+		assert.deepEqual(db.db.prepare('SELECT id, state FROM collaborations ORDER BY id').all().map((r: any) => `${r.id}:${r.state}`), ['c:accepted', 'w:cancelled']);
+		assert.equal(job.result.collaborationsCancelled, 1);
 		assert.equal((n.prepare(`SELECT user_id FROM channel_subscriptions WHERE subscriber_channel_id = 'ch1'`).get() as { user_id: string }).user_id, OTHER);
 		assert.equal((n.prepare(`SELECT user_id FROM channel_subscriptions WHERE channel_id = 'chY'`).get() as { user_id: string }).user_id, OWNER, "the previous owner's own subscriptions stay theirs");
 		const bells = n.prepare(`SELECT channel_id, user_id, bell FROM channel_subscribers ORDER BY channel_id, user_id`).all();

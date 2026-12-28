@@ -140,6 +140,32 @@ describe('inviting (R1, R2, R7, R26)', () => {
 		assert.equal(await accept(), 1);
 	});
 
+	it('a move of either channel that starts after the check still stops the write; a lock found to be over does not', async () => {
+		for (const channel of ['own', 'b']) {
+			const s = new Store();
+			await s.video('v1', 'own');
+			const id = (await s.invite())!;
+			s.sql.db.prepare("INSERT INTO channel_transfer_locks VALUES (?, 'job', 't')").run(channel);
+			assert.equal(await changes(acceptCollaborationStatement(s.db, id, 'u2', NOW)), 0);
+			assert.equal(await changes(declineCollaborationStatement(s.db, id, 'u2', NOW, [`${channel}:other:t`])), 0);
+			await s.video('v2', 'own');
+			assert.equal(await s.invite({ itemId: 'v2' }), null);
+			assert.equal(await changes(acceptCollaborationStatement(s.db, id, 'u2', NOW, [`${channel}:job:t`])), 1);
+		}
+	});
+
+	it('a move of some other channel, running or left behind, stops nothing', async () => {
+		for (const over of [[], ['else:job:t']]) {
+			const s = new Store();
+			s.sql.db.exec("INSERT INTO channel_transfer_locks VALUES ('else', 'job', 't')");
+			await s.video('v1', 'own');
+			await s.video('v2', 'own');
+			const [first, second] = [(await s.invite())!, (await s.invite({ itemId: 'v2' }))!];
+			assert.equal(await changes(acceptCollaborationStatement(s.db, first, 'u2', NOW, over)), 1);
+			assert.equal(await changes(declineCollaborationStatement(s.db, second, 'u2', NOW, over)), 1);
+		}
+	});
+
 	it('counts what one person and one channel sent, up to the limits', async () => {
 		const s = new Store();
 		for (let i = 0; i < 6; i++) {
