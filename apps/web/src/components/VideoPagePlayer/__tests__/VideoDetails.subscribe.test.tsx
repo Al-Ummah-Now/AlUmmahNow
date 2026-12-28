@@ -71,6 +71,17 @@ describe('VideoDetails channel row', () => {
     await waitFor(() => expect(screen.getByTestId('watch-subscriber-count')).toBeInTheDocument());
   });
 
+  it('the verified badge stands beside the name on one line, and only the name is cut', async () => {
+    fetchMock.mockResolvedValue(status(false, 3));
+    renderRow({ channelVerified: true });
+    const link = screen.getByTestId('watch-channel-link');
+    expect(link).toHaveClass('flex!');
+    expect([...link.children].map((el) => el.tagName)).toEqual(['SPAN', 'svg']);
+    expect(link.firstElementChild).toHaveClass('truncate');
+    expect(link.firstElementChild).toHaveTextContent('Channel One');
+    await waitFor(() => expect(screen.getByTestId('watch-subscriber-count')).toHaveTextContent('3 subscribers'));
+  });
+
   it('signed out: shows the real count and a Subscribe link that starts sign-in and returns to the video', async () => {
     fetchMock.mockResolvedValue(status(false, 3));
     renderRow();
