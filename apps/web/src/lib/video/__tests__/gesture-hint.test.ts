@@ -39,6 +39,20 @@ describe('showGestureHintOnce', () => {
     expect(hintIn(second)).toBeNull();
   });
 
+  it('waits while it would cover the big Play button, and comes up once Play is gone', () => {
+    const el = document.body.appendChild(document.createElement('div'));
+    const play = el.appendChild(document.createElement('button'));
+    play.className = 'vjs-big-play-button';
+    place(play, 0, 60);
+    showGestureHintOnce(el, 'en');
+    jest.advanceTimersByTime(GESTURE_HINT_MS * 2);
+    expect(hintIn(el)).toBeNull();
+    expect(localStorage.getItem(GESTURE_HINT_KEY)).toBeNull();
+    play.getBoundingClientRect = () => ({ left: 0, right: 0, width: 0, top: 0, bottom: 0, height: 0 }) as DOMRect;
+    jest.advanceTimersByTime(300);
+    expect(hintIn(el)).not.toBeNull();
+  });
+
   it('can be dismissed with a named button', () => {
     const el = document.createElement('div');
     showGestureHintOnce(el, 'en');

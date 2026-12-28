@@ -2,10 +2,11 @@
  * First-run hint about the player's touch gestures (#87 item 10): once per device, on touch devices only,
  * and gone after a few seconds.
  *
- * Captions come first, and the "Current chapter" note uses the same corner. So the hint comes up only
- * where it covers no caption and no note is showing, leaves at once when a caption reaches it, and counts
- * as seen when it could be read. Usually that is before the video starts. A small player with captions on
- * may have no room for it: then it waits for the next video.
+ * The big Play button and captions come first, and the "Current chapter" note uses the same corner. So the
+ * hint comes up only where it covers neither and no note is showing, leaves at once when a caption reaches
+ * it, and counts as seen when it could be read. Beside Play it has room on a wide player; on a phone held
+ * upright it usually waits until the video starts. A small player with captions on may have no room at all:
+ * then it waits for the next video.
  */
 
 import { getTranslations } from './i18n/utils/getTranslations';
@@ -18,12 +19,13 @@ export const GESTURE_HINT_READ_MS = 3000;
 /** Tries on one video: it never comes and goes with every caption */
 const TRIES = 2;
 const LOOK_EVERY_MS = 250;
-/** Room kept between the hint and the nearest caption */
+/** Room kept between the hint and the nearest caption or Play */
 const CLEARANCE = 4;
 
 /** Also what the "Current chapter" note stays away for (chapter-note.ts) */
 export const GESTURE_HINT_SELECTOR = '.vjs-gesture-hint';
-const CAPTIONS = '.vjs-text-track-display .vjs-text-track-cue > div';
+/** What it never covers: captions, and Play until the video starts */
+const KEEP_CLEAR = '.vjs-big-play-button, .vjs-text-track-display .vjs-text-track-cue > div';
 const CHAPTER_NOTE = '.vjs-fanous-chapter-toast';
 
 function alreadySeen(): boolean {
@@ -43,10 +45,10 @@ function markSeen(): void {
   }
 }
 
-function overCaption(player: HTMLElement, hint: HTMLElement): boolean {
+function coversSomething(player: HTMLElement, hint: HTMLElement): boolean {
   const h = hint.getBoundingClientRect();
-  return [...player.querySelectorAll(CAPTIONS)].some((caption) => {
-    const c = caption.getBoundingClientRect();
+  return [...player.querySelectorAll(KEEP_CLEAR)].some((el) => {
+    const c = el.getBoundingClientRect();
     return c.width > 0 && c.left < h.right + CLEARANCE && c.right > h.left - CLEARANCE && c.top < h.bottom + CLEARANCE && c.bottom > h.top - CLEARANCE;
   });
 }
@@ -94,7 +96,7 @@ export function showGestureHintOnce(player: HTMLElement, lang: SupportedLanguage
   };
   // Before every paint: a caption moves with the time, its size, the controls and the frame
   const watch = () => {
-    if (!overCaption(player, hint)) {
+    if (!coversSomething(player, hint)) {
       frame = requestAnimationFrame(watch);
       return;
     }
@@ -109,7 +111,7 @@ export function showGestureHintOnce(player: HTMLElement, lang: SupportedLanguage
     }
     if (noteShowing(player)) return;
     player.appendChild(hint);
-    if (overCaption(player, hint)) {
+    if (coversSomething(player, hint)) {
       hint.remove();
       return;
     }
