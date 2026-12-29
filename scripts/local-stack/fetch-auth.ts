@@ -14,7 +14,7 @@
  * local-stack.tar.gz (prebuilt auth, profile and admin workers, their wrangler configs, every
  * migration) and local-stack.tar.gz.sha256 (AlUmmahNowAuth .github/workflows/local-stack-bundle.yml).
  * This resolves the released commit (resolve-refs.ts), downloads both, checks the sha256 and
- * unpacks into AUTH_DIR. GitHub's 5xx, 429 and network errors are waited out (github-get.ts). Prints auth_sha=<sha> (append to $GITHUB_OUTPUT in CI).
+ * unpacks into AUTH_DIR. GitHub's 5xx, rate limits and network errors are waited out (github-get.ts). Prints auth_sha=<sha> (append to $GITHUB_OUTPUT in CI).
  *
  * Nothing from that repo is checked out or installed here, so main and release runs of this repo
  * execute no second checkout (CodeQL actions/cache-poisoning). Uses GITHUB_TOKEN / GH_TOKEN when set.
