@@ -3,7 +3,7 @@
  * their files, and what became of each file on the server — the video, the sidecars the attach job
  * puts on it, and its captions per language. admin-api /api/admin/import/* (imports:manage).
  */
-import type { AdminJobStatus } from './admin-content';
+import type { AdminJob, AdminJobStatus } from './admin-content';
 import type { CaptionJobError } from './caption-jobs';
 import type { VideoProcessingStatus } from './video';
 
@@ -95,3 +95,66 @@ export interface AdminImportItemStatus {
 
 /** Files a batch page shows at once (and the most the status lookup takes). */
 export const ADMIN_IMPORT_PAGE_SIZE = 50;
+
+// ---------------------------------------------------------------------------
+// Original publish dates of videos that are already imported (admin job 'import.original-dates')
+// ---------------------------------------------------------------------------
+
+/** Imported videos one run takes at most. */
+export const ORIGINAL_DATES_MAX_VIDEOS = 20_000;
+/** Videos of a list a page shows, unless asked for another number. */
+export const ORIGINAL_DATES_PAGE_SIZE = 50;
+
+/** check: compares and changes nothing. apply: what the check found. undo: the dates from before. */
+export type OriginalDatesPhase = 'check' | 'apply' | 'undo';
+
+/**
+ * What a check found for a video:
+ *   change    its original date is known and is not its date yet
+ *   right     it has its original date
+ *   chosen    a person gave it its date here (a schedule or a premiere)
+ *   unknown   no original date was sent with it
+ *   gone      it was deleted, or is no longer in the channel
+ */
+export const ORIGINAL_DATE_STATES = ['change', 'right', 'chosen', 'unknown', 'gone'] as const;
+export type OriginalDateState = (typeof ORIGINAL_DATE_STATES)[number];
+/** The lists a run shows; `kept` are those whose date changed between two steps, so they were left alone. */
+export const ORIGINAL_DATE_LISTS = ['change', 'chosen', 'unknown', 'kept'] as const;
+export type OriginalDateList = (typeof ORIGINAL_DATE_LISTS)[number];
+
+export interface OriginalDatesRun {
+  id: string;
+  channelId: string;
+  /** One batch of the channel; null: all of its imports */
+  batchId: string | null;
+  phase: OriginalDatesPhase;
+  /** Dates a person chose here were changed too */
+  includeChosen: boolean;
+  total: number;
+  counts: Record<OriginalDateState, number>;
+  /** Of `chosen`, those a run may change when asked to: released, with a known other date */
+  chosenChangeable: number;
+  /** What apply changed; what undo put back; what either left alone because its date changed meanwhile */
+  changed: number;
+  restored: number;
+  kept: number;
+  job: Pick<AdminJob, 'id' | 'kind' | 'status' | 'attempts' | 'maxAttempts' | 'nextRunAt' | 'lastError' | 'actorId' | 'createdAt' | 'updatedAt'>;
+}
+
+export interface OriginalDateItem {
+  videoId: string;
+  title: string | null;
+  /** The file it was imported from (admin-api adds it) */
+  fileName?: string | null;
+  /** Its date before, and its original date */
+  from: string | null;
+  date: string | null;
+}
+
+export interface OriginalDatesView {
+  run: OriginalDatesRun | null;
+  /** What it is about, by name (admin-api adds both) */
+  channelName?: string | null;
+  batch?: { name: string | null; createdAt: string };
+  list?: { name: OriginalDateList; items: OriginalDateItem[]; total: number; offset: number };
+}

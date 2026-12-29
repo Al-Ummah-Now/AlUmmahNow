@@ -30,3 +30,23 @@ channel shows its imported videos in their original order, newest first, on ever
   `addedAt` (the upload) for what is new on the platform.
 - JSON-LD `uploadDate` is YouTube's date, else `publishedAt`.
 - `originalPublishedAt` is server only: no public response has it.
+
+## Videos imported before this rule
+
+Imports of a channel, or one batch, have "Use original dates" (admin, `/imports/original-dates`).
+`apps/api-videos/src/lib/admin/originalDates.ts` runs it as the admin job `import.original-dates`, in
+steps of 40 videos, with the queue's retries; a run that gives up is on the Errors page with Retry.
+
+1. **Check** changes nothing. It puts every video in one list: the date will change, already right, date
+   set by a person, no known date, or gone.
+2. **Use original dates** changes the videos of the first list. Videos with a date set by a person (a
+   schedule or a premiere set here) are included only when the admin ticks that box; it starts off.
+3. **Undo** puts back the dates from before the run. A date that changed after the run is kept, and listed.
+
+The original date is `originalPublishedAt`, else `importedFrom.publishedAt`, else the past `publishAt`
+the import tool sent at the time (admin-api reads it from the audit log). A video with none of these is
+listed with its file name; running the import tool on the same folder again sends its date
+(`publishAt` on `POST /api/admin/import/items/:id/existing-sidecar`), without uploading the video again.
+
+Each step can run twice with the same result: a run stores the date before and after for each video.
+Apply and undo are in the audit log (`original-dates:apply`, `original-dates:undo`).

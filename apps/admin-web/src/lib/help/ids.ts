@@ -365,6 +365,7 @@ export const HELP_REGISTRY = {
     part: badge,
     'caption-state': badge,
     'channel-filter': badge,
+    'original-dates': card,
   },
   deleted: {
     kind: badge,

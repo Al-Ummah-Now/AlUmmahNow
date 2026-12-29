@@ -102,8 +102,10 @@ import { CounterpartsBody, STAFF_TAG_TRANSLATE_DAILY_ITEMS, tagCounterparts } fr
 import { inBackground } from '../lib/websocket-notify';
 import { FromVideoBody, recordKeptTags, tagsFromVideo } from '../lib/tags/from-video';
 import { suggestWhileTyping } from '../lib/tags/suggest';
+import { FIRST_ORIGINAL_DATE } from '../lib/published';
+import { continueOriginalDates, OriginalDatesError, readOriginalDates, startOriginalDatesCheck, type OriginalDatesEnv, type OriginalDatesInput } from '../lib/admin/originalDates';
 import { IMPORT_ATTACH_JOB_KIND, stageImportSidecars, validateSidecars, type AttachEnv } from '../lib/admin/importAttach';
-import { attachExistingSidecar, existingSidecarReply } from '../lib/admin/importExistingSidecar';
+import { attachExistingDate, attachExistingSidecar, existingSidecarReply } from '../lib/admin/importExistingSidecar';
 import importSourcesRouter from './importSources.router';
 import { ERRORS_RETRY_SUPER_ADMIN_KINDS, getJob as getAdminJob, retryJob as retryAdminJob } from '../lib/admin/jobs';
 import { importStatus, type ImportStatusEnv } from '../lib/admin/importStatus';
@@ -113,7 +115,7 @@ import { ensureVersions } from '../lib/captions/versionAdopt';
 import { creatorNames, toVersion, versionRow, type CaptionVersionsEnv } from '../lib/captions/versions';
 import { adminCancelCaptionJob, adminRetryCaptionJob, cancelDuplicateCaptionJobs, listAdminCaptionJobs } from '../lib/captions/adminJobs';
 import { SubtitleService } from '../lib/subtitles';
-import { normalizeSubtitleLanguage, ADMIN_CAPTION_JOB_FILTERS, type ExecutionContextLike, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, CAPTION_REQUEST_ID, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
+import { normalizeSubtitleLanguage, ADMIN_CAPTION_JOB_FILTERS, ORIGINAL_DATE_LISTS, ORIGINAL_DATES_MAX_VIDEOS, type ExecutionContextLike, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, CAPTION_REQUEST_ID, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
 import { cancelRenditions, completeRenditions, putRenditionFile, stageRenditions, type PrebuiltEnv, type PrebuiltOutcome, type StagePlan, type WithPrebuilt } from '../lib/media/prebuiltUploads';
 import { readMediaSettings } from '../lib/media/settings';
 import { featureSwitchState, forgetFeatureSettings, transcriptionOn } from '../lib/features';
@@ -746,13 +748,21 @@ app.post('/import/videos/:videoId/existing-sidecar', async (c) => {
 		channelId: z.string().min(1),
 		captions: z.array(z.unknown()).length(1).optional(),
 		thumbnail: z.unknown().optional(),
+		publishAt: z.string().max(40).optional(),
 	}).strict(), await body(c));
 	if (video.channelId !== input.channelId) throw new admin.AdminError(404, 'video_not_found', 'The video is no longer in the channel');
-	if (!!input.captions === (input.thumbnail !== undefined)) throw new admin.AdminError(400, 'invalid_request', 'Send one caption or one thumbnail');
+	if ([input.captions, input.thumbnail, input.publishAt].filter((part) => part !== undefined).length !== 1) throw new admin.AdminError(400, 'invalid_request', 'Send one caption, one thumbnail or one date');
 	const checked = validateSidecars(input);
 	if (checked.ok === false) {
 		if (checked.code) throw new admin.AdminError(422, checked.code, checked.error);
 		throw new admin.AdminError(400, 'invalid_request', checked.error);
+	}
+	if (checked.value.publishAt) {
+		const at = Date.parse(checked.value.publishAt);
+		if (at > Date.now() || at < FIRST_ORIGINAL_DATE) throw new admin.AdminError(422, 'invalid_date', 'An original publish date is between 14 February 2005 and now');
+		const outcome = await attachExistingDate(c.env as unknown as AttachEnv, video, checked.value.publishAt);
+		if (outcome === 'video_gone') throw new admin.AdminError(404, 'video_not_found', 'The video is no longer in the channel');
+		return ok(c, { outcome });
 	}
 	const part = checked.value.captions?.[0];
 	const result = await attachExistingSidecar(c.env as unknown as AttachEnv, video, part ? { caption: part } : { thumbnail: checked.value.thumbnail! }, input.operationId, adminId);
@@ -1008,6 +1018,42 @@ app.post('/import/status', async (c) => {
 	const { items, videoOnly } = parse(ImportStatusBody, await body(c));
 	return ok(c, { items: await importStatus(c.env as unknown as ImportStatusEnv, items, { videoOnly }) });
 });
+// Original publish dates of videos that are already imported (lib/admin/originalDates.ts)
+const originalDates = async (c: Context<Env>, run: (env: OriginalDatesEnv) => Promise<unknown>, status: 200 | 202 = 200) => {
+	try {
+		return c.json({ success: true, result: await run(c.env as unknown as OriginalDatesEnv) }, status);
+	} catch (error) {
+		if (error instanceof OriginalDatesError) throw new admin.AdminError(error.status, error.code, error.message);
+		throw error;
+	}
+};
+const ContentId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
+const OriginalDatesCheckBody = z.object({
+	channelId: ContentId,
+	batchId: z.string().uuid().nullable(),
+	videos: z.array(z.object({ videoId: ContentId, date: z.string().max(40).nullable() }).strict()).max(ORIGINAL_DATES_MAX_VIDEOS),
+}).strict();
+const OriginalDatesQuery = z.object({
+	channelId: ContentId,
+	batchId: z.string().uuid().optional(),
+	list: z.enum(ORIGINAL_DATE_LISTS).optional(),
+	offset: z.coerce.number().int().min(0).max(ORIGINAL_DATES_MAX_VIDEOS).optional(),
+	limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+app.get('/import/original-dates', (c) => {
+	const query = parse(OriginalDatesQuery, c.req.query());
+	return originalDates(c, (env) => readOriginalDates(env, { ...query, batchId: query.batchId ?? null }));
+});
+app.post('/import/original-dates', async (c) => {
+	const input = parse(OriginalDatesCheckBody, await body(c));
+	return originalDates(c, async (env) => ({ run: await startOriginalDatesCheck(env, input as OriginalDatesInput, actor(c)) }), 202);
+});
+app.post('/import/original-dates/:runId/apply', async (c) => {
+	const { includeChosen } = parse(z.object({ includeChosen: z.boolean() }).strict(), await body(c));
+	return originalDates(c, async (env) => ({ run: await continueOriginalDates(env, parse(z.string().uuid(), c.req.param('runId')), 'apply', includeChosen, actor(c)) }), 202);
+});
+app.post('/import/original-dates/:runId/undo', (c) =>
+	originalDates(c, async (env) => ({ run: await continueOriginalDates(env, parse(z.string().uuid(), c.req.param('runId')), 'undo', false, actor(c)) }), 202));
 // Social import sources (wiki TOOLS-ADMIN TA-9): routers/importSources.router.ts
 app.route('/import/sources', importSourcesRouter as never);
 // The Errors page's Retry on an attach job that gave up (admin-api lib/errors-actions.ts)

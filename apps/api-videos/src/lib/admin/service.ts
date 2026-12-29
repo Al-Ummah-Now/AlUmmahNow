@@ -3085,6 +3085,7 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'playlist.add-videos': (env, job) => runPlaylistAddStep(env as PlaylistEnv, job),
 	// Admin Tools import: a file's sidecars onto its video (lib/admin/importAttach.ts, wiki TOOLS-ADMIN TA-6)
 	'import.attach': (env, job) => runImportAttach(env as AttachEnv, job),
+	'import.original-dates': async (env, job) => (await import('./originalDates')).runOriginalDates(env as never, job),
 	'import.source-sync': (env, job) => runSourceSync(env as SourceSyncEnv, job),
 	'import.takeout-match': (env, job) => runTakeoutJob(env as SourceSyncEnv, job),
 	// CSAM takedown (lib/csam/contain.ts) and the image owner index it maps images with

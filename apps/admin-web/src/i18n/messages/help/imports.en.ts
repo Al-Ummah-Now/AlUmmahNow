@@ -30,6 +30,11 @@ const imports = {
       tip: 'Only batches imported into this channel are shown.',
       body: 'When the list is filtered to a channel, it keeps to that channel’s batches. Choose All imports to see every batch again.',
     },
+    'original-dates': {
+      label: 'Original dates',
+      tip: 'The dates imported videos were first published, and which videos can still get them.',
+      body: 'A check compares each imported video with the date that came with its file, or its date on YouTube, and changes nothing. Change the dates to give those videos their original publish date, which orders them in the channel. Undo puts the earlier dates back. Videos without a known date are listed so you can import their folder again.',
+    },
   },
 };
 

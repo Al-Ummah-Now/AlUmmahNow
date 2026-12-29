@@ -73,6 +73,17 @@ import { bodyLimit } from 'hono/body-limit';
  *                                 sidecar captions, TA-20); each result says `source: 'draft' | 'published'`.
  *   POST /items/:id/failed        { error } the app gave up on the file → { item }
  *
+ * Original publish dates of videos that are already imported (api-videos lib/admin/originalDates.ts; the
+ * audit rows of the sidecars hold the date that was sent for each video), for all imports of a channel
+ * or, with batchId, one batch:
+ *
+ *   GET  /original-dates?channelId=&batchId=[&list=change|chosen|unknown|kept&offset=&limit=]  the latest run
+ *                                 { run | null, list? } (shared-types OriginalDatesView)
+ *   POST /original-dates          { channelId, batchId? } → 202 { run }: a queued check, which changes no video
+ *   POST /original-dates/:runId/apply { includeChosen } → 202 { run }; `includeChosen`: also dates a person
+ *                                 chose here (a released schedule, a premiere). Audited.
+ *   POST /original-dates/:runId/undo → 202 { run }: the dates from before. Audited.
+ *
  * Renditions encoded on the admin's computer (TA-12), the D11 contract of desktop Studio for a video the
  * admin does not own. Staged before the file's upload completes; the first transcode verifies them and
  * encodes itself when they do not match (api-videos lib/media/prebuilt.ts):
@@ -105,6 +116,9 @@ import {
   ERROR_REF_PATTERN,
   PREBUILT_LIMITS,
   type AdminImportItemStatus,
+  ORIGINAL_DATES_MAX_VIDEOS,
+  type OriginalDatesRun,
+  type OriginalDatesView,
   USER_ID as ERROR_USER_ID,
   contentPermissionsFor,
   hasContentPermission,
@@ -123,7 +137,7 @@ import { DIAGNOSTIC_MAX_BYTES, DiagnosticRefConflictError, readBoundedText, stor
 import { hashIp } from '../lib/contact';
 import { hasPermission, normalizeRoles, permissionsFor } from '../lib/roles';
 import { callVideos, fetchVideosRaw, importFailureHop, VideosError, type VideosCall, type VideosClientEnv } from '../lib/content/videosClient';
-import { dropAudit, setAuditSubject, writeAudit } from '../lib/content/audit';
+import { auditKey, dropAudit, setAuditSubject, writeAudit } from '../lib/content/audit';
 import { logger } from '../lib/logger';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { pageLimit } from '../middleware/page-limit';
@@ -761,6 +775,7 @@ const summarise = (b: Record<string, unknown>) => ({
   ...(b.replace === true ? { replace: true } : {}),
   ...(Array.isArray(b.rungs) ? { rungs: b.rungs.filter((r) => typeof r === 'string').slice(0, 8) } : {}),
   ...(Array.isArray(b.files) ? { files: b.files.length } : {}),
+  ...(typeof b.publishAt === 'string' ? { publishAt: b.publishAt.slice(0, 40) } : {}),
   ...(typeof b.encoder === 'string' ? { encoder: b.encoder.slice(0, 120) } : {}),
 });
 
@@ -907,6 +922,86 @@ app.get('/items/:id/delivery', async (c) => {
   if ('response' in found) return found.response;
   return c.json({ success: true, result: await videos<Record<string, unknown>>(c, `${found.path}/delivery`) });
 });
+/**
+ * Every imported video of the channel (or batch) with the original date its files came with: the latest
+ * one sent. A date that was still ahead when it was sent is a schedule, not an original date.
+ */
+async function sentDates(db: C['env']['REPORTS_DB'], channelId: string, batchId: string | null): Promise<Array<{ videoId: string; date: string | null }>> {
+  // Over idx_import_items_batch or idx_import_items_file; the audit rows by their key
+  const { results } = await db
+    .prepare(
+      `SELECT i.video_id,
+              (SELECT json_extract(l.new_value, '$.details.publishAt') || '|' || l.created_at FROM site_settings_log l
+                WHERE l.key = '${auditKey('import', '')}' || i.video_id AND json_extract(l.new_value, '$.action') IN ('sidecars:attach', 'sidecars:add-missing')
+                  AND json_extract(l.new_value, '$.details.publishAt') IS NOT NULL
+                ORDER BY l.created_at DESC LIMIT 1) AS sent
+         FROM import_items i
+        WHERE ${batchId ? 'i.batch_id = ?' : 'i.channel_id = ?'} AND i.video_id IS NOT NULL LIMIT ${ORIGINAL_DATES_MAX_VIDEOS + 1}`,
+    )
+    .bind(batchId ?? channelId)
+    .all<{ video_id: string; sent: string | null }>();
+  const found = new Map<string, string | null>();
+  for (const { video_id: videoId, sent } of results ?? []) {
+    const [date, sentAt] = sent?.split('|') ?? [];
+    found.set(videoId, date && Date.parse(date) <= Date.parse(sentAt!) ? date : (found.get(videoId) ?? null));
+  }
+  return [...found].map(([videoId, date]) => ({ videoId, date }));
+}
+
+const ORIGINAL_DATES = '/import/original-dates';
+const runSubject = (channelId: string, batchId: string | null) => (batchId ? `batch:${batchId}` : channelId);
+
+app.get('/original-dates', async (c) => {
+  const query = new URLSearchParams();
+  for (const name of ['channelId', 'batchId', 'list', 'offset', 'limit']) if (c.req.query(name)) query.set(name, c.req.query(name)!);
+  const channelId = query.get('channelId') ?? '';
+  if (!CHANNEL_ID.test(channelId)) return fail(c, 400, 'invalid_request', 'channelId is required');
+  const batch = query.get('batchId') ? await readBatch(c, query.get('batchId')!) : null;
+  if (query.get('batchId') && batch?.channel_id !== channelId) return fail(c, 404, 'batch_not_found', 'No such import batch in this channel');
+  const [view, names] = await Promise.all([videos<OriginalDatesView>(c, `${ORIGINAL_DATES}?${query}`), channelNames(c, [channelId])]);
+  const ids = view.list?.items.map((i) => i.videoId) ?? [];
+  if (ids.length) {
+    const { results } = await c.env.REPORTS_DB
+      .prepare(`SELECT video_id, file_name FROM import_items WHERE video_id IN (${ids.map(() => '?').join(', ')})`)
+      .bind(...ids)
+      .all<{ video_id: string; file_name: string }>();
+    const names = new Map((results ?? []).map((r) => [r.video_id, baseName(r.file_name)]));
+    for (const item of view.list!.items) item.fileName = names.get(item.videoId) ?? null;
+  }
+  return c.json({ success: true, result: { ...view, channelName: names.get(channelId) ?? null, ...(batch ? { batch: { name: batch.name, createdAt: batch.created_at } } : {}) } });
+});
+
+app.post('/original-dates', async (c) => {
+  const b = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  if (typeof b.channelId !== 'string' || !CHANNEL_ID.test(b.channelId)) return fail(c, 400, 'invalid_request', 'channelId is required');
+  const batch = typeof b.batchId === 'string' ? await readBatch(c, b.batchId) : null;
+  if (b.batchId != null && batch?.channel_id !== b.channelId) return fail(c, 404, 'batch_not_found', 'No such import batch in this channel');
+  const list = await sentDates(c.env.REPORTS_DB, b.channelId, batch?.id ?? null);
+  if (list.length > ORIGINAL_DATES_MAX_VIDEOS) return fail(c, 400, 'too_many_videos', `At most ${ORIGINAL_DATES_MAX_VIDEOS} videos at once: open one batch`);
+  const result = await videos<{ run: OriginalDatesRun }>(c, ORIGINAL_DATES, { method: 'POST', json: { channelId: b.channelId, batchId: batch?.id ?? null, videos: list } });
+  return c.json({ success: true, result }, 202);
+});
+
+for (const phase of ['apply', 'undo'] as const) {
+  app.post(`/original-dates/:runId/${phase}`, async (c) => {
+    const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    const includeChosen = body.includeChosen === true;
+    const db = c.env.REPORTS_DB;
+    const runId = c.req.param('runId');
+    // Pointed at the channel or batch once api-videos says whose run it is
+    const auditId = await writeAudit(db, { kind: 'import', id: 'pending', action: `original-dates:${phase}`, actorId: actorOf(c), details: { runId, ...(phase === 'apply' ? { includeChosen } : {}) } });
+    let result: { run: OriginalDatesRun };
+    try {
+      result = await videos<{ run: OriginalDatesRun }>(c, `${ORIGINAL_DATES}/${encodeURIComponent(runId)}/${phase}`, { method: 'POST', json: phase === 'apply' ? { includeChosen } : {} });
+    } catch (error) {
+      await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+      throw error;
+    }
+    await setAuditSubject(db, auditId, 'import', runSubject(result.run.channelId, result.run.batchId)).catch((e) => logger.warn('[AdminImport] Could not point the audit row at the run', { auditId, error: String(e) }));
+    return c.json({ success: true, result }, 202);
+  });
+}
+
 app.post('/items/:id/failed', async (c) => {
   const b = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   const error = typeof b.error === 'string' && b.error.trim() ? b.error.trim().slice(0, 1000) : 'The app could not upload this file';
