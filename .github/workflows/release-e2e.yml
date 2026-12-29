@@ -59,6 +59,11 @@ concurrency:
   group: release-e2e-${{ inputs.env || 'qa' }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+# A stalled checkout is given up and tried again instead of using up the job (see deploy.yml; checkout-limits.test.ts)
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '60'
+
 jobs:
   # Two parallel parts of one run, so Bunny's encode wait no longer adds onto the release:
   #   main:   the deployed specs that don't wait for an encode, then the shared-state specs
@@ -508,7 +513,7 @@ jobs:
     needs: release-e2e
     if: always() && needs.release-e2e.result != 'cancelled' && needs.release-e2e.result != 'skipped'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     # A report, not a gate: a GitHub hiccup here must not fail the release (the script itself exits 0)
     continue-on-error: true
     permissions:

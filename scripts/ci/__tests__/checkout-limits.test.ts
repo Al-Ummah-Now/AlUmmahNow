@@ -10,11 +10,26 @@ import { readdirSync, readFileSync } from 'node:fs';
 const DIR = new URL('../../../.github/workflows/', import.meta.url);
 const LEAST_MINUTES = 20;
 
+/** A stall in one of these holds up main, a release, a production deploy or a merge. Nightly, manual and occasional ones are left out. */
+const MUST_RETRY = [
+  // main and pull requests (release-note-check is the required check)
+  'deploy.yml', 'local-e2e.yml', 'player-e2e.yml', 'committed-secrets.yml', 'release-note-check.yml', 'codeql.yml', 'theme-visibility.yml',
+  // a release and what it calls, the way back, and the live relay's deploy after it
+  'release.yml', 'release-e2e.yml', 'secrets-check.yml', 'rollback.yml', 'rtmp-relay-deploy.yml',
+] as const;
+
 describe('jobs whose checkout is retried', () => {
   const workflows = readdirSync(DIR).filter((f) => f.endsWith('.yml')).map((f) => [f, readFileSync(new URL(f, DIR), 'utf8')] as const).filter(([, yml]) => yml.includes('GIT_HTTP_LOW_SPEED_TIME:'));
 
-  it('are the ones main and the releases wait for', () => {
-    for (const f of ['deploy.yml', 'local-e2e.yml', 'release.yml']) assert.ok(workflows.some(([name]) => name === f), f);
+  it('are the ones that main, a release, a production deploy or a merge waits for', () => {
+    for (const f of MUST_RETRY) assert.ok(workflows.some(([name]) => name === f), `${f} needs GIT_HTTP_LOW_SPEED_LIMIT and GIT_HTTP_LOW_SPEED_TIME`);
+  });
+
+  it('and every workflow that a release calls: env is not handed on to a called workflow', () => {
+    const release = readFileSync(new URL('release.yml', DIR), 'utf8');
+    const called = [...release.matchAll(/uses: \.\/\.github\/workflows\/([\w-]+\.yml)/g)].map((m) => m[1]!);
+    assert.ok(called.length > 0);
+    for (const f of called) assert.ok((MUST_RETRY as readonly string[]).includes(f), `release.yml calls ${f}: add it to MUST_RETRY`);
   });
 
   for (const [file, yml] of workflows) {
