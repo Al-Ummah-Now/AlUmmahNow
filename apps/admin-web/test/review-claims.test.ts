@@ -94,7 +94,7 @@ describe('a refused claim or decision', () => {
     await React.act(async () => root.render(element(locale, extra)));
     const q = (testid: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`);
     await React.act(async () => void q(id)!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
-    const seen = { held: q('review-held')?.textContent ?? null, decided: q('review-already-decided')?.textContent ?? null, error: q('review-decision-error')?.textContent ?? null, approveDisabled: q('review-approve')!.disabled };
+    const seen = { held: q('review-held')?.textContent ?? null, decided: q('review-already-decided')?.textContent ?? null, error: q('review-decision-error')?.textContent ?? null, approve: !!q('review-approve'), approveDisabled: !!q('review-approve')?.disabled, edited: q('review-edited')?.textContent ?? null, queue: q('review-edited-queue')?.getAttribute('href') ?? null, focused: !!q('review-edited') && document.activeElement === q('review-edited') };
     await React.act(async () => root.unmount());
     container.remove();
     return seen;
@@ -115,6 +115,30 @@ describe('a refused claim or decision', () => {
     assert.equal(seen.error, null);
     assert.deepEqual([calls[0]!.slice(0, 3), calls[0]!.at(-1), routerCalls], [['decide', 'r1', 'approve'], 4, ['refresh']]);
     assert.match((await press('ar', 'review-approve', body)).decided!, /أمينة/);
+  });
+
+  it('a post edited since it was opened: says so, offers the queue and no decision', async () => {
+    const post = { version: 4, subject_type: 'post', subject_id: 'ch1/p1' };
+    for (const [locale, body, words, link] of [
+      ['en', {}, /^This post was edited after you opened it\. The new version is being checked\./, /Go to the queue$/],
+      ['ar', {}, /^عُدّل هذا المنشور بعد أن فتحته، ويجري الآن فحص النسخة الجديدة\./, /الانتقال إلى قائمة المراجعة$/],
+      ['en', { problem: 'nothing_waits' }, /nothing left to decide here\./, /Go to the queue$/],
+    ] as const) {
+      routerCalls.length = 0;
+      const seen = await press(locale, 'review-approve', refusal({ code: 'edited_since', ...body }), post);
+      assert.match(seen.edited!, words);
+      assert.match(seen.edited!, link);
+      assert.equal(seen.queue, '/moderation/review');
+      assert.ok(seen.focused, 'the pressed button is gone, so the message has the focus');
+      assert.deepEqual([seen.approve, seen.error, routerCalls], [false, null, ['refresh']]);
+    }
+  });
+
+  it('a review that an edit ended says so when it is opened later, not that it was published', () => {
+    const ended = page('en', { subject_type: 'post', subject_id: 'ch1/p1', status: 'shadow' });
+    assert.match(ended, /data-testid="review-edited"/);
+    for (const id of ['review-approve', 'review-recorded-only']) assert.ok(!ended.includes(`"${id}"`), id);
+    assert.match(page('en', { subject_type: 'post', subject_id: 'ch1/p1', status: 'shadow', mode: 'shadow' }), /data-testid="review-recorded-only"/);
   });
 
   it('sends no version when the admin-api gave none, and any other failure stays an error', async () => {

@@ -14,6 +14,7 @@ import { claimReview, decideReview, revealReviewItem, type ReviewDetailView, typ
 import { heldByAnother, personIn, reviewName, type ReviewConflict } from '@/lib/review-names';
 import { ReviewHolder } from '@/components/ReviewHolder';
 import { fillNodes } from '@/components/audit/fill';
+import { ReturnLink } from '@/components/ReturnLink';
 import { LocalTime } from '@/components/LocalTime';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
@@ -174,7 +175,14 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
     router.refresh();
   };
 
-  const open = ['in_review', 'appealed', 'post_review', 'checking'].includes(review.status);
+  /** An edit replaced the version this review is about: nobody decides on it, whatever the row still says */
+  const edited = conflict?.code === 'edited_since' ? conflict : isPost && review.status === 'shadow' && review.mode !== 'shadow' ? { waits: false } : null;
+  const open = !edited && ['in_review', 'appealed', 'post_review', 'checking'].includes(review.status);
+  // The button that was pressed is gone
+  const editedNotice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (conflict?.code === 'edited_since') editedNotice.current?.focus();
+  }, [conflict]);
   const mine = open && !!review.assigned_to_me;
   const holder = !open ? null : heldByAnother(review, locale) ?? (conflict?.code === 'claimed' && conflict.until ? { name: personIn(conflict.by, locale), until: conflict.until } : null);
   const heldUntil = holder?.until;
@@ -224,7 +232,7 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
     );
   };
 
-  const reasonsTitle = decisive.size === 0 && review.hold_cause !== 'appeal' ? 'review.flags.title' : review.status === 'shadow' ? 'review.wouldHoldTitle' : 'review.reasons';
+  const reasonsTitle = decisive.size === 0 && review.hold_cause !== 'appeal' ? 'review.flags.title' : review.status === 'shadow' && !edited ? 'review.wouldHoldTitle' : 'review.reasons';
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
@@ -327,7 +335,12 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
           {conflict?.code === 'already_decided' && <ErrorAlert testId="review-already-decided">{alreadyText(conflict)}</ErrorAlert>}
           {holder && <p role="status" className="rounded border border-border bg-surface-2 p-3 text-sm text-fg" data-help-exempt="a whole sentence inside the card, which has its own help" data-testid="review-held"><ReviewHolder t={t} name={holder.name} until={holder.until} /></p>}
           {mine && <p role="status" className="text-sm text-fg-muted" data-testid="review-mine">{t('review.heldByMe')}</p>}
-          {review.status === 'shadow' ? <RecordedOnly review={review} /> : <DecidedSummary review={review} />}
+          {edited ? (
+            <div ref={editedNotice} tabIndex={-1} role="status" className="space-y-2 rounded border border-border bg-surface-2 p-3 text-sm text-fg" data-help-exempt="whole sentences inside the card, which has its own help" data-testid="review-edited">
+              <p>{t(edited.waits ? 'review.edited.waits' : 'review.edited.nothingWaits')}</p>
+              <ReturnLink list="/moderation/review" className={`${linkClass} inline-block py-1`} data-testid="review-edited-queue">{t('review.edited.toQueue')}</ReturnLink>
+            </div>
+          ) : review.status === 'shadow' ? <RecordedOnly review={review} /> : <DecidedSummary review={review} />}
           {open && (
             <>
               <label className="block text-sm text-fg" htmlFor="review-reason">{t('review.reason')}</label>
@@ -347,7 +360,7 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
               </div>
             </>
           )}
-          {canCheckAgain && !holder && !review.escalate && (review.status === 'checking' || (review.status === 'in_review' && review.hold_cause === 'check_failed')) && <CheckAgain review={review} />}
+          {canCheckAgain && !edited && !holder && !review.escalate && (review.status === 'checking' || (review.status === 'in_review' && review.hold_cause === 'check_failed')) && <CheckAgain review={review} />}
           {canUndo && <button type="button" disabled={busy} onClick={() => void decide('undo')} className={secondaryButtonClass} data-testid="review-undo">{t('review.undo')}</button>}
         </HelpCard>
         </div>

@@ -657,7 +657,8 @@ async function applyOnImage(env: ReviewEnv, row: ReviewRow, decision: 'approve' 
     body: JSON.stringify({ subject: row.subject_type, subjectId: row.subject_id, reviewId: row.id, result: decision, reviewerId, ...(reasonCode ? { reasonCode } : {}) }),
   });
   if (res.ok) return;
-  const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+  const payload = (await res.json().catch(() => null)) as { error?: string; code?: string; problem?: string } | null;
+  if (res.status === 409 && payload?.code === 'edited_since') throw new ReviewError(409, 'edited_since', 'The post was edited after this review began', payload.problem === 'nothing_waits' ? { problem: payload.problem } : {});
   throw new ReviewError(res.status === 409 ? 409 : res.status === 400 ? 400 : 502, 'videos_refused', payload?.error ?? `api-videos answered ${res.status}`);
 }
 
@@ -728,6 +729,16 @@ async function applyOnce(env: ReviewEnv, reviewer: Reviewer, id: string, step: {
   if (!recorded) throw await refusal(env, reviewer, id, now, step.version);
 }
 
+/** The version this review is about is gone: it leaves the queue, decided by nobody. The new version has a review of its own. */
+async function closeEdited(db: D1Database, reviewer: Reviewer, row: ReviewRow, iso: string): Promise<void> {
+  const closed = await change(db, reviewer, row.id, {
+    set: "status = 'shadow', sla_due_at = NULL, assigned_to = NULL, claim_expires_at = NULL, updated_at = ?",
+    params: [iso],
+    still: [when(statusIn(DECIDABLE)), when('decided_at IS NULL'), notBeingDecided(iso)],
+  });
+  if (closed) await audit(db, { reviewId: row.id, subjectId: row.subject_id, action: 'review_closed_edited', actorId: reviewer.id }, iso);
+}
+
 export async function decideReview(env: ReviewEnv, reviewer: Reviewer, id: string, input: DecisionInput, now = new Date()): Promise<{ review: ReviewView }> {
   const db = env.REPORTS_DB;
   const row = await openReview(db, reviewer, id);
@@ -778,7 +789,10 @@ export async function decideReview(env: ReviewEnv, reviewer: Reviewer, id: strin
         : applyOnImage(env, row, decision, reviewer.id, input.reasonCode),
     set: 'status = ?, decision = ?, reason_code = ?, note = ?, decided_at = ?, decided_by = ?, undo_until = ?, media_purge_after = ?',
     params: [decision === 'approve' ? 'approved' : 'rejected', decision, decision === 'reject' ? input.reasonCode : null, note ?? null, iso, reviewer.id, undoUntil, purge],
-  }, now);
+  }, now).catch(async (error: unknown) => {
+    if (error instanceof ReviewError && error.code === 'edited_since') await closeEdited(db, reviewer, row, iso);
+    throw error;
+  });
   await audit(db, { reviewId: id, subjectId: row.subject_id, action: `review_${input.decision}`, actorId: reviewer.id, reason: input.reasonCode ?? null, details: { note: note ?? null } }, iso);
   if (input.decision === 'reject' && row.subject_type === 'video' && row.owner_id) {
     // The creator's email (#1279), sent once the undo window has passed; the decision stands either way
