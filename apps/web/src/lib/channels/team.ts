@@ -11,6 +11,7 @@
 import type { ChannelAuditEntry, ChannelInviteView, ChannelMemberRole, ChannelRole, MyChannelInvite } from '@al-ummah/shared-types';
 import { getApiUrl } from '@/lib/runtime-config';
 import { fetchClientAuthInfo } from '@/lib/auth/client-token';
+import { isAbort, readBody } from './read-body';
 import { reportChannelListFailure } from './report';
 
 export interface TeamMember {
@@ -63,7 +64,7 @@ export class TeamError extends Error {
 
 type TeamAction = 'team-load' | 'team-invite' | 'team-invite-cancel' | 'team-update' | 'team-remove' | 'team-activity' | 'invites-load' | 'invite-accept' | 'invite-decline';
 
-async function teamRequest<T>(action: TeamAction, path: string, init: { method: string; body?: unknown }): Promise<T> {
+async function teamRequest<T>(action: TeamAction, path: string, init: { method: string; body?: unknown; ignoreAnswer?: boolean }): Promise<T> {
   const url = `${getApiUrl().replace(/\/$/, '')}${path}`;
   const send = (token: string) => fetch(url, {
     method: init.method,
@@ -82,12 +83,15 @@ async function teamRequest<T>(action: TeamAction, path: string, init: { method: 
       // Once, even with the same token: the API may have failed to check a valid one (#2199)
       if (fresh.accessToken) response = await send(fresh.accessToken);
     }
-  } catch {
+  } catch (error) {
+    if (isAbort(error)) throw error;
     reportChannelListFailure({ reason: 'network', action });
     throw new TeamError('unknown');
   }
 
-  const body = (await response.json().catch(() => null)) as { success?: boolean; code?: string; data?: T } | null;
+  const answer = readBody<{ success?: boolean; code?: string; data?: T }>(response);
+  // What was asked for is done: an action whose answer nobody reads has succeeded even if the answer is cut off
+  const body = await (init.ignoreAnswer && response.ok ? answer.catch(() => null) : answer);
   if (!response.ok || body?.success === false) {
     const code = KNOWN.find((k) => k === body?.code) ?? (response.status === 401 ? 'signed_out' : 'unknown');
     // Expected answers (a handle that doesn't exist, a full team) are not failures worth flagging
@@ -95,6 +99,10 @@ async function teamRequest<T>(action: TeamAction, path: string, init: { method: 
       reportChannelListFailure({ reason: 'http', status: response.status, action, ...(body?.code ? { code: body.code } : {}) });
     }
     throw new TeamError(code, response.status);
+  }
+  if (!body && !init.ignoreAnswer) {
+    reportChannelListFailure({ reason: 'unreadable', status: response.status, action });
+    throw new TeamError('unknown', response.status);
   }
   return (body?.data ?? (undefined as T));
 }
@@ -134,7 +142,7 @@ export function acceptInvite(inviteId: string): Promise<{ channelId: string; rol
 }
 
 export async function declineInvite(inviteId: string): Promise<void> {
-  await teamRequest<unknown>('invite-decline', `/api/channel-invites/${encodeURIComponent(inviteId)}/decline`, { method: 'POST' });
+  await teamRequest<unknown>('invite-decline', `/api/channel-invites/${encodeURIComponent(inviteId)}/decline`, { method: 'POST', ignoreAnswer: true });
 }
 
 /** Whole days until `iso` (0 = today), never negative. */
@@ -148,5 +156,5 @@ export function changeTeamRole(channelId: string, userId: string, role: ChannelM
 }
 
 export async function removeTeamMember(channelId: string, userId: string): Promise<void> {
-  await teamRequest<unknown>('team-remove', `${base(channelId)}/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+  await teamRequest<unknown>('team-remove', `${base(channelId)}/${encodeURIComponent(userId)}`, { method: 'DELETE', ignoreAnswer: true });
 }
