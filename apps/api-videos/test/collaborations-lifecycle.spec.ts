@@ -31,9 +31,9 @@ function setup() {
 	return { sql, db, add, states, orphans, refuse };
 }
 
-/** The feature on, for a reader that has not kept the switches of this database yet. */
-function switchedOn(sql: SqliteD1) {
-	sql.db.exec("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', 1, 1, 'admin', 'now')");
+/** The feature on or off, for a reader that has not kept the switches of this database yet. */
+function switched(sql: SqliteD1, on: boolean) {
+	sql.db.prepare("INSERT OR REPLACE INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', ?, 1, 'admin', 'now')").run(on ? 1 : 0);
 	return { prepare: sql.prepare.bind(sql), batch: sql.batch.bind(sql) };
 }
 
@@ -43,10 +43,10 @@ describe('the daily job', () => {
 		for (let i = 0; i < 620; i++) t.add({ id: `old-${i}`, item: `v${i}`, at: NOW - 20 * DAY });
 		t.add({ id: 'new', item: 'x' });
 		t.add({ id: 'joined', item: 'y', state: 'accepted', at: NOW - 20 * DAY });
-		const env = { SEARCH_DB: t.db };
-		assert.equal(await expireCollaborations(env, NOW), 0, 'nothing runs while the feature is off');
+		const off = { SEARCH_DB: switched(t.sql, false) };
+		assert.equal(await expireCollaborations(off, NOW), 0, 'nothing runs while the feature is off');
 		assert.equal(t.states().filter((s) => s.endsWith(':expired')).length, 0);
-		const on = { SEARCH_DB: switchedOn(t.sql) };
+		const on = { SEARCH_DB: switched(t.sql, true) };
 		assert.equal(await expireCollaborations(on, NOW), 620);
 		assert.deepEqual(t.states().filter((s) => !s.endsWith(':expired')), ['joined:accepted', 'new:waiting']);
 		assert.equal(await expireCollaborations(on, NOW), 0);

@@ -148,8 +148,8 @@ describe('paged fan-out', () => {
   describe('a video made for kids (wiki E20 §5.5)', () => {
     const kids = (): AlUmmahMessage => { const m = fanout(); return { ...m, payload: { ...(m.payload as object), madeForKids: true } } as AlUmmahMessage; };
     const switches = (answer: () => unknown[]) => ({
-      // No category rows: the built-in list
-      prepare: (sql: string) => { const s: any = { bind: () => s, first: async () => null, all: async () => ({ results: sql.includes('video_categories') ? [] : answer() }) }; return s; },
+      // Only the switches have rows: the built-in category list, and no collaborators
+      prepare: (sql: string) => { const s: any = { bind: () => s, first: async () => null, all: async () => ({ results: sql.includes('feature_switches') ? answer() : [] }) }; return s; },
     });
     const run = async (answer?: () => unknown[], message = kids()) => {
       forgetFeatureSwitches();

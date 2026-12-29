@@ -219,6 +219,9 @@ export class VideosList extends OptionalAuthRoute {
 			return isVideoListedFor(video, await isTheirs(video)) ? video : null;
 		};
 
+		// Of another channel only as a credit, for everyone alike: a credit opens no private video. The scan knows no credits
+		const isOwnListed = (video: VideoType | null): video is VideoType => !!video && (!withCredits || video.channelId === filterChannelId);
+
 		const compareVideos = (a: VideoType, b: VideoType) => {
 			switch (sort) {
 				case "views":
@@ -295,8 +298,7 @@ export class VideosList extends OptionalAuthRoute {
 				...(category ? { category } : {}),
 			},
 			load: loadListed,
-			// Of another channel only as a credit, for everyone alike: a credit opens no private video
-			isListed: (video): video is VideoType => !!video && (!withCredits || video.channelId === filterChannelId),
+			isListed: isOwnListed,
 			credits: withCredits ? { format: format === "short" ? "short" : format === "video" ? "long" : "all", isListed: (video) => isVideoListedFor(video, false) } : null,
 			compare: INDEX_SORT[sort as VideoSort] ? undefined : compareVideos,
 			waitUntil: waitUntilOf(c as never),
@@ -319,7 +321,7 @@ export class VideosList extends OptionalAuthRoute {
 				cursor: isIndexCursor(nextCursor) ? null : nextCursor,
 				limit,
 				load: loadListed,
-				isListed: (video): video is VideoType => !!video,
+				isListed: isOwnListed,
 				label: 'VideosList',
 			});
 			filteredVideos.push(...page.items);

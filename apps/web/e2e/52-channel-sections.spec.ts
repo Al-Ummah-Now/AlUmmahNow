@@ -183,7 +183,7 @@ test.describe('Section manager', () => {
       await expect(picker.getByRole('group')).toHaveCount(4);
       await expect(picker.getByRole('group').last().getByRole('heading')).toHaveText(locale === 'ar' ? 'المجتمع' : 'Community');
       const options = dialog.locator('[data-section-card]');
-      await expect(options).toHaveCount(14);
+      await expect(options).toHaveCount(15);
 
       // Cards, not primary buttons: not a pill, and big enough to tap
       const look = await options.first().evaluate((el) => {

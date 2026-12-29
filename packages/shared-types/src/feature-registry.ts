@@ -1043,7 +1043,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
       ar: 'تعرض المرئيات القناة التي رفعتها فقط، وتختفي من صفحات القنوات الأخرى، ولا يستطيع أحد دعوة قناة أو الرد على دعوة. تبقى حالات التعاون السابقة محفوظة وتعود عند التشغيل من جديد.',
     },
     offMessage: { en: 'Collaborations aren’t available right now.', ar: 'التعاون بين القنوات غير متاح الآن.' },
-    default: false,
+    default: true,
     toggle: 'admin',
     confirm: 'off',
     requires: [],

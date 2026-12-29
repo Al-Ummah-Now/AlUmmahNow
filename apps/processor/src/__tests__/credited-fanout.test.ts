@@ -14,7 +14,7 @@ function setup(options: { on?: boolean } = {}) {
   forgetFeatureSwitches();
   const db = createSqliteD1();
   const search = createSqliteD1(SEARCH);
-  if (options.on !== false) search.raw.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', 1, 1, 'admin', 'now')").run();
+  search.raw.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', ?, 1, 'admin', 'now')").run(options.on === false ? 0 : 1);
   const names: Record<string, object> = { a: { name: 'Alif', nameLocalized: { ar: 'ألف' } }, b: { name: 'Bayan', nameLocalized: { ar: 'بيان' } }, c: { name: 'Circle' }, d: { name: 'Dar' } };
   for (const [id, name] of Object.entries(names)) search.raw.prepare('INSERT INTO search_channels (id, payload, visible) VALUES (?, ?, 1)').run(id, JSON.stringify({ id, ...name }));
   const credit = (channel: string, extra: { state?: string; at?: number; position?: number } = {}) =>

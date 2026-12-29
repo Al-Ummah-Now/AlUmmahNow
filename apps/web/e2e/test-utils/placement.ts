@@ -230,6 +230,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/release/caption-translation.player.spec.ts': { placement: 'local', reason: 'branded Chrome (the caption menu needs a playable stream); Studio transcript and title translation with the fixture translator and fixture Quran Foundation editions (mocked AI); own creator, grant, video and versions' },
   'apps/web/e2e/release/callback-errors.spec.ts': { placement: 'local', reason: 'web callback error handling with bogus codes; no real sign-in' },
   'apps/web/e2e/release/category-suggestions.spec.ts': { placement: 'local', reason: 'processor AI test hook (mocked) + upload form + admin accept page' },
+  'apps/web/e2e/release/collaborations.spec.ts': { placement: 'local', reason: 'channel collaborations: invite on the edit page, accept in Studio, the watch page, both channel pages, one feed entry and one notice, leave; own creators and video' },
   'apps/web/e2e/release/channel-roles.spec.ts': { placement: 'local', reason: 'channel roles: invite, accept, act, change, remove, two users' },
   'apps/web/e2e/release/channel-shorts.spec.ts': { placement: 'local', reason: 'API lists seeded Short on channel Shorts tab' },
   'apps/web/e2e/release/chapters.player.spec.ts': { placement: 'local', reason: 'chapter bar navigation on seeded video with chapters' },

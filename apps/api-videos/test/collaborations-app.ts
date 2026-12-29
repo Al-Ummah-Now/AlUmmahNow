@@ -47,7 +47,7 @@ const TEAM = [{ userId: 'editor', role: 'editor' }, { userId: 'mod', role: 'mode
 export async function setup(options: { on?: boolean } = {}) {
 	const sql = new SqliteD1();
 	const db = sql as unknown as SearchDb;
-	if (options.on !== false) sql.db.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', 1, 1, 'admin', 'now')").run();
+	sql.db.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', ?, 1, 'admin', 'now')").run(options.on === false ? 0 : 1);
 	const channels = new MemoryBucket({
 		a: channel('a', 'owner', { members: TEAM }),
 		b: channel('b', 'bee', { members: [{ userId: 'bee-admin', role: 'admin' }, { userId: 'bee-editor', role: 'editor' }] }),
