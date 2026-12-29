@@ -6,6 +6,7 @@
 import { stubModule, routerCalls } from './support/next-navigation-stub';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import Module from 'node:module';
 import { join } from 'node:path';
 import * as React from 'react';
 import type { JSDOM } from 'jsdom';
@@ -17,6 +18,7 @@ import { mount, openDom } from './support/dom';
 
 (globalThis as unknown as { React: unknown }).React = React;
 const SRC = join(__dirname, '../src');
+const require = Module.createRequire(__filename);
 const access = navAccessFor('super_admin');
 const index = buildSettingsIndex(access);
 let dom: JSDOM;
