@@ -68,10 +68,16 @@ describe('settings search: finding', () => {
 
   it('stays instant: a key press over every setting takes a few milliseconds', () => {
     const queries = ['b', 'bu', 'bud', 'budg', 'budget', 'حجم', 'limit per day', 'a'];
-    const start = performance.now();
-    for (let i = 0; i < 5; i++) for (const q of queries) matchSettings(q, all);
-    const each = (performance.now() - start) / (5 * queries.length);
-    assert.ok(each < 25, `${each.toFixed(1)} ms`);
+    for (const q of queries) {
+      // The fastest of several: what the search itself takes, not what else the machine is doing
+      let best = Infinity;
+      for (let i = 0; i < 10; i++) {
+        const start = performance.now();
+        matchSettings(q, all);
+        best = Math.min(best, performance.now() - start);
+      }
+      assert.ok(best < 25, `"${q}" ${best.toFixed(1)} ms`);
+    }
   });
 });
 
