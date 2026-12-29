@@ -206,7 +206,7 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
           />
           <kbd data-help-exempt="a key hint in the search dialog, which Escape closes" className="rounded border border-menu-border px-1.5 text-xs text-menu-muted" dir="ltr">Esc</kbd>
         </div>
-        <ul id={listId} role="listbox" aria-label={t('palette.results')} className="max-h-[min(60vh,28rem)] overflow-y-auto p-2">
+        <ul id={listId} role="listbox" aria-label={t('palette.results')} className="max-h-[min(60vh,28rem)] overflow-y-auto p-2 empty:p-0 [&:empty+*]:border-t-0">
           {groups.map((group) => (
             <li key={group.key} role="presentation">
               <div className="px-3 pb-1 pt-2 text-xs font-semibold text-menu-muted" aria-hidden="true">{group.label}</div>

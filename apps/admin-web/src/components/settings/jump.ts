@@ -20,6 +20,9 @@ const SETTLE_MS = 1500;
 /** Room kept between the sticky header and the setting */
 const GAP = 16;
 
+/** On a highlighted setting without padding of its own: the highlight keeps clear of its text (globals.css) */
+const BARE_ATTR = 'data-setting-bare';
+
 const CONTROLS = 'input:not([type="hidden"]):not([type="file"]), select, textarea, [role="switch"], [role="combobox"]';
 const USER_INPUT = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
 
@@ -32,6 +35,7 @@ function clearHighlight() {
   if (!highlighted) return;
   clearTimeout(highlighted.timer);
   highlighted.el.removeAttribute(SETTING_HIGHLIGHT_ATTR);
+  highlighted.el.removeAttribute(BARE_ATTR);
   highlighted.el.classList.remove(SETTING_HIGHLIGHT_CLASS);
   highlighted = null;
 }
@@ -40,6 +44,7 @@ function highlight(el: HTMLElement) {
   clearHighlight();
   // Force reflow so choosing the same setting again restarts the transition
   void el.offsetWidth;
+  el.toggleAttribute(BARE_ATTR, parseFloat(getComputedStyle(el).paddingInlineStart) < 4);
   el.setAttribute(SETTING_HIGHLIGHT_ATTR, 'true');
   el.classList.add(SETTING_HIGHLIGHT_CLASS);
   highlighted = { el, timer: setTimeout(clearHighlight, SETTING_HIGHLIGHT_MS) };
