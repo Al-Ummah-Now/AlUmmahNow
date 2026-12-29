@@ -5,10 +5,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { canUseStaleUploads } from '../src/lib/roles';
-import { actionsFor, bunnyLabel, formatAge, parseStaleFilter, statusQuery } from '../src/app/(protected)/media/stale-uploads/labels';
+import { actionsFor, bunnyLabel, formatAge, parseStaleFilter, reasonLabel, statusQuery } from '../src/app/(protected)/media/stale-uploads/labels';
 import { createTranslator } from '../src/i18n/translate';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
+import { STALE_REASONS, staleReasonText, type StaleReasonCode } from '@al-ummah/shared-types';
 import type { StaleUploadItem } from '../src/lib/api/types';
 
 const ARABIC = /[؀-ۿ]/;
@@ -48,6 +49,27 @@ describe('stale uploads labels', () => {
     assert.equal(bunnyLabel(t, { status: 6 }), 'Upload failed');
     assert.equal(bunnyLabel(t, { status: 4 }), 'Ready');
     assert.equal(bunnyLabel(t, { status: 8 }), 'Ready (status 8)');
+  });
+
+  it("the reason in the page's language, from its code or from the sentence an earlier version stored", () => {
+    const tAr = createTranslator('ar');
+    const why = { code: 'idle', values: { days: 14, status: 0 } } as const;
+    assert.equal(reasonLabel(t, { reason: 'x', why }), 'No upload progress for 14 days. At Bunny: Created, no bytes');
+    assert.equal(reasonLabel(tAr, { reason: 'x', why }), 'لم يتقدم الرفع منذ ١٤ يومًا. في Bunny: أُنشئ بلا بيانات');
+    assert.equal(reasonLabel(tAr, { reason: 'No upload progress for 24 hours; not at Bunny' }), 'لم يتقدم الرفع منذ ٢٤ ساعة. غير موجود في Bunny');
+    assert.equal(reasonLabel(tAr, { reason: 'Flagged for re-upload; the uploader has 7 days to re-upload' }), 'أمام صاحبه ٧ أيام لرفع الملف من جديد');
+    // Each one: its sentence leads back to it, and nothing is left unfilled or in English
+    for (const code of Object.keys(STALE_REASONS) as StaleReasonCode[]) {
+      const reason = staleReasonText({ code, values: { days: 12, hours: 24, status: 6, uploadStatus: 'ready' } });
+      const shown = reasonLabel(tAr, { reason });
+      assert.ok(shown && shown !== reason, code);
+      assert.doesNotMatch(shown.replaceAll('Bunny', ''), /[a-z{}0-9]/i, code);
+      assert.notEqual(reasonLabel(t, { reason }), null, code);
+    }
+    // One we do not know is still readable, and an unknown code of a newer server falls back to its sentence
+    assert.equal(reasonLabel(tAr, { reason: 'Something else' }), 'Something else');
+    assert.equal(reasonLabel(t, { reason: 'Something else', why: { code: 'newer' } as never }), 'Something else');
+    assert.equal(reasonLabel(t, {}), null);
   });
 
   it('age', () => {

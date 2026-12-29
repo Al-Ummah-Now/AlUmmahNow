@@ -1,6 +1,7 @@
 /**
  * Pure helpers of the Stale uploads page (unit tested in test/stale-uploads.test.ts).
  */
+import { isStaleReasonCode, readStaleReason } from '@al-ummah/shared-types';
 import type { MessageKey, Translator } from '@/i18n/translate';
 import type { StaleUploadItem, StaleUploadStatus, StaleUploadTarget } from '@/lib/api/types';
 
@@ -76,6 +77,14 @@ export function bunnyLabel(t: Translator, bunny: StaleUploadItem['bunny']): stri
     default:
       return typeof status === 'number' && status >= 7 ? t('staleUploads.bunnyPlayable', { status: String(status) }) : t('staleUploads.bunnyUnknown', { status: String(status ?? '?') });
   }
+}
+
+/** Why, in the page's language. A result from before the codes has only its sentence; one that is none of ours is shown as it is. */
+export function reasonLabel(t: Translator, item: Pick<StaleUploadItem, 'reason' | 'why'>): string | null {
+  const why = isStaleReasonCode(item.why?.code) ? item.why : readStaleReason(item.reason);
+  if (!why) return item.reason || null;
+  const { status, days = 0, hours = 0 } = why.values ?? {};
+  return t(`staleUploads.reason_${why.code}`, { days, hours, bunny: bunnyLabel(t, { status }) });
 }
 
 /** When the item came to exist: Bunny's creation date, else the record's. */

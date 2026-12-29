@@ -48,7 +48,7 @@ import R2Repository from '../r2Repo';
 import { bunnyApi, bunnyLibraries, bunnyLibraryForVideo, primaryBunnyLibrary, type BunnyLibrariesEnv, type BunnyLibrary, type LibraryHints } from '../bunny/libraries';
 import { generateTUSSignature } from '../bunny/tus';
 import { fetchBunnyVideo, ProcessingEnv } from '../processing/loop';
-import { formatDate, formatPercent } from '@al-ummah/shared-types';
+import { formatDate, formatPercent, staleReasonText, type StaleReason } from '@al-ummah/shared-types';
 import { enqueueNotification } from '../notifications';
 import { refundUploadSession } from '../../middleware/upload-limits';
 import { claimSessionRefund, uploadSubjectOf } from './lifecycle';
@@ -169,7 +169,9 @@ export interface ReaperItem {
 	videoId: string;
 	target: ReapTarget;
 	status: ItemStatus;
+	/** The reason in English, and its code with the values (@al-ummah/shared-types stale-reasons) */
 	reason?: string;
+	why?: StaleReason;
 	loopId?: string;
 	nextCheckAt?: string;
 	checks: number;
@@ -194,12 +196,12 @@ export interface ReaperItem {
 
 export type ReapDecision =
 	/** `warned`: its creator was told and the last day has not passed */
-	| { action: 'keep'; reason: string; warned?: true }
-	| { action: 'confirm'; delaySeconds: number; reason: string }
+	| { action: 'keep'; why: StaleReason; warned?: true }
+	| { action: 'confirm'; delaySeconds: number; why: StaleReason }
 	/** Tell the creator that the upload is removed soon */
-	| { action: 'warn'; reason: string }
-	| { action: 'would_delete'; reason: string }
-	| { action: 'delete'; reason: string; deleteBunny: boolean };
+	| { action: 'warn'; why: StaleReason }
+	| { action: 'would_delete'; why: StaleReason }
+	| { action: 'delete'; why: StaleReason; deleteBunny: boolean };
 
 export interface ReapInput {
 	target: ReapTarget;
@@ -251,60 +253,62 @@ export function belongsToEnv(title: string | undefined, prefix: string): boolean
 	return !/^\[[^\]]{1,32}\]\s/.test(name);
 }
 
-function finishOrConfirm(input: ReapInput, reason: string, deleteBunny: boolean): ReapDecision {
+function finishOrConfirm(input: ReapInput, why: StaleReason, deleteBunny: boolean): ReapDecision {
 	if (input.check === 0) {
-		return { action: 'confirm', delaySeconds: input.force ? FORCE_CONFIRM_DELAY_SECONDS : CONFIRM_DELAY_SECONDS, reason };
+		return { action: 'confirm', delaySeconds: input.force ? FORCE_CONFIRM_DELAY_SECONDS : CONFIRM_DELAY_SECONDS, why };
 	}
-	if (input.mode === 'dry-run' && !input.force) return { action: 'would_delete', reason };
-	return { action: 'delete', reason, deleteBunny };
+	if (input.mode === 'dry-run' && !input.force) return { action: 'would_delete', why };
+	return { action: 'delete', why, deleteBunny };
 }
 
 /** Pure: what to do with one item at one check. */
 export function decideReap(input: ReapInput): ReapDecision {
 	const { record, bunny, now } = input;
 	if (input.target === 'orphan') {
-		if (record) return { action: 'keep', reason: 'Has a record (not an orphan)' };
-		if (!bunny) return { action: 'keep', reason: 'Already gone at Bunny' };
-		if (!belongsToEnv(bunny.title, input.prefix)) return { action: 'keep', reason: 'Belongs to another environment' };
-		if (input.liveStreamRef) return { action: 'keep', reason: 'A live stream refers to it' };
-		if (!input.uploadMarker && !input.force && !isEmptyAbandoned(bunny, now)) return { action: 'keep', reason: 'Not created by an upload (no upload marker): only an admin Delete now removes it' };
-		if (!ORPHAN_DELETABLE.has(bunny.status ?? -1)) return { action: 'keep', reason: `Bunny status ${bunny.status}: ready or encoding videos are never deleted` };
+		if (record) return { action: 'keep', why: { code: 'has_record' } };
+		if (!bunny) return { action: 'keep', why: { code: 'gone_at_bunny' } };
+		if (!belongsToEnv(bunny.title, input.prefix)) return { action: 'keep', why: { code: 'other_environment' } };
+		if (input.liveStreamRef) return { action: 'keep', why: { code: 'live_stream' } };
+		if (!input.uploadMarker && !input.force && !isEmptyAbandoned(bunny, now)) return { action: 'keep', why: { code: 'no_upload_marker' } };
+		if (!ORPHAN_DELETABLE.has(bunny.status ?? -1)) return { action: 'keep', why: { code: 'bunny_has_it', values: { status: bunny.status } } };
 		const age = now - (Date.parse(bunny.dateUploaded || '') || now);
-		if (!input.force && age < ORPHAN_MIN_AGE_MS) return { action: 'keep', reason: 'Younger than 24 hours' };
-		return finishOrConfirm(input, `No record; Bunny status ${bunny.status}`, true);
+		if (!input.force && age < ORPHAN_MIN_AGE_MS) return { action: 'keep', why: { code: 'too_new', values: { hours: 24 } } };
+		return finishOrConfirm(input, { code: 'no_record', values: { status: bunny.status } }, true);
 	}
 
-	if (!record) return { action: 'keep', reason: 'Record gone (the orphan sweep handles its Bunny video)' };
-	if (record.isDeleted && !record.abandoned) return { action: 'keep', reason: 'Deleted by another flow' };
+	if (!record) return { action: 'keep', why: { code: 'record_gone' } };
+	if (record.isDeleted && !record.abandoned) return { action: 'keep', why: { code: 'deleted_elsewhere' } };
 	if (record.abandoned) {
 		if (bunny && ABANDONED_DELETABLE.has(bunny.status ?? -1)) {
-			const reason = 'Finishing an interrupted abandon';
-			return input.mode === 'dry-run' && !input.force ? { action: 'would_delete', reason } : { action: 'delete', reason, deleteBunny: true };
+			const why: StaleReason = { code: 'finishing_delete' };
+			return input.mode === 'dry-run' && !input.force ? { action: 'would_delete', why } : { action: 'delete', why, deleteBunny: true };
 		}
-		return { action: 'keep', reason: 'Already abandoned' };
+		return { action: 'keep', why: { code: 'already_deleted' } };
 	}
-	if (record.uploadStatus === 'ready' || record.uploadStatus === 'processing') return { action: 'keep', reason: `Upload finished (${record.uploadStatus})` };
+	if (record.uploadStatus === 'ready' || record.uploadStatus === 'processing') return { action: 'keep', why: { code: 'finished', values: { uploadStatus: record.uploadStatus } } };
 	// Allowlist: only an unfinished upload an upload flow wrote is ever abandoned
-	if (!ABANDONABLE_STATUSES.has(record.uploadStatus ?? '')) return { action: 'keep', reason: `Upload status ${record.uploadStatus ?? 'none'} is not an unfinished upload` };
-	if (!isUploadFlowRecord(record)) return { action: 'keep', reason: 'Not an upload record' };
-	if (bunny && !ABANDONED_DELETABLE.has(bunny.status ?? -1)) return { action: 'keep', reason: `Bunny status ${bunny.status}: bytes arrived` };
+	if (!ABANDONABLE_STATUSES.has(record.uploadStatus ?? '')) return { action: 'keep', why: { code: 'not_unfinished', values: { uploadStatus: record.uploadStatus ?? 'none' } } };
+	if (!isUploadFlowRecord(record)) return { action: 'keep', why: { code: 'not_an_upload' } };
+	if (bunny && !ABANDONED_DELETABLE.has(bunny.status ?? -1)) return { action: 'keep', why: { code: 'bytes_arrived', values: { status: bunny.status } } };
 	const last = Math.max(lastActivityAt(record), input.lastByteAt ?? 0);
-	if (!input.force && now - last < KEEP_UPLOAD_MS - WARN_BEFORE_MS) return { action: 'keep', reason: 'Upload activity in the last 12 days' };
+	if (!input.force && now - last < KEEP_UPLOAD_MS - WARN_BEFORE_MS) return { action: 'keep', why: { code: 'active', values: { days: 12 } } };
 	const size = record.tusUpload?.fileSize || record.fileSize || 0;
-	if (input.offsetNow != null && size > 0 && input.offsetNow >= size) return { action: 'keep', reason: 'Every byte is at Bunny' };
+	if (input.offsetNow != null && size > 0 && input.offsetNow >= size) return { action: 'keep', why: { code: 'all_bytes' } };
 	if (input.check > 0 && input.offsetNow != null && input.offsetBefore != null && input.offsetNow !== input.offsetBefore) {
-		return { action: 'keep', reason: 'Upload is progressing' };
+		return { action: 'keep', why: { code: 'progressing' } };
 	}
 	if (!input.force) {
 		const clock: KeepClock = { last, liveSince: input.liveSince ?? 0, warnedAt: input.warnedAt };
 		const told = wasTold(clock);
 		// Only a creator who would lose something is told
-		if (input.offsetNow && !told && input.mode === 'live') return { action: 'warn', reason: 'No upload progress for 12 days; its creator is told before it goes' };
-		if (now < removableAt(clock)) return told ? { action: 'keep', reason: 'Its creator was told; the last day has not passed', warned: true } : { action: 'keep', reason: 'Upload activity in the last 14 days' };
+		if (input.offsetNow && !told && input.mode === 'live') return { action: 'warn', why: { code: 'telling_creator', values: { days: 12 } } };
+		if (now < removableAt(clock)) return told ? { action: 'keep', why: { code: 'creator_told' }, warned: true } : { action: 'keep', why: { code: 'active', values: { days: 14 } } };
 	}
-	const since = input.force ? 'Deleted by an admin' : 'No upload progress for 14 days';
-	const reason = bunny ? `${since}; Bunny status ${bunny.status}` : `${since}; not at Bunny`;
-	return finishOrConfirm(input, reason, !!bunny);
+	const status = bunny?.status;
+	const why: StaleReason = input.force
+		? bunny ? { code: 'by_admin', values: { status } } : { code: 'by_admin_not_at_bunny' }
+		: bunny ? { code: 'idle', values: { days: 14, status } } : { code: 'idle_not_at_bunny', values: { days: 14 } };
+	return finishOrConfirm(input, why, !!bunny);
 }
 
 // ---------------------------------------------------------------------------
@@ -591,7 +595,7 @@ async function performDelete(
 		actor,
 		mode,
 		force: !!message.force,
-		reason: decision.reason,
+		reason: staleReasonText(decision.why),
 		state: 'started',
 		backup: { bunny: rawBunny, record: rawRecord },
 	};
@@ -616,7 +620,7 @@ async function performDelete(
 			if (fresh.abandoned) return false;
 			refund = claimSessionRefund(fresh, nowIso);
 			fingerprint = fresh.uploadFingerprint;
-			fresh.abandoned = { at: nowIso, reason: decision.reason, by: actor, bunnyDeleted: decision.deleteBunny };
+			fresh.abandoned = { at: nowIso, reason: staleReasonText(decision.why), by: actor, bunnyDeleted: decision.deleteBunny };
 			fresh.isDeleted = true;
 			fresh.deletedAt = nowIso;
 			fresh.dateModified = nowIso;
@@ -700,7 +704,8 @@ export async function runReaperCheck(env: ReaperEnv, message: ReaperMessage, now
 		fresh.checks = message.check + 1;
 		fresh.lastCheckedAt = nowIso;
 		fresh.updatedAt = nowIso;
-		fresh.reason = decision.reason;
+		fresh.reason = staleReasonText(decision.why);
+		fresh.why = decision.why;
 		fresh.bunny = bunny;
 		fresh.record = recordView(record, lastByteAt);
 		fresh.offset = { value: offsetNow, at: nowIso };
@@ -732,7 +737,7 @@ export async function runReaperCheck(env: ReaperEnv, message: ReaperMessage, now
 		}
 		return true;
 	});
-	logger.info('[UploadReaper] Check done', { videoId: message.videoId, target: message.target, check: message.check, decision: decision.action, reason: decision.reason });
+	logger.info('[UploadReaper] Check done', { videoId: message.videoId, target: message.target, check: message.check, decision: decision.action, reason: staleReasonText(decision.why) });
 	return decision;
 }
 

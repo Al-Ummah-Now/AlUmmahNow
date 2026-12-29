@@ -50,16 +50,51 @@ export function reaperIdsOf(videoId: string, record?: object | null): string[] {
 	return guid && guid !== videoId ? [videoId, guid] : [videoId];
 }
 
+/**
+ * Removes the rows whose result is gone: one read just before its video was deleted can be written after it. A row written
+ * since it was looked at stays, and so does one whose result is there after all.
+ */
+async function removeRowsWithoutResult(env: ListEnv, db: D1Database, stored: ReadonlySet<string>): Promise<number> {
+	let removed = 0;
+	let after = '';
+	for (;;) {
+		const { results } = await db
+			.prepare('SELECT video_id, updated_at FROM upload_reaper_items WHERE video_id > ? ORDER BY video_id LIMIT 1000')
+			.bind(after)
+			.all<{ video_id: string; updated_at: string }>();
+		const last = results.at(-1);
+		if (!last) return removed;
+		after = last.video_id;
+		const without = results.filter((row) => !stored.has(row.video_id));
+		for (let i = 0; i < without.length; i += TOGETHER) {
+			const heads = await Promise.all(without.slice(i, i + TOGETHER).map(async (row) => ((await env.global_settings.head(itemKey(row.video_id))) ? null : row)));
+			const gone = heads.filter((row) => row !== null);
+			if (gone.length) await db.batch(gone.map((row) => db.prepare('DELETE FROM upload_reaper_items WHERE video_id = ? AND updated_at = ?').bind(row.video_id, row.updated_at)));
+			removed += gone.length;
+		}
+	}
+}
+
+export interface StaleListComparison {
+	/** Results that differed from their row */
+	read: number;
+	/** Rows whose result is gone */
+	removed: number;
+	complete: boolean;
+}
+
 /** Compares the stored results with their rows and reads only those that differ. Throws when a store fails; run again, it goes on. */
-export async function compareStaleList(env: ListEnv, maxReads = MAX_READS): Promise<{ read: number; complete: boolean }> {
+export async function compareStaleList(env: ListEnv, maxReads = MAX_READS): Promise<StaleListComparison> {
 	const db = env.SEARCH_DB;
-	if (!db) return { read: 0, complete: false };
+	if (!db) return { read: 0, removed: 0, complete: false };
 	let read = 0;
+	const stored = new Set<string>();
 	let cursor: string | undefined;
 	do {
 		const page = await env.global_settings.list({ prefix: REAPER_ITEM_PREFIX, cursor, limit: 1000 });
 		cursor = page.truncated ? page.cursor : undefined;
 		const objects = page.objects.map((o) => ({ id: o.key.slice(REAPER_ITEM_PREFIX.length, -'.json'.length), etag: o.etag }));
+		for (const { id } of objects) stored.add(id);
 		const { results } = await db
 			.prepare('SELECT video_id, etag FROM upload_reaper_items WHERE video_id IN (SELECT value FROM json_each(?))')
 			.bind(JSON.stringify(objects.map((o) => o.id)))
@@ -67,7 +102,7 @@ export async function compareStaleList(env: ListEnv, maxReads = MAX_READS): Prom
 		const known = new Map(results.map((row) => [row.video_id, row.etag]));
 		const differ = objects.filter((o) => known.get(o.id) !== o.etag);
 		for (let i = 0; i < differ.length; i += TOGETHER) {
-			if (read >= maxReads) return { read, complete: false };
+			if (read >= maxReads) return { read, removed: 0, complete: false };
 			const part = differ.slice(i, i + TOGETHER);
 			const rows = await Promise.all(
 				part.map(async ({ id }) => {
@@ -86,7 +121,7 @@ export async function compareStaleList(env: ListEnv, maxReads = MAX_READS): Prom
 			read += part.length;
 		}
 	} while (cursor);
-	return { read, complete: true };
+	return { read, removed: await removeRowsWithoutResult(env, db, stored), complete: true };
 }
 
 /** Results from before the table: the hourly run or the first opening brings them in, whichever is first. */
@@ -96,7 +131,7 @@ export async function fillStaleList(env: ListEnv): Promise<void> {
 }
 
 /** The hourly run and "Scan now". */
-export async function refreshStaleList(env: ListEnv): Promise<{ read: number; complete: boolean }> {
+export async function refreshStaleList(env: ListEnv): Promise<StaleListComparison> {
 	const result = await compareStaleList(env);
 	if (result.complete && !(await env.global_settings.head(LIST_FILLED_KEY))) {
 		await env.global_settings.put(LIST_FILLED_KEY, JSON.stringify({ at: new Date().toISOString() }), { httpMetadata: { contentType: 'application/json' } });
