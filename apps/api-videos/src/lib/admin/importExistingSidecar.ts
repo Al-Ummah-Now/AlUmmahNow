@@ -12,6 +12,7 @@ import { storeCustomThumbnail } from '../thumbnail/store';
 import { checkThumbnailShape, imageSize, resolveVideoSize } from '../thumbnail/shape';
 import { fetchBunnyVideo } from '../processing/loop';
 import { bunnyRef } from '../media/providers';
+import { premieredVideos } from '../live/premieres';
 import { applyOriginalDate, isPublishedState, originalPublishDate } from '../published';
 import { bumpVideoListGenerationNow } from '../videoListCache';
 import { MAX_THUMBNAIL_BYTES, type AttachEnv, type ImportSidecars } from './importAttach';
@@ -44,13 +45,14 @@ export function existingSidecarReply(outcome: Exclude<ExistingSidecarOutcome, ob
  */
 export async function attachExistingDate(env: AttachEnv, video: VideoObject, date: string): Promise<'added' | 'unchanged' | 'kept' | 'video_gone'> {
 	let outcome: 'added' | 'unchanged' | 'kept' = 'kept';
+	const premiered = (await premieredVideos(env, [video.id])).has(video.id);
 	const saved = await patchVideo(new R2Repository<VideoObject>(env.videos), video.id, (fresh) => {
 		const known = originalPublishDate(fresh);
 		outcome = !known ? 'added' : Date.parse(known) === Date.parse(date) ? 'unchanged' : 'kept';
 		if (outcome !== 'added') return false;
-		applyOriginalDate(fresh, date);
-		// Released on a schedule set here: the date is kept for "Use original dates", its own date stays
-		if (fresh.publishedViaSchedule) outcome = 'kept';
+		applyOriginalDate(fresh, date, premiered);
+		// A schedule or premiere set here: the date is kept for "Use original dates", its own date stays
+		if (premiered || fresh.publishedViaSchedule) outcome = 'kept';
 		return {};
 	}, { ownerId: video.userId, gone: (v) => v.isDeleted === true || v.channelId !== video.channelId });
 	if (saved.status !== 'ok') return 'video_gone';

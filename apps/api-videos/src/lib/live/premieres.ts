@@ -10,7 +10,7 @@
  * media and index the video and the stream). The scheduler Worker takes no part.
  */
 import type { ContentFlagFields } from '@al-ummah/shared-types';
-import { LIVE_METADATA_TABLE, isShort, isVideoOpenToAnyone, isVideoPubliclyVisible, isVideoReady, isVideoRemoved, isOpenByLink, featureGate, tierAllowsLiveCapability, type PremiereHold, type VideoObject } from '@al-ummah/shared-types';
+import { LIVE_METADATA_TABLE, isShort, isVideoOpenToAnyone, isVideoPubliclyVisible, isVideoReady, isVideoRemoved, isOpenByLink, featureGate, tierAllowsLiveCapability, type PremiereHold, type SearchDb, type VideoObject } from '@al-ummah/shared-types';
 import { channelOwnerTier } from '../creatorTiers';
 import { hasSuspensionHolds } from '../admin/frozen';
 import { kidsProtectionsApply } from '../contentFlags';
@@ -24,6 +24,16 @@ import R2Repository, { NonVideoRepository } from '../r2Repo';
 import { scheduleDateProblem } from '../videoSchedule';
 import { streamKey, type LiveStreamRecord } from './streams';
 import { copyVideoThumbnail, discardThumbnail, dropCopiedThumbnail, dropCopiesOfVideo, setThumbnail, type StreamThumbnailFields } from './thumbnail';
+
+/** Which of these videos (at most 100) were shown as a premiere: their publish date is one a person chose. */
+export async function premieredVideos(env: { SEARCH_DB?: SearchDb }, ids: string[]): Promise<Set<string>> {
+	if (!ids.length || !env.SEARCH_DB) return new Set();
+	const { results } = await env.SEARCH_DB
+		.prepare(`SELECT premiere_video_id AS id FROM ${LIVE_METADATA_TABLE} WHERE premiere_video_id IN (${ids.map(() => '?').join(', ')}) AND status IN ('live', 'ended')`)
+		.bind(...ids)
+		.all<{ id: string }>();
+	return new Set((results ?? []).map((r) => r.id));
+}
 
 /** A hold younger than this may belong to a premiere whose stream record is still being written. */
 const STALE_AFTER_MS = 10 * 60_000;

@@ -42,11 +42,12 @@ export function originalPublishDate(video: PublishableState, now: string | numbe
 
 /**
  * Records when an imported video first came out. It is the publish date at once when the video has been
- * public, else when it becomes public (markPublished). The date of a schedule released here stays.
+ * public, else when it becomes public (markPublished). A date a person chose here stays: that of a
+ * released schedule, or of a premiere (`premiered`: lib/live/premieres.ts premieredVideos).
  */
-export function applyOriginalDate(video: PublishableState, date: string): void {
+export function applyOriginalDate(video: PublishableState, date: string, premiered: boolean): void {
   video.originalPublishedAt = date;
-  if (!video.publishedViaSchedule && (video.publishedAt || isPublishedState(video))) video.publishedAt = date;
+  if (!premiered && !video.publishedViaSchedule && (video.publishedAt || isPublishedState(video))) video.publishedAt = date;
 }
 
 /**

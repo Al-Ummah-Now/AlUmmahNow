@@ -17,6 +17,7 @@ import {
 } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { patchVideo } from '../videoWrites';
+import { premieredVideos } from '../live/premieres';
 import { applyOriginalDate, FIRST_ORIGINAL_DATE, isPublishedState, originalPublishDate } from '../published';
 import { bumpVideoListGenerationNow } from '../videoListCache';
 import { createJob, listJobs, type JobEnv, type JobOutcome } from './jobs';
@@ -92,20 +93,10 @@ export function classifyOriginalDate(video: VideoObject | null, channelId: strin
 	return chosen ? { ...found, state: 'chosen', ...(wasPublic ? { changeable: true as const } : {}) } : { ...found, state: 'change' };
 }
 
-/** Which of these videos were premieres here. */
-async function premieres(env: OriginalDatesEnv, ids: string[]): Promise<Set<string>> {
-	if (!ids.length) return new Set();
-	const { results } = await env.SEARCH_DB
-		.prepare(`SELECT premiere_video_id AS id FROM live_stream_metadata WHERE premiere_video_id IN (${ids.map(() => '?').join(', ')}) AND status IN ('live', 'ended')`)
-		.bind(...ids)
-		.all<{ id: string }>();
-	return new Set((results ?? []).map((r) => r.id));
-}
-
 async function step(env: OriginalDatesEnv, run: RunRecord, phase: OriginalDatesPhase, entries: Entry[]): Promise<boolean> {
 	const repo = new R2Repository<VideoObject>(env.videos);
 	const todo = entries.filter((e) => (phase === 'check' ? true : phase === 'apply' ? e.state === 'change' || (run.includeChosen && e.changeable) : e.outcome === 'changed'));
-	const shown = phase === 'undo' ? new Set<string>() : await premieres(env, todo.map((e) => e.id));
+	const shown = phase === 'undo' ? new Set<string>() : await premieredVideos(env, todo.map((e) => e.id));
 	let listed = false;
 	const one = async (e: Entry) => {
 		if (phase === 'check') {
@@ -124,7 +115,7 @@ async function step(env: OriginalDatesEnv, run: RunRecord, phase: OriginalDatesP
 				if (found.state === 'right') outcome = 'changed';
 				if (found.state !== 'change' && !(run.includeChosen && found.changeable)) return false;
 				before = found;
-				applyOriginalDate(fresh, date);
+				applyOriginalDate(fresh, date, shown.has(e.id));
 				if (found.wasPublic) fresh.publishedAt = date;
 			} else {
 				if (fresh.isDeleted) return false;
