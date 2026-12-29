@@ -21,6 +21,7 @@ import { eraseRowsMentioning, queueErasureStep, runCron, runFullRestorablePurge,
 import { adminApi } from './api';
 import { ARCHIVE_BUCKETS, archiveHits, processorBatchTimeoutMs, quietPeriodState, type QuietPeriod } from './archive-hits';
 import { parseJsonc } from './jsonc';
+import { seededRowDeletes } from './seeded-rows';
 
 const LEDGER = path.join(AUTH_DIR, 'run-ledger.jsonl');
 
@@ -132,6 +133,8 @@ async function eraseLocalRows(users: LedgerUser[]): Promise<void> {
   const ids = users.map((u) => u.userId).filter((id) => /^[A-Za-z0-9_:.-]{1,128}$/.test(id));
   const prefix = E2E_ENTITY_PREFIX.replace(/'/g, "''");
   const marker = `%${RUN_ID}%`;
+  // What a spec seeded and could not delete itself: its afterAll does not run when its worker is ended
+  for (const { database, sql } of seededRowDeletes(E2E_ENTITY_PREFIX)) await stackSql(database, sql);
   await stackSql('al-ummah-now-reports', `DELETE FROM reports WHERE entity_id LIKE '${prefix}%'`);
   await stackSql('al-ummah-now-reports', `DELETE FROM moderation_actions WHERE subject_id LIKE '${prefix}%'`);
   await stackSql('al-ummah-now-reports', `DELETE FROM admin_audit_log WHERE actor_email LIKE '${marker}' OR target_id LIKE '${marker}' OR metadata LIKE '${marker}'${ids.length ? ` OR actor_id IN (${quoteList(ids)}) OR target_id IN (${quoteList(ids)})` : ''}`);
