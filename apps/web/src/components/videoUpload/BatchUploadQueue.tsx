@@ -145,13 +145,12 @@ export function BatchUploadQueue({
                 hover:bg-green-700
                 focus:outline-none focus:ring-2 focus:ring-green-500
                 transition-colors
-                min-w-[100px]
+                min-h-11 min-w-[100px]
                 justify-center
               "
-              aria-label={t.batch.resumeAll}
             >
               <Play size={16} />
-              <span className="hidden sm:inline">{t.batch.resumeAll}</span>
+              <span>{t.batch.resumeAll}</span>
             </button>
           )}
 
@@ -169,13 +168,12 @@ export function BatchUploadQueue({
                 hover:bg-brand-hover
                 focus:outline-none focus:ring-2 focus:ring-brand
                 transition-colors
-                min-w-[100px]
+                min-h-11 min-w-[100px]
                 justify-center
               "
-              aria-label={t.batch.pauseAll}
             >
               <Pause size={16} />
-              <span className="hidden sm:inline">{t.batch.pauseAll}</span>
+              <span>{t.batch.pauseAll}</span>
             </button>
           )}
 
@@ -195,13 +193,12 @@ export function BatchUploadQueue({
                 hover:bg-blue-700
                 focus:outline-none focus:ring-2 focus:ring-blue-500
                 transition-colors
-                min-w-[100px]
+                min-h-11 min-w-[100px]
                 justify-center
               "
-              aria-label={t.batch.retryFailed}
             >
               <RotateCcw size={16} />
-              <span className="hidden sm:inline">{t.batch.retryFailed}</span>
+              <span>{t.batch.retryFailed}</span>
             </button>
           )}
 
@@ -219,13 +216,12 @@ export function BatchUploadQueue({
                 hover:bg-red-700
                 focus:outline-none focus:ring-2 focus:ring-red-500
                 transition-colors
-                min-w-[100px]
+                min-h-11 min-w-[100px]
                 justify-center
               "
-              aria-label={t.batch.cancelAll}
             >
               <X size={16} />
-              <span className="hidden sm:inline">{t.batch.cancelAll}</span>
+              <span>{t.batch.cancelAll}</span>
             </button>
           )}
         </div>

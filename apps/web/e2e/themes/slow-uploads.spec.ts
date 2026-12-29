@@ -240,6 +240,8 @@ for (const lang of ['en', 'ar'] as const) {
     await expect(page.getByTestId('batch-file')).toHaveCount(2);
     await start(page);
     await stored(500 * KB);
+    const all = (lang === 'ar' ? ar : en).batch;
+    await expect(page.getByTestId('batch-pause-all').getByText(all.pauseAll)).toBeVisible();
     await row(page, 'second').getByTestId('batch-file-pause').click();
     const line = (lang === 'ar' ? ar : en).uploadStatus.line;
     await expect(row(page, 'first').getByTestId('batch-file-status')).toHaveText(line.plan);
@@ -247,6 +249,10 @@ for (const lang of ['en', 'ar'] as const) {
     for (const button of await page.locator('[data-testid="batch-file-row"] .upq-actions button').all()) {
       const box = (await button.boundingBox())!;
       expect(box.height, await button.innerText()).toBeGreaterThanOrEqual(phone ? 44 : 36);
+    }
+    // The buttons for the whole queue say what they do, on a phone too
+    for (const [id, text] of [['resume-all', all.resumeAll], ['retry-failed', all.retryFailed], ['cancel-all', all.cancelAll]]) {
+      await expect(page.getByTestId(`batch-${id}`).getByText(text)).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     for (const theme of THEMES) for (const mode of MODES) {
