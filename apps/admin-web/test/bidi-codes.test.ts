@@ -12,7 +12,7 @@ import ar from '../src/i18n/messages/ar';
 const LRI = '⁦';
 const PDI = '⁩';
 /** Codes that end or start in a neutral mark, so the mark would move to the code's other side */
-const CODES = ['ERR-', 're_', 'mer_', 'https://', 'Alt+↑', 'Alt+↓'];
+const CODES = ['ERR-', 're_', 'mer_', 'https://', 'Alt+↑', 'Alt+↓', '.svg', '.woff2', '@cf', '/v/', '/@'];
 
 function strings(node: unknown, at: string, out: Array<[string, string]>): Array<[string, string]> {
   if (typeof node === 'string') out.push([at, node]);
@@ -37,7 +37,7 @@ describe('Latin codes in Arabic admin strings keep their order', () => {
       assert.ok(uses.length > 0, `«${code}» is used in the Arabic catalogue`);
       // A bare use: the code not directly inside LRI … PDI (a URL that merely starts with https:// is fine)
       const bare = new RegExp(`(?<!${LRI})${escape(code)}(?!${PDI})`);
-      const offenders = uses.filter(([, text]) => bare.test(text.replace(new RegExp(`https://[^\\s${PDI}]+`, 'g'), (m) => (m === 'https://' ? m : 'URL'))));
+      const offenders = uses.filter(([, text]) => bare.test(text.replace(new RegExp(`https://\\w[^\\s${PDI}]*`, 'g'), 'URL')));
       assert.deepEqual(offenders.map(([key]) => key), []);
     });
   }

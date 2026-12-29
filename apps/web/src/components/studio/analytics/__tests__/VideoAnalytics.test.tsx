@@ -31,7 +31,7 @@ it('reads a shared video through its collaboration only; all time starts when th
   // Campaigns are not shared, so the note doesn't name them
   expect(screen.getByText(/device, country and interface language/)).toBeInTheDocument();
   expect(screen.queryByText(/utm_source/)).not.toBeInTheDocument();
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'all' } });
+  fireEvent.change(screen.getByTestId('studio-analytics-range'), { target: { value: 'all' } });
   await waitFor(() => expect(getCollaborationAnalytics).toHaveBeenCalledTimes(2));
   expect(jest.mocked(getCollaborationAnalytics).mock.lastCall![1].dateFrom).toMatch(/^2026-02-0[23]$/);
   await screen.findByTestId('studio-traffic-search');
