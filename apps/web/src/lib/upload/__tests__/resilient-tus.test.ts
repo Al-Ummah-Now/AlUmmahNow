@@ -8,19 +8,20 @@ jest.mock('tus-js-client', () => jest.requireActual('tus-js-client/lib.es5/brows
 
 import type { HttpRequest, HttpResponse, HttpStack, UrlStorage, PreviousUpload } from 'tus-js-client';
 import {
-  BASE_RETRY_DELAYS_MS,
   ResilientHttpStack,
   HEAD_GONE_CONFIRMATIONS,
   ResilientUpload,
+  UploadStopped,
   classifyTusFailure,
   grantedUploadUrl,
-  jitteredRetryDelays,
   reportUploadFailure,
   requestUploadResume,
   shouldMaskHeadStatus,
   uploadFingerprint,
   type ReauthoriseResult,
 } from '../resilient-tus';
+import { LineMemory } from '../line-memory';
+import { waitForRetry } from '../network-wake';
 
 describe('classifyTusFailure', () => {
   it.each([
@@ -55,23 +56,6 @@ describe('shouldMaskHeadStatus', () => {
   });
 });
 
-describe('jitteredRetryDelays', () => {
-  it('keeps retrying for more than ten minutes (a deploy or an incident), first retry immediate', () => {
-    const total = BASE_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0);
-    expect(total).toBeGreaterThan(10 * 60 * 1000);
-    expect(BASE_RETRY_DELAYS_MS[0]).toBe(0);
-  });
-  it('spreads each delay by ±25%', () => {
-    const low = jitteredRetryDelays(BASE_RETRY_DELAYS_MS, () => 0);
-    const high = jitteredRetryDelays(BASE_RETRY_DELAYS_MS, () => 0.999999);
-    BASE_RETRY_DELAYS_MS.forEach((d, i) => {
-      expect(low[i]).toBe(Math.round(d * 0.75));
-      expect(high[i]).toBeLessThanOrEqual(Math.round(d * 1.25));
-      expect(high[i]).toBeGreaterThanOrEqual(low[i]);
-    });
-  });
-});
-
 describe('uploadFingerprint', () => {
   it('is per video, so the same file uploaded as two videos never shares an upload URL', () => {
     const f = { name: 'a.mp4', size: 10, lastModified: 1 };
@@ -100,13 +84,15 @@ describe('requestUploadResume', () => {
 // A fake TUS proxy (HttpStack) with scripted failures
 // ---------------------------------------------------------------------------
 
-type Failure = { method: string; status?: number; network?: boolean };
+type Failure = { method: string; status?: number; network?: boolean; silent?: boolean };
 
 class FakeTusServer implements HttpStack {
   uploads = new Map<string, { offset: number; size: number; videoId: string }>();
   sessions = new Map<string, string>(); // tusSessionId -> videoId
   failures: Failure[] = [];
   log: Array<{ method: string; url: string; status: number; offset?: number; auth?: string }> = [];
+  /** The next PATCH breaks after this many bytes */
+  cutAfter: number | null = null;
   private n = 0;
 
   constructor(readonly endpoint: string) {}
@@ -145,7 +131,9 @@ class FakeTusServer implements HttpStack {
         const i = this.failures.findIndex((f) => f.method === method);
         if (i >= 0) {
           const [f] = this.failures.splice(i, 1);
-          this.log.push({ method, url, status: f.network ? 0 : f.status!, auth: headers.Authorization });
+          this.log.push({ method, url, status: f.network || f.silent ? 0 : f.status!, auth: headers.Authorization });
+          // A dead connection: no answer and no error, ever
+          if (f.silent) return new Promise<HttpResponse>(() => undefined);
           if (f.network) throw new Error('network down');
           return response(f.status!);
         }
@@ -183,6 +171,13 @@ class FakeTusServer implements HttpStack {
           }
           const size = (body as Blob).size ?? (body as Uint8Array).length;
           progress(size);
+          if (this.cutAfter !== null) {
+            // The line breaks inside the piece: what arrived is kept, the answer never comes
+            up.offset += Math.min(size, this.cutAfter);
+            this.cutAfter = null;
+            this.log.push({ method, url, status: 0, offset: at, auth });
+            throw new Error('connection lost');
+          }
           up.offset += size;
           this.log.push({ method, url, status: 204, offset: at, auth });
           return response(204, { 'Upload-Offset': String(up.offset) });
@@ -225,9 +220,15 @@ function run(opts: {
   tusSessionId?: string;
   uploadUrl?: string;
   reportFailure?: (videoId: string, reason: string) => Promise<unknown>;
+  sleep?: (ms: number) => Promise<void>;
+  silenceMs?: number;
+  memory?: LineMemory;
 }) {
   const progress: number[] = [];
   const reconnecting: boolean[] = [];
+  const states: string[] = [];
+  const goingOn: number[] = [];
+  const saved: number[] = [];
   let resolve!: (r: { ok: boolean; error?: Error }) => void;
   const done = new Promise<{ ok: boolean; error?: Error }>((r) => {
     resolve = r;
@@ -239,19 +240,23 @@ function run(opts: {
     tusSessionId: opts.tusSessionId ?? 's1',
     uploadUrl: opts.uploadUrl,
     chunkSize: CHUNK,
-    retryDelays: [0, 0, 0, 0, 0],
     httpStack: opts.server,
     urlStorage: opts.storage ?? new MemoryUrlStorage(),
-    sleep: async () => undefined,
+    sleep: opts.sleep ?? (async () => undefined),
+    silenceMs: opts.silenceMs,
+    memory: opts.memory,
     getAuthorization: opts.getAuthorization ?? (async () => 'Bearer t'),
     reauthorise: opts.reauthorise ?? (async () => ({ kind: 'gone', message: 'no' })),
     reportFailure: opts.reportFailure,
     onProgress: (b) => progress.push(b),
     onReconnecting: (r) => reconnecting.push(r),
+    onState: (state) => states.push(state),
+    onGoingOn: (bytes) => goingOn.push(bytes),
+    onSaved: (bytes) => saved.push(bytes),
     onSuccess: () => resolve({ ok: true }),
     onError: (error) => resolve({ ok: false, error }),
   });
-  return { upload, done, progress, reconnecting };
+  return { upload, done, progress, reconnecting, states, goingOn, saved };
 }
 
 const posts = (s: FakeTusServer) => s.log.filter((l) => l.method === 'POST' && l.status === 201).length;
@@ -375,7 +380,8 @@ describe('ResilientUpload against a failing proxy', () => {
   it('when Bunny lost the bytes (HEAD 404) it starts over in the same video, and says so honestly', async () => {
     const server = new FakeTusServer(ENDPOINT);
     server.sessions.set('s1', 'v1');
-    const { upload, done, progress } = run({ server, uploadUrl: `${ENDPOINT}/gone.v1` });
+    const reauthorise = async (): Promise<ReauthoriseResult> => ({ kind: 'grant', tusSessionId: 's1', tusUploadId: 'gone.v1' });
+    const { upload, done, progress } = run({ server, uploadUrl: `${ENDPOINT}/gone.v1`, reauthorise });
     await upload.start();
     expect(await done).toEqual({ ok: true });
     expect(posts(server)).toBe(1);
@@ -457,6 +463,271 @@ describe('ResilientUpload against a failing proxy', () => {
     await upload.start();
     expect(await done).toEqual({ ok: true });
     expect(reportFailure).not.toHaveBeenCalled();
+  });
+});
+
+describe('ResilientUpload on bad internet (AUN-959)', () => {
+  const ready = () => {
+    const server = new FakeTusServer(ENDPOINT);
+    server.sessions.set('s1', 'v1');
+    return server;
+  };
+
+  it('goes on inside a piece that was cut: only what never arrived is sent again', async () => {
+    const server = ready();
+    server.cutAfter = 700;
+    const { upload, done, saved } = run({ server });
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(1);
+    expect(patchOffsets(server)[0]).toBe(700);
+    expect(saved[0]).toBe(700);
+  });
+
+  it('never gives up: hundreds of failed tries later it still finishes, in one upload', async () => {
+    const server = ready();
+    server.fail({ method: 'PATCH', network: true }, ...Array.from({ length: 300 }, (_, i): Failure => (i % 3 ? { method: 'HEAD', network: true } : { method: 'HEAD', status: 503 })));
+    const waits: number[] = [];
+    const { upload, done, states } = run({ server, sleep: async (ms) => { waits.push(ms); } });
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(1);
+    expect(states).toEqual(['waiting', 'sending']);
+    // The waits grow and stay at about five minutes for a server that is down, and short without a connection
+    expect(waits[0]).toBe(0);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(375_000);
+    const late = waits.slice(10);
+    expect(late.filter((ms) => ms >= 225_000).length).toBeGreaterThan(80);
+    expect(late.filter((ms) => ms < 225_000).every((ms) => ms >= 15_000 && ms <= 25_000)).toBe(true);
+  });
+
+  it('a short break passes without a word', async () => {
+    const server = ready();
+    server.fail({ method: 'PATCH', network: true }, { method: 'HEAD', network: true });
+    const { upload, done, states } = run({ server });
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(states).toEqual([]);
+  });
+
+  it('a dead connection that says nothing is ended, and the upload goes on', async () => {
+    const server = ready();
+    server.fail({ method: 'PATCH', silent: true });
+    const { upload, done } = run({ server, silenceMs: 30 });
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(1);
+  });
+
+  it('the wait after the last byte is not taken for a slow line', async () => {
+    const memory = new LineMemory(null);
+    memory.arrived(50_000_000, Date.now());
+    const { upload, done } = run({ server: ready(), file: fileOf(1), memory });
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(memory.speed()).toBe(50_000_000);
+  });
+
+  it('no answer to "create": the same upload is asked for, never made a second time', async () => {
+    const server = ready();
+    server.uploads.set('u9.v1', { offset: CHUNK, size: fileOf(6).size, videoId: 'v1' });
+    server.fail({ method: 'POST', silent: true });
+    const { upload, done } = run({ server, silenceMs: 30, reauthorise: async () => ({ kind: 'grant', tusSessionId: 's1', tusUploadId: 'u9.v1' }) });
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(0);
+    expect(patchOffsets(server)[0]).toBe(CHUNK);
+  });
+
+  it('tries again at once when the internet is back', async () => {
+    const server = ready();
+    server.fail({ method: 'PATCH', network: true }, ...Array.from({ length: 4 }, (): Failure => ({ method: 'HEAD', network: true })));
+    let waiting = 0;
+    // The real wait, but far longer than this test: only the event can end it
+    const { upload, done } = run({ server, sleep: (ms) => (ms < 5000 ? Promise.resolve() : (waiting++, waitForRetry(600_000))) });
+    await upload.start();
+    while (!waiting) await new Promise((r) => setTimeout(r, 5));
+    window.dispatchEvent(new Event('online'));
+    await new Promise((r) => setTimeout(r, 20));
+    window.dispatchEvent(new Event('online'));
+    expect(await done).toEqual({ ok: true });
+  });
+
+  it('goes on from a LOWER offset than it sent when the server lost a part: same upload, no error, the number never goes back', async () => {
+    const server = ready();
+    const { upload, done, progress, states } = run({ server });
+    let patches = 0;
+    const original = server.createRequest.bind(server);
+    server.createRequest = (method, url) => {
+      if (method === 'PATCH' && ++patches === 4) {
+        [...server.uploads.values()][0].offset = CHUNK; // three pieces were answered, the server has one
+      }
+      return original(method, url);
+    };
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(1);
+    expect(new Set(server.log.filter((l) => l.method !== 'POST').map((l) => l.url)).size).toBe(1);
+    expect(patchOffsets(server).slice(3)[0]).toBe(CHUNK);
+    expect(nonDecreasing(progress)).toBe(true);
+    expect(states).toEqual([]);
+  });
+
+  it('goes on when a piece is answered with a lower offset than it began at', async () => {
+    const server = ready();
+    const { upload, done } = run({ server });
+    let patches = 0;
+    const original = server.createRequest.bind(server);
+    server.createRequest = (method, url) => {
+      const req = original(method, url);
+      if (method !== 'PATCH' || ++patches !== 3) return req;
+      return {
+        ...req,
+        send: async (body: unknown) => {
+          await req.send(body as Blob);
+          const up = [...server.uploads.values()][0];
+          up.offset = CHUNK;
+          return { getStatus: () => 204, getHeader: (h: string) => (h === 'Upload-Offset' ? String(CHUNK) : undefined), getBody: () => '', getUnderlyingObject: () => null };
+        },
+      } as HttpRequest;
+    };
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(1);
+    expect([...server.uploads.values()][0].offset).toBe(6 * CHUNK);
+  });
+
+  it('starts again only when the server says so: a 410 upload is opened again and keeps its bytes', async () => {
+    const server = ready();
+    let id = '';
+    const reauthorise = jest.fn(async (): Promise<ReauthoriseResult> => ({ kind: 'grant', tusSessionId: 's1', tusUploadId: id }));
+    const { upload, done } = run({ server, reauthorise });
+    let patches = 0;
+    const original = server.createRequest.bind(server);
+    server.createRequest = (method, url) => {
+      if (method === 'PATCH' && ++patches === 3) {
+        id = url.split('/').pop()!;
+        server.fail({ method: 'PATCH', status: 410 });
+      }
+      return original(method, url);
+    };
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(reauthorise).toHaveBeenCalledTimes(1);
+    expect(posts(server)).toBe(1);
+    expect(patchOffsets(server)).toEqual([0, 1, 2, 3, 4, 5].map((n) => n * CHUNK));
+  });
+
+  it('a lost answer to "create" asks for the upload instead of making a second one', async () => {
+    const server = ready();
+    const original = server.createRequest.bind(server);
+    let created = 0;
+    server.createRequest = (method, url) => {
+      const req = original(method, url);
+      if (method !== 'POST' || ++created > 1) return req;
+      return { ...req, send: async (body: unknown) => { await req.send(body as Blob); throw new Error('the answer was lost'); } } as HttpRequest;
+    };
+    const reauthorise = async (): Promise<ReauthoriseResult> => ({ kind: 'grant', tusSessionId: 's1', tusUploadId: [...server.uploads.keys()][0] });
+    const { upload, done } = run({ server, reauthorise });
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(1);
+  });
+
+  it('signed out: waits for the person, keeps what is saved, and goes on by itself afterwards', async () => {
+    const server = ready();
+    let token: string | null = 'Bearer t';
+    const states: string[] = [];
+    let checks = 0;
+    const made = run({
+      server,
+      getAuthorization: async () => token,
+      sleep: async () => {
+        if (token) return;
+        states.push(...made.states);
+        if (++checks === 3) token = 'Bearer again';
+      },
+    });
+    let patches = 0;
+    const original = server.createRequest.bind(server);
+    server.createRequest = (method, url) => {
+      if (method === 'PATCH' && ++patches === 3) token = null;
+      return original(method, url);
+    };
+    await made.upload.start();
+    expect(await made.done).toEqual({ ok: true });
+    expect(states).toContain('signin');
+    expect(posts(server)).toBe(1);
+    expect(patchOffsets(server)).toEqual([0, 1, 2, 3, 4, 5].map((n) => n * CHUNK));
+  });
+
+  it('a token that could not be fetched is a lost connection, not a sign-out', async () => {
+    const server = ready();
+    let calls = 0;
+    const { upload, done, states } = run({ server, getAuthorization: async () => { if (++calls < 3) throw new Error('offline'); return 'Bearer t'; } });
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(states).not.toContain('signin');
+  });
+
+  it('says why it stopped: the video was deleted, the account may not, the file is gone', async () => {
+    const deleted = ready();
+    deleted.fail({ method: 'POST', status: 404 });
+    const one = run({ server: deleted, reauthorise: async () => ({ kind: 'gone', message: 'Video not found' }) });
+    await one.upload.start();
+    expect((await one.done).error).toMatchObject({ name: 'UploadStopped', reason: 'deleted' });
+
+    const long = ready();
+    long.fail({ method: 'POST', status: 404 });
+    const answer = jest.fn(async () => ({ ok: false, status: 413, json: async () => ({ success: false, code: 'upload_too_large', problem: 'video_too_long' }) }));
+    const measured = run({ server: long, reauthorise: () => requestUploadResume('https://api.test', 'v1', {}, answer as unknown as typeof fetch) });
+    await measured.upload.start();
+    expect((await measured.done).error).toMatchObject({ name: 'UploadStopped', reason: 'long' });
+
+    const refused = ready();
+    refused.fail({ method: 'POST', status: 403 });
+    const two = run({ server: refused });
+    await two.upload.start();
+    expect((await two.done).error).toMatchObject({ reason: 'account' });
+
+    const server = ready();
+    const file = fileOf(6);
+    let patches = 0;
+    const original = server.createRequest.bind(server);
+    server.createRequest = (method, url) => {
+      if (method === 'PATCH' && ++patches === 3) {
+        file.slice = () => { throw Object.assign(new Error('moved'), { name: 'NotReadableError' }); };
+        server.fail({ method: 'PATCH', network: true });
+      }
+      return original(method, url);
+    };
+    const reportFailure = jest.fn(async () => true);
+    const three = run({ server, file, reportFailure });
+    await three.upload.start();
+    const { error } = await three.done;
+    expect(error).toBeInstanceOf(UploadStopped);
+    expect(error).toMatchObject({ reason: 'file' });
+    // The person chooses it again: nothing for the server to flag
+    expect(reportFailure).not.toHaveBeenCalled();
+  });
+
+  it('pause ends every wait, and going on asks the server first', async () => {
+    const server = ready();
+    server.fail({ method: 'PATCH', network: true }, ...Array.from({ length: 3 }, (): Failure => ({ method: 'HEAD', network: true })));
+    let slept!: () => void;
+    const sleeping = new Promise<void>((r) => { slept = r; });
+    const { upload, done, goingOn } = run({ server, sleep: (ms) => (ms < 5000 ? Promise.resolve() : (slept(), new Promise<void>(() => undefined))) });
+    await upload.start();
+    await sleeping;
+    await upload.abort();
+    const before = server.log.length;
+    await new Promise((r) => setTimeout(r, 20));
+    expect(server.log.length).toBe(before);
+    [...server.uploads.values()][0].offset = 2 * CHUNK;
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(server.log[before].method).toBe('HEAD');
+    expect(goingOn).toEqual([2 * CHUNK]);
   });
 });
 

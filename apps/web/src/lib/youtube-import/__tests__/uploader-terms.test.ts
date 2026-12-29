@@ -9,7 +9,7 @@ jest.mock('@/lib/runtime-config', () => ({
   getApiUrl: () => 'https://api.example.test',
 }));
 jest.mock('@/lib/auth/client-token', () => ({
-  fetchClientAuthToken: jest.fn().mockResolvedValue('tok'),
+  fetchUploadAuthorization: jest.fn().mockResolvedValue('Bearer tok'),
   getClientAuthHeaders: jest.fn().mockResolvedValue({ Authorization: 'Bearer tok' }),
 }));
 jest.mock('@/lib/logger-client', () => ({

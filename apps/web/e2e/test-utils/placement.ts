@@ -349,6 +349,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/themes/channel-layer.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs per-token channel fixtures (docs/design/NAV.md context slot)' },
   'apps/web/e2e/themes/header-phone.spec.ts': { placement: 'local', reason: 'local: next dev + mock-server.mjs + cookie signIn (the shared header from 320 to 430px, docs/design/NAV.md)' },
   'apps/web/e2e/themes/header-text.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the shared header on a phone with the browser text at 100 to 200%, docs/design/NAV.md "Larger text")' },
+  'apps/web/e2e/themes/slow-uploads.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + an upload server behind scripts/slow-line (uploads on very slow and broken internet, docs/media-delivery/SLOW-UPLOADS.md)' },
   'apps/web/e2e/themes/text-input-marks.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs (text inputs do not cut the marks of Arabic letters, in every theme)' },
   'apps/web/e2e/themes/tag-offers-steady.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the tag suggestions keep their place, docs/features/25-tag-suggestions.md)' },
   'apps/web/e2e/themes/save-bar-phone.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the Save bar on a phone page with and without the tab bar)' },

@@ -63,15 +63,15 @@ test.describe('Batch upload - queue', () => {
     await openBatch(page);
     await expect(page.getByTestId('upload-mode-single')).toHaveAttribute('aria-selected', 'false');
     await expect(page.getByTestId('upload-dropzone')).toHaveCount(0);
-    await expect(page.getByTestId('batch-dropzone')).toContainText('1-15');
-    await expect(page.getByText('Batch uploads support 1-15 videos at once')).toBeVisible();
+    // No number of ours is told (AUN-959)
+    await expect(page.getByTestId('batch-dropzone')).not.toContainText(/\b15\b/);
     await expect(page.getByTestId('batch-file-input')).toHaveAttribute('multiple', '');
 
     await page.getByTestId('upload-mode-single').click();
     await expect(page.getByTestId('upload-dropzone')).toBeVisible();
   });
 
-  test('BATCH-002 rejects non-video files and more than 15 files', async ({ page }) => {
+  test('BATCH-002 rejects non-video files; of too many files the first go in and the page says to add the rest later', async ({ page }) => {
     await openBatch(page);
     const input = page.getByTestId('batch-file-input');
 
@@ -89,8 +89,7 @@ test.describe('Batch upload - queue', () => {
     }));
     await input.setInputFiles(sixteen);
     await expect(page.getByTestId('upload-page-error')).toBeVisible();
-    await expect(items(page)).toHaveCount(0);
-    await expect(page.getByTestId('batch-queue')).toHaveCount(0);
+    await expect(items(page)).toHaveCount(15);
   });
 
   test('BATCH-003 queues files, removes one, uploads the rest and can add more afterwards', async ({ page }) => {
@@ -111,7 +110,6 @@ test.describe('Batch upload - queue', () => {
     await expect(page.getByTestId('batch-queue')).toHaveAttribute('data-total', '2');
     await expect(items(page)).toHaveCount(2);
     for (let i = 0; i < 2; i++) await expect(items(page).nth(i)).toHaveAttribute('data-status', 'completed');
-    await expect(page.getByTestId('batch-overall-percent')).toHaveText('100%');
 
     // Once the batch is done the actions come back, and "Add Videos" opens the picker
     await expect(page.getByTestId('batch-start')).toBeDisabled();
@@ -167,7 +165,7 @@ test.describe('Batch upload - more files after a finished batch', () => {
       const firstRow = items(page).filter({ hasText: `${prefix} 1` });
       await expect(firstRow).toHaveCount(1);
       await expect(firstRow).toHaveAttribute('data-status', 'completed');
-      await expect(firstRow.getByTestId('batch-file-already-uploaded')).toContainText(ALREADY_UPLOADED[locale]);
+      await expect(firstRow.getByTestId('batch-file-status')).toContainText(ALREADY_UPLOADED[locale]);
       const videoId = await firstRow.getAttribute('data-video-id');
       expect(videoId).toBeTruthy();
       await expect(firstRow.getByTestId('batch-file-view-video')).toHaveAttribute('href', `/${locale}/video/${videoId}`);

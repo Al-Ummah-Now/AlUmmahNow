@@ -9,7 +9,7 @@ const instances: Array<{ opts: ResilientUploadOptions; start: jest.Mock; abort: 
 
 jest.mock('../resilient-tus', () => ({
   ResilientUpload: jest.fn().mockImplementation((opts) => {
-    const inst = { opts, start: jest.fn(async () => undefined), abort: jest.fn(async () => undefined) };
+    const inst = { opts, start: jest.fn(async () => undefined), abort: jest.fn(async () => undefined), isReconnecting: () => false };
     instances.push(inst);
     return inst;
   }),
@@ -17,7 +17,7 @@ jest.mock('../resilient-tus', () => ({
   requestUploadResume: jest.fn(),
   reportUploadFailure: jest.fn(async () => true),
 }));
-jest.mock('@/lib/auth/client-token', () => ({ fetchClientAuthToken: jest.fn(async () => 'tok') }));
+jest.mock('@/lib/auth/client-token', () => ({ fetchUploadAuthorization: jest.fn(async () => 'Bearer tok') }));
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: jest.fn(), error: jest.fn(), warn: jest.fn(), info: jest.fn() } }));
 
 import { TusParallelManager } from '../TusParallelManager';
@@ -67,6 +67,39 @@ describe('TusParallelManager', () => {
     instances[0].opts.onSuccess!();
     await Promise.resolve();
     expect(instances[3].start).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends one file at a time on a slow line, and more again when it is good', async () => {
+    jest.useFakeTimers({ now: 0 });
+    try {
+      const lines: Array<{ slow: boolean }> = [];
+      const manager = new TusParallelManager(2, { onLine: (l) => lines.push(l) });
+      const phases: Record<string, string> = {};
+      for (const id of ['f1', 'f2', 'f3']) manager.createUpload(id, new File(['x'], id), config(1), { onPhase: (i, p) => { phases[i] = p; } });
+      for (const id of ['f1', 'f2', 'f3']) await manager.start(id);
+      expect(phases).toEqual({ f1: 'sending', f2: 'sending', f3: 'turn' });
+      const line = instances[0].opts.line!;
+      const run = (seconds: number, speed: number) => {
+        for (let i = 0; i < seconds; i++) {
+          line.sent(speed, Date.now());
+          jest.advanceTimersByTime(1000);
+        }
+      };
+      run(20, 10_000);
+      expect(phases).toEqual({ f1: 'sending', f2: 'turn', f3: 'turn' });
+      expect(instances[1].abort).toHaveBeenCalledWith();
+      expect(manager.getActiveCount()).toBe(1);
+      expect(lines.some((l) => l.slow)).toBe(false);
+      run(60, 10_000);
+      expect(lines[lines.length - 1].slow).toBe(true);
+      // The one that gave way goes on before the one behind it
+      run(110, 2_000_000);
+      expect(phases).toEqual({ f1: 'sending', f2: 'sending', f3: 'turn' });
+      expect(lines[lines.length - 1].slow).toBe(false);
+      manager.clearAll();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('passes the video, session and resumable upload URL through, with a fresh token per request', async () => {

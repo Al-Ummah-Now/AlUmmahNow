@@ -47,6 +47,59 @@ export interface UploadStatusTranslations {
   uploadedCount: string;
   /** The uploader's notification (center, toast) when processing ends */
   notification: { readyTitle: string; readyMessage: string; failedTitle: string; failedMessage: string };
+  /** An upload's row: what it does, what is saved, and what the person can do (AUN-959) */
+  line: UploadLineTranslations;
+}
+
+/** {percent}, {left} and {date} come formatted; {count} is an ICU plural */
+export interface UploadLineTranslations {
+  up: string;
+  upOnly: string;
+  slow: string;
+  offline: string;
+  saved: string;
+  turn: string;
+  turnSlow: string;
+  paused: string;
+  goingOn: string;
+  signIn: string;
+  termsNeed: string;
+  finishBy: string;
+  gone: string;
+  goneDo: string;
+  pageClosed: string;
+  pageClosedDo: string;
+  deleted: string;
+  plan: string;
+  planDo: string;
+  large: string;
+  largeDo: string;
+  long: string;
+  longDo: string;
+  account: string;
+  done: string;
+  /** Time left, and the time to wait before trying again */
+  leftSoon: string;
+  leftMinutes: string;
+  leftHours: string;
+  leftDays: string;
+  inMinutes: string;
+  inHours: string;
+  /** Buttons */
+  pause: string;
+  resume: string;
+  remove: string;
+  signInButton: string;
+  choose: string;
+  again: string;
+  readTerms: string;
+  cancel: string;
+  /** The file chosen for an unfinished upload is another one */
+  otherFile: string;
+  /** More files were chosen than can wait in the list together */
+  restLater: string;
+  /** The list of uploads that were not finished when the page was closed */
+  unfinishedTitle: string;
 }
 
 export const UPLOAD_STATUS_EN: UploadStatusTranslations = {
@@ -77,6 +130,50 @@ export const UPLOAD_STATUS_EN: UploadStatusTranslations = {
     failedTitle: 'Processing failed',
     failedMessage: '“{videoTitle}” couldn’t be processed',
   },
+  line: {
+    up: '{percent} uploaded, {left}',
+    upOnly: '{percent} uploaded',
+    slow: 'Your internet is slow. Your video is still uploading.',
+    offline: 'Waiting for internet. Your upload will continue on its own.',
+    saved: '{percent} is saved.',
+    turn: 'Waiting its turn',
+    turnSlow: 'On slow internet, videos upload one at a time.',
+    paused: 'Paused. {percent} is saved.',
+    goingOn: 'Continuing from {percent}',
+    signIn: 'Sign in to finish this upload.',
+    termsNeed: 'Agree to the Creator Terms to start this upload.',
+    finishBy: 'Finish it by {date}, or it is removed.',
+    gone: 'The video file is no longer on this device.',
+    goneDo: 'Choose it again to finish the upload.',
+    pageClosed: 'The page was closed. {percent} is saved.',
+    pageClosedDo: 'Choose the same video file to continue.',
+    deleted: 'This video was deleted, so its upload stopped.',
+    plan: 'Your channel can’t take more videos right now.',
+    planDo: 'Try again in {time}.',
+    large: 'This video is too large for your channel.',
+    largeDo: 'Choose a smaller file.',
+    long: 'This video is too long for your channel.',
+    longDo: 'Choose a shorter one.',
+    account: 'This account can’t upload right now.',
+    done: 'Uploaded. We’re getting the video ready.',
+    leftSoon: 'less than a minute left',
+    leftMinutes: 'about {count, plural, one {# minute} other {# minutes}} left',
+    leftHours: 'about {count, plural, one {# hour} other {# hours}} left',
+    leftDays: 'about {count, plural, one {# day} other {# days}} left',
+    inMinutes: '{count, plural, one {# minute} other {# minutes}}',
+    inHours: '{count, plural, one {# hour} other {# hours}}',
+    pause: 'Pause',
+    resume: 'Resume',
+    remove: 'Remove',
+    signInButton: 'Sign in',
+    choose: 'Choose the video',
+    again: 'Try again',
+    readTerms: 'Read the Terms',
+    cancel: 'Cancel upload',
+    otherFile: 'This is another file. Choose the same video file to continue.',
+    restLater: 'The first videos are in the list. Add the others when these finish.',
+    unfinishedTitle: 'Unfinished uploads',
+  },
 };
 
 export const UPLOAD_STATUS_AR: UploadStatusTranslations = {
@@ -106,5 +203,49 @@ export const UPLOAD_STATUS_AR: UploadStatusTranslations = {
     readyMessage: 'المرئي «{videoTitle}» جاهز للمشاهدة',
     failedTitle: 'تعذّرت المعالجة',
     failedMessage: 'تعذّرت معالجة «{videoTitle}»',
+  },
+  line: {
+    up: 'رُفع {percent}، {left}',
+    upOnly: 'رُفع {percent}',
+    slow: 'الإنترنت بطيء لديك، والرفع مستمر.',
+    offline: 'بانتظار الإنترنت. سيُكمل الرفع تلقائيًا.',
+    saved: 'حُفظ {percent}.',
+    turn: 'بانتظار دوره',
+    turnSlow: 'عند بطء الإنترنت تُرفع المرئيات واحدًا بعد الآخر.',
+    paused: 'متوقف مؤقتًا. حُفظ {percent}.',
+    goingOn: 'يُكمل الرفع من {percent}',
+    signIn: 'سجّل الدخول لإكمال هذا الرفع.',
+    termsNeed: 'وافق على شروط المنشئين لبدء هذا الرفع.',
+    finishBy: 'أكمله قبل نهاية {date}، وإلا أُزيل.',
+    gone: 'لم يعد ملف المرئي موجودًا على هذا الجهاز.',
+    goneDo: 'اختره من جديد لإكمال الرفع.',
+    pageClosed: 'أُغلقت الصفحة. حُفظ {percent}.',
+    pageClosedDo: 'اختر ملف المرئي نفسه للمتابعة.',
+    deleted: 'حُذف هذا المرئي، فتوقف رفعه.',
+    plan: 'لا يمكن لقناتك استقبال مرئيات أخرى الآن.',
+    planDo: 'أعد المحاولة بعد {time}.',
+    large: 'هذا المرئي أكبر مما تسمح به قناتك.',
+    largeDo: 'اختر ملفًا أصغر.',
+    long: 'هذا المرئي أطول مما تسمح به قناتك.',
+    longDo: 'اختر مرئيًا أقصر.',
+    account: 'لا يمكن الرفع من هذا الحساب الآن.',
+    done: 'اكتمل الرفع. نجهّز المرئي الآن.',
+    leftSoon: 'بقي أقل من دقيقة',
+    leftMinutes: 'بقي نحو {count, plural, one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}',
+    leftHours: 'بقي نحو {count, plural, one {ساعة} two {ساعتين} few {# ساعات} many {# ساعة} other {# ساعة}}',
+    leftDays: 'بقي نحو {count, plural, one {يوم} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}',
+    inMinutes: '{count, plural, one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}',
+    inHours: '{count, plural, one {ساعة} two {ساعتين} few {# ساعات} many {# ساعة} other {# ساعة}}',
+    pause: 'إيقاف مؤقت',
+    resume: 'استئناف',
+    remove: 'إزالة',
+    signInButton: 'تسجيل الدخول',
+    choose: 'اختيار المرئي',
+    again: 'إعادة المحاولة',
+    readTerms: 'قراءة الشروط',
+    cancel: 'إلغاء الرفع',
+    otherFile: 'هذا ملف آخر. اختر ملف المرئي نفسه للمتابعة.',
+    restLater: 'المرئيات الأولى في القائمة. أضف البقية عند انتهاء هذه.',
+    unfinishedTitle: 'عمليات رفع لم تكتمل',
   },
 };

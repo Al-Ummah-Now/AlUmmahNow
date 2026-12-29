@@ -4,7 +4,7 @@
  * - after a batch finishes, more files can be added and uploaded, any number of times;
  * - re-picking uploaded files shows "already uploaded" (no new video, no error),
  *   in the same page and after a reload;
- * - finished rows never count towards the 15-file limit;
+ * - finished rows never count towards the files of one batch;
  * - the user never sees a raw error; a version-skew error goes to the
  *   version-skew recovery instead of the banner.
  */
@@ -21,6 +21,7 @@ jest.mock('@/lib/upload/TusParallelManager', () => ({
     start: jest.fn(async () => undefined),
     pause: jest.fn(),
     resume: jest.fn(),
+    hasUpload: jest.fn((id: string) => tus.created.has(id)),
     cancel: jest.fn(),
     clearAll: jest.fn(),
   })),
@@ -34,9 +35,13 @@ jest.mock('@/lib/upload/UploadOptimizer', () => ({
     updateBandwidth: jest.fn(),
   })),
 }));
-jest.mock('@/lib/api/upload-client', () => ({ initiateBatchUpload: jest.fn(), completeVideoUpload: jest.fn() }));
-jest.mock('@/lib/upload/resilient-tus', () => ({ requestUploadResume: jest.fn() }));
-jest.mock('@/lib/auth/client-token', () => ({ getClientAuthHeaders: jest.fn(async () => ({ Authorization: 'Bearer t' })) }));
+jest.mock('@/lib/api/upload-client', () => ({ SIGNED_OUT_CODE: 'signed_out', initiateBatchUpload: jest.fn(), completeVideoUpload: jest.fn(), getVideoUploadStatus: jest.fn(async () => ({ success: false })) }));
+jest.mock('@/lib/upload/resilient-tus', () => ({
+  requestUploadResume: jest.fn(),
+  grantedUploadUrl: (endpoint: string, grant: { tusUploadId?: string }) => (grant.tusUploadId ? `${endpoint}/${grant.tusUploadId}` : undefined),
+  UploadStopped: class UploadStopped extends Error {},
+}));
+jest.mock('@/lib/auth/client-token', () => ({ fetchUploadAuthorization: jest.fn(async () => 'Bearer t') }));
 jest.mock('@/lib/runtime-config', () => ({ getApiUrl: () => 'https://api.test' }));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 jest.mock('@/lib/version-skew/VersionSkewProvider', () => ({ useHoldReloadWhile: jest.fn() }));
@@ -52,7 +57,9 @@ const mockMarkTerms = jest.fn();
 jest.mock('@/hooks/useCreatorAccess', () => ({ refreshCreatorAccess: jest.fn(async () => undefined), markCreatorTermsRequired: () => mockMarkTerms() }));
 
 import { useBatchUpload } from '../useBatchUpload';
-import { initiateBatchUpload, completeVideoUpload } from '@/lib/api/upload-client';
+import { initiateBatchUpload, completeVideoUpload, getVideoUploadStatus } from '@/lib/api/upload-client';
+import { fetchUploadAuthorization } from '@/lib/auth/client-token';
+import { findRememberedUpload, rememberUpload, unfinishedUploads, type UnfinishedUpload } from '@/lib/upload/resume-store';
 import { requestUploadResume } from '@/lib/upload/resilient-tus';
 import { recoverFromVersionSkew } from '@/lib/version-skew/recovery';
 import { logger } from '@/lib/logger-client';
@@ -60,6 +67,16 @@ import { logger } from '@/lib/logger-client';
 const initiate = initiateBatchUpload as jest.Mock;
 const complete = completeVideoUpload as jest.Mock;
 const resume = requestUploadResume as jest.Mock;
+const authorization = fetchUploadAuthorization as jest.Mock;
+const uploadStatus = getVideoUploadStatus as jest.Mock;
+const stops = (hook: ReturnType<typeof setup>['hook']) => hook.result.current.files.map((f) => f.stop?.reason);
+/** The internet comes back: every wait of the page ends */
+const online = async () => {
+  for (let i = 0; i < 3; i++) await act(async () => {
+    window.dispatchEvent(new Event('online'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+};
 
 let videoN = 0;
 initiate.mockImplementation(async (videos: unknown[]) => ({
@@ -216,7 +233,7 @@ describe('useBatchUpload', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it('finished rows do not count towards the 15-file limit; unfinished ones do', async () => {
+  it('finished rows do not count towards the files of one batch; of more files the first go in, and no number of ours is said', async () => {
     const { hook, onError } = setup();
     const batch = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => mp4(`${prefix}${i}.mp4`));
     await act(async () => {
@@ -233,7 +250,8 @@ describe('useBatchUpload', () => {
     await act(async () => {
       await hook.result.current.addFiles(batch('c', 1));
     });
-    expect(onError).toHaveBeenCalledWith(expect.stringContaining('You can add 0 more'));
+    expect(onError).toHaveBeenCalledWith(EN_TRANSLATIONS.uploadStatus.line.restLater);
+    expect(onError.mock.calls.flat().join(' ')).not.toMatch(/\d/);
     expect(hook.result.current.files).toHaveLength(30);
 
     // "Clear finished" keeps the waiting files
@@ -291,7 +309,7 @@ describe('useBatchUpload', () => {
     expect(logger.error).toHaveBeenCalledWith('[useBatchUpload] complete failed', expect.objectContaining({ error: 'raw 500', videoId: expect.stringMatching(/^v\d+$/) }));
   });
 
-  it('a batch the upload limit fits in part: the first files start, the user is told how many and when, the rest start later', async () => {
+  it('a batch the plan takes in part: the first files start, the rows of the rest say when, and they start by themselves', async () => {
     jest.useFakeTimers({ advanceTimers: true });
     try {
       initiate.mockImplementationOnce(async (videos: unknown[]) => ({
@@ -304,8 +322,10 @@ describe('useBatchUpload', () => {
       await act(async () => {
         await hook.result.current.addFiles(files);
       });
-      expect(hook.result.current.files).toHaveLength(4);
-      expect(onError).toHaveBeenCalledWith('4 of 11 files started. The other 7 will start in 23 minutes if you keep this page open.');
+      expect(hook.result.current.files).toHaveLength(11);
+      expect(stops(hook)).toEqual([...Array(4).fill(undefined), ...Array(7).fill('plan')]);
+      expect(hook.result.current.files[5].stop!.retryAt! - Date.now()).toBeGreaterThan(22 * 60_000);
+      expect(onError).not.toHaveBeenCalled();
       await act(async () => {
         jest.advanceTimersByTime((23 * 60 + 2) * 1000);
       });
@@ -314,49 +334,138 @@ describe('useBatchUpload', () => {
       });
       expect(initiate).toHaveBeenCalledTimes(2);
       expect((initiate.mock.calls[1][0] as unknown[]).length).toBe(7);
+      expect(hook.result.current.files).toHaveLength(11);
+      expect(stops(hook).every((s) => s === undefined)).toBe(true);
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('files refused for the creator Terms are added after accepting, once, and a newer pick replaces them', async () => {
+  it('files refused for the creator Terms stay in the list and are asked for again after accepting, once', async () => {
     const { hook, onError } = setup();
-    const refuse = () => initiate.mockResolvedValueOnce({ success: false, status: 403, code: 'terms_required', error: 'x' });
+    initiate.mockResolvedValueOnce({ success: false, status: 403, code: 'terms_required', error: 'x' });
     const names = () => initiate.mock.calls.map((c) => c[0].map((v: { title: string }) => v.title).join());
-    refuse();
     await act(async () => { await hook.result.current.addFiles([mp4('a.mp4'), mp4('b.mp4')]); });
     expect(onError).toHaveBeenLastCalledWith(EN_TRANSLATIONS.creator.termsRequired);
     expect(mockMarkTerms).toHaveBeenCalledTimes(1);
-    expect(hook.result.current.files).toHaveLength(0);
-    refuse();
+    expect(stops(hook)).toEqual(['terms', 'terms']);
+    await act(async () => { await hook.result.current.addRefusedFiles(); });
     await act(async () => { await hook.result.current.addRefusedFiles(); });
     expect(names()).toEqual(['a,b', 'a,b']);
-    refuse();
-    await act(async () => { await hook.result.current.addFiles([mp4('c.mp4')]); });
-    await act(async () => { await hook.result.current.addRefusedFiles(); });
-    await act(async () => { await hook.result.current.addRefusedFiles(); });
-    expect(names().slice(2)).toEqual(['c', 'c']);
-    expect(hook.result.current.files.map((f) => f.file.name)).toEqual(['c.mp4']);
-    // A pick that went through leaves nothing of an earlier refusal
-    refuse();
-    await act(async () => { await hook.result.current.addFiles([mp4('d.mp4')]); });
-    await act(async () => { await hook.result.current.addFiles([mp4('e.mp4')]); });
-    await act(async () => { await hook.result.current.addRefusedFiles(); });
-    expect(names().slice(4)).toEqual(['d', 'e']);
+    expect(hook.result.current.files.map((f) => [f.file.name, f.status, f.stop])).toEqual([['a.mp4', 'uploading', undefined], ['b.mp4', 'uploading', undefined]]);
   });
 
-  it('a refused batch shows the friendly message, never the server text', async () => {
+  it('a refused batch says why in its rows, never the server text', async () => {
     initiate.mockResolvedValueOnce({ success: false, code: 'upload_limit', retryAfter: 1380, error: 'Rate limit exceeded: hour' });
     const { hook, onError } = setup();
-    await act(async () => {
-      await hook.result.current.addFiles([mp4('x.mp4')]);
-    });
-    expect(onError).toHaveBeenCalledWith("You’ve reached the upload limit; try again in 23 minutes");
+    await act(async () => { await hook.result.current.addFiles([mp4('x.mp4')]); });
     initiate.mockResolvedValueOnce({ success: false, code: 'uploads_by_invitation', error: 'Uploads are off for this account' });
+    await act(async () => { await hook.result.current.addFiles([mp4('y.mp4')]); });
+    expect(stops(hook)).toEqual(['plan', 'account']);
+    expect(onError).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('one video that is too long says so, and the others still go in', async () => {
+    const refused = { success: false, status: 413, code: 'upload_too_large', problem: 'video_too_long', error: 'x' };
+    initiate.mockResolvedValueOnce(refused).mockResolvedValueOnce(refused);
+    const { hook } = setup();
+    await act(async () => { await hook.result.current.addFiles([mp4('a.mp4'), mp4('b.mp4')]); });
+    expect(hook.result.current.files.map((f) => f.stop?.reason)).toEqual(expect.arrayContaining(['long', undefined]));
+    await act(async () => { hook.result.current.addOverLimits([{ file: mp4('c.mp4'), reason: 'long' }, { file: mp4('d.mp4'), reason: 'large' }]); });
+    expect(stops(hook).slice(-2)).toEqual(['long', 'large']);
+  });
+
+  it('without internet the files wait in the list, and go in by themselves when it is back', async () => {
+    authorization.mockRejectedValueOnce(new Error('offline'));
+    const { hook, onError } = setup();
+    let adding!: Promise<void>;
     await act(async () => {
-      await hook.result.current.addFiles([mp4('y.mp4')]);
+      adding = hook.result.current.addFiles([mp4('a.mp4')]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    expect(onError).toHaveBeenLastCalledWith("This account can’t upload videos.");
-    expect(onError.mock.calls.flat().join(' ')).not.toMatch(/Rate limit exceeded/);
+    expect(hook.result.current.files[0]).toMatchObject({ status: 'pending', phase: 'waiting' });
+    expect(hook.result.current.isInitiating).toBe(false);
+    // Started while it waits: it begins once it has its video
+    await act(async () => { await hook.result.current.startUpload(); });
+    await online();
+    await act(async () => { await adding; });
+    expect(initiate).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.files).toHaveLength(1);
+    expect(hook.result.current.files[0]).toMatchObject({ status: 'uploading', videoId: expect.any(String) });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('signed out: the row asks to sign in, and goes on afterwards', async () => {
+    authorization.mockResolvedValueOnce(null);
+    const { hook } = setup();
+    let adding!: Promise<void>;
+    await act(async () => {
+      adding = hook.result.current.addFiles([mp4('a.mp4')]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(hook.result.current.files[0].phase).toBe('signin');
+    await online();
+    await act(async () => { await adding; });
+    expect(hook.result.current.files[0].videoId).toBeTruthy();
+  });
+
+  it('never makes a second video because the first one could not be asked for', async () => {
+    const file = mp4('a.mp4');
+    rememberUpload(file, 'ch1', 'v-old');
+    resume.mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue({ kind: 'grant', tusSessionId: 's', tusUploadId: 'k.v-old', finishBy: '2027-01-11' });
+    const { hook } = setup();
+    let adding!: Promise<void>;
+    await act(async () => {
+      adding = hook.result.current.addFiles([file]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await online();
+    await act(async () => { await adding; });
+    expect(initiate).not.toHaveBeenCalled();
+    expect(hook.result.current.files[0]).toMatchObject({ videoId: 'v-old', finishBy: '2027-01-11' });
+  });
+
+  const left: UnfinishedUpload = { videoId: 'v-left', channelId: 'ch1', savedAt: Date.now(), name: 'a.mp4', size: 1, lastModified: 1, hash: 'h', title: 'A talk', savedBytes: 1 };
+
+  it('an upload a closed page left goes on at once in its own video', async () => {
+    resume.mockResolvedValue({ kind: 'grant', tusSessionId: 's', tusUploadId: 'k.v-left' });
+    const { hook } = setup();
+    await act(async () => { await hook.result.current.continueUpload(left, mp4('renamed.mp4')); });
+    expect(initiate).not.toHaveBeenCalled();
+    expect(hook.result.current.files[0]).toMatchObject({ status: 'uploading', videoId: 'v-left', metadata: { title: 'A talk' } });
+    expect(findRememberedUpload(mp4('renamed.mp4'), 'ch1')).toMatchObject({ videoId: 'v-left', hash: 'h' });
+    expect(findRememberedUpload(mp4('a.mp4'), 'ch1')).toBeNull();
+  });
+
+  it('when its video was deleted it says so and makes no new one', async () => {
+    resume.mockResolvedValue({ kind: 'gone', message: 'x' });
+    const { hook } = setup();
+    await act(async () => { await hook.result.current.continueUpload(left, mp4('a.mp4')); });
+    expect(initiate).not.toHaveBeenCalled();
+    expect(stops(hook)).toEqual(['deleted']);
+    expect(hook.result.current.isUploading).toBe(false);
+  });
+
+  it('a paused upload takes the newest last day, and none when nothing is removed', async () => {
+    const { hook } = setup();
+    await act(async () => { await hook.result.current.addFiles([mp4('a.mp4')]); });
+    await act(async () => { await hook.result.current.startUpload(); });
+    const { id } = hook.result.current.files[0];
+    uploadStatus.mockResolvedValueOnce({ success: true, result: { finishBy: '2027-01-12' } });
+    await act(async () => { await hook.result.current.pauseUpload(id); });
+    expect(hook.result.current.files[0].finishBy).toBe('2027-01-12');
+    await act(async () => { await hook.result.current.resumeUpload(id); });
+    uploadStatus.mockResolvedValueOnce({ success: true, result: {} });
+    await act(async () => { await hook.result.current.pauseUpload(id); });
+    expect(hook.result.current.files[0].finishBy).toBeUndefined();
+  });
+
+  it('leaving the page keeps the upload listed for the next visit', async () => {
+    const { hook } = setup();
+    await act(async () => { await hook.result.current.addFiles([mp4('a.mp4')]); });
+    expect(unfinishedUploads('ch1')).toEqual([]);
+    hook.unmount();
+    expect(unfinishedUploads('ch1')).toHaveLength(1);
   });
 });

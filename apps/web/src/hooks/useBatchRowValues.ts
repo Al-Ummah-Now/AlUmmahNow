@@ -34,9 +34,9 @@ const MAX_SAVE_ATTEMPTS = 4;
 /** `terms`: the server waits for the creator to accept the Terms; saved once they are. */
 export type RowSave = 'saving' | 'saved' | 'failed' | 'terms' | 'title_too_long';
 
-/** Rows whose video can take values (not cancelled, not a video uploaded on an earlier visit). */
+/** Rows whose video can take values (not cancelled, not deleted, not a video uploaded on an earlier visit). */
 export function editableRow(file: UploadQueueItem): boolean {
-  return !!file.videoId && !file.alreadyUploaded && file.status !== 'cancelled';
+  return !!file.videoId && !file.alreadyUploaded && file.status !== 'cancelled' && file.stop?.reason !== 'deleted';
 }
 
 export function useBatchRowValues(files: UploadQueueItem[], channelId: string, seeded: WeakMap<File, RowValues>) {

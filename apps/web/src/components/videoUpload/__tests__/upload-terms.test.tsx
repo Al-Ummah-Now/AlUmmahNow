@@ -10,12 +10,12 @@ jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({ t: mockLang === 'ar' ? mockAr : mockEn, lang: mockLang, dir: mockLang === 'ar' ? 'rtl' : 'ltr', isRTL: mockLang === 'ar' }),
 }));
 jest.mock('@/hooks/useCreatorAccess', () => ({ markCreatorTermsRequired: () => mockMark(), refreshCreatorAccess: jest.fn() }));
-jest.mock('@/lib/api/upload-client', () => ({ initiateVideoUpload: (...a: unknown[]) => mockInitiate(...a), completeVideoUpload: jest.fn(), scheduleUploadedVideo: jest.fn() }));
-jest.mock('@/lib/upload/resilient-tus', () => ({ ResilientUpload: class { async start() { return undefined; } async abort() { return undefined; } }, grantedUploadUrl: jest.fn(), reportUploadFailure: jest.fn(), requestUploadResume: jest.fn(), tusEndpointFor: () => 'https://api.test/tus' }));
-jest.mock('@/lib/upload/fingerprint', () => ({ tryFileFingerprint: jest.fn().mockResolvedValue('fp') }));
+jest.mock('@/lib/api/upload-client', () => ({ SIGNED_OUT_CODE: 'signed_out', initiateVideoUpload: (...a: unknown[]) => mockInitiate(...a), completeVideoUpload: jest.fn(), scheduleUploadedVideo: jest.fn() }));
+jest.mock('@/lib/upload/resilient-tus', () => ({ UploadStopped: class extends Error {}, ResilientUpload: class { async start() { return undefined; } async abort() { return undefined; } }, grantedUploadUrl: jest.fn(), reportUploadFailure: jest.fn(), requestUploadResume: jest.fn(), tusEndpointFor: () => 'https://api.test/tus' }));
+jest.mock('@/lib/upload/fingerprint', () => ({ tryFileFingerprint: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/lib/upload/picked-file', () => ({ checkPickedFile: jest.fn().mockResolvedValue({ kind: 'new' }) }));
-jest.mock('@/lib/upload/resume-store', () => ({ findRememberedUpload: () => null, forgetUpload: jest.fn(), rememberUpload: jest.fn() }));
-jest.mock('@/lib/auth/client-token', () => ({ fetchClientAuthToken: jest.fn(), getClientAuthHeaders: jest.fn() }));
+jest.mock('@/lib/upload/resume-store', () => ({ findRememberedUpload: () => null, forgetUpload: jest.fn(), rememberUpload: jest.fn(), updateRemembered: jest.fn() }));
+jest.mock('@/lib/auth/client-token', () => ({ fetchUploadAuthorization: jest.fn(async () => 'Bearer t'), getClientAuthHeaders: jest.fn() }));
 jest.mock('@/lib/runtime-config', () => ({ getApiUrl: () => 'https://api.test' }));
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 const mockReport = jest.fn((..._a: unknown[]) => 'REF');

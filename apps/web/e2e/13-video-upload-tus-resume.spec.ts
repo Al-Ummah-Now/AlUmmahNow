@@ -17,8 +17,8 @@ import {
  *
  * The web uploader sends the file with tus-js-client through the api-videos
  * TUS proxy (src/lib/upload/resilient-tus.ts): 50 MB chunks, and transient
- * failures (network, 5xx, 429) are retried for ~15 minutes while the page says
- * "Reconnecting…" and keeps the progress. These tests interrupt the
+ * failures (network, 5xx, 429) are retried for as long as the page is open; the
+ * row says it waits for internet and keeps its share. These tests interrupt the
  * browser-side TUS requests to check that uploads resume from the server
  * offset instead of starting over.
  */
@@ -49,37 +49,34 @@ test.describe('Upload Resume', () => {
     await hold.waitForHeldPatch();
 
     // The in-flight chunk fails while offline: the upload keeps its place and
-    // says it is reconnecting, with no error and no Retry to press
+    // says it waits for internet, with no error and no Retry to press
     await context.setOffline(true);
     await hold.release();
-    const reconnecting = page.getByTestId('upload-reconnecting');
-    await expect(reconnecting).toBeVisible();
-    await expect(reconnecting).toHaveAttribute('role', 'status');
-    await expect(reconnecting).not.toBeEmpty();
+    await expect(ui.row).toHaveAttribute('data-state', 'offline');
+    await expect(ui.status).not.toBeEmpty();
     await expect(ui.progress).toHaveAttribute('data-state', 'uploading');
     await expect(ui.retry).toBeHidden();
     await expect(ui.pageError).toBeHidden();
 
     // Back online it carries on by itself
     await context.setOffline(false);
-    await expect(reconnecting).toBeHidden({ timeout: 60000 });
     await expectUploadSuccess(page, 'Network Offline Test');
     // Same upload resumed: one video record only
     expect(tracker.videoIds.size).toBe(1);
   });
 
-  test('should show an error when the proxy rejects chunks', async ({ page }) => {
+  test('should say why when the proxy refuses the account', async ({ page }) => {
     await gotoUpload(page, 'en');
     const ui = uploadUi(page);
     await failTusPatches(page, 403);
 
     await startUpload(page, await helpers.createTestVideo('network-fail.mp4', 64), 'Network Fail Test');
 
-    await expect(ui.error).toBeVisible();
-    await expect(ui.pageError).toBeVisible();
-    await expect(ui.retry).toBeVisible();
-    // The cancel action discards the failed upload and resets the form
-    await ui.cancelForm.click();
+    await expect(ui.row).toHaveAttribute('data-state', 'account');
+    await expect(ui.status).not.toBeEmpty();
+    // Trying again changes nothing, so it is not offered; removing it resets the form
+    await expect(ui.retry).toHaveCount(0);
+    await ui.remove.click();
     await expect(ui.dropzone).toBeVisible();
   });
 

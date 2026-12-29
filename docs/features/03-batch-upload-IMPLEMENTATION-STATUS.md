@@ -33,6 +33,7 @@
   - Queue management with concurrency control
   - Pause/resume/cancel functionality
   - Automatic resume from previous uploads
+  - Slow and broken internet: see `apps/web/src/lib/upload/README.md` (AUN-959)
   - Error handling and retries
 
 - ✅ **UploadOptimizer** (`apps/web/src/lib/upload/UploadOptimizer.ts`)

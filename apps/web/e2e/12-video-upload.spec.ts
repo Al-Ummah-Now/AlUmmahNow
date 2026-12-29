@@ -138,7 +138,7 @@ test.describe('Video Upload Flow', () => {
     // While the chunk is in flight the form shows the uploading state
     await hold.waitForHeldPatch();
     await expect(ui.progress).toHaveAttribute('data-state', 'uploading');
-    await expect(ui.progressPercent).toHaveText(/^\d+%$/);
+    await expect(ui.progress).toHaveAttribute('data-percent', /^\d+$/);
     await expect(ui.progressBar).toHaveAttribute('aria-valuenow', /\d+/);
     await expect(ui.pause).toBeVisible();
     await expect(ui.cancel).toBeVisible();
@@ -340,12 +340,12 @@ test.describe('Video Upload - Error Handling', () => {
     test('should report a rejected upload and allow retry', async ({ page }) => {
       await gotoUpload(page, 'en');
       const ui = uploadUi(page);
-      const restore = await failTusPatches(page, 403);
+      const restore = await failTusPatches(page, 400);
 
       await startUpload(page, await helpers.createTestVideo('network-error.mp4', 64), 'Network Error Test');
 
       await expect(ui.progress).toHaveAttribute('data-state', 'error');
-      await expect(ui.error).toBeVisible();
+      await expect(ui.row).toHaveAttribute('data-state', 'failed');
       await expect(ui.pageError).toBeVisible();
       await expect(ui.retry).toBeVisible();
 

@@ -16,7 +16,7 @@ type QueueAdds = (videoId: string, playlistIds: readonly string[], orderKey: str
 
 /** Whether a row's video gets playlist adds (not a file that was uploaded before, not a cancelled one). */
 function eligible(file: UploadQueueItem): file is UploadQueueItem & { videoId: string } {
-  return !!file.videoId && !file.alreadyUploaded && file.status !== 'cancelled';
+  return !!file.videoId && !file.alreadyUploaded && file.status !== 'cancelled' && file.stop?.reason !== 'deleted';
 }
 
 export function useBatchPlaylists(files: UploadQueueItem[], isUploading: boolean, queueAdds: QueueAdds) {

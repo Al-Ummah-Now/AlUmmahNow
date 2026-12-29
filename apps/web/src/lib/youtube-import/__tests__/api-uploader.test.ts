@@ -13,7 +13,7 @@ import { reportError } from '@/lib/errors/reporter';
 
 jest.mock('@/lib/auth/client-token', () => ({
   fetchClientAuthInfo: jest.fn(async () => ({ accessToken: 'tok' })),
-  fetchClientAuthToken: jest.fn(async () => 'tok'),
+  fetchUploadAuthorization: jest.fn(async () => 'Bearer tok'),
   getClientAuthHeaders: jest.fn(async () => ({ Authorization: 'Bearer tok' })),
 }));
 jest.mock('@/lib/runtime-config', () => ({ getApiUrl: () => 'https://api.test' }));

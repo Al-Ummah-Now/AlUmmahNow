@@ -174,21 +174,18 @@ test.describe('TUS Proxy - Error Handling', () => {
     initiated.clear();
   });
 
-  test('keeps retrying while the proxy fails, says it is reconnecting, and finishes once it recovers', async ({ page }) => {
+  test('keeps retrying while the proxy fails, says it waits, and finishes once it recovers', async ({ page }) => {
     test.slow();
     const ui = uploadUi(page);
     // A deploy or an incident: the proxy answers 500 to every chunk. The
-    // uploader retries for ~15 minutes (src/lib/upload/resilient-tus.ts)
-    // instead of failing the upload.
+    // uploader retries for as long as the page is open
+    // (src/lib/upload/resilient-tus.ts) instead of failing the upload.
     const recover = await failTusPatches(page, 500);
 
     await startUpload(page, await helpers.createTestVideo('server-error.mp4', 64), 'Server Error Test');
 
-    const reconnecting = page.getByTestId('upload-reconnecting');
-    await expect(reconnecting).toBeVisible({ timeout: 60_000 });
-    await expect(reconnecting).toHaveAttribute('role', 'status');
+    await expect(ui.row).toHaveAttribute('data-state', 'offline', { timeout: 60_000 });
     await expect(ui.progress).toHaveAttribute('data-state', 'uploading');
-    await expect(ui.error).toBeHidden();
     await expect(ui.retry).toBeHidden();
     // The client retried, only ever against the proxy
     await expect.poll(() => tracker.tusRequests().filter((r) => r.method === 'PATCH').length, { timeout: 30_000 }).toBeGreaterThan(1);
@@ -197,7 +194,6 @@ test.describe('TUS Proxy - Error Handling', () => {
     // The proxy is back: the same upload completes without the user doing anything
     await recover();
     await expectUploadSuccess(page, 'Server Error Test', 120_000);
-    await expect(reconnecting).toBeHidden();
     expect(tracker.videoIds.size).toBe(1);
   });
 });

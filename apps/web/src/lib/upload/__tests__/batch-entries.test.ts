@@ -66,6 +66,13 @@ describe('buildBatchUploadEntries', () => {
     expect(entry.tusConfig.chunkSize).toBe(1024);
   });
 
+  it('the piece a server recommends (5 MB for Bunny) does not hold back a fast line', () => {
+    const [entry] = buildBatchUploadEntries({
+      files: [file('a.mp4')], sessions: [session(1)], apiUrl: 'https://api.example.com', authorization: 'Bearer token', chunkSize: 50 * 1024 * 1024,
+    });
+    expect(entry.tusConfig.chunkSize).toBe(50 * 1024 * 1024);
+  });
+
   it('throws when the API returned a different number of sessions', () => {
     expect(() => buildBatchUploadEntries({
       files: [file('a.mp4'), file('b.mp4')],

@@ -19,6 +19,27 @@ export type UploadStatus =
   | 'cancelled';   // User cancelled
 
 /**
+ * What an upload that is on is doing: sending; waiting for internet; waiting its turn; or waiting
+ * for the person to sign in. It goes on by itself from all of them (after the sign-in for the last).
+ */
+export type UploadPhase = 'sending' | 'waiting' | 'turn' | 'signin';
+
+/** Why an upload stopped, when the person can be told the real reason */
+export type UploadStopReason = 'plan' | 'large' | 'long' | 'deleted' | 'account' | 'terms' | 'gone';
+
+export interface UploadStop {
+  reason: UploadStopReason;
+  /** When trying again makes sense (epoch ms) */
+  retryAt?: number;
+}
+
+/** Time left, in the steps it is shown in ("about 3 hours left") */
+export interface UploadTimeLeft {
+  unit: 'soon' | 'minutes' | 'hours' | 'days';
+  count: number;
+}
+
+/**
  * Individual upload queue item
  */
 export interface UploadQueueItem {
@@ -36,6 +57,12 @@ export interface UploadQueueItem {
   bytesUploaded: number;          // Bytes uploaded
   bytesTotal: number;             // Total file size
   reconnecting?: boolean;         // Retrying after a transient failure (progress kept)
+  phase?: UploadPhase;            // While status is uploading (or pending without a video yet)
+  bytesSaved?: number;            // Bytes the server confirmed
+  timeLeft?: UploadTimeLeft | null; // Left out while it is not known
+  goingOnFrom?: number;           // Percentage it goes on from, until the percentage moves again
+  finishBy?: string;              // Last day to finish it ("2027-01-11"); absent when nothing is removed
+  stop?: UploadStop;              // Why it failed, when there is a reason to tell
   alreadyUploaded?: boolean;      // Picked again after it was uploaded: shown as "already uploaded", nothing re-sent
 }
 
@@ -92,11 +119,15 @@ export interface BatchUploadInitiateResponse {
     tusSessionId: string;
     expiresAt: string;
     chunkSize: number;
+    /** The smallest piece the server takes (64 KiB when absent) */
+    minChunkSize?: number;
     resumable: boolean;
     /** True when an unfinished upload of the same file (fingerprint) was reused */
     reused?: boolean;
     /** Proxy upload id of the reused video's earlier upload: resume at <tus endpoint>/<tusUploadId> */
     tusUploadId?: string;
+    /** The last day to finish it ("2027-01-11"), when it is removed otherwise */
+    finishBy?: string;
   }>;
   error?: string;
 }
@@ -112,9 +143,13 @@ export interface TusConfig {
   /** Extra upload metadata (e.g. tusSessionId, videoId) */
   metadata?: Record<string, string>;
   chunkSize: number;
+  /** The smallest piece the server takes (64 KiB when absent) */
+  minChunkSize?: number;
   expiresAt: string;
   /** Resume this existing proxy upload (from uploadResume) instead of creating one */
   uploadUrl?: string;
+  /** The last day to finish it ("2027-01-11"), when it is removed otherwise */
+  finishBy?: string;
 }
 
 /**
@@ -127,6 +162,13 @@ export interface TusCallbacks {
   onBeforeRequest?: (id: string, req: any) => void;
   /** True while retrying after a transient failure, false once bytes flow again */
   onReconnecting?: (id: string, reconnecting: boolean) => void;
+  onPhase?: (id: string, phase: UploadPhase) => void;
+  /** Bytes the server confirmed */
+  onSaved?: (id: string, bytes: number) => void;
+  /** It goes on from bytes the server already had */
+  onGoingOn?: (id: string, bytes: number) => void;
+  onTimeLeft?: (id: string, left: UploadTimeLeft | null) => void;
+  onUploadUrl?: (id: string, url: string) => void;
 }
 
 /**

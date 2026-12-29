@@ -5,24 +5,50 @@
  * user picks the file again, instead of creating a new video from byte 0.
  *
  * Keyed by channel + file identity (name, size, lastModified). Entries are
- * dropped when an upload is cancelled or removed, and after 7 days. A finished
+ * dropped when an upload is cancelled or removed, and 14 days after its last byte
+ * (as long as the server keeps an unfinished upload). A finished
  * upload keeps its entry, so picking the file again shows "Already uploaded"
  * (uploadResume answers completed) instead of a duplicate video, in the batch
  * and the single uploader alike; the single uploader creates a new video only
  * when the user picks "Upload again as a new video" (picked-file.ts).
+ *
+ * An unfinished entry also keeps what the page needs to list it again after it was
+ * closed (unfinishedUploads): the file's name, size and hash, so that only the same
+ * file goes on, and how much of it the server has.
  */
 
 export interface RememberedUpload {
   videoId: string;
   channelId: string;
+  /** The last byte the server accepted (or when it began) */
   savedAt: number;
+  /** The file it is being uploaded from (entries of an older page have none) */
+  name?: string;
+  size?: number;
+  lastModified?: number;
+  /** SHA-256 of its first and last MiB (fingerprint.ts) */
+  hash?: string;
+  title?: string;
+  /** Where the upload lives on the server */
+  uploadUrl?: string;
+  savedBytes?: number;
+  /** The last day to finish it ("2027-01-11"); absent when nothing is removed */
+  finishBy?: string;
+  finished?: boolean;
+  /** When a page last said it is sending it: another tab must not touch it meanwhile */
+  sendingAt?: number;
 }
+
+/** An upload the server still waits for, found again after the page was closed. */
+export type UnfinishedUpload = RememberedUpload & Required<Pick<RememberedUpload, 'name' | 'size' | 'lastModified'>>;
 
 type FileIdentity = Pick<File, 'name' | 'size' | 'lastModified'>;
 
 const STORAGE_KEY = 'aun-upload-resume:v1';
-export const REMEMBERED_UPLOAD_TTL_MS = 7 * 24 * 3600 * 1000;
+export const REMEMBERED_UPLOAD_TTL_MS = 14 * 24 * 3600 * 1000;
 const MAX_ENTRIES = 200;
+/** A page that is sending says so more often than this. */
+export const SENDING_FRESH_MS = 90_000;
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -61,10 +87,43 @@ function writeAll(storage: StorageLike | null, entries: Record<string, Remembere
   }
 }
 
-export function rememberUpload(file: FileIdentity, channelId: string, videoId: string, now = Date.now(), storage = defaultStorage()): void {
+export type RememberDetails = Partial<Pick<RememberedUpload, 'hash' | 'title' | 'uploadUrl' | 'savedBytes' | 'finishBy' | 'finished' | 'sendingAt'>>;
+
+/** On this window when an upload begins, goes on or is dropped here. */
+export const REMEMBERED_CHANGED_EVENT = 'aun:remembered-uploads';
+
+function tellChanged(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(REMEMBERED_CHANGED_EVENT));
+}
+
+/** Remembers the file's upload; the same video keeps what was known about it. */
+export function rememberUpload(file: FileIdentity, channelId: string, videoId: string, now = Date.now(), storage = defaultStorage(), details: RememberDetails = {}): void {
   const entries = readAll(storage);
-  entries[fileResumeKey(file, channelId)] = { videoId, channelId, savedAt: now };
+  const key = fileResumeKey(file, channelId);
+  const known = entries[key]?.videoId === videoId ? entries[key] : undefined;
+  entries[key] = { ...known, ...details, videoId, channelId, savedAt: now, name: file.name, size: file.size, lastModified: file.lastModified };
   writeAll(storage, entries, now);
+  tellChanged();
+}
+
+/** Adds to a remembered upload; nothing when it is not remembered (cancelled meanwhile). A new byte count counts as new bytes. */
+export function updateRemembered(file: FileIdentity, channelId: string, details: RememberDetails, now = Date.now(), storage = defaultStorage()): void {
+  const entries = readAll(storage);
+  const key = fileResumeKey(file, channelId);
+  const entry = entries[key];
+  if (!entry) return;
+  const moved = details.savedBytes !== undefined && details.savedBytes > (entry.savedBytes ?? 0);
+  entries[key] = { ...entry, ...details, ...(moved || details.finished ? { savedAt: now } : {}) };
+  writeAll(storage, entries, now);
+}
+
+/** The channel's uploads that are not finished and that no open page is sending now, the newest first. */
+export function unfinishedUploads(channelId: string, now = Date.now(), storage = defaultStorage()): UnfinishedUpload[] {
+  return Object.values(readAll(storage))
+    .filter((e): e is UnfinishedUpload =>
+      e?.channelId === channelId && !e.finished && typeof e.name === 'string' && typeof e.size === 'number' && typeof e.lastModified === 'number'
+      && now - e.savedAt < REMEMBERED_UPLOAD_TTL_MS && (!e.sendingAt || now - e.sendingAt >= SENDING_FRESH_MS))
+    .sort((a, b) => b.savedAt - a.savedAt);
 }
 
 export function findRememberedUpload(file: FileIdentity, channelId: string, now = Date.now(), storage = defaultStorage()): RememberedUpload | null {
@@ -79,4 +138,5 @@ export function forgetUpload(file: FileIdentity, channelId: string, now = Date.n
   if (!(key in entries)) return;
   delete entries[key];
   writeAll(storage, entries, now);
+  tellChanged();
 }

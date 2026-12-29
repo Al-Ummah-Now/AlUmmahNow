@@ -1,25 +1,31 @@
 'use client';
-import { DEFAULT_MAX_COLLABORATORS, fillTemplate, formatBytes, formatPercent, isolateText, tagFieldTranslations, type ChannelNameFields, type TierUploadLimits } from '@al-ummah/shared-types';
+import { DEFAULT_MAX_COLLABORATORS, fillTemplate, formatBytes, tagFieldTranslations, type ChannelNameFields, type TierUploadLimits, type UploadPhase, type UploadStop, type UploadTimeLeft } from '@al-ummah/shared-types';
 import { hasAnyLanguage, primaryText } from '@/lib/localized-input';
 import { logger } from '@/lib/logger-client';
 import { withoutErrorForwarding } from '@/lib/errors/reporter';
 import { reportUploadError, uploadErrorMessage, type UploadStep } from '@/lib/upload/report-upload-error';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
-import { ResilientUpload, grantedUploadUrl, reportUploadFailure, requestUploadResume, tusEndpointFor, type ReauthoriseResult } from "@/lib/upload/resilient-tus";
-import { findRememberedUpload, forgetUpload, rememberUpload } from "@/lib/upload/resume-store";
+import { ResilientUpload, UploadStopped, grantedUploadUrl, reportUploadFailure, requestUploadResume, tusEndpointFor, type ReauthoriseResult } from "@/lib/upload/resilient-tus";
+import { findRememberedUpload, forgetUpload, rememberUpload, updateRemembered } from "@/lib/upload/resume-store";
+import { UploadLine } from "@/lib/upload/line";
+import { isTransientStatus, retryWaitMs, waitForRetry } from "@/lib/upload/network-wake";
+import { rowView, type RowAction } from "@/lib/upload/row-view";
+import { isSameFile } from "@/lib/upload/unfinished";
+import { UploadRow } from "./UploadRow";
+import { useVideoPicker } from "./useVideoPicker";
 import { tryFileFingerprint } from "@/lib/upload/fingerprint";
 import { checkPickedFile } from "@/lib/upload/picked-file";
 import { CaptionTitleSuggestion } from '@/components/videoEdit/CaptionTitleSuggestion';
 import { AlreadyUploadedPanel } from "./AlreadyUploadedPanel";
-import { fetchClientAuthToken, getClientAuthHeaders } from "@/lib/auth/client-token";
+import { fetchUploadAuthorization, getClientAuthHeaders } from "@/lib/auth/client-token";
 import { VideoObject } from "@/interfaces";
 import { useAuth } from "@/components/AuthProvider/authContext";
 import { VIDEO_UPLOAD_ERRORS } from "@/lib/constants/uploadConfig";
-import { checkFilesAgainstLimits, measuredSeconds, NO_UPLOAD_LIMITS } from "@/lib/upload/tier-limits";
+import { filesOverLimits, measuredSeconds, NO_UPLOAD_LIMITS } from "@/lib/upload/tier-limits";
 import { VIDEO_PICKER_ACCEPT, isAcceptedVideoFile, videoFormatsText, videoMimeTypeOf } from "@/lib/upload/video-formats";
-import { Upload, X, AlertCircle, Pause, Play, RotateCcw } from "lucide-react";
-import { initiateVideoUpload, completeVideoUpload, scheduleUploadedVideo } from "@/lib/api/upload-client";
-import { creatorRefusalMessage } from "@/lib/upload/friendly-error";
+import { Upload, X, AlertCircle } from "lucide-react";
+import { initiateVideoUpload, completeVideoUpload, scheduleUploadedVideo, SIGNED_OUT_CODE, type ApiResult } from "@/lib/api/upload-client";
+import { creatorRefusalMessage, stopOfRefusal } from "@/lib/upload/friendly-error";
 import { markCreatorTermsRequired, refreshCreatorAccess } from "@/hooks/useCreatorAccess";
 import { useHoldReloadWhile } from "@/lib/version-skew/VersionSkewProvider";
 import { VideoFormatChoice, type VideoFormatChoiceValue } from "@/components/videoFormat/VideoFormatChoice";
@@ -46,7 +52,6 @@ import { useCategorySuggestion } from "@/hooks/useCategorySuggestion";
 import { useFeatures } from "@/hooks/useFeatures";
 import type { ProcessedMetadata } from "@/lib/upload/template-variables";
 import { getApiUrl } from "@/lib/runtime-config";
-import { formatPlayerTime } from '@/lib/video/player-time';
 import { checkReuploadFile, reuploadLookFor, type ReuploadExpected, type ReuploadTitles } from '@/lib/upload/reupload-match';
 
 
@@ -92,6 +97,9 @@ interface VideoUploadProps {
   uploadLimits?: TierUploadLimits;
   /** Collaborators one video can have now (the admin setting) */
   maxCollaborators?: number;
+  /** The upload waits for the person to sign in: somewhere this page is not left for */
+  onSignIn?: () => void;
+  onReadTerms?: () => void;
 }
 
 export interface UploadDestination {
@@ -120,16 +128,24 @@ interface VideoMetadata {
 
 type UploadState = 'idle' | 'uploading' | 'paused' | 'processing' | 'complete' | 'error';
 
+const ROW_STATUS = { idle: 'pending', uploading: 'uploading', paused: 'paused', processing: 'processing', complete: 'completed', error: 'failed' } as const;
+
 interface UploadProgress {
+  /** The share the server has */
   percentage: number;
   state: UploadState;
   error?: string;
-  speed?: number; // bytes per second
-  bytesUploaded?: number;
-  bytesTotal?: number;
-  timeRemaining?: number; // seconds
-  reconnecting?: boolean; // retrying a transient failure; progress is kept
+  phase?: UploadPhase;
+  timeLeft?: UploadTimeLeft | null;
+  goingOnFrom?: number;
+  stop?: UploadStop;
 }
+
+/** The person paused or cancelled while the server could not be asked: this start of the upload ends quietly. */
+class LeftBehind extends Error {}
+
+/** A page that is sending says so this often, so no other tab touches its upload. */
+const SENDING_BEAT_MS = 30_000;
 
 const VideoUpload: React.FC<VideoUploadProps> = ({
   onUploadComplete,
@@ -149,6 +165,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   termsNotice,
   uploadLimits = NO_UPLOAD_LIMITS,
   maxCollaborators = DEFAULT_MAX_COLLABORATORS,
+  onSignIn,
+  onReadTerms,
 }) => {
   const { t, lang } = useLanguage();
 
@@ -196,9 +214,12 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tusUploadRef = useRef<ResilientUpload | null>(null);
-  const uploadStartTimeRef = useRef<number>(0);
-  const lastProgressTimeRef = useRef<number>(0);
-  const lastBytesUploadedRef = useRef<number>(0);
+  // Each start of the upload has its own signal: pause, cancel and leaving the page end what it still waits for
+  const startRef = useRef<AbortController | null>(null);
+  const [slow, setSlow] = useState(false);
+  const lineRef = useRef<UploadLine | null>(null);
+  lineRef.current ??= new UploadLine((state) => setSlow(state.slow));
+  const { pick: pickFile, input: pickerInput } = useVideoPicker('upload-row-file-input');
   const videoIdRef = useRef<string>('');
   const thumbnailUrlRef = useRef<string>('');
 
@@ -229,6 +250,35 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   // A deploy while this runs must not reload the page under the upload
   useHoldReloadWhile(uploadInFlight);
   const leaveDialog = useLeaveGuard(uploadInFlight, t.confirmDialog.uploadLeaveBody);
+
+  // The line is judged once a second while bytes are on their way
+  const sending = uploadProgress?.state === 'uploading' && (uploadProgress.phase ?? 'sending') === 'sending';
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setInterval(() => lineRef.current?.tick(Date.now(), true), 1000);
+    return () => clearInterval(timer);
+  }, [sending]);
+
+  // While this page holds the upload it says so (resume-store.ts); once it is left, the upload may be listed again
+  const holding = uploadProgress?.state === 'uploading' || uploadProgress?.state === 'paused';
+  const holdingChannel = activeChannel?.id;
+  useEffect(() => {
+    if (!holding || !selectedFile || !holdingChannel) return;
+    const say = (sendingAt: number) => updateRemembered(selectedFile, holdingChannel, { sendingAt });
+    const beat = setInterval(() => say(Date.now()), SENDING_BEAT_MS);
+    const leave = () => say(0);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      clearInterval(beat);
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [holding, selectedFile, holdingChannel]);
+  useEffect(() => () => {
+    startRef.current?.abort();
+    // Leaving the page pauses: the server keeps what it has
+    void tusUploadRef.current?.abort();
+  }, []);
 
   // The page's channel picker locks once bytes go to a video on this channel
   const workBusy = !!uploadProgress && uploadProgress.state !== 'idle';
@@ -270,13 +320,14 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       return;
     }
     // The tier's largest file and longest video (#1429); the length is read only while the tier limits it
-    const overLimit = await checkFilesAgainstLimits([file], uploadLimits, t, lang, isolateText);
+    const [over] = await filesOverLimits([file], uploadLimits);
     if (selection !== selectionRef.current) {
       logger.debug('[VideoUpload] A newer file was picked while this one was measured; dropped', { name: file.name });
       return;
     }
-    if (overLimit.message) {
-      onError(overLimit.message);
+    if (over) {
+      const line = t.uploadStatus.line;
+      onError(over.reason === 'long' ? `${line.long} ${line.longDo}` : `${line.large} ${line.largeDo}`);
       return;
     }
 
@@ -312,7 +363,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       }));
     }
     setShowMetadataForm(true);
-  }, [onError, validateFile, resumeTitle, resumeTitles, resumeVideoId, activeChannel, uploadLimits, t, lang]);
+  }, [onError, validateFile, resumeTitle, resumeTitles, resumeVideoId, activeChannel, uploadLimits, t]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -354,11 +405,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         ? t.upload.reuploadNameDiffers.split('{name}').flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i} dir="auto" className="inline-block max-w-full break-all align-bottom font-medium">{reuploadLook.text}</bdi>, part]))
         : null;
 
-  const formatTime = (seconds: number): string => {
-    if (!isFinite(seconds) || seconds < 0) return '--:--';
-    return formatPlayerTime(lang, seconds);
-  };
-
   // Moves the form into the error state (keeping the last progress) and
   // notifies the page so it can show the failure banner.
   // Step of the running upload, reported with a failure
@@ -370,7 +416,19 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
    * reference. Our own translated messages are kept; raw errors never shown.
    */
   const reportFailure = (error: unknown, step: UploadStep = uploadStepRef.current) => {
-    const e = (error ?? {}) as { message?: string; status?: number; serverRef?: string; refusal?: boolean };
+    if (error instanceof LeftBehind) return;
+    if (error instanceof UploadStopped) {
+      const reason = error.reason === 'file' ? 'gone' : error.reason;
+      setUploadProgress(prev => ({ percentage: prev?.percentage || 0, state: 'error', stop: { reason } }));
+      return;
+    }
+    const e = (error ?? {}) as { message?: string; status?: number; serverRef?: string; refusal?: boolean; stop?: UploadStop };
+    // The row says the reason and what to do; no error of ours
+    if (e.stop) {
+      const { stop } = e;
+      setUploadProgress(prev => ({ percentage: prev?.percentage || 0, state: 'error', stop }));
+      return;
+    }
     // A creator-tier refusal (no tier, upload limit) is an expected answer, not
     // a failure: its friendly message as is, nothing for the Errors page
     if (e.refusal && e.message) {
@@ -396,8 +454,25 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     onError(message);
   };
 
-  const uploadVideo = async () => {
-    if (!selectedFile) return;
+  /**
+   * A call that must not fail because of the internet: asked again, with growing waits, until the server
+   * answers. The row says what it waits for.
+   */
+  const untilAnswered = async <T,>(call: () => Promise<ApiResult<T>>, signal: AbortSignal): Promise<ApiResult<T>> => {
+    for (let tries = 1; ; tries++) {
+      const answer = await call();
+      if (signal.aborted) throw new LeftBehind();
+      const signedOut = answer.code === SIGNED_OUT_CODE;
+      if (answer.success || (!signedOut && (answer.code || !isTransientStatus(answer.status)))) return answer;
+      setUploadProgress(prev => ({ percentage: prev?.percentage ?? 0, state: 'uploading', phase: signedOut ? 'signin' : 'waiting' }));
+      await waitForRetry(Math.max(1000, retryWaitMs(tries)), signal);
+      if (signal.aborted) throw new LeftBehind();
+    }
+  };
+
+  const uploadVideo = async (chosen?: File) => {
+    const file = chosen ?? selectedFile;
+    if (!file) return;
 
     // Text still in the tag box goes with the video; what can't be a tag is said before anything uploads
     const tags = commitTags({ tags: metadata.tags ?? [], draft: tagDraft });
@@ -423,11 +498,15 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     // Extract channelId after auth check
     const channelId = activeChannel.id;
 
+    startRef.current?.abort();
+    const start = new AbortController();
+    startRef.current = start;
+    const { signal } = start;
     try {
       termsRefusedRef.current = false;
       // Step 1: Initiate upload and get TUS configuration
-      setUploadProgress({ percentage: 5, state: 'uploading' });
-      onProgress(5);
+      setUploadProgress(prev => ({ percentage: prev?.percentage ?? 0, state: 'uploading' }));
+      onProgress(1);
 
       const tagsString = tags.tags.join(',');
       const endpoint = tusEndpointFor(getApiUrl());
@@ -437,32 +516,34 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       let videoId = '';
       let tusSessionId = '';
       let uploadUrl: string | undefined;
-      let fallbackAuthorization: string | undefined;
+      let pieces: { minChunkSize?: number } = {};
       // A studio Re-upload targets its video; otherwise the same file picked
       // again resumes the video it was being uploaded into.
-      const targetVideoId = resumeVideoId || findRememberedUpload(selectedFile, channelId)?.videoId;
+      const targetVideoId = resumeVideoId || findRememberedUpload(file, channelId)?.videoId;
       if (targetVideoId) {
-        let resumed: ReauthoriseResult | null = null;
-        let lastError: unknown = null;
-        for (let attempt = 0; attempt < (resumeVideoId ? 3 : 1) && !resumed; attempt++) {
-          if (attempt) await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+        // Never a second video because the first one could not be asked for: this waits for an answer too
+        const asked = await untilAnswered<ReauthoriseResult>(async () => {
           try {
-            resumed = await requestUploadResume(getApiUrl(), targetVideoId, await getClientAuthHeaders());
+            const authorization = await fetchUploadAuthorization();
+            if (!authorization) return { success: false, code: SIGNED_OUT_CODE };
+            return { success: true, result: await requestUploadResume(getApiUrl(), targetVideoId, { Authorization: authorization, channelId }) };
           } catch (error) {
-            lastError = error;
-            logger.warn('[VideoUpload] Resume check failed', { videoId: targetVideoId, attempt, error });
+            logger.warn('[VideoUpload] Resume check failed; it is asked again', { videoId: targetVideoId, error });
+            return { success: false };
           }
-        }
+        }, signal);
+        const resumed = asked.result;
         if (resumed?.kind === 'grant') {
           videoId = targetVideoId;
           tusSessionId = resumed.tusSessionId;
-          uploadUrl = grantedUploadUrl(endpoint, resumed, selectedFile);
+          uploadUrl = grantedUploadUrl(endpoint, resumed, file);
+          pieces = resumed;
           thumbnailUrlRef.current = '';
-          rememberUpload(selectedFile, channelId, videoId);
+          rememberUpload(file, channelId, videoId, undefined, undefined, { sendingAt: Date.now(), ...(uploadUrl ? { uploadUrl } : {}), finishBy: resumed.finishBy });
         } else if (resumeVideoId) {
           // The user asked for this video: say why, never create another one.
           if (resumed?.kind === 'completed') throw new Error(t.upload.reuploadAlreadyDone);
-          throw new Error(resumed?.kind === 'gone' ? resumed.message : (lastError instanceof Error ? lastError.message : VIDEO_UPLOAD_ERRORS.UPLOAD_FAILED));
+          throw new Error(resumed?.kind === 'gone' ? resumed.message : VIDEO_UPLOAD_ERRORS.UPLOAD_FAILED);
         } else if (resumed?.kind === 'completed' && !uploadAgainRef.current) {
           // Already uploaded (the pick-time check had not answered yet): no second video unless asked
           setUploadProgress(null);
@@ -470,7 +551,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           setAlreadyUploaded({ videoId: targetVideoId });
           return;
         } else {
-          forgetUpload(selectedFile, channelId);
+          forgetUpload(file, channelId);
         }
       }
 
@@ -478,9 +559,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         uploadStepRef.current = 'initiate';
         // Same file again (another tab or browser, storage cleared): the server
         // reuses its unfinished video and hands back its upload at the offset
-        const fingerprint = await tryFileFingerprint(selectedFile);
-        const initiateResult = await initiateVideoUpload(
-          {
+        const fingerprint = await tryFileFingerprint(file);
+        const details = {
             title: primaryText({ en: metadata.titleEn, ar: metadata.titleAr }) || metadata.title,
             titleLocalized: {
               en: metadata.titleEn,
@@ -500,10 +580,10 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
             // The video adopts this form's suggestion and records whether the uploader kept it
             categorySuggestionKey: categoryDraftKey,
             format: metadata.format,
-            fileSize: selectedFile.size,
+            fileSize: file.size,
             // The length read on the page when the tier limits it, so the server checks it too
-            ...(measuredSeconds(selectedFile) ? { durationSeconds: measuredSeconds(selectedFile) } : {}),
-            mimeType: videoMimeTypeOf(selectedFile),
+            ...(measuredSeconds(file) ? { durationSeconds: measuredSeconds(file) } : {}),
+            mimeType: videoMimeTypeOf(file),
             thumbnail: selectedThumbnail ? {
               type: selectedThumbnail.type,
               data: selectedThumbnail.data,
@@ -512,9 +592,12 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
               ...(selectedThumbnail.video ? { video: selectedThumbnail.video } : {}),
             } : undefined,
             ...(fingerprint ? { fingerprint } : {}),
-          },
-          channelId
-        );
+          } satisfies Parameters<typeof initiateVideoUpload>[0];
+        // With the fingerprint the same request always answers the same video, so it can be asked again
+        const initiateResult = fingerprint
+          ? await untilAnswered(() => initiateVideoUpload(details, channelId), signal)
+          : await initiateVideoUpload(details, channelId);
+        if (signal.aborted) throw new LeftBehind();
 
         if (!initiateResult.success || !initiateResult.result) {
           // A creator-tier refusal (no tier, upload limit) in the user's words; never the server's text
@@ -531,7 +614,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
               onError(refusal);
               return;
             }
-            throw Object.assign(new Error(refusal), { refusal: true });
+            const stop = stopOfRefusal(initiateResult);
+            throw Object.assign(new Error(refusal), stop ? { stop } : { refusal: true });
           }
           throw Object.assign(new Error(initiateResult.error || VIDEO_UPLOAD_ERRORS.UPLOAD_FAILED), { status: initiateResult.status, serverRef: initiateResult.serverRef });
         }
@@ -540,8 +624,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         videoId = newVideoId;
         tusSessionId = newSessionId || '';
         uploadUrl = tusUploadId ? `${endpoint}/${tusUploadId}` : undefined;
+        pieces = initiateResult.result;
         if (initiateResult.result.reused) logger.info('[VideoUpload] Reusing the unfinished upload of this file', { videoId, resumable: !!tusUploadId });
-        fallbackAuthorization = authToken ? `Bearer ${authToken}` : undefined;
         thumbnailUrlRef.current = returnedThumbnailUrl || '';
 
         if (!newSessionId) {
@@ -551,7 +635,10 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         if (!authToken) {
           throw new Error(t.upload.authTokenMissing);
         }
-        rememberUpload(selectedFile, channelId, videoId);
+        rememberUpload(file, channelId, videoId, undefined, undefined, {
+          hash: fingerprint?.hash, title: details.title, sendingAt: Date.now(), finishBy: initiateResult.result.finishBy,
+          ...(uploadUrl ? { uploadUrl } : {}),
+        });
       }
       videoIdRef.current = videoId;
       // The record exists: invite its collaborators and queue its playlist adds now (never blocks or fails the upload)
@@ -564,74 +651,41 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       }
 
       // Step 2: Create TUS upload using secure proxy endpoint
-      uploadStartTimeRef.current = Date.now();
-      lastProgressTimeRef.current = Date.now();
-      lastBytesUploadedRef.current = 0;
-
       // Transient failures (deploys, KV/Bunny hiccups, network) are retried at
       // the server's offset, with a fresh token on every request; a lost
       // session re-authorises the same video (see resilient-tus.ts).
       const upload = new ResilientUpload({
-        file: selectedFile,
+        file: file,
         endpoint,
         videoId,
         tusSessionId,
         uploadUrl,
+                minChunkSize: pieces.minChunkSize,
         metadata: {
-          filename: selectedFile.name,
-          filetype: videoMimeTypeOf(selectedFile),
+          filename: file.name,
+          filetype: videoMimeTypeOf(file),
         },
-        getAuthorization: async (force) => {
-          const token = await fetchClientAuthToken(force);
-          return token ? `Bearer ${token}` : fallbackAuthorization ?? null;
-        },
+        getAuthorization: fetchUploadAuthorization,
+        line: lineRef.current ?? undefined,
         reauthorise: async (vid) => requestUploadResume(getApiUrl(), vid, await getClientAuthHeaders()),
         reportFailure: async (vid, reason) => reportUploadFailure(getApiUrl(), vid, await getClientAuthHeaders(), reason),
-        onReconnecting: (reconnecting) => {
-          setUploadProgress(prev => prev && prev.state === 'uploading' ? { ...prev, reconnecting } : prev);
+        onState: (phase) => setUploadProgress(prev => (prev?.state === 'uploading' ? { ...prev, phase } : prev)),
+        onTimeLeft: (timeLeft) => setUploadProgress(prev => (prev?.state === 'uploading' ? { ...prev, timeLeft } : prev)),
+        onGoingOn: (bytes) => {
+          const from = Math.floor((bytes / file.size) * 100);
+          setUploadProgress(prev => (prev?.state === 'uploading' ? { ...prev, goingOnFrom: from > 0 ? from : undefined } : prev));
         },
+        onSaved: (savedBytes) => updateRemembered(file, channelId, { savedBytes, sendingAt: Date.now() }),
+        onUploadUrl: (url) => updateRemembered(file, channelId, { uploadUrl: url, sendingAt: Date.now() }),
         onError: (error) => {
           reportFailure(error, 'tus');
         },
         onProgress: (bytesUploaded, bytesTotal) => {
-          const percent = Math.round((bytesUploaded / bytesTotal) * 100);
-          const adjustedPercent = Math.min(percent * 0.7, 70); // Map to 0-70%
-
-          // Calculate upload speed
-          const now = Date.now();
-          const timeDelta = (now - lastProgressTimeRef.current) / 1000; // seconds
-          const bytesDelta = bytesUploaded - lastBytesUploadedRef.current;
-
-          let speed = 0;
-          let timeRemaining = 0;
-
-          if (timeDelta > 0.5) { // Update every 0.5 seconds
-            speed = bytesDelta / timeDelta; // bytes per second
-            const bytesRemaining = bytesTotal - bytesUploaded;
-            timeRemaining = speed > 0 ? bytesRemaining / speed : 0;
-
-            lastProgressTimeRef.current = now;
-            lastBytesUploadedRef.current = bytesUploaded;
-          } else {
-            // Use previous speed calculation
-            const totalTime = (now - uploadStartTimeRef.current) / 1000;
-            speed = totalTime > 0 ? bytesUploaded / totalTime : 0;
-            const bytesRemaining = bytesTotal - bytesUploaded;
-            timeRemaining = speed > 0 ? bytesRemaining / speed : 0;
-          }
-
-          // tus-js-client reports progress before every PATCH, retries included:
-          // keep "Reconnecting" until onReconnecting(false) (a chunk was accepted)
-          setUploadProgress(prev => ({
-            percentage: adjustedPercent,
-            state: 'uploading',
-            speed,
-            bytesUploaded,
-            bytesTotal,
-            timeRemaining,
-            reconnecting: prev?.state === 'uploading' ? prev.reconnecting : undefined,
-          }));
-          onProgress(adjustedPercent);
+          const percentage = (bytesUploaded / bytesTotal) * 100;
+          setUploadProgress(prev => (prev?.state === 'uploading' || !prev
+            ? { ...prev, percentage, state: 'uploading', goingOnFrom: prev?.goingOnFrom !== undefined && Math.floor(percentage) <= prev.goingOnFrom ? prev.goingOnFrom : undefined }
+            : prev));
+          onProgress(Math.min(99, Math.max(1, Math.floor(percentage))));
         },
         // tus-js-client does not await onSuccess, so every failure in here
         // must be caught and reported or the form stays in "processing".
@@ -644,17 +698,13 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       });
 
       const finishUpload = async () => {
-          setUploadProgress({ percentage: 75, state: 'processing' });
-          onProgress(75);
+          setUploadProgress({ percentage: 100, state: 'processing' });
+          onProgress(99);
 
           // Step 3: Complete upload
           uploadStepRef.current = 'complete';
-          const completeResult = await completeVideoUpload(
-            videoId,
-            channelId,
-            selectedFile.size,
-            undefined // Duration will be detected by Bunny.net
-          );
+          const completeResult = await untilAnswered(() => completeVideoUpload(videoId, channelId, file.size), signal);
+          updateRemembered(file, channelId, { finished: true, sendingAt: 0 });
 
           if (!completeResult.success) {
             const refusal = creatorRefusalMessage(t, completeResult, lang);
@@ -680,13 +730,13 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           // If scheduled, create schedule after upload
           if (scheduleData) {
             try {
-              const scheduleResult = await scheduleUploadedVideo(
+              const scheduleResult = await untilAnswered(() => scheduleUploadedVideo(
                 videoId,
                 scheduleData.scheduledPublishDate,
                 scheduleData.timezone,
                 scheduleData.notifyOnPublish,
                 channelId
-              );
+              ), signal);
 
               if (scheduleResult?.success && scheduleResult.result) {
                 // Store scheduling info to include in video object
@@ -701,11 +751,12 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                 // The Terms changed since the upload began: said in those words, nothing for the Errors page
                 const refusal = creatorRefusalMessage(t, scheduleResult, lang);
                 if (scheduleResult?.code === 'terms_required') markCreatorTermsRequired();
-                const said = refusal ?? uploadErrorMessage(t.errors.genericError, reportUploadError('schedule', scheduleResult?.error || 'Scheduling failed', { flow: 'single', videoId, ...(selectedFile ? { file: selectedFile } : {}) }), lang);
+                const said = refusal ?? uploadErrorMessage(t.errors.genericError, reportUploadError('schedule', scheduleResult?.error || 'Scheduling failed', { flow: 'single', videoId, ...(file ? { file: file } : {}) }), lang);
                 setScheduleError(t.upload.scheduleFailed.replace('{error}', said));
               }
             } catch (schedError) {
-              const ref = reportUploadError('schedule', schedError, { flow: 'single', videoId, ...(selectedFile ? { file: selectedFile } : {}) });
+              if (schedError instanceof LeftBehind) throw schedError;
+              const ref = reportUploadError('schedule', schedError, { flow: 'single', videoId, ...(file ? { file: file } : {}) });
               setScheduleError(t.upload.scheduleFailed.replace('{error}', uploadErrorMessage(t.errors.genericError, ref, lang)));
             }
           }
@@ -763,20 +814,21 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   };
 
   const pauseUpload = () => {
-    if (tusUploadRef.current) {
-      void tusUploadRef.current.abort();
-      setUploadProgress(prev => prev ? { ...prev, state: 'paused', reconnecting: false } : null);
-    }
+    // Before the transfer began (waiting for the server's answer) the start itself is what is paused
+    if (!tusUploadRef.current) startRef.current?.abort();
+    void tusUploadRef.current?.abort();
+    setUploadProgress(prev => prev ? { percentage: prev.percentage, state: 'paused' } : null);
   };
 
-  const resumeUpload = () => {
-    if (tusUploadRef.current) {
-      void tusUploadRef.current.start();
-      setUploadProgress(prev => prev ? { ...prev, state: 'uploading' } : null);
-    }
+  const goOn = () => {
+    setUploadProgress(prev => ({ percentage: prev?.percentage ?? 0, state: 'uploading' }));
+    // The same upload into the same video; only when there is none yet does it begin with its first request
+    if (tusUploadRef.current && !startRef.current?.signal.aborted) void tusUploadRef.current.start();
+    else void uploadVideo();
   };
 
   const cancelUpload = () => {
+    startRef.current?.abort();
     if (tusUploadRef.current) {
       void tusUploadRef.current.abort(true); // Remove fingerprint
       tusUploadRef.current = null;
@@ -785,27 +837,48 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     resetForm();
   };
 
-  const retryUpload = () => {
-    // Resume the existing TUS upload (same video record) when the transfer or
-    // the completion step failed; only start over when initiate itself failed.
-    if (tusUploadRef.current) {
-      setUploadProgress(prev => prev ? { ...prev, state: 'uploading', error: undefined } : null);
-      void tusUploadRef.current.start();
+  /** Another file for the row: a smaller or shorter one, or the same one again when it was no longer on the device. */
+  const chooseAgain = async (file: File) => {
+    const reason = uploadProgress?.stop?.reason;
+    if (reason !== 'gone' || !selectedFile || !activeChannel) {
+      cancelUpload();
+      await handleFileSelection(file);
       return;
     }
-    setUploadProgress(null);
-    uploadVideo();
+    const remembered = findRememberedUpload(selectedFile, activeChannel.id);
+    const upload = { ...remembered, videoId: videoIdRef.current, channelId: activeChannel.id, savedAt: Date.now(), name: selectedFile.name, size: selectedFile.size, lastModified: selectedFile.lastModified };
+    if (!(await isSameFile(file, upload))) {
+      onError(t.uploadStatus.line.otherFile);
+      return;
+    }
+    forgetUpload(selectedFile, activeChannel.id);
+    rememberUpload(file, activeChannel.id, upload.videoId, undefined, undefined, { ...(remembered?.hash ? { hash: remembered.hash } : {}), ...(remembered?.uploadUrl ? { uploadUrl: remembered.uploadUrl } : {}) });
+    tusUploadRef.current = null;
+    setSelectedFile(file);
+    await uploadVideo(file);
+  };
+
+  const onRowAction = (action: RowAction) => {
+    switch (action) {
+      case 'pause': return pauseUpload();
+      case 'resume': case 'again': return goOn();
+      case 'cancel': case 'remove': return cancelUpload();
+      case 'choose': return pickFile((file) => void chooseAgain(file));
+      case 'signIn': return onSignIn?.();
+      case 'terms': return onReadTerms?.();
+    }
   };
 
   // The Terms were accepted on this page: the upload they refused starts, once per acceptance
-  const retryRef = useRef(retryUpload);
-  retryRef.current = retryUpload;
+  const retryRef = useRef(goOn);
+  retryRef.current = goOn;
   useEffect(() => {
     if (!termsAccepted || !termsRefusedRef.current) return;
     retryRef.current();
   }, [termsAccepted]);
 
   const resetForm = () => {
+    startRef.current?.abort();
     termsRefusedRef.current = false;
     setSelectedFile(null);
     pickedFileRef.current = null;
@@ -923,65 +996,17 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         </div>
 
         {uploadProgress && (
-          <div className="mb-6" data-testid="upload-progress" data-state={uploadProgress.state}>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-300" data-testid="upload-progress-status">
-                {uploadProgress.state === 'uploading' && (uploadProgress.reconnecting ? <span data-testid="upload-reconnecting" role="status">{t.upload.reconnecting}</span> : t.upload.uploading)}
-                {uploadProgress.state === 'paused' && t.upload.paused}
-                {uploadProgress.state === 'processing' && t.upload.processingVideo}
-                {uploadProgress.state === 'complete' && t.upload.uploadComplete}
-                {uploadProgress.state === 'error' && t.upload.uploadFailed}
-              </span>
-              <span className="text-sm text-gray-500" data-testid="upload-progress-percent">{formatPercent(lang, Math.round(uploadProgress.percentage) / 100)}</span>
-            </div>
-
-            <div
-              className="w-full bg-gray-200 rounded-full h-2 mb-2"
-              role="progressbar"
-              aria-label={t.upload.uploadProgress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(uploadProgress.percentage)}
-            >
-              <div
-                className={`h-2 rounded-full transition-all duration-300 ${
-                  uploadProgress.state === 'error'
-                    ? 'bg-red-600'
-                    : uploadProgress.state === 'complete'
-                    ? 'bg-green-600'
-                    : uploadProgress.state === 'paused'
-                    ? 'bg-brand'
-                    : 'bg-blue-600'
-                }`}
-                style={{ width: `${uploadProgress.percentage}%` }}
-              ></div>
-            </div>
-
-            {/* Upload stats */}
-            {uploadProgress.state === 'uploading' && uploadProgress.bytesUploaded && uploadProgress.bytesTotal && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
-                <span>
-                  {t.upload.bytesUploaded}: {formatSize(uploadProgress.bytesUploaded)} / {formatSize(uploadProgress.bytesTotal)}
-                </span>
-                {uploadProgress.speed && (
-                  <span>
-                    {t.upload.speed}: {formatSize(uploadProgress.speed)}/s
-                  </span>
-                )}
-                {uploadProgress.timeRemaining && (
-                  <span>
-                    {t.upload.timeRemaining}: {formatTime(uploadProgress.timeRemaining)}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {uploadProgress.error && (
-              <div className="flex items-center mt-2 text-red-600" role="alert" data-testid="upload-error">
-                <AlertCircle size={16} className="me-1" />
-                <span className="text-sm">{uploadProgress.error}</span>
-              </div>
-            )}
+          <div className="mb-6" data-testid="upload-progress" data-state={uploadProgress.state} data-percent={Math.floor(uploadProgress.percentage)}>
+            {pickerInput}
+            <UploadRow
+              title={primaryText({ en: metadata.titleEn, ar: metadata.titleAr }) || selectedFile.name}
+              view={rowView(t, lang, {
+                status: ROW_STATUS[uploadProgress.state], progress: uploadProgress.percentage, phase: uploadProgress.phase, timeLeft: uploadProgress.timeLeft,
+                goingOnFrom: uploadProgress.goingOnFrom, stop: uploadProgress.stop, error: uploadProgress.error, slow,
+              })}
+              testId="upload"
+              onAction={onRowAction}
+            />
 
             {/* Schedule error - shown after upload completes but scheduling failed */}
             {scheduleError && uploadProgress.state === 'complete' && (
@@ -1180,7 +1205,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           {!uploadProgress || uploadProgress.state === 'idle' ? (
             <>
               <UploadButton
-                onClick={uploadVideo}
+                onClick={() => void uploadVideo()}
                 text={t.upload.uploadTitle}
                 disabled={!hasAnyLanguage({ en: metadata.titleEn, ar: metadata.titleAr })}
                 className="flex-1 justify-center"
@@ -1196,72 +1221,11 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                 {t.common.cancel}
               </button>
             </>
-          ) : uploadProgress.state === 'uploading' ? (
-            <>
-              <button
-                type="button"
-                onClick={pauseUpload}
-                data-testid="upload-pause"
-                className="flex-1 bg-brand text-on-brand px-4 py-2 rounded-md hover:bg-brand-hover focus:outline-none focus:ring-2 focus:ring-brand font-medium flex items-center justify-center gap-2"
-              >
-                <Pause size={16} />
-                {t.upload.pause}
-              </button>
-              <button
-                type="button"
-                onClick={cancelUpload}
-                data-testid="upload-cancel"
-                className="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 font-medium"
-              >
-                {t.upload.cancel}
-              </button>
-            </>
-          ) : uploadProgress.state === 'paused' ? (
-            <>
-              <button
-                type="button"
-                onClick={resumeUpload}
-                data-testid="upload-resume"
-                className="flex-1 bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 font-medium flex items-center justify-center gap-2"
-              >
-                <Play size={16} />
-                {t.upload.resume}
-              </button>
-              <button
-                type="button"
-                onClick={cancelUpload}
-                data-testid="upload-cancel"
-                className="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 font-medium"
-              >
-                {t.upload.cancel}
-              </button>
-            </>
-          ) : uploadProgress.state === 'error' ? (
-            <>
-              <button
-                type="button"
-                onClick={retryUpload}
-                data-testid="upload-retry"
-                className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium flex items-center justify-center gap-2"
-              >
-                <RotateCcw size={16} />
-                {t.upload.retry}
-              </button>
-              <button
-                type="button"
-                onClick={cancelUpload}
-                data-testid="upload-cancel-form"
-                className="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500"
-              >
-                {t.common.cancel}
-              </button>
-            </>
-          ) : (
+          ) : uploadProgress.state !== 'complete' ? null : (
             <button
               type="button"
               onClick={resetForm}
               data-testid="upload-close-form"
-              disabled={uploadProgress.state === 'processing'}
               className="flex-1 bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 font-medium aun-disabled-primary disabled:cursor-not-allowed"
             >
               {t.common.close}

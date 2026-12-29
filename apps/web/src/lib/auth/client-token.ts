@@ -15,11 +15,15 @@ interface TokenInfo {
   userId?: string;
   /** When accessToken expires (epoch ms), when the server knows */
   expiresAt?: number | null;
+  /** The token could not be asked for (no internet, a server error): it says nothing about being signed in */
+  unavailable?: boolean;
 }
 
 const TTL_MS = 60_000;
 /** Stop using a cached token this long before it expires (the server refreshes it). */
 const EXPIRY_MARGIN_MS = 90_000;
+/** Everyone waits for the same read: on a connection that died without a word it must end. */
+const ANSWER_WITHIN_MS = 30_000;
 
 function isFresh(entry: { info: TokenInfo; at: number }, now: number): boolean {
   if (now - entry.at >= TTL_MS) return false;
@@ -33,12 +37,12 @@ let epoch = 0;
 
 async function readToken(mine: number): Promise<TokenInfo> {
   try {
-    const res = await fetch('/api/auth/token', { credentials: 'same-origin', cache: 'no-store' });
-    const info: TokenInfo = res.ok ? await res.json() : { accessToken: null, channelId: null };
+    const res = await fetch('/api/auth/token', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(ANSWER_WITHIN_MS) });
+    const info: TokenInfo = res.ok ? await res.json() : { accessToken: null, channelId: null, ...(res.status >= 500 || res.status === 429 ? { unavailable: true } : {}) };
     if (mine === epoch) cached = { info, at: Date.now() };
     return info;
   } catch {
-    return { accessToken: null, channelId: null };
+    return { accessToken: null, channelId: null, unavailable: true };
   }
 }
 
@@ -56,6 +60,20 @@ export async function fetchClientAuthInfo(force = false): Promise<TokenInfo> {
 
 export async function fetchClientAuthToken(force = false): Promise<string | null> {
   return (await fetchClientAuthInfo(force)).accessToken;
+}
+
+/**
+ * "Bearer <token>" for an upload that must outlive a lost connection: null only when the person is
+ * signed out, and an error when it cannot be told (no internet), so the upload waits instead of asking
+ * them to sign in.
+ */
+export async function fetchUploadAuthorization(force = false): Promise<string | null> {
+  let info = await fetchClientAuthInfo(force);
+  // A failed read may be the cached one: ask again before saying it cannot be told
+  if (!info.accessToken && info.unavailable && !force) info = await fetchClientAuthInfo(true);
+  if (info.accessToken) return `Bearer ${info.accessToken}`;
+  if (info.unavailable) throw new Error('The access token could not be fetched');
+  return null;
 }
 
 /**

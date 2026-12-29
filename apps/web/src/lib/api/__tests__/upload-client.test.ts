@@ -60,6 +60,8 @@ describe('upload-client (plain API calls, no Server Actions)', () => {
     const res = await callUploadApi({ method: 'POST', path: '/x', channelId: 'c', retries: 3 }, 'fail', fetchImpl);
     expect(res).toEqual({ success: false, status: 429, code: 'upload_limit', retryAfter: 1380, error: "You've reached the upload limit; try again later" });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const long = jest.fn().mockResolvedValue(json(413, { success: false, code: 'upload_too_large', problem: 'video_too_long', error: 'x' }));
+    expect(await callUploadApi({ method: 'POST', path: '/x', channelId: 'c' }, 'fail', long)).toMatchObject({ code: 'upload_too_large', problem: 'video_too_long' });
     const invitation = jest.fn().mockResolvedValue(json(403, { success: false, code: 'uploads_by_invitation', error: 'Uploads are off for this account' }));
     expect((await callUploadApi({ method: 'POST', path: '/x', channelId: 'c' }, 'fail', invitation)).code).toBe('uploads_by_invitation');
   });
@@ -67,7 +69,7 @@ describe('upload-client (plain API calls, no Server Actions)', () => {
   it('fails cleanly when signed out', async () => {
     auth.mockResolvedValue({ accessToken: null });
     const fetchImpl = jest.fn();
-    expect(await callUploadApi({ method: 'GET', path: '/x', channelId: 'c' }, 'fail', fetchImpl)).toEqual({ success: false, error: 'fail' });
+    expect(await callUploadApi({ method: 'GET', path: '/x', channelId: 'c' }, 'fail', fetchImpl)).toEqual({ success: false, error: 'fail', code: 'signed_out' });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 

@@ -23,6 +23,7 @@ jest.mock('../TusParallelManager', () => ({
     }),
     pause: jest.fn(),
     resume: jest.fn(),
+    hasUpload: jest.fn((id: string) => tus.created.has(id)),
     cancel: jest.fn((id: string) => tus.cancelled.push(id)),
     clearAll: jest.fn(),
   })),
@@ -91,7 +92,7 @@ describe('BatchUploadManager', () => {
     const m = new BatchUploadManager();
     const progress = jest.fn();
     m.onProgressUpdate(progress);
-    await expect(m.addVideos([], {})).resolves.toBeUndefined();
+    await expect(m.addVideos([], {})).resolves.toEqual([]);
     expect(rows(m)).toEqual([]);
     expect(progress).not.toHaveBeenCalled();
   });
@@ -113,6 +114,48 @@ describe('BatchUploadManager', () => {
     tus.started.length = 0;
     await m.startUploads();
     expect(tus.started).toEqual([]);
+  });
+
+  it('a file held without a video waits, starts by itself once it has one, and can be refused', async () => {
+    const m = new BatchUploadManager();
+    const { file, videoId, tusConfig } = entry(1);
+    const id = m.addHeld(file, {}, { phase: 'waiting' });
+    expect(m.getQueueState().get(id)).toMatchObject({ status: 'pending', phase: 'waiting' });
+    await m.startUploads();
+    expect(tus.started).toEqual([]);
+    expect(m.getQueueState().get(id)).toMatchObject({ status: 'uploading', phase: 'waiting' });
+
+    m.setHold(id, { stop: { reason: 'plan', retryAt: 5 } });
+    expect(m.getQueueState().get(id)).toMatchObject({ status: 'failed', stop: { reason: 'plan', retryAt: 5 } });
+    m.setHold(id, { phase: 'waiting' });
+    await m.attachVideo(id, videoId, { ...tusConfig, finishBy: '2027-01-11' });
+    expect(tus.started).toEqual([id]);
+    expect(m.getQueueState().get(id)).toMatchObject({ status: 'uploading', videoId: 'v1', finishBy: '2027-01-11' });
+    expect(m.getQueueState().get(id)!.stop).toBeUndefined();
+  });
+
+  it('keeps what an upload tells: saved bytes, its address, going on, the last day', async () => {
+    const onSaved = jest.fn();
+    const onUploadUrl = jest.fn();
+    const m = new BatchUploadManager(3, { onSaved, onUploadUrl });
+    const { file, videoId, tusConfig } = entry(1);
+    const [id] = await m.addVideos([{ file, videoId, tusConfig }], {});
+    await m.startUploads();
+    const tell = tus.created.get(id)!;
+    tell.onUploadUrl!(id, 'https://api.test/k.v1');
+    tell.onSaved!(id, 1);
+    expect(onUploadUrl).toHaveBeenCalledWith(expect.objectContaining({ id }), 'https://api.test/k.v1');
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id, bytesSaved: 1 }), 1);
+    tell.onProgress!(id, 42, 100);
+    m.getQueueState().get(id)!.bytesTotal = 100;
+    tell.onGoingOn!(id, 42);
+    expect(m.getQueueState().get(id)!.goingOnFrom).toBe(42);
+    tell.onProgress!(id, 43, 100);
+    expect(m.getQueueState().get(id)!.goingOnFrom).toBeUndefined();
+    m.setFinishBy(id, '2027-01-11');
+    expect(m.getQueueState().get(id)!.finishBy).toBe('2027-01-11');
+    m.setFinishBy(id, undefined);
+    expect(m.getQueueState().get(id)!.finishBy).toBeUndefined();
   });
 
   it('"Clear finished" removes completed and cancelled rows only', async () => {

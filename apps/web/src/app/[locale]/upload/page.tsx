@@ -1,7 +1,7 @@
 'use client';
 
 import { CaptionTitleSuggestion } from '@/components/videoEdit/CaptionTitleSuggestion';
-import { channelNameFields, fillTemplate, formatNumber, isolateText, UPLOAD_BATCH_FILES_CEILING as MAX_BATCH_FILES_CEILING } from '@al-ummah/shared-types';
+import { channelNameFields, fillTemplate, isolateText } from '@al-ummah/shared-types';
 import { HelpLink } from '@/components/help/HelpLink';
 import { logger } from '@/lib/logger-client';
 import React, { useState, useCallback, useRef, useMemo, useEffect } from "react";
@@ -10,18 +10,20 @@ import VideoUpload from "@/components/videoUpload";
 import { BatchUploadQueue } from "@/components/videoUpload/BatchUploadQueue";
 import { useParams, useSearchParams } from "next/navigation";
 import NotFoundPage from "@/components/NotFoundPage";
-import { AlertCircle, Upload, FileStack, ShieldAlert } from "lucide-react";
+import { AlertCircle, FileStack, Info, ShieldAlert } from "lucide-react";
 import { UploadModeTabs, UPLOAD_MODE_PANEL_ID, UPLOAD_MODE_TAB_ID, type UploadMode } from "@/components/videoUpload/UploadModeTabs";
 import { VIDEO_PICKER_ACCEPT, isAcceptedVideoFile, videoFormatsText } from "@/lib/upload/video-formats";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useLeaveGuard } from "@/hooks/useLeaveGuard";
 import { useBatchUpload } from "@/hooks/useBatchUpload";
+import { useUnfinishedUploads } from "@/hooks/useUnfinishedUploads";
+import { UnfinishedUploads } from "@/components/videoUpload/UnfinishedUploads";
 import { useBatchCategories } from "@/hooks/useBatchCategories";
 import { CategorySelector } from "@/components/videoUpload/CategorySelector";
 import { waitsForSuggestion } from "@/lib/category-suggestion/batch";
 import type { UploadQueueItem, VideoCategory } from "@al-ummah/shared-types";
 import { isFinishedRow } from "@/lib/upload/batch-selection";
-import { channelUploadLimitsOf, checkFilesAgainstLimits, formatLengthLimit, formatSizeLimit, uploadLimitsOf } from "@/lib/upload/tier-limits";
+import { channelUploadLimitsOf, filesOverLimits, uploadLimitsOf } from "@/lib/upload/tier-limits";
 import { UploadedThumbnailChoices } from '@/components/videoUpload/UploadedThumbnailChoices';
 import { UploadProcessingCard } from "@/components/videoUpload/UploadProcessingCard";
 import { useProcessingStatus } from "@/hooks/useProcessingStatus";
@@ -60,6 +62,8 @@ import {
   type RememberedUploadChannel,
 } from "@/lib/upload/upload-channel";
 import { useBatchSetValues, useSetValuesSeed } from "@/components/videoUpload/useBatchSetValues";
+import { findRememberedUpload } from "@/lib/upload/resume-store";
+import { isSameFile } from "@/lib/upload/unfinished";
 import { parseFileSize, reuploadLookFor, reuploadSizeText, reuploadTitles } from "@/lib/upload/reupload-match";
 
 
@@ -187,10 +191,12 @@ const UploadPage: React.FC = () => {
   // Batch upload hook
   const {
     files,
-    overallProgress,
+    isSlow,
     isUploading,
     isInitiating,
     addFiles,
+    addOverLimits,
+    continueUpload,
     removeFile,
     startUpload,
     pauseUpload,
@@ -215,6 +221,10 @@ const UploadPage: React.FC = () => {
     maxBatchFiles: uploadLimits.maxBatchFiles,
   });
 
+  // What a closed page left unfinished on this channel; choosing the file again goes on in the queue
+  const queuedVideoIds = useMemo(() => files.flatMap((f) => (f.videoId ? [f.videoId] : [])), [files]);
+  const unfinished = useUnfinishedUploads(resumeVideoId ? '' : uploadChannelId, queuedVideoIds, continueUpload);
+
   // Playlists: the channel's list (both modes), the adds this page asked for,
   // and the batch's choice (one for every video, each row can have its own)
   const channelPlaylists = useChannelPlaylists(uploadChannelId);
@@ -230,7 +240,7 @@ const UploadPage: React.FC = () => {
     queuePlaylistAdds(videoId, playlistIds, orderKeyFor(newBatchId(), 0));
   }, [queuePlaylistAdds]);
   const renderRowPlaylists = (file: UploadQueueItem) => {
-    if (!file.videoId || file.alreadyUploaded || file.status === 'cancelled') return null;
+    if (!file.videoId || file.alreadyUploaded || file.status === 'cancelled' || file.stop?.reason === 'deleted') return null;
     return (
       <BatchRowPlaylists
         rowId={file.id}
@@ -258,7 +268,7 @@ const UploadPage: React.FC = () => {
   const singleResult = useUploadResult(uploadedVideo?.id);
 
   // Leaving while batch files still upload from this tab would pause them
-  const notice = uploadMode === 'batch' ? batchNotice(files, processingPhases, isUploading) : null;
+  const notice = batchNotice(files, processingPhases, isUploading);
   const batchBytesInFlight = notice === 'keepOpen';
   // An in-app link would stop them: ask first (closing the tab is not intercepted)
   const leaveDialog = useLeaveGuard(batchBytesInFlight, t.confirmDialog.uploadLeaveBody);
@@ -361,7 +371,7 @@ const UploadPage: React.FC = () => {
   });
   const renderRowCategory = (file: UploadQueueItem) => {
     const row = file.videoId ? categoryRows[file.videoId] : undefined;
-    if (!file.videoId || !row) return null;
+    if (!file.videoId || !row || file.stop?.reason === 'deleted') return null;
     const videoId = file.videoId;
     const saveText = row.save === 'saving' ? t.batch.categorySaving : row.save === 'saved' ? t.batch.categorySaved : row.save === 'failed' ? t.batch.categorySaveFailed : null;
     return (
@@ -428,7 +438,8 @@ const UploadPage: React.FC = () => {
     setSingleWork({ hasFile: false, busy: false });
     setUploadError(null);
     setUploadProgress(0);
-    if (mode === 'batch') {
+    // Files chosen but not started are dropped; an upload that is on goes on, whichever tab is open
+    if (mode === 'batch' && !isUploading && !files.some((f) => f.status === 'uploading' || f.status === 'paused')) {
       clearQueue();
     }
   };
@@ -438,25 +449,6 @@ const UploadPage: React.FC = () => {
     const pick = ++batchPickRef.current;
     // A new pick replaces the message of the previous one
     setUploadError(null);
-
-    // Validate file count (one selection; the hook also keeps the unfinished
-    // queue within the limit, finished rows never count)
-    const MIN_FILES = 1;
-    const MAX_FILES = uploadLimits.maxBatchFiles;
-
-    if (selectedFiles.length < MIN_FILES) {
-      setUploadError(t.batch.errors.tooFewFiles);
-      return;
-    }
-
-    if (selectedFiles.length > MAX_FILES) {
-      setUploadError(
-        MAX_FILES < MAX_BATCH_FILES_CEILING
-          ? fillTemplate(lang, t.creator.tooManyFiles, { max: MAX_FILES })
-          : fillTemplate(lang, t.batch.errors.tooManyFiles, { count: selectedFiles.length })
-      );
-      return;
-    }
 
     // Validate file types
     const invalidFiles = selectedFiles.filter(file => !isAcceptedVideoFile(file));
@@ -468,20 +460,37 @@ const UploadPage: React.FC = () => {
     }
 
     // The tier's largest file and longest video (#1429); lengths are read only while the tier limits them
-    const overLimit = await checkFilesAgainstLimits(selectedFiles, uploadLimits, t, lang, isolateText);
+    const over = await filesOverLimits(selectedFiles, uploadLimits);
     // A newer pick or another channel meanwhile: this pick is stale (checked against limits no longer in effect)
     if (pick !== batchPickRef.current) {
       logger.debug('[UploadPage] Dropped a batch pick checked before a newer pick or channel change', { count: selectedFiles.length });
       return;
     }
-    if (overLimit.message) {
-      setUploadError(overLimit.message);
+    // Their rows say it; the others go in (the hook keeps the unfinished queue within what fits)
+    if (over.length > 0) addOverLimits(over);
+    const fitting = selectedFiles.filter((file) => !over.some((o) => o.file === file));
+    if (fitting.length > 0) await addFiles(fitting);
+  }, [addFiles, addOverLimits, t, lang, uploadLimits]);
+
+  // Another file for a row: it was too large or too long, or its file is no longer on this device
+  const handleRowFile = useCallback(async (fileId: string, chosen: File) => {
+    const row = files.find((f) => f.id === fileId);
+    if (!row) return;
+    if (row.stop?.reason === 'gone' && row.videoId) {
+      const remembered = findRememberedUpload(row.file, uploadChannelId);
+      const upload = { ...remembered, videoId: row.videoId, channelId: uploadChannelId, savedAt: Date.now(), name: row.file.name, size: row.file.size, lastModified: row.file.lastModified, title: row.metadata.title };
+      if (!(await isSameFile(chosen, upload))) {
+        setUploadError(t.uploadStatus.line.otherFile);
+        return;
+      }
+      setUploadError(null);
+      removeFile(fileId);
+      await continueUpload(upload, chosen);
       return;
     }
-
-    // Add files to queue
-    await addFiles(selectedFiles);
-  }, [addFiles, t, lang, uploadLimits]);
+    removeFile(fileId);
+    await addBatchFiles([chosen]);
+  }, [files, uploadChannelId, removeFile, continueUpload, addBatchFiles, t]);
 
   // Queued files re-added on the newly picked channel go through the same checks as a new pick: that
   // channel's file count, size and length limits, and its length probe (a stricter channel refuses them)
@@ -512,8 +521,12 @@ const UploadPage: React.FC = () => {
     await addBatchFiles(Array.from(e.dataTransfer.files));
   }, [addBatchFiles]);
 
-  // Signed-out visitors get a sign-in prompt instead of the channel error
-  if (!auth?.user) {
+  // Signing in happens in a new tab: this page keeps the files, and goes on by itself afterwards
+  const signInElsewhere = () => { window.open(`/api/auth/login?locale=${encodeURIComponent(locale)}&return=${encodeURIComponent(`/${locale}/upload`)}`, '_blank', 'noopener'); };
+
+  // Signed-out visitors get a sign-in prompt instead of the channel error. An upload that is on keeps
+  // its page: it waits there for the sign-in
+  if (!auth?.user && !isUploading && !singleWork.busy) {
     return (
       <main className="flex flex-col p-4 md:p-6 lg:p-8 w-full min-h-screen bg-gray-50 dark:bg-gray-900">
         <div
@@ -633,6 +646,34 @@ const UploadPage: React.FC = () => {
   // Asked by itself when nothing is uploading; during uploads the banner offers it
   const termsDialogOpen = termsNeeded && (termsReviewing || (canPromptTerms && !termsModalDismissed));
 
+  const queue = (files.length > 0 || isInitiating) && (
+    <div className="mb-6" data-testid="batch-queue-container" data-initiating={isInitiating ? 'true' : 'false'}>
+      <BatchUploadQueue
+        files={files}
+        isSlow={isSlow}
+        processingPhases={processingPhases}
+        notice={notice}
+        onPauseAll={pauseAll}
+        onResumeAll={resumeAll}
+        onCancelAll={cancelAll}
+        onRemoveFile={removeFile}
+        onPauseFile={pauseUpload}
+        onResumeFile={resumeUpload}
+        onCancelFile={cancelUpload}
+        onRetryFile={retryUpload}
+        onChooseFile={handleRowFile}
+        onSignIn={signInElsewhere}
+        onReadTerms={() => setTermsReviewing(true)}
+        renderCategory={renderRowCategory}
+        renderPlaylists={renderRowPlaylists}
+        renderSelect={batchSetValues.renderSelect}
+        renderTitles={batchSetValues.renderTitles}
+        titleOf={batchSetValues.titleOf}
+        toolbar={batchSetValues.toolbar}
+      />
+    </div>
+  );
+
   return (
     <main className="flex flex-col p-4 md:p-6 lg:p-8 w-full min-h-screen bg-gray-50 dark:bg-gray-900">
       <div className="max-w-6xl mx-auto w-full">
@@ -694,6 +735,10 @@ const UploadPage: React.FC = () => {
             )}
           </div>
         )}
+
+        {/* Uploads of a closed page, and those that go on in the queue while the other tab is open */}
+        <UnfinishedUploads rows={unfinished.rows} onChoose={(row, file) => void unfinished.choose(row, file)} onRemove={(row) => void unfinished.remove(row)} />
+        {uploadMode === 'single' && !resumeVideoId && queue}
 
         {/* Upload mode tabs: the panel below belongs to the selected tab (a re-upload is one file into one video) */}
         {!uploadComplete && !resumeVideoId && (
@@ -778,33 +823,12 @@ const UploadPage: React.FC = () => {
         {/* Single Upload Mode */}
         {uploadMode === 'single' && (
           <>
-            {/* Upload Progress */}
+            {/* The row in the form below says how far it is; here only what the person has to do */}
             {uploadProgress > 0 && uploadProgress < 100 && !uploadError && (
-              <div
-                className="mb-8 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 md:p-6"
-                data-testid="upload-page-progress"
-              >
-                <div className="flex items-start">
-                  <Upload className="h-6 w-6 text-blue-500 mt-1 me-3 flex-shrink-0" />
-                  <div className="flex-1">
-                    <h3 className="text-base md:text-lg font-medium text-blue-800 dark:text-blue-200 mb-2">
-                      {t.upload.uploading}
-                    </h3>
-                    <p className="text-sm md:text-base text-blue-700 dark:text-blue-300 mb-4">
-                      {t.uploadStatus.uploadingKeepOpen}
-                    </p>
-                    <div className="w-full bg-blue-200 dark:bg-blue-800 rounded-full h-2">
-                      <div
-                        className="bg-blue-600 h-2 rounded-full transition-all duration-300"
-                        style={{ width: `${uploadProgress}%` }}
-                      ></div>
-                    </div>
-                    <p className="text-sm text-blue-600 dark:text-blue-400 mt-2">
-                      {formatNumber(lang, Math.round(uploadProgress))}{t.upload.percentComplete || '% complete'}
-                    </p>
-                  </div>
-                </div>
-              </div>
+              <p className="ups-notice" data-testid="upload-page-progress">
+                <Info aria-hidden="true" />
+                <span>{t.uploadStatus.uploadingKeepOpen}</span>
+              </p>
             )}
 
             {/* Upload Component */}
@@ -819,6 +843,8 @@ const UploadPage: React.FC = () => {
                 className="w-full"
                 uploadLimits={uploadLimits}
                 maxCollaborators={tierAccess?.maxCollaborators}
+                onSignIn={signInElsewhere}
+                onReadTerms={() => setTermsReviewing(true)}
                 resumeVideoId={resumeVideoId}
                 resumeTitle={resumeShownTitle}
                 resumeTitles={resumeTitles}
@@ -925,31 +951,7 @@ const UploadPage: React.FC = () => {
             )}
 
             {/* Batch Upload Queue */}
-            {(files.length > 0 || isInitiating) && (
-              <div className="mb-6" data-testid="batch-queue-container" data-initiating={isInitiating ? 'true' : 'false'}>
-                <BatchUploadQueue
-                  files={files}
-                  overallProgress={overallProgress}
-                  isUploading={isUploading}
-                  processingPhases={processingPhases}
-                  notice={notice}
-                  onPauseAll={pauseAll}
-                  onResumeAll={resumeAll}
-                  onCancelAll={cancelAll}
-                  onRemoveFile={removeFile}
-                  onPauseFile={pauseUpload}
-                  onResumeFile={resumeUpload}
-                  onCancelFile={cancelUpload}
-                  onRetryFile={retryUpload}
-                  renderCategory={renderRowCategory}
-                  renderPlaylists={renderRowPlaylists}
-                  renderSelect={batchSetValues.renderSelect}
-                  renderTitles={batchSetValues.renderTitles}
-                  titleOf={batchSetValues.titleOf}
-                  toolbar={batchSetValues.toolbar}
-                />
-              </div>
-            )}
+            {queue}
 
             {/* Batch Upload Actions */}
             {files.length > 0 && !isUploading && (
@@ -1033,28 +1035,8 @@ const UploadPage: React.FC = () => {
               </li>
               <li className="flex items-start">
                 <span className="inline-block w-2 h-2 bg-blue-500 rounded-full mt-2 me-3 flex-shrink-0"></span>
-                <span data-testid="upload-guideline-size">
-                  {uploadLimits.maxFileBytes !== null
-                    ? fillTemplate(lang, t.upload.guidelineFileLimit, { size: formatSizeLimit(t, uploadLimits.maxFileBytes, lang) })
-                    : t.upload.guidelineMaxSize}
-                </span>
-              </li>
-              {uploadLimits.maxDurationSeconds !== null && (
-                <li className="flex items-start">
-                  <span className="inline-block w-2 h-2 bg-primary rounded-full mt-2 me-3 flex-shrink-0"></span>
-                  <span data-testid="upload-guideline-length">{fillTemplate(lang, t.upload.guidelineLengthLimit, { duration: formatLengthLimit(t, uploadLimits.maxDurationSeconds, lang) })}</span>
-                </li>
-              )}
-              <li className="flex items-start">
-                <span className="inline-block w-2 h-2 bg-blue-500 rounded-full mt-2 me-3 flex-shrink-0"></span>
                 <span>{t.upload.guidelineProcessing || 'Processing may take several minutes after upload'}</span>
               </li>
-              {uploadMode === 'batch' && (
-                <li className="flex items-start">
-                  <span className="inline-block w-2 h-2 bg-blue-500 rounded-full mt-2 me-3 flex-shrink-0"></span>
-                  <span>{t.upload.batchGuideline}</span>
-                </li>
-              )}
             </ul>
           </div>
         )}

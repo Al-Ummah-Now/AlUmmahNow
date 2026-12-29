@@ -1,12 +1,15 @@
 import {
+  UploadPhase,
   UploadQueueItem,
   UploadStatus,
+  UploadStop,
   TusConfig,
   TusCallbacks,
   VideoUploadMetadata,
 } from '@al-ummah/shared-types';
 import { TusParallelManager } from './TusParallelManager';
 import { UploadOptimizer } from './UploadOptimizer';
+import { UploadStopped } from './resilient-tus';
 import { logger } from '@/lib/logger-client';
 
 
@@ -53,6 +56,17 @@ export interface BatchUploadEntry {
   tusConfig: TusConfig;
 }
 
+/** Why a file has no video yet: something it waits for, or a refusal */
+export type UploadHold = { phase: UploadPhase } | { stop: UploadStop };
+
+/** Tells what an upload saved on the server, so the page finds it again after it was closed. */
+export interface UploadSavedCallbacks {
+  onSaved?: (item: UploadQueueItem, bytes: number) => void;
+  onUploadUrl?: (item: UploadQueueItem, url: string) => void;
+}
+
+const STOP_OF = { deleted: 'deleted', long: 'long', account: 'account', file: 'gone' } as const;
+
 /**
  * Manages batch video uploads with parallel upload support
  */
@@ -66,8 +80,15 @@ export class BatchUploadManager {
   private errorCallbacks: Set<UploadErrorCallback> = new Set();
   private uploadSpeeds: Map<string, number[]>; // Track upload speeds for ETA
 
-  constructor(concurrentLimit: number = 3) {
-    this.tusManager = new TusParallelManager(concurrentLimit);
+  private slow = false;
+
+  constructor(concurrentLimit: number = 3, private readonly saved: UploadSavedCallbacks = {}) {
+    this.tusManager = new TusParallelManager(concurrentLimit, {
+      onLine: (state) => {
+        this.slow = state.slow;
+        this.notifyProgressUpdate();
+      },
+    });
     this.optimizer = new UploadOptimizer();
     this.queue = new Map();
     this.statusCallbacks = new Map();
@@ -79,33 +100,122 @@ export class BatchUploadManager {
     this.tusManager.setConcurrencyLimit(optimalConcurrency);
   }
 
+  /** The person's internet is slow (told once it has been for a while) */
+  isSlow(): boolean {
+    return this.slow;
+  }
+
+  /**
+   * Files without a video yet: the server could not be asked (no internet, signed out) or said no.
+   * Their rows show why; `attachVideo` turns one into an upload.
+   */
+  addHeld(file: File, sharedMetadata: Partial<VideoUploadMetadata>, hold: UploadHold): string {
+    const id = this.generateId();
+    this.queue.set(id, {
+      ...this.rowOf(id, file, sharedMetadata),
+      ...('stop' in hold ? { status: 'failed' as const, stop: hold.stop } : { phase: hold.phase }),
+    });
+    this.notifyProgressUpdate();
+    return id;
+  }
+
+  setHold(id: string, hold: UploadHold): void {
+    const item = this.queue.get(id);
+    if (!item || item.videoId) return;
+    if ('stop' in hold) {
+      item.stop = hold.stop;
+      item.phase = undefined;
+      this.updateStatus(id, 'failed');
+    } else {
+      // Asked again after a refusal: it starts by itself once it has its video
+      if (item.status === 'failed') {
+        item.stop = undefined;
+        item.error = undefined;
+        this.updateStatus(id, 'uploading');
+      }
+      item.phase = hold.phase;
+    }
+    this.notifyProgressUpdate();
+  }
+
+  /** The held row has its video now. It starts when it was started (or added to a running queue) while it was held. */
+  async attachVideo(id: string, videoId: string, tusConfig: TusConfig): Promise<void> {
+    const item = this.queue.get(id);
+    if (!item) return;
+    item.videoId = videoId;
+    item.phase = undefined;
+    item.stop = undefined;
+    item.finishBy = tusConfig.finishBy;
+    this.tusManager.createUpload(id, item.file, tusConfig, this.createCallbacks(id));
+    if (item.status === 'uploading') await this.startRow(id, 'start');
+    this.notifyProgressUpdate();
+  }
+
+  /** Starts one row (a file chosen again for an unfinished upload goes on at once). */
+  async startUpload(id: string): Promise<void> {
+    if (this.queue.get(id)?.status === 'pending') await this.startRow(id, 'start');
+    this.notifyProgressUpdate();
+  }
+
+  private async startRow(id: string, step: 'start' | 'retry'): Promise<void> {
+    const item = this.queue.get(id);
+    if (!item) return;
+    // Marked first: starting may tell at once that it waits its turn
+    this.updateStatus(id, 'uploading');
+    // A held row has no video yet: it starts when it gets one
+    if (!this.tusManager.hasUpload(id)) return;
+    try {
+      await this.tusManager.start(id);
+    } catch (error) {
+      item.error = error instanceof Error ? error.message : 'Upload failed';
+      this.updateStatus(id, 'failed');
+      this.notifyError(item, error, step);
+    }
+  }
+
+  private rowOf(id: string, file: File, sharedMetadata: Partial<VideoUploadMetadata>): UploadQueueItem {
+    return {
+      id,
+      file,
+      metadata: { title: file.name, ...sharedMetadata } as VideoUploadMetadata,
+      status: 'pending',
+      progress: 0,
+      bytesUploaded: 0,
+      bytesTotal: file.size,
+      retryCount: 0,
+    };
+  }
+
+  /** A held file the server would not take, for no reason the person can be told. */
+  failHeld(id: string, message: string): void {
+    const item = this.queue.get(id);
+    if (!item || item.videoId) return;
+    item.phase = undefined;
+    item.error = message;
+    this.updateStatus(id, 'failed');
+    this.notifyProgressUpdate();
+  }
+
   /**
    * Add videos to the upload queue
    */
   async addVideos(
     entries: BatchUploadEntry[],
     sharedMetadata: Partial<VideoUploadMetadata>
-  ): Promise<void> {
+  ): Promise<string[]> {
+    const ids: string[] = [];
     // Every picked file may already be uploaded or queued: nothing to add
-    if (entries.length === 0) return;
+    if (entries.length === 0) return ids;
     for (const config of entries) {
       const { file } = config;
       const id = this.generateId();
 
       const queueItem: UploadQueueItem = {
-        id,
-        file,
+        ...this.rowOf(id, file, sharedMetadata),
         videoId: config.videoId,
-        metadata: {
-          title: file.name,
-          ...sharedMetadata,
-        } as VideoUploadMetadata,
-        status: 'pending',
-        progress: 0,
-        bytesUploaded: 0,
-        bytesTotal: file.size,
-        retryCount: 0,
+        ...(config.tusConfig.finishBy ? { finishBy: config.tusConfig.finishBy } : {}),
       };
+      ids.push(id);
 
       this.queue.set(id, queueItem);
 
@@ -119,6 +229,7 @@ export class BatchUploadManager {
     }
 
     this.notifyProgressUpdate();
+    return ids;
   }
 
   /**
@@ -194,19 +305,8 @@ export class BatchUploadManager {
       (item) => item.status === 'pending'
     );
 
-    for (const item of pendingUploads) {
-      try {
-        await this.tusManager.start(item.id);
-        this.updateStatus(item.id, 'uploading');
-      } catch (error) {
-        this.updateStatus(item.id, 'failed');
-        const queueItem = this.queue.get(item.id);
-        if (queueItem) {
-          queueItem.error = error instanceof Error ? error.message : 'Upload failed';
-        }
-        this.notifyError(queueItem ?? item, error, 'start');
-      }
-    }
+    for (const item of pendingUploads) await this.startRow(item.id, 'start');
+    this.notifyProgressUpdate();
   }
 
   /**
@@ -215,14 +315,15 @@ export class BatchUploadManager {
   async pauseUpload(videoId: string): Promise<void> {
     this.tusManager.pause(videoId);
     this.updateStatus(videoId, 'paused');
+    this.notifyProgressUpdate();
   }
 
   /**
    * Resume a paused upload
    */
   async resumeUpload(videoId: string): Promise<void> {
-    await this.tusManager.resume(videoId);
-    this.updateStatus(videoId, 'uploading');
+    await this.startRow(videoId, 'start');
+    this.notifyProgressUpdate();
   }
 
   /**
@@ -231,6 +332,7 @@ export class BatchUploadManager {
   async cancelUpload(videoId: string): Promise<void> {
     this.tusManager.cancel(videoId);
     this.updateStatus(videoId, 'cancelled');
+    this.notifyProgressUpdate();
   }
 
   /**
@@ -255,20 +357,11 @@ export class BatchUploadManager {
     if (!item) return;
 
     item.retryCount++;
-    item.status = 'pending';
     item.error = undefined;
+    item.stop = undefined;
     item.reconnecting = false;
-
-    this.queue.set(videoId, item);
-
-    try {
-      await this.tusManager.start(videoId);
-      this.updateStatus(videoId, 'uploading');
-    } catch (error) {
-      this.updateStatus(videoId, 'failed');
-      item.error = error instanceof Error ? error.message : 'Retry failed';
-      this.notifyError(item, error, 'retry');
-    }
+    await this.startRow(videoId, 'retry');
+    this.notifyProgressUpdate();
   }
 
   /**
@@ -281,6 +374,7 @@ export class BatchUploadManager {
         this.updateStatus(id, 'paused');
       }
     }
+    this.notifyProgressUpdate();
   }
 
   /**
@@ -289,8 +383,7 @@ export class BatchUploadManager {
   async resumeAll(): Promise<void> {
     for (const [id, item] of this.queue.entries()) {
       if (item.status === 'paused') {
-        await this.tusManager.resume(id);
-        this.updateStatus(id, 'uploading');
+        await this.startRow(id, 'start');
       }
     }
   }
@@ -422,6 +515,14 @@ export class BatchUploadManager {
     return new Map(this.queue);
   }
 
+  /** The newest last day to finish an upload, as the server told it (none: nothing is removed). */
+  setFinishBy(id: string, finishBy: string | undefined): void {
+    const item = this.queue.get(id);
+    if (!item || item.finishBy === finishBy) return;
+    item.finishBy = finishBy;
+    this.notifyProgressUpdate();
+  }
+
   /**
    * Set concurrency limit
    */
@@ -454,6 +555,8 @@ export class BatchUploadManager {
 
         item.bytesUploaded = bytesUploaded;
         item.progress = (bytesUploaded / bytesTotal) * 100;
+        // "Going on from 42%" stays until the percentage moves
+        if (item.goingOnFrom !== undefined && Math.floor(item.progress) > item.goingOnFrom) item.goingOnFrom = undefined;
 
         // Calculate upload speed
         const now = Date.now();
@@ -491,11 +594,47 @@ export class BatchUploadManager {
         this.notifyProgressUpdate();
       },
 
+      onPhase: (_, phase) => {
+        const item = this.queue.get(id);
+        if (!item || item.phase === phase) return;
+        item.phase = phase;
+        this.notifyProgressUpdate();
+      },
+
+      onSaved: (_, bytes) => {
+        const item = this.queue.get(id);
+        if (!item) return;
+        item.bytesSaved = bytes;
+        this.saved.onSaved?.(item, bytes);
+      },
+
+      onUploadUrl: (_, url) => {
+        const item = this.queue.get(id);
+        if (item) this.saved.onUploadUrl?.(item, url);
+      },
+
+      onGoingOn: (_, bytes) => {
+        const item = this.queue.get(id);
+        if (!item) return;
+        const percent = Math.floor((bytes / item.bytesTotal) * 100);
+        item.goingOnFrom = percent > 0 ? percent : undefined;
+        this.notifyProgressUpdate();
+      },
+
+      onTimeLeft: (_, left) => {
+        const item = this.queue.get(id);
+        if (!item) return;
+        item.timeLeft = left;
+        this.notifyProgressUpdate();
+      },
+
       onSuccess: () => {
         this.updateStatus(id, 'completed');
         const item = this.queue.get(id);
         if (item) {
           item.reconnecting = false;
+          item.phase = undefined;
+          item.finishBy = undefined;
           item.completedAt = new Date();
           item.progress = 100;
           item.bytesUploaded = item.bytesTotal;
@@ -518,10 +657,13 @@ export class BatchUploadManager {
         // The raw text is reported (notifyError); the row shows a friendly message
         item.error = error.message;
         item.reconnecting = false;
+        item.phase = undefined;
+        if (error instanceof UploadStopped) item.stop = { reason: STOP_OF[error.reason] };
         this.updateStatus(id, 'failed');
         this.queue.set(id, item);
-        // Before the update, so the row shows the friendly message the callback sets
-        this.notifyError(item, error, 'tus');
+        // An answer the row explains is nothing for the Errors page. Otherwise before the update,
+        // so the row shows the friendly message the callback sets
+        if (!item.stop) this.notifyError(item, error, 'tus');
         this.notifyProgressUpdate();
       },
     };

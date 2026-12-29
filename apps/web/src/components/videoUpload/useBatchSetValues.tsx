@@ -244,6 +244,8 @@ export function useBatchSetValues({ seed, files, channelId, channelName, playlis
     return v ? (lang === 'ar' ? v.titleAr || v.titleEn : v.titleEn || v.titleAr) || undefined : undefined;
   };
 
+  // A row whose video was deleted meanwhile may still be ticked
+  const selectedCount = editable.filter((f) => selected.has(f.id)).length;
   const allSelected = editable.length > 0 && editable.every((f) => selected.has(f.id));
   const toolbar = (
     <div className="mb-3 flex flex-wrap items-center gap-3" data-testid="batch-set-toolbar">
@@ -254,7 +256,7 @@ export function useBatchSetValues({ seed, files, channelId, channelName, playlis
           {b.selectAllFiles}
         </label>
       )}
-      {selected.size > 0 && <span className="text-sm text-[var(--fanous-color-text-secondary)]" data-testid="batch-selected-count">{b.selectedCount.replace('{count}', fmt(selected.size))}</span>}
+      {selectedCount > 0 && <span className="text-sm text-[var(--fanous-color-text-secondary)]" data-testid="batch-selected-count">{b.selectedCount.replace('{count}', fmt(selectedCount))}</span>}
       <button type="button" className="b b-secondary b-sm ms-auto" onClick={() => setOpen(true)} disabled={disabled} data-testid="batch-set-values">
         <ListChecks aria-hidden="true" />
         {b.setValues}

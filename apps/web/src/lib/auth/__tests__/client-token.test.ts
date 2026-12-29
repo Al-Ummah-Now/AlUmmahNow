@@ -5,6 +5,7 @@
 
 import {
   fetchClientAuthToken,
+  fetchUploadAuthorization,
   getClientAuthToken,
   getClientAuthHeaders,
   clearClientAuthToken,
@@ -13,7 +14,7 @@ import {
 } from '../client-token';
 
 const mockFetch = (status: number, body: unknown) =>
-  jest.fn().mockResolvedValue({ ok: status >= 200 && status < 300, json: async () => body });
+  jest.fn().mockResolvedValue({ ok: status >= 200 && status < 300, status, json: async () => body });
 
 describe('client-token', () => {
   const originalFetch = global.fetch;
@@ -32,6 +33,20 @@ describe('client-token', () => {
     expect(f).toHaveBeenCalledTimes(1);
     expect(f).toHaveBeenCalledWith('/api/auth/token', expect.objectContaining({ credentials: 'same-origin' }));
     expect(getClientAuthToken()).toBe('tok');
+  });
+
+  it('an upload can tell signed out from "could not be asked"', async () => {
+    global.fetch = mockFetch(200, { accessToken: null, channelId: null }) as unknown as typeof fetch;
+    expect(await fetchUploadAuthorization()).toBeNull();
+    clearClientAuthToken();
+    global.fetch = jest.fn().mockRejectedValue(new TypeError('offline')) as unknown as typeof fetch;
+    await expect(fetchUploadAuthorization()).rejects.toThrow();
+    clearClientAuthToken();
+    global.fetch = mockFetch(503, {}) as unknown as typeof fetch;
+    await expect(fetchUploadAuthorization()).rejects.toThrow();
+    // A failed read is not kept: the next one asks again
+    global.fetch = mockFetch(200, { accessToken: 'tok', channelId: 'ch1' }) as unknown as typeof fetch;
+    expect(await fetchUploadAuthorization()).toBe('Bearer tok');
   });
 
   it('fetches a separate realtime ticket for concurrent socket authentications', async () => {

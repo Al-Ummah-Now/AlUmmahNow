@@ -29,8 +29,8 @@ const KEYS = [
   'upgrade.uploadsPerDay', 'upgrade.channelsUpTo', 'upgrade.captionMinutes', 'video.chapterErrorsFound', 'video.chaptersDetected',
   'video.daysAgo', 'video.weeksAgo', 'video.monthsAgo', 'video.yearsAgo', 'video.formatHelp', 'video.formatAutoHint',
   'search.foundResults', 'search.foundResultsFor', 'search.likesCount', 'search.commentsCount', 'search.viewsCount',
-  'autocomplete.resultsCount', 'creator.batchPartial', 'creator.minutes', 'creator.hours', 'batch.filesSelected',
-  'batch.errors.tooManyFiles', 'batch.errors.deviceLimit', 'analytics.dashboard.viewsCount', 'analytics.dashboard.likesAndComments',
+  'autocomplete.resultsCount', 'uploadStatus.line.inMinutes', 'uploadStatus.line.inHours', 'uploadStatus.line.leftMinutes', 'uploadStatus.line.leftHours', 'uploadStatus.line.leftDays', 'batch.filesSelected',
+  'analytics.dashboard.viewsCount', 'analytics.dashboard.likesAndComments',
   'analytics.dashboard.hoursValue', 'analytics.dashboard.inLastDays', 'analytics.dashboard.minutesCount', 'analytics.dashboard.subscribersCount',
   'community.voteCountMany', 'community.cardCount', 'subtitle.moreCues', 'playlistTools.addToOther', 'live.showingStreamsCount',
   'discovery.subscribersCount', 'a11y.commentsCount',
@@ -210,11 +210,11 @@ describe('#1666: counts built in code', () => {
   });
 
   it('upload wait (after «بعد»: genitive dual)', () => {
-    const t = { creator: AR_TRANSLATIONS.creator };
+    const t = { uploadStatus: AR_TRANSLATIONS.uploadStatus };
     expect([60, 120, 180, 600, 660, 5400, 7200, 10800].map((s) => formatWait(t as never, s, 'ar'))).toEqual([
-      AR_TRANSLATIONS.creator.minute, 'دقيقتين', '٣ دقائق', '١٠ دقائق', '١١ دقيقة', 'ساعتين', 'ساعتين', '٣ ساعات',
+      'دقيقة', 'دقيقتين', '٣ دقائق', '١٠ دقائق', '١١ دقيقة', 'ساعتين', 'ساعتين', '٣ ساعات',
     ]);
-    expect(formatWait({ creator: EN_TRANSLATIONS.creator } as never, 120, 'en')).toBe('2 minutes');
+    expect(formatWait({ uploadStatus: EN_TRANSLATIONS.uploadStatus } as never, 120, 'en')).toBe('2 minutes');
   });
 
   it('scheduled countdown and relative times', () => {

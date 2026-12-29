@@ -52,3 +52,35 @@ html[dir=rtl] .ups-spin{animation-direction:reverse}
 
 @media (max-width:480px){.ups-badge{width:44px;height:44px}.ups-badge svg{width:22px;height:22px}.ups-step{font-size:12px}.ups-actions .b{flex:1 1 100%}}
 @media (prefers-reduced-motion:reduce){.ups-spin{animation:none}}
+
+/* An upload's row (AUN-959): film icon, title, bar, one or two lines, buttons at the end; on phones the
+   buttons stand under the text. Gold bar: bytes are on their way; grey: what is saved. */
+.upq-list{display:grid;gap:12px}
+.upq-row{border:1px solid var(--fanous-color-divider);border-radius:var(--r-lg,14px);background:var(--fanous-color-background);padding:16px;color:var(--fanous-color-text-primary);min-width:0}
+.upq-main{display:flex;align-items:center;gap:16px;min-width:0}
+.upq-lead{flex:none}
+.upq-film{flex:none;width:24px;height:24px;color:var(--fanous-color-text-secondary)}
+.upq-body{flex:1 1 auto;min-width:0}
+.upq-title{margin:0;font-size:15px;font-weight:600;line-height:1.45;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.upq-bar{block-size:6px;margin-block:8px 2px;border-radius:999px;background:color-mix(in srgb,var(--fanous-color-text-secondary) 32%,transparent);overflow:hidden}
+.upq-bar span{display:block;block-size:100%;border-radius:inherit;background:var(--fanous-color-text-secondary);transition:inline-size .3s ease}
+.upq-bar[data-kind=moving] span{background:var(--fanous-color-primary)}
+.upq-text{display:flex;align-items:flex-start;gap:10px;margin-block-start:4px;font-size:14px;line-height:1.5}
+.upq-text>div{min-width:0}
+.upq-icon{flex:none;width:18px;height:18px;margin-block-start:2px}
+.upq-line,.upq-more{margin:0;overflow-wrap:anywhere}
+.upq-more{color:var(--fanous-color-text-secondary)}
+.upq-row[data-tone=attention] :is(.upq-line,.upq-icon){color:var(--fanous-color-link)}
+.upq-row[data-tone=stopped] :is(.upq-line,.upq-icon){color:var(--fanous-color-error-text)}
+.upq-row[data-tone=done] :is(.upq-line,.upq-icon){color:var(--fanous-color-success-text)}
+.upq-actions{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.upq-actions .b{min-height:44px;white-space:nowrap}
+.upq-fields{display:grid;gap:12px;margin-block-start:14px;padding-block-start:14px;border-block-start:1px solid var(--fanous-color-divider)}
+@media (max-width:767px){
+.upq-main{flex-wrap:wrap;gap:12px}
+.upq-lead{align-self:flex-start}
+.upq-film{display:none}
+.upq-body{flex:1 1 0}
+.upq-actions{flex:1 1 100%;justify-content:flex-start}
+}
+@media (prefers-reduced-motion:reduce){.upq-bar span{transition:none}}

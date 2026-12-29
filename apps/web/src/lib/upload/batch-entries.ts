@@ -16,7 +16,7 @@ export interface BatchUploadEntryInput {
   apiUrl: string;
   /** Full Authorization header value, e.g. "Bearer <token>" */
   authorization: string;
-  /** Optional override for chunk size (falls back to the session's recommendation) */
+  /** This browser's largest piece; the server's recommendation is the upper limit */
   chunkSize?: number;
 }
 
@@ -59,10 +59,12 @@ export function buildBatchUploadEntries({
           tusSessionId: session.tusSessionId,
           videoId: session.videoId,
         },
-        chunkSize: chunkSize || session.chunkSize,
+        chunkSize: chunkSize ?? session.chunkSize,
+        ...(session.minChunkSize ? { minChunkSize: session.minChunkSize } : {}),
         expiresAt: session.expiresAt,
         // A reused video (same file uploaded before): resume its upload at Bunny's offset
         ...(session.tusUploadId ? { uploadUrl: `${endpoint}/${session.tusUploadId}` } : {}),
+        ...(session.finishBy ? { finishBy: session.finishBy } : {}),
       },
     };
   });
