@@ -351,6 +351,7 @@ export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object
   x('api-videos', 'PATCH', '/api/social/channel/:channelId/rss-sources/:id', 'blog RSS imports are inbound community posts, not outbound auto-post'),
   x('api-videos', 'DELETE', '/api/social/channel/:channelId/rss-sources/:id', REMOVE),
   x('admin-api', 'GET', '/api/admin/import/batches', READ),
+  x('admin-api', 'GET', '/api/admin/import/channels/:channelId/files', READ),
   x('admin-api', 'GET', '/api/admin/import/channels/:channelId/tag-suggestions', READ),
   x('admin-api', 'POST', '/api/admin/import/channels/:channelId/tag-suggestions', 'suggests tags for a video; uploads stay gated'),
   x('admin-api', 'POST', '/api/admin/import/channels/:channelId/tag-counterparts', 'names a tag in the other language; uploads stay gated'),

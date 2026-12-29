@@ -49,7 +49,13 @@ import { bodyLimit } from 'hono/body-limit';
  *                                 session is the admin's, used with their Admin Tools token. The same
  *                                 file again resumes its unfinished video; a file already uploaded
  *                                 answers 409 already_imported with its item, unless its video was
- *                                 deleted (restorable or not): then it becomes a new video. Audited per video.
+ *                                 deleted (restorable or not): then it becomes a new video, or with
+ *                                 `ifDeleted: 'refuse'` answers 409 video_deleted and makes nothing (an app that
+ *                                 uploads by itself never brings a deleted video back). Audited per video.
+ *   GET  /channels/:id/files[?after=<sha256>][&limit=]  the channel's imported files by SHA-256 → { files:
+ *                                 [{ sha256, fileName, fileSize, itemId, videoId, video }], next } — video: there,
+ *                                 deleted, needs_file (its bytes did not arrive as sent), unfinished (never
+ *                                 uploaded whole) or unknown (could not be read just now)
  *   GET  /items/by-video/:videoId[?pageSize=] the file a video was imported from, and where it is in its batch's pages:
  *                                 { item, page } (the Errors page links here through the Imports view)
  *   POST /items/:id/uploaded      the app sent the whole file → { item }
@@ -431,7 +437,7 @@ const UPLOAD_FIELDS = ['title', 'description', 'fileSize', 'mimeType', 'isPublic
 
 /** Validates a new item: the file (sha256, name, size, mime type) and its title; api-videos checks the rest. */
 export function parseNewItem(body: unknown):
-  | { ok: true; value: { sha256: string; fileName: string; fileSize: number; upload: Record<string, unknown> } }
+  | { ok: true; value: { sha256: string; fileName: string; fileSize: number; upload: Record<string, unknown>; ifDeleted?: 'refuse' } }
   | { ok: false; error: string } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'A JSON object is required' };
   const b = body as Record<string, unknown>;
@@ -442,9 +448,10 @@ export function parseNewItem(body: unknown):
   if (typeof b.fileSize !== 'number' || !Number.isSafeInteger(b.fileSize) || b.fileSize <= 0) return { ok: false, error: 'fileSize must be a positive whole number of bytes' };
   if (typeof b.mimeType !== 'string' || !b.mimeType.startsWith('video/')) return { ok: false, error: 'mimeType must be a video type' };
   if (typeof b.title !== 'string' || !b.title.trim()) return { ok: false, error: 'title is required' };
+  if (b.ifDeleted !== undefined && b.ifDeleted !== 'refuse') return { ok: false, error: 'ifDeleted can only be "refuse"' };
   const upload: Record<string, unknown> = {};
   for (const key of UPLOAD_FIELDS) if (b[key] !== undefined) upload[key] = b[key];
-  return { ok: true, value: { sha256, fileName, fileSize: b.fileSize, upload } };
+  return { ok: true, value: { sha256, fileName, fileSize: b.fileSize, upload, ...(b.ifDeleted === 'refuse' ? { ifDeleted: 'refuse' as const } : {}) } };
 }
 
 const now = () => new Date().toISOString();
@@ -509,6 +516,14 @@ app.get('/batches/:id', async (c) => {
   return c.json({ success: true, result: { batch: batchView(batch), items: items.map(itemView) } });
 });
 
+/** What became of videos on the server, in the order asked: api-videos reads at most ADMIN_IMPORT_PAGE_SIZE a call, so more go in parts. */
+async function videoStatuses(c: C, items: { videoId: string | null; attachJobId: string | null }[], videoOnly = false): Promise<AdminImportItemStatus[]> {
+  const parts: (typeof items)[] = [];
+  for (let i = 0; i < items.length; i += ADMIN_IMPORT_PAGE_SIZE) parts.push(items.slice(i, i + ADMIN_IMPORT_PAGE_SIZE));
+  const answers = await Promise.all(parts.map((part) => videos<{ items: AdminImportItemStatus[] }>(c, '/import/status', { method: 'POST', json: { items: part, ...(videoOnly ? { videoOnly } : {}) } })));
+  return answers.flatMap((out) => out.items);
+}
+
 /** The videos admin's batch page (TA-8): one page of files and what became of each on the server. */
 async function batchPage(c: C, batch: ImportBatchRow) {
   const page = Math.max(1, Math.min(10_000, Number.parseInt(c.req.query('page') ?? '1', 10) || 1));
@@ -533,14 +548,7 @@ async function batchPage(c: C, batch: ImportBatchRow) {
   let statuses: Record<string, AdminImportItemStatus> | null = {};
   if (withVideo.length) {
     try {
-      // api-videos reads at most ADMIN_IMPORT_PAGE_SIZE files a call: a larger page asks in parts
-      const parts: ImportItemRow[][] = [];
-      for (let i = 0; i < withVideo.length; i += ADMIN_IMPORT_PAGE_SIZE) parts.push(withVideo.slice(i, i + ADMIN_IMPORT_PAGE_SIZE));
-      const answers = await Promise.all(parts.map((part) => videos<{ items: AdminImportItemStatus[] }>(c, '/import/status', {
-        method: 'POST',
-        json: { items: part.map((i) => ({ videoId: i.video_id, attachJobId: i.attach_job_id ?? null })) },
-      })));
-      const found = answers.flatMap((out) => out.items);
+      const found = await videoStatuses(c, withVideo.map((i) => ({ videoId: i.video_id, attachJobId: i.attach_job_id ?? null })));
       statuses = Object.fromEntries(withVideo.map((i, n) => [i.id, found[n]]).filter(([, s]) => !!s));
     } catch (error) {
       logger.warn('[AdminImport] Could not read the batch page statuses', { batchId: batch.id, page, error: error instanceof Error ? error.message : String(error) });
@@ -562,19 +570,56 @@ async function batchPage(c: C, batch: ImportBatchRow) {
   });
 }
 
+/** What an uploaded file's video is now; `needs_file`: its bytes did not arrive as sent. */
+type ImportedVideoState = 'there' | 'deleted' | 'needs_file' | 'unknown';
+const importedVideoState = (status: AdminImportItemStatus | undefined): ImportedVideoState =>
+  !status || status.unreadable ? 'unknown'
+  : !status.video || status.video.isDeleted ? 'deleted'
+  : status.video.needsReupload === true ? 'needs_file' : 'there';
+
+/** The video of an uploaded file, for a decision: one that cannot be read is a 503, never "gone" (a video that is there must not be imported twice). */
+async function readImportedVideo(c: C, videoId: string | null): Promise<Exclude<ImportedVideoState, 'unknown'>> {
+  if (!videoId) return 'there';
+  const state = importedVideoState((await videoStatuses(c, [{ videoId, attachJobId: null }], true))[0]);
+  if (state === 'unknown') throw new VideosError(503, 'busy', 'The video could not be read; retry');
+  return state;
+}
+
 /**
  * The same file may come again: its video is gone or deleted (also while it can still be restored: the
  * file becomes a new video, and restoring the old one stays possible), or asked to be uploaded again
  * (its bytes did not arrive as sent).
  */
-async function mayComeAgain(c: C, videoId: string | null): Promise<boolean> {
-  if (!videoId) return false;
-  const { items } = await videos<{ items: AdminImportItemStatus[] }>(c, '/import/status', { method: 'POST', json: { items: [{ videoId, attachJobId: null }] } });
-  const status = items[0];
-  // Not known is not gone: a video that is there must not be imported twice
-  if (!status || status.unreadable) throw new VideosError(503, 'busy', 'The video could not be read; retry');
-  return !status.video || status.video.isDeleted || status.video.needsReupload === true;
-}
+const mayComeAgain = async (c: C, videoId: string | null): Promise<boolean> => (await readImportedVideo(c, videoId)) !== 'there';
+
+/** A channel's imported files, by SHA-256 (the unique index), so an app can compare a whole folder with the channel. */
+app.get('/channels/:channelId/files', async (c) => {
+  const channelId = c.req.param('channelId');
+  const after = (c.req.query('after') ?? '').toLowerCase();
+  if (!CHANNEL_ID.test(channelId) || (after && !SHA256.test(after))) return fail(c, 400, 'invalid_request', 'channelId or after is not valid');
+  const limit = pageLimit(c.req.query('limit'), ADMIN_IMPORT_PAGE_SIZE);
+  const rows = (await c.env.REPORTS_DB.prepare('SELECT * FROM import_items WHERE channel_id = ? AND sha256 > ? ORDER BY sha256 LIMIT ?')
+    .bind(channelId, after, limit + 1).all<ImportItemRow>()).results ?? [];
+  const page = rows.slice(0, limit);
+  const uploaded = page.filter((i) => i.state === 'uploaded' && i.video_id);
+  const statuses = await videoStatuses(c, uploaded.map((i) => ({ videoId: i.video_id, attachJobId: null })), true);
+  const states = new Map(uploaded.map((i, n) => [i.id, importedVideoState(statuses[n])]));
+  return c.json({
+    success: true,
+    result: {
+      files: page.map((i) => ({
+        sha256: i.sha256,
+        fileName: baseName(i.file_name),
+        fileSize: i.file_size,
+        itemId: i.id,
+        videoId: i.video_id,
+        // An upload that never finished has nothing on the channel yet
+        video: i.state !== 'uploaded' ? 'unfinished' : states.get(i.id) ?? 'unknown',
+      })),
+      next: rows.length > limit ? page[page.length - 1].sha256 : null,
+    },
+  });
+});
 
 type Initiated = { videoId: string; tusSessionId: string; tusUploadId?: string; chunkSize: number; resumable: boolean; expiresAt?: string; reused?: boolean };
 
@@ -583,11 +628,16 @@ app.post('/batches/:id/items', async (c) => {
   if (!batch) return fail(c, 404, 'batch_not_found', 'No such import batch');
   const parsed = parseNewItem(await c.req.json().catch(() => null));
   if (parsed.ok === false) return fail(c, 400, 'invalid_request', parsed.error);
-  const { sha256, fileName, fileSize, upload } = parsed.value;
+  const { sha256, fileName, fileSize, upload, ifDeleted } = parsed.value;
   const db = c.env.REPORTS_DB;
   const existing = await db.prepare('SELECT * FROM import_items WHERE channel_id = ? AND sha256 = ?').bind(batch.channel_id, sha256).first<ImportItemRow>();
-  if (existing?.state === 'uploaded' && !(await mayComeAgain(c, existing.video_id))) {
-    return c.json({ success: false, code: 'already_imported', error: 'This file is already in this channel', item: itemView(existing) }, 409);
+  if (existing?.state === 'uploaded') {
+    const video = await readImportedVideo(c, existing.video_id);
+    if (video === 'there') return c.json({ success: false, code: 'already_imported', error: 'This file is already in this channel', item: itemView(existing) }, 409);
+    // An app that uploads by itself never brings a deleted video back; a person's import does
+    if (video === 'deleted' && ifDeleted === 'refuse') {
+      return apiError(c, 409, 'video_deleted', { error: 'The video of this file was deleted', item: itemView(existing) });
+    }
   }
   const t = now();
   const item: ImportItemRow = existing

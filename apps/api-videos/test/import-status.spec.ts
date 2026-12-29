@@ -53,6 +53,14 @@ describe('import status (Imports view)', () => {
 		assert.deepEqual(one.captions, [{ language: 'en-US', state: 'published', origin: 'upload' }]);
 	});
 
+	it('videoOnly: whether each video is there, without reading any captions', async () => {
+		const { db, env: e } = env();
+		captionJob(db, 'c1', 'v1', 'en', 'transcribe', 'ready', '2026-11-22T10:00:00Z');
+		const subtitles = new Proxy({}, { get: () => () => assert.fail('captions were read') });
+		const items = await importStatus({ ...e, subtitles } as never, [{ videoId: 'v1' }, { videoId: 'nope' }], { videoOnly: true });
+		assert.deepEqual(items.map((i) => [i.videoId, i.video?.isDeleted ?? null, i.captions]), [['v1', false, []], ['nope', null, []]]);
+	});
+
 	it('reads the video, the attach job and each caption language for a page of files', async () => {
 		const { db, env: e } = env();
 		const job = await createJob(e as never, {

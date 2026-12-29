@@ -464,6 +464,70 @@ describe('/api/admin/import batches and items (TA-5)', () => {
     });
   }
 
+  it('with ifDeleted: refuse a deleted video stays deleted; a video that waits for its file still takes it', async () => {
+    const opts: Parameters<typeof importSetup>[0] = {};
+    const h = importSetup(opts);
+    const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+    const items = `/api/admin/import/batches/${batch}/items`;
+    const careful = post({ ...FILE, ifDeleted: 'refuse' });
+    assert.equal((await h.req(items, post({ ...FILE, ifDeleted: 'ignore' }))).status, 400);
+    const first = await h.req(items, careful);
+    assert.equal(first.status, 201);
+    assert.equal('ifDeleted' in h.calls.find((x) => x.path === '/internal/admin/import/initiate')!.body, false, 'not the video API\'s business');
+    await h.req(`/api/admin/import/items/${first.body.result.item.id}/uploaded`, post({}));
+    assert.equal((await h.req(items, careful)).body.code, 'already_imported');
+    const audited = (await h.audit()).length;
+    for (const how of ['deleted', 'gone'] as const) {
+      Object.assign(opts, { deleted: false, gone: false, [how]: true });
+      const refused = await h.req(items, careful);
+      assert.deepEqual([refused.status, refused.body.code, refused.body.item.videoId, refused.body.item.state], [409, 'video_deleted', 'vid-1', 'uploaded'], how);
+    }
+    assert.equal(h.calls.filter((x) => x.path === '/internal/admin/import/initiate').length, 1);
+    assert.equal((await h.audit()).length, audited, 'nothing happened, nothing is audited');
+    Object.assign(opts, { deleted: false, gone: false, reupload: true });
+    assert.equal((await h.req(items, careful)).status, 200);
+  });
+
+  it('lists a channel\'s imported files by SHA-256 in pages, with what each video is now', async () => {
+    const opts: Parameters<typeof importSetup>[0] = {};
+    const h = importSetup(opts);
+    const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+    const other = (await h.req('/api/admin/import/batches', post({ channelId: 'ch2' }))).body.result.batch.id;
+    const send = (to: string, digit: string, name: string) => h.req(`/api/admin/import/batches/${to}/items`, post({ ...FILE, sha256: digit.repeat(64), fileName: name, fingerprint: { ...FILE.fingerprint, hash: digit.repeat(64) } }));
+    for (const digit of ['c', 'a', 'b']) {
+      const { item } = (await send(batch, digit, `${digit}.mp4`)).body.result;
+      if (digit !== 'b') await h.req(`/api/admin/import/items/${item.id}/uploaded`, post({}));
+    }
+    await send(other, 'd', 'd.mp4');
+    const list = (query = '') => h.req(`/api/admin/import/channels/ch1/files${query}`);
+    const first = (await list('?limit=2')).body.result;
+    assert.deepEqual(first.files.map((f: any) => [f.fileName, f.fileSize, f.video]), [['a.mp4', FILE.fileSize, 'there'], ['b.mp4', FILE.fileSize, 'unfinished']]);
+    assert.equal(first.next, 'b'.repeat(64));
+    const second = (await list(`?limit=2&after=${first.next}`)).body.result;
+    assert.deepEqual([second.files.map((f: any) => f.fileName), second.next], [['c.mp4'], null]);
+    for (const [how, video] of [['deleted', 'deleted'], ['gone', 'deleted'], ['reupload', 'needs_file'], ['unreadable', 'unknown']] as const) {
+      const now = { deleted: false, gone: false, reupload: false, unreadable: false, [how]: true };
+      Object.assign(opts, now);
+      assert.equal((await list()).body.result.files[0].video, video, how);
+    }
+    assert.equal((await list('?after=x')).status, 400);
+    Object.assign(opts, { unreadable: false, statusDown: true });
+    assert.ok((await list()).status >= 500, 'never a list that hides what could not be read');
+  });
+
+  it('asks for the videos of a page of 100 files in parts the video API takes', async () => {
+    const h = importSetup();
+    const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+    for (let n = 0; n < 60; n++) {
+      const sha256 = n.toString(16).padStart(64, '0');
+      const { item } = (await h.req(`/api/admin/import/batches/${batch}/items`, post({ ...FILE, sha256, fingerprint: { ...FILE.fingerprint, hash: sha256 } }))).body.result;
+      await h.req(`/api/admin/import/items/${item.id}/uploaded`, post({}));
+    }
+    const { files, next } = (await h.req('/api/admin/import/channels/ch1/files?limit=100')).body.result;
+    assert.deepEqual([files.length, next, new Set(files.map((f: any) => f.video)).size], [60, null, 1]);
+    assert.deepEqual(h.calls.filter((x) => x.path === '/internal/admin/import/status').map((x) => x.body.items.length).sort(), [10, 50]);
+  });
+
   it('a file whose video cannot be read is not imported again: retry', async () => {
     const opts: Parameters<typeof importSetup>[0] = {};
     const h = importSetup(opts);

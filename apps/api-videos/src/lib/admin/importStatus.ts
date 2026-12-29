@@ -71,7 +71,8 @@ export function captionState(language: string, job: CaptionRow | undefined, trac
 	return null;
 }
 
-export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQuery[]): Promise<AdminImportItemStatus[]> {
+/** `videoOnly`: just whether each video is there, for comparing a whole channel (captions are several reads a video). */
+export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQuery[], opts: { videoOnly?: boolean } = {}): Promise<AdminImportItemStatus[]> {
 	const items = queries.slice(0, ADMIN_IMPORT_PAGE_SIZE);
 	if (!items.length) return [];
 	if (!env.SEARCH_DB) throw new Error('SEARCH_DB is not bound');
@@ -81,8 +82,8 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 
 	const [jobRows, captionRows, versionRows] = await Promise.all([
 		jobIds.length ? db.prepare(`SELECT * FROM admin_jobs WHERE id IN (${marks(jobIds.length)})`).bind(...jobIds).all<Parameters<typeof toJob>[0]>() : Promise.resolve({ results: [] }),
-		db.prepare(`SELECT video_id, language, kind, status, error, created_at FROM caption_jobs WHERE video_id IN (${marks(videoIds.length)}) AND kids_media IS NULL ORDER BY created_at DESC`).bind(...videoIds).all<CaptionRow>(),
-		db.prepare(`SELECT DISTINCT video_id, language FROM caption_versions WHERE state = 'ready' AND video_id IN (${marks(videoIds.length)})`).bind(...videoIds).all<{ video_id: string; language: string }>(),
+		opts.videoOnly ? Promise.resolve({ results: [] as CaptionRow[] }) : db.prepare(`SELECT video_id, language, kind, status, error, created_at FROM caption_jobs WHERE video_id IN (${marks(videoIds.length)}) AND kids_media IS NULL ORDER BY created_at DESC`).bind(...videoIds).all<CaptionRow>(),
+		opts.videoOnly ? Promise.resolve({ results: [] as { video_id: string; language: string }[] }) : db.prepare(`SELECT DISTINCT video_id, language FROM caption_versions WHERE state = 'ready' AND video_id IN (${marks(videoIds.length)})`).bind(...videoIds).all<{ video_id: string; language: string }>(),
 	]);
 	const jobs = new Map<string, AdminJob>((jobRows.results ?? []).map((r) => [r.id, toJob(r)]));
 	// The newest caption job per video and language
@@ -102,11 +103,11 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 						unreadable = true;
 						return null;
 					}),
-					readTracks(env.subtitles, videoId).catch((error: unknown) => {
+					opts.videoOnly ? ([] as SubtitleTrack[]) : readTracks(env.subtitles, videoId).catch((error: unknown) => {
 						logger.warn('[ImportStatus] Could not read the subtitle tracks', { videoId, error: error instanceof Error ? error.message : String(error) });
 						return [] as SubtitleTrack[];
 					}),
-					unadoptedDraftFiles(env.subtitles as never, videoId).then((files) => files.map((f) => f.language), () => [] as string[]),
+					opts.videoOnly ? ([] as string[]) : unadoptedDraftFiles(env.subtitles as never, videoId).then((files) => files.map((f) => f.language), () => [] as string[]),
 				]);
 				const trackBy = new Map<string, SubtitleTrack>(publishedSubtitleTracks(tracks).map((t) => [captionLanguageKey(t.language), t] as const));
 				const drafts = [...legacyDrafts, ...(versionRows.results ?? []).filter((r) => r.video_id === videoId).map((r) => r.language)];
