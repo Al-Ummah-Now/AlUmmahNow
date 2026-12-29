@@ -1,7 +1,8 @@
 'use client';
 
 /** The live list: its filters and one row per job. */
-import { JOB_PIPELINES, JOB_STATE_FILTER_KEYS, type JobSummary } from '@al-ummah/shared-types';
+import { JOB_PIPELINES, JOB_STATE_FILTER_KEYS, type AdminJob, type JobSummary } from '@al-ummah/shared-types';
+import { jobTargetLabel } from '@/components/content/job-helpers';
 import { Chip } from '@/components/content/parts';
 import { LocalTime } from '@/components/LocalTime';
 import { Select } from '@/components/select/Select';
@@ -29,6 +30,8 @@ export function Filters({ view, channels, onChange }: { view: JobsView; channels
       ))}
     </Select>
   );
+  // A job over the whole site is named so, never by its code name
+  const target = view.targetId ? jobTargetLabel({ kind: view.kind as AdminJob['kind'] | undefined, targetKind: view.targetKind as AdminJob['targetKind'], targetId: view.targetId }) : null;
   return (
     <div className="grid gap-2 px-4 pb-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="jobs-filters">
       {select('pipeline', t('jobsDash.list.filterPipeline'), t('jobsDash.list.allPipelines'), JOB_PIPELINES.map((p) => [p, pipelineText(t, p)]))}
@@ -36,9 +39,9 @@ export function Filters({ view, channels, onChange }: { view: JobsView; channels
       {select('channel', t('jobsDash.list.filterChannel'), t('jobsDash.list.allChannels'), [...channels].sort(([, a], [, b]) => a.localeCompare(b)))}
       {select('hours', t('jobsDash.list.filterTime'), t('jobsDash.list.allTimes'), JOB_HOURS.map((h) => [String(h), t(`jobsDash.list.hours${h}`)]))}
       {view.kind && <p className="self-center text-fg-muted">{t('jobsDash.list.onlyKind', { kind: kindText(t, view.kind) })}</p>}
-      {view.targetId && (
+      {target && (
         <p className="self-center break-all text-fg-muted" data-testid="jobs-target-filter">
-          {t('jobsDash.list.onlyItem', { id: view.targetId })}
+          {target.id === null ? t(target.label) : t('jobsDash.list.onlyItem', { id: target.id })}
         </p>
       )}
       {hasFilters(view) && (

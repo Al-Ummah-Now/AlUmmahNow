@@ -5,10 +5,10 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ADMIN_CONTENT_PERMISSIONS, ADMIN_JOB_KINDS, ADMIN_JOB_STATUSES, type AdminJob } from '@al-ummah/shared-types';
+import { ADMIN_CONTENT_PERMISSIONS, ADMIN_JOB_KINDS, ADMIN_JOB_STATUSES, RETRY_FAILED_TARGET_ID, type AdminJob } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
-import { canRetryJob, imagesIndexed, isActiveJob, jobTargetHref, jobTone } from '../src/components/content/job-helpers';
+import { canRetryJob, imagesIndexed, isActiveJob, jobTargetHref, jobTargetLabel, jobTone } from '../src/components/content/job-helpers';
 import { JOB_KIND_LABEL } from '../src/lib/admin-jobs';
 import { detailValue } from '../src/components/audit/audit-model';
 import { userTierLabel } from '../src/lib/creator-tiers';
@@ -92,7 +92,7 @@ describe('admin content i18n', () => {
     for (const messages of [en, ar] as unknown as Record<string, Tree>[]) {
       const jobs = messages.jobs as Record<string, Record<string, string>>;
       for (const status of ADMIN_JOB_STATUSES) assert.ok(jobs.statuses[status], `jobs.statuses.${status}`);
-      for (const target of ['channel', 'video', 'user']) assert.ok(jobs.targets[target], `jobs.targets.${target}`);
+      for (const target of ['channel', 'video', 'user', 'billing', 'support', 'duplicates', 'site', 'erased']) assert.ok(jobs.targets[target], `jobs.targets.${target}`);
     }
   });
 
@@ -154,6 +154,45 @@ describe('admin job helpers', () => {
     assert.equal(imagesIndexed(job({ kind: 'images.index-owners', result: null })), null);
     assert.equal(imagesIndexed(job({ kind: 'user.ban' as never, result: { indexed: 12 } })), null);
     assert.equal(jobTargetHref(job({ kind: 'search.repair-objects', targetKind: 'video', targetId: 'index-repairs' })), '/errors');
+  });
+});
+
+describe('what a job is about', () => {
+  // Each with the target its code stores
+  const SITE: Array<[AdminJob['kind'], AdminJob['targetKind'], string]> = [
+    ['images.index-owners', 'user', 'image-owners'],
+    ['search.rebuild-admin-lists', 'user', 'admin-list-indexes'],
+    ['profiles.restore-legacy', 'user', 'legacy-profiles'],
+    ['profiles.repair-emails', 'user', 'profile-emails'],
+    ['captions.finish-changes', 'video', 'caption-versions'],
+    ['videos.repair-thumbnails', 'video', 'thumbnail-repair'],
+    ['discovery.rank', 'video', 'discovery-rails'],
+    ['processing.retry-all', 'video', 'processing-retry'],
+    ['search.repair-objects', 'video', 'index-repairs'],
+    ['search.reconcile', 'video', 'search-index:channel'],
+    ['search.rebuild-ownership', 'channel', 'ownership-index'],
+    ['live.purge-streams', 'video', 'live-streams'],
+    ['help.sync', 'video', 'help-sync'],
+    ['analytics.lake-rebuild', 'video', 'analytics-lake'],
+    ['media.sweep-originals', 'video', 'media-originals'],
+    ['retention.purge-deleted', 'video', 'retention-purge'],
+    ['jobs.retry-failed', 'video', RETRY_FAILED_TARGET_ID],
+    ['duplicates.scan', 'duplicates', 'all-channels'],
+    ['duplicates.scan', 'duplicates', 'reconcile'],
+  ];
+
+  it('says "Whole site" for a job over the whole site, without its code name', () => {
+    for (const [kind, targetKind, targetId] of SITE) assert.deepEqual(jobTargetLabel({ kind, targetKind, targetId }), { label: 'jobs.targets.site', id: null }, kind);
+    assert.equal(en.jobs.targets.site, 'Whole site');
+    assert.equal(ar.jobs.targets.site, 'الموقع كله');
+  });
+
+  it('keeps the kind and the id of a real channel, video or user', () => {
+    assert.deepEqual(jobTargetLabel({ kind: 'channel.purge', targetKind: 'channel', targetId: 'ch_1' }), { label: 'jobs.targets.channel', id: 'ch_1' });
+    assert.deepEqual(jobTargetLabel({ kind: 'video.purge', targetKind: 'video', targetId: 'v1' }), { label: 'jobs.targets.video', id: 'v1' });
+    assert.deepEqual(jobTargetLabel({ kind: 'user.sync-holds', targetKind: 'user', targetId: 'usr_1' }), { label: 'jobs.targets.user', id: 'usr_1' });
+    assert.deepEqual(jobTargetLabel({ kind: 'duplicates.scan', targetKind: 'duplicates', targetId: 'ch_1' }), { label: 'jobs.targets.duplicates', id: 'ch_1' });
+    assert.deepEqual(jobTargetLabel({ kind: 'user.erase-media', targetKind: 'user', targetId: 'deleted-user' }), { label: 'jobs.targets.erased', id: null });
   });
 });
 

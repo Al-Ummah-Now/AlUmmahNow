@@ -2,7 +2,7 @@
  * Pure helpers for admin jobs (no React, no server actions), shared by the
  * jobs UI and its tests.
  */
-import { ADMIN_CONTENT_PERMISSIONS, ADMIN_JOB_PERMISSIONS, ADMIN_JOB_UNCANCELLABLE_KINDS, isSuperAdminActionJob, type AdminContentPermission, type AdminJob, type AdminJobLogEntry } from '@al-ummah/shared-types';
+import { ADMIN_CONTENT_PERMISSIONS, ADMIN_JOB_PERMISSIONS, ADMIN_JOB_UNCANCELLABLE_KINDS, ERASED_USER_ID, isSuperAdminActionJob, type AdminContentPermission, type AdminJob, type AdminJobLogEntry } from '@al-ummah/shared-types';
 import type { MessageKey } from '@/i18n/translate';
 import type { ChipTone } from './parts';
 import { settingHref } from '@/components/settings/anchor';
@@ -76,8 +76,49 @@ export function canRetryJob(job: Pick<AdminJob, 'kind'>, permissions: readonly A
   return needed.every((p) => permissions.includes(p));
 }
 
+/**
+ * Jobs that always cover the whole site. Their stored target id is a fixed code name ('image-owners', 'help-sync'),
+ * never a channel, a video or a user, so it is not shown as one.
+ */
+const SITE_WIDE_KINDS: ReadonlySet<AdminJob['kind']> = new Set<AdminJob['kind']>([
+  'images.index-owners',
+  'profiles.restore-legacy',
+  'profiles.repair-emails',
+  'videos.repair-thumbnails',
+  'captions.finish-changes',
+  'processing.retry-all',
+  'discovery.rank',
+  'search.rebuild-ownership',
+  'search.rebuild-admin-lists',
+  'search.reconcile',
+  'search.repair-objects',
+  'live.purge-streams',
+  'media.sweep-originals',
+  'analytics.lake-rebuild',
+  'retention.purge-deleted',
+  'help.sync',
+  'jobs.retry-failed',
+]);
+/** A duplicate check of every channel; the others check one channel or one video. */
+const ALL_DUPLICATES = new Set(['all-channels', 'reconcile']);
+
+type JobTarget = Pick<AdminJob, 'targetKind' | 'targetId'> & Partial<Pick<AdminJob, 'kind'>>;
+
+/**
+ * What a job is about, for people: the words, and the id only when it is a real one. A site-wide job says
+ * "Whole site"; its code name stays in the job's stored record.
+ */
+export function jobTargetLabel(job: JobTarget): { label: MessageKey; id: string | null } {
+  if ((job.kind && SITE_WIDE_KINDS.has(job.kind)) || (job.targetKind === 'duplicates' && ALL_DUPLICATES.has(job.targetId))) return { label: 'jobs.targets.site', id: null };
+  // The files of an account that is gone: the id left behind stands for every erased account
+  if (job.targetKind === 'user' && job.targetId === ERASED_USER_ID) return { label: 'jobs.targets.erased', id: null };
+  // A creator's check of the channels they manage
+  if (job.targetKind === 'duplicates' && job.targetId === 'managed') return { label: 'jobs.targets.duplicates', id: null };
+  return { label: `jobs.targets.${job.targetKind}` as MessageKey, id: job.targetId };
+}
+
 /** Where a job's target lives. Jobs spanning many targets open their own page. */
-export function jobTargetHref(job: Pick<AdminJob, 'targetKind' | 'targetId'> & Partial<Pick<AdminJob, 'kind'>>): string {
+export function jobTargetHref(job: JobTarget): string {
   // The legacy profile restore covers many profiles: it lives on its own page
   if (job.kind === 'profiles.restore-legacy') return '/legacy-profiles';
   // Profile emails cover every profile: they have their own page
@@ -98,6 +139,9 @@ export function jobTargetHref(job: Pick<AdminJob, 'targetKind' | 'targetId'> & P
   // So does "Retry all failed": it covers the failed jobs listed there
   if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'captions.finish-changes' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed' || job.kind === 'images.index-owners') return '/operations/jobs';
   if (job.targetKind === 'duplicates') return '/videos/duplicates';
+  // Payments and creator support have no page for one item
+  if (job.targetKind === 'billing' || job.targetKind === 'support') return '/payments';
+  if (job.targetKind === 'user' && job.targetId === ERASED_USER_ID) return '/operations/jobs';
   const base = job.targetKind === 'channel' ? '/channels' : job.targetKind === 'video' ? '/videos' : '/users';
   return `${base}/${encodeURIComponent(job.targetId)}`;
 }
