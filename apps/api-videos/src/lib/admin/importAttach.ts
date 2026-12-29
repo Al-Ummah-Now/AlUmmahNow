@@ -30,6 +30,7 @@ import { storeCustomThumbnail } from '../thumbnail/store';
 import { checkThumbnailShape, imageSize, resolveVideoSize } from '../thumbnail/shape';
 import { fetchBunnyVideo } from '../processing/loop';
 import { bunnyRef } from '../media/providers';
+import { premieredVideos } from '../live/premieres';
 import { applyOriginalDate, FIRST_ORIGINAL_DATE, isPublishedState } from '../published';
 import { bumpVideoListGenerationNow } from '../videoListCache';
 import { addVideosNow, type PlaylistEnv } from '../playlistBulk';
@@ -224,9 +225,10 @@ export async function runImportAttach(env: AttachEnv, job: AdminJob): Promise<Jo
 		if (originalDate && !done.has('original_date')) {
 			if (Date.parse(sidecars.publishAt!) < FIRST_ORIGINAL_DATE) warnings.push('original_date_too_old');
 			else {
+				const premiered = (await premieredVideos(env, [video.id as string])).has(video.id as string);
 				const saved = await patchVideo(repo, video.id as string, (current) => {
 					if (current.isDeleted) return false;
-					applyOriginalDate(current, sidecars.publishAt!);
+					applyOriginalDate(current, sidecars.publishAt!, premiered);
 					return {};
 				}, { ownerId });
 				if (saved.status !== 'ok') return { done: true, result: { ...result(), skipped: 'video_deleted' } };

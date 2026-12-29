@@ -52,7 +52,7 @@ describe('the original date when a video becomes public', () => {
 	it('applies at once to a video that is or was public, and only waits on one that never was', () => {
 		const apply = (fields: Record<string, unknown>) => {
 			const video = { ...fields } as Record<string, unknown>;
-			applyOriginalDate(video, OLD);
+			applyOriginalDate(video, OLD, false);
 			assert.equal(video.originalPublishedAt, OLD);
 			return video.publishedAt;
 		};

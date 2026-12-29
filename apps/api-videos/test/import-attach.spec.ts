@@ -431,6 +431,16 @@ describe('runImportAttach', () => {
 		assert.equal(processing.video().publishedAt, undefined, 'nobody can see it yet');
 	});
 
+	it('a past date never replaces the date of a premiere', async () => {
+		const at = '2026-12-20T10:00:00.000Z';
+		const h = harness({ isPublic: true, uploadStatus: 'ready', duration: 60, publishedAt: at });
+		await h.init({ publishAt: ORIGINAL });
+		h.env.SEARCH_DB.db.prepare("INSERT INTO live_stream_metadata (stream_id, channel_id, kind, premiere_video_id, status) VALUES ('s', 'ch1', 'premiere', 'vid-1', 'ended')").run();
+		const res = (await runImportAttach(h.env as never, h.job())) as any;
+		assert.deepEqual([res.done, res.result.done], [true, ['original_date']]);
+		assert.deepEqual([h.video().publishedAt, h.video().originalPublishedAt], [at, ORIGINAL]);
+	});
+
 	it('a private video keeps the date for when it becomes public, and stays private', async () => {
 		const h = harness({ uploadStatus: 'ready', duration: 60 });
 		await h.init({ publishAt: ORIGINAL });

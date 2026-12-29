@@ -34,9 +34,10 @@ function setup(videos: Record<string, Record<string, unknown>>) {
 		const json = (await res.json()) as any;
 		return { status: res.status, code: json.code, result: json.result };
 	};
+	const premiered = (id: string, status = 'ended') => db.db.prepare("INSERT INTO live_stream_metadata (stream_id, channel_id, kind, premiere_video_id, status) VALUES (?, 'ch', 'premiere', ?, ?)").run(`s-${id}`, id, status);
 	const read = (id: string) => env.videos.read(id) as Record<string, any>;
 	return {
-		db, env, call, read,
+		db, env, call, read, premiered,
 		check: async (dates: Record<string, string | null>, batchId: string | null = null) => {
 			const res = await call('POST', '', { channelId: 'ch', batchId, videos: Object.entries(dates).map(([videoId, date]) => ({ videoId, date })) });
 			assert.equal(res.status, 202, JSON.stringify(res));
@@ -122,6 +123,23 @@ describe('original dates of a channel’s imports', () => {
 		assert.equal(h.read('e').publishedAt, IMPORTED);
 	});
 
+	it('lists a video that premiered here as dated by a person, and changes it only when asked to', async () => {
+		const h = setup({ a: PUBLIC, shown: PUBLIC, cancelled: PUBLIC });
+		h.premiered('shown');
+		h.premiered('cancelled', 'cancelled');
+		const dates = { a: OLD, shown: OLD, cancelled: OLD };
+		const { run } = await h.check(dates);
+		assert.deepEqual([run!.counts.change, run!.counts.chosen, run!.chosenChangeable], [2, 1, 1]);
+		assert.deepEqual((await h.latest(null, 'chosen')).list!.items.map((i) => i.videoId), ['shown']);
+		await h.call('POST', `/${run!.id}/apply`, { includeChosen: false });
+		await drainJobs(h.env);
+		assert.deepEqual([h.read('a').publishedAt, h.read('shown').publishedAt, h.read('cancelled').publishedAt], [OLD, IMPORTED, OLD]);
+		const again = (await h.check(dates)).run!;
+		await h.call('POST', `/${again.id}/apply`, { includeChosen: true });
+		await drainJobs(h.env);
+		assert.equal(h.read('shown').publishedAt, OLD);
+	});
+
 	it('leaves alone what a person changed between the steps, and lists it', async () => {
 		const h = setup({ a: PUBLIC, b: PUBLIC });
 		const { run } = await h.check({ a: OLD, b: OLD });
@@ -173,5 +191,12 @@ describe('attachExistingDate: the import tool run again on a folder', () => {
 		assert.equal(h.read('a').publishedAt, OLD);
 		assert.equal(await attachExistingDate(h.env, h.read('b') as never, OLD), 'kept');
 		assert.equal(h.read('b').publishedAt, IMPORTED);
+	});
+
+	it('keeps the date of a premiere, and stores the original one', async () => {
+		const h = setup({ a: PUBLIC });
+		h.premiered('a');
+		assert.equal(await attachExistingDate(h.env, h.read('a') as never, OLD), 'kept');
+		assert.deepEqual([h.read('a').publishedAt, h.read('a').originalPublishedAt], [IMPORTED, OLD]);
 	});
 });
