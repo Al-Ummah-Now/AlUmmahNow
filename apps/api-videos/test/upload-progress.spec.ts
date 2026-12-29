@@ -88,6 +88,7 @@ describe('upload progress', () => {
 		assert.deepEqual(of({ 'X-AUN-Client': 'aun-studio/2.9.0' }), { app: 'aun-studio', appVersion: '2.9.0' });
 		assert.deepEqual(of({ 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0' }), { app: 'Firefox', appVersion: '140' });
 		assert.deepEqual(of({ 'User-Agent': 'okhttp/4.12.0' }), { app: 'okhttp', appVersion: '4.12.0' });
+		assert.deepEqual(of({ 'User-Agent': 'AlUmmahNowTools/1.0' }), { app: 'AlUmmahNowTools', appVersion: '1.0' });
 		assert.deepEqual(of({}), { app: null, appVersion: null });
 	});
 });

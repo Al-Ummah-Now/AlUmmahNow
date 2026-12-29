@@ -407,11 +407,11 @@ describe('R2-only upload through our own TUS target', () => {
 			assert.deepEqual(await seen(), [0, 1, 'interrupted', false]);
 			assert.equal((await t.request(`/api/videos/tus/${uploadId}`, {
 				method: 'PATCH', body: new Uint8Array(100),
-				headers: { 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': '0', 'Content-Length': '100', 'X-AUN-Client': 'aun-android/2.3.4 (android 16)' },
+				headers: { 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': '0', 'Content-Length': '100', 'X-AUN-Client': 'aun-studio/2.3.4 (Android 16)' },
 			})).status, 204);
 			assert.deepEqual(await seen(), [100, 1, null, true]);
 			const row = await readProgress(e as never, ID);
-			assert.deepEqual([row?.file_size, row?.app, row?.app_version], [SIZE, 'aun-android', '2.3.4']);
+			assert.deepEqual([row?.file_size, row?.app, row?.app_version], [SIZE, 'aun-studio/android', '2.3.4']);
 			if (end === 'cancelled') assert.equal((await t.del(uploadId)).status, 204);
 			else assert.equal((await t.patch(uploadId, 100, SIZE - 100)).status, 204);
 			const after = await readProgress(e as never, ID);

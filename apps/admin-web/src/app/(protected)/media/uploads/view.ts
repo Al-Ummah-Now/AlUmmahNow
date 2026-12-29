@@ -41,6 +41,15 @@ export const speedText = (t: Translator, locale: Locale, bytesPerSecond: number 
 export const shownSpeed = (row: Pick<AdminUploadRow, 'state' | 'speed'>): number | null => (row.state === 'uploading' || row.state === 'uploaded' ? row.speed : null);
 
 const SYSTEMS: Record<string, string> = { ios: 'iPhone', ipados: 'iPad', macos: 'Mac', android: 'Android', windows: 'Windows', linux: 'Linux' };
+/** Every app of ours that sends files, by what it calls itself (X-AUN-Client; the import tool: its User-Agent). */
+const APPS: [RegExp, MessageKey][] = [
+  [/^aun-studio$/, 'appConfig.appNames.studio'],
+  [/^aun-admin$/, 'appConfig.appNames.admin'],
+  [/^aun-(viewer|apple|desktop|ios|android)$/, 'appConfig.appNames.viewer'],
+  [/tools$/i, 'appConfig.appNames.tools'],
+  // Our shared library, in an app that did not say which one it is
+  [/^aun-core$/, 'mediaUploads.colApp'],
+];
 const BROWSER = /^(Edge|Samsung Internet|Opera|Firefox|Chrome|Safari|Headless .+)$/;
 
 /** The app by the name people know. `full` also names the browser of the website. */
@@ -52,7 +61,8 @@ export function appText(t: Translator, row: Pick<AdminUploadRow, 'app' | 'appVer
     return { name, version: null, full: t('mediaUploads.websiteIn', { browser: [app, appVersion].filter(Boolean).join(' ') }) };
   }
   const [id, os] = app.split('/');
-  const name = id === 'aun-studio' ? (os && SYSTEMS[os] ? t('mediaUploads.studioOn', { system: SYSTEMS[os] }) : t('mediaUploads.studio')) : app;
+  const label = APPS.find(([is]) => is.test(id!))?.[1];
+  const name = !label ? id! : os && SYSTEMS[os] ? t('mediaUploads.appOn', { app: t(label), system: SYSTEMS[os] }) : t(label);
   return { name, version: appVersion, full: name };
 }
 

@@ -3181,8 +3181,7 @@ const ar: Messages = {
     states: { uploading: 'جارٍ الرفع', waiting: 'بانتظار الجهاز', stopped: 'توقف', uploaded: 'اكتمل الرفع' },
     website: 'الموقع',
     websiteIn: 'الموقع، {browser}',
-    studio: 'الاستوديو',
-    studioOn: 'الاستوديو على {system}',
+    appOn: '{app} على {system}',
     appUnknown: 'غير معروف',
     why: 'سبب التوقف',
     reasons: {

@@ -37,6 +37,23 @@ describe('uploads view', () => {
     assert.deepEqual(appText(en, row({ app: 'Chrome', appVersion: '140' })), { name: 'Website', version: null, full: 'Website, Chrome 140' });
     assert.deepEqual(appText(en, row({ app: 'okhttp', appVersion: '4.12.0' })), { name: 'okhttp', version: '4.12.0', full: 'okhttp' });
     assert.equal(appText(ar, row({ app: null })).name, 'غير معروف');
+    // What each client of ours sends today (AunClient in the native apps, the import tool's User-Agent)
+    for (const [app, english, arabic] of [
+      ['aun-studio/ios', 'Studio for iPhone', 'الاستوديو على iPhone'],
+      ['aun-studio/ipados', 'Studio for iPad', 'الاستوديو على iPad'],
+      ['aun-studio/macos', 'Studio for Mac', 'الاستوديو على Mac'],
+      ['aun-studio/android', 'Studio for Android', 'الاستوديو على Android'],
+      ['aun-studio/windows', 'Studio for Windows', 'الاستوديو على Windows'],
+      ['aun-studio/linux', 'Studio for Linux', 'الاستوديو على Linux'],
+      ['aun-studio/unknown', 'Studio', 'الاستوديو'],
+      ['aun-admin/windows', 'Admin for Windows', 'الإدارة على Windows'],
+      ['aun-viewer/android', 'Viewer for Android', 'المشاهدة على Android'],
+      ['aun-apple/ios', 'Viewer for iPhone', 'المشاهدة على iPhone'],
+      ['aun-desktop/linux', 'Viewer for Linux', 'المشاهدة على Linux'],
+      ['aun-core/macos', 'App for Mac', 'التطبيق على Mac'],
+      ['AlUmmahNowTools', 'Tools', 'الأدوات'],
+    ] as const) assert.deepEqual([appText(en, row({ app })).name, appText(ar, row({ app })).name], [english, arabic], app);
+    for (const app of ['Edge', 'Samsung Internet', 'Opera', 'Firefox', 'Chrome', 'Safari', 'Headless Chrome']) assert.equal(appText(ar, row({ app })).name, 'الموقع', app);
   });
 
   it('a speed only while bytes come, or of a complete upload', () => {
