@@ -28,6 +28,7 @@ import { channelPlaylistIds } from '../channelPlaylists';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { cancelJob, clearJobWork, CaptionJobHttpError, type CaptionJobsEnv } from '../captions/jobs';
+import { postImageFolder, postMediaUrls } from '../community/postMedia';
 import { deleteImageFiles, fileUnder, imagePathOfUrl, imageStorageConfigured, listImageFolder, type ImageFilesEnv } from '../media/imageFiles';
 import { brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
@@ -35,8 +36,7 @@ type Row = Record<string, any>;
 
 /** The folder where a video's custom thumbnails are stored on Bunny (lib/thumbnail/store.ts). */
 export const videoThumbnailFolder = (videoId: string) => `/thumbnails/${videoId}/`;
-/** The folder where a channel's post images are stored on Bunny (endpoints/community/upload-*.ts). */
-export const postImageFolder = (channelId: string) => `/community-posts/${channelId}/`;
+export { postImageFolder };
 
 /**
  * Image paths a video record names that belong to the video: files in its own folder only. A
@@ -67,23 +67,9 @@ export async function eraseVideoImages(env: ImageFilesEnv, videoId: string, reco
 	return deleteImageFiles(env, paths);
 }
 
-/** Every image URL anywhere in a post that is a file in its channel's own upload folder. */
+/** Every image anywhere in a post that is a file in its channel's own upload folder. */
 export function ownedPostImagePaths(post: Row | null | undefined, channelId: string, brand: Brand): string[] {
-	const paths = new Set<string>();
-	const folder = postImageFolder(channelId);
-	const walk = (node: unknown, depth: number): void => {
-		if (depth > 6 || node == null) return;
-		if (typeof node === 'string') {
-			const path = imagePathOfUrl(node, brand);
-			if (path && fileUnder(path, folder)) paths.add(path);
-		} else if (Array.isArray(node)) {
-			for (const item of node) walk(item, depth + 1);
-		} else if (typeof node === 'object') {
-			for (const value of Object.values(node as object)) walk(value, depth + 1);
-		}
-	};
-	walk(post, 0);
-	return [...paths];
+	return [...postMediaUrls(post, channelId, brand).keys()];
 }
 
 /** A deleted post's images (uploads, GIFs, link preview images). Returns how many were deleted. */

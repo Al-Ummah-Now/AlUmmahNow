@@ -120,6 +120,7 @@ describe('which images belong to an item', () => {
 			gif: `${IMG}/community-posts/ch1/g.gif`,
 			content: 'see https://example.com/a.jpg',
 		};
+		assert.deepEqual(ownedPostImagePaths({ article: { cover: { url: `${IMG}/community-posts/ch1/cover.jpg` }, body: `One\n\n![a](${IMG}/community-posts/ch1/in.jpg)\n\nand ![b](<${IMG}/community-posts/ch1/in2.jpg> "t") ![c](${IMG}/community-posts/ch2/theirs.jpg) [link](${IMG}/community-posts/ch1/only-linked.jpg)` } }, 'ch1', brandOf()), ['/community-posts/ch1/cover.jpg', '/community-posts/ch1/in.jpg', '/community-posts/ch1/in2.jpg']);
 		assert.deepEqual(ownedPostImagePaths(post, 'ch1', brandOf()).sort(), ['/community-posts/ch1/a.webp', '/community-posts/ch1/g.gif', '/community-posts/ch1/link-1.jpg']);
 	});
 });

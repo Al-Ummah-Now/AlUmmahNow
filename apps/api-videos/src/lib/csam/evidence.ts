@@ -27,6 +27,9 @@ import { readBunnyRecording } from '../live/providers';
 import { copiedList, readParts, readsOf, recordingFiles, recordingParts, storedRecordings, type CopiedList, type RecordingEnv, type RecordingFormat } from './recordings';
 import { sourceCandidates, type MediaEnv } from '../media/r2-delivery';
 import { imagePathOf } from './imageOwners';
+import { postCopies } from './postCopies';
+import { postMediaUrls } from '../community/postMedia';
+import { imagesOrigin } from '../brand';
 import { erasedRecord, erasedTargets, type EraseTarget } from '../privacy/erase-targets';
 import { CHUNK_BYTES, IV_BYTES, SEALED_CHUNK_BYTES, TAG_BYTES, evidenceKeys, openChunk, openJson, sealChunk, sealJson, sha256Hex, type EvidenceKeys } from './crypto';
 import { brandOfEnv } from '@al-ummah/tenancy';
@@ -48,7 +51,7 @@ export interface EvidenceEnv {
 
 /** Where a file comes from; plain data so it survives between job deliveries. */
 export type EvidenceSource =
-	| { type: 'r2'; bucket: 'MEDIA' | 'MEDIA_PRIVATE' | 'MEDIA_ORIGINALS'; key: string }
+	| { type: 'r2'; bucket: 'MEDIA' | 'MEDIA_PRIVATE' | 'MEDIA_ORIGINALS' | 'videos'; key: string }
 	| { type: 'original'; videoId: string; uploadId: string; size: number }
 	| { type: 'image'; path: string }
 	| { type: 'bunny'; videoId: string }
@@ -140,6 +143,20 @@ export async function storedComment(env: Pick<EvidenceEnv, 'videos' | 'community
 	return own;
 }
 
+/** The URLs that name a post case's pictures: the matched one, and every one of the post's as it is stored (or as its erasure wrote it down). */
+export async function postPictureUrls(env: EvidenceEnv, r: CsamResolution): Promise<string[]> {
+	const urls = new Set<string>();
+	if (r.imagePath) urls.add(storedImageUrl(env, r.imagePath));
+	if (r.channelId && r.postId) {
+		const post = (await json(env.community_posts, `posts/${r.channelId}/${r.postId}.json`)) ?? (await erasedRecord(env.SEARCH_DB, { kind: 'post', id: `${r.channelId}/${r.postId}` }));
+		for (const [path, stored] of postMediaUrls(post, r.channelId, brandOfEnv(env))) for (const url of [storedImageUrl(env, path), ...stored]) urls.add(url);
+	}
+	return [...urls];
+}
+
+/** Where a stored image is served. */
+export const storedImageUrl = (env: object, path: string) => `${imagesOrigin(env)}${path.split('/').map(encodeURIComponent).join('/')}`;
+
 /** One value sealed into the case's evidence. */
 export async function keepJson(env: EvidenceEnv, keys: EvidenceKeys, caseId: string, name: string, source: string, value: unknown): Promise<CsamEvidenceFile> {
 	const sealed = await sealJson(keys.current.key, value, { caseId, name });
@@ -203,10 +220,19 @@ export async function planEvidence(env: EvidenceEnv, keys: EvidenceKeys, caseId:
 		const stored = await json<{ images?: Array<{ url?: string }> }>(env.community_posts, `posts/${r.channelId}/${r.postId}.json`);
 		await snapshot('record-post.json', `community_posts/posts/${r.channelId}/${r.postId}`, stored);
 		const post = stored ?? ((await erased({ kind: 'post', id: `${r.channelId}/${r.postId}` })) as typeof stored);
+		const media = postMediaUrls(post, r.channelId, brandOfEnv(env));
+		const planned = new Set(r.imagePath ? [r.imagePath] : []);
 		(post?.images ?? []).forEach((image, i) => {
 			const path = imagePathOf(image.url, brandOfEnv(env));
-			if (path && path !== r.imagePath && path.startsWith(`/community-posts/${r.channelId}/`)) files.push({ name: `05-post-image-${i + 1}.${extOf(path, 'jpg')}`, source: { type: 'image', path }, contentType: typeOf(extOf(path, 'jpg')) });
+			if (!path || planned.has(path) || !media.has(path)) return;
+			planned.add(path);
+			files.push({ name: `05-post-image-${i + 1}.${extOf(path, 'jpg')}`, source: { type: 'image', path }, contentType: typeOf(extOf(path, 'jpg')) });
 		});
+		[...media.keys()].filter((path) => !planned.has(path)).forEach((path, i) => files.push({ name: `05-post-media-${i + 1}.${extOf(path, 'jpg')}`, source: { type: 'image', path }, contentType: typeOf(extOf(path, 'jpg')) }));
+	}
+	if (r.kind === 'post_image' && r.channelId) {
+		const copies = await postCopies(env, { channelId: r.channelId, postId: r.postId }, await postPictureUrls(env, r));
+		copies.forEach((copy, i) => files.push({ name: `05-post-copy-${i + 1}.${extOf(copy.key, 'jpg')}`, source: { type: 'r2', ...copy }, contentType: typeOf(extOf(copy.key, 'jpg')) }));
 	}
 	if (r.kind === 'comment' && r.commentId && r.commentParentId) {
 		// As the case found it (holdComment); it may be gone or emptied by now

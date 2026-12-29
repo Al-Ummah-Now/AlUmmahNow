@@ -5,6 +5,7 @@
  * for images uploaded before it by the images.index-owners job (backfillImageOwnersStep).
  */
 import type { JobOutcome } from '../admin/jobs';
+import { postMediaUrls } from '../community/postMedia';
 import { logger } from '../logger';
 import { brandHostSet, brandOfEnv, isBrandImageHost, type Brand } from '@al-ummah/tenancy';
 
@@ -130,9 +131,10 @@ export function imagesOfRecord(phase: Phase, key: string, record: Record<string,
 		}
 	} else {
 		const channelId = key.split('/')[1] ?? null;
-		for (const image of Array.isArray(record?.images) ? record.images : []) {
-			if (typeof image?.url === 'string') out.push({ url: image.url, kind: 'post_image', ownerId: record?.userId ?? null, channelId });
-		}
+		const urls = new Set<string>();
+		for (const image of Array.isArray(record?.images) ? record.images : []) if (typeof image?.url === 'string') urls.add(image.url);
+		if (channelId) for (const [url] of postMediaUrls(record, channelId, brand).values()) urls.add(url!);
+		for (const url of urls) out.push({ url, kind: 'post_image', ownerId: record?.userId ?? null, channelId });
 	}
 	return out.filter((i) => imagePathOf(i.url, brand));
 }
