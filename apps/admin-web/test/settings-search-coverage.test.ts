@@ -140,6 +140,19 @@ const NOT_A_SETTING: Readonly<Record<string, readonly [number, string]>> = {
   'components/workflows/RuleEditor.tsx': [9, 'the editor of one approval rule; each rule is an entry'],
 };
 
+/** One result that covers several controls: how many, and why each does not need its own */
+const ONE_RESULT: Readonly<Record<string, readonly [number, string]>> = {
+  'rates.schedule': [4, 'one planned price: its date, rate, amount and note'],
+  'mobile-apps-apple.bundleIds': [2, 'the list and the field that adds to it'],
+  'mobile-apps-android.packages': [2, 'the list and the field that adds to it'],
+  'ai-moderation-policies.*': [4, 'one row per category'],
+  'csam-settings.webhook': [2, 'the address and the new secret, both only to copy'],
+  'capacity-rules.*': [2, 'the limit and whether it is on, one row per rule'],
+  'review-alerts-rota.rota': [4, 'the rota is a list of people; the words of its fields find it'],
+  'quran.add': [2, 'the edition to add and its language'],
+  'payments-providers.*.*': [2, 'the same field, as a list or as text'],
+};
+
 const source = readSource(SRC, sourceFiles(SRC));
 const entries = SETTINGS_CATALOG.flatMap((section) => section.settings.map((entry) => ({ section, entry, anchor: settingAnchor(section, entry), place: sectionPlace(section) })));
 const featureKeys = new Set<string>(FEATURE_KEYS);
@@ -184,6 +197,19 @@ describe('settings search: every control is covered', () => {
     }
     for (const file of Object.keys(NOT_A_SETTING)) if (!open[file]) problems.push(`${file} no longer has unmarked controls: remove it from this test`);
     assert.deepEqual(problems, []);
+  });
+
+  it('one result never hides a second setting', () => {
+    const shared = new Map<string, { setting: string; lines: number[] }>();
+    for (const c of source.controls) {
+      if (!c.setting || c.exempt) continue;
+      const mark = `${c.file}:${c.markLine}`;
+      if (!shared.has(mark)) shared.set(mark, { setting: c.setting, lines: [] });
+      shared.get(mark)!.lines.push(c.line);
+    }
+    const several = [...shared].filter(([, m]) => m.lines.length > 1);
+    assert.deepEqual(several.filter(([, m]) => ONE_RESULT[m.setting]?.[0] !== m.lines.length).map(([at, m]) => `${at} ${m.setting} covers the controls on lines ${m.lines.join(', ')}: mark each setting on its own`), []);
+    assert.deepEqual(Object.keys(ONE_RESULT).filter((setting) => !several.some(([, m]) => m.setting === setting)), []);
   });
 
   it('an exempt control says why, and names a real setting when it is part of one', () => {

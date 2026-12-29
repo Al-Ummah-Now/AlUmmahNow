@@ -43,6 +43,17 @@ describe('jump to a setting', () => {
     assert.equal(highlightedId(), 'caps.daily');
   });
 
+  it('goes to its own control, not to one of a setting inside it', () => {
+    const inner = '<label data-setting="caps.none"><input type="checkbox" id="none"></label>';
+    document.body.innerHTML = `<section id="caps"><div data-setting="caps.daily">${inner}<input id="d"></div></section>`;
+    jump('caps.daily');
+    assert.equal(document.activeElement?.id, 'd');
+    // Without one of its own, the one inside is what there is to set
+    document.body.innerHTML = `<section id="caps"><div data-setting="caps.daily">${inner}</div></section>`;
+    jump('caps.daily');
+    assert.equal(document.activeElement?.id, 'none');
+  });
+
   it('waits for a setting that loads later: the section first, then the setting', async () => {
     document.body.innerHTML = '<section id="caps"><p>Loading</p></section>';
     jump('caps.daily');

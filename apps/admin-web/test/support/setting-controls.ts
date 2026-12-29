@@ -17,6 +17,8 @@ export interface SourceControl {
   tag: string;
   /** The mark around it, null without one */
   setting: string | null;
+  /** The line of that mark: controls with the same one share a single search result */
+  markLine: number | null;
   /** Why it is not a setting (data-setting-exempt around it), null when it does not say */
   exempt: string | null;
 }
@@ -70,21 +72,22 @@ export function readSource(root: string, files: readonly string[]): { controls: 
     const source = parse(path);
     const file = relative(root, path);
     const lineOf = (n: ts.Node) => source.getLineAndCharacterOfPosition(n.getStart()).line + 1;
-    const visit = (node: ts.Node, setting: string | null, exempt: string | null) => {
+    const visit = (node: ts.Node, setting: string | null, markLine: number | null, exempt: string | null) => {
       const tag = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null;
       if (tag) {
         const mark = attribute(tag, MARKS);
         if (mark) {
           setting = textOf(mark);
+          markLine = lineOf(tag);
           for (const pattern of patternsOf(mark.initializer)) marks.push({ file, line: lineOf(tag), pattern });
         }
         const why = attribute(tag, new Set(['data-setting-exempt']));
         if (why) exempt = textOf(why);
-        if (isControl(tag)) controls.push({ file, line: lineOf(tag), tag: tag.tagName.getText(), setting, exempt });
+        if (isControl(tag)) controls.push({ file, line: lineOf(tag), tag: tag.tagName.getText(), setting, markLine, exempt });
       }
-      ts.forEachChild(node, (child) => visit(child, setting, exempt));
+      ts.forEachChild(node, (child) => visit(child, setting, markLine, exempt));
     };
-    visit(source, null, null);
+    visit(source, null, null, null);
   }
   return { controls, marks };
 }
