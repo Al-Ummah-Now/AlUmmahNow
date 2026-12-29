@@ -290,7 +290,7 @@ jobs:
   validate-api:
     needs: build-shared-packages
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -321,17 +321,54 @@ jobs:
         run: pnpm --filter @al-ummah/api-videos type-check
         timeout-minutes: 3
 
-      - name: API unit tests
-        run: pnpm --filter @al-ummah/api-videos test:unit
-        # The suite grows with every feature: ~180 s on 2026-11-23, ~355 s on 2026-11-28, when 6 min killed green runs;
-        # ~450-490 s on 2026-12-20, when slow runners took 721 s and 12 min killed green runs
-        timeout-minutes: 20
-
       - name: Validate API deployment
         run: |
           cd apps/api-videos
           pnpm wrangler deploy --dry-run
         timeout-minutes: 2
+
+  # The API's unit tests, in parts side by side: together they took 11 to 19 minutes on 2026-12-29, when the 20 minutes
+  # they had killed a green run. Each part takes every third test file.
+  api-unit-tests:
+    name: api-unit-tests ${{ matrix.part }}/3
+    needs: build-shared-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build shared packages
+        run: |
+          pnpm --filter @al-ummah/shared-types build
+          pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
+          pnpm --filter @al-ummah/theme-packages build
+        timeout-minutes: 2
+
+      - name: API unit tests
+        run: pnpm --filter @al-ummah/api-videos test:unit
+        env:
+          TEST_SHARD: ${{ matrix.part }}/3
+        timeout-minutes: 15
 
   # Validate Processor
   validate-processor:
@@ -656,7 +693,7 @@ jobs:
 
   # Deploy QA (every push to main)
   deploy-qa:
-    needs: [test, release-checks, build-web, build-admin-web, validate-api, validate-processor, validate-websocket, validate-admin-api]
+    needs: [test, release-checks, build-web, build-admin-web, validate-api, api-unit-tests, validate-processor, validate-websocket, validate-admin-api]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -1011,7 +1048,7 @@ jobs:
 
   # Deploy to Production (main branch only)
   deploy-production:
-    needs: [build-web, build-admin-web, validate-api, validate-processor, validate-websocket, validate-admin-api]
+    needs: [build-web, build-admin-web, validate-api, api-unit-tests, validate-processor, validate-websocket, validate-admin-api]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Manual only until the release workflow (docs/release-pipeline/PLAN.md, phase 7)
