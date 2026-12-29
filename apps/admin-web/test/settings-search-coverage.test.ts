@@ -157,12 +157,13 @@ const source = readSource(SRC, sourceFiles(SRC));
 const entries = SETTINGS_CATALOG.flatMap((section) => section.settings.map((entry) => ({ section, entry, anchor: settingAnchor(section, entry), place: sectionPlace(section) })));
 const featureKeys = new Set<string>(FEATURE_KEYS);
 
+const gaps = (part: string) => new RegExp(`^${part.split('*').map((text) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('.+')}$`);
 /** `rate-limits.*` stands for any one part */
 const fits = (pattern: string, anchor: string) => {
   const a = pattern.split('.');
   // An approval rule's own name has dots in it, so a last gap takes the rest
   const b = anchor.split('.');
-  return (a.length === b.length || (a.length < b.length && a.at(-1) === '*')) && a.every((part, i) => (part.includes('*') ? new RegExp(`^${part.replace(/[-]/g, '\\-').replace(/\*/g, '.+')}$`).test(b[i]!) : part === b[i]));
+  return (a.length === b.length || (a.length < b.length && a.at(-1) === '*')) && a.every((part, i) => (part.includes('*') ? gaps(part).test(b[i]!) : part === b[i]));
 };
 
 const pageFile = (route: string): string => {
