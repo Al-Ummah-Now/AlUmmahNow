@@ -76,6 +76,21 @@ const EN = {
 	owner_role_refused: 'Nobody can be made owner here. Ownership moves only with: aun channels transfer offer',
 	done: 'Done.',
 	invite_unknown: '{id} is not one of your invitations. See: aun channels invites list',
+	col_channel: 'Channel',
+	col_sees_analytics: 'Sees analytics',
+	yes: 'yes',
+	no: 'no',
+	collab_waiting: 'Waiting',
+	collab_accepted: 'Accepted',
+	collab_declined: 'Declined',
+	collab_cancelled: 'Cancelled',
+	collab_expired: 'Expired',
+	collab_removed: 'Removed',
+	collab_withdrawn: 'Left',
+	collab_no_item: 'This video can’t be shown at the moment.',
+	collaborator_unknown: '{id} is not a collaborator of this video. See: aun videos collaborators list <videoId>',
+	collaborator_refused: '{id} can’t be invited to this video.',
+	collaborators_not_all: 'One or more channels can’t be invited.',
 	type_handle: 'Type the channel handle ({handle}) to confirm the move: ',
 	batch_done: 'Uploaded {count} videos. They are processing.',
 	batch_deferred: '{count} files are over your upload limit for now. Upload them again after {at}:',
@@ -195,6 +210,16 @@ Videos
   aun videos restore <videoId>
   aun videos reprocess <videoId> | --all-failed
   aun videos review appeal <videoId> --message <why> | resubmit <videoId>
+
+Collaborations
+  aun videos collaborators list <videoId> [--kind video|stream]
+  aun videos collaborators invite <videoId> <channelId|@handle…> [--share-analytics]
+  aun videos collaborators remove <videoId> <channelId|@handle> | order <videoId> <channelId|@handle…>
+  aun videos collaborators analytics <videoId> <channelId|@handle> --on|--off
+  aun collaborations invitations | joined [--cursor <c>] | get|preview <collaborationId>
+  aun collaborations accept|withdraw <collaborationId> | decline <collaborationId> [--refuse-channel]
+  aun collaborations analytics <collaborationId> [--from YYYY-MM-DD] [--to YYYY-MM-DD]
+  aun collaborations settings [--who-can-invite anyone|subscribed|nobody] [--show-in-tabs yes|no] [--refuse <a,b>] [--allow <a,b>]
 
 Captions
   aun captions list <videoId>
@@ -326,6 +351,21 @@ const AR: Record<CopyKey, string> = {
 	owner_role_refused: 'لا يمكن جعل أحد مالكًا من هنا. تُنقل الملكية فقط بالأمر: aun channels transfer offer',
 	done: 'تم.',
 	invite_unknown: '{id} ليست من دعواتك. انظر: aun channels invites list',
+	col_channel: 'القناة',
+	col_sees_analytics: 'ترى التحليلات',
+	yes: 'نعم',
+	no: 'لا',
+	collab_waiting: 'بانتظار الرد',
+	collab_accepted: 'قُبلت',
+	collab_declined: 'رُفضت',
+	collab_cancelled: 'أُلغيت',
+	collab_expired: 'انتهت المهلة',
+	collab_removed: 'أُزيلت',
+	collab_withdrawn: 'انسحبت',
+	collab_no_item: 'لا يمكن عرض هذا المرئي حاليًا.',
+	collaborator_unknown: '{id} ليست من القنوات المتعاونة على هذا المرئي. انظر: aun videos collaborators list <معرّف-المرئي>',
+	collaborator_refused: 'لا يمكن دعوة {id} إلى هذا المرئي.',
+	collaborators_not_all: 'تعذّرت دعوة قناة أو أكثر.',
 	type_handle: 'اكتب معرّف القناة ({handle}) لتأكيد النقل: ',
 	batch_done: '{count, plural, one {رُفع مرئي واحد، وهو قيد المعالجة} two {رُفع مرئيان، وهما قيد المعالجة} few {رُفع # مرئيات، وهي قيد المعالجة} many {رُفع # مرئيًا، وهي قيد المعالجة} other {رُفع # مرئي، وهي قيد المعالجة}}.',
 	batch_deferred: '{count, plural, one {ملف واحد يتجاوز} two {ملفان يتجاوزان} few {# ملفات تتجاوز} many {# ملفًا تتجاوز} other {# ملف تتجاوز}} حد الرفع لديك الآن. أعد الرفع بعد {at}:',
@@ -445,6 +485,16 @@ const AR: Record<CopyKey, string> = {
   aun videos restore <معرّف-المرئي>
   aun videos reprocess <معرّف-المرئي> | --all-failed
   aun videos review appeal <معرّف-المرئي> --message <السبب> | resubmit <معرّف-المرئي>
+
+التعاون
+  aun videos collaborators list <معرّف-المرئي> [--kind video|stream]
+  aun videos collaborators invite <معرّف-المرئي> <معرّف-القناة|@الاسم…> [--share-analytics]
+  aun videos collaborators remove <معرّف-المرئي> <معرّف-القناة|@الاسم> | order <معرّف-المرئي> <معرّف-القناة|@الاسم…>
+  aun videos collaborators analytics <معرّف-المرئي> <معرّف-القناة|@الاسم> --on|--off
+  aun collaborations invitations | joined [--cursor <المؤشر>] | get|preview <معرّف-التعاون>
+  aun collaborations accept|withdraw <معرّف-التعاون> | decline <معرّف-التعاون> [--refuse-channel]
+  aun collaborations analytics <معرّف-التعاون> [--from YYYY-MM-DD] [--to YYYY-MM-DD]
+  aun collaborations settings [--who-can-invite anyone|subscribed|nobody] [--show-in-tabs yes|no] [--refuse <أ,ب>] [--allow <أ,ب>]
 
 الترجمات
   aun captions list <معرّف-المرئي>

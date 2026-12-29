@@ -40,6 +40,8 @@ export const SWITCHES = new Set([
 	'off',
 	'captions',
 	'reveal-secret',
+	'share-analytics',
+	'refuse-channel',
 ]);
 
 /** Flags that may be given more than once (each value kept). */

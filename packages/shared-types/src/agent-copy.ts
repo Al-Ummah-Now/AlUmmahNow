@@ -51,6 +51,24 @@ export const AGENT_COPY = Object.freeze({
     en: 'Decline the invitation to “{channel}”?',
     ar: 'رفض الدعوة إلى قناة «{channel}»؟',
   },
+  confirm_collaborator_remove: {
+    en: 'Remove “{channel}” from this video? The video leaves its page, and viewers no longer see its name. To bring it back, you invite it again.',
+    ar: 'إزالة قناة «{channel}» من هذا المرئي؟ يختفي المرئي من صفحتها ولا يرى المشاهدون اسمها عليه. لإعادتها تدعوها من جديد.',
+  },
+  confirm_collaborator_cancel: {
+    en: 'Cancel the invitation for “{channel}” to this video?',
+    ar: 'إلغاء دعوة قناة «{channel}» إلى هذا المرئي؟',
+  },
+  confirm_collaboration_accept: {
+    en: 'Accept the invitation from “{channel}” to {video}? “{own}” is then named on the video, and the video appears on its page.',
+    ar: 'قبول دعوة قناة «{channel}» إلى {video}؟ يظهر عندها اسم قناة «{own}» على المرئي، ويظهر المرئي في صفحتها.',
+  },
+  confirm_collaboration_withdraw: {
+    en: 'Take “{own}” off {video}? The video leaves its page. To come back, “{channel}” has to invite it again.',
+    ar: 'انسحاب قناة «{own}» من {video}؟ يختفي المرئي من صفحتها. للعودة يجب أن تدعوها قناة «{channel}» من جديد.',
+  },
+  collaboration_video: { en: '“{title}”', ar: 'المرئي «{title}»' },
+  collaboration_video_untitled: { en: 'a video that can’t be shown now', ar: 'مرئي لا يمكن عرضه الآن' },
   confirm_move_offer: {
     en: 'Offer to move “{channel}” to {target}? Once they accept, they own it.',
     ar: 'عرض نقل قناة «{channel}» إلى {target}؟ عند قبول العرض تنتقل إليه ملكيتها.',

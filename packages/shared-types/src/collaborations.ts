@@ -109,3 +109,38 @@ export function joinedChannelNames(names: readonly string[], lang: string): stri
   if (names.length > 2) return `${first} ${moreChannels(names.length - 1, lang)}`;
   return lang === 'ar' ? `${first} و${/^\p{Script=Arabic}/u.test(second) ? '' : ' '}${second}` : `${first} and ${second}`;
 }
+
+/** A row of GET …/collaborators, as far as a new list is made from it. */
+export interface SavedCollaborator {
+  channel: { id: string };
+  state: CollaborationState;
+  analytics: boolean;
+}
+/** One change to a video's collaborators, as the tools and the command line take it. */
+export type CollaboratorsEdit =
+  | { action: 'invite'; channelIds: readonly string[]; analytics?: boolean }
+  | { action: 'remove'; channelId: string }
+  | { action: 'share_analytics'; channelId: string; analytics: boolean }
+  /** The named channels first, in this order; the others keep theirs after them */
+  | { action: 'order'; channelIds: readonly string[] };
+
+/**
+ * The whole list a Save sends (PUT …/collaborators) after one change: the open rows alone hold a place.
+ * `missing` names a channel the change is about that has no open row.
+ */
+export function editCollaborators(rows: readonly SavedCollaborator[], edit: CollaboratorsEdit): { collaborators: Array<{ channelId: string; analytics: boolean }> } | { missing: string } {
+  const open = rows.filter((row) => row.state === 'waiting' || row.state === 'accepted').map((row) => ({ channelId: row.channel.id, analytics: row.analytics }));
+  const named = 'channelId' in edit ? [edit.channelId] : [...new Set(edit.channelIds)];
+  const has = (id: string) => open.some((row) => row.channelId === id);
+  if (edit.action === 'invite') return { collaborators: [...open, ...named.filter((id) => !has(id)).map((channelId) => ({ channelId, analytics: edit.analytics === true }))] };
+  const missing = named.find((id) => !has(id));
+  if (missing !== undefined) return { missing };
+  switch (edit.action) {
+    case 'remove':
+      return { collaborators: open.filter((row) => row.channelId !== edit.channelId) };
+    case 'share_analytics':
+      return { collaborators: open.map((row) => (row.channelId === edit.channelId ? { ...row, analytics: edit.analytics } : row)) };
+    case 'order':
+      return { collaborators: [...named.map((id) => open.find((row) => row.channelId === id)!), ...open.filter((row) => !named.includes(row.channelId))] };
+  }
+}
