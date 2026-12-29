@@ -6,9 +6,19 @@
 import { reportAdminServerError } from './lib/errors/server';
 import type { Instrumentation } from 'next';
 
+/**
+ * Loads the admin's texts once for the whole server (i18n/dictionaries.server.ts says why). Next waits
+ * for this before it answers the first request, in `next start` and in the Worker.
+ */
+export async function register(): Promise<void> {
+  if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+  const [{ dictionaries }, { provideDictionaries }] = await Promise.all([import('./i18n/dictionaries'), import('./i18n/dictionaries.server')]);
+  provideDictionaries(dictionaries);
+}
+
 export const onRequestError: Instrumentation.onRequestError = async (err, request, context) => {
   try {
-    const { errorRefFromDigest } = await import('@al-ummah/shared-types');
+    const { errorRefFromDigest } = await import('@al-ummah/shared-types/error-reporting');
     const digest = err && typeof err === 'object' ? (err as { digest?: unknown }).digest : undefined;
     const header = (name: string) => {
       const value = request.headers?.[name];

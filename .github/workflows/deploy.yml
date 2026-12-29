@@ -256,6 +256,11 @@ jobs:
           NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ github.event_name != 'pull_request' && secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY_QA || '' }}
         timeout-minutes: 15
 
+      # Cloudflare refuses a Worker that is too large; here that stops the pull request, not the deploy
+      - name: Check the web Worker size
+        run: node --experimental-strip-types --no-warnings scripts/ci/check-worker-size.ts apps/web
+        timeout-minutes: 3
+
       - name: Debug - Check .open-next contents
         if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'deploy-preview')
         run: |
@@ -513,6 +518,11 @@ jobs:
           # PR builds never get the key (a random one per build is fine there)
           NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ github.event_name != 'pull_request' && secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY_QA || '' }}
         timeout-minutes: 12
+
+      # Cloudflare refuses a Worker that is too large; here that stops the pull request, not the deploy
+      - name: Check the admin-web Worker size
+        run: node --experimental-strip-types --no-warnings scripts/ci/check-worker-size.ts apps/admin-web
+        timeout-minutes: 3
 
       - name: Prepare admin-web artifacts
         if: github.event_name != 'pull_request'

@@ -12,7 +12,7 @@ export function register(): void {
 
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
   try {
-    const { reportServerError, errorRefFromDigest } = await import('@al-ummah/shared-types');
+    const { reportServerError, errorRefFromDigest } = await import('@al-ummah/shared-types/error-reporting');
     let env: Record<string, unknown> = {};
     let ctx: { waitUntil(p: Promise<unknown>): void } | undefined;
     try {

@@ -34,7 +34,14 @@ const nextConfig: NextConfig = {
 
   // Empty turbopack config to silence Next.js 16 warning
   turbopack: {
-    resolveAlias: { jose: path.relative(process.cwd(), joseWebCrypto) },
+    resolveAlias: {
+      jose: path.relative(process.cwd(), joseWebCrypto),
+      // Builds only: the server reads the texts from one place instead of bundling them per layer
+      // (src/i18n/dictionaries.server.ts). `next dev` keeps the plain module, so edits show at once.
+      ...(process.env.NODE_ENV === 'production'
+        ? { '@/i18n/dictionaries': { browser: './src/i18n/dictionaries.ts', default: './src/i18n/dictionaries.server.ts' } }
+        : {}),
+    },
   },
 
   webpack: (config) => {

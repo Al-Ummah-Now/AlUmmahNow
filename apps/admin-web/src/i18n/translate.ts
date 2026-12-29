@@ -5,15 +5,13 @@
  * Arabic (Hindi) numerals ٠–٩, English Arabic numerals 0–9, pinned so the server and every
  * browser agree (#1488). A number passed as a `t()` param is formatted the same way.
  */
-import en, { type Messages } from './messages/en';
-import ar from './messages/ar';
+import { dictionaries } from '@/i18n/dictionaries';
+import type { Messages } from './messages/en';
 import type { Locale } from './config';
 import { DEFAULT_ERROR_RETENTION_DAYS, SOFT_DELETE_RETENTION_DAYS, dateTimeFormat, fillTemplate, formatCompact, formatCountNoun, isArabicLocale, numberFormat, type CountNoun } from '@al-ummah/shared-types';
 import { pageCopy } from '@al-ummah/tenancy';
 
 export type { Messages };
-
-const dictionaries: Record<Locale, Messages> = { en, ar };
 
 /** The messages in one language, with the page's brand in them (packages/tenancy page.ts). */
 export function getMessages(locale: Locale): Messages {
@@ -58,10 +56,11 @@ export const TRANSLATOR_DEFAULTS: Readonly<TranslatorDefaults> = Object.freeze({
 });
 
 export function createTranslator(locale: Locale, defaults: Partial<TranslatorDefaults> = {}): Translator {
-  const messages = getMessages(locale);
+  // Read on the first text, not here: modules make translators as they load, before the server has the texts
+  let messages: Messages | undefined;
   const base: TranslateParams = { ...TRANSLATOR_DEFAULTS, ...defaults };
   return (key, params) => {
-    const template = lookup(messages, key) ?? lookup(getMessages('en'), key) ?? key;
+    const template = lookup((messages ??= getMessages(locale)), key) ?? lookup(getMessages('en'), key) ?? key;
     return fillTemplate(locale, template, params ? { ...base, ...params } : base);
   };
 }
