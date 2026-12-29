@@ -518,7 +518,7 @@ function TranscriptionSection() {
         </label>
         {src('transcription.autoTranscribe')}
         <div data-setting="caption-transcription.maxVideoMinutes" className="mt-3">
-          <label className="flex items-start gap-2">
+          <label data-setting="caption-transcription.anyLength" className="flex items-start gap-2">
             <input type="checkbox" className={checkbox} checked={form.transcription.maxVideoMinutes === null} onChange={(e) => setTranscription({ maxVideoMinutes: e.target.checked ? null : AUTO_LIMIT_START_MINUTES })} data-testid="transcription-max-minutes-none" />
             <span className="text-fg">{t('captionSettings.maxVideoMinutesNone')}</span>
           </label>

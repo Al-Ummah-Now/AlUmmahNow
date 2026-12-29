@@ -67,11 +67,13 @@ function scrollTo(el: HTMLElement) {
   el.style.scrollMarginTop = before;
 }
 
-/** The setting's own control: the chosen radio, else the first control that is not disabled, else its button or link. */
+/** The setting's own control: the chosen radio, else the first usable control (one of a setting inside it comes last), else its button or link. */
 function controlOf(el: HTMLElement): HTMLElement | null {
   const usable = (n: HTMLElement) => !n.matches(':disabled') && !n.closest('[hidden]');
   const all = (selector: string) => [el, ...el.querySelectorAll<HTMLElement>('*')].filter((n) => n.matches(selector) && usable(n));
-  const controls = all(CONTROLS);
+  const found = all(CONTROLS);
+  const own = found.filter((n) => n.closest('[data-setting]') === el);
+  const controls = own.length ? own : found;
   return controls.find((n) => n.matches('input[type="radio"]:checked')) ?? controls[0] ?? all('button, a[href]')[0] ?? null;
 }
 

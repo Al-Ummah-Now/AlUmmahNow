@@ -244,6 +244,7 @@ export const SETTINGS_CATALOG: readonly SettingSection[] = [
       { name: 'model', label: 'captionSettings.asrModel', words: 'whisper ai speech to text subtitles ذكاء اصطناعي تفريغ' },
       { name: 'sourceLanguage', label: 'captionSettings.sourceLanguage', help: ['captionSettings.sourceLanguageHint'], words: 'detect spoken language subtitles لغة الكلام اكتشاف' },
       { name: 'autoTranscribe', label: 'captionSettings.autoTranscribe', help: ['captionSettings.autoTranscribeHint'], words: `automatic subtitles captions تلقائي ${ON_OFF}` },
+      { name: 'anyLength', label: 'captionSettings.maxVideoMinutesNone', help: ['captionSettings.maxVideoMinutesHint'], words: 'unlimited length duration بلا حد المدة' },
       { name: 'maxVideoMinutes', label: 'captionSettings.maxVideoMinutes', help: ['captionSettings.maxVideoMinutesHint'], words: 'maximum length duration long video limit أقصى مدة طول المرئي' },
     ],
   },
@@ -509,7 +510,7 @@ export const SETTINGS_CATALOG: readonly SettingSection[] = [
       { name: 'escalateAll', label: 'reviewAlerts.escalateAll', help: ['reviewAlerts.escalateAllHint'], words: 'escalation delay wait تصعيد انتظار' },
       { name: 'escalateSeniors', label: 'reviewAlerts.escalateSeniors', help: ['reviewAlerts.escalateSeniorsHint'], words: 'escalation delay wait تصعيد انتظار' },
       { name: 'owners', label: 'reviewAlerts.ownersTitle', of: 'nav.reviewAlerts', help: ['reviewAlerts.ownersHint'], words: 'escalation people تصعيد أشخاص' },
-      { name: 'rota', label: 'reviewAlerts.rotaTitle', help: ['reviewAlerts.rotaHint'], words: 'schedule shift reviewers hours days جدول ساعات أيام مراجعون' },
+      { name: 'rota', label: 'reviewAlerts.rotaTitle', help: ['reviewAlerts.rotaHint', 'reviewAlerts.senior', 'reviewAlerts.paused', 'reviewAlerts.shifts', 'reviewAlerts.shiftDays', 'reviewAlerts.shiftStart', 'reviewAlerts.shiftEnd', 'reviewAlerts.addReviewer'], words: 'schedule shift reviewers hours days جدول ساعات أيام مراجعون' },
     ],
   },
   {
