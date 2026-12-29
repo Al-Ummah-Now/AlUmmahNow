@@ -151,11 +151,14 @@ describe('changing a scheduled post', () => {
 });
 
 describe('editing a post', () => {
-	it('sanitises edited text like new text', async () => {
+	it('stores edited text escaped, like new text, and keeps every character', async () => {
 		const e = env();
 		const res = await update(e, { content: 'Hi <script>alert(1)</script><b>there</b> <img src=x onerror=alert(1)>' });
 		assert.equal(res.status, 200, await res.clone().text());
-		assert.equal(e.community_posts.read(`posts/${CH}/p1.json`).content, 'Hi <b>there</b> ');
+		assert.equal(
+			e.community_posts.read(`posts/${CH}/p1.json`).content,
+			'Hi &lt;script&gt;alert(1)&lt;/script&gt;&lt;b&gt;there&lt;/b&gt; &lt;img src=x onerror=alert(1)&gt;',
+		);
 	});
 
 	it('a user with no role on the channel cannot edit', async () => {
