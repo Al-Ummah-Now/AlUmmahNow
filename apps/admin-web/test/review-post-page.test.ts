@@ -39,7 +39,8 @@ it('shows the pictures and the text, says that it is an edit, and no player', ()
   assert.match(page({ review: { subject_type: 'avatar' } }), />Decisions on this item</);
   assert.ok(!html.includes('review-speed-'));
   assert.ok(!html.includes('review-metadata'));
-  assert.ok(!html.includes('elsewhere.example.com'), 'a picture on another site is never requested');
+  const hosts = [...html.matchAll(/(?:src|href)="(https?:[^"]+)"/g)].map((m) => new URL(m[1]!).hostname);
+  assert.deepEqual([...new Set(hosts)], [HOST], 'a picture on another site is never requested');
   assert.match(html, /This picture is on another site/);
   assert.match(page({ locale: 'ar' }), /نسخة معدّلة/);
   assert.ok(!page({ subject: { ...SUBJECT, edit: false } }).includes('review-post-edit'));
