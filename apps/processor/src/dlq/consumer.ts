@@ -1,8 +1,9 @@
 import type { Logger } from '@al-ummah/logger';
 import { emitJob, reportNeedsAction, type ErrorReporterEnv, type ExecutionContextLike, type JobsQueueEnv } from '@al-ummah/shared-types';
-import type { QueueEnvironment } from '../types';
+import { reportImageResult } from '../review/resend';
+import { MessageType, type QueueEnvironment } from '../types';
 import { deadLetterJob, transcodeVideoOf } from './jobs';
-import { newVideoNotice, storeDeadLetter, toPrivateDeadLetterRecord, type DeadLetterRecord } from './store';
+import { newVideoNotice, payloadId, storeDeadLetter, toPrivateDeadLetterRecord, type DeadLetterRecord } from './store';
 
 export interface DeadLetterQueueMessage {
   /** Queue message id (Cloudflare Queues). */
@@ -61,6 +62,12 @@ export function flagDeadLetter(env: ErrorReporterEnv, ctx: ExecutionContextLike 
       ...(videoId && record.type_name === 'transcode' ? { retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/media/retry', body: { videoId } } } : {}),
       extra: { dlq: record.dlq, type: record.type_name },
     });
+    return;
+  }
+  // An image check whose result was not taken: the saved result is sent again, not the message
+  const reviewId = record.message_type === MessageType.ImageReviewScan ? payloadId(record.body_json, 'reviewId') : null;
+  if (reviewId) {
+    reportImageResult(env, ctx, reviewId, 'The check could not hand over its result and the queue gave up. The result is sent again every hour; Retry sends it now.');
     return;
   }
   // Nobody else would notice: the video is there, its subscribers just never hear of it

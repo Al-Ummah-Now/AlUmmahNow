@@ -248,7 +248,8 @@ and only what is registered there:
   raised by `lib/analytics-engine.ts`, one item per panel).
 - `{ kind: 'service', service, path, body }` — POST with the internal API key
   to an allowlisted path of a Worker admin-api has a service binding to
-  (`SERVICE_RETRIES`; today: `processor` `/dlq/replay` replays a dead letter,
+  (`SERVICE_RETRIES`; today: `processor` `/dlq/replay` replays a dead letter and
+  `/internal/review/images/resend` sends a saved image check result again,
   `scheduler` `/failed/retry` puts a failed scheduled publish back on the schedule;
   `api-videos` `/internal/shorts/runs/retry` and `/internal/shorts/extracts/retry` run a Short
   suggestion or a Shorts export that gave up again, see `docs/features/shorts-jobs-admin.md`).
@@ -311,7 +312,9 @@ when the cause is fixed or the work later succeeds.
   cancelled; the job id is the item's, or the processor reads it from the
   stored dead letter, `POST /dlq/describe`), and of failed ones whose own
   "Admin job failed" item is open; dead letters of a review's check once the
-  review has a result or a decision (for example after "Check again"); dead
+  review has a result or a decision (for example after "Check again"; an
+  image's result must have reached the post or picture too, as for the
+  "Image check result not applied" items); dead
   letters already replayed;
   transcode items whose video was ready after the failure. Anything still
   failing stays open inside its cause. The sweep is also the one-time

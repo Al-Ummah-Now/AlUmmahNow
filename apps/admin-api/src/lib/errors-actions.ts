@@ -52,7 +52,7 @@ type Fetcher = { fetch(input: string, init?: RequestInit): Promise<Response> };
 
 /** Service name in a retry spec → the binding, the host it answers to (@al-ummah/tenancy INTERNAL_HOSTS; any other is refused) and the paths Retry may POST to. */
 export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; host: string; paths: readonly string[] }> = {
-  processor: { binding: 'PROCESSOR', host: 'processor.internal', paths: ['/dlq/replay', '/internal/quran/sync', '/internal/captions/claim', '/internal/search/transcript', '/internal/captions/budget/check', '/internal/captions/budget/resume', '/internal/kids-check/retry'] },
+  processor: { binding: 'PROCESSOR', host: 'processor.internal', paths: ['/dlq/replay', '/internal/quran/sync', '/internal/captions/claim', '/internal/search/transcript', '/internal/captions/budget/check', '/internal/captions/budget/resume', '/internal/kids-check/retry', '/internal/review/images/resend'] },
   scheduler: { binding: 'SCHEDULER', host: 'scheduler.internal', paths: ['/failed/retry'] },
   // A new upload that could not be added to its playlist (api-videos lib/playlistUploadAdds.ts);
   // a failed transcription job, run again free of charge (api-videos lib/captions/jobs.ts); a media

@@ -77,10 +77,10 @@ export function createReviewInternalRouter() {
 			const body = parsed.data;
 			// A channel design image (lib/channel-design/images.ts): subjectId is the channel, the image is found by its review
 			const result = body.subject === 'channel_design'
-				? await applyDesignImageResult(c.env as never, body.subjectId, body.reviewId, body.result)
+				? await applyDesignImageResult(c.env as never, body.subjectId, body.reviewId, body.result, kind === 'decision')
 				: await applyImageResult(c.env as never, body);
 			if ('why' in result) return c.json({ success: false, error: result.why }, result.status);
-			return c.json({ success: true, result: { applied: true } });
+			return c.json({ success: true, result });
 		});
 	}
 

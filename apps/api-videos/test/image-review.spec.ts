@@ -5,6 +5,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { MessageType, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, isPostHeldByReview, projectPost, storedPostText } from '@al-ummah/shared-types';
+import { applyDesignImageResult } from '../src/lib/channel-design/images';
 import { applyImageResult, imageGate, newImagePatch } from '../src/lib/review/images';
 import { transformChannelToView } from '../src/lib/transformations';
 import { MemoryBucket, MemoryQueue } from './helpers';
@@ -126,5 +127,93 @@ describe('a post under a takedown', () => {
 		}
 		assert.deepEqual(e.community_posts.read('posts/ch1/p1.json'), was);
 		assert.equal(e.queue.messages.length, 0);
+	});
+});
+
+describe('a result that comes late, or again', () => {
+	const HOUR = 3_600_000;
+	const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * HOUR).toISOString();
+	const KEY = 'posts/ch1/p1.json';
+	const REQ = { subject: 'post', subjectId: 'ch1/p1', reviewId: 'r1' } as const;
+	function waiting(over: Record<string, unknown> = {}, review: Record<string, unknown> = {}) {
+		const e = env();
+		const post = { ...e.community_posts.read(KEY), createdAt: at(5), updatedAt: at(5), images: [{ url: 'https://images.alummahnow.net/new.jpg' }], ...over, review: { status: 'checking', reviewId: 'r1', timing: 'pre', since: at(5), ...review } };
+		e.community_posts.store.set(KEY, JSON.stringify(post));
+		return { e, post, now: () => e.community_posts.read(KEY), types: () => e.queue.messages.map((m: any) => m.type) };
+	}
+
+	it('releases the post with its own date; followers hear of it only within 2 days', async () => {
+		for (const [hours, told] of [[47, MessageType.CommunityPostCreated], [49, MessageType.CommunityPostUpdated]] as const) {
+			const t = waiting({ createdAt: at(hours) });
+			assert.deepEqual(await applyImageResult(t.e as never, { ...REQ, result: 'approve' }), { applied: true });
+			assert.equal(t.now().review.status, 'approved');
+			assert.equal(t.now().createdAt, t.post.createdAt);
+			assert.deepEqual(t.types(), [told], `${hours} hours`);
+			assert.deepEqual(await applyImageResult(t.e as never, { ...REQ, result: 'approve' }), { applied: true, unchanged: true });
+			assert.equal(t.types().length, 1, 'once');
+		}
+	});
+	it("a person's approval of an old post tells followers, as before", async () => {
+		const t = waiting({ createdAt: at(100) }, { status: 'in_review' });
+		await applyImageResult(t.e as never, { ...REQ, result: 'approve', reviewerId: 'rev1' });
+		assert.ok(t.types().includes(MessageType.CommunityPostCreated));
+	});
+	it('changes nothing after a decision, after a hold, or for another check', async () => {
+		for (const status of ['rejected', 'in_review', 'approved']) {
+			for (const result of ['approve', 'hold'] as const) {
+				const t = waiting({}, { status });
+				assert.deepEqual(await applyImageResult(t.e as never, { ...REQ, result }), { applied: true, unchanged: true });
+				assert.deepEqual(t.now(), t.post);
+				assert.equal(t.e.queue.messages.length, 0);
+			}
+		}
+		const t = waiting({}, { reviewId: 'newer' });
+		const r = await applyImageResult(t.e as never, { ...REQ, result: 'approve' });
+		assert.equal('why' in r && r.status, 409);
+		assert.deepEqual(t.now(), t.post);
+	});
+	it('a post edited since is checked again as it is now, never released on the old result', async () => {
+		const t = waiting({ updatedAt: at(1) });
+		const r = await applyImageResult(t.e as never, { ...REQ, result: 'approve' });
+		assert.equal('why' in r && r.status, 409);
+		const [scan] = t.e.MODERATION_QUEUE.messages as any[];
+		assert.equal(scan.type, MessageType.ImageReviewScan);
+		assert.deepEqual(scan.payload.images, ['https://images.alummahnow.net/new.jpg']);
+		assert.equal(t.now().review.status, 'checking');
+		assert.equal(t.now().review.reviewId, scan.payload.reviewId);
+		assert.notEqual(scan.payload.reviewId, 'r1');
+		assert.equal(t.e.queue.messages.length, 0);
+		assert.deepEqual(await applyImageResult(t.e as never, { ...REQ, reviewId: scan.payload.reviewId, result: 'approve' }), { applied: true });
+	});
+	it('an edited post that cannot be checked again keeps waiting, and the result is not taken', async () => {
+		const t = waiting({ updatedAt: at(1) });
+		t.e.MODERATION_QUEUE.send = async () => { throw new Error('down'); };
+		const r = await applyImageResult(t.e as never, { ...REQ, result: 'approve' });
+		assert.equal('why' in r && r.status, 503);
+		assert.deepEqual(t.now(), t.post);
+	});
+	it('a deleted post stays deleted, and nobody is told', async () => {
+		for (const [result, answer] of [['approve', { applied: true }], ['hold', { applied: true, unchanged: true }]] as const) {
+			const t = waiting({ status: 'deleted' });
+			assert.deepEqual(await applyImageResult(t.e as never, { ...REQ, result }), answer);
+			assert.equal(t.now().status, 'deleted');
+			assert.equal(t.e.queue.messages.length, 0);
+		}
+	});
+	it('a picture held for a person is not released, nor held twice', async () => {
+		const e = env();
+		const held = { id: 'u1', avatarUrl: 'old', pendingImages: { avatarUrl: { url: 'new', reviewId: 'r3', since: 's', status: 'in_review' } } };
+		e.profiles.store.set('u1', JSON.stringify(held));
+		for (const result of ['approve', 'hold'] as const) assert.deepEqual(await applyImageResult(e as never, { subject: 'profile_picture', subjectId: 'u1', reviewId: 'r3', result }), { applied: true, unchanged: true });
+		assert.deepEqual(e.profiles.read('u1'), held);
+	});
+	it('a design image a person rejected stays rejected; one that waits is approved', async () => {
+		const image = (status: string) => ({ id: 'img_1', url: 'https://images.alummahnow.net/channel-design/ch1/img_1.jpg', alt: '', contentType: 'image/jpeg', bytes: 1, width: null, height: null, status, createdAt: 'x', reviewId: 'r4' });
+		const channel_sections = new MemoryBucket({ 'design/ch1/images.json': [image('rejected')] });
+		assert.deepEqual(await applyDesignImageResult({ channel_sections } as never, 'ch1', 'r4', 'approve'), { applied: true, unchanged: true });
+		assert.equal(channel_sections.read('design/ch1/images.json')[0].status, 'rejected');
+		channel_sections.store.set('design/ch1/images.json', JSON.stringify([image('pending')]));
+		assert.deepEqual(await applyDesignImageResult({ channel_sections } as never, 'ch1', 'r4', 'approve'), { applied: true });
+		assert.equal(channel_sections.read('design/ch1/images.json')[0].status, 'approved');
 	});
 });

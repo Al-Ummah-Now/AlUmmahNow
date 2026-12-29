@@ -18,6 +18,7 @@ import {
   readVideoReviewSettings,
   scansInMode,
   shownPostText,
+  type CommunityPost,
   type ImageReviewResultRequest,
   type ImageReviewScanPayload,
   type ImageReviewSubject,
@@ -29,6 +30,8 @@ import {
 import R2Repository from '../r2Repo';
 import Queue from '../queue';
 import { logger } from '../logger';
+import { communityPostScanText } from '../moderation-scan';
+import { postImageUrls } from '../community/postImages';
 import { enqueueNotification, type NotificationsEnv } from '../notifications';
 
 export interface ImageReviewEnv extends NotificationsEnv {
@@ -87,7 +90,11 @@ export function newImagePatch(
 
 // ---------- applying results ----------
 
-export type ImageApply = { applied: true } | { applied: false; status: 400 | 404 | 409; why: string };
+/** `unchanged`: it had this result already, or an automated one came after a person's decision */
+export type ImageApply = { applied: true; unchanged?: true } | { applied: false; status: 400 | 404 | 409 | 503; why: string };
+
+/** Followers are not told of a post the check cleared later than this */
+export const TELL_FOLLOWERS_WITHIN_MS = 2 * 86_400_000;
 
 async function updateRecord(bucket: R2Bucket | undefined, id: string, mutate: (r: Record<string, any>) => boolean | 'refuse'): Promise<ImageApply> {
 	if (!bucket) return { applied: false, status: 404, why: 'store not bound' };
@@ -112,9 +119,12 @@ async function applyToPendingImage(env: ImageReviewEnv, req: ImageReviewResultRe
 	const channel = subject === 'avatar' || subject === 'banner';
 	const bucket = channel ? env.channels : env.profiles;
 	let ownerId = null as string | null;
+	let unchanged = false;
 	const res = await updateRecord(bucket, req.subjectId, (r) => {
 		const pending = r.pendingImages?.[field] as PendingImage | undefined;
 		if (!pending || pending.reviewId !== req.reviewId) return 'refuse';
+		unchanged = !req.reviewerId && pending.status !== 'checking';
+		if (unchanged) return false;
 		if (req.result === 'approve') {
 			ownerId = typeof r.userId === 'string' ? r.userId : null;
 			r[field] = pending.url;
@@ -127,6 +137,7 @@ async function applyToPendingImage(env: ImageReviewEnv, req: ImageReviewResultRe
 		if (r.pendingImages && Object.keys(r.pendingImages).length === 0) delete r.pendingImages;
 		return true;
 	});
+	if (res.applied && unchanged) return { applied: true, unchanged: true };
 	// A channel's new avatar or banner is live: the processor makes its share cards now (link previews),
 	// as after any other channel change. Best effort: the image is applied either way.
 	if (res.applied && channel && ownerId) {
@@ -135,33 +146,70 @@ async function applyToPendingImage(env: ImageReviewEnv, req: ImageReviewResultRe
 	return res;
 }
 
+/** The post was edited after its check began: what it shows now is checked instead, or, with the check off or no picture left, released. */
+async function checkPostAgain(env: ImageReviewEnv, req: ImageReviewResultRequest, channelId: string, postId: string): Promise<ImageApply> {
+	const key = `posts/${channelId}/${postId}.json`;
+	// Before the read: an edit that comes after it counts as one
+	const since = new Date().toISOString();
+	const object = await env.community_posts?.get(key);
+	if (!object) return { applied: false, status: 404, why: 'not found' };
+	const post = await object.json<CommunityPost>();
+	const images = postImageUrls(post);
+	const gate = await imageGate(env);
+	const reviewId = crypto.randomUUID();
+	const check = gate.holds && images.length > 0;
+	if (check && !(await queueImageScan(env, gate, { subject: 'post', subjectId: req.subjectId, reviewId, ownerId: post.userId, channelId, images: images.slice(0, 10), text: communityPostScanText(post) }))) {
+		return { applied: false, status: 503, why: 'the edited post could not be checked again' };
+	}
+	const moved = await updateRecord(env.community_posts, key, (p) => {
+		if (!p.review || p.csamTakedown || p.review.reviewId !== req.reviewId || p.review.status !== 'checking') return 'refuse';
+		p.review = { ...p.review, since, ...(check ? { reviewId } : {}) };
+		return true;
+	});
+	if (!moved.applied) return moved;
+	return check ? { applied: false, status: 409, why: 'edited since; checked again' } : applyToPost(env, req);
+}
+
 /** A post: approve publishes it (and its subscribers are told), hold waits for a person, reject keeps it from everyone else. */
 async function applyToPost(env: ImageReviewEnv, req: ImageReviewResultRequest): Promise<ImageApply> {
 	const [channelId, postId] = req.subjectId.split('/');
 	if (!channelId || !postId) return { applied: false, status: 400, why: 'subjectId must be <channelId>/<postId>' };
 	let publish = false;
+	let unchanged = false;
+	let edited = false;
+	let quiet = false;
 	let post: Record<string, any> | null = null;
 	const result = await updateRecord(env.community_posts, `posts/${channelId}/${postId}.json`, (p) => {
 		// An image of a channel or an account that is taken down is gone from pendingImages; a post is marked
 		if (!p.review || p.csamTakedown || p.review.reviewId !== req.reviewId) return 'refuse';
 		const was = p.review.status;
 		const now = new Date().toISOString();
+		// The check's own result is only for a post that waits for it, as it was when it was checked
+		unchanged = !req.reviewerId && was !== 'checking';
+		edited = !unchanged && !req.reviewerId && req.result === 'approve' && Date.parse(p.updatedAt) > Date.parse(p.review.since);
+		post = p;
+		if (unchanged || edited) return false;
 		if (req.result === 'approve') {
 			p.review = { ...p.review, status: 'approved', since: now, ...(req.reviewerId ? { decidedAt: now } : {}) };
 			publish = was !== 'approved';
 		} else if (req.result === 'hold') {
 			if (was === 'checking') p.review = { ...p.review, status: 'in_review', since: now };
+			// Nobody has to look at a deleted post now
+			quiet = p.isDeleted === true || p.status === 'deleted';
 		} else {
 			p.review = { ...p.review, status: 'rejected', since: now, decidedAt: now, ...(req.reasonCode ? { reasonCode: req.reasonCode } : {}) };
 		}
-		post = p;
 		return true;
 	});
 	if (!result.applied || !post) return result;
 	const p = post as Record<string, any>;
+	if (unchanged) return { applied: true, unchanged: true };
+	if (edited) return checkPostAgain(env, req, channelId, postId);
 	if (publish && p.status === 'published') {
-		// The notice to subscribers waited for the check (create-post)
-		await new Queue(env.queue as never).send(MessageType.CommunityPostCreated, { postId, channelId, actor: { userId: p.userId, channelId }, timestamp: p.createdAt }).catch(() => undefined);
+		// The notice to subscribers waited for the check (create-post). After days it would be old news: the post is
+		// there, with its own date, and only what else follows a post (the scholar reference) hears of it
+		const late = !req.reviewerId && Date.now() - Date.parse(p.createdAt) > TELL_FOLLOWERS_WITHIN_MS;
+		await new Queue(env.queue as never).send(late ? MessageType.CommunityPostUpdated : MessageType.CommunityPostCreated, { postId, channelId, actor: { userId: p.userId, channelId }, timestamp: p.createdAt }).catch(() => undefined);
 	}
 	if (req.reviewerId && p.userId && req.result !== 'hold') {
 		await enqueueNotification(env, {
@@ -175,13 +223,13 @@ async function applyToPost(env: ImageReviewEnv, req: ImageReviewResultRequest): 
 			createdAt: Date.now(),
 		});
 	}
-	return result;
+	return quiet ? { applied: true, unchanged: true } : result;
 }
 
 export async function applyImageResult(env: ImageReviewEnv, req: ImageReviewResultRequest): Promise<ImageApply> {
 	// A channel design image is applied by lib/channel-design/images.ts (routed in endpoints/review/reviewInternal.ts)
 	if (req.subject === 'channel_design') return { applied: false, status: 400, why: 'channel design images are applied by the channel design library' };
 	const res = req.subject === 'post' ? await applyToPost(env, req) : await applyToPendingImage(env, req);
-	if (res.applied) logger.info('[Review] Image result applied', { subject: req.subject, subjectId: req.subjectId, result: req.result, by: req.reviewerId ? 'reviewer' : 'automated' });
+	if (res.applied && !res.unchanged) logger.info('[Review] Image result applied', { subject: req.subject, subjectId: req.subjectId, result: req.result, by: req.reviewerId ? 'reviewer' : 'automated' });
 	return res;
 }

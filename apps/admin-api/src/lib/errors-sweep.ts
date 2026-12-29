@@ -11,6 +11,8 @@
  *   letters with it) or, for older items, the processor reads it from the stored dead letter
  * - dead letters of a review's check: closed once that review has a result or a person's decision,
  *   for example after "Check again" (lib/review/check-again.ts)
+ * - an image check's result (`review-image-result:<review id>`): closed once it was applied, nothing waits
+ *   for it any more or a person decided; never because the check itself is over
  * - other dead letters: closed when the processor's row says it was replayed (the replay's own
  *   resolve was lost)
  * - R2 transcode items (`media-transcode:<video id>`): closed when the video's transcode is ready
@@ -21,6 +23,7 @@
  * the one-time cleanup of the items production already has, too (no hand-run script): the first hourly
  * tick after the release closes what is verifiably done, a bounded amount per run.
  */
+import { noCaseAboutReviewSql } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { logger } from './logger';
 import { autoResolveQuietGroups, backfillCauseKeys, closeItemsBySweep, releaseStuckRetries } from './errors-store';
@@ -50,6 +53,8 @@ async function openItems(db: D1Database, glob: string, limit = SWEEP_BATCH): Pro
     .all<OpenItem>();
   return rows.results ?? [];
 }
+
+const IMAGE_SUBJECTS = "('post', 'avatar', 'banner', 'profile_picture', 'profile_banner', 'channel_design')";
 
 const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 
@@ -144,9 +149,10 @@ export async function deadLetterClosures(env: SweepEnv): Promise<Closure[]> {
   const reviewIds = [...byReview.keys()];
   for (let i = 0; i < reviewIds.length; i += 50) {
     const part = reviewIds.slice(i, i + 50);
-    // Held because the check failed or the budget was used is no result: the item stays until there is one
+    // Held because the check failed or the budget was used is no result: the item stays until there is one. An image's
+    // result has to reach the post or picture too
     const rows = await env.REPORTS_DB
-      .prepare(`SELECT id, decided_at FROM content_reviews WHERE id IN (${placeholders(part.length)}) AND (decided_at IS NOT NULL OR (checked_at IS NOT NULL AND COALESCE(hold_cause, '') NOT IN ('check_failed', 'budget')))`)
+      .prepare(`SELECT id, decided_at FROM content_reviews WHERE id IN (${placeholders(part.length)}) AND (decided_at IS NOT NULL OR (checked_at IS NOT NULL AND COALESCE(hold_cause, '') NOT IN ('check_failed', 'budget') AND (result_settled_at IS NOT NULL OR subject_type NOT IN ${IMAGE_SUBJECTS})))`)
       .bind(...part)
       .all<{ id: string; decided_at: string | null }>();
     for (const row of rows.results ?? []) {
@@ -171,6 +177,25 @@ export async function deadLetterClosures(env: SweepEnv): Promise<Closure[]> {
         }
       }
     }
+  }
+  return out;
+}
+
+/** Image results that were not taken: done once the result was, or once nothing is left to apply (a decision, a case, a review that is gone). */
+export async function imageResultClosures(db: D1Database): Promise<Closure[]> {
+  const items = await openItems(db, 'review-image-result:*');
+  const out: Closure[] = [];
+  for (let i = 0; i < items.length; i += 50) {
+    const part = items.slice(i, i + 50);
+    const ids = part.map((it) => it.item_key.slice('review-image-result:'.length));
+    const rows = await db
+      .prepare(`SELECT r.id FROM content_reviews r WHERE r.id IN (${placeholders(ids.length)}) AND r.decided_at IS NULL AND r.result_settled_at IS NULL AND ${noCaseAboutReviewSql('r')}`)
+      .bind(...ids)
+      .all<{ id: string }>();
+    const waiting = new Set((rows.results ?? []).map((r) => r.id));
+    part.forEach((it, n) => {
+      if (!waiting.has(ids[n]!)) out.push({ id: it.id, status: 'resolved', reason: 'The result was applied, or nothing waits for it any more' });
+    });
   }
   return out;
 }
@@ -201,6 +226,7 @@ export interface SweepResult {
   stuck: number;
   captions: number;
   deadLetters: number;
+  imageResults: number;
   transcodes: number;
   quietGroups: number;
 }
@@ -208,7 +234,7 @@ export interface SweepResult {
 /** One sweep. Each part is on its own: one that fails is logged and the rest still run. */
 export async function sweepNeedsAction(env: SweepEnv, now = new Date()): Promise<SweepResult> {
   const db = env.REPORTS_DB;
-  const result: SweepResult = { causes: 0, stuck: 0, captions: 0, deadLetters: 0, transcodes: 0, quietGroups: 0 };
+  const result: SweepResult = { causes: 0, stuck: 0, captions: 0, deadLetters: 0, imageResults: 0, transcodes: 0, quietGroups: 0 };
   const part = async (name: keyof SweepResult, run: () => Promise<number>) => {
     try {
       result[name] = await run();
@@ -220,6 +246,7 @@ export async function sweepNeedsAction(env: SweepEnv, now = new Date()): Promise
   await part('stuck', () => releaseStuckRetries(db, now));
   await part('captions', async () => closeItemsBySweep(db, await captionClosures(db, env.SEARCH_DB), now));
   await part('deadLetters', async () => closeItemsBySweep(db, await deadLetterClosures(env), now));
+  await part('imageResults', async () => closeItemsBySweep(db, await imageResultClosures(db), now));
   await part('transcodes', async () => closeItemsBySweep(db, await transcodeClosures(db, env.SEARCH_DB), now));
   await part('quietGroups', () => autoResolveQuietGroups(db, now));
   if (Object.values(result).some((n) => n > 0)) logger.info('[Errors] Needs-action sweep', { ...result });

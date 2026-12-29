@@ -228,7 +228,7 @@ export interface DeadLetterFacts {
 const REVIEW_SCANS: ReadonlyArray<number | null> = [MessageType.VideoReviewScan, MessageType.ImageReviewScan];
 
 /** An id in a stored message's payload; a truncated body is searched for it. */
-function payloadId(bodyJson: string, field: 'jobId' | 'reviewId'): string | null {
+export function payloadId(bodyJson: string, field: 'jobId' | 'reviewId'): string | null {
   try {
     const id = (JSON.parse(bodyJson) as { payload?: Record<string, unknown> } | null)?.payload?.[field];
     return typeof id === 'string' ? id : null;

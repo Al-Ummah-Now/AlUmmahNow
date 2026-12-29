@@ -27,7 +27,7 @@ import { imagesOrigin } from '../brand';
 export const DESIGN_IMAGE_PATH_PREFIX = '/channel-design/';
 
 /** The result of applying a check's result (same shape as review/images.ts ImageApply). */
-export type DesignImageApply = { applied: true } | { applied: false; status: 400 | 404 | 409; why: string };
+export type DesignImageApply = { applied: true; unchanged?: true } | { applied: false; status: 400 | 404 | 409; why: string };
 
 export interface DesignImagesEnv extends ImageReviewEnv {
 	channel_sections: R2Bucket;
@@ -214,14 +214,18 @@ export async function deleteDesignImage(env: DesignImagesEnv, channelId: string,
  * (and adds it to the published design if that names it), hold keeps it pending, reject hides it
  * everywhere (and removes it from the published design).
  */
-export async function applyDesignImageResult(env: DesignImagesEnv, channelId: string, reviewId: string, result: 'approve' | 'hold' | 'reject'): Promise<DesignImageApply> {
+export async function applyDesignImageResult(env: DesignImagesEnv, channelId: string, reviewId: string, result: 'approve' | 'hold' | 'reject', byPerson = false): Promise<DesignImageApply> {
 	if (!env.channel_sections) return { applied: false, status: 404, why: 'store not bound' };
 	let found: ChannelDesignImage | null = null;
+	let decided = false;
 	const status: ChannelDesignImage['status'] | null = result === 'approve' ? 'approved' : result === 'reject' ? 'rejected' : null;
 	await updateImages(env, channelId, (images) => {
 		const image = images.find((i) => i.reviewId && i.reviewId === reviewId);
 		if (!image) return null;
-		found = { ...image, ...(status ? { status } : {}) };
+		// The check's own result is only for an image that waits for it
+		decided = !byPerson && image.status !== 'pending';
+		found = { ...image, ...(status && !decided ? { status } : {}) };
+		if (decided) return null;
 		if (!status || image.status === status) return null;
 		image.status = status;
 		return images;
@@ -229,7 +233,12 @@ export async function applyDesignImageResult(env: DesignImagesEnv, channelId: st
 	// The image was deleted meanwhile: nothing left to show or hide, so the review can be closed
 	if (!found) {
 		logger.info('[ChannelDesign] Check result for an image no longer in the library', { channelId, reviewId, result });
-		return { applied: true };
+		return { applied: true, unchanged: true };
+	}
+	// Approved or rejected already, perhaps by a try that stopped before the published design had it
+	if (decided) {
+		await syncPublishedMedia(env, channelId, found);
+		return { applied: true, unchanged: true };
 	}
 	if (status) await syncPublishedMedia(env, channelId, found);
 	return { applied: true };

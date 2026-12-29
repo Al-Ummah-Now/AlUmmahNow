@@ -5751,6 +5751,7 @@ const ar: Messages = {
       transcriptIndexFailed: 'فشل تحديث فهرس البحث في النصوص المفرَّغة',
       adminJobDlq: 'لم تُسلَّم رسالة مهمة إدارية بعد كل المحاولات',
       moderationScanDlq: 'لم تُسلَّم رسالة فحص الإشراف بعد كل المحاولات',
+      imageResultNotApplied: 'لم تُطبَّق نتيجة فحص الصورة',
       queueDlq: 'لم تُسلَّم رسالة طابور بعد كل المحاولات',
       quranSyncFailed: 'فشلت مزامنة النص القرآني',
       channelWebhookFailed: 'فشل تسليم إشعار القناة إلى عنوانها البرمجي',

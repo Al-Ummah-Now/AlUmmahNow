@@ -183,6 +183,9 @@ Everything is keyboard accessible and in en and ar.
 - **Avatar, banner or profile picture:** there is no post to hold. The new image is served only once it is clean; until then, and on a hit, everyone else sees the default tile. The owner sees their own image with a "being checked" or "not approved" notice.
 - Mode off or outside production: nothing changes.
 - Each image or text call has 1 minute. A check that ends in the dead-letter queue is held for a person as `check_failed`, like a video's (§4). A person's decision made meanwhile stands.
+- **A saved result that never arrived** (`apps/processor/src/review/resend.ts`): the result is saved on the review row first and then sent to the videos API. Every hour the processor sends again, oldest first and 50 at a time, the ones older than 45 minutes that were not taken (`result_settled_at` is empty). The check's own result applies only while the post or picture still waits for that check: a decision, a newer picture and a takedown stand, and a clean result for a post edited since starts a new check of what the post shows now. A result that says "needs a person" alerts the reviewers once, if they were not told. Anything under a child safety case is skipped and not logged.
+- **Followers:** a post the check itself clears within 2 days of its date is announced as usual. A later one just appears, with its own date, without a notification or a social post. A person's approval always announces it.
+- After 3 failed rounds the result is on the Errors page ("Image check result not applied"); Retry sends it now. The item closes when the result was applied or nothing waits for it any more.
 
 ## 9. Rollout
 

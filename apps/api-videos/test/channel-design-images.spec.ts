@@ -254,7 +254,7 @@ describe('channel design images', () => {
 		assert.equal(bad.status, 400);
 		assert.equal((await body(bad)).field, 'backdrop');
 		// A review whose image was deleted meanwhile is closed (applied), changing nothing
-		assert.deepEqual(await applyDesignImageResult(env as never, 'ch1', 'gone-review', 'approve'), { applied: true });
+		assert.deepEqual(await applyDesignImageResult(env as never, 'ch1', 'gone-review', 'approve'), { applied: true, unchanged: true });
 	});
 
 	it('a draft may name only images of the channel\'s own library', async () => {

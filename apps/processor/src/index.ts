@@ -10,6 +10,7 @@ import { loggerFor } from './lib/logger';
 import { purgeExpiredNotifications, trimNotificationInboxes } from './lib/notifications-store';
 import { whileInTime } from './model-time';
 import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, holdDeadReview, isImageReviewPayload, isReviewAppealPayload, isReviewScanPayload, type ReviewConsumerEnv } from './review/consumer';
+import { handleImageResend, IMAGE_RESEND_PATH, resendImageResults, type ResendEnv } from './review/resend';
 import { handleModerationScan, isScanPayload } from './moderation/consumer';
 import { purgeExpiredModerationData } from './moderation/store';
 import { purgeExpiredAdminHistory } from './erasure/admin-history';
@@ -481,6 +482,7 @@ export default withTenancy({
       ctx.waitUntil(runAnalyticsDedupePurge(env));
       ctx.waitUntil(runLakeKeyPurge(env, ctx as ExecutionContextLike));
       ctx.waitUntil(runCaptionHourly(env, ctx as ExecutionContextLike));
+      ctx.waitUntil(resendImageResults(env as unknown as ResendEnv, ctx as ExecutionContextLike, loggerFor(env)).catch((error) => loggerFor(env).error('[Review] Saved image results not sent again', { error: error instanceof Error ? error.message : String(error) })));
       ctx.waitUntil(runXCapWake(env as unknown as SocialQueueEnv, ctx as ExecutionContextLike, loggerFor(env)));
       return;
     }
@@ -775,6 +777,12 @@ async function handleFetch(request: Request, env: QueueEnvironment, ctx?: Execut
   if (url.pathname === '/internal/translate') {
     if (!(await isInternalCaller(request, env))) return json({ error: 'Unauthorized' }, 401);
     return handleInternalTranslate(request, env as unknown as InlineTranslateEnv, logger, ctx);
+  }
+
+  // A saved image check result the videos API never took, sent again (the Errors page's Retry)
+  if (url.pathname === IMAGE_RESEND_PATH) {
+    if (!(await isInternalCaller(request, env))) return json({ error: 'Unauthorized' }, 401);
+    return handleImageResend(request, env as unknown as ResendEnv, logger);
   }
 
   // A caption claim that gave up, queued again (the Errors page's "Try again")

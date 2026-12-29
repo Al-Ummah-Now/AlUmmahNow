@@ -472,6 +472,30 @@ describe('needs-action sweep', () => {
     assert.deepEqual(statuses, ['resolved', 'open', 'open', 'resolved', 'resolved']);
   });
 
+  it('keeps an image result open while the post or picture still waits for it, though the check is over', async () => {
+    const at = NOW.toISOString();
+    const item = (id: string) => ({ ...deadLetter(1), action: { ...deadLetter(1).action, key: `review-image-result:${id}`, title: 'Image check result not applied' } });
+    const add = (id: string, over: { decided?: string; settled?: string; subject?: string } = {}) =>
+      db
+        .prepare("INSERT INTO content_reviews (id, subject_type, subject_id, status, mode, timing, checked_at, decided_at, result_settled_at, created_at, updated_at) VALUES (?, 'post', ?, 'approved', 'enforce', 'pre', ?, ?, ?, ?, ?)")
+        .bind(id, over.subject ?? 'ch1/p1', at, over.decided ?? null, over.settled ?? null, at, at)
+        .run();
+    await add('waits');
+    await add('settled', { settled: at });
+    await add('decided', { decided: at });
+    await add('case', { subject: 'ch1/p9' });
+    await db.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, item_type, item_id, detected_at, created_by, created_at, updated_at) VALUES ('c', 'u', 'u', 'paste', 'containing', 'post', 'p9', '', '', '', '')").run();
+    await ingestErrorEvents(db, [...['waits', 'settled', 'decided', 'case', 'gone'].map(item), deadLetter(1), deadLetter(2)] as never, ctx());
+    const PROCESSOR = {
+      fetch: async (_url: string, init?: RequestInit) => Response.json({ deadLetters: (JSON.parse(String(init?.body)) as { ids: string[] }).ids.map((id) => ({ id, source: 'videos', jobId: null, reviewId: id === 'q-1' ? 'waits' : 'settled', replayed: false })) }),
+    };
+    const out = await sweepNeedsAction({ REPORTS_DB: db, PROCESSOR, INTERNAL_API_KEY: 'k' }, NOW);
+    assert.deepEqual([out.imageResults, out.deadLetters], [4, 1]);
+    for (const [key, status] of [['review-image-result:waits', 'open'], ['review-image-result:settled', 'resolved'], ['review-image-result:decided', 'resolved'], ['review-image-result:case', 'resolved'], ['review-image-result:gone', 'resolved'], ['dlq:q-1', 'open'], ['dlq:q-2', 'resolved']] as const) {
+      assert.equal((await statusOf(key)).status, status, key);
+    }
+  });
+
   it('closes the dead letters of a failed admin job once the job has its own item', async () => {
     const letter = (n: number) => scrubEvent({ ...deadLetter(n), action: { ...deadLetter(n).action!, itemType: 'admin-job', itemId: 'job-1' } })!;
     await ingestErrorEvents(db, [letter(1), letter(2)], ctx());
