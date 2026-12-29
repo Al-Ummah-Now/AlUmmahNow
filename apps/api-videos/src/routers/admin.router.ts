@@ -1002,8 +1002,12 @@ const ImportStatusBody = z.object({
 	items: z
 		.array(z.object({ videoId: z.string().min(1).max(200), attachJobId: z.string().min(1).max(64).nullable().optional() }))
 		.max(ADMIN_IMPORT_PAGE_SIZE),
+	videoOnly: z.boolean().optional(),
 });
-app.post('/import/status', async (c) => ok(c, { items: await importStatus(c.env as unknown as ImportStatusEnv, parse(ImportStatusBody, await body(c)).items) }));
+app.post('/import/status', async (c) => {
+	const { items, videoOnly } = parse(ImportStatusBody, await body(c));
+	return ok(c, { items: await importStatus(c.env as unknown as ImportStatusEnv, items, { videoOnly }) });
+});
 // Social import sources (wiki TOOLS-ADMIN TA-9): routers/importSources.router.ts
 app.route('/import/sources', importSourcesRouter as never);
 // The Errors page's Retry on an attach job that gave up (admin-api lib/errors-actions.ts)
