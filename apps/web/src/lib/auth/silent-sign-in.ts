@@ -75,12 +75,14 @@ export function safeReturnPath(value: string | null | undefined): string | null 
  * The page a sign-in started from, read from the request's Referer (a server
  * action posts to the page it was called on, so the Referer is that page).
  * Only a page on `origin` counts; anything else is null (sign-in goes home).
+ * A bare "/" is no page either: every page has its language in the path, so it is a Referer cut to
+ * the origin, and "/" would send an /ar visitor to the browser's language.
  */
 export function returnPathFromReferer(referer: string | null | undefined, origin: string): string | null {
   if (!referer) return null;
   try {
     const page = new URL(referer);
-    if (page.origin !== new URL(origin).origin) return null;
+    if (page.origin !== new URL(origin).origin || page.pathname === '/') return null;
     return safeReturnPath(`${page.pathname}${page.search}`);
   } catch {
     return null;
