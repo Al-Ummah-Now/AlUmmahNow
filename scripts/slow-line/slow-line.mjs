@@ -252,16 +252,18 @@ async function main() {
 	}
 	const named = LINES[args.line ?? 'slow-broken'];
 	if (args.help || !named) {
-		console.error(`usage: slow-line.mjs --line ${Object.keys(LINES).join('|')} [--target host:port] [--port n] [--control n] [--host ip]\n  [--scale n] [--up bit/s] [--down bit/s] [--delay ms] [--cut from-to (s)] [--on s --off s] [--seed n] [--cut-mode reset|silent]`);
+		console.error(`usage: slow-line.mjs --line ${Object.keys(LINES).join('|')} [--target host:port] [--port n] [--control n] [--host ip]\n  [--scale n] [--up bit/s] [--down bit/s] [--delay ms] [--cut from-to (s)] [--on s --off s] [--seed n] [--cut-mode reset|silent] [--edge]`);
 		process.exit(args.help ? 0 : 64);
 	}
 	const line = { ...named };
 	for (const k of ['up', 'down', 'delay']) if (args[k]) line[k] = Number(args[k]);
 	if (args.cut) line.cut = args.cut.split('-').map((s) => Number(s) * 1000);
 	for (const k of ['on', 'off']) if (args[k]) line[k] = Number(args[k]) * 1000;
+	const scale = Number(args.scale ?? 1);
+	const edge = args.edge ? await (await import('./edge.mjs')).startEdge({ target: args.target, idleMs: 15_000 / scale }) : null;
 	const slow = await startSlowLine({
-		line: scaleLine(line, Number(args.scale ?? 1)),
-		target: args.target,
+		line: scaleLine(line, scale),
+		target: edge?.host ?? args.target,
 		port: Number(args.port ?? 0),
 		host: args.host,
 		seed: Number(args.seed ?? 1),
@@ -271,6 +273,7 @@ async function main() {
 	const quit = async () => {
 		console.error(`[slow-line] ${JSON.stringify(slow.stats())}`);
 		await slow.close();
+		await edge?.close();
 		process.exit(0);
 	};
 	const control = await startControl(slow, Number(args.control ?? 0), quit);

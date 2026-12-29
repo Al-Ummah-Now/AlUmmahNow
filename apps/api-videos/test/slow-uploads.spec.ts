@@ -1,6 +1,6 @@
 /**
  * Uploads over the four lines of the slow-uploads spec, 20 times faster and shorter, against the real router and gate
- * in workerd, with pieces like the installed apps send: 64 MiB (iPhone, Android, Desktop) and 5 MiB (older ones, Bunny).
+ * in workerd behind Cloudflare's edge: a piece that breaks never reaches the server, so the client sizes its pieces.
  */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -11,12 +11,11 @@ import { startServer, upload } from './slow-line/harness';
 const MiB = 1024 * 1024;
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const CASES = [
-	{ name: 'very slow, one 64 MiB piece', line: scaleLine(LINES['very-slow'], 20), size: 2 * MiB, piece: 64 * MiB },
-	{ name: 'slow and broken, one 64 MiB piece', line: scaleLine(LINES['slow-broken'], 20), size: 6 * MiB, piece: 64 * MiB },
-	{ name: 'slow and broken, 5 MiB pieces', line: scaleLine(LINES['slow-broken'], 20), size: 6 * MiB, piece: 5 * MiB },
-	{ name: 'slow and broken, in silence', line: scaleLine(LINES['slow-broken'], 20), size: 4 * MiB, piece: 64 * MiB, cutMode: 'silent' as const, stallMs: 1000 },
-	{ name: 'comes and goes', line: scaleLine(LINES['comes-and-goes'], 20), size: 16 * MiB, piece: 64 * MiB },
-	{ name: 'slow and broken, to Bunny', line: scaleLine(LINES['slow-broken'], 20), size: 6 * MiB, piece: 5 * MiB, to: 'bunny' as const },
+	{ name: 'very slow', line: scaleLine(LINES['very-slow'], 20), size: 2 * MiB },
+	{ name: 'slow and broken', line: scaleLine(LINES['slow-broken'], 20), size: 6 * MiB },
+	{ name: 'slow and broken, in silence', line: scaleLine(LINES['slow-broken'], 20), size: 4 * MiB, cutMode: 'silent' as const, stallMs: 1000 },
+	{ name: 'comes and goes', line: scaleLine(LINES['comes-and-goes'], 20), size: 16 * MiB },
+	{ name: 'slow and broken, to Bunny', line: scaleLine(LINES['slow-broken'], 20), size: 6 * MiB, to: 'bunny' as const },
 	{ name: 'good, 64 MiB pieces', line: LINES.good, size: 40 * MiB, piece: 64 * MiB, parts: 6 },
 	{ name: 'good, 5 MiB pieces, to Bunny', line: LINES.good, size: 20 * MiB, piece: 5 * MiB, to: 'bunny' as const, parts: 4 },
 ];
@@ -35,6 +34,7 @@ describe('uploads on slow lines', () => {
 			const stored = await server.stored(id);
 			t.diagnostic(JSON.stringify({ ...got, parts: stored.parts }));
 			assert.ok(got.finished, `stopped at ${got.offset} of ${data.length}`);
+			assert.equal(got.wentBack, 0, 'what the server has is never sent again');
 			assert.equal(stored.hash, sha(data), 'the stored file is the file');
 			assert.ok(stored.manifest, 'complete for the transcoder');
 			if (c.to) assert.equal(sha(server.bunny.data(id)), sha(data), 'and at Bunny');
@@ -42,7 +42,16 @@ describe('uploads on slow lines', () => {
 			if (c.parts) assert.ok(stored.parts <= c.parts, `${stored.parts} parts`);
 		});
 	};
-	describe('at the same time', { concurrency: true }, () => run(CASES.filter((c) => !c.parts)));
+	describe('at the same time', { concurrency: true }, () => {
+		run(CASES.filter((c) => !c.parts));
+		it('a piece too large for the line never arrives, however often it is sent', async (t) => {
+			const id = '00000000-0000-4000-8000-000000000008';
+			const got = await upload(server, scaleLine(LINES['slow-broken'], 20), id, randomBytes(6 * MiB), { piece: 5 * MiB, seed: 9, limitMs: 12_000 });
+			t.diagnostic(JSON.stringify(got));
+			assert.ok(got.breaks >= 3, `${got.breaks} breaks`);
+			assert.deepEqual([got.offset, (await server.stored(id)).bytes], [0, 0]);
+		});
+	});
 	// Uploads that share the server's memory get smaller parts (partBytesFor), so parts are counted for one alone
 	describe('one alone', () => run(CASES.filter((c) => c.parts)));
 });

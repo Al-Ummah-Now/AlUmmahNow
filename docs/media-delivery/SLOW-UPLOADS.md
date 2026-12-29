@@ -1,78 +1,104 @@
 # Uploads over very slow or broken internet
 
-What the upload server keeps when a line is slow or breaks. Code: `apps/api-videos/src/lib/media/store-arriving.ts`
-(both targets), `r2-tus.ts` (our own target), `bunny-tus-store.ts` (Bunny), `TusUploadGate` in
-`endpoints/video/tus/tusProxy.ts`. Tests: `apps/api-videos/test/slow-uploads.spec.ts` over `scripts/slow-line`.
+**When a line breaks, the piece on its way is lost, and only that piece.** So the client sizes its pieces to the line, and
+the server says exactly where to go on. Code: `apps/api-videos/src/lib/media/store-arriving.ts` (both targets), `r2-tus.ts`
+(our own target), `bunny-tus-store.ts` (Bunny), `TusUploadGate` in `endpoints/video/tus/tusProxy.ts`. Tests:
+`apps/api-videos/test/slow-uploads.spec.ts` over `scripts/slow-line`.
 
-## Rules
+## Why the server cannot keep part of a piece
 
-- **A PATCH is stored while it arrives,** in parts of its own. A part ends after 8 MB or 25 seconds, whichever comes
-  first. When the body breaks, what is held is stored too. So the size of the client's chunk no longer matters for
-  what a break costs, and apps already installed get this without an update.
-- **HEAD answers the bytes stored without a gap.** A client asks HEAD after every break and goes on from there; its own
-  count can be behind or ahead. A PATCH at any other offset is 409 with `Upload-Offset`.
-- **HEAD ends a dead chunk.** A phone that lost its signal tells nobody, so its last PATCH can stay open here. A HEAD (or
-  DELETE) of the same upload ends that PATCH, waits up to 10 seconds until its bytes are stored, and then answers. A
-  second PATCH does not: it gets 423.
-- **Parts are stored one after another.** Nothing is stored behind a gap, and a stored part is never written over.
-- **A failed write is tried again** (3 times) while the bytes are held, before the client hears of it.
-- **A slow chunk is checked again** every minute: the video is still there and the person may still upload to it.
-- **A fast line pays nothing for this.** When a part will be full within 15 seconds, its write starts at once and the bytes
-  run through it.
+Cloudflare hands a request to the Worker only when the last byte of its body is there. A piece that breaks never reaches
+our code. Measured on QA on 2026-12-28 with `/health`, which answers with the Worker's own clock:
+
+| Request | Last byte sent | Worker started |
+|---|---|---|
+| HTTP/1.1, 100 KB | 8.1 s | 8.2 s |
+| HTTP/1.1, 2 MB | about 8 s | 8.1 s |
+| HTTP/2, 2 MB | about 8 s | 8.1 s |
+| HTTP/3, 2 MB | 8.1 s | answered at 8.1 s; the same body sent at once: 0.3 s |
+| HTTP/1.1, 10 MB | about 20 s | 20.1 s |
+| HTTP/2, 10 MB | about 20 s | 20.0 s |
+| HTTP/1.1, 40 MB | about 25 s | 25.0 s |
+
+A request that brings nothing for 15 seconds is ended there. Cloudflare's text on
+[body buffering](https://developers.cloudflare.com/changelog/post/2026-01-27-body-buffering-settings/) says that the default
+only looks at the start of a body; that is not what happens here. Switching it off for a path would also switch off the
+firewall's look at the body, so we do not.
+
+**A local server has no edge in front and sees pieces that are lost in reality.** Put `startEdge`
+(`scripts/slow-line/edge.mjs`, or `--edge`) in front in every local test of uploads.
+
+## Rules for clients
+
+- **Size a piece by the measured speed: at most 10 seconds of sending, and at most 1/12 of the time the line usually holds**
+  once the client knows it. Never under `minChunkSize` (64 KB), never over `chunkSize`. Both are in the answers of upload
+  initiate, batch initiate and resume.
+- **An iPhone in the background may send larger pieces,** since iOS delays each new one. It goes down to `minChunkSize` when
+  pieces fail.
+- **Start small, grow as soon as the line holds, halve after a break.** A piece costs about half a second on top of its
+  sending (measured on QA through Bunny), so small pieces are slow on a good line.
+- **After every break ask HEAD** and go on from the offset it answers. Never start a new upload.
+
+How long a piece lasts, on "slow and broken" (128 kbit/s, cut every 20 to 90 s), 6 MiB, 3 runs each:
+
+| A piece lasts | Sent / file |
+|---|---|
+| 5 s | 1.02 to 1.04 |
+| 10 s | 1.06 to 1.11 |
+| 15 s | 1.07 to 1.13 |
+| 25 s | 1.24 to 1.30 |
+
+## Rules on the server
+
+- **HEAD answers the bytes stored without a gap.** A PATCH at any other offset is 409 with `Upload-Offset`.
+- **HEAD waits for a piece that is being stored,** up to 10 seconds. The line can break after the last byte and before the
+  answer; the piece then counts. A second PATCH does not wait: it gets 423.
+- **A piece is stored in parts of at most 8 MB,** one after another, each held in memory until it is stored. A failed write
+  is tried again (3 times) before the client hears of it. A lost connection to Bunny too: we ask Bunny how much it kept and
+  send the rest, so the client does not send the piece again.
+- **Small parts are joined.** Parts under 1 MiB next to each other become one of about 8 MB. A 2 GB file sent in 32,000
+  pieces of 64 KB ends as 280 parts.
+- **The upload's gate remembers where the stored bytes end,** so no piece lists the parts. A new gate (after a deploy) lists
+  them once.
 - **Memory.** An upload holds at most two parts. When more than 6 uploads share an isolate, parts get smaller (1 MB at least).
 
-## Bunny
+## Limits on the way
 
-Each part is a PATCH of its own at Bunny, so Bunny's offset moves while a slow chunk is still coming. After a break we ask
-Bunny how much of the open PATCH it kept and send the rest from memory. Not possible: Bunny reports its offset only after a
-PATCH has ended and takes one PATCH at a time. So if our own process ends in the middle of a part, that part (at most 25
-seconds or 8 MB) is sent again by the app.
-
-## Limits on the way (checked 2026-12-28)
-
-| Where | Limit | Can it end a slow chunk that moves? |
+| Where | Limit | What it means for a piece |
 |---|---|---|
-| Cloudflare, client side | an idle connection closes after 400 s | no, bytes are coming |
-| Cloudflare, request body | 100 MB per request | no; chunks are at most 64 MiB |
-| Cloudflare, body inspection | "standard" looks at the start of the body and passes the rest on as it comes | no |
-| Worker | no limit on time while the client is connected; CPU 30 s, waiting does not count | no |
-| Worker runtime update | open requests get up to 20 minutes, then end | yes, rarely: a break like any other, what came is stored |
-| Durable Object | no limit on time while the caller is connected; a new version of ours restarts it | yes, at a deploy: at most one part is sent again |
-| Durable Object, body sent out | 100 MiB | no; parts to Bunny are at most 8 MB |
-| Our upload gate | ends a PATCH after 2 minutes without one byte | no |
-| Our rate limits | none on TUS PATCH and HEAD | no |
-| Sign-in token | read when a request starts | no; the next request needs a valid one |
-| Bunny signature | 1 hour | no; each part is signed on its own |
-| Media Worker | R2 reads per request, 10,000 by default | was possible with very many parts; now 100,000 |
+| Cloudflare, request body | handed over whole; 100 MB per request | a piece that breaks is lost; pieces are at most 64 MiB |
+| Cloudflare, silence | 15 s without a byte ends the request (measured) | the client asks HEAD and goes on |
+| Durable Object | a new version of ours restarts it | a piece being stored at that moment is sent again |
+| Durable Object, body sent out | 100 MiB | parts to Bunny are at most 8 MB |
+| Our rate limits | none on TUS PATCH and HEAD; pieces do not count as uploads | 32,000 pieces are fine |
+| Sign-in token | read when a piece is handed over | the next piece needs a valid one |
+| Bunny | no smallest piece found down to 64 KB | |
+| Media Worker | R2 reads per request, 10,000 by default | set to 100,000 |
 
-Sources: Cloudflare's [connection limits](https://developers.cloudflare.com/fundamentals/reference/connection-limits/),
-[Workers limits](https://developers.cloudflare.com/workers/platform/limits/),
-[Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/) and
-[body buffering](https://developers.cloudflare.com/changelog/post/2026-01-27-body-buffering-settings/).
+Sources: Cloudflare's [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) and
+[Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/).
 
 ## Cost
 
-R2 takes $4.50 for a million writes. 100 GB over fast lines is 12,500 parts, about 6 cents. A slow line costs by time, not by
-size: at most about 150 parts an hour for each upload, 0.07 cents, and more only by one part for each break. The upload gate
-also runs for as long as the upload does (as before): about 0.6 cents an hour above the monthly allowance.
+R2 takes $4.50 for a million writes. 100 GB in large pieces is 12,500 parts, about 6 cents. A 2 GB file in pieces of 64 KB is
+32,260 writes, about 15 cents, and as many reads for the joining, about 1 cent.
 
 ## Measured
 
-In workerd on one computer, `scripts/slow-line` at 20 times the speed (`--scale 20`; the good line at its own speed). The old
-server got 60 seconds for each.
+In workerd behind the edge, `scripts/slow-line` at 20 times the speed (the good line at its own speed). Pieces sized by speed,
+except on the good line.
 
-| Line | File | Client's chunk | Old server: time, sent | New server: time, sent | Parts |
+| Line | File | Time | Sent / file | Breaks | Parts |
 |---|---|---|---|---|---|
-| Very slow | 2 MiB | 64 MiB | 13.4 s, 1.00 | 13.6 s, 1.00 | 1 |
-| Slow and broken | 6 MiB | 64 MiB | never, 2.8 | 22 s, 1.01 | 7 |
-| Slow and broken | 6 MiB | 5 MiB | never, 2.8 | 22 s, 1.01 | 8 |
-| Slow and broken, silent cuts | 4 MiB | 64 MiB | never, busy after the first cut | 23 s, 1.00 | 6 |
-| Comes and goes | 16 MiB | 64 MiB | never, 2.9 | 20 s, 1.00 | 3 |
-| Slow and broken, to Bunny | 6 MiB | 5 MiB | 21 s, no copy of our own | 23 s, 1.00 | 9 |
-| Good | 40 MiB | 64 MiB | 6.9 s, 1.00 | 6.9 s, 1.00 | 6 (was 1) |
+| Very slow | 2 MiB | 14.8 s | 1.00 | 0 | 32 |
+| Slow and broken | 6 MiB | 24.7 s | 1.00 | 7 | 95 |
+| Slow and broken, silent cuts | 4 MiB | 28.6 s | 1.05 | 6 | 63 |
+| Comes and goes | 16 MiB | 20.1 s | 1.01 | 2 | 2 |
+| Slow and broken, to Bunny | 6 MiB | 25.4 s | 1.02 | 8 | 95 |
+| Slow and broken, pieces of 5 MiB | 6 MiB | never: 0 bytes kept | | 6 | 0 |
+| Good, pieces of 64 MiB | 40 MiB | 7.4 s | 1.00 | 0 | 6 |
 
-"Sent" is bytes over the line divided by the file. The fake Bunny here keeps what came of a broken PATCH, which the old
-server relied on.
+On QA, 1.5 MB at 300 kbit/s with a cut every 10 s: pieces of 1 MB never (0 bytes after 10 breaks), 256 KB in 66 s and 1.09
+times the file, 64 KB in 85 s and 1.14 times.
 
-A line of 1 Gbit/s, 96 MiB, median of 5 runs, taken in turn: our target 2.02 s before and 2.06 s after (64 MiB chunks),
-2.53 and 2.62 s (5 MiB); Bunny 3.24 and 2.86 s (5 MiB), 1.84 and 1.96 s (50 MiB).
+A line of 1 Gbit/s, 64 MiB, median of 3: our target 1.98 s (64 MiB pieces) and 2.16 s (5 MiB), Bunny 2.21 s (5 MiB).

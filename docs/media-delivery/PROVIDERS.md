@@ -203,9 +203,9 @@ planIngest(channel) ─► ingestTargets(settings, channel override)
   The release E2E suite treats Bunny still losing the upload after those retries as a vendor fault,
   not ours (see [Vendor faults in the release gate](#vendor-faults-in-the-release-gate)).
 - **Bunny not targeted:** our TUS proxy is the upload server (`lib/media/r2-tus.ts`). Each PATCH is
-  written to the originals bucket in parts while it arrives ([SLOW-UPLOADS.md](SLOW-UPLOADS.md)), at
+  written to the originals bucket in parts ([SLOW-UPLOADS.md](SLOW-UPLOADS.md)), at
   `src/<id>/<uploadKey>/<offset>`. The offset is the contiguous coverage of stored parts, so a resume
-  continues where the bytes end, also in the middle of a chunk that broke. POST needs `Upload-Length` (at most 5 GiB, and equal to the
+  continues where the bytes end. POST needs `Upload-Length` (at most 5 GiB, and equal to the
   size announced at initiate). PATCH needs `Content-Length` (411), refuses a wrong offset with 409 and
   the stored offset, and refuses anything once the upload finished (409). DELETE removes the parts of
   an unfinished upload only. Completion runs the same `markUploadComplete`: the original is completed

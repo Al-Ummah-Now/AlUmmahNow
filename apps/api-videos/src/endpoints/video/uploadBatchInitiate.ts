@@ -1,4 +1,5 @@
 import { newTagsText } from '../../lib/tagInput';
+import { MIN_TUS_CHUNK_BYTES } from '../../lib/media/r2-tus';
 import { contentFlagFields } from '@al-ummah/shared-types';
 import { contentFlagRefusal } from '../../lib/contentFlags';
 import { fileReusedVideo, uploadCollection } from "../../lib/channelCollection";
@@ -113,6 +114,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 								tusSessionId: z.string().describe("Session ID for the TUS proxy (send as tusSessionId upload metadata)"),
 								expiresAt: z.string().describe("ISO 8601 datetime when the session expires"),
 								chunkSize: z.number().describe("Recommended chunk size in bytes"),
+								minChunkSize: z.number().describe("Smallest chunk worth sending on a slow or broken line, in bytes: a chunk that breaks is lost whole, so size it by the measured speed"),
 								resumable: z.boolean().describe("Whether upload supports resume"),
 								reused: z.boolean().optional().describe("True when an unfinished upload of the same file was reused (same videoId)"),
 								tusUploadId: z.string().optional().describe("Proxy upload id of the reused video's earlier upload: resume at /api/videos/tus/<tusUploadId>"),
@@ -363,6 +365,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 					...(session.tusUploadId ? { tusUploadId: session.tusUploadId } : {}),
 					expiresAt: session.expiresAt,
 					chunkSize: session.chunkSize,
+					minChunkSize: MIN_TUS_CHUNK_BYTES,
 					resumable: session.resumable,
 					reused,
 				};
