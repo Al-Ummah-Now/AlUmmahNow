@@ -14,6 +14,7 @@ import {
   PICTURE_MIN_SCORE,
   MessageType,
   publishAdminLive,
+  IMAGES_PER_RUN,
   routeImageReview,
   routeReview,
   sha256Hex,
@@ -36,6 +37,7 @@ import { queueReviewAlert } from '../review-alerts/internal';
 import type { QueueEnvironment } from '../types';
 import { fetchPicture, readManifest, runReviewPipeline, workLeft } from './pipeline';
 import { REVIEW_FEATURE, REVIEW_RUN_MS, RunStopped, SavedRun, reviewRunSpec, within, type ProgressBucket } from './progress';
+import { ANIMATED, isAnimated, personApproved } from './animated';
 import { answeredExamples, silencedFindings } from './answers';
 import { NotReadyYet, checkPassage, isSilenced, relevantMinors } from './looks';
 import { passageOfText } from './words';
@@ -433,8 +435,10 @@ export function isImageReviewPayload(value: unknown): value is ImageReviewScanPa
   return !!p && typeof p.subjectId === 'string' && typeof p.reviewId === 'string' && Array.isArray(p.images) && !!p.settings && typeof p.subject === 'string';
 }
 
-/** At most ten images and one text, one after the other: with this limit a run always ends by itself */
+/** At most ten images (IMAGES_PER_RUN) and one text, one after the other: with this limit a run always ends by itself */
 const IMAGE_SCAN_CALL_MS = 60_000;
+/** Of the text the later runs of a long check keep: the first run has checked it, and the reviewers' alert names it */
+const NAMED_BY = 200;
 
 /**
  * An image check's result to api-videos. 'unchanged': the subject had it already, or a person decided. 'gone': nothing
@@ -463,6 +467,10 @@ export async function handleImageReviewScan(
   if (env.VIDEO_REVIEW_ALLOWED !== 'true' && env.REVIEW_PROVIDER !== 'fixture') return { status: 'done' };
   // The shared row helpers take the video payload shape; an image subject maps onto it
   const asVideo: VideoReviewScanPayload = { videoId: p.subjectId, reviewId: p.reviewId, ...(p.channelId ? { channelId: p.channelId } : {}), ...(p.ownerId ? { ownerId: p.ownerId } : {}), timing: 'pre', mode: p.mode, metadataText: p.text ?? '', trigger: 'thumbnail', settings: p.settings, queuedAt: p.queuedAt };
+  if (p.closed) {
+    await recordOnly(db, p.reviewId, new Date(now));
+    return { status: 'done' };
+  }
   await startReviewRow(db, asVideo, new Date(now).toISOString(), p.subject);
   const existing = await getReviewRow(db, p.reviewId);
   if (existing?.decided_at) return decidedMeanwhile();
@@ -471,6 +479,8 @@ export async function handleImageReviewScan(
   const deliver = async (routing: Pick<ReviewRouting, 'route' | 'escalate' | 'holdCause'>): Promise<ReviewScanOutcome> => {
     try {
       const sent = await sendImageResult(env, { ...ids, result: routing.route }, logger);
+      // Its edit was replaced meanwhile: nobody has to decide on it. An escalation stays with the seniors
+      if (sent === 'gone' && routing.route === 'hold' && !routing.escalate) await recordOnly(db, p.reviewId, new Date());
       if (sent !== 'gone' && routing.route === 'hold') await alertReviewers(env, asVideo, routing, (p.text ?? p.subject).slice(0, 120), logger);
     } catch (error) {
       return retryOutcome(error, ids, logger);
@@ -483,35 +493,53 @@ export async function handleImageReviewScan(
     return deliver({ route: existing.route as ReviewRouting['route'], escalate: !!existing.escalate, ...(existing.hold_cause ? { holdCause: existing.hold_cause as NonNullable<ReviewRouting['holdCause']> } : {}) });
   }
   const m = p.settings.models;
-  const estimate = neuronsFor(m.imageReview, p.images.length * IMAGE_TOKENS.reviewed, p.images.length * IMAGE_TOKENS.verdict) + neuronsFor(m.textPolicy, (p.text?.length ?? 0) * 2 + 2 * TEXT_INSTRUCTIONS, 1200) + neuronsFor(m.textGuard, (p.text?.length ?? 0) / 3, 100);
-  const reserved = !opts.giveUp && (await reserveBudget(db, p.settings.dailyBudgetUsd / USD_PER_NEURON, estimate, now, REVIEW_FEATURE));
+  const before = p.run ?? { done: 0, findings: [], minors: [], neurons: 0, models: [] };
+  const images = p.images.slice(before.done, before.done + IMAGES_PER_RUN);
+  const text = p.run ? '' : (p.text ?? '');
+  const estimate = neuronsFor(m.imageReview, images.length * IMAGE_TOKENS.reviewed, images.length * IMAGE_TOKENS.verdict) + (text ? neuronsFor(m.textPolicy, text.length * 2 + 2 * TEXT_INSTRUCTIONS, 1200) + neuronsFor(m.textGuard, text.length / 3, 100) : 0);
+  // The stop is for new checks: one that has begun is finished, or what it cost is wasted
+  const reserved = !opts.giveUp && (await reserveBudget(db, p.run ? null : p.settings.dailyBudgetUsd / USD_PER_NEURON, estimate, now, REVIEW_FEATURE));
   const usage: Usage[] = [];
-  const findings: Awaited<ReturnType<typeof runReviewPipeline>>['findings'] = [];
+  const findings = [...before.findings];
+  let next: ImageReviewScanPayload['run'];
   let routing: ReviewRouting;
+  /** What the earlier runs found is still true when a later one fails: it decides who may open the review, and how */
+  const couldNotFinish = () => {
+    findings.splice(0, findings.length, ...before.findings, ...relevantMinors(before.minors, before.findings, p.settings));
+    return routeImageReview(findings, p.settings, { checkFailed: true });
+  };
   if (opts.giveUp) {
-    routing = routeImageReview([], p.settings, { checkFailed: true });
+    routing = couldNotFinish();
     logger.error('[Review] Image check never finished; held for a person', { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId });
   } else if (!reserved) {
     routing = routeImageReview([], p.settings, { budgetStopped: true });
   } else {
     try {
       const silenced = await silencedFindings(db, asVideo, p.subject);
-      const minors: typeof findings = [];
+      const minors = [...before.minors];
       const provider = providerFor(env, { ...asVideo, metadataText: `${p.text ?? ''} ${p.images.join(' ')}` });
-      for (const url of p.images.slice(0, 10)) {
-        const picture = provider.kind === 'fixture' ? { image: { contentType: 'image/jpeg', base64: url.includes('nsfw') ? 'HIT' : 'clean' }, bytes: new TextEncoder().encode(url) } : await fetchPicture(opts.fetchImpl ?? fetch, url, brandOfEnv(env));
+      for (const url of images) {
+        const picture = provider.kind === 'fixture' ? { image: { contentType: 'image/jpeg', base64: url.includes('nsfw') ? 'HIT' : 'clean' }, bytes: new TextEncoder().encode(url.endsWith('.gif') ? `GIF89a ${url}` : url) } : await fetchPicture(opts.fetchImpl ?? fetch, url, brandOfEnv(env), undefined, true);
         if (!picture) throw new ProviderError('Image could not be read from the delivery service', false);
+        if (isAnimated(picture.bytes)) {
+          // The models see one picture, not what moves: a person looks at it, once for the same file
+          const contentHash = await sha256Hex(picture.bytes);
+          if (!(await personApproved(db, contentHash))) findings.push({ source: 'image', category: ANIMATED, score: 1, mediaKey: url, contentHash, model: 'none' });
+          continue;
+        }
         const verdict = await within(provider.reviewImage(picture.image, usage), IMAGE_SCAN_CALL_MS, 'image');
         const base = { source: 'image' as const, mediaKey: url, contentHash: await sha256Hex(picture.bytes), model: m.imageReview };
         if (verdict.category !== 'none' && verdict.score >= PICTURE_MIN_SCORE && !isSilenced(silenced, verdict.category, base.contentHash)) findings.push({ ...base, category: verdict.category, score: verdict.score, rationale: verdict.rationale });
         if (verdict.minorPresent > p.settings.thresholds.escalate) minors.push({ ...base, category: 'minor_present', score: verdict.minorPresent });
       }
-      if (p.text?.trim()) {
+      if (text.trim()) {
         const step = <T>(name: string, _ms: number | null, work: () => Promise<T>) => within(work(), IMAGE_SCAN_CALL_MS, name);
-        findings.push(...(await checkPassage({ provider, run: { usage, step }, settings: p.settings, silenced, examples: await answeredExamples(db, asVideo, p.subject) }, { name: 'text', passage: passageOfText(plainText(p.text)), source: 'metadata', about: { kind: p.subject.replace('_', ' ') } })));
+        findings.push(...(await checkPassage({ provider, run: { usage, step }, settings: p.settings, silenced, examples: await answeredExamples(db, asVideo, p.subject) }, { name: 'text', passage: passageOfText(plainText(text)), source: 'metadata', about: { kind: p.subject.replace('_', ' ') } })));
       }
-      findings.push(...relevantMinors(minors, findings, p.settings));
-      routing = routeImageReview(findings, p.settings, {});
+      const done = before.done + images.length;
+      if (done < p.images.length) next = { done, findings, minors, neurons: before.neurons, models: before.models };
+      findings.push(...(next ? [] : relevantMinors(minors, findings, p.settings)));
+      routing = routeImageReview(findings, p.settings, { checkFailed: !!p.tooMany });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const retryable = !(error instanceof ProviderError) || error.retryable;
@@ -521,12 +549,23 @@ export async function handleImageReviewScan(
         return { status: 'retry', error: message };
       }
       logger.error('[Review] Image check failed for good; held for a person', { subject: p.subject, subjectId: p.subjectId, error: message });
-      findings.length = 0;
-      routing = routeImageReview([], p.settings, { checkFailed: true });
+      next = undefined;
+      routing = couldNotFinish();
     }
   }
-  const settled = await settle(db, logger, usage, now);
-  if (reserved) await settleBudget(db, estimate, settled.neurons, now, REVIEW_FEATURE);
+  const run = await settle(db, logger, usage, now);
+  if (reserved) await settleBudget(db, estimate, run.neurons, now, REVIEW_FEATURE);
+  const settled = { neurons: before.neurons + run.neurons, models: [...new Set([...before.models, ...run.models])] };
+  if (next) {
+    // The rest is a message of its own, with tries of its own. The result is for all pictures together
+    try {
+      if (!env.MODERATION_QUEUE) throw new Error('MODERATION_QUEUE binding missing');
+      await env.MODERATION_QUEUE.send({ id: crypto.randomUUID(), type: MessageType.ImageReviewScan, payload: { ...p, ...(p.text ? { text: p.text.slice(0, NAMED_BY) } : {}), run: { ...next, ...settled } } satisfies ImageReviewScanPayload, timestamp: Date.now() });
+      return { status: 'continued' };
+    } catch (error) {
+      return retryOutcome(error, ids, logger);
+    }
+  }
   // The check gives a person time to decide first: theirs stands
   if ((await getReviewRow(db, p.reviewId))?.decided_at) return decidedMeanwhile();
   await finishReviewRow(db, asVideo, { routing, findings, partial: false, models: settled.models, costUsd: usdFor(settled.neurons), mediaRetentionDays: p.settings.mediaRetentionDays, thresholds: p.settings.thresholds }, new Date(now));

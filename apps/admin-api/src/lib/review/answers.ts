@@ -8,6 +8,7 @@
  */
 import {
   aboutChildren,
+  isCheckJudgement,
   isReviewMissedCategory,
   isSuperAdmin,
   reviewFlagKey,
@@ -100,7 +101,8 @@ async function match(findings: ReviewFindingRow[], answers: AnswerRow[]): Promis
   );
 }
 
-const countOf = (matched: Matched[]): ReviewAnswerCounts => {
+const countOf = (every: Matched[]): ReviewAnswerCounts => {
+  const matched = every.filter((m) => isCheckJudgement(m.finding));
   const right = matched.filter((m) => m.exact?.answer === 'right').length;
   const wrong = matched.filter((m) => m.exact?.answer === 'wrong').length;
   return { right, wrong, open: matched.length - right - wrong };
@@ -154,7 +156,7 @@ const REPLACE = 'DO UPDATE SET review_id = excluded.review_id, finding_id = excl
 export async function answerFindings(env: ReviewEnv, reviewer: Reviewer, id: string, input: AnswerInput, now = new Date()): Promise<{ findings: Array<{ id: string; answer: ReviewFlagAnswer | null }>; answers: ReviewAnswerCounts }> {
   const db = env.REPORTS_DB;
   const row = await openReview(db, reviewer, id);
-  const before = await match(await readFindings(db, id), await readAnswers(db, row));
+  const before = await match((await readFindings(db, id)).filter(isCheckJudgement), await readAnswers(db, row));
   const all = input.findings === 'all';
   const { answer } = input;
   if (all && input.answer === null) throw new ReviewError(400, 'invalid_request', 'Name the findings whose answers are taken back');

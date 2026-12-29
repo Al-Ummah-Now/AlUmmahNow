@@ -69,6 +69,7 @@
 --   apps/admin-api/migrations/0075_review_staff.sql
 --   apps/admin-api/migrations/0076_review_answers.sql
 --   apps/admin-api/migrations/0077_image_result_resend.sql
+--   apps/admin-api/migrations/0078_animated_pictures.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
@@ -180,6 +181,7 @@ CREATE INDEX idx_review_answers_person ON content_review_answers(answered_by);
 CREATE INDEX idx_review_answers_review ON content_review_answers(review_id);
 CREATE INDEX idx_review_answers_when ON content_review_answers(updated_at DESC);
 CREATE INDEX idx_content_review_findings_review ON content_review_findings(review_id, score DESC);
+CREATE INDEX idx_review_findings_animated ON content_review_findings(content_hash) WHERE category = 'animated';
 CREATE INDEX idx_review_findings_signal ON content_review_findings(signal_id) WHERE signal_id IS NOT NULL;
 CREATE INDEX idx_content_reviews_checked ON content_reviews(checked_at DESC) WHERE checked_at IS NOT NULL;
 CREATE INDEX idx_content_reviews_created ON content_reviews(created_at);

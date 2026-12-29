@@ -6,6 +6,7 @@
  *
  * Keys: `reports/<type>/<id>/<sha256 of the records>.bin`; the same records are stored once.
  */
+import { withWaitingEdit } from '../review/post-edits';
 import { REPORT_ENTITY_TYPES, type ReportableEntityType } from '@al-ummah/shared-types';
 import { lookup } from '../admin/lookup';
 import { findStoredComment, type StoredComment } from '../comments';
@@ -66,7 +67,7 @@ async function recordsOf(env: ReportEvidenceEnv, input: ReportEvidenceInput): Pr
 				records.comment = { ...own, on: item.parentType, parentId: item.parentId };
 			}
 		} else if (type === 'post') {
-			records.post = await read(env.community_posts, `posts/${item.channelId}/${id}.json`);
+			records.post = await withWaitingEdit(env.community_posts, await read(env.community_posts, `posts/${item.channelId}/${id}.json`), String(item.channelId), id);
 		} else if (type === 'channel') {
 			records.channel = await read(env.channels, id);
 		} else if (type === 'playlist') {

@@ -51,11 +51,13 @@ export async function listCommunityPosts(
 export async function getCommunityPost(
   channelId: string,
   postId: string,
-  headers?: Pick<ApiHeaders, 'channelId'>
+  headers?: Pick<ApiHeaders, 'channelId'>,
+  /** `waiting`: those who manage the channel's posts go on from their edit that waits for its check */
+  version?: 'waiting'
 ): Promise<CommunityPost | null> {
   return apiRequestServer<CommunityPost>({
     method: 'GET',
-    url: buildApiUrl(`/api/community/channels/${apiSegment(channelId)}/posts/${apiSegment(postId)}`),
+    url: buildApiUrl(`/api/community/channels/${apiSegment(channelId)}/posts/${apiSegment(postId)}${version ? `?version=${version}` : ''}`),
     functionName: 'getCommunityPost'
   }, async () => ({
     channelId: headers?.channelId,

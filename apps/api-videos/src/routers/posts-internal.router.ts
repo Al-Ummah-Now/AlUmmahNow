@@ -67,7 +67,8 @@ app.get('/:channelId/:postId', async (c) => {
 	try {
 		const obj = await c.env.community_posts.get(`posts/${channelId}/${postId}.json`);
 		if (!obj) return c.json({ error: 'not_found' }, 404);
-		const post = (await obj.json()) as CommunityPost;
+		// That an edit of it waits for its check is for those who manage it (lib/review/post-edits.ts)
+		const { editReview: _editReview, ...post } = (await obj.json()) as CommunityPost;
 		if (!canOpenPost(post, ANY_READER)) {
 			return c.json({ error: 'not_found' }, 404);
 		}

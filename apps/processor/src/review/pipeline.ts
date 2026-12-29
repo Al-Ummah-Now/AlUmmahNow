@@ -111,8 +111,8 @@ export async function fetchReviewImage(fetchImpl: typeof fetch, raw: string, bra
   return (await fetchPicture(fetchImpl, raw, brand))?.image ?? null;
 }
 
-/** `refused`: told why there is no picture (never with the URL, which may be signed). */
-export async function fetchPicture(fetchImpl: typeof fetch, raw: string, brand: Brand, refused: (why: string, status?: number) => void = () => undefined): Promise<Picture | null> {
+/** `refused`: told why there is no picture (never with the URL, which may be signed). `gif`: also a GIF, which no model is shown. */
+export async function fetchPicture(fetchImpl: typeof fetch, raw: string, brand: Brand, refused: (why: string, status?: number) => void = () => undefined, gif = false): Promise<Picture | null> {
   let url: URL;
   try {
     url = new URL(raw.includes('://') ? raw : 'https://' + raw);
@@ -130,7 +130,7 @@ export async function fetchPicture(fetchImpl: typeof fetch, raw: string, brand: 
     return null;
   }
   const contentType = (res.headers.get('content-type') ?? 'image/jpeg').split(';')[0] ?? 'image/jpeg';
-  if (!/^image\/(jpeg|png|webp)$/.test(contentType)) {
+  if (!/^image\/(jpeg|png|webp)$/.test(contentType) && !(gif && contentType === 'image/gif')) {
     refused(`type ${contentType.slice(0, 40)}`);
     return null;
   }

@@ -59,6 +59,9 @@ export interface CommunityPost extends SoftDelete, Moderation, Omit<PostV2Fields
   /** Imported from a social source (wiki TOOLS-ADMIN TA-9): the original's link and publish time */
   importedFrom?: import('./import-sources').SourceImportedFrom;
 
+  /** Those who manage the channel's posts only: an edit with new pictures waits for its check; everyone still sees the post as it was. */
+  editReview?: { status: 'checking' | 'in_review'; since: string };
+
   // Viewer state (computed per request when authenticated, never stored)
   viewerHasLiked?: boolean;
   viewerPollVote?: string[];          // Option IDs the viewer voted for

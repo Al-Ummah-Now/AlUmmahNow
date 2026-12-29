@@ -598,6 +598,100 @@ describe('image review (VR16)', () => {
     expect(imageRow(t).status).toBe('approved');
     expect(t.outcomes).toHaveLength(0);
   });
+
+  const many = (n: number, bad?: number) => Array.from({ length: n }, (_, i) => `https://images.alummahnow.net/${i === bad ? 'nsfw' : 'p'}${i}.jpg`);
+  /** Every run of a check, each one a message of its own */
+  const checkAll = async (t: ReturnType<typeof setup>, first: ReturnType<typeof imagePayload>) => {
+    let last = await handleImageReviewScan(first, t.env, logger, { lastAttempt: false, now: NOW });
+    let runs = 1;
+    for (let next = t.queued.shift(); next; next = t.queued.shift(), runs++) last = await handleImageReviewScan(next.payload, t.env, logger, { lastAttempt: false, now: NOW });
+    return { last, runs };
+  };
+
+  it('every picture is checked, in groups of ten, with one result for all of them', async () => {
+    const t = setup();
+    const look = jest.spyOn(FixtureModerationProvider.prototype, 'reviewImage');
+    const read = jest.spyOn(FixtureModerationProvider.prototype, 'policyText');
+    const { last, runs } = await checkAll(t, imagePayload(many(25)));
+    expect({ runs, route: last.route, pictures: look.mock.calls.length, texts: read.mock.calls.length }).toEqual({ runs: 3, route: 'approve', pictures: 25, texts: 1 });
+    expect(t.outcomes.map((o) => o.body.result)).toEqual(['approve']);
+    look.mockRestore();
+    read.mockRestore();
+  });
+
+  it('one held group decides for the whole post, whichever it is', async () => {
+    for (const bad of [0, 14, 24]) {
+      const t = setup();
+      const { last } = await checkAll(t, imagePayload(many(25, bad)));
+      expect(last.route).toBe('hold');
+      expect(t.outcomes.map((o) => o.body.result)).toEqual(['hold']);
+      expect(imageRow(t)).toMatchObject({ hold_cause: 'nsfw', nsfw: 1 });
+    }
+  });
+
+  it('a later group that fails for good holds the post, and what the earlier ones found still counts', async () => {
+    const t = setup();
+    await handleImageReviewScan(imagePayload(many(15, 3)), t.env, logger, { lastAttempt: false, now: NOW });
+    const next = t.queued.shift();
+    const down = jest.spyOn(FixtureModerationProvider.prototype, 'reviewImage').mockRejectedValue(new ProviderError('down', true));
+    expect((await handleImageReviewScan(next.payload, t.env, logger, { lastAttempt: false, now: NOW })).status).toBe('retry');
+    expect(t.outcomes).toHaveLength(0);
+    await handleImageReviewScan(next.payload, t.env, logger, { lastAttempt: true, now: NOW });
+    down.mockRestore();
+    expect(t.outcomes.map((o) => o.body.result)).toEqual(['hold']);
+    expect(imageRow(t)).toMatchObject({ hold_cause: 'nsfw', nsfw: 1, findings_count: 1 });
+  });
+
+  it('more pictures than a check looks at are for a person, whatever it finds', async () => {
+    const t = setup();
+    await checkAll(t, imagePayload(many(12), { tooMany: true }));
+    expect(imageRow(t)).toMatchObject({ route: 'hold', hold_cause: 'check_failed' });
+  });
+
+  describe('a picture that moves', () => {
+    const GIF = 'https://images.alummahnow.net/a.gif';
+    const decide = (t: ReturnType<typeof setup>, decision: string) => t.db.raw.prepare("UPDATE content_reviews SET status = ?, decision = ?, decided_at = '2026-11-13T00:00:00Z', decided_by = 'rev1' WHERE id = 'ir1'").run(decision === 'approve' ? 'approved' : 'rejected', decision);
+    const again = (t: ReturnType<typeof setup>, url = GIF) => handleImageReviewScan(imagePayload([url], { reviewId: 'ir2', subjectId: 'ch1/p2' }), t.env, logger, { lastAttempt: false, now: NOW });
+
+    it('waits for a person, who is alerted, and no model is asked about it', async () => {
+      const t = setup();
+      const look = jest.spyOn(FixtureModerationProvider.prototype, 'reviewImage');
+      await handleImageReviewScan(imagePayload([GIF]), t.env, logger, { lastAttempt: false, now: NOW });
+      expect(look).not.toHaveBeenCalled();
+      look.mockRestore();
+      expect(imageRow(t)).toMatchObject({ route: 'hold', hold_cause: 'animated', nsfw: 0, escalate: 0 });
+      expect(t.adminAlerts).toMatchObject([{ event: 'held', reviewId: 'ir1', reason: 'animated' }]);
+    });
+
+    it('is not asked about again once a person approved the same file', async () => {
+      const t = setup();
+      await handleImageReviewScan(imagePayload([GIF]), t.env, logger, { lastAttempt: false, now: NOW });
+      expect((await again(t)).route).toBe('hold');
+      decide(t, 'approve');
+      t.db.raw.exec("DELETE FROM content_reviews WHERE id = 'ir2'; DELETE FROM content_review_findings WHERE review_id = 'ir2'");
+      expect((await again(t)).route).toBe('approve');
+    });
+
+    it('is asked about again after a rejection, and for any other file', async () => {
+      const t = setup();
+      await handleImageReviewScan(imagePayload([GIF]), t.env, logger, { lastAttempt: false, now: NOW });
+      decide(t, 'reject');
+      expect((await again(t)).route).toBe('hold');
+      decide(t, 'approve');
+      t.db.raw.exec("DELETE FROM content_reviews WHERE id = 'ir2'; DELETE FROM content_review_findings WHERE review_id = 'ir2'");
+      expect((await again(t, 'https://images.alummahnow.net/other.gif')).route).toBe('hold');
+    });
+  });
+
+  it('a review whose edit was replaced leaves the queue without a check, a result or an alert', async () => {
+    const t = setup();
+    await handleImageReviewScan(imagePayload(['https://images.alummahnow.net/nsfw.jpg']), t.env, logger, { lastAttempt: false, now: NOW });
+    t.outcomes.length = t.adminAlerts.length = 0;
+    await handleImageReviewScan(imagePayload([], { closed: true }), t.env, logger, { lastAttempt: false, now: NOW });
+    expect(['in_review', 'checking', 'appealed']).not.toContain(imageRow(t).status);
+    expect(t.outcomes).toHaveLength(0);
+    expect(t.adminAlerts).toHaveLength(0);
+  });
 });
 
 describe('review text policy boundary', () => {

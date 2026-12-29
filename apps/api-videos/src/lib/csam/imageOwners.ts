@@ -4,6 +4,7 @@
  * matched URL reaches its uploader through this index: written on upload (recordImageOwner), and
  * for images uploaded before it by the images.index-owners job (backfillImageOwnersStep).
  */
+import { withWaitingEdit } from '../review/post-edits';
 import type { AdminJob } from '@al-ummah/shared-types';
 import { createJob, flagAdminJobFailed, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { postMediaUrls } from '../community/postMedia';
@@ -163,6 +164,7 @@ export async function backfillImageOwnersStep(env: BackfillEnv, params: { phase?
 				continue;
 			}
 			const id = phase === 'posts' ? key.replace(/\.json$/, '') : key;
+			if (phase === 'posts') record = await withWaitingEdit(bucket, record, id.split('/')[1]!, id.split('/')[2]!);
 			for (const image of imagesOfRecord(phase, id, record, brandOfEnv(env))) {
 				rows.push([imagePathOf(image.url, brandOfEnv(env))!, image.kind, image.ownerId, image.channelId, new Date().toISOString()]);
 			}

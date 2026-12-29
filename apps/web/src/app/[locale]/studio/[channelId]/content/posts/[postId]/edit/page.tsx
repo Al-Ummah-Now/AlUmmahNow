@@ -15,7 +15,7 @@ export default async function StudioEditPostPage({ params }: Props) {
   const { locale, channelId, postId } = await params;
   const access = await requireStudioPage(channelId, ['content', 'posts', postId, 'edit']);
   if (!access) return <StudioNoAccess locale={locale} channelId={channelId} />;
-  const post = await getCommunityPost(channelId, postId, { channelId }).catch((error: unknown) => {
+  const post = await getCommunityPost(channelId, postId, { channelId }, 'waiting').catch((error: unknown) => {
     logger.error('[Studio] Post not loaded for editing', { channelId, postId, error });
     return null;
   });

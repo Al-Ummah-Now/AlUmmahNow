@@ -4543,7 +4543,9 @@ export interface Operations {
 			channelId: string;
 			postId: string;
 		};
-		query: never;
+		query: {
+			version?: "waiting";
+		};
 		headers: never;
 		body: never;
 		response: unknown;

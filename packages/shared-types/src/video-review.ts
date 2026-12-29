@@ -39,7 +39,7 @@ export const VIDEO_REVIEW_STATUSES = ['checking', 'in_review', 'approved', 'reje
 export type VideoReviewTiming = 'pre' | 'post';
 
 /** Why a video waits for a person (shown to admins; the creator only sees "a reviewer will check it"). */
-export type VideoReviewHoldCause = 'nsfw' | 'risk' | 'escalation' | 'check_failed' | 'budget' | 'appeal';
+export type VideoReviewHoldCause = 'nsfw' | 'risk' | 'escalation' | 'check_failed' | 'budget' | 'appeal' | 'animated';
 
 /** The `review` field of a stored video. Written only by api-videos (`/internal/review/*`). */
 export interface VideoReviewState {
@@ -700,6 +700,37 @@ export interface PendingImage {
   status: 'checking' | 'in_review' | 'rejected';
 }
 
+/** On a stored post: an edit with new pictures waits. The edited content is kept next to the post, never on it. */
+export interface PostEditReview {
+  status: 'checking' | 'in_review';
+  reviewId: string;
+  since: string;
+}
+
+/** A post on the review page (api-videos `GET /internal/review/post/:channelId/:postId`). */
+export interface PostReviewSubject {
+  id: string;
+  channelId: string;
+  ownerId: string | null;
+  title: string;
+  text: string;
+  pictures: string[];
+  /** An edit that waits: people still see the post as it was before */
+  edit: boolean;
+  currentStatus: string | null;
+}
+
+/** What a check says of a picture that moves and that no person has approved before (content_review_findings.category). */
+export const ANIMATED_PICTURE = 'animated';
+
+/** Whether a finding is something the check says, which can be right or wrong. That a picture moves is a fact, and the check says nothing of it. */
+export const isCheckJudgement = (f: { category: string }): boolean => f.category !== ANIMATED_PICTURE;
+
+/** Pictures one check looks at together; a post with more is checked in several runs, one after the other. */
+export const IMAGES_PER_RUN = 10;
+/** Pictures of one post the check looks at. With more, a person decides. */
+export const POST_PICTURES_MAX = 200;
+
 /** Which stored field an image subject writes. */
 export const IMAGE_SUBJECT_FIELD: Record<Exclude<ImageReviewSubject, 'post' | 'channel_design'>, 'avatarUrl' | 'coverUrl'> = {
   avatar: 'avatarUrl',
@@ -721,6 +752,12 @@ export interface ImageReviewScanPayload {
   images: string[];
   /** post text, for the text policy (posts only) */
   text?: string;
+  /** More pictures than a check looks at: a person decides, whatever it finds */
+  tooMany?: boolean;
+  /** Nothing waits for this review any more (its edit was replaced): no check, it only leaves the queue */
+  closed?: boolean;
+  /** A later run of the same check: how many pictures are done, and what the earlier runs found and cost */
+  run?: { done: number; findings: ReviewFinding[]; minors: ReviewFinding[]; neurons: number; models: string[] };
   settings: VideoReviewSettings;
   queuedAt: string;
 }
@@ -741,8 +778,10 @@ export interface ImageReviewResultRequest {
  * flag-only). A check that could not run holds a post or keeps the image pending (fail safe).
  */
 export function routeImageReview(findings: readonly ReviewFinding[], settings: RoutingSettings, ctx: { checkFailed?: boolean; budgetStopped?: boolean }): ReviewRouting {
-  const r = routeReview(findings, settings, { mode: 'enforce_nsfw', checkFailed: ctx.checkFailed, budgetStopped: ctx.budgetStopped });
-  return r;
+  const animated = findings.filter((f) => f.category === ANIMATED_PICTURE);
+  const r = routeReview(findings.filter((f) => f.category !== ANIMATED_PICTURE), settings, { mode: 'enforce_nsfw', checkFailed: ctx.checkFailed, budgetStopped: ctx.budgetStopped });
+  if (!animated.length) return r;
+  return { ...r, route: 'hold', holdCause: r.holdCause ?? 'animated', reasons: [...r.reasons, ...animated], decisive: [...r.decisive, ...animated] };
 }
 
 /** Whether a post is withheld from everyone but its author by review (checking, held, rejected). */
@@ -855,7 +894,7 @@ export type ReviewQueueTab = (typeof REVIEW_QUEUE_TABS)[number];
 export const REVIEW_QUEUE_SORTS = ['urgent', 'oldest', 'newest', 'longest_wait', 'shortest_wait', 'status_asc', 'status_desc', 'reason_asc', 'reason_desc'] as const;
 export type ReviewQueueSort = (typeof REVIEW_QUEUE_SORTS)[number];
 
-export const REVIEW_HOLD_ORDER = ['escalation', 'nsfw', 'risk', 'appeal', 'check_failed', 'budget'] as const satisfies readonly VideoReviewHoldCause[];
+export const REVIEW_HOLD_ORDER = ['escalation', 'nsfw', 'risk', 'appeal', 'animated', 'check_failed', 'budget'] as const satisfies readonly VideoReviewHoldCause[];
 export const REVIEW_STATUS_ORDER = ['appealed', 'in_review', 'checking', 'rejected', 'approved', 'post_review', 'shadow'] as const;
 
 /** The order a tab opens in: what needs a person by urgency, everything else newest first. */

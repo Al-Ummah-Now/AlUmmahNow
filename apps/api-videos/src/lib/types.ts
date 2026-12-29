@@ -172,7 +172,7 @@ export const Video = z.object({
         timing: z.enum(['pre', 'post']),
         since: z.string(),
         etaAt: z.string().optional(),
-        holdCause: z.enum(['nsfw', 'risk', 'escalation', 'check_failed', 'budget', 'appeal']).optional(),
+        holdCause: z.enum(['nsfw', 'risk', 'escalation', 'check_failed', 'budget', 'appeal', 'animated']).optional(),
         reasonCode: z.string().optional(),
         decidedAt: z.string().optional(),
         appealUsed: z.boolean().optional(),

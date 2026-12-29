@@ -14,6 +14,7 @@
  * runs after the response (waitUntil).
  */
 
+import { postEditsPrefix } from './review/post-edits';
 import { channelDesignKeys } from '@al-ummah/shared-types';
 import { sectionOrderKey } from './channelSectionOrder';
 import { NonVideoRepository } from './r2Repo';
@@ -128,6 +129,7 @@ export async function removeChannelPostsAndSections(
 	channelId: string,
 ): Promise<{ posts: number; sections: number }> {
 	const posts = await deletePrefix(env.community_posts, `posts/${channelId}/`);
+	await deletePrefix(env.community_posts, postEditsPrefix(channelId));
 	const sections = await deletePrefix(env.channel_sections, `${channelId}/`);
 	await env.channel_sections?.delete(sectionOrderKey(channelId));
 	// Channel design (wiki AUN-CHANNEL-DESIGN §4): it belongs to the channel

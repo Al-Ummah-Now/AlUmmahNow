@@ -13,6 +13,7 @@ import { OptionalAuthRoute, AppContext } from '../../base';
 import { shownPost } from '@al-ummah/shared-types';
 import { withPostCounts } from '../../lib/post-counters';
 import { logger } from '../../lib/logger';
+import { editStateOf } from '../../lib/review/post-edits';
 import { withChannelNames } from '../../lib/channelNames';
 
 const querySchema = z.object({
@@ -151,7 +152,7 @@ export class ListCommunityPosts extends OptionalAuthRoute {
       const viewed = await withViewerState(c.env.community_posts, posts, viewerId);
 
       if (viewerId || posts.some((post) => post.designedCard?.quran)) c.header('Cache-Control', 'private, no-store');
-      const hydrated = await Promise.all(viewed.map((post) => hydrateDesignedCard(c.env, shownPost(post))));
+      const hydrated = await Promise.all(viewed.map((post) => hydrateDesignedCard(c.env, shownPost(post)).then((shown) => ({ ...shown, ...(reader.manager ? editStateOf(post) : {}) }))));
       return c.json({
         // The channel's name in every language (lib/channelNames.ts), posts stored before it included
         posts: await withChannelNames(c.env.channels, hydrated),

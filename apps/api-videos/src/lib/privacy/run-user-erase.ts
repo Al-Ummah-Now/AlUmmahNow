@@ -25,6 +25,7 @@
  * when the operation budget runs out. When the index is incomplete the step
  * throws, so the job is retried with backoff rather than falling back to a scan.
  */
+import { postEditsPrefix } from '../review/post-edits';
 import { anonymizeStudioRetries } from '../media/studio-reprocess';
 import { eraseTierHistory } from '../tierChanges';
 import { eraseCreatorTermsAcceptance } from '../creatorTerms';
@@ -224,7 +225,7 @@ export async function eraseRunUserData(
 						if (post?.csamTakedown) continue;
 						const postId = file.replace(/\.json$/, '');
 						if (hooks.onPostDeleted) await hooks.onPostDeleted(channelId, postId, post);
-						for (const prefix of [`comments/${postId}/`, `likes/${postId}/`, `votes/${postId}/`, `comment-likes/${postId}/`]) {
+						for (const prefix of [postEditsPrefix(channelId, postId), `comments/${postId}/`, `likes/${postId}/`, `votes/${postId}/`, `comment-likes/${postId}/`]) {
 							await deleteKeys(community, await prefixKeys(community, prefix, budget), budget);
 						}
 						bump('communityPosts', 1);

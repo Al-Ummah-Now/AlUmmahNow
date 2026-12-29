@@ -1,3 +1,4 @@
+import { deletePostEdits, withWaitingEdit } from '../review/post-edits';
 import { runRetryFailedStep } from './retryFailed';
 import { runChannelDesignPublish, type DesignEnv } from '../channel-design/service';
 import { CAPTION_TITLE_JOB, runBulkCaptionTitles, type BulkCaptionTitleEnv } from '../translate/bulk-caption-titles';
@@ -2934,7 +2935,8 @@ export async function purgeDeletion(env: AdminServiceEnv, d: AdminDeletion): Pro
 			if (!(await takePart(env.SEARCH_DB as never, part, part, targets))) throw new Error('a takedown case is open');
 			try {
 				// Its images go first (#699): a failure leaves the post, so the next cleanup retries
-				await erasePostImages(env as never, post, d.parentId!);
+				await erasePostImages(env as never, await withWaitingEdit(env.community_posts as R2Bucket, post, d.parentId!, d.id), d.parentId!);
+				await deletePostEdits(env.community_posts as R2Bucket, d.parentId!, d.id);
 				await env.community_posts.delete(key);
 				await env.community_posts.delete(postLocationKey(d.id));
 			} finally {

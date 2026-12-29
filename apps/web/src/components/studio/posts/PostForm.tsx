@@ -7,6 +7,7 @@ import { longerThan, POST_AUDIENCES, POST_TITLE_MAX, PostStatus, PostType, PostV
 import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import { StudioBackLink } from '@/components/studio/StudioBackLink';
+import { ReviewLine, postReview } from '@/components/studio/videos/ReviewStatus';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useHumanCheck } from '@/hooks/useHumanCheck';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
@@ -394,9 +395,12 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <ComposerAvatar src={postChannel?.avatarUrl} name={postChannelName} as="channel" testId="post-identity" />
-          <h2 className="text-lg font-semibold text-foreground md:text-xl">
-            {editing ? t.studio.posts.editHeading : t.community.newPost}
-          </h2>
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-foreground md:text-xl">
+              {editing ? t.studio.posts.editHeading : t.community.newPost}
+            </h2>
+            {post && <ReviewLine review={postReview(post)} />}
+          </div>
         </div>
       </div>
 

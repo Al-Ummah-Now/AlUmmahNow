@@ -237,7 +237,7 @@ describe('account erasure through the indexes (#1073)', () => {
 		scans.length = 0;
 		const scanned = buckets();
 		const byScan = await eraseAll(scanned, () => new OperationBudget(10_000));
-		const resumed = await eraseAll(env, () => new OperationBudget(16), 2);
+		const resumed = await eraseAll(env, () => new OperationBudget(17), 2);
 		assert.equal(resumed.summary.complete, true);
 		assert.ok(resumed.passes > 5, `needed several passes (${resumed.passes})`);
 		assert.deepEqual(scans, []);

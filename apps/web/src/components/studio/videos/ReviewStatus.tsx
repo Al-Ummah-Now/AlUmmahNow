@@ -6,7 +6,7 @@
  */
 import { fillTemplate } from '@al-ummah/shared-types';
 import { useState } from 'react';
-import type { CreatorReviewView } from '@al-ummah/shared-types';
+import type { CommunityPost, CreatorReviewView } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -36,7 +36,10 @@ export function reviewLine(review: CreatorReviewView | undefined, queueMinutes: 
   }
 }
 
-export function ReviewLine({ review, queueMinutes }: { review: CreatorReviewView | undefined; queueMinutes: number | null | undefined }) {
+/** What a post's author is told: of its edit that waits, or else of the post itself. */
+export const postReview = (post: CommunityPost): CreatorReviewView | undefined => post.editReview ?? (post as { review?: CreatorReviewView }).review;
+
+export function ReviewLine({ review, queueMinutes }: { review: CreatorReviewView | undefined; queueMinutes?: number | null | undefined }) {
   const { t, lang } = useLanguage();
   const line = reviewLine(review, queueMinutes, t.studio.videos.review, lang);
   if (!line) return null;
