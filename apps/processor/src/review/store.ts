@@ -116,6 +116,15 @@ export async function finishReviewRow(db: D1Database, p: VideoReviewScanPayload,
   await db.batch(statements);
 }
 
+/** An image result that was taken, or that nothing waits for any more: the hourly resend (resend.ts) leaves it alone. */
+export async function settleImageResult(db: D1Database, id: string, now: Date): Promise<void> {
+  await db.prepare('UPDATE content_reviews SET result_settled_at = ? WHERE id = ? AND result_settled_at IS NULL').bind(now.toISOString(), id).run();
+}
+
+export async function imageResultSettled(db: D1Database, id: string): Promise<boolean> {
+  return !!(await db.prepare('SELECT 1 AS settled FROM content_reviews WHERE id = ? AND result_settled_at IS NOT NULL').bind(id).first());
+}
+
 /** A held result nobody has to decide: kept as a record, out of the queue. */
 export async function recordOnly(db: D1Database, id: string, now: Date): Promise<void> {
   await db.prepare("UPDATE content_reviews SET status = 'shadow', sla_due_at = NULL, updated_at = ? WHERE id = ? AND status = 'in_review' AND decided_at IS NULL").bind(now.toISOString(), id).run();

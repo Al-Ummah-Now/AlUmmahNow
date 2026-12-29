@@ -18,6 +18,7 @@ import {
   routeReview,
   sha256Hex,
   type D1Database,
+  type ImageReviewResultRequest,
   type ImageReviewScanPayload,
   type ReviewAlertPayload,
   type ReviewOutcomeRequest,
@@ -40,7 +41,7 @@ import { NotReadyYet, checkPassage, isSilenced, relevantMinors } from './looks';
 import { passageOfText } from './words';
 import { plainText } from '../text-check/rules';
 import { channelName, writtenResult } from './written';
-import { alertRecipients, finishReviewRow, getReviewRow, openAppealRow, recordOnly, startReviewRow } from './store';
+import { alertRecipients, finishReviewRow, getReviewRow, imageResultSettled, openAppealRow, recordOnly, settleImageResult, startReviewRow } from './store';
 
 export { REVIEW_FEATURE };
 /** Runs a review may take after its first; then a person decides */
@@ -154,7 +155,7 @@ async function alertAdminApp(env: ReviewConsumerEnv, held: Omit<ReviewAlertPaylo
 }
 
 /** Alerts on a hold: the live admin queue at once, and an in-app + push notice per subscriber (VR6). */
-async function alertReviewers(env: ReviewConsumerEnv, p: VideoReviewScanPayload, routing: ReviewRouting, title: string, logger: Logger): Promise<void> {
+export async function alertReviewers(env: ReviewConsumerEnv, p: Pick<VideoReviewScanPayload, 'videoId' | 'reviewId'>, routing: Pick<ReviewRouting, 'escalate' | 'holdCause'>, title: string, logger: Logger): Promise<void> {
   await publishAdminLive(env as never, 'moderation', { kind: 'review_needed', key: `review:${p.reviewId}`, reviewId: p.reviewId, escalated: routing.escalate, holdCause: routing.holdCause ?? null }).catch(() => false);
   if (!routing.escalate) await alertAdminApp(env, { reviewId: p.reviewId, videoId: p.videoId, reason: routing.holdCause ?? 'risk', at: Date.now() }, logger);
   if (!env.MESSAGE_QUEUE) return;
@@ -435,6 +436,21 @@ export function isImageReviewPayload(value: unknown): value is ImageReviewScanPa
 /** At most ten images and one text, one after the other: with this limit a run always ends by itself */
 const IMAGE_SCAN_CALL_MS = 60_000;
 
+/**
+ * An image check's result to api-videos. 'unchanged': the subject had it already, or a person decided. 'gone': nothing
+ * waits for it any more. Throws when it was not taken.
+ */
+export async function sendImageResult(env: ReviewConsumerEnv, body: ImageReviewResultRequest, logger: Logger): Promise<'applied' | 'unchanged' | 'gone'> {
+  if (!env.VIDEOS) throw new ProviderError('VIDEOS service binding missing', true);
+  const res = await env.VIDEOS.fetch('https://videos.internal/internal/review/images/outcome', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'X-API-Key': await secret(env.INTERNAL_API_KEY) },
+    body: JSON.stringify(body),
+  });
+  if (!outcomeApplied(res, { subject: body.subject, subjectId: body.subjectId, reviewId: body.reviewId }, logger)) return 'gone';
+  return ((await res.json().catch(() => null)) as { result?: { unchanged?: boolean } } | null)?.result?.unchanged ? 'unchanged' : 'applied';
+}
+
 /** Same rules as a video: fixtures in tests, fail safe, budget, alerts. Routes on NSFW only (VR16). */
 export async function handleImageReviewScan(
   p: ImageReviewScanPayload,
@@ -450,24 +466,21 @@ export async function handleImageReviewScan(
   await startReviewRow(db, asVideo, new Date(now).toISOString(), p.subject);
   const existing = await getReviewRow(db, p.reviewId);
   if (existing?.decided_at) return decidedMeanwhile();
-  const sendImageOutcome = async (route: 'approve' | 'hold') => {
-    if (!env.VIDEOS) throw new ProviderError('VIDEOS service binding missing', true);
-    const res = await env.VIDEOS.fetch('https://videos.internal/internal/review/images/outcome', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'X-API-Key': await secret(env.INTERNAL_API_KEY) },
-      body: JSON.stringify({ subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId, result: route }),
-    });
-    return outcomeApplied(res, { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId }, logger);
+  const ids = { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId };
+  /** Sends the result, tells the reviewers of a hold, and notes that nothing is left to send */
+  const deliver = async (routing: Pick<ReviewRouting, 'route' | 'escalate' | 'holdCause'>): Promise<ReviewScanOutcome> => {
+    try {
+      const sent = await sendImageResult(env, { ...ids, result: routing.route }, logger);
+      if (sent !== 'gone' && routing.route === 'hold') await alertReviewers(env, asVideo, routing, (p.text ?? p.subject).slice(0, 120), logger);
+    } catch (error) {
+      return retryOutcome(error, ids, logger);
+    }
+    await settleImageResult(db, p.reviewId, new Date()).catch((error: unknown) => logger.warn('[Review] Image result not noted as sent; the hourly step looks at it again', { ...ids, error: error instanceof Error ? error.message : String(error) }));
+    return { status: 'done', route: routing.route };
   };
   if (existing?.checked_at && existing.route) {
-    if (p.mode !== 'shadow') {
-      try {
-        await sendImageOutcome(existing.route as 'approve' | 'hold');
-      } catch (error) {
-        return retryOutcome(error, { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId }, logger);
-      }
-    }
-    return { status: 'done', route: existing.route };
+    if (p.mode === 'shadow' || (await imageResultSettled(db, p.reviewId).catch(() => false))) return { status: 'done', route: existing.route };
+    return deliver({ route: existing.route as ReviewRouting['route'], escalate: !!existing.escalate, ...(existing.hold_cause ? { holdCause: existing.hold_cause as NonNullable<ReviewRouting['holdCause']> } : {}) });
   }
   const m = p.settings.models;
   const estimate = neuronsFor(m.imageReview, p.images.length * IMAGE_TOKENS.reviewed, p.images.length * IMAGE_TOKENS.verdict) + neuronsFor(m.textPolicy, (p.text?.length ?? 0) * 2 + 2 * TEXT_INSTRUCTIONS, 1200) + neuronsFor(m.textGuard, (p.text?.length ?? 0) / 3, 100);
@@ -519,14 +532,7 @@ export async function handleImageReviewScan(
   await finishReviewRow(db, asVideo, { routing, findings, partial: false, models: settled.models, costUsd: usdFor(settled.neurons), mediaRetentionDays: p.settings.mediaRetentionDays, thresholds: p.settings.thresholds }, new Date(now));
   logger.info('[Review] Image checked', { subject: p.subject, subjectId: p.subjectId, route: routing.route, nsfw: routing.nsfw, mode: p.mode });
   if (p.mode === 'shadow') return { status: 'done', route: routing.route };
-  let applied: boolean;
-  try {
-    applied = await sendImageOutcome(routing.route);
-  } catch (error) {
-    return retryOutcome(error, { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId }, logger);
-  }
-  if (applied && routing.route === 'hold') await alertReviewers(env, asVideo, routing, (p.text ?? p.subject).slice(0, 120), logger);
-  return { status: 'done', route: routing.route };
+  return deliver(routing);
 
   function decidedMeanwhile(): ReviewScanOutcome {
     logger.info('[Review] A person has decided; the image check ends', { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId });

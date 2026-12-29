@@ -27,6 +27,7 @@ import translateAdmin from '../../admin-api/src/routers/translate.router';
 import videoCategoriesAdmin from '../../admin-api/src/routers/videoCategories.router';
 import youtubeImportAdmin from '../../admin-api/src/routers/youtubeImport.router';
 import { SERVICE_RETRIES, runRetry } from '../../admin-api/src/lib/errors-actions';
+import { handleImageResend, resendImageResults } from '../../processor/src/review/resend';
 import { advanceRevokedSites } from '../../admin-api/src/lib/sites/lifecycle';
 import { callVideos } from '../../admin-api/src/lib/content/videosClient';
 import { sqliteD1 } from '../../admin-api/test/d1-sqlite';
@@ -203,6 +204,44 @@ describe("admin's buttons, taken by api-videos' own routers", () => {
 			taken(t.calls[0]);
 		});
 	}
+
+	it('Errors › Retry of an image result that was not taken: the processor sends it, this app applies it', async () => {
+		const logger = { info() {}, warn() {}, error() {}, debug() {} } as never;
+		const subjects = [['post', 'ch1/p1'], ['avatar', 'ch1'], ['banner', 'ch1'], ['profile_picture', 'usr_owner'], ['profile_banner', 'usr_owner'], ['channel_design', 'ch1']] as const;
+		for (const route of ['approve', 'hold'] as const) {
+			for (const how of ['Retry', 'hourly'] as const) {
+				const t = await setup();
+				const pending = (reviewId: string) => ({ url: `https://images.alummahnow.net/${reviewId}.jpg`, reviewId, since: NOW, status: 'checking' });
+				t.shared.community_posts.store.set('posts/ch1/p1.json', JSON.stringify({ ...t.shared.community_posts.read('posts/ch1/p1.json'), review: { status: 'checking', reviewId: 'rev_post', timing: 'pre', since: NOW } }));
+				t.shared.channels.store.set('ch1', JSON.stringify({ ...t.shared.channels.read('ch1'), pendingImages: { avatarUrl: pending('rev_avatar'), coverUrl: pending('rev_banner') } }));
+				t.shared.profiles.store.set('usr_owner', JSON.stringify({ ...t.shared.profiles.read('usr_owner'), pendingImages: { avatarUrl: pending('rev_profile_picture'), coverUrl: pending('rev_profile_banner') } }));
+				t.sections.store.set('design/ch1/images.json', JSON.stringify([{ id: 'img_1', url: 'https://images.alummahnow.net/channel-design/ch1/img_1.jpg', alt: '', contentType: 'image/jpeg', bytes: 1, width: null, height: null, status: 'pending', createdAt: NOW, reviewId: 'rev_channel_design' }]));
+				for (const [type, id] of subjects) {
+					await t.adminEnv.REPORTS_DB.prepare("INSERT INTO content_reviews (id, subject_type, subject_id, status, route, mode, timing, checked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'enforce', 'pre', ?, ?, ?)").bind(`rev_${type}`, type, id, route === 'approve' ? 'approved' : 'in_review', route, NOW, NOW, NOW).run();
+				}
+				const processorEnv = { REPORTS_DB: t.adminEnv.REPORTS_DB, VIDEOS: t.adminEnv.VIDEOS, INTERNAL_API_KEY: 'k' } as never;
+				if (how === 'hourly') assert.deepEqual(await resendImageResults(processorEnv, undefined, logger), { applied: 6, failed: 0 });
+				else {
+					const PROCESSOR = { fetch: (url: string, init: RequestInit) => handleImageResend(new Request(url, init), processorEnv, logger) };
+					for (const [type] of subjects) {
+						const r = await runRetry({ ...t.adminEnv, PROCESSOR } as never, { kind: 'service', service: 'processor', path: '/internal/review/images/resend', body: { reviewId: `rev_${type}` } }, 'attempt');
+						assert.deepEqual([r.ok, r.status], [true, 'resolved'], `${type}: ${r.result}`);
+					}
+				}
+				assert.equal(t.calls.length, 6);
+				for (const call of t.calls) assert.equal(call.status, 200, `${call.path}: ${call.answer}`);
+				const post = t.shared.community_posts.read('posts/ch1/p1.json');
+				const channel = t.shared.channels.read('ch1');
+				const profile = t.shared.profiles.read('usr_owner');
+				const [design] = t.sections.read('design/ch1/images.json');
+				if (route === 'approve') {
+					assert.deepEqual([post.review.status, channel.avatarUrl, channel.coverUrl, profile.avatarUrl, profile.coverUrl, design.status], ['approved', ...['avatar', 'banner', 'profile_picture', 'profile_banner'].map((n) => `https://images.alummahnow.net/rev_${n}.jpg`), 'approved']);
+				} else {
+					assert.deepEqual([post.review.status, channel.pendingImages.avatarUrl.status, channel.pendingImages.coverUrl.status, profile.pendingImages.avatarUrl.status, profile.pendingImages.coverUrl.status, design.status], [...Array(5).fill('in_review'), 'pending']);
+				}
+			}
+		}
+	});
 
 	it('Review › Approve and Reject, on a video and on an image post', async () => {
 		for (const [decision, status] of [['approve', 'approved'], ['reject', 'rejected']] as const) {

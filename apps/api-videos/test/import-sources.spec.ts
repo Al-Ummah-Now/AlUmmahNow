@@ -12,7 +12,7 @@ import type { AdminJob, CommunityPost } from '@al-ummah/shared-types';
 import { SqliteD1 } from './search-sqlite-d1';
 import { JobsQueue, MemoryBucket, MemoryQueue, drainJobs } from './helpers';
 import { fetchSource, htmlToMarkdown, htmlToText, parseFeed } from '../src/lib/importSources/fetchers';
-import { postImageUrls } from '../src/lib/community/writePost';
+import { postImageUrls } from '../src/lib/community/postImages';
 import { authorizeSource, normalizeAddress } from '../src/lib/importSources/authorize';
 import { recordTelegramPost, telegramItem } from '../src/lib/importSources/telegram';
 import { insertSource, listItems, readSource, SourceError } from '../src/lib/importSources/store';

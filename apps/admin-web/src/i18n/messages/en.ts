@@ -5762,6 +5762,7 @@ const en = {
       transcriptIndexFailed: 'Transcript search index update failed',
       adminJobDlq: 'Admin job delivery dead-lettered',
       moderationScanDlq: 'Moderation scan dead-lettered',
+      imageResultNotApplied: 'Image check result not applied',
       queueDlq: 'Queue message dead-lettered',
       quranSyncFailed: 'Quran text sync failed',
       channelWebhookFailed: 'Channel webhook delivery failed',
