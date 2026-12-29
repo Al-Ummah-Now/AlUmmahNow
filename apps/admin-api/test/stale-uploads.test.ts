@@ -157,7 +157,7 @@ describe('/api/uploads/stale', () => {
       assert.equal(res.status, 200, action);
     }
     assert.deepEqual(calls.map((c) => c.path), ['/internal/uploads/delete', '/internal/uploads/keep', '/internal/uploads/retry']);
-    assert.deepEqual(calls[0].body, { ids: [ID], actor: 'admin@example.com' });
+    assert.deepEqual(calls[0].body, { ids: [ID], actor: 'admin-1' });
     const rows = await audit();
     assert.deepEqual(rows.map((r: any) => JSON.parse(r.new_value).action), ['delete_now', 'keep', 'retry']);
     assert.ok(rows.every((r: any) => r.key === `${STALE_UPLOAD_AUDIT_PREFIX}${ID}` && r.actor_id === 'admin-1'));
@@ -167,7 +167,7 @@ describe('/api/uploads/stale', () => {
     const { req, calls, audit } = setup(['admin']);
     assert.equal((await req('/api/uploads/stale/mode', post({ mode: 'on' }))).status, 400);
     assert.equal((await req('/api/uploads/stale/mode', post({ mode: 'live' }))).status, 200);
-    assert.deepEqual(calls[0].body, { mode: 'live', actor: 'admin@example.com' });
+    assert.deepEqual(calls[0].body, { mode: 'live', actor: 'admin-1' });
     const rows = await audit();
     assert.equal(rows[0].key, REAPER_MODE_AUDIT_KEY);
     assert.deepEqual(JSON.parse(rows[0].new_value), { action: 'set_mode', details: { mode: 'live' } });
@@ -201,12 +201,12 @@ describe('/api/uploads/stale', () => {
     assert.equal(calls.length, 0);
     assert.equal((await req('/api/uploads/stale/test-library-purge', post({ action: 'start' }))).status, 200);
     assert.equal(calls[0].path, '/internal/uploads/test-library-purge');
-    assert.deepEqual(calls[0].body, { action: 'start', dryRun: true, resume: false, actor: 'admin@example.com' });
+    assert.deepEqual(calls[0].body, { action: 'start', dryRun: true, resume: false, actor: 'admin-1' });
     assert.equal((await req('/api/uploads/stale/test-library-purge', post({ action: 'start', dryRun: false, resume: true }))).status, 200);
-    assert.deepEqual(calls[1].body, { action: 'start', dryRun: false, resume: true, actor: 'admin@example.com' });
+    assert.deepEqual(calls[1].body, { action: 'start', dryRun: false, resume: true, actor: 'admin-1' });
     // Wipe tuning is forwarded (numbers only; api-videos clamps it)
     assert.equal((await req('/api/uploads/stale/test-library-purge', post({ action: 'start', dryRun: false, minAgeMinutes: 10, concurrency: 40, pageSize: 100, statuses: [0, 1, 2, 3, 7], extra: 1, concurrencyX: 'no' }))).status, 200);
-    assert.deepEqual(calls[2].body, { action: 'start', dryRun: false, resume: false, minAgeMinutes: 10, concurrency: 40, pageSize: 100, statuses: [0, 1, 2, 3, 7], actor: 'admin@example.com' });
+    assert.deepEqual(calls[2].body, { action: 'start', dryRun: false, resume: false, minAgeMinutes: 10, concurrency: 40, pageSize: 100, statuses: [0, 1, 2, 3, 7], actor: 'admin-1' });
     const rows = await audit();
     assert.equal(rows.length, 3);
     assert.ok(rows.every((r: any) => r.key === TEST_LIBRARY_PURGE_AUDIT_KEY));
