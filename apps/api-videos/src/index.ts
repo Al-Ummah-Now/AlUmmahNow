@@ -1053,7 +1053,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// Hourly: the admin's list of the reaper's results against the results themselves (lib/uploads/stale-list.ts)
 		ctx.waitUntil(
 			refreshStaleList(rawEnv as never)
-				.then((r) => (r.read ? logger.info('[UploadReaper] List compared', r) : undefined))
+				.then((r) => (r.read || r.removed ? logger.info('[UploadReaper] List compared', r) : undefined))
 				.catch((error) => {
 					logger.error('[UploadReaper] List not compared', { error: error instanceof Error ? error.message : String(error) });
 					reportJobFailure(rawEnv, ctx, 'stale-uploads-list', error);

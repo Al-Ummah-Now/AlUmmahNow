@@ -96,10 +96,10 @@ describe('the list of stale uploads', () => {
 		assert.equal((await open()).counts.kept, undefined);
 		const { refreshStaleList } = await import('../src/lib/uploads/stale-list');
 		settings.calls = 0;
-		assert.deepEqual(await refreshStaleList(env), { read: 1, complete: true });
+		assert.deepEqual(await refreshStaleList(env), { read: 1, removed: 0, complete: true });
 		assert.ok(settings.calls <= 3, `${settings.calls} calls`);
 		assert.deepEqual((await open()).counts, { kept: 1, would_delete: 199 });
-		assert.deepEqual(await refreshStaleList(env), { read: 0, complete: true });
+		assert.deepEqual(await refreshStaleList(env), { read: 0, removed: 0, complete: true });
 	});
 
 	it('a video deleted for good takes its result and its row along', async () => {
@@ -108,6 +108,49 @@ describe('the list of stale uploads', () => {
 		await deleteVideoSideRecords(env, id(1), { media: { providers: { bunny: { ref: id(2), status: 'ready', addedAt: 'x' } } } });
 		assert.deepEqual(ids(await open()), [id(0)]);
 		assert.deepEqual([1, 2].map((n) => settings.store.has(itemKey(id(n)))), [false, false]);
+	});
+
+	it('a row that came back after its video was deleted goes with the next comparison; one with a result stays', async () => {
+		const { settings, env, open } = setup(3);
+		await open();
+		// A comparison read the result, the video was deleted, and then its row was written
+		const get = settings.get.bind(settings);
+		const compare = (await import('../src/lib/uploads/stale-list')).refreshStaleList;
+		await settings.put(itemKey(id(1)), JSON.stringify({ ...result(1, 'failed'), updatedAt: at(50) }));
+		settings.get = async (key: string) => {
+			const object = await get(key);
+			if (key === itemKey(id(1))) await deleteVideoSideRecords(env, id(1), null);
+			return object;
+		};
+		// The same comparison sees that the result is gone, or the next one does
+		await compare(env);
+		settings.get = get;
+		await compare(env);
+		assert.deepEqual(ids(await open()), [id(2), id(0)]);
+
+		// A result that was written after the listing is not taken for a missing one
+		const list = settings.list.bind(settings);
+		await env.SEARCH_DB.prepare(`INSERT INTO upload_reaper_items (video_id, status, updated_at, item) VALUES (?, 'failed', ?, ?)`).bind(id(7), at(7), JSON.stringify(result(7, 'failed'))).run();
+		settings.list = async (opts: any) => {
+			const page = await list(opts);
+			settings.store.set(itemKey(id(7)), JSON.stringify(result(7, 'failed')));
+			return page;
+		};
+		assert.equal((await compare(env)).removed, 0);
+		settings.list = list;
+		// Nor is a row that was written again between the look and the removal
+		settings.store.delete(itemKey(id(7)));
+		const head = settings.head.bind(settings);
+		settings.head = async (key: string) => {
+			const found = await head(key);
+			if (key === itemKey(id(7))) {
+				settings.store.set(key, JSON.stringify({ ...result(7, 'failed'), updatedAt: at(8) }));
+				await env.SEARCH_DB.prepare('UPDATE upload_reaper_items SET updated_at = ? WHERE video_id = ?').bind(at(8), id(7)).run();
+			}
+			return found;
+		};
+		await compare(env);
+		assert.deepEqual(ids(await open()), [id(7), id(2), id(0)]);
 	});
 
 	it('every page is found by an index', async () => {

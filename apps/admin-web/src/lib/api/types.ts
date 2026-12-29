@@ -7,7 +7,7 @@
  */
 
 import type { AiRow } from '@/lib/moderation/evidence';
-import type { ProcessingRetryPlan, ProcessingRetryResult } from '@al-ummah/shared-types';
+import type { ProcessingRetryPlan, ProcessingRetryResult, StaleReason } from '@al-ummah/shared-types';
 export type { ProcessingRetryResult };
 import type { AdminJob, AiCheckResult, AiModerationConfig, AiQueueSort, AiQueueTab, AiUsageDay, IndexRepair, ModerationCategoryPolicy, ModerationSignal, OwnershipDrift, SearchDrift, TroubleshootJobs, TroubleshootStatus, TroubleshootTokenCheck, TroubleshootTokenView } from '@al-ummah/shared-types';
 
@@ -372,7 +372,9 @@ export interface StaleUploadItem {
   videoId: string;
   target: StaleUploadTarget;
   status: StaleUploadStatus;
+  /** In English; `why` is its code with the values, missing in results from before the codes */
   reason?: string;
+  why?: StaleReason;
   nextCheckAt?: string;
   checks: number;
   firstSeenAt: string;

@@ -11,7 +11,7 @@ import { useConfirm } from '@/components/content/actions';
 import { formatDate, type MessageKey } from '@/i18n/translate';
 import { ErrorAlert, cardClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
-import { STATE_LABEL, STATE_TONE, TYPE_LABEL, actionsFor, bunnyLabel, createdAt, formatAge } from './labels';
+import { STATE_LABEL, STATE_TONE, TYPE_LABEL, actionsFor, bunnyLabel, createdAt, formatAge, reasonLabel } from './labels';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { formatUnit } from '@al-ummah/shared-types';
@@ -141,6 +141,7 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
             {items.map((item) => {
               const title = item.record?.title || item.bunny?.title || item.videoId;
               const activity = item.record?.lastActivityAt;
+              const reason = reasonLabel(t, item);
               return (
                 <tr {...stackTable.row} key={item.videoId} className="border-b border-border last:border-0" data-video-id={item.videoId} data-status={item.status}>
                   <td {...stackTable.cell(t('mediaBackfill.select'))} className={tdClass}>
@@ -170,7 +171,7 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
                     <span className={`px-2 py-1 text-sm rounded font-medium whitespace-nowrap ${STATE_TONE[item.status]}`} data-testid="stale-state">
                       {t(STATE_LABEL[item.status])}
                     </span>
-                    {item.reason && <div className="text-fg-muted text-xs mt-1 max-w-xs"><bdi>{item.reason}</bdi></div>}
+                    {reason && <div className="text-fg-muted text-xs mt-1 max-w-xs" data-testid="stale-reason"><bdi>{reason}</bdi></div>}
                     {item.status === 'checking' && item.nextCheckAt && (
                       <div className="text-fg-subtle text-xs mt-1">{fillNodes(t('staleUploads.nextCheck'), { date: <LocalTime value={item.nextCheckAt} withTime /> })}</div>
                     )}

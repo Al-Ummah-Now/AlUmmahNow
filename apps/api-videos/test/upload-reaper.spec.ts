@@ -10,7 +10,7 @@ import {
 	markUploadCreated,
 	belongsToEnv,
 	CONFIRM_DELAY_SECONDS,
-	decideReap,
+	decideReap as decide,
 	FORCE_CONFIRM_DELAY_SECONDS,
 	handleReaperBatch,
 	itemKey,
@@ -28,10 +28,18 @@ import {
 } from '../src/lib/uploads/reaper';
 import { KEEP_UPLOAD_MS, removableAt, WARN_BEFORE_MS } from '../src/lib/uploads/keep';
 import { noteProgress, readProgress } from '../src/lib/uploads/progress';
-import { originalPartKey, pushTextOf } from '@al-ummah/shared-types';
+import { originalPartKey, pushTextOf, readStaleReason, staleReasonText } from '@al-ummah/shared-types';
 import { SqliteD1 } from './search-sqlite-d1';
 import { claimObjectKey } from '../src/lib/uploads/initiateOnce';
 import { MemoryBucket, videoFixture } from './helpers';
+
+/** The decision with its sentence, which has to lead back to the same code */
+function decideReap(of: ReapInput) {
+	const { why, ...decision } = decide(of);
+	const reason = staleReasonText(why);
+	assert.deepEqual(readStaleReason(reason), why);
+	return { ...decision, reason };
+}
 
 const NOW = new Date('2026-11-10T12:00:00.000Z');
 const H = 3600 * 1000;
