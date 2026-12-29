@@ -13,6 +13,10 @@
       "types": "./dist/subtitle-parser/index.d.ts",
       "default": "./dist/subtitle-parser/index.js"
     },
+    "./error-reporting": {
+      "types": "./dist/error-reporting/index.d.ts",
+      "default": "./dist/error-reporting/index.js"
+    },
     "./error-trail": {
       "types": "./dist/error-reporting/trail.d.ts",
       "default": "./dist/error-reporting/trail.js"

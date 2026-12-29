@@ -7,15 +7,15 @@
  * stays behind Details. Only an unknown title is shown as it was stored.
  */
 import { formatPercent, parseAllowanceAlertMessage, parseAllowanceAlertTitle, STATUS_COMPONENTS, transcodeErrorReason } from '@al-ummah/shared-types';
-import en from '@/i18n/messages/en';
+import { dictionaries } from '@/i18n/dictionaries';
 import type { Locale } from '@/i18n/config';
-import type { MessageKey, Translator } from '@/i18n/translate';
+import type { MessageKey, Messages, Translator } from '@/i18n/translate';
 import { REASON_LABEL } from '@/lib/media/transcode-reason';
 import { usage } from '../costs/meter-usage';
 import { opsFormats } from '../operations/model';
 import { localizedQafError } from './ui';
 
-type TitleSlug = keyof typeof en.needsActionCopy.titles;
+type TitleSlug = keyof Messages['needsActionCopy']['titles'];
 
 const titleKey = (slug: TitleSlug) => `needsActionCopy.titles.${slug}` as MessageKey;
 
@@ -23,7 +23,8 @@ const titleKey = (slug: TitleSlug) => `needsActionCopy.titles.${slug}` as Messag
 const typographic = (text: string) => text.replace(/'/g, '’');
 
 /** The stored English title → its message: the English messages are the stored titles. */
-const EXACT = new Map<string, TitleSlug>(Object.entries(en.needsActionCopy.titles).map(([slug, text]) => [text, slug as TitleSlug]));
+let exact: Map<string, TitleSlug> | undefined; // tenant-safe: the app's own texts, the same for every brand
+const exactTitles = () => (exact ??= new Map(Object.entries(dictionaries.en.needsActionCopy.titles).map(([slug, text]) => [text, slug as TitleSlug])));
 
 /** cost-monitor's metric words (thresholds.ts METRIC_TITLE) → their message, with its percentile. */
 const METRICS: Record<string, { key: string; p?: number }> = {
@@ -79,7 +80,7 @@ const PATTERNS: { re: RegExp; text: (t: Translator, m: RegExpMatchArray, locale:
 
 /** A Needs action title (or any error group's) in the reader's language; an unknown one as stored. */
 export function needsActionTitle(t: Translator, locale: Locale, title: string): string {
-  const slug = EXACT.get(typographic(title));
+  const slug = exactTitles().get(typographic(title));
   if (slug) return t(titleKey(slug));
   for (const p of PATTERNS) {
     const m = title.match(p.re);

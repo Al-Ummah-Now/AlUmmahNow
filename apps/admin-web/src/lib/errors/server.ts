@@ -5,7 +5,8 @@ export async function reportAdminServerError(error: unknown, details: ServerErro
   try {
     const [{ getCloudflareContext }, { reportServerError }] = await Promise.all([
       import('@opennextjs/cloudflare'),
-      import('@al-ummah/shared-types'),
+      // The subpath, not the package: a dynamic import of the whole index bundles all of it again
+      import('@al-ummah/shared-types/error-reporting'),
     ]);
     const { env, ctx } = await getCloudflareContext({ async: true });
     reportServerError('admin-web', env as ErrorReporterEnv, ctx, error, { ...details, release: process.env.NEXT_PUBLIC_RELEASE });

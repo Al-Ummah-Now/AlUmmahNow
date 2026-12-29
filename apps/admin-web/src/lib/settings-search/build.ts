@@ -28,14 +28,17 @@ export const settingAnchor = (s: SettingSection, e: SettingEntry): string => e.a
 /** Both a section and one of its settings must be open to the admin */
 export const entryAccess = (s: SettingSection, e?: SettingEntry): SettingAccessRule[] => [sectionPlace(s).access, ...(e?.access ? [e.access] : [])];
 
-const translators: Record<'en' | 'ar', Translator> = { en: createTranslator('en'), ar: createTranslator('ar') };
+type Speakers = Record<'en' | 'ar', Translator>;
 
-export function searchText(text: SearchText): Localized {
+/** Made for each index: the texts carry the name of the brand that asks */
+const speakers = (): Speakers => ({ en: createTranslator('en'), ar: createTranslator('ar') });
+
+export function searchText(text: SearchText, say: Speakers = speakers()): Localized {
   const one = (locale: 'en' | 'ar'): string => {
-    if (typeof text === 'string') return translators[locale](text);
-    if ('parts' in text) return text.parts.map((part) => searchText(part)[locale]).join(locale === 'ar' ? '، ' : ', ');
+    if (typeof text === 'string') return say[locale](text);
+    if ('parts' in text) return text.parts.map((part) => searchText(part, say)[locale]).join(locale === 'ar' ? '، ' : ', ');
     if (!('key' in text)) return text[locale];
-    return translators[locale](text.key, Object.fromEntries(Object.entries(text.with).map(([name, value]) => [name, searchText(value)[locale]])));
+    return say[locale](text.key, Object.fromEntries(Object.entries(text.with).map(([name, value]) => [name, searchText(value, say)[locale]])));
   };
   return { en: one('en'), ar: one('ar') };
 }
@@ -51,34 +54,35 @@ const withoutGaps = (text: string): string => {
 };
 
 /** The words of the descriptions and the related words that the name and the place do not already have */
-function related(help: readonly SearchText[] | undefined, words: string | undefined, have: readonly Localized[]): string | undefined {
+function related(help: readonly SearchText[] | undefined, words: string | undefined, have: readonly Localized[], say: Speakers): string | undefined {
   const known = new Set(have.flatMap((t) => [...wordsOf(t.en), ...wordsOf(t.ar)]).map(stem));
   const out = new Set<string>();
-  const texts = [words ?? '', ...(help ?? []).map(searchText).flatMap((t) => [withoutGaps(t.en), withoutGaps(t.ar)])];
+  const texts = [words ?? '', ...(help ?? []).map((text) => searchText(text, say)).flatMap((t) => [withoutGaps(t.en), withoutGaps(t.ar)])];
   for (const word of texts.flatMap(wordsOf).map(stem)) if (word.length > 1 && !known.has(word)) out.add(word);
   return out.size ? [...out].join(' ') : undefined;
 }
 
 export function buildSettingsIndex(access: NavAccess, tiers: readonly IndexedTier[] = []): SettingsIndex {
   const open = (rules: SettingAccessRule[]) => rules.every((rule) => canAccessSetting({ access: rule }, access));
+  const say = speakers();
   const sections: IndexedSection[] = [];
   for (const s of SETTINGS_CATALOG) {
     const place = sectionPlace(s);
     if (!open(entryAccess(s))) continue;
-    const page = searchText(place.page);
-    const title = searchText(place.title);
+    const page = searchText(place.page, say);
+    const title = searchText(place.title, say);
     const settings: IndexedSetting[] = [];
     const add = (id: string, name: Localized, of: Localized | undefined, x: string | undefined, query?: Readonly<Record<string, string>>) =>
       settings.push({ id, name, ...(of ? { of } : {}), ...(x ? { x } : {}), ...(query ? { query } : {}) });
-    if (s.listed !== false) add(place.anchor, title, undefined, related(s.help, s.words, [title, page]));
+    if (s.listed !== false) add(place.anchor, title, undefined, related(s.help, s.words, [title, page], say));
     for (const e of s.settings) {
       if (!open(entryAccess(s, e))) continue;
-      const name = searchText(e.label);
-      const of = e.of ? searchText(e.of) : undefined;
-      add(settingAnchor(s, e), name, of, related(e.help, e.words, [name, title, page, ...(of ? [of] : [])]), e.query);
+      const name = searchText(e.label, say);
+      const of = e.of ? searchText(e.of, say) : undefined;
+      add(settingAnchor(s, e), name, of, related(e.help, e.words, [name, title, page, ...(of ? [of] : [])], say), e.query);
     }
     if (s.section === 'tiers-limits') {
-      for (const tier of tiers) add(`tier-${tier.id}`, { en: tier.name, ar: tier.nameAr ?? tier.name }, searchText('creators.colTier'), undefined);
+      for (const tier of tiers) add(`tier-${tier.id}`, { en: tier.name, ar: tier.nameAr ?? tier.name }, searchText('creators.colTier', say), undefined);
     }
     if (settings.length) sections.push({ route: place.route, anchor: place.anchor, ...(place.query ? { query: place.query } : {}), page, title, settings });
   }

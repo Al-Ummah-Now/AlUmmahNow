@@ -7,12 +7,14 @@ import { auditRefKind, formatBillingAmount, isSystemActor, normalizeRole, type A
 import type { Locale } from '@/i18n/config';
 import { providerName } from '@/components/payments/provider-name';
 import { ORIGIN_LABEL, userTierLabel } from '@/lib/creator-tiers';
-import type { MessageKey, Translator } from '@/i18n/translate';
-import en from '@/i18n/messages/en';
+import type { MessageKey, Messages, Translator } from '@/i18n/translate';
+import { dictionaries } from '@/i18n/dictionaries';
 
 export type NamedKind = 'user' | 'channel' | 'video' | 'playlist' | 'post' | 'comment';
 
-const ACTIONS = en.auditLog.actions as Record<string, string>;
+/** The English texts, read when a row is shown (never while the module loads): which keys have words. */
+const english = () => dictionaries.en;
+const actions = () => english().auditLog.actions as Record<string, string>;
 
 /** `status.incident.create` → `status_incident_create`: the key form of an action. */
 export const actionKey = (action: string) => action.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -24,9 +26,9 @@ export const actionKey = (action: string) => action.toLowerCase().replace(/[^a-z
  */
 export function actionLabel(action: string, t: Translator): string {
   const full = actionKey(action);
-  if (full in ACTIONS) return t(`auditLog.actions.${full}` as MessageKey);
+  if (full in actions()) return t(`auditLog.actions.${full}` as MessageKey);
   const last = actionKey(action.split(/[.:]/).pop() ?? '');
-  if (last in ACTIONS) return t(`auditLog.actions.${last}` as MessageKey);
+  if (last in actions()) return t(`auditLog.actions.${last}` as MessageKey);
   return action.replace(/[._:-]+/g, ' ').trim();
 }
 
@@ -111,7 +113,7 @@ export type DetailView =
 /** A detail's value as text: strings as they are, everything else as compact JSON. */
 export const detailText = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value));
 
-const DETAIL_VALUES = en.auditLog.values as Record<string, Record<string, string>>;
+const detailValues = () => english().auditLog.values as Record<string, Record<string, string>>;
 
 interface AuditDetailContext {
   locale?: Locale;
@@ -125,7 +127,7 @@ function auditTierLabel(id: string, tiers: AuditTierNames | undefined, locale: L
 
 function auditRoleLabel(value: unknown, t: Translator): string {
   const role = typeof value === 'string' ? normalizeRole(value) : '';
-  return Object.hasOwn(en.users.roles, role) ? t(`users.roles.${role as keyof typeof en.users.roles}`) : t('auditLog.unknownRole');
+  return Object.hasOwn(english().users.roles, role) ? t(`users.roles.${role as keyof Messages['users']['roles']}`) : t('auditLog.unknownRole');
 }
 
 /** The human-readable audit details. The raw record stays available separately. */
@@ -140,10 +142,10 @@ export function detailValue(key: string, value: unknown, t: Translator, context:
   }
   if (typeof value === 'boolean') return t(`auditLog.values.boolean.${value ? 'true' : 'false'}` as MessageKey);
   if (typeof value === 'string') {
-    if (Object.hasOwn(DETAIL_VALUES, key) && Object.hasOwn(DETAIL_VALUES[key]!, value)) {
+    if (Object.hasOwn(detailValues(), key) && Object.hasOwn(detailValues()[key]!, value)) {
       return t(`auditLog.values.${key}.${value}` as MessageKey);
     }
-    if ((key === 'reason' || key === 'status') && Object.hasOwn(en[key], value)) return t(`${key}.${value}` as MessageKey);
+    if ((key === 'reason' || key === 'status') && Object.hasOwn(english()[key], value)) return t(`${key}.${value}` as MessageKey);
   }
   return detailText(value);
 }
@@ -200,19 +202,19 @@ export function splitTemplate(template: string, slots: string[]): (string | { sl
     });
 }
 
-const DETAIL_KEYS = en.auditLog.detailKeys as Record<string, string>;
-const SETTINGS = en.auditLog.settings as Record<string, string>;
+const detailKeys = () => english().auditLog.detailKeys as Record<string, string>;
+const settings = () => english().auditLog.settings as Record<string, string>;
 
 /** A detail's name in words ("New owner"); one without words yet keeps its key. */
 export function detailKeyLabel(key: string, t: Translator): string {
-  return key in DETAIL_KEYS ? t(`auditLog.detailKeys.${key}` as MessageKey) : key;
+  return key in detailKeys() ? t(`auditLog.detailKeys.${key}` as MessageKey) : key;
 }
 
 /** A setting's name in words: `notifications:menu-open` reads "Notification menu"; per-item settings (ops thresholds) keep their id after the name. */
 export function settingLabel(setting: string, t: Translator): string {
   const full = actionKey(setting);
-  if (full in SETTINGS) return t(`auditLog.settings.${full}` as MessageKey);
-  const prefix = Object.keys(SETTINGS).find((k) => full.startsWith(`${k}_`));
+  if (full in settings()) return t(`auditLog.settings.${full}` as MessageKey);
+  const prefix = Object.keys(settings()).find((k) => full.startsWith(`${k}_`));
   return prefix ? `${t(`auditLog.settings.${prefix}` as MessageKey)} (${setting.slice(setting.lastIndexOf(':') + 1)})` : setting;
 }
 
