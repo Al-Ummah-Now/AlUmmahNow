@@ -215,12 +215,20 @@ export function detailKeyLabel(key: string, t: Translator): string {
   return Object.hasOwn(detailKeys(), name) ? t(`auditLog.detailKeys.${name}` as MessageKey) : key;
 }
 
-/** A setting's name in words: `notifications:menu-open` reads "Notification menu"; per-item settings (ops thresholds) keep their id after the name. */
+/** Settings kept per user or per row: what follows the name is an id nobody reads. */
+const ID_NOT_SHOWN = new Set(['costs_subscription', 'costs_fixed']);
+
+/**
+ * A setting's name in words: `notifications:menu-open` reads "Notification menu". One kept per item
+ * (`release-notes:<app>:<version>`) keeps what comes after the name, the longest name that fits.
+ */
 export function settingLabel(setting: string, t: Translator): string {
   const full = actionKey(setting);
-  if (full in settings()) return t(`auditLog.settings.${full}` as MessageKey);
-  const prefix = Object.keys(settings()).find((k) => full.startsWith(`${k}_`));
-  return prefix ? `${t(`auditLog.settings.${prefix}` as MessageKey)} (${setting.slice(setting.lastIndexOf(':') + 1)})` : setting;
+  if (Object.hasOwn(settings(), full)) return t(`auditLog.settings.${full}` as MessageKey);
+  const prefix = Object.keys(settings()).filter((k) => full.startsWith(`${k}_`)).sort((a, b) => b.length - a.length)[0];
+  if (!prefix) return setting;
+  const name = t(`auditLog.settings.${prefix}` as MessageKey);
+  return ID_NOT_SHOWN.has(prefix) ? name : `${name} (${setting.slice(prefix.length + 1).replaceAll(':', ' ')})`;
 }
 
 /** A tier's two names, for the Payments lines. */
