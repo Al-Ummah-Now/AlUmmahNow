@@ -22,7 +22,7 @@ export function OriginalDatesActions({ channelId, batchId, run }: { channelId: s
     <div className="space-y-3">
       <ActionFeedback error={error} message={message} testId="original-dates-feedback" />
       {steps.apply && run!.chosenChangeable > 0 && (
-        <label className="flex items-start gap-2 text-sm text-fg max-w-prose">
+        <label data-setting-exempt="a choice of one run, never saved" className="flex items-start gap-2 text-sm text-fg max-w-prose">
           <input
             type="checkbox"
             className="mt-0.5 h-4 w-4 shrink-0 accent-accent"
