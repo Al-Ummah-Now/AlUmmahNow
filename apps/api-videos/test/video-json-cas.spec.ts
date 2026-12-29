@@ -166,14 +166,25 @@ describe('video JSON: parallel writers never drop each other’s change', () => 
 		assert.ok(stored.every((c: any) => c.text.startsWith('edited ')), 'every edit landed');
 	});
 
-	it('two schedule requests at once: exactly one wins', async () => {
+	it('the same schedule request ten times at once: one is written, and all are told so (AUN-959)', async () => {
 		const videos = new SlowBucket({ v1: videoFixture({ isPublic: false }) });
 		const e = env(videos, { SCHEDULED_VIDEOS: new MemoryBucket() });
 		const at = new Date(Date.now() + 2 * 3600_000).toISOString();
 		const statuses = await Promise.all(Array.from({ length: 10 }, () =>
 			as('owner').request('/api/videos/v1/schedule', send('POST', { scheduledPublishDate: at, timezone: 'UTC' }, 'owner-ch'), e).then((r) => r.status)));
+		assert.deepEqual(new Set(statuses), new Set([200]));
+		assert.equal((e.SCHEDULED_VIDEOS as MemoryBucket).store.size, 1);
+	});
+
+	it('ten schedule requests for different dates at once: exactly one wins', async () => {
+		const videos = new SlowBucket({ v1: videoFixture({ isPublic: false }) });
+		const e = env(videos, { SCHEDULED_VIDEOS: new MemoryBucket() });
+		const at = (i: number) => new Date(Date.now() + (2 + i) * 3600_000).toISOString();
+		const statuses = await Promise.all(Array.from({ length: 10 }, (_, i) =>
+			as('owner').request('/api/videos/v1/schedule', send('POST', { scheduledPublishDate: at(i), timezone: 'UTC' }, 'owner-ch'), e).then((r) => r.status)));
 		assert.equal(statuses.filter((s) => s < 300).length, 1, 'one request scheduled the video');
 		assert.ok(statuses.filter((s) => s >= 300).every((s) => s === 409), 'the others were told it is already scheduled');
+		assert.equal((e.SCHEDULED_VIDEOS as MemoryBucket).store.size, 1);
 	});
 
 	it('the public chapters read never writes the video', async () => {
