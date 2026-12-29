@@ -285,6 +285,12 @@ follow for specs and for the stack:
   and the next compositor frame, the scroll position, Chrome's `Performance.getMetrics`) and
   `chromium-trace.json`, 3 s of Chromium tracing (compositor scheduler, raster, GPU, input, frame
   screenshots; open it in ui.perfetto.dev), which shows which stage holds the frame.
+  A page that runs no script at all any more answers none of these (runs 51958701945 and 52498902097, each right
+  after a click on a link in a list; the cause is not known). It gets `frozen-page.json` instead
+  (`e2e/support/frozen-page.ts`): the page's JavaScript stack, sampled five times, and each browser process's CPU
+  time and threads. A function in every sample is the loop. Its `file:line:column` is in the built bundle; the
+  source maps are in the run's `local-stack-build` artifact (2 days). The page's process is then ended, so the
+  worker goes on and the spec's `afterAll` still cleans up.
 
 ### The admin suite's WebKit project (#1941)
 
