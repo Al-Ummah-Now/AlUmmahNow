@@ -153,15 +153,19 @@ export function imagesIndexed(job: Pick<AdminJob, 'kind' | 'result'>): number | 
   return typeof count === 'number' ? count : null;
 }
 
+export interface TranscriptLine {
+  key: MessageKey;
+  count?: number;
+}
+
 /**
  * What the lost transcripts job has to say so far, as message keys and counts, one per line; empty for every
  * other job and for a result without the counts. It keeps its counts while it waits for its second look, so
  * they are final only once it has ended. Only a job that succeeded may say that nothing was needed.
  */
-export function transcriptLines(job: Pick<AdminJob, 'kind' | 'status' | 'result'>): { key: MessageKey; count?: number }[] {
+export function transcriptLines(job: { kind: string; status: string; result?: unknown }, active = ACTIVE.has(job.status)): TranscriptLine[] {
   if (job.kind !== 'captions.recover-transcripts') return [];
-  const active = isActiveJob(job);
-  const { recovered, gone } = job.result ?? {};
+  const { recovered, gone } = (job.result ?? {}) as { recovered?: unknown; gone?: unknown };
   if (typeof recovered !== 'number' || typeof gone !== 'number') return active ? [{ key: 'jobs.transcripts.looking' }] : [];
   if (recovered === 0 && gone === 0) return active ? [{ key: 'jobs.transcripts.looking' }] : job.status === 'succeeded' ? [{ key: 'jobs.transcripts.none' }] : [];
   return [...(active ? [{ key: 'jobs.transcripts.soFar' as const }] : []), { key: 'jobs.transcripts.sent', count: recovered }, { key: 'jobs.transcripts.gone', count: gone }];

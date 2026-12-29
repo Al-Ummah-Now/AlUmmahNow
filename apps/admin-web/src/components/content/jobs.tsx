@@ -16,6 +16,7 @@ import { ActionFeedback, useContentAction } from './actions';
 import { SectionCard } from './parts';
 import { imagesIndexed, isActiveJob, jobTargetHref, jobTargetLabel, transcriptLines } from './job-helpers';
 import { JobStatusChip } from './job-status-chip';
+import { TranscriptCounts } from './transcript-counts';
 import { JobActionButtons, JobErrorText, JobLog, JobTiming, useJobCancel, useJobLog, type JobRef } from './job-parts';
 import { LocalTime } from '@/components/LocalTime';
 import { CellTime, CellValue } from '@/components/list/Cell';
@@ -114,7 +115,6 @@ function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; perm
   const { t } = useLanguage();
   const log = useJobLog(job);
   const indexed = imagesIndexed(job);
-  const transcripts = transcriptLines(job);
   const target = jobTargetLabel(job);
   return (
     <>
@@ -149,13 +149,7 @@ function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; perm
           <JobStatusChip job={job} />
           <JobTiming job={job} />
           {indexed !== null && <span className="block mt-1 text-xs text-fg-muted" data-testid="job-progress">{t('jobs.imagesIndexed', { count: indexed })}</span>}
-          {transcripts.length > 0 && (
-            <div className="mt-1 text-xs text-fg-muted" data-testid="job-progress">
-              {transcripts.map(({ key, count }) => (
-                <span key={key} className="block">{t(key, count === undefined ? undefined : { count })}</span>
-              ))}
-            </div>
-          )}
+          <TranscriptCounts lines={transcriptLines(job)} />
         </td>
         <td {...stackTable.cell(t('jobs.colError'))} className={`${TD} ${WIDE} max-w-md`}>{job.lastError && job.status !== 'succeeded' ? <JobErrorText error={job.lastError} /> : null}</td>
         <td {...stackTable.cell(t('jobs.colUpdated'))} className={`${TD} ${WIDE} text-fg-muted whitespace-nowrap`}>

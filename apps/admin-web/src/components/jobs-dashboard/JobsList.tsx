@@ -1,9 +1,10 @@
 'use client';
 
 /** The live list: its filters and one row per job. */
-import { JOB_PIPELINES, JOB_STATE_FILTER_KEYS, type AdminJob, type JobSummary } from '@al-ummah/shared-types';
-import { jobTargetLabel } from '@/components/content/job-helpers';
+import { isOpenJobState, JOB_PIPELINES, JOB_STATE_FILTER_KEYS, type AdminJob, type JobSummary } from '@al-ummah/shared-types';
+import { jobTargetLabel, transcriptLines } from '@/components/content/job-helpers';
 import { Chip } from '@/components/content/parts';
+import { TranscriptCounts } from '@/components/content/transcript-counts';
 import { LocalTime } from '@/components/LocalTime';
 import { Select } from '@/components/select/Select';
 import { fieldClass, linkClass } from '@/components/ui';
@@ -58,6 +59,8 @@ export function JobRow({ job, view, now, onOpen }: { job: JobSummary; view: Jobs
   const { t, locale } = useLanguage();
   const { title, under } = useJobNames(job);
   const why = whyText(t, job);
+  // Not in the answer at all (an earlier admin-api, or they could not be read): nothing is said
+  const transcripts = job.transcripts === undefined ? [] : transcriptLines({ kind: job.kind, status: job.state, result: job.transcripts }, isOpenJobState(job.state));
   // A clock time alone says nothing about another day
   const old = now - job.updatedAt > 12 * 3_600_000;
   return (
@@ -87,12 +90,13 @@ export function JobRow({ job, view, now, onOpen }: { job: JobSummary; view: Jobs
           </Chip>
         </span>
       </span>
-      <span>
+      <div>
         {why}
         <span className="block text-xs text-fg-muted">
           {attemptText(t, locale, job)}
         </span>
-      </span>
+        <TranscriptCounts lines={transcripts} />
+      </div>
       <span className="relative z-10 text-fg-muted tabular-nums">
         <LocalTime value={job.updatedAt} clock withTime={old} />
       </span>

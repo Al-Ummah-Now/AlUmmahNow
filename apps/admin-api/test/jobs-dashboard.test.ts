@@ -131,6 +131,26 @@ test('child safety jobs exist for super admins only, in totals too', async () =>
   assert.equal((await h.get('/admin%3Acs', 'super_admin')).status, 200);
 });
 
+test('the lost transcripts job brings its two counts, and no other result leaves', async () => {
+  const at = new Date(NOW).toISOString();
+  const add = (id: string, kind: string, status: string, result: unknown) => put(h.env.SEARCH_DB, 'admin_jobs', { id, kind, target_kind: 'video', target_id: 'caption-transcripts', status, result: result === null ? null : JSON.stringify(result), created_at: at, updated_at: at });
+  await add('done', 'captions.recover-transcripts', 'succeeded', { recovered: 12, gone: 3, failed: 2, note: 'private' });
+  await add('zero', 'captions.recover-transcripts', 'succeeded', { recovered: 0, gone: 0 });
+  await add('started', 'captions.recover-transcripts', 'running', null);
+  await add('old', 'captions.recover-transcripts', 'succeeded', { done: true });
+  await add('other', 'images.index-owners', 'succeeded', { recovered: 5, gone: 5, indexed: 9 });
+  await h.drain();
+  const list = async () => (await h.get('/')).body.result.jobs as { id: string; transcripts?: unknown }[];
+  const counts = Object.fromEntries((await list()).map((j) => [j.id, j.transcripts]));
+  assert.deepEqual(counts, { 'admin:done': { recovered: 12, gone: 3 }, 'admin:zero': { recovered: 0, gone: 0 }, 'admin:started': null, 'admin:old': null, 'admin:other': undefined });
+  assert.doesNotMatch(JSON.stringify(await list()), /private|indexed|"failed"/);
+  // A result nobody can read costs the numbers, never the list
+  await change(h.env.SEARCH_DB, 'admin_jobs', { id: 'done' }, { result: '{broken' });
+  const broken = await list();
+  assert.equal(broken.length, 5);
+  assert.ok(broken.every((j) => !('transcripts' in j)));
+});
+
 test('without ops:read nothing is readable', async () => {
   for (const path of ['/summary', '/', '/caption%3Aa', '/caption%3Aa/export']) assert.equal((await h.get(path, 'moderator')).status, 403);
 });

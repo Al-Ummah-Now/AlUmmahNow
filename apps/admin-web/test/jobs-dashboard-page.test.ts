@@ -171,6 +171,35 @@ describe('the jobs dashboard', () => {
     assert.doesNotMatch(all, /[0-9]/);
   });
 
+  for (const [locale, sent, gone, soFar, looking, none] of [
+    ['en', '12 transcripts sent to be made into captions again', '3 transcripts could not be found any more', 'So far:', 'Looking for lost transcripts…', 'Nothing needed to be made again'],
+    ['ar', 'أُرسل ١٢ نصًا مفرّغًا لصنع ترجماتها النصية من جديد', 'لم يعد ممكنًا العثور على ٣ نصوص مفرّغة', 'حتى الآن:', 'جارٍ البحث عن النصوص المفرّغة المفقودة…', 'لم يكن هناك ما يلزم صنعه من جديد'],
+  ] as const) {
+    it(`says what became of the lost transcripts, as the Jobs table does (${locale})`, async () => {
+      const lost = (id: string, over: Partial<JobSummary>) => job(id, { kind: 'captions.recover-transcripts', item: { kind: 'video', id: 'caption-transcripts', title: null }, channel: null, phase: null, progress: null, state: 'succeeded', ...over });
+      const counts = { recovered: 12, gone: 3 };
+      const expected: [JobSummary, string[] | null][] = [
+        [lost('done', { transcripts: counts }), [sent, gone]],
+        [lost('between-looks', { state: 'queued', transcripts: counts }), [soFar, sent, gone]],
+        [lost('cancelling', { state: 'cancelling', transcripts: counts }), [soFar, sent, gone]],
+        [lost('gave-up', { state: 'dlq', reason: 'gave_up', transcripts: counts }), [sent, gone]],
+        [lost('started', { state: 'running', transcripts: null }), [looking]],
+        [lost('zero', { transcripts: { recovered: 0, gone: 0 } }), [none]],
+        [lost('zero-failed', { state: 'failed', reason: 'timeout', transcripts: { recovered: 0, gone: 0 } }), null],
+        [lost('old-result', { transcripts: null }), null],
+        // An admin-api from before the counts
+        [lost('old-api', {}), null],
+        [lost('old-api-running', { state: 'running' }), null],
+      ];
+      answers['GET list'] = () => ({ asOf: NOW, jobs: expected.map(([j]) => j), nextCursor: null, total: expected.length });
+      const page = await opened(locale);
+      for (const [{ id }, lines] of expected) {
+        const box = page.box.querySelector(`[data-job="${id}"] [data-testid="job-progress"]`);
+        assert.deepEqual(box && [...box.children].map((c) => c.textContent), lines, id);
+      }
+    });
+  }
+
   it('nothing yet, could not be loaded, not allowed', async () => {
     answers['GET summary'] = () => summary({ totals: { succeeded: 0, failed: 0, failureRate: null, oldest: null, spendMicros: 0 } });
     answers['GET list'] = () => ({ asOf: NOW, jobs: [], nextCursor: null, total: 0 });
