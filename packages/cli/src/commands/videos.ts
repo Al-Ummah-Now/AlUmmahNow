@@ -9,7 +9,7 @@ import { basename, extname } from 'node:path';
 import { UsageError } from '../args';
 import { CliError, describeError, type Context } from '../context';
 import { fmtNumber } from '../copy';
-import { fingerprintOf, localFile, transfer, TransferError, type LocalFile } from '../upload/tus';
+import { fingerprintOf, localFile, transfer, TransferError, type LocalFile, type UploadGrant } from '../upload/tus';
 
 const VISIBILITY = ['public', 'unlisted', 'private'] as const;
 const MAX_BATCH = 15;
@@ -79,9 +79,9 @@ function progressReporter(ctx: Context) {
 	};
 }
 
-async function sendAndComplete(ctx: Context, file: LocalFile, grant: { videoId: string; tusSessionId: string; chunkSize: number; tusUploadId?: string }, channelId: string) {
+async function sendAndComplete(ctx: Context, file: LocalFile, hash: string, grant: UploadGrant, channelId: string) {
 	try {
-		await transfer(ctx, file, grant, channelId, progressReporter(ctx));
+		await transfer(ctx, file, hash, grant, channelId, progressReporter(ctx));
 	} catch (error) {
 		if (error instanceof TransferError) throw new CliError(1, ctx.t('upload_failed', { reason: error.message }));
 		throw new CliError(1, ctx.t('upload_failed', { reason: describeError(error, ctx.lang) }));
@@ -105,7 +105,7 @@ export async function upload(ctx: Context): Promise<void> {
 		body: { ...meta, title, fileSize: file.size, mimeType: file.type, fingerprint } as never,
 	});
 	const grant = init.result;
-	await sendAndComplete(ctx, file, grant, channel.id);
+	await sendAndComplete(ctx, file, fingerprint.hash, grant, channel.id);
 	ctx.print({ videoId: grant.videoId, channelId: channel.id, reused: grant.reused ?? false }, () => ctx.t('upload_done', { id: grant.videoId }));
 }
 
@@ -148,7 +148,7 @@ export async function batchUpload(ctx: Context): Promise<void> {
 		const grant = res.result[next++];
 		if (!grant) break;
 		if (!ctx.json) ctx.io.err(`${files[i]!.name}`);
-		await sendAndComplete(ctx, files[i]!, grant, channel.id);
+		await sendAndComplete(ctx, files[i]!, fingerprints[i]!.hash, grant, channel.id);
 		done.push({ file: files[i]!.path, videoId: grant.videoId });
 		if (!ctx.json) ctx.io.err(ctx.t('upload_done', { id: grant.videoId }));
 	}

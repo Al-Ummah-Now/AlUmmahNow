@@ -69,7 +69,7 @@ describe('transfer', () => {
 			return new Response(null, { status: 204, headers: { 'Upload-Offset': String(offset) } });
 		});
 		const progress: number[] = [];
-		await transfer(ctx, await localFile(path), { videoId: 'v1', tusSessionId: 'sess', chunkSize: 100_000 }, 'ch1', {
+		await transfer(ctx, await localFile(path), 'h', { videoId: 'v1', tusSessionId: 'sess', chunkSize: 100_000 }, 'ch1', {
 			progress: (d) => progress.push(d),
 			resumed: () => assert.fail('nothing to resume'),
 		});
@@ -94,13 +94,35 @@ describe('transfer', () => {
 			assert.fail(`unexpected ${req.method}`);
 		});
 		let resumedAt = -1;
-		await transfer(ctx, await localFile(path), { videoId: 'v1', tusSessionId: 'sess', chunkSize: 262_144, tusUploadId: 'up9' }, 'ch1', {
+		await transfer(ctx, await localFile(path), 'h', { videoId: 'v1', tusSessionId: 'sess', chunkSize: 262_144, tusUploadId: 'up9' }, 'ch1', {
 			progress: () => undefined,
 			resumed: (d) => (resumedAt = d),
 		});
 		assert.equal(resumedAt, 300_000);
 		assert.equal(patchedFrom, 300_000);
 	});
+
+	for (const [what, named, from] of [
+		['same size, another name, no hash: from 0', { tusUploadFileName: 'other.mp4' }, 0],
+		['same size and name, another hash: from 0', { tusUploadFileName: 'clip.mp4', tusUploadFileHash: 'x' }, 0],
+		['renamed, same hash: goes on', { tusUploadFileName: 'old.mp4', tusUploadFileHash: 'h' }, 300_000],
+		['its own upload after a new session: goes on', { tusUploadFileName: 'clip.mp4' }, 300_000],
+	] as const) {
+		it(`an earlier upload of the video: ${what}`, async () => {
+			const { path, bytes } = await videoFile(600_000);
+			const sent: [string, number][] = [];
+			const { ctx } = await signedInContext(async (req) => {
+				const id = new URL(req.url).pathname.split('/').pop()!;
+				if (req.method === 'POST') return new Response(null, { status: 201, headers: { Location: '/api/videos/tus/new.v1' } });
+				if (req.method === 'HEAD') return new Response(null, { status: 200, headers: { 'Upload-Offset': id === 'up9.v1' ? '300000' : '0' } });
+				const at = Number(req.headers.get('Upload-Offset'));
+				sent.push([id, at]);
+				return new Response(null, { status: 204, headers: { 'Upload-Offset': String(at + (await req.arrayBuffer()).byteLength) } });
+			});
+			await transfer(ctx, await localFile(path), 'h', { videoId: 'v1', tusSessionId: 's2', chunkSize: bytes.length, tusUploadId: 'up9.v1', ...named }, 'ch1', { progress: () => undefined, resumed: () => undefined });
+			assert.deepEqual(sent[0], [from ? 'up9.v1' : 'new.v1', from]);
+		});
+	}
 
 	it('follows the server offset on 409', async () => {
 		const { path, bytes } = await videoFile(300_000);
@@ -117,7 +139,7 @@ describe('transfer', () => {
 			const body = Buffer.from(await req.arrayBuffer());
 			return new Response(null, { status: 204, headers: { 'Upload-Offset': String(at + body.length) } });
 		});
-		await transfer(ctx, await localFile(path), { videoId: 'v1', tusSessionId: 's', chunkSize: 1 }, 'ch1', { progress: () => undefined, resumed: () => undefined });
+		await transfer(ctx, await localFile(path), 'h', { videoId: 'v1', tusSessionId: 's', chunkSize: 1 }, 'ch1', { progress: () => undefined, resumed: () => undefined });
 		assert.deepEqual(offsets.slice(0, 2), [0, 100]);
 		assert.equal(offsets.at(-1)! < bytes.length, true);
 	});
@@ -126,7 +148,7 @@ describe('transfer', () => {
 		const { path } = await videoFile(1000);
 		const { ctx } = await signedInContext(async () => new Response(JSON.stringify({ error: 'tusSessionId required in metadata' }), { status: 400 }));
 		await assert.rejects(
-			transfer(ctx, await localFile(path), { videoId: 'v1', tusSessionId: 's', chunkSize: 1 }, 'ch1', { progress: () => undefined, resumed: () => undefined }),
+			transfer(ctx, await localFile(path), 'h', { videoId: 'v1', tusSessionId: 's', chunkSize: 1 }, 'ch1', { progress: () => undefined, resumed: () => undefined }),
 			/tusSessionId required/,
 		);
 	});

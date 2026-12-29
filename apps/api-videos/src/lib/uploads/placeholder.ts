@@ -12,7 +12,8 @@ import { bunnyPhase } from '../processing/sync';
 import { generateTUSConfig, createTusProxySession, TUS_PROXY_SESSION_TTL_SECONDS } from '../bunny/tus';
 import { buildTusUploadId, type VideoTusUpload } from '../../endpoints/video/tus/tusProxy';
 import { isSourceChanged, isTooLongRefused, usableBunnyRef } from '../media/source-changed';
-import type { ReuseVerdict } from './initiateOnce';
+import type { ReuseVerdict, UploadFingerprint } from './initiateOnce';
+import { earlierFile, isOtherFile } from './same-file';
 import { R2_TUS_CHUNK_BYTES } from '../media/r2-tus';
 import { goOnInOwnStorage } from './bunny-lost';
 
@@ -105,6 +106,8 @@ export interface IssuedSession {
 	tusSessionId: string;
 	/** Proxy upload id of the upload Bunny may still hold: resume at its offset */
 	tusUploadId?: string;
+	/** The file that upload was created for, when known */
+	earlierFile?: ReturnType<typeof earlierFile>;
 	expiresAt: string;
 	chunkSize: number;
 	resumable: boolean;
@@ -113,7 +116,7 @@ export interface IssuedSession {
 /** A new TUS proxy session for `video` (and, when reused, its earlier upload). */
 export async function issueTusSession(
 	kv: KVNamespace,
-	opts: { libraryId: number; bunnyKey: string; userId: string; channelId: string; videoId: string; video?: PlaceholderRecord | null; adminImport?: boolean; /** false: the earlier upload is another uploader's, so it starts from byte 0 */ resume?: boolean; /** The bytes go to our own target, not Bunny (ingest.ts uploadsToBunny): bigger chunks, fewer R2 writes */ toR2?: boolean },
+	opts: { libraryId: number; bunnyKey: string; userId: string; channelId: string; videoId: string; video?: PlaceholderRecord | null; adminImport?: boolean; /** The file about to be sent */ fingerprint?: UploadFingerprint; /** false: the earlier upload is another uploader's, so it starts from byte 0 */ resume?: boolean; /** The bytes go to our own target, not Bunny (ingest.ts uploadsToBunny): bigger chunks, fewer R2 writes */ toR2?: boolean },
 ): Promise<IssuedSession> {
 	const tusConfig = await generateTUSConfig(opts.libraryId, opts.bunnyKey, opts.videoId, 1);
 	const tusSessionId = await createTusProxySession(kv, {
@@ -125,16 +128,16 @@ export async function issueTusSession(
 		...(opts.video?.uploadRound ? { uploadRound: opts.video.uploadRound } : {}),
 	});
 	const durable = opts.resume === false ? undefined : opts.video?.tusUpload;
-	// Same file (the fingerprint includes its size), so the earlier Bunny upload
-	// is resumable at its offset; a different size would be a different claim.
+	// Resumable at its offset, unless it is known to be of another file: one sent into the video since the
+	// fingerprint's claim, or the file an import item was sent from before (same-file.ts)
 	const tusUploadId =
-		durable?.sessionId && (durable.bunnyUploadUrl || durable.target === 'r2') && (!opts.video?.fileSize || durable.fileSize === opts.video.fileSize)
+		durable?.sessionId && (durable.bunnyUploadUrl || durable.target === 'r2') && (!opts.video?.fileSize || durable.fileSize === opts.video.fileSize) && !(opts.fingerprint && isOtherFile(durable, opts.fingerprint))
 			? buildTusUploadId(durable.sessionId, opts.videoId)
 			: undefined;
 	if (opts.video && !tusUploadId) logger.info('[UploadInitiate] Reused video has no resumable upload; starting it from byte 0', { videoId: opts.videoId });
 	return {
 		tusSessionId,
-		...(tusUploadId ? { tusUploadId } : {}),
+		...(tusUploadId ? { tusUploadId, earlierFile: earlierFile(durable) } : {}),
 		expiresAt: new Date(Date.now() + TUS_PROXY_SESSION_TTL_SECONDS * 1000).toISOString(),
 		chunkSize: opts.toR2 ? R2_TUS_CHUNK_BYTES : tusConfig.chunkSize,
 		resumable: tusConfig.resumable,

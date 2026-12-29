@@ -7,11 +7,14 @@
  */
 
 import type { BatchUploadInitiateResponse, TusConfig } from '@al-ummah/shared-types';
+import { initiatedUploadUrl } from './same-upload';
 
 export type BatchSession = NonNullable<BatchUploadInitiateResponse['result']>[number];
 
 export interface BatchUploadEntryInput {
   files: File[];
+  /** Per file: SHA-256 of its first and last MiB, when it could be read */
+  hashes?: (string | undefined)[];
   sessions: BatchSession[];
   apiUrl: string;
   /** Full Authorization header value, e.g. "Bearer <token>" */
@@ -32,6 +35,7 @@ export function getTusProxyEndpoint(apiUrl: string): string {
 
 export function buildBatchUploadEntries({
   files,
+  hashes = [],
   sessions,
   apiUrl,
   authorization,
@@ -49,6 +53,8 @@ export function buildBatchUploadEntries({
       throw new Error(`Missing TUS session for file ${file.name}`);
     }
 
+    const hash = hashes[index];
+    const uploadUrl = initiatedUploadUrl(endpoint, session, { name: file.name, size: file.size, hash });
     return {
       file,
       videoId: session.videoId,
@@ -63,7 +69,8 @@ export function buildBatchUploadEntries({
         ...(session.minChunkSize ? { minChunkSize: session.minChunkSize } : {}),
         expiresAt: session.expiresAt,
         // A reused video (same file uploaded before): resume its upload at Bunny's offset
-        ...(session.tusUploadId ? { uploadUrl: `${endpoint}/${session.tusUploadId}` } : {}),
+        ...(uploadUrl ? { uploadUrl } : {}),
+        ...(hash ? { fileHash: hash } : {}),
         ...(session.finishBy ? { finishBy: session.finishBy } : {}),
       },
     };

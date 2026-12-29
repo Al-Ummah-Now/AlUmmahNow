@@ -15,6 +15,7 @@ import { bunnyRef } from "../../lib/media/providers";
 import { generateTUSConfig, createTusProxySession, deleteTusProxySession, TUS_PROXY_SESSION_TTL_SECONDS } from "../../lib/bunny/tus";
 import { buildTusUploadId, type VideoTusUpload } from "./tus/tusProxy";
 import { isStoppedUpload, reopenForReupload, type UploadVideo } from "../../lib/uploads/lifecycle";
+import { earlierFile } from '../../lib/uploads/same-file';
 import { logger } from '../../lib/logger';
 import { uploadsToBunny } from '../../lib/media/ingest';
 import { MIN_TUS_CHUNK_BYTES, R2_TUS_CHUNK_BYTES } from '../../lib/media/r2-tus';
@@ -54,6 +55,8 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 								tusSessionId: z.string().describe("New TUS proxy session id (send as tusSessionId upload metadata)"),
 								tusUploadId: z.string().optional().describe("Proxy upload id of the earlier upload, when Bunny may still hold its bytes: resume at /api/videos/tus/<tusUploadId>"),
 								tusUploadFileSize: z.number().optional().describe("Size in bytes of the earlier upload (tusUploadId); a different file must start a new upload instead of resuming it"),
+								tusUploadFileName: z.string().optional().describe("The file name that earlier upload (tusUploadId) was created with, when known. Without a hash to compare, resume it only with a file of this name and the same size"),
+								tusUploadFileHash: z.string().optional().describe("SHA-256 (hex) of the first and last MiB of the earlier upload's file, when its client sent it (filehash upload metadata). Resume it only with a file of the same hash; the name may have changed"),
 								expiresAt: z.string().describe("ISO 8601 datetime when the session expires"),
 								finishBy: z.string().optional().describe("The last day to finish this upload (a date, YYYY-MM-DD); after it the upload is removed. Every byte moves it to 14 days later. Absent when nothing is removed: then name no day"),
 								chunkSize: z.number().describe("Recommended chunk size in bytes"),
@@ -234,7 +237,7 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 				result: {
 					videoId,
 					tusSessionId,
-					...(tusUploadId ? { tusUploadId, tusUploadFileSize: durable?.fileSize } : {}),
+					...(tusUploadId ? { tusUploadId, tusUploadFileSize: durable?.fileSize, ...earlierFile(durable) } : {}),
 					expiresAt: new Date(Date.now() + TUS_PROXY_SESSION_TTL_SECONDS * 1000).toISOString(),
 					...(await finishByOfOpened(c.env as never)),
 					// Our own target takes bigger chunks (lib/media/r2-tus.ts); a resumed upload's earlier parts may be smaller

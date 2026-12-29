@@ -7541,6 +7541,8 @@ export interface Operations {
 				tusSessionId: string;
 				tusUploadId?: string;
 				tusUploadFileSize?: number;
+				tusUploadFileName?: string;
+				tusUploadFileHash?: string;
 				expiresAt: string;
 				finishBy?: string;
 				chunkSize: number;
@@ -12393,6 +12395,8 @@ export interface Operations {
 				resumable: boolean;
 				reused?: boolean;
 				tusUploadId?: string;
+				tusUploadFileName?: string;
+				tusUploadFileHash?: string;
 			})[];
 			deferred?: {
 				count: number;
@@ -12533,6 +12537,8 @@ export interface Operations {
 				resumable: boolean;
 				reused?: boolean;
 				tusUploadId?: string;
+				tusUploadFileName?: string;
+				tusUploadFileHash?: string;
 				expiresAt?: string;
 				finishBy?: string;
 				thumbnailUrl?: string;

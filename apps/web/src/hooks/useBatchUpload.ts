@@ -5,7 +5,8 @@ import { naturalCompare, UploadQueueItem, VideoUploadMetadata, fillTemplate, iso
 import { BatchUploadManager } from '@/lib/upload/BatchUploadManager';
 import { UploadOptimizer } from '@/lib/upload/UploadOptimizer';
 import { buildBatchUploadEntries, getTusProxyEndpoint } from '@/lib/upload/batch-entries';
-import { grantedUploadUrl, requestUploadResume, type ReauthoriseResult } from '@/lib/upload/resilient-tus';
+import { requestUploadResume, type ReauthoriseResult } from '@/lib/upload/resilient-tus';
+import { grantedUploadUrl } from '@/lib/upload/same-upload';
 import { findRememberedUpload, forgetUpload, rememberUpload, updateRemembered, type UnfinishedUpload } from '@/lib/upload/resume-store';
 import { isTransientStatus, retryWaitMs, waitForRetry } from '@/lib/upload/network-wake';
 import { videoMimeTypeOf } from '@/lib/upload/video-formats';
@@ -329,8 +330,9 @@ export function useBatchUpload({
         continue;
       }
       if (result.kind === 'grant') {
-        const uploadUrl = grantedUploadUrl(endpoint, result, file);
-        rememberUpload(file, channelId, remembered.videoId, undefined, undefined, { sendingAt: Date.now(), ...(uploadUrl ? { uploadUrl } : {}), finishBy: result.finishBy });
+        const hash = (await tryFileFingerprint(file))?.hash;
+        const uploadUrl = grantedUploadUrl(endpoint, result, { name: file.name, size: file.size, hash });
+        rememberUpload(file, channelId, remembered.videoId, undefined, undefined, { ...(hash ? { hash } : {}), sendingAt: Date.now(), uploadUrl, ...(uploadUrl ? {} : { savedBytes: 0 }), finishBy: result.finishBy });
         resumed.push({
           from,
           entry: {
@@ -344,6 +346,7 @@ export function useBatchUpload({
               minChunkSize: result.minChunkSize,
               expiresAt: '',
               uploadUrl,
+              fileHash: hash,
               finishBy: result.finishBy,
             },
           },
@@ -434,6 +437,7 @@ export function useBatchUpload({
     const later = fresh.slice(started.length);
     const entries = buildBatchUploadEntries({
       files: started.map(({ file }) => file),
+      hashes: started.map((_, index) => fingerprints[index]?.hash),
       sessions: initiated.result,
       apiUrl,
       authorization,

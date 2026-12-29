@@ -87,6 +87,9 @@ export interface UploadGrant {
 	tusSessionId: string;
 	chunkSize: number;
 	tusUploadId?: string;
+	/** The file name and the SHA-256 of the first and last MiB that upload was sent with, when known */
+	tusUploadFileName?: string;
+	tusUploadFileHash?: string;
 }
 
 export interface TransferHooks {
@@ -107,10 +110,20 @@ export class TransferError extends Error {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Sends the file's bytes for a granted upload: resumes an existing TUS upload when the grant names
- * one (HEAD for the offset), else creates it; then PATCHes from the offset to the end.
+ * The video keeps its last upload, which may be of another file: going on in it would make one video
+ * of two. The hash decides, else the name; an upload of an older server names neither, and there the
+ * fingerprint that found the video vouches for it (the same rule as apps/web lib/upload/same-upload.ts).
  */
-export async function transfer(ctx: Context, file: LocalFile, grant: UploadGrant, channelId: string, hooks: TransferHooks): Promise<void> {
+function isUploadOf(grant: UploadGrant, file: LocalFile, hash: string): boolean {
+	if (grant.tusUploadFileHash) return grant.tusUploadFileHash === hash;
+	return !grant.tusUploadFileName || grant.tusUploadFileName.normalize('NFC') === file.name.normalize('NFC');
+}
+
+/**
+ * Sends the file's bytes for a granted upload: resumes an existing TUS upload when the grant names
+ * one of this file (HEAD for the offset), else creates it; then PATCHes from the offset to the end.
+ */
+export async function transfer(ctx: Context, file: LocalFile, hash: string, grant: UploadGrant, channelId: string, hooks: TransferHooks): Promise<void> {
 	const endpoint = new URL('/api/videos/tus', ctx.envApi()).toString();
 	const fetchWith = async (url: string, init: RequestInit): Promise<Response> => {
 		const headers = { ...(await ctx.authHeaders(channelId)), 'Tus-Resumable': TUS_VERSION, ...(init.headers as Record<string, string>) };
@@ -125,7 +138,7 @@ export async function transfer(ctx: Context, file: LocalFile, grant: UploadGrant
 		return Number.isFinite(offset) && offset >= 0 ? offset : 0;
 	};
 
-	let url: string | null = grant.tusUploadId ? `${endpoint}/${grant.tusUploadId}` : null;
+	let url: string | null = grant.tusUploadId && isUploadOf(grant, file, hash) ? `${endpoint}/${grant.tusUploadId}` : null;
 	let offset = 0;
 	if (url) {
 		const found = await offsetAt(url);
@@ -140,7 +153,7 @@ export async function transfer(ctx: Context, file: LocalFile, grant: UploadGrant
 			method: 'POST',
 			headers: {
 				'Upload-Length': String(file.size),
-				'Upload-Metadata': `tusSessionId ${b64(grant.tusSessionId)},filename ${b64(file.name)},filetype ${b64(file.type)}`,
+				'Upload-Metadata': `tusSessionId ${b64(grant.tusSessionId)},filename ${b64(file.name)},filetype ${b64(file.type)},filehash ${b64(hash)}`,
 			},
 		});
 		const location = res.headers.get('Location');

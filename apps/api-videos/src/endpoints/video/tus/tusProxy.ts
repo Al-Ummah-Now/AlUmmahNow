@@ -24,6 +24,7 @@ import { roleOnRecord } from '../../../lib/channelAccess';
 import { markExpectedRetry } from '../../../middleware/logging';
 import { clearTusRetryTracker, recordTusTransientRetry, resetTusTransientRetries } from './retryTracker';
 import { getAuthContext } from '../../../middleware/auth';
+import { uploadedFile } from '../../../lib/uploads/same-file';
 import { bunnyUploadMetadata, bunnyTusRequestHeaders, getTusSessionKey, parseTusMetadata, tusUploadIndexKey, type TusProxySession } from '../../../lib/bunny/tus';
 import { BUNNY_TUS_ENDPOINT, bunnyLostUpload, bunnyUploadLocation, fetchBunnyUpload, isGoneStatus } from '../../../lib/bunny/tus-upload';
 import { goOnInOwnStorage } from '../../../lib/uploads/bunny-lost';
@@ -836,7 +837,7 @@ export class TusProxy {
           .updateObject(videoId, (video) => {
             if (video.uploadStatus === 'ready' || video.uploadStatus === 'processing' || (video as UploadRecord).abandoned || (video as UploadRecord).isDeleted) return false;
             if (((video as UploadRecord).uploadRound ?? 0) !== (uploadRound ?? 0)) return false;
-            video.tusUpload = { sessionId: uploadKey, bunnyUploadUrl, ...(toBunny ? {} : { target: 'r2' as const }), fileSize, createdAt, ...(adminImport ? { adminImport: true as const } : {}), ...(uploadRound ? { uploadRound } : {}) };
+            video.tusUpload = { sessionId: uploadKey, bunnyUploadUrl, ...(toBunny ? {} : { target: 'r2' as const }), fileSize, ...uploadedFile(metadata), createdAt, ...(adminImport ? { adminImport: true as const } : {}), ...(uploadRound ? { uploadRound } : {}) };
             // Bunny gets this upload instead of the one it lost
             const wait = waitsForBunny(video);
             if (wait) (video as UploadRecord).bunnyCopy = { ...wait, uploadKey, fileSize };

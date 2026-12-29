@@ -77,6 +77,7 @@ export class TusParallelManager {
       videoId,
       tusSessionId,
       uploadUrl: config.uploadUrl,
+      fileHash: config.fileHash,
       chunkSize: config.chunkSize || undefined,
       minChunkSize: config.minChunkSize,
       metadata: config.metadata,

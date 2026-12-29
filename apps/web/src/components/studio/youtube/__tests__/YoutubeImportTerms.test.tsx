@@ -18,7 +18,7 @@ jest.mock('@/lib/youtube-import/api', () => ({
 jest.mock('@/lib/api/upload-client', () => ({ initiateVideoUpload: (...a: unknown[]) => mockApi.initiate(...a), completeVideoUpload: (...a: unknown[]) => mockApi.complete(...a) }));
 jest.mock('@/lib/upload/resilient-tus', () => ({
   ResilientUpload: class { constructor(private o: { onSuccess: () => void }) {} async start() { this.o.onSuccess(); } async abort() { return undefined; } },
-  tusEndpointFor: () => 'https://api.example.test/tus', grantedUploadUrl: jest.fn(), reportUploadFailure: jest.fn(), requestUploadResume: jest.fn(),
+  tusEndpointFor: () => 'https://api.example.test/tus', reportUploadFailure: jest.fn(), requestUploadResume: jest.fn(),
 }));
 jest.mock('@/lib/upload/fingerprint', () => ({ tryFileFingerprint: jest.fn().mockResolvedValue('fp') }));
 jest.mock('@/lib/runtime-config', () => ({ getApiUrl: () => 'https://api.example.test', getWwwUrl: () => 'https://www.example.test' }));

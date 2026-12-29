@@ -99,6 +99,15 @@ describe('buildBatchUploadEntries', () => {
       authorization: 'Bearer t',
     });
     expect(entry.tusConfig.uploadUrl).toBe('https://api.example.com/api/videos/tus/up1.video-1');
+    const [other] = buildBatchUploadEntries({
+      files: [file('again.mp4')],
+      hashes: ['h2'],
+      sessions: [{ ...session(1), reused: true, tusUploadId: 'up1.video-1', tusUploadFileName: 'again.mp4', tusUploadFileHash: 'h1' }],
+      apiUrl: 'https://api.example.com',
+      authorization: 'Bearer t',
+    });
+    expect(other.tusConfig.uploadUrl).toBeUndefined();
+    expect(other.tusConfig.fileHash).toBe('h2');
     const [plain] = buildBatchUploadEntries({ files: [file('new.mp4')], sessions: [session(2)], apiUrl: 'https://api.example.com', authorization: 'Bearer t' });
     expect(plain.tusConfig.uploadUrl).toBeUndefined();
   });

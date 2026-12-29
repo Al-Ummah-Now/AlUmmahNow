@@ -13,7 +13,6 @@ import {
   ResilientUpload,
   UploadStopped,
   classifyTusFailure,
-  grantedUploadUrl,
   reportUploadFailure,
   requestUploadResume,
   shouldMaskHeadStatus,
@@ -219,6 +218,7 @@ function run(opts: {
   getAuthorization?: (force: boolean) => Promise<string | null>;
   tusSessionId?: string;
   uploadUrl?: string;
+  fileHash?: string;
   reportFailure?: (videoId: string, reason: string) => Promise<unknown>;
   sleep?: (ms: number) => Promise<void>;
   silenceMs?: number;
@@ -239,6 +239,7 @@ function run(opts: {
     videoId: 'v1',
     tusSessionId: opts.tusSessionId ?? 's1',
     uploadUrl: opts.uploadUrl,
+    fileHash: opts.fileHash,
     chunkSize: CHUNK,
     httpStack: opts.server,
     urlStorage: opts.storage ?? new MemoryUrlStorage(),
@@ -532,7 +533,7 @@ describe('ResilientUpload on bad internet (AUN-959)', () => {
     const server = ready();
     server.uploads.set('u9.v1', { offset: CHUNK, size: fileOf(6).size, videoId: 'v1' });
     server.fail({ method: 'POST', silent: true });
-    const { upload, done } = run({ server, silenceMs: 30, reauthorise: async () => ({ kind: 'grant', tusSessionId: 's1', tusUploadId: 'u9.v1' }) });
+    const { upload, done } = run({ server, silenceMs: 30, reauthorise: async () => ({ kind: 'grant', tusSessionId: 's1', tusUploadId: 'u9.v1', tusUploadFileName: 'talk.mp4' }) });
     await upload.start();
     expect(await done).toEqual({ ok: true });
     expect(posts(server)).toBe(0);
@@ -627,7 +628,7 @@ describe('ResilientUpload on bad internet (AUN-959)', () => {
       if (method !== 'POST' || ++created > 1) return req;
       return { ...req, send: async (body: unknown) => { await req.send(body as Blob); throw new Error('the answer was lost'); } } as HttpRequest;
     };
-    const reauthorise = async (): Promise<ReauthoriseResult> => ({ kind: 'grant', tusSessionId: 's1', tusUploadId: [...server.uploads.keys()][0] });
+    const reauthorise = async (): Promise<ReauthoriseResult> => ({ kind: 'grant', tusSessionId: 's1', tusUploadId: [...server.uploads.keys()][0], tusUploadFileName: 'talk.mp4' });
     const { upload, done } = run({ server, reauthorise });
     await upload.start();
     expect(await done).toEqual({ ok: true });
@@ -731,15 +732,100 @@ describe('ResilientUpload on bad internet (AUN-959)', () => {
   });
 });
 
-describe('grantedUploadUrl', () => {
-  const file = { size: 100 };
-  it('resumes the earlier upload only for a file of the same size', () => {
-    expect(grantedUploadUrl('https://api.test/tus/', { tusUploadId: 'k.v1', tusUploadFileSize: 100 }, file)).toBe('https://api.test/tus/k.v1');
-    expect(grantedUploadUrl('https://api.test/tus', { tusUploadId: 'k.v1' }, file)).toBe('https://api.test/tus/k.v1');
+describe('a new session while it runs', () => {
+  const ready = () => {
+    const server = new FakeTusServer(ENDPOINT);
+    server.sessions.set('s1', 'v1');
+    server.sessions.set('s2', 'v1');
+    return server;
+  };
+  /** The upload of another file, which the video's record names */
+  const another = (server: FakeTusServer) => server.uploads.set('other.v1', { offset: 3 * CHUNK, size: 6 * CHUNK, videoId: 'v1' });
+
+  it('goes on in its own upload, also when the server names another one of the same size', async () => {
+    const server = ready();
+    const { upload, done } = run({
+      server,
+      reauthorise: async () => {
+        another(server);
+        return { kind: 'grant', tusSessionId: 's2', tusUploadId: 'other.v1', tusUploadFileSize: 6 * CHUNK, tusUploadFileName: 'talk.mp4' };
+      },
+    });
+    let patches = 0;
+    const original = server.createRequest.bind(server);
+    server.createRequest = (method, url) => {
+      if (method === 'PATCH' && ++patches === 3) server.fail({ method: 'PATCH', status: 404 });
+      return original(method, url);
+    };
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(1);
+    expect(patchOffsets(server)).toEqual([0, 1, 2, 3, 4, 5].map((n) => n * CHUNK));
+    expect(server.uploads.get('other.v1')!.offset).toBe(3 * CHUNK);
   });
-  it('a different file (re-upload) starts a new upload in the same video', () => {
-    expect(grantedUploadUrl('https://api.test/tus', { tusUploadId: 'k.v1', tusUploadFileSize: 99 }, file)).toBeUndefined();
-    expect(grantedUploadUrl('https://api.test/tus', {}, file)).toBeUndefined();
+
+  it.each([
+    ['another name, no hash', { tusUploadFileName: 'other.mp4' }, undefined],
+    ['the same name, another hash', { tusUploadFileName: 'talk.mp4', tusUploadFileHash: 'h1' }, 'h2'],
+    ['nothing known about it', {}, 'h2'],
+  ])('its session was over before it began, and the earlier upload is of another file (%s): from 0', async (_, more, fileHash) => {
+    const server = ready();
+    another(server);
+    const { upload, done } = run({
+      server, fileHash, tusSessionId: 'expired',
+      reauthorise: async () => ({ kind: 'grant', tusSessionId: 's2', tusUploadId: 'other.v1', tusUploadFileSize: 6 * CHUNK, ...more }),
+    });
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(1);
+    expect(patchOffsets(server)[0]).toBe(0);
+    expect(server.uploads.get('other.v1')!.offset).toBe(3 * CHUNK);
+  });
+
+  it('a renamed file with the same hash goes on in the earlier upload', async () => {
+    const server = ready();
+    another(server);
+    const { upload, done } = run({
+      server, fileHash: 'h1', tusSessionId: 'expired',
+      reauthorise: async () => ({ kind: 'grant', tusSessionId: 's2', tusUploadId: 'other.v1', tusUploadFileSize: 6 * CHUNK, tusUploadFileName: 'old.mp4', tusUploadFileHash: 'h1' }),
+    });
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(0);
+    expect(patchOffsets(server)[0]).toBe(3 * CHUNK);
+  });
+
+  it('an upload closed for good (410) is left for a new one when the server names none', async () => {
+    const server = ready();
+    const { upload, done } = run({ server, reauthorise: async () => ({ kind: 'grant', tusSessionId: 's2' }) });
+    let patches = 0;
+    const original = server.createRequest.bind(server);
+    server.createRequest = (method, url) => {
+      if (method === 'PATCH' && ++patches === 3) server.fail({ method: 'PATCH', status: 410 });
+      return original(method, url);
+    };
+    await upload.start();
+    expect(await done).toEqual({ ok: true });
+    expect(posts(server)).toBe(2);
+  });
+
+  it('the stored upload of another content under the same name, size and date is not picked up', async () => {
+    const server = ready();
+    const storage = new MemoryUrlStorage();
+    const first = run({ server, storage, fileHash: 'h1' });
+    let patches = 0;
+    const original = server.createRequest.bind(server);
+    server.createRequest = (method, url) => {
+      if (method === 'PATCH' && ++patches === 3) void first.upload.abort();
+      return original(method, url);
+    };
+    await first.upload.start();
+    await new Promise((r) => setTimeout(r, 20));
+    server.createRequest = original;
+    const second = run({ server, storage, fileHash: 'h2' });
+    await second.upload.start();
+    expect(await second.done).toEqual({ ok: true });
+    expect(posts(server)).toBe(2);
   });
 });
 

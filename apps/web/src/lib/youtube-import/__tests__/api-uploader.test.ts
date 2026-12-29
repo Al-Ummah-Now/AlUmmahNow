@@ -9,6 +9,7 @@ import { emptyTakeoutSet, type TakeoutSet } from '../takeout';
 import { ImportUploader, initiateErrorCode } from '../uploader';
 import type { LiveState } from '../wizard';
 import { item } from './fixtures';
+import { tryFileFingerprint } from '@/lib/upload/fingerprint';
 import { reportError } from '@/lib/errors/reporter';
 
 jest.mock('@/lib/auth/client-token', () => ({
@@ -108,6 +109,24 @@ describe('ImportUploader', () => {
     expect(complete).toHaveBeenCalledWith('v1', 'c1', 4);
     expect(states.map(([, s]) => s?.phase)).toEqual(['waiting', 'preparing', 'uploading', 'processing']);
     expect(states[2]![1]).toMatchObject({ percent: 50 });
+  });
+
+  it.each([
+    ['same size, another name, no hash: from 0', { tusUploadFileName: 'other.mp4' }, null, undefined],
+    ['same size and name, another hash: from 0', { tusUploadFileName: 'talk.mp4', tusUploadFileHash: 'other' }, 'h', undefined],
+    ['renamed, same hash: goes on', { tusUploadFileName: 'old.mp4', tusUploadFileHash: 'h' }, 'h', 'https://api.test/api/videos/tus/u1.v1'],
+    ['its own upload after a new session: goes on', { tusUploadFileName: 'talk.mp4' }, null, 'https://api.test/api/videos/tus/u1.v1'],
+  ])('an earlier upload of the item\'s video: %s', async (_, more, hash, uploadUrl) => {
+    (tryFileFingerprint as jest.Mock).mockImplementation(async () => (hash ? { name: 'talk.mp4', size: 4, lastModified: 1, hash } : undefined));
+    // Named by the initiate, and by the resume it is asked for when the initiate names none
+    global.fetch = jest.fn(async () => json({ success: true, result: { tusSessionId: 's2', tusUploadId: 'u1.v1', tusUploadFileSize: 4, ...more } })) as never;
+    for (const named of [{ tusUploadId: 'u1.v1', ...more }, {}]) {
+      const { u, created } = run({ success: true, result: { videoId: 'v1', tusSessionId: 's1', reused: true, ...named } });
+      u.enqueue([item('i1', { selected: true, state: 'selected', match })]);
+      await settle();
+      expect(created[0]).toMatchObject({ videoId: 'v1' });
+      expect(created[0]!.uploadUrl).toBe(uploadUrl);
+    }
   });
 
   it('maps refusals to their own messages, other failures to a reported generic one', async () => {

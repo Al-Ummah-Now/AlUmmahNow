@@ -11,7 +11,7 @@ jest.mock('@/hooks/useLanguage', () => ({
 }));
 jest.mock('@/hooks/useCreatorAccess', () => ({ markCreatorTermsRequired: () => mockMark(), refreshCreatorAccess: jest.fn() }));
 jest.mock('@/lib/api/upload-client', () => ({ SIGNED_OUT_CODE: 'signed_out', initiateVideoUpload: (...a: unknown[]) => mockInitiate(...a), completeVideoUpload: jest.fn(), scheduleUploadedVideo: jest.fn() }));
-jest.mock('@/lib/upload/resilient-tus', () => ({ UploadStopped: class extends Error {}, ResilientUpload: class { async start() { return undefined; } async abort() { return undefined; } }, grantedUploadUrl: jest.fn(), reportUploadFailure: jest.fn(), requestUploadResume: jest.fn(), tusEndpointFor: () => 'https://api.test/tus' }));
+jest.mock('@/lib/upload/resilient-tus', () => ({ UploadStopped: class extends Error {}, ResilientUpload: class { async start() { return undefined; } async abort() { return undefined; } }, reportUploadFailure: jest.fn(), requestUploadResume: jest.fn(), tusEndpointFor: () => 'https://api.test/tus' }));
 jest.mock('@/lib/upload/fingerprint', () => ({ tryFileFingerprint: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/lib/upload/picked-file', () => ({ checkPickedFile: jest.fn().mockResolvedValue({ kind: 'new' }) }));
 jest.mock('@/lib/upload/resume-store', () => ({ findRememberedUpload: () => null, forgetUpload: jest.fn(), rememberUpload: jest.fn(), updateRemembered: jest.fn() }));

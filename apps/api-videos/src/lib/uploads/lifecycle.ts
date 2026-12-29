@@ -44,6 +44,9 @@ export interface VideoTusUpload {
   /** Where the bytes go: Bunny's TUS (default, also every upload from before providers) or ours, into R2 */
   target?: 'bunny' | 'r2';
   fileSize: number;
+  /** The file it was created for, as its client named it, and the SHA-256 of its first and last MiB (lib/uploads/same-file.ts) */
+  fileName?: string;
+  fileHash?: string;
   createdAt: string;
   /** An admin's import (lib/bunny/tus.ts TusProxySession.adminImport): the importing admin needs no role on the channel */
   adminImport?: true;

@@ -100,7 +100,10 @@ function tellChanged(): void {
 export function rememberUpload(file: FileIdentity, channelId: string, videoId: string, now = Date.now(), storage = defaultStorage(), details: RememberDetails = {}): void {
   const entries = readAll(storage);
   const key = fileResumeKey(file, channelId);
-  const known = entries[key]?.videoId === videoId ? entries[key] : undefined;
+  const entry = entries[key];
+  // Another file under the same name, size and date: what was known is about the other one's bytes
+  const otherContent = !!(entry?.hash && details.hash && entry.hash !== details.hash);
+  const known = entry?.videoId === videoId && !otherContent ? entry : undefined;
   entries[key] = { ...known, ...details, videoId, channelId, savedAt: now, name: file.name, size: file.size, lastModified: file.lastModified };
   writeAll(storage, entries, now);
   tellChanged();
@@ -130,6 +133,11 @@ export function findRememberedUpload(file: FileIdentity, channelId: string, now 
   const entry = readAll(storage)[fileResumeKey(file, channelId)];
   if (!entry || now - entry.savedAt >= REMEMBERED_UPLOAD_TTL_MS) return null;
   return entry;
+}
+
+/** What this browser kept about the server upload `id` (the last part of its address). */
+export function rememberedUploadsAt(id: string, now = Date.now(), storage = defaultStorage()): RememberedUpload[] {
+  return Object.values(readAll(storage)).filter((e) => e?.uploadUrl?.split('/').pop() === id && now - e.savedAt < REMEMBERED_UPLOAD_TTL_MS);
 }
 
 export function forgetUpload(file: FileIdentity, channelId: string, now = Date.now(), storage = defaultStorage()): void {
