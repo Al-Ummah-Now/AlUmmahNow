@@ -484,7 +484,7 @@ describe('shared answers: the same for every reader', () => {
 		assert.ok(await announced({}));
 		// Its link preview: the picture's share card on the site
 		const picture = 'https://images.alummahnow.net/community-posts/ch/a.jpg';
-		assert.match((await announced({ images: [{ url: picture }] }))!.shareCardUrl!.en, new RegExp(`/og/i/${Buffer.from(picture).toString('base64url')}\\.jpg$`));
+		assert.ok((await announced({ images: [{ url: picture }] }))!.shareCardUrl!.en.endsWith(`/og/i/${Buffer.from(picture).toString('base64url')}.jpg`));
 		for (const [state, post] of Object.entries(states)) if (!/^(scheduled|hidden and)/.test(state)) assert.equal(await announced(post), null, state);
 	});
 
