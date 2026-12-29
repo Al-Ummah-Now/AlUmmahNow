@@ -22,10 +22,10 @@ const ARRIVED = new Set(['processing', 'ready', 'uploaded']);
 /** Why it will not go on by itself; null when it goes on, waits or is complete. */
 function stopReason(row: UploadProgressRow, video: ListVideo | undefined): AdminUploadStopReason | null {
 	if (!video || video.isDeleted || isStoppedUpload(video)) return 'deleted';
-	const issue = video.processingIssue as { kind?: string; code?: string } | null | undefined;
+	const issue = video.processingIssue as { kind?: string; code?: string; canContinue?: boolean } | null | undefined;
 	if (isUploadIssueCode(issue?.code)) return issue.code;
 	if (row.ended_at || ARRIVED.has(video.uploadStatus)) return null;
-	if (video.uploadStatus === 'failed') return issue?.kind === 'encode_failed' ? 'encode_failed' : 'needs_reupload';
+	if (video.uploadStatus === 'failed') return issue?.kind === 'encode_failed' ? 'encode_failed' : issue?.canContinue ? 'upload_stopped' : 'needs_reupload';
 	return row.stopped === 'refused' ? 'account' : null;
 }
 
@@ -57,7 +57,7 @@ export async function listUploads(env: ListEnv, query: { limit: number; cursor?:
 			channelNameLocalized: channel?.nameLocalized ?? null,
 			state: reason ? 'stopped' : arrived ? 'uploaded' : moving ? 'uploading' : 'waiting',
 			reason,
-			said: reason === 'needs_reupload' ? (video?.processingIssue?.reason ?? null) : null,
+			said: reason === 'needs_reupload' || reason === 'upload_stopped' ? (video?.processingIssue?.reason ?? null) : null,
 			stored: row.stored,
 			fileSize: row.file_size,
 			speed: row.speed,

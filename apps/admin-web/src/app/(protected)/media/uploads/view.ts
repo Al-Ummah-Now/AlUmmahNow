@@ -17,6 +17,7 @@ export const STATE_TONE: Record<AdminUploadState, ChipTone> = { uploading: 'info
 export const REASON_TEXT: Record<AdminUploadStopReason, MessageKey> = {
   deleted: 'mediaUploads.reasons.deleted',
   account: 'mediaUploads.reasons.account',
+  upload_stopped: 'mediaUploads.reasons.upload_stopped',
   needs_reupload: 'mediaUploads.reasons.needs_reupload',
   encode_failed: 'mediaUploads.reasons.encode_failed',
   source_changed: 'mediaUploads.reasons.source_changed',

@@ -75,7 +75,7 @@ export interface VideoObject {
     processingFailure?: StudioProcessingFailure;
     uploadStatus?: 'initiated' | 'uploading' | 'processing' | 'ready' | 'failed' | 'deleted';
     /** Set when the video needs the owner's action (e.g. the upload must be redone). */
-    processingIssue?: { kind: 'encode_failed' | 'needs_reupload' | 'stalled'; reason?: string; at?: string; code?: UploadIssueCode };
+    processingIssue?: { kind: 'encode_failed' | 'needs_reupload' | 'stalled'; reason?: string; at?: string; code?: UploadIssueCode; canContinue?: boolean };
     comments?: Comments[]; // Optional array of Comments
     likes?: Likes[];       // Optional array of Likes
     dislikes?: Dislikes[]; // Optional array of Dislikes

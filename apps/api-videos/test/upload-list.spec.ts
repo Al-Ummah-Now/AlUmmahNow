@@ -46,6 +46,7 @@ describe('uploads for the admin', () => {
 			['deleted', { isDeleted: true }, null, ['stopped', 'deleted', null]],
 			['gone', null, null, ['stopped', 'deleted', null]],
 			['its app gave up', { uploadStatus: 'failed', processingIssue: { kind: 'needs_reupload', reason: 'The file was moved', at: 'x' } }, null, ['stopped', 'needs_reupload', 'The file was moved']],
+			['its app gave up, part of the file is here', { uploadStatus: 'failed', processingIssue: { kind: 'needs_reupload', reason: 'The line broke', at: 'x', canContinue: true } }, null, ['stopped', 'upload_stopped', 'The line broke']],
 			['too long', issue('too_long'), null, ['stopped', 'too_long', null]],
 			['changed on the way', issue('source_changed'), null, ['stopped', 'source_changed', null]],
 			['may not upload', {}, 'refused', ['stopped', 'account', null]],

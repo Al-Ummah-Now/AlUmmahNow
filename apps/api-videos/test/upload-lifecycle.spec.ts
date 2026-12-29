@@ -10,9 +10,11 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { originalPartKey } from '@al-ummah/shared-types';
 import { UploadFailedEndpoint } from '../src/endpoints/video/uploadFailed';
 import { UploadResumeEndpoint } from '../src/endpoints/video/uploadResume';
 import { MessageType } from '../src/lib/queue';
+import { uploaderProcessingIssue } from '../src/lib/transformations';
 import { NEVER_STARTED_AFTER_MS, markUploadComplete, sweepStalledUploads } from '../src/lib/uploads/lifecycle';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -87,6 +89,31 @@ describe('the browser reports an upload it cannot finish', () => {
 		const again = await report(e)('vid');
 		assert.equal(((await again.json()) as any).result.status, 'already-flagged');
 		assert.equal(failedMessages(e).length, 1, 'announced once');
+	});
+
+	it('says whether the same file can go on: only when its first bytes are in our own storage', async () => {
+		const tusUpload = { sessionId: 'k', bunnyUploadUrl: '', target: 'r2', fileSize: 100, createdAt: NOW.toISOString() };
+		const part = (offset: number, uploadKey = 'k') => [{ key: originalPartKey('vid', uploadKey, offset), size: 40 }];
+		for (const [name, stored, upload, expected] of [
+			['part of it is here', part(0), tusUpload, true],
+			['also while Bunny takes it: our copy goes on when Bunny lost it', part(0), { ...tusUpload, target: 'bunny', bunnyUploadUrl: 'https://bunny.test/u' }, true],
+			['nothing is here', [], tusUpload, undefined],
+			['its start is missing', part(40), tusUpload, undefined],
+			['only an earlier upload is here', part(0, 'old'), tusUpload, undefined],
+			['no upload is open', part(0), undefined, undefined],
+			['our storage cannot say', null, tusUpload, undefined],
+		] as const) {
+			const MEDIA_ORIGINALS = { list: async ({ prefix }: { prefix: string }) => ({ truncated: false, objects: (stored ?? []).filter((o) => o.key.startsWith(prefix)) }) };
+			const e = {
+				...env({ vid: videoFixture({ id: 'vid', userId: 'alice', channelId: 'alice', uploadStatus: 'uploading', ...(upload ? { tusUpload: upload } : {}) } as never) }),
+				...(stored ? { MEDIA_ORIGINALS } : {}),
+			};
+			assert.equal((await report(e as never)('vid', 'The line broke')).status, 200, name);
+			const { processingIssue } = e.videos.read('vid');
+			assert.deepEqual([processingIssue.kind, processingIssue.canContinue], ['needs_reupload', expected], name);
+			const seen = uploaderProcessingIssue(e.videos.read('vid'), { id: 'alice', userId: 'alice' } as never, 'alice').processingIssue;
+			assert.equal(seen?.canContinue, expected, `${name}: its creator`);
+		}
 	});
 
 	it('refuses another user\'s video, a finished one and a missing one', async () => {

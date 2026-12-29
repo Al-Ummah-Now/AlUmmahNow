@@ -12753,6 +12753,10 @@
                                       "colour_unsupported",
                                       "too_long"
                                     ]
+                                  },
+                                  "canContinue": {
+                                    "type": "boolean",
+                                    "description": "Part of the file is here: the same file goes on from there; absent: the whole file is needed again"
                                   }
                                 },
                                 "required": [
@@ -15191,6 +15195,10 @@
                                   "colour_unsupported",
                                   "too_long"
                                 ]
+                              },
+                              "canContinue": {
+                                "type": "boolean",
+                                "description": "Part of the file is here: the same file goes on from there; absent: the whole file is needed again"
                               }
                             },
                             "required": [
@@ -17659,6 +17667,10 @@
                                   "colour_unsupported",
                                   "too_long"
                                 ]
+                              },
+                              "canContinue": {
+                                "type": "boolean",
+                                "description": "Part of the file is here: the same file goes on from there; absent: the whole file is needed again"
                               }
                             },
                             "required": [
@@ -19419,6 +19431,10 @@
                                   "colour_unsupported",
                                   "too_long"
                                 ]
+                              },
+                              "canContinue": {
+                                "type": "boolean",
+                                "description": "Part of the file is here: the same file goes on from there; absent: the whole file is needed again"
                               }
                             },
                             "required": [
@@ -70980,6 +70996,10 @@
                                   "colour_unsupported",
                                   "too_long"
                                 ]
+                              },
+                              "canContinue": {
+                                "type": "boolean",
+                                "description": "Part of the file is here: the same file goes on from there; absent: the whole file is needed again"
                               }
                             },
                             "required": [
@@ -71783,6 +71803,10 @@
                                     "colour_unsupported",
                                     "too_long"
                                   ]
+                                },
+                                "canContinue": {
+                                  "type": "boolean",
+                                  "description": "Part of the file is here: the same file goes on from there; absent: the whole file is needed again"
                                 }
                               },
                               "required": [
@@ -76286,6 +76310,10 @@
                                   "colour_unsupported",
                                   "too_long"
                                 ]
+                              },
+                              "canContinue": {
+                                "type": "boolean",
+                                "description": "Part of the file is here: the same file goes on from there; absent: the whole file is needed again"
                               }
                             },
                             "required": [
@@ -80975,6 +81003,10 @@
                             "colour_unsupported",
                             "too_long"
                           ]
+                        },
+                        "canContinue": {
+                          "type": "boolean",
+                          "description": "Part of the file is here: the same file goes on from there; absent: the whole file is needed again"
                         }
                       },
                       "required": [
@@ -81207,6 +81239,7 @@
                             "too_long",
                             "source_changed",
                             "source_missing",
+                            "upload_stopped",
                             "upload_missing",
                             "container_start_failed",
                             "capacity_full",
@@ -81871,6 +81904,10 @@
                                     "colour_unsupported",
                                     "too_long"
                                   ]
+                                },
+                                "canContinue": {
+                                  "type": "boolean",
+                                  "description": "Part of the file is here: the same file goes on from there; absent: the whole file is needed again"
                                 }
                               },
                               "required": [

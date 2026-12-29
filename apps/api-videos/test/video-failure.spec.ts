@@ -66,6 +66,7 @@ describe('why a video failed', () => {
 		assert.deepEqual(why({ uploadStatus: 'failed', r2: { status: 'failed', error: 'stalled: no word from the transcoder for 190 min while queued, after 2 automatic re-queues' }, r2Decides: true }), ['r2', 'stalled', 'retry']);
 		assert.deepEqual(why({ uploadStatus: 'failed', issue: { kind: 'encode_failed' } }), ['bunny', 'bunny_failed', 'retry_then_send']);
 		assert.deepEqual(why({ uploadStatus: 'failed', issue: { kind: 'needs_reupload' } }), ['upload', 'upload_missing', 'send_again']);
+		assert.deepEqual(why({ uploadStatus: 'failed', issue: { kind: 'needs_reupload', canContinue: true } }), ['upload', 'upload_stopped', 'continue_upload']);
 		assert.deepEqual(why({ uploadStatus: 'failed', issue: { kind: 'needs_reupload', code: 'source_changed' } }), ['upload', 'source_changed', 'send_original']);
 		assert.deepEqual(why({ uploadStatus: 'failed' }), ['upload', 'unknown', 'retry_then_send']);
 		assert.deepEqual(why({ uploadStatus: 'failed', issue: { kind: 'encode_failed', code: 'not-ours' } }), ['bunny', 'bunny_failed', 'retry_then_send']);

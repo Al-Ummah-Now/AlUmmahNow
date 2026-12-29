@@ -8,6 +8,7 @@ export const FAILURE_REASON_LABEL: Record<VideoFailureReason, MessageKey> = {
   audio_only: SOURCE_VERDICT_LABEL.audio_only,
   half_written: SOURCE_VERDICT_LABEL.half_written,
   unreadable: SOURCE_VERDICT_LABEL.unreadable,
+  upload_stopped: 'videoFailure.reasons.upload_missing',
   upload_missing: 'videoFailure.reasons.upload_missing',
   bunny_failed: 'videoFailure.reasons.bunny_failed',
   unknown: 'videoFailure.reasons.unknown',
@@ -17,6 +18,7 @@ export const FAILURE_REASON_LABEL: Record<VideoFailureReason, MessageKey> = {
 const STEP_LABEL: Record<VideoFailureStep, { own: MessageKey; imported: MessageKey }> = {
   send_with_picture: { own: 'videoFailure.steps.send_with_picture', imported: 'videoFailure.steps.send_with_picture_imported' },
   send_original: { own: 'videoFailure.steps.send_original', imported: 'videoFailure.steps.send_original_imported' },
+  continue_upload: { own: 'videoFailure.steps.continue_upload', imported: 'videoFailure.steps.send_again_imported' },
   send_again: { own: 'videoFailure.steps.send_again', imported: 'videoFailure.steps.send_again_imported' },
   send_sdr: { own: 'videoFailure.steps.send_sdr', imported: 'videoFailure.steps.send_sdr_imported' },
   send_shorter: { own: 'videoFailure.steps.send_shorter', imported: 'videoFailure.steps.send_shorter_imported' },

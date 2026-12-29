@@ -207,6 +207,17 @@ export async function markUploadComplete(
 /** `closed`: refused for good (source changed, longer than the plan allows): left as it is, its reason kept */
 export type FlagResult = 'flagged' | 'already-flagged' | 'finished' | 'missing' | 'forbidden' | 'closed';
 
+/** The open upload whose first bytes are in our own storage: the same file goes on from there. Null when they are not, or nobody can say. */
+async function keptUpload(env: UploadLifecycleEnv, repository: R2Repository<UploadVideo>, videoId: string): Promise<string | null> {
+  try {
+    const uploadKey = (await repository.getObject(videoId))?.tusUpload?.sessionId;
+    return uploadKey && (await r2UploadOffset(env as never, videoId, uploadKey)) > 0 ? uploadKey : null;
+  } catch (error) {
+    logger.warn('[Uploads] Could not see what is stored of an upload', { videoId, error: error instanceof Error ? error.message : String(error) });
+    return null;
+  }
+}
+
 /**
  * The upload cannot finish: `failed` + needs_reupload, and the uploader and
  * admins are told (VideoUploadFailed -> uploader notification; the flag is in
@@ -220,6 +231,7 @@ export async function flagNeedsReupload(
 ): Promise<FlagResult> {
   const now = opts.now ?? new Date();
   const repository = new R2Repository<UploadVideo>(env.videos);
+  const kept = await keptUpload(env, repository, videoId);
   let result = 'missing' as FlagResult;
   let flagged: UploadVideo | null = null;
   let refund = false;
@@ -249,7 +261,7 @@ export async function flagNeedsReupload(
       return false;
     }
     video.uploadStatus = 'failed';
-    video.processingIssue = { kind: 'needs_reupload', reason: opts.reason.slice(0, 500), at: now.toISOString() };
+    video.processingIssue = { kind: 'needs_reupload', reason: opts.reason.slice(0, 500), at: now.toISOString(), ...(kept && video.tusUpload?.sessionId === kept ? { canContinue: true } : {}) };
     delete video.uploadWatch;
     video.dateModified = now.toISOString();
     refund = claimSessionRefund(video, now.toISOString());

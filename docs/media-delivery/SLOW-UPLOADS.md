@@ -71,6 +71,8 @@ How long a piece lasts, on "slow and broken" (128 kbit/s, cut every 20 to 90 s),
   nothing. The hourly sweep (`lifecycle.ts`) only finishes the ones whose bytes are all here, and moves the ones Bunny
   lost to our own storage (below). The processing check leaves unfinished uploads alone.
 - **Marked failed all the same** (its app gave up, or a server from before this rule did): its next piece opens it again.
+  While its first bytes are in our storage (`processingIssue.canContinue`) the creator and the admin read "Choose the same video
+  file to continue"; only when none of it can be used, "Upload it again".
 - **The creator is told 2 days before,** in the app and by push (`uploadExpiring`), when some of the file is here. The
   notice names the last day; nothing goes before that day is over everywhere on earth. A piece after the notice voids it.
   An upload with nothing stored goes after 14 days without a notice.

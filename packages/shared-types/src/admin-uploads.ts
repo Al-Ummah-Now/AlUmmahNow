@@ -9,7 +9,7 @@ export const ADMIN_UPLOAD_STATES = ['uploading', 'waiting', 'stopped', 'uploaded
 export type AdminUploadState = (typeof ADMIN_UPLOAD_STATES)[number];
 
 /** Why an upload will not go on by itself: the creator reads the same reason. */
-export type AdminUploadStopReason = 'deleted' | 'account' | 'needs_reupload' | 'encode_failed' | UploadIssueCode;
+export type AdminUploadStopReason = 'deleted' | 'account' | 'upload_stopped' | 'needs_reupload' | 'encode_failed' | UploadIssueCode;
 
 export interface AdminUploadRow {
   videoId: string;

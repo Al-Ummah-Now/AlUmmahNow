@@ -48,12 +48,16 @@ describe('studio re-upload action', () => {
         expect(uploadIssueText(video({ processingIssue: { kind: 'encode_failed', reason: 'raw', code } }), issue)).toBe(issue[code]);
       }
       expect(uploadIssueText(video({ processingIssue: { kind: 'needs_reupload', reason: 'raw' } }), issue)).toBe(issue.needs_reupload);
+      // Part of the file is here: the same file goes on, nothing is sent again
+      expect(uploadIssueText(video({ processingIssue: { kind: 'needs_reupload', reason: 'raw', canContinue: true } }), issue)).toBe(issue.upload_stopped);
       expect(uploadIssueText(video({ processingIssue: { kind: 'encode_failed', code: 'new' as never } }), issue)).toBe(issue.encode_failed);
       expect(uploadIssueText(video({ processingIssue: { kind: 'needs_reupload', code: 'stalled' as never } }), issue)).toBe(issue.needs_reupload);
       expect(uploadIssueText(video({ processingIssue: { kind: 'new' as never } }), issue)).toBeNull();
       expect(uploadIssueText(video({ processingIssue: { kind: 'stalled' } }), issue)).toBeNull();
       expect(uploadIssueText(video({}), issue)).toBeNull();
     }
+    expect(EN_TRANSLATIONS.upload.issue.upload_stopped).toBe('The file did not arrive complete. Choose the same video file to continue.');
+    expect(AR_TRANSLATIONS.upload.issue.upload_stopped).toBe('لم يصل الملف كاملًا. اختر ملف المرئي نفسه للمتابعة.');
     expect(Object.values(AR_TRANSLATIONS.upload.issue).join(' ')).not.toMatch(/[a-z]|فيديو/i);
   });
 

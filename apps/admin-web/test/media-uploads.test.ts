@@ -76,6 +76,15 @@ describe('uploads table', () => {
     assert.match(html(row({ ...stopped, finishBy: '2027-01-10' })), /Jan(uary)? 10, 2027, if nothing more arrives/);
   });
 
+  it('a stopped upload asks for the same file while part of it is here, and for the whole file only when nothing is', () => {
+    const says = (reason: 'upload_stopped' | 'needs_reupload', locale: 'en' | 'ar') => html(row({ state: 'stopped', reason }), locale);
+    assert.match(says('upload_stopped', 'en'), /The file did not arrive complete\. Choose the same video file to continue\./);
+    assert.match(says('upload_stopped', 'ar'), /لم يصل الملف كاملًا\. اختر ملف المرئي نفسه للمتابعة\./);
+    assert.doesNotMatch(says('upload_stopped', 'en'), /Upload it again/);
+    assert.match(says('needs_reupload', 'en'), /The file did not arrive complete\. Upload it again\./);
+    assert.match(says('needs_reupload', 'ar'), /لم يصل الملف كاملًا\. ارفعه مرة أخرى\./);
+  });
+
   it('names our storage only when it was the cause of the last interruption', () => {
     const at = { state: 'stopped', reason: 'needs_reupload' } as const;
     assert.match(html(row(at)), /upload-break/);

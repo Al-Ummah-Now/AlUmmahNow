@@ -137,6 +137,7 @@ export const VideoView = z.object({
         reason: z.string().optional(),
         at: z.string().optional(),
         code: z.enum(UPLOAD_ISSUE_CODES).optional(),
+        canContinue: z.boolean().optional().describe("Part of the file is here: the same file goes on from there; absent: the whole file is needed again"),
     }).optional().describe("Processing failure details (returned only to the owner and channel members who may upload)"),
     format: z.enum(['short', 'video']).optional().describe("Uploader's choice of Short or video; absent = detected"),
     isShort: z.boolean().optional().describe("Short (≤ 3 min and vertical or square, or chosen by the uploader); shared rule"),

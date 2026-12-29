@@ -1003,6 +1003,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
       colour_unsupported: 'This file uses an HDR format that cannot be shown correctly (such as some Dolby Vision files). Export it as standard video (SDR) and upload it again.',
       too_long: 'This video is longer than your plan allows. Upload a shorter version.',
       source_changed: 'The file that arrived is not the one that was sent. The team will upload it again.',
+      upload_stopped: 'The file did not arrive complete. Choose the same video file to continue.',
       needs_reupload: 'The file did not arrive complete. Upload it again.',
       encode_failed: 'This video could not be processed. Upload the file again.',
     },
