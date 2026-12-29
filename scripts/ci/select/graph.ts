@@ -283,6 +283,7 @@ export const EXTRA_EDGES: EdgeDef[] = [
   { from: 'media:review', to: 'processor', why: 'apps/processor/eval/timing.mjs → apps/media/container/review.mjs' },
   // The player code imports @al-ummah/shared-types; package.json declares it for apps/web as a whole
   { from: 'shared-types', to: 'web:player', why: 'apps/web/src/components/VideoPlayer and lib/video import @al-ummah/shared-types' },
+  { from: 'unit-tests:slow-line', to: 'global:e2e-harness', why: 'apps/web/e2e/seed/slow-upload-trial.ts → scripts/slow-line/slow-line.mjs' },
   // Files the local stack scripts load
   { from: 'shared-types:stack', to: 'global:local-stack', why: 'scripts/local-stack/run-teardown.ts → queue.ts; scripts/release/seed-translations.ts → i18n-static/{en,ar}.ts' },
   { from: 'scripts:release-shared', to: 'global:local-stack', why: 'scripts/local-stack/boot.ts → scripts/release/jsonc.ts' },
