@@ -44,6 +44,14 @@ describe('SiteSettingsEditor', () => {
     expect(note.querySelector('a')).toHaveAttribute('href', '/en/studio/ch1/customisation/design');
   });
 
+  it('keeps the page title token in order, and takes it without the direction marks of the hint', () => {
+    render(<SiteSettingsEditor locale="en" channelId="ch1" channelName="Scholar" initial={{ site, etag: 'e1', primaryHost: 'scholar.alummahnow.org', themes: [] }} />);
+    const title = screen.getByTestId('studio-site-seo-title');
+    expect(title).toHaveAttribute('placeholder', '\u2066%s\u2069 · …');
+    fireEvent.change(title, { target: { value: '\u2066%s\u2069 · Scholar' } });
+    expect(title).toHaveValue('%s · Scholar');
+  });
+
   it('shows the checklist, offers pages for the home and the menu, and explains a bad title template', () => {
     render(<SiteSettingsEditor locale="en" channelId="ch1" channelName="Scholar" initial={{ site, etag: 'e1', primaryHost: 'scholar.alummahnow.org', themes: [] }} />);
     const items = screen.getByTestId('studio-site-overview').querySelectorAll('li');

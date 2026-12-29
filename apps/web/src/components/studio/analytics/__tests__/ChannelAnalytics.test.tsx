@@ -63,6 +63,18 @@ describe('ChannelAnalytics', () => {
     await waitFor(() => expect(channel.mock.calls.length).toBeGreaterThan(2));
   });
 
+  it('names the range list with its dates, on the channel page and on a video', async () => {
+    const { unmount } = renderOverview();
+    await screen.findAllByTestId('studio-stat');
+    expect(screen.getByRole('button', { name: 'Date range Last 28 days' })).toBeInTheDocument();
+    unmount();
+    video.mockResolvedValue({ recentMetrics: [day(10)], traffic });
+    retention.mockResolvedValue({ starts: 0, points: [] });
+    render(<VideoAnalytics locale="en" channelId="c1" videoId="v1" title="V" backHref="/back" backLabel="Back" />);
+    expect(screen.getByRole('button', { name: 'Date range Last 28 days' })).toBeInTheDocument();
+    await screen.findAllByTestId('studio-stat');
+  });
+
   it('labels viewers who did not share as Not shared', async () => {
     renderOverview();
     expect(await screen.findByTestId('studio-traffic-unknown')).toHaveTextContent(text.traffic.sources.unknown);

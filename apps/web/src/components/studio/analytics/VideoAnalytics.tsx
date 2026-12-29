@@ -8,10 +8,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useLanguage } from '@/hooks/useLanguage';
 import { getCollaborationAnalytics, getStudioVideoAnalytics, getVideoRetention, type RetentionCurve, type StudioVideoAnalytics } from '@/lib/api/studio-analytics';
 import { logger } from '@/lib/logger-client';
-import { formatCompact, formatCountNoun, formatDuration, formatWatchTime, watchTimeUnit, dateTimeFormat, numberFormat, fillTemplate } from '@al-ummah/shared-types';
-import { RANGE_PRESETS, rangeDates, type RangePreset } from '@/lib/studio/analytics';
+import { formatCompact, formatCountNoun, formatDuration, formatWatchTime, watchTimeUnit, dateTimeFormat, numberFormat } from '@al-ummah/shared-types';
+import { rangeDates, type RangePreset } from '@/lib/studio/analytics';
 import { LineChart } from './LineChart';
-import { StatCard, TotalsUpdated, TrafficSources, ViewerOrigins } from './parts';
+import { RangeSelect, StatCard, TotalsUpdated, TrafficSources, ViewerOrigins } from './parts';
 
 interface Props {
   locale: string;
@@ -83,9 +83,7 @@ export function VideoAnalytics({ locale, channelId, videoId, title, duration: kn
       </Link>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h1 dir="auto" className="own-dir truncate text-xl font-bold text-foreground">{title}</h1>
-        <select aria-label={text.rangeLabel} value={range} onChange={(event) => setRange(event.target.value as RangePreset)} className="min-h-11 rounded-md border border-input bg-background px-2 text-sm text-foreground">
-          {RANGE_PRESETS.map((preset) => <option key={preset} value={preset}>{fillTemplate(locale, text.ranges[preset], { days: Number(preset) })}</option>)}
-        </select>
+        <RangeSelect value={range} onChange={setRange} locale={locale} />
       </div>
       {!loading && <TotalsUpdated at={data?.totalsUpdatedAt} locale={locale} />}
 

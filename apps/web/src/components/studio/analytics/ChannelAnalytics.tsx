@@ -9,10 +9,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useLanguage } from '@/hooks/useLanguage';
 import { getStudioChannelAnalytics, getTopContent, type StudioChannelAnalytics, type TopContentItem } from '@/lib/api/studio-analytics';
 import { logger } from '@/lib/logger-client';
-import { formatCompact, formatDuration, formatInUnit, formatWatchTime, watchTimeInUnit, watchTimeUnit, dateTimeFormat, numberFormat, fillTemplate } from '@al-ummah/shared-types';
-import { changePercent, RANGE_PRESETS, rangeDates, sumMetrics, topContentTitle, type DailyMetric, type RangePreset } from '@/lib/studio/analytics';
+import { formatCompact, formatDuration, formatInUnit, formatWatchTime, watchTimeInUnit, watchTimeUnit, dateTimeFormat, numberFormat } from '@al-ummah/shared-types';
+import { changePercent, rangeDates, sumMetrics, topContentTitle, type DailyMetric, type RangePreset } from '@/lib/studio/analytics';
 import { LineChart } from './LineChart';
-import { StatCard, TotalsUpdated, TrafficSources, ViewerOrigins } from './parts';
+import { RangeSelect, StatCard, TotalsUpdated, TrafficSources, ViewerOrigins } from './parts';
 
 type Metric = 'views' | 'watchTime' | 'likes' | 'comments' | 'subscribers';
 type SortKey = 'views' | 'watchTime' | 'avgViewDuration';
@@ -141,9 +141,7 @@ export function ChannelAnalytics({ locale, channelId, channelCreated }: Props) {
     <div data-testid="studio-analytics">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold text-foreground">{t.studio.nav.analytics}</h1>
-        <select aria-label={text.rangeLabel} value={range} onChange={(event) => setRange(event.target.value as RangePreset)} data-testid="studio-analytics-range" className="min-h-11 rounded-md border border-input bg-background px-2 text-sm text-foreground">
-          {RANGE_PRESETS.map((preset) => <option key={preset} value={preset}>{fillTemplate(locale, text.ranges[preset], { days: Number(preset) })}</option>)}
-        </select>
+        <RangeSelect value={range} onChange={setRange} locale={locale} />
       </div>
       {!loading && <TotalsUpdated at={overview?.totalsUpdatedAt} locale={locale} />}
 

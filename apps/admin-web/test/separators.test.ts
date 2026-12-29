@@ -17,8 +17,8 @@ import ar from '../src/i18n/messages/ar';
 // Tests run from apps/admin-web
 const ROOT = join(process.cwd(), '..', '..');
 const DIRS = ['apps/web/src', 'apps/admin-web/src', 'packages/shared-types/src'];
-/** The Studio "page title" field's example pattern and its hint (a creator-editable template, not a separator we render) */
-const ALLOWED = [/placeholder="%s · …"/, /titleTemplateHint: .*%s · /];
+/** The hint of the Studio "page title" field: an example of a creator's own template, not a separator we render («%s» stands in its own direction codes) */
+const ALLOWED = [/titleTemplateHint: .*%s(?:\\u2069)? · /];
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

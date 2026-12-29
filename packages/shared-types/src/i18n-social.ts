@@ -426,7 +426,7 @@ export const SOCIAL_STUDIO_AR: SocialStudioTranslations = {
     deliveries: 'الإرسالات الأخيرة',
     errors: {
       invalid_url: 'أدخل رابطًا صالحًا.',
-      https_required: 'يجب أن يبدأ الرابط بـ https://',
+      https_required: 'يجب أن يبدأ الرابط بـ \u2066https://\u2069',
       credentials_not_allowed: 'احذف اسم المستخدم وكلمة المرور من الرابط.',
       port_not_allowed: 'استخدم منفذ https المعتاد.',
       ip_not_allowed: 'استخدم اسم نطاق وليس عنوان IP.',

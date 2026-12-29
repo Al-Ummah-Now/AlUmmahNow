@@ -1,8 +1,25 @@
 'use client';
 
+import { useId } from 'react';
+import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { useLanguage } from '@/hooks/useLanguage';
 import { dateTimeFormat, numberFormat, fillTemplate } from '@al-ummah/shared-types';
-import { OTHER_ORIGIN, originRows, trafficRows, type TrafficData } from '@/lib/studio/analytics';
+import { OTHER_ORIGIN, RANGE_PRESETS, originRows, trafficRows, type RangePreset, type TrafficData } from '@/lib/studio/analytics';
+
+/** The dates an analytics page covers. */
+export function RangeSelect({ value, onChange, locale }: { value: RangePreset; onChange: (value: RangePreset) => void; locale: string }) {
+  const { t } = useLanguage();
+  const text = t.studio.analytics;
+  const id = useId();
+  return (
+    <span className="[&_.tsf-trigger]:!h-11">
+      <span id={`${id}-label`} className="sr-only">{text.rangeLabel}</span>
+      <ThemedSelectField id={id} aria-labelledby={`${id}-label ${id}`} value={value} onChange={(event) => onChange(event.target.value as RangePreset)} data-testid="studio-analytics-range">
+        {RANGE_PRESETS.map((preset) => <option key={preset} value={preset}>{fillTemplate(locale, text.ranges[preset], { days: Number(preset) })}</option>)}
+      </ThemedSelectField>
+    </span>
+  );
+}
 
 export function StatCard({ label, value, change, note, locale }: { label: string; value: string; change?: number | null; note?: string; locale?: string }) {
   const { t, lang } = useLanguage();
