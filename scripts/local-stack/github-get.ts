@@ -23,7 +23,7 @@ export interface GetDeps {
   log: (line: string) => void;
 }
 
-const real: GetDeps = {
+export const real: GetDeps = {
   fetch: (...args) => fetch(...args),
   now: Date.now,
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),

@@ -2,8 +2,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { githubGet, HttpStatusError, retryAfterMs, RETRY_MS, TRY_MS, type GetDeps } from '../github-get.ts';
-import { bundleRelease, download } from '../fetch-auth.ts';
-import { releasedRefs } from '../resolve-refs.ts';
+import { bundleRelease, download, findBundle } from '../fetch-auth.ts';
+import { EMPTY_PAUSES_MS, releasedRefs, resolveSibling } from '../resolve-refs.ts';
 
 const URL_ = 'https://api.github.com/repos/o/r/releases/assets/1';
 type Answer = () => Response;
@@ -183,5 +183,43 @@ describe('finding the bundle', () => {
     const f = fake(status(504), body(runs));
     assert.deepEqual(await releasedRefs('auth', f.deps), [{ sha: 'a'.repeat(40), ref: 'main' }]);
     assert.equal(f.sleeps.length, 1);
+  });
+
+  const sha = (c: string) => c.repeat(40);
+  const run = (c: string, branch = 'main') => ({ head_sha: sha(c), head_branch: branch, event: 'push', conclusion: 'success' });
+  const list = (...workflow_runs: object[]) => body(JSON.stringify({ workflow_runs }));
+  const bundle = body(JSON.stringify({ assets: [{ name: 'local-stack.tar.gz', url: URL_ }] }));
+
+  it('an empty list of releases is GitHub\'s trouble: asked again, then the bundle is found', async () => {
+    for (const [name, empty] of [['empty', list()], ['no list at all', body('{}')], ['partial: runs, but no release', list({ ...run('b'), conclusion: 'failure' })]] as const) {
+      const f = fake(empty, empty, list(run('a')), bundle);
+      assert.equal((await findBundle('auth', { token: 'tok' }, f.deps))!.sha, sha('a'), name);
+      assert.deepEqual(f.sleeps, [5_500, 11_000], name);
+    }
+    assert.deepEqual(await resolveSibling('www', fake(list(), list(run('a', 'v2026.12.29'))).deps), { sha: sha('a'), ref: 'v2026.12.29' });
+  });
+
+  it('a list that stays empty: about two minutes, then it says so, never "run the workflow with sha=undefined"', async () => {
+    const f = fake(list());
+    await assert.rejects(findBundle('auth', {}, f.deps), (e: Error) => /AlUmmahNowAuth: GitHub gave no list of its releases \(asked 6 times/.test(e.message) && !/undefined|by hand/.test(e.message));
+    assert.equal(f.sent.length, EMPTY_PAUSES_MS.length + 1);
+    assert.ok(f.waited() >= 120_000 && f.waited() <= 140_000, String(f.waited()));
+    // Optional (cms, www): the stack runs without it, and the log says why
+    const lines: string[] = [];
+    const optional = fake(list());
+    optional.deps.log = (line) => void lines.push(line);
+    assert.equal(await findBundle('cms', { optional: true }, optional.deps), null);
+    assert.match(lines.at(-1)!, /AlUmmahNowCMS: GitHub gave no list.*the stack runs without cms/);
+  });
+
+  it('released commits without a bundle are a real answer: it fails at once and names the commit', async () => {
+    const f = fake(list(run('a'), run('b')), status(404));
+    await assert.rejects(findBundle('auth', {}, f.deps), new RegExp(`run its local-stack-bundle workflow by hand with sha=${sha('a')}`));
+    assert.deepEqual([f.sent.length, f.sleeps], [3, []]);
+    assert.equal(await findBundle('www', { optional: true }, fake(list(run('a', 'v2026.12.29')), status(404)).deps), null);
+    // A given commit needs no list
+    const given = fake(bundle);
+    assert.equal((await findBundle('auth', { sha: sha('c') }, given.deps))!.sha, sha('c'));
+    assert.equal(given.sent.length, 1);
   });
 });

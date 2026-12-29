@@ -50,7 +50,8 @@ on its own port:
   `scripts/local-stack/fetch-auth.ts` downloads the newest one, verifies the sha256 and unpacks it.
   GitHub's own trouble (5xx, 429, network errors) is tried again with growing pauses, or after what
   `Retry-After` asks, for about three minutes (`github-get.ts`); any other status fails at once, and only a
-  404 means that a commit has no bundle.
+  404 means that a commit has no bundle. An empty list of releases is GitHub's trouble too: it is asked for
+  again for about two minutes, and the error then says that GitHub gave no list.
   Nothing of that repo is checked out or installed. That is what lets the local suites run on pushes
   to `main` and in releases without CodeQL's cache-poisoning finding.
 - **The CMS and www, when their bundles exist.** AlUmmahNowCMS and AlUmmahNowUI publish the same

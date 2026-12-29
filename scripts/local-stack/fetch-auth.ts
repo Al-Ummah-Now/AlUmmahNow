@@ -24,8 +24,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AUTH_DIR, CMS_DIR, STATE_DIR, WWW_DIR } from './stack.ts';
-import { githubGet, HttpStatusError, type GetDeps } from './github-get.ts';
-import { releasedRefs, SIBLINGS, type Sibling } from './resolve-refs.ts';
+import { githubGet, HttpStatusError, real, type GetDeps } from './github-get.ts';
+import { NoReleaseListError, releasedRefs, SIBLINGS, type Sibling } from './resolve-refs.ts';
 
 const TARGET_DIR: Record<Sibling, string> = { auth: AUTH_DIR, cms: CMS_DIR, www: WWW_DIR };
 
@@ -52,6 +52,40 @@ export async function bundleRelease(repo: string, tag: string, token: string | u
   }
 }
 
+export interface FoundBundle {
+  sha: string;
+  tag: string;
+  release: BundleRelease;
+}
+
+/**
+ * The bundle of `sha`, else of the newest released commit that has one (it follows its release by a few minutes).
+ * No bundle is an error, at once; null when the bundle is optional.
+ */
+export async function findBundle(name: Sibling, opts: { sha?: string | undefined; optional?: boolean; token?: string | undefined }, deps?: Partial<GetDeps>): Promise<FoundBundle | null> {
+  const { repo } = SIBLINGS[name];
+  const log = deps?.log ?? real.log;
+  let candidates: string[];
+  try {
+    candidates = opts.sha ? [opts.sha] : (await releasedRefs(name, deps)).slice(0, 5).map((r) => r.sha);
+  } catch (error) {
+    if (!opts.optional || !(error instanceof NoReleaseListError)) throw error;
+    log(`[local-stack] ${error.message}; the stack runs without ${name}`);
+    return null;
+  }
+  for (const sha of candidates) {
+    const tag = bundleTag(sha);
+    const release = await bundleRelease(repo, tag, opts.token, deps);
+    if (release) return { sha, tag, release };
+    log(`[local-stack] ${repo} ${sha.slice(0, 7)}: no ${tag} yet`);
+  }
+  if (opts.optional) {
+    log(`[local-stack] ${repo}: no local-stack bundle among its last released commits; the stack runs without ${name}`);
+    return null;
+  }
+  throw new Error(`${repo}: none of its last released commits has a local-stack bundle; run its local-stack-bundle workflow by hand with sha=${candidates[0]}`);
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const given = args[args.indexOf('--sha') + 1];
@@ -61,26 +95,9 @@ async function main(): Promise<void> {
   const REPO = SIBLINGS[name].repo;
   const TARGET = TARGET_DIR[name];
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
-  // The newest released commit whose bundle is published (it follows its release by a few minutes)
-  const candidates = args.includes('--sha') && given ? [given] : (await releasedRefs(name)).slice(0, 5).map((r) => r.sha);
-  let sha = '';
-  let tag = '';
-  let release: BundleRelease | null = null;
-  for (const candidate of candidates) {
-    release = await bundleRelease(REPO, bundleTag(candidate), token);
-    if (release) {
-      [sha, tag] = [candidate, bundleTag(candidate)];
-      break;
-    }
-    process.stderr.write(`[local-stack] ${REPO} ${candidate.slice(0, 7)}: no ${bundleTag(candidate)} yet\n`);
-  }
-  if (!release) {
-    if (optional) {
-      process.stderr.write(`[local-stack] ${REPO}: no local-stack bundle among its last released commits; the stack runs without ${name}\n`);
-      return;
-    }
-    throw new Error(`${REPO}: none of its last released commits has a local-stack bundle; run its local-stack-bundle workflow by hand with sha=${candidates[0]}`);
-  }
+  const found = await findBundle(name, { sha: args.includes('--sha') ? given : undefined, optional, token });
+  if (!found) return;
+  const { sha, tag, release } = found;
   const { assets } = release;
   const asset = (name: string) => {
     const found = assets.find((a) => a.name === name);
