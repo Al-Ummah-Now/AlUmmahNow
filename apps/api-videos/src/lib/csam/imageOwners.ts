@@ -4,7 +4,8 @@
  * matched URL reaches its uploader through this index: written on upload (recordImageOwner), and
  * for images uploaded before it by the images.index-owners job (backfillImageOwnersStep).
  */
-import type { JobOutcome } from '../admin/jobs';
+import type { AdminJob } from '@al-ummah/shared-types';
+import { createJob, flagAdminJobFailed, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { postMediaUrls } from '../community/postMedia';
 import { logger } from '../logger';
 import { brandHostSet, brandOfEnv, isBrandImageHost, type Brand } from '@al-ummah/tenancy';
@@ -116,6 +117,8 @@ interface BackfillEnv {
 type Phase = 'profiles' | 'channels' | 'posts';
 const PHASES: Phase[] = ['profiles', 'channels', 'posts'];
 const PAGE = 50;
+/** Rows per INSERT: D1 takes 100 bound values per statement */
+const ROWS = 20;
 
 /** The images one stored record shows (current and waiting for review). */
 export function imagesOfRecord(phase: Phase, key: string, record: Record<string, any>, brand: Brand): Array<{ url: string; kind: ImageOwnerKind; ownerId: string | null; channelId: string | null }> {
@@ -149,7 +152,7 @@ export async function backfillImageOwnersStep(env: BackfillEnv, params: { phase?
 	if (bucket) {
 		const page = await bucket.list({ limit: PAGE, ...(params.cursor ? { cursor: params.cursor } : {}), ...(phase === 'posts' ? { prefix: 'posts/' } : {}) });
 		const keys = page.objects.map((o) => o.key).filter((k) => (phase === 'posts' ? /^posts\/[^/]+\/[^/]+\.json$/.test(k) && !k.endsWith('/index.json') : !k.includes('/')));
-		const statements: D1PreparedStatement[] = [];
+		const rows: Array<[path: string, kind: ImageOwnerKind, ownerId: string | null, channelId: string | null, createdAt: string]> = [];
 		for (const key of keys) {
 			const object = await bucket.get(key);
 			if (!object) continue;
@@ -161,19 +164,16 @@ export async function backfillImageOwnersStep(env: BackfillEnv, params: { phase?
 			}
 			const id = phase === 'posts' ? key.replace(/\.json$/, '') : key;
 			for (const image of imagesOfRecord(phase, id, record, brandOfEnv(env))) {
-				statements.push(
-					env.SEARCH_DB.prepare('INSERT OR IGNORE INTO image_owners (path, kind, owner_id, channel_id, created_at) VALUES (?, ?, ?, ?, ?)').bind(
-						imagePathOf(image.url, brandOfEnv(env)),
-						image.kind,
-						image.ownerId,
-						image.channelId,
-						new Date().toISOString(),
-					),
-				);
+				rows.push([imagePathOf(image.url, brandOfEnv(env))!, image.kind, image.ownerId, image.channelId, new Date().toISOString()]);
 			}
 		}
+		const statements: D1PreparedStatement[] = [];
+		for (let i = 0; i < rows.length; i += ROWS) {
+			const part = rows.slice(i, i + ROWS);
+			statements.push(env.SEARCH_DB.prepare(`INSERT OR IGNORE INTO image_owners (path, kind, owner_id, channel_id, created_at) VALUES ${part.map(() => '(?, ?, ?, ?, ?)').join(', ')}`).bind(...part.flat()));
+		}
 		if (statements.length) await env.SEARCH_DB.batch(statements);
-		indexed += statements.length;
+		indexed += rows.length;
 		if (page.truncated && page.cursor) next = { phase, cursor: page.cursor };
 	}
 	if (!next) {
@@ -181,4 +181,37 @@ export async function backfillImageOwnersStep(env: BackfillEnv, params: { phase?
 		if (after) next = { phase: after };
 	}
 	return next ? { done: false, params: { ...next, indexed }, result: { phase: next.phase, indexed } } : { done: true, result: { indexed } };
+}
+
+// --- Starting it, once -----------------------------------------------------------------
+
+/** The run's id: one row, so two starters make one job. A later need for a full run takes a new number. */
+export const IMAGE_INDEX_JOB_ID = 'images-index-owners-1';
+/** search_meta: that run finished. Kept for good, while finished jobs are purged after their retention. */
+const IMAGE_INDEX_DONE = `images:index-owners:${IMAGE_INDEX_JOB_ID}`;
+
+/**
+ * Cron: queues the backfill if it never ran. Once it is queued the job's own path has it (retries, the watchdog, Retry on
+ * the Jobs and Errors pages), and once it finished nothing starts it again. Returns the job it started.
+ */
+export async function startImageIndexOnce(env: JobEnv): Promise<AdminJob | null> {
+	if (!env.SEARCH_DB || !env.ADMIN_JOBS_QUEUE) return null;
+	const known = await env.SEARCH_DB
+		.prepare('SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM search_meta WHERE key = ?) OR EXISTS (SELECT 1 FROM admin_jobs WHERE id = ?)')
+		.bind(IMAGE_INDEX_DONE, IMAGE_INDEX_JOB_ID)
+		.first();
+	if (known) return null;
+	const job = await createJob(env, { id: IMAGE_INDEX_JOB_ID, kind: 'images.index-owners', targetKind: 'user', targetId: 'image-owners', actorId: 'system' });
+	// The queue refused it: failed already, with nobody to say so
+	if (job.status === 'failed') flagAdminJobFailed(env, job, job.lastError ?? 'Could not queue the job');
+	return job;
+}
+
+/** One step of the job. */
+export async function runImageIndexStep(env: BackfillEnv, job: Pick<AdminJob, 'params'>): Promise<JobOutcome> {
+	const outcome = await backfillImageOwnersStep(env, job.params);
+	if ('done' in outcome && outcome.done) {
+		await env.SEARCH_DB!.prepare("INSERT INTO search_meta (key, value, updated_at) VALUES (?, 'done', ?) ON CONFLICT(key) DO NOTHING").bind(IMAGE_INDEX_DONE, Date.now()).run();
+	}
+	return outcome;
 }

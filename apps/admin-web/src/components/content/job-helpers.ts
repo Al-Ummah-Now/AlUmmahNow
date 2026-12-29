@@ -87,8 +87,14 @@ export function jobTargetHref(job: Pick<AdminJob, 'targetKind' | 'targetId'> & P
   if (job.kind === 'retention.purge-deleted') return settingHref('platform-retention');
   // The lake rebuild, the live purge and unfinished caption changes cover the whole site: they stay on the jobs list
   // So does "Retry all failed": it covers the failed jobs listed there
-  if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'captions.finish-changes' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed') return '/operations/jobs';
+  if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'captions.finish-changes' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed' || job.kind === 'images.index-owners') return '/operations/jobs';
   if (job.targetKind === 'duplicates') return '/videos/duplicates';
   const base = job.targetKind === 'channel' ? '/channels' : job.targetKind === 'video' ? '/videos' : '/users';
   return `${base}/${encodeURIComponent(job.targetId)}`;
+}
+
+/** How many images the image index job has read so far; null for every other job, and before its first step. */
+export function imagesIndexed(job: Pick<AdminJob, 'kind' | 'result'>): number | null {
+  const count = job.kind === 'images.index-owners' ? job.result?.indexed : null;
+  return typeof count === 'number' ? count : null;
 }

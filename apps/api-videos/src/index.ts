@@ -130,6 +130,7 @@ import { adminJobFailed } from './lib/admin/jobFailed';
 import { ADMIN_JOB_HANDLERS, reverifyRecentTransfers, runDeletionSafetyNet } from './lib/admin/service';
 import { startIndexReconcile } from './lib/search/reconcileJobs';
 import { kickRepairJobIfPending } from './lib/search/repairs';
+import { startImageIndexOnce } from './lib/csam/imageOwners';
 import { finishCaptionChangesIfPending } from './lib/captions/finish-changes';
 import { API_VERSION_HEADER, deprecationHeaders, findDeprecation, resolveApiVersion, unsupportedVersionResponse } from './lib/api-version';
 import { buildContractDocument } from './lib/api-contract';
@@ -1033,6 +1034,16 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				logger.error('[CaptionVersions] Could not start the job for unfinished changes', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'captions-finish-changes', error);
 			}),
+		);
+		// Who uploaded the images stored before the index of them: one run, queued here if it never ran (lib/csam/imageOwners.ts)
+		ctx.waitUntil(
+			startImageIndexOnce(rawEnv as never).then(
+				(job) => (job ? logger.info('[ImageOwners] Index job queued', { jobId: job.id, status: job.status }) : undefined),
+				(error) => {
+					logger.error('[ImageOwners] Could not start the index job', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'images-index-owners', error);
+				},
+			),
 		);
 		// Safety net for per-object index repairs (lib/search/repairs.ts): a lost job message
 		ctx.waitUntil(

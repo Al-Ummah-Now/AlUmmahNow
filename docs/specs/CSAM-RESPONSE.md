@@ -74,7 +74,7 @@ Each URL becomes one **case**. A URL that already has an open case is attached t
 Optimizer URLs (`/_next/image?url=…`, `/cdn-cgi/image/<opts>/…`) are unwrapped first. Only our own hosts are unwrapped. An encoded slash or dot segment makes a URL unmappable.
 
 **The image index.** `image_owners` lives in SEARCH_DB (migration 0037). Avatar and cover paths carry only a random id, so every upload records who uploaded the image: profile and channel avatars and covers, post images, GIFs and link-preview copies.
-- The `images.index-owners` job fills the index from the images already stored.
+- The `images.index-owners` job fills the index from the images already stored. The 10-minute cron queues it once if it never ran; a finished run is remembered (`search_meta`), so it never starts again by itself. It works 50 records at a time through the admin-jobs queue and goes on where it stopped; the Jobs page shows how many images it has indexed.
 - Account erasure deletes the account's rows.
 - A takedown deletes the row of each image it deletes.
 

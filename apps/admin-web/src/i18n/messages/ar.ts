@@ -4875,6 +4875,7 @@ const ar: Messages = {
     filterActive: 'قيد التنفيذ',
     filterDone: 'ناجحة',
     filterAll: 'الكل',
+    imagesIndexed: '{count, plural, one {فُهرست صورة واحدة} two {فُهرست صورتان} few {فُهرست # صور} many {فُهرست # صورة} other {فُهرست # صورة}}',
     statusFilter: 'حالة المهمة',
     retryAll: {
       button: 'أعد محاولة كل المهام الفاشلة',

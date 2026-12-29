@@ -126,7 +126,7 @@ import { resolveDisplayName, shownPostText, tierAllowsChannels, type NameFields 
 import { markPublished, type PublishableState } from '../published';
 import { runContainStep, type ContainEnv } from '../csam/contain';
 import { runDownloadRevokeJob, type DownloadRevokeEnv } from '../downloads/revocations';
-import { backfillImageOwnersStep } from '../csam/imageOwners';
+import { runImageIndexStep } from '../csam/imageOwners';
 
 type Row = Record<string, any>;
 
@@ -3081,7 +3081,7 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'csam.contain': (env, job) => runContainStep(env as ContainEnv, job),
 	// Urgent/legal offline download revocation (E14-D8 / E14-S11a)
 	'downloads.revoke': (env, job) => runDownloadRevokeJob(env as DownloadRevokeEnv, job),
-	'images.index-owners': (env, job) => backfillImageOwnersStep(env as never, job.params as never),
+	'images.index-owners': (env, job) => runImageIndexStep(env as never, job),
 	// R2 transcode troubleshooting (lib/media/troubleshoot.ts), videos admin → Delivery
 	'media.transcode-retry': (env, job) => runTranscodeAction(env as never, job),
 	// Retry processing of every video in one filter (lib/processing/retry.ts), Media pipeline › Processing

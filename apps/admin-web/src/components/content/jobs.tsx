@@ -15,7 +15,7 @@ import type { MessageKey } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
 import { ActionFeedback, useContentAction } from './actions';
 import { SectionCard } from './parts';
-import { isActiveJob, jobTargetHref } from './job-helpers';
+import { imagesIndexed, isActiveJob, jobTargetHref } from './job-helpers';
 import { JobStatusChip } from './job-status-chip';
 import { JobActionButtons, JobErrorText, JobLog, JobTiming, useJobCancel, useJobLog, type JobRef } from './job-parts';
 import { LocalTime } from '@/components/LocalTime';
@@ -114,6 +114,7 @@ const WIDE = 'hidden md:table-cell';
 function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; permissions: AdminContentPermission[]; action: ReturnType<typeof useContentAction>; onCancelAsk: (job: JobRef) => void }) {
   const { t } = useLanguage();
   const log = useJobLog(job);
+  const indexed = imagesIndexed(job);
   return (
     <>
       <tr {...stackTable.row} className={log.open ? '' : 'border-b border-border last:border-0'} data-testid="job-row" data-job-id={job.id} data-job-kind={job.kind} data-job-status={job.status}>
@@ -139,6 +140,7 @@ function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; perm
         <td {...stackTable.cell(t('jobs.colStatus'))} className={`${TD} max-md:pt-0`}>
           <JobStatusChip job={job} />
           <JobTiming job={job} />
+          {indexed !== null && <span className="block mt-1 text-xs text-fg-muted" data-testid="job-progress">{t('jobs.imagesIndexed', { count: indexed })}</span>}
         </td>
         <td {...stackTable.cell(t('jobs.colError'))} className={`${TD} ${WIDE} max-w-md`}>{job.lastError && job.status !== 'succeeded' ? <JobErrorText error={job.lastError} /> : null}</td>
         <td {...stackTable.cell(t('jobs.colUpdated'))} className={`${TD} ${WIDE} text-fg-muted whitespace-nowrap`}>
