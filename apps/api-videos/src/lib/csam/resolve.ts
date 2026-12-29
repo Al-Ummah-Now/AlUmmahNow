@@ -14,6 +14,8 @@ import { postChannelId } from '../community-posts';
 import { findStoredComment, type StoredComment } from '../comments';
 import { readHost } from '../sites/store';
 import { streamKey } from '../live/streams';
+import { postMediaUrls } from '../community/postMedia';
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { lookupImageOwner } from './imageOwners';
 import { erasedRecord } from '../privacy/erase-targets';
 import { isInternalVideoKey } from '@al-ummah/shared-types';
@@ -69,7 +71,8 @@ async function postShowing(env: ResolveEnv, channelId: string, path: string): Pr
 		for (const o of listed.objects) {
 			if (o.key.endsWith('/index.json')) continue;
 			const post = await json<{ id?: string; userId?: string; images?: Array<{ url?: string }> }>(env.community_posts, o.key);
-			if (post?.images?.some((i) => typeof i.url === 'string' && i.url.includes(path))) {
+			if (!post) continue;
+			if (postMediaUrls(post, channelId, brandOfEnv(env)).has(path) || post.images?.some((i) => typeof i.url === 'string' && i.url.includes(path))) {
 				return { postId: post.id ?? o.key.split('/').pop()!.replace(/\.json$/, ''), userId: post.userId ?? null };
 			}
 		}

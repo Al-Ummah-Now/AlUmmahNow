@@ -41,7 +41,9 @@ import { readBan } from '../admin/bans';
 import { accessDrift, purgeCdn, purgeCdnOrThrow, purgeVideoRenditions, queueMediaMove, type CdnPurge, type MediaEnv } from '../media/r2-delivery';
 import { deleteOriginal } from '../media/originals';
 import { evidenceKeys } from './crypto';
-import { commentTarget, copyStep, keepJson, storedComment, listNameOf, planEvidence, readKeptJson, writeManifest, type CopyState, type EvidenceEnv, type PlannedFile } from './evidence';
+import { commentTarget, copyStep, keepJson, storedComment, storedImageUrl, listNameOf, planEvidence, postPictureUrls, readKeptJson, writeManifest, type CopyState, type EvidenceEnv, type PlannedFile } from './evidence';
+import { postCopies, shareCardId } from './postCopies';
+import { postMediaUrls } from '../community/postMedia';
 import { forgetImageOwner, isUploadRow, lookupImageOwner } from './imageOwners';
 import { erasedRecord, erasedTargets, erasureNote, holdComment, holdTargets, releaseComment, releaseHolds, type EraseTarget } from '../privacy/erase-targets';
 import { deleteImageFile, purgeBunnyEdge } from '../media/imageFiles';
@@ -60,7 +62,7 @@ import { appendDownloadRevocation } from '../downloads/revocations';
 import { DESIGN_IMAGE_PATH_PREFIX, rejectDesignImageByPath } from '../channel-design/images';
 import { bumpVideoListGenerationNow } from '../videoListCache';
 import { brandOfEnv, isBrandImageHost, type Brand } from '@al-ummah/tenancy';
-import { imagesOrigin } from '../brand';
+import { videosWebOrigin } from '../brand';
 
 export type ContainEnv = AdminServiceEnv & EvidenceEnv & Partial<MediaEnv> & ErrorReporterEnv & Record<string, unknown>;
 
@@ -81,7 +83,6 @@ const imagePathOfUrl = (url: unknown, brand: Brand): string | null => {
 		return null;
 	}
 };
-const imageUrlOf = (env: object, path: string) => `${imagesOrigin(env)}${path.split('/').map(encodeURIComponent).join('/')}`;
 
 /** The job starts once the request has hidden the item. */
 const HIDE_FIRST_SECONDS = 15;
@@ -211,7 +212,7 @@ export async function hideNow(env: ContainEnv, caseId: string, matchedUrl: strin
 	if (r.kind === 'comment') hidden = (await hideComment(env, caseId, r)) || hidden;
 	if (r.kind === 'live_stream' && r.streamId) hidden = (await hideStream(env, caseId, r.streamId)) || hidden;
 	// A bare image (no record shows it any more): nothing to hide; the file goes in purge-public
-	const urls = [matchedUrl, ...(r.imagePath ? [imageUrlOf(env, r.imagePath)] : [])].filter((u) => /^https?:\/\//.test(u));
+	const urls = [matchedUrl, ...(r.imagePath ? [storedImageUrl(env, r.imagePath)] : [])].filter((u) => /^https?:\/\//.test(u));
 	const cdn = await purgeCdn(env as never, { files: [...new Set(urls)] });
 	return { hidden, cdn };
 }
@@ -461,7 +462,7 @@ const under = (path: string, prefix: string) => path.startsWith(prefix) && !path
 
 /**
  * Every image file of the item that goes with it: the matched file, and the files the item itself
- * stored. A post's other images go only when they are in that channel's own upload folder, and a
+ * stored. A post's other pictures (every one it shows) go only when they are in that channel's own upload folder, and a
  * video's custom thumbnail only from its own folder: a record can name another account's file
  * (a pasted URL), and that file is not ours to delete.
  */
@@ -469,11 +470,8 @@ async function imagePathsOf(env: ContainEnv, r: CsamResolution): Promise<string[
 	const paths = new Set<string>();
 	if (r.imagePath) paths.add(r.imagePath);
 	if (r.kind === 'post_image' && r.channelId && r.postId) {
-		const post = (await recordOf(env, env.community_posts, postKey(r.channelId, r.postId), { kind: 'post', id: `${r.channelId}/${r.postId}` })) as { images?: Array<{ url?: string }> } | null;
-		for (const image of post?.images ?? []) {
-			const path = imagePathOfUrl(image.url, brandOfEnv(env));
-			if (path && under(path, `/community-posts/${r.channelId}/`)) paths.add(path);
-		}
+		const post = await recordOf(env, env.community_posts, postKey(r.channelId, r.postId), { kind: 'post', id: `${r.channelId}/${r.postId}` });
+		for (const path of postMediaUrls(post, r.channelId, brandOfEnv(env)).keys()) paths.add(path);
 	}
 	if (r.videoId) {
 		const video = await recordOf(env, env.videos, r.videoId, { kind: 'video', id: r.videoId });
@@ -523,6 +521,24 @@ async function copyPhase(env: ContainEnv, p: ContainParams, stage: 'public' | 's
 	return { ...p, file: index + 1, copy: undefined, copied, missing };
 }
 
+/** Drops these addresses from the CDN, in every size (a size is the same address with a query). */
+async function purgeAddresses(env: ContainEnv, urls: string[]): Promise<CdnPurge> {
+	await purgeCdnOrThrow(env as never, { files: urls });
+	return purgeCdnOrThrow(env as never, { prefixes: urls.map((url) => url.replace(/^https:\/\//, '')) });
+}
+
+/** Deletes the files made from a post's pictures, and drops the addresses the site served them at. Returns how many. */
+async function purgePostCopies(env: ContainEnv, r: CsamResolution): Promise<number> {
+	const pictures = await postPictureUrls(env, r);
+	const copies = await postCopies(env, { channelId: r.channelId!, postId: r.postId }, pictures);
+	for (const bucket of ['videos', 'MEDIA_PRIVATE'] as const) {
+		const keys = copies.filter((copy) => copy.bucket === bucket).map((copy) => copy.key);
+		for (let i = 0; i < keys.length; i += 1000) await env[bucket]!.delete(keys.slice(i, i + 1000));
+	}
+	await purgeAddresses(env, pictures.map((url) => `${videosWebOrigin(env)}/og/i/${shareCardId(url)}.jpg`));
+	return copies.length;
+}
+
 async function purgePublic(env: ContainEnv, p: ContainParams): Promise<ContainParams> {
 	const r = p.resolution;
 	const purge: Record<string, string | number> = { ...(p.purge ?? {}) };
@@ -540,10 +556,12 @@ async function purgePublic(env: ContainEnv, p: ContainParams): Promise<ContainPa
 		purge.recordings = Number(purge.recordings ?? 0) + recordings.removed;
 		if (recordings.more) return { ...p, purge };
 	}
-	const urls = paths.map((path) => imageUrlOf(env, path));
-	purge.cdn = await purgeCdnOrThrow(env as never, { files: urls });
-	purge.bunnyEdge = await purgeBunnyEdge(env as never, urls);
+	const urls = paths.map((path) => storedImageUrl(env, path));
+	purge.cdn = await purgeAddresses(env, urls);
+	purge.bunnyEdge = await purgeBunnyEdge(env as never, urls.flatMap((url) => [url, `${url}*`]));
 	if (purge.bunnyEdge === 'failed') throw new Error('Bunny edge purge failed');
+	// Only now: nothing can make them again
+	if (r.kind === 'post_image' && r.channelId) purge.copies = await purgePostCopies(env, r);
 	for (const path of paths) await forgetImageOwner(env.SEARCH_DB, path);
 	// E14-D8 / E14-S11a: append to download_revocations LAST, only after metadata block (hideNow),
 	// encrypted evidence copy (copy-public), and pub/ delete + CDN prefix purge all succeeded.

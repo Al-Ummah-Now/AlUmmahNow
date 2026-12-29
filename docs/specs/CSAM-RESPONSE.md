@@ -96,8 +96,8 @@ Every touched record keeps a `csamTakedown` mark (case id, time, the removed URL
 | Phase | Does |
 |---|---|
 | `plan` | Seals snapshots of the records (video, post, channel, the uploader's profile) and lists the files to keep. |
-| `copy-public` | Copies the files viewers could fetch, encrypted: the matched file, the R2 thumbnail, the custom thumbnail, the post's images. |
-| `purge-public` | Deletes every R2 rendition (both buckets) and every image file of the item. That means the matched file plus the item's own uploads: `/community-posts/<channel>/…` for a post, `/thumbnails/<video>/…` for a video. A record can name another account's file, and that file is never deleted. Purges the Cloudflare cache (prefix and URLs), and Bunny's edge when `BUNNY_API_KEY` is set. Removes the index rows. |
+| `copy-public` | Copies the files viewers could fetch, encrypted: the matched file, the R2 thumbnail, the custom thumbnail, all of a post's media and the files made from it (share cards). |
+| `purge-public` | Deletes every R2 rendition (both buckets) and every image file of the item. That means the matched file plus the item's own uploads: `/community-posts/<channel>/…` for a post (all its media, and the files made from it), `/thumbnails/<video>/…` for a video. A record can name another account's file, and that file is never deleted. Purges the Cloudflare cache (prefix and URLs, every size), and Bunny's edge when `BUNNY_API_KEY` is set. Removes the index rows. |
 | `copy-source` | Copies the original upload (from our kept original, else Bunny's best file), encrypted, up to 96 MiB per delivery. |
 | `purge` | Deletes the video record, its side records, the original, the Bunny Stream video and its notifications. A post is deleted for good. |
 | `ban` | Bans the uploader on videos (`videos_bans` and the holds job) and writes the final manifest. |

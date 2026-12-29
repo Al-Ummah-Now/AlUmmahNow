@@ -1897,6 +1897,107 @@ describe('taking images down', () => {
 		assert.equal(images.has('/community-posts/chan-synth-01/b.jpg'), false);
 	});
 
+	describe('every picture of a post', () => {
+		const IMG = 'https://images.alummahnow.net';
+		const own = (name: string) => `${IMG}/community-posts/chan-synth-01/${name}`;
+		const path = (name: string) => `/community-posts/chan-synth-01/${name}`;
+		const KEY = 'posts/chan-synth-01/post-synth-01.json';
+		const FILES = ['a.jpg', 'b.jpg', 's1.jpg', 's2.png', 'cover.jpg', 'inline.webp', 'link.jpg', 'poll.jpg', 'quiz.jpg', 'anim.gif'];
+		/** The key the site stores a picture's share card under, by the site's own code */
+		const cardKey = (url: string, version: string) => {
+			const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 24);
+			return `share-cards/${version}/i/${hash(`i:${Buffer.from(url).toString('base64url')}`)}/${hash(url)}.jpg`;
+		};
+
+		function withEveryPicture() {
+			const t = setup();
+			const post = t.env.community_posts.read(KEY);
+			Object.assign(post, {
+				slides: [{ id: '1', image: { url: own('s1.jpg') } }, { id: '2', image: { url: own('s2.png') } }],
+				article: { title: 'synthetic', cover: { url: own('cover.jpg') }, coverUrl: own('cover.jpg'), body: `Text\n\n![x](${own('inline.webp')})\n` },
+				link: { url: 'https://example.com', image: { url: own('link.jpg') } },
+				poll: { options: [{ id: '1', image: { url: own('poll.jpg') } }] },
+				quiz: { options: [{ id: '1', text: 'one', image: { url: own('quiz.jpg') } }] },
+				gif: { url: own('anim.gif') },
+			});
+			post.slides.push({ id: '3', image: { url: `${IMG}/community-posts/other-channel-01/z.jpg` } });
+			t.env.community_posts.store.set(KEY, JSON.stringify(post));
+			for (const name of FILES) images.set(path(name), enc(`${PLACEHOLDER}-${name}`));
+			images.set('/community-posts/other-channel-01/z.jpg', enc(`${PLACEHOLDER}-z`));
+			// The videos bucket, with ranges
+			const videos = new BinaryBucket();
+			const records = t.env.videos;
+			const cards = [cardKey(own('s1.jpg'), 'v3'), cardKey(own('s1.jpg'), 'v1'), cardKey(own('cover.jpg'), 'v3')];
+			const others = [cardKey(`${IMG}/community-posts/other-channel-01/z.jpg`, 'v3'), 'share-cards/v4/c/abc/def.jpg'];
+			for (const key of [...cards, ...others]) videos.set(key, `${PLACEHOLDER}-${key}`);
+			const isCard = (key?: string) => !!key?.startsWith('share-cards/');
+			t.env.videos = new Proxy(records, {
+				get(target, prop, self) {
+					const mine = (videos as never as Record<PropertyKey, unknown>)[prop];
+					if (!['get', 'head', 'list', 'delete'].includes(String(prop))) return Reflect.get(target, prop, self);
+					return (arg: any, ...rest: unknown[]) => {
+						const first = Array.isArray(arg) ? arg[0] : typeof arg === 'string' ? arg : arg?.prefix;
+						return isCard(first) ? (mine as (...a: unknown[]) => unknown).call(videos, arg, ...rest) : (Reflect.get(target, prop) as (...a: unknown[]) => unknown).call(target, arg, ...rest);
+					};
+				},
+			});
+			t.env.MEDIA_PRIVATE.set('cards/posts/chan-synth-01/post-synth-01-p1.png', `${PLACEHOLDER}-drawn`);
+			t.env.MEDIA_PRIVATE.set('cards/posts/chan-synth-01/post-synth-012-p1.png', `${PLACEHOLDER}-another card`);
+			return { t, videos, cards, others };
+		}
+		const take = async (t: ReturnType<typeof setup>, name: string) => {
+			const resolved = (await t.json('POST', '/resolve', { url: own(name) })).body.result;
+			assert.equal(resolved.resolution.postId, 'post-synth-01', name);
+			await t.json('POST', '/contain', { caseId: CASE, matchedUrl: own(name), resolution: resolved.resolution });
+		};
+
+		it('is kept, then deleted, with the files made from it; nothing of others is touched, nobody is told', async () => {
+			const { t, videos, cards, others } = withEveryPicture();
+			await take(t, 's1.jpg');
+			assert.equal(t.env.community_posts.read(KEY).status, 'deleted');
+			await t.drain();
+			const files = (await t.json('GET', `/cases/${CASE}/manifest`)).body.result.files as Array<{ name: string; source: string }>;
+			const kept = await Promise.all(files.filter((f) => !f.name.startsWith('record-')).map(async (f) => (await t.call('GET', `/cases/${CASE}/files/${f.name}`)).text()));
+			assert.deepEqual(kept.sort(), [...FILES.map((name) => `${PLACEHOLDER}-${name}`), ...cards.map((key) => `${PLACEHOLDER}-${key}`), `${PLACEHOLDER}-drawn`].sort());
+			for (const name of FILES) assert.equal(images.has(path(name)), false, name);
+			assert.equal(images.has('/community-posts/other-channel-01/z.jpg'), true);
+			assert.deepEqual([...videos.store.keys()].sort(), [...others].sort());
+			assert.deepEqual([...t.env.MEDIA_PRIVATE.store.keys()], ['cards/posts/chan-synth-01/post-synth-012-p1.png']);
+			assert.equal(t.env.community_posts.read(KEY), null);
+			// Told: only the deletion every surface needs
+			assert.deepEqual([...new Set(t.env.queue.messages.map((m: { type: string }) => m.type))].filter((type) => type !== MessageType.CommunityPostDeleted), []);
+			// Every size is dropped from the CDN, and the card's address
+			const prefixes = calls.filter((c) => c.includes('/purge_cache') && c.includes('"prefixes"')).join('\n');
+			for (const name of FILES) assert.ok(prefixes.includes(`"images.alummahnow.net${path(name)}"`), name);
+			assert.ok(prefixes.includes(`/og/i/${Buffer.from(own('s1.jpg')).toString('base64url')}.jpg"`));
+		});
+
+		it('no file goes before every one is kept, and a failed purge is finished by the retry', async () => {
+			const { t, videos, cards } = withEveryPicture();
+			failCdn = true;
+			await take(t, 'quiz.jpg');
+			await t.drain();
+			assert.ok(cards.every((key) => videos.store.has(key)), 'the copies wait for the pictures to leave the CDN');
+			assert.ok(t.env.community_posts.read(KEY));
+			const firstDelete = calls.findIndex((c) => c.startsWith('DELETE https://storage'));
+			const lastRead = calls.map((c) => c.startsWith('GET https://storage')).lastIndexOf(true);
+			assert.ok(firstDelete > lastRead);
+			failCdn = false;
+			assert.equal((await t.json('POST', '/retry', { caseId: CASE })).status, 200);
+			await t.drain();
+			assert.ok(cards.every((key) => !videos.store.has(key)));
+			assert.equal(t.env.community_posts.read(KEY), null);
+		});
+
+		it('leads to its post, whichever picture was matched, and the index knows them all', async () => {
+			const { t } = withEveryPicture();
+			for (const name of FILES) assert.equal((await t.json('POST', '/resolve', { url: own(name) })).body.result.resolution.postId, 'post-synth-01', name);
+			let step = await backfillImageOwnersStep(t.env as never, { phase: 'posts' });
+			while (!step.done) step = await backfillImageOwnersStep(t.env as never, step.params as never);
+			for (const name of FILES) assert.equal((await lookupImageOwner(t.db as never, path(name)))?.ownerId, OWNER, name);
+		});
+	});
+
 	it('an avatar: the field is cleared at once (kept on the takedown mark), the file kept then deleted, its index row gone', async () => {
 		const t = setup();
 		await recordImageOwner({ SEARCH_DB: t.db as never }, 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg', { kind: 'profile_avatar', ownerId: OWNER });
