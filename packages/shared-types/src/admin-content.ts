@@ -895,6 +895,11 @@ export interface AdminJobLogEntry {
   /** cancelled: the admin who stopped it (their id, and their name when admin-api knew it) */
   by?: { id: string; name: string | null };
 }
+/**
+ * The note of a job that waits for another run of itself (one still deleting, or cut off while it did); the time the
+ * wait ends at the latest follows. The admin's pages say it in the reader's language (admin-web job-helpers).
+ */
+export const OTHER_RUN_NOTE = 'Waiting for another run of this job that may still be deleting, at the latest until ';
 /** Lines kept per job: the oldest go first. */
 export const ADMIN_JOB_LOG_LIMIT = 50;
 

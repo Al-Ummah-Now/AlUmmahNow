@@ -17,7 +17,7 @@ import { linkClass } from '@/components/ui';
 import { CellValue } from '@/components/list/Cell';
 import { ConfirmDialog, type useContentAction } from './actions';
 import { smallButtonClass } from './parts';
-import { canCancelStatus, canRetryJob, canRetryStatus, jobErrorWords, logLineKey } from './job-helpers';
+import { canCancelStatus, canRetryJob, canRetryStatus, jobErrorWords, logLineKey, otherRunUntil } from './job-helpers';
 
 type ContentAction = ReturnType<typeof useContentAction>;
 /** What Retry and Cancel need of a job. */
@@ -26,6 +26,15 @@ export type JobRef = Pick<AdminJob, 'id' | 'kind' | 'status'>;
 /** The error in plain words, then the job's own message (left to right: it is code and English). */
 export function JobErrorText({ error, testId = 'job-error' }: { error: string; testId?: string }) {
   const { t, locale } = useLanguage();
+  // Not an error: the job waits, and goes on by itself
+  const until = otherRunUntil(error);
+  if (until) {
+    return (
+      <p className="text-xs text-fg-muted [text-wrap:balance]" data-testid={testId}>
+        {fillNodes(t('jobs.otherRun'), { time: <LocalTime value={until} timeOnly /> })}
+      </p>
+    );
+  }
   return (
     <div className="text-xs break-words" data-testid={testId}>
       {error === 'hidden' ? (
@@ -51,7 +60,7 @@ export function JobErrorText({ error, testId = 'job-error' }: { error: string; t
 export function JobTiming({ job }: { job: Pick<AdminJob, 'attempts' | 'maxAttempts' | 'nextRunAt' | 'status'> }) {
   const { t, locale } = useLanguage();
   const max = job.maxAttempts || 0;
-  const waiting = job.nextRunAt && (job.status === 'retrying' || job.status === 'queued');
+  const waiting = job.nextRunAt && job.status !== 'succeeded' && job.status !== 'failed' && job.status !== 'cancelled';
   return (
     <>
       {job.attempts > 0 && max > 0 && (
@@ -61,7 +70,7 @@ export function JobTiming({ job }: { job: Pick<AdminJob, 'attempts' | 'maxAttemp
       )}
       {waiting && (
         <span className="block text-xs text-fg-muted mt-0.5" data-testid="job-next-run">
-          {fillNodes(t(job.status === 'retrying' ? 'jobs.nextRun' : 'jobs.nextStep'), { time: <LocalTime value={job.nextRunAt!} timeOnly /> })}
+          {fillNodes(t(job.status === 'queued' ? 'jobs.nextStep' : 'jobs.nextRun'), { time: <LocalTime value={job.nextRunAt!} timeOnly /> })}
         </span>
       )}
     </>
@@ -125,7 +134,7 @@ function LogLine({ entry, max }: { entry: AdminJobLogEntry; max: number }) {
       <LocalTime value={entry.at} clock withTime className="text-xs text-fg-muted tabular-nums" />
       <div className="min-w-0">
         <p className="text-sm text-fg [text-wrap:balance]">{text}</p>
-        {entry.error && <JobErrorText error={entry.error} testId="job-log-error" />}
+        {entry.error && !otherRunUntil(entry.error) && <JobErrorText error={entry.error} testId="job-log-error" />}
       </div>
     </li>
   );

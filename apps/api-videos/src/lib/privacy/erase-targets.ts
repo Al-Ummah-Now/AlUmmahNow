@@ -12,10 +12,12 @@
  *   takedown  → its own job row and its hold come first, so no part is taken from then on; waits for a part
  *               being deleted at that moment; works from the rows where the record is gone
  *
- * A mark counts while its job is at work, for STUCK_MS at most: no delivery runs that long. Rows that name an account go when its images are done, the others keep what
+ * A mark counts while its job is at work, for STUCK_MS at most: no delivery runs that long. A delivery that meets
+ * another one's mark waits (PartTaken; lib/admin/jobs.ts), except when it is the next try of the very message that
+ * left the mark: the queue sends that only after the try before it ended. Rows that name an account go when its images are done, the others keep what
  * was deleted when (no list) for as long as the job's own row is kept.
  */
-import type { AdminJob } from '@al-ummah/shared-types';
+import { withStorageRetry, type AdminJob } from '@al-ummah/shared-types';
 
 type Json = Record<string, any>;
 
@@ -30,9 +32,17 @@ const OPEN_CASE = (kind: string, id: string) => `EXISTS (SELECT 1 FROM admin_job
 const HELD = (kind: string, id: string) =>
 	`EXISTS (SELECT 1 FROM media_erase_targets h JOIN admin_jobs c ON c.id = h.held_by WHERE h.target_kind = ${kind} AND h.target_id = ${id} AND c.status <> 'succeeded')`;
 
-/** Binds ?2 job, ?4 token, ?5 stale: another delivery's live mark on a target of json_each `o`. */
-const TAKEN = `EXISTS (SELECT 1 FROM media_erase_targets m WHERE m.target_kind = json_extract(o.value, '$[0]') AND m.target_id = json_extract(o.value, '$[1]') AND m.job_id = ?2
-  AND m.claim_token IS NOT NULL AND m.claim_token <> ?4 AND m.claimed_at > ?5)`;
+/** The job a part belongs to, and the queue message at work on it (lib/admin/jobs.ts), when there is one. */
+export type JobAtWork = Pick<AdminJob, 'id'> & { claim?: string };
+/** A delivery's own token. It names the message, so that the message's next try knows the marks of the one before. */
+export const partToken = (job: JobAtWork) => `${job.claim ? `${job.claim}/` : ''}${crypto.randomUUID()}`;
+/** What the tokens of the same message begin with. */
+const ownPrefix = (token: string) => (token.includes('/') ? token.slice(0, token.indexOf('/') + 1) : null);
+const NOT_OWN = (column: string, own: string) => `(${own} IS NULL OR substr(${column}, 1, length(${own})) <> ${own})`;
+
+/** Binds ?2 job, ?4 token, ?5 stale, ?6 own prefix: another delivery's live mark on a target of json_each `o`. */
+const TAKEN_FROM = `FROM media_erase_targets m WHERE m.target_kind = json_extract(o.value, '$[0]') AND m.target_id = json_extract(o.value, '$[1]') AND m.job_id = ?2
+  AND m.claim_token IS NOT NULL AND m.claim_token <> ?4 AND ${NOT_OWN('m.claim_token', '?6')} AND m.claimed_at > ?5`;
 const pairs = (targets: readonly EraseTarget[]) => JSON.stringify(targets.map((t) => [t.kind, t.id]));
 
 /** Writes down what a record's media is, before the record is deleted. */
@@ -50,10 +60,12 @@ export async function writeTarget(db: D1Database, target: EraseTarget, jobId: st
 export const STUCK_MS = 60 * 60_000;
 const stale = (now: Date) => new Date(now.getTime() - STUCK_MS).toISOString();
 
-/** Another delivery of the same job is deleting a part of the same media. */
+/** Another delivery of the same job is deleting a part of the same media, or was cut off while it did: until then nobody else may. */
 export class PartTaken extends Error {
-	constructor() {
+	readonly until: Date;
+	constructor(claimedAt: string) {
 		super('another delivery of this job is deleting a part of it');
+		this.until = new Date(Date.parse(claimedAt) + STUCK_MS);
 	}
 }
 
@@ -69,27 +81,34 @@ export async function takePart(db: D1Database, jobId: string, token: string, tar
 			  WHERE NOT EXISTS (SELECT 1 FROM json_each(?1) o
 			    WHERE ${OPEN_CASE("json_extract(o.value, '$[0]')", "json_extract(o.value, '$[1]')")}
 			       OR ${HELD("json_extract(o.value, '$[0]')", "json_extract(o.value, '$[1]')")}
-			       OR ${TAKEN})
+			       OR EXISTS (SELECT 1 ${TAKEN_FROM}))
 			 ON CONFLICT (target_kind, target_id, job_id) DO UPDATE SET
 			   stopped_at = CASE WHEN claim_token <> excluded.claim_token THEN claimed_at ELSE stopped_at END,
 			   claimed_at = excluded.claimed_at, claim_token = excluded.claim_token`,
 		)
-		.bind(pairs(targets), jobId, now.toISOString(), token, stale(now))
+		.bind(pairs(targets), jobId, now.toISOString(), token, stale(now), ownPrefix(token))
 		.run();
 	if (Number(out.meta?.changes ?? 0) > 0) return true;
-	const taken = await db.prepare(`SELECT 1 AS n FROM json_each(?1) o WHERE ${TAKEN} AND ?3 IS NOT NULL LIMIT 1`).bind(pairs(targets), jobId, now.toISOString(), token, stale(now)).first();
-	if (taken) throw new PartTaken();
+	const taken = await db.prepare(`SELECT MAX((SELECT MAX(m.claimed_at) ${TAKEN_FROM})) AS at FROM json_each(?1) o WHERE ?3 IS NOT NULL`).bind(pairs(targets), jobId, now.toISOString(), token, stale(now), ownPrefix(token)).first<{ at: string | null }>();
+	if (taken?.at) throw new PartTaken(taken.at);
 	return false;
 }
 
-/** Whether another delivery of the job may be at work: it has a part that is not stale. */
-export async function otherDelivery(db: D1Database, jobId: string, token: string, now = new Date()): Promise<boolean> {
-	return !!(await db.prepare('SELECT 1 AS n FROM media_erase_targets WHERE job_id = ? AND claim_token IS NOT NULL AND claim_token <> ? AND claimed_at > ? LIMIT 1').bind(jobId, token, stale(now)).first());
+/** Throws PartTaken while another delivery of the job may be at work: it has a part that is not stale. */
+export async function refuseBesideAnother(db: D1Database, jobId: string, token: string, now = new Date()): Promise<void> {
+	const row = await db
+		.prepare(`SELECT MAX(claimed_at) AS at FROM media_erase_targets WHERE job_id = ?1 AND claim_token IS NOT NULL AND claim_token <> ?2 AND ${NOT_OWN('claim_token', '?4')} AND claimed_at > ?3`)
+		.bind(jobId, token, stale(now), ownPrefix(token))
+		.first<{ at: string | null }>();
+	if (row?.at) throw new PartTaken(row.at);
 }
 
-/** The job's marks nobody has any more: what they deleted cannot be told. */
-export async function endStaleParts(db: D1Database, jobId: string, now = new Date()): Promise<void> {
-	await db.prepare('UPDATE media_erase_targets SET stopped_at = claimed_at, claimed_at = NULL, claim_token = NULL WHERE job_id = ? AND claim_token IS NOT NULL AND claimed_at <= ?').bind(jobId, stale(now)).run();
+/** The job's marks nobody has any more (with `token`, also those of its message's earlier tries): what they deleted cannot be told. */
+export async function endStaleParts(db: D1Database, jobId: string, token = '', now = new Date()): Promise<void> {
+	await db
+		.prepare(`UPDATE media_erase_targets SET stopped_at = claimed_at, claimed_at = NULL, claim_token = NULL WHERE job_id = ?1 AND claim_token IS NOT NULL AND (claimed_at <= ?2 OR NOT ${NOT_OWN('claim_token', '?3')})`)
+		.bind(jobId, stale(now), ownPrefix(token))
+		.run();
 }
 
 /** How a part ended: nothing deleted, something, or stopped where it cannot be told. */
@@ -98,10 +117,13 @@ export type PartEnd = 'none' | 'deleted' | 'stopped';
 /** A delivery's own marks are taken back; what the part deleted is written down on its targets. */
 export async function endParts(db: D1Database, jobId: string, token: string, end: PartEnd, now = new Date()): Promise<void> {
 	const note = end === 'deleted' ? ', first_deleted_at = COALESCE(first_deleted_at, claimed_at), last_deleted_at = ?3' : end === 'stopped' ? ', stopped_at = claimed_at' : '';
-	await db
-		.prepare(`UPDATE media_erase_targets SET claimed_at = NULL, claim_token = NULL${note} WHERE job_id = ?1 AND claim_token = ?2`)
-		.bind(jobId, token, ...(end === 'deleted' ? [now.toISOString()] : []))
-		.run();
+	// Tried again when the database is briefly away: a mark left behind keeps the job waiting
+	await withStorageRetry('release', () =>
+		db
+			.prepare(`UPDATE media_erase_targets SET claimed_at = NULL, claim_token = NULL${note} WHERE job_id = ?1 AND claim_token = ?2`)
+			.bind(jobId, token, ...(end === 'deleted' ? [now.toISOString()] : []))
+			.run(),
+	);
 }
 
 /** The account's images are done: nothing names it any more. */
@@ -131,15 +153,15 @@ export async function lastErased(db: D1Database, target: EraseTarget): Promise<s
  * Deletes something of `targets` as one part, unless a case of one is open or one is held (false): for
  * the purges of deleted records, which the cases must come before as well.
  */
-export async function unlessUnderCase(db: D1Database, jobId: string, targets: readonly EraseTarget[], run: () => Promise<void>): Promise<boolean> {
-	const token = crypto.randomUUID();
-	if (!(await takePart(db, jobId, token, targets))) return false;
+export async function unlessUnderCase(db: D1Database, job: JobAtWork, targets: readonly EraseTarget[], run: () => Promise<void>): Promise<boolean> {
+	const token = partToken(job);
+	if (!(await takePart(db, job.id, token, targets))) return false;
 	let end: PartEnd = 'stopped';
 	try {
 		await run();
 		end = 'deleted';
 	} finally {
-		await endParts(db, jobId, token, end);
+		await endParts(db, job.id, token, end);
 	}
 	return true;
 }

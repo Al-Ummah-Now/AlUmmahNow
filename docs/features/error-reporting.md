@@ -159,6 +159,12 @@ one step again at most `MAX_STALLED_RESENDS` times (`admin_jobs.resends`; a fini
 the count over). A handler sees `status: 'running'` when the delivery before it was cut off and can leave out
 the work that may have caused it: the duplicate scan then indexes the video without reading its media.
 
+A deletion marks what it is deleting (`lib/privacy/erase-targets.ts`), so that no two runs of a job delete the same
+thing at once. A run that ends or stops with an error gives its mark back. A run that meets another one's mark
+(`PartTaken`: video and channel purges, `user.erase-media`) waits without using a try, looks again every 10 minutes
+and goes on when the mark is gone or an hour old; Jobs says that it waits, and until when. The next try of the same
+queue message knows its own mark and goes on at once.
+
 ### Error context (what an admin needs to act)
 
 Every event can carry a `context` (`ErrorContext`, `error-reporting/context.ts`), stored per

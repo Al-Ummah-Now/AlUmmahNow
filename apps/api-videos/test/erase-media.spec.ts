@@ -16,7 +16,7 @@ import { createJob, getJob } from '../src/lib/admin/jobs';
 import { ERASE_DELAY, ERASE_MEDIA_JOB, RATE_LIMITED_DELAY, RATE_LIMITED_ROUNDS, RETRY_DELAYS, RUN_ACCOUNT_DELAY, SWEEP_DELAY, eraseMediaHooks, onEraseMediaFailed, runEraseMedia } from '../src/lib/privacy/erase-media';
 import { ownershipCompleteKey } from '@al-ummah/shared-types';
 import { runOwnershipPass } from '../src/lib/search/ownership';
-import { endParts, erasedRecord, erasedTargets, holdTargets, takePart, uploadersUnderTakedown, writeTarget } from '../src/lib/privacy/erase-targets';
+import { PartTaken, endParts, erasedRecord, erasedTargets, holdTargets, takePart, uploadersUnderTakedown, writeTarget } from '../src/lib/privacy/erase-targets';
 import { eraseRunUserData } from '../src/lib/privacy/run-user-erase';
 import { eraseUserData } from '../src/lib/privacy/user-data';
 import { OperationBudget } from '../src/lib/privacy/scan';
@@ -724,7 +724,7 @@ describe('the job', () => {
 		const job = (await getJob(env as never, a.id))!;
 		env.SEARCH_DB.db.prepare("UPDATE admin_jobs SET status = 'running' WHERE id = ?").run(a.id);
 		due(env);
-		const both = await Promise.all([runEraseMedia(env, job), runEraseMedia(env, job)]);
+		const both = await Promise.all([1, 2].map(() => runEraseMedia(env, job).catch((error) => (error instanceof PartTaken ? { later: 1 } : Promise.reject(error)))));
 		// One may have met the other's part: it puts that off
 		for (const outcome of both as Json[]) assert.ok(outcome.later || [SWEEP_DELAY, RETRY_DELAYS[0], 10].includes(outcome.delaySeconds), JSON.stringify(outcome));
 		assert.deepEqual(left(env, 'v-mine'), []);
@@ -1114,7 +1114,7 @@ describe('a takedown and an erasure of the same media', () => {
 		const id = await start(u, [video('v-mine')]);
 		await takePart(u.SEARCH_DB, id, 'other', [V]);
 		const before = jobs(u)[0].params;
-		assert.deepEqual(await runEraseMedia(u, (await getJob(u as never, id))!), { later: 600 });
+		await assert.rejects(runEraseMedia(u, (await getJob(u as never, id))!), PartTaken);
 		assert.deepEqual([left(u, 'v-mine'), jobs(u)[0].params, marks(u)], [of('v-mine'), before, 1]);
 		await onEraseMediaFailed(u, (await getJob(u as never, id))!, 'x');
 		assert.equal(marks(u), 1, 'nor does the failure handler take a live one');
@@ -1621,7 +1621,7 @@ describe('a try that stops half-way', () => {
 			assert.equal(out.images.has('/community-posts/ch-me/f0.webp'), false);
 			assert.ok(rowOf(env, '/community-posts/ch-me/f0.webp'), 'rows last');
 			assert.equal((await erasedTargets(env.SEARCH_DB, { kind: 'channel', id: 'ch-me' }))[0].live, true);
-			assert.deepEqual(await runEraseMedia(env, job), { later: 600 });
+			await assert.rejects(runEraseMedia(env, job), PartTaken);
 			age(env);
 			await step(env, id);
 		} finally {

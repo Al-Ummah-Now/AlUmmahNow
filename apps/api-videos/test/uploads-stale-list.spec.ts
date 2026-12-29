@@ -74,6 +74,13 @@ describe('the list of stale uploads', () => {
 		assert.equal((await env.SEARCH_DB.prepare('SELECT COUNT(*) AS n FROM upload_reaper_items').first()).n, 120);
 	});
 
+	it('"Needs a decision" has only what waits for a person', async () => {
+		const statuses = ['warned', 'would_delete', 'failed', 'kept', 'checking', 'deleted', 'skipped'];
+		const { open } = setup(7, (n) => statuses[n]);
+		assert.deepEqual((await open('?status=open')).items.map((i: any) => i.status).sort(), ['failed', 'warned', 'would_delete']);
+		assert.deepEqual([ids(await open('?status=kept')), ids(await open('?status=checking')), (await open('?status=all')).items.length], [[id(3)], [id(4)], 7]);
+	});
+
 	it('Keep and Retry show at once', async () => {
 		const { open, post, sent } = setup(3, () => 'would_delete');
 		await open();

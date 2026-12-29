@@ -17,9 +17,10 @@
  */
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
-import { ADMIN_JOB_LOG_LIMIT, ADMIN_JOB_MAX_RETRIES, ADMIN_JOB_UNCANCELLABLE_KINDS, collectPersonIds, type AdminJobLogEntry, type AdminJobLogEvent, ERASED_USER_ID, isSuperAdminOnlyJob, MessageType, publishAdminLiveFor, SUPER_ADMIN_ACTION_JOB_KINDS, SUPER_ADMIN_ONLY_JOB_KINDS, type AdminLiveEnv, type AdminJob, type AdminJobKind, type AdminJobStatus, type AdminJobTarget } from '@al-ummah/shared-types';
+import { ADMIN_JOB_LOG_LIMIT, ADMIN_JOB_MAX_RETRIES, ADMIN_JOB_UNCANCELLABLE_KINDS, collectPersonIds, type AdminJobLogEntry, type AdminJobLogEvent, ERASED_USER_ID, isSuperAdminOnlyJob, MessageType, OTHER_RUN_NOTE, publishAdminLiveFor, SUPER_ADMIN_ACTION_JOB_KINDS, SUPER_ADMIN_ONLY_JOB_KINDS, type AdminLiveEnv, type AdminJob, type AdminJobKind, type AdminJobStatus, type AdminJobTarget } from '@al-ummah/shared-types';
 import { reportNeedsAction, withStorageRetry, type ErrorReporterEnv, type SearchDb } from '@al-ummah/shared-types';
 import { logger } from '../logger';
+import { PartTaken } from '../privacy/erase-targets';
 
 export interface JobQueue {
 	send(message: unknown, options?: { delaySeconds?: number }): Promise<unknown>;
@@ -44,14 +45,24 @@ export function jobQueueFor(env: JobEnv, kind: string): JobQueue | undefined {
  *  that step runs (e.g. until a video finished processing); `note` is why it waits (shown as the job's reason; null clears it).
  *  `retryError` uses the failure and backoff path with the progress the handler made on this attempt.
  *  `later`: not this delivery's to do (another one may be at work): the same delivery again after so many seconds, unless the
- *  job has moved on by then. The job keeps its current progress.
+ *  job has moved on by then. The job keeps its current progress; `note` is why, shown until it runs again. A handler that
+ *  throws PartTaken (lib/privacy/erase-targets.ts) gets this answer.
  *  The handler gets the job as it was before this delivery: status 'running' means the delivery before it was cut off
  *  mid-step (killed by a runtime limit, or lost), so a handler can leave out the work that may have killed it. */
 export type JobOutcome =
 	| { dependencyFailed: string; params: Record<string, unknown>; result: Record<string, unknown> }
 	| { retryError: string; params: Record<string, unknown>; result: Record<string, unknown> }
-	| { later: number } | { done: true; result?: Record<string, unknown> } | { done: false; params: Record<string, unknown>; result?: Record<string, unknown>; delaySeconds?: number; note?: string | null };
-export type JobHandler = (env: unknown, job: AdminJob) => Promise<JobOutcome>;
+	| { later: number; note?: string } | { done: true; result?: Record<string, unknown> } | { done: false; params: Record<string, unknown>; result?: Record<string, unknown>; delaySeconds?: number; note?: string | null };
+/** `claim`: the queue message at work, the same on each of its tries and after a 'later'. No two of them run at once. */
+export type JobHandler = (env: unknown, job: AdminJob & { claim?: string }) => Promise<JobOutcome>;
+
+/** How often a job that waits for another run of itself looks again: that run may end long before its mark runs out. */
+const OTHER_RUN_SECONDS = 600;
+/** Not a failure, so not one of the job's tries. The time in it is when the job goes on at the latest (admin-web reads it: jobs.otherRun). */
+function afterOtherRun({ until }: PartTaken): JobOutcome {
+	const left = Math.ceil((until.getTime() - Date.now()) / 1000) + 1;
+	return { later: Math.max(5, Math.min(OTHER_RUN_SECONDS, left)), note: `${OTHER_RUN_NOTE}${until.toISOString()}` };
+}
 
 interface JobRow {
 	id: string;
@@ -335,7 +346,7 @@ async function setStatus(env: JobEnv, job: JobRef, fields: StatusFields, opts: {
 }
 
 /** A delivery of the job's run `runId` (messages from before a Cancel carry an older one). */
-const message = (jobId: string, runId: string | null, ifUnmovedSince?: string) => ({ id: crypto.randomUUID(), type: MessageType.AdminJob, payload: { jobId, ...(runId ? { runId } : {}), ...(ifUnmovedSince ? { ifUnmovedSince } : {}) }, timestamp: Date.now() });
+const message = (jobId: string, runId: string | null, ifUnmovedSince?: string, claim?: string) => ({ id: crypto.randomUUID(), type: MessageType.AdminJob, payload: { jobId, ...(runId ? { runId } : {}), ...(ifUnmovedSince ? { ifUnmovedSince } : {}), ...(claim ? { claim } : {}) }, timestamp: Date.now() });
 
 /** Queues the job's next run; when the queue refuses, the job is marked failed so the admin sees it and can retry. */
 async function enqueue(env: JobEnv, job: AdminJob, runId: string, delaySeconds?: number): Promise<AdminJob> {
@@ -521,6 +532,8 @@ const AdminJobBody = z.object({
 		jobId: RecordId,
 		runId: z.union([RecordId, z.string().regex(/^step-[A-Za-z0-9_-]{1,128}$/)]).optional(),
 		ifUnmovedSince: z.iso.datetime().optional(),
+		/** A put-off delivery ('later') goes on for the one that put it off: that one's `claim` */
+		claim: z.string().regex(/^step-[A-Za-z0-9_-]{1,128}$/).optional(),
 	}),
 });
 
@@ -565,6 +578,8 @@ export async function handleAdminJobBatch(
 		// A claim consumes the step's run_id. Only its own queue redelivery may retry
 		// that claim, and only while it is still running or waiting for backoff.
 		const claimId = `step-${parsed.data.id ?? jobId}`;
+		// What the handler knows this work by: a message without an id has none of its own
+		const workId = payload.claim ?? (parsed.data.id ? claimId : undefined);
 		const ownRetry = runId === claimId && msg.attempts > job.attempts && (job.status === 'retrying' || (job.status === 'running' && !job.nextRunAt));
 		if (!ownRetry) {
 			// Unfenced legacy messages are valid only until the first step claim.
@@ -610,7 +625,7 @@ export async function handleAdminJobBatch(
 		let claimAttempts = 0;
 		const claim = () => {
 			claimAttempts++;
-			return setStatus(env, job, { status: 'running', attempts: msg.attempts, next_run_at: null, run_id: claimId, ...(startedParams ? { params: JSON.stringify(startedParams) } : {}) }, { ifStatus: job.status, ifUpdatedAt: job.updatedAt });
+			return setStatus(env, job, { status: 'running', attempts: msg.attempts, next_run_at: null, run_id: claimId, ...(job.lastError?.startsWith(OTHER_RUN_NOTE) ? { last_error: null } : {}), ...(startedParams ? { params: JSON.stringify(startedParams) } : {}) }, { ifStatus: job.status, ifUpdatedAt: job.updatedAt });
 		};
 		let claimed: boolean;
 		try {
@@ -631,7 +646,10 @@ export async function handleAdminJobBatch(
 		await log(env, job.id, { event: 'started', attempt: msg.attempts });
 		let continuationDue: string | null = null;
 		try {
-			const outcome = await handler(env, { ...job, attempts: msg.attempts });
+			const outcome = await handler(env, { ...job, attempts: msg.attempts, ...(workId ? { claim: workId } : {}) }).catch((error: unknown) => {
+				if (error instanceof PartTaken) return afterOtherRun(error);
+				throw error;
+			});
 			if ('retryError' in outcome) {
 				await failAttempt(env, msg, job, outcome.retryError, { claimed: true, claimId, onFailed, progress: outcome });
 				continue;
@@ -650,11 +668,12 @@ export async function handleAdminJobBatch(
 				if (failed) await log(env, job.id, { event: 'failed', attempt: msg.attempts, error: outcome.dependencyFailed });
 			} else if ('later' in outcome) {
 				const due = later(outcome.later);
-				const waiting = await setStatus(env, job, { next_run_at: due }, { ifStatus: 'running', ifRunId: claimId });
+				const waiting = await setStatus(env, job, { next_run_at: due, ...(outcome.note ? { last_error: outcome.note } : {}) }, { ifStatus: 'running', ifRunId: claimId });
 				if (waiting) {
 					continuationDue = due;
+					if (outcome.note) await log(env, job.id, { event: 'waiting', attempt: msg.attempts, error: outcome.note, delaySeconds: outcome.later });
 					const moved = (await getJob(env, job.id))?.updatedAt;
-					await jobQueueFor(env, job.kind)!.send(message(job.id, claimId, moved), { delaySeconds: outcome.later });
+					await jobQueueFor(env, job.kind)!.send(message(job.id, claimId, moved, workId), { delaySeconds: outcome.later });
 				}
 			} else if (!('params' in outcome)) {
 				const finished = await setStatus(

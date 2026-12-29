@@ -134,6 +134,7 @@ one that moved last first. api-videos `lib/uploads/upload-list.ts` (`/internal/u
 **Stale uploads** lists what the upload reaper found, one page at a time, from the table `upload_reaper_items` (migration 0195,
 `lib/uploads/stale-list.ts`); opening it costs the same however long the list is.
 
+- **Needs a decision** has what waits for a person: warned, would be deleted, and failed. Kept videos and those being checked have their own tabs.
 - The result itself stays the object `ops/upload-reaper/items/<id>.json`, which alone decides what the reaper does. Its row is written with it.
 - **Every hour, and with "Scan now",** the rows are compared with the stored results by version, and only what differs is read. So
   a row that could not be written is right again within the hour, and a row whose result is gone is removed. A comparison that fails is on the Errors page (`cron:stale-uploads-list`).
