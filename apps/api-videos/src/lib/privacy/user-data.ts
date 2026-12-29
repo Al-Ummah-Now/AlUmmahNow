@@ -54,6 +54,7 @@ import { readAssets, readBrandKit, studioPrefix } from '../studio/brandKit';
 import { deleteVideoSideRecords } from '../videoSideRecords';
 import { deleteUploadProgress } from '../uploads/progress';
 import { deleteStaleItemRows } from '../uploads/stale-list';
+import { eraseFromDeleteHistory } from '../uploads/delete-history';
 import { sectionOrderKey } from '../channelSectionOrder';
 import { BucketLike, BudgetExhausted, OperationBudget, asBucket, deleteKeys, readJson, updateJson, writeJson } from './scan';
 import { isReportClaimOf, reportClaimKey } from '../report-claims';
@@ -1150,7 +1151,7 @@ function anonymizeVideoComments(comments: unknown, userId: string, summary: Eras
 }
 
 /** Format of the erase's progress: raise it when its phase list changes (2: #1073, 3: wiki E17, 4: kept by the server, 5: move offers, 6: kept changes, AUN-958). */
-const ERASE_STATE_VERSION = 6;
+const ERASE_STATE_VERSION = 7;
 /** The erase's channels phase in its phase list, and where a further round of channels begins. */
 const ERASE_CHANNELS_PHASE = 4;
 
@@ -1866,6 +1867,13 @@ export async function eraseUserData(
 				ctx.budget.spend();
 				await eraseImageOwners(db as never, userId);
 			}
+		},
+		// The copies of its records in the upload reaper's delete history. After the profile: a delete running now either
+		// sees the profile gone or is found here
+		async (ctx) => {
+			if (!env.global_settings) return;
+			const removed = await eraseFromDeleteHistory(env as never, userId, ctx.budget);
+			if (removed > 0) bump(summary.deleted, 'uploadDeleteCopies', removed);
 		},
 		moveOffers(false),
 		async (ctx) => {
