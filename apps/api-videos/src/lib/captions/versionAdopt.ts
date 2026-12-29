@@ -329,7 +329,9 @@ async function settleRuns(env: CaptionVersionsEnv, rows: readonly VersionRow[], 
 			[row.id, row.language].map(async (name) => (await (await env.subtitles.get(`${captionClaimsPrefix(row.video_id)}${name}.json`))?.json()) as (CaptionClaimState & { versionId?: string }) | undefined),
 		);
 		const failed = states.find((s, i) => s?.status === 'failed' && (i === 0 || s.requestedAt === row.created_at));
-		if (failed || now - Date.parse(row.created_at) > CLAIM_STALE_MS) {
+		// Queued again since (recover-transcripts.ts, or an admin's Retry): it waits from then on
+		const since = states[0]?.status === 'queued' && states[0].requestedAt > row.created_at ? states[0].requestedAt : row.created_at;
+		if (failed || now - Date.parse(since) > CLAIM_STALE_MS) {
 			await failVersion(env, row.id, failed?.error ?? 'failed');
 			changed = true;
 		}

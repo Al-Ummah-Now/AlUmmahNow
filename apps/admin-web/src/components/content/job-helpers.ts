@@ -86,6 +86,7 @@ const SITE_WIDE_KINDS: ReadonlySet<AdminJob['kind']> = new Set<AdminJob['kind']>
   'profiles.repair-emails',
   'videos.repair-thumbnails',
   'captions.finish-changes',
+  'captions.recover-transcripts',
   'processing.retry-all',
   'discovery.rank',
   'search.rebuild-ownership',
@@ -137,7 +138,7 @@ export function jobTargetHref(job: JobTarget): string {
   if (job.kind === 'retention.purge-deleted') return settingHref('platform-retention');
   // The lake rebuild, the live purge and unfinished caption changes cover the whole site: they stay on the jobs list
   // So does "Retry all failed": it covers the failed jobs listed there
-  if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'captions.finish-changes' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed' || job.kind === 'images.index-owners') return '/operations/jobs';
+  if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'captions.finish-changes' || job.kind === 'captions.recover-transcripts' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed' || job.kind === 'images.index-owners') return '/operations/jobs';
   if (job.targetKind === 'duplicates') return '/videos/duplicates';
   // Payments and creator support have no page for one item
   if (job.targetKind === 'billing' || job.targetKind === 'support') return '/payments';

@@ -44,6 +44,7 @@ export const JOB_KIND_LABEL: Record<AdminJobKind, MessageKey> = {
   'search.reconcile': 'adminJobs.kinds.searchReconcile',
   'live.purge-streams': 'adminJobs.kinds.livePurgeStreams',
   'captions.finish-changes': 'adminJobs.kinds.captionsFinishChanges',
+  'captions.recover-transcripts': 'adminJobs.kinds.captionsRecoverTranscripts',
   'media.sweep-originals': 'adminJobs.kinds.mediaSweepOriginals',
   'media.send-to-bunny': 'adminJobs.kinds.mediaSendToBunny',
   'support.webhook': 'adminJobs.kinds.supportWebhook',

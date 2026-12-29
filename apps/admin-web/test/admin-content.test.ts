@@ -165,6 +165,7 @@ describe('what a job is about', () => {
     ['profiles.restore-legacy', 'user', 'legacy-profiles'],
     ['profiles.repair-emails', 'user', 'profile-emails'],
     ['captions.finish-changes', 'video', 'caption-versions'],
+    ['captions.recover-transcripts', 'video', 'caption-transcripts'],
     ['videos.repair-thumbnails', 'video', 'thumbnail-repair'],
     ['discovery.rank', 'video', 'discovery-rails'],
     ['processing.retry-all', 'video', 'processing-retry'],

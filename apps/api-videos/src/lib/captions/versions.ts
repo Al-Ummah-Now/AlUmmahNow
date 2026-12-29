@@ -719,6 +719,11 @@ export async function failVersion(env: Pick<CaptionVersionsEnv, 'SEARCH_DB'>, id
 	await versionsDb(env).prepare(`UPDATE caption_versions SET state = 'failed', error = ?, updated_at = ? WHERE id = ? AND state = 'in_progress' AND NOT ${jobIsNot('failed')}`).bind(error, at, id).run();
 }
 
+/** A version whose transcript was queued again: in progress, unless its text is there by now. */
+export async function restartClaimedVersion(env: Pick<CaptionVersionsEnv, 'SEARCH_DB'>, id: string, at: string): Promise<void> {
+	await versionsDb(env).prepare("UPDATE caption_versions SET state = 'in_progress', error = NULL, updated_at = ? WHERE id = ? AND job_id IS NULL AND state <> 'ready'").bind(at, id).run();
+}
+
 /** A canceled run leaves no version. Nothing happens while its job is there and not canceled. */
 export async function dropRunVersion(env: CaptionVersionsEnv, row: Pick<VersionRow, 'id' | 'video_id' | 'language'>): Promise<void> {
 	await removeVersion(env, row.id, `state <> 'ready' AND NOT ${jobIsNot('cancelled')}`);
