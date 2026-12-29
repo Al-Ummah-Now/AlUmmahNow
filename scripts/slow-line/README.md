@@ -1,7 +1,7 @@
 # Slow line
 
 A small proxy that behaves like a slow, broken internet line, for tests of uploads. Node 20 or newer, no packages,
-one file: `slow-line.mjs`. It shapes only the connections made through it, never the computer's network.
+`slow-line.mjs`. It shapes only the connections made through it, never the computer's network.
 
 ```bash
 node scripts/slow-line/slow-line.mjs --line slow-broken --port 9400 --control 9401 --target 127.0.0.1:3086
@@ -25,6 +25,13 @@ The cuts are the same for the same `--seed`. All connections share the one line.
 
 `--cut-mode reset` (default) breaks the connection for both sides. `silent` is a phone that lost its signal:
 nothing moves any more and neither side is told.
+
+## The edge
+
+`--edge` (with `--target`) puts Cloudflare's edge in front of a local server: a request reaches the server only when all
+of its body is there. **Use it for every test of uploads against a local server.** Without it the server sees pieces that
+are lost in reality, and a test passes that fails for people. Against QA it is not needed: the real edge is there.
+In JavaScript: `startEdge` in `edge.mjs`.
 
 ## How a client uses it
 

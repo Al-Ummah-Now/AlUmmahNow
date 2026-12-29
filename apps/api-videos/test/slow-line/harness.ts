@@ -1,6 +1,6 @@
 /**
- * The upload server in workerd (Miniflare) behind a slow, broken line (scripts/slow-line), with a client that sends
- * pieces of a fixed size like the apps in the stores do. `SLOW_UPLOADS_SRC` names another src folder, to measure
+ * The upload server in workerd (Miniflare) behind Cloudflare's edge and a slow, broken line (scripts/slow-line), with a
+ * client that sizes its pieces by the speed it measures, or sends pieces of a fixed size. `SLOW_UPLOADS_SRC` names another src folder, to measure
  * an older server the same way.
  */
 import { createHash } from 'node:crypto';
@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initialMedia } from '../../src/lib/media/refs';
+import { startEdge } from '../../../../scripts/slow-line/edge.mjs';
 import { startSlowLine } from '../../../../scripts/slow-line/slow-line.mjs';
 import { videoFixture } from '../helpers';
 
@@ -66,14 +67,20 @@ export async function startServer() {
 		outboundService: (request: Request) => bunny.fetch(request),
 	});
 	const url: URL = await mf.ready;
+	const edge = await startEdge({ target: url.host, idleMs: 3000 });
 	const videos = await mf.getR2Bucket('videos');
 	const originals = await mf.getR2Bucket('MEDIA_ORIGINALS');
 	const sessions = await mf.getKVNamespace('TUS_SESSIONS');
 
 	return {
-		host: url.host,
+		/** The edge: nothing reaches the server past it */
+		host: edge.host,
+		edge,
 		bunny,
-		close: () => mf.dispose() as Promise<void>,
+		close: async () => {
+			await edge.close();
+			await mf.dispose();
+		},
 		/** What initiate leaves behind; answers the upload's path. */
 		async create(id: string, size: number, to: 'r2' | 'bunny' = 'r2'): Promise<string> {
 			await videos.put(id, JSON.stringify(videoFixture({
@@ -81,7 +88,7 @@ export async function startServer() {
 				media: initialMedia([to], { videoId: id, ...(to === 'bunny' ? { bunnyGuid: id, bunnyLibraryId: 123 } : {}) }),
 			})));
 			await sessions.put(`tus:session:${id}`, JSON.stringify({ videoId: id, userId: 'alice', channelId: 'ch', tusHeaders: {}, expiresAt: '2099-01-01T00:00:00.000Z' }));
-			const res = await fetch(new URL('/api/videos/tus', url), {
+			const res = await fetch(`http://${edge.host}/api/videos/tus`, {
 				method: 'POST',
 				headers: { 'Tus-Resumable': '1.0.0', 'Upload-Length': String(size), 'Upload-Metadata': `tusSessionId ${btoa(id)}` },
 			});
@@ -112,9 +119,14 @@ export async function startServer() {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Sends `data` in fixed pieces; after any failure asks HEAD and goes on from there. Null when the time is over first. */
+const MIN_PIECE = 64 * 1024;
+
+/**
+ * Sends `data` and after any failure asks HEAD and goes on from there. Without `piece` each piece is sized to last
+ * `pieceMs` at the speed of the one before it, and a break halves it, as the apps and the website do.
+ */
 export async function upload(server: Awaited<ReturnType<typeof startServer>>, line: object, id: string, data: Buffer, o: {
-	piece: number; to?: 'r2' | 'bunny'; cutMode?: 'reset' | 'silent'; limitMs?: number; stallMs?: number; seed?: number;
+	piece?: number; pieceMs?: number; to?: 'r2' | 'bunny'; cutMode?: 'reset' | 'silent'; limitMs?: number; stallMs?: number; seed?: number;
 }) {
 	const path = await server.create(id, data.length, o.to);
 	const slow = await startSlowLine({ line, target: server.host, cutMode: o.cutMode, seed: o.seed });
@@ -138,6 +150,7 @@ export async function upload(server: Awaited<ReturnType<typeof startServer>>, li
 	let breaks = 0;
 	let wentBack = 0;
 	let known = true;
+	let size = o.piece ?? MIN_PIECE;
 	while (offset < data.length && !over()) {
 		try {
 			if (!known) {
@@ -148,12 +161,15 @@ export async function upload(server: Awaited<ReturnType<typeof startServer>>, li
 				known = true;
 				continue;
 			}
-			const piece = data.subarray(offset, offset + o.piece);
+			const piece = data.subarray(offset, offset + size);
+			const from = performance.now();
 			const res = await send('PATCH', { 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': String(offset), 'Content-Length': String(piece.length) }, piece);
 			if (res.status !== 204) throw new Error(`PATCH ${res.status}`);
 			offset = res.offset;
+			if (!o.piece) size = Math.max(MIN_PIECE, Math.min(size * 4, 64 * 1024 * 1024, Math.round((piece.length / (performance.now() - from)) * (o.pieceMs ?? 250))));
 		} catch {
 			breaks++;
+			if (!o.piece) size = Math.max(MIN_PIECE, size >> 1);
 			known = false;
 			await sleep(100);
 		}

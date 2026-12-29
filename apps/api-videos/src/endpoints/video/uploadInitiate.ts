@@ -1,4 +1,5 @@
 import { newTagsText } from '../../lib/tagInput';
+import { MIN_TUS_CHUNK_BYTES } from '../../lib/media/r2-tus';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { apiError } from '../../lib/api-error';
 import { uploadIdentity } from "../../lib/channelAccess";
@@ -102,6 +103,7 @@ export class UploadInitiateEndpoint extends AuthenticatedRoute {
 								videoId: z.string().describe("Video GUID for upload"),
 								tusSessionId: z.string().describe("Secure session ID for TUS proxy (client sends this to /api/videos/tus)"),
 								chunkSize: z.number().describe("Recommended chunk size in bytes"),
+								minChunkSize: z.number().describe("Smallest chunk worth sending on a slow or broken line, in bytes: a chunk that breaks is lost whole, so size it by the measured speed"),
 								resumable: z.boolean().describe("Whether upload supports resume"),
 								reused: z.boolean().optional().describe("True when an unfinished upload of the same file was reused (same videoId)"),
 								tusUploadId: z.string().optional().describe("Proxy upload id of the reused video's earlier upload: resume at /api/videos/tus/<tusUploadId>"),
@@ -534,6 +536,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 				tusSessionId: session.tusSessionId, // Client uses this to access TUS proxy
 				...(session.tusUploadId ? { tusUploadId: session.tusUploadId } : {}),
 				chunkSize: session.chunkSize,
+				minChunkSize: MIN_TUS_CHUNK_BYTES,
 				resumable: session.resumable,
 				expiresAt: session.expiresAt,
 				reused,

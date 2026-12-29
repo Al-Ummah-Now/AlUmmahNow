@@ -16,7 +16,7 @@ import { buildTusUploadId, type VideoTusUpload } from "./tus/tusProxy";
 import { isStoppedUpload, reopenForReupload, type UploadVideo } from "../../lib/uploads/lifecycle";
 import { logger } from '../../lib/logger';
 import { uploadsToBunny } from '../../lib/media/ingest';
-import { R2_TUS_CHUNK_BYTES } from '../../lib/media/r2-tus';
+import { MIN_TUS_CHUNK_BYTES, R2_TUS_CHUNK_BYTES } from '../../lib/media/r2-tus';
 
 /**
  * Upload Resume Endpoint
@@ -55,6 +55,7 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 								tusUploadFileSize: z.number().optional().describe("Size in bytes of the earlier upload (tusUploadId); a different file must start a new upload instead of resuming it"),
 								expiresAt: z.string().describe("ISO 8601 datetime when the session expires"),
 								chunkSize: z.number().describe("Recommended chunk size in bytes"),
+								minChunkSize: z.number().describe("Smallest chunk worth sending on a slow or broken line, in bytes: a chunk that breaks is lost whole, so size it by the measured speed"),
 								resumable: z.boolean().describe("Whether upload supports resume"),
 								videoMetadata: z.object({
 									title: z.string().describe("Video title"),
@@ -235,6 +236,7 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 					expiresAt: new Date(Date.now() + TUS_PROXY_SESSION_TTL_SECONDS * 1000).toISOString(),
 					// Our own target takes bigger chunks (lib/media/r2-tus.ts); a resumed upload's earlier parts may be smaller
 					chunkSize: uploadsToBunny(video as never) ? tusConfig.chunkSize : R2_TUS_CHUNK_BYTES,
+					minChunkSize: MIN_TUS_CHUNK_BYTES,
 					resumable: true,
 					videoMetadata: {
 						title: video.title,

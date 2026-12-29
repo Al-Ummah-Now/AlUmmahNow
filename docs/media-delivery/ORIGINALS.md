@@ -38,20 +38,22 @@ with older parts.
 
 | Path | How the original is kept |
 |---|---|
-| `POST /api/videos/upload/initiate` and `/upload/batch/initiate` → TUS proxy `PATCH /api/videos/tus/<id>` (web, Studio, native apps) | The PATCH body is stored in parts while it arrives ([SLOW-UPLOADS.md](SLOW-UPLOADS.md)): each part goes to Bunny as a PATCH of its own and is `put` to `src/<videoId>/<uploadId>/<offset>`. Both are awaited; **Bunny's answer is the response**, and an R2 failure is logged, never returned. |
-| TUS for an R2-only video, including staff bulk imports | Each PATCH is stored in parts while it arrives, each a new object at its offset. HEAD reconstructs the offset from contiguous stored parts so a restarted client can resume. |
+| `POST /api/videos/upload/initiate` and `/upload/batch/initiate` → TUS proxy `PATCH /api/videos/tus/<id>` (web, Studio, native apps) | The PATCH body is stored in parts of at most 8 MB ([SLOW-UPLOADS.md](SLOW-UPLOADS.md)): each part goes to Bunny as a PATCH of its own and is `put` to `src/<videoId>/<uploadId>/<offset>`. Both are awaited; **Bunny's answer is the response**, and an R2 failure is logged, never returned. |
+| TUS for an R2-only video, including staff bulk imports | Each PATCH is stored in parts of at most 8 MB, each a new object at its offset. HEAD reconstructs the offset from contiguous stored parts so a restarted client can resume. |
 | `POST /api/videos/upload` (multipart, the whole file in the Worker) | One part at offset 0. |
 | `POST /api/videos` (VideoCreate) | Creates a record without bytes; the bytes then arrive through one of the paths above. |
 | Live streams | Out of scope: live has its own R2 path. |
 
 **Rules for PATCH parts:**
-- **Keyed by offset, so retries are safe.** On our own target a part that is there is never written over.
+- **Keyed by offset, so retries are safe.** On our own target a part that is there is never written over, except when small parts are joined.
   A copy of a Bunny upload is: Bunny's offset decides there, and the bytes are the same.
 - **Overlaps.** When Bunny kept fewer bytes than were sent, the client resumes from Bunny's offset, so
   parts may overlap. Assembly reads parts in offset order and skips bytes it already has.
-- **Interrupted PATCHes.** What arrived is stored. A copy whose R2 put failed three times is missing:
+- **Interrupted PATCHes.** A PATCH that breaks on its way never reaches us (Cloudflare hands it over whole). A copy whose R2 put failed three times is missing:
   assembly then sees a gap and the job falls back to Bunny's MP4. Nothing breaks; we lose only the
   independence for that one upload.
+- **Small parts are joined** (`joinSmallParts`): parts under 1 MiB next to each other become one of about 8 MB, written over the
+  first of them before the others are removed, so the upload is complete at every moment.
 - **Memory.** An upload holds at most two parts (8 MB each, less when many uploads share the isolate).
 
 ### Completing
@@ -85,10 +87,8 @@ the bytes and 64 MiB (`R2_TUS_CHUNK_BYTES`, `lib/media/r2-tus.ts`) when our own 
 (Core, Apple, Desktop import), Tools and `aun` follow it, and the web upload picks 16–50 MiB itself.
 R2-only PATCHes accept up to 100 MB per request, within Cloudflare's Free and Pro domain request limit.
 
-Our own target proves each PATCH's offset with one HEAD (Class B) of the part that ends there, where a
-PATCH of the same length on a fast line leaves its last part: every part is written only after the bytes before it were proven, so that part
-proves them all. It lists the upload's parts (Class A) only when that part is not there: a TUS HEAD
-(resume), the short last chunk, a skipped or repeated offset, or a change of chunk size. A part
+The upload's gate remembers where its stored bytes end, so a PATCH asks the bucket nothing. It lists the parts (Class A)
+only after a TUS HEAD (a resume), at a skipped or repeated offset, and once in a new gate (a deploy). A part
 already at the offset (a repeated PATCH) answers 409 with where the stored bytes end.
 Workers have 128 MB of memory per isolate. The R2 single-object and native multipart limits apply
 to objects, while a TUS original is represented as many objects plus a manifest.

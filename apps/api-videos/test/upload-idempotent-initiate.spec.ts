@@ -196,6 +196,7 @@ describe('POST /api/videos/upload/initiate with a fingerprint', () => {
 		assert.equal(first.status, 200, JSON.stringify(first.body));
 		const videoId = first.body.result.videoId;
 		assert.equal(first.body.result.reused, false);
+		assert.equal(first.body.result.minChunkSize, 65_536);
 		// The first attempt got as far as creating its Bunny upload
 		const record = h.env.videos.read(videoId);
 		record.tusUpload = { sessionId: 'up1', bunnyUploadUrl: 'https://video.bunnycdn.com/tusupload/b1', fileSize: FP.size, createdAt: record.dateCreated };
@@ -353,6 +354,7 @@ describe('POST /api/videos/upload/batch/initiate with fingerprints', () => {
 		assert.equal(again.body.result[0].videoId, first.body.result[0].videoId);
 		assert.equal(again.body.result[1].videoId, first.body.result[1].videoId);
 		assert.deepEqual(again.body.result.map((r: any) => r.reused), [true, true, false]);
+		assert.deepEqual(again.body.result.map((r: any) => r.minChunkSize), [65_536, 65_536, 65_536]);
 		assert.equal(bunny.created.length, 3);
 	});
 

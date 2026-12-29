@@ -27,10 +27,10 @@ import { getAuthContext } from '../../../middleware/auth';
 import { bunnyUploadMetadata, bunnyTusRequestHeaders, getTusSessionKey, parseTusMetadata, tusUploadIndexKey, type TusProxySession } from '../../../lib/bunny/tus';
 import { markUploadComplete } from '../../../lib/uploads/lifecycle';
 import { BunnyOffsetUnconfirmed, BunnyPartRefused, bunnyPartStore } from '../../../lib/media/bunny-tus-store';
-import { storeArriving, type ArrivalEnd } from '../../../lib/media/store-arriving';
+import { storeArriving } from '../../../lib/media/store-arriving';
 import { uploadsToBunny } from '../../../lib/media/ingest';
 import { isUploadClosed } from '../../../lib/media/source-changed';
-import { deleteR2Upload, MAX_R2_PATCH_BYTES, R2PartConflict, r2PartEndsAt, r2PartStore, r2UploadOffset } from '../../../lib/media/r2-tus';
+import { deleteR2Upload, forgetParts, MAX_R2_PATCH_BYTES, newPartMemory, R2PartConflict, r2PartStore, r2UploadOffset, readParts, type PartMemory } from '../../../lib/media/r2-tus';
 import type { VideoMediaProviders } from '@al-ummah/shared-types';
 import R2Repository, { rethrowBusy } from '../../../lib/r2Repo';
 import { Video as BusinessVideo } from '../../../lib/types';
@@ -214,11 +214,11 @@ export class TusProxy {
   private env: any;
   private authContext: any;
   private insideGate: boolean;
-  /** Aborted when a later request of the same upload takes over (TusUploadGate) */
-  private stop?: AbortSignal;
+  /** Where this upload's stored parts end, kept by its gate between two requests */
+  private parts: PartMemory;
 
-  constructor(env: any, authContext: any, insideGate = false, stop?: AbortSignal) {
-    this.stop = stop;
+  constructor(env: any, authContext: any, insideGate = false, parts = newPartMemory()) {
+    this.parts = parts;
     this.env = env;
     this.authContext = authContext;
     this.insideGate = insideGate;
@@ -465,7 +465,7 @@ export class TusProxy {
   private async headR2(session: TusUploadSession, uploadId: string): Promise<Response> {
     let offset: number;
     try {
-      offset = await r2UploadOffset(this.env, session.videoId, parseTusUploadId(uploadId)?.sessionId ?? uploadId);
+      offset = await readParts(this.env, session.videoId, parseTusUploadId(uploadId)?.sessionId ?? uploadId, this.parts);
     } catch (error) {
       logger.warn('[TUS Proxy] Originals bucket unavailable on HEAD; client retries', { uploadId, error: error instanceof Error ? error.message : String(error) });
       return this.headRetryLater();
@@ -483,20 +483,10 @@ export class TusProxy {
     });
   }
 
-  /** Asked again while a slow chunk comes. A store that cannot say lets it go on: the next request asks again. */
-  private async mayGoOn(session: TusUploadSession): Promise<boolean> {
-    const { kind } = await this.liveUpload(session);
-    return kind === 'open' || kind === 'unavailable';
-  }
-
-  /**
-   * The chunk ended before all of it arrived (a lost connection, mostly nobody is left to read this). What came is
-   * stored, so this is no error: HEAD answers the new offset and the client goes on from there.
-   */
-  private brokenOff(c: Context, uploadId: string, end: ArrivalEnd, from: number, stored: number): Response {
-    if (end === 'refused') return c.json({ error: 'Upload not found' }, 404);
+  /** The body ended before all of it was here. HEAD answers what is stored and the client goes on from there. */
+  private brokenOff(c: Context, uploadId: string, from: number, stored: number): Response {
     markExpectedRetry(c);
-    logger.debug('[TUS Proxy] Chunk broke off; what arrived is stored', { uploadId, end, from, stored });
+    logger.debug('[TUS Proxy] Chunk broke off', { uploadId, from, stored });
     resetTusTransientRetries(uploadId);
     return this.retryLater('Upload interrupted, ask for the offset and go on', true);
   }
@@ -507,7 +497,7 @@ export class TusProxy {
   }
 
   /**
-   * Our own target: one PATCH is one part at its offset. The offset must be where the stored bytes
+   * Our own target: a PATCH is stored in parts from its offset. The offset must be where the stored bytes
    * end (409 otherwise: the client asks HEAD and resumes); the length must be known (411).
    */
   private async patchR2(c: any, session: TusUploadSession, uploadId: string, record: UploadRecord): Promise<Response> {
@@ -541,11 +531,10 @@ export class TusProxy {
       }
       return c.json({ error: 'Upload already completed' }, 409);
     }
-    // The part just before this offset proves the bytes before it (a HEAD); only when it is not there
-    // (a resume, the short last chunk, a skipped or repeated offset) are the parts listed
+    // The gate remembers where the last PATCH ended. After a resume or a new gate the parts are listed once
     try {
-      if (!(await r2PartEndsAt(this.env, session.videoId, uploadKey, offset, length))) {
-        const stored = await r2UploadOffset(this.env, session.videoId, uploadKey);
+      if (offset > 0 && this.parts.end !== offset) {
+        const stored = await readParts(this.env, session.videoId, uploadKey, this.parts);
         if (offset !== stored) return this.offsetMismatch(stored);
       }
     } catch (error) {
@@ -555,7 +544,7 @@ export class TusProxy {
       });
     }
     if (length > 0) {
-      const arrival = await storeArriving({ body: body!, offset, length, room: length, store: r2PartStore(this.env, { videoId: session.videoId, uploadKey }), stop: this.stop, mayGoOn: () => this.mayGoOn(session) });
+      const arrival = await storeArriving({ body: body!, offset, length, room: length, store: r2PartStore(this.env, { videoId: session.videoId, uploadKey, memory: this.parts }) });
       if (arrival.end === 'store_failed') {
         const { error } = arrival;
         const message = error instanceof Error ? error.message : String(error);
@@ -573,7 +562,7 @@ export class TusProxy {
         return this.retryLater('Upload storage unavailable, retry');
       }
       if (arrival.end === 'overflow') return c.json({ error: 'Chunk is longer than its Content-Length' }, 400);
-      if (arrival.end !== 'complete') return this.brokenOff(c, uploadId, arrival.end, offset, arrival.offset);
+      if (arrival.end !== 'complete') return this.brokenOff(c, uploadId, offset, arrival.offset);
     }
     const newOffset = offset + length;
     if (newOffset >= session.fileSize && !(await this.markUploaded(session, uploadId))) return c.json({ error: 'Upload not found' }, 404);
@@ -1021,17 +1010,14 @@ export class TusProxy {
           offset: offsetAt,
           length: declaredLength,
           room,
-          stop: this.stop,
-          mayGoOn: () => this.mayGoOn(session),
           store: bunnyPartStore({
             fileSize: session.fileSize,
-            copy: { env: this.env, videoId: session.videoId, uploadKey: parseTusUploadId(uploadId)?.sessionId ?? uploadId },
-            // Signed for each part: a slow chunk can take longer than a signature lasts
+            copy: { env: this.env, videoId: session.videoId, uploadKey: parseTusUploadId(uploadId)?.sessionId ?? uploadId, memory: this.parts },
             request: async (method, headers, body) => fetchBunnyUpload(upstream, {
               method,
               headers: { ...(await this.createBunnyHeaders(session.videoId)), 'Tus-Resumable': TUS_VERSION, ...headers },
-              ...(body ? { body: body as BodyInit, duplex: 'half' } : {}),
-            } as RequestInit),
+              ...(body ? { body } : {}),
+            }),
           }),
         });
       } catch (error) {
@@ -1095,7 +1081,7 @@ export class TusProxy {
         logger.error('[TUS Proxy] Bunny.net PATCH failed', { uploadId, status: refused.status, statusText: refused.statusText });
         return c.json({ error: 'Upload failed' }, refused.status);
       }
-      if (arrival.end !== 'complete') return this.brokenOff(c, uploadId, arrival.end, offsetAt, arrival.offset);
+      if (arrival.end !== 'complete') return this.brokenOff(c, uploadId, offsetAt, arrival.offset);
       const offsetNow = arrival.offset;
 
       // No session write per chunk (SCALABILITY-AUDIT AV-24): the stored offset
@@ -1154,6 +1140,7 @@ export class TusProxy {
       if (session.target === 'r2') {
         // Never the bytes of a finished upload: they are the video's only copy
         if (this.ownTargetFinished(live.record)) return c.json({ error: 'Upload already completed' }, 409);
+        forgetParts(this.parts);
         await deleteR2Upload(this.env, session.videoId, parseTusUploadId(uploadId)?.sessionId ?? uploadId);
       } else {
         // Forward DELETE to Bunny.net
@@ -1212,33 +1199,32 @@ export class TusProxy {
 
 const TUS_GATE_USER = 'X-Tus-Gate-User';
 
-/** How long a HEAD or DELETE waits for the PATCH it ends to store what it holds. */
-export const GATE_TAKEOVER_MS = 10_000;
+/** How long a HEAD or DELETE waits for a PATCH that is being stored. */
+export const GATE_WAIT_MS = 10_000;
 
 /**
  * One object per upload key across Worker isolates. Hold the gate through the storage write
  * and finalization. HEAD must not answer with the previous offset while a PATCH is committing.
  *
- * A client asks HEAD only after its last chunk ended for it. When that chunk is still open here, its connection
- * is dead and nobody told us (a phone that lost its signal): the HEAD ends it, waits until the bytes it held are
- * stored, and answers the true offset, instead of "busy" for as long as the dead connection lasts.
+ * A client asks HEAD only after its last chunk ended for it. When that chunk is still being stored here, the line
+ * broke after its last byte and before the answer: the HEAD waits for it and answers the offset behind it.
  */
 export class TusUploadGate {
-  private running: { stop: AbortController; done: Promise<void> } | null = null;
+  private running: Promise<void> | null = null;
+  private readonly parts = newPartMemory();
   private readonly router = new Hono();
   /** Its tenant's */
   readonly env: ConstructorParameters<typeof TusProxy>[0];
 
-  constructor(private readonly state: DurableObjectState, env: ConstructorParameters<typeof TusProxy>[0], takeoverMs = GATE_TAKEOVER_MS) {
+  constructor(private readonly state: DurableObjectState, env: ConstructorParameters<typeof TusProxy>[0], waitMs = GATE_WAIT_MS) {
     configureLogging(env);
     env = this.env = withDiscoveryVisibilityWrites(tenantObjectEnv(state, env));
     this.router.all('*', async (c) => {
       const userId = c.req.header(TUS_GATE_USER);
       if (!userId) return apiError(c, 403, 'forbidden');
       if (this.running && c.req.method !== 'PATCH') {
-        this.running.stop.abort();
         let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([this.running.done, new Promise((resolve) => { timer = setTimeout(resolve, takeoverMs); })]);
+        await Promise.race([this.running, new Promise((resolve) => { timer = setTimeout(resolve, waitMs); })]);
         clearTimeout(timer);
       }
       if (this.running) return apiError(c, 423, 'busy', undefined, {
@@ -1247,12 +1233,11 @@ export class TusUploadGate {
         'Cache-Control': 'no-store',
       });
 
-      const stop = new AbortController();
       let finished!: () => void;
-      this.running = { stop, done: new Promise((resolve) => { finished = resolve; }) };
+      this.running = new Promise((resolve) => { finished = resolve; });
       try {
         const uploadId = decodeURIComponent(c.req.path.split('/').pop()!);
-        const proxy = new TusProxy(env, { userId }, true, stop.signal);
+        const proxy = new TusProxy(env, { userId }, true, this.parts);
         switch (c.req.method) {
           case 'HEAD': return await proxy.handleHead(c, uploadId);
           case 'PATCH': return await proxy.handlePatch(c, uploadId);

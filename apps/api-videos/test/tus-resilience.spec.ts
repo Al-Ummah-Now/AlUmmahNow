@@ -480,8 +480,8 @@ describe('TUS proxy resilience', () => {
 		let res = await h.patch(id, 0);
 		assert.equal(res.status, 503);
 		assert.ok(Number(res.headers.get('Retry-After')) > 0);
-		bunny.failNext.push({ method: 'PATCH', network: true });
-		assert.equal((await h.patch(id, 0)).status, 503);
+		bunny.failNext.push({ method: 'PATCH', network: true }, { method: 'HEAD', network: true }, { method: 'HEAD', network: true });
+		assert.equal((await h.patch(id, 0)).status, 503, 'Bunny stays away for every try');
 		assert.equal((await h.patch(id, CHUNK * 2)).status, 409, 'offset mismatch is a 409 (client re-HEADs)');
 
 		clearTusSessionCache();
@@ -912,6 +912,7 @@ describe('uploadResume re-authorises the same video', () => {
 		assert.equal(res.status, 200, JSON.stringify(body));
 		assert.equal(body.result.videoId, 'vid');
 		assert.equal(body.result.tusUploadId, id, 'the same Bunny upload');
+		assert.equal(body.result.minChunkSize, 65_536);
 		assert.equal(body.result.tusUploadFileSize, SIZE, 'a different file must not resume it');
 		assert.ok(h.kv.data.has(`tus:session:${body.result.tusSessionId}`));
 		assert.equal(body.result.tusHeaders, undefined, 'no Bunny credentials to the client');
