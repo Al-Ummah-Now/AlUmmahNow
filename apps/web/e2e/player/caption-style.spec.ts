@@ -57,8 +57,18 @@ async function openStyle(page: Page, player: Locator): Promise<Locator> {
   return dialog;
 }
 
+/** Reads the caption on the page. The player makes a new element on every redraw, and one it just took away has no styles: `read` answers null for that one. */
+async function readShown<T>(text: Locator, read: (el: Element) => T | null): Promise<T> {
+  let value: T | null = null;
+  await expect.poll(async () => (value = await text.evaluate(read)) !== null, { message: 'the caption is on the page' }).toBe(true);
+  return value!;
+}
+
+const fontSize = (text: Locator) => readShown(text, (el) => (el.isConnected ? parseFloat(getComputedStyle(el).fontSize) : null));
+
 /** What the caption's words and the band behind them are drawn with */
-const drawn = (text: Locator) => text.evaluate((el) => {
+const drawn = (text: Locator) => readShown(text, (el) => {
+  if (!el.isConnected) return null;
   const css = getComputedStyle(el);
   return { color: css.color, background: css.backgroundColor, shadow: css.textShadow, font: css.fontFamily, caps: css.fontVariantCaps, band: getComputedStyle(el.parentElement!).backgroundColor };
 });
@@ -126,10 +136,10 @@ for (const lang of ['en', 'ar'] as const) {
         expect(await drawn(cueText(player)), look).not.toEqual(usual);
         await alike();
       }
-      const before = (await cueText(player).evaluate((el) => parseFloat(getComputedStyle(el).fontSize)));
+      const before = await fontSize(cueText(player));
       await page.getByTestId('caption-size').fill('4');
       await expect(page.getByTestId('caption-size')).toHaveAttribute('aria-valuetext', lang === 'ar' ? /١٥٠/ : '150%');
-      expect(await cueText(player).evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo(before * 1.5, 0);
+      expect(await fontSize(cueText(player))).toBeCloseTo(before * 1.5, 0);
       await page.getByTestId('caption-size-larger').click();
       await expect(page.getByTestId('caption-size')).toHaveValue('5');
       for (const value of ['proportionalSerif', 'monospaceSansSerif', 'monospaceSerif', 'casual', 'script', 'small-caps']) {
