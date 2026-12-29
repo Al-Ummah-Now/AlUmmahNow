@@ -1373,6 +1373,11 @@ const en = {
       rejectNoName: 'Already rejected.',
       changed: 'This review changed since you opened it. It now shows how it stands. Check it and decide again.',
     },
+    edited: {
+      waits: 'This post was edited after you opened it. The new version is being checked.',
+      nothingWaits: 'This post has changed since this review began. There is nothing left to decide here.',
+      toQueue: 'Go to the queue',
+    },
     flags: {
       title: 'What the check found',
       none: 'The check found nothing.',
@@ -10281,6 +10286,7 @@ const en = {
       review_capture_recording_started: 'Screen recording started in the review queue',
       review_capture_recording_stopped: 'Screen recording stopped in the review queue',
       review_check_again: 'Checked again',
+      review_closed_edited: 'Review closed: the post was edited',
       review_escalate: 'Escalated',
       webhook_secret_generated: 'Webhook secret generated',
       takedown_retried: 'Takedown retried',

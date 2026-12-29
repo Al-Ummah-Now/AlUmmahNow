@@ -128,7 +128,7 @@ export function FlagList({ detail, decisive, poster, pictureHosts, revealed, onR
               key={f.id}
               flag={f}
               reviewId={review.id}
-              held={decisive.has(f.id) ? t(review.status === 'shadow' ? 'review.flags.wouldHold' : 'review.flags.held') : null}
+              held={decisive.has(f.id) ? t(review.status === 'shadow' && !(review.subject_type === 'post' && review.mode !== 'shadow') ? 'review.flags.wouldHold' : 'review.flags.held') : null}
               poster={poster}
               pictureHosts={pictureHosts}
               shown={revealed.has(f.media_key ?? f.id)}

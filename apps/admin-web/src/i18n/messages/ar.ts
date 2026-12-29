@@ -1370,6 +1370,11 @@ const ar: Messages = {
       rejectNoName: 'سبق رفضه.',
       changed: 'تغيّرت هذه المراجعة منذ أن فتحتها، وتظهر الآن كما هي. راجعها ثم اتخذ القرار.',
     },
+    edited: {
+      waits: 'عُدّل هذا المنشور بعد أن فتحته، ويجري الآن فحص النسخة الجديدة.',
+      nothingWaits: 'تغيّر هذا المنشور منذ بدء هذه المراجعة، ولم يبقَ هنا ما يحتاج إلى قرار.',
+      toQueue: 'الانتقال إلى قائمة المراجعة',
+    },
     flags: {
       title: 'ما وجده الفحص',
       none: 'لم يجد الفحص شيئًا.',
@@ -10271,6 +10276,7 @@ const ar: Messages = {
       review_capture_recording_started: 'بدأ تسجيل الشاشة في قائمة المراجعة',
       review_capture_recording_stopped: 'توقّف تسجيل الشاشة في قائمة المراجعة',
       review_check_again: 'أُعيد الفحص',
+      review_closed_edited: 'أُغلقت المراجعة لأن المنشور عُدّل',
       review_escalate: 'صُعِّد',
       webhook_secret_generated: 'أُنشئ سرّ الويب هوك',
       takedown_retried: 'أُعيدت محاولة الإزالة',

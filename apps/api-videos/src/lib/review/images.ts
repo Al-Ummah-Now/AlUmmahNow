@@ -101,8 +101,11 @@ export function newImagePatch(
 
 // ---------- applying results ----------
 
-/** `unchanged`: it had this result already, or an automated one came after a person's decision */
-export type ImageApply = { applied: true; unchanged?: true } | { applied: false; status: 400 | 404 | 409 | 503; why: string };
+/**
+ * `unchanged`: it had this result already, or an automated one came after a person's decision. `edited`: a person decided
+ * on a version of a post that an edit has replaced; says whether the version it has now still waits.
+ */
+export type ImageApply = { applied: true; unchanged?: true } | { applied: false; status: 400 | 404 | 409 | 503; why: string; edited?: { waits: boolean } };
 
 /** Followers are not told of a post the check cleared later than this */
 export const TELL_FOLLOWERS_WITHIN_MS = 2 * 86_400_000;
@@ -288,6 +291,15 @@ async function applyToPost(env: ImageReviewEnv, req: ImageReviewResultRequest): 
 	return quiet ? { applied: true, unchanged: true } : result;
 }
 
+/** A person's decision that was refused: was it on a version of the post that is no longer the one under review? */
+async function editedSince(env: ImageReviewEnv, req: ImageReviewResultRequest, refused: ImageApply): Promise<ImageApply> {
+	if (!req.reviewerId || !('why' in refused) || refused.status !== 409) return refused;
+	const [channelId, postId] = req.subjectId.split('/');
+	const post = await env.community_posts?.get(`posts/${channelId}/${postId}.json`).then((o) => o?.json<CommunityPost & { csamTakedown?: unknown; review?: { status: string; reviewId: string }; editReview?: { reviewId: string } }>());
+	if (!post || post.csamTakedown || post.review?.reviewId === req.reviewId || post.editReview?.reviewId === req.reviewId) return refused;
+	return { ...refused, edited: { waits: !!post.editReview || post.review?.status === 'checking' || post.review?.status === 'in_review' } };
+}
+
 /** What a reviewer sees of a post: its words and every picture. `edit`: the version that waits, not the one people see. */
 export async function postReviewSubject(env: ImageReviewEnv, channelId: string, postId: string, reviewId: string | undefined): Promise<PostReviewSubject | null> {
 	if (![channelId, postId].every((id) => /^[A-Za-z0-9_-]{1,128}$/.test(id))) return null;
@@ -310,7 +322,7 @@ export async function postReviewSubject(env: ImageReviewEnv, channelId: string, 
 export async function applyImageResult(env: ImageReviewEnv, req: ImageReviewResultRequest): Promise<ImageApply> {
 	// A channel design image is applied by lib/channel-design/images.ts (routed in endpoints/review/reviewInternal.ts)
 	if (req.subject === 'channel_design') return { applied: false, status: 400, why: 'channel design images are applied by the channel design library' };
-	const res = req.subject === 'post' ? await applyToPost(env, req) : await applyToPendingImage(env, req);
+	const res = req.subject === 'post' ? await editedSince(env, req, await applyToPost(env, req)) : await applyToPendingImage(env, req);
 	if (res.applied && !res.unchanged) logger.info('[Review] Image result applied', { subject: req.subject, subjectId: req.subjectId, result: req.result, by: req.reviewerId ? 'reviewer' : 'automated' });
 	return res;
 }

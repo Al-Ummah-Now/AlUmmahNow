@@ -169,6 +169,7 @@ describe('an edit with a new picture', () => {
 		assert.ok(t.scans().some((s: any) => s.closed && s.reviewId === first), 'the first review leaves the queue');
 		assert.equal(t.copies().length, 1);
 		assert.equal((await t.result(first, 'approve') as any).status, 409);
+		assert.deepEqual((await t.result(first, 'approve', 'rev1') as any).edited, { waits: true }, 'their reviewer is told why');
 		assert.equal(t.now().content, 'Before');
 		await t.result(t.now().editReview.reviewId, 'approve');
 		assert.deepEqual([t.now().title, t.now().content, postImageUrls(t.now())], ['New title', 'After', [OLD, NEW]]);
@@ -261,7 +262,7 @@ describe('an edit of a post that nobody sees yet', () => {
 		const t = setup(stored({ review: { status: 'in_review', reviewId: 'r1', timing: 'pre', since: '2026-01-01T00:00:00.000Z' } }));
 		await t.edit(twoSlides);
 		assert.ok(t.now().review.editedAt);
-		assert.equal((await t.result('r1', 'approve', 'rev1') as any).status, 409);
+		assert.deepEqual((await t.result('r1', 'approve', 'rev1') as any).edited, { waits: true });
 		assert.equal(t.now().review.status, 'checking');
 		assert.deepEqual(t.scans().find((s: any) => !s.closed).images, [NEW]);
 		await t.result(t.now().review.reviewId, 'approve');
@@ -287,7 +288,7 @@ describe('the copy of a waiting edit', () => {
 		await t.edit(twoSlides);
 		const { reviewId } = t.scans()[0];
 		t.env.community_posts.store.set(KEY, JSON.stringify({ ...t.now(), csamTakedown: { caseId: 'c1', at: 'x' } }));
-		assert.equal((await t.result(reviewId, 'approve', 'rev1') as any).status, 409);
+		assert.deepEqual(await t.result(reviewId, 'approve', 'rev1'), { applied: false, status: 409, why: 'not the current review' });
 		assert.equal(t.now().content, 'Before');
 		assert.equal(await postReviewSubject(t.env as never, 'ch', 'p1', reviewId), null);
 	});

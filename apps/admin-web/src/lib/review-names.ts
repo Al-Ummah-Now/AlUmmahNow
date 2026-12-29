@@ -16,13 +16,16 @@ type PersonName = { name: string | null; en: string | null; ar: string | null };
 
 export type ReviewConflict =
   | { code: 'claimed'; by: PersonName; until: string | null }
-  | { code: 'already_decided'; decision: string | null; by: PersonName; at: string | null };
+  | { code: 'already_decided'; decision: string | null; by: PersonName; at: string | null }
+  /** The post was edited meanwhile and this review is closed. `waits`: its new version is being checked */
+  | { code: 'edited_since'; waits: boolean };
 
 /** A refused claim or decision; null for any other error. */
 export function reviewConflictOf(body: Record<string, unknown> | undefined): ReviewConflict | null {
   const person = (key: string): PersonName => ({ name: text(body?.[key]), en: text(body?.[`${key}En`]), ar: text(body?.[`${key}Ar`]) });
   if (body?.code === 'claimed') return { code: 'claimed', by: person('assignedToName'), until: text(body.claimExpiresAt) };
   if (body?.code === 'already_decided') return { code: 'already_decided', decision: text(body.decision), by: person('decidedByName'), at: text(body.decidedAt) };
+  if (body?.code === 'edited_since') return { code: 'edited_since', waits: body.problem !== 'nothing_waits' };
   return null;
 }
 

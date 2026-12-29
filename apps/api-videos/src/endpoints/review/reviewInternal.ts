@@ -79,6 +79,7 @@ export function createReviewInternalRouter() {
 			const result = body.subject === 'channel_design'
 				? await applyDesignImageResult(c.env as never, body.subjectId, body.reviewId, body.result, kind === 'decision')
 				: await applyImageResult(c.env as never, body);
+			if ('edited' in result && result.edited) return apiError(c, 409, 'edited_since', result.edited.waits ? {} : { problem: 'nothing_waits' });
 			if ('why' in result) return c.json({ success: false, error: result.why }, result.status);
 			return c.json({ success: true, result });
 		});

@@ -378,9 +378,14 @@ app.post('/:id/decision', async (c) => {
   if (decision !== 'approve' && decision !== 'reject' && decision !== 'escalate' && decision !== 'undo') throw new ReviewError(400, 'invalid_request', 'decision must be approve, reject, escalate or undo');
   const version = body?.version ?? undefined;
   if (version !== undefined && !(Number.isInteger(version) && (version as number) > 0)) throw new ReviewError(400, 'invalid_request', 'version must be the version of the review');
-  const result = await decideReview(c.env, reviewer, c.req.param('id'), { decision, reasonCode: typeof body?.reasonCode === 'string' ? body.reasonCode : undefined, note: typeof body?.note === 'string' ? body.note : undefined, locale: body?.locale === 'ar' ? 'ar' : body?.locale === 'en' ? 'en' : undefined, version: version as number | undefined });
-  if (decision !== 'undo') tellAlerts(c, 'decided', c.req.param('id'), reviewer);
-  logger.info('[Review] Decision', { reviewId: c.req.param('id'), decision, reviewerId: reviewer.id });
+  const id = c.req.param('id');
+  const result = await decideReview(c.env, reviewer, id, { decision, reasonCode: typeof body?.reasonCode === 'string' ? body.reasonCode : undefined, note: typeof body?.note === 'string' ? body.note : undefined, locale: body?.locale === 'ar' ? 'ar' : body?.locale === 'en' ? 'en' : undefined, version: version as number | undefined }).catch((error: unknown) => {
+    // Closed without a decision: the alerts about it go away too
+    if (error instanceof ReviewError && error.code === 'edited_since') tellAlerts(c, 'decided', id, reviewer);
+    throw error;
+  });
+  if (decision !== 'undo') tellAlerts(c, 'decided', id, reviewer);
+  logger.info('[Review] Decision', { reviewId: id, decision, reviewerId: reviewer.id });
   return c.json({ success: true, result });
 });
 
