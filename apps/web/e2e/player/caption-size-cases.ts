@@ -51,21 +51,16 @@ async function setSize(player: Locator, size: number): Promise<void> {
   }, size);
 }
 
-/**
- * Plays into a caption and pauses there, controls up. Not a seek while paused: WebKit and Firefox then sometimes
- * keep the old caption in fullscreen, whatever its size.
- */
+/** Seeks into a caption while paused, controls up */
 async function pauseIn(page: Page, second: number): Promise<void> {
-  await page.evaluate(async (at) => {
+  await page.evaluate((at) => {
     const v = document.querySelector<HTMLVideoElement>('.video-js video')!;
+    v.pause();
     v.currentTime = at;
-    await v.play();
   }, second);
   await page.waitForFunction((at) => {
     const v = document.querySelector<HTMLVideoElement>('.video-js video')!;
-    if (v.currentTime < at + 0.3 || v.currentTime > at + 20) return false;
-    v.pause();
-    return true;
+    return v.paused && !v.seeking && Math.abs(v.currentTime - at) < 0.6;
   }, second);
 }
 

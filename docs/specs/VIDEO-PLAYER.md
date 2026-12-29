@@ -484,6 +484,9 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
 - Caption size (`caption-size.spec.ts`, phones `mobile-caption-size.spec.ts`), English and Arabic, from 320px, wide,
   sideways, in fullscreen, a Short's shape and the embed: every step differs from the next by 1px or more, 100% is the
   usual size, captions stay in the frame and off the controls, and the window's sample is the size the video shows.
+- Caption after a seek (`caption-seek.spec.ts`), English and Arabic, paused and playing, in the page and in fullscreen:
+  the caption on screen is the one for the time the viewer went to. Video.js uses up a cue change when anything reads
+  `activeCues` (the Quran credit does), so our patch keeps the change until the track has told the caption display.
 - Touch hint (`mobile-touch-hint.spec.ts`): no painted frame has it over a caption or beside the chapter note, its
   close button is on top, it never covers Play, and at 320px it gives way to the progress bar's label; it stays above the controls from 320 to 820px, in an embed, and with text at 130% and 200%. Chapter list button (`mobile-chapter-button.spec.ts`): over no control at eight phone sizes.
 - Layers (`overlays.spec.ts`), in Chrome, WebKit and the installed Firefox, left to right and right to
