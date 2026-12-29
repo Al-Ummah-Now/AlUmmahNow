@@ -75,6 +75,10 @@ html[dir=rtl] .ups-spin{animation-direction:reverse}
 .upq-row[data-tone=done] :is(.upq-line,.upq-icon){color:var(--fanous-color-success-text)}
 .upq-actions{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .upq-actions .b{min-height:44px;white-space:nowrap}
+.upq-all{display:flex;flex-wrap:wrap;gap:8px}
+.upq-all .b{min-height:44px;white-space:nowrap}
+/* .b-secondary sets its text colour with !important */
+.upq-all .upq-danger{color:var(--fanous-color-error-text)!important}
 .upq-fields{display:grid;gap:12px;margin-block-start:14px;padding-block-start:14px;border-block-start:1px solid var(--fanous-color-divider)}
 @media (max-width:767px){
 .upq-main{flex-wrap:wrap;gap:12px}

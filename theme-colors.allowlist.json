@@ -149,7 +149,7 @@
   "apps/web/src/components/videoMetrics/VideoMetricsDisplay.tsx": 8,
   "apps/web/src/components/videoPreview/index.tsx": 9,
   "apps/web/src/components/videoPreview/rtl/index.tsx": 9,
-  "apps/web/src/components/videoUpload/BatchUploadQueue.tsx": 20,
+  "apps/web/src/components/videoUpload/BatchUploadQueue.tsx": 8,
   "apps/web/src/components/videoUpload/CategorySelector.tsx": 8,
   "apps/web/src/components/videoUpload/ScheduleDateTimeSelector.tsx": 39,
   "apps/web/src/components/videoUpload/TemplateSelector.tsx": 48,

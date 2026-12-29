@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { AR_TRANSLATIONS as ar, EN_TRANSLATIONS as en } from '@al-ummah/shared-types';
 import { expect, test, type Page } from '@playwright/test';
-import { applyTheme, measureText, MODES, signIn, THEMES, waitForApp } from './harness';
+import { applyTheme, computedTextContrast, measureText, MODES, signIn, THEMES, waitForApp } from './harness';
 import { FAIR, KB, startUploadServer, useUploadServer, VERY_SLOW, type Line, type UploadServer } from './upload-server';
 
 /** Uploads on very slow and broken internet (AUN-959): the real page, a real slow line, a server that keeps every byte. */
@@ -246,20 +246,35 @@ for (const lang of ['en', 'ar'] as const) {
     const line = (lang === 'ar' ? ar : en).uploadStatus.line;
     await expect(row(page, 'first').getByTestId('batch-file-status')).toHaveText(line.plan);
     const phone = page.viewportSize()!.width < 640;
-    for (const button of await page.locator('[data-testid="batch-file-row"] .upq-actions button').all()) {
+    // The buttons for the whole queue say what they do, on a phone too, and look like the rows' own
+    const forAll = [['resume-all', all.resumeAll], ['retry-failed', all.retryFailed], ['cancel-all', all.cancelAll]];
+    for (const [id, text] of forAll) await expect(page.getByTestId(`batch-${id}`)).toHaveText(text);
+    const looks = (selector: string) => page.locator(selector).evaluateAll((all) => all.map((el) => {
+      const s = getComputedStyle(el);
+      return [el.getBoundingClientRect().height, s.borderRadius, s.borderWidth, s.borderColor, s.fontSize, s.fontWeight, s.backgroundColor].join(' ');
+    }));
+    const [own] = await looks('.upq-actions .b-secondary');
+    expect(new Set(await looks('.upq-all button'))).toEqual(new Set([own]));
+    for (const button of await page.locator(':is(.upq-actions, .upq-all) button').all()) {
       const box = (await button.boundingBox())!;
       expect(box.height, await button.innerText()).toBeGreaterThanOrEqual(phone ? 44 : 36);
-    }
-    // The buttons for the whole queue say what they do, on a phone too
-    for (const [id, text] of [['resume-all', all.resumeAll], ['retry-failed', all.retryFailed], ['cancel-all', all.cancelAll]]) {
-      await expect(page.getByTestId(`batch-${id}`).getByText(text)).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     for (const theme of THEMES) for (const mode of MODES) {
       await applyTheme(page, theme, mode);
       await page.getByTestId('batch-queue').scrollIntoViewIfNeeded();
-      const weak = (await measureText(page, '.upq-list')).filter((t) => t.ratio < 4.5);
+      const weak = [...(await measureText(page, '.upq-all')), ...(await measureText(page, '.upq-list'))].filter((t) => t.ratio < 4.5);
       expect(weak, `${theme} ${mode}`).toEqual([]);
+      // The ring shows for the keyboard: a key first, then each button
+      await page.keyboard.press('Tab');
+      for (const [id] of forAll) {
+        const button = page.getByTestId(`batch-${id}`);
+        await button.focus();
+        await expect(button).toHaveCSS('outline-style', 'solid');
+        await expect(button).toHaveCSS('outline-width', '2px');
+        expect((await computedTextContrast(page, `[data-testid="batch-${id}"]`, 'outlineColor')).ratio, `${theme} ${mode} ${id}`).toBeGreaterThanOrEqual(3);
+      }
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     }
   });
 }
