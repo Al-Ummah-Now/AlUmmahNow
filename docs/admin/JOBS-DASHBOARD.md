@@ -92,6 +92,8 @@ The browser never calls admin-api. It calls `/api/jobs/…` on admin-web, which 
 - Spend counts from midnight in the admin's time zone.
 - Codes become words in `lib/jobs/words.ts` (messages `jobs-dashboard.{en,ar}.ts`). A code with no words is shown as the code.
 
+- **Recover lost transcripts** (`captions.recover-transcripts`) also says how many transcripts were sent to be made into captions again and how many could not be found any more, in the words of the earlier page. `GET /api/ops/jobs` reads these two numbers from the job itself (`transcripts`: null while there are none, left out when they could not be read). No other result is sent.
+
 ## Live updates
 
 The page listens to the `jobs` topic of the admin websocket, and super admins to `restricted` too. A hint never changes the page by itself. It asks for one read of the API, at most one every five seconds for the list and one a second for an open job (`lib/jobs/refresher.ts`).

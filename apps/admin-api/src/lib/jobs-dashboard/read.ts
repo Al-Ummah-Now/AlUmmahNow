@@ -9,6 +9,7 @@ import {
   type AdminJobKind, type JobAttempt, type JobAttemptLog, type JobAttemptRow, type JobAttemptsPage, type JobEventRow, type JobExport, type JobHead, type JobPipeline, type JobPipelineSummary,
   type JobScope, type JobsPage, type JobsQuery, type JobsSummary, type JobState, type JobStateFilter, type JobSummary,
 } from '@al-ummah/shared-types';
+import { logger } from '../logger';
 import { resolveNames } from '../queue/names';
 import type { D1Database } from '../types';
 
@@ -199,7 +200,7 @@ export async function readList(db: D1Database, search: D1Database | undefined, s
   const states = q.state ? (JOB_STATE_FILTERS[q.state] as readonly JobState[]) : null;
   return {
     asOf: now,
-    jobs: await withNames(search, rows),
+    jobs: await withTranscriptCounts(search, await withNames(search, rows)),
     nextCursor: merged.length > limit && last ? encode({ u: last.updated_ms, i: last.id, f }) : null,
     total: counted ? gauges.filter((g) => (!q.pipeline || g.pipeline === q.pipeline) && (!states || states.includes(g.state))).reduce((n, g) => n + g.n, 0) : null,
   };
@@ -228,6 +229,29 @@ export async function withNames(search: D1Database | undefined, rows: readonly J
     finishedAt: r.finished_ms,
     nextRunAt: r.next_run_ms,
   }));
+}
+
+const TRANSCRIPTS_KIND: AdminJobKind = 'captions.recover-transcripts';
+const ADMIN_ID = 'admin:';
+
+/**
+ * What the lost transcripts job has counted, from the job itself: the projection keeps no results. These two
+ * numbers only, never another result, and a read only when the page has such a job. The list never fails over them.
+ */
+async function withTranscriptCounts(search: D1Database | undefined, jobs: JobSummary[]): Promise<JobSummary[]> {
+  const ids = jobs.filter((j) => j.kind === TRANSCRIPTS_KIND && j.id.startsWith(ADMIN_ID)).map((j) => j.id.slice(ADMIN_ID.length));
+  if (!search || !ids.length) return jobs;
+  try {
+    const { results } = await search
+      .prepare(`SELECT id, json_extract(result, '$.recovered') AS recovered, json_extract(result, '$.gone') AS gone FROM admin_jobs WHERE id IN (SELECT value FROM json_each(?)) AND kind = ?`)
+      .bind(JSON.stringify(ids), TRANSCRIPTS_KIND)
+      .all<{ id: string; recovered: unknown; gone: unknown }>();
+    const counts = new Map((results ?? []).map(({ id, recovered, gone }) => [ADMIN_ID + id, typeof recovered === 'number' && typeof gone === 'number' ? { recovered, gone } : null]));
+    return jobs.map((j) => (counts.has(j.id) ? { ...j, transcripts: counts.get(j.id)! } : j));
+  } catch (error) {
+    logger.warn('[Jobs] The transcript counts could not be read', { error: error instanceof Error ? error.message : String(error) });
+    return jobs;
+  }
 }
 
 // ── One job ───────────────────────────────────────────────────────────────
