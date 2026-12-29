@@ -7539,6 +7539,7 @@ export interface Operations {
 				tusUploadFileSize?: number;
 				expiresAt: string;
 				chunkSize: number;
+				minChunkSize: number;
 				resumable: boolean;
 				videoMetadata: {
 					title: string;
@@ -12378,6 +12379,7 @@ export interface Operations {
 				tusSessionId: string;
 				expiresAt: string;
 				chunkSize: number;
+				minChunkSize: number;
 				resumable: boolean;
 				reused?: boolean;
 				tusUploadId?: string;
@@ -12517,6 +12519,7 @@ export interface Operations {
 				videoId: string;
 				tusSessionId: string;
 				chunkSize: number;
+				minChunkSize: number;
 				resumable: boolean;
 				reused?: boolean;
 				tusUploadId?: string;
