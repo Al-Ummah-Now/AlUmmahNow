@@ -8,6 +8,7 @@
 import { API_ERROR_CATALOGUE, isolateText } from '@al-ummah/shared-types';
 import { getApiUrl } from '@/lib/runtime-config';
 import { fetchClientAuthInfo } from '@/lib/auth/client-token';
+import { isAbort, readBody } from './read-body';
 import { reportChannelListFailure } from './report';
 import { apiErrorMessage } from '@/lib/brand';
 
@@ -66,7 +67,7 @@ export function loadFailedText(error: unknown, lang: 'en' | 'ar', generic: strin
 
 export const isMoveError = (error: unknown, ...codes: string[]): boolean => error instanceof MoveApiError && codes.includes(error.code);
 
-async function moveRequest<T>(action: string, path: string, init: { method: string; body?: unknown; signal?: AbortSignal } = { method: 'GET' }): Promise<T> {
+async function moveRequest<T>(action: string, path: string, init: { method: string; body?: unknown; signal?: AbortSignal; ignoreAnswer?: boolean } = { method: 'GET' }): Promise<T> {
   const url = `${getApiUrl().replace(/\/$/, '')}${path}`;
   const send = (token: string) =>
     fetch(url, {
@@ -87,16 +88,22 @@ async function moveRequest<T>(action: string, path: string, init: { method: stri
       if (fresh.accessToken) response = await send(fresh.accessToken);
     }
   } catch (error) {
-    if (init.signal?.aborted) throw error;
+    if (isAbort(error, init.signal)) throw error;
     reportChannelListFailure({ reason: 'network', action });
     throw new MoveApiError('service_unavailable', 503);
   }
-  const body = (await response.json().catch(() => null)) as { success?: boolean; code?: string; data?: T } | null;
+  const answer = readBody<{ success?: boolean; code?: string; data?: T }>(response, init.signal);
+  // What was asked for is done: an action whose answer nobody reads has succeeded even if the answer is cut off
+  const body = await (init.ignoreAnswer && response.ok ? answer.catch(() => null) : answer);
   if (!response.ok || body?.success === false) {
     const code = typeof body?.code === 'string' ? body.code : 'server_error';
     // A refusal is an answer; only what the page can't explain is a failure worth flagging
     if (response.status >= 500 || !(code in API_ERROR_CATALOGUE)) reportChannelListFailure({ reason: 'http', status: response.status, action, code });
     throw new MoveApiError(code, response.status);
+  }
+  if (!body && !init.ignoreAnswer) {
+    reportChannelListFailure({ reason: 'unreadable', status: response.status, action });
+    throw new MoveApiError('service_unavailable', 503);
   }
   return body?.data as T;
 }
@@ -111,7 +118,7 @@ export async function searchMoveReceivers(channelId: string, q: string, signal?:
 }
 
 export async function makeMoveOffer(channelId: string, input: { toUserId: string; confirm: string; keepContactEmail: boolean }): Promise<void> {
-  await moveRequest<unknown>('move-offer', `${channelPath(channelId)}/move-offers`, { method: 'POST', body: input });
+  await moveRequest<unknown>('move-offer', `${channelPath(channelId)}/move-offers`, { method: 'POST', body: input, ignoreAnswer: true });
 }
 
 export const loadMoveOffer = (id: string) => moveRequest<MoveOffer>('move-offer-load', offerPath(id));
@@ -129,15 +136,15 @@ export const loadMyMoveOffers = (more?: { side: MoveSide; cursor: string }) =>
   moveRequest<MyMoveOffers>('move-offers-load', `/api/move-offers${more ? `?${new URLSearchParams(more)}` : ''}`);
 
 export async function acceptMove(id: string): Promise<void> {
-  await moveRequest<unknown>('move-accept', `${offerPath(id)}/accept`, { method: 'POST' });
+  await moveRequest<unknown>('move-accept', `${offerPath(id)}/accept`, { method: 'POST', ignoreAnswer: true });
 }
 
 export async function declineMove(id: string): Promise<void> {
-  await moveRequest<unknown>('move-decline', `${offerPath(id)}/decline`, { method: 'POST' });
+  await moveRequest<unknown>('move-decline', `${offerPath(id)}/decline`, { method: 'POST', ignoreAnswer: true });
 }
 
 export async function withdrawMove(id: string): Promise<void> {
-  await moveRequest<unknown>('move-withdraw', offerPath(id), { method: 'DELETE' });
+  await moveRequest<unknown>('move-withdraw', offerPath(id), { method: 'DELETE', ignoreAnswer: true });
 }
 
 /** The sign-in must be this recent when the owner opens Move channel; the API wants 10 minutes when the offer is sent. */
