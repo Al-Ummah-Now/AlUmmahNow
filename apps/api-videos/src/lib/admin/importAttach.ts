@@ -30,7 +30,8 @@ import { storeCustomThumbnail } from '../thumbnail/store';
 import { checkThumbnailShape, imageSize, resolveVideoSize } from '../thumbnail/shape';
 import { fetchBunnyVideo } from '../processing/loop';
 import { bunnyRef } from '../media/providers';
-import { applyOriginalDate, FIRST_ORIGINAL_DATE } from '../published';
+import { applyOriginalDate, FIRST_ORIGINAL_DATE, isPublishedState } from '../published';
+import { bumpVideoListGenerationNow } from '../videoListCache';
 import { addVideosNow, type PlaylistEnv } from '../playlistBulk';
 import { applySchedule, announceSchedule, scheduleDateProblem } from '../videoSchedule';
 import { createJob, retryJob, type JobEnv, type JobOutcome } from './jobs';
@@ -229,6 +230,8 @@ export async function runImportAttach(env: AttachEnv, job: AdminJob): Promise<Jo
 					return {};
 				}, { ownerId });
 				if (saved.status !== 'ok') return { done: true, result: { ...result(), skipped: 'video_deleted' } };
+				// Its place in the public lists changed
+				if (isPublishedState(saved.video)) await bumpVideoListGenerationNow(env);
 			}
 			done.add('original_date');
 		}
