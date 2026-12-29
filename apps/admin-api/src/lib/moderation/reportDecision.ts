@@ -369,12 +369,15 @@ async function changeItem(
     await callVideos(env, `/videos/${encodeURIComponent(p.entityId)}/revoke-downloads`, {
       method: 'POST',
       actorId: p.actorId,
-      json: { eventId: `admin:${actionId}`, reason: p.notes ?? undefined },
+      json: { eventId: `admin:${actionId}`, reason: callReason(p.notes) },
     });
   }
   const since = updated && p.entityType === 'video' && p.action !== 'warning' ? updated.value.hiddenAt : undefined;
   return { found: !!updated, changed: !!updated, ...(typeof since === 'string' ? { takenDownAt: since } : {}) };
 }
+
+/** api-videos takes a reason of at most 1,000 characters, notes may have 2,000: the audit row and the report keep them whole. */
+const callReason = (notes: string | null) => notes?.slice(0, 1000);
 
 const reportDetails = (p: { notes: string | null; reportIds?: string[] }) => ({ source: 'report', ...(p.reportIds ? { reportIds: p.reportIds } : {}), ...(p.notes ? { reason: p.notes } : {}) });
 
@@ -382,7 +385,7 @@ const reportDetails = (p: { notes: string | null; reportIds?: string[] }) => ({ 
 async function adminDelete(env: DecisionEnv, p: { entityId: string; actorId: string; notes: string | null; reportIds: string[] }, kind: 'comment' | 'post', path: string, details: Record<string, unknown>): Promise<{ found: boolean; changed: boolean; note?: string }> {
   const audit = await writeAudit(env.REPORTS_DB as never, { kind, id: p.entityId, action: 'delete', actorId: p.actorId, details: { ...details, soft: true, ...reportDetails(p) } });
   try {
-    await callVideos(env, path, { method: 'DELETE', json: { reason: p.notes ?? undefined }, actorId: p.actorId });
+    await callVideos(env, path, { method: 'DELETE', json: { reason: callReason(p.notes) }, actorId: p.actorId });
     return { found: true, changed: true, note: 'Deleted (restorable for 30 days)' };
   } catch (error) {
     await dropAudit(env.REPORTS_DB as never, audit).catch((e) => logger.error('[Moderation] Could not drop the audit row of a failed action', { audit, error: String(e) }));

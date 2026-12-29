@@ -136,7 +136,8 @@ const Sync = z.object({ ids: Ids, dryRun: z.boolean().optional() });
 const ThumbnailJob = z.object({ ids: Ids.optional(), dryRun: z.boolean().optional(), actorId: RecordId.optional() });
 const IndexRebuild = z.object({ kind: z.string().min(1).max(24), actorId: RecordId.optional() });
 const RepairTarget = z.union([
-	z.object({ entity: z.enum(INDEX_REPAIR_ENTITIES), id: RecordId }),
+	// The id is the key of a stored record, as admin-api lets through: only compared with the repairs' own ids
+	z.object({ entity: z.enum(INDEX_REPAIR_ENTITIES), id: z.string().regex(/^[A-Za-z0-9_.:/-]{1,200}$/) }),
 	z.strictObject({}),
 ]);
 const MarkFailed = z.object({ ids: Ids, reason: z.string().max(300).optional() });

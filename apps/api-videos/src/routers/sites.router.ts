@@ -66,7 +66,8 @@ function fail(c: Context<Env>, error: unknown) {
 	return c.json({ error: 'internal_error' }, 500);
 }
 
-const Actor = z.string().regex(/^[A-Za-z0-9_@.+-]{1,128}$/);
+// An admin's id, or the hourly site job (`system:site-lifecycle`)
+const Actor = z.string().regex(/^[A-Za-z0-9_@.:+-]{1,128}$/);
 const actorOf = (c: Context<Env>) => Actor.safeParse(c.req.header('X-Admin-Actor')).data ?? 'admin';
 const GrantBody = z.object({
 	slug: z.string().max(80),

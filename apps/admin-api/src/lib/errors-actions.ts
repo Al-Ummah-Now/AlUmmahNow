@@ -50,10 +50,10 @@ export interface RetryOutcome {
 
 type Fetcher = { fetch(input: string, init?: RequestInit): Promise<Response> };
 
-/** Service name in a retry spec → the binding and the paths Retry may POST to. */
-export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; paths: readonly string[] }> = {
-  processor: { binding: 'PROCESSOR', paths: ['/dlq/replay', '/internal/quran/sync', '/internal/captions/claim', '/internal/search/transcript', '/internal/captions/budget/check', '/internal/captions/budget/resume', '/internal/kids-check/retry'] },
-  scheduler: { binding: 'SCHEDULER', paths: ['/failed/retry'] },
+/** Service name in a retry spec → the binding, the host it answers to (@al-ummah/tenancy INTERNAL_HOSTS; any other is refused) and the paths Retry may POST to. */
+export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; host: string; paths: readonly string[] }> = {
+  processor: { binding: 'PROCESSOR', host: 'processor.internal', paths: ['/dlq/replay', '/internal/quran/sync', '/internal/captions/claim', '/internal/search/transcript', '/internal/captions/budget/check', '/internal/captions/budget/resume', '/internal/kids-check/retry'] },
+  scheduler: { binding: 'SCHEDULER', host: 'scheduler.internal', paths: ['/failed/retry'] },
   // A new upload that could not be added to its playlist (api-videos lib/playlistUploadAdds.ts);
   // a failed transcription job, run again free of charge (api-videos lib/captions/jobs.ts); a media
   // provider turned unhealthy: "Check now" runs a health pass (api-videos lib/media/health.ts); a
@@ -80,7 +80,7 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
   // failed is queued again (api-videos lib/shorts/suggestions.ts adminRetryShortSuggestionRun, lib/studio/shorts.ts
   // adminRetryShortExtraction; wiki AUN-SHORTS-SUGGEST, AUN-SHORTS-EXTRACT); both say already_running on a second click.
   // Never a CSAM path: those retry from the case page, super admins only (docs/specs/CSAM-RESPONSE.md)
-  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/collaborations/notices/retry', '/internal/captions/jobs/retry', '/internal/captions/auto', '/internal/media/health/check', '/internal/media/retry', '/internal/media/mp4/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/social/x-cap/wake', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry', '/internal/admin/jobs/retry', '/internal/help/sync', SHORTS_RUN_RETRY_PATH, SHORTS_EXTRACT_RETRY_PATH] },
+  'api-videos': { binding: 'VIDEOS', host: 'videos.internal', paths: ['/internal/playlist-adds/retry', '/internal/collaborations/notices/retry', '/internal/captions/jobs/retry', '/internal/captions/auto', '/internal/media/health/check', '/internal/media/retry', '/internal/media/mp4/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/social/x-cap/wake', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry', '/internal/admin/jobs/retry', '/internal/help/sync', SHORTS_RUN_RETRY_PATH, SHORTS_EXTRACT_RETRY_PATH] },
 };
 
 /**
@@ -399,7 +399,7 @@ export async function runRetry(env: AdminBindings, spec: NeedsActionRetry | null
     if (!service?.fetch) return { ok: false, status: 'open', result: `Service ${spec.service} is not bound to admin-api` };
     const key = await resolveKey(env.INTERNAL_API_KEY);
     const transcode = spec.service === 'api-videos' && spec.path === '/internal/media/retry';
-    const res = await service.fetch(`https://${spec.service}.internal${spec.path}`, {
+    const res = await service.fetch(`https://${target.host}${spec.path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
       body: JSON.stringify(transcode ? { ...spec.body, onlyFailed: true } : spec.body ?? {}),
