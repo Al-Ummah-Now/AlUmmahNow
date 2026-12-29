@@ -108,6 +108,8 @@ export class UploadInitiateEndpoint extends AuthenticatedRoute {
 								resumable: z.boolean().describe("Whether upload supports resume"),
 								reused: z.boolean().optional().describe("True when an unfinished upload of the same file was reused (same videoId)"),
 								tusUploadId: z.string().optional().describe("Proxy upload id of the reused video's earlier upload: resume at /api/videos/tus/<tusUploadId>"),
+								tusUploadFileName: z.string().optional().describe("The file name that earlier upload (tusUploadId) was created with, when known. Without a hash to compare, resume it only with a file of this name and the same size"),
+								tusUploadFileHash: z.string().optional().describe("SHA-256 (hex) of the first and last MiB of the earlier upload's file, when its client sent it (filehash upload metadata). Resume it only with a file of the same hash; the name may have changed"),
 								expiresAt: z.string().optional().describe("ISO 8601 datetime when the TUS session expires"),
 								finishBy: z.string().optional().describe("The last day to finish this upload (a date, YYYY-MM-DD); after it the upload is removed. Every byte moves it to 14 days later. Absent when nothing is removed: then name no day"),
 								// Thumbnail fields
@@ -528,7 +530,8 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			video: reused ? stored : null,
 			resume: sameUploader,
 			toR2: !uploadsToBunny(stored as never),
-			...(who.adminImport ? { adminImport: true } : {}),
+			// The request's own: a YouTube item is claimed without it. An admin's import is held to its whole-file hash
+			...(who.adminImport ? { adminImport: true } : { fingerprint: body.fingerprint }),
 		});
 
 		return c.json({
@@ -536,7 +539,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			result: {
 				videoId,
 				tusSessionId: session.tusSessionId, // Client uses this to access TUS proxy
-				...(session.tusUploadId ? { tusUploadId: session.tusUploadId } : {}),
+				...(session.tusUploadId ? { tusUploadId: session.tusUploadId, ...session.earlierFile } : {}),
 				chunkSize: session.chunkSize,
 				minChunkSize: MIN_TUS_CHUNK_BYTES,
 				resumable: session.resumable,

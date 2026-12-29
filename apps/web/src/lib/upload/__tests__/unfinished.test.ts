@@ -34,8 +34,9 @@ describe('isSameFile', () => {
     expect(await isSameFile(file('abcx'), { ...upload, hash })).toBe(false);
     expect(await isSameFile(file('abcde'), { ...upload, hash })).toBe(false);
   });
-  it('without a hash the name and date vouch for it', async () => {
+  it('without a hash the size and name vouch for it, also of a copy with another date', async () => {
     expect(await isSameFile(file('abcd'), upload)).toBe(true);
+    expect(await isSameFile(file('abcd', 'talk.mp4', 9), upload)).toBe(true);
     expect(await isSameFile(file('abcd', 'other.mp4'), upload)).toBe(false);
   });
 });

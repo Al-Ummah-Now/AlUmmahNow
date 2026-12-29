@@ -5,6 +5,7 @@
 import { tryFileFingerprint } from './fingerprint';
 import type { ReauthoriseResult } from './resilient-tus';
 import type { UnfinishedUpload } from './resume-store';
+import { sameName } from './same-upload';
 
 export type UnfinishedState =
   | { kind: 'waiting'; savedBytes: number }
@@ -44,11 +45,10 @@ export async function askUnfinished(upload: UnfinishedUpload, deps: UnfinishedDe
   }
 }
 
-/** The chosen file is the one this upload began with: the same size and content (its name may have changed). */
+/** The chosen file is the one this upload began with: the same size and content (its name may have changed); the name when a hash is missing. */
 export async function isSameFile(file: File, upload: UnfinishedUpload): Promise<boolean> {
   if (file.size !== upload.size) return false;
   const hash = (await tryFileFingerprint(file))?.hash;
   if (hash && upload.hash) return hash === upload.hash;
-  // No hash on one side (an insecure page): the name and date have to vouch for it
-  return file.name === upload.name && file.lastModified === upload.lastModified;
+  return sameName(file.name, upload.name);
 }

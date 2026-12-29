@@ -38,7 +38,6 @@ jest.mock('@/lib/upload/UploadOptimizer', () => ({
 jest.mock('@/lib/api/upload-client', () => ({ SIGNED_OUT_CODE: 'signed_out', initiateBatchUpload: jest.fn(), completeVideoUpload: jest.fn(), getVideoUploadStatus: jest.fn(async () => ({ success: false })) }));
 jest.mock('@/lib/upload/resilient-tus', () => ({
   requestUploadResume: jest.fn(),
-  grantedUploadUrl: (endpoint: string, grant: { tusUploadId?: string }) => (grant.tusUploadId ? `${endpoint}/${grant.tusUploadId}` : undefined),
   UploadStopped: class UploadStopped extends Error {},
 }));
 jest.mock('@/lib/auth/client-token', () => ({ fetchUploadAuthorization: jest.fn(async () => 'Bearer t') }));

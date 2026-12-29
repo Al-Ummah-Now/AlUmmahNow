@@ -27,6 +27,8 @@ interface StoredUpload {
   id: string;
   videoId: string;
   size: number;
+  name: string;
+  hash?: string;
   parts: Buffer[];
   stored: number;
   open: { req: IncomingMessage; ended: Promise<void> } | null;
@@ -121,8 +123,8 @@ export async function startUploadServer(shape: Line, opts: { cutMode?: 'reset' |
         return answer(401);
       }
       if (method === 'POST') {
-        const { videoId } = metadataOf(req.headers['upload-metadata'] as string | undefined);
-        const upload: StoredUpload = { id: `u${uploads.size + 1}.${videoId}`, videoId, size: Number(req.headers['upload-length']), parts: [], stored: 0, open: null };
+        const { videoId, filename, filehash } = metadataOf(req.headers['upload-metadata'] as string | undefined);
+        const upload: StoredUpload = { id: `u${uploads.size + 1}.${videoId}`, videoId, size: Number(req.headers['upload-length']), name: filename, hash: filehash, parts: [], stored: 0, open: null };
         uploads.set(upload.id, upload);
         return answer(201, { location: `${line.url}/api/videos/tus/${upload.id}`, 'upload-offset': '0' });
       }
@@ -187,7 +189,7 @@ export async function startUploadServer(shape: Line, opts: { cutMode?: 'reset' |
       if (answers.deleted) return say(404, {}, { success: false, error: 'Video not found' });
       const upload = [...uploads.values()].find((u) => u.videoId === resume[1]);
       if (upload && upload.stored === upload.size) return say(409, {}, { success: false, completed: true });
-      return say(200, {}, { success: true, result: { tusSessionId: `s-${resume[1]}`, ...(upload ? { tusUploadId: upload.id, tusUploadFileSize: upload.size } : {}), ...finishBy } });
+      return say(200, {}, { success: true, result: { tusSessionId: `s-${resume[1]}`, ...(upload ? { tusUploadId: upload.id, tusUploadFileSize: upload.size, tusUploadFileName: upload.name, ...(upload.hash ? { tusUploadFileHash: upload.hash } : {}) } : {}), ...finishBy } });
     }
     if (pathname === '/api/videos/upload/complete') {
       const { videoId } = JSON.parse((await read(req)).toString()) as { videoId: string };

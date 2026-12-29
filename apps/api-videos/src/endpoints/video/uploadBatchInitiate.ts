@@ -120,6 +120,8 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 								resumable: z.boolean().describe("Whether upload supports resume"),
 								reused: z.boolean().optional().describe("True when an unfinished upload of the same file was reused (same videoId)"),
 								tusUploadId: z.string().optional().describe("Proxy upload id of the reused video's earlier upload: resume at /api/videos/tus/<tusUploadId>"),
+								tusUploadFileName: z.string().optional().describe("The file name that earlier upload (tusUploadId) was created with, when known. Without a hash to compare, resume it only with a file of this name and the same size"),
+								tusUploadFileHash: z.string().optional().describe("SHA-256 (hex) of the first and last MiB of the earlier upload's file, when its client sent it (filehash upload metadata). Resume it only with a file of the same hash; the name may have changed"),
 							})),
 							deferred: z.object({
 								count: z.number().describe("Videos not started: the creator tier's upload limit fits only the first result.length"),
@@ -359,13 +361,14 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 					channelId,
 					videoId,
 					video: stored,
+					fingerprint: videoData.fingerprint,
 					toR2: stored ? !uploadsToBunny(stored as never) : toR2.has(videoId),
 				});
 
 				return {
 					videoId,
 					tusSessionId: session.tusSessionId,
-					...(session.tusUploadId ? { tusUploadId: session.tusUploadId } : {}),
+					...(session.tusUploadId ? { tusUploadId: session.tusUploadId, ...session.earlierFile } : {}),
 					expiresAt: session.expiresAt,
 					...finishBy,
 					chunkSize: session.chunkSize,

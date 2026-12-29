@@ -5,11 +5,12 @@ import { logger } from '@/lib/logger-client';
 import { withoutErrorForwarding } from '@/lib/errors/reporter';
 import { reportUploadError, uploadErrorMessage, type UploadStep } from '@/lib/upload/report-upload-error';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
-import { ResilientUpload, UploadStopped, grantedUploadUrl, reportUploadFailure, requestUploadResume, tusEndpointFor, type ReauthoriseResult } from "@/lib/upload/resilient-tus";
+import { ResilientUpload, UploadStopped, reportUploadFailure, requestUploadResume, tusEndpointFor, type ReauthoriseResult } from "@/lib/upload/resilient-tus";
 import { findRememberedUpload, forgetUpload, rememberUpload, updateRemembered } from "@/lib/upload/resume-store";
 import { UploadLine } from "@/lib/upload/line";
 import { isTransientStatus, retryWaitMs, waitForRetry } from "@/lib/upload/network-wake";
 import { rowView, type RowAction } from "@/lib/upload/row-view";
+import { grantedUploadUrl, initiatedUploadUrl } from "@/lib/upload/same-upload";
 import { isSameFile } from "@/lib/upload/unfinished";
 import { UploadRow } from "./UploadRow";
 import { useVideoPicker } from "./useVideoPicker";
@@ -517,6 +518,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       let tusSessionId = '';
       let uploadUrl: string | undefined;
       let pieces: { minChunkSize?: number } = {};
+      const fingerprint = await tryFileFingerprint(file);
+      const toSend = { name: file.name, size: file.size, hash: fingerprint?.hash };
       // A studio Re-upload targets its video; otherwise the same file picked
       // again resumes the video it was being uploaded into.
       const targetVideoId = resumeVideoId || findRememberedUpload(file, channelId)?.videoId;
@@ -536,10 +539,10 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         if (resumed?.kind === 'grant') {
           videoId = targetVideoId;
           tusSessionId = resumed.tusSessionId;
-          uploadUrl = grantedUploadUrl(endpoint, resumed, file);
+          uploadUrl = grantedUploadUrl(endpoint, resumed, toSend);
           pieces = resumed;
           thumbnailUrlRef.current = '';
-          rememberUpload(file, channelId, videoId, undefined, undefined, { sendingAt: Date.now(), ...(uploadUrl ? { uploadUrl } : {}), finishBy: resumed.finishBy });
+          rememberUpload(file, channelId, videoId, undefined, undefined, { ...(fingerprint ? { hash: fingerprint.hash } : {}), sendingAt: Date.now(), uploadUrl, ...(uploadUrl ? {} : { savedBytes: 0 }), finishBy: resumed.finishBy });
         } else if (resumeVideoId) {
           // The user asked for this video: say why, never create another one.
           if (resumed?.kind === 'completed') throw new Error(t.upload.reuploadAlreadyDone);
@@ -559,7 +562,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         uploadStepRef.current = 'initiate';
         // Same file again (another tab or browser, storage cleared): the server
         // reuses its unfinished video and hands back its upload at the offset
-        const fingerprint = await tryFileFingerprint(file);
         const details = {
             title: primaryText({ en: metadata.titleEn, ar: metadata.titleAr }) || metadata.title,
             titleLocalized: {
@@ -620,12 +622,12 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           throw Object.assign(new Error(initiateResult.error || VIDEO_UPLOAD_ERRORS.UPLOAD_FAILED), { status: initiateResult.status, serverRef: initiateResult.serverRef });
         }
 
-        const { videoId: newVideoId, tusSessionId: newSessionId, authToken, thumbnailUrl: returnedThumbnailUrl, tusUploadId } = initiateResult.result;
+        const { videoId: newVideoId, tusSessionId: newSessionId, authToken, thumbnailUrl: returnedThumbnailUrl } = initiateResult.result;
         videoId = newVideoId;
         tusSessionId = newSessionId || '';
-        uploadUrl = tusUploadId ? `${endpoint}/${tusUploadId}` : undefined;
+        uploadUrl = initiatedUploadUrl(endpoint, initiateResult.result, toSend);
         pieces = initiateResult.result;
-        if (initiateResult.result.reused) logger.info('[VideoUpload] Reusing the unfinished upload of this file', { videoId, resumable: !!tusUploadId });
+        if (initiateResult.result.reused) logger.info('[VideoUpload] Reusing the unfinished upload of this file', { videoId, resumable: !!uploadUrl });
         thumbnailUrlRef.current = returnedThumbnailUrl || '';
 
         if (!newSessionId) {
@@ -660,7 +662,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         videoId,
         tusSessionId,
         uploadUrl,
-                minChunkSize: pieces.minChunkSize,
+        fileHash: fingerprint?.hash,
+        minChunkSize: pieces.minChunkSize,
         metadata: {
           filename: file.name,
           filetype: videoMimeTypeOf(file),

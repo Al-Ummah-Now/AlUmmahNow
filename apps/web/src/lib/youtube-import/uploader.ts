@@ -10,7 +10,8 @@ import type { YtImportItem } from '@al-ummah/shared-types';
 import { completeVideoUpload, initiateVideoUpload, type ApiResult } from '@/lib/api/upload-client';
 import { fetchUploadAuthorization, getClientAuthHeaders } from '@/lib/auth/client-token';
 import { reportUploadError } from '@/lib/upload/report-upload-error';
-import { ResilientUpload, UploadStopped, grantedUploadUrl, reportUploadFailure, requestUploadResume, tusEndpointFor } from '@/lib/upload/resilient-tus';
+import { ResilientUpload, UploadStopped, reportUploadFailure, requestUploadResume, tusEndpointFor } from '@/lib/upload/resilient-tus';
+import { grantedUploadUrl } from '@/lib/upload/same-upload';
 import { tryFileFingerprint } from '@/lib/upload/fingerprint';
 import { getApiUrl } from '@/lib/runtime-config';
 import { logger } from '@/lib/logger-client';
@@ -182,16 +183,18 @@ export class ImportUploader {
       this.fail(item, code, Object.assign(new Error(initiated.error || 'initiate failed'), { status: initiated.status, serverRef: initiated.serverRef }), 'initiate');
       return;
     }
-    const { videoId, tusUploadId, reused } = initiated.result;
+    const { videoId, reused } = initiated.result;
     let tusSessionId = initiated.result.tusSessionId ?? '';
     const endpoint = tusEndpointFor(getApiUrl());
-    let uploadUrl = tusUploadId ? `${endpoint}/${tusUploadId}` : undefined;
+    const toSend = { name: fileName, size, hash: fingerprint?.hash };
+    // The import item found this video, not the file: it may have been sent from another one
+    let uploadUrl = grantedUploadUrl(endpoint, initiated.result, toSend);
     if (reused && !uploadUrl) {
       // The same item again (Try again, a reload): resume the same video's upload
       const resumed = await requestUploadResume(getApiUrl(), videoId, await getClientAuthHeaders()).catch(() => null);
       if (resumed?.kind === 'grant') {
         tusSessionId = resumed.tusSessionId;
-        uploadUrl = grantedUploadUrl(endpoint, resumed, { size });
+        uploadUrl = grantedUploadUrl(endpoint, resumed, toSend);
       } else if (resumed?.kind === 'completed') {
         // Its bytes already arrived: only the completion is missing
         const done = await this.deps.complete(videoId, channelId, size);
@@ -211,6 +214,7 @@ export class ImportUploader {
         videoId,
         tusSessionId,
         uploadUrl,
+        fileHash: fingerprint?.hash,
         metadata: { filename: fileName, filetype: mimeTypeOf(fileName), youtubeImportId: importId },
         ...(open ? { fileReader: zipEntryFileReader(open, size) } : {}),
         getAuthorization: fetchUploadAuthorization,

@@ -138,6 +138,9 @@ export interface InitiateResult {
   reused?: boolean;
   /** Proxy upload id of the reused video's earlier upload (resume at its offset) */
   tusUploadId?: string;
+  /** The file name and the SHA-256 of the first and last MiB that upload was sent with, when known */
+  tusUploadFileName?: string;
+  tusUploadFileHash?: string;
   /** The last day to finish it ("2027-01-11"), when it is removed otherwise */
   finishBy?: string;
 }

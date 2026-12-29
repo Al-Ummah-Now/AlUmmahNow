@@ -931,6 +931,23 @@ describe('uploadResume re-authorises the same video', () => {
 		assert.equal(bunny.uploads, 2);
 	});
 
+	it('names the file the earlier upload was created for, so another file of the same size is not sent into it', async () => {
+		const h = harness();
+		const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
+		const upload = async (metadata: string) => {
+			const res = await h.request('/api/videos/tus', { method: 'POST', headers: { 'Tus-Resumable': '1.0.0', 'Upload-Length': String(SIZE), 'Upload-Metadata': `tusSessionId ${btoa('s1')},${metadata}` } });
+			assert.equal(res.status, 201);
+			return ((await (await resumeApp(h.env)()).json()) as any).result;
+		};
+		const named = await upload(`filename ${b64('درس ١.mp4')},filehash ${b64('a'.repeat(64))}`);
+		assert.equal(named.tusUploadFileName, 'درس ١.mp4');
+		assert.equal(named.tusUploadFileHash, 'a'.repeat(64));
+		const odd = await upload(`filename ${b64('x'.repeat(513))},filehash ${b64('not a hash')}`);
+		assert.ok(odd.tusUploadId);
+		assert.equal(odd.tusUploadFileName, undefined);
+		assert.equal(odd.tusUploadFileHash, undefined);
+	});
+
 	it('any unfinished upload resumes (initiated, uploading, failed); a finished one says completed', async () => {
 		for (const uploadStatus of ['initiated', 'uploading', 'failed']) {
 			const h = harness();

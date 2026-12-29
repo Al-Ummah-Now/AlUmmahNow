@@ -39,6 +39,13 @@ firewall's look at the body, so we do not.
 - **Start small, grow as soon as the line holds, halve after a break.** A piece costs about half a second on top of its
   sending (measured on QA through Bunny), so small pieces are slow on a good line.
 - **After every break ask HEAD** and go on from the offset it answers. Never start a new upload.
+- **Go on only in an upload of the same file.** A video keeps its last upload, also when that one was of another file, and two
+  files can have the same size: going on in it makes one video of two. An upload the client made itself always goes on.
+  An earlier one that the API names (`tusUploadId`) goes on when the size matches and the SHA-256 of the first and last MiB
+  does; without a hash on either side, when the original file name matches. Otherwise the file starts from 0 in the same
+  video. For this the client sends `filename` and `filehash` in `Upload-Metadata`, and resume, initiate and batch initiate
+  answer them as `tusUploadFileName` and `tusUploadFileHash` (both optional: older uploads have none). Initiate leaves out an
+  upload that is known to be of another file. Both are kept on the video's record with the upload and go with it.
 
 How long a piece lasts, on "slow and broken" (128 kbit/s, cut every 20 to 90 s), 6 MiB, 3 runs each:
 

@@ -21,6 +21,7 @@ import * as tus from 'tus-js-client';
 import { logger } from '@/lib/logger-client';
 import { videoMimeTypeOf } from './video-formats';
 import { readBytes } from './fingerprint';
+import { grantedUploadUrl, type EarlierUpload } from './same-upload';
 import { TOO_LONG } from './tier-limits';
 import { GOOD_BYTES_PER_SECOND, SpeedMeter, firstPieceBytes, lastAnswerLimitMs, limitsForFile, nextPieceBytes, pieceBytesAfterBreak, pieceLimits, questionSilenceLimitMs, silenceLimitMs, type PieceLimits, type UploadLine } from './line';
 import { lineMemory, type LineMemory } from './line-memory';
@@ -88,9 +89,9 @@ export function failureStatus(error: unknown): number | undefined {
   return res ? res.getStatus() : undefined;
 }
 
-/** Fingerprint per video and file, so a reload resumes this video's upload URL. */
-export function uploadFingerprint(file: Pick<File, 'name' | 'size' | 'lastModified'>, videoId: string): string {
-  return `aun-tus:${videoId}:${file.name}:${file.size}:${file.lastModified}`;
+/** Fingerprint per video and file (its content too, when it could be read), so a reload resumes this file's own upload URL. */
+export function uploadFingerprint(file: Pick<File, 'name' | 'size' | 'lastModified'>, videoId: string, hash?: string): string {
+  return `aun-tus:${videoId}:${file.name}:${file.size}:${file.lastModified}${hash ? `:${hash}` : ''}`;
 }
 
 /**
@@ -156,7 +157,7 @@ export class ResilientHttpStack implements tus.HttpStack {
 
 /** What uploadResume said about a video. */
 export type ReauthoriseResult =
-  | { kind: 'grant'; tusSessionId: string; tusUploadId?: string; tusUploadFileSize?: number; title?: string; finishBy?: string; chunkSize?: number; minChunkSize?: number }
+  | ({ kind: 'grant'; tusSessionId: string; title?: string; finishBy?: string; chunkSize?: number; minChunkSize?: number } & EarlierUpload)
   | { kind: 'completed' }
   /** `tooLong`: the server measured it after the upload and refused its length */
   | { kind: 'gone'; message: string; tooLong?: boolean };
@@ -185,7 +186,7 @@ export async function requestUploadResume(
     completed?: boolean;
     error?: string;
     problem?: string;
-    result?: { chunkSize?: number; minChunkSize?: number; tusSessionId?: string; tusUploadId?: string; tusUploadFileSize?: number; finishBy?: string; videoMetadata?: { title?: string } };
+    result?: { chunkSize?: number; minChunkSize?: number; tusSessionId?: string; finishBy?: string; videoMetadata?: { title?: string } } & EarlierUpload;
   };
   if (res.ok && body.result?.tusSessionId) {
     return {
@@ -193,6 +194,8 @@ export async function requestUploadResume(
       tusSessionId: body.result.tusSessionId,
       tusUploadId: body.result.tusUploadId,
       tusUploadFileSize: body.result.tusUploadFileSize,
+      tusUploadFileName: body.result.tusUploadFileName,
+      tusUploadFileHash: body.result.tusUploadFileHash,
       title: body.result.videoMetadata?.title,
       chunkSize: body.result.chunkSize,
       minChunkSize: body.result.minChunkSize,
@@ -204,17 +207,6 @@ export async function requestUploadResume(
     throw new Error(`upload resume ${res.status}`);
   }
   return { kind: 'gone', message: body.error || `Upload cannot be resumed (${res.status})`, ...(body.problem === TOO_LONG ? { tooLong: true } : {}) };
-}
-
-/**
- * Where to resume a granted upload with `file`: the earlier upload's URL only
- * when it was for a file of the same size (Bunny fixed its length); another
- * file starts a new upload into the same video.
- */
-export function grantedUploadUrl(endpoint: string, grant: { tusUploadId?: string; tusUploadFileSize?: number }, file: Pick<File, 'size'>): string | undefined {
-  if (!grant.tusUploadId) return undefined;
-  if (grant.tusUploadFileSize !== undefined && grant.tusUploadFileSize !== file.size) return undefined;
-  return `${endpoint.replace(/\/+$/, '')}/${grant.tusUploadId}`;
 }
 
 /**
@@ -270,7 +262,9 @@ export interface ResilientUploadOptions {
   endpoint: string;
   videoId: string;
   tusSessionId: string;
-  /** An existing proxy upload to resume (full URL), e.g. from uploadResume. */
+  /** SHA-256 of the file's first and last MiB (fingerprint.ts): the server keeps it, so only the same file goes on in this upload. */
+  fileHash?: string;
+  /** An existing proxy upload of this file to resume (full URL; same-upload.ts). */
   uploadUrl?: string;
   /** The largest piece of this browser, and the smallest one the server takes. */
   chunkSize?: number;
@@ -379,6 +373,8 @@ export class ResilientUpload {
   private requestLeft = false;
   /** The upload URL that answered 404 for good: a grant that names it again cannot be resumed */
   private lostUrl: string | undefined;
+  /** The upload URL that answered 410: it goes on only when the server names it again */
+  private closedUrl: string | undefined;
 
   /** What the server has, as far as we know */
   private saved = 0;
@@ -464,7 +460,7 @@ export class ResilientUpload {
     let upload = this.build(mine);
     const previous = await upload.findPreviousUploads().catch(() => []);
     if (this.stale(mine)) return;
-    if (!this.uploadUrl && previous[0]?.uploadUrl && previous[0].uploadUrl !== this.lostUrl) {
+    if (!this.uploadUrl && previous[0]?.uploadUrl && previous[0].uploadUrl !== this.lostUrl && previous[0].uploadUrl !== this.closedUrl) {
       this.uploadUrl = previous[0].uploadUrl;
       upload = this.build(mine);
     }
@@ -493,7 +489,7 @@ export class ResilientUpload {
       retryDelays: null,
       storeFingerprintForResuming: true,
       removeFingerprintOnSuccess: true,
-      fingerprint: async () => uploadFingerprint(file, videoId),
+      fingerprint: async () => uploadFingerprint(file, videoId, this.opts.fileHash),
       ...(this.opts.fileReader ? { fileReader: this.opts.fileReader } : {}),
       ...(this.opts.urlStorage ? { urlStorage: this.opts.urlStorage } : {}),
       httpStack: this.httpStack,
@@ -501,6 +497,7 @@ export class ResilientUpload {
         filename: file.name,
         filetype: videoMimeTypeOf(file),
         ...(this.opts.metadata || {}),
+        ...(this.opts.fileHash ? { filehash: this.opts.fileHash } : {}),
         tusSessionId: this.sessionId,
         videoId,
       },
@@ -698,6 +695,7 @@ export class ResilientUpload {
         if (this.reauthorisations >= MAX_REAUTHORISATIONS) return this.stop(error);
         // Only the question for the offset tells that the bytes are gone: a PATCH also answers 404 for a lost session
         if (status === 404 && originalRequest?.getMethod() === 'HEAD') this.lostUrl = this.uploadUrl;
+        if (status === 410) this.closedUrl = this.uploadUrl;
         this.needsReauthorisation = true;
         return this.tryAgain(mine, false);
       }
@@ -770,15 +768,13 @@ export class ResilientUpload {
     }
     this.sessionId = result.tusSessionId;
     if (result.minChunkSize && !chunkSizeOverride()) this.limits = pieceLimits(this.limits.max, result);
-    const url = grantedUploadUrl(this.opts.endpoint, result, this.opts.file);
-    if (url && url === this.lostUrl) {
-      // The provider no longer holds these bytes: the file starts again, in the same video
-      logger.error('[ResilientUpload] Earlier upload gone at the provider; starting a new upload', { videoId: this.opts.videoId, url });
-      this.uploadUrl = undefined;
-    } else {
-      this.uploadUrl = url;
-      if (url) this.opts.onUploadUrl?.(url);
-    }
+    const own = this.uploadUrl;
+    if (own && own !== this.lostUrl && (own !== this.closedUrl || (result.tusUploadId && own.endsWith(`/${result.tusUploadId}`)))) return true;
+    const url = grantedUploadUrl(this.opts.endpoint, result, { name: this.opts.file.name, size: this.opts.file.size, hash: this.opts.fileHash });
+    // The provider no longer holds these bytes: the file starts again, in the same video
+    if (own && own === this.lostUrl) logger.error('[ResilientUpload] Earlier upload gone at the provider; starting a new upload', { videoId: this.opts.videoId, url: own });
+    this.uploadUrl = url === this.lostUrl ? undefined : url;
+    if (this.uploadUrl) this.opts.onUploadUrl?.(this.uploadUrl);
     return true;
   }
 

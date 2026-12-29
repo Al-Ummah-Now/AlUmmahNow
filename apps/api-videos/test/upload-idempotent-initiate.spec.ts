@@ -212,6 +212,33 @@ describe('POST /api/videos/upload/initiate with a fingerprint', () => {
 		assert.equal(h.env.videos.read(videoId).title, 'Lecture (renamed)', 'latest metadata applied');
 	});
 
+	it('an earlier upload known to be of another file is left out; one of this file names it', async () => {
+		const h = harness();
+		const videoId = (await h.initiate({ fingerprint: FP })).body.result.videoId;
+		const holds = async (file: object) => {
+			const record = h.env.videos.read(videoId);
+			record.tusUpload = { sessionId: 'up1', bunnyUploadUrl: 'https://video.bunnycdn.com/tusupload/b1', fileSize: FP.size, createdAt: record.dateCreated, ...file };
+			await h.env.videos.put(videoId, JSON.stringify(record));
+			const single = (await h.initiate({ fingerprint: FP })).body.result;
+			const batch = (await h.batch([{ fingerprint: FP }])).body.result[0];
+			assert.equal(single.videoId, videoId);
+			assert.equal(batch.videoId, videoId);
+			assert.equal(single.tusUploadId, batch.tusUploadId);
+			return [single, batch];
+		};
+		for (const other of [{ fileName: 'other.mp4' }, { fileName: FP.name, fileHash: 'b'.repeat(64) }]) {
+			for (const answer of await holds(other)) {
+				assert.equal(answer.tusUploadId, undefined);
+				assert.equal(answer.tusUploadFileName, undefined);
+			}
+		}
+		for (const answer of await holds({ fileName: 'old name.mp4', fileHash: FP.hash })) {
+			assert.equal(answer.tusUploadId, `up1.${videoId}`);
+			assert.equal(answer.tusUploadFileName, 'old name.mp4');
+			assert.equal(answer.tusUploadFileHash, FP.hash);
+		}
+	});
+
 	it('reuses the video when its initial record write committed but lost its response', async () => {
 		const h = harness();
 		const put = h.env.videos.put.bind(h.env.videos);

@@ -126,6 +126,9 @@ export interface BatchUploadInitiateResponse {
     reused?: boolean;
     /** Proxy upload id of the reused video's earlier upload: resume at <tus endpoint>/<tusUploadId> */
     tusUploadId?: string;
+    /** The file name and the SHA-256 of the first and last MiB that upload was sent with, when known */
+    tusUploadFileName?: string;
+    tusUploadFileHash?: string;
     /** The last day to finish it ("2027-01-11"), when it is removed otherwise */
     finishBy?: string;
   }>;
@@ -148,6 +151,8 @@ export interface TusConfig {
   expiresAt: string;
   /** Resume this existing proxy upload (from uploadResume) instead of creating one */
   uploadUrl?: string;
+  /** SHA-256 of the file's first and last MiB: the server keeps it with the upload */
+  fileHash?: string;
   /** The last day to finish it ("2027-01-11"), when it is removed otherwise */
   finishBy?: string;
 }
