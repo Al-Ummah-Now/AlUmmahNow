@@ -35,7 +35,7 @@ const keptIn = (bucket: MemoryBucket) => [...bucket.store].map(([key, value]) =>
 function setup(options: { on?: boolean } = {}) {
 	const sql = new SqliteD1();
 	const db = sql as unknown as SearchDb;
-	if (options.on !== false) sql.db.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', 1, 1, 'admin', 'now')").run();
+	sql.db.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', ?, 1, 'admin', 'now')").run(options.on === false ? 0 : 1);
 	const queue = { sent: [] as any[], fails: 0, async send(message: any) { if (this.fails > 0) { this.fails--; throw new Error('queue down'); } this.sent.push(message.payload); } };
 	const env = {
 		SEARCH_DB: sql,

@@ -2,7 +2,7 @@
 
 A video, or the recording of an ended live stream, can credit other channels as collaborators. The owner's
 channel invites, the other channel accepts, and the video then also belongs to that channel's lists.
-Switch: `collaborations` (admin → Feature switches), off by default. Data stays when it is off.
+Switch: `collaborations` (admin → Feature switches), on by default. Data stays when it is off.
 
 ## Where a credit is kept
 

@@ -77,13 +77,14 @@ afterEach(() => {
 });
 
 describe('feature answer', () => {
-	it('signed out: only the viewer-facing switch, every creator feature hidden', async () => {
+	it('signed out: only the viewer-facing switches, every creator feature hidden', async () => {
 		const { env } = await setup();
 		const f = await computeFeatures(env, { userId: null });
 		assert.deepEqual(Object.keys(f).sort(), [...USER_FEATURE_KEYS].sort());
 		assert.equal(f.viewerTranslatedTitles, true);
 		assert.equal(f.playerCredits, true);
-		for (const key of USER_FEATURE_KEYS.filter((k) => k !== 'viewerTranslatedTitles' && k !== 'playerCredits')) assert.equal(f[key], false, key);
+		assert.equal(f.collaborations, true);
+		for (const key of USER_FEATURE_KEYS.filter((k) => !['viewerTranslatedTitles', 'playerCredits', 'collaborations'].includes(k))) assert.equal(f[key], false, key);
 	});
 
 	it('config on + tier on: the tier\'s features show', async () => {
@@ -167,7 +168,7 @@ describe('feature answer', () => {
 		assert.equal(aliceOnBob.audioTracks, false);
 		// Not on the team: nothing of that channel's Studio
 		const stranger = await computeFeatures(env, { userId: 'carol', roles: ROLES_NONE }, 'ch1');
-		assert.deepEqual({ ...stranger, viewerTranslatedTitles: false }, { ...NO_FEATURES, playerCredits: true });
+		assert.deepEqual({ ...stranger, viewerTranslatedTitles: false }, { ...NO_FEATURES, playerCredits: true, collaborations: true });
 	});
 
 	it('caption minutes from an admin grant count as a plan', async () => {

@@ -379,9 +379,9 @@ test('only an editor can seek through the retained original after replacement', 
 	assert.equal((await app('moderator').request(url, { headers: { Range: 'bytes=2-5' } }, env)).status, 403);
 });
 
-function withSwitch(key: string): SqliteD1 {
+function withSwitch(key: string, on = true): SqliteD1 {
 	const db = new SqliteD1();
-	db.db.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES (?, 1, 1, 'admin', 'now')").run(key);
+	db.db.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES (?, ?, 1, 'admin', 'now')").run(key, on ? 1 : 0);
 	return db;
 }
 
@@ -395,7 +395,7 @@ for (const collaborations of [false, true]) test(`replace and restore use the no
 	const messages: import('@al-ummah/shared-types').TranscodeJobMessage[] = [];
 	const env = {
 		videos, channels, MEDIA_PRIVATE: privateStore, TRANSCODE_QUEUE: { async send(message: typeof messages[number]) { messages.push(message); } },
-		...(collaborations ? { SEARCH_DB: withSwitch('collaborations') } : {}),
+		SEARCH_DB: withSwitch('collaborations', collaborations),
 	};
 	const mediaEnv = env as unknown as import('../src/lib/media/r2-delivery').MediaEnv;
 	const revision = crypto.randomUUID();
