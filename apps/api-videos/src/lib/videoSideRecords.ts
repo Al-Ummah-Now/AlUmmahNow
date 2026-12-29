@@ -6,6 +6,8 @@
  * - global_settings `ops/upload-reaper/created/<id>` (lib/uploads/reaper.ts): the upload
  *   marker `{ userId, channelId, at }`. The upload flows key it by the Bunny GUID, which is no
  *   longer the video id on new records (lib/media/ingest.ts), so both keys are deleted.
+ * - global_settings `ops/upload-reaper/items/<id>.json`: the reaper's result, with the title, channel and owner, and its
+ *   row in SEARCH_DB `upload_reaper_items` (lib/uploads/stale-list.ts).
  * - scheduled-videos `<yyyy-mm-dd>/<hh>/<videoId>.json` (lib/videoSchedule.ts): the scheduler's
  *   entry `{ title, userId, … }` of a video still scheduled when it was deleted.
  * - global_settings `ops/playlist-adds/<videoId>/…` (lib/playlistUploadAdds.ts): the upload's
@@ -21,11 +23,11 @@
  * the run-account erase (lib/privacy/run-user-erase.ts). Idempotent; missing buckets are skipped.
  */
 import type { SearchDb } from '@al-ummah/shared-types';
-import { UPLOAD_MARKER_PREFIX } from './uploads/reaper';
+import { itemKey, UPLOAD_MARKER_PREFIX } from './uploads/reaper';
+import { deleteStaleItemRows, reaperIdsOf } from './uploads/stale-list';
 import { releaseClaimFor } from './uploads/initiateOnce';
 import { PLAYLIST_ADD_PREFIX } from './playlistUploadAdds';
 import { deleteVersionRows } from './captions/versions';
-import { bunnyRef } from './media/providers/bunny';
 import { purgeItemCollaborationsStatements } from './collaborationsLifecycle';
 
 interface ListableBucket {
@@ -78,8 +80,7 @@ export async function deleteVideoSideRecords(
 	if (subtitles && opts.folders !== false) deleted.push(...(await deletePrefix(subtitles, `${videoId}/`)).map((k) => `subtitles/${k}`));
 	const settings = env.global_settings as (ListableBucket & { get(key: string): Promise<{ etag: string; json<T>(): Promise<T> } | null> }) | undefined;
 	if (settings) {
-		const guid = record ? bunnyRef({ ...(record as object), id: videoId } as never) : null;
-		const markers = [...new Set([videoId, guid].filter((id): id is string => !!id))].map((id) => `${UPLOAD_MARKER_PREFIX}${id}`);
+		const markers = reaperIdsOf(videoId, record).flatMap((id) => [`${UPLOAD_MARKER_PREFIX}${id}`, itemKey(id)]);
 		await settings.delete(markers);
 		deleted.push(...markers.map((key) => `global_settings/${key}`));
 		if (opts.folders !== false) deleted.push(...(await deletePrefix(settings, `${PLAYLIST_ADD_PREFIX}${videoId}/`)).map((k) => `global_settings/${k}`));
@@ -97,6 +98,8 @@ export async function deleteVideoSideRecords(
 			await search.prepare(`DELETE FROM ${table} WHERE video_id = ?`).bind(videoId).run();
 			deleted.push(`search_db/${table}/${videoId}`);
 		}
+		await deleteStaleItemRows(search as never, videoId, record);
+		deleted.push(`search_db/upload_reaper_items/${videoId}`);
 		const db = env.SEARCH_DB as SearchDb;
 		await db.batch(purgeItemCollaborationsStatements(db, 'video', videoId));
 		deleted.push(`search_db/collaborations/${videoId}`);

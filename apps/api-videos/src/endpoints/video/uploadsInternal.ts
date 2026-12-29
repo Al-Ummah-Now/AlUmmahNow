@@ -4,7 +4,7 @@
  * `videos:uploads` permission and writes the audit row (apps/admin-api,
  * routers/staleUploads.router.ts). Not part of the public contract.
  *
- *   GET  /internal/uploads/stale?status=&limit=   items, reaper mode, last sweep, recent deletes, dead letters
+ *   GET  /internal/uploads/stale?status=&limit=&cursor=   one page of items (lib/uploads/stale-list.ts), counts, reaper mode, last sweep, recent deletes, dead letters
  *   GET|POST /internal/uploads/list?limit=&cursor=  every upload that goes on now or ended in the last 14 days (lib/uploads/upload-list.ts)
  *   POST /internal/uploads/scan                   run the sweep now (enqueues checks)
  *   POST /internal/uploads/delete  { ids, actor } Delete now: a forced check loop (still never touches ready videos)
@@ -26,7 +26,6 @@ import { logger } from '../../lib/logger';
 import {
 	keepItem,
 	listAudit,
-	listItems,
 	readItem,
 	readReaperConfig,
 	readReaperSweep,
@@ -36,6 +35,7 @@ import {
 	sweepStaleUploads,
 	writeReaperConfig,
 } from '../../lib/uploads/reaper';
+import { fillStaleList, refreshStaleList, staleListPage, type StaleListQuery } from '../../lib/uploads/stale-list';
 import { listUploads } from '../../lib/uploads/upload-list';
 import { listPurgeAudit, purgeAllowed, readPurgeState, startPurge, stopPurge, type PurgeEnv } from '../../lib/uploads/testLibraryPurge';
 
@@ -48,10 +48,11 @@ const Actor = z.object({ actor: RecordId.default('admin') });
 const Batch = Actor.extend({ ids: z.array(z.string().regex(/^[A-Za-z0-9-]{8,64}$/)).min(1).max(MAX_IDS).transform((ids) => [...new Set(ids)]) });
 const Mode = Actor.extend({ mode: z.enum(['dry-run', 'live']) });
 const Status = z.enum([...STATUSES, 'open', 'all']).optional();
-const StaleQuery = z.object({ status: Status, limit: IntegerQuery.optional() });
-const StaleBody = z.object({ status: Status, limit: z.number().int().nonnegative().or(IntegerQuery).nullish(), hide: z.array(RecordId) });
-const ListQuery = z.object({ limit: IntegerQuery.optional(), cursor: z.string().regex(/^[0-9T:.Z-]{20,30}~[A-Za-z0-9_-]{1,128}$/).optional() });
-const ListBody = z.object({ limit: z.number().int().nonnegative().or(IntegerQuery).optional(), cursor: ListQuery.shape.cursor, hide: z.array(RecordId) });
+const Cursor = z.string().regex(/^[0-9T:.Z-]{20,30}~[A-Za-z0-9_-]{1,128}$/).optional();
+const StaleQuery = z.object({ status: Status, limit: IntegerQuery.optional(), cursor: Cursor });
+const StaleBody = z.object({ status: Status, limit: z.number().int().nonnegative().or(IntegerQuery).nullish(), cursor: Cursor, hide: z.array(RecordId) });
+const ListQuery = z.object({ limit: IntegerQuery.optional(), cursor: Cursor });
+const ListBody = z.object({ limit: z.number().int().nonnegative().or(IntegerQuery).optional(), cursor: Cursor, hide: z.array(RecordId) });
 const Purge = z.discriminatedUnion('action', [
 	Actor.extend({ action: z.literal('stop') }),
 	Actor.extend({
@@ -70,21 +71,11 @@ export function createUploadsInternalRouter() {
 	const app = new Hono<{ Bindings: Env }>();
 
 	/**
-	 * The list. GET for a reader who sees everything; POST { status?, limit?, hide: string[] } with the videos the
+	 * The list. GET for a reader who sees everything; POST { status?, limit?, cursor?, hide: string[] } with the videos the
 	 * reader may not see (admin-api: those a case keeps), which are neither listed nor counted.
 	 */
-	const stale = async (c: { env: Env; json: (b: unknown, s?: number) => Response }, q: { status?: string; limit?: number }, hide: ReadonlySet<string>) => {
-		const status = q.status;
-		const limit = Math.min(Math.max(q.limit || 200, 1), 500);
-		const listed = (await listItems(c.env, 2000)).filter((i) => !hide.has(i.videoId));
-		// Every status over all items the reader may see, whatever is shown (the tabs; a status without items is missing)
-		const counts: Record<string, number> = {};
-		for (const item of listed) counts[item.status] = (counts[item.status] ?? 0) + 1;
-		let items = listed;
-		if (status && (STATUSES as readonly string[]).includes(status)) items = items.filter((i) => i.status === status);
-		else if (status === 'open') items = items.filter((i) => i.status !== 'deleted' && i.status !== 'skipped');
-		items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-
+	const stale = async (c: { env: Env; json: (b: unknown, s?: number) => Response }, q: Omit<StaleListQuery, 'limit'> & { limit?: number }) => {
+		await fillStaleList(c.env);
 		let deadLetters: unknown[] = [];
 		if (c.env.NOTIFICATIONS_DB) {
 			try {
@@ -108,22 +99,18 @@ export function createUploadsInternalRouter() {
 			}
 		}
 
-		return c.json({
-			success: true,
-			result: {
-				items: items.slice(0, limit),
-				counts,
-				config: await readReaperConfig(c.env),
-				sweep: await readReaperSweep(c.env),
-				audit: await listAudit(c.env, 50),
-				deadLetters,
-			},
-		});
+		const [page, config, sweep, audit] = await Promise.all([
+			staleListPage(c.env, { ...q, limit: Math.min(Math.max(q.limit || 200, 1), 500) }),
+			readReaperConfig(c.env),
+			readReaperSweep(c.env),
+			listAudit(c.env, 50),
+		]);
+		return c.json({ success: true, result: { ...page, config, sweep, audit, deadLetters } });
 	};
 	app.get('/stale', (c) => {
 		const parsed = StaleQuery.safeParse(c.req.query());
 		if (!parsed.success) return apiError(c, 400, 'bad_request');
-		return stale(c as never, parsed.data, new Set());
+		return stale(c as never, parsed.data);
 	});
 	app.post('/stale', async (c) => {
 		const body: unknown = await c.req.json().catch(() => null);
@@ -132,7 +119,7 @@ export function createUploadsInternalRouter() {
 		if (Array.isArray(hide) && hide.length > MAX_HIDE) return apiError(c, 413, 'too_many', { error: 'Too many video ids' });
 		const parsed = StaleBody.safeParse(body);
 		if (!parsed.success) return apiError(c, 400, 'bad_request', { error: 'Invalid filters or video ids' });
-		return stale(c as never, { status: parsed.data.status, limit: parsed.data.limit ?? undefined }, new Set(parsed.data.hide));
+		return stale(c as never, { ...parsed.data, limit: parsed.data.limit ?? undefined });
 	});
 
 	/** GET for a reader who sees everything; POST with `hide` as above. */
@@ -153,6 +140,7 @@ export function createUploadsInternalRouter() {
 	app.post('/scan', async (c) => {
 		const parsed = Actor.safeParse(await optionalJson(c.req));
 		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		await refreshStaleList(c.env);
 		const stats = await sweepStaleUploads(c.env, { actor: parsed.data.actor });
 		return c.json({ success: true, result: stats });
 	});

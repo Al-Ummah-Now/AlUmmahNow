@@ -701,9 +701,9 @@ export async function getUploads(page: { limit: number; cursor?: string }): Prom
 }
 
 // Stale uploads: abandoned upload placeholders and Bunny orphans (admin-api videos:uploads)
-export async function getStaleUploads(status?: string): Promise<StaleUploadsResponse> {
-  const query = status ? `?status=${encodeURIComponent(status)}` : '';
-  return fetchAdmin<StaleUploadsResponse>(`/api/uploads/stale${query}`);
+export async function getStaleUploads(page: { status?: string; limit: number; cursor?: string }): Promise<StaleUploadsResponse> {
+  const query = new URLSearchParams({ limit: String(page.limit), ...(page.status ? { status: page.status } : {}), ...(page.cursor ? { cursor: page.cursor } : {}) });
+  return fetchAdmin<StaleUploadsResponse>(`/api/uploads/stale?${query}`);
 }
 
 export async function scanStaleUploads(): Promise<ActionResult<ReaperSweep>> {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createUploadsInternalRouter, MAX_HIDE } from '../src/endpoints/video/uploadsInternal';
 import { itemKey } from '../src/lib/uploads/reaper';
 import { MemoryBucket } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 
 const A = '00000000-0000-4000-8000-000000000001';
 const B = '00000000-0000-4000-8000-000000000002';
@@ -14,7 +15,8 @@ async function setup() {
 	await settings.put(itemKey(A), JSON.stringify(item(A, 'would_delete')));
 	await settings.put(itemKey(B), JSON.stringify(item(B, 'failed')));
 	const app = createUploadsInternalRouter();
-	const post = async (body: string) => app.request('/stale', { method: 'POST', body, headers: { 'content-type': 'application/json' } }, { global_settings: settings } as never);
+	const env = { global_settings: settings, SEARCH_DB: new SqliteD1() };
+	const post = async (body: string) => app.request('/stale', { method: 'POST', body, headers: { 'content-type': 'application/json' } }, env as never);
 	return { post };
 }
 

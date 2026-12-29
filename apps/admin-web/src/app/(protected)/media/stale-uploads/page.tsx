@@ -11,6 +11,9 @@ import { FILTER_LABEL, STALE_FILTERS, parseStaleFilter, statusQuery, TYPE_LABEL 
 import { ReaperPanel } from './ReaperPanel';
 import { StaleUploadsTable } from './StaleUploadsTable';
 import { LiveRefresh } from '@/components/LiveRefresh';
+import { TablePager } from '@/components/list/TablePager';
+import { pickParams } from '@/components/content/query';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { UserName } from '@/components/audit/UserName';
 
 import { stackTable } from '@/components/stack-table';
@@ -32,12 +35,15 @@ const tdClass = 'px-4 py-3 align-top text-sm';
  */
 export default async function StaleUploadsPage({ searchParams }: PageProps) {
   if (!(await requireTab('/media', 'stale-uploads'))) return null;
-  const filter = parseStaleFilter((await searchParams).status);
+  const sp = await searchParams;
+  const filter = parseStaleFilter(sp.status);
+  const cursor = pickParams(sp, { cursor: 'text' }).cursor?.slice(0, 200);
+  const pageSize = await tablePageSize('stale-uploads', sp);
   const { t, locale } = await getI18n();
 
   let data: StaleUploadsResponse | null = null;
   try {
-    data = await getStaleUploads(statusQuery(filter));
+    data = await getStaleUploads({ status: statusQuery(filter), limit: pageSize, cursor });
   } catch (e) {
     logger.error('[stale-uploads] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
@@ -77,7 +83,8 @@ export default async function StaleUploadsPage({ searchParams }: PageProps) {
               extraKey: String(f.count ?? ''),
             }))}
           />
-          <StaleUploadsTable items={data.items} locale={locale} now={now} />
+          <StaleUploadsTable key={`${filter} ${cursor ?? ''} ${pageSize}`} items={data.items} locale={locale} now={now} />
+          <TablePager table="stale-uploads" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: data.nextCursor }} pageSize={pageSize} shown={data.items.length} testId="stale-pager" />
         </section>
       )}
 
