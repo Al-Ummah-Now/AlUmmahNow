@@ -14,6 +14,8 @@ export interface SearchableSetting {
   place: Localized;
   /** Folded names, each language, with and without what they are for */
   names: string[];
+  /** The folded names as the result shows them */
+  shown: string[];
   nameWords: string[];
   placeWords: string[];
   more: string[];
@@ -35,6 +37,7 @@ export function prepareSettings(index: SettingsIndex): SearchableSetting[] {
         name: { en: both('en'), ar: both('ar') },
         place: { en: at('en'), ar: at('ar') },
         names: unique([s.name.en, s.name.ar, both('en'), both('ar')].map(normalize)),
+        shown: [both('en'), both('ar')].map(normalize),
         nameWords: stems([both('en'), both('ar')]),
         placeWords: stems([section.page.en, section.page.ar, section.title.en, section.title.ar]),
         more: s.x ? s.x.split(' ') : [],
@@ -64,15 +67,15 @@ export interface SettingMatch {
   rank: number;
 }
 
-/** The settings that match every typed word, best first; equally good ones keep the catalogue's order. */
+/** The settings that match every typed word, best first; the exact name first; equally good ones keep the catalogue's order. */
 export function matchSettings(query: string, settings: readonly SearchableSetting[]): SettingMatch[] {
   const phrase = normalize(query);
   const words = queryWords(query);
   if (!phrase || !words.length) return [];
-  const found: (SettingMatch & { whole: number; inName: number })[] = [];
+  const found: (SettingMatch & { exact: number; whole: number; inName: number })[] = [];
   for (const setting of settings) {
     const rank = rankOf(setting, phrase, words);
-    if (rank !== null) found.push({ setting, rank, whole: words.filter((w) => setting.nameWords.includes(w)).length, inName: words.filter((w) => startsAny(setting.nameWords, w)).length });
+    if (rank !== null) found.push({ setting, rank, exact: Number(setting.shown.includes(phrase)) + Number(setting.names.includes(phrase)), whole: words.filter((w) => setting.nameWords.includes(w)).length, inName: words.filter((w) => startsAny(setting.nameWords, w)).length });
   }
-  return found.sort((a, b) => a.rank - b.rank || b.whole - a.whole || b.inName - a.inName).map(({ setting, rank }) => ({ setting, rank }));
+  return found.sort((a, b) => a.rank - b.rank || b.exact - a.exact || b.whole - a.whole || b.inName - a.inName).map(({ setting, rank }) => ({ setting, rank }));
 }

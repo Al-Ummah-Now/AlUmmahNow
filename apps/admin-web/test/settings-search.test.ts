@@ -54,6 +54,10 @@ describe('settings search: finding', () => {
     assert.equal(of('retention.restore', 'trash'), RANK.related);
   });
 
+  it('puts the setting with exactly that name first', () => {
+    for (const query of ['live chat', 'Live chat', 'المحادثة المباشرة']) assert.equal(matchSettings(query, all)[0]!.setting.href, '/features?focus=liveChat#features-catalog', query);
+  });
+
   it('needs every word, and finds nothing for nonsense', () => {
     assert.deepEqual(ids('budget zzqx'), []);
     assert.deepEqual(ids('  '), []);
