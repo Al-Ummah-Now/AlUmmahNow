@@ -11,11 +11,10 @@ import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import type { AdminContentPermission, AdminJob } from '@/lib/api/content-types';
 import { useLanguage } from '@/i18n/I18nProvider';
-import type { MessageKey } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
 import { ActionFeedback, useContentAction } from './actions';
 import { SectionCard } from './parts';
-import { imagesIndexed, isActiveJob, jobTargetHref } from './job-helpers';
+import { imagesIndexed, isActiveJob, jobTargetHref, jobTargetLabel } from './job-helpers';
 import { JobStatusChip } from './job-status-chip';
 import { JobActionButtons, JobErrorText, JobLog, JobTiming, useJobCancel, useJobLog, type JobRef } from './job-parts';
 import { LocalTime } from '@/components/LocalTime';
@@ -83,7 +82,7 @@ export function JobsPanel({ jobs, permissions }: { jobs: AdminJob[] | null; perm
       {active && <p className="mt-3 text-xs text-fg-subtle">{t('jobs.autoRefresh')}</p>}
       {jobs && jobs.length > 0 && (
         // Every job of this item on the Jobs page (the panel shows the latest few); its Failed view's Retry all keeps to the item
-        <Link href={`/operations/jobs?${new URLSearchParams({ status: 'all', targetKind: jobs[0].targetKind, targetId: jobs[0].targetId }).toString()}`} className={`${linkClass} mt-3 inline-block text-sm`} data-testid="jobs-panel-all">
+        <Link href={`/operations/jobs?${new URLSearchParams({ status: 'all', ...(jobTargetLabel(jobs[0]).id === null ? { kind: jobs[0].kind } : {}), targetKind: jobs[0].targetKind, targetId: jobs[0].targetId }).toString()}`} className={`${linkClass} mt-3 inline-block text-sm`} data-testid="jobs-panel-all">
           {t('jobs.itemAll')}
         </Link>
       )}
@@ -115,14 +114,22 @@ function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; perm
   const { t } = useLanguage();
   const log = useJobLog(job);
   const indexed = imagesIndexed(job);
+  const target = jobTargetLabel(job);
   return (
     <>
       <tr {...stackTable.row} className={log.open ? '' : 'border-b border-border last:border-0'} data-testid="job-row" data-job-id={job.id} data-job-kind={job.kind} data-job-status={job.status}>
         <td {...stackTable.cell(t('jobs.colJob'))} className={TD}>
           <span className="block font-medium text-fg [text-wrap:balance]">{t(JOB_KIND_LABEL[job.kind])}</span>
           <span className="block text-xs text-fg-muted">
-            {t(`jobs.targets.${job.targetKind}` as MessageKey)}{' '}
-            <CellValue value={job.targetId} kind="id" href={jobTargetHref(job)} className="aun-cell-inline" testId="job-target" />
+            {target.id === null ? (
+              <Link href={jobTargetHref(job)} className={linkClass} data-testid="job-target">
+                {t(target.label)}
+              </Link>
+            ) : (
+              <>
+                {t(target.label)} <CellValue value={target.id} kind="id" href={jobTargetHref(job)} className="aun-cell-inline" testId="job-target" />
+              </>
+            )}
           </span>
           <span className="block text-xs text-fg-subtle">{fillNodes(t('jobs.by'), { actor: <UserName id={job.actorId} showEmail={false} copy /> })}</span>
           {job.lastError && job.status !== 'succeeded' && (

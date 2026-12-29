@@ -4906,6 +4906,7 @@ const en = {
     allKinds: 'All kinds',
     filtersLabel: 'Filter jobs',
     targetOnly: 'Only the jobs of one item: {target}',
+    siteOnly: 'Only one kind of job: {target}',
     allTargets: 'All items',
     itemAll: 'All jobs of this item',
     colJob: 'Job',
@@ -4985,6 +4986,10 @@ const en = {
       stalled: 'No progress for {wait}; the watchdog sent it again',
     },
     targets: {
+      site: 'Whole site',
+      erased: 'Deleted account',
+      billing: 'Payment',
+      support: 'Creator support',
       duplicates: 'Duplicates',
       channel: 'Channel',
       video: 'Video',

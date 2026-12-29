@@ -71,7 +71,8 @@ export function JobTiming({ job }: { job: Pick<AdminJob, 'attempts' | 'maxAttemp
 /** Retry (failed or cancelled) and Cancel (not finished), each with the job kind's own permissions. */
 export function JobActionButtons({ job, permissions, action, onCancelAsk }: { job: JobRef; permissions: readonly AdminContentPermission[]; action: ContentAction; onCancelAsk: (job: JobRef) => void }) {
   const { t } = useLanguage();
-  if (!canRetryJob(job, permissions)) return null;
+  // Nothing at all without an action, so a phone row leaves the "Actions" label out
+  if (!canRetryJob(job, permissions) || !(canRetryStatus(job) || canCancelStatus(job))) return null;
   const { run, busy } = action;
   return (
     <div className="flex flex-wrap gap-2 justify-end">

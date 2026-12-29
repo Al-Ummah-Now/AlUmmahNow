@@ -4898,6 +4898,7 @@ const ar: Messages = {
     allKinds: 'كل الأنواع',
     filtersLabel: 'تصفية المهام',
     targetOnly: 'مهام عنصر واحد فقط: {target}',
+    siteOnly: 'نوع واحد من المهام فقط: {target}',
     allTargets: 'كل العناصر',
     itemAll: 'كل مهام هذا العنصر',
     colJob: 'المهمة',
@@ -4977,6 +4978,10 @@ const ar: Messages = {
       stalled: 'لم تتقدّم منذ {wait}، فأعاد المراقب إرسالها',
     },
     targets: {
+      site: 'الموقع كله',
+      erased: 'حساب محذوف',
+      billing: 'دفعة',
+      support: 'دعم صنّاع المحتوى',
       duplicates: 'التكرارات',
       channel: 'قناة',
       video: 'مرئي',

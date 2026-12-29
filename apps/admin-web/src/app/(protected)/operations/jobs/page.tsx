@@ -14,6 +14,7 @@ import { requireTab } from '@/lib/area-access';
 import { ErrorAlert } from '@/components/ui';
 import { EmptyState, PageHeader } from '@/components/content/parts';
 import { JobsTable } from '@/components/content/jobs';
+import { jobTargetLabel } from '@/components/content/job-helpers';
 import { pickParams, type SearchParams } from '@/components/content/query';
 import { logger } from '@/lib/logger';
 import { LiveRefresh } from '@/components/LiveRefresh';
@@ -22,7 +23,6 @@ import { linkClass } from '@/components/ui';
 import { FilterForm } from '@/components/content/FilterForm';
 import { RetryAllFailed } from '@/components/content/RetryAllFailed';
 import { JOB_KIND_LABEL } from '@/lib/admin-jobs';
-import type { MessageKey } from '@/i18n/translate';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
 
@@ -87,8 +87,9 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const status = params.status === 'all' ? undefined : (params.status ?? 'failed');
   const { t, locale } = await getI18n();
   // One item's jobs: both halves or neither
-  const target = params.targetKind && params.targetId ? { targetKind: params.targetKind, targetId: params.targetId.slice(0, 200) } : null;
+  const target = params.targetKind && params.targetId ? { targetKind: params.targetKind as AdminJob['targetKind'], targetId: params.targetId.slice(0, 200) } : null;
   const filter = { ...(params.kind ? { kind: params.kind } : {}), ...(target ?? {}) };
+  const { label: targetLabel, id: targetId } = target ? jobTargetLabel({ ...(params.kind ? { kind: params.kind as AdminJob['kind'] } : {}), ...target }) : { label: 'jobs.targets.site' as const, id: null };
   /** A status tab's link, with the page's filters */
   const tabHref = (s: string) => `/operations/jobs?${new URLSearchParams({ status: s, ...filter }).toString()}`;
 
@@ -158,8 +159,14 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       {target && (
         <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted" data-testid="jobs-target-filter">
           <span>
-            {t('jobs.targetOnly', { target: t(`jobs.targets.${target.targetKind}` as MessageKey) })}{' '}
-            <span className="font-mono" dir="ltr">{target.targetId.length > 24 ? `${target.targetId.slice(0, 24)}…` : target.targetId}</span>
+            {targetId === null ? (
+              t('jobs.siteOnly', { target: t(targetLabel) })
+            ) : (
+              <>
+                {t('jobs.targetOnly', { target: t(targetLabel) })}{' '}
+                <span className="font-mono" dir="ltr">{targetId.length > 24 ? `${targetId.slice(0, 24)}…` : targetId}</span>
+              </>
+            )}
           </span>
           <Link href={`/operations/jobs?${new URLSearchParams({ status: params.status ?? 'failed', ...(params.kind ? { kind: params.kind } : {}) }).toString()}`} className={linkClass} data-testid="jobs-target-clear">
             {t('jobs.allTargets')}
