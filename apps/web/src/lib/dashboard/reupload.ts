@@ -42,5 +42,5 @@ export function uploadIssueText(video: Pick<VideoObject, 'processingIssue'>, tex
   const issue = video.processingIssue;
   if (!issue || issue.kind === 'stalled') return null;
   // A code or kind this build does not know (an older page): the kind's words, else none
-  return (isUploadIssueCode(issue.code) ? text[issue.code] : undefined) ?? text[issue.kind] ?? null;
+  return (isUploadIssueCode(issue.code) ? text[issue.code] : undefined) ?? text[issue.kind === 'needs_reupload' && issue.canContinue ? 'upload_stopped' : issue.kind] ?? null;
 }

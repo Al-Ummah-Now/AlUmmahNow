@@ -15,6 +15,8 @@ export const VIDEO_FAILURE_REASONS = [
   'too_long',
   'source_changed',
   'source_missing',
+  /** Part of the upload is here: the same file goes on from there */
+  'upload_stopped',
   'upload_missing',
   // Our side
   'container_start_failed',
@@ -42,12 +44,12 @@ export type VideoFailureCause = 'file' | 'ours' | 'unknown';
 
 /**
  * send_with_picture: the original has no picture. send_original: the file arrived changed or damaged.
- * send_again: it never arrived whole. send_sdr: its colours are an HDR format we cannot convert: exported as
+ * continue_upload: part of it is here, the same file goes on. send_again: it never arrived whole. send_sdr: its colours are an HDR format we cannot convert: exported as
  * standard video (SDR), it plays. send_shorter: longer than the uploader's plan allows: a shorter cut, or a plan that
  * allows the length (then Retry), makes it. retry: our side. retry_to_learn: an older failure that did not record
  * what the file is; a retry does. retry_then_send: retry once, then replace the file.
  */
-export const VIDEO_FAILURE_STEPS = ['send_with_picture', 'send_original', 'send_again', 'send_sdr', 'send_shorter', 'retry', 'retry_to_learn', 'retry_then_send'] as const;
+export const VIDEO_FAILURE_STEPS = ['send_with_picture', 'send_original', 'continue_upload', 'send_again', 'send_sdr', 'send_shorter', 'retry', 'retry_to_learn', 'retry_then_send'] as const;
 export type VideoFailureStep = (typeof VIDEO_FAILURE_STEPS)[number];
 
 /** Where it failed */
@@ -69,6 +71,7 @@ const FILE_STEP: Partial<Record<VideoFailureReason, VideoFailureStep>> = {
   too_long: 'send_shorter',
   source_changed: 'send_original',
   source_missing: 'send_again',
+  upload_stopped: 'continue_upload',
   upload_missing: 'send_again',
 };
 const OURS: ReadonlySet<VideoFailureReason> = new Set<VideoFailureReason>(['container_start_failed', 'capacity_full', 'container_refused', 'source_not_ready', 'launch_lost', 'container_stopped', 'container_restarted', 'attempt_timeout', 'container_silent', 'upload_failed', 'start_failed', 'stalled']);
@@ -93,7 +96,7 @@ export function explainTranscodeFailure(job: { reason: TranscodeReason | null; s
 
 export interface FailedVideoState {
   uploadStatus?: string | null;
-  issue?: { kind: string; code?: string | null } | null;
+  issue?: { kind: string; code?: string | null; canContinue?: boolean } | null;
   r2?: { status: string; error?: string | null } | null;
   /** R2 decides the video's state: Bunny holds no copy, or its copy failed */
   r2Decides?: boolean;
@@ -114,7 +117,7 @@ export function explainVideoFailure(v: FailedVideoState): VideoFailureExplained 
     return explained('bunny', code ?? 'bunny_failed');
   }
   if (code) return explained('upload', code);
-  if (v.issue?.kind === 'needs_reupload') return explained('upload', 'upload_missing');
+  if (v.issue?.kind === 'needs_reupload') return explained('upload', v.issue.canContinue ? 'upload_stopped' : 'upload_missing');
   return v.uploadStatus === 'failed' ? explained('upload', 'unknown') : null;
 }
 

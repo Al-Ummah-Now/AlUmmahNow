@@ -120,6 +120,8 @@ export const Video = z.object({
         at: z.string(),
         // What the file is (shared-types UPLOAD_ISSUE_CODES); source_changed: lib/media/source-changed.ts
         code: z.enum(UPLOAD_ISSUE_CODES).optional(),
+        // Part of the file is here: the same file goes on from there (lib/uploads/lifecycle.ts)
+        canContinue: z.boolean().optional(),
     }).optional(),
     // Terminal status whose result (uploader notification, subscriber fan-out)
     // is safely queued; the processing loop re-announces until it matches.

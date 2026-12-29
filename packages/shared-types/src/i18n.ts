@@ -1194,7 +1194,7 @@ export interface AppTranslations {
     reconnecting: string;
     needsReupload: string;
     /** Why a video failed, for its creator: the file's code, else the kind of failure */
-    issue: Record<UploadIssueCode | 'needs_reupload' | 'encode_failed', string>;
+    issue: Record<UploadIssueCode | 'upload_stopped' | 'needs_reupload' | 'encode_failed', string>;
     reupload: string;
     reuploadBanner: string;
     reuploadAlreadyDone: string;

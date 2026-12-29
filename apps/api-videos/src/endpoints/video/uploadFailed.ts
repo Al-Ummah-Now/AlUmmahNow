@@ -61,7 +61,7 @@ export class UploadFailedEndpoint extends AuthenticatedRoute {
 		const userId = this.getUserId(c);
 		const request = await this.getValidatedData<typeof this.schema>();
 		const videoId = request.params.videoId;
-		const reason = request.body?.reason?.trim() || 'The upload could not be completed. Upload the video file again.';
+		const reason = request.body?.reason?.trim() || 'The upload could not be completed';
 		try {
 			// The owner of its channel now, or the member who uploaded it (their uploads are owned
 			// by the channel owner, spec §8) while their role still uploads. Only
