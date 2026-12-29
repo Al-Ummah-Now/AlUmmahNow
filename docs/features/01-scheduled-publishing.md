@@ -952,6 +952,8 @@ Examples:
 | SCH005 | Already published | Cannot schedule published videos |
 | SCH006 | Scheduler unavailable | Try again later |
 
+**Repeating a request.** `POST /api/videos/:id/schedule` is safe to send again when its answer was lost. The same person asking for the same date and timezone gets the first answer again, also when that schedule is publishing or has published the video (`status` then says so), and also when the date has passed meanwhile. When the first request ended after it saved the video but before the scheduler had its entry, the repeat writes that entry; without it the video would never be published. Another date, another person, a premiere, or a video that is public for another reason still get the errors above.
+
 ### D. Sample API Requests
 
 ```bash

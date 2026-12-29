@@ -8,8 +8,8 @@ import { addAuthToSchema } from '../../lib/openapi-auth';
 import { ResponseError } from '../../lib/types';
 import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
 import { heldForPremiere } from '../../lib/live/premieres';
-import Queue, { MessageType } from '../../lib/queue';
-import type { VideoObject, ScheduledVideoMetadata, VideoScheduleResponse } from '@al-ummah/shared-types';
+import { announceSchedule, applySchedule, formatLocalDate, isSameSchedule, scheduleDateProblem, schedulerHasEntry, type ScheduleDateProblem } from '../../lib/videoSchedule';
+import type { VideoObject, VideoScheduleResponse } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
 import { enforceCreatorTerms } from '../../middleware/upload-limits';
 
@@ -21,6 +21,16 @@ const VideoScheduleResponseSchema = z.object({
   status: z.enum(['scheduled', 'publishing', 'published', 'failed', 'cancelled']),
 });
 
+const DATE_REFUSED: Record<ScheduleDateProblem, string> = {
+  invalid: 'Invalid scheduled date format',
+  too_soon: 'Scheduled date must be at least 5 minutes in the future',
+  too_far: 'Scheduled date cannot be more than 1 year in the future',
+};
+
+/**
+ * Safe to repeat (AUN-959): on a bad line the request arrives and its answer is lost. The same person asking for the
+ * same date and timezone again gets the first answer, and whatever that request left undone is done.
+ */
 export class VideoScheduleCreate extends AuthenticatedRoute {
   schema = addAuthToSchema(
     {
@@ -130,67 +140,39 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
       const { id: videoId } = request.params;
       const { scheduledPublishDate, timezone, notifyOnPublish = true } = request.body;
 
-      // Validate scheduled date
       const scheduledDate = new Date(scheduledPublishDate);
       const now = new Date();
-
-      // Check if date is valid
-      if (isNaN(scheduledDate.getTime())) {
-        return c.json(
-          {
-            success: false,
-            error: 'Invalid scheduled date format',
-            code: 'SCH001',
-          },
-          400
-        );
-      }
-
-      // Check if date is at least 5 minutes in the future
-      const minDate = new Date(now.getTime() + 5 * 60 * 1000);
-      if (scheduledDate < minDate) {
-        return c.json(
-          {
-            success: false,
-            error: 'Scheduled date must be at least 5 minutes in the future',
-            code: 'SCH001',
-          },
-          400
-        );
-      }
-
-      // Check if date is not more than 1 year in the future
-      const maxDate = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
-      if (scheduledDate > maxDate) {
-        return c.json(
-          {
-            success: false,
-            error: 'Scheduled date cannot be more than 1 year in the future',
-            code: 'SCH001',
-          },
-          400
-        );
-      }
+      const dateProblem = scheduleDateProblem(scheduledDate, now);
+      const dateRefused = (problem: ScheduleDateProblem) => ({ status: 400 as const, error: DATE_REFUSED[problem], code: 'SCH001' });
+      const refuse = ({ status, ...body }: { status: 400 | 403 | 404 | 409; error: string; code: string }) => c.json({ success: false, ...body }, status);
+      if (dateProblem === 'invalid') return refuse(dateRefused(dateProblem));
+      const asked = { date: scheduledDate, timezone, userId };
 
       // Check and schedule on the fresh video with a conditional write
       // (SCALABILITY-AUDIT AV-3): a concurrent edit, comment or view flush is
       // re-read, and two schedule requests cannot both pass the checks.
-      type Refusal = { status: 403 | 404 | 409; error: string; code: string };
+      type Refusal = { status: 400 | 403 | 404 | 409; error: string; code: string };
       const videoRepo = new R2Repository<VideoObject>(c.env.videos);
       // The owner, or a channel member allowed to schedule (lib/channelAccess.ts);
       // the write below re-checks the video still has the owner checked here
       const current = await videoRepo.getObject(videoId);
+      // A repeat may come when its date is near or past: only a new schedule needs one that is ahead
+      if (dateProblem && !(current && isSameSchedule(current, asked))) return refuse(dateRefused(dateProblem));
       if (current) await heldForPremiere(c.env as never, { ...current, id: videoId });
       const allowedOwner = current && (await canOnVideo(c.env as never, current, userId, 'video.schedule')) ? current.userId : null;
       if (allowedOwner) {
         const termsRefused = await enforceCreatorTerms(c, userId);
         if (termsRefused) return termsRefused;
       }
+      let repeated = false;
       const mutate = () => videoRepo.updateObjectOrReject<Refusal>(videoId, (fresh) => {
         // Check the caller may schedule this video
         if (!allowedOwner || fresh.userId !== allowedOwner) {
           return { reject: { status: 403, error: 'Forbidden - you do not own this video', code: 'SCH003' } };
         }
+        // The answer to this very request was lost, or two arrived at once: it is scheduled, once
+        repeated = isSameSchedule(fresh, asked);
+        if (repeated) return false;
         // Check if video is already published
         if (fresh.isPublic) {
           return { reject: { status: 409, error: 'Cannot schedule a video that is already published', code: 'SCH005' } };
@@ -203,14 +185,8 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
         if (fresh.scheduledPublishStatus === 'scheduled' || fresh.scheduledPublishStatus === 'publishing') {
           return { reject: { status: 409, error: 'Video is already scheduled for publication. Cancel existing schedule first.', code: 'SCH004' } };
         }
-        // Update video with scheduling information
-        fresh.scheduledPublishDate = scheduledDate.toISOString();
-        fresh.scheduledPublishTimezone = timezone;
-        fresh.scheduledPublishStatus = 'scheduled';
-        fresh.scheduledBy = userId;
-        fresh.scheduledAt = now.toISOString();
-        // Scheduled work is no longer a draft (docs/specs/CREATOR-STUDIO.md §4.4.1)
-        fresh.isDraft = false;
+        if (dateProblem) return { reject: dateRefused(dateProblem) };
+        applySchedule(fresh, { ...asked, now });
         return true;
       });
       const { data: video, rejected } = await (c.env.SEARCH_DB ? withDuplicateVideoLeases(c.env.SEARCH_DB, [videoId], mutate) : mutate());
@@ -219,53 +195,21 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
         return c.json({ success: false, error: 'Video not found', code: 'SCH002' }, 404);
       }
       if (rejected) {
-        return c.json({ success: false, error: rejected.error, code: rejected.code }, rejected.status);
+        return refuse(rejected);
       }
 
-      // Create scheduled metadata for scheduler worker
-      const scheduledMetadata: ScheduledVideoMetadata = {
-        videoId: video.id,
-        title: video.title,
-        channelId: video.channelId || '',
-        userId: video.userId,
-        scheduledPublishDate: scheduledDate.toISOString(),
-        timezone,
-        localScheduledDate: formatLocalDate(scheduledDate, timezone),
-        notifyOnPublish,
-        retryCount: 0,
-      };
-
-      // Save to scheduled videos bucket
-      const scheduledBucket = c.env.SCHEDULED_VIDEOS || c.env['scheduled-videos'];
-      if (!scheduledBucket) {
-        throw new Error('Scheduled videos bucket not configured');
+      if (!repeated) {
+        await announceSchedule(c.env as never, video, { ...asked, notifyOnPublish });
+        logger.debug(`Scheduled video ${videoId} for ${scheduledDate.toISOString()}`);
+      } else if (video.scheduledPublishStatus === 'scheduled' && !(await schedulerHasEntry(c.env as never, videoId, scheduledDate, now))) {
+        // The first request ended after it saved the video: what follows that write is done now. The same record is
+        // written again for its index row; nothing of it changes
+        let still = false;
+        await videoRepo.refreshObject(videoId, (fresh) => (still = isSameSchedule(fresh, asked) && fresh.scheduledPublishStatus === 'scheduled'));
+        // Canceled, moved or published in this moment: that has its own entry, or needs none
+        if (still) await announceSchedule(c.env as never, video, { ...asked, notifyOnPublish, onlyIfMissing: true });
+        logger.info('[VideoSchedule] A schedule the scheduler did not have was asked for again', { completed: still, videoId, scheduledPublishDate: scheduledDate.toISOString() });
       }
-
-      const year = scheduledDate.getUTCFullYear();
-      const month = String(scheduledDate.getUTCMonth() + 1).padStart(2, '0');
-      const day = String(scheduledDate.getUTCDate()).padStart(2, '0');
-      const hour = String(scheduledDate.getUTCHours()).padStart(2, '0');
-
-      const scheduleKey = `${year}-${month}-${day}/${hour}/${videoId}.json`;
-
-      await scheduledBucket.put(scheduleKey, JSON.stringify(scheduledMetadata), {
-        httpMetadata: {
-          contentType: 'application/json',
-        },
-      });
-
-      logger.debug(`Scheduled video ${videoId} for ${scheduledDate.toISOString()}`);
-
-      // Send queue message for video scheduling
-      const queue = new Queue(c.env.queue);
-      await queue.send(MessageType.VideoEdit, {
-        videoId,
-        userId,
-        channelId: video.channelId,
-        timestamp: new Date().toISOString(),
-        action: 'schedule',
-        scheduledDate: scheduledDate.toISOString(),
-      });
 
       // Return response
       const response: VideoScheduleResponse = {
@@ -273,7 +217,7 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
         scheduledPublishDate: scheduledDate.toISOString(),
         localScheduledDate: formatLocalDate(scheduledDate, timezone),
         timezone,
-        status: 'scheduled',
+        status: video.scheduledPublishStatus ?? 'scheduled',
       };
 
       return c.json({
@@ -293,18 +237,5 @@ export class VideoScheduleCreate extends AuthenticatedRoute {
         500
       );
     }
-  }
-}
-
-/**
- * Format date in local timezone
- * Note: This is a simplified implementation. In production, use a library like date-fns-tz
- */
-function formatLocalDate(date: Date, timezone: string): string {
-  try {
-    // locale-format: machine (API field localScheduledDate, en-US in the video's zone; pages format scheduledAt themselves)
-    return date.toLocaleString('en-US', { timeZone: timezone });
-  } catch {
-    return date.toISOString();
   }
 }
