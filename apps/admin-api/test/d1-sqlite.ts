@@ -5,9 +5,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-// Tests run from apps/admin-api (pnpm test)
-const MIGRATIONS = join(process.cwd(), 'migrations');
+// By this file, not the working directory: api-videos' tests use it too
+const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
 
 /**
  * `beforeMigration(file, sql)` runs raw SQL just before a migration file is applied: a test can put the

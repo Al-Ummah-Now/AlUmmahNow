@@ -34,9 +34,8 @@ const MAX_IDS = 100;
 
 const app = new Hono<Env>();
 
+/** Who pressed the button, by user id: api-videos takes and stores no other name for them, and the page shows the id's name. */
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
-/** What api-videos records as the actor on its own audit rows (who pressed the button). */
-const actorLabel = (c: C) => c.get('auth')?.email || actorOf(c);
 
 app.use('*', async (c, next) => {
   if (!hasPermission(normalizeRoles(c.get('auth')?.roles), 'videos:uploads')) {
@@ -137,7 +136,7 @@ app.get('/audit', async (c) => {
 
 /** Scan now: run the reaper's sweep (it only queues checks). */
 app.post('/scan', async (c) => {
-  const result = await callUploads(c.env, '/scan', { method: 'POST', json: { actor: actorLabel(c) } });
+  const result = await callUploads(c.env, '/scan', { method: 'POST', json: { actor: actorOf(c) } });
   return c.json({ success: true, result });
 });
 
@@ -156,28 +155,28 @@ async function onShown<R extends { videoId: string }>(c: C, ids: string[], unkno
 app.post('/delete', async (c) => {
   const ids = parseIds(await body(c));
   if (!ids) return badIds(c);
-  return c.json({ success: true, result: await onShown(c, ids, (id) => ({ videoId: id, started: false, why: 'not a stale upload' }), (shown) => audited(c, itemKeys(shown), 'delete_now', {}, () => callUploads(c.env, '/delete', { method: 'POST', json: { ids: shown, actor: actorLabel(c) } }))) });
+  return c.json({ success: true, result: await onShown(c, ids, (id) => ({ videoId: id, started: false, why: 'not a stale upload' }), (shown) => audited(c, itemKeys(shown), 'delete_now', {}, () => callUploads(c.env, '/delete', { method: 'POST', json: { ids: shown, actor: actorOf(c) } }))) });
 });
 
 /** Keep: the reaper never picks these again (until Retry). */
 app.post('/keep', async (c) => {
   const ids = parseIds(await body(c));
   if (!ids) return badIds(c);
-  return c.json({ success: true, result: await onShown(c, ids, (id) => ({ videoId: id, kept: false }), (shown) => audited(c, itemKeys(shown), 'keep', {}, () => callUploads(c.env, '/keep', { method: 'POST', json: { ids: shown, actor: actorLabel(c) } }))) });
+  return c.json({ success: true, result: await onShown(c, ids, (id) => ({ videoId: id, kept: false }), (shown) => audited(c, itemKeys(shown), 'keep', {}, () => callUploads(c.env, '/keep', { method: 'POST', json: { ids: shown, actor: actorOf(c) } }))) });
 });
 
 /** Retry: restart the item's check (a failed or kept item). */
 app.post('/retry', async (c) => {
   const ids = parseIds(await body(c));
   if (!ids) return badIds(c);
-  return c.json({ success: true, result: await onShown(c, ids, (id) => ({ videoId: id, started: false, why: 'not a stale upload' }), (shown) => audited(c, itemKeys(shown), 'retry', {}, () => callUploads(c.env, '/retry', { method: 'POST', json: { ids: shown, actor: actorLabel(c) } }))) });
+  return c.json({ success: true, result: await onShown(c, ids, (id) => ({ videoId: id, started: false, why: 'not a stale upload' }), (shown) => audited(c, itemKeys(shown), 'retry', {}, () => callUploads(c.env, '/retry', { method: 'POST', json: { ids: shown, actor: actorOf(c) } }))) });
 });
 
 /** Automatic deletion: dry-run (records "would delete") or live. */
 app.post('/mode', async (c) => {
   const mode = (await body(c)).mode;
   if (mode !== 'dry-run' && mode !== 'live') return c.json({ success: false, code: 'bad_request', error: 'mode must be dry-run or live' }, 400);
-  const result = await audited(c, [REAPER_MODE_AUDIT_KEY], 'set_mode', { mode }, () => callUploads(c.env, '/mode', { method: 'POST', json: { mode, actor: actorLabel(c) } }));
+  const result = await audited(c, [REAPER_MODE_AUDIT_KEY], 'set_mode', { mode }, () => callUploads(c.env, '/mode', { method: 'POST', json: { mode, actor: actorOf(c) } }));
   return c.json({ success: true, result });
 });
 
@@ -215,7 +214,7 @@ app.post('/test-library-purge', async (c) => {
   // Bunny statuses to delete (a stuck-first pass), integers only
   if (Array.isArray(input.statuses) && input.statuses.every((v) => Number.isInteger(v))) tuning.statuses = input.statuses;
   const result = await audited(c, [TEST_LIBRARY_PURGE_AUDIT_KEY], `test_library_purge_${action}`, action === 'start' ? { dryRun, resume, ...tuning } : {}, () =>
-    callUploads(c.env, '/test-library-purge', { method: 'POST', json: { action, dryRun, resume, ...tuning, actor: actorLabel(c) } }),
+    callUploads(c.env, '/test-library-purge', { method: 'POST', json: { action, dryRun, resume, ...tuning, actor: actorOf(c) } }),
   );
   return c.json({ success: true, result: { ...(result as object), state: await shownPurgeState(c, (result as { state?: PurgeStateView | null })?.state) } });
 });
