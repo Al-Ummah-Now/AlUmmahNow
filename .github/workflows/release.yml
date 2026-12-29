@@ -37,7 +37,8 @@ concurrency:
 # install/build steps (dependency lifecycle scripts run there).
 
 # A fetch that receives nothing for a minute is given up, and actions/checkout tries again (3 times in all). Without
-# this git waits for ever, and the job ends at its time limit.
+# this git waits for ever, and the job ends at its time limit. A connection that stalls before it is set up (TLS) is not
+# covered: curl gives that up after 5 minutes. So a job with a checkout gets at least 20 minutes (checkout-limits.test.ts).
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: '1000'
   GIT_HTTP_LOW_SPEED_TIME: '60'
@@ -48,7 +49,7 @@ jobs:
   resolve:
     name: Resolve release (tag on main?)
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       contents: read
       actions: read # the main runs of this commit (reuse step)
@@ -1086,7 +1087,7 @@ jobs:
     needs: [resolve, production]
     if: always() && needs.production.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
       actions: read
@@ -1116,7 +1117,7 @@ jobs:
     # RELEASE_SKIP_STAGE_E2E override (a failed stage E2E upstream would otherwise skip it)
     if: always() && needs.production.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 

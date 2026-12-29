@@ -12,7 +12,7 @@
  * Prints `<name>_sha=<sha>` and `<name>_ref=<ref>` lines (append to $GITHUB_OUTPUT in CI).
  * Uses GITHUB_TOKEN / GH_TOKEN when set (public repos: also works without, at a lower rate limit).
  */
-import { githubGet, type GetDeps } from './github-get.ts';
+import { githubGet, real, type GetDeps } from './github-get.ts';
 
 export const SIBLINGS = {
   auth: { repo: 'Al-Ummah-Now/AlUmmahNowAuth', workflow: 'release.yml', released: 'main' },
@@ -41,13 +41,34 @@ async function releaseRuns(repo: string, workflow: string, released: 'main' | 't
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
   const query = released === 'main' ? 'branch=main&' : '';
   const url = `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/runs?${query}status=success&event=push&per_page=50`;
-  return (await githubGet(url, { accept: 'application/vnd.github+json', token, read: (res) => res.json() as Promise<{ workflow_runs: WorkflowRun[] }> }, deps)).workflow_runs;
+  return (await githubGet(url, { accept: 'application/vnd.github+json', token, read: (res) => res.json() as Promise<{ workflow_runs?: WorkflowRun[] }> }, deps)).workflow_runs ?? [];
 }
 
-/** Released commits of a sibling, newest first (successful Release runs). */
+/**
+ * Every sibling has releases, so a list without one is never the answer: GitHub gave an empty or partial list with
+ * status 200 (2026-12-29, two of ten jobs in the same minute). Asked again after these pauses, about two minutes in all.
+ */
+export const EMPTY_PAUSES_MS = [5_000, 10_000, 20_000, 30_000, 60_000];
+
+/** GitHub's list of releases stayed empty. */
+export class NoReleaseListError extends Error {}
+
+/** Released commits of a sibling, newest first (successful Release runs); never empty. */
 export async function releasedRefs(name: Sibling, deps?: Partial<GetDeps>): Promise<{ sha: string; ref: string }[]> {
   const { repo, workflow, released } = SIBLINGS[name];
-  const runs = await releaseRuns(repo, workflow, released, deps);
+  const { sleep, random, log } = { ...real, ...deps };
+  for (let tries = 1; ; tries++) {
+    const refs = refsOf(await releaseRuns(repo, workflow, released, deps), released);
+    if (refs.length > 0) return refs;
+    const pause = EMPTY_PAUSES_MS[tries - 1];
+    if (pause === undefined) throw new NoReleaseListError(`${repo}: GitHub gave no list of its releases (asked ${tries} times: an empty or partial answer). This is GitHub's trouble, not a missing release: run the job again later`);
+    log(`[local-stack] ${repo}: GitHub's list of its releases is empty; asking again in about ${pause / 1000} s`);
+    // A tenth more at random: jobs that failed together do not come back together
+    await sleep(Math.round(pause * (1 + random() / 10)));
+  }
+}
+
+function refsOf(runs: WorkflowRun[], released: 'main' | 'tag'): { sha: string; ref: string }[] {
   const out: { sha: string; ref: string }[] = [];
   for (let rest = runs; ; ) {
     const run = releasedRun(rest, released);
@@ -59,11 +80,7 @@ export async function releasedRefs(name: Sibling, deps?: Partial<GetDeps>): Prom
 }
 
 export async function resolveSibling(name: Sibling, deps?: Partial<GetDeps>): Promise<{ sha: string; ref: string }> {
-  const { repo, workflow, released } = SIBLINGS[name];
-  const runs = await releaseRuns(repo, workflow, released, deps);
-  const run = releasedRun(runs, released);
-  if (!run) throw new Error(`${repo}: no successful release in the last 50 Release runs`);
-  return { sha: run.head_sha, ref: run.head_branch ?? run.head_sha };
+  return (await releasedRefs(name, deps))[0]!;
 }
 
 if (import.meta.main) {
