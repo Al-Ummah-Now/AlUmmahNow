@@ -96,17 +96,18 @@ const rateLabel = (key: string): MessageKey => k(Object.hasOwn(CF_METERS, key) ?
 const RULE_WORDS = 'app config remote flag value إعداد عن بعد مفتاح قيمة';
 const ruleFields = (kind: 'config' | 'flags'): SettingEntry[] => {
   const of = k(`appConfig.tabs.${kind}`);
-  return [
+  const all: SettingEntry[] = [
     { name: 'key', label: 'appConfig.key', help: ['appConfig.keyHint'] },
     ...(kind === 'flags' ? [{ name: 'enabled', label: k('appConfig.enabled'), words: ON_OFF }] : [{ name: 'value', label: k('appConfig.value') }]),
-    { name: 'platforms', label: 'appConfig.platforms', words: 'ios android desktop أندرويد آيفون' } as const,
-    { name: 'apps', label: 'appConfig.apps' } as const,
-    { name: 'minVersion', label: 'appConfig.minVersion', help: ['appConfig.versionHint'] } as const,
-    { name: 'maxVersion', label: 'appConfig.maxVersion', help: ['appConfig.versionHint'] } as const,
-    { name: 'locales', label: 'appConfig.locales', help: ['appConfig.localesHint'], words: 'languages لغات' } as const,
-    { name: 'rollout', label: 'appConfig.rollout', help: ['appConfig.rolloutHint'], words: 'percent gradual release نسبة تدريجي' } as const,
-    { name: 'note', label: 'appConfig.note', help: ['appConfig.noteHint'] } as const,
-  ].map((f): SettingEntry => ({ ...f, name: `${kind}.${f.name}`, of, query: { tab: kind } }));
+    { name: 'platforms', label: 'appConfig.platforms', words: 'ios android desktop أندرويد آيفون' },
+    { name: 'apps', label: 'appConfig.apps' },
+    { name: 'minVersion', label: 'appConfig.minVersion', help: ['appConfig.versionHint'] },
+    { name: 'maxVersion', label: 'appConfig.maxVersion', help: ['appConfig.versionHint'] },
+    { name: 'locales', label: 'appConfig.locales', help: ['appConfig.localesHint'], words: 'languages لغات' },
+    { name: 'rollout', label: 'appConfig.rollout', help: ['appConfig.rolloutHint'], words: 'percent gradual release نسبة تدريجي' },
+    { name: 'note', label: 'appConfig.note', help: ['appConfig.noteHint'] },
+  ];
+  return all.map((f) => ({ ...f, name: `${kind}.${f.name}`, of, query: { tab: kind } }));
 };
 
 const paymentFields = (id: PaymentProviderId): SettingEntry[] => {
