@@ -10,6 +10,7 @@ import { mergeNotificationPages, type NotificationCategory, type NotificationPag
 import { useAdminLive } from '@/lib/live/useAdminLive';
 import { parseAlertKey } from '@/app/(protected)/costs/model';
 import { cardClass, linkClass } from '@/components/ui';
+import { SETTING_SECTION_CLASS } from '@/components/settings/anchor';
 import { Icon } from './icons';
 
 import { HelpCard } from '@/components/help/HelpCard';
@@ -121,10 +122,10 @@ export function AdminNotifications({ full = false, initialPage, onUnread }: { fu
       )}
       {full && page?.next && <button className={linkClass} disabled={busy} onClick={() => void refresh(page.next!)}>{t('notifications.more')}</button>}
       {full && page && Object.keys(page.email).length > 0 && (
-        <fieldset className="space-y-2 border-t border-border pt-3">
+        <fieldset id="notification-emails" className={`${SETTING_SECTION_CLASS} space-y-2 border-t border-border pt-3`}>
           <legend className="font-semibold">{t('notifications.email')}</legend>
           {Object.entries(page.email).map(([category, enabled]) => (
-            <label key={category} className="flex items-center gap-2">
+            <label key={category} data-setting={`notification-emails.${category}`} className="flex items-center gap-2">
               <input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => {
                 const checked = event.currentTarget.checked;
                 void update(() => saveNotificationEmail(category as NotificationCategory, checked, locale));

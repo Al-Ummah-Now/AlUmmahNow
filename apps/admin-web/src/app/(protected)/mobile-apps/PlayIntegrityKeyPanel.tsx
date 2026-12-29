@@ -196,7 +196,7 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
         )}
 
         {canManage ? (
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div data-setting="play-integrity-key.key" className="mt-4 flex flex-wrap gap-2">
               <button type="button" className={`${smallButtonClass} min-h-10`} disabled={busy !== null} aria-haspopup="dialog" onClick={() => { setFeedback(null); setEditing(true); }} data-testid="play-integrity-key-open">
                 {t(key.set ? k('replace') : k('save'))}
               </button>

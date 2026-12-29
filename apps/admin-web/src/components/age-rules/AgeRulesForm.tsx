@@ -104,7 +104,7 @@ export function AgeRulesForm({
       <form onSubmit={submit} noValidate className="mt-6 border-t border-border pt-2">
         <ul className="divide-y divide-border">
           {AGE_RULE_KEYS.map((key) => (
-            <li key={key} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <li data-setting={`age-rules-form.${key}`} key={key} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
               <span id={`${ids}-${key}`} className="text-sm text-fg font-medium">{t(LABELS[key])}</span>
               <Select
                 className={`${fieldClass} w-full sm:w-44`}

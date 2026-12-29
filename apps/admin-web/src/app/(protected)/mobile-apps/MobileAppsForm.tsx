@@ -346,7 +346,7 @@ export function MobileAppsForm({
               {served(!!aasa, 'mobile-apps-aasa-status')}
             </div>
             <fieldset disabled={disabled} className="space-y-5">
-              <div className="max-w-sm">
+              <div data-setting="mobile-apps-apple.teamId" className="max-w-sm">
                 <div className={labelRow}>
                   <label htmlFor={`${ids}-team`} className={labelText}>{t('mobileApps.teamId')}</label>
                   <HelpTip id="mobile.apple.teamId" />
@@ -373,7 +373,7 @@ export function MobileAppsForm({
               <div>
                 <p className={label} id={`${ids}-bundles`}>{t('mobileApps.bundleIds')}</p>
                 {listHeader('apple', 'mobileApps.bundleIdColumn')}
-                <ul className="space-y-2" aria-labelledby={`${ids}-bundles`} data-testid="mobile-apps-bundle-list">
+                <ul data-setting="mobile-apps-apple.bundleIds" className="space-y-2" aria-labelledby={`${ids}-bundles`} data-testid="mobile-apps-bundle-list">
                   {draft.apple.map((app, i) => (
                     <li key={i} className="flex flex-wrap items-start gap-2">
                       <Select
@@ -413,7 +413,7 @@ export function MobileAppsForm({
                 </button>
               </div>
 
-              <div className="max-w-md">
+              <div data-setting="mobile-apps-apple.appClipBundleId" className="max-w-md">
                 <div className={labelRow}>
                   <label htmlFor={`${ids}-app-clip`} className={labelText}>{t('mobileApps.appClipBundleId')}</label>
                   <HelpTip id="mobile.apple.appClipBundleId" />
@@ -443,7 +443,7 @@ export function MobileAppsForm({
               </div>
 
               <div className="rounded border border-border p-4 space-y-3">
-                <div className="flex items-start gap-1">
+                <div data-setting="mobile-apps-apple.appAttest" className="flex items-start gap-1">
                   <label className="flex items-start gap-2 cursor-pointer">
                     <input type="checkbox" data-help="mobile.apple.appAttest" className={check} checked={draft.appAttest} onChange={(e) => set({ appAttest: e.target.checked })} aria-describedby={`${ids}-attest-hint`} data-testid="mobile-apps-app-attest" />
                     <span>
@@ -454,7 +454,7 @@ export function MobileAppsForm({
                   <HelpTip id="mobile.apple.appAttest" />
                 </div>
                 {problem('apple.appAttest.enabled') && <span className={errorText}>{t('mobileApps.appAttestNeeds')}</span>}
-                <fieldset className="flex flex-wrap gap-4" disabled={disabled || !draft.appAttest}>
+                <fieldset data-setting="mobile-apps-apple.appAttestEnvironment" className="flex flex-wrap gap-4" disabled={disabled || !draft.appAttest}>
                   {/* The "?" sits in the legend, which a disabled fieldset leaves enabled (read-only admins still read the help) */}
                   <legend className="flex items-center text-sm font-medium text-fg mb-2">
                     {t('mobileApps.appAttestEnvironment')}
@@ -483,7 +483,7 @@ export function MobileAppsForm({
             </div>
             <fieldset disabled={disabled} className="space-y-5">
               {listHeader('android', 'mobileApps.packageColumn')}
-              <ul className="space-y-4" data-testid="mobile-apps-package-list">
+              <ul data-setting="mobile-apps-android.packages" className="space-y-4" data-testid="mobile-apps-package-list">
                 {draft.android.map((app, i) => (
                   <li key={i} className="rounded border border-border p-4">
                     <div className="flex flex-wrap items-start gap-2">
@@ -516,7 +516,7 @@ export function MobileAppsForm({
                       <label htmlFor={`${ids}-fp-${i}`} className={labelText}>{t('mobileApps.fingerprints')}</label>
                       <HelpTip id="mobile.android.sha256Fingerprints" context={t('mobileApps.packageLabel', { n: i + 1 })} />
                     </div>
-                    <textarea
+                    <textarea data-setting="mobile-apps-android.fingerprints"
                       id={`${ids}-fp-${i}`}
                       data-help="mobile.android.sha256Fingerprints"
                       className={`${fieldClass} w-full font-mono text-xs ${growClass}`}
@@ -541,7 +541,7 @@ export function MobileAppsForm({
               </button>
 
               <div className="rounded border border-border p-4 space-y-3">
-                <div className="flex items-start gap-1">
+                <div data-setting="mobile-apps-android.playIntegrity" className="flex items-start gap-1">
                   <label className="flex items-start gap-2 cursor-pointer">
                     <input type="checkbox" data-help="mobile.android.playIntegrity" className={check} checked={draft.playIntegrity} onChange={(e) => set({ playIntegrity: e.target.checked })} aria-describedby={`${ids}-pi-hint`} data-testid="mobile-apps-play-integrity" />
                     <span>
@@ -551,7 +551,7 @@ export function MobileAppsForm({
                   </label>
                   <HelpTip id="mobile.android.playIntegrity" />
                 </div>
-                <div className="max-w-sm">
+                <div data-setting="mobile-apps-android.cloudProject" className="max-w-sm">
                   <div className={labelRow}>
                     <label htmlFor={`${ids}-project`} className={labelText}>{t('mobileApps.cloudProject')}</label>
                     <HelpTip id="mobile.android.cloudProjectNumber" />
@@ -594,7 +594,7 @@ export function MobileAppsForm({
           <HelpCard help="mobile-apps.enforce" id={settingAnchorId('mobile-apps-enforce')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-enforce`}>
             <h2 id={`${ids}-enforce`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.enforceTitle')}</h2>
             <p className="text-sm text-fg-muted mb-3">{t('mobileApps.enforceHint')}</p>
-            <fieldset disabled={disabled}>
+            <fieldset data-setting="mobile-apps-enforce.enforceClients" disabled={disabled}>
               <div className={labelRow}>
                 <label htmlFor={`${ids}-clients`} className={labelText}>{t('mobileApps.enforceClients')}</label>
                 <HelpTip id="mobile.attestation.enforceClientIds" />

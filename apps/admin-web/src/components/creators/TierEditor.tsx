@@ -108,7 +108,7 @@ function HiddenSwitch({ tier, canManage, isDefault, save, describedBy, onSent }:
   }
   return (
     <>
-      <label className="flex items-center gap-2 text-sm text-fg">
+      <label data-setting="tiers-limits.hidden" className="flex items-center gap-2 text-sm text-fg">
         <input
           type="checkbox"
           checked={hidden}
@@ -126,6 +126,14 @@ function HiddenSwitch({ tier, canManage, isDefault, save, describedBy, onSent }:
 }
 
 type ActionFailure = Extract<ActionResult<unknown>, { ok: false }>;
+
+/** In the settings search, the switch that brings back the fields it hides (data-setting-reveals) */
+const names = (fields: readonly string[]) => fields.map((f) => `tiers-limits.${f}`).join(' ');
+const LIVE_FIELDS = names(['liveHoursMonth', 'liveMaxConcurrent', 'liveMaxStreamMinutes', 'liveChat', 'livePremieres', 'liveEvents']);
+const LIMITED_FIELDS = names([
+  'perHour', 'perDay', 'maxConcurrent', 'maxChannels', 'captionMinutesMonth', 'audioTracksPerVideo', 'shortsExtractPerMonth', 'shortsSuggestHoursPerMonth',
+  'shortsSuggestAutoHoursPerMonth', 'maxFileMb', 'maxDurationMinutes', 'maxBatchFiles', 'live', 'importCountsAgainstLimits',
+]);
 
 class HiddenFailure extends Error {
   constructor(readonly result: ActionFailure) {
@@ -197,7 +205,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
   const number = (field: NumberField, label: string) => {
     const { min, max } = CREATOR_TIER_BOUNDS[field];
     return (
-      <label className="flex flex-col gap-1 text-sm text-fg-muted">
+      <label data-setting={`tiers-limits.${field}`} className="flex flex-col gap-1 text-sm text-fg-muted">
         <span className="text-fg font-medium">{label}</span>
         <input
           type="text"
@@ -220,7 +228,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
   };
 
   const flag = (field: 'uploads' | 'channels' | 'requestable' | 'hidden' | TierLiveCapability, label: string, forcedOn: boolean, describedBy?: string) => (
-    <label className="flex items-center gap-2 text-sm text-fg">
+    <label data-setting={`tiers-limits.${field}`} className="flex items-center gap-2 text-sm text-fg">
       <input
         type="checkbox"
         checked={forcedOn || form[field]}
@@ -254,7 +262,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
       {mayManage && pendingRequest && !sent && <WaitingForApproval requestId={pendingRequest} testId={`tier-${key}-waiting`} />}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1 text-sm">
-          <label className="flex items-center gap-2 text-fg pt-6">
+          <label data-setting="tiers-limits.unlimited" data-setting-reveals={`${LIMITED_FIELDS} ${LIVE_FIELDS}`} className="flex items-center gap-2 text-fg pt-6">
             <input
               type="checkbox"
               checked={form.unlimited}
@@ -273,6 +281,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
         {/* Both languages required (L10N rule); Translate fills one from the other for review */}
         <div className="sm:col-span-2 flex flex-col gap-4">
           <LocalizedFieldPair
+            setting="tiers-limits.name"
             id={`tier-${key}-name-pair`}
             label={t('creators.tierName')}
             field="tiers.name"
@@ -285,6 +294,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
             inputTestIds={{ en: `tier-${key}-name`, ar: `tier-${key}-nameAr` }}
           />
           <LocalizedFieldPair
+            setting="tiers-limits.description"
             id={`tier-${key}-description-pair`}
             label={t('creators.tierDescription')}
             field="tiers.description"
@@ -333,7 +343,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
           {number('perHour', t('creators.tierPerHour'))}
           {number('perDay', t('creators.tierPerDay'))}
           {number('maxConcurrent', t('creators.tierConcurrent'))}
-          <label className="flex flex-col gap-1 text-sm text-fg-muted">
+          <label data-setting="tiers-limits.maxChannels" className="flex flex-col gap-1 text-sm text-fg-muted">
             <span className="text-fg font-medium">{t('creators.tierChannels')}</span>
             <input
               type="text"
@@ -370,7 +380,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
               ['maxFileMb', 'creators.tierMaxFileMb', 'creators.helpMaxFileMb'],
               ['maxDurationMinutes', 'creators.tierMaxDuration', 'creators.helpMaxDuration'],
             ] as const).map(([field, label, helpKey]) => (
-              <label key={field} className="flex flex-col gap-1 text-sm text-fg-muted">
+              <label key={field} data-setting={`tiers-limits.${field}`} className="flex flex-col gap-1 text-sm text-fg-muted">
                 <span className="text-fg font-medium">{t(label)}</span>
                 <input
                   type="text"
@@ -408,7 +418,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
           <p className="text-xs text-fg-muted" data-testid={`tier-${key}-live-unlimited`}>{t('creators.helpLiveUnlimited')}</p>
         ) : (
           <>
-            <div className="flex flex-col gap-1 text-sm">
+            <div data-setting="tiers-limits.live" data-setting-reveals={LIVE_FIELDS} className="flex flex-col gap-1 text-sm">
               <label className="flex items-center gap-2 text-fg">
                 <input
                   type="checkbox"
@@ -451,7 +461,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
       {/* Channel design (wiki AUN-CHANNEL-DESIGN CD-D1): implied on unlimited tiers */}
       <fieldset className="flex flex-col gap-3 border-t border-border pt-4" data-testid={`tier-${key}-channel-design`}>
         <legend className="pe-3 text-fg font-medium text-sm">{t('creators.tierChannelDesign')}</legend>
-        <div className="flex flex-col gap-1 text-sm">
+        <div data-setting="tiers-limits.channelDesign" className="flex flex-col gap-1 text-sm">
           <label className="flex items-center gap-2 text-fg">
             <input
               type="checkbox"
@@ -470,7 +480,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
       {/* Agent access (wiki AUN-AGENTS §6.4): on unlimited tiers too, never implied; empty limits take the defaults */}
       <fieldset className="flex flex-col gap-3 border-t border-border pt-4" data-testid={`tier-${key}-agents`}>
         <legend className="pe-3 text-fg font-medium text-sm">{t('creators.tierAgents')}</legend>
-        <div className="flex flex-col gap-1 text-sm">
+        <div data-setting="tiers-limits.agentAccess" data-setting-reveals="tiers-limits.agentRequestsPerMinute tiers-limits.agentWritesPerDay" className="flex flex-col gap-1 text-sm">
           <label className="flex items-center gap-2 text-fg">
             <input
               type="checkbox"
@@ -491,7 +501,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
               ['agentRequestsPerMinute', 'creators.tierAgentRequests', 'creators.helpAgentRequests', AGENT_DEFAULT_LIMITS.requestsPerMinute],
               ['agentWritesPerDay', 'creators.tierAgentWrites', 'creators.helpAgentWrites', AGENT_DEFAULT_LIMITS.writesPerDay],
             ] as const).map(([field, label, helpKey, fallback]) => (
-              <label key={field} className="flex flex-col gap-1 text-sm text-fg-muted">
+              <label key={field} data-setting={`tiers-limits.${field}`} className="flex flex-col gap-1 text-sm text-fg-muted">
                 <span className="text-fg font-medium">{t(label)}</span>
                 <input
                   type="text"
@@ -520,7 +530,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
         // Unlimited tiers have no limits to count against: a sentence, not a switch that can't be used
         <p className="text-sm text-fg-muted" data-testid={`tier-${key}-imports-help`}>{t('creators.helpImportsUnlimited')}</p>
       ) : (
-        <div className="flex flex-col gap-1 text-sm">
+        <div data-setting="tiers-limits.importCountsAgainstLimits" className="flex flex-col gap-1 text-sm">
           <label className="flex items-center gap-2 text-fg">
             <input
               type="checkbox"
@@ -607,7 +617,7 @@ function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, cre
 }
 
 /** One tier on the page: what it allows, and the button that opens its limits in a dialog. */
-function TierCard(props: Omit<React.ComponentProps<typeof TierForm>, 'onDone' | 'create'>) {
+function TierCard({ opensForSearch, ...props }: Omit<React.ComponentProps<typeof TierForm>, 'onDone' | 'create'> & { /** A limit found by the settings search opens in this tier's dialog */ opensForSearch: boolean }) {
   const { tier, canManage, pendingRequest, isDefault = false, actions } = props;
   const router = useRouter();
   const { t, locale } = useLanguage();
@@ -637,7 +647,7 @@ function TierCard(props: Omit<React.ComponentProps<typeof TierForm>, 'onDone' | 
         <span id={`${ids}-hidden-help`} className="ps-6 text-xs text-fg-muted" data-testid={`tier-${tier.id}-hidden-help`}>{t(isDefault ? 'creators.helpHiddenDefault' : 'creators.helpHidden')}</span>
       </div>
       <p role="status" aria-live="polite" className="text-sm text-success-fg empty:hidden" data-testid={`tier-${tier.id}-notice`}>{notice}</p>
-      <button type="button" className={smallButtonClass} aria-haspopup="dialog" onClick={() => { setNotice(null); setOpen(true); }} data-testid={`tier-${tier.id}-open`}>
+      <button type="button" className={smallButtonClass} aria-haspopup="dialog" data-setting-opens={opensForSearch ? 'tiers-limits' : undefined} onClick={() => { setNotice(null); setOpen(true); }} data-testid={`tier-${tier.id}-open`}>
         {t(canManage ? 'creators.tierEdit' : 'creators.tierView')}
       </button>
       {open && (
@@ -652,6 +662,8 @@ function TierCard(props: Omit<React.ComponentProps<typeof TierForm>, 'onDone' | 
 export function TierEditor({ tiers, counts, invites = {}, defaultTierId, canManage, actions, pending = {} }: { /** Open change requests by target (creator-tier:<id>, creator-tiers:setDefault) */ pending?: PendingRequests; tiers: CreatorTier[]; counts: Record<string, number>; invites?: Record<string, number>; defaultTierId?: string; canManage: boolean; actions: TierActions }) {
   const { t, locale } = useLanguage();
   const [created, setCreated] = useState<string | null>(null);
+  // The search names a limit, not a tier: new accounts' tier first, else the first tier that has limits at all
+  const searched = (tiers.find((x) => x.id === defaultTierId && !x.unlimited) ?? tiers.find((x) => !x.unlimited) ?? tiers[0])?.id;
   return (
     <div className="flex flex-col gap-6">
       {tiers.map((tier) => (
@@ -676,7 +688,7 @@ export function TierEditor({ tiers, counts, invites = {}, defaultTierId, canMana
               )
             )}
           </div>
-          <TierCard tier={tier} users={counts[tier.id] ?? 0} invites={invites[tier.id] ?? 0} canManage={canManage} actions={actions} isDefault={tier.id === defaultTierId} pendingRequest={pendingFor(pending, `creator-tier:${tier.id}`)} />
+          <TierCard tier={tier} opensForSearch={tier.id === searched} users={counts[tier.id] ?? 0} invites={invites[tier.id] ?? 0} canManage={canManage} actions={actions} isDefault={tier.id === defaultTierId} pendingRequest={pendingFor(pending, `creator-tier:${tier.id}`)} />
         </section>
       ))}
       {canManage && (

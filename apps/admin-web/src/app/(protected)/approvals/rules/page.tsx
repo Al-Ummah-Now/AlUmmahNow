@@ -80,7 +80,7 @@ export default async function ApprovalRulesPage({ searchParams }: { searchParams
                 const addFeature = action.type === 'features.set' && action.connected !== false && forAll?.canEdit === true && rows[i + 1]?.action.type !== action.type;
                 return (
                   <Fragment key={key}>
-                  <li className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between" data-testid="approval-rule-row" data-action={action.type} data-scope={rule.scope}>
+                  <li className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between" data-setting={`approval-rules.${action.type}`} data-testid="approval-rule-row" data-action={action.type} data-scope={rule.scope}>
                     <div className="min-w-0">
                       <h3 className="font-medium text-fg">
                         {name}

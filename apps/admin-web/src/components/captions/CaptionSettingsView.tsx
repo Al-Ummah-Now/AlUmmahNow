@@ -401,13 +401,13 @@ function BudgetSection() {
       <p className="text-base font-medium text-fg" data-testid="caption-budget-headline">{budgetHeadline}</p>
       <p className="text-sm text-fg-muted mb-4">{t('captionSettings.budgetHint')}</p>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div>
+        <div data-setting="caption-budget.monthlyBudget">
           <label className={label} htmlFor={`${ids}-budget-usd`}>{t('captionSettings.monthlyBudget')}</label>
           <NumberField decimal id={`${ids}-budget-usd`} min={0} max={CAPTION_MONTHLY_BUDGET_MAX_USD} step={1} className={`${fieldClass} mt-1 w-40`} value={form.monthlyBudgetUsd} onChange={(e) => setForm((f) => ({ ...f, monthlyBudgetUsd: Number(parseDigits(e.target.value)) }))} data-testid="caption-budget" />
           {src('monthlyBudgetUsd', defaults ? fillNodes(t('captionSettings.amountPerMonth'), { amount: usd(defaults.monthlyBudgetUsd) }) : undefined)}
           {fieldError('monthlyBudgetUsd')}
         </div>
-        <div>
+        <div data-setting="caption-budget.dailyShare">
           <label className={label} htmlFor={`${ids}-share`}>{t('captionSettings.dailyShare')}</label>
           <Select id={`${ids}-share`} className={`${fieldClass} mt-1 w-full sm:max-w-md`} value={share === null ? 'none' : String(share)} onChange={(e) => setForm((f) => ({ ...f, budgetDailyShare: e.target.value === 'none' ? null : Number(e.target.value) }))} data-testid="caption-daily-share">
             {[...new Set([...CAPTION_BUDGET_DAILY_SHARES, share])].map((s) => (
@@ -481,7 +481,7 @@ function TranscriptionSection() {
       <p className="text-sm text-fg-muted mb-4">{t('captionSettings.transcriptionHint')}</p>
       <FeatureStatusLine featureKey="captionsTranscribe" item={features.captionsTranscribe} className="mb-4" />
       <div className="grid gap-4 sm:grid-cols-2">
-        <div>
+        <div data-setting="caption-transcription.model">
           <label className={label} htmlFor={`${ids}-asr`}>{t('captionSettings.asrModel')}</label>
           <Select id={`${ids}-asr`} className={`${fieldClass} mt-1 w-full`} value={form.model} onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))} data-testid="transcription-model">
             {CAPTION_ASR_MODELS.map((m) => (
@@ -495,7 +495,7 @@ function TranscriptionSection() {
           {src('model')}
           {fieldError('model')}
         </div>
-        <div>
+        <div data-setting="caption-transcription.sourceLanguage">
           <label className={label} htmlFor={`${ids}-src-lang`}>{t('captionSettings.sourceLanguage')}</label>
           <Select id={`${ids}-src-lang`} className={`${fieldClass} mt-1 w-full`} value={form.transcription.sourceLanguage} onChange={(e) => setTranscription({ sourceLanguage: e.target.value })} data-testid="transcription-source-language">
             <option value="auto">{t('captionSettings.sourceAuto')}</option>
@@ -509,7 +509,7 @@ function TranscriptionSection() {
         </div>
       </div>
       <div className="mt-6 border-t border-border pt-4">
-        <label className="flex items-start gap-2">
+        <label data-setting="caption-transcription.autoTranscribe" className="flex items-start gap-2">
           <input type="checkbox" className={checkbox} checked={form.transcription.autoTranscribe} onChange={(e) => setTranscription({ autoTranscribe: e.target.checked })} aria-describedby={`${ids}-auto-hint`} data-testid="transcription-auto" />
           <span>
             <span className="block text-fg">{t('captionSettings.autoTranscribe')}</span>
@@ -517,7 +517,7 @@ function TranscriptionSection() {
           </span>
         </label>
         {src('transcription.autoTranscribe')}
-        <div className="mt-3">
+        <div data-setting="caption-transcription.maxVideoMinutes" className="mt-3">
           <label className="flex items-start gap-2">
             <input type="checkbox" className={checkbox} checked={form.transcription.maxVideoMinutes === null} onChange={(e) => setTranscription({ maxVideoMinutes: e.target.checked ? null : AUTO_LIMIT_START_MINUTES })} data-testid="transcription-max-minutes-none" />
             <span className="text-fg">{t('captionSettings.maxVideoMinutesNone')}</span>
@@ -608,14 +608,14 @@ function TranslationSection() {
       <h2 id={`${ids}-translation`} className="text-lg font-semibold text-fg mb-1">{t('captionSettings.translationTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('captionSettings.translationHint')}</p>
       <FeatureStatusLine featureKey="captionsTranslate" item={features.captionsTranslate} className="mb-4" />
-      <div>
+      <div data-setting="caption-translation.languages">
         <h3 className="text-base font-semibold text-fg">{t('captionSettings.languagesTitle')}</h3>
         <p className="text-sm text-fg-muted mb-3">{t('captionSettings.languagesHint', { auto: autoCount, total: form.translation.languages.length })}</p>
         <TargetLanguages value={form.translation.languages} onChange={(languages) => setTranslation({ languages })} disabled={!canManage || busy} />
         {src('translation.languages')}
         {fieldError('translation.languages')}
       </div>
-      <div className="mt-5">
+      <div data-setting="caption-translation.languageCap" className="mt-5">
         <label className={label} htmlFor={`${ids}-cap`}>{t('captionSettings.languageCap')}</label>
         <NumberField id={`${ids}-cap`} min={CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS.min} max={CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS.max} step={1} className={`${fieldClass} mt-1 w-32`} value={form.translation.maxLanguagesPerVideo} onChange={(e) => setTranslation({ maxLanguagesPerVideo: Math.round(Number(parseDigits(e.target.value))) })} data-testid="translation-language-cap" />
         <span className={hint}>{t('captionSettings.languageCapHint', { n: form.translation.maxLanguagesPerVideo })}</span>
@@ -626,7 +626,7 @@ function TranslationSection() {
         {(['model', 'fallbackModel'] as const).map((key) => {
           const chosen = CAPTION_TRANSLATE_MODEL_CHOICES.find((m) => m.id === form.translation[key]);
           return (
-            <div key={key}>
+            <div data-setting={`caption-translation.${key}`} key={key}>
               <label className={label} htmlFor={`${ids}-${key}`}>{t(key === 'model' ? 'captionSettings.model' : 'captionSettings.fallbackModel')}</label>
               <Select id={`${ids}-${key}`} className={`${fieldClass} mt-1 w-full`} value={form.translation[key]} onChange={(e) => setTranslation({ [key]: e.target.value })} data-testid={`translation-${key}`}>
                 {CAPTION_TRANSLATE_MODEL_CHOICES.map((m) => (
@@ -644,7 +644,7 @@ function TranslationSection() {
         })}
       </div>
       <div className="mt-6 border-t border-border pt-4" id={settingAnchorId('caption-deepl')}>
-        <label className="flex items-start gap-2">
+        <label data-setting="caption-deepl.deepl" className="flex items-start gap-2">
           <input type="checkbox" className={checkbox} checked={form.translation.deepl} onChange={(e) => setTranslation({ deepl: e.target.checked })} aria-describedby={`${ids}-deepl-hint`} data-testid="translation-deepl" />
           <span>
             <span className="block text-fg">{t('captionSettings.deepl')}</span>
@@ -664,7 +664,7 @@ function TranslationSection() {
         <DeeplPlanLine bound={deeplBound} />
         {src('translation.deepl')}
         <label className={`mt-3 ${label}`} htmlFor={`${ids}-deepl-langs`}>{t('captionSettings.deeplLanguages')}</label>
-        <input id={`${ids}-deepl-langs`} className={`${fieldClass} mt-1 w-full sm:w-96`} dir="ltr" value={deeplLanguages} onChange={(e) => setDeeplLanguages(e.target.value)} placeholder="en, fr, de" aria-describedby={`${ids}-deepl-langs-hint`} data-testid="translation-deepl-languages" />
+        <input data-setting="caption-deepl.deeplLanguages" id={`${ids}-deepl-langs`} className={`${fieldClass} mt-1 w-full sm:w-96`} dir="ltr" value={deeplLanguages} onChange={(e) => setDeeplLanguages(e.target.value)} placeholder="en, fr, de" aria-describedby={`${ids}-deepl-langs-hint`} data-testid="translation-deepl-languages" />
         <p id={`${ids}-deepl-langs-hint`} className="text-sm text-fg-muted mt-1">{t('captionSettings.deeplLanguagesHint')}</p>
         {src('translation.deeplLanguages')}
         {fieldError('translation.deeplLanguages')}
@@ -686,13 +686,13 @@ function TitlesSection() {
       <p className="text-sm text-fg-muted mb-4">{t('captionSettings.inlineHint')}</p>
       <FeatureStatusLine featureKey="inlineTranslate" item={features.inlineTranslate} className="mb-4" />
       <div className="grid gap-4 sm:grid-cols-2">
-        <div>
+        <div data-setting="caption-inline.dailyItems">
           <label className={label} htmlFor={`${ids}-daily`}>{t('captionSettings.dailyItems')}</label>
           <NumberField id={`${ids}-daily`} min={0} max={INLINE_DAILY_ITEMS_MAX} step={1} className={`${fieldClass} mt-1 w-40`} value={form.inline.dailyItems} onChange={(e) => setInline({ dailyItems: Math.round(Number(parseDigits(e.target.value))) })} data-testid="inline-daily" />
           {src('inline.dailyItems')}
           {fieldError('inline.dailyItems')}
         </div>
-        <div>
+        <div data-setting="caption-inline.inlineBudget">
           <label className={label} htmlFor={`${ids}-inline-budget`}>{t('captionSettings.inlineBudget')}</label>
           <NumberField decimal id={`${ids}-inline-budget`} min={0} max={INLINE_MONTHLY_BUDGET_MAX_USD} step={1} className={`${fieldClass} mt-1 w-40`} value={form.inline.monthlyBudgetUsd} onChange={(e) => setInline({ monthlyBudgetUsd: Number(parseDigits(e.target.value)) })} data-testid="inline-budget" />
           <span className={hint} data-testid="inline-budget-stats">
@@ -854,7 +854,7 @@ function QuranEditions({ editions, canManage }: { editions: View['editions']; ca
       </ul>
       <RelatedSettings settingId="caption-quran" className="mb-4 border-t border-border pt-4" />
       {canManage && (
-        <div className="flex flex-wrap items-end gap-3" data-save-bar="">
+        <div data-setting="quran.add" className="flex flex-wrap items-end gap-3" data-save-bar="">
           <div>
             <label className="block text-sm font-medium text-fg" htmlFor={`${ids}-lang`}>{t('captionSettings.quranLanguage')}</label>
             <input id={`${ids}-lang`} className={`${fieldClass} mt-1 w-28`} dir="ltr" value={language} onChange={(e) => setLanguage(e.target.value.trim().toLowerCase())} placeholder="en" data-testid="quran-language" />

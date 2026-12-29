@@ -89,14 +89,14 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
       </p>}
       <SettingsForm id="qaf" dirty={dirty} busy={busy} onSave={submit}>
         <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-          <div className="grid gap-1 text-sm text-fg sm:col-span-2">
+          <div data-setting="qaf-settings.key" className="grid gap-1 text-sm text-fg sm:col-span-2">
             <SettingLabel htmlFor={`${id}-key`} helpId="platform.qaf.apiKey" className="font-medium">
               {t('qafSettings.key')}
             </SettingLabel>
             <SecretInput id={`${id}-key`} data-help="platform.qaf.apiKey" dir="ltr" autoComplete="new-password" spellCheck={false} maxLength={256} className={`${fieldClass} w-full max-w-lg`} value={key} onChange={(event) => setKey(event.target.value)} />
             <span className="text-xs text-fg-muted">{t('qafSettings.keyHint')}</span>
           </div>
-          {fields.map((field) => <div className="grid gap-1 text-sm text-fg" key={field}>
+          {fields.map((field) => <div data-setting={`qaf-settings.${field}`} className="grid gap-1 text-sm text-fg" key={field}>
             <SettingLabel htmlFor={`${id}-${field}`} helpId="platform.qaf.limits" context={t(`qafSettings.${field}`)} className="font-medium">
               {t(`qafSettings.${field}`)}
             </SettingLabel>

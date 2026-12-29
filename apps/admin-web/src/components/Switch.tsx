@@ -3,10 +3,10 @@
 import { useId } from 'react';
 
 /** One on/off setting: a toggle with its name and what it does beside it. */
-export function Switch({ label, help, checked, disabled, onChange, testId }: { label: string; help?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void; testId: string }) {
+export function Switch({ label, help, checked, disabled, onChange, testId, setting }: { label: string; help?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void; testId: string; /** Its name in the settings search (lib/settings-search) */ setting?: string }) {
   const id = useId();
   return (
-    <div className="flex items-start gap-3">
+    <div data-setting={setting} className="flex items-start gap-3">
       <button
         id={id}
         type="button"

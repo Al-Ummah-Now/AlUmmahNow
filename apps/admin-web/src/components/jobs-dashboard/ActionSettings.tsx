@@ -54,7 +54,7 @@ export function ActionSettings({ settings, onSaved }: { settings: JobActionSetti
           <p className="text-fg-muted">{t('jobsDash.settings.intro')}</p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {JOB_PIPELINES.map((p) => (
-              <label key={p} className="flex items-center gap-2">
+              <label key={p} data-setting={`jobs-action-settings.${p}`} className="flex items-center gap-2">
                 <input
                   type="checkbox"
                   className="size-4 accent-accent"

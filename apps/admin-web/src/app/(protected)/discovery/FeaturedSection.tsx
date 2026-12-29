@@ -30,7 +30,7 @@ import {
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatDate, type MessageKey } from '@/i18n/translate';
 import { cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
-import { PageSave } from '@/components/settings';
+import { PageSave, SETTING_SECTION_CLASS } from '@/components/settings';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { Autocomplete } from '@/components/search/Autocomplete';
 import { DateTimeField } from '@/components/DateField';
@@ -83,7 +83,7 @@ export function FeaturedSection({ initial, canManage, onError, onNotice }: Props
   const surfaceName = (s: FeaturedSurface) => t(`discovery.featured.surface.${s}` as MessageKey);
 
   return (
-    <HelpCard help="discovery.featured" data-help="discovery.featured" className={`relative ${cardClass}`} aria-labelledby={`${id}-title`} data-testid="featured">
+    <HelpCard help="discovery.featured" data-help="discovery.featured" id="discovery-featured" className={`relative ${SETTING_SECTION_CLASS} ${cardClass}`} aria-labelledby={`${id}-title`} data-testid="featured">
       <h2 id={`${id}-title`} className="text-xl font-semibold text-fg">{t('discovery.featured.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.featured.hint')}</p>
 
@@ -180,7 +180,7 @@ function ModeSwitch({ surface, mode, canManage, onSaved, onError }: { surface: F
   }
 
   return (
-    <fieldset className="flex flex-col gap-2" data-testid="featured-mode" data-mode={mode}>
+    <fieldset data-setting={`discovery-featured.${surface}`} className="flex flex-col gap-2" data-testid="featured-mode" data-mode={mode}>
       <legend className="text-base font-semibold text-fg mb-1">{t('discovery.featured.mode')}</legend>
       <div className="flex flex-wrap gap-2">
         {(['automatic', 'manual'] as const).map((m) => (

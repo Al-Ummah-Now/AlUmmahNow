@@ -134,7 +134,7 @@ function ProviderCard({ provider, credentialStorage, canManage, onRefresh }: { p
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 [&>*]:min-w-0">
         <div className="space-y-4">
-          <label className="flex items-center gap-3 cursor-pointer">
+          <label data-setting={`payments-providers.${provider.id}.enabled`} className="flex items-center gap-3 cursor-pointer">
             <input
               type="checkbox"
               role="switch"
@@ -147,7 +147,7 @@ function ProviderCard({ provider, credentialStorage, canManage, onRefresh }: { p
             <span className="font-medium text-fg">{t('payments.provider.switchLabel', { provider: name })}</span>
           </label>
 
-          <fieldset>
+          <fieldset data-setting={`payments-providers.${provider.id}.mode`}>
             <legend className={labelClass}>{t('payments.provider.mode')}</legend>
             {hasLiveMode(provider.id) ? (
               <div className="flex flex-wrap gap-4">
@@ -200,7 +200,7 @@ function ProviderCard({ provider, credentialStorage, canManage, onRefresh }: { p
 
         <div className="space-y-4">
           {(spec.settings.length > 0 || hasCredentials(provider.id)) && hasLiveMode(provider.id) && (
-            <fieldset>
+            <fieldset data-setting-exempt="chooses which values are shown, changes nothing">
               <legend className={labelClass}>{t('payments.provider.viewMode')}</legend>
               <div className="flex flex-wrap gap-4">
                 {PAYMENT_MODES.map((m) => (
@@ -285,7 +285,7 @@ function ProviderSettingsForm({ provider, mode, locked, canManage, onSave }: { p
         const id = `${ids}-${spec.key}`;
         const label = t(`payments.provider.settings.${spec.key}` as MessageKey);
         return (
-          <div key={storageKey}>
+          <div key={storageKey} data-setting={`payments-providers.${provider.id}.${spec.key}`}>
             <label htmlFor={id} className={labelClass}>
               {label}
             </label>
@@ -357,7 +357,7 @@ function CredentialRow({ provider, field, mode, writable, locked, confirm, run, 
     });
 
   return (
-    <div className="rounded border border-border p-3" data-testid={`payments-credential-${provider.id}-${field}`} data-set={status ? 'true' : 'false'}>
+    <div data-setting={`payments-providers.${provider.id}.${field}`} className="rounded border border-border p-3" data-testid={`payments-credential-${provider.id}-${field}`} data-set={status ? 'true' : 'false'}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <span className="text-sm font-medium text-fg">{fieldName}</span>
         {/* Present (with the last 4 to tell keys apart) or Missing: never the value */}

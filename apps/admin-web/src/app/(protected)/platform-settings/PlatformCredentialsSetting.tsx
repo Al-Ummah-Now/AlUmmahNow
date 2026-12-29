@@ -177,7 +177,7 @@ function CredentialItem({ initial, replace, test: runTest, create }: { initial: 
   const failedChecks = view.test?.checks.filter((c) => !c.ok) ?? [];
 
   return (
-    <HelpCard as="article" help="platform-settings.credentials" className="rounded border border-border p-4" aria-labelledby={`${ids}-name`} data-testid={`credential-${view.id}`} data-state={state} data-source={view.source ?? 'none'}>
+    <HelpCard data-setting={`platform-credentials.${view.id}`} as="article" help="platform-settings.credentials" className="rounded border border-border p-4" aria-labelledby={`${ids}-name`} data-testid={`credential-${view.id}`} data-state={state} data-source={view.source ?? 'none'}>
       <div className="flex items-start justify-between gap-3">
         <h3 id={`${ids}-name`} className="min-w-0 text-base font-semibold text-fg">{t(copy.title)}</h3>
         <span className="shrink-0">

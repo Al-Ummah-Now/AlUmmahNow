@@ -45,7 +45,7 @@ export function TimeZoneField({ value, zones, onChange, testId }: { value: strin
   };
 
   return (
-    <div className="flex min-w-0 max-w-full flex-col text-sm sm:w-80" data-testid={testId}>
+    <div data-setting-exempt="part of review-alerts-rota.rota" className="flex min-w-0 max-w-full flex-col text-sm sm:w-80" data-testid={testId}>
       <label htmlFor={`${ids}-tz`} className="mb-1 text-fg">
         {t('reviewAlerts.timeZone')}
       </label>
@@ -159,7 +159,7 @@ export function TimeField({ label, value, onChange }: { label: string; value: st
         {label}
       </span>
       {/* Hours then minutes, left to right in both languages, as times are written */}
-      <div role="group" aria-labelledby={`${ids}-label`} dir="ltr" className="flex items-center gap-1">
+      <div data-setting-exempt="part of review-alerts-rota.rota" role="group" aria-labelledby={`${ids}-label`} dir="ltr" className="flex items-center gap-1">
         <Select className={select} aria-label={`${label}: ${t('reviewAlerts.hour')}`} value={h} onChange={(e) => onChange(`${e.target.value}:${m}`)}>
           {HOURS.map((v) => (
             <option key={v} value={v}>

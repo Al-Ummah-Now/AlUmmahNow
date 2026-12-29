@@ -170,7 +170,7 @@ export function RetentionSetting({
 
       <SettingsForm id="retention" dirty={!unchanged} busy={busy} canSave={canEdit} onSave={submit}>
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1 text-sm text-fg-muted">
+          <div data-setting="retention.restore" className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-restore`} helpId="platform.retention.restoreDays">
               {t('platformSettings.retentionRestore')}
             </SettingLabel>
@@ -200,7 +200,7 @@ export function RetentionSetting({
               </span>
             )}
           </div>
-          <div className="flex flex-col gap-1 text-sm text-fg-muted">
+          <div data-setting="retention.errors" className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-errors`} helpId="platform.retention.errorDays">
               {t('platformSettings.retentionErrors')}
             </SettingLabel>

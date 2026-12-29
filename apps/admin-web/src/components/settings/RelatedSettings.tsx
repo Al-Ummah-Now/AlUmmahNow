@@ -27,7 +27,7 @@ import {
   type SettingRelationKind,
 } from '@/lib/settings-relations';
 import { settingHref } from './anchor';
-import { focusSettingAnchor } from './SettingAnchorFocus';
+import { focusSettingAnchor } from './jump';
 
 import { Tip } from '@/components/help/Tip';
 const KIND_LABEL: Record<SettingRelationKind, MessageKey> = {

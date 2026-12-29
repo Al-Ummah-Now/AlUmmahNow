@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 
 import { HelpCard } from '@/components/help/HelpCard';
+import { SETTING_SECTION_CLASS } from '@/components/settings/anchor';
 type Reorder = (ids: string[], opts?: { undo?: boolean }) => Promise<GovernedResult<{ previous: string[]; order: string[] }>>;
 
 class ReorderFailure extends Error {
@@ -105,7 +106,7 @@ export function TierRankList({ tiers, defaultTierId, canManage, reorder, pending
   };
 
   return (
-    <HelpCard help="tiers.rank" className={`${cardClass} mb-6`} aria-labelledby="tiers-rank-title" data-testid="tiers-rank">
+    <HelpCard help="tiers.rank" id="tiers-rank" className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby="tiers-rank-title" data-testid="tiers-rank">
       <h2 id="tiers-rank-title" className="text-lg font-semibold text-fg mb-1">{t('creators.rankTitle')}</h2>
       <p className="text-sm text-fg-muted mb-3 max-w-3xl">{t('creators.rankBody')}{editable ? ` ${t('creators.rankHow')}` : ''}</p>
       {sent ? <SentForApproval requestId={sent} testId="tiers-rank-sent" className="mb-3" /> : canManage && pendingRequest ? <WaitingForApproval requestId={pendingRequest} testId="tiers-rank-waiting" className="mb-3" /> : null}

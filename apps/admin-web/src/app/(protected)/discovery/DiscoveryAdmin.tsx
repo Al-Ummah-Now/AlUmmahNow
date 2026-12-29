@@ -289,6 +289,7 @@ function HomeRails({ initial, canManage, onError, onNotice }: SectionProps & { i
         {rails.map((r, i) => (
           <li
             key={r.rail}
+            data-setting={`discovery-home-rails.${r.rail}`}
             className={`flex flex-wrap items-center gap-3 rounded border border-border p-3 ${r.enabled ? '' : 'bg-surface-2'}`}
             data-testid="home-rail"
             data-rail={r.rail}

@@ -48,7 +48,7 @@ export function MyCostAlerts({ me, accountEmail, digest }: { me: CostSubscriptio
   }
 
   return (
-    <HelpCard help="costs.my-alerts" className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-my-alerts-title" data-testid="costs-my-alerts">
+    <HelpCard id="my-alerts" help="costs.my-alerts" className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-my-alerts-title" data-testid="costs-my-alerts">
       <h2 id="costs-my-alerts-title" className="text-lg font-semibold text-fg">{t('costs.alerts.title')}</h2>
       <p className="mt-1 text-sm text-fg-muted">{t('costs.alerts.note')}</p>
       {email && (
@@ -64,7 +64,7 @@ export function MyCostAlerts({ me, accountEmail, digest }: { me: CostSubscriptio
           <legend className={`${labelClass} mb-2`}>{t('costs.alerts.legend')}</legend>
           <ul className="space-y-2">
             {COST_ALERT_KINDS.map((k) => (
-              <li key={k}>
+              <li data-setting={`my-alerts.${k}`} key={k}>
                 <label className="cost-tile flex cursor-pointer items-start gap-3 p-3 hover:bg-surface-hover">
                   <input
                     type="checkbox"
@@ -83,7 +83,9 @@ export function MyCostAlerts({ me, accountEmail, digest }: { me: CostSubscriptio
             ))}
           </ul>
         </fieldset>
-        <EmailLanguageChoice value={lang} onChange={setLang} testId="costs-alerts-locale" />
+        <div data-setting="my-alerts.language">
+          <EmailLanguageChoice value={lang} onChange={setLang} testId="costs-alerts-locale" />
+        </div>
         <FeedbackLine feedback={feedback} testId="costs-alerts-feedback" />
       </SettingsForm>
     </HelpCard>
@@ -102,7 +104,7 @@ function ThresholdField({ field, label, help, placeholder, value, error, onChang
   if (list) {
     // A list of numbers: a number field drops the separators ("50, 80, 100" read as "50.80100")
     return (
-      <div>
+      <div data-setting={`thresholds.${field}`}>
         <label htmlFor={id} className={labelCls}>{label}</label>
         <input
           id={id}
@@ -122,7 +124,7 @@ function ThresholdField({ field, label, help, placeholder, value, error, onChang
     );
   }
   return (
-    <div>
+    <div data-setting={`thresholds.${field}`}>
       <label htmlFor={id} className={labelCls}>{label}</label>
       {/* Whole numbers where the step is 1 (days); decimals everywhere else (money, factors) */}
       <NumberField decimal={step !== '1'}
@@ -196,7 +198,7 @@ export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
             <ThresholdField ids={ids} field="billingCycleStartDay" label={t('costs.thresholds.billingCycleStartDay')} help={t('costs.thresholds.billingCycleStartDayHelp')} value={form.billingCycleStartDay} error={err('billingCycleStartDay')} onChange={(v) => set('billingCycleStartDay', v)} step="1" />
             <ThresholdField ids={ids} field="budgetLevels" label={t('costs.thresholds.budgetLevels')} help={t('costs.thresholds.budgetLevelsHelp')} value={form.budgetLevels} error={err('budgetLevels')} onChange={(v) => set('budgetLevels', v)} step="1" list />
           </div>
-          <label className="flex items-start gap-3 text-sm text-fg">
+          <label data-setting="thresholds.projectedAlert" className="flex items-start gap-3 text-sm text-fg">
             <input type="checkbox" className={checkClass} checked={form.projectedAlert} onChange={(e) => set('projectedAlert', e.target.checked)} data-testid="costs-threshold-projectedAlert" />
             {t('costs.thresholds.projectedAlert')}
           </label>
@@ -216,18 +218,18 @@ export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
         <fieldset className={groupClass}>
           <legend className="sr-only">{t('costs.thresholds.digestTitle')}</legend>
           <p aria-hidden="true" className={groupTitle}>{t('costs.thresholds.digestTitle')}</p>
-          <label className="flex items-start gap-3 text-sm text-fg">
+          <label data-setting="thresholds.digestEnabled" className="flex items-start gap-3 text-sm text-fg">
             <input type="checkbox" className={checkClass} checked={form.digestEnabled} onChange={(e) => set('digestEnabled', e.target.checked)} data-testid="costs-threshold-digestEnabled" />
             {t('costs.thresholds.digestEnabled')}
           </label>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
+            <div data-setting="thresholds.digestWeekday">
               <label htmlFor={`${ids}-weekday`} className={labelClass}>{t('costs.thresholds.digestWeekday')}</label>
               <Select id={`${ids}-weekday`} value={form.digestWeekday} onChange={(e) => set('digestWeekday', Number(e.target.value))} className={`${fieldClass} mt-1 w-full`} data-testid="costs-threshold-digestWeekday">
                 {days.map((name, i) => <option key={i} value={i}>{name}</option>)}
               </Select>
             </div>
-            <div>
+            <div data-setting="thresholds.digestHour">
               <label htmlFor={`${ids}-hour`} className={labelClass}>{t('costs.thresholds.digestHour')}</label>
               <Select id={`${ids}-hour`} value={form.digestHour} onChange={(e) => set('digestHour', Number(e.target.value))} className={`${fieldClass} mt-1 w-full`} data-testid="costs-threshold-digestHour">
                 {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourName(h, locale)}</option>)}
@@ -236,7 +238,7 @@ export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
           </div>
         </fieldset>
 
-        <div className={groupClass}>
+        <div data-setting="thresholds.resendPlan" className={groupClass}>
           <label htmlFor={`${ids}-plan`} className={labelClass}>{t('costs.thresholds.resendPlan')}</label>
           <Select id={`${ids}-plan`} value={form.resendPlan} onChange={(e) => set('resendPlan', e.target.value as ResendPlan)} aria-describedby={`${ids}-plan-help`} className={`${fieldClass} w-full`} data-testid="costs-threshold-resendPlan">
             {(Object.keys(RESEND_PLANS) as ResendPlan[]).map((p) => <option key={p} value={p}>{planLabel(p)}</option>)}

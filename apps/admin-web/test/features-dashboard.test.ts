@@ -141,7 +141,8 @@ describe('Features dashboard', () => {
       assertNoElement(row('upload'));
       await press(inRow('youtubeImport', 'feature-required-link'));
       await wait(10);
-      assert.equal(document.activeElement?.id, 'upload');
+      assert.equal(document.activeElement?.closest('[data-testid="feature-row"]')?.id, 'upload');
+      assert.equal(document.activeElement?.getAttribute('role'), 'switch', 'the keyboard is on the switch it needs');
       assert.equal(window.location.hash, '#upload');
     });
   });

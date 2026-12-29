@@ -95,7 +95,7 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
   const who: React.ReactNode = view.updatedByName || (view.updatedBy ? <UserName id={view.updatedBy} showEmail={false} /> : null);
 
   return (
-    <HelpCard as="article" help="costs.connection" id={`connection-${p}`} className="cost-panel flex min-w-0 scroll-mt-24 flex-col p-5" aria-labelledby={`${ids}-title`} data-testid={`costs-connection-${p}`} data-state={state}>
+    <HelpCard data-setting={`connections.${p}`} as="article" help="costs.connection" id={`connection-${p}`} className="cost-panel flex min-w-0 scroll-mt-24 flex-col p-5" aria-labelledby={`${ids}-title`} data-testid={`costs-connection-${p}`} data-state={state}>
       <div className="flex items-start gap-3">
         <ProviderMark provider={p} />
         <div className="min-w-0 flex-1">

@@ -6,10 +6,12 @@ import type { AdminSuggestion, AdminSuggestKind } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { createTranslator, type MessageKey } from '@/i18n/translate';
 import { DEBOUNCE_MS, hrefFor, suggestUrl } from '@/components/search/autocomplete-model';
+import { jumpAgain } from '@/components/settings/jump';
 import { logger } from '@/lib/logger-client';
+import { useSettingsIndex } from '@/lib/settings-search/client';
 import { Icon, type IconName } from './icons';
 import { pageEntries, type NavAccess, type NavItem } from './nav-model';
-import { asksForEntities, matchPages, move, paletteKinds, paletteOptions, type PaletteOption } from './palette-model';
+import { asksForEntities, matchPages, move, namesAPage, paletteKinds, paletteOptions, settingOptions, type PaletteOption } from './palette-model';
 
 const english = createTranslator('en');
 
@@ -29,12 +31,15 @@ type Results = Partial<Record<AdminSuggestKind, AdminSuggestion[]>>;
  * returns focus to whatever opened the palette.
  */
 export function CommandPalette({ open, onClose, items, access }: { open: boolean; onClose: () => void; items: NavItem[]; access: NavAccess }) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Results>({});
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(0);
+  const [allSettings, setAllSettings] = useState(false);
+  // Read when the search first opens, never with a page
+  const index = useSettingsIndex(open);
   const inputRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<Element | null>(null);
   const listId = useId();
@@ -47,6 +52,7 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
     setQuery('');
     setResults({});
     setActive(0);
+    setAllSettings(false);
     requestAnimationFrame(() => inputRef.current?.focus());
     return () => {
       const el = returnFocus.current;
@@ -103,16 +109,26 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
       ),
     [query, entries, t],
   );
-  const options = useMemo(() => paletteOptions(pages, results, kinds), [pages, results, kinds]);
+  const settings = useMemo(() => settingOptions(query, index.settings, allSettings), [query, index.settings, allSettings]);
+  const pagesFirst = useMemo(() => settings.total === 0 || namesAPage(query, pages, (i) => [t(i.label), english(i.label)]), [query, pages, settings.total, t]);
+  const options = useMemo(() => paletteOptions(pages, results, kinds, settings.options, pagesFirst), [pages, results, kinds, settings, pagesFirst]);
 
   useEffect(() => setActive((a) => (options.length ? Math.min(Math.max(a, 0), options.length - 1) : -1)), [options.length]);
 
   const choose = useCallback(
     (option: PaletteOption | undefined) => {
       if (!option) return;
-      const href = option.type === 'page' ? (option.item.to ?? option.item.href) : hrefFor(option.suggestion);
+      if (option.type === 'all-settings') {
+        // The rest take this row's place, so the active row is the first of them
+        setAllSettings(true);
+        return;
+      }
+      const href = option.type === 'page' ? (option.item.to ?? option.item.href) : option.type === 'setting' ? option.setting.href : hrefFor(option.suggestion);
       onClose();
-      router.push(href);
+      // The address already names this setting: nothing would change, so the page is asked to go there again, after
+      // the closing search has given the focus back
+      if (option.type === 'setting' && href === `${window.location.pathname}${window.location.search}${window.location.hash}`) requestAnimationFrame(jumpAgain);
+      else router.push(href);
     },
     [onClose, router],
   );
@@ -138,16 +154,18 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
   const activeId = active >= 0 && options[active] ? `${listId}-${options[active].id}` : undefined;
   const groups: { key: string; label: string; options: PaletteOption[] }[] = [];
   for (const option of options) {
-    const key = option.type === 'page' ? 'pages' : option.suggestion.kind;
+    const key = option.type === 'page' ? 'pages' : option.type === 'entity' ? option.suggestion.kind : 'settings';
     let group = groups.find((g) => g.key === key);
     if (!group) {
-      group = { key, label: option.type === 'page' ? t('palette.groups.pages') : t(KIND_GROUP[option.suggestion.kind]), options: [] };
+      group = { key, label: option.type === 'page' ? t('palette.groups.pages') : option.type === 'entity' ? t(KIND_GROUP[option.suggestion.kind]) : t('palette.groups.settings'), options: [] };
       groups.push(group);
     }
     group.options.push(option);
   }
   const typedEnough = asksForEntities(query);
-  const nothing = typedEnough && !loading && options.length === 0;
+  const waiting = loading || (typedEnough && index.status === 'loading');
+  const nothing = typedEnough && !waiting && options.length === 0;
+  const count = options.filter((o) => o.type === 'page' || o.type === 'entity').length + settings.total;
 
   return (
     <div
@@ -180,6 +198,7 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
             onChange={(e) => {
               setQuery(e.target.value);
               setActive(0);
+              setAllSettings(false);
             }}
             className="h-14 min-w-0 flex-1 bg-transparent text-base text-menu-text placeholder:text-menu-muted focus:outline-none"
             autoComplete="off"
@@ -195,9 +214,13 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
                 {group.options.map((option) => {
                   const index = options.indexOf(option);
                   const selected = index === active;
-                  const icon = option.type === 'page' ? option.item.icon : KIND_ICON[option.suggestion.kind];
-                  const label = option.type === 'page' ? option.label : option.suggestion.label;
-                  const secondary = option.type === 'page' ? null : option.suggestion.secondary;
+                  const icon = option.type === 'page' ? option.item.icon : option.type === 'entity' ? KIND_ICON[option.suggestion.kind] : option.type === 'setting' ? 'sliders' : 'plus';
+                  const label =
+                    option.type === 'page' ? option.label
+                    : option.type === 'entity' ? option.suggestion.label
+                    : option.type === 'setting' ? option.setting.name[locale]
+                    : t('palette.allSettings', { count: option.count });
+                  const secondary = option.type === 'entity' ? option.suggestion.secondary : null;
                   return (
                     <li
                       key={option.id}
@@ -205,12 +228,23 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
                       role="option"
                       aria-selected={selected}
                       data-testid="command-option"
+                      data-option={option.type}
                       onMouseMove={() => setActive(index)}
+                      // The typing field keeps the focus, for the choice that leaves the search open
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => choose(option)}
                       className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm ${selected ? 'bg-menu-hover' : ''}`}
                     >
                       <Icon name={icon} className="size-[18px] text-menu-muted" />
-                      <span className="min-w-0 flex-1 truncate">{label}</span>
+                      {option.type === 'setting' ? (
+                        // Its place is under the name: both wrap, so neither is cut nor pushes the other out
+                        <span className="min-w-0 flex-1 break-words">
+                          <span className="block" data-testid="command-setting-name">{label}</span>
+                          <span className="block text-xs text-menu-muted" data-testid="command-setting-place">{option.setting.place[locale]}</span>
+                        </span>
+                      ) : (
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                      )}
                       {secondary && <span className="max-w-[45%] truncate text-xs text-menu-muted">{secondary}</span>}
                       {selected && <Icon name="enter" className="size-4 text-menu-muted rtl:-scale-x-100" />}
                     </li>
@@ -221,13 +255,14 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
           ))}
         </ul>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-menu-border px-4 py-2 text-xs text-menu-muted" aria-live="polite">
-          {loading ? (
+          {waiting ? (
             <span>{t('palette.searching')}</span>
           ) : nothing ? (
             <span data-testid="command-empty">{t('palette.nothing', { query: query.trim() })}</span>
           ) : (
-            <span>{typedEnough ? t('palette.count', { count: options.length }) : t('palette.hint')}</span>
+            <span>{typedEnough ? t('palette.count', { count }) : t('palette.hint')}</span>
           )}
+          {index.status === 'failed' && <span data-testid="command-settings-failed">{t('palette.settingsFailed')}</span>}
         </div>
       </div>
     </div>

@@ -51,8 +51,8 @@ export function KidsCheckSettingsForm({ initial }: { initial: KidsCheckSettingsV
     <HelpCard as="form" help="moderation.kids-settings" id={settingAnchorId('kids-check-settings')} className={`${cardClass} ${SETTING_SECTION_CLASS} max-w-2xl space-y-5`} onSubmit={(e) => { e.preventDefault(); void save(); }} noValidate data-testid="kids-settings">
       {!canManage && <p className="text-fg-muted" data-testid="kids-settings-read-only">{t('kidsCheck.settings.readOnly')}</p>}
       <fieldset disabled={!canManage} className="min-w-0 space-y-5">
-        <Switch label={t('kidsCheck.settings.enabled')} help={t('kidsCheck.settings.enabledHint')} checked={enabled} disabled={!canManage} onChange={(on) => { setEnabled(on); setSaved(false); }} testId="kids-settings-enabled" />
-        <label className="flex flex-col gap-1 text-sm">
+        <Switch setting="kids-check-settings.enabled" label={t('kidsCheck.settings.enabled')} help={t('kidsCheck.settings.enabledHint')} checked={enabled} disabled={!canManage} onChange={(on) => { setEnabled(on); setSaved(false); }} testId="kids-settings-enabled" />
+        <label data-setting="kids-check-settings.cap" className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg">{t('kidsCheck.settings.cap')}</span>
           <NumberField min={AI_DAILY_NEURON_CAP_RANGE.min} max={AI_DAILY_NEURON_CAP_RANGE.max} step={1000} value={cap} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={`${fieldClass} max-w-xs`} data-testid="kids-settings-cap" />
           <span className="text-fg-muted">{t('kidsCheck.settings.capHint')}</span>

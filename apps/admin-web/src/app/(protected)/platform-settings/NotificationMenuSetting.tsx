@@ -71,7 +71,7 @@ export function NotificationMenuSetting({ settings, history, canEdit }: { settin
     <HelpCard help="platform-settings.notifications" id={settingAnchorId('platform-notification-menu')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="notification-menu-setting" data-mode={settings.menuOpen}>
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-4">{t('platformSettings.notificationsTitle')}</h2>
       <SettingsForm id="notification-menu" dirty={mode !== settings.menuOpen} busy={busy} canSave={canEdit} onSave={save}>
-        <fieldset disabled={!canEdit || busy}>
+        <fieldset data-setting="notification-menu.menuOpen" disabled={!canEdit || busy}>
           {/* The "?" sits in the first legend, which a disabled fieldset leaves enabled (read-only admins still read the help) */}
           <legend className="text-sm font-medium text-fg mb-2">
             {t('platformSettings.menuOpenLegend')}

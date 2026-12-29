@@ -33,6 +33,7 @@ export type SettingAccessRule =
   | 'settings'
   | 'emails'
   | 'contact'
+  | 'errors'
   | 'super_admin';
 
 export interface SettingDefinition {
@@ -1311,6 +1312,8 @@ export function canAccessSetting(setting: Pick<SettingDefinition, 'access'>, acc
       return access.emails === true;
     case 'contact':
       return access.contact === true;
+    case 'errors':
+      return access.errors === true;
     case 'super_admin':
       return access.superAdmin === true;
   }

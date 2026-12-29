@@ -261,16 +261,17 @@ export function LiveStreamingView({ tab, initial, loadFailed, range, canManage }
         <SettingsPage canSave={canManage}>
       <ModeSection settings={view.settings} canManage={canManage} busy={busy} onChange={change} />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div id="live-providers" className="grid gap-6 lg:grid-cols-2">
         {LIVE_PROVIDERS.map((p) => (
           <ProviderCard key={p} provider={p} settings={view.settings} usage={view.usage[p]} canManage={canManage} busy={busy} onChange={change} onInvalid={setError} />
         ))}
       </div>
 
-      <HelpCard help="live-streaming.failover" className={cardClass} aria-labelledby="live-failover-heading">
+      <HelpCard data-testid="live-failover" id="live-failover" help="live-streaming.failover" className={cardClass} aria-labelledby="live-failover-heading">
         <h2 id="live-failover-heading" className={sectionTitle}>{t('live.failover.heading')}</h2>
         <div className="mt-3">
           <Switch
+            setting="live-failover.fallback"
             label={t('live.failover.label')}
             help={t('live.failover.help')}
             checked={view.settings.fallback}
@@ -348,7 +349,7 @@ function ModeSection({ settings, canManage, busy, onChange }: { settings: LiveRo
   return (
     <HelpCard help="live-streaming.routing" id={settingAnchorId('live-streaming-routing')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${id}-heading`} data-testid="live-mode">
       <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.mode.heading')}</h2>
-      <fieldset className="mt-3" disabled={!canManage || busy !== null}>
+      <fieldset data-setting="live-routing.mode" data-setting-reveals="live-routing.split" className="mt-3" disabled={!canManage || busy !== null}>
         <legend className="text-sm text-fg-muted">{t('live.mode.legend')}</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {LIVE_ROUTING_MODES.map((m) => (
@@ -369,7 +370,7 @@ function ModeSection({ settings, canManage, busy, onChange }: { settings: LiveRo
             canSave={canManage}
             onSave={() => onChange('split', { bunnyPercent: clampSplit(split) }, t('live.mode.splitChanged', { split: splitLabel(split) }))}
           >
-            <div className="flex min-w-[16rem] flex-1 flex-col gap-1">
+            <div data-setting="live-routing.split" className="flex min-w-[16rem] flex-1 flex-col gap-1">
               <label htmlFor={`${id}-split`} className="text-sm text-fg-muted">{t('live.mode.split')}</label>
               <input
                 id={`${id}-split`}
@@ -491,22 +492,22 @@ function ProviderCard({
       </dl>
 
       <div className="mt-4 space-y-3">
-        <Switch label={t('live.provider.enabledLabel')} checked={controls.enabled} disabled={locked} testId={`live-enabled-${provider}`} onChange={(on) => toggle('enabled', on)} />
-        <Switch label={t('live.provider.drainLabel')} help={t('live.provider.drainHelp')} checked={controls.draining} disabled={locked || !controls.enabled} testId={`live-drain-${provider}`} onChange={(on) => toggle('draining', on)} />
+        <Switch setting={`live-providers.${provider}.enabled`} label={t('live.provider.enabledLabel')} checked={controls.enabled} disabled={locked} testId={`live-enabled-${provider}`} onChange={(on) => toggle('enabled', on)} />
+        <Switch setting={`live-providers.${provider}.draining`} label={t('live.provider.drainLabel')} help={t('live.provider.drainHelp')} checked={controls.draining} disabled={locked || !controls.enabled} testId={`live-drain-${provider}`} onChange={(on) => toggle('draining', on)} />
       </div>
 
       <SettingsForm id={`live-limits-${provider}`} className="mt-4 space-y-3" dirty={limitsDirty} canSave={canManage} onSave={saveLimits}>
         <fieldset disabled={locked} className="space-y-3">
-          <div className="flex flex-col gap-1">
+          <div data-setting={`live-providers.${provider}.note`} className="flex flex-col gap-1">
             <label htmlFor={`${id}-note`} className="text-sm text-fg-muted">{t('live.provider.note')}</label>
             <input id={`${id}-note`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} dir="auto" placeholder={t('live.provider.notePlaceholder')} className={fieldClass} data-testid={`live-note-${provider}`} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1">
+            <div data-setting={`live-providers.${provider}.maxConcurrent`} className="flex flex-col gap-1">
               <label htmlFor={`${id}-max`} className="text-sm text-fg-muted">{t('live.provider.maxConcurrent')}</label>
               <NumberField id={`${id}-max`} value={maxConcurrent} onChange={(e) => setMaxConcurrent(e.target.value)} placeholder={t('live.provider.noLimit')} className={fieldClass} dir="ltr" data-testid={`live-max-${provider}`} />
             </div>
-            <div className="flex flex-col gap-1">
+            <div data-setting={`live-providers.${provider}.budget`} className="flex flex-col gap-1">
               <label htmlFor={`${id}-budget`} className="text-sm text-fg-muted">{t('live.provider.budget')}</label>
               <NumberField decimal id={`${id}-budget`} value={budget} onChange={(e) => setBudget(e.target.value)} placeholder={t('live.provider.noLimit')} className={fieldClass} dir="ltr" data-testid={`live-budget-${provider}`} />
             </div>
@@ -522,7 +523,7 @@ function ProviderCard({
             <p className="text-xs text-fg-muted">{t('live.provider.ratesHelp')}</p>
             <div className="grid gap-3 sm:grid-cols-2">
               {Object.keys(rates).map((k) => (
-                <div key={k} className="flex flex-col gap-1">
+                <div data-setting={`live-providers.${provider}.${k}`} key={k} className="flex flex-col gap-1">
                   <label htmlFor={`${id}-${k}`} className="text-sm text-fg-muted">{t(`live.provider.${k}` as MessageKey)}</label>
                   <NumberField decimal id={`${id}-${k}`} value={rateText[k] ?? ''} onChange={(e) => setRateText((r) => ({ ...r, [k]: e.target.value }))} className={fieldClass} dir="ltr" data-testid={`live-rate-${provider}-${k}`} />
                 </div>
@@ -553,20 +554,20 @@ function SelfHostedSection({ settings, canManage, busy, onChange, onInvalid }: {
     return onChange('selfhosted', { selfhosted: { idleTimeoutSec: Math.round(idleSec) }, qoeSampleRate: rate }, t('live.selfhosted.saved'));
   };
   return (
-    <HelpCard help="live-streaming.selfhosted" className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-selfhosted">
+    <HelpCard id="live-selfhosted" help="live-streaming.selfhosted" className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-selfhosted">
       <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.selfhosted.heading')}</h2>
       <div className="mt-3 space-y-3">
-        <Switch label={t('live.selfhosted.lowLatency')} help={t('live.selfhosted.lowLatencyHelp')} checked={settings.selfhosted.lowLatency} disabled={locked} testId="live-low-latency" onChange={(on) => void onChange('lowLatency', { selfhosted: { lowLatency: on } }, t('live.selfhosted.saved'))} />
-        <Switch label={t('live.selfhosted.recordVod')} help={t('live.selfhosted.recordVodHelp')} checked={settings.selfhosted.recordVod} disabled={locked} testId="live-record-vod" onChange={(on) => void onChange('recordVod', { selfhosted: { recordVod: on } }, t('live.selfhosted.saved'))} />
+        <Switch setting="live-selfhosted.lowLatency" label={t('live.selfhosted.lowLatency')} help={t('live.selfhosted.lowLatencyHelp')} checked={settings.selfhosted.lowLatency} disabled={locked} testId="live-low-latency" onChange={(on) => void onChange('lowLatency', { selfhosted: { lowLatency: on } }, t('live.selfhosted.saved'))} />
+        <Switch setting="live-selfhosted.recordVod" label={t('live.selfhosted.recordVod')} help={t('live.selfhosted.recordVodHelp')} checked={settings.selfhosted.recordVod} disabled={locked} testId="live-record-vod" onChange={(on) => void onChange('recordVod', { selfhosted: { recordVod: on } }, t('live.selfhosted.saved'))} />
       </div>
       <SettingsForm id="live-selfhosted" className="mt-4" dirty={idleSec !== settings.selfhosted.idleTimeoutSec || rate !== settings.qoeSampleRate} canSave={canManage} onSave={save}>
         <fieldset disabled={locked} className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1">
+          <div data-setting="live-selfhosted.idleTimeout" className="flex flex-col gap-1">
             <label htmlFor={`${id}-idle`} className="text-sm text-fg-muted">{t('live.selfhosted.idleTimeout')}</label>
             <NumberField id={`${id}-idle`} value={idle} onChange={(e) => setIdle(e.target.value)} aria-describedby={`${id}-idle-help`} className={fieldClass} dir="ltr" data-testid="live-idle-timeout" />
             <span id={`${id}-idle-help`} className="text-xs text-fg-muted">{t('live.selfhosted.idleTimeoutHelp')}</span>
           </div>
-          <div className="flex flex-col gap-1">
+          <div data-setting="live-selfhosted.qoe" className="flex flex-col gap-1">
             <label htmlFor={`${id}-qoe`} className="text-sm text-fg-muted">{t('live.selfhosted.qoe')}</label>
             <NumberField decimal id={`${id}-qoe`} value={qoe} onChange={(e) => setQoe(e.target.value)} aria-describedby={`${id}-qoe-help`} className={fieldClass} dir="ltr" data-testid="live-qoe-rate" />
             <span id={`${id}-qoe-help`} className="text-xs text-fg-muted">{t('live.selfhosted.qoeHelp')}</span>

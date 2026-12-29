@@ -222,7 +222,7 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
                 <FeatureStatusLine featureKey="socialAutopost" item={features.socialAutopost} />
                 <div className="grid gap-2 sm:grid-cols-2">
                   {SOCIAL_NETWORKS.map((n) => (
-                    <div key={n} className="flex min-h-11 items-center gap-3 rounded border border-border px-3">
+                    <div key={n} data-setting={`social-switches.${n}`} className="flex min-h-11 items-center gap-3 rounded border border-border px-3">
                       <label className="flex min-h-11 flex-1 items-center gap-3">
                         <input
                           type="checkbox"
@@ -238,7 +238,7 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
                   ))}
                 </div>
 
-                <div className="space-y-2">
+                <div data-setting="social-switches.xCap" className="space-y-2">
                   <h3 className="text-sm font-semibold text-fg">{t('socialPosting.xCapTitle')}</h3>
                   <label htmlFor={`${ids}-cap`} className="block text-sm font-medium text-fg">{t('socialPosting.xCap')}</label>
                   <NumberField decimal
@@ -299,11 +299,11 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
                 </div>
                 {canEdit ? (
                   <fieldset disabled={busy === 'x' || tokenKeyMissing} className="space-y-3">
-                    <div>
+                    <div data-setting="social-credentials.clientId">
                       <label htmlFor={`${ids}-xid`} className="block text-sm font-medium text-fg">{t('socialPosting.clientId')}</label>
                       <input id={`${ids}-xid`} dir="ltr" autoComplete="off" className={`${fieldClass} w-full`} value={xValues.clientId} onChange={(e) => setXValues((v) => ({ ...v, clientId: e.target.value }))} data-testid="social-x-client-id" />
                     </div>
-                    <div>
+                    <div data-setting="social-credentials.clientSecret">
                       <label htmlFor={`${ids}-xsecret`} className="block text-sm font-medium text-fg">{t('socialPosting.clientSecret')}</label>
                       <SecretInput id={`${ids}-xsecret`} dir="ltr" autoComplete="new-password" className={`${fieldClass} w-full`} value={xValues.clientSecret} onChange={(e) => setXValues((v) => ({ ...v, clientSecret: e.target.value }))} data-testid="social-x-client-secret" />
                     </div>
@@ -325,7 +325,7 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
                 ) : null}
                 {canEdit ? (
                   <fieldset disabled={busy === 'telegram' || tokenKeyMissing} className="space-y-3">
-                    <div>
+                    <div data-setting="social-credentials.botToken">
                       <label htmlFor={`${ids}-bot`} className="block text-sm font-medium text-fg">{t('socialPosting.botToken')}</label>
                       <SecretInput id={`${ids}-bot`} dir="ltr" autoComplete="new-password" className={`${fieldClass} w-full`} value={botToken} onChange={(e) => setBotToken(e.target.value)} data-testid="social-telegram-token" />
                     </div>

@@ -198,6 +198,7 @@ function PolicyRow({ category, policy, readOnly, onChange }: { category: Moderat
 
   return (
     <li
+      data-setting={`ai-moderation-policies.${category}`}
       className={`grid grid-cols-2 items-start gap-x-3 gap-y-2 rounded px-3 py-2 md:grid-cols-[minmax(0,1fr)_4rem_8rem_6rem_9rem_5rem] md:items-center ${changed.length ? 'border-s-4 border-accent bg-surface-2' : 'border-s-4 border-transparent'} ${policy.enabled ? '' : 'opacity-70'}`}
       data-testid="ai-policy-row"
       data-category={category}

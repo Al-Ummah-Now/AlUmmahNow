@@ -139,7 +139,7 @@ export function DownloadRateLimitSetting({
 
       <SettingsForm id="download-rate-limit" dirty={!unchanged} busy={busy} canSave={canEdit} onSave={save}>
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1 text-sm text-fg-muted">
+          <div data-setting="download-rate-limit.perDay" className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-perDay`} helpId="platform.downloads.perDay">
               {t('platformSettings.downloadRateLimitPerDay')}
             </SettingLabel>
@@ -169,7 +169,7 @@ export function DownloadRateLimitSetting({
             </span>
           </div>
 
-          <div className="flex flex-col gap-1 text-sm text-fg-muted">
+          <div data-setting="download-rate-limit.burst" className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-burst`} helpId="platform.downloads.burstPerMinute">
               {t('platformSettings.downloadRateLimitBurst')}
             </SettingLabel>

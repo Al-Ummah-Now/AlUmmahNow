@@ -46,7 +46,7 @@ export function TargetLanguages({ value, onChange, disabled }: { value: CaptionT
           {value.map((l, i) => {
             const name = languageName(l.code, locale);
             return (
-              <li key={l.code} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2" data-testid={`target-language-${l.code}`} data-auto={String(l.auto)}>
+              <li data-setting-exempt="part of caption-translation.languages" key={l.code} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2" data-testid={`target-language-${l.code}`} data-auto={String(l.auto)}>
                 <span className="w-6 text-sm tabular-nums text-fg-muted">{formatNumber(i + 1, locale)}</span>
                 <span className="min-w-0 flex-1 text-fg sm:min-w-28">
                   <bdi>{name}</bdi> <span className="font-mono text-xs text-fg-muted" dir="ltr">{l.code}</span>
@@ -84,7 +84,7 @@ export function TargetLanguages({ value, onChange, disabled }: { value: CaptionT
       )}
       {missing.length > 0 && (
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          <div>
+          <div data-setting-exempt="part of caption-translation.languages">
             <label className="block text-sm font-medium text-fg" htmlFor={`${ids}-add`}>{t('captionSettings.languageAddLabel')}</label>
             <Select id={`${ids}-add`} className={`${fieldClass} mt-1 w-48`} value={pick} disabled={disabled} onChange={(e) => setAdding(e.target.value)} data-testid="target-language-add-select">
               {missing.map((c) => (
