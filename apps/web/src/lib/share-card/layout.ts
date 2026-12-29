@@ -9,6 +9,7 @@
  * (app/og/[kind]/[file]/route.ts). This file is the pure part: which kind of card a source makes.
  */
 
+import { shareCardId } from '@al-ummah/shared-types';
 import { stableSourceKey } from './source-key';
 import fanousTokens from '../../../../../packages/fanous-tokens/tokens/fanous.tokens.json';
 import { pageBrand } from '@/lib/brand';
@@ -144,13 +145,6 @@ export const channelCardUrl = (origin: string, channelId: string, lang?: string 
   return `${trimOrigin(origin)}/og/c/${encodeURIComponent(channelId)}.jpg${query ? `?${query}` : ''}`;
 };
 
-function base64Url(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
 export function fromBase64Url(value: string): string | null {
   try {
     const binary = atob(value.replace(/-/g, '+').replace(/_/g, '/'));
@@ -161,7 +155,7 @@ export function fromBase64Url(value: string): string | null {
 }
 
 /** A card for any public image on our hosts (a post's picture, an article cover) */
-export const imageCardUrl = (origin: string, imageUrl: string) => `${trimOrigin(origin)}/og/i/${base64Url(imageUrl)}.jpg`;
+export const imageCardUrl = (origin: string, imageUrl: string) => `${trimOrigin(origin)}/og/i/${shareCardId(imageUrl)}.jpg`;
 
 /** The site's own card: the brand's art (1200x630, as supplied), used when a page has no image */
 export const siteCardPath = (): string => pageBrand().logo.shareImage;

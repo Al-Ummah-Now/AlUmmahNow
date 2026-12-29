@@ -26,6 +26,7 @@ import {
 	CSAM_HOLD,
 	reportNeedsAction,
 	resolveNeedsAction,
+	shareCardId,
 	type AdminJob,
 	type CsamEvidenceFile,
 	type CsamResolution,
@@ -42,7 +43,7 @@ import { accessDrift, purgeCdn, purgeCdnOrThrow, purgeVideoRenditions, queueMedi
 import { deleteOriginal } from '../media/originals';
 import { evidenceKeys } from './crypto';
 import { commentTarget, copyStep, keepJson, storedComment, storedImageUrl, listNameOf, planEvidence, postPictureUrls, readKeptJson, writeManifest, type CopyState, type EvidenceEnv, type PlannedFile } from './evidence';
-import { postCopies, shareCardId } from './postCopies';
+import { postCopies } from './postCopies';
 import { postMediaUrls } from '../community/postMedia';
 import { forgetImageOwner, isUploadRow, lookupImageOwner } from './imageOwners';
 import { erasedRecord, erasedTargets, erasureNote, holdComment, holdTargets, releaseComment, releaseHolds, type EraseTarget } from '../privacy/erase-targets';

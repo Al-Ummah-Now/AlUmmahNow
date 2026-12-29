@@ -206,6 +206,7 @@ export * from './status-page';
 export * from './review-alerts';
 export * from './staff-alerts';
 export * from './csam';
+export * from './share-card';
 export * from './constant-time';
 export * from './mobile-apps';
 export * from './youtube-import';

@@ -14,6 +14,7 @@ jest.mock('@opennextjs/cloudflare', () => ({ getCloudflareContext: async () => (
 import { GET } from '../route';
 import { loadPublicChannelImages, loadPublicVideo } from '@/lib/embed/content';
 import { imageCardUrl } from '@/lib/share-card/layout';
+import { shareCardFolder, shareCardId } from '@al-ummah/shared-types';
 
 const video = loadPublicVideo as jest.Mock;
 const channel = loadPublicChannelImages as jest.Mock;
@@ -76,6 +77,13 @@ describe('GET /og/<kind>/<id>.jpg', () => {
     expect(new Uint8Array(await again.arrayBuffer())).toEqual(CARD);
     expect(fetchMock).not.toHaveBeenCalled();
     expect((env.IMAGES as { input: jest.Mock }).input).toHaveBeenCalledTimes(2);
+  });
+
+  it('stores a picture\'s card where api-videos looks for it', async () => {
+    const src = 'https://images.alummahnow.net/community-posts/c1/a.jpg';
+    expect((await call('i', `${shareCardId(src)}.jpg`)).headers.get('x-share-card')).toBe('made');
+    expect([...store.keys()][0].startsWith(`share-cards/v3/${await shareCardFolder('i', shareCardId(src))}`)).toBe(true);
+    expect(imageCardUrl(HOST, src)).toBe(`${HOST}/og/i/${shareCardId(src)}.jpg`);
   });
 
   it('404s for a video nobody may see, a bad id or an unknown kind, without fetching anything', async () => {
