@@ -2420,6 +2420,7 @@ const en = {
       searchReconcile: 'Check the search index',
       livePurgeStreams: 'Remove deleted live streams’ chat',
       captionsFinishChanges: 'Finish caption changes',
+      captionsRecoverTranscripts: 'Recover lost transcripts',
       mediaSweepOriginals: 'Delete upload originals past their retention',
       mediaSendToBunny: 'Send a stored upload to Bunny again',
       supportWebhook: 'Support payment event',

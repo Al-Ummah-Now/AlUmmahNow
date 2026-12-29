@@ -48,6 +48,7 @@ export const ADMIN_JOB_PIPELINES: Readonly<Record<AdminJobKind, JobPipeline>> = 
   'search.reconcile': 'events',
   'live.purge-streams': 'admin',
   'captions.finish-changes': 'captions',
+  'captions.recover-transcripts': 'captions',
   'media.sweep-originals': 'media',
   'media.send-to-bunny': 'media',
   'duplicates.scan': 'duplicates',

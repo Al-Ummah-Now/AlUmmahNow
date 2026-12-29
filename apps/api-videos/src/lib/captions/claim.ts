@@ -5,7 +5,6 @@
  * bucket (versionAdopt.ts settleRuns).
  */
 import { MessageType, captionClaimsPrefix, captionVersionId, onDeviceTranscriptKey, type CaptionClaimPayload, type CaptionClaimState } from '@al-ummah/shared-types';
-import { CREATE_ONLY } from '../r2Repo';
 import { CLAIM_STALE_MS, ensureVersions, versionAuthor } from './versionAdopt';
 import { dropRunVersion, insertVersion, sha256Hex, versionRow, versionsDb, type CaptionVersionsEnv, type VersionRow } from './versions';
 
@@ -67,6 +66,11 @@ export interface ClaimInput {
 	from: { source: 'review'; transcriptKey: string } | { source: 'on_device'; transcript: string; engine: { provider: string; model?: string } };
 }
 
+/** The queue message of a claim. `replace` is for a worker of before versions: what its one draft per language held is a version already. */
+export function claimMessage(p: Omit<CaptionClaimPayload, 'replace' | 'requestedAt'>, now: Date) {
+	return { id: crypto.randomUUID(), type: MessageType.CaptionClaimTranscript, payload: { ...p, replace: true, requestedAt: now.toISOString() } satisfies CaptionClaimPayload, timestamp: now.getTime() };
+}
+
 /**
  * A transcript that is there already becomes a new version: the version is in progress until the
  * queued job wrote its text. Without a `requestId` (older clients) the same transcript sent again
@@ -88,7 +92,6 @@ export async function startClaim(env: CaptionVersionsEnv & { queue: { send(m: un
 	}
 
 	const id = captionVersionId(now.getTime());
-	const requestedAt = now.toISOString();
 	const engine = from.source === 'on_device' ? from.engine : undefined;
 	await db.batch(
 		insertVersion(db, {
@@ -101,7 +104,7 @@ export async function startClaim(env: CaptionVersionsEnv & { queue: { send(m: un
 			provider: engine?.provider ?? 'review-transcript',
 			model: engine?.model ?? null,
 			created_by: versionAuthor(p.requestedBy),
-			created_at: requestedAt,
+			created_at: now.toISOString(),
 			content_hash: hash,
 		}),
 	);
@@ -112,27 +115,12 @@ export async function startClaim(env: CaptionVersionsEnv & { queue: { send(m: un
 	try {
 		let transcriptKey = from.source === 'review' ? from.transcriptKey : '';
 		if (from.source === 'on_device') {
-			// The language's own place first: the processor of the release before accepts no other
-			transcriptKey = onDeviceTranscriptKey(videoId, language);
-			const options = { httpMetadata: { contentType: 'application/json' }, onlyIf: CREATE_ONLY };
-			if (!(await env.subtitles.put(transcriptKey, from.transcript, options))) {
-				transcriptKey = onDeviceTranscriptKey(videoId, language, id);
-				await env.subtitles.put(transcriptKey, from.transcript, options);
-			}
+			// Its own place: no two versions share a transcript, and every worker since versions takes it from there
+			transcriptKey = onDeviceTranscriptKey(videoId, language, id);
+			await env.subtitles.put(transcriptKey, from.transcript, { httpMetadata: { contentType: 'application/json' } });
 			written.push(transcriptKey);
 		}
-		const payload: CaptionClaimPayload = {
-			videoId,
-			language,
-			transcriptKey,
-			...(engine ? { source: 'on_device' as const, engine } : {}),
-			requestedBy: p.requestedBy,
-			// For the release before: what its one draft per language held is a version already
-			replace: true,
-			versionId: id,
-			requestedAt,
-		};
-		await env.queue.send({ id: crypto.randomUUID(), type: MessageType.CaptionClaimTranscript, payload, timestamp: now.getTime() });
+		await env.queue.send(claimMessage({ videoId, language, transcriptKey, ...(engine ? { source: 'on_device' as const, engine } : {}), requestedBy: p.requestedBy, versionId: id }, now));
 	} catch (error) {
 		await dropRunVersion(env, row);
 		if (written.length) await env.subtitles.delete(written);

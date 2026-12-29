@@ -103,6 +103,7 @@ import { runIndexRepairStep, type RepairJobEnv } from '../search/repairs';
 import { runLivePurgeStep, type LivePurgeEnv } from '../live/metadata';
 import { runBunnySendStep, type BunnySendEnv } from '../uploads/bunny-send';
 import { runCaptionChangesStep } from '../captions/finish-changes';
+import { runTranscriptRecoveryStep, type RecoverEnv } from '../captions/recover-transcripts';
 import type { CaptionVersionsEnv } from '../captions/versions';
 import { runOriginalsSweepStep, type OriginalsSweepJobEnv } from '../media/originals-sweep-job';
 import { accessChangedFor } from '../websocket-notify';
@@ -3146,5 +3147,6 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'live.purge-streams': (env, job) => runLivePurgeStep(env as LivePurgeEnv, job),
 	// Caption changes a request could not finish: files, video record, texts of deleted versions (lib/captions/finish-changes.ts)
 	'captions.finish-changes': (env, job) => runCaptionChangesStep(env as CaptionVersionsEnv, job),
+	'captions.recover-transcripts': (env, job) => runTranscriptRecoveryStep(env as RecoverEnv, job),
 };
 

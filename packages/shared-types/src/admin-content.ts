@@ -786,6 +786,11 @@ export const ADMIN_JOB_KINDS = [
    */
   'captions.finish-changes',
   /**
+   * On-device transcripts whose claim was lost are queued again (api-videos
+   * lib/captions/recover-transcripts.ts). Runs once, target 'caption-transcripts'.
+   */
+  'captions.recover-transcripts',
+  /**
    * Kept upload originals past their retention (admin › Video providers › Cloudflare R2 settings; api-videos
    * lib/media/originals-sweep-job.ts): queued daily, a page per step. Target 'video' / 'media-originals'.
    */
@@ -966,6 +971,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'search.reconcile': ['videos:manage'],
   'live.purge-streams': ['videos:manage'],
   'captions.finish-changes': ['videos:manage'],
+  'captions.recover-transcripts': ['videos:manage'],
   'media.sweep-originals': ['videos:manage'],
   'media.send-to-bunny': ['videos:manage'],
   // Support jobs book money that has already moved; retrying them moves none (wiki AUN-MEMBERS §9.6 Jobs)

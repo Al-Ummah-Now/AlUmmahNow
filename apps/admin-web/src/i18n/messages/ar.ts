@@ -2417,6 +2417,7 @@ const ar: Messages = {
       searchReconcile: 'فحص فهرس البحث',
       livePurgeStreams: 'إزالة محادثات البث المحذوف',
       captionsFinishChanges: 'إكمال تغييرات الترجمة النصية',
+      captionsRecoverTranscripts: 'استعادة النصوص المفرّغة المفقودة',
       mediaSweepOriginals: 'حذف أصول الرفع بعد انتهاء مدة الاحتفاظ',
       mediaSendToBunny: 'إرسال ملف مرفوع محفوظ إلى Bunny مرة أخرى',
       supportWebhook: 'حدث دفع للدعم',

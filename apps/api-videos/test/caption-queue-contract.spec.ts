@@ -51,15 +51,15 @@ const arrived = (t: Setup) => JSON.parse(JSON.stringify(last(t).payload));
 const speech = (file: CaptionVersionFile) => file.cues.flatMap((c) => c.segments).filter((s) => s.type === 'speech').map((s) => (s as { text: string }).text).join(' ');
 
 describe('claims: startClaim → the processor', () => {
-	it('an on-device transcript at its language’s place, and one at its version’s, each become their own version', async () => {
+	it('on-device transcripts wait each at its version’s own place, and become their own versions', async () => {
 		const t = await setup();
 		const first = await claim(t, device('first talk'), 'press-0001');
-		const atLanguage = arrived(t);
+		const one = arrived(t);
 		const second = await claim(t, device('second talk'), 'press-0002');
-		const atVersion = arrived(t);
-		assert.deepEqual([atLanguage.transcriptKey, atVersion.transcriptKey], [onDeviceTranscriptKey('v1', 'ar'), onDeviceTranscriptKey('v1', 'ar', second.id)]);
+		const two = arrived(t);
+		assert.deepEqual([one.transcriptKey, two.transcriptKey], [onDeviceTranscriptKey('v1', 'ar', first.id), onDeviceTranscriptKey('v1', 'ar', second.id)]);
 
-		for (const [payload, row, text] of [[atLanguage, first, 'first talk'], [atVersion, second, 'second talk']] as const) {
+		for (const [payload, row, text] of [[one, first, 'first talk'], [two, second, 'second talk']] as const) {
 			assert.equal(isClaimPayload(payload), true, payload.transcriptKey);
 			assert.equal((await runCaptionClaim(t.processor, payload)).status, 'drafted');
 			const file = t.env.subtitles.read(captionVersionKey('v1', 'ar', row.id)) as CaptionVersionFile;
@@ -67,6 +67,19 @@ describe('claims: startClaim → the processor', () => {
 			assert.equal(file.cues.flatMap((c) => c.segments).some((s) => s.type === 'quran'), true);
 		}
 		assert.deepEqual((await ensureVersions(t.env as never, 'v1')).map((r) => [r.id, r.state]), [[second.id, 'ready'], [first.id, 'ready']]);
+	});
+
+	it('so does one the release before left at its language’s own place', async () => {
+		const t = await setup();
+		const row = await claim(t, device('first talk'), 'press-0001');
+		const shared = onDeviceTranscriptKey('v1', 'ar');
+		t.env.subtitles.objects[shared] = t.env.subtitles.objects[arrived(t).transcriptKey]!;
+		delete t.env.subtitles.objects[arrived(t).transcriptKey];
+		const payload = { ...arrived(t), transcriptKey: shared };
+		assert.equal(isClaimPayload(payload), true);
+		assert.equal((await runCaptionClaim(t.processor, payload)).status, 'drafted');
+		assert.equal(speech(t.env.subtitles.read(captionVersionKey('v1', 'ar', row.id))), 'first talk');
+		assert.equal(shared in t.env.subtitles.objects, false);
 	});
 
 	it('the review’s transcript becomes a version', async () => {
@@ -77,7 +90,7 @@ describe('claims: startClaim → the processor', () => {
 		assert.equal(speech(t.env.subtitles.read(captionVersionKey('v1', 'ar', row.id))), 'from the review');
 	});
 
-	it('the Errors page’s Retry of a claim that gave up passes the same check, from both places', async () => {
+	it('the Errors page’s Retry of a claim that gave up passes the same check', async () => {
 		const t = await setup();
 		for (const requestId of ['press-0001', 'press-0002']) {
 			await claim(t, device(requestId), requestId);
