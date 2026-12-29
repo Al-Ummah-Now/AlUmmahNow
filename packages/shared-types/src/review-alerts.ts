@@ -42,9 +42,9 @@ export type ReviewAlertEvent = 'held' | 'escalate' | 'opened' | 'claimed' | 'dec
 export const REVIEW_ALERT_EVENTS = ['held', 'escalate', 'opened', 'claimed', 'decided'] as const satisfies readonly ReviewAlertEvent[];
 
 /** Why the item waits (stored for measurement; never pushed). Mirrors VideoReviewHoldCause plus `minor`. */
-export type ReviewAlertReason = 'nsfw' | 'minor' | 'risk' | 'escalation' | 'check_failed' | 'budget' | 'appeal';
+export type ReviewAlertReason = 'nsfw' | 'minor' | 'risk' | 'escalation' | 'check_failed' | 'budget' | 'appeal' | 'animated';
 
-export const REVIEW_ALERT_REASONS = ['nsfw', 'minor', 'risk', 'escalation', 'check_failed', 'budget', 'appeal'] as const satisfies readonly ReviewAlertReason[];
+export const REVIEW_ALERT_REASONS = ['nsfw', 'minor', 'risk', 'escalation', 'check_failed', 'budget', 'appeal', 'animated'] as const satisfies readonly ReviewAlertReason[];
 
 export interface ReviewAlertPayload {
   event: ReviewAlertEvent;

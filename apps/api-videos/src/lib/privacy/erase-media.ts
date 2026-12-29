@@ -26,6 +26,7 @@
  *   - an image the account uploaded goes whoever else links it; one that another person uploaded and that
  *     their own profile or channel shows, or may show, stays, and so does what went to a channel that still exists.
  */
+import { withWaitingEdit } from '../review/post-edits';
 import { ERASED_USER_ID, MessageType, originalPrefix, REVIEW_MEDIA_PREFIX, reportNeedsAction, type AdminJob, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import { createJob, getJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { hasRunAccounts } from '../e2e/runAccounts';
@@ -357,7 +358,7 @@ export function eraseMediaHooks(rawEnv: unknown, budget?: { spend(n: number): vo
 			await outbox.add([], { kind: 'user', id: userId, media });
 		},
 		onPostDeleted: async (channelId, postId, post) => {
-			const paths = ownedPostImagePaths(post as Json, channelId, brandOfEnv(env));
+			const paths = ownedPostImagePaths(await withWaitingEdit((env as { community_posts?: R2Bucket }).community_posts, post as Json, channelId, postId), channelId, brandOfEnv(env));
 			if (!paths.length) return;
 			bound();
 			budget?.spend(3);

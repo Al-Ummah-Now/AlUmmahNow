@@ -65,7 +65,7 @@ export async function writeCommunityPost(
 		await markScheduled(env.community_posts, channelId, post.id, post.scheduledAt);
 	}
 	if (gate?.scans) {
-		await queueImageScan(env as never, gate, { subject: 'post', subjectId: `${channelId}/${post.id}`, reviewId, ownerId: post.userId, channelId, images: imageUrls.slice(0, 10), text: communityPostScanText(post) });
+		await queueImageScan(env as never, gate, { subject: 'post', subjectId: `${channelId}/${post.id}`, reviewId, ownerId: post.userId, channelId, images: imageUrls, text: communityPostScanText(post) });
 	}
 	// Notifications and social (if published; a post held for review is announced when it clears)
 	if (post.status === PostStatus.PUBLISHED && !gate?.holds) {

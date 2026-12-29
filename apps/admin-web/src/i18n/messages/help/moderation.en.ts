@@ -173,6 +173,16 @@ const moderation = {
       tip: 'The held upload. Flag markers on the timeline jump to what the check found; N goes to the next flag.',
       body: 'Plays the upload at the speed you choose. An NSFW item is blurred until you show it. For an extra audio track you get the track’s player instead. The tags under the title say when it is an audio track or a live stream recording.',
     },
+    'review-post': {
+      label: 'Post',
+      tip: 'Every picture of the post and its text, as they will be when you approve it.',
+      body: 'One decision is for the whole post: one picture that breaks the rules is enough to reject it. What the check found in a picture is named under it and opens under “What the check found”. A picture that moves always waits for a person; the same file is not asked about again once it was approved. Sensitive pictures are blurred until you press “Show”, and that is recorded.',
+    },
+    'review-post-edit': {
+      label: 'Edited version',
+      tip: 'The post is already public. This is its edited version, which nobody else sees until you approve it.',
+      body: 'Approving puts the edit on the post. Rejecting drops the edit and the post stays as it was; the creator is told either way.',
+    },
     'review-audio-track': {
       label: 'Audio track',
       tip: 'An extra audio track of a video. Viewers can pick it only once it is approved; rejecting it keeps the video.',

@@ -1,6 +1,6 @@
 import { openPost } from '../../lib/community-posts';
 import { withPostViews } from '../../lib/post-views';
-import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
+import R2Repository, { ConcurrentUpdateError, rethrowBusy } from '../../lib/r2Repo';
 import { z } from 'zod';
 import {
   CommunityPost,
@@ -18,10 +18,14 @@ import { scanInBackground, communityPostScanText } from '../../lib/moderation-sc
 import { goLive, markScheduled } from '../../lib/scheduled-posts';
 import { postScheduleProblem } from '../../lib/post-schedule';
 import { checkPostScheduleAllowed } from '../../lib/studioLimits';
-import { can, parsePostFields, shownPost, storedPostText, type PostV2Fields } from '@al-ummah/shared-types';
+import { can, isPostHeldByReview, parsePostFields, shownPost, storedPostText, type PostV2Fields } from '@al-ummah/shared-types';
 import { roleOnChannel } from '../../lib/channelAccess';
 import { platformMediaHost, postFieldsMessage } from '../../lib/post-v2';
+import { apiError } from '../../lib/api-error';
 import { postTitleText } from '../../lib/videoTitle';
+import { postImageUrls } from '../../lib/community/postImages';
+import { closeImageReview, imageGate, queueImageScan, type ImageReviewEnv } from '../../lib/review/images';
+import { applyPostEdit, deleteWaitingEdit, editStateOf, passedPictures, readWaitingEdit, saveWaitingEdit, type PostEdit, type StoredPost } from '../../lib/review/post-edits';
 
 const mediaSchema = z.object({
   url: z.string().max(2048),
@@ -67,6 +71,16 @@ const updatePostSchema = z.object({
     image: mediaSchema.nullable().optional(),
   }).optional(),
 });
+
+/**
+ * Where a post stands when an edit brings it new pictures: `out` (people can see it: the edit waits next to it), `unseen`
+ * (scheduled: the post takes the edit and waits with it), `held` (a person decides on it already) or `checking` (its
+ * check looks at the post again when it ends).
+ */
+function standing(post: StoredPost): 'out' | 'unseen' | 'held' | 'checking' {
+  if (isPostHeldByReview(post as never)) return (post as { review?: { status?: string } }).review?.status === 'checking' ? 'checking' : 'held';
+  return post.status === PostStatus.PUBLISHED ? 'out' : 'unseen';
+}
 
 export class UpdateCommunityPost extends AuthenticatedRoute {
   schema = addAuthToSchema({
@@ -200,15 +214,18 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
       // kept, and a post deleted meanwhile is not brought back
       // PostV2 edits: the post's kind decides which fields count; unsent ones keep their value.
       let v2: PostV2Fields | null = null;
+      // What the author has written so far, an edit that still waits included
+      const waiting = await readWaitingEdit(c.env.community_posts, postChannelId, postId, (post as StoredPost).editReview?.reviewId);
+      const written = waiting ? applyPostEdit({ ...post }, waiting.edit) : post;
       if (V2_KEYS.some((k) => body[k] !== undefined)) {
         const merged: Record<string, unknown> = {
-          locale: body.locale ?? post.locale,
-          translationKey: body.translationKey ?? post.translationKey,
-          slug: body.slug ?? post.slug,
-          title: body.title ?? post.title,
-          article: body.article ?? post.article,
-          slides: body.slides ?? post.slides,
-          link: body.link ?? post.link,
+          locale: body.locale ?? written.locale,
+          translationKey: body.translationKey ?? written.translationKey,
+          slug: body.slug ?? written.slug,
+          title: body.title ?? written.title,
+          article: body.article ?? written.article,
+          slides: body.slides ?? written.slides,
+          link: body.link ?? written.link,
         };
         const parsed = parsePostFields(post.type, merged, { mediaHost: platformMediaHost(c.env) });
         if ('error' in parsed) {
@@ -219,12 +236,42 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
 
       if (post.designedCard) return c.json({ error: 'Generated cards cannot be edited', code: 'immutable_card' }, 409);
 
-      const { data: saved, rejected } = await new R2Repository<CommunityPost>(c.env.community_posts).updateObjectOrReject<'deleted' | 'not_scheduled'>(postKey, (fresh) => {
+      // Content the edit replaces. One that waits already is replaced whole: what it had and this one does not send goes along
+      const edits = body.content !== undefined || v2 !== null;
+      const edit: PostEdit = {
+        ...(body.content !== undefined ? { content: storedPostText(body.content) } : waiting?.edit.content !== undefined ? { content: waiting.edit.content } : {}),
+        ...(v2 ? { fields: v2 } : waiting?.edit.fields ? { fields: waiting.edit.fields } : {}),
+      };
+      // New pictures are checked first (docs/specs/VIDEO-REVIEW.md §8); those that were on the post and passed are not looked at again
+      const env = c.env as unknown as ImageReviewEnv;
+      const edited = edits ? applyPostEdit({ ...post }, edit) : post;
+      const pictures = edit.fields?.article || edit.fields?.slides || edit.fields?.link ? postImageUrls(edited) : [];
+      const gate = pictures.length ? await imageGate(env) : null;
+      const passed = gate?.scans ? await passedPictures(c.env.community_posts, postChannelId, postId) : new Set<string>();
+      // Where the check only records, what the post shows already is not checked again either
+      if (gate?.scans && !gate.holds) for (const url of postImageUrls(post)) passed.add(url);
+      const unchecked = gate?.scans ? pictures.filter((url) => !passed.has(url)) : [];
+      const plan = gate?.holds && unchecked.length ? standing(post as StoredPost) : null;
+      const reviewId = crypto.randomUUID();
+      const nowIso = new Date().toISOString();
+      // What readers see changed at once: of an edit that waits, only the post's settings
+      const sent = Object.keys(body).filter((k) => body[k] !== undefined);
+      const changedNow = plan === 'out' ? (['visibility', 'commentsEnabled', 'pinned'] as const).filter((k) => sent.includes(k) && body[k] !== post[k]) : sent;
+      if (plan === 'out') await saveWaitingEdit(c.env.community_posts, postChannelId, postId, { reviewId, at: nowIso, edit, pictures });
+      // Queued before the edit is saved, for a moment later: an edit that waits always has a check coming. When the save
+      // does not happen, the check finds nothing that waits for it
+      const scan = plan === 'out' || plan === 'unseen' || (unchecked.length > 0 && !gate?.holds);
+      if (scan && !(await queueImageScan(env, gate!, { subject: 'post', subjectId: `${postChannelId}/${postId}`, reviewId, ownerId: post.userId, channelId: postChannelId, images: unchecked, text: communityPostScanText(edited) }, 10)) && gate!.holds) {
+        await deleteWaitingEdit(c.env.community_posts, postChannelId, postId, reviewId);
+        return apiError(c, 503, 'service_unavailable');
+      }
+
+      let replaced: string | undefined;
+      const { data: saved, rejected } = await new R2Repository<StoredPost>(c.env.community_posts).updateObjectOrReject<'deleted' | 'not_scheduled' | 'changed'>(postKey, (fresh) => {
         if (fresh.status === PostStatus.DELETED) return { reject: 'deleted' };
+        // Published, held or edited since it was read: what was decided above is about another state of it
+        if ((plan && standing(fresh) !== plan) || (edits && fresh.editReview?.reviewId !== (post as StoredPost).editReview?.reviewId)) return { reject: 'changed' };
         if ((body.scheduledAt !== undefined || body.publishNow) && fresh.status !== PostStatus.SCHEDULED) return { reject: 'not_scheduled' };
-        if (body.content !== undefined) {
-          fresh.content = storedPostText(body.content);
-        }
         // `members` got here only as the post's own unchanged value
         if (body.visibility !== undefined && body.visibility !== PostVisibility.MEMBERS) {
           fresh.visibility = body.visibility;
@@ -238,26 +285,36 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
         if (body.pinned !== undefined) {
           fresh.pinned = body.pinned;
         }
-        if (v2) {
-          // The www address and the CMS key are not the author's to change.
-          const keep = fresh.article ? { url: fresh.article.url, externalId: fresh.article.externalId } : {};
-          Object.assign(fresh, v2);
-          if (fresh.article) Object.assign(fresh.article, Object.fromEntries(Object.entries(keep).filter(([, v]) => v !== undefined)));
+        if (edits) {
+          replaced = fresh.editReview?.reviewId;
+          delete fresh.editReview;
+          if (plan === 'out') fresh.editReview = { status: 'checking', reviewId, since: nowIso };
+          else applyPostEdit(fresh, edit);
+          const held = fresh as { review?: Record<string, unknown> };
+          if (plan === 'unseen') held.review = { status: 'checking', reviewId, timing: 'pre', since: nowIso };
+          // Its reviewer may have it open: they decide on the pictures it has now (lib/review/images.ts)
+          if (plan === 'held') held.review = { ...held.review, editedAt: nowIso };
         }
-        fresh.updatedAt = new Date().toISOString();
+        if (plan !== 'out' || changedNow.length) fresh.updatedAt = nowIso;
         return true;
       });
+      if (plan === 'out' && (rejected || !saved)) await deleteWaitingEdit(c.env.community_posts, postChannelId, postId, reviewId);
+      if (rejected === 'changed') throw new ConcurrentUpdateError(postKey, 1);
       if (rejected === 'not_scheduled') {
         return c.json({ error: 'Only a scheduled post can be rescheduled or published now', code: 'not_scheduled' }, 400);
       }
       if (!saved || rejected) {
         return c.json({ error: 'Post not found' }, 404);
       }
+      if (replaced) {
+        await deleteWaitingEdit(c.env.community_posts, postChannelId, postId, replaced);
+        await closeImageReview(env, { subjectId: `${postChannelId}/${postId}`, reviewId: replaced, channelId: postChannelId, ownerId: post.userId });
+      }
+      delete (post as StoredPost).editReview;
       Object.assign(post, saved);
       // Publish now: the same step as the scheduled-posts cron (index, CommunityPostCreated → subscribers
       // notified); its marker is dropped when it comes due
       if (body.publishNow) {
-        const nowIso = new Date().toISOString();
         const live = await goLive(c.env as never, postChannelId, postId, null, nowIso, nowIso, { userId, channelId: userChannelId });
         if (live) Object.assign(post, live);
       }
@@ -267,26 +324,27 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
       }
 
       // Send queue event
-      const queue = new Queue(c.env.queue);
-      await queue.send(MessageType.CommunityPostUpdated, {
-        postId,
-        channelId: postChannelId,
-        actor: {
-          userId,
-          channelId: userChannelId,
-        },
-        updatedFields: Object.keys(body).filter(k => body[k] !== undefined),
-        timestamp: post.updatedAt,
-      });
+      if (plan !== 'out' || changedNow.length) {
+        await new Queue(c.env.queue).send(MessageType.CommunityPostUpdated, {
+          postId,
+          channelId: postChannelId,
+          actor: {
+            userId,
+            channelId: userChannelId,
+          },
+          updatedFields: changedNow,
+          timestamp: post.updatedAt,
+        });
+      }
 
       if (body.content !== undefined || v2) {
-        scanInBackground(c, { surface: 'community_post', event: 'edit', subjectId: postId, authorId: userId, channelId: postChannelId, text: communityPostScanText(post) });
+        scanInBackground(c, { surface: 'community_post', event: 'edit', subjectId: postId, authorId: userId, channelId: postChannelId, text: communityPostScanText(edited) });
       }
 
       // Like / vote totals live in D1 (the document's may be stale)
       await withPostCounts(c.env.NOTIFICATIONS_DB, [post]);
       await withPostViews(c.env.NOTIFICATIONS_DB, [post]);
-      return c.json({ success: true, post: shownPost(post) });
+      return c.json({ success: true, post: { ...shownPost(post), ...editStateOf(post) } });
     } catch (error) {
       rethrowBusy(error);
       logger.error('Error updating community post:', error);

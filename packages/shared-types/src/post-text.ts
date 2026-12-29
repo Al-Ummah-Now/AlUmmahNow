@@ -32,10 +32,11 @@ function shownAsked<T extends Asked>(asked: T): T {
   return out;
 }
 
-/** A stored post, of any kind, as it is sent to readers. A copy, made once per answer. */
-export function shownPost<T extends { type?: unknown; content?: unknown; poll?: unknown; quiz?: unknown }>(post: T): T {
+/** A stored post, of any kind, as it is sent to readers. A copy, made once per answer. That an edit of it waits is not for readers. */
+export function shownPost<T extends { type?: unknown; content?: unknown; poll?: unknown; quiz?: unknown }>(stored: T): T {
+  const { editReview: _editReview, ...post } = stored as T & { editReview?: unknown };
   return {
-    ...post,
+    ...(post as unknown as T),
     ...(typeof post.content === 'string' ? { content: shownPostText(post.content) } : {}),
     ...(post.poll ? { poll: shownAsked(post.poll as Asked) } : {}),
     ...(post.quiz ? { quiz: shownAsked(post.quiz as Asked) } : {}),

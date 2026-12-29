@@ -12,17 +12,20 @@
  */
 import {
   IMAGE_SUBJECT_FIELD,
+  POST_PICTURES_MAX,
   MessageType,
   effectiveReviewMode,
   holdsWhileChecking,
   readVideoReviewSettings,
   scansInMode,
+  shownPost,
   shownPostText,
   type CommunityPost,
   type ImageReviewResultRequest,
   type ImageReviewScanPayload,
   type ImageReviewSubject,
   type PendingImage,
+  type PostReviewSubject,
   type ReviewSettingsBucket,
   type VideoReviewMode,
   type VideoReviewSettings,
@@ -32,11 +35,12 @@ import Queue from '../queue';
 import { logger } from '../logger';
 import { communityPostScanText } from '../moderation-scan';
 import { postImageUrls } from '../community/postImages';
+import { applyPostEdit, deleteWaitingEdit, passedPictures, readWaitingEdit, rememberPassed } from './post-edits';
 import { enqueueNotification, type NotificationsEnv } from '../notifications';
 
 export interface ImageReviewEnv extends NotificationsEnv {
 	global_settings?: unknown;
-	MODERATION_QUEUE?: { send(message: unknown): Promise<unknown> };
+	MODERATION_QUEUE?: { send(message: unknown, options?: { delaySeconds?: number }): Promise<unknown> };
 	VIDEO_REVIEW_ALLOWED?: string;
 	channels?: R2Bucket;
 	profiles?: R2Bucket;
@@ -59,16 +63,23 @@ export async function imageGate(env: ImageReviewEnv): Promise<ImageGate> {
 }
 
 /** Never throws: an image whose scan cannot be queued stays pending (fail safe), and is logged. */
-export async function queueImageScan(env: ImageReviewEnv, gate: ImageGate, input: Omit<ImageReviewScanPayload, 'mode' | 'settings' | 'queuedAt'>): Promise<boolean> {
+export async function queueImageScan(env: ImageReviewEnv, gate: ImageGate, input: Omit<ImageReviewScanPayload, 'mode' | 'settings' | 'queuedAt'>, delaySeconds?: number): Promise<boolean> {
 	if (!gate.scans || !env.MODERATION_QUEUE) return false;
-	const payload: ImageReviewScanPayload = { ...input, mode: gate.mode as ImageReviewScanPayload['mode'], settings: gate.settings, queuedAt: new Date().toISOString() };
+	const tooMany = input.images.length > POST_PICTURES_MAX;
+	const payload: ImageReviewScanPayload = { ...input, ...(tooMany ? { images: input.images.slice(0, POST_PICTURES_MAX), tooMany } : {}), mode: gate.mode as ImageReviewScanPayload['mode'], settings: gate.settings, queuedAt: new Date().toISOString() };
 	try {
-		await env.MODERATION_QUEUE.send({ id: crypto.randomUUID(), type: MessageType.ImageReviewScan, payload, timestamp: Date.now() });
+		await env.MODERATION_QUEUE.send({ id: crypto.randomUUID(), type: MessageType.ImageReviewScan, payload, timestamp: Date.now() }, ...(delaySeconds ? [{ delaySeconds }] : []));
 		return true;
 	} catch (error) {
 		logger.error('[Review] Image scan not queued; the image stays pending', { subject: input.subject, subjectId: input.subjectId, error: error instanceof Error ? error.message : String(error) });
 		return false;
 	}
+}
+
+/** A review whose edit was replaced or taken back leaves the queue: nobody has to decide on it. Best effort: a decision on it changes nothing. */
+export async function closeImageReview(env: ImageReviewEnv, input: Pick<ImageReviewScanPayload, 'subjectId' | 'reviewId' | 'channelId' | 'ownerId'>): Promise<void> {
+	// A little later: the check of this moment, or a decision on it, has ended by then
+	await queueImageScan(env, { ...(await imageGate(env)), scans: true }, { subject: 'post', ...input, images: [], closed: true }, 60);
 }
 
 /**
@@ -158,16 +169,74 @@ async function checkPostAgain(env: ImageReviewEnv, req: ImageReviewResultRequest
 	const gate = await imageGate(env);
 	const reviewId = crypto.randomUUID();
 	const check = gate.holds && images.length > 0;
-	if (check && !(await queueImageScan(env, gate, { subject: 'post', subjectId: req.subjectId, reviewId, ownerId: post.userId, channelId, images: images.slice(0, 10), text: communityPostScanText(post) }))) {
+	const passed = check ? await passedPictures(env.community_posts!, channelId, postId) : new Set<string>();
+	if (check && !(await queueImageScan(env, gate, { subject: 'post', subjectId: req.subjectId, reviewId, ownerId: post.userId, channelId, images: images.filter((url) => !passed.has(url)), text: communityPostScanText(post) }))) {
 		return { applied: false, status: 503, why: 'the edited post could not be checked again' };
 	}
 	const moved = await updateRecord(env.community_posts, key, (p) => {
-		if (!p.review || p.csamTakedown || p.review.reviewId !== req.reviewId || p.review.status !== 'checking') return 'refuse';
-		p.review = { ...p.review, since, ...(check ? { reviewId } : {}) };
+		if (!p.review || p.csamTakedown || p.review.reviewId !== req.reviewId || (p.review.status !== 'checking' && !req.reviewerId)) return 'refuse';
+		const { editedAt: _editedAt, ...review } = p.review;
+		p.review = { ...review, since, ...(check ? { reviewId, status: 'checking' } : {}) };
 		return true;
 	});
 	if (!moved.applied) return moved;
+	if (check && req.reviewerId) await closeImageReview(env, { subjectId: req.subjectId, reviewId: req.reviewId, channelId, ownerId: post.userId });
 	return check ? { applied: false, status: 409, why: 'edited since; checked again' } : applyToPost(env, req);
+}
+
+/** Only what a later edit costs depends on it, so the result stands without it. */
+async function passed(env: ImageReviewEnv, channelId: string, postId: string, pictures: string[]): Promise<void> {
+	await rememberPassed(env.community_posts!, channelId, postId, pictures).catch((error: unknown) => logger.warn('[Review] Checked pictures not noted; the next edit checks them again', { channelId, postId, error: error instanceof Error ? error.message : String(error) }));
+}
+
+/** A person's decision, to the author. */
+async function tellAuthor(env: ImageReviewEnv, req: ImageReviewResultRequest, p: Record<string, any>, channelId: string, postId: string): Promise<void> {
+	if (!req.reviewerId || !p.userId || req.result === 'hold') return;
+	await enqueueNotification(env, {
+		notificationId: crypto.randomUUID(),
+		recipientUserId: p.userId,
+		notificationKey: req.result === 'approve' ? 'reviewApproved' : 'reviewRejected',
+		params: { videoTitle: String(p.title ?? shownPostText(p.content)).slice(0, 80), ...(req.result === 'reject' ? { reason: req.reasonCode ?? 'other' } : {}) },
+		actionUrl: `/studio/${channelId}/content/posts`,
+		entityId: postId,
+		dedupeKey: `review:${req.reviewId}:${req.result}`,
+		createdAt: Date.now(),
+	});
+}
+
+/** The result of an edit that waits next to its post: approve puts it on the post, hold waits for a person, reject drops it. Null: this review is not about one. */
+async function applyToEdit(env: ImageReviewEnv, req: ImageReviewResultRequest, channelId: string, postId: string): Promise<ImageApply | null> {
+	const waiting = env.community_posts ? await readWaitingEdit(env.community_posts, channelId, postId, req.reviewId) : null;
+	if (!waiting) return null;
+	let unchanged = false;
+	let quiet = false;
+	let post = {} as Record<string, any>;
+	const result = await updateRecord(env.community_posts, `posts/${channelId}/${postId}.json`, (p) => {
+		if (p.csamTakedown || p.editReview?.reviewId !== req.reviewId) return 'refuse';
+		post = p;
+		unchanged = !req.reviewerId && p.editReview.status !== 'checking';
+		if (unchanged) return false;
+		if (req.result === 'hold') {
+			quiet = p.isDeleted === true || p.status === 'deleted';
+			p.editReview = { ...p.editReview, status: 'in_review', since: new Date().toISOString() };
+			return true;
+		}
+		delete p.editReview;
+		if (req.result === 'approve') {
+			applyPostEdit(p as CommunityPost, waiting.edit);
+			p.updatedAt = new Date().toISOString();
+		}
+		return true;
+	});
+	if (!result.applied) return result;
+	if (unchanged || req.result === 'hold') return unchanged || quiet ? { applied: true, unchanged: true } : result;
+	if (req.result === 'approve') {
+		await passed(env, channelId, postId, waiting.pictures);
+		await new Queue(env.queue as never).send(MessageType.CommunityPostUpdated, { postId, channelId, actor: { userId: post.userId, channelId }, updatedFields: [...(waiting.edit.content !== undefined ? ['content'] : []), ...Object.keys(waiting.edit.fields ?? {})], timestamp: post.updatedAt }).catch((error: unknown) => logger.error('[Review] Edited post not announced to search', { channelId, postId, error: error instanceof Error ? error.message : String(error) }));
+	}
+	await deleteWaitingEdit(env.community_posts!, channelId, postId, req.reviewId);
+	await tellAuthor(env, req, post, channelId, postId);
+	return result;
 }
 
 /** A post: approve publishes it (and its subscribers are told), hold waits for a person, reject keeps it from everyone else. */
@@ -179,6 +248,8 @@ async function applyToPost(env: ImageReviewEnv, req: ImageReviewResultRequest): 
 	let edited = false;
 	let quiet = false;
 	let post: Record<string, any> | null = null;
+	const edit = await applyToEdit(env, req, channelId, postId);
+	if (edit) return edit;
 	const result = await updateRecord(env.community_posts, `posts/${channelId}/${postId}.json`, (p) => {
 		// An image of a channel or an account that is taken down is gone from pendingImages; a post is marked
 		if (!p.review || p.csamTakedown || p.review.reviewId !== req.reviewId) return 'refuse';
@@ -186,7 +257,8 @@ async function applyToPost(env: ImageReviewEnv, req: ImageReviewResultRequest): 
 		const now = new Date().toISOString();
 		// The check's own result is only for a post that waits for it, as it was when it was checked
 		unchanged = !req.reviewerId && was !== 'checking';
-		edited = !unchanged && !req.reviewerId && req.result === 'approve' && Date.parse(p.updatedAt) > Date.parse(p.review.since);
+		// A person decided on what they saw: a picture that came later has not been looked at by anyone
+		edited = !unchanged && req.result === 'approve' && (req.reviewerId ? !!p.review.editedAt : Date.parse(p.updatedAt) > Date.parse(p.review.since));
 		post = p;
 		if (unchanged || edited) return false;
 		if (req.result === 'approve') {
@@ -205,25 +277,34 @@ async function applyToPost(env: ImageReviewEnv, req: ImageReviewResultRequest): 
 	const p = post as Record<string, any>;
 	if (unchanged) return { applied: true, unchanged: true };
 	if (edited) return checkPostAgain(env, req, channelId, postId);
+	if (req.result === 'approve') await passed(env, channelId, postId, postImageUrls(p as CommunityPost));
 	if (publish && p.status === 'published') {
 		// The notice to subscribers waited for the check (create-post). After days it would be old news: the post is
 		// there, with its own date, and only what else follows a post (the scholar reference) hears of it
 		const late = !req.reviewerId && Date.now() - Date.parse(p.createdAt) > TELL_FOLLOWERS_WITHIN_MS;
 		await new Queue(env.queue as never).send(late ? MessageType.CommunityPostUpdated : MessageType.CommunityPostCreated, { postId, channelId, actor: { userId: p.userId, channelId }, timestamp: p.createdAt }).catch(() => undefined);
 	}
-	if (req.reviewerId && p.userId && req.result !== 'hold') {
-		await enqueueNotification(env, {
-			notificationId: crypto.randomUUID(),
-			recipientUserId: p.userId,
-			notificationKey: req.result === 'approve' ? 'reviewApproved' : 'reviewRejected',
-			params: { videoTitle: String(p.title ?? shownPostText(p.content)).slice(0, 80), ...(req.result === 'reject' ? { reason: req.reasonCode ?? 'other' } : {}) },
-			actionUrl: `/studio/${channelId}/content/posts`,
-			entityId: postId,
-			dedupeKey: `review:${req.reviewId}:${req.result}`,
-			createdAt: Date.now(),
-		});
-	}
+	await tellAuthor(env, req, p, channelId, postId);
 	return quiet ? { applied: true, unchanged: true } : result;
+}
+
+/** What a reviewer sees of a post: its words and every picture. `edit`: the version that waits, not the one people see. */
+export async function postReviewSubject(env: ImageReviewEnv, channelId: string, postId: string, reviewId: string | undefined): Promise<PostReviewSubject | null> {
+	if (![channelId, postId].every((id) => /^[A-Za-z0-9_-]{1,128}$/.test(id))) return null;
+	const post = await env.community_posts?.get(`posts/${channelId}/${postId}.json`).then((o) => o?.json<CommunityPost & { csamTakedown?: unknown; review?: { status?: string }; editReview?: { status: string } }>());
+	if (!post || post.csamTakedown) return null;
+	const waiting = await readWaitingEdit(env.community_posts, channelId, postId, reviewId);
+	const seen = waiting ? applyPostEdit(post, waiting.edit) : post;
+	return {
+		id: postId,
+		channelId,
+		ownerId: post.userId,
+		title: seen.title ?? seen.article?.title ?? '',
+		text: communityPostScanText(shownPost(seen)),
+		pictures: postImageUrls(seen),
+		edit: !!waiting,
+		currentStatus: (waiting ? post.editReview?.status : post.review?.status) ?? null,
+	};
 }
 
 export async function applyImageResult(env: ImageReviewEnv, req: ImageReviewResultRequest): Promise<ImageApply> {

@@ -2032,6 +2032,30 @@ describe('taking images down', () => {
 			assert.ok(prefixes.includes(`/og/i/${Buffer.from(own('s1.jpg')).toString('base64url')}.jpg"`));
 		});
 
+		it('an edit that waits for its check belongs to the post: found by its picture, kept as evidence, then deleted', async () => {
+			for (const name of ['new-quiz.jpg', 'new-slide.jpg', 'new-inline.webp']) {
+				const { t } = withEveryPicture();
+				const added = ['new-quiz.jpg', 'new-slide.jpg', 'new-inline.webp'];
+				for (const file of added) images.set(path(file), enc(`${PLACEHOLDER}-${file}`));
+				const EDIT = 'post-edits/chan-synth-01/post-synth-01/';
+				t.env.community_posts.store.set(KEY, JSON.stringify({ ...t.env.community_posts.read(KEY), editReview: { status: 'checking', reviewId: 'r1', since: '2026-12-01T00:00:00.000Z' } }));
+				t.env.community_posts.store.set(`${EDIT}r1.json`, JSON.stringify({ reviewId: 'r1', at: 'x', pictures: [], edit: { content: 'synthetic edit', fields: {
+					quiz: { options: [{ id: '1', text: 'one', image: { url: own('new-quiz.jpg') } }] },
+					slides: [{ id: '1', image: { url: own('new-slide.jpg') } }],
+					article: { title: 'x', body: `![x](${own('new-inline.webp')})` },
+				} } }));
+				t.env.community_posts.store.set(`${EDIT}passed.json`, JSON.stringify({ pictures: [own('a.jpg')] }));
+				await take(t, name);
+				await t.drain();
+				const files = (await t.json('GET', `/cases/${CASE}/manifest`)).body.result.files as Array<{ name: string }>;
+				const kept = await Promise.all(files.map(async (f) => (await t.call('GET', `/cases/${CASE}/files/${f.name}`)).text()));
+				for (const file of added) assert.ok(kept.includes(`${PLACEHOLDER}-${file}`), `${name}: ${file} kept`);
+				assert.ok(kept.some((text) => text.includes('synthetic edit')), 'its text');
+				assert.deepEqual([...FILES, ...added].filter((file) => images.has(path(file))), []);
+				assert.deepEqual([...t.env.community_posts.store.keys()].filter((key: string) => /^(posts|post-edits)\/.*post-synth-01/.test(key)), []);
+			}
+		});
+
 		it('no file goes before every one is kept, and a failed purge is finished by the retry', async () => {
 			const { t, videos, cards } = withEveryPicture();
 			failCdn = true;

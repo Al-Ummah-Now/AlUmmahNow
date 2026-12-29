@@ -43,6 +43,7 @@
  *   reports/report:{entityId}:{reportId}:{reporterId}  reports filed by the user
  */
 
+import { postEditsPrefix, withWaitingEdit } from '../review/post-edits';
 import { anonymizeStudioRetries } from '../media/studio-reprocess';
 import { eraseTierHistory } from '../tierChanges';
 import { eraseCreatorTermsAcceptance, readCreatorTermsAcceptance } from '../creatorTerms';
@@ -63,7 +64,7 @@ import type { ReportStatusEnv } from '../channelReportStatus';
 import { ResumeUnavailableError, openResume, sealResume, type ResumeEnv, type ResumeScope } from './resume-state';
 import { isOwnershipComplete } from '../search/ownership';
 import { logger } from '../logger';
-import { isInternalVideoKey, shownPost, shownPostCommentText, type SearchDb } from '@al-ummah/shared-types';
+import { isInternalVideoKey, shownPost, shownPostCommentText, shownPostText, type SearchDb } from '@al-ummah/shared-types';
 import { eraseViewerBlocks, listViewerBlocks } from '../viewerBlocks';
 import { eraseNotInterested, listNotInterested } from '../notInterested';
 import { postLocationKey } from '../community-posts';
@@ -739,8 +740,13 @@ export async function collectUserData(
 	};
 
 	const isPost = (key: string) => !key.endsWith('/index.json');
-	const exportPost = async (post: Json, _key: string, c: PhaseContext) => {
-		if ((!c.checkpoint.r || post.userId !== userId) && (await own.isMine(c, post))) out.communityPosts.push(shownPost(post));
+	const exportPost = async (post: Json, key: string, c: PhaseContext) => {
+		if ((c.checkpoint.r && post.userId === userId) || !(await own.isMine(c, post))) return;
+		const [, channelId, file] = key.split('/');
+		// An edit of theirs that still waits for its check is theirs as well
+		if (post.editReview) c.budget.spend();
+		const { waitingEdit } = await withWaitingEdit<Json>(env.community_posts as R2Bucket, post, channelId!, file!.replace(/\.json$/, ''));
+		out.communityPosts.push({ ...shownPost(post), ...(waitingEdit ? { waitingEdit: { ...waitingEdit, ...(waitingEdit.content !== undefined ? { content: shownPostText(waitingEdit.content) } : {}) } } : {}) });
 	};
 	const isComment = (key: string) => !key.endsWith('/index.json') && !key.endsWith('/pinned.json') && !key.includes('/reply-parents/');
 	const exportComment = (comment: Json) => {
@@ -1425,7 +1431,7 @@ export async function eraseUserData(
 		}
 		// Written down before anything of it goes; a case names the post by its file
 		if (hooks.onPostDeleted) await hooks.onPostDeleted(channelId, file.replace(/\.json$/, ''), post);
-		for (const prefix of [`comments/${postId}/`, `likes/${postId}/`, `votes/${postId}/`, `comment-likes/${postId}/`]) {
+		for (const prefix of [postEditsPrefix(channelId, file.replace(/\.json$/, '')), `comments/${postId}/`, `likes/${postId}/`, `votes/${postId}/`, `comment-likes/${postId}/`]) {
 			await deleteKeys(community, await allKeys(community, prefix, ctx.budget), ctx.budget);
 		}
 		// A case that began meanwhile

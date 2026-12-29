@@ -22719,6 +22719,19 @@
             "description": "Post ID",
             "name": "postId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "waiting"
+              ],
+              "description": "Those who manage the channel’s posts: the post with its edit that waits for a check, to go on editing"
+            },
+            "required": false,
+            "description": "Those who manage the channel’s posts: the post with its edit that waits for a check, to go on editing",
+            "name": "version",
+            "in": "query"
           }
         ],
         "responses": {

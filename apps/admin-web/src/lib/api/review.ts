@@ -107,8 +107,8 @@ export interface ReviewDetailView {
   missed?: ReviewMissedView[];
   /** Who looked at a passed item and found that nothing was missed */
   clean?: Pick<ReviewMissedView, 'answered_at' | 'answered_by_me' | 'answered_by_name' | 'answered_by_name_en' | 'answered_by_name_ar'> | null;
-  /** `playUrl`/`posterUrl`: a live stream's recording (VR9), signed by api-videos */
-  subject: { id: string; title: string; description: string; tags: string[]; channelId?: string; ownerId?: string; duration?: number; currentStatus: string | null; playUrl?: string | null; posterUrl?: string | null; trackId?: string; track?: { language: string; label: string; kind: string } } | null;
+  /** `playUrl`/`posterUrl`: a live stream's recording (VR9), signed by api-videos. `pictures`: a post's; `edit`: its version that waits, not the one people see */
+  subject: { id: string; title: string; description: string; tags: string[]; channelId?: string; ownerId?: string; duration?: number; currentStatus: string | null; playUrl?: string | null; posterUrl?: string | null; trackId?: string; track?: { language: string; label: string; kind: string }; pictures?: string[]; edit?: boolean } | null;
   manifestKey: string | null;
 }
 

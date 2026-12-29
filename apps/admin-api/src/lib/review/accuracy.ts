@@ -3,6 +3,7 @@
  * §10): limits an admin may accept, and whether there is enough to let it hold videos. Items under a case are left out.
  */
 import {
+  ANIMATED_PICTURE,
   isSevereReviewCategory,
   noCaseAboutReviewSql,
   REVIEW_PROMPT_VERSION,
@@ -134,7 +135,7 @@ export async function readAccuracy(db: D1Database, settings: VideoReviewSettings
     db
       .prepare(
         `SELECT f.id, f.review_id, f.source, f.category, f.at_ms, f.end_ms, CASE WHEN f.content_hash IS NULL THEN f.text END AS text, f.media_key, f.content_hash FROM (${CHECKS}) c
-         JOIN content_review_findings f ON f.review_id = c.id WHERE c.route <> 'approve' AND f.decisive = 1 LIMIT ?`,
+         JOIN content_review_findings f ON f.review_id = c.id WHERE c.route <> 'approve' AND f.decisive = 1 AND f.category <> '${ANIMATED_PICTURE}' LIMIT ?`,
       )
       .bind(REVIEW_PROMPT_VERSION, FLAGS_MAX)
       .all<Flag>(),

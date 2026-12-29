@@ -46,7 +46,7 @@ export default async function ReviewPage({ params }: PageProps) {
     media = { playUrl: detail.subject?.playUrl ?? null, videoUrl: null, poster: detail.subject?.posterUrl ?? null };
   }
   const brand = pageBrand();
-  const page = detail?.subject && detail.review.subject_type !== 'livestream' ? `https://${brand.site}/video/${encodeURIComponent(detail.subject.id)}` : null;
+  const page = detail?.subject && detail.review.subject_type !== 'livestream' ? `https://${brand.site}/${detail.review.subject_type === 'post' ? 'post' : 'video'}/${encodeURIComponent(detail.subject.id)}` : null;
   const childSafetyHref = isSuperAdmin(role) ? `/moderation/csam${page ? `?${new URLSearchParams({ prefill: page })}` : ''}` : null;
   return (
     <div className="space-y-6">

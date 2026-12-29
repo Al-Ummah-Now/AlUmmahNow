@@ -179,7 +179,9 @@ Everything is keyboard accessible and in en and ar.
 
 ## 8. Images (VR16)
 
-- **Community post with images:** the post is created held (`reviewHold: 'checking'`) while each image is checked with the frames pipeline (stage 1 then stage 2, `subject_type='post'`). If clean, the post is published. An NSFW hit holds the **whole post** for a person.
+- **Community post with images:** the post is created held (`review.status: 'checking'`) while its images are checked with the frames pipeline (stage 1 then stage 2, `subject_type='post'`): slides, article and quiz pictures too, all of them, in groups of 10. The post is clean only when every group is; one group that holds or rejects decides for the **whole post**. Slides our own server draws from text that is checked are left out.
+- **An edit of a published post** (`lib/review/post-edits.ts`): only pictures the post did not have checked before are checked. Until then the edited content waits in `post-edits/<channelId>/<postId>/<reviewId>.json` and everyone keeps seeing the post as it was; the author sees the new version with "being checked". The post itself says only that an edit waits (`editReview`), never what is in it, and no public answer has even that. Clean: the edit takes effect. Rejected: the post stays as it was. Audience, comments and pin take effect at once. A takedown, a purge, an erasure and an export of the post include the waiting edit.
+- **Moving pictures** (GIF, and animated WebP and PNG) are not judged by the check: each new one waits for a person (hold cause `animated`), and the reviewers are alerted. One that is byte for byte the same as one a person approved passes.
 - **Avatar, banner or profile picture:** there is no post to hold. The new image is served only once it is clean; until then, and on a hit, everyone else sees the default tile. The owner sees their own image with a "being checked" or "not approved" notice.
 - Mode off or outside production: nothing changes.
 - Each image or text call has 1 minute. A check that ends in the dead-letter queue is held for a person as `check_failed`, like a video's (§4). A person's decision made meanwhile stands.

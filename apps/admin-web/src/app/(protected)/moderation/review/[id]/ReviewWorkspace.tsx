@@ -31,6 +31,7 @@ import { CheckAgain } from '../CheckAgain';
 import { DecidedSummary, DecisionsList, RecordedOnly } from './Decisions';
 import { clock, flagAnchor } from './FlagCard';
 import { FlagList } from './FlagList';
+import { PostSubject } from './PostSubject';
 /** A claim lasts 3 minutes (admin-api CLAIM_MINUTES) */
 const CLAIM_RENEW_MS = 60_000;
 const SPEEDS = [1, 1.5, 2, 3];
@@ -86,7 +87,8 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
     }
     playFrom(el, ms);
   }, []);
-  const plays = review.subject_type !== 'image' && (review.subject_type === 'audio_track' || !!(media.playUrl || media.videoUrl || media.sources?.length));
+  const isPost = review.subject_type === 'post';
+  const plays = !isPost && review.subject_type !== 'image' && (review.subject_type === 'audio_track' || !!(media.playUrl || media.videoUrl || media.sources?.length));
   const position = () => {
     const el = video();
     return el && el.readyState >= 1 ? Math.round(el.currentTime * 1000) : null;
@@ -227,7 +229,18 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
       <div className="min-w-0 lg:col-span-2">
-        <HelpCard help="moderation.review-player" id="review-player" className={`${cardClass} scroll-mt-24`} data-testid="review-player">
+        {isPost ? (
+          <PostSubject
+            reviewId={review.id}
+            title={title}
+            subject={subject}
+            sensitive={!!review.nsfw}
+            findings={findings}
+            pictureHosts={pictureHosts}
+            revealed={revealed}
+            onReveal={(url, number) => void revealAfterAudit(`picture@${number}`, () => setRevealed((s) => new Set(s).add(url)))}
+          />
+        ) : <HelpCard help="moderation.review-player" id="review-player" className={`${cardClass} scroll-mt-24`} data-testid="review-player">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="own-dir text-xl font-bold text-fg" dir="auto">{title}</h1>
@@ -278,7 +291,7 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
               ))}
             </p>
           )}
-        </HelpCard>
+        </HelpCard>}
       </div>
 
       <aside className="min-w-0 space-y-6 lg:col-start-3 lg:row-span-2 lg:row-start-1">
@@ -357,7 +370,7 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
           />
         </div>
 
-        {(subject?.description || subject?.tags.length) ? (
+        {!isPost && (subject?.description || subject?.tags.length) ? (
           <HelpCard help="moderation.review-metadata" className={cardClass} data-testid="review-metadata">
             <h2 className="mb-2 font-semibold text-fg">{t('review.metadata')}</h2>
             <p dir="auto" className="own-dir whitespace-pre-wrap break-words text-start text-fg [unicode-bidi:plaintext]">{subject.description}</p>

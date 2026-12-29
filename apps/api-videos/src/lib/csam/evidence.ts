@@ -9,6 +9,7 @@
  * delivery seals up to STEP_CHUNKS chunks (crypto.ts) and uploads each as one part of an R2
  * multipart upload, so a multi-GB original is copied across deliveries without ever being in memory.
  */
+import { withWaitingEdit } from '../review/post-edits';
 import {
 	MEDIA_THUMBNAIL,
 	originalManifestKey,
@@ -149,7 +150,8 @@ export async function postPictureUrls(env: EvidenceEnv, r: CsamResolution): Prom
 	if (r.imagePath) urls.add(storedImageUrl(env, r.imagePath));
 	if (r.channelId && r.postId) {
 		const post = (await json(env.community_posts, `posts/${r.channelId}/${r.postId}.json`)) ?? (await erasedRecord(env.SEARCH_DB, { kind: 'post', id: `${r.channelId}/${r.postId}` }));
-		for (const [path, stored] of postMediaUrls(post, r.channelId, brandOfEnv(env))) for (const url of [storedImageUrl(env, path), ...stored]) urls.add(url);
+		const all = await withWaitingEdit(env.community_posts, post, r.channelId, r.postId);
+		for (const [path, stored] of postMediaUrls(all, r.channelId, brandOfEnv(env))) for (const url of [storedImageUrl(env, path), ...stored]) urls.add(url);
 	}
 	return [...urls];
 }
@@ -218,9 +220,10 @@ export async function planEvidence(env: EvidenceEnv, keys: EvidenceKeys, caseId:
 	}
 	if (r.postId && r.channelId) {
 		const stored = await json<{ images?: Array<{ url?: string }> }>(env.community_posts, `posts/${r.channelId}/${r.postId}.json`);
-		await snapshot('record-post.json', `community_posts/posts/${r.channelId}/${r.postId}`, stored);
+		// With an edit of it that waits for its check, whose pictures are the post's as well
+		await snapshot('record-post.json', `community_posts/posts/${r.channelId}/${r.postId}`, await withWaitingEdit(env.community_posts, stored, r.channelId, r.postId));
 		const post = stored ?? ((await erased({ kind: 'post', id: `${r.channelId}/${r.postId}` })) as typeof stored);
-		const media = postMediaUrls(post, r.channelId, brandOfEnv(env));
+		const media = postMediaUrls(await withWaitingEdit(env.community_posts, post, r.channelId, r.postId), r.channelId, brandOfEnv(env));
 		const planned = new Set(r.imagePath ? [r.imagePath] : []);
 		(post?.images ?? []).forEach((image, i) => {
 			const path = imagePathOf(image.url, brandOfEnv(env));

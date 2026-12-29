@@ -5,7 +5,7 @@
  * the check was; its own sentence; and the reviewer's answer. A sensitive picture stays blurred until it is shown.
  */
 import { useCallback, useState } from 'react';
-import { formatClock, formatFixed } from '@al-ummah/shared-types';
+import { ANIMATED_PICTURE, formatClock, formatFixed, isCheckJudgement } from '@al-ummah/shared-types';
 import type { ReviewDetailView, ReviewFindingView } from '@/lib/api/review';
 import { flagPicture, flagTime, flagWords, madeBefore, sureness } from '@/lib/review-flags';
 import { findingCategoryLabel, findingSourceLabel } from '@/lib/review-labels';
@@ -17,7 +17,7 @@ import { writtenField } from '@/lib/moderation/evidence';
 import { FlagAnswerButtons, type AnswerProps } from './FlagAnswerButtons';
 
 /** Sensitive pictures: blurred until the reviewer asks for one, which is audited. */
-const BLURRED = new Set(['sexual', 'gore', 'disturbing', 'sexual_explicit_language', 'S12', 'minor_present']);
+export const BLURRED: ReadonlySet<string> = new Set(['sexual', 'gore', 'disturbing', 'sexual_explicit_language', 'S12', 'minor_present', ANIMATED_PICTURE]);
 
 export const clock = (ms: number, locale: string): string => formatClock(locale, Math.floor(ms / 1000));
 
@@ -58,6 +58,7 @@ export function FlagCard({ flag, reviewId, held, poster, pictureHosts, shown, on
   const checked = pictured ? flagPicture(reviewId, flag.media_key, pictureHosts) : null;
   const now = pictured && !checked && flag.source === 'thumbnail' ? poster : null;
   const picture = gone ? null : checked ?? now;
+  const judged = isCheckJudgement(flag);
   const blurred = BLURRED.has(flag.category) && !shown;
   const range = time && (time.to !== null ? t('review.flags.range', { from: clock(time.from, locale), to: clock(time.to, locale) }) : clock(time.from, locale));
 
@@ -88,9 +89,9 @@ export function FlagCard({ flag, reviewId, held, poster, pictureHosts, shown, on
           <h3 className="font-semibold text-fg">{category}</h3>
           <p className="text-sm text-fg-muted">
             <span data-testid="review-flag-source">{field ? t(`review.flags.field.${field}`) : findingSourceLabel(t, flag.source)}</span>
-            <Sep />
-            <span data-testid="review-flag-sure">{t(`review.flags.sure.${sureness(flag.score)}`)} <span className="tabular-nums">({formatFixed(locale, flag.score, 2)})</span></span>
+            {judged && <><Sep /><span data-testid="review-flag-sure">{t(`review.flags.sure.${sureness(flag.score)}`)} <span className="tabular-nums">({formatFixed(locale, flag.score, 2)})</span></span></>}
           </p>
+          {!judged && <p className="text-fg" data-testid="review-flag-animated">{t('review.flags.animated')}</p>}
           {time && (
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg" data-testid="review-flag-time" data-kind={time.kind}>
               <span>{time.kind === 'passage' ? t('review.flags.passage', { range: range ?? '' }) : time.kind === 'about' ? t('review.flags.about', { time: range ?? '' }) : range}</span>
@@ -108,7 +109,7 @@ export function FlagCard({ flag, reviewId, held, poster, pictureHosts, shown, on
           {flag.rationale && <CheckSaid sentence={flag.rationale} t={t} locale={locale} testId="review-flag-rationale" />}
         </div>
       </div>
-      {answer && <FlagAnswerButtons {...answer} />}
+      {answer && judged && <FlagAnswerButtons {...answer} />}
     </li>
   );
 }

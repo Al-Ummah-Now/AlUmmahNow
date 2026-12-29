@@ -20,6 +20,7 @@
  * Never restorable: none of this goes through admin_deletions (which an admin can undo), and
  * the `csam` hold is lifted by nothing.
  */
+import { deletePostEdits, withWaitingEdit } from '../review/post-edits';
 import {
 	ADMIN_JOB_MAX_RETRIES,
 	applySuspensionHold,
@@ -472,7 +473,8 @@ async function imagePathsOf(env: ContainEnv, r: CsamResolution): Promise<string[
 	if (r.imagePath) paths.add(r.imagePath);
 	if (r.kind === 'post_image' && r.channelId && r.postId) {
 		const post = await recordOf(env, env.community_posts, postKey(r.channelId, r.postId), { kind: 'post', id: `${r.channelId}/${r.postId}` });
-		for (const path of postMediaUrls(post, r.channelId, brandOfEnv(env)).keys()) paths.add(path);
+		const all = await withWaitingEdit(env.community_posts, post, r.channelId, r.postId);
+		for (const path of postMediaUrls(all, r.channelId, brandOfEnv(env)).keys()) paths.add(path);
 	}
 	if (r.videoId) {
 		const video = await recordOf(env, env.videos, r.videoId, { kind: 'video', id: r.videoId });
@@ -589,6 +591,7 @@ async function purgeItem(env: ContainEnv, p: ContainParams): Promise<ContainPara
 	}
 	if (r.kind === 'post_image' && r.channelId && r.postId) {
 		await removeFromPostIndex(env, r.channelId, r.postId);
+		await deletePostEdits(env.community_posts, r.channelId, r.postId);
 		await env.community_posts.delete(postKey(r.channelId, r.postId));
 		purge.post = 'deleted';
 	}

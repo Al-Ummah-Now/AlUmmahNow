@@ -68,7 +68,8 @@ function seed() {
 			[`${OTHER}:v-mine`]: { id: `${OTHER}:v-mine`, userId: OTHER, videoId: 'v-mine', progress: 3 },
 		}),
 		community_posts: new MemoryBucket({
-			'posts/ch-me/p-mine.json': { id: 'p-mine', channelId: 'ch-me', userId: ME, content: 'my post' },
+			'posts/ch-me/p-mine.json': { id: 'p-mine', channelId: 'ch-me', userId: ME, content: 'my post', editReview: { status: 'checking', reviewId: 'r1', since: '2026-12-01T00:00:00.000Z' } },
+			'post-edits/ch-me/p-mine/r1.json': { reviewId: 'r1', at: 'x', pictures: [], edit: { content: 'my edit' } },
 			'posts/ch-me/index.json': { posts: ['p-mine'] },
 			'posts/ch-other/p-other.json': { id: 'p-other', channelId: 'ch-other', userId: OTHER, content: 'their post' },
 			'comments/p-mine/top-level/pc-x.json': { id: 'pc-x', postId: 'p-mine', userId: OTHER, content: 'on my post' },
@@ -180,7 +181,7 @@ describe('collectUserData (export)', () => {
 			['ch-other', 'ch-other'],
 		);
 		assert.deepEqual(data.watchHistory.map((w) => w.videoId), ['v-other']);
-		assert.deepEqual(data.communityPosts.map((p) => p.id), ['p-mine']);
+		assert.deepEqual(data.communityPosts.map((p) => [p.id, p.content, p.waitingEdit?.content, p.editReview]), [['p-mine', 'my post', 'my edit', undefined]]);
 		assert.deepEqual(data.communityComments.map((c) => c.id), ['pc-mine']);
 		assert.equal(data.communityLikes.length, 1);
 		assert.equal(data.pollVotes.length, 1);
@@ -274,6 +275,7 @@ describe('eraseUserData (erasure)', () => {
 		assert.equal(env.playlists.read('pl-mine'), null);
 		assert.equal(env['upload-defaults'].read(`${ME}/t1`), null);
 		assert.equal(env.community_posts.read('posts/ch-me/p-mine.json'), null);
+		assert.equal(env.community_posts.read('post-edits/ch-me/p-mine/r1.json'), null, 'the edit that waited');
 		assert.equal(env.community_posts.read('posts/ch-me/index.json'), null);
 		assert.equal(env.community_posts.read('comments/p-mine/top-level/pc-x.json'), null);
 		assert.equal(env.community_posts.read(`likes/p-other/${ME}.json`), null);
@@ -341,6 +343,7 @@ describe('eraseUserData (erasure)', () => {
 		assert.equal(env.profiles.read(ME), null);
 		assert.equal(env.channels.read('ch-me'), null);
 		assert.equal(env.community_posts.read('posts/ch-me/p-mine.json'), null);
+		assert.equal(env.community_posts.read('post-edits/ch-me/p-mine/r1.json'), null, 'the edit that waited');
 		assert.equal(env.videos.read('v-other').comments[0].userId, DELETED_USER_ID);
 		const everything = Object.values(env)
 			.filter((b): b is MemoryBucket => b instanceof MemoryBucket)

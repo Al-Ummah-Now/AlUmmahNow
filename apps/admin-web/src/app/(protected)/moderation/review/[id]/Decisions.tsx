@@ -31,6 +31,9 @@ function DecisionText({ row }: { row: ReviewDecisionRow }) {
   );
 }
 
+/** What the card names; every other kind of picture is "this item" */
+const NAMED = ['video', 'audio_track', 'livestream', 'post'] as const;
+
 /** This review's own outcome; nothing while it is undecided. */
 export function DecidedSummary({ review }: Pick<ReviewDetailView, 'review'>) {
   const [row] = decisionsOf({ review, history: [review] });
@@ -55,7 +58,7 @@ export function DecisionsList({ detail }: { detail: ReviewDetailView }) {
   const rows = decisionsOf(detail);
   return (
     <HelpCard help="moderation.review-decisions" className={cardClass} data-testid="review-decisions">
-      <h2 className="mb-3 font-semibold text-fg">{translateDynamic(t, 'review.decisions.title', detail.review.subject_type)}</h2>
+      <h2 className="mb-3 font-semibold text-fg">{t(`review.decisions.title.${NAMED.find((type) => type === detail.review.subject_type) ?? 'image'}`)}</h2>
       {rows.length === 0 ? (
         <p className="text-sm text-fg-muted" data-testid="review-decisions-empty">{t('review.decisions.empty')}</p>
       ) : (

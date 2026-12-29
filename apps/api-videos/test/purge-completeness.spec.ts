@@ -259,6 +259,18 @@ describe('post images (#699)', () => {
 		assert.deepEqual([...storage.files], ['/community-posts/ch1/p2.webp']);
 	});
 
+	it('a purged post takes the edit that waited for its check along, with its pictures', async () => {
+		const env = baseEnv({ posts: {
+			'posts/ch1/p1.json': post('p1', { editReview: { status: 'checking', reviewId: 'r1', since: '2026-12-01T00:00:00.000Z' } }),
+			'post-edits/ch1/p1/r1.json': { reviewId: 'r1', at: 'x', pictures: [], edit: { fields: { poll: { options: [{ id: '1', image: { url: `${IMG}/community-posts/ch1/new.webp` } }] } } } },
+			'post-edits/ch1/p1/passed.json': { pictures: [] },
+			'post-edits/ch1/p12/passed.json': { pictures: [] },
+		} });
+		for (const name of ['p1', 'new', 'p2']) storage.files.add(`/community-posts/ch1/${name}.webp`);
+		assert.deepEqual(await purgeDeletion(env, { kind: 'post', id: 'p1', parentId: 'ch1' } as any), { state: 'purged' });
+		assert.deepEqual([[...storage.files], [...env.community_posts.store.keys()]], [['/community-posts/ch1/p2.webp'], ['post-edits/ch1/p12/passed.json']]);
+	});
+
 	it('the channel purge empties the channel\'s post image folder', async () => {
 		const env = baseEnv({ channels: { ch1: { id: 'ch1', userId: 'owner', handle: 'ch1', isDeleted: true, playlists: [] } }, posts: { 'posts/ch1/p1.json': post('p1') } });
 		for (const f of ['/community-posts/ch1/a.webp', '/community-posts/ch1/b.gif', '/community-posts/ch2/c.webp']) storage.files.add(f);

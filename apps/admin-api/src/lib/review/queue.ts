@@ -28,6 +28,7 @@ import {
   reviewLineSql,
   reviewSortsOf,
   type D1Database,
+  type PostReviewSubject,
   type ReviewChecksToday,
   type ReviewDecisionRequest,
   type ReviewQueueSort,
@@ -420,6 +421,18 @@ export async function getReview(env: ReviewEnv, reviewer: Reviewer, id: string) 
       manifestKey: track?.review?.manifestKey ?? null,
     };
   }
+  if (row.subject_type === 'post') {
+    // The version under review: for an edit that waits, not the one people see (api-videos lib/review/post-edits.ts)
+    const post = await postSubject(env, row.subject_id, row.id);
+    return {
+      review,
+      findings,
+      ...answers,
+      history,
+      subject: post ? { id: post.id, title: post.title, description: post.text, tags: [], channelId: post.channelId, ownerId: post.ownerId ?? undefined, currentStatus: post.currentStatus, pictures: post.pictures, edit: post.edit } : null,
+      manifestKey: null,
+    };
+  }
   let video: VideoSummary | null = null;
   if (row.subject_type === 'video' && env.videos) {
     video = (await (await env.videos.get(row.subject_id))?.json<VideoSummary>()) ?? null;
@@ -459,6 +472,23 @@ async function liveSubject(env: ReviewEnv, streamId: string): Promise<LiveSubjec
     return ((await res.json()) as { result?: LiveSubject }).result ?? null;
   } catch (error) {
     logger.warn('[Review] Recording unavailable for the review page', { streamId, error: error instanceof Error ? error.message : String(error) });
+    return null;
+  }
+}
+
+/** A post's text and pictures as api-videos shows them to reviewers; null when it is gone or unreachable (the page still opens). */
+async function postSubject(env: ReviewEnv, subjectId: string, reviewId: string): Promise<PostReviewSubject | null> {
+  const [channelId, postId] = subjectId.split('/');
+  if (!env.VIDEOS || !channelId || !postId) return null;
+  try {
+    const res = await env.VIDEOS.fetch(`https://videos.internal/internal/review/post/${encodeURIComponent(channelId)}/${encodeURIComponent(postId)}?${new URLSearchParams({ reviewId })}`, { headers: { 'X-API-Key': await secret(env.INTERNAL_API_KEY) } });
+    if (!res.ok) {
+      if (res.status !== 404) logger.warn('[Review] Post unavailable for the review page', { subjectId, status: res.status });
+      return null;
+    }
+    return ((await res.json()) as { result?: PostReviewSubject }).result ?? null;
+  } catch (error) {
+    logger.warn('[Review] Post unavailable for the review page', { subjectId, error: error instanceof Error ? error.message : String(error) });
     return null;
   }
 }

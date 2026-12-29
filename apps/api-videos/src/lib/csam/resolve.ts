@@ -7,6 +7,7 @@
  * case still opens and a super admin maps it by hand. A record an account erasure deleted is found by what
  * the erasure wrote down, while its media is still there (lib/privacy/erase-targets.ts): without an uploader.
  */
+import { withWaitingEdit } from '../review/post-edits';
 import { parseCsamUrl, type CsamResolution, type CsamUrlTarget } from '@al-ummah/shared-types';
 import { resolveHandle, resolveHandleHistory } from '../channelHandles';
 import { locatePostComment } from '../channelComments/moderation';
@@ -72,7 +73,8 @@ async function postShowing(env: ResolveEnv, channelId: string, path: string): Pr
 			if (o.key.endsWith('/index.json')) continue;
 			const post = await json<{ id?: string; userId?: string; images?: Array<{ url?: string }> }>(env.community_posts, o.key);
 			if (!post) continue;
-			if (postMediaUrls(post, channelId, brandOfEnv(env)).has(path) || post.images?.some((i) => typeof i.url === 'string' && i.url.includes(path))) {
+			const all = await withWaitingEdit(env.community_posts, post, channelId, o.key.split('/').pop()!.replace(/\.json$/, ''));
+			if (postMediaUrls(all, channelId, brandOfEnv(env)).has(path) || post.images?.some((i) => typeof i.url === 'string' && i.url.includes(path))) {
 				return { postId: post.id ?? o.key.split('/').pop()!.replace(/\.json$/, ''), userId: post.userId ?? null };
 			}
 		}

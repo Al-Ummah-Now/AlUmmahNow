@@ -5,7 +5,7 @@
  * taken in every state of a review: they correct the check and change nothing on the video.
  */
 import { useMemo, useState } from 'react';
-import type { ReviewFlagAnswer } from '@al-ummah/shared-types';
+import { isCheckJudgement, type ReviewFlagAnswer } from '@al-ummah/shared-types';
 import { answerFlags, type ReviewDetailView, type ReviewFindingView } from '@/lib/api/review';
 import { sortFlags } from '@/lib/review-flags';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -50,8 +50,9 @@ export function FlagList({ detail, decisive, poster, pictureHosts, revealed, onR
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [allFailed, setAllFailed] = useState(false);
   const answerOf = (f: ReviewFindingView): Given | null => (f.id in given ? given[f.id]! : (f.answer ?? null));
-  const open = flags.filter((f) => !answerOf(f));
-  const count = (value: ReviewFlagAnswer) => flags.filter((f) => answerOf(f)?.answer === value).length;
+  const judged = flags.filter(isCheckJudgement);
+  const open = judged.filter((f) => !answerOf(f));
+  const count = (value: ReviewFlagAnswer) => judged.filter((f) => answerOf(f)?.answer === value).length;
 
   const record = (list: ReadonlyArray<{ id: string; answer: ReviewFlagAnswer | null }>, reason: string | null = null) =>
     setGiven((g) => ({ ...g, ...Object.fromEntries(list.map((x) => [x.id, x.answer && { answer: x.answer, reason, answered_at: new Date().toISOString(), answered_by_me: true, answered_by_name: null, answered_by_name_en: null, answered_by_name_ar: null }])) }));
@@ -108,7 +109,7 @@ export function FlagList({ detail, decisive, poster, pictureHosts, revealed, onR
           {t(skipped ? 'review.flags.framesSkipped' : 'review.flags.frames', { count: review.frames_checked ?? 0, skipped })}
         </p>
       )}
-      {flags.length > 0 && answers && (
+      {judged.length > 0 && answers && (
           <div className="max-w-prose space-y-1 text-sm">
             <p className="text-fg">{t('review.answer.intro')}</p>
             <p className="text-fg-muted" role="status" data-testid="review-answers-count" data-open={open.length}>{t('review.answer.count', { right: count('right'), wrong: count('wrong'), open: open.length })}</p>
@@ -116,7 +117,7 @@ export function FlagList({ detail, decisive, poster, pictureHosts, revealed, onR
       )}
       {answers && (
         <MissedFlags reviewId={review.id} missed={detail.missed ?? []} clean={review.route === 'approve' ? detail.clean : undefined} position={position} onPlay={onPlay} childSafetyHref={childSafetyHref}>
-          {open.length > 1 && <button type="button" disabled={busy.size > 0} onClick={() => void allWrong()} className={secondaryButtonClass} data-testid="review-all-wrong">{t(open.length === flags.length ? 'review.answer.allWrong' : 'review.answer.restWrong')}</button>}
+          {open.length > 1 && <button type="button" disabled={busy.size > 0} onClick={() => void allWrong()} className={secondaryButtonClass} data-testid="review-all-wrong">{t(open.length === judged.length ? 'review.answer.allWrong' : 'review.answer.restWrong')}</button>}
         </MissedFlags>
       )}
       {allFailed && <ErrorAlert testId="review-all-wrong-failed">{t('review.answer.failed')}</ErrorAlert>}

@@ -190,6 +190,8 @@ export const HELP_REGISTRY = {
     'review-ready': card,
     'review-alerts': icon,
     'review-player': card,
+    'review-post': card,
+    'review-post-edit': badge,
     'review-audio-track': badge,
     'review-live-recording': badge,
     'review-flags': card,

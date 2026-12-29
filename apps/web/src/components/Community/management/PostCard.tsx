@@ -23,6 +23,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
+import { ReviewLine, postReview } from '@/components/studio/videos/ReviewStatus';
 import { formatScheduledAt } from './PostSchedulePicker';
 
 interface PostCardProps {
@@ -73,6 +74,8 @@ export function PostCard({ post, locale, onView, onEdit, onDelete, onPublishNow 
     ro.observe(el);
     return () => ro.disconnect();
   }, [post.content]);
+  // Held for its check, or not approved: nobody else sees it, so it is not called published. An edit that waits leaves the post up.
+  const heldBack = post.status === PostStatus.PUBLISHED && !post.editReview && !!postReview(post) && postReview(post)?.status !== 'approved';
   const isScheduled = post.status === PostStatus.SCHEDULED && !!post.scheduledAt;
   const publishNow = async () => {
     if (!onPublishNow) return;
@@ -122,9 +125,11 @@ export function PostCard({ post, locale, onView, onEdit, onDelete, onPublishNow 
             <Badge variant="secondary">
               {isRTL ? POST_TYPE_LABELS[post.type].ar : POST_TYPE_LABELS[post.type].en}
             </Badge>
-            <Badge className={getStatusColor(post.status)}>
-              {isRTL ? STATUS_LABELS[post.status].ar : STATUS_LABELS[post.status].en}
-            </Badge>
+            {!heldBack && (
+              <Badge className={getStatusColor(post.status)}>
+                {isRTL ? STATUS_LABELS[post.status].ar : STATUS_LABELS[post.status].en}
+              </Badge>
+            )}
             {post.pinned && (
               <Badge variant="outline" className="gap-1">
                 <Pin className="w-3 h-3" />
@@ -182,6 +187,7 @@ export function PostCard({ post, locale, onView, onEdit, onDelete, onPublishNow 
         <p ref={textRef} className={cn('line-clamp-2 text-sm [overflow-wrap:anywhere] md:text-base', clamped ? 'text-start' : 'text-left [html[dir=rtl]_&]:text-right')} dir="auto" data-testid="managed-post-text" data-clamped={clamped || undefined}>
           {qafPreviewText(post.content ?? '') || post.poll?.question || post.quiz?.question || (isRTL ? 'بدون محتوى' : 'No content')}
         </p>
+        <ReviewLine review={postReview(post)} />
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground md:gap-x-4 md:text-sm">
           {/* The date on its own line on a phone (it never squeezes into a column), the counts after it */}

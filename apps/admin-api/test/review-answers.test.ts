@@ -98,6 +98,17 @@ describe('right and wrong', () => {
     assert.deepEqual(undone.answers, { right: 1, wrong: 0, open: 2 });
   });
 
+  it('that a picture moves is no answer of the check: it is shown, never asked about and never counted', async () => {
+    await t.finding('gif', { source: 'image', category: 'animated', score: 1, at_ms: null, end_ms: null, text: null, media_key: 'https://images.alummahnow.net/a.gif', content_hash: 'h1', model: 'none' });
+    const got = await t.get();
+    assert.ok(got.findings.some((f: Json) => f.id === 'gif'));
+    assert.equal(got.answers.open, 3);
+    assert.equal((await answer(['gif'], 'right')).status, 404);
+    const all = (await answer('all', 'wrong')).body.result;
+    assert.deepEqual(all.findings.map((f: Json) => f.id).sort(), ['f1', 'f2', 'f3']);
+    assert.deepEqual(all.answers, { right: 0, wrong: 3, open: 0 });
+  });
+
   it('refuses what is not a request, and writes nothing when one id is not a finding of the review', async () => {
     await t.review('r2', { subject_id: 'v2' });
     await t.finding('other', { review_id: 'r2' });

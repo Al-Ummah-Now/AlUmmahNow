@@ -20,7 +20,7 @@ import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { ObjectKey } from '../../validation/legacy-request';
 import { applyLiveReviewDecision, applyLiveReviewMedia, applyLiveReviewOutcome, liveReviewSubject, type LiveReviewEnv } from '../../lib/review/live';
-import { applyImageResult } from '../../lib/review/images';
+import { applyImageResult, postReviewSubject } from '../../lib/review/images';
 import { applyDesignImageResult } from '../../lib/channel-design/images';
 import { applyReviewDecision, applyReviewOutcome, type ReviewApplyEnv } from '../../lib/review/apply';
 import { reviewThumbnail } from '../../lib/kidsPictures';
@@ -34,7 +34,7 @@ const Outcome = z.object({
 	reviewId: RecordId, mode: z.enum(['shadow', 'enforce_nsfw', 'enforce']), timing: z.enum(['pre', 'post']),
 	routing: z.object({
 		route: z.enum(['approve', 'hold']), risk: z.number().min(0).max(1), nsfw: z.boolean(), escalate: z.boolean(),
-		holdCause: z.enum(['nsfw', 'risk', 'escalation', 'check_failed', 'budget', 'appeal']).optional(),
+		holdCause: z.enum(['nsfw', 'risk', 'escalation', 'check_failed', 'budget', 'appeal', 'animated']).optional(),
 	}),
 	findingsCount: z.number().int().nonnegative(), checkedAt: z.iso.datetime({ offset: true }),
 });
@@ -83,6 +83,13 @@ export function createReviewInternalRouter() {
 			return c.json({ success: true, result });
 		});
 	}
+
+	// A post under review, as its reviewer decides on it: with the edit this review is about, when it is about one
+	app.get('/post/:channelId/:postId', async (c) => {
+		const view = await postReviewSubject(c.env as never, c.req.param('channelId'), c.req.param('postId'), c.req.query('reviewId'));
+		if (!view) return apiError(c, 404, 'post_not_found');
+		return c.json({ success: true, result: view });
+	});
 
 	// Audio tracks (wiki AUN-MULTI-AUDIO MA8; registered before /:videoId)
 	app.get('/audio-track/:videoId/:trackId', async (c) => {
