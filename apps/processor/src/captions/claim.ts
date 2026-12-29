@@ -22,6 +22,7 @@ import {
   type CaptionClaimState,
   type ErrorReporterEnv,
   type ExecutionContextLike,
+  type NeedsActionRetry,
   type ReviewTranscriptFile,
   onDeviceTranscriptKey,
 } from '@al-ummah/shared-types';
@@ -84,9 +85,12 @@ export function isClaimPayload(p: unknown): p is CaptionClaimPayload {
   );
 }
 
-/** Only this video's own transcript: its review transcript, or the on-device one Studio uploaded. */
+/**
+ * Only this video's own transcript: its review transcript, or the on-device one Studio uploaded. An on-device one waits
+ * at its language's place, or at its version's when that place was taken (api-videos lib/captions/claim.ts startClaim).
+ */
 function transcriptKeyAllowed(x: CaptionClaimPayload): boolean {
-  if (x.source === 'on_device') return x.transcriptKey === onDeviceTranscriptKey(x.videoId, x.language, x.versionId);
+  if (x.source === 'on_device') return [onDeviceTranscriptKey(x.videoId, x.language), onDeviceTranscriptKey(x.videoId, x.language, x.versionId)].includes(x.transcriptKey);
   if (x.source !== undefined && x.source !== 'review') return false;
   return (
     x.transcriptKey.startsWith('review/') &&
@@ -149,12 +153,62 @@ async function markClaim(env: CaptionClaimEnv, p: CaptionClaimPayload, error: Ca
   await subtitles.put(key, JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });
 }
 
+/** The Errors page's Retry of a claim; claimFromRetryBody reads it. */
+const claimRetry = (p: CaptionClaimPayload): NeedsActionRetry => ({
+  kind: 'service',
+  service: 'processor',
+  path: '/internal/captions/claim',
+  body: {
+    videoId: p.videoId,
+    language: p.language,
+    transcriptKey: p.transcriptKey,
+    requestedBy: p.requestedBy,
+    replace: p.replace ? 1 : 0,
+    ...(p.versionId ? { versionId: p.versionId } : {}),
+    ...(p.source === 'on_device' ? { source: 'on_device', ...(p.engine ? { engineProvider: p.engine.provider, engineModel: p.engine.model ?? '' } : {}) } : {}),
+  },
+});
+
+/**
+ * A claim this processor cannot take (api-videos and this side disagree on its form): never dropped quietly. Its version
+ * is failed when the message says which it is, and an admin sees it, with a Retry once the two sides agree again.
+ */
+async function refuseInvalidClaim(message: CaptionClaimQueueMessage, env: CaptionClaimEnv, ctx: ExecutionContextLike | undefined, logger: Logger): Promise<void> {
+  const x = (message.body?.payload ?? {}) as Partial<CaptionClaimPayload>;
+  const attempts = message.attempts ?? 1;
+  const videoId = typeof x.videoId === 'string' && SAFE_ID.test(x.videoId) ? x.videoId : undefined;
+  const language = typeof x.language === 'string' && LANGUAGE.test(x.language) ? x.language : undefined;
+  const readable = !!videoId && !!language && (x.versionId === undefined || isCaptionVersionId(x.versionId));
+  logger.error('[Captions] Invalid claim message', { id: message.body?.id, videoId, language, versionId: readable ? x.versionId : undefined, attempts });
+  const p = { ...x, videoId, language, requestedBy: typeof x.requestedBy === 'string' ? x.requestedBy : '', requestedAt: typeof x.requestedAt === 'string' ? x.requestedAt : new Date().toISOString() } as CaptionClaimPayload;
+  if (readable) {
+    try {
+      await markClaim(env, p, 'failed');
+    } catch (error) {
+      if (attempts < CLAIM_LAST_ATTEMPT) {
+        message.retry({ delaySeconds: claimRetryDelaySeconds(attempts) });
+        return;
+      }
+      logger.error('[Captions] Could not mark the invalid claim failed', { videoId, language, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  reportNeedsAction('processor', env, ctx, {
+    key: readable ? claimNeedsActionKey(p.videoId, p.language, p.versionId) : `caption-claim-invalid:${message.body?.id ?? 'unknown'}`.slice(0, 160),
+    source: 'queue',
+    title: 'Caption draft from a transcript could not start',
+    message: 'The caption worker did not accept the request the videos API queued, so no captions were made from this transcript.',
+    ...(videoId ? { itemType: 'video', itemId: videoId } : {}),
+    ...(readable && typeof x.transcriptKey === 'string' ? { retry: claimRetry(p), retryLabel: 'Try again' } : {}),
+    extra: { ...(language ? { language } : {}), attempts },
+  });
+  message.ack();
+}
+
 export async function processCaptionClaimMessages(messages: CaptionClaimQueueMessage[], env: CaptionClaimEnv, ctx: ExecutionContextLike | undefined, logger: Logger): Promise<void> {
   for (const message of messages) {
     const p = message.body?.payload;
     if (!isClaimPayload(p)) {
-      logger.warn('[Captions] Invalid claim message dropped', { id: message.body?.id });
-      message.ack();
+      await refuseInvalidClaim(message, env, ctx, logger);
       continue;
     }
     const attempts = message.attempts ?? 1;
@@ -188,20 +242,7 @@ export async function processCaptionClaimMessages(messages: CaptionClaimQueueMes
         message: reason,
         itemType: 'video',
         itemId: p.videoId,
-        retry: {
-          kind: 'service',
-          service: 'processor',
-          path: '/internal/captions/claim',
-          body: {
-            videoId: p.videoId,
-            language: p.language,
-            transcriptKey: p.transcriptKey,
-            requestedBy: p.requestedBy,
-            replace: p.replace ? 1 : 0,
-            ...(p.versionId ? { versionId: p.versionId } : {}),
-            ...(p.source === 'on_device' ? { source: 'on_device', ...(p.engine ? { engineProvider: p.engine.provider, engineModel: p.engine.model ?? '' } : {}) } : {}),
-          },
-        },
+        retry: claimRetry(p),
         retryLabel: 'Try again',
         extra: { language: p.language, attempts },
       });

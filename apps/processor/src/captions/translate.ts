@@ -73,7 +73,7 @@ import { claimCaptionSleep, recordCaptionSleep } from './budget-resume';
 import { recordUsage } from '../moderation/usage';
 import { reportJobCost } from './cost-report';
 import { ProviderError, type Usage } from '../review/provider';
-import { CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT, JobStopped, jobStopped, budgetWaitSeconds, jobRetryDelaySeconds, captionJobNeedsActionKey } from './job';
+import { CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT, JobStopped, jobStopped, budgetWaitSeconds, jobRetryDelaySeconds, captionJobNeedsActionKey, refuseInvalidJob } from './job';
 import { takeModelSlot } from './model-pace';
 import { DeeplError, flagDeeplFailure, translatorFor, withoutDeepl, type Translator, type TranslatorEnv } from './translator';
 
@@ -743,8 +743,7 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
   for (const message of messages) {
     const p = message.body?.payload;
     if (!isCaptionTranslatePayload(p)) {
-      logger.warn('[Captions] Invalid caption translate message dropped', { id: message.body?.id });
-      message.ack();
+      await refuseInvalidJob(message, env, ctx, logger, 'translation_failed');
       continue;
     }
     const attempts = message.attempts ?? 1;

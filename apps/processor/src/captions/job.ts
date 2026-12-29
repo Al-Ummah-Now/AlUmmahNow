@@ -278,7 +278,7 @@ async function secret(value: ErrorReporterEnv['INTERNAL_API_KEY']): Promise<stri
 }
 
 /** Reports a step; answers the job's status as api-videos has it now (`finish`). */
-async function videos(env: CaptionJobEnv, p: Pick<CaptionJobPayload, 'jobId' | 'run'>, step: 'progress' | 'finish', body: Record<string, unknown>): Promise<string | undefined> {
+async function videos(env: Pick<CaptionJobEnv, 'VIDEOS'> & ErrorReporterEnv, p: Pick<CaptionJobPayload, 'jobId' | 'run'>, step: 'progress' | 'finish', body: Record<string, unknown>): Promise<string | undefined> {
   if (!env.VIDEOS) throw new JobRetryableError('VIDEOS service binding missing');
   const res = await env.VIDEOS.fetch(`https://videos.internal/internal/captions/jobs/${encodeURIComponent(p.jobId)}/${step}`, {
     method: 'POST',
@@ -486,12 +486,55 @@ function flagFailed(env: CaptionJobEnv, ctx: ExecutionContextLike | undefined, p
   });
 }
 
+/**
+ * A message this processor cannot take (api-videos and this side disagree on its form): never dropped quietly. Its job
+ * is failed when the message says which it is, and an admin sees it, with the job's own Retry.
+ */
+export async function refuseInvalidJob(message: CaptionJobQueueMessage, env: Pick<CaptionJobEnv, 'VIDEOS'> & ErrorReporterEnv & { REVIEW_MEDIA?: unknown }, ctx: ExecutionContextLike | undefined, logger: Logger, failure: Extract<CaptionJobError, 'transcription_failed' | 'translation_failed'>): Promise<void> {
+  const x = (message.body?.payload ?? {}) as Partial<CaptionJobPayload>;
+  const attempts = message.attempts ?? 1;
+  const jobId = typeof x.jobId === 'string' && SAFE_JOB_ID.test(x.jobId) ? x.jobId : undefined;
+  const videoId = typeof x.videoId === 'string' && SAFE_VIDEO_ID.test(x.videoId) ? x.videoId : undefined;
+  logger.error('[Captions] Invalid caption job message', { id: message.body?.id, jobId, videoId, attempts });
+  if (jobId) {
+    try {
+      // The old delayed message of a job that was woken since says nothing about the job
+      const media = env.REVIEW_MEDIA as Parameters<typeof claimCaptionSleep>[0] | undefined;
+      const stale = attempts === 1 && typeof x.sleep === 'string' && !!media && !(await claimCaptionSleep(media, jobId, x.sleep));
+      if (stale || (await videos(env, { jobId, ...(Number.isInteger(x.run) ? { run: x.run } : {}) }, 'finish', { outcome: 'failed', error: failure })) === 'ready') {
+        message.ack();
+        return;
+      }
+    } catch (error) {
+      // Cancelled, ended or sent again since: nobody waits for this message
+      if (error instanceof JobStopped) {
+        message.ack();
+        return;
+      }
+      if (attempts < CAPTION_JOB_LAST_ATTEMPT) {
+        message.retry({ delaySeconds: jobRetryDelaySeconds(attempts) });
+        return;
+      }
+      logger.error('[Captions] Could not mark the invalid job failed', { jobId, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  reportNeedsAction('processor', env, ctx, {
+    key: jobId ? captionJobNeedsActionKey(jobId) : `caption-job-invalid:${message.body?.id ?? 'unknown'}`.slice(0, 160),
+    source: 'queue',
+    title: failure === 'translation_failed' ? 'Caption translation could not start' : 'Transcription could not start',
+    message: 'The caption worker did not accept the request the videos API queued, so the job made no captions.',
+    ...(videoId ? { itemType: 'video', itemId: videoId } : {}),
+    ...(jobId ? { retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/captions/jobs/retry', body: { jobId } }, retryLabel: 'Try again' } : {}),
+    extra: { ...(jobId ? { jobId } : {}), attempts },
+  });
+  message.ack();
+}
+
 export async function processCaptionJobMessages(messages: CaptionJobQueueMessage[], env: CaptionJobEnv, ctx: ExecutionContextLike | undefined, logger: Logger, deps: CaptionJobDeps = {}): Promise<void> {
   for (const message of messages) {
     const p = message.body?.payload;
     if (!isCaptionJobPayload(p)) {
-      logger.warn('[Captions] Invalid caption job message dropped', { id: message.body?.id });
-      message.ack();
+      await refuseInvalidJob(message, env, ctx, logger, 'transcription_failed');
       continue;
     }
     const attempts = message.attempts ?? 1;

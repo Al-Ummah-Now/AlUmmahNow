@@ -361,7 +361,8 @@ describe('caption job consumer', () => {
       const built = payload({ origin: 'auto', requestedBy: 'system:kids-check', model: kidsCheckJobModel(payload().model), detectLanguage: true });
       const t = setup(1);
       await run(t, speech(() => [{ offset: 0, text: 'قال الشيخ في درس اليوم' }]), built);
-      expect([t.subtitles.store.size, t.calls, t.sent]).toEqual([0, [], []]);
+      expect([t.subtitles.store.size, t.sent]).toEqual([0, []]);
+      expect(t.calls).toEqual([{ path: `/internal/captions/jobs/${JOB}/finish`, body: { outcome: 'failed', error: 'transcription_failed', ...(built.run === undefined ? {} : { run: built.run }) } }]);
       expect(isCaptionJobPayload(forKids())).toBe(true);
       expect(isCaptionJobPayload(payload())).toBe(true);
       for (const over of [{ model: payload().model }, { kidsMedia: undefined }, { origin: 'auto' as const }]) expect(isCaptionJobPayload(forKids(over))).toBe(false);
