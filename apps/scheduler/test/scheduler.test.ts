@@ -442,6 +442,13 @@ describe('#1240: a released video reaches the subscribers', () => {
     });
   });
 
+  it('an imported video a person scheduled here is published at its release, and announced', async () => {
+    const { videos, channels, sent, queue } = setup(scheduled({ originalPublishedAt: '2021-05-01T00:00:00.000Z' }));
+    await publishVideo(videos as never, meta('v', now), queue as never, () => now, channels as never);
+    assert.equal(videos.read('v').publishedAt, now.toISOString());
+    assert.equal(sent.some((m) => m.payload?.kind === 'new_video'), true);
+  });
+
   it('still processing at release: public, but no publishedAt and no fan-out (the processing loop announces it when ready)', async () => {
     const { videos, channels, sent, queue } = setup(scheduled({ uploadStatus: 'processing' }));
     assert.equal(await publishVideo(videos as never, meta('v', now), queue as never, () => now, channels as never), 'published');

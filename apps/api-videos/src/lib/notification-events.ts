@@ -33,6 +33,9 @@ interface PublishableVideo {
 	processingIssue?: { at?: string };
 	/** Brought from YouTube (wiki AUN-YT-IMPORT): never announced to subscribers, it is not new */
 	importedFrom?: unknown;
+	/** Imported with the date it first came out: not new either, unless a person scheduled it here */
+	originalPublishedAt?: string;
+	publishedViaSchedule?: boolean;
 }
 
 interface EventsEnv extends NotificationsEnv {
@@ -41,10 +44,11 @@ interface EventsEnv extends NotificationsEnv {
 
 /**
  * Publicly visible (the shared rule: public, ready, released, not removed) with a channel: subscribers may be told about it.
- * A video imported from YouTube never is: the channel's back catalogue arriving is not news (wiki AUN-YT-IMPORT).
+ * A video imported from YouTube, or with its original publish date, never is: the channel's back catalogue arriving is not news (wiki AUN-YT-IMPORT).
  */
 export function isAnnounceable(video: PublishableVideo | null | undefined): boolean {
-	return !!video?.channelId && isVideoPubliclyVisible(video) && !video.importedFrom;
+	return !!video?.channelId && isVideoPubliclyVisible(video) && !video.importedFrom
+		&& (!video.originalPublishedAt || video.publishedViaSchedule === true);
 }
 
 /** Long-form uploads are highlights; Shorts (Lamahat, shared rule) only reach bell = all. */

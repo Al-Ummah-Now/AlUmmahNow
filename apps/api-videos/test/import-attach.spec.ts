@@ -357,7 +357,7 @@ describe('runImportAttach', () => {
 		assert.deepEqual(((await runImportAttach(missing.env as never, missing.job())) as any).result.warnings, ['playlist_missing']);
 	});
 
-	it('schedules a private video for its publish date, and warns for a date in the past', async () => {
+	it('schedules a private video for its publish date', async () => {
 		const h = harness({ uploadStatus: 'ready', duration: 60 });
 		const at = new Date(Date.now() + 3 * 86400_000).toISOString();
 		await h.init({ publishAt: at });
@@ -365,12 +365,59 @@ describe('runImportAttach', () => {
 		assert.equal(h.video().scheduledPublishStatus, 'scheduled');
 		assert.equal(h.video().scheduledPublishDate, at);
 		assert.equal(h.env['scheduled-videos'].store.size, 1);
-		const past = harness({ uploadStatus: 'ready', duration: 60 });
-		await past.init({ publishAt: '2020-01-01T00:00:00Z' });
-		const res = await runImportAttach(past.env as never, past.job());
-		assert.equal((res as any).result.warnings.length, 1);
-		assert.match((res as any).result.warnings[0], /^schedule_/);
 	});
+
+	const ORIGINAL = '2020-01-01T00:00:00.000Z';
+
+	it('a past date is the original publish date: a public video takes it at once, also while it is processed', async () => {
+		const h = harness({ isPublic: true, uploadStatus: 'ready', duration: 60, publishedAt: '2026-12-20T10:00:00.000Z' });
+		await h.init({ publishAt: ORIGINAL });
+		const res = (await runImportAttach(h.env as never, h.job())) as any;
+		assert.deepEqual([res.done, res.result.done, res.result.warnings], [true, ['original_date'], []]);
+		assert.equal(h.video().publishedAt, ORIGINAL);
+		assert.equal(h.video().originalPublishedAt, ORIGINAL);
+		assert.equal(h.video().scheduledPublishStatus, undefined);
+
+		const processing = harness({ isPublic: true });
+		await processing.init({ publishAt: ORIGINAL, chapters: '0:00 Intro' });
+		const waiting = (await runImportAttach(processing.env as never, processing.job())) as any;
+		assert.equal(waiting.done, false, 'the chapters still wait');
+		assert.deepEqual(waiting.result.done, ['original_date']);
+		assert.equal(processing.video().originalPublishedAt, ORIGINAL);
+		assert.equal(processing.video().publishedAt, undefined, 'nobody can see it yet');
+	});
+
+	it('a private video keeps the date for when it becomes public, and stays private', async () => {
+		const h = harness({ uploadStatus: 'ready', duration: 60 });
+		await h.init({ publishAt: ORIGINAL });
+		await runImportAttach(h.env as never, h.job());
+		assert.equal(h.video().isPublic, false);
+		assert.equal(h.video().originalPublishedAt, ORIGINAL);
+		assert.equal(h.video().publishedAt, undefined);
+	});
+
+	it('leaves the date a person scheduled here', async () => {
+		const h = harness({ isPublic: true, uploadStatus: 'ready', duration: 60, publishedAt: '2026-12-20T10:00:00.000Z', publishedViaSchedule: true });
+		await h.init({ publishAt: ORIGINAL });
+		await runImportAttach(h.env as never, h.job());
+		assert.equal(h.video().publishedAt, '2026-12-20T10:00:00.000Z');
+		assert.equal(h.video().originalPublishedAt, ORIGINAL);
+	});
+
+	it('a date before YouTube existed is left out with a warning; so is a schedule that passed while the video was processed', async () => {
+		const old = harness({ isPublic: true, uploadStatus: 'ready', duration: 60, publishedAt: '2026-12-20T10:00:00.000Z' });
+		await old.init({ publishAt: '2005-02-13T23:59:59Z' });
+		assert.deepEqual(((await runImportAttach(old.env as never, old.job())) as any).result.warnings, ['original_date_too_old']);
+		assert.equal(old.video().publishedAt, '2026-12-20T10:00:00.000Z');
+		assert.equal(old.video().originalPublishedAt, undefined);
+
+		const late = harness({ uploadStatus: 'ready', duration: 60 });
+		await late.init({ publishAt: new Date(Date.now() - 60_000).toISOString() });
+		const job = { ...late.job(), createdAt: new Date(Date.now() - 3600_000).toISOString() };
+		assert.deepEqual(((await runImportAttach(late.env as never, job)) as any).result.warnings, ['schedule_too_soon']);
+		assert.equal(late.video().originalPublishedAt, undefined);
+	});
+
 
 	it('settles a terminal dependency once, waits for an active retry, and bounds the wait for an incomplete upload', async () => {
 		const failed = harness({ uploadStatus: 'failed' });

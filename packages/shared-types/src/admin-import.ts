@@ -42,7 +42,7 @@ export interface AdminImportItem {
 }
 
 /** The parts of a file's sidecars, in the order the attach job puts them on. */
-export const IMPORT_SIDECAR_PARTS = ['captions', 'playlist', 'chapters', 'thumbnail', 'schedule'] as const;
+export const IMPORT_SIDECAR_PARTS = ['original_date', 'captions', 'playlist', 'chapters', 'thumbnail', 'schedule'] as const;
 export type ImportSidecarPart = (typeof IMPORT_SIDECAR_PARTS)[number];
 
 /**
