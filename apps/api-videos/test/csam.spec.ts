@@ -42,9 +42,9 @@ import { setOnVodReady } from '../src/lib/live/vod-ready';
 import { startLiveVodReview } from '../src/lib/review/live';
 import { deleteSessionMedia } from '../src/lib/csam/recordings';
 import { STEP_MS, STEP_READS, copyStep, type CopyState } from '../src/lib/csam/evidence';
-import { backfillImageOwnersStep, lookupImageOwner, recordImageOwner } from '../src/lib/csam/imageOwners';
+import { IMAGE_INDEX_JOB_ID, backfillImageOwnersStep, lookupImageOwner, recordImageOwner, startImageIndexOnce } from '../src/lib/csam/imageOwners';
 import { endParts, holdTargets, takePart, writeTarget } from '../src/lib/privacy/erase-targets';
-import { createJob } from '../src/lib/admin/jobs';
+import { createJob, retryJob } from '../src/lib/admin/jobs';
 import { ERASE_MEDIA_JOB, eraseMediaHooks } from '../src/lib/privacy/erase-media';
 import { eraseUserData } from '../src/lib/privacy/user-data';
 import { OperationBudget } from '../src/lib/privacy/scan';
@@ -596,6 +596,66 @@ describe('mapping a matched URL', () => {
 		assert.equal((await lookupImageOwner(db as never, '/avatar-placeholder_avatar.jpeg'))?.ownerId, OWNER);
 		assert.equal((await lookupImageOwner(db as never, '/cover-placeholder_cover.png'))?.kind, 'channel_cover');
 		assert.equal((await lookupImageOwner(db as never, '/community-posts/chan-synth-01/a.jpg'))?.channelId, 'chan-synth-01');
+	});
+});
+
+describe('the image index fills itself, once', () => {
+	const jobOf = (t: ReturnType<typeof setup>) => t.db.prepare('SELECT status, attempts, params, result, last_error FROM admin_jobs WHERE id = ?').bind(IMAGE_INDEX_JOB_ID).first<{ status: string; params: string; result: string; last_error: string | null }>();
+
+	it('starts once however often, and at the same moment, it is asked; never again once it finished, even with the job row gone', async () => {
+		const t = setup();
+		const started = await Promise.all([1, 2, 3].map(() => startImageIndexOnce(t.env as never)));
+		assert.ok(started.some(Boolean));
+		assert.equal(t.env.ADMIN_JOBS_QUEUE.pending.length, 1);
+		assert.equal(await startImageIndexOnce(t.env as never), null);
+		await t.drain();
+		assert.equal((await jobOf(t))!.status, 'succeeded');
+		assert.deepEqual(JSON.parse((await jobOf(t))!.result), { indexed: 4 });
+		assert.equal((await lookupImageOwner(t.db as never, '/community-posts/chan-synth-01/b.jpg'))?.ownerId, OWNER);
+		assert.equal(await startImageIndexOnce(t.env as never), null);
+		// Finished jobs are purged after their retention
+		await t.db.prepare('DELETE FROM admin_jobs').run();
+		assert.equal(await startImageIndexOnce(t.env as never), null);
+		assert.equal(t.env.ADMIN_JOBS_QUEUE.pending.length, 0);
+	});
+
+	it('goes on where it stopped; a last failure is flagged, not started again by the cron, and finished by Retry', async () => {
+		const t = setup();
+		const many = Array.from({ length: 45 }, (_, i) => ({ url: `https://images.alummahnow.net/community-posts/chan-synth-01/m${i}.jpg` }));
+		for (let i = 0; i < 60; i++) t.env.community_posts.store.set(`posts/chan-synth-01/p${String(i).padStart(3, '0')}.json`, JSON.stringify({ id: `p${i}`, userId: OWNER, channelId: 'chan-synth-01', images: i ? [{ url: `https://images.alummahnow.net/community-posts/chan-synth-01/n${i}.jpg` }] : many }));
+		const list = t.env.community_posts.list.bind(t.env.community_posts);
+		const cursors: Array<string | undefined> = [];
+		let broken = true;
+		t.env.community_posts.list = async (o: { cursor?: string } = {}) => {
+			cursors.push(o.cursor);
+			if (o.cursor && broken) throw new Error('synthetic outage');
+			return list(o);
+		};
+		await startImageIndexOnce(t.env as never);
+		await t.drain();
+		const failed = (await jobOf(t))!;
+		assert.equal(failed.status, 'failed');
+		assert.equal(failed.last_error, 'synthetic outage');
+		assert.ok(JSON.parse(failed.result).indexed > 45, 'what it did so far is shown');
+		assert.equal(await startImageIndexOnce(t.env as never), null);
+		assert.equal(cursors.filter((c) => !c).length, 1);
+		broken = false;
+		await retryJob(t.env as never, IMAGE_INDEX_JOB_ID);
+		await t.drain();
+		assert.equal((await jobOf(t))!.status, 'succeeded');
+		assert.equal(cursors.filter((c) => !c).length, 1, 'the first page is not read again');
+		for (const name of ['m0', 'm44', 'n1', 'n59']) assert.equal((await lookupImageOwner(t.db as never, `/community-posts/chan-synth-01/${name}.jpg`))?.ownerId, OWNER, name);
+	});
+
+	it('a queue that refuses it is flagged with a Retry', async () => {
+		const t = setup();
+		t.env.ADMIN_JOBS_QUEUE.send = async () => { throw new Error('synthetic refusal'); };
+		(t.env as Record<string, unknown>).ERRORS_INGEST_URL = 'https://admin.example.test/internal/errors';
+		(t.env as Record<string, unknown>).INTERNAL_API_KEY = 'synthetic-internal';
+		assert.equal((await startImageIndexOnce(t.env as never))?.status, 'failed');
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		assert.ok(calls.some((c) => c.includes('/internal/errors') && c.includes(`admin-job:${IMAGE_INDEX_JOB_ID}`) && c.includes('/internal/admin/jobs/retry')));
+		assert.equal(await startImageIndexOnce(t.env as never), null);
 	});
 });
 

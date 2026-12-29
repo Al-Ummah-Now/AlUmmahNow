@@ -4883,6 +4883,7 @@ const en = {
     filterActive: 'In progress',
     filterDone: 'Succeeded',
     filterAll: 'All',
+    imagesIndexed: '{count, plural, one {# image indexed} other {# images indexed}}',
     statusFilter: 'Job status',
     retryAll: {
       button: 'Retry all failed',
