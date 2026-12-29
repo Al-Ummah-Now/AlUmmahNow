@@ -14,7 +14,7 @@
     "type-check": "tsc --noEmit",
     "clean": "rm -rf .wrangler",
     "test": "npm run test:api",
-    "test:unit": "tsx --conditions=import --test test/*.spec.ts",
+    "test:unit": "tsx --conditions=import --test ${TEST_SHARD:+--test-shard=$TEST_SHARD} test/*.spec.ts",
     "openapi:generate": "tsx --conditions=import scripts/generate-openapi.ts",
     "test:api": "curl -s http://127.0.0.1:3086/test | jq .",
     "test:health": "curl -s http://127.0.0.1:3086/health | jq .",
