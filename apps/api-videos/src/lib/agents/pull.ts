@@ -285,6 +285,7 @@ export async function listPullJobs(env: PullEnv, options: { status?: PullStatus;
 
 /** An erased account's pulls. */
 export async function erasePullJobs(database: D1Database, userId: string): Promise<number> {
-	const result = await database.prepare('DELETE FROM video_pull_jobs WHERE user_id = ?').bind(userId).run();
-	return Number(result.meta?.changes ?? 0);
+	// The ids, not `changes`: D1 counts the rows the table's triggers write too
+	const { results } = await database.prepare('DELETE FROM video_pull_jobs WHERE user_id = ? RETURNING video_id').bind(userId).all();
+	return results.length;
 }

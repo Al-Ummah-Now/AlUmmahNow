@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { counted } from './d1-changes';
 
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'processor', 'migrations-notifications');
 
@@ -26,19 +27,19 @@ export function createSqliteD1() {
 				return column ? row[column] : { ...row };
 			},
 			run: async () => {
-				const result = raw.prepare(sql).run(...params);
-				return { success: true, meta: { changes: Number(result.changes) } };
+				const { changes } = counted(raw, () => raw.prepare(sql).run(...params));
+				return { success: true, meta: { changes } };
 			},
 			all: async () => ({ success: true, results: raw.prepare(sql).all(...params).map((r) => ({ ...(r as object) })) }),
 			/** Runs now, like one statement of a D1 batch: rows for SELECT / RETURNING, changes otherwise. */
 			execSync: () => {
 				const prepared = raw.prepare(sql);
 				if (prepared.columns().length > 0) {
-					const results = prepared.all(...params).map((r) => ({ ...(r as object) }));
-					return { success: true, results, meta: { changes: /^\s*(insert|update|delete)/i.test(sql) ? results.length : 0 } };
+					const { result, changes } = counted(raw, () => prepared.all(...params).map((r) => ({ ...(r as object) })));
+					return { success: true, results: result, meta: { changes } };
 				}
-				const result = prepared.run(...params);
-				return { success: true, results: [], meta: { changes: Number(result.changes) } };
+				const { changes } = counted(raw, () => prepared.run(...params));
+				return { success: true, results: [], meta: { changes } };
 			},
 		};
 		return statement;

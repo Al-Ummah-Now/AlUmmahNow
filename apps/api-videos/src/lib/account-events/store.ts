@@ -67,7 +67,8 @@ export const saveProgress = (db: D1Database, jti: string, progress: string | nul
 /** A failed event again (the admin's Retry). False when it is not failed. */
 export async function reopen(db: D1Database, jti: string): Promise<boolean> {
 	const r = await db.prepare(REOPEN_SQL).bind(jti).run();
-	return r.meta.changes === 1;
+	// Not `=== 1`: D1 counts the row its trigger writes too
+	return r.meta.changes > 0;
 }
 
 /** Takes the account for an event: 'mine', 'busy' (someone works on it), or 'old' (a newer event, or a purge, came first). */

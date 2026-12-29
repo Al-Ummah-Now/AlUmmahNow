@@ -19,7 +19,7 @@ import {
 	type SearchDb,
 } from '@al-ummah/shared-types';
 import { creatorNames } from '../captions/versions';
-import { changesOf, channelReader, database, iso, isShownToInvited, parseCursor, readItemRecord, shownItem, stateNow, titleOf, type CollaborationChannelRecord, type CollaborationsEnv } from '../collaborationRows';
+import { wroteOf, channelReader, database, iso, isShownToInvited, parseCursor, readItemRecord, shownItem, stateNow, titleOf, type CollaborationChannelRecord, type CollaborationsEnv } from '../collaborationRows';
 import { logger } from '../logger';
 import { bumpVideoListGenerationNow } from '../videoListCache';
 import { AdminError } from './service';
@@ -113,7 +113,7 @@ export async function endCollaborationByTeam(env: Env, input: { kind: Collaborat
 		endCollaborationByTeamStatement(db, row.id, input.actorId, now, input.reason),
 		...(input.reason && isShownToInvited(item, row, invited) ? [keepRemovedTitleStatement(db, row.id, JSON.stringify(titleOf(item.record)))] : []),
 	])) as unknown[];
-	if (changesOf(done) !== 1) throw new AdminError(409, 'invitation_closed');
+	if (!wroteOf(done)) throw new AdminError(409, 'invitation_closed');
 	if (input.reason) await bumpVideoListGenerationNow(env);
 	const [ended] = await shown(env, [(await read()) ?? row], now);
 	return ended;

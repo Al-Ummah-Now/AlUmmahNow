@@ -21,7 +21,7 @@ export async function expireCollaborations(env: { SEARCH_DB?: unknown }, now = D
 	if (!db || !(await featureGate(env as never, 'collaborations')).on) return 0;
 	let expired = 0;
 	for (let round = 0; round < EXPIRY_ROUNDS; round++) {
-		const closed = changesOf(await expireCollaborationsStatement(db, now, BATCH).run());
+		const closed = (await expireCollaborationsStatement(db, now, BATCH).all()).results?.length ?? 0;
 		expired += closed;
 		if (closed < BATCH) break;
 	}
@@ -36,11 +36,11 @@ export async function cancelInvitationsOfMovedChannel(db: SearchDb, channelId: s
 	const results = await db.batch(
 		['channel_id', 'owner_channel_id'].map((side) =>
 			db
-				.prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'cancelled', ended_at = ?3, end_reason = 'channel_moved' WHERE ${side} = ?1 AND state = 'waiting' AND invited_at <= ?2`)
+				.prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'cancelled', ended_at = ?3, end_reason = 'channel_moved' WHERE ${side} = ?1 AND state = 'waiting' AND invited_at <= ?2 RETURNING id`)
 				.bind(channelId, before, now),
 		),
 	);
-	return results.reduce<number>((n, r) => n + changesOf(r), 0);
+	return results.reduce<number>((n, r) => n + ((r as { results?: unknown[] }).results?.length ?? 0), 0);
 }
 
 /**

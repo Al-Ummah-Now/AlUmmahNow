@@ -620,8 +620,9 @@ describe('ownership upsert write cost', () => {
 	it('an unchanged row at the same version is not rewritten (a pass re-reading it); a newer version always is; an older one never', async () => {
 		const db = new SqliteD1();
 		const row = projectOwnership('channel', 'c1', channel('c1'))!;
+		// 1 when the row was written: `changes` itself counts what the table's triggers write too
 		const write = async (r: typeof row, version: number) =>
-			Number(((await ownershipUpsertStatement(db as never, r, NOW, version).run()) as { meta?: { changes?: number } }).meta?.changes ?? 0);
+			Number(((await ownershipUpsertStatement(db as never, r, NOW, version).run()) as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0 ? 1 : 0;
 		assert.equal(await write(row, 100), 1, 'first write inserts');
 		// QA 2026-11-11: every pass rewrote every unchanged row and its index entries (442k row writes an hour)
 		assert.equal(await write(row, 100), 0, 'same data, same version: nothing written');

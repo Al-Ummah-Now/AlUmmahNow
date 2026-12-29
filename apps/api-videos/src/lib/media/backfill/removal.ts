@@ -112,19 +112,21 @@ export async function scheduleRemovals(env: BackfillEnv, libraryId: number, grac
 			 SELECT v.video_id, v.library_id, NULL, 'scheduled', ?2, ?3, ?4, 0, ?3 FROM media_r2_verified v WHERE v.library_id = ?1
 			 ON CONFLICT (video_id) DO UPDATE SET status = 'scheduled', scheduled_by = excluded.scheduled_by, scheduled_at = excluded.scheduled_at,
 			   delete_after = excluded.delete_after, attempts = 0, error = NULL, updated_at = excluded.updated_at
-			 WHERE media_bunny_removals.status IN ('cancelled', 'failed')`,
+			 WHERE media_bunny_removals.status IN ('cancelled', 'failed')
+			 RETURNING video_id`,
 		)
 		.bind(libraryId, actorId, at, deleteAfter)
-		.run();
-	const scheduled = res.meta?.changes ?? 0;
+		.all();
+	// The rows, not `changes`: D1 counts the rows the table's triggers write too
+	const scheduled = res.results.length;
 	logger.warn('[BunnyRemoval] Removals scheduled', { libraryId, scheduled, deleteAfter, actorId });
 	return { scheduled, deleteAfter };
 }
 
 /** Cancel the library's removals that have not started. */
 export async function cancelRemovals(env: BackfillEnv, libraryId: number, now = new Date()): Promise<{ cancelled: number }> {
-	const res = await db(env).prepare("UPDATE media_bunny_removals SET status = 'cancelled', updated_at = ?2 WHERE library_id = ?1 AND status = 'scheduled'").bind(libraryId, now.toISOString()).run();
-	return { cancelled: res.meta?.changes ?? 0 };
+	const res = await db(env).prepare("UPDATE media_bunny_removals SET status = 'cancelled', updated_at = ?2 WHERE library_id = ?1 AND status = 'scheduled' RETURNING video_id").bind(libraryId, now.toISOString()).all();
+	return { cancelled: res.results.length };
 }
 
 async function removalTitles(env: BackfillEnv, videoIds: string[]): Promise<Map<string, string>> {
