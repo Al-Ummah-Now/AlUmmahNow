@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MessageType, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, isPostHeldByReview, projectPost } from '@al-ummah/shared-types';
+import { MessageType, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, isPostHeldByReview, projectPost, storedPostText } from '@al-ummah/shared-types';
 import { applyImageResult, imageGate, newImagePatch } from '../src/lib/review/images';
 import { transformChannelToView } from '../src/lib/transformations';
 import { MemoryBucket, MemoryQueue } from './helpers';
@@ -101,6 +101,17 @@ describe('results', () => {
 		assert.equal(notice.payload.notificationKey, 'reviewRejected');
 		assert.equal(notice.payload.actionUrl, '/studio/ch1/content/posts');
 		assert.equal(e.queue.messages.filter((m: any) => m.type === MessageType.CommunityPostCreated).length, 0);
+	});
+	it('its author reads the start of the post as typed in the notice', async () => {
+		const typed = `Q & A: is 2 < 3? &amp; <b>so</b> ${'&'.repeat(80)}`;
+		for (const [result, key] of [['approve', 'reviewApproved'], ['reject', 'reviewRejected']] as const) {
+			const e = env();
+			e.community_posts.store.set('posts/ch1/p1.json', JSON.stringify({ ...e.community_posts.read('posts/ch1/p1.json'), content: storedPostText(typed) }));
+			await applyImageResult(e as never, { subject: 'post', subjectId: 'ch1/p1', reviewId: 'r1', result, reviewerId: 'rev1' });
+			const notice = e.queue.messages.find((m: any) => m.type === MessageType.NotificationCreate);
+			assert.equal(notice.payload.notificationKey, key);
+			assert.equal(notice.payload.params.videoTitle, typed.slice(0, 80));
+		}
 	});
 });
 
