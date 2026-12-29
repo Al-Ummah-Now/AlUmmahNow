@@ -116,6 +116,13 @@ export function BatchUploadQueue({
           ? t.uploadStatus.batchAllReady
           : '';
 
+  const forAll = [
+    { id: 'resume-all', text: t.batch.resumeAll, icon: Play, onClick: onResumeAll, shown: stats.paused > 0 },
+    { id: 'pause-all', text: t.batch.pauseAll, icon: Pause, onClick: onPauseAll, shown: stats.uploading > 0 },
+    { id: 'retry-failed', text: t.batch.retryFailed, icon: RotateCcw, onClick: () => stats.retryable.forEach((f) => onRetryFile(f.id)), shown: stats.retryable.length > 0 },
+    { id: 'cancel-all', text: t.batch.cancelAll, icon: X, onClick: onCancelAll, shown: hasActiveTasks },
+  ].filter((button) => button.shown);
+
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg p-4 md:p-6" data-testid="batch-queue" data-total={stats.total} data-completed={stats.completed}>
       {/* Header */}
@@ -129,101 +136,13 @@ export function BatchUploadQueue({
           </p>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex flex-wrap gap-2">
-          {stats.paused > 0 && (
-            <button
-              type="button"
-              data-testid="batch-resume-all"
-              onClick={onResumeAll}
-              className="
-                flex items-center gap-1.5
-                px-3 py-2
-                text-sm font-medium
-                text-white bg-green-600
-                rounded-md
-                hover:bg-green-700
-                focus:outline-none focus:ring-2 focus:ring-green-500
-                transition-colors
-                min-h-11 min-w-[100px]
-                justify-center
-              "
-            >
-              <Play size={16} />
-              <span>{t.batch.resumeAll}</span>
+        <div className="upq-all">
+          {forAll.map(({ id, text, icon: Icon, onClick }) => (
+            <button key={id} type="button" className={`b b-secondary ${id === 'cancel-all' ? 'upq-danger' : ''}`} onClick={onClick} data-testid={`batch-${id}`}>
+              <Icon aria-hidden="true" />
+              {text}
             </button>
-          )}
-
-          {stats.uploading > 0 && (
-            <button
-              type="button"
-              data-testid="batch-pause-all"
-              onClick={onPauseAll}
-              className="
-                flex items-center gap-1.5
-                px-3 py-2
-                text-sm font-medium
-                text-on-brand bg-brand
-                rounded-md
-                hover:bg-brand-hover
-                focus:outline-none focus:ring-2 focus:ring-brand
-                transition-colors
-                min-h-11 min-w-[100px]
-                justify-center
-              "
-            >
-              <Pause size={16} />
-              <span>{t.batch.pauseAll}</span>
-            </button>
-          )}
-
-          {stats.retryable.length > 0 && (
-            <button
-              type="button"
-              data-testid="batch-retry-failed"
-              onClick={() => {
-                stats.retryable.forEach((f) => onRetryFile(f.id));
-              }}
-              className="
-                flex items-center gap-1.5
-                px-3 py-2
-                text-sm font-medium
-                text-white bg-blue-600
-                rounded-md
-                hover:bg-blue-700
-                focus:outline-none focus:ring-2 focus:ring-blue-500
-                transition-colors
-                min-h-11 min-w-[100px]
-                justify-center
-              "
-            >
-              <RotateCcw size={16} />
-              <span>{t.batch.retryFailed}</span>
-            </button>
-          )}
-
-          {hasActiveTasks && (
-            <button
-              type="button"
-              data-testid="batch-cancel-all"
-              onClick={onCancelAll}
-              className="
-                flex items-center gap-1.5
-                px-3 py-2
-                text-sm font-medium
-                text-white bg-red-600
-                rounded-md
-                hover:bg-red-700
-                focus:outline-none focus:ring-2 focus:ring-red-500
-                transition-colors
-                min-h-11 min-w-[100px]
-                justify-center
-              "
-            >
-              <X size={16} />
-              <span>{t.batch.cancelAll}</span>
-            </button>
-          )}
+          ))}
         </div>
       </div>
 

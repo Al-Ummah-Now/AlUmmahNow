@@ -278,10 +278,11 @@ async function measureOnce(page: Page, root: string): Promise<Contrast[]> {
  * the nearest opaque background behind it, compositing any translucent backgrounds on the way up
  * (and the element's own opacity chain). For small, dense text (a 10px count badge) where a pixel
  * sample has too few glyph pixels to be stable (#1470). Colours go through a canvas, so
- * color-mix(), light-dark() and oklch() compare like plain colours.
+ * color-mix(), light-dark() and oklch() compare like plain colours. `of`: another colour of the element
+ * that lies on the same background, such as its focus ring.
  */
-export async function computedTextContrast(page: Page, selector: string): Promise<{ ratio: number; fg: string; bg: string }> {
-  return page.locator(selector).first().evaluate((el) => {
+export async function computedTextContrast(page: Page, selector: string, of: 'color' | 'outlineColor' = 'color'): Promise<{ ratio: number; fg: string; bg: string }> {
+  return page.locator(selector).first().evaluate((el, of) => {
     const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const rgba = (css: string): [number, number, number, number] => {
       ctx.clearRect(0, 0, 1, 1);
@@ -304,14 +305,14 @@ export async function computedTextContrast(page: Page, selector: string): Promis
     for (const layer of layers.reverse()) bg = over(layer, bg);
     let opacity = 1;
     for (let a: Element | null = el; a; a = a.parentElement) opacity *= Number(getComputedStyle(a).opacity);
-    const fgColor = rgba(getComputedStyle(el).color);
+    const fgColor = rgba(getComputedStyle(el)[of]);
     const fg = over([fgColor[0], fgColor[1], fgColor[2], fgColor[3] * opacity], bg);
     const lin = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
     const lum = (c: number[]) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
     const [hi, lo] = [lum(fg), lum(bg)].sort((p, q) => q - p);
     const hex = (c: number[]) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
     return { ratio: Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100, fg: hex(fg), bg: hex(bg) };
-  });
+  }, of);
 }
 
 /** Waits until an element's box holds still for two animation frames (it has rendered and settled). */
