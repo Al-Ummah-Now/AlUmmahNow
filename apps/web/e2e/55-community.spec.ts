@@ -365,8 +365,9 @@ test.describe('Post manager', () => {
       // The zone by a friendly name with its offset, never the raw id; changeable through search
       await expect(page.getByTestId('post-schedule-timezone')).toContainText('(GMT');
       await expect(page.getByTestId('post-schedule-timezone')).not.toContainText('/');
-      // Too soon is refused in the composer
-      await fillSchedule(page, localIn(60_000));
+      // Too soon is refused in the composer. The edge of the 5 minutes, rounded down to its slot: just
+      // before midnight the calendar already starts on the next day
+      await fillSchedule(page, localIn(5 * 60_000));
       await page.getByTestId('post-publish').click();
       await expect(page.getByTestId('post-schedule-error')).toHaveText('Pick a time at least 5 minutes from now');
       await fillSchedule(page, localIn(3 * 3600_000));
