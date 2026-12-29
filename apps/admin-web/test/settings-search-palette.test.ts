@@ -15,6 +15,7 @@ import { visibleItems } from '../src/components/shell/nav-model';
 import { onJumpAgain } from '../src/components/settings/jump';
 import { buildSettingsIndex } from '../src/lib/settings-search/build';
 import { mount, openDom } from './support/dom';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 const SRC = join(__dirname, '../src');
@@ -123,7 +124,7 @@ describe('the search box', () => {
     assert.ok(p.options('page').length > 0);
     await p.type('command-input', 'zzqqzz');
     await React.act(async () => void (await new Promise((r) => setTimeout(r, 400))));
-    assert.equal(p.q('command-empty'), null);
+    assertNoElement(p.q('command-empty'));
     await React.act(async () => done(Response.json(index)));
     assert.match(p.q('command-empty')!.textContent!, /zzqqzz/);
     await p.unmount();
