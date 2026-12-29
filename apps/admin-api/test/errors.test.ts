@@ -607,7 +607,7 @@ describe('retry runner', () => {
     const VIDEOS = { fetch: async (url: string, init?: RequestInit) => (calls.push({ url, body: String(init?.body) }), new Response('{}', { status: 200 })) };
     const ok = await runRetry(env({ VIDEOS }), { kind: 'service', service: 'api-videos', path: '/internal/playlist-adds/retry', body: { videoId: 'v1', playlistId: 'p1' } }, '1');
     assert.equal(ok.status, 'resolved');
-    assert.deepEqual(calls, [{ url: 'https://api-videos.internal/internal/playlist-adds/retry', body: '{"videoId":"v1","playlistId":"p1"}' }]);
+    assert.deepEqual(calls, [{ url: 'https://videos.internal/internal/playlist-adds/retry', body: '{"videoId":"v1","playlistId":"p1"}' }]);
     const transcode = { kind: 'service', service: 'api-videos', path: '/internal/media/retry', body: { ids: ['video-id'] } } as const;
     assert.deepEqual(retrySitePermissions(transcode), ['media:manage']);
     for (const queued of [true, false]) {
@@ -637,15 +637,15 @@ describe('retry runner', () => {
     assert.equal(calls.length, 1);
     const job = await runRetry(env({ VIDEOS }), { kind: 'service', service: 'api-videos', path: '/internal/captions/jobs/retry', body: { jobId: 'j1' } }, '1');
     assert.equal(job.status, 'resolved');
-    assert.equal(calls[1].url, 'https://api-videos.internal/internal/captions/jobs/retry');
+    assert.equal(calls[1].url, 'https://videos.internal/internal/captions/jobs/retry');
     // Studio comments: a channel's index rebuild that gave up (#771)
     const rebuild = await runRetry(env({ VIDEOS }), { kind: 'service', service: 'api-videos', path: '/internal/channel-comments/retry', body: { job: 'rebuild', channelId: 'ch1' } }, '1');
     assert.equal(rebuild.status, 'resolved');
-    assert.deepEqual(calls[2], { url: 'https://api-videos.internal/internal/channel-comments/retry', body: '{"job":"rebuild","channelId":"ch1"}' });
+    assert.deepEqual(calls[2], { url: 'https://videos.internal/internal/channel-comments/retry', body: '{"job":"rebuild","channelId":"ch1"}' });
     // An audio track or multi-audio package that failed (wiki AUN-MULTI-AUDIO)
     const audio = await runRetry(env({ VIDEOS }), { kind: 'service', service: 'api-videos', path: '/internal/audio-tracks/retry', body: { videoId: 'v1', trackId: 'tabc123def456' } }, '1');
     assert.equal(audio.status, 'resolved');
-    assert.deepEqual(calls[3], { url: 'https://api-videos.internal/internal/audio-tracks/retry', body: '{"videoId":"v1","trackId":"tabc123def456"}' });
+    assert.deepEqual(calls[3], { url: 'https://videos.internal/internal/audio-tracks/retry', body: '{"videoId":"v1","trackId":"tabc123def456"}' });
   });
 
   it('keeps the item open with the reason when the retry fails, dismisses a vanished item', async () => {

@@ -44,8 +44,12 @@ const Decision = z.object({
 });
 const ImageResult = z.object({
 	subject: z.enum(['post', 'avatar', 'banner', 'profile_picture', 'profile_banner', 'channel_design']),
-	subjectId: RecordId, reviewId: RecordId, result: z.enum(['approve', 'hold', 'reject']),
+	subjectId: z.string(), reviewId: RecordId, result: z.enum(['approve', 'hold', 'reject']),
 	reviewerId: RecordId.optional(), reasonCode: ReasonCode.optional(),
+}).refine(({ subject, subjectId }) => {
+	// A post is named by its channel too: `<channelId>/<postId>` (lib/community/writePost.ts)
+	const ids = subjectId.split('/');
+	return ids.length === (subject === 'post' ? 2 : 1) && ids.every((id) => RecordId.safeParse(id).success);
 });
 const Recheck = z.object({ reviewId: RecordId, finished: z.boolean().optional(), textOnly: z.boolean().optional(), older: z.boolean().optional() });
 const RECHECK_REFUSED = { 404: 'not_found', 409: 'conflict', 503: 'busy' } as const;
