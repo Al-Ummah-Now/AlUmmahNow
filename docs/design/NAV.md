@@ -119,7 +119,7 @@ Nahas's dark header and band. No app CSS overrides the header colours or band.
 | 5 | App actions | in `.aun-header-tools` | Upload, notifications, Create/New. 2.5rem tall pills. |
 | 6 | Language | `.aun-lang` | The other language's own name. |
 | 7 | Light/dark | `.aun-icon-btn.aun-mode` | Sun in dark mode, moon in light. |
-| 8 | Account | `.aun-acct-btn`, or `.aun-signin` | Signed out: a solid "Sign in", never hidden in a menu. |
+| 8 | Account | `.aun-acct-btn`, or `.aun-signin` | Signed out: a solid "Sign in" in the bar (one exception, on the scholar sites with larger text: below). |
 
 **Language first, then sun/moon** in every app (settled 2026-11-14; www and the dev site change to
 match). Language and light/dark sit in the header in every app, next to each other in this order. They are
@@ -180,13 +180,17 @@ changes nothing at 100%. Controls leave the bar for the app's menu in this order
 | Language | 20rem | 16.5rem | `.aun-more-lang` |
 | Notifications bell | 12.5rem | 12.5rem | `.aun-more-bell` |
 
-- The menu button, the logo (never below its normal size) and the account button or Sign in always stay, at full text
+- The menu button, the logo (never below its normal size) and the account button or Sign in always stay (the scholar
+  sites are the one exception, below), at full text
   size and at least 40px to touch. Only the padding and gaps inside the bar are in px.
 - An app opts in with `aun-header-more` on the bar and puts a row for each control its bar has, once, at the top of
   its **one** menu: `moreRowsHtml({ lang, dark, href, searchId })` in `nav/header.js`, or the same markup in React
   (`HeaderMoreRows`, checked against the builder). A row has the control's icon and its words, and shows exactly
   while the control is out of the bar (the same width in both rules, one the negation of the other), so nothing is
   in both or in neither, for the eye, the keyboard or a screen reader.
+- *Scholar sites.* The scholar's own name comes first. While it does not fit beside the controls, at any text size,
+  light/dark and language go to the menu; below 20rem only, Sign in follows as a row of the menu, then the logo gives
+  way. At the normal text size Sign in and the logo always stay in the bar.
 - No second menu button: where the phone tab bar is on the page, its More opens the menu. `.aun-more-menu` is a menu
   button only for a bar without one (the video editor, the admin's public pages), there only while something has
   left the bar. A bar without Search keeps it hidden down to 19rem in English, where light/dark is the first to leave.
