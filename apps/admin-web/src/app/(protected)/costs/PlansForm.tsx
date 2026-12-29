@@ -31,7 +31,7 @@ export function PlansForm({ plans }: { plans: Record<CostPlanKey, CostPlanState>
     <SettingsForm id="costs-plans" dirty={KEYS.some((k) => form[k] !== choiceOf(plans[k]))} busy={busy !== null} onSave={save} className="mt-4 space-y-3" testId="costs-plans-form">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {KEYS.map((k) => (
-          <div key={k} className="min-w-0">
+          <div data-setting={`costs-plans-setting.${k}`} key={k} className="min-w-0">
             <label htmlFor={`${ids}-${k}`} className="block text-sm font-medium text-fg">{t(`costs.ledger.plans.keys.${k}`)}</label>
             <Select id={`${ids}-${k}`} className={`${fieldClass} mt-1 w-full`} value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value as Choice }))} data-testid={`costs-plans-${k}`}>
               <option value="detected">{t('costs.ledger.plans.choiceDetected')}</option>

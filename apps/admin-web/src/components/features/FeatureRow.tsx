@@ -67,6 +67,7 @@ export function FeatureRowView({
   return (
     <li
       id={item.key}
+      data-setting-row=""
       className={`scroll-mt-40 px-4 py-3 focus:outline-none sm:px-5 ${targeted ? 'bg-chip-reviewing-bg' : ''}`}
       data-testid="feature-row"
       data-key={item.key}
@@ -99,6 +100,7 @@ export function FeatureRowView({
         </div>
         <div className="col-start-2 row-start-1 flex justify-end sm:col-start-3 sm:min-w-36">
           <FeatureSwitch
+            data-setting-exempt="the row is the setting: the search finds it by the row's id"
             checked={item.enabled && !item.envOverride}
             words={words}
             labelledBy={nameId}

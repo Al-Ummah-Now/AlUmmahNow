@@ -79,7 +79,7 @@ export function LongVideosForm({ initial }: { initial: LongVideosView | null }) 
       {title}
       <p className="text-fg-muted text-sm mb-4">{t('mediaDelivery.longVideosIntro')}</p>
       <SettingsForm id="media-long-videos" dirty={checked.ok || checked.error !== 'unchanged'} busy={saving} onSave={save} className="space-y-3" testId="long-videos-form">
-        <label htmlFor={ids.enabled} className="flex items-center gap-2 text-sm font-medium text-fg">
+        <label data-setting="r2-settings.longVideos" htmlFor={ids.enabled} className="flex items-center gap-2 text-sm font-medium text-fg">
           <input
             id={ids.enabled}
             type="checkbox"
@@ -93,7 +93,7 @@ export function LongVideosForm({ initial }: { initial: LongVideosView | null }) 
           />
           {t('mediaDelivery.longVideosEnabled')}
         </label>
-        <div>
+        <div data-setting="r2-settings.machines">
           <label htmlFor={ids.machines} className="block text-sm font-medium text-fg mb-1">{t('mediaDelivery.longVideosMachines')}</label>
           <NumberField
             id={ids.machines}

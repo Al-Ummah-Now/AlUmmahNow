@@ -18,7 +18,7 @@ import { NumberField } from '@/components/forms/NumberField';
 import { Sep } from '@/components/Sep';
 
 import { HelpCard } from '@/components/help/HelpCard';
-import { FormDialog, PageSave } from '@/components/settings';
+import { FormDialog, PageSave, SETTING_SECTION_CLASS } from '@/components/settings';
 const labelClass = 'block text-sm font-medium text-fg mb-1';
 
 /** Copies a value; when the clipboard is refused the field is focused for a manual copy. */
@@ -147,10 +147,10 @@ export function SettingsCard({ settings }: { settings: CsamSettings }) {
   const webhookUrl = secret?.webhookUrl ?? settings.webhookUrl;
 
   return (
-    <HelpCard help="moderation.csam-settings" className={cardClass} aria-labelledby={`${id}-title`} data-testid="csam-settings">
+    <HelpCard help="moderation.csam-settings" id="csam-settings" className={`${SETTING_SECTION_CLASS} ${cardClass}`} aria-labelledby={`${id}-title`} data-testid="csam-settings">
       <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-3">{t('csamPage.settings.title')}</h2>
 
-      <div className="max-w-2xl" data-testid="csam-webhook">
+      <div className="max-w-2xl" data-setting="csam-settings.webhook" data-testid="csam-webhook">
         <h3 className="font-semibold text-fg mb-1">{t('csamPage.settings.webhookTitle')}</h3>
         <p className="text-sm text-fg-muted mb-2">{t('csamPage.settings.webhookNote')}</p>
         <p className="text-sm mb-2" data-testid="csam-webhook-state" data-configured={settings.webhookConfigured || secret ? 'true' : 'false'}>
@@ -189,7 +189,7 @@ export function SettingsCard({ settings }: { settings: CsamSettings }) {
         <ActionFeedback error={webhook.error} message={null} testId="csam-webhook-feedback" />
       </div>
 
-      <form onSubmit={saveRetention} className="mt-6 max-w-xl border-t border-border pt-4">
+      <form data-setting="csam-settings.retention" onSubmit={saveRetention} className="mt-6 max-w-xl border-t border-border pt-4">
         <label htmlFor={`${id}-days`} className={labelClass}>{t('csamPage.settings.retentionLabel')}</label>
         <div className="flex flex-wrap items-center gap-2">
           <NumberField

@@ -5,7 +5,7 @@
 import { JSDOM } from 'jsdom';
 import * as React from 'react';
 
-const GLOBALS = ['window', 'document', 'navigator', 'HTMLElement', 'HTMLFormElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'getComputedStyle', 'FormData'];
+const GLOBALS = ['window', 'document', 'navigator', 'HTMLElement', 'HTMLFormElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLDetailsElement', 'MutationObserver', 'getComputedStyle', 'FormData'];
 
 /** jsdom has <dialog> without its methods */
 export function dialogMethods(dom: JSDOM) {

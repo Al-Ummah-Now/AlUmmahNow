@@ -21,7 +21,16 @@ export const FOCUS_PARAM = 'focus';
 /** Standard scroll offset class so the sticky admin header never covers a targeted section. */
 export const SETTING_SECTION_CLASS = 'scroll-mt-24';
 
-const SAFE_ANCHOR = /^[A-Za-z0-9_-]{1,120}$/;
+/**
+ * A section's id (`caption-budget`) or one setting in it (`caption-budget.monthlyBudget`, lib/settings-search): the part
+ * before the first dot is always the section, so a link still lands on the section when the setting is not shown.
+ */
+const SAFE_ANCHOR = /^[A-Za-z0-9_-]{1,120}(\.[A-Za-z0-9_-]{1,120}){0,4}$/;
+
+/** The section an anchor is in: itself, or the part before the first dot of a setting's. */
+export function sectionOfAnchor(anchor: string): string {
+  return anchor.split('.', 1)[0]!;
+}
 
 /** Stable DOM `id` for a registered setting section. */
 export function settingAnchorId(id: SettingId): string {
@@ -36,6 +45,8 @@ export function settingAnchorId(id: SettingId): string {
 export function settingHref(
   idOrTarget: SettingId | Pick<SettingDefinition, 'route' | 'anchor' | 'query'>,
   extraQuery?: Readonly<Record<string, string>>,
+  /** One setting of the section (its `data-setting`); the section itself when absent */
+  setting?: string,
 ): string {
   const def = typeof idOrTarget === 'string' ? SETTINGS_REGISTRY[idOrTarget] : idOrTarget;
   const params = new URLSearchParams();
@@ -50,7 +61,7 @@ export function settingHref(
     }
   }
   if (def.anchor) {
-    params.set(FOCUS_PARAM, def.anchor);
+    params.set(FOCUS_PARAM, setting ?? def.anchor);
   }
   const qs = params.toString();
   const hash = def.anchor ? `#${encodeURIComponent(def.anchor)}` : '';

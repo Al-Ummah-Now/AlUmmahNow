@@ -48,16 +48,16 @@ export function DatabaseSettings({ data }: { data: CostDatabases }) {
   return (
     <div className="mt-6" data-testid="costs-databases-settings">
     <SettingsPage canSave className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-      <HelpCard as="div" help="operations.d1-limits" className="cost-tile self-start p-4" data-testid="costs-d1-limits">
+      <HelpCard id="d1-limits" as="div" help="operations.d1-limits" className="cost-tile self-start p-4" data-testid="costs-d1-limits">
         <SettingsForm id="d1-limits" dirty={perDb.trim() !== savedPerDb || account.trim() !== savedAccount} busy={limits.busy !== null} onSave={saveLimits} className="space-y-3">
         <p className="text-sm font-semibold text-fg">{t('costs.databases.limits.title')}</p>
         <p className={helpClass}>{t('costs.databases.limits.note')}</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
+          <div data-setting="d1-limits.perDb">
             <label htmlFor={`${ids}-perdb`} className={labelClass}>{t('costs.databases.limits.perDb')}</label>
             <NumberField id={`${ids}-perdb`} dir="ltr" value={perDb} onChange={(e) => setPerDb(e.target.value)} className={`${fieldClass} mt-1 w-full tabular-nums`} data-testid="costs-d1-limit-perdb" />
           </div>
-          <div>
+          <div data-setting="d1-limits.account">
             <label htmlFor={`${ids}-account`} className={labelClass}>{t('costs.databases.limits.account')}</label>
             <NumberField id={`${ids}-account`} dir="ltr" value={account} onChange={(e) => setAccount(e.target.value)} className={`${fieldClass} mt-1 w-full tabular-nums`} data-testid="costs-d1-limit-account" />
           </div>
@@ -66,7 +66,7 @@ export function DatabaseSettings({ data }: { data: CostDatabases }) {
         </SettingsForm>
       </HelpCard>
 
-      <HelpCard as="div" help="operations.capacity-rules" className="cost-tile space-y-3 p-4" data-testid="costs-capacity-rules">
+      <HelpCard id="capacity-rules" as="div" help="operations.capacity-rules" className="cost-tile space-y-3 p-4" data-testid="costs-capacity-rules">
         <p className="text-sm font-semibold text-fg">{t('costs.databases.rules.title')}</p>
         <ul className="space-y-3">
           {[...data.rules].sort((a, b) => RULE_ORDER.indexOf(a.metric) - RULE_ORDER.indexOf(b.metric) || a.value - b.value).map((r) => <RuleRow key={r.id} rule={r} />)}
@@ -97,7 +97,7 @@ function RuleRow({ rule }: { rule: CapacityRule }) {
   }
 
   return (
-    <li>
+    <li data-setting={`capacity-rules.${rule.metric}`}>
       <SettingsForm id={`capacity-rule-${rule.id}`} dirty={value !== ruleInputOf(rule) || enabled !== (rule.enabled === 1)} busy={busy !== null} onSave={save} className="flex flex-wrap items-end gap-3" testId={`costs-capacity-rule-${rule.id}`}>
         <div className="min-w-48 flex-1">
           <label htmlFor={`${ids}-v`} className={labelClass}>{label}</label>

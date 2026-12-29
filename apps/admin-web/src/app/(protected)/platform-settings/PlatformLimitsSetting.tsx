@@ -208,7 +208,7 @@ export function RateLimitsSetting({
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
           <legend className="sr-only">{t('platformSettings.rateLimitsTitle')}</legend>
           {view.rows.map((row) => (
-            <div key={row.name} className="flex flex-col gap-1 text-sm text-fg-muted">
+            <div data-setting={`rate-limits.${row.name}`} key={row.name} className="flex flex-col gap-1 text-sm text-fg-muted">
               <label htmlFor={`${ids}-${row.name}`} className="text-fg">
                 {nameOf(row.name)}
               </label>
@@ -345,7 +345,7 @@ export function CommunityUploadsSetting({
       <SettingsForm id="community-uploads" dirty={!unchanged} busy={busy} canSave={canEdit} onSave={save}>
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
           <legend className="sr-only">{t('platformSettings.communityUploadsTitle')}</legend>
-          <div className="flex flex-col gap-1 text-sm text-fg-muted">
+          <div data-setting="community-uploads.image" className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-image`} helpId="platform.communityUploads.imageMb">
               {t('platformSettings.communityUploadsImage')}
             </SettingLabel>
@@ -376,7 +376,7 @@ export function CommunityUploadsSetting({
               </span>
             )}
           </div>
-          <div className="flex flex-col gap-1 text-sm text-fg-muted">
+          <div data-setting="community-uploads.gif" className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-gif`} helpId="platform.communityUploads.gifMb">
               {t('platformSettings.communityUploadsGif')}
             </SettingLabel>
@@ -505,7 +505,7 @@ export function CollaboratorLimitSetting({
       <SettingsForm id="collaborators" dirty={max !== view.max} busy={busy} canSave={canEdit} onSave={save}>
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
           <legend className="sr-only">{t('platformSettings.collaboratorLimitTitle')}</legend>
-          <div className="flex flex-col gap-1 text-sm text-fg-muted">
+          <div data-setting="collaborators.max" className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-max`} helpId="platform.collaborators.max">
               {t('platformSettings.collaboratorLimitMax')}
             </SettingLabel>

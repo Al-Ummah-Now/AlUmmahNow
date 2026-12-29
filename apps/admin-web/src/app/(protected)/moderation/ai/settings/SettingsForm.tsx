@@ -77,7 +77,7 @@ export function SettingsForm({ initial, feedback }: { initial: AiConfigView; fee
   }
 
   const toggle = (id: string, label: string, hint: string, value: boolean, onChange: (v: boolean) => void) => (
-    <label htmlFor={id} className="flex items-start gap-3">
+    <label data-setting={`ai-moderation-caps.${id}`} htmlFor={id} className="flex items-start gap-3">
       <input id={id} type="checkbox" checked={value} disabled={readOnly} onChange={(e) => { onChange(e.target.checked); setSaved(false); }} className="mt-1 h-4 w-4" data-testid={id} />
       <span>
         <span className="block font-medium text-fg">{label}</span>
@@ -93,13 +93,13 @@ export function SettingsForm({ initial, feedback }: { initial: AiConfigView; fee
       <HelpCard help="moderation.ai-caps" id={settingAnchorId('ai-moderation-caps')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`}>
         {toggle('ai-enabled-toggle', t('ai.killSwitch'), t('ai.killSwitchHint'), enabled, setEnabled)}
         {toggle('ai-extensions-toggle', t('ai.extensions'), t('ai.extensionsHint'), extensions, setExtensions)}
-        <label className="block">
+        <label data-setting="ai-moderation-caps.dailyCap" className="block">
           <span className="block font-medium text-fg">{t('ai.dailyCap')}</span>
           <NumberField min={AI_DAILY_NEURON_CAP_RANGE.min} max={AI_DAILY_NEURON_CAP_RANGE.max} step={1000} value={cap} disabled={readOnly} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={`${fieldClass} mt-1 w-48`} dir="ltr" data-testid="ai-cap" />
           <span className="block text-sm text-fg-muted mt-1">{t('ai.dailyCapHint')}</span>
           <span className="block text-sm text-fg-muted mt-1" data-testid="ai-cap-range">{t('ai.dailyCapRange', { min: AI_DAILY_NEURON_CAP_RANGE.min, max: AI_DAILY_NEURON_CAP_RANGE.max, default: DEFAULT_MODERATION_DAILY_NEURON_CAP })}</span>
         </label>
-        <label className="block">
+        <label data-setting="ai-moderation-caps.liveChatShare" className="block">
           <span className="block font-medium text-fg">{t('ai.liveChatShare')}</span>
           <NumberField min={0} max={100} step={5} value={share} disabled={readOnly} onChange={(e) => { setShare(e.target.value); setSaved(false); }} className={`${fieldClass} mt-1 w-48`} dir="ltr" data-testid="ai-live-chat-share" />
           <span className="block text-sm text-fg-muted mt-1">{t('ai.liveChatShareHint')}</span>

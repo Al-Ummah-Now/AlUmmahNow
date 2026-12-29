@@ -66,11 +66,13 @@ export interface LocalizedFieldPairProps {
   testId?: string;
   /** The inputs' own data-testid when a form already has them (e.g. `tier-free-name` / `tier-free-nameAr`) */
   inputTestIds?: Partial<Record<FieldLang, string>>;
+  /** Its name in the settings search (lib/settings-search), when the field is a setting */
+  setting?: string;
   /** Injected in tests; the admin-api call otherwise */
   translate?: TranslateFn;
 }
 
-export function LocalizedFieldPair({ label, field, value, onChange, errors, multiline = false, rows = 3, maxLength, required = true, disabled = false, autoFocus = false, help, id, testId, inputTestIds, translate = translateFields }: LocalizedFieldPairProps) {
+export function LocalizedFieldPair({ label, field, value, onChange, errors, multiline = false, rows = 3, maxLength, required = true, disabled = false, autoFocus = false, help, id, testId, inputTestIds, setting, translate = translateFields }: LocalizedFieldPairProps) {
   const { t, locale } = useLanguage();
   const generated = useId();
   const base = id ?? `lf-${generated.replace(/:/g, '')}`;
@@ -199,7 +201,7 @@ export function LocalizedFieldPair({ label, field, value, onChange, errors, mult
   };
 
   return (
-    <fieldset className="flex flex-col gap-2 min-w-0" data-testid={`${tid}-pair`}>
+    <fieldset data-setting={setting} className="flex flex-col gap-2 min-w-0" data-testid={`${tid}-pair`}>
       <legend className="text-sm font-semibold text-fg mb-1">{label}</legend>
       <div className="grid gap-3 sm:grid-cols-2">
         {column('en')}

@@ -93,7 +93,7 @@ export function OriginalsRetentionForm({ initial }: { initial: OriginalsRetentio
   const now = checkRetentionInput(retentionText, maxText, view);
   const dirty = now.ok || now.error !== 'unchanged';
   const field = (which: Field, label: MessageKey, value: string, set: (v: string) => void) => (
-    <div>
+    <div data-setting={`r2-settings.${which}`}>
       <label htmlFor={ids[which]} className="block text-sm font-medium text-fg mb-1">{t(label)}</label>
       <NumberField
         id={ids[which]}

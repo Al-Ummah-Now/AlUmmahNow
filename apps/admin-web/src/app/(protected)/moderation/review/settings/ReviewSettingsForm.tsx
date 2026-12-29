@@ -53,7 +53,7 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
     <HelpCard as="form" help="moderation.review-settings" id={settingAnchorId('review-settings')} className={`${cardClass} ${SETTING_SECTION_CLASS} max-w-2xl space-y-5`} onSubmit={(e) => { e.preventDefault(); void save(); }} data-testid="review-settings">
       {/* Read-only for moderators and reviewers: a disabled fieldset disables every control in it */}
       <fieldset disabled={!canEdit} className="min-w-0 space-y-5">
-      <fieldset className="space-y-2">
+      <fieldset data-setting="review-settings.mode" className="space-y-2">
         <legend className="font-semibold text-fg">{t('review.settings.mode')}</legend>
         {VIDEO_REVIEW_MODES.map((mode) => (
           <label key={mode} className="flex items-center gap-2 text-fg">
@@ -63,15 +63,15 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
         ))}
       </fieldset>
       <div className="grid gap-4 sm:grid-cols-3">
-        <label className="space-y-1 text-sm text-fg">
+        <label data-setting="review-settings.eta" className="space-y-1 text-sm text-fg">
           <span className="block">{t('review.settings.eta')}</span>
           <NumberField min={1} max={1440} value={s.etaMinutes} onChange={(e) => setS({ ...s, etaMinutes: num(e.target.value) })} className={`${fieldClass} w-full`} />
         </label>
-        <label className="space-y-1 text-sm text-fg">
+        <label data-setting="review-settings.budget" className="space-y-1 text-sm text-fg">
           <span className="block">{t('review.settings.budget')}</span>
           <NumberField min={0} step={0.5} value={s.dailyBudgetUsd} onChange={(e) => setS({ ...s, dailyBudgetUsd: num(e.target.value) })} className={`${fieldClass} w-full`} />
         </label>
-        <label className="space-y-1 text-sm text-fg">
+        <label data-setting="review-settings.retention" className="space-y-1 text-sm text-fg">
           <span className="block">{t('review.settings.retention')}</span>
           <NumberField min={1} max={365} value={s.mediaRetentionDays} onChange={(e) => setS({ ...s, mediaRetentionDays: num(e.target.value) })} className={`${fieldClass} w-full`} />
         </label>
@@ -80,11 +80,11 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
         <fieldset className="space-y-2" data-testid="review-examples">
           <legend className="font-semibold text-fg">{t('review.settings.examples')}</legend>
           <p id="review-examples-hint" className="max-w-prose text-sm text-fg-muted">{t('review.settings.examplesHint')}</p>
-          <label className="block space-y-1 text-sm text-fg">
+          <label data-setting="review-settings.exampleDays" className="block space-y-1 text-sm text-fg">
             <span className="block">{t('review.settings.exampleDays')}</span>
             <NumberField min={1} max={365} required={s.exampleRetentionDays !== null} disabled={s.exampleRetentionDays === null} value={exampleDays} onChange={(e) => { setExampleDays(num(e.target.value)); setS({ ...s, exampleRetentionDays: num(e.target.value) }); }} aria-describedby="review-examples-hint" className={`${fieldClass} w-full sm:w-40`} data-testid="review-example-days" />
           </label>
-          <label className="flex min-h-11 items-center gap-3 text-sm text-fg">
+          <label data-setting="review-settings.examplesKeep" className="flex min-h-11 items-center gap-3 text-sm text-fg">
             <input type="checkbox" className="size-5 shrink-0" checked={s.exampleRetentionDays === null} onChange={(e) => setS({ ...s, exampleRetentionDays: e.target.checked ? null : exampleDays })} data-testid="review-examples-keep" />
             {t('review.settings.examplesKeep')}
           </label>
@@ -94,7 +94,7 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
         <legend className="font-semibold text-fg">{t('review.settings.thresholds')}</legend>
         <div className="grid gap-3 sm:grid-cols-2">
           {THRESHOLDS.map((key) => (
-            <label key={key} className="space-y-1 text-sm text-fg">
+            <label data-setting={`review-settings.${key}`} key={key} className="space-y-1 text-sm text-fg">
               <span className="block">{translateDynamic(t, 'review.settings.threshold', key)}</span>
               <NumberField min={0} max={1} step={0.01} value={s.thresholds[key]} onChange={(e) => setS({ ...s, thresholds: { ...s.thresholds, [key]: num(e.target.value) } })} className={`${fieldClass} w-full`} data-testid={`review-threshold-${key}`} />
             </label>

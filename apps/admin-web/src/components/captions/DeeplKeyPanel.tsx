@@ -164,7 +164,7 @@ export function DeeplKeyPanel({ view, canManage }: { view: DeeplKeyView | null |
       )}
 
       {canManage ? (
-        <div className="mt-4 space-y-3">
+        <div data-setting="deepl-key.key" className="mt-4 space-y-3">
           {/* Only the key field is the form: Remove's confirm dialog has a form of its own */}
           <form id={`${ids}-form`} onSubmit={save} noValidate data-testid="deepl-key-form">
             <label htmlFor={`${ids}-key`} className="block text-sm font-medium text-fg">{t('captionSettings.deeplKey.keyLabel')}</label>

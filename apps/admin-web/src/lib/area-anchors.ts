@@ -5,6 +5,7 @@
  * redirect and the tests read the same rule.
  */
 import { SETTINGS_REGISTRY } from '@/lib/settings-relations';
+import { sectionOfAnchor } from '@/components/settings/anchor';
 
 /** Sections without a registered setting: anchor → the path of the tab that holds it. */
 export type ExtraAnchors = Readonly<Record<string, string>>;
@@ -15,8 +16,9 @@ export const CONNECTIONS_ANCHORS: ExtraAnchors = { rates: '/costs/rates' };
 /** The path of the tab of `area` that holds an anchor, or null when the area has no such section. */
 export function tabPathForAnchor(area: string, anchor: string | null | undefined, extra: ExtraAnchors = {}): string | null {
   if (!anchor) return null;
-  if (Object.hasOwn(extra, anchor)) return extra[anchor]!;
-  const setting = Object.values(SETTINGS_REGISTRY).find((s) => s.anchor === anchor && (s.route === area || s.route.startsWith(`${area}/`)));
+  const section = sectionOfAnchor(anchor);
+  if (Object.hasOwn(extra, section)) return extra[section]!;
+  const setting = Object.values(SETTINGS_REGISTRY).find((s) => s.anchor === section && (s.route === area || s.route.startsWith(`${area}/`)));
   return setting?.route ?? null;
 }
 

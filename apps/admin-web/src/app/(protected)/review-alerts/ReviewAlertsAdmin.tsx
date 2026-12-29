@@ -174,7 +174,7 @@ function RotaSettings({ view }: { view: ReviewAlertsView }) {
       <h2 id={`${ids}-title`} className="sr-only">{t('reviewAlerts.title')}</h2>
       <form data-unsaved-changes={dirty} onSubmit={save} className="space-y-6" noValidate>
         <fieldset disabled={!editable} className="min-w-0 space-y-6">
-          <label className={checkRow}>
+          <label data-setting="review-alerts-rota.enabled" className={checkRow}>
             <input type="checkbox" className={check} checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} aria-describedby={`${ids}-enabled-hint`} data-testid="review-alerts-enabled" />
             <span>
               <span className="block font-medium text-fg">{t('reviewAlerts.enabled')}</span>
@@ -185,12 +185,12 @@ function RotaSettings({ view }: { view: ReviewAlertsView }) {
           <div>
             <h3 className="text-lg font-semibold text-fg mb-3">{t('reviewAlerts.escalationTitle')}</h3>
             <div className="grid gap-4 sm:grid-cols-2">
-              <MinutesField id={`${ids}-all`} label={t('reviewAlerts.escalateAll')} hint={t('reviewAlerts.escalateAllHint')} seconds={draft.escalateAllAfterSeconds} onChange={(s) => setDraft({ ...draft, escalateAllAfterSeconds: s })} testId="review-alerts-escalate-all" />
-              <MinutesField id={`${ids}-seniors`} label={t('reviewAlerts.escalateSeniors')} hint={t('reviewAlerts.escalateSeniorsHint')} seconds={draft.escalateSeniorsAfterSeconds} onChange={(s) => setDraft({ ...draft, escalateSeniorsAfterSeconds: s })} testId="review-alerts-escalate-seniors" />
+              <MinutesField setting="review-alerts-rota.escalateAll" id={`${ids}-all`} label={t('reviewAlerts.escalateAll')} hint={t('reviewAlerts.escalateAllHint')} seconds={draft.escalateAllAfterSeconds} onChange={(s) => setDraft({ ...draft, escalateAllAfterSeconds: s })} testId="review-alerts-escalate-all" />
+              <MinutesField setting="review-alerts-rota.escalateSeniors" id={`${ids}-seniors`} label={t('reviewAlerts.escalateSeniors')} hint={t('reviewAlerts.escalateSeniorsHint')} seconds={draft.escalateSeniorsAfterSeconds} onChange={(s) => setDraft({ ...draft, escalateSeniorsAfterSeconds: s })} testId="review-alerts-escalate-seniors" />
             </div>
           </div>
 
-          <div>
+          <div data-setting="review-alerts-rota.owners">
             <h3 className="text-lg font-semibold text-fg">{t('reviewAlerts.ownersTitle')}</h3>
             <p className="text-sm text-fg-muted mb-2">{t('reviewAlerts.ownersHint')}</p>
             <ul className="space-y-2 mb-3" data-testid="review-alerts-owners">
@@ -220,7 +220,7 @@ function RotaSettings({ view }: { view: ReviewAlertsView }) {
             )}
           </div>
 
-          <div>
+          <div data-setting="review-alerts-rota.rota">
             <h3 className="text-lg font-semibold text-fg">{t('reviewAlerts.rotaTitle')}</h3>
             <p className="text-sm text-fg-muted mb-3">{t('reviewAlerts.rotaHint')}</p>
             {draft.rota.length === 0 && <p className="text-sm text-fg-muted mb-3" data-testid="review-alerts-rota-empty">{t('reviewAlerts.rotaEmpty')}</p>}
@@ -323,9 +323,9 @@ function RotaSettings({ view }: { view: ReviewAlertsView }) {
   );
 }
 
-function MinutesField({ id, label, hint, seconds, onChange, testId }: { id: string; label: string; hint: string; seconds: number; onChange: (seconds: number) => void; testId: string }) {
+function MinutesField({ setting, id, label, hint, seconds, onChange, testId }: { setting: string; id: string; label: string; hint: string; seconds: number; onChange: (seconds: number) => void; testId: string }) {
   return (
-    <label htmlFor={id} className="flex flex-col text-sm">
+    <label data-setting={setting} htmlFor={id} className="flex flex-col text-sm">
       <span className="text-fg font-medium mb-1">{label}</span>
       <NumberField decimal
         id={id}

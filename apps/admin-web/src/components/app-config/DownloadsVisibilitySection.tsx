@@ -26,7 +26,7 @@ export function DownloadsVisibilitySection({ view, visibility, busy, onToggle }:
   const { t } = useLanguage();
 
   return (
-    <HelpCard help="app-config.downloads-visibility" aria-labelledby="releases-downloads-visibility" className="space-y-3 rounded-lg border border-border bg-surface p-4" data-testid="app-downloads-visibility">
+    <HelpCard id="downloads-visibility" help="app-config.downloads-visibility" aria-labelledby="releases-downloads-visibility" className="space-y-3 rounded-lg border border-border bg-surface p-4" data-testid="app-downloads-visibility">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="releases-downloads-visibility" className="text-base font-semibold text-fg">
           {t('appConfig.releases.downloadsTitle')}
@@ -58,7 +58,7 @@ export function DownloadsVisibilitySection({ view, visibility, busy, onToggle }:
                   const appName = t(`appConfig.appNames.${app}` as MessageKey);
                   const platformName = t(`appConfig.platformNames.${platform}` as MessageKey);
                   return (
-                    <li key={platform} className="flex items-center justify-between gap-2 py-2 first:pt-1 last:pb-1">
+                    <li key={platform} data-setting={`downloads-visibility.${app}.${platform}`} className="flex items-center justify-between gap-2 py-2 first:pt-1 last:pb-1">
                       <div className="min-w-0">
                         <div className="font-medium text-fg">{platformName}</div>
                         <div className="truncate text-xs text-fg-muted">

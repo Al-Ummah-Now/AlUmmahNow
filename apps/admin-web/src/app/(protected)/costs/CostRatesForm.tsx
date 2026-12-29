@@ -94,7 +94,7 @@ export function CostRatesForm({ view }: { view: CostRatesView }) {
                 const err = say(problemOf(`override:${k}`));
                 const inputId = `${ids}-o-${k}`;
                 return (
-                  <li key={k} className="grid grid-cols-1 items-center gap-1 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)] md:gap-3" data-testid={`costs-rate-${k}`} data-overridden={overridden}>
+                  <li data-setting={`rates.${k}`} key={k} className="grid grid-cols-1 items-center gap-1 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)] md:gap-3" data-testid={`costs-rate-${k}`} data-overridden={overridden}>
                     <div className="min-w-0">
                       <span className="block text-sm font-medium text-fg"><bdi>{name(k)}</bdi></span>
                       <span className="block text-xs text-fg-muted">{unit(k)}</span>
@@ -176,7 +176,7 @@ export function CostRatesForm({ view }: { view: CostRatesView }) {
             })}
           </ul>
 
-          <fieldset className="space-y-2 border-t border-border pt-3" data-testid="costs-rates-add">
+          <fieldset data-setting="rates.schedule" className="space-y-2 border-t border-border pt-3" data-testid="costs-rates-add">
             <legend className="text-sm font-medium text-fg">{t('costs.rates.addTitle')}</legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <div className="min-w-0">

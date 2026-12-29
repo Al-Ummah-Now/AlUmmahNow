@@ -74,7 +74,7 @@ export function CommentApprovalSetting({
         {t('comments.approvalTitle')}
       </h2>
       <SettingsForm id="comment-approval" dirty={required !== view.required} busy={busy} canSave={canEdit} onSave={save}>
-        <div className="flex items-start gap-3">
+        <div data-setting="comment-approval.required" className="flex items-start gap-3">
           <input
             id={`${ids}-required`}
             type="checkbox"

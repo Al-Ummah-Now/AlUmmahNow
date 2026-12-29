@@ -111,7 +111,7 @@ export function R2Settings({ initial, longVideos = null, retention = null }: { i
   const dirty = now.ok || now.error !== 'unchanged';
   const describedBy = (field: 'min' | 'max') => `${ids.help} ${ids.cost}${error && (error.field === field || error.field === null) ? ` ${ids.error}` : ''}`;
   const field = (which: 'min' | 'max', label: MessageKey, value: string, set: (v: string) => void) => (
-    <div>
+    <div data-setting={`r2-settings.${which}`}>
       <label htmlFor={ids[which]} className="block text-sm font-medium text-fg mb-1">{t(label)}</label>
       <input
         id={ids[which]}

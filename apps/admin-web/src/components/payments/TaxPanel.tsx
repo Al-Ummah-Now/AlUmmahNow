@@ -65,13 +65,13 @@ export function TaxPanel({ tax, canManage, onRefresh }: { tax: BillingTaxSetting
         }}
       >
         <fieldset disabled={!canManage} className="contents">
-          <div>
+          <div data-setting="payments-tax.sellerName">
             <label htmlFor={field('sellerName')} className={labelClass}>
               {t('payments.tax.sellerName')}
             </label>
             <input id={field('sellerName')} name="organization" autoComplete="section-seller organization" dir="auto" className={`${fieldClass} w-full`} maxLength={BILLING_TEXT_LIMITS.sellerName} value={draft.sellerName} onChange={(e) => set({ sellerName: e.target.value })} data-testid="payments-tax-seller-name" />
           </div>
-          <div>
+          <div data-setting="payments-tax.taxId">
             <label htmlFor={field('taxId')} className={labelClass}>
               {t('payments.tax.taxId')}
             </label>
@@ -80,13 +80,13 @@ export function TaxPanel({ tax, canManage, onRefresh }: { tax: BillingTaxSetting
               {t('payments.tax.taxIdHint')}
             </p>
           </div>
-          <div className="md:col-span-2">
+          <div data-setting="payments-tax.sellerAddress" className="md:col-span-2">
             <label htmlFor={field('sellerAddress')} className={labelClass}>
               {t('payments.tax.sellerAddress')}
             </label>
             <textarea id={field('sellerAddress')} name="street-address" autoComplete="section-seller street-address" dir="auto" rows={3} className={`${fieldClass} w-full`} maxLength={BILLING_TEXT_LIMITS.sellerAddress} value={draft.sellerAddress} onChange={(e) => set({ sellerAddress: e.target.value })} />
           </div>
-          <div>
+          <div data-setting="payments-tax.sellerCountry">
             <label htmlFor={field('sellerCountry')} className={labelClass}>
               {t('payments.tax.sellerCountry')}
             </label>
@@ -106,7 +106,7 @@ export function TaxPanel({ tax, canManage, onRefresh }: { tax: BillingTaxSetting
               {invalid === 'sellerCountry' ? t('payments.tax.invalid.sellerCountry') : t('payments.tax.sellerCountryHint')}
             </p>
           </div>
-          <div>
+          <div data-setting="payments-tax.taxRatePercent">
             <label htmlFor={field('taxRatePercent')} className={labelClass}>
               {t('payments.tax.taxRatePercent')}
             </label>
@@ -124,7 +124,7 @@ export function TaxPanel({ tax, canManage, onRefresh }: { tax: BillingTaxSetting
               {invalid === 'taxRatePercent' ? t('payments.tax.invalid.taxRatePercent') : t('payments.tax.taxRateHint')}
             </p>
           </div>
-          <label className="md:col-span-2 flex items-center gap-2 text-sm text-fg">
+          <label data-setting="payments-tax.pricesIncludeTax" className="md:col-span-2 flex items-center gap-2 text-sm text-fg">
             <input type="checkbox" className="h-4 w-4 accent-accent" checked={draft.pricesIncludeTax} onChange={(e) => set({ pricesIncludeTax: e.target.checked })} data-testid="payments-tax-includes" />
             {t('payments.tax.pricesIncludeTax')}
           </label>

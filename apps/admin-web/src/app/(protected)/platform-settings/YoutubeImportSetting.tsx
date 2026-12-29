@@ -199,7 +199,7 @@ export function YoutubeImportSetting({
         <fieldset disabled={!canEdit || busy} className="space-y-5">
           <FeatureStatusLine featureKey="youtubeImport" item={feature} className="rounded border border-border p-3" />
 
-          <div className="flex flex-col gap-1 max-w-2xl">
+          <div data-setting="youtube-import.clientId" className="flex flex-col gap-1 max-w-2xl">
             <SettingLabel htmlFor={`${ids}-client-id`} helpId="platform.youtubeImport.clientId" className={term}>
               {t('youtubeImport.clientId')}
             </SettingLabel>
@@ -228,6 +228,7 @@ export function YoutubeImportSetting({
         <dl className="grid gap-4 md:grid-cols-2">
           <div
             className="rounded border border-border p-3"
+            data-setting="youtube-import.clientSecret"
             data-testid="youtube-import-secret"
             data-present={view.secretPresent ? 'true' : 'false'}
             data-source={view.secretSource ?? 'none'}

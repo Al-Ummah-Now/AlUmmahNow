@@ -57,7 +57,7 @@ function VersionCard({ draft: d, n, onChange, onRemove, problems, disabled, read
   const text = (name: 'minimumVersion' | 'storeUrl', hint: MessageKey) => {
     const found = problemsFor(problems, d.id, name);
     return (
-      <label className="flex min-w-0 flex-col gap-1 text-sm">
+      <label data-setting={`app-config-docs.versions.${name}`} className="flex min-w-0 flex-col gap-1 text-sm">
         <span className="text-fg-muted">{t(`appConfig.${name}` as MessageKey)}</span>
         <input
           id={`${d.id}-${name}`}
@@ -94,7 +94,7 @@ function VersionCard({ draft: d, n, onChange, onRemove, problems, disabled, read
           </button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="flex min-w-0 flex-col gap-1 text-sm">
+          <label data-setting="app-config-docs.versions.app" className="flex min-w-0 flex-col gap-1 text-sm">
             <span className="text-fg-muted">{t('appConfig.app')}</span>
             <Select id={`${d.id}-app`} value={d.app} disabled={disabled} onChange={(e) => onChange({ app: e.target.value })} className={`${fieldClass} w-full`} data-testid="app-config-version-app">
               {APP_CONFIG_APPS.map((a) => (
@@ -104,7 +104,7 @@ function VersionCard({ draft: d, n, onChange, onRemove, problems, disabled, read
               ))}
             </Select>
           </label>
-          <label className="flex min-w-0 flex-col gap-1 text-sm">
+          <label data-setting="app-config-docs.versions.platform" className="flex min-w-0 flex-col gap-1 text-sm">
             <span className="text-fg-muted">{t('appConfig.platform')}</span>
             <Select
               value={d.platform}
@@ -124,7 +124,7 @@ function VersionCard({ draft: d, n, onChange, onRemove, problems, disabled, read
             </Select>
             <FieldProblems problems={platformProblems} id={`${ids}-platform-problem`} />
           </label>
-          <label className="flex min-w-0 flex-col gap-1 text-sm">
+          <label data-setting="app-config-docs.versions.channel" className="flex min-w-0 flex-col gap-1 text-sm">
             <span className="text-fg-muted">{t('appConfig.channel')}</span>
             <Select value={d.channel} disabled={disabled} onChange={(e) => onChange({ channel: e.target.value === 'beta' ? 'beta' : '' })} className={`${fieldClass} w-full`} data-testid="app-config-version-channel">
               <option value="">{t('appConfig.channelAll')}</option>
@@ -144,8 +144,8 @@ function VersionCard({ draft: d, n, onChange, onRemove, problems, disabled, read
         </div>
         {text('storeUrl', 'appConfig.storeUrlHint')}
         <div className="grid gap-4 sm:grid-cols-2">
-          <LocalizedArea id={`${d.id}-messageEn`} label={t('appConfig.messageEn')} value={d.messageEn} dir="ltr" lang="en" disabled={disabled} problems={problemsFor(problems, d.id, 'messageEn')} onChange={(v) => onChange({ messageEn: v })} testId="app-config-version-message-en" />
-          <LocalizedArea id={`${d.id}-messageAr`} label={t('appConfig.messageAr')} value={d.messageAr} dir="rtl" lang="ar" disabled={disabled} problems={problemsFor(problems, d.id, 'messageAr')} onChange={(v) => onChange({ messageAr: v })} testId="app-config-version-message-ar" />
+          <LocalizedArea setting="app-config-docs.versions.messageEn" id={`${d.id}-messageEn`} label={t('appConfig.messageEn')} value={d.messageEn} dir="ltr" lang="en" disabled={disabled} problems={problemsFor(problems, d.id, 'messageEn')} onChange={(v) => onChange({ messageEn: v })} testId="app-config-version-message-en" />
+          <LocalizedArea setting="app-config-docs.versions.messageAr" id={`${d.id}-messageAr`} label={t('appConfig.messageAr')} value={d.messageAr} dir="rtl" lang="ar" disabled={disabled} problems={problemsFor(problems, d.id, 'messageAr')} onChange={(v) => onChange({ messageAr: v })} testId="app-config-version-message-ar" />
         </div>
         <p className="text-xs text-fg-subtle">{t('appConfig.messageHint')}</p>
         <NotesOverrides
@@ -199,9 +199,9 @@ function VersionSummary({ draft: d, n }: { draft: VersionDraft; n: number }) {
   );
 }
 
-function LocalizedArea({ id, label, value, dir, lang, disabled, problems, onChange, testId }: { id: string; label: string; value: string; dir: 'ltr' | 'rtl'; lang: string; disabled?: boolean; problems: Problem[]; onChange: (value: string) => void; testId: string }) {
+function LocalizedArea({ setting, id, label, value, dir, lang, disabled, problems, onChange, testId }: { setting?: string; id: string; label: string; value: string; dir: 'ltr' | 'rtl'; lang: string; disabled?: boolean; problems: Problem[]; onChange: (value: string) => void; testId: string }) {
   return (
-    <label className="flex min-w-0 flex-col gap-1 text-sm">
+    <label data-setting={setting} className="flex min-w-0 flex-col gap-1 text-sm">
       <span className="text-fg-muted">{label}</span>
       <textarea
         id={id}
@@ -234,7 +234,7 @@ function NotesOverrides({ items, disabled, problems, onChange }: { items: NotesO
         {t('appConfig.notesHint')}
       </p>
       {items.map((o) => (
-        <div key={o.id} className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto]" data-testid="app-config-version-notes-row">
+        <div data-setting="app-config-docs.versions.notes" key={o.id} className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto]" data-testid="app-config-version-notes-row">
           <label className="flex min-w-0 flex-col gap-1 text-sm">
             <span className="text-fg-muted">{t('appConfig.notesVersion')}</span>
             <input value={o.version} onChange={(e) => update(o.id, { version: e.target.value })} disabled={disabled} dir="ltr" spellCheck={false} autoComplete="off" className={`${fieldClass} w-full font-mono`} aria-invalid={at(o, 'version').length > 0 || undefined} aria-describedby={at(o, 'version').length ? `${o.id}-version-problem` : undefined} data-testid="app-config-version-notes-version" />

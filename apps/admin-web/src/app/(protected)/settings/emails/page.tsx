@@ -48,7 +48,7 @@ export default async function EmailsPage() {
       {failed ? <ErrorAlert testId="emails-load-failed">{t('emailTemplates.loadFailed')}</ErrorAlert> : null}
       <ul className="flex flex-col gap-4">
         {items.map((item) => (
-          <li key={item.key} className={`${cardClass} flex flex-col sm:flex-row sm:items-center gap-4`} data-testid={`emails-item-${item.key}`}>
+          <li key={item.key} data-setting={`email-templates.${item.key}`} className={`${cardClass} flex flex-col sm:flex-row sm:items-center gap-4`} data-testid={`emails-item-${item.key}`}>
             <div className="flex flex-col gap-1 min-w-0 flex-1">
               <h2 className="text-lg font-semibold text-fg">{t(`emailTemplates.keys.${item.key}` as MessageKey)}</h2>
               <p className="text-sm text-fg-muted">{t(`emailTemplates.keyHelp.${item.key}` as MessageKey)}</p>

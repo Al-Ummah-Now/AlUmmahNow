@@ -36,7 +36,7 @@ import { formatDate } from '@/i18n/translate';
 import type { Locale } from '@/i18n/config';
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
-import { PageSave } from '@/components/settings';
+import { PageSave, SETTING_SECTION_CLASS } from '@/components/settings';
 const subTitle = 'text-base font-semibold text-fg';
 
 export interface TranscodeTroubleshootingProps {
@@ -109,7 +109,7 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
   const updated = data ? new Date(data.status.at) : null;
 
   return (
-    <HelpCard help="media.troubleshooting" className={`${cardClass} mb-6 space-y-6`} aria-labelledby="transcode-troubleshooting-title" id="transcode-troubleshooting" data-testid="transcode-troubleshooting">
+    <HelpCard help="media.troubleshooting" className={`${SETTING_SECTION_CLASS} ${cardClass} mb-6 space-y-6`} aria-labelledby="transcode-troubleshooting-title" id="transcode-troubleshooting" data-testid="transcode-troubleshooting">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 max-w-3xl flex-1 basis-80">
           <h2 id="transcode-troubleshooting-title" className="text-lg font-semibold text-fg">{t('transcodeTroubleshoot.title')}</h2>
@@ -615,7 +615,7 @@ function TokenCard({ token, canSetToken, t, locale, onChanged }: { token: Troubl
         : t('transcodeTroubleshoot.tokenSetNoLast4');
 
   return (
-    <div className="space-y-3 border-t border-border pt-6" data-testid="troubleshoot-token" data-token-set={token.set ? 'true' : 'false'}>
+    <div data-setting="transcode-troubleshooting.token" className="space-y-3 border-t border-border pt-6" data-testid="troubleshoot-token" data-token-set={token.set ? 'true' : 'false'}>
       <h3 className={subTitle} id="troubleshoot-token-title">{t('transcodeTroubleshoot.tokenTitle')}</h3>
       <p className="text-sm text-fg-muted max-w-3xl">{t('transcodeTroubleshoot.tokenIntro')}</p>
       <p className="text-sm text-fg-muted max-w-3xl">{t('transcodeTroubleshoot.tokenNeeds')}</p>

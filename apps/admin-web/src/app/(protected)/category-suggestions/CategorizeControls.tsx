@@ -60,13 +60,13 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
       <RelatedSettings settingId="categorize-settings" />
       <FeatureStatusLine featureKey="aiCategorySuggest" item={feature} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
+        <label data-setting="categorize-settings.cap" className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg">{t('categorySuggestions.cap')}</span>
           <NumberField min={AI_DAILY_NEURON_CAP_RANGE.min} max={AI_DAILY_NEURON_CAP_RANGE.max} step={1000} value={cap} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={fieldClass} data-testid="categorize-cap" />
           <span className="text-fg-muted">{t('categorySuggestions.capHint')}</span>
           <span className="text-fg-muted" data-testid="categorize-cap-range">{t('ai.dailyCapRange', { min: AI_DAILY_NEURON_CAP_RANGE.min, max: AI_DAILY_NEURON_CAP_RANGE.max, default: DEFAULT_CATEGORIZE_DAILY_NEURON_CAP })}</span>
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label data-setting="categorize-settings.threshold" className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg">{t('categorySuggestions.threshold')}</span>
           <NumberField min={0.3} max={0.95} step={0.05} value={threshold} onChange={(e) => { setThreshold(e.target.value); setSaved(false); }} className={fieldClass} data-testid="categorize-threshold" />
           <span className="text-fg-muted">{t('categorySuggestions.thresholdHint')}</span>
@@ -123,7 +123,7 @@ export function CategoryBackfill({ last }: { last: CategoryBackfillRun | null })
         <p className="text-sm text-fg-muted mt-1">{t('categorySuggestions.backfillHint')}</p>
       </div>
       {error && <ErrorAlert testId="category-backfill-error">{error}</ErrorAlert>}
-      <label htmlFor="category-backfill-dry" className="flex items-center gap-3 text-sm text-fg">
+      <label data-setting-exempt="a choice of one run, never saved" htmlFor="category-backfill-dry" className="flex items-center gap-3 text-sm text-fg">
         <input id="category-backfill-dry" type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} className="h-4 w-4" data-testid="category-backfill-dry" />
         {t('categorySuggestions.dryRun')}
       </label>

@@ -162,7 +162,7 @@ function RuleCard({
   const text = (name: 'key' | 'minVersion' | 'maxVersion' | 'locales' | 'rollout' | 'note', label: MessageKey, hint: MessageKey, opts: { mono?: boolean; inputMode?: 'decimal' } = {}) => {
     const f = field(name);
     return (
-      <label className="flex min-w-0 flex-col gap-1 text-sm">
+      <label data-setting={`app-config-docs.${kind}.${name}`} className="flex min-w-0 flex-col gap-1 text-sm">
         <span className="text-fg-muted">{t(label)}</span>
         <input
           id={f.id}
@@ -187,7 +187,7 @@ function RuleCard({
   };
 
   const checks = (name: 'platforms' | 'apps', values: readonly string[], label: MessageKey, names: string) => (
-    <fieldset className="min-w-0">
+    <fieldset data-setting={`app-config-docs.${kind}.${name}`} className="min-w-0">
       <legend className="text-sm text-fg-muted">{t(label)}</legend>
       <div className={`mt-1 grid gap-x-4 gap-y-0 sm:gap-y-1 ${name === 'platforms' ? 'grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]'}`}>
         {values.map((v) => (
@@ -256,7 +256,7 @@ function RuleCard({
       <div id={`${ids}-body`} hidden={!open} className="space-y-4 border-t border-border p-4">
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
           {text('key', 'appConfig.key', 'appConfig.keyHint', { mono: true })}
-          <label className="flex min-h-11 items-center gap-2 text-sm text-fg sm:mt-6">
+          <label data-setting={`app-config-docs.${kind}.enabled`} className="flex min-h-11 items-center gap-2 text-sm text-fg sm:mt-6">
             <input type="checkbox" checked={d.enabled} disabled={disabled} onChange={(e) => onChange({ enabled: e.target.checked })} aria-describedby={`${ids}-enabled-hint`} className="h-6 w-6 sm:h-4 sm:w-4" data-testid="app-config-rule-enabled" />
             {t('appConfig.enabled')}
           </label>
@@ -272,7 +272,7 @@ function RuleCard({
           {text('locales', 'appConfig.locales', 'appConfig.localesHint')}
           {text('rollout', 'appConfig.rollout', 'appConfig.rolloutHint', { inputMode: 'decimal' })}
         </div>
-        <label className="flex min-w-0 flex-col gap-1 text-sm">
+        <label data-setting={`app-config-docs.${kind}.value`} className="flex min-w-0 flex-col gap-1 text-sm">
           <span className="text-fg-muted">{t('appConfig.value')}</span>
           <textarea
             id={valueField.id}

@@ -263,7 +263,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
             {MEDIA_PROVIDER_IDS.map((p) => {
               const h = health?.providers[p];
               return (
-                <li key={p} className={`rounded-lg border p-4 ${form.providers[p] ? 'border-accent bg-surface-2' : 'border-border'}`} data-testid={`providers-${p}`} data-enabled={form.providers[p]}>
+                <li key={p} data-setting={`media-providers.provider.${p}`} className={`rounded-lg border p-4 ${form.providers[p] ? 'border-accent bg-surface-2' : 'border-border'}`} data-testid={`providers-${p}`} data-enabled={form.providers[p]}>
                   <div className="flex items-start justify-between gap-3">
                     <label className="flex items-start gap-2 cursor-pointer">
                       <input
@@ -311,7 +311,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
         </fieldset>
 
         {/* Ingest */}
-        <div>
+        <div data-setting="media-providers.ingest">
           <h3 className="text-base font-semibold text-fg mb-1" id={`${ids}-ingest`}>{t('mediaProviders.ingestLegend')}</h3>
           <p className="text-sm text-fg-muted mb-3">{t('mediaProviders.ingestHint')}</p>
           <ProviderChecklist value={form.ingest} onChange={(ingest) => update({ ingest })} enabled={enabled} testId="providers-ingest" legend={t('mediaProviders.ingestLegend')} />
@@ -320,7 +320,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
         {/* Playback */}
         <fieldset>
           <legend className="text-base font-semibold text-fg mb-3">{t('mediaProviders.playbackLegend')}</legend>
-          <div className="grid gap-2 sm:grid-cols-2 mb-4">
+          <div data-setting="media-providers.strategy" data-setting-reveals="media-providers.assign" className="grid gap-2 sm:grid-cols-2 mb-4">
             {STRATEGIES.map((s) => (
               <label key={s.value} className="flex items-start gap-2 rounded border border-border p-3 cursor-pointer has-[:checked]:border-accent has-[:checked]:bg-surface-2">
                 <input type="radio" name={`${ids}-strategy`} checked={form.strategy === s.value} onChange={() => update({ strategy: s.value })} className={radio} aria-describedby={`${ids}-${s.value}-hint`} data-testid={`providers-strategy-${s.value}`} />
@@ -331,6 +331,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
               </label>
             ))}
           </div>
+          <div data-setting="media-providers.order">
           <p className="text-sm font-medium text-fg">{t('mediaProviders.orderLegend')}</p>
           <p className="text-sm text-fg-muted mb-2">{t('mediaProviders.orderHint')}</p>
           <ProviderOrderEditor
@@ -343,8 +344,9 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
             enabled={enabled}
             testId="providers-order"
           />
+          </div>
           {form.strategy === 'weighted' && (
-            <fieldset className="mt-4">
+            <fieldset data-setting="media-providers.assign" className="mt-4">
               <legend className="text-sm font-medium text-fg mb-2">{t('mediaProviders.assignLegend')}</legend>
               <div className="grid gap-2 sm:grid-cols-2">
                 {ASSIGNS.map((a) => (
@@ -364,7 +366,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
         {/* Health fallback */}
         <fieldset>
           <legend className="text-base font-semibold text-fg mb-2">{t('mediaProviders.healthLegend')}</legend>
-          <label className="flex items-start gap-2 cursor-pointer mb-3">
+          <label data-setting="media-providers.healthEnabled" data-setting-reveals={HEALTH_FIELDS.map((f) => `media-providers.${f.key}`).join(' ')} className="flex items-start gap-2 cursor-pointer mb-3">
             <input type="checkbox" role="switch" checked={form.healthEnabled} onChange={(e) => update({ healthEnabled: e.target.checked })} className={radio} aria-describedby={`${ids}-health-hint`} data-testid="providers-health-enabled" />
             <span>
               <span className="block text-fg">{t('mediaProviders.healthEnabled')}</span>
@@ -376,7 +378,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
               {HEALTH_FIELDS.map((f) => {
                 const invalid = parseWhole(form.health[f.key], f.min, f.max) === null;
                 return (
-                  <div key={f.key} className="flex flex-col gap-1">
+                  <div key={f.key} data-setting={`media-providers.${f.key}`} className="flex flex-col gap-1">
                     <label htmlFor={`${ids}-${f.key}`} className="text-sm font-medium text-fg">{t(f.label)}</label>
                     <NumberField
                       id={`${ids}-${f.key}`}
@@ -402,7 +404,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
         </fieldset>
 
         {/* Thumbnails */}
-        <div className="flex flex-col gap-1">
+        <div data-setting="media-providers.thumbnails" className="flex flex-col gap-1">
           <label htmlFor={`${ids}-thumbs`} className="text-base font-semibold text-fg">{t('mediaProviders.thumbnailsLegend')}</label>
           <span id={`${ids}-thumbs-hint`} className="text-sm text-fg-muted">{t('mediaProviders.thumbnailsHint')}</span>
           <Select id={`${ids}-thumbs`} value={form.thumbnails} onChange={(e) => update({ thumbnails: e.target.value as MediaProviderId })} aria-describedby={`${ids}-thumbs-hint`} className={`${fieldClass} mt-1 w-full sm:w-64`} data-testid="providers-thumbnails">
@@ -413,7 +415,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
         </div>
 
         {/* Channel overrides */}
-        <div data-testid="providers-channels">
+        <div data-setting="media-providers.channels" data-testid="providers-channels">
           <h3 className="text-base font-semibold text-fg mb-1">{t('mediaProviders.channelsLegend')}</h3>
           <p className="text-sm text-fg-muted mb-3">{t('mediaProviders.channelsHint')}</p>
           {channelIds.length === 0 && !editing && <p className="text-sm text-fg-muted mb-3" data-testid="providers-channels-empty">{t('mediaProviders.channelsEmpty')}</p>}

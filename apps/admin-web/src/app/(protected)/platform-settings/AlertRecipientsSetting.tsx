@@ -127,7 +127,7 @@ export function AlertRecipientsSetting({
             const defaults = view.defaults[kind];
             const title = t(`alertRecipients.kinds.${kind}.title` as MessageKey);
             return (
-              <div key={kind} className="flex min-w-0 flex-col gap-1 text-sm text-fg-muted">
+              <div data-setting={`alert-recipients.${kind}`} key={kind} className="flex min-w-0 flex-col gap-1 text-sm text-fg-muted">
                 <SettingLabel htmlFor={`${ids}-${kind}`} helpId="platform.alertRecipients.lists" context={title}>{title}</SettingLabel>
                 <span id={`${ids}-${kind}-what`} className="text-xs">{t(`alertRecipients.kinds.${kind}.help` as MessageKey)}</span>
                 <textarea
