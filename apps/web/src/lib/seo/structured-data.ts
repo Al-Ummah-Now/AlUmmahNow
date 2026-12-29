@@ -11,7 +11,7 @@ import type { Metadata } from 'next';
 import type { EmbedVideo, PublicChapter } from '@/lib/embed/content';
 import { canonicalWatchUrl, embedUrl } from '@/lib/embed/snippets';
 import { shareImageUrl } from '@/lib/embed/share-image';
-import { LARGE_CARD, ogImages, twitterImages } from './site-share-image';
+import { LARGE_CARD, ogImages, ogLocale, twitterImages } from './site-share-image';
 import { brandName, brandOrigin } from '@al-ummah/tenancy';
 import { pageBrand } from '@/lib/brand';
 
@@ -54,7 +54,7 @@ export function listPageMetadata(locale: string, path: string, name: string, des
     title: { absolute: title },
     description,
     alternates: { canonical: at(locale), languages: { en: at('en'), ar: at('ar'), 'x-default': at('en') } },
-    openGraph: { title, description, type: 'website', url: at(locale), siteName: siteName(locale), images: ogImages(null, title) },
+    openGraph: { title, description, type: 'website', url: at(locale), siteName: siteName(locale), ...ogLocale(locale), images: ogImages(null, title) },
     twitter: { card: LARGE_CARD, title, description, images: twitterImages(null) },
   };
 }

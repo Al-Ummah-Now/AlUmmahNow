@@ -68,6 +68,8 @@ describe("the videos site's own copy in the page's brand", () => {
         description: 'Upload videos, go live and post to your channel, and see what the community is sharing, in Arabic and English.',
         images: [{ url: '/brand/og-mosque-night.jpg', width: 1200, height: 630, type: 'image/jpeg', alt: 'Al Ummah Now Videos' }],
         type: 'website',
+        locale: 'en_US',
+        alternateLocale: ['ar_AR'],
       },
       twitter: {
         card: 'summary_large_image',

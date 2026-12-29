@@ -15,6 +15,7 @@
 import { test, expect } from '@playwright/test';
 import { target } from './targets';
 import { useOwnVideos } from './own-videos';
+import { expectOwnOgUrl } from './og-url';
 
 const own = useOwnVideos(test);
 test.use({ trace: 'off', video: 'off' });
@@ -75,6 +76,7 @@ test.describe('X: the plain link keeps the large card, "Share to X" gets the pla
     expect(player.tags.get('og:url')).toBe(plain.tags.get('og:url'));
     expect(player.tags.get('og:url')).not.toContain('card=');
     expect(player.tags.get('og:image')).toBe(plain.tags.get('og:image'));
+    await expectOwnOgUrl(`/video/${video.id}`);
 
     // X frames the player: no X-Frame-Options, frame-ancestors open
     const frame = await fetch(embed, { headers: { 'User-Agent': TWITTERBOT } });
@@ -107,5 +109,6 @@ test.describe('X: the plain link keeps the large card, "Share to X" gets the pla
     expect(width, 'a tall player box').toBeLessThan(height);
     expect(player.tags.get('twitter:image')).toBe(plain.tags.get('twitter:image'));
     expect(player.canonical).toBe(plain.canonical);
+    await expectOwnOgUrl(`/shorts/${short.id}`);
   });
 });

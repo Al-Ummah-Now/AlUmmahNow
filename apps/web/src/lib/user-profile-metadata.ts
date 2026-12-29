@@ -7,7 +7,8 @@
 
 import type { Metadata } from 'next';
 import { metaDescription } from '@/lib/seo/description';
-import { ogImages, twitterImages } from '@/lib/seo/site-share-image';
+import { userProfilePath } from '@/lib/user-url';
+import { ogImages, ogLocale, twitterImages } from '@/lib/seo/site-share-image';
 import { siteName } from '@/lib/seo/structured-data';
 import type { PublicUserProfile } from '@/lib/api/public-profile';
 import { publicProfileTranslations } from '@/lib/brand';
@@ -39,6 +40,9 @@ export function buildUserProfileMetadata(profile: ProfileFields | null, locale: 
       title,
       description,
       siteName: siteName(locale),
+      ...ogLocale(locale),
+      // Where a shared link's preview is read from; the page stays noindex, without a canonical
+      url: userProfilePath(locale, profile.handle),
       username: profile.handle,
       images: ogImages(profile.avatarUrl, name),
     },

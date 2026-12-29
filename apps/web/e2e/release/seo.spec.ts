@@ -20,6 +20,7 @@ import { expect } from '@playwright/test';
 import { test, ns, useOwnData, onLocalStack, type Creator, type CreatedVideo } from './builders';
 import { releaseEnv, target } from './targets';
 import { apiFetch } from './web-session';
+import { expectOwnOgUrl, expectRootResolves, SITE_PAGES } from './og-url';
 
 /** The local stack's control server (scripts/local-stack/fake-external.ts): runs a worker's cron on demand. */
 const LOCAL_CONTROL = process.env.LOCAL_STACK_CONTROL_URL || 'http://127.0.0.1:3190';
@@ -303,6 +304,17 @@ test.describe.serial('SEO: what crawlers see', () => {
       expect(post, `post (${locale}): SocialMediaPosting`).toBeTruthy();
       for (const field of ['headline', 'datePublished', 'author', 'url']) expect(post?.[field], `post (${locale}): SocialMediaPosting.${field}`).toBeTruthy();
       expect(post?.url).toBe(pages[locale].canonical);
+    }
+  });
+
+  test('og:url: every page names its own address, which answers at once (Facebook reads that one)', async () => {
+    test.setTimeout(300000);
+    const userHandle = `e2eseo${Date.now().toString(36)}`;
+    const claimed = await apiFetch(creator.user, '/api/profile/public', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ handle: userHandle }) });
+    expect(claimed.status, `PUT profile handle: ${await claimed.clone().text()}`).toBe(200);
+    await expectRootResolves();
+    for (const path of [...SITE_PAGES, `/@${handle}`, `/u/@${userHandle}`, `/video/${video.id}`, `/playlist/${playlistId}`, `/post/${postId}`]) {
+      await test.step(path || 'home', () => expectOwnOgUrl(path));
     }
   });
 
