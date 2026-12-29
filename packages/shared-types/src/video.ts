@@ -142,6 +142,8 @@ export interface VideoObject extends Timestamps, SoftDelete, Moderation {
   dateCreated: string;
   dateModified: string;
   publishedAt?: string;
+  /** When an imported video first came out elsewhere (server only): its publishedAt once it is public (api-videos lib/published.ts) */
+  originalPublishedAt?: string;
 
   // Scheduling fields
   scheduledPublishDate?: string;        // ISO 8601 datetime in UTC

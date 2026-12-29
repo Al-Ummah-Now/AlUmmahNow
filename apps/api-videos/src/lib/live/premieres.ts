@@ -407,7 +407,8 @@ async function finishStart(env: PremiereEnv, stream: PremiereStream, now: number
 		delete fresh.isUnlisted;
 		fresh.isDraft = false;
 		fresh.dateModified = new Date(now).toISOString();
-		markPublished(before as never, fresh as never, fresh.dateModified);
+		// Its premiere is its publish date, an imported video's too
+		markPublished(before as never, fresh as never, fresh.dateModified, true);
 		return true;
 	});
 	if (video && isVideoPubliclyVisible(video)) await bumpVideoListGenerationNow(env);

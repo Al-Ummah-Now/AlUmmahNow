@@ -10,15 +10,17 @@
  *                         and the schedule wait until the video is processed (they need its length,
  *                         its size, a finished video), checking again every few minutes while it
  *                         processes. Each part and caption language is checkpointed independently.
- *                         A sidecar that cannot be used (wrong shape, bad chapter lines, a date in the
- *                         past) is skipped with a warning in the job's result; a failure that may
+ *                         A date in the past is when the video first came out: it goes on at once
+ *                         (lib/published.ts applyOriginalDate), nothing is scheduled.
+ *                         A sidecar that cannot be used (wrong shape, bad chapter lines, a date before
+ *                         2005) is skipped with a warning in the job's result; a failure that may
  *                         pass (a store down) throws, so the job retries and, at the end, flags the
  *                         admin's Errors page with Retry.
  *
  * Same rules as the owner's own edits: a thumbnail must have the video's shape and never replaces a
  * custom one already set; captions go through the subtitle store (converted to WebVTT).
  */
-import type { AdminJob, ImportCaptionFailure, VideoObject, VideoR2State } from '@al-ummah/shared-types';
+import type { AdminJob, ImportCaptionFailure, ImportSidecarPart, VideoObject, VideoR2State } from '@al-ummah/shared-types';
 import { MAX_SUBTITLE_FILE_SIZE, normalizeSubtitleLanguage, reportNeedsAction, resolveNeedsAction, withStorageRetry, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { patchVideo } from '../videoWrites';
@@ -28,6 +30,7 @@ import { storeCustomThumbnail } from '../thumbnail/store';
 import { checkThumbnailShape, imageSize, resolveVideoSize } from '../thumbnail/shape';
 import { fetchBunnyVideo } from '../processing/loop';
 import { bunnyRef } from '../media/providers';
+import { applyOriginalDate, FIRST_ORIGINAL_DATE } from '../published';
 import { addVideosNow, type PlaylistEnv } from '../playlistBulk';
 import { applySchedule, announceSchedule, scheduleDateProblem } from '../videoSchedule';
 import { createJob, retryJob, type JobEnv, type JobOutcome } from './jobs';
@@ -52,11 +55,11 @@ export interface ImportSidecars {
 	/** base64 image (jpeg, png or webp) */
 	thumbnail?: { data: string; mimeType: string };
 	playlistId?: string;
-	/** ISO date: the video is published then (it must be private until then) */
+	/** ISO date. Ahead: the video is published then (it must be private until then). Past: when it first came out */
 	publishAt?: string;
 }
 
-type Part = 'captions' | 'playlist' | 'chapters' | 'thumbnail' | 'schedule';
+type Part = ImportSidecarPart;
 
 interface AttachParams {
 	videoId: string;
@@ -136,6 +139,9 @@ export async function stageImportSidecars(env: AttachEnv, videoId: string, sidec
 	return { jobId: job.id, status: job.status };
 }
 
+/** `at`: when the date was sent. A schedule that passed while the video was processed is no original date. */
+const isPastDate = (date: string, at: number) => Date.parse(date) <= at;
+
 /** The parts a file's sidecars carry, in the order the job puts them on. */
 export function sentParts(sidecars: ImportSidecars): Part[] {
 	const parts: Part[] = [];
@@ -143,7 +149,7 @@ export function sentParts(sidecars: ImportSidecars): Part[] {
 	if (sidecars.playlistId) parts.push('playlist');
 	if (sidecars.chapters) parts.push('chapters');
 	if (sidecars.thumbnail) parts.push('thumbnail');
-	if (sidecars.publishAt) parts.push('schedule');
+	if (sidecars.publishAt) parts.push(isPastDate(sidecars.publishAt, Date.now()) ? 'original_date' : 'schedule');
 	return parts;
 }
 
@@ -191,7 +197,8 @@ export async function runImportAttach(env: AttachEnv, job: AdminJob): Promise<Jo
 	const later: Part[] = [];
 	if (sidecars.chapters && !done.has('chapters')) later.push('chapters');
 	if (sidecars.thumbnail && !done.has('thumbnail')) later.push('thumbnail');
-	if (sidecars.publishAt && !done.has('schedule')) later.push('schedule');
+	const originalDate = !!sidecars.publishAt && isPastDate(sidecars.publishAt, Date.parse(job.createdAt) || Date.now());
+	if (sidecars.publishAt && !originalDate && !done.has('schedule')) later.push('schedule');
 
 	// A failed language can retry after processing, while the other tracks and parts carry on.
 	if (sidecars.captions?.length && !done.has('captions')) {
@@ -212,6 +219,20 @@ export async function runImportAttach(env: AttachEnv, job: AdminJob): Promise<Jo
 	}
 
 	try {
+		// Before the video is processed, so it already has its date when it becomes ready
+		if (originalDate && !done.has('original_date')) {
+			if (Date.parse(sidecars.publishAt!) < FIRST_ORIGINAL_DATE) warnings.push('original_date_too_old');
+			else {
+				const saved = await patchVideo(repo, video.id as string, (current) => {
+					if (current.isDeleted) return false;
+					applyOriginalDate(current, sidecars.publishAt!);
+					return {};
+				}, { ownerId });
+				if (saved.status !== 'ok') return { done: true, result: { ...result(), skipped: 'video_deleted' } };
+			}
+			done.add('original_date');
+		}
+
 		if (sidecars.playlistId && !done.has('playlist')) {
 			// Only a playlist of the video's own channel (addVideosNow checks the videos, not the playlist)
 			const playlist = await new R2Repository<{ channelId?: string | null; isDeleted?: boolean }>(env.playlists).getObject(sidecars.playlistId);

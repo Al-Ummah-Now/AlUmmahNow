@@ -34,7 +34,7 @@ The full API contract (routes, bodies, answers, error codes) is in the OpenAPI d
 | public | public, `publishedAt` = YouTube's date, so the channel keeps YouTube's order |
 | unlisted | unlisted |
 | private with a future `publishAt` | private, scheduled for that time; the scheduler publishes it then |
-| private | private |
+| private | private; `publishedAt` = YouTube's date when it becomes public here ([original publish dates](original-publish-dates.md)) |
 | `madeForKids` | kept in `importedFrom.madeForKids` |
 | the video | `importedFrom: { platform: 'youtube', videoId, publishedAt, madeForKids, importId }` on the record; the watch page shows "Originally published on YouTube on …" and JSON-LD `uploadDate` uses YouTube's date |
 | chapters in the description | read from the description as for any upload |
