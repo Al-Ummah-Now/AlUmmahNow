@@ -20,6 +20,7 @@
  * not be made: the brand card, short-cached).
  */
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { SHARE_CARDS_ROOT, shareCardFolder, shareCardHash } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger-server';
 import { loadPublicChannelImages, loadPublicVideo } from '@/lib/embed/content';
 import { fetchAllowedImageSource, hasExpiringToken, isAllowedImageSource } from '@/lib/embed/share-image';
@@ -33,11 +34,11 @@ const MAX_SOURCE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPE = /^image\/(jpeg|png|webp|gif|avif)$/;
 // v3 (2026-11-15): the channel card is the owner's pick (banner covers the card, logo at its corner);
 // every stored card is rebuilt
-const R2_PREFIX = 'share-cards/v3';
+const R2_PREFIX = `${SHARE_CARDS_ROOT}v3`;
 // Channel cards only, v4 (2026-12-15, owner: "i see the avatar, but not the cover in the preview"): a
 // banner that failed to load once (just uploaded, a transient error) was stored as a logo-only card
 // under the banner's own key and served from then on. Those are rebuilt; a partial card is no longer stored.
-const CHANNEL_R2_PREFIX = 'share-cards/v4';
+const CHANNEL_R2_PREFIX = `${SHARE_CARDS_ROOT}v4`;
 
 type EdgeCache = { match(req: Request): Promise<Response | undefined>; put(req: Request, res: Response): Promise<void> };
 type R2Like = {
@@ -110,11 +111,6 @@ async function siteCard(request: Request, env: CardEnv, state: 'site' | 'fallbac
   return new Response(null, { status: 302, headers: { Location: siteCardPath(), 'Cache-Control': 'public, max-age=300', 'X-Share-Card': state } });
 }
 
-async function sha(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 /** What a card is made from: one image, or a channel's avatar and cover. null: not public. */
 type Plan = { kind: 'image'; source: string } | { kind: 'channel'; avatar: string | undefined; cover: string | undefined; pageColour: string | undefined } | { kind: 'site' };
 
@@ -169,7 +165,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
 
   // A channel's design colour is part of what the card is made from: a new design makes a new card
   const sources = what.kind === 'image' ? [what.source] : [what.avatar as string, what.cover ?? '', ...(what.pageColour ? [what.pageColour] : [])];
-  const key = `${parsed.kind === 'c' ? CHANNEL_R2_PREFIX : R2_PREFIX}/${parsed.kind}/${await sha(`${parsed.kind}:${parsed.id}`)}/${await sha(sources.map(stableSourceKey).join('|'))}${rtl ? '-ar' : ''}.jpg`;
+  const key = `${parsed.kind === 'c' ? CHANNEL_R2_PREFIX : R2_PREFIX}/${await shareCardFolder(parsed.kind, parsed.id)}${await shareCardHash(sources.map(stableSourceKey).join('|'))}${rtl ? '-ar' : ''}.jpg`;
   // A card made from an /og/i URL never changes (the URL is the source): browsers keep it a week
   const maxAge = parsed.kind === 'i' ? 604800 : EDGE_SECONDS;
 

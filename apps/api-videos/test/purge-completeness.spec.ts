@@ -125,6 +125,25 @@ describe('which images belong to an item', () => {
 	});
 });
 
+describe('images in an article text', () => {
+	const url = `${IMG}/community-posts/ch1/in.jpg`;
+
+	it('are found in every form the page draws', () => {
+		for (const text of [`![](${url})`, `  ![a](<${url}>)  `, `![a](\n${url}\n)`, `![${'long '.repeat(5000)}](${url})`, `[x] ![a [b](${url})`, `![a](${url}?width=1])`, `x](\n\n![a](${url})`, `![a](HTTPS${url.slice(5)})`]) assert.deepEqual(ownedPostImagePaths({ article: { body: text } }, 'ch1', brandOf()), ['/community-posts/ch1/in.jpg'], text.slice(0, 40));
+		assert.deepEqual(ownedPostImagePaths({ article: { body: `![a] [link](${url})` } }, 'ch1', brandOf()), []);
+	});
+
+	it('are found as fast in a text made to be slow', () => {
+		const n = 200_000;
+		for (const text of ['!['.repeat(n), ']('.repeat(n), '![]('.repeat(n), '![a](\n'.repeat(n), `![a](${' '.repeat(n)}`, `${'!['.repeat(n)}](x `.repeat(3), '](x '.repeat(n)]) {
+			const start = performance.now();
+			const paths = ownedPostImagePaths({ article: { body: `${text}\n\n![a](${url})` } }, 'ch1', brandOf());
+			assert.ok(performance.now() - start < 3000, text.slice(0, 12));
+			assert.deepEqual(paths, ['/community-posts/ch1/in.jpg'], text.slice(0, 12));
+		}
+	});
+});
+
 describe('video purge erases every copy (#700, #814)', () => {
 	async function purgedVideoEnv() {
 		const video = videoFixture({

@@ -10,6 +10,7 @@ import {
 	isShort,
 	isVideoPubliclyVisible,
 	localizedChannelNames,
+	shareCardId,
 	shortLinkUrl,
 	shownPost,
 	type CommunityPost,
@@ -109,14 +110,6 @@ export function postImages(post: Pick<CommunityPost, 'type' | 'slides' | 'images
 	}
 	if (post.type !== PostType.IMAGE) return [];
 	return (post.images ?? []).filter((i) => !!i.url).map((i) => ({ url: i.url, width: i.width || null, height: i.height || null, alt: i.caption?.trim() || null }));
-}
-
-/** Base64url of a string (the /og/i/<image URL>.jpg card path), as the web's share-card layout encodes it. */
-function base64Url(value: string): string {
-	const bytes = new TextEncoder().encode(value);
-	let bin = '';
-	for (const b of bytes) bin += String.fromCharCode(b);
-	return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 /** The channel page's link-preview image: its 1200x630 card, mirrored on Arabic pages. */
@@ -230,7 +223,7 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 	// The post page's og:image (apps/web lib/seo/post.ts postCardUrl): its picture, else its video, else its channel
 	const pagePicture = [post.images?.[0]?.url, articleCover, (post as { gif?: { url?: string } }).gif?.url].find((u): u is string => typeof u === 'string' && /^https:\/\//.test(u));
 	const shareCardUrl: Record<SocialLanguage, string> = pagePicture
-		? { en: `${origin}/og/i/${base64Url(pagePicture)}.jpg`, ar: `${origin}/og/i/${base64Url(pagePicture)}.jpg` }
+		? { en: `${origin}/og/i/${shareCardId(pagePicture)}.jpg`, ar: `${origin}/og/i/${shareCardId(pagePicture)}.jpg` }
 		: sharedVideo
 			? { en: `${origin}/og/v/${sharedVideo}.jpg`, ar: `${origin}/og/v/${sharedVideo}.jpg` }
 			: channelCardUrls(origin, channelId);

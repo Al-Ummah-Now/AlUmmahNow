@@ -9,8 +9,19 @@ import type { Brand } from '@al-ummah/tenancy';
 /** The folder where a channel's post images are stored on Bunny (endpoints/community/upload-*.ts). */
 export const postImageFolder = (channelId: string) => `/community-posts/${channelId}/`;
 
-/** An image in markdown: `![alt](url)`, also `![alt](<url> "title")`. */
-const MARKDOWN_IMAGE = /!\[[^\]]*\]\(\s*<?([^\s)>]+)/g;
+/**
+ * The images a markdown text shows, `![alt](url)`: the only form the article page draws
+ * (apps/web components/Community/types/PostMarkdown.tsx). Found from `](`, then back to the `]` before it, so the
+ * time grows with the length only, and an alt text of any length is found.
+ */
+export function markdownImageUrls(text: string): string[] {
+	const urls: string[] = [];
+	for (const match of text.matchAll(/\]\(\s*<?(https?:\/\/[^\s)>]+)/gi)) {
+		const start = match.index ? text.lastIndexOf(']', match.index - 1) + 1 : 0;
+		if (text.slice(start, match.index).includes('![')) urls.push(match[1]!);
+	}
+	return urls;
+}
 
 /**
  * Every picture of a post, wherever the post names it (pictures, slides, an article's cover and the images in its
@@ -29,7 +40,7 @@ export function postMediaUrls(post: unknown, channelId: string, brand: Brand): M
 		if (depth > 6 || node == null) return;
 		if (typeof node === 'string') {
 			add(node);
-			for (const match of node.matchAll(MARKDOWN_IMAGE)) add(match[1]!);
+			for (const url of markdownImageUrls(node)) add(url);
 		} else if (typeof node === 'object') {
 			for (const value of Object.values(node)) walk(value, depth + 1);
 		}

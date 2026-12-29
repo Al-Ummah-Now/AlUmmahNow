@@ -5,7 +5,7 @@
  * - the cards drawn for the post itself (`cards/posts/<channelId>/<postId>[-pN].png`, lib/cards/publish.ts).
  */
 import { cardImageKey } from '../cards/publish';
-import { sha256Hex } from './crypto';
+import { SHARE_CARDS_ROOT, shareCardFolder, shareCardId } from '@al-ummah/shared-types';
 
 export interface PostCopy {
 	bucket: 'videos' | 'MEDIA_PRIVATE';
@@ -13,16 +13,6 @@ export interface PostCopy {
 }
 
 type CopiesEnv = { videos?: R2Bucket; MEDIA_PRIVATE?: R2Bucket };
-
-/** The id of a picture's share card (as apps/web lib/share-card/layout.ts encodes it). */
-export function shareCardId(imageUrl: string): string {
-	let binary = '';
-	for (const byte of new TextEncoder().encode(imageUrl)) binary += String.fromCharCode(byte);
-	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-/** Where the site keeps the cards of one picture, below a card version (apps/web app/og: 12 bytes of the hash). */
-const cardFolder = async (imageUrl: string) => `i/${(await sha256Hex(new TextEncoder().encode(`i:${shareCardId(imageUrl)}`))).slice(0, 24)}/`;
 
 async function keysUnder(bucket: R2Bucket, prefix: string): Promise<string[]> {
 	const keys: string[] = [];
@@ -40,9 +30,9 @@ export async function postCopies(env: CopiesEnv, post: { channelId: string; post
 	const out: PostCopy[] = [];
 	if (env.videos && imageUrls.length) {
 		// Every card version there has been
-		const versions = (await env.videos.list({ prefix: 'share-cards/', delimiter: '/' })).delimitedPrefixes;
+		const versions = (await env.videos.list({ prefix: SHARE_CARDS_ROOT, delimiter: '/' })).delimitedPrefixes;
 		for (const url of new Set(imageUrls)) {
-			const folder = await cardFolder(url);
+			const folder = await shareCardFolder('i', shareCardId(url));
 			for (const keys of await Promise.all(versions.map((version) => keysUnder(env.videos!, `${version}${folder}`)))) out.push(...keys.map((key) => ({ bucket: 'videos' as const, key })));
 		}
 	}
