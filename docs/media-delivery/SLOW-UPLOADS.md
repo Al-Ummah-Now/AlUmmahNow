@@ -134,4 +134,16 @@ except on the good line.
 On QA, 1.5 MB at 300 kbit/s with a cut every 10 s: pieces of 1 MB never (0 bytes after 10 breaks), 256 KB in 66 s and 1.09
 times the file, 64 KB in 85 s and 1.14 times.
 
+Whole videos on QA over the lines of `scripts/slow-line` at their real speed, with a client that follows the rules above
+(`apps/web/e2e/seed/slow-upload-trial.ts`, 2026-12-28). Every video played afterwards and the offset never went back.
+
+| Line | File | Time | Sent / file | Breaks |
+|---|---|---|---|---|
+| Very slow (64 kbit/s) | 0.58 MB | 99 s | 1.02 | 0 |
+| Slow and broken (128 kbit/s) | 1.42 MB | 139 s | 1.12 | 2 |
+| Slow and broken, silent cuts | 1.50 MB | 202 s | 1.07 | 2 |
+| Comes and goes (1 Mbit/s, 1 minute on, 2 off) | 10.4 MB | 374 s | 1.02 | 2 |
+| Slow and broken, 3 files at once | 3 × 0.57 MB | 140 s | 1.16 | 7 |
+| Slow and broken, device away for 60 s | 0.92 MB | 153 s | 1.15 | 1 |
+
 A line of 1 Gbit/s, 64 MiB, median of 3: our target 1.98 s (64 MiB pieces) and 2.16 s (5 MiB), Bunny 2.21 s (5 MiB).
