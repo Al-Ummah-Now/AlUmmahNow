@@ -74,7 +74,7 @@ describe('a download from GitHub', () => {
     await get(low.deps);
     assert.deepEqual(low.sleeps, [1_000, 17_000]);
     const long = fake(status(429, { 'retry-after': '3600' }), body('x'));
-    await assert.rejects(get(long.deps), /answered 429; gave up after 1 try in 0 s \(Retry-After 3600 s\)/);
+    await assert.rejects(get(long.deps), /answered 429; gave up after 1 try in 0 s \(asked to wait 3600 s\); retry-after: 3600/);
     assert.deepEqual([long.sleeps, long.sent.length], [[], 1]);
     assert.equal(retryAfterMs('Wed, 25 Nov 2026 12:00:30 GMT', Date.parse('2026-11-25T12:00:00Z')), 30_000);
     assert.equal(retryAfterMs('Wed, 25 Nov 2026 11:00:00 GMT', Date.parse('2026-11-25T12:00:00Z')), 0);
@@ -99,13 +99,66 @@ describe('a download from GitHub', () => {
 
   it('any other status fails at once, also between tries', async () => {
     for (const code of [400, 401, 403, 404, 410, 422]) {
-      const f = fake(status(code, { 'retry-after': '1' }), body('x'));
+      // Requests are left: a 403 is then no rate limit; for the others nothing would make it one
+      const f = fake(status(code, code === 403 ? { 'x-ratelimit-remaining': '4000', 'x-ratelimit-reset': '1100' } : { 'retry-after': '1' }), body('x'));
       await assert.rejects(get(f.deps), (e: Error) => e instanceof HttpStatusError && e.status === code);
       assert.deepEqual([f.sent.length, f.sleeps.length], [1, 0], String(code));
     }
     const later = fake(status(503), status(404), body('x'));
     await assert.rejects(get(later.deps), /answered 404 \(try 2\)/);
     assert.equal(later.sent.length, 2);
+  });
+
+  it('waits out a 403 that is a rate limit: by Retry-After, by no request left, or by its message', async () => {
+    const says = (message: string, headers: Record<string, string> = {}): Answer => () => Response.json({ message }, { status: 403, headers });
+    // The clock starts at 1000 s
+    for (const [name, answer, pause] of [
+      ['Retry-After', status(403, { 'retry-after': '17' }), 18_000],
+      ['none left until the reset', status(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1040' }), 41_000],
+      ['none left, no reset', status(403, { 'x-ratelimit-remaining': '0' }), 2_000],
+      ['its message', says('You have exceeded a secondary rate limit.'), 2_000],
+      ['429, none left until the reset', status(429, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1040' }), 41_000],
+    ] as const) {
+      const f = fake(answer, body('bundle'));
+      assert.equal(await get(f.deps), 'bundle', name);
+      assert.deepEqual(f.sleeps, [pause], name);
+    }
+    const always = fake(says('API rate limit exceeded'));
+    await assert.rejects(get(always.deps), /answered 403 \(try \d+\); gave up after \d+ tries in \d+ s; "API rate limit exceeded"/);
+    assert.ok(always.waited() <= RETRY_MS && always.sent.length < 12, String(always.sent.length));
+    const hour = fake(status(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '4600' }), body('x'));
+    await assert.rejects(get(hour.deps), /answered 403; gave up after 1 try in 0 s \(asked to wait 3600 s\); x-ratelimit-remaining: 0, x-ratelimit-reset: 4600/);
+    assert.deepEqual(hour.sleeps, []);
+  });
+
+  it('says why GitHub refused, never the token or the rest of the answer', async () => {
+    const from = (res: Response, url: string): Answer => () => Object.defineProperty(res, 'url', { value: url });
+    const lines: string[] = [];
+    const why = async (answer: Answer) => {
+      const f = fake(answer);
+      f.deps.log = (line) => void lines.push(line);
+      const error = await download(URL_, 'ghs_secret', f.deps).then(() => null, (e: Error) => e);
+      return error!.message;
+    };
+    const headers = { 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '4000', 'x-github-request-id': 'AB:12', 'set-cookie': 'a=b' };
+    assert.equal(
+      await why(from(Response.json({ message: 'Resource not accessible\nby ghs_secret', documentation_url: 'https://docs' }, { status: 403, headers }), URL_)),
+      `GET ${URL_} answered 403; from api.github.com, x-ratelimit-limit: 5000, x-ratelimit-remaining: 4000, x-github-request-id: AB:12, "Resource not accessible by ***"`,
+    );
+    const storage = '<?xml version="1.0"?><Error><Code>AuthenticationFailed</Code><Message>sig=abc123</Message></Error>';
+    assert.equal(await why(from(new Response(storage, { status: 403 }), 'https://storage.test/x?sig=abc123')), `GET ${URL_} answered 403; from storage.test, "AuthenticationFailed"`);
+    assert.equal(await why(() => new Response('<html>sig=abc123', { status: 403 })), `GET ${URL_} answered 403`);
+    await why(() => Response.json({ message: 'rate limit for ghs_secret' }, { status: 403 }));
+    assert.ok(lines.length > 0 && lines.every((line) => /"rate limit for \*\*\*"; trying again in/.test(line)), lines[0]);
+  });
+
+  it('a long or broken answer is no reason to hang or to hide the status', async () => {
+    let sent = 0;
+    const endless: Answer = () => new Response(new ReadableStream({ pull(c) { sent++; c.enqueue(new Uint8Array(1024).fill(65)); } }), { status: 403 });
+    await assert.rejects(get(fake(endless).deps), /answered 403$/);
+    assert.ok(sent < 10, String(sent));
+    const torn: Answer = () => new Response(new ReadableStream({ start(c) { c.error(new Error('terminated')); } }), { status: 404 });
+    await assert.rejects(get(fake(torn).deps), (e: Error) => e instanceof HttpStatusError && e.status === 404);
   });
 
   it('asks once when it works', async () => {
