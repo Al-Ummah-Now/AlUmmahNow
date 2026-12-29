@@ -180,6 +180,11 @@ describe('returnPathFromReferer (the header "Sign in" comes back to the page it 
     expect(returnPathFromReferer(null, ORIGIN)).toBeNull();
     expect(returnPathFromReferer('not a url', ORIGIN)).toBeNull();
   });
+
+  it('takes a Referer cut to the origin as no page, so the sign-in goes to the home of its own language', () => {
+    expect(returnPathFromReferer(`${ORIGIN}/`, ORIGIN)).toBeNull();
+    expect(returnPathFromReferer(ORIGIN, ORIGIN)).toBeNull();
+  });
 });
 
 describe('profile creation return path (#721)', () => {
