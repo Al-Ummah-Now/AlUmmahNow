@@ -6,6 +6,7 @@ import { ADMIN_CONTENT_PERMISSIONS, ADMIN_JOB_PERMISSIONS, ADMIN_JOB_UNCANCELLAB
 import type { MessageKey } from '@/i18n/translate';
 import type { ChipTone } from './parts';
 import { settingHref } from '@/components/settings/anchor';
+import { OTHER_RUN_NOTE } from '@al-ummah/shared-types';
 
 const ACTIVE = new Set(['queued', 'running', 'retrying']);
 
@@ -50,8 +51,16 @@ export function jobErrorWords(error: string): MessageKey {
   return 'jobs.errorWords.other';
 }
 
+/** When a job that waits for another run of itself goes on at the latest; null for any other note or error. */
+export function otherRunUntil(error: string | null | undefined): string | null {
+  if (!error?.startsWith(OTHER_RUN_NOTE)) return null;
+  const until = error.slice(OTHER_RUN_NOTE.length);
+  return Number.isNaN(Date.parse(until)) ? null : until;
+}
+
 /** The message key of a job log line (placeholders: attempt, max, wait). */
-export function logLineKey(entry: Pick<AdminJobLogEntry, 'event' | 'retried'>): MessageKey {
+export function logLineKey(entry: Pick<AdminJobLogEntry, 'event' | 'retried' | 'error'>): MessageKey {
+  if (entry.event === 'waiting' && otherRunUntil(entry.error)) return 'jobs.log.waitingOtherRun';
   if (entry.event === 'queued') return entry.retried ? 'jobs.log.retried' : 'jobs.log.queued';
   return `jobs.log.${entry.event}` as MessageKey;
 }

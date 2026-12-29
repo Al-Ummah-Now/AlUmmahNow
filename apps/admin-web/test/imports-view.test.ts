@@ -5,11 +5,11 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ADMIN_JOB_LOG_EVENTS, CAPTION_JOB_ERRORS, IMPORT_CAPTION_STATES, IMPORT_ITEM_STATES, IMPORT_SIDECAR_PARTS } from '@al-ummah/shared-types';
+import { ADMIN_JOB_LOG_EVENTS, OTHER_RUN_NOTE, CAPTION_JOB_ERRORS, IMPORT_CAPTION_STATES, IMPORT_ITEM_STATES, IMPORT_SIDECAR_PARTS } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { createTranslator, formatClock, formatDate, formatDuration, formatTime, formatUtc, zoneLabel, type MessageKey } from '../src/i18n/translate';
-import { canCancelStatus, canRetryStatus, jobErrorWords, jobTone, logLineKey } from '../src/components/content/job-helpers';
+import { canCancelStatus, canRetryStatus, jobErrorWords, jobTone, logLineKey, otherRunUntil } from '../src/components/content/job-helpers';
 import { visibleItems, type NavAccess } from '../src/components/shell/nav-model';
 import { canManageImports } from '../src/lib/roles';
 
@@ -94,6 +94,15 @@ describe('jobs on the Jobs page', () => {
       ['Something odd', 'other'],
     ];
     for (const [error, word] of cases) assert.equal(jobErrorWords(error), `jobs.errorWords.${word}`, error);
+  });
+
+  it('a job that waits for another run of itself says so, and until when', () => {
+    const until = '2026-12-29T08:40:00.000Z';
+    assert.equal(otherRunUntil(`${OTHER_RUN_NOTE}${until}`), until);
+    for (const other of [null, undefined, 'hidden', 'D1 failed', `${OTHER_RUN_NOTE}soon`]) assert.equal(otherRunUntil(other), null);
+    assert.equal(logLineKey({ event: 'waiting', error: `${OTHER_RUN_NOTE}${until}` }), 'jobs.log.waitingOtherRun');
+    assert.equal(logLineKey({ event: 'waiting' }), 'jobs.log.waiting');
+    for (const locale of ['en', 'ar'] as const) assert.match(createTranslator(locale)('jobs.otherRun', { time: 'T1' }), /T1/);
   });
 
   it('names every log event, and Retry queues "again"', () => {

@@ -43,7 +43,7 @@ import { r2ThumbnailPrefix } from '../thumbnail/store';
 import { endSession } from '../live/service';
 import { deleteVideoSideRecords } from '../videoSideRecords';
 import { finalizeDuplicatePurge } from '../duplicates/removal-job';
-import { closeTargets, endParts, endStaleParts, forgetAccounts, lastErased, otherDelivery, takePart, uploadersUnderTakedown, writeTarget, type EraseTarget } from './erase-targets';
+import { PartTaken, closeTargets, endParts, endStaleParts, forgetAccounts, lastErased, partToken, refuseBesideAnother, takePart, uploadersUnderTakedown, writeTarget, type EraseTarget } from './erase-targets';
 import { brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { imagesOrigin } from '../brand';
 
@@ -107,8 +107,6 @@ const MORE_DELAY = 10;
 const MAX_SHOWN_CHANNELS = 200;
 /** What an item's last part needs at most, beyond the pages and files counted one by one. */
 const FINISH_CALLS = 60;
-/** While another delivery may be at work. */
-const OTHER_DELIVERY_SECONDS = 600;
 /** Between tries of what failed or must wait: 5 min, 15 min, 1 h, 3 h, 8 h, 12 h. */
 export const RETRY_DELAYS = [300, 900, 3600, 10_800, 28_800, 43_200];
 /**
@@ -973,7 +971,7 @@ interface JobParams {
 }
 
 /** One delivery of job user.erase-media. */
-export async function runEraseMedia(rawEnv: unknown, job: AdminJob): Promise<JobOutcome> {
+export async function runEraseMedia(rawEnv: unknown, job: AdminJob & { claim?: string }): Promise<JobOutcome> {
 	const env = rawEnv as Env;
 	// Its list may have grown after the consumer read it; from here on it cannot (the job runs)
 	const p = ((dbOf(env) ? await getJob(env, job.id) : null)?.params ?? job.params) as JobParams;
@@ -981,9 +979,9 @@ export async function runEraseMedia(rawEnv: unknown, job: AdminJob): Promise<Job
 	if (wait > 0) return { done: false, params: p as Record<string, unknown>, delaySeconds: Math.min(MAX_QUEUE_DELAY, wait) };
 	// Another delivery may be at work: not beside it. One that never got to its end is nobody's after an hour:
 	// its mark is taken back, and what it was deleting is first
-	const token = crypto.randomUUID();
-	if (await otherDelivery(dbOf(env)!, job.id, token)) return { later: OTHER_DELIVERY_SECONDS };
-	await endStaleParts(dbOf(env)!, job.id);
+	const token = partToken(job);
+	await refuseBesideAnother(dbOf(env)!, job.id, token);
+	await endStaleParts(dbOf(env)!, job.id, token);
 	const items = [...(p.unfinished ?? []), ...(p.items ?? [])];
 	const counts = { ...newCounts(), ...(p.counts ?? {}) };
 	// The second look only adds what it still found
@@ -1007,6 +1005,8 @@ export async function runEraseMedia(rawEnv: unknown, job: AdminJob): Promise<Job
 				if (!p.swept && (item.t === 'video' || item.t === 'stream')) again.push(item.t === 'video' ? { ...item, fileAt: undefined, fileWaiting: undefined } : { ...item, at: undefined });
 			} else left.push({ item, why: outcome === 'record' ? 'its record still exists' : 'a takedown case is open' });
 		} catch (error) {
+			// Another delivery came in between: this one waits for it
+			if (error instanceof PartTaken) throw error;
 			const why = error instanceof Error ? error.message : String(error);
 			const limited = error instanceof CdnPurgeFailed && error.rateLimited;
 			if (limited) limitedStep = true;

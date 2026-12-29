@@ -140,7 +140,7 @@ export async function refreshStaleList(env: ListEnv): Promise<StaleListCompariso
 }
 
 export interface StaleListQuery {
-	/** One status, `open` (all but deleted and skipped), or every one */
+	/** One status, `open` (what waits for a person: not deleted, skipped, kept or being checked), or every one */
 	status?: ItemStatus | 'open' | 'all';
 	limit: number;
 	cursor?: string;
@@ -155,7 +155,7 @@ export async function staleListPage(env: ListEnv, { status, limit, cursor, hide 
 	const [before, id] = cursor?.split('~') ?? [];
 	const where: string[] = [];
 	const values: unknown[] = [];
-	if (status === 'open') where.push(`status NOT IN ('deleted', 'skipped')`);
+	if (status === 'open') where.push(`status NOT IN ('deleted', 'skipped')`, `status NOT IN ('kept', 'checking')`); // The first is the index's own condition
 	else if (status && status !== 'all') {
 		where.push('status = ?');
 		values.push(status);

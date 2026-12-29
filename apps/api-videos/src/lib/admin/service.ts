@@ -57,7 +57,7 @@ import { pickNewMainChannel, removeChannelPostsAndSections, softDeleteChannelObj
 import { findStoredComment, removeStoredComment, type StoredComment } from '../comments';
 import { eraseUserSubscriptions, subscriberCounts, subscribedChannelIds } from '../subscription-store';
 import { eraseUserData } from '../privacy/user-data';
-import { CLEANUP, endParts, erasedRecord, takePart, unlessUnderCase, type EraseTarget } from '../privacy/erase-targets';
+import { CLEANUP, PartTaken, endParts, erasedRecord, takePart, unlessUnderCase, type EraseTarget } from '../privacy/erase-targets';
 import { hasRunAccounts, isRunAccount } from '../e2e/runAccounts';
 import { eraseMediaHooks, runEraseMedia } from '../privacy/erase-media';
 import { flagResumeUnavailable, flagUnreadableChannel } from '../privacy/notices';
@@ -1795,25 +1795,32 @@ async function purgeChannel(env: AdminServiceEnv, job: AdminJob): Promise<JobOut
 		const videoIds = await idsOf(env, 'video', { channelId: id });
 		let failed = 0;
 		let held = 0;
+		let taken: PartTaken | null = null;
 		await eachLimited(videoIds, 6, async (videoId) => {
 			try {
 				// Each video is deleted from its own Bunny library; one under a takedown case waits for it
-				const purged = await unlessUnderCase(env.SEARCH_DB as never, job.id, [{ kind: 'video', id: videoId }], async () => {
+				const purged = await unlessUnderCase(env.SEARCH_DB as never, job, [{ kind: 'video', id: videoId }], async () => {
 					await purgeVideo(env, videoId, { userId, channelId: id }, undefined, { strict: true, keepReferences: true });
 					const { finalizeDuplicatePurge } = await import('../duplicates/removal-job');
 					await finalizeDuplicatePurge(env as never, videoId, false);
 				});
 				if (!purged) held++;
 			} catch (error) {
+				// Another run of this job has it: the others go on, then the job waits
+				if (error instanceof PartTaken) {
+					if (!taken || error.until > taken.until) taken = error;
+					return;
+				}
 				failed++;
 				logger.warn('[Admin] Video purge failed', { videoId, error: error instanceof Error ? error.message : String(error) });
 			}
 		});
 		if (failed > 0) return finish({ videos: videoIds.length - failed }, failed);
+		if (taken) throw taken;
 		// Post images first (Bunny Storage, the channel's upload folder; #699): a failure retries this step
 		let postImages = 0;
 		let removed = { posts: 0, sections: 0 };
-		const purged = await unlessUnderCase(env.SEARCH_DB as never, job.id, [{ kind: 'channel', id }], async () => {
+		const purged = await unlessUnderCase(env.SEARCH_DB as never, job, [{ kind: 'channel', id }], async () => {
 			postImages = await eraseChannelPostImages(env as never, id);
 			removed = await removeChannelPostsAndSections(env, id);
 		});
@@ -1838,7 +1845,7 @@ async function purgeChannel(env: AdminServiceEnv, job: AdminJob): Promise<JobOut
 	// Its social auto-post connections and webhooks (wiki AUN-SOCIAL); a failure retries this step
 	await disconnectChannel(env as never, id, 'system');
 	// Last: the record itself (the deletion row and the admin audit log keep the history)
-	if (!(await unlessUnderCase(env.SEARCH_DB as never, job.id, [{ kind: 'channel', id }], () => env.channels.delete(id)))) return underCase(job);
+	if (!(await unlessUnderCase(env.SEARCH_DB as never, job, [{ kind: 'channel', id }], () => env.channels.delete(id)))) return underCase(job);
 	await send(env, MessageType.ChannelDelete, { channelId: id, userId, reason: 'admin' });
 	return { done: true, result };
 }
@@ -2168,7 +2175,7 @@ async function runVideoPurge(env: AdminServiceEnv, job: AdminJob, lease?: Duplic
 		await dropVideoReferences(env as never, job.targetId, (job.params.channelId as string | null) ?? null);
 		return { done: true };
 	}
-	const purged = await unlessUnderCase(env.SEARCH_DB as never, job.id, [{ kind: 'video', id: job.targetId }], () => purgeVideo(env, job.targetId, { userId: job.params.userId, channelId: job.params.channelId }, undefined, { strict: true }));
+	const purged = await unlessUnderCase(env.SEARCH_DB as never, job, [{ kind: 'video', id: job.targetId }], () => purgeVideo(env, job.targetId, { userId: job.params.userId, channelId: job.params.channelId }, undefined, { strict: true }));
 	if (purged) {
 		const { finalizeDuplicatePurge } = await import('../duplicates/removal-job');
 		await finalizeDuplicatePurge(env as never, job.targetId, job.params.duplicateAliasAfterRetention === true);
