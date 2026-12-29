@@ -257,6 +257,50 @@ describe('existing-sidecar HTTP 422 diagnostics', () => {
 	});
 });
 
+describe('existing-sidecar with a date', () => {
+	const app = new Hono();
+	app.use('*', errorEnvelope);
+	app.route('/internal/admin', adminInternalRouter as never);
+	const send = async (h: ReturnType<typeof harness>, sidecar: Record<string, unknown>) => {
+		const res = await app.request('/internal/admin/import/videos/vid-1/existing-sidecar', {
+			method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Actor': ADMIN },
+			body: JSON.stringify({ operationId: 'a'.repeat(32), channelId: 'ch1', ...sidecar }),
+		}, h.env as never);
+		return { status: res.status, body: await res.json() as { code?: string; result?: { outcome: string } } };
+	};
+	const uploaded = async (video: Record<string, unknown> = {}) => {
+		const h = harness({ uploadStatus: 'ready', isPublic: true, publishedAt: '2026-12-01T00:00:00.000Z', ...video });
+		await h.init({ chapters: '0:00 Intro' });
+		return h;
+	};
+	const DATE = '2019-03-04T00:00:00.000Z';
+
+	it('gives an uploaded video its original date, once', async () => {
+		const h = await uploaded();
+		assert.equal((await send(h, { publishAt: DATE })).body.result?.outcome, 'added');
+		assert.equal(h.video().publishedAt, DATE);
+		assert.equal((await send(h, { publishAt: DATE })).body.result?.outcome, 'unchanged');
+		assert.equal((await send(h, { publishAt: '2020-01-01T00:00:00.000Z' })).body.result?.outcome, 'kept');
+		assert.equal(h.video().publishedAt, DATE);
+	});
+
+	it('keeps the date of a schedule a person set here', async () => {
+		const h = await uploaded({ publishedViaSchedule: true });
+		assert.equal((await send(h, { publishAt: DATE })).body.result?.outcome, 'kept');
+		assert.equal(h.video().publishedAt, '2026-12-01T00:00:00.000Z');
+	});
+
+	it('refuses a date ahead, one before YouTube, and a date sent with another part', async () => {
+		const h = await uploaded();
+		for (const publishAt of [new Date(Date.now() + 86_400_000).toISOString(), '1999-01-01T00:00:00.000Z']) {
+			const { status, body } = await send(h, { publishAt });
+			assert.deepEqual([status, body.code], [422, 'invalid_date']);
+		}
+		assert.equal((await send(h, { publishAt: DATE, captions: [{ language: 'en', content: SRT }] })).status, 400);
+		assert.equal(h.video().publishedAt, '2026-12-01T00:00:00.000Z');
+	});
+});
+
 describe('runImportAttach', () => {
 	beforeEach(() => clearMediaSettingsCache());
 	afterEach(() => clearMediaSettingsCache());

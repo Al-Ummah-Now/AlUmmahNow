@@ -5,8 +5,9 @@
  * Tools batches, a page of a batch's files with what became of each, and the file a video came from.
  * Reads throw; the pages show an error.
  */
-import type { AdminImportBatch, AdminImportItem, AdminImportItemStatus, ImportItemState } from '@al-ummah/shared-types';
-import { fetchAdmin } from './request';
+import type { AdminImportBatch, AdminImportItem, AdminImportItemStatus, ImportItemState, OriginalDateList, OriginalDatesRun, OriginalDatesView } from '@al-ummah/shared-types';
+import type { ActionResult } from './errors';
+import { fetchAdmin, toResult } from './request';
 
 const BASE = '/api/admin/import';
 const enc = encodeURIComponent;
@@ -45,4 +46,27 @@ export async function findImportByVideo(videoId: string, pageSize?: number): Pro
     if ((error as { status?: number })?.status === 404) return null;
     throw error;
   }
+}
+
+/** The latest run of "Use original dates" for a channel's imports or one batch, and a page of one of its lists. */
+export async function getOriginalDates(channelId: string, batchId: string | null, list?: OriginalDateList, page: { offset?: number; limit?: number } = {}): Promise<OriginalDatesView> {
+  const query = new URLSearchParams({ channelId });
+  if (batchId) query.set('batchId', batchId);
+  if (list) query.set('list', list);
+  if (page.offset) query.set('offset', String(page.offset));
+  if (page.limit) query.set('limit', String(page.limit));
+  return fetchAdmin(`${BASE}/original-dates?${query}`);
+}
+
+const postRun = (path: string, body: unknown): Promise<ActionResult<{ run: OriginalDatesRun }>> =>
+  toResult(() => fetchAdmin(`${BASE}/original-dates${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }));
+
+export async function checkOriginalDates(channelId: string, batchId: string | null) {
+  return postRun('', { channelId, ...(batchId ? { batchId } : {}) });
+}
+export async function applyOriginalDates(runId: string, includeChosen: boolean) {
+  return postRun(`/${enc(runId)}/apply`, { includeChosen });
+}
+export async function undoOriginalDates(runId: string) {
+  return postRun(`/${enc(runId)}/undo`, {});
 }

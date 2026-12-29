@@ -12,6 +12,8 @@ import { storeCustomThumbnail } from '../thumbnail/store';
 import { checkThumbnailShape, imageSize, resolveVideoSize } from '../thumbnail/shape';
 import { fetchBunnyVideo } from '../processing/loop';
 import { bunnyRef } from '../media/providers';
+import { applyOriginalDate, isPublishedState, originalPublishDate } from '../published';
+import { bumpVideoListGenerationNow } from '../videoListCache';
 import { MAX_THUMBNAIL_BYTES, type AttachEnv, type ImportSidecars } from './importAttach';
 
 export type ExistingSidecar = { caption: NonNullable<ImportSidecars['captions']>[number] }
@@ -34,6 +36,26 @@ export function existingSidecarReply(outcome: Exclude<ExistingSidecarOutcome, ob
 	if (outcome === 'added_beside') return { outcome: 'added', machineTrackKept: true };
 	if (outcome === 'pending') return { outcome: 'differs', pending: true };
 	return { outcome };
+}
+
+/**
+ * The original publish date of a video that is already uploaded: `added` when it had none, `unchanged`
+ * when it has this one, `kept` when it has another or a person chose its date here.
+ */
+export async function attachExistingDate(env: AttachEnv, video: VideoObject, date: string): Promise<'added' | 'unchanged' | 'kept' | 'video_gone'> {
+	let outcome: 'added' | 'unchanged' | 'kept' = 'kept';
+	const saved = await patchVideo(new R2Repository<VideoObject>(env.videos), video.id, (fresh) => {
+		const known = originalPublishDate(fresh);
+		outcome = !known ? 'added' : Date.parse(known) === Date.parse(date) ? 'unchanged' : 'kept';
+		if (outcome !== 'added') return false;
+		applyOriginalDate(fresh, date);
+		// Released on a schedule set here: the date is kept for "Use original dates", its own date stays
+		if (fresh.publishedViaSchedule) outcome = 'kept';
+		return {};
+	}, { ownerId: video.userId, gone: (v) => v.isDeleted === true || v.channelId !== video.channelId });
+	if (saved.status !== 'ok') return 'video_gone';
+	if (saved.changed && isPublishedState(saved.video)) await bumpVideoListGenerationNow(env);
+	return outcome;
 }
 
 export async function attachExistingSidecar(

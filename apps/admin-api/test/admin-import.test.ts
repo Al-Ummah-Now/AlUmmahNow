@@ -45,7 +45,7 @@ function setup(roles: string[], videos: { noProfile?: boolean; refuse?: { status
   app.route('/api/admin/import', adminImportRouter);
   const req = (path: string, init?: RequestInit) => app.request(path, init, env as never);
   const audit = async () => (await env.REPORTS_DB.prepare('SELECT key, new_value, actor_id FROM site_settings_log').all<any>()).results ?? [];
-  return { req, calls, audit };
+  return { req, calls, audit, db: env.REPORTS_DB };
 }
 
 const post = (json: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } });
@@ -695,6 +695,67 @@ describe('/api/admin/import/items/:id/sidecars (TA-6)', () => {
 
 // prod 2026-11-30 21:24Z (translations) and 2026-12-01 01:10Z (sidecars): R2 failed for a moment in
 // api-videos ("(10001) Please try again") and the importer got a 500. A busy store is a 503 to retry.
+describe('/api/admin/import/original-dates', () => {
+  const RUN = '11111111-1111-4111-8111-111111111111';
+  const BATCH = '22222222-2222-4222-8222-222222222222';
+  async function dates(videos: Parameters<typeof setup>[1] = {}) {
+    const h = setup(['Admin'], { result: { run: { id: RUN, channelId: 'ch1', batchId: null } }, ...videos });
+    const run = (sql: string, ...values: unknown[]) => h.db.prepare(sql).bind(...values).run();
+    const T = '2026-12-20T10:00:00.000Z';
+    await run("INSERT INTO import_batches (id, channel_id, name, created_by, created_at, updated_at) VALUES (?, 'ch1', 'Lessons', ?, ?, ?)", BATCH, ADMIN, T, T);
+    const item = (id: string, batch: string, channel: string, video: string | null) => run(
+      `INSERT INTO import_items (id, batch_id, channel_id, sha256, file_name, file_size, video_id, state, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, 'uploaded', ?, ?, ?)`,
+      id, batch, channel, id, `${id}.mp4`, video, ADMIN, T, T);
+    await item('i1', BATCH, 'ch1', 'v1');
+    await item('i2', 'other', 'ch1', 'v2');
+    await item('i3', BATCH, 'ch1', 'v3');
+    await item('i4', BATCH, 'ch1', null);
+    await item('i5', 'far', 'ch2', 'v5');
+    const sent = (id: string, video: string, at: string, action: string, details: Record<string, unknown>) =>
+      run('INSERT INTO site_settings_log (id, key, new_value, actor_id, created_at) VALUES (?, ?, ?, ?, ?)', id, `content:import:${video}`, JSON.stringify({ action, details }), ADMIN, at);
+    await sent('a1', 'v1', T, 'sidecars:attach', { publishAt: '2020-01-01T00:00:00.000Z' });
+    await sent('a2', 'v1', '2026-12-21T10:00:00.000Z', 'sidecars:add-missing', { publishAt: '2020-02-02T00:00:00.000Z' });
+    await sent('a3', 'v1', '2026-12-22T10:00:00.000Z', 'sidecars:attach', { thumbnail: true });
+    // Ahead when it was sent: a schedule
+    await sent('a4', 'v2', T, 'sidecars:attach', { publishAt: '2026-12-25T00:00:00.000Z' });
+    return h;
+  }
+
+  it('collects the latest original date sent for each imported video, of a channel or one batch', async () => {
+    const h = await dates();
+    assert.equal((await h.req('/api/admin/import/original-dates', post({ channelId: 'ch1' }))).status, 202);
+    const v1 = { videoId: 'v1', date: '2020-02-02T00:00:00.000Z' };
+    const byId = (a: any, b: any) => a.videoId.localeCompare(b.videoId);
+    assert.deepEqual({ ...h.calls[0]!.body, videos: h.calls[0]!.body.videos.sort(byId) }, { channelId: 'ch1', batchId: null, videos: [v1, { videoId: 'v2', date: null }, { videoId: 'v3', date: null }] });
+    assert.equal((await h.req('/api/admin/import/original-dates', post({ channelId: 'ch1', batchId: BATCH }))).status, 202);
+    assert.deepEqual(h.calls[1]!.body.videos.sort(byId), [v1, { videoId: 'v3', date: null }]);
+    assert.equal((await h.req('/api/admin/import/original-dates', post({ channelId: 'ch2', batchId: BATCH }))).status, 404, 'a batch of another channel');
+    assert.equal((await h.req('/api/admin/import/original-dates', post({}))).status, 400);
+    assert.equal(h.calls.length, 2);
+  });
+
+  it('audits apply and undo on the channel, and drops the row of a refused one', async () => {
+    const h = await dates();
+    const before = (await h.audit()).length;
+    assert.equal((await h.req(`/api/admin/import/original-dates/${RUN}/apply`, post({ includeChosen: true }))).status, 202);
+    assert.equal((await h.req(`/api/admin/import/original-dates/${RUN}/undo`, post({}))).status, 202);
+    assert.deepEqual(h.calls.map((c) => [c.path, c.body]), [[`/internal/admin/import/original-dates/${RUN}/apply`, { includeChosen: true }], [`/internal/admin/import/original-dates/${RUN}/undo`, {}]]);
+    assert.deepEqual((await h.audit()).slice(before).map((r: any) => [r.key, JSON.parse(r.new_value)]), [
+      ['content:import:ch1', { action: 'original-dates:apply', details: { runId: RUN, includeChosen: true } }],
+      ['content:import:ch1', { action: 'original-dates:undo', details: { runId: RUN } }],
+    ]);
+    const refused = await dates({ refuse: { status: 409, code: 'original_dates_running' } });
+    assert.equal((await refused.req(`/api/admin/import/original-dates/${RUN}/apply`, post({}))).status, 409);
+    assert.equal((await refused.audit()).length, before);
+  });
+
+  it('adds the file names to a list', async () => {
+    const h = await dates({ result: { run: null, list: { name: 'unknown', total: 2, offset: 0, items: [{ videoId: 'v3', title: 'T', from: null, date: null }, { videoId: 'yt', title: 'Y', from: null, date: null }] } } });
+    const out = await (await h.req('/api/admin/import/original-dates?channelId=ch1&list=unknown')).json() as any;
+    assert.deepEqual(out.result.list.items.map((i: any) => i.fileName), ['i3.mp4', null]);
+  });
+});
+
 describe('/api/admin/import: a busy store is a 503 with Retry-After, never a 500', () => {
   async function itemApp(videos: (path: string) => Response, failSql?: RegExp) {
     const db = sqliteD1();

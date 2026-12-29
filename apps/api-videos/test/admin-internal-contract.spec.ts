@@ -13,6 +13,7 @@ import csamAdmin from '../../admin-api/src/routers/csam.router';
 import discoveryAdmin from '../../admin-api/src/routers/discovery.router';
 import downloadRateLimitAdmin from '../../admin-api/src/routers/downloadRateLimit.router';
 import helpAdmin from '../../admin-api/src/routers/help.router';
+import importAdmin from '../../admin-api/src/routers/adminImport.router';
 import mediaAdmin from '../../admin-api/src/routers/media.router';
 import notificationSettingsAdmin from '../../admin-api/src/routers/notificationSettings.router';
 import platformLimitsAdmin from '../../admin-api/src/routers/platformLimits.router';
@@ -90,7 +91,7 @@ async function setup() {
 }
 
 const ADMIN = {
-	'app-config': appConfigAdmin, billing: billingAdmin, content: contentAdmin, csam: csamAdmin, discovery: discoveryAdmin, 'download-rate-limit': downloadRateLimitAdmin, help: helpAdmin, media: mediaAdmin, 'notification-settings': notificationSettingsAdmin,
+	'app-config': appConfigAdmin, billing: billingAdmin, content: contentAdmin, csam: csamAdmin, discovery: discoveryAdmin, 'download-rate-limit': downloadRateLimitAdmin, help: helpAdmin, import: importAdmin, media: mediaAdmin, 'notification-settings': notificationSettingsAdmin,
 	'platform-limits': platformLimitsAdmin, processing: processingAdmin, qaf: qafAdmin, reports: reportQueueAdmin, review: reviewAdmin, sites: sitesAdmin, social: socialAdmin, support: supportAdmin, translate: translateAdmin, categories: videoCategoriesAdmin, 'youtube-import': youtubeImportAdmin,
 };
 
@@ -140,6 +141,8 @@ const BUTTONS: [method: string, path: string, body: unknown, internal: string][]
 	['PATCH', 'content/channels/ch1', { name: 'New name' }, 'PATCH /internal/admin/channels/ch1'],
 	['DELETE', 'content/posts/ch1/p1', { reason: 'Spam' }, 'DELETE /internal/admin/posts/ch1/p1'],
 	['POST', 'content/users/usr_owner/ban', { reason: 'Spam' }, 'POST /internal/admin/users/usr_owner/ban'],
+	['GET', 'import/original-dates?channelId=ch1&limit=25', undefined, 'GET /internal/admin/import/original-dates'],
+	['POST', 'import/original-dates', { channelId: 'ch1', batchId: null }, 'POST /internal/admin/import/original-dates'],
 	['GET', 'content/jobs?status=failed&limit=25', undefined, 'GET /internal/admin/jobs'],
 	['POST', 'csam/intake', { text: `https://media.alummahnow.net/pub/${VIDEO}/r1/thumb.jpg` }, 'POST /internal/csam/resolve'],
 ];

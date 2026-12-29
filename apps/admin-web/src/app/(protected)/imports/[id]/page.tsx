@@ -8,7 +8,7 @@ import { canManageImports } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
-import { BackLink, EmptyState } from '@/components/content/parts';
+import { BackLink, EmptyState, smallButtonClass } from '@/components/content/parts';
 import { hrefWith, pickParams, type SearchParams } from '@/components/content/query';
 import { LocalTime } from '@/components/LocalTime';
 import { UserName } from '@/components/audit/UserName';
@@ -89,6 +89,11 @@ export default async function ImportBatchPageView({ params, searchParams }: { pa
             actor: <UserName id={batch.createdBy} showEmail={false} />,
           })}
         </p>
+        <div className="mt-3">
+          <Link href={`/imports/original-dates?channel=${encodeURIComponent(batch.channelId)}&batch=${encodeURIComponent(batch.id)}`} className={smallButtonClass} data-testid="original-dates-link">
+            {t('imports.originalDates.title')}
+          </Link>
+        </div>
       </div>
       <PriorityTabs
         label={t('imports.stateFilter')}
