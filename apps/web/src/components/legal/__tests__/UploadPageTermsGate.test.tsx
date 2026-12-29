@@ -70,7 +70,10 @@ jest.mock('@/hooks/useBatchUpload', () => ({
     overallProgress: 0,
     isUploading: mockUploading,
     isInitiating: false,
+    isSlow: false,
     addFiles: jest.fn(),
+    addOverLimits: jest.fn(),
+    continueUpload: jest.fn(),
     removeFile: jest.fn(),
     startUpload: jest.fn(),
     pauseUpload: jest.fn(),
@@ -85,6 +88,10 @@ jest.mock('@/hooks/useBatchUpload', () => ({
     clearFinished: jest.fn(),
     reorderQueue: jest.fn(),
   }),
+}));
+
+jest.mock('@/hooks/useUnfinishedUploads', () => ({
+  useUnfinishedUploads: () => ({ rows: [], choose: jest.fn(), remove: jest.fn() }),
 }));
 
 jest.mock('@/hooks/useBatchCategories', () => ({

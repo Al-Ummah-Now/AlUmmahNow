@@ -1,17 +1,19 @@
 "use client";
 
 import React from 'react';
-import { UploadQueueItem, formatPercent, formatNumber } from '@al-ummah/shared-types';
+import { UploadQueueItem, formatNumber } from '@al-ummah/shared-types';
 import { FileQueueItem } from './FileQueueItem';
+import { useVideoPicker } from './useVideoPicker';
 import { Pause, Play, X, RotateCcw, Info, CheckCircle2 } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
+import type { RowAction } from '@/lib/upload/row-view';
 import type { BatchNotice, ProcessingPhase } from '@/lib/upload/processing-status';
 import '@/theme/upload-status.css';
 
 interface BatchUploadQueueProps {
   files: UploadQueueItem[];
-  overallProgress: number;
-  isUploading: boolean;
+  /** The person's internet is slow */
+  isSlow?: boolean;
   /** Server-side processing of each uploaded file, by video id */
   processingPhases?: Record<string, ProcessingPhase>;
   /** What happens next for the whole queue (see batchNotice) */
@@ -24,6 +26,10 @@ interface BatchUploadQueueProps {
   onResumeFile: (fileId: string) => void;
   onCancelFile: (fileId: string) => void;
   onRetryFile: (fileId: string) => void;
+  /** Another file for this row (it was too large, or is no longer on the device) */
+  onChooseFile: (fileId: string, chosen: File) => void;
+  onSignIn: () => void;
+  onReadTerms: () => void;
   /** Category picker for a row (batch uploader) */
   renderCategory?: (file: UploadQueueItem) => React.ReactNode;
   /** Playlist picker for a row (batch uploader: the batch's playlists or its own) */
@@ -38,8 +44,7 @@ interface BatchUploadQueueProps {
 
 export function BatchUploadQueue({
   files,
-  overallProgress,
-  // isUploading,
+  isSlow = false,
   processingPhases = {},
   notice = null,
   onPauseAll,
@@ -50,6 +55,9 @@ export function BatchUploadQueue({
   onResumeFile,
   onCancelFile,
   onRetryFile,
+  onChooseFile,
+  onSignIn,
+  onReadTerms,
   renderCategory,
   renderPlaylists,
   renderSelect,
@@ -60,17 +68,29 @@ export function BatchUploadQueue({
   const { t, isRTL: _isRTL, lang } = useLanguage();
 
   const stats = React.useMemo(() => {
-    const completed = files.filter(f => f.status === 'completed').length;
-    const uploading = files.filter(f => f.status === 'uploading').length;
-    const failed = files.filter(f => f.status === 'failed').length;
-    const pending = files.filter(f => f.status === 'pending').length;
-    const paused = files.filter(f => f.status === 'paused').length;
-    const cancelled = files.filter(f => f.status === 'cancelled').length;
-
-    return { completed, uploading, failed, pending, paused, cancelled, total: files.length };
+    const count = (status: UploadQueueItem['status']) => files.filter((f) => f.status === status).length;
+    return {
+      completed: count('completed'), uploading: count('uploading'), pending: count('pending'), paused: count('paused'), total: files.length,
+      // Rows "Retry failed" can do something about: not a deleted video or a file that must be chosen again
+      retryable: files.filter((f) => f.status === 'failed' && (!f.stop || f.stop.reason === 'plan')),
+    };
   }, [files]);
 
   const hasActiveTasks = stats.uploading > 0 || stats.pending > 0 || stats.paused > 0;
+
+  const { pick, input } = useVideoPicker('batch-row-file-input');
+  const act = (file: UploadQueueItem, action: RowAction) => {
+    switch (action) {
+      case 'pause': return onPauseFile(file.id);
+      case 'resume': return onResumeFile(file.id);
+      case 'cancel': return onCancelFile(file.id);
+      case 'remove': return onRemoveFile(file.id);
+      case 'again': return onRetryFile(file.id);
+      case 'choose': return pick((chosen) => onChooseFile(file.id, chosen));
+      case 'signIn': return onSignIn();
+      case 'terms': return onReadTerms();
+    }
+  };
 
   // One polite announcement per row that finishes processing (not one live region per row)
   const [announcement, setAnnouncement] = React.useState('');
@@ -159,12 +179,12 @@ export function BatchUploadQueue({
             </button>
           )}
 
-          {stats.failed > 0 && (
+          {stats.retryable.length > 0 && (
             <button
               type="button"
               data-testid="batch-retry-failed"
               onClick={() => {
-                files.filter(f => f.status === 'failed').forEach(f => onRetryFile(f.id));
+                stats.retryable.forEach((f) => onRetryFile(f.id));
               }}
               className="
                 flex items-center gap-1.5
@@ -221,83 +241,11 @@ export function BatchUploadQueue({
         {announcement}
       </p>
 
-      {/* Overall Progress Bar */}
-      <div className="mb-4">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-            {t.batch.overallProgress}
-          </span>
-          <span className="text-sm text-gray-500 dark:text-gray-400" data-testid="batch-overall-percent">
-            {formatPercent(lang, Math.round(overallProgress) / 100)}
-          </span>
-        </div>
-        <div
-          className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5"
-          role="progressbar"
-          aria-label={t.batch.overallProgress}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(overallProgress)}
-        >
-          <div
-            className="bg-blue-600 h-2.5 rounded-full transition-all duration-300"
-            style={{ width: `${overallProgress}%` }}
-          ></div>
-        </div>
-      </div>
-
-      {/* Status Summary */}
-      <div className="
-        grid
-        grid-cols-2
-        sm:grid-cols-3
-        md:grid-cols-6
-        gap-2
-        mb-4
-        text-xs
-      ">
-        {stats.uploading > 0 && (
-          <div className="bg-blue-50 dark:bg-blue-900/20 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-blue-700 dark:text-blue-300">{formatNumber(lang, stats.uploading)}</div>
-            <div className="text-blue-600 dark:text-blue-400">{t.batch.uploading}</div>
-          </div>
-        )}
-        {stats.pending > 0 && (
-          <div className="bg-gray-50 dark:bg-gray-700 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-gray-700 dark:text-gray-300">{formatNumber(lang, stats.pending)}</div>
-            <div className="text-gray-600 dark:text-gray-400">{t.batch.pending}</div>
-          </div>
-        )}
-        {stats.paused > 0 && (
-          <div className="bg-brand-soft dark:bg-brand-soft px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-brand-ink dark:text-brand-ink">{formatNumber(lang, stats.paused)}</div>
-            <div className="text-brand-ink dark:text-brand-ink">{t.batch.paused}</div>
-          </div>
-        )}
-        {stats.completed > 0 && (
-          <div className="bg-green-50 dark:bg-green-900/20 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-green-700 dark:text-green-300">{formatNumber(lang, stats.completed)}</div>
-            <div className="text-green-600 dark:text-green-400">{t.uploadStatus.uploadedLabel}</div>
-          </div>
-        )}
-        {stats.failed > 0 && (
-          <div className="bg-red-50 dark:bg-red-900/20 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-red-700 dark:text-red-300">{formatNumber(lang, stats.failed)}</div>
-            <div className="text-red-600 dark:text-red-400">{t.upload.failed}</div>
-          </div>
-        )}
-        {stats.cancelled > 0 && (
-          <div className="bg-gray-50 dark:bg-gray-700 px-2 py-1.5 rounded text-center">
-            <div className="font-semibold text-gray-700 dark:text-gray-300">{formatNumber(lang, stats.cancelled)}</div>
-            <div className="text-gray-600 dark:text-gray-400">{t.batch.cancelled}</div>
-          </div>
-        )}
-      </div>
-
+      {input}
       {toolbar}
 
       {/* File List */}
-      <div className="space-y-3">
+      <div className="upq-list">
         {files.length === 0 ? (
           <div className="text-center py-8 text-gray-500 dark:text-gray-400">
             <p>{t.batch.queueEmpty}</p>
@@ -308,11 +256,8 @@ export function BatchUploadQueue({
               key={file.id}
               file={file}
               processingPhase={file.status === 'completed' ? (file.videoId && processingPhases[file.videoId]) || 'processing' : undefined}
-              onRemove={() => onRemoveFile(file.id)}
-              onPause={() => onPauseFile(file.id)}
-              onResume={() => onResumeFile(file.id)}
-              onCancel={() => onCancelFile(file.id)}
-              onRetry={() => onRetryFile(file.id)}
+              slow={isSlow}
+              onAction={(action) => act(file, action)}
               categorySlot={renderCategory?.(file)}
               playlistSlot={renderPlaylists?.(file)}
               selectSlot={renderSelect?.(file)}

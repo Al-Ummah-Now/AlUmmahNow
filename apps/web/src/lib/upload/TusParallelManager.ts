@@ -1,6 +1,8 @@
 import { TusConfig, TusCallbacks } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger-client';
-import { fetchClientAuthToken } from '@/lib/auth/client-token';
+import { fetchUploadAuthorization } from '@/lib/auth/client-token';
+import { UploadLine, type LineState } from './line';
+import { lineMemory } from './line-memory';
 import {
   ResilientUpload,
   type ReauthoriseResult,
@@ -10,17 +12,14 @@ import {
 } from './resilient-tus';
 
 export interface TusParallelManagerDeps {
-  /** "Bearer <token>" for each request; force=true after a 401. */
-  getAuthorization?: (force: boolean, fallback?: string) => Promise<string | null>;
+  /** "Bearer <token>" for each request; force=true after a 401. null: signed out; throws when it cannot tell. */
+  getAuthorization?: (force: boolean) => Promise<string | null>;
   /** uploadResume for a video (re-authorises the same Bunny video). */
   reauthorise?: (videoId: string, endpoint: string, authorization: string | null) => Promise<ReauthoriseResult>;
   /** Flags an upload that cannot finish (uploader + admin are told). */
   reportFailure?: (videoId: string, reason: string, endpoint: string, authorization: string | null) => Promise<unknown>;
-}
-
-async function defaultGetAuthorization(force: boolean, fallback?: string): Promise<string | null> {
-  const token = await fetchClientAuthToken(force);
-  return token ? `Bearer ${token}` : fallback ?? null;
+  /** The line got slow, or good again */
+  onLine?: (state: LineState) => void;
 }
 
 async function defaultReauthorise(videoId: string, endpoint: string, authorization: string | null): Promise<ReauthoriseResult> {
@@ -33,24 +32,32 @@ async function defaultReportFailure(videoId: string, reason: string, endpoint: s
 
 /**
  * Manages parallel TUS uploads with concurrency control. Each file is a
- * ResilientUpload: transient failures retry at the server's offset (shown as
- * "reconnecting"), so only a truly failed file frees its slot, and the rest of
- * the queue keeps going around it.
+ * ResilientUpload: transient failures retry at the server's offset, so only a
+ * truly failed file frees its slot, and the rest of the queue keeps going
+ * around it. On a slow line one file is sent at a time: the later ones give
+ * way (what arrived of them is kept) and take their turn.
  */
 export class TusParallelManager {
   private uploads: Map<string, ResilientUpload> = new Map();
   private concurrentLimit: number;
   private active: Set<string> = new Set();
   private pendingQueue: string[] = [];
+  private readonly callbacks = new Map<string, TusCallbacks>();
+  private readonly line: UploadLine;
+  private lineTimer: ReturnType<typeof setInterval> | null = null;
   private readonly getAuthorization: NonNullable<TusParallelManagerDeps['getAuthorization']>;
   private readonly reauthorise: NonNullable<TusParallelManagerDeps['reauthorise']>;
   private readonly reportFailure: NonNullable<TusParallelManagerDeps['reportFailure']>;
 
   constructor(concurrentLimit: number = 3, deps: TusParallelManagerDeps = {}) {
     this.concurrentLimit = Math.max(1, Math.min(5, concurrentLimit));
-    this.getAuthorization = deps.getAuthorization ?? defaultGetAuthorization;
+    this.getAuthorization = deps.getAuthorization ?? fetchUploadAuthorization;
     this.reauthorise = deps.reauthorise ?? defaultReauthorise;
     this.reportFailure = deps.reportFailure ?? defaultReportFailure;
+    this.line = new UploadLine((state) => {
+      this.applyLimit();
+      deps.onLine?.(state);
+    }, lineMemory().speed());
   }
 
   /**
@@ -62,7 +69,6 @@ export class TusParallelManager {
     config: TusConfig,
     callbacks: TusCallbacks
   ): ResilientUpload {
-    const fallbackAuth = config.tusHeaders?.Authorization;
     const videoId = config.metadata?.videoId ?? '';
     const tusSessionId = config.metadata?.tusSessionId ?? '';
     const upload = new ResilientUpload({
@@ -72,15 +78,23 @@ export class TusParallelManager {
       tusSessionId,
       uploadUrl: config.uploadUrl,
       chunkSize: config.chunkSize || undefined,
+      minChunkSize: config.minChunkSize,
       metadata: config.metadata,
-      getAuthorization: (force) => this.getAuthorization(force, fallbackAuth),
-      reauthorise: async (vid) => this.reauthorise(vid, config.tusEndpoint, await this.getAuthorization(false, fallbackAuth)),
-      reportFailure: async (vid, reason) => this.reportFailure(vid, reason, config.tusEndpoint, await this.getAuthorization(false, fallbackAuth)),
+      getAuthorization: (force) => this.getAuthorization(force),
+      reauthorise: async (vid) => this.reauthorise(vid, config.tusEndpoint, await this.getAuthorization(false)),
+      reportFailure: async (vid, reason) => this.reportFailure(vid, reason, config.tusEndpoint, await this.getAuthorization(false)),
       onProgress: (bytesUploaded, bytesTotal) => callbacks.onProgress?.(id, bytesUploaded, bytesTotal),
       onReconnecting: (reconnecting) => callbacks.onReconnecting?.(id, reconnecting),
+      onState: (state) => callbacks.onPhase?.(id, state),
+      onSaved: (bytes) => callbacks.onSaved?.(id, bytes),
+      onGoingOn: (bytes) => callbacks.onGoingOn?.(id, bytes),
+      onTimeLeft: (left) => callbacks.onTimeLeft?.(id, left),
+      onUploadUrl: (url) => callbacks.onUploadUrl?.(id, url),
+      line: this.line,
       onSuccess: () => {
         this.release(id);
         this.uploads.delete(id);
+        this.callbacks.delete(id);
         callbacks.onSuccess?.(id);
       },
       onError: (error) => {
@@ -90,12 +104,39 @@ export class TusParallelManager {
     });
 
     this.uploads.set(id, upload);
+    this.callbacks.set(id, callbacks);
     return upload;
   }
 
   /** Free an upload's slot and start the next queued one. */
   private release(id: string): void {
     if (this.active.delete(id)) this.processQueue();
+    if (this.active.size === 0 && this.lineTimer) {
+      clearInterval(this.lineTimer);
+      this.lineTimer = null;
+    }
+  }
+
+  private limit(): number {
+    return this.line.current().oneAtATime ? 1 : this.concurrentLimit;
+  }
+
+  private watchLine(): void {
+    this.lineTimer ??= setInterval(() => {
+      this.line.tick(Date.now(), [...this.active].some((id) => !this.uploads.get(id)?.isReconnecting()));
+    }, 1000);
+  }
+
+  /** The limit changed: the later uploads give way and wait at the front of the queue, or more of them start. */
+  private applyLimit(): void {
+    const overflow = [...this.active].slice(this.limit());
+    for (const id of overflow) {
+      void this.uploads.get(id)?.abort();
+      this.active.delete(id);
+      this.callbacks.get(id)?.onPhase?.(id, 'turn');
+    }
+    this.pendingQueue.unshift(...overflow);
+    this.processQueue();
   }
 
   /**
@@ -108,14 +149,17 @@ export class TusParallelManager {
     }
     if (this.active.has(id)) return;
 
-    if (this.active.size >= this.concurrentLimit) {
+    if (this.active.size >= this.limit()) {
       if (!this.pendingQueue.includes(id)) {
         this.pendingQueue.push(id);
       }
+      this.callbacks.get(id)?.onPhase?.(id, 'turn');
       return;
     }
 
     this.active.add(id);
+    this.watchLine();
+    this.callbacks.get(id)?.onPhase?.(id, 'sending');
     try {
       // Resumes this video's stored upload URL (reload / crash) or creates one
       await upload.start();
@@ -155,6 +199,7 @@ export class TusParallelManager {
     if (upload) {
       void upload.abort(true); // Remove fingerprint for resume
       this.uploads.delete(id);
+      this.callbacks.delete(id);
       const queueIndex = this.pendingQueue.indexOf(id);
       if (queueIndex > -1) this.pendingQueue.splice(queueIndex, 1);
       this.release(id);
@@ -165,7 +210,7 @@ export class TusParallelManager {
    * Process the pending queue
    */
   private processQueue(): void {
-    while (this.pendingQueue.length > 0 && this.active.size < this.concurrentLimit) {
+    while (this.pendingQueue.length > 0 && this.active.size < this.limit()) {
       const nextId = this.pendingQueue.shift();
       if (nextId) {
         this.start(nextId).catch(error => {
@@ -195,17 +240,7 @@ export class TusParallelManager {
   setConcurrencyLimit(limit: number): void {
     this.concurrentLimit = Math.max(1, Math.min(5, limit));
 
-    // Pause overflow uploads if new limit is lower
-    if (this.active.size > this.concurrentLimit) {
-      const overflow = Array.from(this.active).slice(this.concurrentLimit);
-      overflow.forEach(id => {
-        this.pause(id);
-        this.pendingQueue.unshift(id); // Add to front of queue
-      });
-    } else {
-      // Try to start queued uploads if limit increased
-      this.processQueue();
-    }
+    this.applyLimit();
   }
 
   /**
@@ -228,6 +263,7 @@ export class TusParallelManager {
   clearAll(): void {
     Array.from(this.uploads.keys()).forEach((id) => this.cancel(id));
     this.uploads.clear();
+    this.callbacks.clear();
     this.pendingQueue = [];
     this.active.clear();
   }

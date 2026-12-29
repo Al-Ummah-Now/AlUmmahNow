@@ -8,7 +8,7 @@
  * - every PATCH starts at or after the previous one (bytes never go back);
  * - one TUS upload per video (POST /api/videos/tus once), one video;
  * - the video reaches processing once;
- * - in a bulk batch, a file that fails transiently shows "reconnecting" and
+ * - in a bulk batch, a file that fails transiently goes on by itself and
  *   completes, and the other files complete around it;
  * - a bulk batch's default category and a row's own category (set before or
  *   after its upload) are saved on the videos (en, ar).
@@ -332,7 +332,7 @@ test.describe('Release: uploads resume', () => {
       await expect(page.getByTestId('batch-queue')).toHaveAttribute('data-total', '3', { timeout: 60000 });
       await page.getByTestId('batch-start').click();
 
-      // The flaky file says "reconnecting" (and is not failed) while it retries
+      // The flaky file waits for the server (and is not failed) while it retries
       await expect(page.locator('[data-testid="batch-file"][data-reconnecting="true"]')).toHaveCount(1, { timeout: 60000 });
       await expect(page.locator('[data-testid="batch-file"][data-status="failed"]')).toHaveCount(0);
 
@@ -376,7 +376,7 @@ test.describe('Release: uploads resume', () => {
       await page.getByTestId('upload-title-en').fill(title);
       await page.getByTestId('upload-is-public').uncheck();
       await page.getByTestId('upload-submit').click();
-      await expect(page.getByTestId('upload-page-error')).toBeVisible({ timeout: 120000 });
+      await expect(page.getByTestId('upload-row')).toHaveAttribute('data-state', 'account', { timeout: 120000 });
       videoId = log.posts[0]?.videoId ?? '';
       expect(videoId, 'the TUS POST returned no upload URL with a video id').toBeTruthy();
 

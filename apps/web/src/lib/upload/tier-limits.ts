@@ -4,7 +4,10 @@
  * the longest video and the files one batch may start. Read from /api/me/creator; the server checks
  * every initiate again (413 `upload_too_large`), so these are hints that save a wasted upload.
  */
-import { fillTemplate, tierUploadLimits, UPLOAD_BATCH_FILES_CEILING, type AppTranslations, type CreatorAccess, type TierUploadLimits } from '@al-ummah/shared-types';
+import { tierUploadLimits, UPLOAD_BATCH_FILES_CEILING, type CreatorAccess, type TierUploadLimits } from '@al-ummah/shared-types';
+
+/** The `problem` of a refusal for the video's length; without one it is the file's size */
+export const TOO_LONG = 'video_too_long';
 
 /** No limits and a full batch: an older server, or access not read yet (the server decides). */
 export const NO_UPLOAD_LIMITS: TierUploadLimits = tierUploadLimits(null);
@@ -23,22 +26,6 @@ export function uploadLimitsOf(access: Pick<CreatorAccess, 'uploadLimits'> | nul
 export function channelUploadLimitsOf(access: Pick<CreatorAccess, 'channelUploadLimits'> | null | undefined, channelId: string): TierUploadLimits {
   const limits = access?.channelUploadLimits?.[channelId];
   return limits ? uploadLimitsOf({ uploadLimits: limits }) : NO_UPLOAD_LIMITS;
-}
-
-const MB = 1024 * 1024;
-
-/** "500 MB", "5 GB", "1.5 GB" in the page's language. */
-export function formatSizeLimit(t: Pick<AppTranslations, 'creator'>, bytes: number, lang = 'en'): string {
-  const mb = Math.round(bytes / MB);
-  if (mb >= 1024) return fillTemplate(lang, t.creator.sizeGb, { count: Math.round((mb / 1024) * 10) / 10 });
-  return fillTemplate(lang, t.creator.sizeMb, { count: mb });
-}
-
-/** "90 minutes", "2 hours" in the page's language (whole hours from 90 minutes). */
-export function formatLengthLimit(t: Pick<AppTranslations, 'creator'>, seconds: number, lang = 'en'): string {
-  const minutes = Math.round(seconds / 60);
-  if (minutes >= 90 && minutes % 60 === 0) return fillTemplate(lang, t.creator.hours, { count: minutes / 60 });
-  return minutes === 1 ? t.creator.minute : fillTemplate(lang, t.creator.minutes, { count: minutes });
 }
 
 /** Lengths read on the page, sent with the initiate (`durationSeconds`) so the server checks them too. */
@@ -73,32 +60,31 @@ export function probeVideoSeconds(file: Blob, timeoutMs = 8000): Promise<number 
   });
 }
 
+export interface FileOverLimits {
+  file: File;
+  reason: 'large' | 'long';
+}
+
 /**
- * The first file over the tier's size or length limit, with the message to show; null when they all
- * fit. Lengths are read only while the tier has a length limit (no extra work otherwise).
+ * The files the tier does not take, and why: too large or too long. Lengths are read only while the tier has a
+ * length limit (no extra work otherwise).
  */
-export async function checkFilesAgainstLimits(
+export async function filesOverLimits(
   files: readonly File[],
   limits: TierUploadLimits,
-  t: Pick<AppTranslations, 'creator'>,
-  lang: string,
-  isolate: (name: string) => string = (n) => n,
   probe: (file: File) => Promise<number | null> = probeVideoSeconds,
-): Promise<{ message: string; durations: (number | null)[] } | { message: null; durations: (number | null)[] }> {
-  const durations: (number | null)[] = files.map(() => null);
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
+): Promise<FileOverLimits[]> {
+  const over: FileOverLimits[] = [];
+  for (const file of files) {
     if (limits.maxFileBytes !== null && file.size > limits.maxFileBytes) {
-      return { message: fillTemplate(lang, t.creator.fileTooLarge, { filename: isolate(file.name), size: formatSizeLimit(t, limits.maxFileBytes, lang) }), durations };
+      over.push({ file, reason: 'large' });
+      continue;
     }
-    if (limits.maxDurationSeconds !== null) {
-      const seconds = await probe(file);
-      durations[i] = seconds;
-      if (seconds !== null) measured.set(file, seconds);
-      if (seconds !== null && seconds > limits.maxDurationSeconds) {
-        return { message: fillTemplate(lang, t.creator.videoTooLong, { filename: isolate(file.name), duration: formatLengthLimit(t, limits.maxDurationSeconds, lang) }), durations };
-      }
-    }
+    if (limits.maxDurationSeconds === null) continue;
+    const seconds = await probe(file);
+    if (seconds === null) continue;
+    measured.set(file, seconds);
+    if (seconds > limits.maxDurationSeconds) over.push({ file, reason: 'long' });
   }
-  return { message: null, durations };
+  return over;
 }

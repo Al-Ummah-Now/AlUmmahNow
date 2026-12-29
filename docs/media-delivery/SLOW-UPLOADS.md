@@ -201,3 +201,8 @@ Whole videos on QA over the lines of `scripts/slow-line` at their real speed, wi
 | Slow and broken, device away for 60 s | 0.92 MB | 153 s | 1.15 | 1 |
 
 A line of 1 Gbit/s, 64 MiB, median of 3: our target 1.98 s (64 MiB pieces) and 2.16 s (5 MiB), Bunny 2.21 s (5 MiB).
+
+## The website
+
+How the upload page behaves on such a line, and which file does what: `apps/web/src/lib/upload/README.md`,
+"Slow and broken internet".

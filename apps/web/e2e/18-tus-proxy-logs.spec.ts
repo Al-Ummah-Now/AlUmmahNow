@@ -57,18 +57,18 @@ test.describe('TUS upload logging - browser', () => {
   test('logs a failed chunk upload with its cause', async ({ page }) => {
     const consoleLines = collectConsole(page);
     await gotoUpload(page, 'en');
-    await failTusPatches(page, 403);
+    await failTusPatches(page, 400);
 
     await startUpload(page, await helpers.createTestVideo('log-error-test.mp4', 64), 'Log Error Test');
-    await expect(uploadUi(page).error).toBeVisible();
+    await expect(uploadUi(page).status).toBeVisible();
 
     // The failure is logged at error level with its step (7d757143: reportFailure)
     await expect
       .poll(() => consoleLines.filter((l) => l.startsWith('error') && l.includes('[VideoUpload] tus failed')).length)
       .toBeGreaterThan(0);
     // Users never see the raw response: the visible error carries the Errors-page
-    // reference that support looks the 403 up by
-    await expect(uploadUi(page).error).toContainText(/Reference: ERR-[A-Z0-9]{4}-[A-Z0-9]{4}/);
+    // reference that support looks the 400 up by
+    await expect(uploadUi(page).status).toContainText(/Reference: ERR-[A-Z0-9]{4}-[A-Z0-9]{4}/);
   });
 
   test('never writes credentials or upload sessions to the console', async ({ page }) => {

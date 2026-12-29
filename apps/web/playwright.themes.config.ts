@@ -13,6 +13,9 @@ const baseURL = process.env.THEMES_BASE_URL || `http://localhost:${port}`;
 const mockPort = Number(process.env.MOCK_API_PORT || 3158);
 export const MOCK_API = `http://127.0.0.1:${mockPort}`;
 
+/** Uploads on very slow and broken internet */
+const SLOW_LINE = /slow-uploads\.spec\.ts/;
+
 export default defineConfig({
   testDir: './e2e/themes',
   fullyParallel: true,
@@ -26,7 +29,9 @@ export default defineConfig({
   // Colours are measured at rest: reduced motion here, and the harness also turns animations off while it measures
   use: { baseURL, trace: 'retain-on-failure', screenshot: 'off', deviceScaleFactor: 1, contextOptions: { reducedMotion: 'reduce' } },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
+    { name: 'desktop', testIgnore: SLOW_LINE, use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
+    // The same browser as desktop, in a job of its own: these tests last minutes
+    { name: 'slow-line', testMatch: SLOW_LINE, use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
     { name: 'phone', use: { ...devices['Pixel 7'] } },
     // The header's controls and the letters in text inputs are measured in Safari's engine too: its fonts and widths differ
     { name: 'phone-webkit', testMatch: /(header-(phone|text)|text-input-marks)\.spec\.ts/, use: { ...devices['iPhone 14'] } },

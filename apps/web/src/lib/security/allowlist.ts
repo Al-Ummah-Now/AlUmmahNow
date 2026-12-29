@@ -102,6 +102,8 @@ export const GLOBAL_EVENT_ALLOWLIST: ReadonlySet<string> = new Set([
   'aun:channel-invites-changed',
   // A channel moved or a role changed: the account provider reloads the channel list (lib/notifications/channel-access.ts)
   'aun:channel-access-changed',
+  // The list of unfinished uploads kept in this browser changed (lib/upload/resume-store.ts)
+  'aun:remembered-uploads',
   // The unread count changed (lib/notifications/render.ts), the account menu opens (lib/navigation/account-menu-events.ts),
   // the identity tour starts (lib/help/tour-events.ts)
   'aun:notifications-unread',

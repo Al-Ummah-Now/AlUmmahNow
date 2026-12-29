@@ -12,6 +12,7 @@ This directory contains the core utilities for handling batch video uploads with
 - Respects concurrency limits with automatic queueing
 - Pause/resume/cancel individual uploads
 - Automatic resume from previous uploads (if browser crashed/closed)
+- One upload at a time on a slow line
 - Event callbacks for progress, success, and errors
 
 **Usage**:
@@ -261,16 +262,33 @@ __tests__/integration.test.ts
 - **TUS Protocol**: https://tus.io/protocols/resumable-upload.html
 - **Bunny.net Stream API**: https://docs.bunny.net/reference/video_createvideo
 
-## Resilience (resilient-tus.ts)
+## Slow and broken internet (AUN-959)
 
-A file never restarts from byte 0 unless Bunny really lost its bytes:
+A file always goes on from the byte the server has. What the server keeps: `docs/media-delivery/SLOW-UPLOADS.md`.
 
-- **HEAD failures retry, never re-create.** tus-js-client creates a NEW upload when HEAD answers anything but 2xx or 423. `ResilientHttpStack` turns HEAD 5xx/429/408/401 (and the API proxy answers 423 itself) into 423, which tus retries on the same upload URL at the server's offset.
-- **Long, jittered retries.** ~15 minutes of backoff per stall (reset whenever bytes are accepted), then up to 3 more cycles 60 s apart. Covers deploys and KV/Bunny incidents.
-- **Fresh token per request.** Bulk uploads outlive access tokens; a 401 forces a token refresh and retries.
-- **404/410 re-authorises the same video** through `GET /api/videos/upload/resume/:videoId` (new proxy session + the earlier upload id), never a new video.
-- **Reload / crash.** `resume-store.ts` remembers file → video (7 days); picking the same file again resumes that video, and the per-video tus fingerprint resumes its upload URL.
-- **UI.** Progress never goes backwards; a retrying file shows "Reconnecting…" (`data-reconnecting`) and keeps its queue slot; a file that really fails frees its slot so the rest of the batch continues.
+| File | What it does |
+|---|---|
+| `resilient-tus.ts` | One upload. Asks the server for the offset (HEAD) before every send, tries again for as long as the page is open, and stops only for a real reason |
+| `line.ts` | Piece size for this line, how long silence is waited for, when the line counts as slow |
+| `line-memory.ts` | How fast the line was and how long it stays up between breaks, kept when the page is closed |
+| `network-wake.ts` | The waits between tries (0, 1, 4, 10, 20, 40, 80, 160, then 300 s; at most 20 s while no connection comes about at all), and the wake-up when the internet is back |
+| `time-left.ts` | "About 12 minutes left": rounded steps that do not jump |
+| `row-view.ts` | The words, icon, bar and buttons of every state, for the batch, the single form and unfinished uploads |
+| `resume-store.ts`, `unfinished.ts` | What a closed page left: kept 14 days in this browser, listed again on the upload page |
+| `finish-by.ts` | The last day to finish a paused upload; nothing is said when nothing is removed |
+
+- **A lost connection never ends an upload.** Network errors, 5xx, 408 and 429 wait and try again. The row says "waiting for internet" from the fourth failed try, or at once when the browser knows it is offline.
+- **A lower offset is not an error.** When the server has less than was sent, the upload goes on from there, at the same address. The percentage never goes back.
+- **HEAD never makes a new upload.** `ResilientHttpStack` answers tus-js-client with 423 for HEAD 5xx, 429, 408 and 401, and for the first four 404/410. After that `GET /api/videos/upload/resume/:videoId` opens the same video again. The file starts again only when the server really lost it.
+- **Pieces fit the line.** A break costs the whole piece on its way: the server gets a piece only when its last byte is there. So a piece is at most 10 s of sending at the measured speed, and at most a twelfth of the time the line stays up between breaks (mean of the last 8); the smaller wins. On a slow line it is also at most a sixteenth of the file: the first breaks come before their rhythm is known, and closing the page costs the piece on its way. Never under the server's `minChunkSize` (64 KiB when absent) or over 50 MB. The `chunkSize` a server recommends is not a limit: for Bunny it is 5 MB, and a fast line would be slower with that (see "Chunk size"). Pieces grow with a line that stays up; after two minutes of sending without a break the breaks are forgotten. On a good line (from 375 kB/s) the next piece is at once what the speed allows.
+- **The line is remembered** (`line-memory.ts`, localStorage, one day): its speed and its breaks. A page opened again starts with fitting pieces. In a browser that knows nothing yet, the first piece is the smallest one: it measures the line. On a line known to be slow, videos go one at a time from the start.
+- **A browser sends a broken request again by itself** (Chromium) and tells the page nothing. On a slow line a piece that took 1.25 times its usual time counts as such a break.
+- **Silence is a lost connection.** No byte and no answer for 45 s (longer for a slow line) ends the request and tries again. The question where the upload is waits only 10 s: the browser may ask it over another connection that died with the first. The access token and a new session are given up after 30 s, so one dead connection never holds the upload. After the last byte of a file the server hands the whole file over and answers only then (15 to 45 s and more for Bunny): on a good line that wait may last three minutes, and its time is not taken for the line's speed.
+- **One video at a time on a slow line** (under 250 kB/s for 10 s). "Slow" shows after a minute and goes after a good minute.
+- **Signed out.** The token is renewed by itself. Only when there is none does the row ask the person to sign in; it goes on by itself afterwards.
+- **Another tab.** A page that is sending says so in `resume-store.ts` (`sendingAt`), so no other tab asks about that upload: HEAD would end its running piece.
+
+Browser tests: `e2e/themes/slow-uploads.spec.ts`, over `scripts/slow-line`.
 
 ## Chunk size
 

@@ -10,12 +10,14 @@ jest.mock('../resilient-tus', () => ({
   }),
   apiUrlFromTusEndpoint: (e: string) => e,
   requestUploadResume: jest.fn(),
+  UploadStopped: class UploadStopped extends Error { constructor(readonly reason: string) { super(reason); } },
 }));
-jest.mock('@/lib/auth/client-token', () => ({ fetchClientAuthToken: jest.fn(async () => 'tok') }));
+jest.mock('@/lib/auth/client-token', () => ({ fetchUploadAuthorization: jest.fn(async () => 'Bearer tok') }));
 const logError = jest.fn();
 jest.mock('@/lib/logger-client', () => ({ logger: { error: (...a: unknown[]) => logError(...a), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 
 import { BatchUploadManager } from '../BatchUploadManager';
+import { UploadStopped } from '../resilient-tus';
 
 const entry = (n: number) => ({
   file: new File([new Uint8Array(100 * n)], `${n}.mp4`, { type: 'video/mp4' }),
@@ -43,6 +45,18 @@ describe('BatchUploadManager failures', () => {
         [expect.stringMatching(/1/), 'tus', 'tus: 502 on PATCH'],
       ]),
     );
+  });
+
+  it('an answer the row explains (deleted, account, file gone) is no error for the Errors page', async () => {
+    const manager = new BatchUploadManager(5);
+    const seen = jest.fn();
+    manager.onUploadError(seen);
+    await manager.addVideos([entry(1), entry(2), entry(3)], {});
+    await manager.startUploads();
+    (['deleted', 'account', 'file'] as const).forEach((reason, i) => instances[i].opts.onError!(new UploadStopped(reason, reason)));
+    expect([...manager.getQueueState().values()].map((r) => [r.status, r.stop?.reason])).toEqual([['failed', 'deleted'], ['failed', 'account'], ['failed', 'gone']]);
+    expect(seen).not.toHaveBeenCalled();
+    expect(logError).not.toHaveBeenCalled();
   });
 
   it('without a callback the failure is logged (and the logger reports it)', async () => {

@@ -31,9 +31,14 @@ export type ApiResult<T> = {
   status?: number;
   serverRef?: string;
   code?: string;
+  /** Which limit was passed, with `upload_too_large` */
+  problem?: string;
   retryAfter?: number;
   deferred?: { count: number; indexes: number[]; retryAfter: number; retryAt: string };
 };
+
+/** `code` of a call that was not sent because the person is signed out (a failure without a status is a lost connection). */
+export const SIGNED_OUT_CODE = 'signed_out';
 
 interface CallOptions {
   method: 'GET' | 'POST' | 'PUT';
@@ -53,7 +58,7 @@ export async function callUploadApi<T>(opts: CallOptions, fallbackError: string,
   let lastError = fallbackError;
   for (let attempt = 0; attempt <= retries + 1; attempt++) {
     const auth = await fetchClientAuthInfo(forceToken);
-    if (!auth.accessToken) return { success: false, error: lastError };
+    if (!auth.accessToken) return { success: false, error: lastError, ...(auth.unavailable ? {} : { code: SIGNED_OUT_CODE }) };
     const headers: Record<string, string> = {
       Authorization: `Bearer ${auth.accessToken}`,
       channelId: opts.channelId,
@@ -77,7 +82,7 @@ export async function callUploadApi<T>(opts: CallOptions, fallbackError: string,
       const serverRef = res.headers?.get?.('X-Error-Ref') || (json as { reference?: string } | null)?.reference || undefined;
       if (json?.code && res.status < 500) {
         // A creator-tier refusal: its code and wait, for the friendly message
-        return { success: false, error: lastError, status: res.status, code: json.code, ...(json.retryAfter ? { retryAfter: json.retryAfter } : {}) };
+        return { success: false, error: lastError, status: res.status, code: json.code, ...(typeof json.problem === 'string' ? { problem: json.problem } : {}), ...(json.retryAfter ? { retryAfter: json.retryAfter } : {}) };
       }
       if (res.status < 500 || attempt >= retries) return { success: false, error: lastError, status: res.status, ...(serverRef ? { serverRef } : {}) };
     } catch (error) {
@@ -119,6 +124,8 @@ export interface InitiateResult {
   videoId: string;
   tusSessionId?: string;
   chunkSize: number;
+  /** The smallest piece the server takes (64 KiB when absent) */
+  minChunkSize?: number;
   resumable: boolean;
   thumbnailUrl?: string;
   thumbnailSizes?: Record<string, string>;
@@ -131,6 +138,8 @@ export interface InitiateResult {
   reused?: boolean;
   /** Proxy upload id of the reused video's earlier upload (resume at its offset) */
   tusUploadId?: string;
+  /** The last day to finish it ("2027-01-11"), when it is removed otherwise */
+  finishBy?: string;
 }
 
 export async function initiateVideoUpload(metadata: InitiateMetadata, channelId: string): Promise<ApiResult<InitiateResult>> {
@@ -163,6 +172,8 @@ export interface UploadStatus {
   status: 'uploading' | 'processing' | 'ready' | 'failed' | 'deleted';
   progress: number;
   message?: string;
+  /** The last day to finish an unfinished upload ("2027-01-11"); absent when nothing is removed */
+  finishBy?: string;
   encodingStatus?: { isProcessing: boolean; encodingProgress: number; availableResolutions: string[] };
 }
 
@@ -193,12 +204,12 @@ export async function initiateBatchUpload(
   }>,
   channelId: string,
   sharedMetadata?: { channelId?: string; category?: string; isPublic?: boolean }
-): Promise<BatchUploadInitiateResponse & Pick<ApiResult<unknown>, 'status' | 'serverRef' | 'code' | 'retryAfter' | 'deferred'>> {
+): Promise<BatchUploadInitiateResponse & Pick<ApiResult<unknown>, 'status' | 'serverRef' | 'code' | 'problem' | 'retryAfter' | 'deferred'>> {
   const { accessToken: _token, ...res } = await callUploadApi<BatchUploadInitiateResponse['result']>(
     { method: 'POST', path: '/api/videos/upload/batch/initiate', channelId, body: { videos, sharedMetadata }, retries: videos.every((v) => v.fingerprint) ? 3 : 0 },
     'Failed to initiate batch upload'
   );
-  return res as BatchUploadInitiateResponse & Pick<ApiResult<unknown>, 'status' | 'serverRef' | 'code' | 'retryAfter' | 'deferred'>;
+  return res as BatchUploadInitiateResponse & Pick<ApiResult<unknown>, 'status' | 'serverRef' | 'code' | 'problem' | 'retryAfter' | 'deferred'>;
 }
 
 /** Schedules the publish of a just-uploaded video (the upload form's last step). */

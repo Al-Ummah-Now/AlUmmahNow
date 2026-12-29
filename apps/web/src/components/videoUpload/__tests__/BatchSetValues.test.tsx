@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { UploadQueueItem } from '@al-ummah/shared-types';
 import { useBatchSetValues, useSetValuesSeed } from '../useBatchSetValues';
 
@@ -117,6 +117,26 @@ describe('upload queue "Set values"', () => {
     });
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(3));
     expect(mockUpdate).toHaveBeenCalledWith('vid-a', { titleLocalized: { en: 'Lesson 1', ar: '' }, title: 'Lesson 1' }, { channelId: 'ch' });
+  });
+
+  it('a deleted video has no fields, and is not one of the files that take values', async () => {
+    const { rerender } = render(<Harness files={files} />);
+    fireEvent.click(screen.getByTestId('batch-select-all'));
+    expect(screen.getByTestId('batch-selected-count')).toHaveTextContent('3');
+    rerender(<Harness files={[files[0], row('b', 'two.mp4', { status: 'failed', stop: { reason: 'deleted' } }), files[2]]} />);
+    expect(within(screen.getByTestId('row-b')).queryByRole('checkbox')).toBeNull();
+    expect(within(screen.getByTestId('row-b')).queryByRole('textbox')).toBeNull();
+    // It keeps its name; the count and "Select all files" are about the others
+    expect(screen.getByTestId('title-b')).toHaveTextContent('two');
+    expect(screen.getByTestId('batch-selected-count')).toHaveTextContent('2');
+    expect(screen.getByTestId('batch-select-all')).toBeChecked();
+
+    await setPattern('Lesson {n}', { scope: 'all' });
+    expect(screen.getByTestId('batch-set-notice')).toHaveTextContent('Values set for 2 files.');
+    expect(screen.getByTestId('title-c')).toHaveTextContent('Lesson 2');
+    await act(async () => { jest.advanceTimersByTime(800); });
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(2));
+    expect(mockUpdate.mock.calls.map((call) => call[0])).toEqual(['vid-a', 'vid-c']);
   });
 
   it('keeps a title typed on a row, unless "overwrite my changes" is ticked', async () => {

@@ -106,8 +106,6 @@ function renderQueue(files: UploadQueueItem[], phases: Record<string, Processing
   return render(
     <BatchUploadQueue
       files={files}
-      overallProgress={50}
-      isUploading={running}
       processingPhases={phases}
       notice={batchNotice(files, phases, running)}
       onPauseAll={noop}
@@ -118,6 +116,9 @@ function renderQueue(files: UploadQueueItem[], phases: Record<string, Processing
       onResumeFile={noop}
       onCancelFile={noop}
       onRetryFile={noop}
+      onChooseFile={noop}
+      onSignIn={noop}
+      onReadTerms={noop}
     />,
   );
 }
@@ -147,16 +148,6 @@ describe('BatchUploadQueue processing status', () => {
     }
   }
 
-  it('counts each status in Arabic digits in Arabic', () => {
-    mockLang = 'ar';
-    const statuses: UploadStatus[] = ['uploading', 'pending', 'paused', 'completed', 'failed', 'cancelled'];
-    renderQueue(statuses.flatMap((s, i) => [queueItem(s, i), queueItem(s, i + 10)]), {}, true);
-    const t = jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS;
-    for (const label of [t.batch.uploading, t.batch.pending, t.batch.paused, t.uploadStatus.uploadedLabel, t.upload.failed, t.batch.cancelled]) {
-      expect(screen.getAllByText(label).map((el) => el.previousElementSibling?.textContent)).toContain('٢');
-    }
-  });
-
   it('asks to keep the page open while files upload', () => {
     renderQueue([queueItem('completed', 1), queueItem('uploading', 2)], {}, true);
     expect(screen.getByTestId('batch-notice')).toHaveTextContent(
@@ -164,13 +155,13 @@ describe('BatchUploadQueue processing status', () => {
     );
   });
 
-  it('shows "Uploaded • Processing" per row, then Ready with a View video link', () => {
+  it('says per row that the video is uploaded, then Ready with a View video link', () => {
     const files = [queueItem('completed', 1), queueItem('completed', 2)];
     const { rerender } = renderQueue(files, {}, false);
     const rows = screen.getAllByTestId('batch-file');
     for (const row of rows) {
       expect(row).toHaveAttribute('data-processing', 'processing');
-      expect(within(row).getByTestId('batch-file-status')).toHaveTextContent('Uploaded • Processing');
+      expect(within(row).getByTestId('batch-file-status')).toHaveTextContent('Uploaded. We’re getting the video ready.');
     }
     expect(screen.getByTestId('batch-notice')).toHaveAttribute('data-notice', 'processing');
     expect(screen.queryByTestId('batch-file-view')).toBeNull();
@@ -179,8 +170,6 @@ describe('BatchUploadQueue processing status', () => {
     rerender(
       <BatchUploadQueue
         files={files}
-        overallProgress={100}
-        isUploading={false}
         processingPhases={phases}
         notice={batchNotice(files, phases, false)}
         onPauseAll={noop}
@@ -191,6 +180,9 @@ describe('BatchUploadQueue processing status', () => {
         onResumeFile={noop}
         onCancelFile={noop}
         onRetryFile={noop}
+        onChooseFile={noop}
+        onSignIn={noop}
+        onReadTerms={noop}
       />,
     );
     const [ready, failed] = screen.getAllByTestId('batch-file');
@@ -211,6 +203,6 @@ describe('BatchUploadQueue processing status', () => {
   it('shows Arabic row statuses', () => {
     mockLang = 'ar';
     renderQueue([queueItem('completed', 1)], {}, false);
-    expect(screen.getByTestId('batch-file-status')).toHaveTextContent('تم الرفع، قيد المعالجة');
+    expect(screen.getByTestId('batch-file-status')).toHaveTextContent(jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS.uploadStatus.line.done);
   });
 });

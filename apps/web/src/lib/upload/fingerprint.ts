@@ -28,7 +28,8 @@ function toHex(buffer: ArrayBuffer): string {
   return Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function readBytes(blob: Blob): Promise<Uint8Array> {
+/** A blob's bytes; rejects when the file behind it can no longer be read. */
+export async function readBytes(blob: Blob): Promise<Uint8Array> {
   if (typeof blob.arrayBuffer === 'function') return new Uint8Array(await blob.arrayBuffer());
   // Older engines (and jsdom): FileReader
   return new Promise((resolve, reject) => {

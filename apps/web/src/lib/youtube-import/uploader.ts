@@ -8,9 +8,9 @@
  */
 import type { YtImportItem } from '@al-ummah/shared-types';
 import { completeVideoUpload, initiateVideoUpload, type ApiResult } from '@/lib/api/upload-client';
-import { fetchClientAuthToken, getClientAuthHeaders } from '@/lib/auth/client-token';
+import { fetchUploadAuthorization, getClientAuthHeaders } from '@/lib/auth/client-token';
 import { reportUploadError } from '@/lib/upload/report-upload-error';
-import { ResilientUpload, grantedUploadUrl, reportUploadFailure, requestUploadResume, tusEndpointFor } from '@/lib/upload/resilient-tus';
+import { ResilientUpload, UploadStopped, grantedUploadUrl, reportUploadFailure, requestUploadResume, tusEndpointFor } from '@/lib/upload/resilient-tus';
 import { tryFileFingerprint } from '@/lib/upload/fingerprint';
 import { getApiUrl } from '@/lib/runtime-config';
 import { logger } from '@/lib/logger-client';
@@ -182,7 +182,7 @@ export class ImportUploader {
       this.fail(item, code, Object.assign(new Error(initiated.error || 'initiate failed'), { status: initiated.status, serverRef: initiated.serverRef }), 'initiate');
       return;
     }
-    const { videoId, tusUploadId, authToken, reused } = initiated.result;
+    const { videoId, tusUploadId, reused } = initiated.result;
     let tusSessionId = initiated.result.tusSessionId ?? '';
     const endpoint = tusEndpointFor(getApiUrl());
     let uploadUrl = tusUploadId ? `${endpoint}/${tusUploadId}` : undefined;
@@ -204,8 +204,6 @@ export class ImportUploader {
       this.fail({ ...item, videoId }, 'generic', new Error('No upload session'), 'initiate');
       return;
     }
-    const fallback = authToken ? `Bearer ${authToken}` : null;
-
     await new Promise<void>((resolve) => {
       const upload = this.deps.createUpload({
         file: input,
@@ -215,16 +213,13 @@ export class ImportUploader {
         uploadUrl,
         metadata: { filename: fileName, filetype: mimeTypeOf(fileName), youtubeImportId: importId },
         ...(open ? { fileReader: zipEntryFileReader(open, size) } : {}),
-        getAuthorization: async (force) => {
-          const token = await fetchClientAuthToken(force);
-          return token ? `Bearer ${token}` : fallback;
-        },
+        getAuthorization: fetchUploadAuthorization,
         reauthorise: async (vid) => requestUploadResume(getApiUrl(), vid, await getClientAuthHeaders()),
         reportFailure: async (vid, reason) => reportUploadFailure(getApiUrl(), vid, await getClientAuthHeaders(), reason),
         onProgress: (sent, total) => onState(item.id, { phase: 'uploading', percent: total > 0 ? Math.floor((sent / total) * 100) : 0 }),
         onReconnecting: (reconnecting) => onState(item.id, { phase: 'uploading', reconnecting }),
         onError: (error) => {
-          const unreadable = error?.name === 'EntryReadError' || error?.name === 'NotReadableError';
+          const unreadable = error instanceof UploadStopped && error.reason === 'file';
           this.fail({ ...item, videoId }, unreadable ? 'file' : 'generic', error, 'tus');
           resolve();
         },

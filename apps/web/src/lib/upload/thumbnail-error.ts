@@ -11,7 +11,7 @@ export interface ThumbnailRefusal {
   retryAfter?: number;
 }
 
-export function thumbnailRefusalMessage(t: Pick<AppTranslations, 'creator' | 'video'>, refusal: ThumbnailRefusal, lang = 'en'): string {
+export function thumbnailRefusalMessage(t: Pick<AppTranslations, 'creator' | 'video' | 'uploadStatus' | 'batch'>, refusal: ThumbnailRefusal, lang = 'en'): string {
   if (refusal.code === 'thumbnail_shape') return t.video.thumbnailWrongShape;
   // Upload limit (with the wait), uploads paused, account pending deletion, ...
   const creator = creatorRefusalMessage(t, refusal, lang);

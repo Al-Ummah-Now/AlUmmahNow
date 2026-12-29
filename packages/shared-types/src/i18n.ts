@@ -179,24 +179,12 @@ export interface AppTranslations {
     upgrade: string;
     /** A write refused with `videos_account_pending_deletion` */
     accountPendingDeletion: string;
-    limitReached: string;
-    limitReachedSoon: string;
     channelLimit: string;
-    batchPartial: string;
-    batchDeferredRow: string;
     unavailable: string;
-    /** 413 `upload_too_large`: a file, its length or the batch is over the tier's upload limits (#1429) */
-    uploadTooLarge: string;
-    fileTooLarge: string;
-    videoTooLong: string;
     tooManyFiles: string;
     /** A file size limit in MB / GB ("500 MB", "5 GB") */
     sizeMb: string;
     sizeGb: string;
-    minutes: string;
-    minute: string;
-    hours: string;
-    hour: string;
     /** The upload page: the effective tier ("Your tier: Creator"), the default's name when none is assigned */
   };
   /** /upgrade: request a tier (wiki AUN-TIER-REQUESTS). Never prices. */
@@ -1155,11 +1143,6 @@ export interface AppTranslations {
     percentComplete: string;
     guidelines: string;
     guidelineIslamicValues: string;
-    /** Shown while the account has no file size limit */
-    guidelineMaxSize: string;
-    /** The account's tier limits (#1429) */
-    guidelineFileLimit: string;
-    guidelineLengthLimit: string;
     guidelineFormats: string;
     guidelineCopyright: string;
     guidelineProcessing: string;
@@ -1261,7 +1244,6 @@ export interface AppTranslations {
     thumbnailProcessFailed: string;
     thumbnailTooSmall: string;
     customThumbnailInput: string;
-    batchGuideline: string;
     batchFileInput: string;
     /** Accessible name of the single/batch mode tab list on the upload page */
     modeTabsLabel: string;
@@ -1326,14 +1308,11 @@ export interface AppTranslations {
     categorySaveFailed: string;
     errors: {
       tooFewFiles: string;
-      tooManyFiles: string;
       emptyFile: string;
       invalidFileType: string;
       fileTooLarge: string;
       initiateFailed: string;
-      deviceLimit: string;
       uploadFailed: string;
-      queueFull: string;
       uploadFailedRetry: string;
     };
   };
