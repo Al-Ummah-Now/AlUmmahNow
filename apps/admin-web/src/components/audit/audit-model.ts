@@ -205,9 +205,14 @@ export function splitTemplate(template: string, slots: string[]): (string | { sl
 const detailKeys = () => english().auditLog.detailKeys as Record<string, string>;
 const settings = () => english().auditLog.settings as Record<string, string>;
 
-/** A detail's name in words ("New owner"); one without words yet keeps its key. */
+/**
+ * A detail's name in words ("New owner"); one without words yet keeps its key. A field path keeps its
+ * words under underscores (`identity.name.en`), and a rate limit has its name on the Limits page.
+ */
 export function detailKeyLabel(key: string, t: Translator): string {
-  return key in detailKeys() ? t(`auditLog.detailKeys.${key}` as MessageKey) : key;
+  if (Object.hasOwn(english().platformSettings.rateLimitNames, key)) return t(`platformSettings.rateLimitNames.${key}` as MessageKey);
+  const name = key.replaceAll('.', '_');
+  return Object.hasOwn(detailKeys(), name) ? t(`auditLog.detailKeys.${name}` as MessageKey) : key;
 }
 
 /** A setting's name in words: `notifications:menu-open` reads "Notification menu"; per-item settings (ops thresholds) keep their id after the name. */
