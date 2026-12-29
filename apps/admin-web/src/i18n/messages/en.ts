@@ -3184,8 +3184,7 @@ const en = {
     states: { uploading: 'Uploading', waiting: 'Waiting for the device', stopped: 'Stopped', uploaded: 'Uploaded' },
     website: 'Website',
     websiteIn: 'Website, {browser}',
-    studio: 'Studio',
-    studioOn: 'Studio for {system}',
+    appOn: '{app} for {system}',
     appUnknown: 'Unknown',
     why: 'Why it stopped',
     reasons: {
