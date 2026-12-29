@@ -7,6 +7,7 @@ import { Args, parseArgs, UsageError } from './args';
 import * as auth from './commands/auth';
 import * as captionCommands from './commands/captions';
 import * as channels from './commands/channels';
+import { collaborations, collaborators } from './commands/collaborations';
 import * as content from './commands/content';
 import * as engage from './commands/engage';
 import * as reach from './commands/reach';
@@ -65,7 +66,9 @@ const COMMANDS: Record<string, Record<string, Command> | Command> = {
 		restore: content.restore,
 		reprocess: content.reprocess,
 		review: content.review,
+		collaborators,
 	},
+	collaborations,
 	notes: content.notes,
 	captions: captionCommands.captions,
 	playlists: engage.playlists,

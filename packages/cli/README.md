@@ -100,6 +100,8 @@ aun social connect bluesky --handle name.bsky.social
 aun social webhooks add --url https://example.org/hook --events video.published   # secret hidden unless --reveal-secret
 aun sites page update <pageId> --file page.json --etag <etag from: aun sites page get>
 aun channels members invite --role editor --handle @someone
+aun videos collaborators invite <videoId> @someone          # named on the video once it accepts
+aun collaborations accept <collaborationId>                # an invitation this channel received
 ```
 
 - **Uploads resume.** Upload sends a fingerprint of the file (name, size, modified time, SHA-256 of
@@ -122,6 +124,8 @@ aun channels members invite --role editor --handle @someone
 - **Changes to a team, an invitation or ownership are confirmed**: type `yes` at the prompt, or pass
   `--yes`. Without a terminal and without `--yes`, `aun` exits 2 and changes nothing. Nobody is made
   owner except through `aun channels transfer offer`, which also needs the channel handle typed.
+- **Collaborations**: accepting an invitation, leaving a video (`withdraw`) and removing a channel from one
+  are confirmed the same way. `invite` exits 1 when a channel can’t be invited; the others still are.
 - **Output**: tables and messages in English or Arabic (`--lang`, `AUN_LANG`, else the system
   locale), or JSON with `--json`. Errors from the API come in the same language.
 - **Exit codes**: 0 done, 1 failed, 2 needs a choice or a fix to the command.

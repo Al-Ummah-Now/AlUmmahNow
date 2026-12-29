@@ -156,3 +156,17 @@ credited videos adds the credited rows as further arms of a UNION ALL, never as 
 - A new column the lists order or filter by: copy it in the triggers, in the invite statement and in
   `repairCollaborationsPage`, all three.
 - After a change to the migration: `node --experimental-strip-types scripts/release/schema-snapshot.ts --write`.
+
+## Agents and the command line
+
+The MCP tools (`apps/mcp/src/tools/collaborations.ts`) and `aun` (`packages/cli/src/commands/collaborations.ts`) call the same routes as Studio, with the scopes of `agent-scopes.ts`.
+
+| What | MCP | `aun` |
+| --- | --- | --- |
+| The channels on a video, or on a recording | `aun_list_collaborations` (`video`), `aun_manage_collaborators` | `videos collaborators` (`--kind stream` for a recording) |
+| Invitations, joined videos, preview, shared analytics | `aun_list_collaborations` | `collaborations invitations`, `joined`, `get`, `preview`, `analytics` |
+| Accept, decline, leave | `aun_answer_collaboration` | `collaborations accept`, `decline`, `withdraw` |
+| Who can invite the channel | `aun_list_collaborations` (`settings`), `aun_update_collaboration_settings` | `collaborations settings` |
+
+- Accepting, leaving and removing a channel are confirmed by the person. Inviting and declining are not: neither changes what viewers see.
+- Both take one change at a time and send the whole list the API wants (`editCollaborators`), with the revision they read just before.

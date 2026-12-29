@@ -9,6 +9,7 @@
 import { brandText, type Brand } from '@al-ummah/tenancy';
 import { z } from 'zod';
 import { RESOURCE_SCOPES, type Principal } from '../auth/token';
+import { COLLABORATION_TOOLS } from './collaborations';
 import { GROUP_A } from './group-a';
 import { GROUP_B } from './group-b';
 import { GROUP_C } from './group-c';
@@ -25,7 +26,7 @@ export interface ToolProvider {
 
 export const REMOTE_TOOLS: ToolProvider = Object.freeze({
 	name: 'remote',
-	tools: () => [...GROUP_A, ...GROUP_B, ...GROUP_C, ...GROUP_D, ...GROUP_E1, ...GROUP_E2] as unknown as readonly ToolDef[],
+	tools: () => [...GROUP_A, ...GROUP_B, ...GROUP_C, ...COLLABORATION_TOOLS, ...GROUP_D, ...GROUP_E1, ...GROUP_E2] as unknown as readonly ToolDef[],
 });
 
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;
