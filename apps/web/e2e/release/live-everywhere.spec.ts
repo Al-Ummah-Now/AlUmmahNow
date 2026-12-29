@@ -7,6 +7,7 @@
  */
 import { expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { ns, test } from './builders';
+import { expectOwnOgUrl } from './og-url';
 import { clearStream, createLiveStream, endStream, goOnAir } from './live-push';
 import { settleSession } from './studio';
 import { target } from './targets';
@@ -54,6 +55,8 @@ test.describe('Release: a live stream is listed everywhere', () => {
       streams.push(hidden);
       const stream = await createLiveStream(owner, channelId, { title });
       streams.push(stream);
+      // A shared link to it previews (Facebook reads the page's og:url)
+      await expectOwnOgUrl(`/live/${stream}`);
 
       const [home, homeAr, explore, live, liveAr, search, searchAr, channel, watch] = await Promise.all([
         open('/en'), open('/ar'), open('/en/explore'), open('/en/live'), open('/ar/live'), open(`/en/search?q=${word}`), open(`/ar/search?q=${word}`), open(`/en/channels/${channelId}`), open(`/en/live/${stream}`),

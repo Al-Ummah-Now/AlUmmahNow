@@ -38,6 +38,7 @@ import { PROFILE_X_ROBOTS, legacyUserProfilePath, userProfileRewritePath } from 
 import { refreshSessionCookie } from '@/lib/auth/middleware-refresh';
 import { applyCookieChanges, sessionCookieOptions } from '@/lib/auth/session-cookie';
 import { adminReviewUrl } from '@/lib/notifications/admin-review';
+import { PAGE_PATH_HEADER, pagePathOf } from '@/lib/seo/page-address';
 import { isProductionDeployment, legacyWatchRedirect, robotsHeaderFor } from '@/lib/seo/robots';
 
 /**
@@ -78,6 +79,8 @@ function nextWithSecurityHeaders(request: NextRequest, isDevelopment: boolean, l
   else requestHeaders.delete(EMBED_REQUEST_HEADER);
   // Forward the locale so the root layout can render <html lang dir> for it
   if (locale) requestHeaders.set(LOCALE_REQUEST_HEADER, locale);
+  // The page's own path for its og:url: as asked for, not the internal rewrite (never from the client)
+  requestHeaders.set(PAGE_PATH_HEADER, pagePathOf(request.nextUrl.pathname));
   // The channel this page renders, so the first HTML is in the channel's design (never from the client)
   const channelRoute = channelRouteOf((rewriteTo ?? request.nextUrl).pathname);
   if (channelRoute) requestHeaders.set(CHANNEL_ROUTE_HEADER, channelRoute);

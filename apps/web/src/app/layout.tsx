@@ -67,6 +67,7 @@ import { appIcons } from "@/lib/favicon";
 import { WebVitalsBeacon } from "@/components/analytics/WebVitalsBeacon";
 import { originFromHost } from '@/lib/embed/request-origin';
 import { siteMetadata } from '@/lib/seo/site-metadata';
+import { PAGE_PATH_HEADER, pageAddress } from '@/lib/seo/page-address';
 import { brandScript, pageBrand } from '@/lib/brand';
 
 /** Worker version id and environment for client error reports (admin Errors page). */
@@ -84,12 +85,14 @@ async function errorReportingContext(): Promise<{ workerVersion?: string; enviro
 export async function generateMetadata(): Promise<Metadata> {
   const { environment } = await errorReportingContext();
   const origin = await requestOrigin();
-  const metadata = siteMetadata(await requestLocale());
+  const locale = await requestLocale();
+  const metadata = siteMetadata(locale);
   return {
     ...metadata,
     icons: appIcons(environment),
-    // Without a base, Next resolves relative share images against localhost:3000.
-    ...(origin ? { metadataBase: new URL(origin), openGraph: { ...metadata.openGraph, url: origin } } : {}),
+    // Without a base, Next resolves relative share images against localhost:3000. og:url is the page's own
+    // address (lib/seo/page-address.ts); a page that sets its own openGraph names it itself.
+    ...(origin ? { metadataBase: new URL(origin), openGraph: { ...metadata.openGraph, url: pageAddress(origin, (await headers()).get(PAGE_PATH_HEADER), locale) } } : {}),
   };
 }
 

@@ -26,14 +26,14 @@ describe('user profile URLs', () => {
 });
 
 describe('user profile metadata (never indexed: owner, 2026-11-14 "searching users? nope")', () => {
-  it('noindex, nofollow; no canonical or hreflang; keeps the title and the share card', () => {
+  it('noindex, nofollow; no canonical or hreflang; keeps the title, the share card and its own og:url', () => {
     const meta = buildUserProfileMetadata(profile, 'en');
     expect(meta.title).toBe('Sara (@Sara.K)');
     expect(meta.description).toBe('Hello there');
     expect(meta.robots).toEqual({ index: false, follow: false });
     expect(meta.alternates).toBeUndefined();
     expect((meta.openGraph as { type?: string; url?: string }).type).toBe('profile');
-    expect((meta.openGraph as { url?: string }).url).toBeUndefined();
+    expect(meta.openGraph).toMatchObject({ url: '/en/u/@Sara.K', locale: 'en_US' });
     expect(PROFILE_X_ROBOTS).toBe('noindex, nofollow');
   });
 

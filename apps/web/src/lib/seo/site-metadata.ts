@@ -1,7 +1,7 @@
 /** The videos site's own metadata, for pages that set none (app/layout.tsx), in the page's brand. */
 import type { Metadata } from 'next';
 import { pageCopy } from '@/lib/brand';
-import { LARGE_CARD, SITE_OTHER_META, siteShareImage, twitterSite } from '@/lib/seo/site-share-image';
+import { LARGE_CARD, ogLocale, SITE_OTHER_META, siteShareImage, twitterSite } from '@/lib/seo/site-share-image';
 import { siteCardPath } from '@/lib/share-card/layout';
 
 /** Default title and description per language (pages override them): the site tagline's long line
@@ -36,6 +36,7 @@ export function siteMetadata(locale: string): Metadata {
       // The owner's 1200x630 brand card (large previews); url and metadataBase are set per request.
       images: [{ ...siteShareImage(), alt: copy.imageAlt }],
       type: 'website',
+      ...ogLocale(locale),
     },
     twitter: {
       card: LARGE_CARD,

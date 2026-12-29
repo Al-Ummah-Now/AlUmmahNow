@@ -16,6 +16,10 @@
  *     budget, the channel's own card (X-Share-Card made/stored, never the fallback), its URL
  *     versioned by the avatar (?v=)
  *
+ * Then, for every page type in both languages (the site's own pages, a channel, post, playlist and public
+ * profile): og:url, fetched with Facebook's reader, answers 200 with no redirect and names itself (og-url.ts).
+ * Videos and Shorts have that check in x-player-card.spec.ts, a live stream in live-everywhere.spec.ts.
+ *
  * Arabic pages are checked too (Arabic title, lang=ar card). Deployed only: the real Images
  * binding, R2, the processor's pre-render and the short-link worker. Its data is removed by the
  * data scope.
@@ -26,6 +30,7 @@ import { expect } from '@playwright/test';
 import { test, useOwnData, ns } from './builders';
 import { target } from './targets';
 import { apiFetch } from './web-session';
+import { expectOwnOgUrl, expectRootResolves, SITE_PAGES } from './og-url';
 
 test.use({ trace: 'off' });
 
@@ -168,5 +173,22 @@ test.describe('Release: link previews', () => {
     // Arabic: the mirrored card (lang=ar) and the Arabic site name
     await expectPreview(`${t.web}/ar/@${handle}`, CRAWLERS.whatsapp, 'whatsapp channel ar', { title: name, type: 'profile', locale: 'ar', card: new RegExp(`/og/c/${channelId}\\.jpg\\?v=[0-9a-z]+&lang=ar$`), channelCard: true });
     await expectPreview(`${t.web}/ar/post/${postId}`, CRAWLERS.x, 'x post ar', { title: name, type: 'article', locale: 'ar' });
+
+    // A public profile has a page once its user takes a handle
+    const userHandle = `e2eprev${Date.now().toString(36)}`;
+    const claimed = await apiFetch(user, '/api/profile/public', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ handle: userHandle }) });
+    expect(claimed.status, `PUT profile handle: ${await claimed.clone().text()}`).toBe(200);
+    for (const path of [`/@${handle}`, `/post/${postId}`, `/playlist/${playlistId}`, `/u/@${userHandle}`]) await expectOwnOgUrl(path);
+  });
+
+  test('og:url fetched with Facebook\'s reader answers 200 with no redirect and names itself: the site\'s own pages', async () => {
+    test.setTimeout(5 * 60_000);
+    await expectRootResolves();
+    for (const path of SITE_PAGES) await test.step(path || 'home', () => expectOwnOgUrl(path));
+    // About is a page of www, and its address is there on purpose
+    await test.step('about', () => expectOwnOgUrl('/about', { at: (locale) => new RegExp(`^https://www\\.[^/]+/${locale}/about/$`) }));
+    // The apps page exists while its feature is on; the sitemap lists it then
+    const listed = await (await fetch(`${target().web}/sitemaps/static.xml`)).text();
+    if (listed.includes('/en/apps<')) await test.step('apps', () => expectOwnOgUrl('/apps'));
   });
 });
