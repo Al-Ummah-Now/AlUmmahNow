@@ -4909,6 +4909,13 @@ const en = {
     filterDone: 'Succeeded',
     filterAll: 'All',
     imagesIndexed: '{count, plural, one {# image indexed} other {# images indexed}}',
+    transcripts: {
+      looking: 'Looking for lost transcripts…',
+      soFar: 'So far:',
+      sent: '{count, plural, one {# transcript sent to be made into captions again} other {# transcripts sent to be made into captions again}}',
+      gone: '{count, plural, one {# transcript could not be found any more} other {# transcripts could not be found any more}}',
+      none: 'Nothing needed to be made again',
+    },
     statusFilter: 'Job status',
     retryAll: {
       button: 'Retry all failed',
