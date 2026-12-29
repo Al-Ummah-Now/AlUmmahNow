@@ -60,6 +60,69 @@ describe('Jobs table', () => {
     });
   }
 
+  // The lost transcripts job: what it sent to be made again and what is gone, never a number it does not have
+  const lost = (id: string, over: Partial<AdminJob>) => job(id, { kind: 'captions.recover-transcripts', targetKind: 'video', targetId: 'caption-transcripts', ...over });
+  const waiting = { status: 'queued', finishedAt: null, nextRunAt: '2026-12-29T08:05:00.000Z' } as const;
+  const jobs = [
+    lost('done', { result: { recovered: 12, gone: 3 } }),
+    lost('one', { result: { recovered: 1, gone: 0 } }),
+    lost('two', { result: { recovered: 2, gone: 1 } }),
+    lost('only-gone', { result: { recovered: 0, gone: 2 } }),
+    lost('between-looks', { ...waiting, result: { recovered: 12, gone: 3 } }),
+    lost('retrying', { status: 'retrying', finishedAt: null, lastError: 'x', result: { recovered: 4, gone: 1, failed: 2 } }),
+    lost('failed', { status: 'failed', lastError: 'x', result: { recovered: 4, gone: 1, failed: 2 } }),
+    lost('zero', { result: { recovered: 0, gone: 0 } }),
+    lost('zero-waiting', { ...waiting, result: { recovered: 0, gone: 0 } }),
+    lost('zero-failed', { status: 'failed', lastError: 'x', result: { recovered: 0, gone: 0, failed: 2 } }),
+    lost('started', { status: 'running', finishedAt: null, result: null }),
+    lost('old', { result: null }),
+    lost('old-shape', { result: { done: true } }),
+    job('other', { result: { recovered: 12, gone: 3 } }),
+  ];
+  const expected = {
+    en: {
+      done: ['12 transcripts sent to be made into captions again', '3 transcripts could not be found any more'],
+      one: ['1 transcript sent to be made into captions again', '0 transcripts could not be found any more'],
+      two: ['2 transcripts sent to be made into captions again', '1 transcript could not be found any more'],
+      'only-gone': ['0 transcripts sent to be made into captions again', '2 transcripts could not be found any more'],
+      'between-looks': ['So far:', '12 transcripts sent to be made into captions again', '3 transcripts could not be found any more'],
+      retrying: ['So far:', '4 transcripts sent to be made into captions again', '1 transcript could not be found any more'],
+      failed: ['4 transcripts sent to be made into captions again', '1 transcript could not be found any more'],
+      zero: ['Nothing needed to be made again'],
+      'zero-waiting': ['Looking for lost transcripts…'],
+      'zero-failed': null,
+      started: ['Looking for lost transcripts…'],
+      old: null,
+      'old-shape': null,
+      other: null,
+    },
+    ar: {
+      done: ['أُرسل ١٢ نصًا مفرّغًا لصنع ترجماتها النصية من جديد', 'لم يعد ممكنًا العثور على ٣ نصوص مفرّغة'],
+      one: ['أُرسل نص مفرّغ واحد لصنع ترجمته النصية من جديد', 'لم يتعذّر العثور على أي نص مفرّغ'],
+      two: ['أُرسل نصان مفرّغان لصنع ترجمتيهما النصيتين من جديد', 'لم يعد ممكنًا العثور على نص مفرّغ واحد'],
+      'only-gone': ['لم يُرسل أي نص مفرّغ لصنع ترجمته النصية من جديد', 'لم يعد ممكنًا العثور على نصين مفرّغين'],
+      'between-looks': ['حتى الآن:', 'أُرسل ١٢ نصًا مفرّغًا لصنع ترجماتها النصية من جديد', 'لم يعد ممكنًا العثور على ٣ نصوص مفرّغة'],
+      retrying: ['حتى الآن:', 'أُرسلت ٤ نصوص مفرّغة لصنع ترجماتها النصية من جديد', 'لم يعد ممكنًا العثور على نص مفرّغ واحد'],
+      failed: ['أُرسلت ٤ نصوص مفرّغة لصنع ترجماتها النصية من جديد', 'لم يعد ممكنًا العثور على نص مفرّغ واحد'],
+      zero: ['لم يكن هناك ما يلزم صنعه من جديد'],
+      'zero-waiting': ['جارٍ البحث عن النصوص المفرّغة المفقودة…'],
+      'zero-failed': null,
+      started: ['جارٍ البحث عن النصوص المفرّغة المفقودة…'],
+      old: null,
+      'old-shape': null,
+      other: null,
+    },
+  } as const;
+  for (const locale of ['en', 'ar'] as const) {
+    it(`says what became of the lost transcripts (${locale})`, async () => {
+      const row = await rows(jobs, locale);
+      for (const [id, lines] of Object.entries(expected[locale])) {
+        const box = row(id).querySelector('[data-testid="job-progress"]');
+        assert.deepEqual(box && [...box.children].map((c) => c.textContent), lines, id);
+      }
+    });
+  }
+
   it('leaves the actions cell empty when nothing can be done', async () => {
     const row = await rows([job('done', {}), job('failed', { status: 'failed', lastError: 'x' }), job('running', { status: 'running', finishedAt: null })], 'en');
     const cell = (id: string) => row(id).querySelector('td:last-child')!;
