@@ -277,11 +277,12 @@ export async function retryIndexRepairs(env: RepairJobEnv, target?: { entity: In
 	const db = env.SEARCH_DB;
 	if (!db) throw new Error('SEARCH_DB is not bound');
 	const outcome = (target
-		? await db.prepare(`UPDATE ${INDEX_REPAIRS_TABLE} SET status = 'pending', attempts = 0, next_attempt_at = ?, updated_at = ? WHERE status = 'failed' AND entity = ? AND id = ?`)
-			.bind(now, now, target.entity, target.id).run()
-		: await db.prepare(`UPDATE ${INDEX_REPAIRS_TABLE} SET status = 'pending', attempts = 0, next_attempt_at = ?, updated_at = ? WHERE status = 'failed'`)
-			.bind(now, now).run()) as { meta?: { changes?: number } };
-	const rearmed = Number(outcome?.meta?.changes ?? 0);
+		? await db.prepare(`UPDATE ${INDEX_REPAIRS_TABLE} SET status = 'pending', attempts = 0, next_attempt_at = ?, updated_at = ? WHERE status = 'failed' AND entity = ? AND id = ? RETURNING id`)
+			.bind(now, now, target.entity, target.id).all()
+		: await db.prepare(`UPDATE ${INDEX_REPAIRS_TABLE} SET status = 'pending', attempts = 0, next_attempt_at = ?, updated_at = ? WHERE status = 'failed' RETURNING id`)
+			.bind(now, now).all());
+	// The rows, not `changes`: D1 counts the rows the table's triggers write too
+	const rearmed = outcome.results?.length ?? 0;
 	// The admin asked: start the job now (the kick lease is for bursts of failures)
 	await db.prepare('DELETE FROM search_meta WHERE key = ?').bind(KICK_LEASE_KEY).run();
 	return { rearmed, job: rearmed ? await kickRepairJob(env, now) : null };

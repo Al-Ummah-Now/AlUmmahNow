@@ -59,7 +59,8 @@ export const database = (env: CollaborationsEnv): SearchDb => {
 	if (!env.SEARCH_DB) throw new CollaborationError(503, 'service_unavailable');
 	return env.SEARCH_DB as SearchDb;
 };
-export const changesOf = (result: unknown): number => Number((result as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0);
+/** Whether a statement wrote anything. Never compare D1's `changes` with a row count: it includes the rows triggers wrote (here, each state's event). */
+export const wroteOf = (result: unknown): boolean => Number((result as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0) > 0;
 export const iso = (ms: number | null): string | undefined => (ms ? new Date(ms).toISOString() : undefined);
 
 /** Reads each channel once, however many rows of one answer name it. */

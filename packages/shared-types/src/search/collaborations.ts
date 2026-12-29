@@ -227,12 +227,12 @@ export function tellCollaboratorsStatement(db: SearchDb, kind: CollaborationItem
     .bind(itemId, change.actorId, change.reason ?? null, change.at, change.id);
 }
 
-/** Closes invitations that ran out, the oldest first; readers already treat them as closed. */
+/** Closes invitations that ran out, the oldest first, and answers their ids; readers already treat them as closed. */
 export function expireCollaborationsStatement(db: SearchDb, now: number, limit = 500): SearchStatement {
   return db
     .prepare(
       `UPDATE ${COLLABORATIONS_TABLE} SET state = 'expired', ended_at = ?1
-       WHERE id IN (SELECT id FROM ${COLLABORATIONS_TABLE} WHERE state = 'waiting' AND expires_at <= ?1 ORDER BY expires_at LIMIT ?2) AND state = 'waiting'`,
+       WHERE id IN (SELECT id FROM ${COLLABORATIONS_TABLE} WHERE state = 'waiting' AND expires_at <= ?1 ORDER BY expires_at LIMIT ?2) AND state = 'waiting' RETURNING id`,
     )
     .bind(now, limit);
 }
@@ -467,11 +467,11 @@ export async function repairCollaborationsPage(db: SearchDb, after: string, limi
       COALESCE(s.status = 'ended' AND s.has_recording = 1 AND s.visibility = 'public' AND s.recording_withheld = 0 AND s.purge_pending = 0, 0) AS listed
     FROM ${COLLABORATIONS_TABLE} k LEFT JOIN ${LIVE_METADATA_TABLE} s ON s.stream_id = k.item_id WHERE k.id > ?1 AND k.id <= ?2 AND k.item_kind = 'stream'`;
   const done = (await db.batch([
-    ...[video, stream].map((source) => db.prepare(`UPDATE ${COLLABORATIONS_TABLE} SET ${set} FROM (${source}) n WHERE ${COLLABORATIONS_TABLE}.id = n.id AND ${differs}`).bind(after, last)),
+    ...[video, stream].map((source) => db.prepare(`UPDATE ${COLLABORATIONS_TABLE} SET ${set} FROM (${source}) n WHERE ${COLLABORATIONS_TABLE}.id = n.id AND ${differs} RETURNING ${COLLABORATIONS_TABLE}.id`).bind(after, last)),
     // The channel the item moved to while the triggers were not there to end its credit
     db
-      .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'removed', ended_at = ?3, end_reason = 'video_moved' WHERE id > ?1 AND id <= ?2 AND state IN ('waiting', 'accepted') AND channel_id = owner_channel_id`)
+      .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'removed', ended_at = ?3, end_reason = 'video_moved' WHERE id > ?1 AND id <= ?2 AND state IN ('waiting', 'accepted') AND channel_id = owner_channel_id RETURNING id`)
       .bind(after, last, Date.now()),
-  ])) as Array<{ meta?: { changes?: number } }>;
-  return { last, repaired: done.reduce((sum, r) => sum + Number(r.meta?.changes ?? 0), 0) };
+  ])) as Array<{ results?: unknown[] }>;
+  return { last, repaired: done.reduce((sum, r) => sum + (r.results?.length ?? 0), 0) };
 }

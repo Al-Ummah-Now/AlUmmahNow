@@ -74,8 +74,9 @@ class Store {
 	}
 }
 
+/** 1 when it wrote, 0 when not: `changes` itself counts the event the trigger writes too */
 async function changes(statement: { run(): Promise<unknown> }): Promise<number> {
-	return Number(((await statement.run()) as { meta?: { changes?: number } }).meta?.changes ?? 0);
+	return Number(((await statement.run()) as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0 ? 1 : 0;
 }
 
 describe('inviting (R1, R2, R7, R26)', () => {

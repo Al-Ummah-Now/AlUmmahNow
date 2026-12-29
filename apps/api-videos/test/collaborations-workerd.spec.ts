@@ -38,6 +38,7 @@ import { withCreditedChannels } from '../src/lib/credits';
 import { indexedCandidates } from '../src/lib/recommendations';
 import { sectionFromIndex } from '../src/lib/sections/sectionIndex';
 import { videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 import { workerdSearchDb, type CountedD1 } from './workerd-d1';
 
 const VIDEOS = 30_000;
@@ -106,6 +107,20 @@ before(async () => {
 after(async () => {
 	process.stdout.write(`\n| List | Rows read now | With collaborations | More |\n|---|---|---|---|\n${table.join('\n')}\n\n`);
 	await d1.dispose();
+});
+
+it('counts the rows a trigger writes in `changes`, as the SQLite adapter of the other tests does', async () => {
+	const sqlite = new SqliteD1();
+	const insert = `INSERT INTO collaborations (id, item_kind, item_id, owner_channel_id, channel_id, state, position, analytics, invited_by, invited_at, expires_at) VALUES ('counted', 'video', 'counted', 'counted-a', 'counted-b', 'waiting', 0, 0, 'u', 1, 2)`;
+	for (const on of [d1.db, sqlite] as unknown as SearchDb[]) {
+		const changes = async (sql: string) => ((await on.batch([on.prepare(sql)])) as Array<{ meta: { changes: number } }>)[0].meta.changes;
+		assert.equal(await changes(insert), 2, 'the invitation and its event');
+		assert.equal(await changes(`UPDATE collaborations SET state = 'cancelled' WHERE id = 'counted'`), 2);
+		assert.equal(await changes(`UPDATE collaborations SET position = 1 WHERE id = 'counted'`), 1);
+		assert.equal(await changes(`UPDATE collaborations SET position = 1 WHERE id = 'nobody'`), 0);
+		await changes(`DELETE FROM collaboration_events WHERE collaboration_id = 'counted'`);
+		await changes(`DELETE FROM collaborations WHERE id = 'counted'`);
+	}
 });
 
 // The planner chooses with or without statistics; production may have either

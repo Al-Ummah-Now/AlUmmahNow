@@ -44,7 +44,7 @@ import type { ChannelAccessEnv } from './channelAccess';
 import {
 	CollaborationError,
 	database,
-	changesOf,
+	wroteOf,
 	iso,
 	channelReader,
 	collaborationSettingsOf,
@@ -372,7 +372,7 @@ export async function saveCollaborators(
 			throw error;
 		}
 		// The invited channel began a move, or the item was deleted, between the checks and the write: the rest is saved
-		for (const [channelId, index] of firstInvite) if (changesOf(results[index]) !== 1) refuse(channelId, 'changed_during_save');
+		for (const [channelId, index] of firstInvite) if (!wroteOf(results[index])) refuse(channelId, 'changed_during_save');
 		if (visible) await bumpVideoListGenerationNow(env);
 		if (credits.size) env.creditsChanged?.([...credits]);
 	}
@@ -511,7 +511,7 @@ export async function answerCollaboration(env: CollaborationsEnv, channels: Chan
 				]
 			: [];
 	const [done] = (await db.batch([statement(db, id, userId, now, locksOver), ...refusal])) as unknown[];
-	if (changesOf(done) !== 1) {
+	if (!wroteOf(done)) {
 		// Closed, unless the stream went on air or a move began between the check and the write
 		await check();
 		throw new CollaborationError(409, 'invitation_closed');

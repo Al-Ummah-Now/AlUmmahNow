@@ -5,6 +5,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { counted } from './d1-changes';
 
 const MIGRATIONS_DIR = join(__dirname, '..', 'migrations', 'search');
 
@@ -36,8 +37,8 @@ class Statement {
 	}
 
 	async run() {
-		const info = this.db.prepare(this.sql).run(...this.params());
-		return { success: true, meta: { changes: Number(info.changes) } };
+		const { changes } = counted(this.db, () => this.db.prepare(this.sql).run(...this.params()));
+		return { success: true, meta: { changes } };
 	}
 
 	/** Used by batch(): reads return rows, writes return an empty result with `meta.changes` (as D1 does). */
@@ -46,11 +47,11 @@ class Statement {
 		if (/^\s*(SELECT|WITH)/i.test(this.sql)) return { results: stmt.all(...this.params()), success: true, meta: { changes: 0 } };
 		// A write with RETURNING answers its rows, as D1 does
 		if (/\bRETURNING\b/i.test(this.sql)) {
-			const rows = stmt.all(...this.params());
-			return { results: rows, success: true, meta: { changes: rows.length } };
+			const { result, changes } = counted(this.db, () => stmt.all(...this.params()));
+			return { results: result, success: true, meta: { changes } };
 		}
-		const info = stmt.run(...this.params());
-		return { results: [], success: true, meta: { changes: Number(info.changes) } };
+		const { changes } = counted(this.db, () => stmt.run(...this.params()));
+		return { results: [], success: true, meta: { changes } };
 	}
 }
 
