@@ -35,11 +35,16 @@ concurrency:
   group: theme-visibility-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A stalled checkout is given up and tried again instead of using up the job (see deploy.yml; checkout-limits.test.ts)
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '60'
+
 jobs:
   theme-visibility:
     name: Theme visibility - ${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.shards }}
     runs-on: ubuntu-24.04  # Playwright 1.56 has no browser builds for ubuntu-latest (26.04)
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     strategy:
       fail-fast: false

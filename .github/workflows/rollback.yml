@@ -39,11 +39,17 @@ concurrency:
   group: release-aun
   cancel-in-progress: false
 
+# A stalled checkout is given up and tried again instead of using up the job (see deploy.yml; checkout-limits.test.ts)
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '60'
+
 jobs:
   rollback:
     name: Rollback ${{ inputs.env }} (${{ inputs.dry_run && 'dry run' || 'live' }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The work itself (it had 15 minutes) after a checkout that needed every try: never cut off half way
+    timeout-minutes: 30
     environment: ${{ inputs.env == 'production' && 'production' || 'staging' }}
     steps:
       - uses: actions/checkout@v7
