@@ -424,6 +424,9 @@ export interface StaleUploadDeadLetter { id: string; dlq: string; attempts: numb
 
 export interface StaleUploadsResponse {
   items: StaleUploadItem[];
+  /** The next page; null on the last one */
+  nextCursor: string | null;
+  /** Over every page */
   counts: Partial<Record<StaleUploadStatus, number>>;
   config: { mode: ReaperMode; updatedAt?: string; updatedBy?: string };
   sweep: ReaperSweep | null;

@@ -99,11 +99,11 @@ const body = async (c: C) => (await c.req.json().catch(() => ({}))) as Record<st
 const badIds = (c: C) => c.json({ success: false, code: 'bad_request', error: `ids must be 1-${MAX_IDS} video ids` }, 400);
 const itemKeys = (ids: string[]) => ids.map((id) => `${STALE_UPLOAD_AUDIT_PREFIX}${id}`);
 
-/** Abandoned placeholders and orphans with Bunny status and age; reaper mode, last sweep, recent deletes, dead letters. */
+/** One page of abandoned placeholders and orphans with Bunny status and age; reaper mode, last sweep, recent deletes, dead letters. */
 app.get('/', async (c) => {
   // The tab counts leave out what the reader may not see, as the list does
   const hide = await hiddenVideoIds(c.env.REPORTS_DB, c.get('auth')?.roles);
-  const query = { status: c.req.query('status'), limit: c.req.query('limit') };
+  const query = { status: c.req.query('status'), limit: c.req.query('limit'), cursor: c.req.query('cursor') };
   type Stale = { items?: { videoId: string }[]; audit?: { videoId: string }[]; deadLetters?: { videoId?: string }[] };
   // In a body: the list of videos to leave out has no length limit a URL would have
   const result = hide.length ? await callUploads<Stale>(c.env, '/stale', { method: 'POST', json: { ...query, hide } }) : await callUploads<Stale>(c.env, '/stale', { query });

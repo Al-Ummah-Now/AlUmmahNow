@@ -55,6 +55,7 @@ import { claimSessionRefund, uploadSubjectOf } from './lifecycle';
 import { releaseClaimFor } from './initiateOnce';
 import { KEEP_UPLOAD_MS, lastDayOf, removableAt, WARN_BEFORE_MS, wasTold, type KeepClock } from './keep';
 import { forgetProgress, readProgress } from './progress';
+import { noteStaleItem } from './stale-list';
 
 export const REAPER_KIND = 'upload-reaper';
 export const REAPER_PREFIX = 'ops/upload-reaper/';
@@ -327,6 +328,14 @@ export function itemKey(videoId: string): string {
 	return `${REAPER_ITEM_PREFIX}${videoId}.json`;
 }
 
+/** Changes the stored result, then its row in the admin's list. */
+async function updateItem(env: ReaperEnv, videoId: string, mutate: (item: ReaperItem) => boolean, opts?: { initial: () => ReaperItem }): Promise<ReaperItem | null> {
+	let changed = false;
+	const saved = await settings(env).updateObject(itemKey(videoId), (item) => (changed = mutate(item)), opts);
+	if (saved && changed) await noteStaleItem(env, saved);
+	return saved;
+}
+
 const JSON_META = { httpMetadata: { contentType: 'application/json' } };
 
 export async function readReaperConfig(env: Pick<ReaperEnv, 'global_settings'>): Promise<ReaperConfig> {
@@ -502,8 +511,9 @@ export async function startReaperLoop(
 	const nowIso = now.toISOString();
 	const loopId = crypto.randomUUID();
 	let why: string | undefined;
-	await settings(env).updateObject(
-		itemKey(videoId),
+	await updateItem(
+		env,
+		videoId,
 		(item) => {
 			why = undefined;
 			const nextAt = Date.parse(item.nextCheckAt || '');
@@ -635,8 +645,7 @@ async function performDelete(
 
 /** One check of one loop message. Throws on transient errors (the queue retries). */
 export async function runReaperCheck(env: ReaperEnv, message: ReaperMessage, now = new Date()): Promise<ReapDecision | { action: 'drop'; reason: string }> {
-	const repo = settings(env);
-	const item = await repo.getObject(itemKey(message.videoId));
+	const item = await settings(env).getObject(itemKey(message.videoId));
 	if (!item || item.loopId !== message.loopId) return { action: 'drop', reason: 'superseded loop' };
 	if (item.status !== 'checking') return { action: 'drop', reason: `item is ${item.status}` };
 
@@ -686,7 +695,7 @@ export async function runReaperCheck(env: ReaperEnv, message: ReaperMessage, now
 	}
 
 	const nowIso = now.toISOString();
-	await repo.updateObject(itemKey(message.videoId), (fresh) => {
+	await updateItem(env, message.videoId, (fresh) => {
 		if (fresh.loopId !== message.loopId) return false;
 		fresh.checks = message.check + 1;
 		fresh.lastCheckedAt = nowIso;
@@ -765,7 +774,7 @@ export async function handleReaperBatch(batch: { messages: readonly QueueMessage
 			const text = error instanceof Error ? error.message : String(error);
 			const last = msg.attempts >= REAPER_MAX_DELIVERIES;
 			try {
-				await settings(env).updateObject(itemKey(body.videoId), (fresh) => {
+				await updateItem(env, body.videoId, (fresh) => {
 					if (fresh.loopId !== body.loopId) return false;
 					fresh.attempts = msg.attempts;
 					fresh.lastError = text.slice(0, 500);
@@ -1018,7 +1027,7 @@ export async function sweepStaleUploads(
 
 /** Admin "Keep": the sweep never picks this item again (until Retry). */
 export async function keepItem(env: ReaperEnv, videoId: string, actor: string, now = new Date()): Promise<boolean> {
-	const saved = await settings(env).updateObject(itemKey(videoId), (item) => {
+	const saved = await updateItem(env, videoId, (item) => {
 		item.status = 'kept';
 		item.keptBy = actor;
 		item.keptAt = now.toISOString();
@@ -1033,26 +1042,6 @@ export async function keepItem(env: ReaperEnv, videoId: string, actor: string, n
 
 export async function readItem(env: Pick<ReaperEnv, 'global_settings'>, videoId: string): Promise<ReaperItem | null> {
 	return new R2Repository<ReaperItem>(env.global_settings).getObject(itemKey(videoId));
-}
-
-export async function listItems(env: Pick<ReaperEnv, 'global_settings'>, limit = 500): Promise<ReaperItem[]> {
-	const items: ReaperItem[] = [];
-	let cursor: string | undefined;
-	do {
-		const page = await env.global_settings.list({ prefix: REAPER_ITEM_PREFIX, cursor, limit: 500 });
-		cursor = page.truncated ? page.cursor : undefined;
-		const read = await Promise.all(
-			page.objects.map(async (o) => {
-				try {
-					return (await (await env.global_settings.get(o.key))?.json<ReaperItem>()) ?? null;
-				} catch {
-					return null;
-				}
-			}),
-		);
-		for (const item of read) if (item) items.push(item);
-	} while (cursor && items.length < limit);
-	return items.slice(0, limit);
 }
 
 export async function listAudit(env: Pick<ReaperEnv, 'global_settings'>, limit = 50): Promise<Omit<AuditRow, 'backup'>[]> {

@@ -33,6 +33,7 @@ import { eraseChannelHandleHistory } from './handle-history';
 import { defaultPointerPrefix } from '../uploadDefaultPointer';
 import { deleteVideoSideRecords } from '../videoSideRecords';
 import { deleteUploadProgress } from '../uploads/progress';
+import { deleteStaleItemRows } from '../uploads/stale-list';
 import { isSystemPlaylist, watchLaterId } from '../library';
 import { footprintTargets, forgetFootprints } from './footprints';
 import { eraseCaptionMinutes } from '../captions/minutes';
@@ -205,6 +206,7 @@ export async function eraseRunUserData(
 				// The rows of its caption versions, whose texts went with the subtitles
 				await deleteVersionRows(db, videoId);
 				await deleteUploadProgress(db, videoId);
+				await deleteStaleItemRows(db, videoId, record);
 				// The scheduler entry and upload marker name the user too (lib/videoSideRecords.ts)
 				if (stored) await deleteVideoSideRecords({ global_settings: env.global_settings, SCHEDULED_VIDEOS: env.SCHEDULED_VIDEOS ?? env['scheduled-videos'] }, videoId, record);
 			}

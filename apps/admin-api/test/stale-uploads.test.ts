@@ -86,6 +86,18 @@ describe('/api/uploads/stale', () => {
     }
   });
 
+  it('asks for one page and answers where the next one starts', async () => {
+    const cursor = `2026-12-28T10:00:00.000Z~${ID}`;
+    for (const roles of [['Admin'], ['super_admin']]) {
+      const { req, db, calls } = setup(roles, () => ({ status: 200, json: { success: true, result: { items: [], counts: { kept: 12 }, nextCursor: 'next' } } }));
+      await db.prepare(CASE).bind(OTHER).run();
+      const r = ((await (await req(`/api/uploads/stale?status=open&limit=10&cursor=${encodeURIComponent(cursor)}`)).json()) as any).result;
+      assert.deepEqual([r.nextCursor, r.counts], ['next', { kept: 12 }]);
+      const asked = calls[0].body ?? Object.fromEntries(new URL(calls[0].path, 'http://x').searchParams);
+      assert.deepEqual([asked.status, String(asked.limit), asked.cursor], ['open', '10', cursor], roles.join());
+    }
+  });
+
   it('an action on a video the reader may not see answers as for an unknown one, and does nothing', async () => {
     const { req, db, audit, calls } = setup(['Admin'], answer);
     await db.prepare(CASE).bind(ID).run();

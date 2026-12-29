@@ -53,6 +53,7 @@ import { defaultPointerPrefix } from '../uploadDefaultPointer';
 import { readAssets, readBrandKit, studioPrefix } from '../studio/brandKit';
 import { deleteVideoSideRecords } from '../videoSideRecords';
 import { deleteUploadProgress } from '../uploads/progress';
+import { deleteStaleItemRows } from '../uploads/stale-list';
 import { sectionOrderKey } from '../channelSectionOrder';
 import { BucketLike, BudgetExhausted, OperationBudget, asBucket, deleteKeys, readJson, updateJson, writeJson } from './scan';
 import { isReportClaimOf, reportClaimKey } from '../report-claims';
@@ -1339,6 +1340,7 @@ export async function eraseUserData(
 			}
 			if (env.SEARCH_DB) await deleteVersionRows(env.SEARCH_DB as D1Database, videoId);
 			if (env.SEARCH_DB) await deleteUploadProgress(env.SEARCH_DB as D1Database, videoId);
+			if (env.SEARCH_DB) await deleteStaleItemRows(env.SEARCH_DB as D1Database, videoId, video);
 			// The scheduler entry and upload marker name the user too (lib/videoSideRecords.ts)
 			await deleteVideoSideRecords({ global_settings: env.global_settings, SCHEDULED_VIDEOS: env.SCHEDULED_VIDEOS ?? env['scheduled-videos'] }, videoId, video);
 			return;
