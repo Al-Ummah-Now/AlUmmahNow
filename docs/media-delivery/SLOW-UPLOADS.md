@@ -142,6 +142,11 @@ one that moved last first. api-videos `lib/uploads/upload-list.ts` (`/internal/u
 - A result has its reason as a code with values (`packages/shared-types/src/stale-reasons.ts`), which admin says in the page's
   language, and as an English sentence for the logs. The code of an older result is found in its sentence.
 - A result and its row go when the video is deleted for good or its owner's account is erased.
+- **Delete history** (`ops/upload-reaper/audit/`, `lib/uploads/delete-history.ts`). Each delete keeps a copy of the video's
+  record and of Bunny's, to bring it back by hand. The copy goes when its owner's account is erased, and someone who uploaded
+  for another account is taken out of it; what was deleted, when and why stays. A copy a takedown needs waits until no case
+  needs it. The hourly run handles those, and goes once through what was stored before, 500 at a time, for accounts erased
+  earlier. A failure is on the Errors page (`cron:upload-delete-history`).
 
 ## Limits on the way
 

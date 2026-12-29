@@ -34,6 +34,7 @@ import { defaultPointerPrefix } from '../uploadDefaultPointer';
 import { deleteVideoSideRecords } from '../videoSideRecords';
 import { deleteUploadProgress } from '../uploads/progress';
 import { deleteStaleItemRows } from '../uploads/stale-list';
+import { eraseFromDeleteHistory } from '../uploads/delete-history';
 import { isSystemPlaylist, watchLaterId } from '../library';
 import { footprintTargets, forgetFootprints } from './footprints';
 import { eraseCaptionMinutes } from '../captions/minutes';
@@ -342,6 +343,7 @@ export async function eraseRunUserData(
 				logger.warn('[Privacy] ADMIN_BACKUPS is not bound; skipped legacy-restore backup erasure', { userId });
 				result.errors = [...(result.errors ?? []), ADMIN_BACKUPS_UNBOUND_ERROR];
 			}
+			if (env.global_settings) bump('uploadDeleteCopies', await eraseFromDeleteHistory(env as never, userId, budget));
 			// Who uploaded which image (lib/csam/imageOwners.ts); CSAM evidence is never erased here
 			budget.spend();
 			await eraseImageOwners(db, userId);

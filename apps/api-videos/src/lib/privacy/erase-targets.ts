@@ -144,6 +144,13 @@ export async function unlessUnderCase(db: D1Database, jobId: string, targets: re
 	return true;
 }
 
+/** Whether a case of any of these is open, or holds one. */
+export async function isUnderTakedown(db: D1Database, targets: readonly EraseTarget[]): Promise<boolean> {
+	const kind = "json_extract(t.value, '$[0]')";
+	const id = "json_extract(t.value, '$[1]')";
+	return !!(await db.prepare(`SELECT 1 AS n FROM json_each(?) t WHERE ${OPEN_CASE(kind, id)} OR ${HELD(kind, id)} LIMIT 1`).bind(pairs(targets)).first());
+}
+
 /** Which of these accounts are under a takedown of their profile images. */
 export async function uploadersUnderTakedown(db: D1Database, uploaders: readonly string[]): Promise<Set<string>> {
 	if (!uploaders.length) return new Set();

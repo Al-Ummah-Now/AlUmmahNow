@@ -17,6 +17,7 @@ import { runReleaseIndexIfDue } from './lib/app-updates/run';
 import { handleProcessingCheckBatch, sweepProcessingVideos } from './lib/processing/loop';
 import { handleReaperBatch, isReaperMessage, sweepStaleUploads } from './lib/uploads/reaper';
 import { refreshStaleList } from './lib/uploads/stale-list';
+import { tidyDeleteHistory } from './lib/uploads/delete-history';
 import { handleBunnyDeleteBatch, isBunnyDeleteMessage } from './lib/uploads/bunnyDelete';
 import { handleCollectionBackfillMessage, isCollectionBackfillMessage } from './lib/bunny/collectionBackfill';
 import { handlePurgeBatch, isPurgeMessage, startScheduledPurge } from './lib/uploads/testLibraryPurge';
@@ -1057,6 +1058,15 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				.catch((error) => {
 					logger.error('[UploadReaper] List not compared', { error: error instanceof Error ? error.message : String(error) });
 					reportJobFailure(rawEnv, ctx, 'stale-uploads-list', error);
+				}),
+		);
+		// Hourly: copies in the reaper's delete history of accounts that were erased (lib/uploads/delete-history.ts)
+		ctx.waitUntil(
+			tidyDeleteHistory(rawEnv as never)
+				.then((r) => (r.erased || r.held || r.seen ? logger.info('[UploadReaper] Delete history looked at', r) : undefined))
+				.catch((error) => {
+					logger.error('[UploadReaper] Delete history not looked at', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'upload-delete-history', error);
 				}),
 		);
 		// Hourly: social import sources whose scheduled sync is due (wiki TOOLS-ADMIN TA-9, lib/importSources/job.ts)

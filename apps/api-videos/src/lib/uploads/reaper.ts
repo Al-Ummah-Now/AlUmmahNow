@@ -29,7 +29,7 @@
  * Safety: the reaper starts in dry-run (it records "would delete" and changes
  * nothing) until an admin switches it to live on the Stale uploads page.
  * Every delete writes an audit row first, holding the full Bunny video and
- * record JSON (the backup). Idempotent and deduped: the item holds its active
+ * record JSON (the backup, for as long as the account exists: delete-history.ts). Idempotent and deduped: the item holds its active
  * loop id; a superseded message is dropped; deleting an already-deleted Bunny
  * video (404) counts as done. Transient failures are retried with backoff;
  * after the last delivery the item is flagged failed (admin Retry) and the
@@ -55,6 +55,7 @@ import { claimSessionRefund, uploadSubjectOf } from './lifecycle';
 import { releaseClaimFor } from './initiateOnce';
 import { KEEP_UPLOAD_MS, lastDayOf, removableAt, WARN_BEFORE_MS, wasTold, type KeepClock } from './keep';
 import { forgetProgress, readProgress } from './progress';
+import { noteCopyOwners, noteErasedOwners } from './delete-history';
 import { noteStaleItem } from './stale-list';
 
 export const REAPER_KIND = 'upload-reaper';
@@ -322,6 +323,8 @@ export interface ReaperEnv extends ProcessingEnv {
 	SEARCH_DB?: D1Database;
 	/** Our own TUS target's bytes */
 	MEDIA_ORIGINALS?: R2Bucket;
+	/** Whether an account the delete history names is still there */
+	profiles?: R2Bucket;
 }
 
 function settings(env: ReaperEnv): R2Repository<ReaperItem> {
@@ -571,7 +574,7 @@ export interface AuditRow {
 	state: 'started' | 'done';
 	bunnyDeleted?: boolean;
 	recordAbandoned?: boolean;
-	/** Backup: Bunny's full video JSON and our full record before the delete */
+	/** Backup: Bunny's full video JSON and our full record before the delete; it goes with the account (delete-history.ts) */
 	backup: { bunny: unknown; record: unknown };
 }
 
@@ -600,6 +603,7 @@ async function performDelete(
 		backup: { bunny: rawBunny, record: rawRecord },
 	};
 	// Audit row (with the backup) before anything is deleted
+	await noteCopyOwners(env, key, rawRecord);
 	await env.global_settings.put(key, JSON.stringify(row), JSON_META);
 
 	const bunnyId = rawRecord ? bunnyRef(rawRecord as never) : message.videoId;
@@ -643,6 +647,7 @@ async function performDelete(
 		}
 	}
 	await env.global_settings.put(key, JSON.stringify({ ...row, state: 'done', bunnyDeleted, recordAbandoned }), JSON_META);
+	if (env.profiles) await noteErasedOwners({ ...env, profiles: env.profiles }, key, rawRecord);
 	logger.info('[UploadReaper] Deleted', { videoId: message.videoId, target: message.target, actor, mode, bunnyDeleted, recordAbandoned, audit: key });
 	return { auditKey: key, bunnyDeleted, recordAbandoned };
 }
