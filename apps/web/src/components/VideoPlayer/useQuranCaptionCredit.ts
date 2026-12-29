@@ -120,8 +120,7 @@ export function useQuranCaptionCredit(player: CreditPlayerLike | null | undefine
       if (on) player.addClass?.(CAPTION_CREDIT_CLASS);
       else player.removeClass?.(CAPTION_CREDIT_CLASS);
       // Draw the cues again when one lost its credit line after Video.js drew it, and whenever the
-      // credit shows: the caption box just moved up a row (Video.js lays cues out only when it draws
-      // them), and a cue reached by seeking while paused is otherwise left as it was
+      // credit shows: the caption box just moved up a row (Video.js lays cues out only when it draws them)
       if (redraw || on || on !== shown) (player.getChild?.('textTrackDisplay') ?? player.getChild?.('TextTrackDisplay'))?.updateDisplay?.();
       shown = on;
       if (on) measure(dir);

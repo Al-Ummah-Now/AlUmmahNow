@@ -1,8 +1,29 @@
 diff --git a/dist/video.cjs.js b/dist/video.cjs.js
-index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..409621954e7deb9e1c37b137169d4ae7977f4274 100644
+index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..c0566601ad06c56c287ece4f11c126992e79065c 100644
 --- a/dist/video.cjs.js
 +++ b/dist/video.cjs.js
-@@ -47964,6 +47964,9 @@ const pushQueue = ({
+@@ -7653,8 +7653,9 @@ class TextTrack extends Track {
+       // Use the setter to prevent deletion from uglify (pure_getters rule)
+       this.activeCues = this.activeCues;
+       if (changed) {
+-        this.trigger('cuechange');
++        // Al Ummah Now: before the event, so that a change its listeners come across is told too
+         changed = false;
++        this.trigger('cuechange');
+       }
+       if (event.type !== 'timeupdate') {
+         this.rvf_ = this.tech_.requestVideoFrameCallback(this.timeupdateHandler);
+@@ -7763,7 +7764,8 @@ class TextTrack extends Track {
+               active.push(cue);
+             }
+           }
+-          changed = false;
++          // Al Ummah Now: a change stays one until `cuechange` has told it (timeupdateHandler). Whoever read activeCues first
++          // after a seek used it up, and the old caption stayed on screen.
+           if (active.length !== this.activeCues_.length) {
+             changed = true;
+           } else {
+@@ -47964,6 +47966,9 @@ const pushQueue = ({
    });
    shiftQueue(type, sourceUpdater);
  };
@@ -12,7 +33,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..409621954e7deb9e1c37b137169d4ae7
  const onUpdateend = (type, sourceUpdater) => e => {
    // Although there should, in theory, be a pending action for any updateend receieved,
    // there are some actions that may trigger updateend events without set definitions in
-@@ -48354,7 +48357,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48354,7 +48359,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeAudio(start, end, done = noop) {
@@ -21,7 +42,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..409621954e7deb9e1c37b137169d4ae7
        done();
        return;
      }
-@@ -48377,7 +48380,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48377,7 +48382,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeVideo(start, end, done = noop) {
@@ -30,7 +51,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..409621954e7deb9e1c37b137169d4ae7
        done();
        return;
      }
-@@ -54549,6 +54552,13 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54549,6 +54554,13 @@ class PlaybackWatcher extends videojs.EventTarget {
          return false;
        }
      }
@@ -45,10 +66,31 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..409621954e7deb9e1c37b137169d4ae7
      // to seek over the gap
  
 diff --git a/dist/video.es.js b/dist/video.es.js
-index aa0e425ef3d577f9e112600672dc9f2fdb084317..496ea83aeb8c8b8fa030d3ce48ee5e367604e01e 100644
+index aa0e425ef3d577f9e112600672dc9f2fdb084317..da855bf3a5461d29990bd3fca65d7d99d789b37f 100644
 --- a/dist/video.es.js
 +++ b/dist/video.es.js
-@@ -47952,6 +47952,9 @@ const pushQueue = ({
+@@ -7641,8 +7641,9 @@ class TextTrack extends Track {
+       // Use the setter to prevent deletion from uglify (pure_getters rule)
+       this.activeCues = this.activeCues;
+       if (changed) {
+-        this.trigger('cuechange');
++        // Al Ummah Now: before the event, so that a change its listeners come across is told too
+         changed = false;
++        this.trigger('cuechange');
+       }
+       if (event.type !== 'timeupdate') {
+         this.rvf_ = this.tech_.requestVideoFrameCallback(this.timeupdateHandler);
+@@ -7751,7 +7752,8 @@ class TextTrack extends Track {
+               active.push(cue);
+             }
+           }
+-          changed = false;
++          // Al Ummah Now: a change stays one until `cuechange` has told it (timeupdateHandler). Whoever read activeCues first
++          // after a seek used it up, and the old caption stayed on screen.
+           if (active.length !== this.activeCues_.length) {
+             changed = true;
+           } else {
+@@ -47952,6 +47954,9 @@ const pushQueue = ({
    });
    shiftQueue(type, sourceUpdater);
  };
@@ -58,7 +100,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..496ea83aeb8c8b8fa030d3ce48ee5e36
  const onUpdateend = (type, sourceUpdater) => e => {
    // Although there should, in theory, be a pending action for any updateend receieved,
    // there are some actions that may trigger updateend events without set definitions in
-@@ -48342,7 +48345,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48342,7 +48347,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeAudio(start, end, done = noop) {
@@ -67,7 +109,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..496ea83aeb8c8b8fa030d3ce48ee5e36
        done();
        return;
      }
-@@ -48365,7 +48368,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48365,7 +48370,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeVideo(start, end, done = noop) {
@@ -76,7 +118,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..496ea83aeb8c8b8fa030d3ce48ee5e36
        done();
        return;
      }
-@@ -54537,6 +54540,13 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54537,6 +54542,13 @@ class PlaybackWatcher extends videojs.EventTarget {
          return false;
        }
      }
@@ -91,10 +133,31 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..496ea83aeb8c8b8fa030d3ce48ee5e36
      // to seek over the gap
  
 diff --git a/dist/video.js b/dist/video.js
-index 510f8aed8042385c23bf6e272f496fd4d1e82a83..a2e260b2b18771e50a59877198db5f01fafcf260 100644
+index 510f8aed8042385c23bf6e272f496fd4d1e82a83..abbef9db0bf24dc1111af1257416a7762dfce452 100644
 --- a/dist/video.js
 +++ b/dist/video.js
-@@ -61270,6 +61270,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -8242,8 +8242,9 @@
+         // Use the setter to prevent deletion from uglify (pure_getters rule)
+         this.activeCues = this.activeCues;
+         if (changed) {
+-          this.trigger('cuechange');
++          // Al Ummah Now: before the event, so that a change its listeners come across is told too
+           changed = false;
++          this.trigger('cuechange');
+         }
+         if (event.type !== 'timeupdate') {
+           this.rvf_ = this.tech_.requestVideoFrameCallback(this.timeupdateHandler);
+@@ -8352,7 +8353,8 @@
+                 active.push(cue);
+               }
+             }
+-            changed = false;
++            // Al Ummah Now: a change stays one until `cuechange` has told it (timeupdateHandler). Whoever read activeCues first
++            // after a seek used it up, and the old caption stayed on screen.
+             if (active.length !== this.activeCues_.length) {
+               changed = true;
+             } else {
+@@ -61270,6 +61272,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
      });
      shiftQueue(type, sourceUpdater);
    };
@@ -104,7 +167,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..a2e260b2b18771e50a59877198db5f01
    const onUpdateend = (type, sourceUpdater) => e => {
      // Although there should, in theory, be a pending action for any updateend receieved,
      // there are some actions that may trigger updateend events without set definitions in
-@@ -61660,7 +61663,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -61660,7 +61665,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
       */
  
      removeAudio(start, end, done = noop) {
@@ -113,7 +176,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..a2e260b2b18771e50a59877198db5f01
          done();
          return;
        }
-@@ -61683,7 +61686,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -61683,7 +61688,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
       */
  
      removeVideo(start, end, done = noop) {
@@ -122,7 +185,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..a2e260b2b18771e50a59877198db5f01
          done();
          return;
        }
-@@ -67855,6 +67858,13 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67855,6 +67860,13 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
            return false;
          }
        }
