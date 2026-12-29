@@ -853,6 +853,15 @@ html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav)
   background-color: color-mix(in srgb, var(--accent) 10%, var(--surface));
   transition: box-shadow 350ms ease, background-color 500ms ease;
 }
+/* A plain field has no padding: the tint and the line go around it, not through its text */
+[data-setting-highlight='true'][data-setting-bare] {
+  border-radius: 2px;
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 10%, var(--surface)), 0 0 0 10px var(--accent);
+}
+/* A row of a list that cuts what is outside it: the line stays inside */
+[data-setting-highlight='true'][data-setting-row] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
 
 @media (prefers-reduced-motion: reduce) {
   [data-setting-highlight='true'],
