@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { test, expect } from './support/fixtures';
 import { ADMIN_WEB_URL, LOCAL_STACK, storageStatePath } from './support/env';
 import { stackR2, stackSql } from './support/local-stack';
+import { openPressedAt } from './support/press-moment';
 import { setPreferences } from './support/ui';
 
 const DB = 'al-ummah-now-search';
@@ -102,6 +103,14 @@ test.describe('Videos admin duplicate review', () => {
             });
           }
         }
+      }
+      // A press before the page is ready is answered too: the list follows the address
+      await setPreferences(page, { locale: 'en' });
+      for (const moment of ['before', 'gap', 'gap', 'gap'] as const) {
+        const own = await openPressedAt(page, '/videos/duplicates', moment, 'Cross-channel matches');
+        await expect(own.getByRole('button', { name: 'Within-channel matches' })).toBeVisible();
+        await expect(own.getByTestId('admin-duplicates').getByText('Morning channel')).toBeVisible();
+        await own.close();
       }
     } finally {
       await sql(`

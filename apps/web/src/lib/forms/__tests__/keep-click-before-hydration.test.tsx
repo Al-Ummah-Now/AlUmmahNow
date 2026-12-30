@@ -1,5 +1,5 @@
 /** A button clicked before React hydrated it is answered once, afterwards. */
-import React, { act, useEffect, useState } from 'react';
+import React, { act, useEffect, useLayoutEffect, useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { CLICK_RECORDER_SCRIPT, MAX_AGE_MS, WAITING_PROP, scheduleKeepClickBeforeHydration } from '../keep-click-before-hydration';
@@ -12,9 +12,12 @@ let top = 0;
 /** Forgets the page before: the recorder's state lives as long as the document */
 const newPage = () => { delete (window as unknown as Record<string, unknown>)[WAITING_PROP]; };
 let keep = true;
+/** Runs when React has the buttons and the page's first effects have not run yet */
+let inTheGap: (() => void) | undefined;
 
 function Shell() {
   const [open, setOpen] = useState(false);
+  useLayoutEffect(() => { inTheGap?.(); }, []);
   useEffect(() => (keep ? scheduleKeepClickBeforeHydration() : undefined), []);
   // As both shells do: a new page closes the menu, and the first render counts as one
   useEffect(() => setOpen(false), []);
@@ -55,6 +58,7 @@ async function serverPage(before: () => void, slowBy = 0) {
 }
 
 beforeEach(() => {
+  inTheGap = undefined;
   jest.useFakeTimers();
   clicks.length = 0;
   keep = true;
@@ -73,6 +77,19 @@ it('React alone: the click is lost', async () => {
   await serverPage(() => press(el('menu')));
   expect(clicks).toEqual([]);
   expect(el('menu').dataset.open).toBe('false');
+});
+
+it('a click after React has the button and before the first effects opens the menu, once', async () => {
+  inTheGap = () => press(el('menu'));
+  await serverPage(() => undefined);
+  expect(clicks).toEqual(['menu']);
+  expect(el('menu').dataset.open).toBe('true');
+});
+
+it('in that gap a button that decides something is answered by React, once', async () => {
+  inTheGap = () => press(el('approve'));
+  await serverPage(() => undefined);
+  expect(clicks).toEqual(['approve']);
 });
 
 it('opens the menu once, also after two impatient clicks and from the icon inside', async () => {

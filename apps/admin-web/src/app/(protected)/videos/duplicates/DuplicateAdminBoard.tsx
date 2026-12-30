@@ -177,7 +177,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
         setJob(await call<DuplicateJob>('/scans', channel ? { channelId: channel } : {}));
       })}>{t.scan}</button>}
     </header>
-    <div className="flex flex-wrap gap-2 border-b border-border pb-2">
+    <div data-keep-clicks="" className="flex flex-wrap gap-2 border-b border-border pb-2">
       <button type="button" className={tab === 'groups' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'groups'} onClick={() => { show(null); setUrl({ tab: undefined }); }}>{t.title}</button>
       <button type="button" className={tab === 'trash' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'trash'} onClick={() => { show(null); setUrl({ tab: 'trash' }); }}>{t.trash}</button>
     </div>
@@ -243,7 +243,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
             <Select aria-label={t.confidence} className="min-h-11" value={confidence} onChange={(event) => setUrl({ confidence: event.target.value })}>
               <option value="">{t.anyConfidence}</option>{labels.map((label) => <option key={label} value={label}>{t[label]}</option>)}
             </Select></div>
-          <button type="button" className={button} aria-pressed={cross} onClick={() => setUrl({ cross: cross ? undefined : '1' })}>{cross ? sameLabel : crossLabel}</button>
+          <button type="button" data-keep-clicks="" className={button} aria-pressed={cross} onClick={() => setUrl({ cross: cross ? undefined : '1' })}>{cross ? sameLabel : crossLabel}</button>
           {canDelete && groups?.canBulkRemove && !cross && <button type="button" disabled={busy || !!jobId} className={button} onClick={() => void perform(async () => {
             const preview = await call<{ previewId: string | null; groupCount: number; videoCount: number }>('/bulk/preview', channel ? { channelId: channel } : {});
             const description = t.bulkGroups + ' ' + formatInteger(language, preview.groupCount) + ' · ' + t.bulkExplanation + ' ' + formatInteger(language, preview.videoCount);

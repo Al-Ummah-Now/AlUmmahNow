@@ -5,6 +5,7 @@
  */
 import { test, expect } from './support/fixtures';
 import type { Locator, Page } from '@playwright/test';
+import { openPressedAt } from './support/press-moment';
 import { setPreferences } from './support/ui';
 
 const VIEWPORTS = [
@@ -104,6 +105,18 @@ test.describe('a tap before the page is ready', () => {
       await expect(page.getByTestId(opens)).toBeVisible();
     });
   }
+
+  // React has the button already, but the page's first effects (one closed the menu again) have not run
+  test('EARLY-TAP nav-open stays open when pressed before the first effects', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    for (let i = 0; i < 4; i++) {
+      const own = await openPressedAt(page, '/moderation', 'gap', 'nav-open');
+      await expect(own.getByTestId('admin-sidebar')).toBeVisible();
+      await own.waitForTimeout(500);
+      await expect(own.getByTestId('nav-open').first()).toHaveAttribute('aria-expanded', 'true');
+      await own.close();
+    }
+  });
 });
 
 /**

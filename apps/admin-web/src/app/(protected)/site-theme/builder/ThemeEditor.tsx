@@ -249,7 +249,7 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,440px)_minmax(0,1fr)]">
         <HelpCard as="div" help="site-theme.builder" className={`${cardClass} !p-4 max-h-[calc(100vh-8rem)] overflow-y-auto`}>
-          <nav className="flex flex-wrap gap-1 mb-4" aria-label={t('themeBuilder.title')}>
+          <nav data-keep-clicks="" className="flex flex-wrap gap-1 mb-4" aria-label={t('themeBuilder.title')}>
             {SECTIONS.map(([id, key]) => (
               <button key={id} type="button" onClick={() => setUrl({ section: id })} aria-pressed={section === id} data-testid={`section-${id}`} className={`text-xs px-2.5 py-1 rounded border border-border ${section === id ? 'bg-accent text-on-accent' : 'bg-surface-2 text-fg'}`}>{t(key)}</button>
             ))}

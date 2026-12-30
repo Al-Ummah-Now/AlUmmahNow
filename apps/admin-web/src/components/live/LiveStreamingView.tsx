@@ -791,7 +791,7 @@ function SessionsSection({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.sessions.heading')}</h2>
         <div className="flex items-center gap-2">
-          <div role="group" aria-label={t('live.sessions.filter')} className="inline-flex overflow-hidden rounded border border-border">
+          <div role="group" data-keep-clicks="" aria-label={t('live.sessions.filter')} className="inline-flex overflow-hidden rounded border border-border">
             {(['active', 'recent'] as const).map((k) => (
               <button key={k} type="button" aria-pressed={show === k} onClick={() => setUrl({ show: k })} className={`px-3 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus ${show === k ? 'bg-accent text-on-accent' : 'bg-surface-2 text-fg'}`} data-testid={`live-sessions-${k}`}>
                 {t(`live.sessions.${k}` as MessageKey)} ({(k === 'active' ? active : recent).length})

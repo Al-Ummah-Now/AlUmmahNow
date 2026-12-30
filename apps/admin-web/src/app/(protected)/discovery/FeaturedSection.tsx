@@ -87,7 +87,7 @@ export function FeaturedSection({ initial, canManage, onError, onNotice }: Props
       <h2 id={`${id}-title`} className="text-xl font-semibold text-fg">{t('discovery.featured.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.featured.hint')}</p>
 
-      <div role="tablist" aria-label={t('discovery.featured.surfaces')} className="mt-4 flex gap-2" data-testid="featured-surfaces">
+      <div role="tablist" data-keep-clicks="" aria-label={t('discovery.featured.surfaces')} className="mt-4 flex gap-2" data-testid="featured-surfaces">
         {FEATURED_SURFACES.map((s) => (
           <button
             key={s}

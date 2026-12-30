@@ -15,7 +15,7 @@ const off = 'bg-surface-2 text-fg hover:bg-surface-hover';
 
 function Segmented<T extends string>({ value, options, onChange, label, testId }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string; testId: string }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex" data-testid={testId}>
+    <div role="group" data-keep-clicks="" aria-label={label} className="inline-flex" data-testid={testId}>
       {options.map(([v, text]) => (
         <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={`${seg} ${v === value ? on : off}`} data-testid={`${testId}-${v}`}>{text}</button>
       ))}

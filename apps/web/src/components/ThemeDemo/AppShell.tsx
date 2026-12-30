@@ -104,7 +104,12 @@ export function AppShell() {
   useRailMotion(open);
   // The rail's list: data-more-below while items are below; the edge strip under it shades then (#1620)
   const railList = useMoreBelow<HTMLDivElement>();
-  useEffect(() => { setOpen(false); }, [pathname]);
+  // A new page closes the menu. Not in an effect: that one also ran on the first page, after a quick press had opened it
+  const [openPath, setOpenPath] = useState(pathname);
+  if (openPath !== pathname) {
+    setOpenPath(pathname);
+    setOpen(false);
+  }
   useEffect(() => { document.documentElement.dataset.rail = open ? 'open' : 'closed'; }, [open]);
   useEffect(() => {
     if (!open) return;

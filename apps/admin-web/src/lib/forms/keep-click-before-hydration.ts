@@ -14,6 +14,8 @@
  * - CLICK_RECORDER_SCRIPT, inline in <head>, notes the last such button clicked that React has not
  *   hydrated yet, and stops that click there (React, hydrating at that very moment, would answer it as
  *   well). Any later click takes its place: only what the person did last still counts, and only once.
+ *   A button React has just hydrated is not ready either until the page's first effects have run: one of
+ *   them closes the menu, and Next follows a changed address (a tab, a filter) only after another.
  * - scheduleKeepClickBeforeHydration(), mounted once in the root layout, makes the noted click once
  *   the button is hydrated, unless the click is older than MAX_AGE_MS or the button has left the screen:
  *   the person has moved on. From then on the recorder looks only at the buttons that were still
@@ -32,7 +34,7 @@ export const CLICKED_PROP = '__aunClickedBeforeHydration';
 export const WAITING_PROP = '__aunButtonsBeforeHydration';
 
 /** Inline in <head>, before any button is shown. */
-export const CLICK_RECORDER_SCRIPT = `document.addEventListener('click',function(e){window.${CLICKED_PROP}=undefined;var b=e.target&&e.target.closest&&e.target.closest('button'),w=window.${WAITING_PROP};if(!b||b.disabled||(b.type!=='button'&&b.form)||b.hasAttribute('popovertarget')||e.target.closest('[data-file-picker]')||(w&&!w.has(b))||!(b.hasAttribute('aria-expanded')||b.hasAttribute('aria-haspopup')||b.closest('[data-keep-clicks]')))return;for(var k in b){if(k.indexOf('__reactProps$')===0)return}window.${CLICKED_PROP}={button:b,at:Date.now()};e.stopImmediatePropagation()},true);`;
+export const CLICK_RECORDER_SCRIPT = `document.addEventListener('click',function(e){window.${CLICKED_PROP}=undefined;var b=e.target&&e.target.closest&&e.target.closest('button'),w=window.${WAITING_PROP};if(!b||b.disabled||(b.type!=='button'&&b.form)||b.hasAttribute('popovertarget')||e.target.closest('[data-file-picker]')||(w&&!w.has(b))||!(b.hasAttribute('aria-expanded')||b.hasAttribute('aria-haspopup')||b.closest('[data-keep-clicks]')))return;for(var k in b){if(w&&k.indexOf('__reactProps$')===0)return}window.${CLICKED_PROP}={button:b,at:Date.now()};e.stopImmediatePropagation()},true);`;
 
 /** A click older than this is dropped */
 export const MAX_AGE_MS = 5_000;

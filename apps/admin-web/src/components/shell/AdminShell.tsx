@@ -79,8 +79,12 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
   const crumbs = breadcrumbs(pathname, items);
   const home = access.reviewOnly ? REVIEW_ONLY_HOME : '/dashboard';
 
-  // A new page closes the phone drawer
-  useEffect(() => setDrawerOpen(false), [pathname]);
+  // A new page closes the phone drawer. Not in an effect: that one also ran on the first page, after a quick press had opened it
+  const [drawerPath, setDrawerPath] = useState(pathname);
+  if (drawerPath !== pathname) {
+    setDrawerPath(pathname);
+    setDrawerOpen(false);
+  }
 
   // ⌘K / Ctrl+K anywhere
   useEffect(() => {
