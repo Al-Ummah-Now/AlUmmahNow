@@ -28,7 +28,7 @@ import { AdminCoalescer, coalescerName, eventsOf } from './admin-coalescer';
 import { QoeLive, type QoeStorage } from './qoe-live';
 import { LiveViewers, isNet, isViewerId } from './live-viewers';
 import { ACCESS_CHANGED_EVENT, adminLevelOf, adminLiveChannel, adminLiveItem, canSubscribeAdminLive, isAdminLiveChannel, type AdminLiveLevel } from '@al-ummah/shared-types';
-import { SHARD_HEADER, isSocketShardName, routeBroadcast, sendToShard, topicName, type FanOutResult } from './shards';
+import { BROADCAST_ID_HEADER, SHARD_HEADER, isSocketShardName, routeBroadcast, sendToShard, topicName, type FanOutResult } from './shards';
 import { channelFeatureOff } from './lib/feature-gate';
 import { mayJoinLiveChat } from './lib/live-chat';
 
@@ -69,6 +69,11 @@ interface RateLimiter {
 
 type SocketEnv = Env & { WS_MESSAGE_LIMITER?: RateLimiter };
 
+/** How long a shard remembers a broadcast: longer than all tries to hand it over take. */
+const RECENT_BROADCAST_MS = 10_000;
+/** At most this many are remembered; the oldest go first. */
+const RECENT_BROADCASTS_MAX = 2_000;
+
 export class WebSocketDurableObject extends DurableObject {
   /** Cache of each socket's attachment. */
   private sockets: Map<WebSocket, SocketState> = new Map();
@@ -77,6 +82,8 @@ export class WebSocketDurableObject extends DurableObject {
   private viewCounter?: ViewCounter;
   private postViewCounter?: PostViewCounter;
   private ticketStore?: TicketStore;
+  /** Broadcasts this shard delivered a moment ago, oldest first: id -> sockets reached. Memory only: a reset forgets them. */
+  private recentBroadcasts = new Map<string, { until: number; delivered: number }>();
   /** Directory joins in flight, shared by sockets subscribing to the same channel meanwhile. */
   private joining = new Map<string, number>();
   /** Bumped on every failed join, so a readiness probe running meanwhile does not vouch for it. */
@@ -829,8 +836,19 @@ export class WebSocketDurableObject extends DurableObject {
     const parsed = parseBroadcastItems(input);
     if (!parsed.success) return Response.json({ error: 'Missing channel or message' }, { status: 400 });
     const items = parsed.data;
-    let delivered = 0;
-    for (const item of items) delivered += this.deliver(item.channel, item.message);
+    const id = broadcastIdOf(request);
+    const now = Date.now();
+    for (const [old, { until }] of this.recentBroadcasts) {
+      if (until > now && this.recentBroadcasts.size < RECENT_BROADCASTS_MAX) break;
+      this.recentBroadcasts.delete(old);
+    }
+    // Asked again because the first answer was lost: these items are already out
+    let delivered = id ? this.recentBroadcasts.get(id)?.delivered : undefined;
+    if (delivered === undefined) {
+      delivered = 0;
+      for (const item of items) delivered += this.deliver(item.channel, item.message);
+      if (id) this.recentBroadcasts.set(id, { until: now + RECENT_BROADCAST_MS, delivered });
+    }
     // Which of these channels still have a subscriber here (a directory drops this shard otherwise)
     const held = [...new Set(items.map((i) => i.channel))].filter((c) => this.subscriberCount(c) > 0);
     return Response.json({ success: true, delivered, held });
@@ -939,10 +957,11 @@ export class WebSocketDurableObject extends DurableObject {
     const env = this.env as SocketEnv;
     const holders = await this.ctx.storage.list<string>({ prefix: TOPIC_SHARD_PREFIX });
     const body = JSON.stringify({ items });
+    const id = broadcastIdOf(request) ?? crypto.randomUUID();
     const results = await Promise.allSettled(
       [...holders].map(async ([key, generation]) => {
         const shard = key.slice(TOPIC_SHARD_PREFIX.length);
-        const json = await sendToShard(env.WEBSOCKET_DO, shard, body);
+        const json = await sendToShard(env.WEBSOCKET_DO, shard, body, id);
         if (Array.isArray(json.held) && !json.held.includes(channel as string)) {
           // The shard no longer holds the channel; drop it unless it joined again meanwhile
           if ((await this.ctx.storage.get<string>(key)) === generation) await this.ctx.storage.delete(key);
@@ -1055,6 +1074,11 @@ export class WebSocketDurableObject extends DurableObject {
 }
 
 objectRunsForTenant(WebSocketDurableObject);
+
+/** The id that names one broadcast on every try; none from a sender on older code. */
+function broadcastIdOf(request: Request): string | undefined {
+  return request.headers.get(BROADCAST_ID_HEADER) || undefined;
+}
 
 /** The shard name the Worker put on an internal or upgrade request. */
 function shardNameOf(request: Request): string | undefined {

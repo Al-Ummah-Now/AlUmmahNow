@@ -28,6 +28,8 @@ import { logger } from './lib/logger';
 export const DEFAULT_SOCKET_SHARDS = 8;
 /** Tells an internal request which shard it is for (set by the Worker, never taken from clients). */
 export const SHARD_HEADER = 'X-Socket-Shard';
+/** Names one broadcast on every try to hand it to a shard, so the shard delivers it once. */
+export const BROADCAST_ID_HEADER = 'X-Broadcast-Id';
 const SHARD_NAME = /^sockets:\d{1,2}$/;
 const MAX_SOCKET_SHARDS = 64;
 
@@ -52,8 +54,9 @@ export function topicName(channel: string): string {
 }
 
 /** An internal request to a shard; it carries the shard's name so the shard can join directories. */
-export function shardRequest(name: string, path: string, init: { method?: string; body?: string } = {}): Request {
+export function shardRequest(name: string, path: string, { broadcastId, ...init }: { method?: string; body?: string; broadcastId?: string } = {}): Request {
 	const headers: Record<string, string> = { [SHARD_HEADER]: name };
+	if (broadcastId) headers[BROADCAST_ID_HEADER] = broadcastId;
 	if (init.body !== undefined) headers['Content-Type'] = 'application/json';
 	return new Request(`http://internal${path}`, { ...init, headers });
 }
@@ -91,15 +94,16 @@ const SHARD_RETRY_DELAYS_MS = [50, 200];
 
 /**
  * Hands one shard a broadcast (`body`: `{ items }`). An object can be reset or moved while it is called; it is back a
- * moment later, so it alone is asked again. An overloaded object is not: more calls would not help it. Throws when it
- * still did not take it.
+ * moment later, so it alone is asked again. It may have delivered before the call failed: every try carries `id`, and
+ * a shard that remembers it does not deliver again. An overloaded object is not asked again: more calls would not help
+ * it. Throws when it still did not take it.
  */
-export async function sendToShard(ns: ShardNamespace, name: string, body: string): Promise<{ delivered?: number; held?: string[] }> {
+export async function sendToShard(ns: ShardNamespace, name: string, body: string, id: string): Promise<{ delivered?: number; held?: string[] }> {
 	for (let attempt = 0; ; attempt++) {
 		let status = 0;
 		try {
 			// A stub that threw may stay broken: each attempt takes a new one
-			const res = await ns.get(ns.idFromName(name)).fetch(shardRequest(name, '/broadcast', { method: 'POST', body }));
+			const res = await ns.get(ns.idFromName(name)).fetch(shardRequest(name, '/broadcast', { method: 'POST', body, broadcastId: id }));
 			if (res.ok) return (await res.json()) as { delivered?: number; held?: string[] };
 			status = res.status;
 			throw new Error(`shard ${name}: ${status}`);
@@ -120,11 +124,12 @@ export async function broadcastToShards(
 	ns: ShardNamespace,
 	env: { SOCKET_SHARDS?: number | string },
 	items: BroadcastItem[],
+	id: string = crypto.randomUUID(),
 ): Promise<FanOutResult> {
 	const names = socketShardNames(env);
 	const body = JSON.stringify({ items });
 	const results = await Promise.allSettled(
-		names.map(async (name) => (await sendToShard(ns, name, body)).delivered ?? 0),
+		names.map(async (name) => (await sendToShard(ns, name, body, id)).delivered ?? 0),
 	);
 	let failed = 0;
 	let delivered = 0;
@@ -219,11 +224,12 @@ export async function routeBroadcast(
 	}
 	const results = await Promise.all(
 		[...byChannel].map(async ([channel, list]): Promise<FanOutResult> => {
+			const id = crypto.randomUUID();
 			try {
 				const res = await ns.get(ns.idFromName(topicName(channel))).fetch(
 					new Request('http://internal/topic/route', {
 						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
+						headers: { 'Content-Type': 'application/json', [BROADCAST_ID_HEADER]: id },
 						body: JSON.stringify({ channel, items: list }),
 					}),
 				);
@@ -231,8 +237,8 @@ export async function routeBroadcast(
 			} catch {
 				// fall through
 			}
-			// The directory did not answer, so it delivered nothing: every shard takes these items
-			return broadcastToShards(ns, env, list);
+			// The directory did not answer: every shard takes these items, except those it had already reached (same id)
+			return broadcastToShards(ns, env, list, id);
 		}),
 	);
 	return results.reduce(
