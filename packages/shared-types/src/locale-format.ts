@@ -101,17 +101,35 @@ export function normalizeSpaces(text: string): string {
   return text.replace(ODD_SPACE, ' ');
 }
 
-/** A cached Intl.DateTimeFormat with the locale's digits pinned and its spaces made the same everywhere. */
+/** The month, then the year: Safari puts «،» between them («٢٨ ديسمبر، ٢٠٢٦») */
+const COMMA_BEFORE_YEAR = /(?<=\p{L})، (?=[0-9\u0660-\u0669]{4}(?![0-9\u0660-\u0669]))/gu;
+/** Safari's short days are without «ال» */
+const SHORT_DAY = /^(?=(?:أحد|اثنين|ثلاثاء|أربعاء|خميس|جمعة|سبت)(?:،|$))/u;
+/** Safari: "Dec 28 at 11:14 PM". With a long date every browser and the server say "at" */
+const AT_TIME = / at (?=\d)/g;
+
+/**
+ * The same date as the server writes it. Safari's language data differs in three places; React then finds other text
+ * than the server's (#418), throws the whole page away and builds it again, under the person's finger.
+ */
+function normalizeDate(text: string, tag: string, options?: Intl.DateTimeFormatOptions): string {
+  const spaced = normalizeSpaces(text);
+  if (tag.startsWith('ar')) return spaced.replace(COMMA_BEFORE_YEAR, ' ').replace(SHORT_DAY, 'ال');
+  return options?.dateStyle === 'long' || options?.dateStyle === 'full' ? spaced : spaced.replace(AT_TIME, ', ');
+}
+
+/** A cached Intl.DateTimeFormat with the locale's digits pinned and its text made the same everywhere. */
 export function dateTimeFormat(locale: FormatLocale, options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   return cached('d', locale, options, (tag) => {
+    const same = (text: string) => normalizeDate(text, tag, options);
     const real = new Intl.DateTimeFormat(tag, options);
     const wrapped = {
-      format: (date?: Date | number) => normalizeSpaces(real.format(date)),
+      format: (date?: Date | number) => same(real.format(date)),
       formatToParts: (date?: Date | number) => real.formatToParts(date).map((part) => ({ ...part, value: normalizeSpaces(part.value) })),
       resolvedOptions: () => real.resolvedOptions(),
     };
     const range = (real as unknown as { formatRange?: (a: Date | number, b: Date | number) => string }).formatRange;
-    if (range) Object.assign(wrapped, { formatRange: (a: Date | number, b: Date | number) => normalizeSpaces(range.call(real, a, b)) });
+    if (range) Object.assign(wrapped, { formatRange: (a: Date | number, b: Date | number) => same(range.call(real, a, b)) });
     return wrapped as unknown as Intl.DateTimeFormat;
   });
 }
