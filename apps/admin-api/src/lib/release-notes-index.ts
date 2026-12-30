@@ -199,8 +199,10 @@ async function discover(env: AdminBindings) {
   await recoverJobs(env);
 }
 
+/** From this attempt on, a release is kept without its PR list when GitHub still doesn't answer with the comparison */
+const WITHOUT_COMPARE_FROM = 3;
 type IndexedProduct = ReleaseProduct & { platforms?: string[] };
-async function indexRelease(env: AdminBindings, source: ReleaseSource) {
+async function indexRelease(env: AdminBindings, source: ReleaseSource, attempt: number) {
   const { repo, tag } = source;
   const base = github(repo);
   const githubUrl = `${base}/releases/tag/${encodeURIComponent(tag)}`;
@@ -221,7 +223,9 @@ async function indexRelease(env: AdminBindings, source: ReleaseSource) {
     } catch (error) {
       // GitHub can fail to generate a large patch before there is a body to stream.
       // Only the optional PR list depends on it. Keep the compare link and the release.
-      if (!(error instanceof ReleaseFailure) || !/ HTTP (502|504)$/.test(error.message)) throw error;
+      // A limit is waited out. A 503, a timeout or a lost connection often passes, so it gets another try first.
+      if (!(error instanceof ReleaseFailure) || / HTTP (403|429)$/.test(error.message)) throw error;
+      if (!/ HTTP (502|504)$/.test(error.message) && attempt < WITHOUT_COMPARE_FROM) throw error;
       warning = error.message + ' (PR list unavailable)';
       return [];
     }
@@ -330,7 +334,7 @@ export async function consumeReleaseNotes(batch: { queue: string; messages: read
     try {
       await logState(env, work, 'running', message.attempts);
       const warning = job.source
-        ? await indexRelease(env, await atStage('validate', () => JSON.parse(job.source!) as ReleaseSource))
+        ? await indexRelease(env, await atStage('validate', () => JSON.parse(job.source!) as ReleaseSource), message.attempts)
         : await discover(env);
       await logState(env, work, 'succeeded', message.attempts, warning || null);
       const now = new Date();

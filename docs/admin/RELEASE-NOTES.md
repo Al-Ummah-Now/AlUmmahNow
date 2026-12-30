@@ -14,7 +14,7 @@ Admin API schedules a release scan every five minutes. Check now queues the same
 
 A scan reads one feed page per repository (five requests) and queues only releases that are new or whose text changed. While older device releases are still missing it also reads one older page per device repository (`releases.atom?after=<tag>`). Earlier successful Videos rollouts come from the recorded workflow history. Feeds also list bare tags: a Videos release counts as published when it has `release-notes.json`, a device release when the app-release index has verified it or it has `SHA256SUMS.txt`. For its first 24 hours a release without a written summary is read again every hour, because its files and verified manifest can arrive after the tag.
 
-When a release does not list its pull requests, they come from the subjects of its compare patch. The patch is read as a stream of at most 50 MB, so for a larger release Technical details can miss some PRs; Compare changes has them all.
+When a release does not list its pull requests, they come from the subjects of its compare patch. The patch is read as a stream of at most 50 MB, so for a larger release Technical details can miss some PRs; Compare changes has them all. When GitHub still has no patch at the third attempt (at once for HTTP 502 and 504), the release is kept without its PR list, and the job's log says so.
 
 Device summaries use verified manifests from the app-release index. D1 retains the full release history and preserves editorial changes when the source refreshes.
 
