@@ -85,6 +85,35 @@ describe('saved brand settings', () => {
     assert.equal(waited.length, 0);
   });
 
+  it('reads what else the first request needs beside the brand settings, once per isolate and tenant, and never for a preflight', async () => {
+    const order: string[] = [];
+    let answerSettings = () => {};
+    const worker = withTenancy({
+      async fetch(_request: Request, _env: unknown) {
+        order.push('handler');
+        return new Response('ok');
+      },
+    }, {
+      brandSettings: () => new Promise<SavedTenantSettings>((resolve) => { order.push('settings'); answerSettings = () => resolve({}); }),
+      async besideFirstRead(_request: Request, env: { SEARCH_DB: unknown }) {
+        order.push(`beside ${JSON.stringify(env.SEARCH_DB)}`);
+        throw new Error('the handler reads again');
+      },
+    });
+    const ask = (method = 'GET') => worker.fetch(new Request('https://testbrand.test/', { method }), plainEnv(), { waitUntil: () => {} });
+    const preflight = ask('OPTIONS');
+    answerSettings();
+    await preflight;
+    assert.deepEqual(order.splice(0), ['settings', 'handler']);
+    setSavedSettingsForTest();
+    const first = ask();
+    assert.deepEqual(order, ['settings', 'beside {"db":"brand"}'], 'both started before either has answered');
+    answerSettings();
+    assert.equal(await (await first).text(), 'ok');
+    await ask();
+    assert.deepEqual(order, ['settings', 'beside {"db":"brand"}', 'handler', 'handler']);
+  });
+
   it('never shares an in-flight I/O Promise across concurrent requests (Cloudflare Workers Error 1101)', async () => {
     // Cold start: two concurrent requests each get their own Promise (never shared across request I/O contexts)
     const resolvers: Array<(v: SavedTenantSettings) => void> = [];

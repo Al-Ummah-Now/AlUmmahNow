@@ -54,7 +54,6 @@ import {
 import { logger } from '../logger';
 import { subscribedChannelIds, subscriptionsAsChannel, type ChannelWithLegacySubscriptions } from '../subscription-store';
 import { hdThumbnail, railPage, type RailEntry } from './serve';
-import { withChannelNames } from '../channelNames';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -121,6 +120,7 @@ export interface FeaturedResult {
 	source: FeaturedSource;
 	fallback: boolean;
 	pinId: string | null;
+	/** With the channel name stored on it: the caller reads the current one for the video it shows (withChannelNames) */
 	video: VideoObject | null;
 }
 
@@ -295,7 +295,7 @@ const autoCache = tenantMap<string, { at: number; entries: RailEntry[] }>();
 async function rankedCandidates(env: FeaturedEnv, language: 'en' | 'ar', now: number, fresh: boolean): Promise<{ entries: RailEntry[]; fromCache: boolean }> {
 	const hit = autoCache.get(language);
 	if (!fresh && hit && now - hit.at < FEATURED_CACHE_MS) return { entries: hit.entries, fromCache: true };
-	const page = await railPage(env as never, { rail: 'top', scope: `lang:${language}`, limit: AUTO_CANDIDATES, featuredSignals: true }).catch(() => null);
+	const page = await railPage(env as never, { rail: 'top', scope: `lang:${language}`, limit: AUTO_CANDIDATES, featuredSignals: true, names: false }).catch(() => null);
 	const entries = page?.entries ?? [];
 	if (!fresh) autoCache.set(language, { at: now, entries });
 	return { entries, fromCache: false };
@@ -310,7 +310,7 @@ const isLandscape = (v: VideoObject): boolean => {
 };
 
 async function newestFallback(env: FeaturedEnv, viewer: FeaturedViewer, never: ReadonlySet<string>): Promise<VideoObject | null> {
-	const page = await railPage(env as never, { rail: 'new', scope: `lang:${viewer.language}`, limit: 24 }).catch(() => null);
+	const page = await railPage(env as never, { rail: 'new', scope: `lang:${viewer.language}`, limit: 24, names: false }).catch(() => null);
 	const videos = (page?.entries ?? []).map((e) => e.video).filter((v) => isVideoPubliclyVisible(v as never) && !never.has(v.id) && (!viewer.actingChannelId || v.channelId !== viewer.actingChannelId));
 	const picked = videos.find(isLandscape) ?? videos[0];
 	if (picked) return picked;
@@ -335,10 +335,7 @@ async function newestIndexed(env: FeaturedEnv, viewer: FeaturedViewer, never: Re
 		return null;
 	}
 	const videos = (await mapVideoReads(ids, (id) => readPublicVideo(env, id))).filter((v): v is VideoObject => !!v);
-	const picked = videos.find(v => isLandscape(v) && (!viewer.actingChannelId || v.channelId !== viewer.actingChannelId)) ?? null;
-	if (!picked) return null;
-	const [named] = (await withChannelNames(env.channels, [picked])) as VideoObject[];
-	return named ?? picked;
+	return videos.find(v => isLandscape(v) && (!viewer.actingChannelId || v.channelId !== viewer.actingChannelId)) ?? null;
 }
 
 export async function readPublicVideo(env: FeaturedEnv, id: string): Promise<VideoObject | null> {

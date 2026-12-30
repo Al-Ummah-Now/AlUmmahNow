@@ -36,6 +36,12 @@ export interface TenancyOptions {
    * The first read in an isolate is waited for; later ones, about once a minute, run behind the work.
    */
   brandSettings?(env: never, tenantId: TenantId): Promise<SavedTenantSettings>;
+  /**
+   * What else a request waits for before it can start, read beside the first read of the brand settings instead of
+   * after it. Runs only for that first request of an isolate, for its tenant and with its env. A failure is left to
+   * the handler, which reads again.
+   */
+  besideFirstRead?(request: Request, env: never): Promise<unknown>;
 }
 
 /** The hosts of a tenant's admin, in every environment. */
@@ -109,7 +115,12 @@ export function withTenancy<T extends object>(handlers: T, options: TenancyOptio
           ? reloadSavedSettings(tenantId, () => options.brandSettings!(view as never, tenantId))
           : null;
       if (!reading) return call();
-      if (savedSettingsOf(tenantId) === undefined) return reading.then(call);
+      if (savedSettingsOf(tenantId) === undefined) {
+        const beside = name === 'fetch' && options.besideFirstRead && (first as Request).method !== 'OPTIONS'
+          ? options.besideFirstRead(first as Request, view as never).catch(() => undefined)
+          : undefined;
+        return Promise.all([reading, beside]).then(call);
+      }
       (ctx as { waitUntil?(p: Promise<unknown>): void } | null)?.waitUntil?.(reading);
       return call();
     });

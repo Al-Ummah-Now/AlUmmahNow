@@ -65,6 +65,23 @@ export function creditOnly(c: Context<any>, videoIds: ReadonlySet<string>): void
 	c.set(OPENS, videoIds as never);
 }
 
+const AHEAD = 'creditsAhead' as never;
+interface CreditsAhead {
+	id: string;
+	credits: Promise<Map<string, VideoCollaborator[]> | null>;
+}
+
+/**
+ * For a route that knows which video it will answer with, once it knows that the caller may have it: starts reading
+ * its credits beside the route's own reads. creditedChannels uses them, and reads them itself when they failed.
+ */
+export function readCreditsAhead(c: Context<any>, id: string): void {
+	const db = (c.env as { SEARCH_DB?: SearchDb }).SEARCH_DB;
+	if (!db) return;
+	const read = async () => ((await collaborationsOn(c.env)) ? creditsOf(db, [id]) : null);
+	c.set(AHEAD, { id, credits: read().catch(() => null) } satisfies CreditsAhead as never);
+}
+
 /** The id of the video or recording this object is, whichever list it stands in; null for anything else. */
 function creditedItemId(x: Json, opens: ReadonlySet<string>): string | null {
 	if (!text(x.channelId) || 'videosCount' in x) return null;
@@ -146,7 +163,10 @@ export const creditedChannels: MiddlewareHandler = async (c, next) => {
 		if (!(await featureGate(env as never, 'collaborations')).on) return;
 		const body = (await res.clone().json()) as unknown;
 		const items = creditedItems(body, (c.get(OPENS) as ReadonlySet<string> | undefined) ?? NONE);
-		const credits = await creditsOf(db, [...items.keys()]);
+		const ahead = c.get(AHEAD) as CreditsAhead | undefined;
+		const known = ahead && items.has(ahead.id) ? await ahead.credits : null;
+		const rest = await creditsOf(db, [...items.keys()].filter((id) => !known || id !== ahead!.id));
+		const credits = known ? new Map([...known, ...rest]) : rest;
 		if (!credits.size) return;
 		const path = normalizeApiPath(c.req.path);
 		const one = ONE_ITEM.test(path) ? decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)) : null;

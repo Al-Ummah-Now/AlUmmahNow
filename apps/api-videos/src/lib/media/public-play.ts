@@ -19,7 +19,7 @@
  * E2E test accounts (@e2e.alummahnow.net).
  */
 import { hasKidsProtections, isShort, classifyVideoFormat, type MediaProviderId, type VideoFormat } from '@al-ummah/shared-types';
-import { bunnyLibraryForVideo, type BunnyLibrariesEnv, type BunnyLibrary } from '../bunny/libraries';
+import { signingLibraryForVideo, type BunnyLibrariesEnv, type SigningLibrary } from '../bunny/libraries';
 import { bunnyDirectoryToken, bunnyFileToken, signedBunnyUrl, tokenExpiry, unsignedBunnyUrl } from '../bunny-signing';
 import { isVideoPubliclyVisible } from '../visibility';
 import { logger } from '../logger';
@@ -142,7 +142,7 @@ export function webOrigin(env: { CORS_ORIGINS?: string }): string {
 }
 
 /** Signs Bunny URLs of one video in its own library (no-op when that library has no token key). */
-async function bunnySigner(library: BunnyLibrary, videoId: string, expires: number) {
+async function bunnySigner(library: SigningLibrary, videoId: string, expires: number) {
 	const host = library.host;
 	let token: string | null = null;
 	const directory = async () => (token ??= await bunnyDirectoryToken(library.tokenKey, videoId, expires));
@@ -180,7 +180,7 @@ export async function buildPublicPlay(
 	inputs?: PlaybackInputs,
 ): Promise<PublicPlayItem> {
 	const expires = tokenExpiry(nowSeconds);
-	const library = await bunnyLibraryForVideo(env, video);
+	const library = await signingLibraryForVideo(env, video);
 	const bunnyId = bunnyRef(video as never);
 	// Signed under Bunny's own id of the video (legacy rows: the video id itself)
 	const bunny = await bunnySigner(library, bunnyId ?? video.id, expires);

@@ -153,7 +153,7 @@ async function readMeta(db: Db, rail: RailId, scope: string): Promise<RailMeta |
  */
 export async function railPage(
 	env: { SEARCH_DB?: unknown; videos: R2Bucket; channels?: R2Bucket },
-	options: { rail: RailId; scope: string; limit: number; cursor?: string | null; featuredSignals?: boolean; readVideo?: (id: string) => Promise<VideoObject | null>; onReadFailure?: () => void },
+	options: { rail: RailId; scope: string; limit: number; cursor?: string | null; featuredSignals?: boolean; readVideo?: (id: string) => Promise<VideoObject | null>; onReadFailure?: () => void; /** false: the caller names the videos it shows */ names?: boolean },
 ): Promise<RailPage | null> {
 	const db = env.SEARCH_DB as Db | undefined;
 	if (!db) return null;
@@ -163,15 +163,9 @@ export async function railPage(
 	let meta: RailMeta | null;
 	let rows: RailRow[];
 	try {
-		meta = await readMeta(db, options.rail, scope);
-		if (!meta && scope.startsWith('lang:')) {
-			scope = '';
-			meta = await readMeta(db, options.rail, scope);
-		}
-		if (!meta) return null;
 		// A kids category shows only what is found suitable now: an edit after the last run takes a video off at once
 		const kidsOnly = isKidsScope(scope);
-		const { results = [] } = await db
+		const readRows = async (from: string) => (await db
 			.prepare(options.featuredSignals
 				? `SELECT r.position, r.video_id, r.reason, r.score, v.channel_id, CAST(q.value AS REAL) AS channel_quality
 				   FROM discovery_rail_items r
@@ -179,9 +173,19 @@ export async function railPage(
 				   LEFT JOIN search_meta q ON q.key = 'discovery:channel-quality:' || v.channel_id
 				   WHERE r.rail = ? AND r.scope = ? AND r.position > ? ORDER BY r.position LIMIT ?`
 				: railItemsSql(kidsOnly))
-			.bind(options.rail, scope, after, limit + OVERFETCH)
-			.all<RailRow>();
-		rows = results;
+			.bind(options.rail, from, after, limit + OVERFETCH)
+			.all<RailRow>()).results ?? [];
+		// The rail and its videos at once. A language without a rail of its own shows everyone's
+		const languageOnly = scope.startsWith('lang:');
+		const [own, everyones, ownRows] = await Promise.all([
+			readMeta(db, options.rail, scope),
+			languageOnly ? readMeta(db, options.rail, '') : null,
+			readRows(scope),
+		]);
+		meta = own ?? everyones;
+		if (!meta) return null;
+		if (!own) scope = '';
+		rows = own ? ownRows : await readRows(scope);
 	} catch (error) {
 		options.onReadFailure?.();
 		// Not migrated yet, or D1 unavailable: the caller serves its previous query
@@ -211,7 +215,8 @@ export async function railPage(
 			}),
 		});
 	}
-	const named = (await withChannelNames(env.channels, kept.map((e) => e.video))) as VideoObject[];
+	const videos = kept.map((e) => e.video);
+	const named = options.names === false ? videos : ((await withChannelNames(env.channels, videos)) as VideoObject[]);
 	const entries = kept.map((e, i) => ({ ...e, video: named[i] }));
 	const more = consumed < rows.length || lastPosition < meta.items;
 	return { meta: { ...meta, scope }, entries, nextCursor: more && entries.length > 0 ? encodeRailCursor(lastPosition) : undefined };

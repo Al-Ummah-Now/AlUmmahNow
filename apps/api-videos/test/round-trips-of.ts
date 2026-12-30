@@ -1,0 +1,34 @@
+/** Run by round-trips.spec.ts: asks the real Worker for one path twice and prints what each answer waited for. */
+import * as workerModule from '../src/index';
+import { buildAndStoreHomeSnapshot } from '../src/lib/ranking/homeCache';
+import { runDiscoveryRank } from '../src/lib/ranking/job';
+import { libraryEnv } from './library-fixture';
+import { RoundTrips } from './round-trips';
+
+async function main(path: string) {
+	const module = workerModule as any;
+	const worker = module.default?.default ?? module.default;
+	// Nothing kept at the edge: what is counted is the answer itself
+	const nothing = { match: async () => undefined, put: async () => undefined, delete: async () => false };
+	(globalThis as any).caches = { default: nothing, open: async () => nothing };
+
+	const { env } = await libraryEnv({ videos: 60, channels: 6 });
+	await env.channel_tabs.put('site-canonicals.json', JSON.stringify({ version: 1, channels: { c0: { host: 'c0.sites.test', kind: 'subdomain', locales: ['ar'] } } }));
+	await env.videos.put('hidden', JSON.stringify({ ...JSON.parse(env.videos.store.get('v7')), id: 'hidden', isPublic: false, visibility: 'private' }));
+	await runDiscoveryRank(env as never);
+	await buildAndStoreHomeSnapshot(env as never);
+
+	const trips = new RoundTrips();
+	const held = trips.env(env);
+	const runs = [];
+	for (let i = 0; i < 2; i++) {
+		const { result, rounds, steps } = await trips.count(async () => {
+			const response = await worker.fetch(new Request(`https://api.test${path}`), held, { waitUntil() {}, passThroughOnException() {} });
+			return { status: response.status, body: await response.json() };
+		});
+		runs.push({ ...result, rounds, steps });
+	}
+	console.log(`TRIPS ${JSON.stringify(runs)}`);
+}
+
+main(process.argv[2]).then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });

@@ -18,6 +18,9 @@ import type { MediaVideo } from '../../lib/media/r2-delivery';
 import { studioProcessingFailures } from '../../lib/media/studio-reprocess';
 import { resolveSourceVideoAttribution } from '../../lib/studio/shorts';
 import { videoReadAccess } from '../../lib/videoReadAccess';
+import { readCopyOwnersAhead } from '../../middleware/bunny-signing';
+import { readCreditsAhead } from '../../lib/credits';
+import { commentApprovalRequired } from '../../lib/platform/limits';
 import { servedTracks } from '../../lib/subtitles/tracks';
 
 const EditableVideoView = VideoView.extend({
@@ -102,7 +105,12 @@ export class VideoFetch extends OptionalAuthRoute {
 		const repository = new R2Repository<VideoType>(bucket);
 		// The playback settings and health don't depend on the video: read beside it, not after it
 		const forEdit = request.query?.for === 'edit';
-		const [video, playbackInputs] = await Promise.all([repository.getObject(id), forEdit ? undefined : readPlaybackInputs(c.env as never)]);
+		const [video, playbackInputs] = await Promise.all([
+			repository.getObject(id),
+			forEdit ? undefined : readPlaybackInputs(c.env as never),
+			// Kept in this isolate, and asked for again below: read here so that nothing below waits for it
+			forEdit ? undefined : commentApprovalRequired(c.env),
+		]);
 
 		const exists = video !== null;
 
@@ -156,6 +164,17 @@ export class VideoFetch extends OptionalAuthRoute {
 			);
 		}
 
+		// What else the answer needs of this video, read beside its channel. Only for someone who may open it
+		readCreditsAhead(c, id);
+		const reads = Promise.all([
+			!forEdit && video.subtitles?.length ? publishedCaptionSources(c.env.subtitles, id, publishedSubtitleTracks(video.subtitles)) : undefined,
+			// Viewer attribution ("From: full video", wiki AUN-SHORTS-EXTRACT SE10):
+			// exposed only when includeSourceLink !== false and the source is public or unlisted and not deleted/held
+			video.extractedFrom ? resolveSourceVideoAttribution(c.env.videos, video.extractedFrom) : undefined,
+			readCopyOwnersAhead(c.env, video),
+		]);
+		reads.catch(() => undefined); // answered below, once the channel is read
+
 		// Fetch channel data to populate channelName, channelAvatarUrl, and channelCoverUrl
 		let channel = null;
 		let channelReadFailed = false;
@@ -192,6 +211,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		// Transform to view model for response with channel data
 		// R2 beside Bunny (epic #687): the API picks the source; playUrl/thumbnailUrl are that source's
 		// and delivery.source labels it (lib/media/playback.ts). Players never choose.
+		const [sources, sourceVideo] = await reads;
 		const baseView: z.infer<typeof EditableVideoView> = {
 			...transformVideoToView(video, channel),
 			...uploaderProcessingIssue(video, channel, userId),
@@ -220,7 +240,6 @@ export class VideoFetch extends OptionalAuthRoute {
 
 		if (!forEdit && video.subtitles?.length) {
 			Object.assign(videoView, { subtitles: servedTracks(video.subtitles) });
-			const sources = await publishedCaptionSources(c.env.subtitles, id, publishedSubtitleTracks(video.subtitles));
 			if (sources && (await featureGate(c.env, 'quranText').catch(() => ({ on: false }))).on) {
 				videoView.captionSources = sources;
 			}
@@ -236,12 +255,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		// The watch page shows no comments or composer on a video made for kids (wiki E20 §5.5); the editor keeps the stored choice
 		if (!forEdit && (await kidsRulesApply(c.env, video))) Object.assign(videoView, { commentSettings: 'off' as const, comments: [], commentsCount: 0 });
 
-		// Viewer attribution ("From: full video", wiki AUN-SHORTS-EXTRACT SE10):
-		// exposed only when includeSourceLink !== false and the source is public or unlisted and not deleted/held
-		if (video.extractedFrom) {
-			const sourceVideo = await resolveSourceVideoAttribution(c.env.videos, video.extractedFrom);
-			if (sourceVideo) videoView.sourceVideo = sourceVideo;
-		}
+		if (sourceVideo) videoView.sourceVideo = sourceVideo;
 
 		// No queue message: a fetch is not a view (POST /videos/:id/view records views),
 		// and per-read messages only cost queue operations and processor invocations.
