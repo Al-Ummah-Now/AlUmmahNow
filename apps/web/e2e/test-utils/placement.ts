@@ -338,6 +338,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/release/link-previews.spec.ts': { placement: 'deployed', reason: 'pipeline: crawler fetches of real short links, pages and share cards (Images binding, R2, processor pre-render, short-links worker), timings and sizes' },
   'apps/web/e2e/release/uploads.spec.ts': { placement: 'deployed', reason: 'bunny: real TUS via proxy to Bunny; images stored on Bunny image CDN' },
   'apps/web/e2e/release/video-comments-no-channel.spec.ts': { placement: 'local', reason: 'a viewer without a channel comments, replies, likes, edits and deletes on a video (en/ar); own creator/video/comment/viewer' },
+  'apps/web/e2e/release/video-edit-deployed.spec.ts': { placement: 'deployed', reason: 'pipeline: titles (en and ar) and tags saved in the Studio editor, then a tag added to two videos with the bulk edit, through the deployed site, API and databases; two records without a file, uploads nothing' },
   'apps/web/e2e/release/video-format.spec.ts': { placement: 'local', reason: 'Short rule and channel tabs; fake encode must report width/height/duration' },
   'apps/web/e2e/release/watch-actions.spec.ts': { placement: 'local', reason: 'watch action row styling across themes/widths' },
   'apps/web/e2e/release/watch-channel.spec.ts': { placement: 'local', reason: 'channel row layout, subscribe toggle' },
