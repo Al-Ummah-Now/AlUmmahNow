@@ -14,6 +14,7 @@ import { AlertCircle, Search as SearchIcon } from 'lucide-react';
 import type { SearchPageModel } from '@/hooks/useSearchPage';
 import { useOnAir } from '@/hooks/useOnAir';
 import { useBriefWait } from '@/hooks/useBriefWait';
+import { cn } from '@/lib/utils';
 import { useSteadyStreams } from '@/hooks/useSteadyStreams';
 import { LiveSlot } from '@/components/live/LiveSlot';
 import { LiveNowRow } from '@/components/live/LiveNowRow';
@@ -26,16 +27,22 @@ import { SearchTranscriptMatches } from './SearchTranscriptMatches';
 // `loading` gives it a boundary of its own: without one the whole page goes blank, and loses the focus, until it is in
 const EmptySearchSuggestions = dynamic(() => import('./EmptySearchSuggestions'), { loading: () => null });
 
-function EmptySearch({ model }: { model: SearchPageModel }) {
+interface EmptySearchProps {
+  model: SearchPageModel;
+  /** What a stream that started since says instead: it is at the end of the page, and nothing here may move */
+  foundSince: string | null;
+}
+
+function EmptySearch({ model, foundSince }: EmptySearchProps) {
   const { t } = useLanguage();
   const { state } = model;
   const filtered = state.type || state.sort !== 'relevance' || activeFilterKeys(state).length > 0;
   const [before, after] = t.search.noResultsMessage.split('{query}');
   return (
     <>
-      <div className="min-w-0 py-4 text-center" data-testid="search-empty">
-        <h2 className="mb-2 text-lg font-semibold text-gray-700 dark:text-gray-200">{t.search.noResultsTitle}</h2>
-        <p className="text-balance text-sm text-gray-500 dark:text-gray-400">
+      <div className="min-w-0 py-4 text-center" data-testid={foundSince ? 'search-found-since' : 'search-empty'}>
+        <h2 className="mb-2 text-lg font-semibold text-gray-700 dark:text-gray-200">{foundSince ?? t.search.noResultsTitle}</h2>
+        <p className={cn('text-balance text-sm text-gray-500 dark:text-gray-400', foundSince && 'invisible')}>
           {state.q ? <>{before}<bdi dir="auto" className="inline-block max-w-[50%] truncate align-bottom">{state.q}</bdi>{after}</> : t.search.noFilteredResults}
         </p>
         {filtered && (
@@ -67,6 +74,7 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
   const empty = status === 'done' && results.length === 0 && transcripts.length === 0 && row.shown.length === 0 && !live.pending;
   const resultCount = results.length + live.streams.length || transcripts.length;
   const announcement = resultCount === 1 ? t.search.foundOneResult : fillTemplate(lang, t.search.foundResults, { count: resultCount });
+  const foundSince = row.late.length > 0 ? announcement : null;
 
   return (
     <main className="flex w-full flex-col gap-4 p-4 md:p-6" data-testid="search-page">
@@ -108,7 +116,7 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
       <ActiveFilterChips state={state} channelName={model.channelName} onRemove={model.removeFilter} />
 
       <div aria-live="polite" className="sr-only">
-        {status === 'loading' ? t.search.searching : empty ? t.search.noResultsTitle : status === 'done' ? announcement : ''}
+        {status === 'loading' ? t.search.searching : empty && !foundSince ? t.search.noResultsTitle : status === 'done' ? announcement : ''}
       </div>
 
       {status === 'idle' && (
@@ -158,7 +166,7 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
                 </div>
               )}
             </>
-          ) : empty ? <EmptySearch model={model} /> : null}
+          ) : empty ? <EmptySearch model={model} foundSince={foundSince} /> : null}
           {row.late.length > 0 && (
             <div ref={row.tail}>
               <LiveNowRow streams={row.late} testId="search-live-now" />

@@ -134,12 +134,14 @@ for (const lang of LANGS) {
     // Nothing found: the page has no list to scroll past
     await page.route(/\/api\/search/, (route) => route.fulfill({ headers: { 'access-control-allow-origin': route.request().headers().origin ?? '*', 'access-control-allow-credentials': 'true' }, json: { success: true, result: { results: [], total: 0 }, data: [], results: [] } }));
     const now = await open(page, `/${lang}/search?q=zzz`);
-    const nothing = '[data-testid="search-empty"] h2';
-    await expect(page.locator(nothing)).toBeVisible();
-    await watch(page, nothing);
+    await expect(page.getByTestId('search-empty')).toBeVisible();
+    await watch(page, '[data-testid="search-page"] h2');
     now.live = true;
     await nextAnswer(page, now);
     await expect(page.getByTestId('search-live-now')).toHaveCount(1);
+    // The page no longer says that nothing was found
+    await expect(page.getByTestId('search-empty')).toHaveCount(0);
+    await expect(page.locator('[data-testid="search-page"] h2').first()).toHaveText(lang === 'ar' ? 'تم العثور على نتيجة واحدة' : 'Found 1 result');
     expect(await movedBy(page), 'a stream starts').toBeLessThan(1);
     await picture(page, `${lang}-search`);
   });
