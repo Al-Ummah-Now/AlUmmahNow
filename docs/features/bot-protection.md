@@ -11,8 +11,10 @@ the zone settings live there). Auth's side: AlUmmahNowAuth `docs/BOT_PROTECTION.
 | Contact us (admin-api `/internal/contact`, via web `/api/contact`) | always | D1 per IP/account (existing) |
 | `POST /api/moderation/reports` (always an account's) | no | `REPORT_LIMITER` 10/min |
 | Reports without an account (admin-api `/internal/guest-reports`, via web `/api/report`) | when Turnstile is on | `GUEST_REPORT_LIMITER` per network, then D1 per IPv4 address or IPv6 /64 and /48, and per reported item (`lib/guest-report-limits.ts`; counters deleted within two days) |
-| `POST /api/videos/:id/comments`, post comments | an account's **first** comment | `COMMENT_LIMITER` 10/min |
-| `POST /api/community/channels/:channelId/posts` | an account's **first** post | `POST_LIMITER` 5/min |
+| `POST /api/videos/:id/comments`, post comments | an account's **first** comment | 10/min, videos and posts together: `COMMENT_LIMITER`, then the exact count |
+| `POST /api/community/channels/:channelId/posts`, `…/cards` | an account's **first** post | 5/min, posts and cards together: `POST_LIMITER`, then the exact count |
+| `POST /api/social/channel/:channelId/webhooks/:id/test` | no | the exact count, 5/min |
+| `POST /api/videos/category-suggestions` | no | the exact count, 50 new texts a UTC day; past it the form gets no suggestion (`status: budget`) |
 | likes, dislikes, votes, comment likes, subscriptions (POST/DELETE) | no | `REACTION_LIMITER` 60/min |
 | `POST /api/videos/upload/initiate`, batch initiate | no (creator tiers already gate uploads) | `UPLOAD_INITIATE_LIMITER` 10/min, plus the D1 tier limits |
 | `GET /api/search`, `GET /api/videos/search` | no | `SEARCH_LIMITER` 120/min |
@@ -21,6 +23,12 @@ the zone settings live there). Auth's side: AlUmmahNowAuth `docs/BOT_PROTECTION.
 "First": once an account passes, api-videos remembers it for 180 days (KV `HUMAN_VERIFIED`,
 `h:<userId>`). Tokens issued to our native apps (`NATIVE_CLIENT_IDS`, the token's `aud`) are never
 asked: the apps cannot show the widget; rate limits still apply.
+
+The exact count (`withinLimit` in `middleware/rate-limit.ts`): one row per signed-in person, action and
+window in `upload_rate_windows` (search database), checked and raised in one statement, so parallel
+requests never share the last place. The routes start it beside a read they wait for anyway, so it adds no
+wait. A lower number set in admin for comments or posts applies to it too. When the count itself fails, the
+request goes on and the failure is logged. Rows are deleted within two days, and with the account.
 
 Rate-limit keys: the signed-in user, else `CF-Connecting-IP`. Requests from Cloudflare's own
 addresses (`2a06:98c0::/29`: the web app's server actions and SSR call the API from a Worker) are
