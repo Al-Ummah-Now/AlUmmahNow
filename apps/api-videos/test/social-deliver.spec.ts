@@ -5,6 +5,7 @@
  */
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { Hono } from 'hono';
 import {
 	X_LINK_POST_COST_MICROS,
 	X_POST_COST_MICROS,
@@ -570,6 +571,20 @@ describe('outgoing webhooks', () => {
 		assert.equal(payload.data.thumbnailUrl, `${WEB}/thumb/v1.jpg`);
 		assert.equal(payload.channel.url, `${WEB}/en/@noor`);
 		assert.equal((await readWebhook(t.env, 'wh_1'))!.last_status, '200');
+	});
+
+	it('5 test deliveries a minute per person, sent at once', async (ctx) => {
+		ctx.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 5, 12, 0, 30) });
+		const id = await hook();
+		const env = { ...t.env, channels: new MemoryBucket({ ch1: { id: 'ch1', userId: 'owner', name: 'Noor' } }) };
+		const app = new Hono();
+		app.use('*', async (c, next) => { c.set('userId' as never, 'owner' as never); await next(); });
+		app.route('/api/social', socialRouter as never);
+		const send = () => Promise.resolve(app.request(`/api/social/channel/ch1/webhooks/${id}/test`, { method: 'POST' }, env as never));
+		const answers = await Promise.all(Array.from({ length: 9 }, send));
+		assert.deepEqual(answers.map((r) => r.status).sort(), [200, 200, 200, 200, 200, 429, 429, 429, 429]);
+		assert.deepEqual(await answers.find((r) => r.status === 429)!.json(), { error: 'rate_limited' });
+		assert.equal(t.queue.messages.length, 5);
 	});
 
 	it('refuses an old stored webhook destination before dispatching', async () => {

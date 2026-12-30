@@ -19,6 +19,7 @@ import { AuthenticatedRoute, AppContext } from "../../base";
 import R2Repository from "../../lib/r2Repo";
 import { logger } from "../../lib/logger";
 import { searchDbOf, sendCategorySuggest } from "../../lib/categorySuggestions";
+import { withinLimit } from '../../middleware/rate-limit';
 import { ownsRecord } from '../../lib/channelAccess';
 
 const ScoreSchema = z.object({ category: z.string(), confidence: z.number() });
@@ -54,6 +55,9 @@ function present(row: CategorySuggestionRow, extra: Record<string, unknown> = {}
 		...extra,
 	};
 }
+
+/** New texts one person's forms may send to the model per UTC day: a fifth of what the default draft share pays for. */
+export const CATEGORY_DRAFTS_PER_PERSON_DAY = 50;
 
 const EMPTY = { status: "empty" as const, preselect: null, lowConfidence: false, category: null, confidence: null, options: [], model: null, outcome: "none" as const };
 
@@ -116,8 +120,13 @@ export class CategorySuggestionRequest extends AuthenticatedRoute {
 			return c.json({ success: true, result: present(existing) }, existing.status === "pending" ? 202 : 200);
 		}
 
-		await markCategorySuggestionPending(db, { subjectId, subjectType: "draft", reason: "draft", userId, channelId: c.req.header("channelId") ?? null });
 		const cached = await findCategorySuggestionByHash(db, inputHash);
+		// One person's forms take at most their part of the day's suggestions; past it the form goes on without one
+		if (!cached && !(await withinLimit(db as unknown as D1Database, userId, "videos.category_draft", "day", CATEGORY_DRAFTS_PER_PERSON_DAY))) {
+			logger.info("[CategorySuggest] This person's forms had their part of today's suggestions", { userId });
+			return c.json({ success: true, result: { ...EMPTY, status: "budget" as const } });
+		}
+		await markCategorySuggestionPending(db, { subjectId, subjectType: "draft", reason: "draft", userId, channelId: c.req.header("channelId") ?? null });
 		if (cached) {
 			await recordCategorySuggestionResult(db, subjectId, { status: "done", inputHash, scores: parseOptions(cached.options_json), model: cached.model, threshold: cached.threshold ?? undefined });
 			const row = await getCategorySuggestion(db, subjectId);

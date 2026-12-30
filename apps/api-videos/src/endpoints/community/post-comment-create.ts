@@ -20,6 +20,7 @@ import { scanInBackground } from '../../lib/moderation-scan';
 import { can, channelRoleOf, localizedChannelNames, localizedDisplayNames, resolveDisplayName, storedPostCommentText, type NameFields } from '@al-ummah/shared-types';
 import { executionCtxOf, indexPostComment } from '../../lib/channelComments';
 import { isBlocked } from '../../lib/channelComments/blocks';
+import { refuseOverLimit } from '../../middleware/bot-protection';
 import { logger } from '../../lib/logger';
 
 const createCommentRequestSchema = z.object({
@@ -104,7 +105,11 @@ export class CreatePostComment extends AuthenticatedRoute {
 
     // 1. The post, if this person may open it, with comments enabled
     const postKey = `posts/${postChannelId}/${postId}.json`;
-    const opened = await openPost(c.env, postChannelId, postId, userId);
+    const [opened, refusal] = await Promise.all([
+      openPost(c.env, postChannelId, postId, userId),
+      refuseOverLimit(c, 'COMMENT_LIMITER', 'videos.comment', userId),
+    ]);
+    if (refusal) return refusal;
     if (!opened) {
       return c.json(
         {

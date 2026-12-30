@@ -6,6 +6,8 @@
  *   signed-in user, else the client IP. Requests from
  *   Cloudflare's own addresses (the web app's server actions and SSR, which call
  *   this API from a Worker) are keyed by user only, never by that shared IP.
+ * - refuseOverLimit: the exact count behind it for comments and posts, per signed-in person,
+ *   taken in the routes beside a read they do anyway (the binding only counts roughly).
  * - scriptedClientBlock: production with TURNSTILE_MODE=enforce refuses writes from
  *   curl, python-requests, Go-http-client and the like. Reads stay open to every
  *   client, including crawlers and link previewers.
@@ -42,6 +44,7 @@ import { EDGE_RATE_LIMIT_CEILINGS, NATIVE_PROOF_HEADER, rateLimitWeight, type Ed
 import { edgeRateLimitSetting } from '../lib/platform/limits';
 import { acceptProof, loadMobileAppsSettings, type AttestationEnv } from '../lib/attestation/service';
 import { apiError } from '../lib/api-error';
+import { withinLimit } from './rate-limit';
 
 export const RATE_LIMIT_RETRY_SECONDS = 60;
 export const HUMAN_VERIFIED_TTL_SECONDS = 180 * 24 * 60 * 60;
@@ -174,10 +177,28 @@ export function edgeRateLimit(binding: LimiterName, endpoint: string, methods: s
 			logger.error('Rate limiter failed', { binding, error: error instanceof Error ? error.message : String(error) });
 		}
 		if (allowed) return next();
-		recordAbuse(env, endpoint, 'rate_limited');
-		logger.warn('[SECURITY] Edge rate limit exceeded', { binding, endpoint, signedIn: key.startsWith('u:') });
-		return apiError(c, 429, 'rate_limited', { error: 'Too many requests. Please wait a minute and try again.', retryAfter: RATE_LIMIT_RETRY_SECONDS }, { 'Retry-After': String(RATE_LIMIT_RETRY_SECONDS) });
+		return tooMany(c, binding, endpoint, key.startsWith('u:'));
 	};
+}
+
+function tooMany(c: Context, binding: LimiterName, endpoint: string, signedIn: boolean) {
+	recordAbuse(c.env as BotEnv, endpoint, 'rate_limited');
+	logger.warn('[SECURITY] Edge rate limit exceeded', { binding, endpoint, signedIn });
+	return apiError(c, 429, 'rate_limited', { error: 'Too many requests. Please wait a minute and try again.', retryAfter: RATE_LIMIT_RETRY_SECONDS }, { 'Retry-After': String(RATE_LIMIT_RETRY_SECONDS) });
+}
+
+/**
+ * The same limit as `edgeRateLimit`, counted exactly: one row per signed-in person in SEARCH_DB, shared
+ * by every route that names the same `endpoint`. Returns the refusal, or null to go on. Start it beside a
+ * read the route waits for anyway, so it adds no wait. A count that fails lets the request through.
+ */
+export async function refuseOverLimit(c: Context, binding: 'COMMENT_LIMITER' | 'POST_LIMITER', endpoint: 'videos.comment' | 'videos.post', userId: string): Promise<Response | null> {
+	const env = c.env as BotEnv & { SEARCH_DB?: D1Database; global_settings?: R2Bucket };
+	const ceiling = EDGE_RATE_LIMIT_CEILINGS[binding];
+	// The admin's value (#1430); the middleware in front has just read it, so this is from memory
+	const setting = await edgeRateLimitSetting(env, binding).catch(() => undefined);
+	if (await withinLimit(env.SEARCH_DB, userId, endpoint, 'minute', Math.min(ceiling, setting ?? ceiling))) return null;
+	return tooMany(c, binding, endpoint, true);
 }
 
 /**

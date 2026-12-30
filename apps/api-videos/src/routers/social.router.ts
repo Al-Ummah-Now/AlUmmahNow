@@ -71,6 +71,7 @@ import {
 } from '@al-ummah/shared-types';
 import { buildRss, feedItems, previewItems, FEED_CACHE_SECONDS } from '../lib/social/feed';
 import { logger } from '../lib/logger';
+import { withinLimit } from '../middleware/rate-limit';
 import { roleOnChannel, loadChannelRecord } from '../lib/channelAccess';
 import { normalizeAddress } from '../lib/importSources/authorize';
 import { startSourceSync, uploadsOn } from '../lib/importSources/job';
@@ -113,6 +114,9 @@ import { forgetFeatureSettings, socialConfigured } from '../lib/features';
 import { brandOfEnv } from '@al-ummah/tenancy';
 
 type Env = { Bindings: SocialEnv & { videos: R2Bucket; channels: R2Bucket }; Variables: { userId?: string } };
+
+/** Test deliveries one person may send per minute */
+export const WEBHOOK_TESTS_PER_MINUTE = 5;
 
 const CHANNEL_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -434,8 +438,12 @@ socialRouter.delete('/channel/:channelId/webhooks/:id', async (c) => {
 socialRouter.post('/channel/:channelId/webhooks/:id/test', async (c) => {
 	const channelId = c.req.param('channelId');
 	try {
-		await requireRole(c, channelId, 'channel.edit');
-		const hook = await ownedWebhook(c, channelId, c.req.param('id'));
+		const userId = await requireRole(c, channelId, 'channel.edit');
+		const [hook, allowed] = await Promise.all([
+			ownedWebhook(c, channelId, c.req.param('id')),
+			withinLimit(socialDb(c.env) as unknown as D1Database, userId, 'social.webhook_test', 'minute', WEBHOOK_TESTS_PER_MINUTE),
+		]);
+		if (!allowed) throw new SocialError(429, 'rate_limited');
 		const id = `wd_${crypto.randomUUID().replace(/-/g, '')}`;
 		const now = Date.now();
 		await socialDb(c.env)

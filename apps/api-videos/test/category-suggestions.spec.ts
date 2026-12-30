@@ -14,7 +14,7 @@ import {
 	recordCategorySuggestionResult,
 	type SearchDb,
 } from '@al-ummah/shared-types';
-import { CategorySuggestionGet, CategorySuggestionRequest } from '../src/endpoints/video/categorySuggestions';
+import { CATEGORY_DRAFTS_PER_PERSON_DAY, CategorySuggestionGet, CategorySuggestionRequest } from '../src/endpoints/video/categorySuggestions';
 import { VideoUpdate } from '../src/endpoints/video/videoUpdate';
 import { VideoBulkUpdate } from '../src/endpoints/video/videoBulkUpdate';
 import { applyBulkChanges } from '../src/lib/bulkEdit';
@@ -61,6 +61,21 @@ describe('POST /api/videos/category-suggestions', () => {
 
 		assert.equal((await post(e, body)).status, 202);
 		assert.equal(e.MODERATION_QUEUE.messages.length, 1, 'same text, no second job');
+	});
+
+	it('past one person\'s part of the day the form gets no suggestion, a known text still does', async (t) => {
+		t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 5, 12) });
+		const e = env();
+		await e.SEARCH_DB.prepare("INSERT INTO upload_rate_windows (user_id, operation, period, window_start, count) VALUES ('owner', 'videos.category_draft', 'day', ?, ?)")
+			.bind(Date.UTC(2026, 0, 5) / 1000, CATEGORY_DRAFTS_PER_PERSON_DAY - 1).run();
+		assert.equal((await post(e, { draftKey: 'upload-last-one', title: 'The last new text of the day' })).status, 202);
+		const past = await post(e, { draftKey: 'upload-one-more', title: 'One more new text' });
+		assert.equal(past.status, 200);
+		const { result } = (await past.json()) as any;
+		assert.deepEqual({ status: result.status, preselect: result.preselect, options: result.options }, { status: 'budget', preselect: null, options: [] });
+		assert.equal(e.MODERATION_QUEUE.messages.length, 1, 'no job for it');
+		assert.equal(await getCategorySuggestion(e.SEARCH_DB, draftSubjectId('owner', 'upload-one-more')), null, 'nothing left waiting for the daily sweep');
+		assert.equal((await post(e, { draftKey: 'upload-one-more', title: 'One more new text' }, 'someone')).status, 202, 'another person has their own part');
 	});
 
 	it('answers at once from an earlier identical text (no job)', async () => {
