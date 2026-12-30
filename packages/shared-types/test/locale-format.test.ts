@@ -282,3 +282,26 @@ test('formatList joins Arabic lists with و like Intl (twin of Auth packages/ui)
   assert.equal(f.formatList('ar', ['العربية', 'الإنجليزية'], 'disjunction'), 'العربية أو الإنجليزية');
   assert.equal(f.formatList('en', ['Arabic', 'English', 'French']), 'Arabic, English, and French');
 });
+
+test('a date reads the same from Safari as from the server', () => {
+  const real = Intl.DateTimeFormat;
+  // Safari's own spelling, as macOS and iOS write it
+  const safari: Record<string, string> = {
+    ar1: '٢٨ ديسمبر، ٢٠٢٦', ar2: 'الاثنين، ٢٨ ديسمبر، ٢٠٢٦', ar3: '٢٨ ديسمبر، ٢٠٢٦، ١١:١٤ م', ar4: 'اثنين، ٢٨ ديسمبر', ar5: '٢٨ ديسمبر، ١١:١٤ م',
+    en1: 'Dec 28 at 11:14 PM', en2: 'Dec 28, 2026 at 11:14 PM', en3: 'December 28, 2026 at 11:14 PM',
+  };
+  const server: Record<string, string> = {
+    ar1: '٢٨ ديسمبر ٢٠٢٦', ar2: 'الاثنين، ٢٨ ديسمبر ٢٠٢٦', ar3: '٢٨ ديسمبر ٢٠٢٦، ١١:١٤ م', ar4: 'الاثنين، ٢٨ ديسمبر', ar5: '٢٨ ديسمبر، ١١:١٤ م',
+    en1: 'Dec 28, 11:14 PM', en2: 'Dec 28, 2026, 11:14 PM', en3: 'December 28, 2026 at 11:14 PM',
+  };
+  try {
+    for (const [key, text] of Object.entries(safari)) {
+      (Intl as { DateTimeFormat: unknown }).DateTimeFormat = class { format() { return text; } formatToParts() { return [{ type: 'literal', value: text }]; } resolvedOptions() { return {}; } };
+      // An option of its own per case: formatters are cached
+      const options = { fractionalSecondDigits: 1, calendar: key, ...(key === 'en3' ? { dateStyle: 'long' } : {}) } as never;
+      assert.equal(f.dateTimeFormat(key.slice(0, 2) as never, options).format(new Date()), server[key], key);
+    }
+  } finally {
+    (Intl as { DateTimeFormat: unknown }).DateTimeFormat = real;
+  }
+});
