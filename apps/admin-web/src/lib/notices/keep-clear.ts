@@ -6,7 +6,8 @@
  * - always: the Save bar (`data-save-bar`), other bars marked `data-keep-clear`, submit buttons, the phone's
  *   tab bar, the header, the player's controls, the floating player, and notices that were there before it;
  * - where there is room: any other main button (`.b-primary`).
- * With too little room between those it becomes lower and scrolls inside.
+ * With too little room between those it gets `data-low` (its CSS may show less then) and, if that is not enough,
+ * becomes lower and scrolls inside.
  *
  * Use it as the notice's ref: `<div ref={keepClear} …>`. `--notice-from: top` on the element says its place
  * is at the top edge. Moving is by the CSS `translate` property, so animations with `transform` still work.
@@ -66,29 +67,46 @@ function boxesOf(selector: string, own: HTMLElement): Box[] {
 export function keepClear(el: HTMLElement | null): (() => void) | undefined {
   if (!el) return undefined;
   let shift = 0;
-  let capped = false;
   let frame = 0;
+  let settled = 0;
+  const cap = (height: number | null) => {
+    el.style.maxHeight = height === null ? '' : `${height}px`;
+    el.style.overflowY = height === null ? '' : 'auto';
+  };
   const place = () => {
     frame = 0;
-    const r = el.getBoundingClientRect();
-    if (!r.height) return;
+    const scrolled = el.scrollTop;
+    // Measured as it would be with all the room it wants
+    if (el.style.maxHeight) cap(null);
+    el.removeAttribute('data-low');
     const from = getComputedStyle(el).getPropertyValue('--notice-from').trim() === 'top' ? 'top' : 'bottom';
-    const height = capped ? el.scrollHeight : r.height;
-    const own = from === 'bottom'
-      ? { left: r.left, right: r.right, bottom: r.bottom - shift, top: r.bottom - shift - height }
-      : { left: r.left, right: r.right, top: r.top - shift, bottom: r.top - shift + height };
     const before = notices.slice(0, notices.indexOf(el)).map((n) => n.getBoundingClientRect()).filter((b) => b.height > 0);
-    const next = placeFor(own, [...boxesOf(ALWAYS, el), ...before], boxesOf(WITH_ROOM, el), from, window.innerHeight);
-    const low = next.height < height;
-    if (next.shift !== shift) el.style.translate = next.shift ? `0 ${next.shift}px` : '';
-    if (low || capped) {
-      el.style.maxHeight = low ? `${next.height}px` : '';
-      el.style.overflowY = low ? 'auto' : '';
+    const always = [...boxesOf(ALWAYS, el), ...before];
+    const withRoom = boxesOf(WITH_ROOM, el);
+    const fit = () => {
+      const { left, right, top, bottom, height } = el.getBoundingClientRect();
+      return { height, place: placeFor({ left, right, top: top - shift, bottom: bottom - shift }, always, withRoom, from, window.innerHeight) };
+    };
+    let { height, place: next } = fit();
+    if (!height) return;
+    if (next.height < height) {
+      // Its own CSS may show less of it now ([data-low]); what is still too high scrolls
+      el.setAttribute('data-low', '');
+      ({ height, place: next } = fit());
+      if (next.height < height) {
+        cap(next.height);
+        el.scrollTop = scrolled;
+      }
     }
+    if (next.shift !== shift) el.style.translate = next.shift ? `0 ${next.shift}px` : '';
     shift = next.shift;
-    capped = low;
   };
-  const later = () => { frame ||= window.requestAnimationFrame(place); };
+  const later = () => {
+    frame ||= window.requestAnimationFrame(place);
+    // Once more when it is quiet: WebKit tells a sticky bar's new place only after the scroll event
+    window.clearTimeout(settled);
+    settled = window.setTimeout(place, 150);
+  };
 
   notices.push(el);
   updates.add(later);
@@ -103,6 +121,7 @@ export function keepClear(el: HTMLElement | null): (() => void) | undefined {
   sizes?.observe(document.body);
   return () => {
     window.cancelAnimationFrame(frame);
+    window.clearTimeout(settled);
     events.forEach((type) => window.removeEventListener(type, later, { capture: true }));
     nodes.disconnect();
     sizes?.disconnect();
