@@ -11,6 +11,7 @@ import { Hono } from 'hono';
 import { OpenAPIRoute, fromHono } from 'chanfana';
 import {
   checkRateLimit,
+  firstIn30Days,
   pruneRateLimits,
   RATE_LIMIT_LEASE_SECONDS,
   RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS,
@@ -138,9 +139,11 @@ describe('D1 upload rate limiter (AV-14)', () => {
     const db = sqlite as unknown as D1Database;
     await checkRateLimit(db, 'old', 'op', undefined, 1, clock);
     await checkRateLimit(db, 'recent', 'op', undefined, 1, clock + 2 * 86400_000);
+    assert.equal(await firstIn30Days(db, 'told', 'notice', clock), true);
+    assert.equal(await firstIn30Days(db, 'told-long-ago', 'notice', clock - 28 * 86400_000), true);
     await pruneRateLimits(db, clock + 3 * 86400_000);
     const users = (sqlite.db.prepare('SELECT DISTINCT user_id FROM upload_rate_windows').all() as { user_id: string }[]).map((r) => r.user_id);
-    assert.deepEqual(users, ['recent']);
+    assert.deepEqual(users, ['recent', 'told'], 'what is kept for 30 days stays that long');
     assert.equal(sqlite.count('upload_rate_leases'), 0);
   });
 

@@ -332,15 +332,45 @@ export async function withinLimit(db: D1Database | undefined, userId: string, op
   }
 }
 
+/** `period` of a row that remembers when something was last done, so it is done once in 30 days. */
+const ONCE_PERIOD = 'once30d';
+export const ONCE_DAYS = 30;
+
 /**
- * Deletes windows that ended more than a day ago and expired leases
+ * True the first time in 30 days that `what` happens for this person, counted from that time (not from the
+ * start of a month). One statement, so two requests at once never both get it. True as well when the
+ * database cannot answer: better told twice than never.
+ */
+export async function firstIn30Days(db: D1Database | undefined, userId: string, what: string, nowMs = Date.now()): Promise<boolean> {
+  if (!db) return true;
+  const now = Math.floor(nowMs / 1000);
+  try {
+    const row = await db
+      .prepare(
+        `INSERT INTO upload_rate_windows (user_id, operation, period, window_start, count) VALUES (?, ?, '${ONCE_PERIOD}', ?, 1)
+         ON CONFLICT (user_id, operation, period) DO UPDATE SET window_start = excluded.window_start
+         WHERE upload_rate_windows.window_start <= excluded.window_start - ${ONCE_DAYS * TIME_WINDOWS.day}
+         RETURNING count`
+      )
+      .bind(userId, what, now)
+      .first<{ count: number }>();
+    return row !== null;
+  } catch (error) {
+    logger.error('Could not look up when this was last done', { what, error: error instanceof Error ? error.message : String(error) });
+    return true;
+  }
+}
+
+/**
+ * Deletes windows that ended more than a day ago, once-in-30-days rows past that time, and expired leases
  * (daily cron). Rows are rewritten in place while a user is active, so this
  * only drops users who stopped uploading.
  */
 export async function pruneRateLimits(db: D1Database, nowMs = Date.now()): Promise<void> {
   const now = Math.floor(nowMs / 1000);
   await db.batch([
-    db.prepare('DELETE FROM upload_rate_windows WHERE window_start < ?').bind(now - 2 * TIME_WINDOWS.day),
+    db.prepare('DELETE FROM upload_rate_windows WHERE window_start < ? AND period <> ?').bind(now - 2 * TIME_WINDOWS.day, ONCE_PERIOD),
+    db.prepare('DELETE FROM upload_rate_windows WHERE window_start < ?').bind(now - ONCE_DAYS * TIME_WINDOWS.day),
     db.prepare('DELETE FROM upload_rate_leases WHERE expires_at <= ?').bind(now),
   ]);
 }

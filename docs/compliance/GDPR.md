@@ -42,6 +42,7 @@ that product/legal should confirm.
 | D1 search DB `live_chat_messages`; notifications DB `live_reminders` (wiki E17) | Live chat messages the person wrote; streams they asked to be reminded of | Contract (b) | Published messages stay beside the recording until it or the account is deleted, held and removed ones 30 days; reminders until the stream or account is deleted. Exported (`liveChatMessages`, `liveReminders`) and erased with the account |
 | D1 search DB `viewer_not_interested` (Epic 29.11) | Videos the person asked not to be suggested, and when | Contract (b): the viewer's own choice about their suggestions | Until they undo it (Settings › Not interested) or the account is erased; at most the newest 500. Exported (`notInterested`) and erased with the account |
 | KV `RATE_LIMIT_KV` `rate_limit:{op}:{userId}` | Counters | Legitimate interest (f): abuse prevention | ~25 h TTL |
+| D1 search DB `upload_rate_windows` | How often a person did a limited action (uploads, comments, posts) in the current minute, hour or day; when a channel's owner was last told that they subscribed | Legitimate interest (f): abuse prevention | Counters 2 days, the notice's time 30 days. Erased with the account |
 | KV `TUS_SESSIONS` | Upload session to user mapping | Contract (b) | 1 h TTL |
 
 ### Special-category data (Art. 9)

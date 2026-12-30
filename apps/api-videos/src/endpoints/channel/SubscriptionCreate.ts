@@ -9,6 +9,7 @@ import { inBackground, notifyUser } from '../../lib/websocket-notify';
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { changeSubscription } from "../../lib/subscription-store";
 import { channelNameParams } from "../../lib/channelName";
+import { firstIn30Days } from '../../middleware/rate-limit';
 
 const SubscriptionStatusResponse = z.object({
 	success: z.boolean(),
@@ -131,9 +132,10 @@ export class SubscriptionCreate extends AuthenticatedRoute {
 				timestamp: new Date().toISOString(),
 			});
 
-			// Realtime: tell the subscribed-to channel's owner (after the response)
+			// Tell the subscribed-to channel's owner (after the response), once per person and channel in 30 days:
+			// someone who leaves and comes back is not news. Live and stored notice alike; the counts are above.
 			inBackground(c, 'new-subscriber', async () => {
-				if (channel.userId && channel.userId !== userId) {
+				if (channel.userId && channel.userId !== userId && (await firstIn30Days(c.env.SEARCH_DB, userId, `notice.new_subscriber:${id}`))) {
 					await notifyUser(c.env, channel.userId, {
 						notificationType: 'subscription',
 						notificationKey: 'newSubscriber',
