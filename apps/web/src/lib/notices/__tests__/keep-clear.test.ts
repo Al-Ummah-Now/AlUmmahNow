@@ -33,6 +33,10 @@ describe('the place of a notice', () => {
   });
 });
 
+it('has no place when the bars leave none', () => {
+  expect(placeFor(box(84, 284), [box(0, 120), box(150, 300)], [], 'bottom', 300).height).toBe(0);
+});
+
 it('moves up when a Save bar appears and back when it goes', async () => {
   const at = new Map<Element, DOMRect>();
   jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -52,6 +56,11 @@ it('moves up when a Save bar appears and back when it goes', async () => {
   const frames = () => new Promise((resolve) => setTimeout(resolve, 60));
   await frames();
   expect(notice.style.translate).toBe('0 -62px');
+
+  // The bar moves without a scroll or a change of the page's parts (something above it loaded)
+  at.set(bar, new DOMRect(0, window.innerHeight - 90, 1000, 70));
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  expect(notice.style.translate).toBe('0 -82px');
 
   bar.remove();
   await frames();

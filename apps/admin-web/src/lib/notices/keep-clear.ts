@@ -7,7 +7,8 @@
  *   tab bar, the header, the player's controls, the floating player, and notices that were there before it;
  * - where there is room: any other main button (`.b-primary`).
  * With too little room between those it gets `data-low` (its CSS may show less then) and, if that is not enough,
- * becomes lower and scrolls inside.
+ * becomes lower and scrolls inside. With no place at all it is not shown until there is one (it is announced
+ * and in the notification list all the same).
  *
  * Use it as the notice's ref: `<div ref={keepClear} …>`. `--notice-from: top` on the element says its place
  * is at the top edge. Moving is by the CSS `translate` property, so animations with `transform` still work.
@@ -17,13 +18,15 @@
  */
 
 export interface Box { top: number; bottom: number; left: number; right: number }
-export interface Place { shift: number; height: number }
+export interface Place { shift: number; /** 0: there is no place */ height: number }
 
 const ALWAYS = '[data-save-bar],[data-keep-clear],button[type="submit"],nav.tabbar,.ah,.shell-header,.vjs-control-bar,.custom-video-player[data-mini]';
 const WITH_ROOM = '.b-primary';
 const GAP = 8;
 /** Lower than this a notice cannot be read */
 const MIN_HEIGHT = 72;
+/** How often a notice on screen looks again: what loads inside a scrolling part moves a bar without any event */
+const LOOK_MS = 200;
 
 /** How far a notice moves so that it covers none of `others`; null when there is no such place on the screen */
 export function shiftFor(own: Box, others: readonly Box[], from: 'top' | 'bottom', screen: number): number | null {
@@ -47,14 +50,12 @@ export function placeFor(own: Box, always: readonly Box[], withRoom: readonly Bo
     const shift = shiftFor(from === 'bottom' ? { ...own, top: own.bottom - height } : { ...own, bottom: own.top + height }, always, from, screen);
     if (shift !== null) return { shift, height };
   }
-  return { shift: 0, height: full };
+  return { shift: 0, height: 0 };
 }
 
 /** The notices on screen, oldest first: a later one goes past the earlier ones */
 // tenant-safe: elements of the page open in this browser tab
 const notices: HTMLElement[] = [];
-// tenant-safe: as above
-const updates = new Set<() => void>();
 
 function boxesOf(selector: string, own: HTMLElement): Box[] {
   return [...document.querySelectorAll<HTMLElement>(selector)]
@@ -68,7 +69,6 @@ export function keepClear(el: HTMLElement | null): (() => void) | undefined {
   if (!el) return undefined;
   let shift = 0;
   let frame = 0;
-  let settled = 0;
   const cap = (height: number | null) => {
     el.style.maxHeight = height === null ? '' : `${height}px`;
     el.style.overflowY = height === null ? '' : 'auto';
@@ -93,41 +93,31 @@ export function keepClear(el: HTMLElement | null): (() => void) | undefined {
       // Its own CSS may show less of it now ([data-low]); what is still too high scrolls
       el.setAttribute('data-low', '');
       ({ height, place: next } = fit());
-      if (next.height < height) {
+      if (next.height && next.height < height) {
         cap(next.height);
         el.scrollTop = scrolled;
       }
     }
     if (next.shift !== shift) el.style.translate = next.shift ? `0 ${next.shift}px` : '';
     shift = next.shift;
+    el.style.visibility = next.height ? '' : 'hidden';
   };
-  const later = () => {
-    frame ||= window.requestAnimationFrame(place);
-    // Once more when it is quiet: WebKit tells a sticky bar's new place only after the scroll event
-    window.clearTimeout(settled);
-    settled = window.setTimeout(place, 150);
-  };
+  const later = () => { frame ||= window.requestAnimationFrame(place); };
 
   notices.push(el);
-  updates.add(later);
   place();
-  // The page scrolls, a Save bar appears, a line wraps, the floating player opens
-  const events = ['scroll', 'resize', 'transitionend', 'animationend'] as const;
+  // At once when the page scrolls or a Save bar appears, and now and then for everything else
+  const events = ['scroll', 'resize'] as const;
   events.forEach((type) => window.addEventListener(type, later, { capture: true, passive: true }));
   const nodes = new window.MutationObserver(later);
   nodes.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'data-mini'] });
-  const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => updates.forEach((update) => update()));
-  sizes?.observe(el);
-  sizes?.observe(document.body);
+  const look = window.setInterval(place, LOOK_MS);
   return () => {
     window.cancelAnimationFrame(frame);
-    window.clearTimeout(settled);
+    window.clearInterval(look);
     events.forEach((type) => window.removeEventListener(type, later, { capture: true }));
     nodes.disconnect();
-    sizes?.disconnect();
     el.style.translate = '';
     notices.splice(notices.indexOf(el), 1);
-    updates.delete(later);
-    updates.forEach((update) => update());
   };
 }
