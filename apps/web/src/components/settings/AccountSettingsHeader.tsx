@@ -17,6 +17,7 @@ import { useProfileUpdates } from '@/hooks/useProfileUpdates';
 import { signedInDisplayName } from '@/lib/display-name';
 import { normalizeImageUrl } from '@/components/media/ProfileImages';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
+import { useOptionalAuth } from '@/components/AuthProvider/authContext';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useIslamic } from '@/lib/islamic/useIslamic';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -94,7 +95,10 @@ function useSignedInProfile(userId?: string, email?: string): Profile | null {
 }
 
 export function AccountSettingsHeader({ current }: { current: AccountSettingsSection }) {
-  const { user } = useMultiAccount();
+  const session = useMultiAccount();
+  // Until the accounts are loaded, the person the server knows: the header is in the page's HTML and pushes nothing down later
+  const { user: known } = useOptionalAuth();
+  const user = session.user ?? (session.loading && known ? { ...known, avatarUrl: undefined } : null);
   const { t, lang, dir } = useLanguage();
   // The profile editor renders the full ProfileHeader itself: show tabs only there
   const profile = useSignedInProfile(current === 'profile' ? undefined : user?.id, user?.email);

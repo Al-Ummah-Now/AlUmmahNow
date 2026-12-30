@@ -211,7 +211,12 @@ export function ErrorScreen(props: ErrorScreenProps) {
             </p>
           ) : null}
           <div className="ep-actions">
-            {canGoBack ? <ActionButton action={{ label: s.goBack, icon: 'back', onClick: () => window.history.back(), testId: 'error-back' }} variant="secondary" /> : null}
+            {/* Its place is kept from the first paint: on a phone it stands above "Contact us" and pushed it down */}
+            {back ? (
+              <span style={canGoBack ? { display: 'contents' } : { display: 'grid', visibility: 'hidden' }}>
+                <ActionButton action={{ label: s.goBack, icon: 'back', onClick: () => window.history.back(), testId: 'error-back' }} variant="secondary" />
+              </span>
+            ) : null}
             {secondary.map((a) => <ActionButton key={a.label} action={a} variant="secondary" />)}
             <ActionButton action={primary} variant="primary" />
           </div>

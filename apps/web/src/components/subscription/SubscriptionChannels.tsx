@@ -69,7 +69,8 @@ function MoreTile({ pages, failed, onMore }: { pages: number; failed: boolean; o
 const SkeletonTile = () => (
   <span className="sub-tile">
     <span className="sk !rounded-full" style={{ width: AVATAR, height: AVATAR }} />
-    <span className="sk h-3.5 w-16" />
+    {/* As tall as a name */}
+    <span className="sub-tile-name"><span className="sk block h-3.5 w-16" /></span>
   </span>
 );
 
