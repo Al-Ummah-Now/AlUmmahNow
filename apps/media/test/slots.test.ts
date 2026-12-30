@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scaleStep, TRANSCODE_LIMIT_DEFAULT_MAX, TRANSCODE_LIMIT_DEFAULT_MIN, TRANSCODE_LIMIT_KEY } from '@al-ummah/shared-types';
-import { acquireHelpers, acquireSlot, clearTranscodeLimitCache, emptySlots, LEASE_MS, readTranscodeLimit, releaseHelper, releaseSlot, renewHelper, renewSlot, SLOT_WAIT_SECONDS, WAITER_MS, type SlotState } from '../src/slot-state';
+import { acquireHelpers, acquireSlot, clearTranscodeLimitCache, emptySlots, LEASE_MS, readTranscodeLimit, releaseHelper, releaseSlot, waitingExports, renewHelper, renewSlot, SLOT_WAIT_SECONDS, WAITER_MS, type SlotState } from '../src/slot-state';
 import { gateTranscode } from '../src/dispatch';
 
 const T = Date.parse('2026-11-15T12:00:00Z');
@@ -59,6 +59,25 @@ describe('a line of its own (Studio exports of one channel)', () => {
 		const r = ask(s, 4, A, T + LEASE_MS + 1);
 		assert.equal(r.answer.granted, true, 'run 3 stopped renewing');
 		assert.equal(ask(renewSlot(r.state, vid(1), job(1), 0, T + LEASE_MS + 2), 5, A, T + LEASE_MS + 3).answer.reason, 'line_full', 'a renewed lease stays in its line');
+	});
+
+	it('says which exports wait and why, the longest wait first', () => {
+		const ex = (n: number) => `studio:${vid(n)}:${job(n)}:run`;
+		const put = (s: SlotState, n: number, line: typeof A | undefined, now: number, range: { min: number; max: number }) => acquireSlot(s, ex(n), job(n), range, now, line).state;
+		let s = emptySlots();
+		for (let i = 1; i <= 5; i++) s = put(s, i, A, T + i, R(4));
+		s = put(s, 6, { key: 'studio:b', max: 3 }, T + 6, R(4));
+		s = put(s, 7, undefined, T + 7, R(4));
+		s = acquireSlot(s, vid(8), job(8), R(4), T + 8).state; // a transcode is not an export
+		const got = waitingExports(s, T + 9);
+		assert.deepEqual(got.map((w) => [w.videoId, w.exportId, w.channelId, w.reason, w.running, w.ahead]), [
+			[vid(4), job(4), 'a', 'channel', 3, 0],
+			[vid(5), job(5), 'a', 'channel', 3, 1],
+			[vid(7), job(7), null, 'slots', 0, 0],
+		]);
+		assert.equal(got[0]!.since, new Date(T + 4).toISOString());
+		const freed = waitingExports(releaseSlot(s, ex(1), job(1), T + 10), T + 10);
+		assert.deepEqual(freed.map((w) => w.reason), ['turn', 'turn', 'turn']);
 	});
 
 	it('one that waits gives way to a newer one; one that runs goes on', () => {

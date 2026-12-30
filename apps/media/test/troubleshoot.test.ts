@@ -5,7 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { cancelledJob, jobView, MAX_ATTEMPTS, newJob, onMessage, SOURCE_WAIT_ATTEMPTS, START_MAX_DELIVERIES, startFailureNote } from '../src/jobs';
-import { handleInternalJob } from '../src/internal-jobs';
+import { handleInternalJob, handleWaitingExports } from '../src/internal-jobs';
 
 const VIDEO = '912859ed-e618-4d04-8438-874a74a251dd';
 const JOB = '0f4a1c2e-1111-4222-8333-444455556666';
@@ -66,6 +66,11 @@ describe('internal job routes', () => {
 	it('reads the troubleshooting state', async () => {
 		const res = await handleInternalJob(req('GET'), env, VIDEO);
 		assert.deepEqual(await res.json(), { job: null, view: null, startFailure: null, durableObjectId: 'abc' });
+	});
+	it('the waiting exports need the key too', async () => {
+		const slots = { INTERNAL_API_KEY: 'k', TRANSCODE_SLOTS: { idFromName: (n: string) => n, get: () => ({ waitingExports: async () => [] }) } } as never;
+		assert.equal((await handleWaitingExports(req('GET', undefined, 'wrong'), slots)).status, 401);
+		assert.deepEqual(await (await handleWaitingExports(req('GET'), slots)).json(), { waiting: [] });
 	});
 	it('retry-now and cancel check their body', async () => {
 		assert.equal((await handleInternalJob(req('POST', { jobId: 'x' }), env, VIDEO, 'retry-now')).status, 400);

@@ -22,7 +22,7 @@
  * next retry while it waits for one), given back when the job is ready, failed for good or cancelled.
  * A lease nobody renews lapses after LEASE_MS, so a slot is never lost for good.
  */
-import { effectiveTranscodeRange, parseTranscodeLimitDoc, scaleStep, transcodeCeilingOf, TRANSCODE_LIMIT_CACHE_MS, TRANSCODE_LIMIT_DEFAULT_MIN, TRANSCODE_LIMIT_KEY, type TranscodeRange, perTenant } from '@al-ummah/shared-types';
+import { effectiveTranscodeRange, parseTranscodeLimitDoc, scaleStep, transcodeCeilingOf, TRANSCODE_LIMIT_CACHE_MS, TRANSCODE_LIMIT_DEFAULT_MIN, TRANSCODE_LIMIT_KEY, type ExportWait, type TranscodeRange, perTenant, STUDIO_EXPORTS_PER_CHANNEL } from '@al-ummah/shared-types';
 import { errorText, log, type Env } from './env';
 import type { TranscodeSlots } from './slots';
 
@@ -32,6 +32,9 @@ export const LEASE_MS = 10 * 60 * 1000;
 export const WAITER_MS = 5 * 60 * 1000;
 /** A job with no free slot asks again after this long. */
 export const SLOT_WAIT_SECONDS = 60;
+
+/** SlotLine.key of a channel's Studio exports: this and the channel's id. */
+export const STUDIO_LINE = 'studio:';
 
 export interface Lease {
 	jobId: string;
@@ -182,6 +185,24 @@ export function releaseHelper(prev: SlotState, name: string, jobId: string, now:
 	const state = pruneSlots(prev, now);
 	if (state.helpers[name]?.jobId === jobId) delete state.helpers[name];
 	return state;
+}
+
+/** Studio exports that wait (instances named `studio:<video>:<export>[:<run>]`), the longest wait first. Pure. */
+export function waitingExports(prev: SlotState, now: number): ExportWait[] {
+	const state = pruneSlots(prev, now);
+	const free = Object.keys(state.leases).length < state.allowed;
+	const waiters = Object.entries(state.waiters).sort(([, a], [, b]) => a.since - b.since);
+	return waiters.flatMap(([id, w]) => {
+		const [kind, videoId, exportId] = id.split(':');
+		if (kind !== 'studio' || !videoId || !exportId) return [];
+		const running = w.line ? Object.values(state.leases).filter((l) => l.line === w.line).length : 0;
+		return [{
+			videoId, exportId, since: new Date(w.since).toISOString(), running,
+			channelId: w.line?.startsWith(STUDIO_LINE) ? w.line.slice(STUDIO_LINE.length) : null,
+			reason: w.line && running >= STUDIO_EXPORTS_PER_CHANNEL ? 'channel' as const : free ? 'turn' as const : 'slots' as const,
+			ahead: waiters.filter(([, o]) => o.line === w.line && o.since < w.since).length,
+		}];
+	});
 }
 
 /** The running job keeps its slot until `until` (the watchdog; a retry's time). Re-taken if it lapsed. Pure. */

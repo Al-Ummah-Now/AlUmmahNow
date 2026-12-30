@@ -25,7 +25,7 @@ import { handleDownload, handlePrivate } from './edge';
 import { errorText, hasInternalKey, log, type Env } from './env';
 import { withTenancy } from '@al-ummah/tenancy/worker';
 import { withNoIndex } from './crawlers';
-import { handleInternalJob } from './internal-jobs';
+import { handleInternalJob, handleWaitingExports } from './internal-jobs';
 import { gateTranscode } from './dispatch';
 import type { Mp4Outcome } from './transcoder';
 import { handleCaptionAudioJob } from './caption-audio';
@@ -88,6 +88,7 @@ async function handleFetch(request: Request, env: Env, ctx: ExecutionContext): P
 		const stub = env.TRANSCODER.get(env.TRANSCODER.idFromName('duplicates:' + duplicateId));
 		return stub.duplicateFrames(duplicateId, input.durationSeconds, input.rendition);
 	}
+	if (url.pathname === '/internal/exports' && request.method === 'GET') return handleWaitingExports(request, env);
 	const m = /^\/internal\/jobs\/([^/]+)(?:\/(cancel|retry-now))?$/.exec(url.pathname);
 	if (m) return handleInternalJob(request, env, decodeURIComponent(m[1]!), m[2] as 'cancel' | 'retry-now' | undefined);
 	return new Response('Not found', { status: 404 });

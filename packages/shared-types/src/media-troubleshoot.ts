@@ -171,8 +171,36 @@ export interface TroubleshootJob {
   transcoderUnavailable?: boolean;
 }
 
+/**
+ * Why an export waits: `channel` as many of its channel run as may at once; `slots` no render place is free;
+ * `turn` a place is free or about to be, and it takes it at its next check (within about a minute).
+ */
+export const EXPORT_WAIT_REASONS = ['channel', 'slots', 'turn'] as const;
+export type ExportWaitReason = (typeof EXPORT_WAIT_REASONS)[number];
+
+/** A Studio export that waits, as apps/media's slots know it (GET /internal/exports). */
+export interface ExportWait {
+  videoId: string;
+  exportId: string;
+  /** Null: an export with no line of its own (a cut Short) */
+  channelId: string | null;
+  since: string;
+  reason: ExportWaitReason;
+  /** Exports of its channel that run now */
+  running: number;
+  /** Exports of its channel (with no line of its own: jobs) that wait longer */
+  ahead: number;
+}
+
+export interface TroubleshootExport extends ExportWait {
+  title: string | null;
+  channelName: string | null;
+}
+
 export interface TroubleshootJobs {
   items: TroubleshootJob[];
+  /** Studio exports that wait, the longest wait first. Null: the transcoder could not say; absent: not asked */
+  exports?: TroubleshootExport[] | null;
   at: string;
   /** apps/media is bound and answered */
   transcoder: 'ok' | 'unbound' | 'error';

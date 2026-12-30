@@ -83,7 +83,7 @@ const media = {
     troubleshooting: {
       label: 'Transcode troubleshooting',
       tip: 'Why an R2 transcode is waiting or failing: each job, the containers, the queue and the latest log lines.',
-      body: 'Updates while the page is open. The figures show how many containers are in use, their health and the queue. Each job shows its state, attempts and the last error. From a failure you can retry the job or open the video.',
+      body: 'Updates while the page is open. The figures show how many containers are in use, their health and the queue. Each job shows its state, attempts and the last error. From a failure you can retry the job or open the video. Studio exports that wait are listed below the jobs with the reason; one channel runs up to {#3} at once.',
     },
     'playback-failure-videos': {
       label: 'Videos players could not play',

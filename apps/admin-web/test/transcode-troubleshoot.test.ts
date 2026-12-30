@@ -233,3 +233,34 @@ describe('backfill errors localized (#1491)', () => {
     assert.match(src, /hint=\{t\('transcodeTroubleshoot\.logsFilterHint'\)\}/);
   });
 });
+
+describe('waiting Studio exports', () => {
+  const wait = (over: object = {}) => ({ videoId: 'aaaaaaaa', exportId: 'export-1', channelId: 'ch-1', channelName: 'A channel', title: 'Lesson one', since: '2026-11-15T12:00:00Z', reason: 'channel' as const, running: 3, ahead: 1, ...over });
+  const page = async (exports: unknown, locale: 'en' | 'ar' = 'en') => {
+    Object.assign(globalThis, { React });
+    const { TranscodeTroubleshooting } = await import('../src/app/(protected)/media/TranscodeTroubleshooting');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const html = renderToStaticMarkup(withI18n(React.createElement(TranscodeTroubleshooting, {
+      initial: { status: status(), jobs: { items: [], at: '', transcoder: 'ok', exports } as never, token: { set: true, last4: null, updatedAt: null, updatedBy: null, test: null } },
+      focusVideo: null, failures: {}, canSetToken: false,
+    }), locale));
+    return new JSDOM(html).window.document;
+  };
+
+  it('say why each waits, above the logs and the token', async () => {
+    const doc = await page([wait(), wait({ exportId: 'export-2', reason: 'slots', ahead: 0, channelId: null, channelName: null })]);
+    const reasons = [...doc.querySelectorAll('[data-testid="troubleshoot-export-reason"]')].map((p) => p.textContent);
+    assert.deepEqual(reasons, ['Waits: 3 exports of this channel are running', 'Waits: every place for transcodes and exports is taken']);
+    const list = doc.querySelector('[data-testid="troubleshoot-exports"]')!;
+    assert.match(list.textContent!, /1 export of this channel comes before it/);
+    assert.ok(list.querySelector('time[datetime="2026-11-15T12:00:00Z"]'));
+    assert.ok(list.querySelector('a[href="/videos/aaaaaaaa"]') && list.querySelector('a[href="/channels/ch-1"]'));
+    assert.ok(list.compareDocumentPosition(doc.querySelector('form')!) & 4, 'before the logs form');
+    assert.match((await page([wait()], 'ar')).querySelector('[data-testid="troubleshoot-export-reason"]')!.textContent!, /^تنتظر: تجري ٣ عمليات تصدير لهذه القناة$/);
+  });
+
+  it('show nothing while none waits, and say so when the transcoder does not answer', async () => {
+    for (const none of [[], undefined]) assert.equal((await page(none)).querySelector('[data-testid^="troubleshoot-export"]'), null);
+    assert.ok((await page(null)).querySelector('[data-testid="troubleshoot-exports-unavailable"]'));
+  });
+});

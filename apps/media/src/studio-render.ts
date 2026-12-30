@@ -4,7 +4,7 @@ import {
 	 type StudioExportSpec, type StudioRenderJob,
 } from '@al-ummah/shared-types';
 import { errorText, log, type Env } from './env';
-import { readTranscodeLimit, SLOT_WAIT_SECONDS, slotsOf } from './slot-state';
+import { readTranscodeLimit, SLOT_WAIT_SECONDS, slotsOf, STUDIO_LINE } from './slot-state';
 
 export const MAX_STUDIO_RENDER_STARTS = 4;
 /** An export that finds no container for this long is failed and raised with the admin. */
@@ -91,7 +91,7 @@ export async function handleStudioRender(msg: Message<StudioRenderJob>, env: Env
 		const channel = spec.customMetadata?.[STUDIO_EXPORT_LINE];
 		const later = channel ? await laterExport(env, videoId, Number(spec.customMetadata?.[STUDIO_EXPORT_ORDER])) : undefined;
 		const slot = await slotsOf(env).acquire(instance, exportId, await readTranscodeLimit(env), channel
-			? { key: `studio:${channel}`, max: STUDIO_EXPORTS_PER_CHANNEL, replaced: !!later } : undefined);
+			? { key: STUDIO_LINE + channel, max: STUDIO_EXPORTS_PER_CHANNEL, replaced: !!later } : undefined);
 		if (slot.reason === 'replaced') {
 			// Whoever asks for this export gets the newer one (api-videos lib/studio/projects.ts). Not a failure
 			await env.MEDIA_PRIVATE.put(studioExportReplacedKey(videoId, exportId), JSON.stringify({ by: later }));
