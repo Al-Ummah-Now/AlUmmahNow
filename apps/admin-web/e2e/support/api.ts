@@ -101,6 +101,13 @@ export interface CreateReportOptions {
   entityId?: string;
 }
 
+/**
+ * The reason of the pagination fixture's reports (global-setup.ts) and of nothing else: tests that run
+ * at the same time file and close pending comment reports, so a list or total that must hold still
+ * filters by this reason too.
+ */
+export const PAGINATION_REASON = 'copyright';
+
 /** File a report as the reporter account and wait until admin-api can see it. */
 export async function createReport(options: CreateReportOptions = {}): Promise<AdminReport> {
   const entityId = options.entityId ?? `${E2E_ENTITY_PREFIX}${options.label ?? 'r'}-${crypto.randomUUID()}`;
