@@ -1,11 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { LANGS, mockApi, signIn, waitForApp } from './harness';
 
-/** What Home learns after its first paint has its place from the start: nothing under it moves (hooks/useSteady.ts, lib/home/strip-space.ts). */
+/** What Home learns after its first paint has its place from the start: nothing under it moves (hooks/useSteady.ts, lib/home/kept-space.ts). */
 const PLACES = { heading: 'main h1.home-h', hero: 'main .home-hero', chips: '[data-testid="home-chips"]' };
 
 /** Where each of `names` has stood, in every frame since the first paint */
-async function record(page: Page, names: ('hero' | 'chips')[]) {
+async function record(page: Page, names: (keyof typeof PLACES)[]) {
   await page.addInitScript((places) => {
     const seen: Record<string, number[]> = Object.fromEntries(places.map(([name]) => [name, []]));
     (window as unknown as { __seen: typeof seen }).__seen = seen;
@@ -87,5 +87,36 @@ for (const lang of LANGS) {
     await page.waitForTimeout(300);
     const { chips } = await seen(page);
     expect(chips, `what stands under it: ${chips.join(', ')}`).toHaveLength(1);
+  });
+
+  test(`in Ramadan the row of iftar and suhoor has its place on the next visit, ${lang}`, async ({ page, baseURL }) => {
+    await mockApi(page);
+    let wait = 0;
+    const cors = { 'access-control-allow-origin': baseURL!, 'access-control-allow-credentials': 'true' };
+    await page.route(/\/api\/me\/features/, (route) => route.fulfill({ headers: cors, json: { success: true, features: { prayerTimes: true, hijriCalendar: true, ramadanMode: true } } }));
+    await page.route(/\/api\/v1\/(prayer-cities\/lookup|prayer-times|hijri|islamic\/season)/, async (route) => {
+      await new Promise((done) => { setTimeout(done, wait); });
+      const url = new URL(route.request().url());
+      const month = url.searchParams.get('month');
+      const ramadan = month ? times(month).map((day) => ({ ...day, hijri: { ...day.hijri, month: 9 } })) : [];
+      if (url.pathname.endsWith('/season')) return route.fulfill({ headers: cors, json: { success: true, data: { season: null } } }).catch(() => {});
+      if (url.pathname.endsWith('/hijri')) return route.fulfill({ headers: cors, json: { success: true, data: { month, days: ramadan } } }).catch(() => {});
+      await route.fulfill({ headers: cors, json: { success: true, data: month ? { month, method: 5, asr: 'standard', days: times(month), credits: { provider: null, cities: {} } } : CITY } }).catch(() => {});
+    });
+    await page.addInitScript(() => {
+      try { localStorage.setItem('aun:islamic:v1', JSON.stringify({ enabled: true, cityId: '360630', ramadanMode: true })); } catch { /* storage blocked */ }
+    });
+    await record(page, ['heading']);
+    const strip = page.getByTestId('ramadan-row');
+    await page.goto(`/${lang}`, { timeout: 90_000 });
+    await expect(strip).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(300);
+
+    wait = 1500;
+    await page.reload();
+    await expect(strip).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(300);
+    const { heading } = await seen(page);
+    expect(heading, `what stands under it: ${heading.join(', ')}`).toHaveLength(1);
   });
 }
