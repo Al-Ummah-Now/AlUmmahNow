@@ -20,12 +20,12 @@ async function onAir(page: Page) {
 }
 
 /** From now on, how far the first of `selector` in the window is from where it was. Looked up in every frame: a placeholder gives way to the real thing */
-async function watch(page: Page, selector: string) {
-  await page.evaluate((sel) => {
+async function watch(page: Page, selector: string, where: 'in view' | 'anywhere' = 'in view') {
+  await page.evaluate(([sel, place]) => {
     const w = window as unknown as { __off: number; __watch?: string; __frame: typeof requestAnimationFrame };
     const all = () => [...document.querySelectorAll(sel)];
-    const index = all().findIndex((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top > 70 && r.top < innerHeight - 80; });
-    if (index < 0) throw new Error(`nothing of ${sel} in view`);
+    const index = all().findIndex((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && (place === 'anywhere' || (r.top > 70 && r.top < innerHeight - 80)); });
+    if (index < 0) throw new Error(`nothing of ${sel} ${place}`);
     const top = () => all()[index]?.getBoundingClientRect().top ?? Infinity;
     const at = top();
     const id = `${sel} ${performance.now()}`;
@@ -37,7 +37,7 @@ async function watch(page: Page, selector: string) {
       w.__frame(look);
     };
     look();
-  }, selector);
+  }, [selector, where] as const);
 }
 const movedBy = (page: Page) => page.evaluate(() => (window as unknown as { __off: number }).__off);
 
@@ -87,7 +87,7 @@ for (const lang of LANGS) {
     const row = page.getByTestId('home-live-now');
     const cards = '[data-testid="video-grid"] .video-card';
     // What stands right under the row's place
-    const hero = '[data-testid^="home-hero"]';
+    const hero = 'main .home-hero';
     await expect(page.locator(cards).first()).toBeAttached();
 
     // At the top, the row's place in view
@@ -117,7 +117,8 @@ for (const lang of LANGS) {
     await scrollTo(page, 0);
     await expect(row).toBeVisible();
     await picture(page, `${lang}-live`);
-    await watch(page, hero);
+    // The row may fill the rest of the window: what stands under it can start below the edge
+    await watch(page, hero, 'anywhere');
     now.live = false;
     await nextAnswer(page, now);
     expect(await movedBy(page), 'a stream ends').toBeLessThan(1);
