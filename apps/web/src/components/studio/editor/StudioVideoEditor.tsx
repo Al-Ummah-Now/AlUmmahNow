@@ -14,7 +14,8 @@ import { StudioProcessingNotice } from './StudioProcessingNotice';
 import { ShareKit } from '@/components/studio/social/ShareKit';
 import { ShortSuggestionsDrawer } from '@/components/studio/shorts/ShortSuggestionsDrawer';
 import { useLanguage } from '@/hooks/useLanguage';
-import { isShortOrFlag, SHORT_EXTRACT_MIN_SECONDS, type CaptionTitleStatus } from '@al-ummah/shared-types';
+import { isShortOrFlag, SHORT_EXTRACT_MIN_SECONDS, type CaptionTitleStatus, type UserFeatures } from '@al-ummah/shared-types';
+import type { EditorFirstData } from '@/lib/studio/editor-first-data';
 import type { VideoObject } from '@/interfaces';
 
 interface Props {
@@ -37,10 +38,13 @@ interface Props {
   /** Open the Suggest Shorts panel on arrival (`?suggestShorts=1` from Content → Short suggestions) */
   openSuggestShorts?: boolean;
   titleStatus: CaptionTitleStatus | undefined;
+  /** What is on for this channel, as the server has it */
+  features?: UserFeatures;
+  firstData?: EditorFirstData;
 }
 
 /** The video editor inside Studio (spec §4.5). */
-export function StudioVideoEditor({ locale, channelId, userId, video, previewSources, canViewAnalytics, canReprocess = false, canExtractShort = false, canSuggestShorts = false, canTranscribe = false, openSuggestShorts = false, titleStatus }: Props) {
+export function StudioVideoEditor({ locale, channelId, userId, video, previewSources, canViewAnalytics, canReprocess = false, canExtractShort = false, canSuggestShorts = false, canTranscribe = false, openSuggestShorts = false, titleStatus, features, firstData }: Props) {
   const { t } = useLanguage();
   const text = t.studio.editor;
   const router = useRouter();
@@ -88,6 +92,8 @@ export function StudioVideoEditor({ locale, channelId, userId, video, previewSou
         onCancel={backToList}
         studio={{
           titleStatus,
+          features,
+          firstData,
           previewSources,
           processingNotice: (video.studioStatus === 'failed' || video.studioStatus === 'processing') && (
             <StudioProcessingNotice channelId={channelId} locale={locale} video={video} canReprocess={canReprocess} />

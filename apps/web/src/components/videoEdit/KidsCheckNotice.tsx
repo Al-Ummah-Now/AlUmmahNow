@@ -12,11 +12,11 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { askKidsCheckAgain, getKidsCheck } from '@/lib/api/kids-check-client';
 import { reportError } from '@/lib/errors/reporter';
 
-export function KidsCheckNotice({ videoId, channelId, savedCount = 0 }: { videoId: string; channelId: string; savedCount?: number }) {
+export function KidsCheckNotice({ videoId, channelId, savedCount = 0, first }: { videoId: string; channelId: string; savedCount?: number; /** Read with the page */ first?: CreatorKidsCheck }) {
   const { t, lang } = useLanguage();
   const text = t.studio.videos.kidsCheck;
   const reasonsId = useId();
-  const [check, setCheck] = useState<CreatorKidsCheck | null>(null);
+  const [check, setCheck] = useState<CreatorKidsCheck | null>(first ?? null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 

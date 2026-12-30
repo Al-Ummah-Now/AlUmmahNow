@@ -1,5 +1,6 @@
 /** The Collaborators field is saved by the edit page's one Save, and a channel that can't be invited does not stop the rest. */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { NO_FEATURES } from '@al-ummah/shared-types';
 import type { VideoObject } from '@/interfaces';
 
 jest.mock('@/hooks/useLanguage', () => {
@@ -8,7 +9,8 @@ jest.mock('@/hooks/useLanguage', () => {
 });
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 let mockOn = true;
-jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: { collaborations: mockOn } }) }));
+let mockReady = true;
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: mockReady, features: { collaborations: mockOn } }) }));
 jest.mock('@/hooks/useCreatorAccess', () => ({ useCreatorAccess: () => ({ status: 'ready', access: { termsAccepted: true } }) }));
 jest.mock('@/lib/api/tag-client', () => ({ getTagSuggestions: async () => [], getTagCounterparts: async () => [], getTagsFromVideo: async () => null }));
 jest.mock('@/hooks/useCategorySuggestion', () => ({ useCategorySuggestion: () => ({ suggestion: null, loading: false }) }));
@@ -47,6 +49,7 @@ const open = (studio = true) => render(<VideoEdit video={video} userId="u-1" cha
 beforeEach(() => {
   jest.clearAllMocks();
   mockOn = true;
+  mockReady = true;
   Element.prototype.scrollIntoView = jest.fn();
   mockGet.mockResolvedValue(list('expired'));
 });
@@ -87,5 +90,14 @@ it('is not there, and asks nothing, while the feature is off or outside Studio',
   open();
   await act(async () => undefined);
   expect(screen.queryByTestId('collaborators-field')).toBeNull();
+  expect(mockGet).not.toHaveBeenCalled();
+});
+
+it('shows the list read with the page at once, before the browser knows the features, and asks for it no second time', async () => {
+  mockReady = false;
+  mockOn = false;
+  render(<VideoEdit video={video} userId="u-1" channelId="ch-1" studio={{ previewSources: [], titleStatus: undefined, playlistAction: null, onReviewChange: jest.fn(), features: { ...NO_FEATURES, collaborations: true }, firstData: { collaborators: list('accepted') as never } }} />);
+  expect(screen.getByTestId('collab-state')).toHaveAttribute('data-state', 'accepted');
+  await act(async () => undefined);
   expect(mockGet).not.toHaveBeenCalled();
 });

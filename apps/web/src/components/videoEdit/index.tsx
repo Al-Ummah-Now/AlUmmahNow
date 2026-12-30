@@ -18,7 +18,7 @@ import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { captionTitleText } from '@/lib/caption-title-text';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { VideoObject } from '@/interfaces';
-import { fillTemplate, tagFieldTranslations, hasOnlyPlaceholderTitles, languageFields, placeholderTitleSnapshot, CHAPTER_TITLE_MAX, longerThan, TITLE_TOO_LONG, VIDEO_TITLE_TOO_LONG, type CaptionTitleStatus, type VideoCommentSettings as CommentSettings, type VideoCategory } from '@al-ummah/shared-types';
+import { fillTemplate, tagFieldTranslations, hasOnlyPlaceholderTitles, languageFields, placeholderTitleSnapshot, CHAPTER_TITLE_MAX, longerThan, TITLE_TOO_LONG, VIDEO_TITLE_TOO_LONG, type CaptionTitleStatus, type UserFeatures, type VideoCommentSettings as CommentSettings, type VideoCategory } from '@al-ummah/shared-types';
 import { updateVideo } from '@/lib/api/videos';
 import { getChannelForOwner } from '@/lib/api/channels';
 import { getChapters, updateChapters, type Chapter } from '@/lib/api/chapters';
@@ -43,6 +43,7 @@ import SubtitleUploadSection from './SubtitleUploadSection';
 import ChapterEditor, { type ChapterEditorHandle } from './ChapterEditor';
 import ChapterUpload from './ChapterUpload';
 import { HeldForPremiere } from './HeldForPremiere';
+import type { EditorFirstData } from '@/lib/studio/editor-first-data';
 import { KidsCheckNotice } from './KidsCheckNotice';
 import ScheduleSection from './ScheduleSection';
 import { VideoFormatChoice, formatChoiceOf, type VideoFormatChoiceValue } from '@/components/videoFormat/VideoFormatChoice';
@@ -61,6 +62,9 @@ interface VideoEditProps {
   studio?: {
     previewSources: CustomVideoPlayerProps['sources'];
     titleStatus: CaptionTitleStatus | undefined;
+    /** What is on for this channel and what stands above the preview, read with the page: nothing moves the preview later */
+    features?: UserFeatures;
+    firstData?: EditorFirstData;
     playlistAction: React.ReactNode;
     processingNotice?: React.ReactNode;
     onReviewChange: (ready: boolean) => void;
@@ -112,8 +116,10 @@ export default function VideoEdit({
   // Open chapter edits are saved by the page's one Save, with the rest
   const [chaptersChanged, setChaptersChanged] = useState(false);
   const chapterEditor = useRef<ChapterEditorHandle>(null);
-  const collabOn = useFeatures(video.channelId || channelId || null).features.collaborations && !!studio;
-  const collab = useCollaborators({ itemId: video.id, channelId: video.channelId || channelId || '', enabled: collabOn, lang });
+  const browserFeatures = useFeatures(video.channelId || channelId || null);
+  const channelFeatures = browserFeatures.ready ? browserFeatures.features : studio?.features ?? browserFeatures.features;
+  const collabOn = channelFeatures.collaborations && !!studio;
+  const collab = useCollaborators({ itemId: video.id, channelId: video.channelId || channelId || '', enabled: collabOn, lang, first: studio?.firstData?.collaborators });
   const hasUnsavedChanges = detailsChanged || chaptersChanged || collab.dirty;
   const acceptedSuggestion = useRef(false);
   const suggestionText = captionTitleText(lang);
@@ -189,10 +195,9 @@ export default function VideoEdit({
     touched: !!initialMetadata.category && video.categorySource !== 'ai',
   }));
   const [categoryDraftKey] = useState(() => newDraftKey('edit'));
-  const [storedSuggestion, setStoredSuggestion] = useState<CategorySuggestionView | null>(null);
+  const [storedSuggestion, setStoredSuggestion] = useState<CategorySuggestionView | null>(studio?.firstData?.categorySuggestion ?? null);
   // Hidden when off: no AI category hint unless features.aiCategorySuggest is on;
   // offline downloads toggle hidden unless features.offlineDownloads is on (E14-S5)
-  const channelFeatures = useFeatures(video.channelId || channelId || null).features;
   const aiCategoryOn = channelFeatures.aiCategorySuggest;
   const offlineDownloadsOn = channelFeatures.offlineDownloads;
   const effectiveChannelId = video.channelId || channelId;
@@ -627,7 +632,7 @@ export default function VideoEdit({
           suggesting={categorySuggesting}
           onConfirm={() => setCategoryState((prev) => pickCategory(prev.category))}
         />
-        <KidsCheckNotice videoId={video.id} channelId={video.channelId || channelId} savedCount={savedCount} />
+        <KidsCheckNotice videoId={video.id} channelId={video.channelId || channelId} savedCount={savedCount} first={studio?.firstData?.kidsCheck} />
 
         {collabOn && (
           // The rows stand on a plate, not on the lantern street; on the upload page they are inside its card
