@@ -402,6 +402,21 @@ describe('taken down by the team (R24)', () => {
 		assert.deepEqual(t.told().filter((line) => line.includes('collaboration')), []);
 	});
 
+	// Decided, do not "fix" (AUN-958)
+	it('nothing is sent of a video or recording under a case, whatever was waiting to be, and by Retry neither', async () => {
+		const t = setup();
+		await t.env.videos.put('livestream:s1', JSON.stringify({ id: 's1', userId: 'owner', channelId: 'a', title: 'Halqa', status: 'ended', dateCreated: '2026-11-20T10:00:00.000Z' }));
+		t.add('c1', 'accepted');
+		t.add('c2', 'accepted', { kind: 'stream', item: 's1' });
+		t.quiet();
+		for (const [kind, id] of [['video', 'v1'], ['stream', 's1']] as const) await tellCollaboratorsStatement(t.db, kind, id, 'taken_down', { id: `down-${id}`, actorId: 'staff', at: NOW }).run();
+		assert.equal(t.unsent(), 2);
+		for (const key of ['v1', 'livestream:s1']) await t.env.videos.put(key, JSON.stringify({ ...t.env.videos.read(key), isHidden: true, csamTakedown: { caseId: 'case', at: 'now' } }));
+		assert.equal((await retry(t.env, { eventId: 'down-v1_c1' })).status, 200);
+		assert.deepEqual(await sendCollaborationNotices(t.env, 'due', undefined, NOW + 120_000), { sent: 0, failed: 0 });
+		assert.deepEqual([t.told(), t.unsent()], [[], 0]);
+	});
+
 	it('a recording, by a moderator’s decision, once; a warning tells nobody', async () => {
 		const t = setup();
 		await t.env.videos.put('livestream:s1', JSON.stringify({ id: 's1', userId: 'owner', channelId: 'a', title: 'Halqa', status: 'ended', dateCreated: '2026-11-20T10:00:00.000Z' }));

@@ -189,6 +189,8 @@ async function payloadsOf(env: CollaborationNoticesEnv, row: EventRow, readChann
 	// A deleted video's collaborations are over for everyone; one the team took down is the news itself
 	if (!item && row.event !== 'taken_down') return [];
 	const record = item?.record ?? (await readItemRecord(env, row.item_kind, row.item_id));
+	// Decided: nobody is told anything of an item under a case, whatever was still waiting to be sent
+	if (record?.csamTakedown) return [];
 	const params = (side: Side) => {
 		const title = side === 'owner' ? titleOf(record ?? {}) : invitedTitle(row, record, invited);
 		return {
