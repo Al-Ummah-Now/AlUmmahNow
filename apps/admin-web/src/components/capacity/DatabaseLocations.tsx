@@ -19,27 +19,29 @@ export function DatabaseLocations({ locations, t }: { locations: DatabaseLocatio
     <HelpCard help="status.places" className={`${cardClass} mb-6`} aria-labelledby="status-places-title" data-testid="status-places">
       <h2 id="status-places-title" className="text-lg font-semibold text-fg mb-1">{t('statusPage.places.title')}</h2>
       <p className="text-sm text-fg-muted mb-3">{t('statusPage.places.note')}</p>
-      <table {...stackTable.table} className={`w-full text-sm ${stackTable.className}`}>
-        <caption className="sr-only">{t('statusPage.places.title')}</caption>
-        <thead {...stackTable.rowgroup}>
-          <tr {...stackTable.row} className="text-fg-muted">
-            <th scope="col" {...stackTable.columnheader} className="p-2 text-start font-medium">{t('statusPage.places.database')}</th>
-            <th scope="col" {...stackTable.columnheader} className="p-2 text-start font-medium">{t('statusPage.places.place')}</th>
-            <th scope="col" {...stackTable.columnheader} className="p-2 text-start font-medium">{t('statusPage.places.region')}</th>
-          </tr>
-        </thead>
-        <tbody {...stackTable.rowgroup}>
-          {locations.map((d) => (
-            <tr {...stackTable.row} key={d.name} className="border-t border-border" data-testid="status-place-row" data-database={d.name} data-colo={d.colo ?? 'unknown'}>
-              <th scope="row" {...stackTable.rowheader} className="p-2 text-start font-normal text-fg">{t(`statusPage.places.names.${d.name}` as MessageKey)}</th>
-              <td {...stackTable.cell(t('statusPage.places.place'))} className="p-2 text-fg">{d.colo ? <bdi dir="ltr">{d.colo}</bdi> : unknown}</td>
-              <td {...stackTable.cell(t('statusPage.places.region'))} className="p-2 text-fg-muted">
-                {!d.region ? unknown : REGIONS.includes(d.region) ? t(`statusPage.places.regions.${d.region}` as MessageKey) : <bdi dir="ltr">{d.region}</bdi>}
-              </td>
+      <div className="relative">
+        <table {...stackTable.table} className={`w-full text-sm ${stackTable.className}`}>
+          <caption className="sr-only">{t('statusPage.places.title')}</caption>
+          <thead {...stackTable.rowgroup}>
+            <tr {...stackTable.row} className="text-fg-muted">
+              <th scope="col" {...stackTable.columnheader} className="p-2 text-start font-medium">{t('statusPage.places.database')}</th>
+              <th scope="col" {...stackTable.columnheader} className="p-2 text-start font-medium">{t('statusPage.places.place')}</th>
+              <th scope="col" {...stackTable.columnheader} className="p-2 text-start font-medium">{t('statusPage.places.region')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody {...stackTable.rowgroup}>
+            {locations.map((d) => (
+              <tr {...stackTable.row} key={d.name} className="border-t border-border" data-testid="status-place-row" data-database={d.name} data-colo={d.colo ?? 'unknown'}>
+                <th scope="row" {...stackTable.rowheader} className="p-2 text-start font-normal text-fg">{t(`statusPage.places.names.${d.name}` as MessageKey)}</th>
+                <td {...stackTable.cell(t('statusPage.places.place'))} className="p-2 text-fg">{d.colo ? <bdi dir="ltr">{d.colo}</bdi> : unknown}</td>
+                <td {...stackTable.cell(t('statusPage.places.region'))} className="p-2 text-fg-muted">
+                  {!d.region ? unknown : REGIONS.includes(d.region) ? t(`statusPage.places.regions.${d.region}` as MessageKey) : <bdi dir="ltr">{d.region}</bdi>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </HelpCard>
   );
 }
