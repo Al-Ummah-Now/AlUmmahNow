@@ -53,13 +53,18 @@ import {
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { subscribedChannelIds, subscriptionsAsChannel, type ChannelWithLegacySubscriptions } from '../subscription-store';
-import { hdThumbnail, railPage, type RailEntry } from './serve';
+import { hdThumbnail, railEntries, railPage, type RailEntry, type RailRow } from './serve';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 export const FEATURED_CACHE_MS = 60 * 1000;
 /** How many of the ranked list are read for the automatic pick */
 const AUTO_CANDIDATES = 50;
+/**
+ * How many of them are read before a guest's pick: one round of reads (mapVideoReads). A guest gets one of the
+ * best FEATURED_ROTATION_POOL that qualify, so when that many are among these, the rest can't change the pick.
+ */
+const FIRST_CANDIDATES = 16;
 /** R4: watched = finished (≥ 90 %), or at least half of it in the last 30 days */
 const WATCHED_HALF_PERCENT = 50;
 const WATCHED_HALF_DAYS = 30;
@@ -289,16 +294,34 @@ export async function watchStateOf(env: FeaturedEnv, userId: string, videoId: st
 	}
 }
 
-const autoCache = tenantMap<string, { at: number; entries: RailEntry[] }>();
+interface Ranked {
+	at: number;
+	entries: RailEntry[];
+	/** Positions whose videos are not read yet, after a guest's pick from the first ones */
+	unread: RailRow[];
+}
+const autoCache = tenantMap<string, Ranked>();
+
+/** Work to do once the viewer has their answer. */
+export type AfterAnswer = (work: () => Promise<unknown>) => void;
 
 /** The ranked candidates for a language ('top' rail, the viewer's language first), cached 60 s. */
-async function rankedCandidates(env: FeaturedEnv, language: 'en' | 'ar', now: number, fresh: boolean): Promise<{ entries: RailEntry[]; fromCache: boolean }> {
+async function rankedCandidates(env: FeaturedEnv, language: 'en' | 'ar', now: number, fresh: boolean, first?: number): Promise<{ ranked: Ranked; fromCache: boolean }> {
 	const hit = autoCache.get(language);
-	if (!fresh && hit && now - hit.at < FEATURED_CACHE_MS) return { entries: hit.entries, fromCache: true };
-	const page = await railPage(env as never, { rail: 'top', scope: `lang:${language}`, limit: AUTO_CANDIDATES, featuredSignals: true, names: false }).catch(() => null);
-	const entries = page?.entries ?? [];
-	if (!fresh) autoCache.set(language, { at: now, entries });
-	return { entries, fromCache: false };
+	if (!fresh && hit && now - hit.at < FEATURED_CACHE_MS) return { ranked: hit, fromCache: true };
+	const page = await railPage(env as never, { rail: 'top', scope: `lang:${language}`, limit: AUTO_CANDIDATES, featuredSignals: true, names: false, first }).catch(() => null);
+	const ranked = { at: now, entries: page?.entries ?? [], unread: page?.unread ?? [] };
+	if (!fresh) autoCache.set(language, ranked);
+	return { ranked, fromCache: false };
+}
+
+/** The whole candidate list: what was read already and the rest, up to the same number as when all are read at once. */
+async function readOn(env: FeaturedEnv, language: 'en' | 'ar', ranked: Ranked): Promise<Ranked> {
+	if (!ranked.unread.length) return ranked;
+	const rest = await railEntries(env, ranked.unread, true);
+	const whole = { at: ranked.at, entries: [...ranked.entries, ...rest].slice(0, AUTO_CANDIDATES), unread: [] };
+	if (autoCache.get(language) === ranked) autoCache.set(language, whole);
+	return whole;
 }
 
 /** How many of the newest indexed videos the last resort reads when the 'new' rail has none */
@@ -386,8 +409,14 @@ export async function automaticPick(
 	state: ViewerState,
 	now: number,
 	fresh = false,
+	afterAnswer?: AfterAnswer,
 ): Promise<VideoObject | null> {
-	const { entries: ranked, fromCache } = await rankedCandidates(env, viewer.language, now, fresh);
+	// Only a guest's pick depends on the first few alone, and only when the rest can be read after the answer:
+	// a signed-in viewer who comes next needs them all and must not wait for them
+	const few = viewer.userId === null && !fresh && !!afterAnswer;
+	const candidates = await rankedCandidates(env, viewer.language, now, fresh, few ? FIRST_CANDIDATES : undefined);
+	const { fromCache } = candidates;
+	let { ranked } = candidates;
 	const personal = viewer.userId !== null && state.historyOn;
 	const watched = async (id: string) => (personal ? (await watchStateOf(env, viewer.userId!, id, now)).watched : false);
 	// A warm automatic ranking can outlive a withdrawal. Re-read just the video about to win.
@@ -399,12 +428,13 @@ export async function automaticPick(
 		return video?.id === v.id && video.channelId === v.channelId && hdThumbnail(video) !== false && autoEligible(video, config.never, now, maxAge) ? video : null;
 	};
 
-	for (const maxAge of [FEATURED_MAX_AGE_DAYS, FEATURED_FALLBACK_AGE_DAYS]) {
-		const eligible = ranked.filter((entry) =>
+	const eligibleWithin = (maxAge: number) =>
+		ranked.entries.filter((entry) =>
 			(!viewer.actingChannelId || entry.video.channelId !== viewer.actingChannelId) &&
 			(entry.channelQuality === undefined || entry.channelQuality >= 0.5) &&
 			entry.hdThumbnail !== false && autoEligible(entry.video, config.never, now, maxAge));
-		if (!eligible.length) continue;
+	const pickFrom = async (eligible: RailEntry[], maxAge: number): Promise<VideoObject | null> => {
+		if (!eligible.length) return null;
 
 		// F10: a fresh upload from a subscription, when it scores at least 80 % of the best
 		if (personal) {
@@ -432,6 +462,23 @@ export async function automaticPick(
 			const video = await current(v, maxAge);
 			if (video) return video;
 		}
+		return null;
+	};
+
+	if (ranked.unread.length) {
+		const best = few ? eligibleWithin(FEATURED_MAX_AGE_DAYS) : [];
+		const video = best.length >= FEATURED_ROTATION_POOL ? await pickFrom(best, FEATURED_MAX_AGE_DAYS) : null;
+		if (video) {
+			const begun = ranked;
+			afterAnswer!(() => readOn(env, viewer.language, begun));
+			return video;
+		}
+		// Too few qualify, or they were withdrawn since: decided over all candidates, as for everyone else
+		ranked = await readOn(env, viewer.language, ranked);
+	}
+	for (const maxAge of [FEATURED_MAX_AGE_DAYS, FEATURED_FALLBACK_AGE_DAYS]) {
+		const video = await pickFrom(eligibleWithin(maxAge), maxAge);
+		if (video) return video;
 	}
 	return null;
 }
@@ -444,7 +491,7 @@ export async function resolveFeatured(
 	env: FeaturedEnv,
 	surface: FeaturedSurface,
 	viewer: FeaturedViewer,
-	options: { now?: number; fresh?: boolean; anonymousSignedIn?: boolean } = {},
+	options: { now?: number; fresh?: boolean; anonymousSignedIn?: boolean; afterAnswer?: AfterAnswer } = {},
 ): Promise<FeaturedResult> {
 	const now = options.now ?? Date.now();
 	const loaded = await loadFeaturedConfig(env, now, options.fresh);
@@ -466,7 +513,7 @@ export async function resolveFeatured(
 
 	// Live pins, none for this viewer: the automatic pick stands in
 	const fallback = livePins(config.pins, surface, now).length > 0;
-	const auto = await automaticPick(env, config, surface, viewer, state, now, options.fresh);
+	const auto = await automaticPick(env, config, surface, viewer, state, now, options.fresh, options.afterAnswer);
 	if (auto) return { surface, mode, source: 'automatic', fallback, pinId: null, video: auto };
 	const newest = await newestFallback(env, viewer, config.never);
 	return { surface, mode, source: 'newest', fallback, pinId: null, video: newest };

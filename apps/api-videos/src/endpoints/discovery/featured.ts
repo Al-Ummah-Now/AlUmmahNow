@@ -15,6 +15,7 @@ import { OptionalAuthRoute, type AppContext } from '../../base';
 import { logger } from '../../lib/logger';
 import { withChannelNames } from '../../lib/channelNames';
 import { FeedVideoFields, feedItem } from '../../lib/ranking/sectionResponse';
+import { waitUntilOf } from '../../lib/search/ownership';
 import { resolveFeatured } from '../../lib/ranking/featured';
 import { readCopyOwnersAhead } from '../../middleware/bunny-signing';
 import { readCreditsAhead } from '../../lib/credits';
@@ -61,13 +62,17 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 		const { surface, language } = data.query;
 		const userId = this.getUserId(c) ?? null;
 		try {
+			// Reads that only fill the kept list start once this answer has its own
+			const waitUntil = waitUntilOf(c as never);
+			const later: (() => Promise<unknown>)[] = [];
 			const actingChannelId = userId ? c.get('channelId') : undefined;
-			const result = await resolveFeatured(c.env as never, surface, { userId, language, actingChannelId, hidden: await requestNotInterested(c) });
+			const result = await resolveFeatured(c.env as never, surface, { userId, language, actingChannelId, hidden: await requestNotInterested(c) }, waitUntil ? { afterAnswer: (work) => void later.push(work) } : {});
 			if (result.video) readCreditsAhead(c, result.video.id);
 			const [[named]] = await Promise.all([
 				result.video ? withChannelNames(c.env.channels, [result.video]) : [null],
 				result.video ? readCopyOwnersAhead(c.env, result.video) : undefined,
 			]);
+			for (const work of later) waitUntil?.(work().catch((error) => logger.warn('[Featured] Candidates not read on', { error: error instanceof Error ? error.message : String(error) })));
 			const carriesAuth = userId !== null || c.req.raw.headers.has('Authorization');
 			if (!carriesAuth) c.header('Cache-Control', 'private, max-age=60');
 			return c.json({
