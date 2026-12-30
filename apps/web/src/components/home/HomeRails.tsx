@@ -14,6 +14,8 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { homeRailHeading, homeRailHref, type HomeRail } from '@/lib/discovery/home-rails';
 import { useSuggestions } from '@/components/not-interested/NotInterestedProvider';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
+import { useSteady } from '@/hooks/useSteady';
+import { CardPlaceholder } from './HomeGrid';
 import { RailFrame } from './RailFrame';
 
 const MODE_ICONS: Record<string, LucideIcon> = {
@@ -63,7 +65,28 @@ export function HomeRailRow({ rail, heading, index, icon, href, subtitle, testId
   );
 }
 
-export function HomeRails({ rails }: { rails: HomeRail[] }) {
+/** The first rail's place while the rails are read: as tall as a rail, so what is under it does not move */
+function RailPlaceholder() {
+  return (
+    <div className="hr" aria-hidden="true" data-testid="home-rails-loading">
+      <div className="hr-head">
+        <span className="hr-badge" />
+        <span className="hr-title flex h-[1lh] items-center"><span className="sk block h-[1em] w-36" /></span>
+      </div>
+      <div className="hr-track">
+        <ul className="hr-list !overflow-hidden">
+          {Array.from({ length: 5 }, (_, i) => <li key={i}><CardPlaceholder /></li>)}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * `pending`: the server could not read them and the page is asking. One rail's place is kept meanwhile; how many
+ * more there will be is not known, so those come once their place is out of view (hooks/useSteady.ts).
+ */
+export function HomeRails({ rails, pending = false }: { rails: HomeRail[]; pending?: boolean }) {
   const { t, lang } = useLanguage();
   // Without the channels the viewer blocked and what they are not interested in; a rail left empty is not shown (wiki AUN-VIEWER-BLOCKS)
   const { filter } = useViewerBlocks();
@@ -73,12 +96,20 @@ export function HomeRails({ rails }: { rails: HomeRail[] }) {
     const data = filterSuggestions(filter(rail.data, (v) => ({ channelId: v.channelId })));
     return heading && data.length ? [{ rail: data === rail.data ? rail : { ...rail, data }, heading }] : [];
   });
-  if (shown.length === 0) return null;
+  const first = useSteady(shown.slice(0, 1), { present: pending || shown.length > 0 });
+  const rest = useSteady(shown.slice(1), { present: shown.length > 1 });
+  const row = ({ rail, heading }: (typeof shown)[number], index: number) => (
+    <HomeRailRow key={`${rail.key}:${rail.category ?? ''}`} rail={rail} heading={heading} index={index} />
+  );
+  const none = !pending && shown.length === 0;
   return (
-    <div className="hr-stack" data-testid="home-rails">
-      {shown.map(({ rail, heading }, index) => (
-        <HomeRailRow key={`${rail.key}:${rail.category ?? ''}`} rail={rail} heading={heading} index={index} />
-      ))}
+    <div className="hr-stack" data-testid="home-rails" hidden={none && !first.space}>
+      <div ref={first.slot} style={{ minHeight: first.space }}>
+        {pending && shown.length === 0 ? <RailPlaceholder /> : first.shown.map(row)}
+      </div>
+      <div ref={rest.slot} className="hr-rest" style={{ minHeight: rest.space }} hidden={rest.shown.length === 0 && !rest.space}>
+        {rest.shown.map((item, i) => row(item, i + 1))}
+      </div>
     </div>
   );
 }

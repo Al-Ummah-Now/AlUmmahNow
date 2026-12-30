@@ -63,7 +63,16 @@ describe('HomeRails', () => {
 
   it('renders nothing without rails', () => {
     const { container } = render(<HomeRails rails={[]} />);
-    expect(container.innerHTML).toBe('');
+    expect(container.textContent).toBe('');
+    expect(screen.getByTestId('home-rails')).not.toBeVisible();
+  });
+
+  it('keeps one rail\'s place while they are read, and the first takes it', () => {
+    const { rerender } = render(<HomeRails rails={[]} pending />);
+    expect(screen.getByTestId('home-rails-loading')).toHaveAttribute('aria-hidden', 'true');
+    rerender(<HomeRails rails={rails} />);
+    expect(screen.queryByTestId('home-rails-loading')).toBeNull();
+    expect(screen.getAllByRole('region')).toHaveLength(3);
   });
 });
 

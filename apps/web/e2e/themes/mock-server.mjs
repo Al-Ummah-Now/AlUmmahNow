@@ -236,7 +236,10 @@ function answer(path, params = new URLSearchParams()) {
 /** Who is live and to come, per access token (live-page-steady.spec.ts): POST /__fixtures/live?token= with `{ live, scheduled }` */
 const LIVE = new Map();
 
-createServer((req, res) => {
+/** Longer than the server waits for a part of Home (lib/ssr/first-data.ts) */
+const late = () => new Promise((done) => { setTimeout(done, 1800); });
+
+createServer(async (req, res) => {
   const { pathname: path, searchParams } = new URL(req.url, base);
   const cors = { 'access-control-allow-origin': siteOrigin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization, content-type, x-channel-id', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', vary: 'Origin' };
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
@@ -269,6 +272,7 @@ createServer((req, res) => {
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
   // The home hero's video, with a title long enough to wrap: English, or Arabic for home-hero.spec.ts's own token
   if (path === '/api/discovery/featured') {
+    if (token === 'late-home') await late();
     const title = token === 'hero-ar' ? 'شرح الأربعين النووية مع أسئلة الحاضرين وأجوبتها' : 'An explanation of the Forty Hadith with questions and answers';
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });
     return res.end(JSON.stringify({ success: true, data: { ...VIDEOS[1], title }, metadata: { source: 'pin' } }));
@@ -276,6 +280,13 @@ createServer((req, res) => {
   if (path === '/api/live-streams' && LIVE.has(token)) {
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });
     return res.end(JSON.stringify({ success: true, result: { data: LIVE.get(token)[searchParams.get('status')] ?? [], cursor: '' } }));
+  }
+  // Home when the API is slow (home-late.spec.ts): later than the server waits, so the page asks itself
+  if (path === '/api/discovery/home' && token === 'late-home') {
+    await late();
+    const rail = (key) => ({ key, rail: key, info: { mode: key, label: key, signalItems: 1, computedAt: '' }, data: VIDEOS.slice(0, 8) });
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, data: { rails: ['trending', 'new', 'popular'].map(rail) } }));
   }
   const fixture = fixtureAnswer(path, token, req.method);
   if (fixture) {

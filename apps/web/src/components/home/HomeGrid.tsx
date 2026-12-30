@@ -14,6 +14,20 @@ export function cardLoading(index: number, hasHero: boolean): 'high' | 'eager' |
   return index === 0 && !hasHero ? 'high' : 'eager';
 }
 
+export function CardPlaceholder() {
+  const line = 'block h-[1em] rounded bg-[var(--fanous-color-divider)] animate-pulse';
+  return (
+    <div aria-hidden="true" className="video-card pointer-events-none flex flex-col rounded-lg shadow-md overflow-hidden">
+      <div className="aspect-video w-full bg-[var(--fanous-color-divider)] animate-pulse" />
+      <div className="p-4 pe-12">
+        <h3 className="text-lg"><span className={`${line} w-3/4`} /></h3>
+        <p className="text-sm"><span className={`${line} w-1/2`} /></p>
+        <p className="text-sm"><span className={`${line} w-1/3`} /></p>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Card-sized placeholders reserve the grid's space so the cards (and the button below) don't shift the
  * layout when they load
@@ -24,14 +38,7 @@ export function HomeGridPlaceholder() {
     <div role="status" aria-busy="true" data-testid="video-grid-loading" className={HOME_GRID}>
       <span className="sr-only">{t.common.loading}</span>
       {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} aria-hidden="true" className="flex flex-col rounded-lg shadow-md overflow-hidden bg-[var(--fanous-color-surface-raised)]">
-          <div className="w-full h-48 bg-[var(--fanous-color-divider)] animate-pulse" />
-          <div className="p-4 space-y-2">
-            <div className="h-5 w-3/4 rounded bg-[var(--fanous-color-divider)] animate-pulse" />
-            <div className="h-4 w-1/2 rounded bg-[var(--fanous-color-divider)] animate-pulse" />
-            <div className="h-4 w-1/3 rounded bg-[var(--fanous-color-divider)] animate-pulse" />
-          </div>
-        </div>
+        <CardPlaceholder key={i} />
       ))}
     </div>
   );

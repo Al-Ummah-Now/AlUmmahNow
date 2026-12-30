@@ -3,7 +3,8 @@
    gold with its glow, Nahas hammered copper, Zujaj glass, Lantern flame), the rule fades from the theme's
    primary, and the page buttons are its raised material. Cards are the shared .video-card. */
 
-.hr-stack{display:flex;flex-direction:column;gap:clamp(22px,2.6vw,36px);margin-block:var(--fanous-spacing-sm) var(--fanous-spacing-xl)}
+.hr-stack:not([hidden]),.hr-rest:not([hidden]){display:flex;flex-direction:column;gap:clamp(22px,2.6vw,36px);margin-block:var(--fanous-spacing-sm) var(--fanous-spacing-xl)}
+.hr-rest:not([hidden]){margin-block:0}
 .hr{position:relative;min-width:0}
 /* Live now (components/live/LiveNowRow.tsx) stands on its own, not in the stack */
 .hr-live{margin-block:var(--fanous-spacing-sm) var(--fanous-spacing-lg)}

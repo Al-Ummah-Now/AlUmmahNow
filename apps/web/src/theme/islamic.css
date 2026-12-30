@@ -56,6 +56,8 @@
 .isl-sub { margin-block-start: 12px; padding-block-start: 12px; border-block-start: 1px dashed var(--fanous-color-divider); }
 
 /* ---- Home strip -------------------------------------------------------------------------- */
+/* Its place, as tall as it was last time (lib/home/strip-space.ts) */
+.isl-strip-slot { display: flow-root; min-height: var(--aun-home-strip, 0px); }
 .isl-strip {
   display: flex; align-items: center; gap: 12px; min-width: 0; margin-block-end: 16px; padding: 10px 14px;
   border: 1px solid var(--aun-glass-edge, var(--fanous-color-divider)); border-radius: 16px;
