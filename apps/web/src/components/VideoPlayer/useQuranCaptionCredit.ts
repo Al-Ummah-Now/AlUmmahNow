@@ -92,17 +92,16 @@ export function useQuranCaptionCredit(player: CreditPlayerLike | null | undefine
     const list = player.textTracks();
     if (!list) return;
     const bound = new Set<TrackLike>();
-    let frame = 0;
     let shown = false;
-
-    const measure = (dir: 'ltr' | 'rtl') => {
-      cancelAnimationFrame(frame);
-      // After Video.js has drawn the cue
-      frame = requestAnimationFrame(() => {
-        const el = player.el?.();
-        if (el) placeCredit(el, dir);
-      });
-    };
+    let dir: 'ltr' | 'rtl' = 'ltr';
+    const displayEl = player.el?.()?.querySelector<HTMLElement>('.vjs-text-track-display') ?? null;
+    // Every time the cues are drawn, whoever asked for it, and before the browser paints them: the credit is
+    // never seen beside the place its cue had before
+    const drawn = new MutationObserver(() => {
+      const el = player.el?.();
+      if (shown && el) placeCredit(el, dir);
+    });
+    if (displayEl) drawn.observe(displayEl, { childList: true, subtree: true });
 
     const update: Listener = () => {
       let redraw = false;
@@ -116,15 +115,16 @@ export function useQuranCaptionCredit(player: CreditPlayerLike | null | undefine
       if (!enabled && credited) player.addClass?.(SUPPRESSED_CLASS);
       else player.removeClass?.(SUPPRESSED_CLASS);
       const language = track?.language || 'en';
-      const dir = captionDir(language);
+      dir = captionDir(language);
       if (on) player.addClass?.(CAPTION_CREDIT_CLASS);
       else player.removeClass?.(CAPTION_CREDIT_CLASS);
       // Draw the cues again when one lost its credit line after Video.js drew it, and whenever the
       // credit shows: the caption box just moved up a row (Video.js lays cues out only when it draws them)
-      if (redraw || on || on !== shown) (player.getChild?.('textTrackDisplay') ?? player.getChild?.('TextTrackDisplay'))?.updateDisplay?.();
+      const turned = on !== shown;
       shown = on;
-      if (on) measure(dir);
-      setCredit((prev) => (prev.showing === on && prev.language === language && prev.dir === dir ? prev : { showing: on, language, dir }));
+      if (redraw || on || turned) (player.getChild?.('textTrackDisplay') ?? player.getChild?.('TextTrackDisplay'))?.updateDisplay?.();
+      const next = { showing: on, language, dir };
+      setCredit((prev) => (prev.showing === on && prev.language === language && prev.dir === next.dir ? prev : next));
     };
     const bind: Listener = () => {
       for (let i = 0; i < list.length; i++) {
@@ -141,11 +141,9 @@ export function useQuranCaptionCredit(player: CreditPlayerLike | null | undefine
     // lays cues out in pixels when it draws them, so a cue drawn mid-move (a seek or a credit row that
     // came or went while the controls were showing or hiding) would keep the old box's position and could
     // sit over the controls. Once the move has ended, the shown cues are drawn again in the box as it is.
-    const displayEl = player.el?.()?.querySelector<HTMLElement>('.vjs-text-track-display') ?? null;
     const settled = (e: TransitionEvent) => {
       if (e.target !== displayEl || e.propertyName !== 'bottom' || !showingCaptionTrack(list)) return;
       (player.getChild?.('textTrackDisplay') ?? player.getChild?.('TextTrackDisplay'))?.updateDisplay?.();
-      if (shown) measure(captionDir(showingCaptionTrack(list)?.language || 'en'));
     };
 
     bind();
@@ -154,7 +152,7 @@ export function useQuranCaptionCredit(player: CreditPlayerLike | null | undefine
     player.on?.(RESIZE_EVENTS, update);
     displayEl?.addEventListener('transitionend', settled);
     return () => {
-      cancelAnimationFrame(frame);
+      drawn.disconnect();
       displayEl?.removeEventListener('transitionend', settled);
       list.removeEventListener?.('addtrack', bind);
       list.removeEventListener?.('change', update);

@@ -94,6 +94,28 @@ describe('useQuranCaptionCredit', () => {
     expect(result.current.showing).toBe(true);
   });
 
+  it('follows every drawing of the cue, whoever asked for it', async () => {
+    const quran = { text: 'Say, He is Allah\nSource: Quran Foundation' };
+    const track = Object.assign(fakeTrack([quran]), { language: 'en' });
+    const f = fakePlayer(track);
+    const el = document.createElement('div');
+    el.innerHTML = '<div class="vjs-text-track-display"></div>';
+    el.getBoundingClientRect = () => ({ left: 0, right: 1000, top: 0, bottom: 562, width: 1000, height: 562 }) as DOMRect;
+    const draw = (right: number) => {
+      el.firstElementChild!.innerHTML = '<div class="vjs-text-track-cue"><div>cue</div></div>';
+      el.querySelector('.vjs-text-track-cue > div')!.getBoundingClientRect = () => ({ left: 1000 - right, right, top: 440, bottom: 474, width: 2 * right - 1000, height: 34 }) as DOMRect;
+    };
+    f.updateDisplay.mockImplementation(() => draw(700));
+    const player = { ...f.player, el: () => el };
+    const { unmount } = renderHook(() => useQuranCaptionCredit(player, true));
+    await act(async () => { track.activeCues = [quran]; track.fire('cuechange'); });
+    expect(el.style.getPropertyValue('--fanous-credit-end')).toBe('300px');
+    // Another text size in Caption style, a resize: Video.js draws, nobody tells the credit
+    await act(async () => draw(800));
+    expect(el.style.getPropertyValue('--fanous-credit-end')).toBe('200px');
+    unmount();
+  });
+
   it('does nothing before the player is ready', () => {
     const { result } = renderHook(() => useQuranCaptionCredit(null, false));
     expect(result.current.showing).toBe(false);
