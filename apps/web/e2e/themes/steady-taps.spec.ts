@@ -8,6 +8,8 @@ import { LANGS, mockApi, waitForApp } from './harness';
 const STREAM = { id: 's1', title: 'Friday lesson', titleLocalized: { ar: 'درس الجمعة' }, channelId: 'c9', channelName: 'Masjid', channelNameLocalized: { ar: 'المسجد' }, status: 'live', kind: 'live', actualStartTime: '2026-12-01T10:00:00.000Z', currentViewers: 0 };
 /** One more than the page's own half minute (lib/live/on-air.ts) */
 const NEXT_POLL = 31_000;
+/** The page is scrolled by whole pixels in Safari, and what came or went above the view is a fraction off that */
+const ROUNDING = 1;
 
 async function onAir(page: Page) {
   const now = { live: false, asked: 0 };
@@ -102,13 +104,13 @@ for (const lang of LANGS) {
     await watch(page, cards);
     await tick(page, 5);
     await expect(row).toHaveCount(1);
-    expect(await movedBy(page), 'the row comes above the view').toBeLessThan(1);
+    expect(await movedBy(page), 'the row comes above the view').toBeLessThanOrEqual(ROUNDING);
 
     // It ends while they are still there: gone, and nothing moves
     now.live = false;
     await nextAnswer(page, now);
     await expect(row).toHaveCount(0);
-    expect(await movedBy(page), 'the row goes above the view').toBeLessThan(1);
+    expect(await movedBy(page), 'the row goes above the view').toBeLessThanOrEqual(ROUNDING);
 
     // Back at the top it is there without a reload, and stays while it is looked at
     now.live = true;
