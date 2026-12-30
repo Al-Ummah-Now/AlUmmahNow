@@ -78,12 +78,22 @@ describe('UploadProcessingCard (single upload)', () => {
     expect(document.body.textContent).not.toMatch(/error:|exception|status code|undefined/i);
   });
 
+  it.each(['processing', 'ready', 'failed'] as const)('links to the edit page of the new video (%s)', (phase) => {
+    card(phase);
+    const edit = screen.getByRole('link', { name: 'Edit Video' });
+    expect(edit).toHaveAttribute('href', '/en/studio/video/vid-1/edit');
+    // One main button: watching once it is ready, editing when it failed
+    expect(edit.className).toBe(phase === 'failed' ? 'b b-primary' : 'b b-secondary');
+  });
+
   it('renders in Arabic with Arabic links', () => {
     mockLang = 'ar';
     card('ready');
     expect(screen.getByRole('heading', { name: 'المرئي جاهز' })).toBeInTheDocument();
     expect(screen.getByTestId('upload-view-video')).toHaveAttribute('href', '/ar/video/vid-1');
     expect(screen.getByTestId('upload-view-video')).toHaveTextContent('مشاهدة المرئي');
+    expect(screen.getByTestId('upload-edit-video')).toHaveAttribute('href', '/ar/studio/video/vid-1/edit');
+    expect(screen.getByTestId('upload-edit-video')).toHaveTextContent('تعديل المرئي');
   });
 });
 
@@ -165,6 +175,10 @@ describe('BatchUploadQueue processing status', () => {
     }
     expect(screen.getByTestId('batch-notice')).toHaveAttribute('data-notice', 'processing');
     expect(screen.queryByTestId('batch-file-view')).toBeNull();
+    expect(screen.getAllByTestId('batch-file-edit').map((link) => link.getAttribute('href'))).toEqual([
+      '/en/studio/video/v1/edit',
+      '/en/studio/video/v2/edit',
+    ]);
 
     const phases: Record<string, ProcessingPhase> = { v1: 'ready', v2: 'failed' };
     rerender(
@@ -188,6 +202,7 @@ describe('BatchUploadQueue processing status', () => {
     const [ready, failed] = screen.getAllByTestId('batch-file');
     expect(within(ready).getByTestId('batch-file-status')).toHaveTextContent('Ready');
     expect(within(ready).getByTestId('batch-file-view')).toHaveAttribute('href', '/en/video/v1');
+    expect(within(ready).getByTestId('batch-file-edit')).toHaveAttribute('href', '/en/studio/video/v1/edit');
     expect(within(failed).getByTestId('batch-file-status')).toHaveTextContent("Couldn’t be processed");
     expect(within(failed).getByTestId('batch-file-edit')).toHaveAttribute('href', '/en/studio/video/v2/edit');
     // One polite announcement region for the queue

@@ -125,7 +125,8 @@ export function VideosTab({ locale, channelId, role }: Props) {
   // Rows and counts from the API, cached (lib/studio/content-client.ts): a return to the
   // list shows the cached rows at once and revalidates in the background
   const queryClient = useQueryClient();
-  const refreshEvery = recoveryTab ? STUDIO_PROCESSING_REFRESH_MS : false;
+  // Any list with a video that is being processed follows it to its end, not only Processing and Failed
+  const refreshEvery = (processing: boolean) => (recoveryTab || processing ? STUDIO_PROCESSING_REFRESH_MS : false);
   const listQuery = useInfiniteQuery({
     queryKey: studioListKey(channelId, `${queryKey}|${showingCalendar ? 'calendar' : 'list'}`),
     queryFn: ({ pageParam, signal }) => fetchContentPage(channelId, { ...query, view: undefined, calendarView: undefined, status: query.status, cursor: pageParam ?? undefined, limit: showingCalendar ? CALENDAR_PAGE : PAGE }, signal),
@@ -133,14 +134,14 @@ export function VideosTab({ locale, channelId, role }: Props) {
     getNextPageParam: (last) => last.cursor,
     enabled: !showingDeleted,
     staleTime: STUDIO_LIST_STALE_MS,
-    refetchInterval: refreshEvery,
+    refetchInterval: ({ state }) => refreshEvery(!!state.data?.pages.some((page) => page.items.some((item) => item.studioStatus === 'processing'))),
     retry: 1,
   });
   const countsQuery = useQuery({
     queryKey: studioCountsKey(channelId),
     queryFn: ({ signal }) => fetchContentCounts(channelId, signal),
     staleTime: STUDIO_LIST_STALE_MS,
-    refetchInterval: refreshEvery,
+    refetchInterval: ({ state }) => refreshEvery((state.data?.processing ?? 0) > 0),
     retry: 1,
   });
   const items: StudioVideo[] = useMemo(() => listQuery.data?.pages.flatMap((page) => page.items) ?? [], [listQuery.data]);

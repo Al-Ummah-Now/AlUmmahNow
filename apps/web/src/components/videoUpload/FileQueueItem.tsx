@@ -74,7 +74,7 @@ export function FileQueueItem({
                 {t.uploadStatus.viewVideo}
               </Link>
             )}
-            {file.videoId && view.state === 'processingFailed' && (
+            {file.videoId && ['done', 'ready', 'processingFailed'].includes(view.state) && (
               <Link href={`/${lang}/studio/video/${file.videoId}/edit`} className="ups-row-link" data-testid="batch-file-edit">
                 {t.uploadStatus.editVideo}
               </Link>

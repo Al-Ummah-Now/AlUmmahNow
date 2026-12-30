@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BULK_EDIT_EN, STUDIO_EN, fillTemplate } from '@al-ummah/shared-types';
 import { VideosTab } from '../VideosTab';
 
@@ -203,6 +203,25 @@ describe('VideosTab', () => {
     const sheet = await openSheet();
     await waitFor(() => expect(within(sheet).getByTestId('studio-sheet-status-all')).toHaveTextContent('All (2)'));
     expect(within(sheet).getByTestId('studio-sheet-status-all')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('All follows a video that is being processed until it is published, then stops asking', async () => {
+    jest.useFakeTimers();
+    try {
+      list.mockResolvedValue({ items: [video('a', { studioStatus: 'processing' })], cursor: null });
+      counts.mockResolvedValue({ ...ZERO, all: 1, published: 0, processing: 1 });
+      renderTab();
+      expect(await screen.findByTestId('studio-video-row')).toHaveTextContent('Processing');
+      list.mockResolvedValue({ items: [video('a')], cursor: null });
+      counts.mockResolvedValue({ ...ZERO, all: 1, published: 1 });
+      await act(() => jest.advanceTimersByTimeAsync(16_000));
+      expect(screen.getByTestId('studio-video-row')).not.toHaveTextContent('Processing');
+      const asked = list.mock.calls.length;
+      await act(() => jest.advanceTimersByTimeAsync(60_000));
+      expect(list.mock.calls).toHaveLength(asked);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('a chosen status or value picked again turns off (back to All / Any)', async () => {
