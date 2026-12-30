@@ -12,6 +12,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { ChannelManagementSectionProps, CreateChannelFormData } from './types';
 import { ChannelGrid } from './ChannelGrid';
 import { CreateChannelDialog } from './CreateChannelDialog';
+import { keepClear } from '@/lib/notices/keep-clear';
 
 /**
  * ChannelManagementSection Component (LTR)
@@ -229,7 +230,7 @@ export const ChannelManagementSection: React.FC<ChannelManagementSectionProps> =
 
       {/* Toast Message */}
       {toastMessage && (
-        <div className="fixed bottom-4 end-4 z-50 animate-in slide-in-from-bottom-5" role="status" data-testid="channel-toast">
+        <div ref={keepClear} className="fixed bottom-4 end-4 z-50 animate-in slide-in-from-bottom-5" role="status" data-testid="channel-toast">
           <div className="bg-gray-900 dark:bg-gray-800 text-white px-6 py-3 rounded-lg shadow-lg border border-gray-700">
             <p className="text-sm font-medium">{toastMessage}</p>
           </div>

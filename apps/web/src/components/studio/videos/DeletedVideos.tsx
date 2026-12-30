@@ -128,7 +128,7 @@ export function DeletedVideos({ locale, channelId, onChanged }: Props) {
       <p role="status" aria-live="polite" className={notice ? 'mb-3 text-sm text-foreground' : 'sr-only'}>{notice}</p>
 
       {selected.size > 0 && (
-        <div className="sticky bottom-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-2 md:static" data-testid="studio-bulk-bar">
+        <div className="sticky bottom-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-2 md:static" data-keep-clear="" data-testid="studio-bulk-bar">
           <span className="text-sm font-medium">{bulk.selected.replace('{count}', formatNumber(locale, selected.size))}</span>
           <Button variant="outline" disabled={busy} onClick={() => void restore([...selected])} className="min-h-11" data-testid="studio-bulk-restore">{text.restore}</Button>
           <Button variant="outline" disabled={busy} onClick={() => void purge([...selected])} className="min-h-11" data-testid="studio-bulk-purge">{text.purge}</Button>

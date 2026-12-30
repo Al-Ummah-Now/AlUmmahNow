@@ -8,6 +8,7 @@ import {
   type SkewState,
 } from './recovery';
 import { reportVersionSkew } from './report';
+import { keepClear } from '@/lib/notices/keep-clear';
 
 /**
  * Catches the errors a deploy causes in an open page (unhandled Server Action
@@ -71,6 +72,7 @@ export function VersionSkewProvider({ reload = defaultReload }: { reload?: () =>
 
   return (
     <div
+      ref={keepClear}
       role="status"
       aria-live="polite"
       data-testid="version-skew-notice"

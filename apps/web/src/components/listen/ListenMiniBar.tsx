@@ -90,6 +90,7 @@ export function ListenMiniBar() {
     <aside
       dir={isRTL ? 'rtl' : 'ltr'}
       aria-label={labels.listenMode}
+      data-keep-clear=""
       data-testid="listen-mini-bar"
       style={{ zIndex: 55 }}
       className="fixed bottom-(--tabbar-space) inset-x-0 lg:start-[var(--rail,72px)] z-50 shadow-lg"

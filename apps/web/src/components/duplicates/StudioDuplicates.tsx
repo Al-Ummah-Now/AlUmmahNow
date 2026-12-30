@@ -210,7 +210,7 @@ export function StudioDuplicates({ locale, channelId }: { locale: DuplicateLocal
           </article>;
         })}
       </div>
-      <div className="fixed inset-x-0 bottom-(--tabbar-space) z-20 flex flex-wrap gap-2 border-t border-border bg-card p-3 pb-[calc(0.75rem+var(--bottom-inset))] md:static md:border-0 md:bg-transparent md:p-0" data-testid="studio-duplicate-actions">
+      <div className="fixed inset-x-0 bottom-(--tabbar-space) z-20 flex flex-wrap gap-2 border-t border-border bg-card p-3 pb-[calc(0.75rem+var(--bottom-inset))] md:static md:border-0 md:bg-transparent md:p-0" data-keep-clear="" data-testid="studio-duplicate-actions">
         <Button variant="destructive" disabled={busy || !selected.length} onClick={() => void act(async () => {
           if (!(await confirm({ title: t.remove, description: t.removeHint, confirmLabel: t.remove }))) return;
           onJob(await duplicateRequest<DuplicateJob>(locale, '/groups/' + encodeURIComponent(comparison.id) + '/remove', {

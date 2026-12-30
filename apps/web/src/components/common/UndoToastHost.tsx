@@ -15,6 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { X } from 'lucide-react';
 import { BodyPortal } from '@/components/ui/BodyPortal';
 import { useTextDirection } from '@/hooks/useTextDirection';
+import { keepClear } from '@/lib/notices/keep-clear';
 import { UNDO_TOAST_MS, dismissUndoToast, subscribeUndoToast, undoToastSnapshot } from '@/lib/undo-toast';
 
 export default function UndoToastHost() {
@@ -26,6 +27,7 @@ export default function UndoToastHost() {
   const left = useRef(UNDO_TOAST_MS);
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
+  useLayoutEffect(() => keepClear(box.current), [toast?.id]);
 
   // Scroll room under the page while the toast shows: its height plus the gap above the tab bar or edge
   useLayoutEffect(() => {

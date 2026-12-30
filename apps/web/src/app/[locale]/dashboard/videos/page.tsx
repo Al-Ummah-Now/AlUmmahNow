@@ -39,6 +39,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { channelLabel } from '@/lib/channel-name';
+import { keepClear } from '@/lib/notices/keep-clear';
 import { VideoDate, ViewCount } from '@/components/VideoDate';
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
@@ -744,7 +745,7 @@ export default function VideoDashboardPage() {
 
         {/* Bulk edit result */}
         {noticeMessage && (
-          <div role="status" data-testid="dashboard-notice" className="fixed bottom-4 end-4 start-4 md:start-auto md:w-96 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 shadow-lg z-50">
+          <div ref={keepClear} role="status" data-testid="dashboard-notice" className="fixed bottom-4 end-4 start-4 md:start-auto md:w-96 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 shadow-lg z-50">
             <div className="flex items-start gap-3">
               <p className="flex-1 text-sm font-medium text-green-800 dark:text-green-200">{noticeMessage}</p>
               <button onClick={() => setNoticeMessage(null)} aria-label={t.common.close} className="text-green-700 dark:text-green-300">

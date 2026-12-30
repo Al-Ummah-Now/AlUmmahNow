@@ -225,7 +225,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
           </div>}
         </article>)}
       </div>
-      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 flex flex-wrap gap-2 border-t border-border bg-surface p-3 md:static md:border-0 md:bg-transparent md:p-0" data-testid="admin-duplicate-actions">
+      <div data-keep-clear="" className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 flex flex-wrap gap-2 border-t border-border bg-surface p-3 md:static md:border-0 md:bg-transparent md:p-0" data-testid="admin-duplicate-actions">
         {canDelete && !group.crossChannel && <button type="button" className={dangerButtonClass + ' min-h-11'} disabled={busy || !checked.length} onClick={() => void perform(async () => {
           if (!(await confirm({ title: t.remove, body: t.removeHint, confirmLabel: t.remove, danger: true, testId: "confirm-admin-duplicate-remove" }))) return;
           setJob(await call<DuplicateJob>(groupPath + '/remove', { revision: group.revision, keeperId: keeper, removeIds: checked }));
