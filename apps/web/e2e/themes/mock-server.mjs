@@ -19,8 +19,8 @@ const video = (i) => ({
   dateCreated: iso(i * 20), dateModified: iso(i * 20), createdAt: iso(i * 20), duration: 125 + i * 600, views: 1000 * i + 7,
   likesCount: 3, dislikesCount: 0, commentsCount: 2, isPublic: true, isLive: i === 3, width: 1920, height: 1080, status: 'ready',
 });
-// player-fits-screen.spec.ts: a ready video of each shape. The spec answers its playlist and segments.
-const SHAPES = { tall: [360, 640], square: [480, 480], wide: [640, 360] };
+// player-fits-screen.spec.ts and vertical-frame.spec.ts (`near`: taller than wide, not 9:16): a ready video of each shape. The spec answers its playlist and segments.
+const SHAPES = { tall: [360, 640], near: [480, 600], square: [480, 480], wide: [640, 360] };
 const shapeVideo = (id) => {
   const [width, height] = SHAPES[id.slice('shape-'.length)] ?? SHAPES.wide;
   return { ...video(2), id, userId: USER, width, height, duration: 6, isShort: false, uploadStatus: 'ready', studioStatus: 'published', playUrl: `${base}/shapes/${id.slice('shape-'.length)}/master.m3u8` };

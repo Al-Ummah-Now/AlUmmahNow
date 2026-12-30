@@ -2739,10 +2739,20 @@
   padding-right: max(env(safe-area-inset-right), 12px);
 }
 
+/* A vertical video's frame, before any script runs: CustomVideoPlayer sets the same size in whole pixels
+   later (its `fit`), and nothing under the frame moves then */
 .custom-video-player[data-portrait] {
   width: min(100%, calc(80vh * 9 / 16));
+  aspect-ratio: 9 / 16;
   margin-inline: auto;
   position: relative;
+}
+
+/* Phones: the room between the header and the tab bar (PHONE_TAB_BAR_ROOM, 72px) */
+@media (max-width: 639px) and (orientation: portrait) {
+  .custom-video-player[data-portrait] {
+    width: min(100%, calc((100dvh - var(--aun-header-height, 3.5rem) - 72px) * 9 / 16));
+  }
 }
 
 .custom-video-player[data-portrait] .video-js.vjs-fanous .vjs-fanous-theatre {
