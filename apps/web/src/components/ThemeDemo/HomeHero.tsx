@@ -101,7 +101,8 @@ export function HeroThumb({ video, href, label, alt, children }: HeroThumbProps)
 /** Characters past which the hero title uses the long-title size (theme/pages.css h2[data-long]) */
 const LONG_TITLE = 60;
 
-export function HomeHero({ video }: { video: VideoObject }) {
+/** `late`: it takes the placeholder's place, so a title of one line keeps the room of two */
+export function HomeHero({ video, late = false }: { video: VideoObject; late?: boolean }) {
   const { lang } = useLanguage();
   const title = getLocalizedValue(video.titleLocalized, video.title, lang);
   const copy = heroCopy(lang);
@@ -112,7 +113,7 @@ export function HomeHero({ video }: { video: VideoObject }) {
       <div className="home-hero-b">
         <span className="home-hero-tag">{copy.tag}</span>
         {/* A long title (creators' series titles run to ~100 characters) gets a smaller size and more lines, never an ellipsis */}
-        <h2 dir="auto" className="own-dir" style={heroTitleWrap(title, lang)} data-long={title.length > LONG_TITLE ? '' : undefined}>{keepLastWordsTogether(glueDashes(title))}</h2>
+        <h2 dir="auto" className="own-dir" style={late ? { ...heroTitleWrap(title, lang), minHeight: '2lh' } : heroTitleWrap(title, lang)} data-long={title.length > LONG_TITLE ? '' : undefined}>{keepLastWordsTogether(glueDashes(title))}</h2>
         <p>
           {creditNames(video, lang)}
           <span className="block"><VideoMeta video={video} lang={lang} /></span>
@@ -138,14 +139,15 @@ export function HomeHeroPlaceholder() {
       <div className="home-hero-b">
         <span className="home-hero-tag">{copy.tag}</span>
         <h2 className="w-full">
-          <span className={`${bar} h-[1em] w-11/12`} />
-          <span className={`${bar} h-[1em] w-2/3 mt-[0.2em]`} />
+          {/* Each bar in a line of the text's own height */}
+          <span className="flex h-[1lh] items-center"><span className={`${bar} h-[1em] w-11/12`} /></span>
+          <span className="flex h-[1lh] items-center"><span className={`${bar} h-[1em] w-2/3`} /></span>
         </h2>
         <p>
-          <span className={`${bar} h-[1em] w-32`} />
-          <span className={`${bar} mt-1 h-[1em] w-24`} />
+          <span className="flex h-[1lh] items-center"><span className={`${bar} h-[1em] w-32`} /></span>
+          <span className="flex h-[1lh] items-center"><span className={`${bar} h-[1em] w-24`} /></span>
         </p>
-        <span className="b b-primary invisible">{copy.watch}</span>
+        <span className="b b-primary invisible"><Play aria-hidden="true" />{copy.watch}</span>
       </div>
     </section>
   );

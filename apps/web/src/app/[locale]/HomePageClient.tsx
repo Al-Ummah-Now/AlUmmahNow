@@ -95,6 +95,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
 }) => {
   const { t, isRTL, lang } = useLanguage();
   const [rails, setRails] = useState<HomeRail[]>(() => initialRails ?? []);
+  const [railsPending, setRailsPending] = useState(initialRails === undefined);
   // undefined while unknown; null when the API answered that nothing qualifies, or could not be read
   const [featuredVideo, setFeaturedVideo] = useState<VideoObject | null | undefined>(initialFeatured);
   const [featuredFailed, setFeaturedFailed] = useState(false);
@@ -189,7 +190,8 @@ const HomePage: React.FC<HomePageClientProps> = ({
       .then((fresh) => {
         if (fresh) setRails(fresh);
       })
-      .catch((error) => logger.warn('VideosPage: loading the home rails failed', { error }));
+      .catch((error) => logger.warn('VideosPage: loading the home rails failed', { error }))
+      .finally(() => setRailsPending(false));
   }, [lang]);
 
   // The featured video when the server could not read it (or dropped an image only the viewer may see)
@@ -275,9 +277,9 @@ const HomePage: React.FC<HomePageClientProps> = ({
     initialUserId={initialLibraryUserId}
   />
 )}
-{featured ? <HomeHero video={featured} /> : (featuredPending || ((loading || readOn) && shownVideos.length === 0)) && <HomeHeroPlaceholder />}
+{featured ? <HomeHero video={featured} late={initialFeatured === undefined} /> : (featuredPending || ((loading || readOn) && shownVideos.length === 0)) && <HomeHeroPlaceholder />}
 <RamadanRail />
-<HomeRails rails={rails} />
+<HomeRails rails={rails} pending={railsPending} />
 <h1 className="home-h street-plate text-2xl font-bold text-[var(--fanous-color-text-primary)] mb-4">{t.video.videos}</h1>
           {(loading || readOn) && shownVideos.length === 0 ? (
             <HomeGridPlaceholder />

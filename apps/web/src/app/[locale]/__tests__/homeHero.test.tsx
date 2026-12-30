@@ -98,14 +98,16 @@ describe('home featured hero', () => {
 
     const placeholder = screen.getByTestId('home-hero-loading');
     expect(placeholder).toHaveAttribute('aria-hidden', 'true');
-    expect(placeholder.nextElementSibling?.tagName).toBe('H1');
+    // Between the hero and the heading only the place of the rails
+    expect(placeholder.nextElementSibling).toBe(screen.getByTestId('home-rails'));
+    expect(placeholder.nextElementSibling?.nextElementSibling?.tagName).toBe('H1');
     const before = frame(placeholder);
 
     resolve({ data: [video('v1', 'Tafsir of Al-Fatiha')], cursor: '' });
     await waitFor(() => expect(screen.queryByTestId('home-hero-loading')).not.toBeInTheDocument());
     const hero = container.querySelector('section.home-hero')!;
     expect(hero).toHaveTextContent('Tafsir of Al-Fatiha');
-    expect(hero.nextElementSibling?.tagName).toBe('H1');
+    expect(hero.nextElementSibling?.nextElementSibling?.tagName).toBe('H1');
     // Same thumbnail box and the same rows (tag, title, channel, button) in the same order
     expect(frame(hero)).toEqual(before);
     expect(before).toEqual({ thumb: 1, rows: ['span.home-hero-tag', 'h2.', 'p.', '.b.b-primary'] });
