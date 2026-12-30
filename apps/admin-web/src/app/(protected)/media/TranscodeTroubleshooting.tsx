@@ -3,7 +3,7 @@
 import { SecretInput } from '@/components/forms/SecretField';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from '@/components/AppLink';
-import { explainTranscodeFailure, TROUBLESHOOT_LOG_HOURS, TROUBLESHOOT_TOKEN_CHECKS, type AdminSuggestion, type TroubleshootJob, type TroubleshootLogs, type TroubleshootStatus, type TroubleshootTokenView, type VideoFailure } from '@al-ummah/shared-types';
+import { explainTranscodeFailure, TROUBLESHOOT_LOG_HOURS, TROUBLESHOOT_TOKEN_CHECKS, type AdminSuggestion, type TroubleshootExport, type TroubleshootJob, type TroubleshootLogs, type TroubleshootStatus, type TroubleshootTokenView, type VideoFailure } from '@al-ummah/shared-types';
 import { FailureWhy } from '@/components/content/failure';
 import { causedByFile, failureIds, failureStepLabel } from '@/lib/video-failure';
 import {
@@ -25,7 +25,7 @@ import { ConfirmButton } from '@/components/content/actions';
 import { smallButtonClass } from '@/components/content/parts';
 import { logger } from '@/lib/logger-client';
 import { deliveryFormats } from './format';
-import { API_ERROR_LABEL, REASON_LABEL, STATE_CHIP, STATE_LABEL, TROUBLESHOOT_REFRESH_MS, filterProblem, jobActions, splitLines, orderJobs, sourceLines, statusNote } from './troubleshoot-view';
+import { API_ERROR_LABEL, EXPORT_WAIT_LABEL, REASON_LABEL, STATE_CHIP, STATE_LABEL, TROUBLESHOOT_REFRESH_MS, filterProblem, jobActions, splitLines, orderJobs, sourceLines, statusNote } from './troubleshoot-view';
 import { useUrlState } from '@/hooks/useUrlState';
 import type { ListChanges, ListValues } from '@/lib/list/params';
 import { Select } from '@/components/select/Select';
@@ -148,6 +148,7 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
               window.setTimeout(() => logsRef.current?.requestSubmit(), 0);
             }}
           />
+          <WaitingExports exports={data.jobs?.exports} t={t} />
           <LogsViewer
             formRef={logsRef}
             draft={logsDraft}
@@ -410,6 +411,37 @@ function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChan
         </ul>
       )}
     </div>
+  );
+}
+
+/** Studio exports that wait for a place and why; nothing while none waits. */
+function WaitingExports({ exports, t }: { exports: TroubleshootExport[] | null | undefined; t: Translator }) {
+  if (exports === null) return <p className="text-sm text-fg-muted" data-testid="troubleshoot-exports-unavailable">{t('transcodeTroubleshoot.exportsUnavailable')}</p>;
+  if (!exports?.length) return null;
+  return (
+    <section className="space-y-3" aria-labelledby="troubleshoot-exports-title" data-testid="troubleshoot-exports">
+      <div>
+        <h3 id="troubleshoot-exports-title" className={subTitle}>{t('transcodeTroubleshoot.exportsTitle')}</h3>
+        <p className="text-sm text-fg-muted">{t('transcodeTroubleshoot.exportsIntro')}</p>
+      </div>
+      <ul className="space-y-3">
+        {exports.map((item) => (
+          <li key={`${item.videoId}:${item.exportId}`} className="space-y-1 rounded-lg border border-border p-4" data-testid="troubleshoot-export" data-reason={item.reason}>
+            <h4 className="text-base font-medium">
+              <Link href={`/videos/${encodeURIComponent(item.videoId)}`} className={linkClass}><bdi>{item.title ?? t('transcodeTroubleshoot.untitled')}</bdi></Link>
+            </h4>
+            {item.channelId && item.channelName && (
+              <p className="text-sm">
+                <Link href={`/channels/${encodeURIComponent(item.channelId)}`} className={linkClass}><bdi>{item.channelName}</bdi></Link>
+              </p>
+            )}
+            <p className="text-sm text-fg" data-testid="troubleshoot-export-reason">{t(EXPORT_WAIT_LABEL[item.reason], { n: item.running })}</p>
+            {item.channelId && item.ahead > 0 && <p className="text-xs text-fg-muted">{t('transcodeTroubleshoot.exportAhead', { n: item.ahead })}</p>}
+            <p className="text-xs text-fg-muted">{fillNodes(t('transcodeTroubleshoot.exportSince'), { time: <LocalTime value={item.since} withTime /> })}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

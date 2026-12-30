@@ -3,7 +3,7 @@
  * job offers, the words for each state, reason and Cloudflare problem, and the logs filter check.
  * Server and client safe; tested in test/transcode-troubleshoot.test.ts.
  */
-import { formatBytes, formatDuration, formatDurationWords, numberFormat, sourceVerdict, TROUBLESHOOT_FILTER, type SourceVerdict, type TroubleshootSource, type TroubleshootApiError, type TroubleshootJob, type TroubleshootState, type TroubleshootStatus } from '@al-ummah/shared-types';
+import { formatBytes, formatDuration, formatDurationWords, numberFormat, sourceVerdict, TROUBLESHOOT_FILTER, type ExportWaitReason, type SourceVerdict, type TroubleshootSource, type TroubleshootApiError, type TroubleshootJob, type TroubleshootState, type TroubleshootStatus } from '@al-ummah/shared-types';
 import type { MessageKey, Translator } from '@/i18n/translate';
 
 export const TROUBLESHOOT_REFRESH_MS = 30_000;
@@ -25,6 +25,12 @@ export const STATE_CHIP: Record<TroubleshootState, string> = {
   waiting_retry: 'bg-chip-pending-bg text-chip-pending-fg',
   failed: 'bg-danger-bg text-danger-fg',
   cancelled: 'bg-chip-dismissed-bg text-chip-dismissed-fg',
+};
+
+export const EXPORT_WAIT_LABEL: Record<ExportWaitReason, MessageKey> = {
+  channel: 'transcodeTroubleshoot.exportWaits.channel',
+  slots: 'transcodeTroubleshoot.exportWaits.slots',
+  turn: 'transcodeTroubleshoot.exportWaits.turn',
 };
 
 export { REASON_LABEL } from '@/lib/media/transcode-reason';

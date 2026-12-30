@@ -1,7 +1,7 @@
 /** The TranscodeSlots Durable Object (rules and state in slot-state.ts). */
 import { DurableObject } from 'cloudflare:workers';
-import { acquireHelpers, acquireSlot, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotLine, type SlotState } from './slot-state';
-import type { TranscodeRange } from '@al-ummah/shared-types';
+import { acquireHelpers, acquireSlot, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotLine, type SlotState, waitingExports } from './slot-state';
+import type { ExportWait, TranscodeRange } from '@al-ummah/shared-types';
 import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { errorText, log, type Env } from './env';
 
@@ -52,6 +52,11 @@ export class TranscodeSlots extends DurableObject<Env> {
 
 	async release(videoId: string, jobId: string): Promise<void> {
 		await this.ctx.storage.put('slots', releaseSlot(await this.load(), videoId, jobId, Date.now()));
+	}
+
+	/** The Studio exports that wait, and why (the admin's troubleshooting page). */
+	async waitingExports(): Promise<ExportWait[]> {
+		return waitingExports(await this.load(), Date.now());
 	}
 
 	/** Slots in use and jobs waiting (diagnostics). */

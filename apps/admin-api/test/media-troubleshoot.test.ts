@@ -139,6 +139,18 @@ describe('/api/media/troubleshoot without a token', () => {
     assert.equal(cfCalls.length, 0);
   });
 
+  it('a waiting Studio export of a video under a takedown is there for a super admin only', async () => {
+    const wait = (videoId: string) => ({ videoId, exportId: 'export-1', channelId: 'ch-1', since: JOBS.at, reason: 'channel', running: 3, ahead: 0, title: 'Clip', channelName: 'A channel' });
+    const videos = (path: string) => (path.endsWith('/troubleshoot') ? { status: 200, json: { success: true, result: { ...JOBS, exports: [wait(VIDEO), wait('v-secret')] } } } : (undefined as never));
+    for (const [role, ids] of [['admin', [VIDEO]], ['super_admin', [VIDEO, 'v-secret']]] as const) {
+      const { req, env } = setup([role], { videos });
+      await env.REPORTS_DB.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES ('case-1', 'u', 'k', 'paste', 'contained', 'x', 'a', 'x', 'x', 'video', 'v-secret')").run();
+      const { result } = await body(await req('/api/media/troubleshoot'));
+      assert.deepEqual(result.jobs.exports.map((e: { videoId: string }) => e.videoId), ids, role);
+    }
+    assert.equal('exports' in (await body(await setup(['admin']).req('/api/media/troubleshoot'))).result.jobs, false, 'an API that does not say it yet');
+  });
+
   it('still answers when api-videos is down', async () => {
     const { req } = setup(['admin'], { videos: () => ({ status: 503, json: { success: false, error: 'down' } }) });
     const res = await req('/api/media/troubleshoot');

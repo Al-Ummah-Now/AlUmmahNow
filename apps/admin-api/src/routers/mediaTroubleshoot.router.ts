@@ -99,7 +99,11 @@ app.get('/', async (c) => {
   const video = VIDEO_ID.test(c.req.query('video') ?? '') ? c.req.query('video') : undefined;
   const [jobsResult, liveResult, cf] = await Promise.allSettled([
     // Only of the videos the reader's lists show
-    callVideosInternal<TroubleshootJobs>(c.env, '/internal/media/troubleshoot', { query: { video } }).then(async (jobs) => ({ ...jobs, items: await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, jobs.items ?? [], (j) => j.videoId) })),
+    callVideosInternal<TroubleshootJobs>(c.env, '/internal/media/troubleshoot', { query: { video } }).then(async (jobs) => {
+      const shown = <T extends { videoId: string }>(rows: T[]) => withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, rows, (r) => r.videoId);
+      const [items, exports] = await Promise.all([shown(jobs.items ?? []), jobs.exports ? shown(jobs.exports) : jobs.exports]);
+      return { ...jobs, items, ...(exports === undefined ? {} : { exports }) };
+    }),
     callVideosInternal<{ live: { queued: number; oldestQueuedAt: string | null; oldestQueuedSeconds: number | null } }>(c.env, '/internal/media/summary', { query: { only: 'live' } }),
     cfContext(c),
   ]);

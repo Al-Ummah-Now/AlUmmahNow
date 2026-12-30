@@ -187,7 +187,7 @@ describe('readTroubleshootJobs', () => {
 		await syncOwnership(db as never, 'video', 'a1b2c3d4-0000-4000-8000-000000000001', videoFixture({ id: 'a1b2c3d4-0000-4000-8000-000000000001' }) as never);
 		const out = await readTroubleshootJobs(env, T);
 		assert.equal(out.transcoder, 'ok');
-		assert.deepEqual(calls, [`GET /internal/jobs/${ID}`]);
+		assert.deepEqual(calls.sort(), ['GET /internal/exports', `GET /internal/jobs/${ID}`]);
 		assert.equal(out.items[0]!.state, 'waiting_retry');
 		assert.equal(out.items[0]!.attempt, 2);
 		assert.equal(out.items[0]!.reason, 'container_stopped');
@@ -199,6 +199,26 @@ describe('readTroubleshootJobs', () => {
 		const out = await readTroubleshootJobs(env, T);
 		assert.equal(out.transcoder, 'error');
 		assert.equal(out.items[0]!.transcoderUnavailable, true);
+	});
+});
+
+describe('waiting Studio exports', () => {
+	const wait = (videoId: string) => ({ videoId, exportId: JOB, channelId: 'ch-1', since: iso(T - 60_000), reason: 'channel', running: 3, ahead: 0 });
+	const worker = (answer: () => Response) => ({ fetch: async (input: string) => (new URL(input).pathname === '/internal/exports' ? answer() : Response.json({})) });
+	it('carry the names of the admin lists; a deleted video is left out', async () => {
+		const gone = 'a1b2c3d4-0000-4000-8000-000000000002';
+		const { env, db } = setup(null, worker(() => Response.json({ waiting: [wait(ID), wait(gone)] })) as never);
+		await syncOwnership(db as never, 'video', ID, videoFixture({ id: ID, title: 'Lesson one' }) as never);
+		await syncOwnership(db as never, 'video', gone, videoFixture({ id: gone, isDeleted: true }) as never);
+		await syncOwnership(db as never, 'channel', 'ch-1', { id: 'ch-1', userId: 'u', name: 'A channel' } as never);
+		assert.deepEqual((await readTroubleshootJobs(env, T)).exports, [{ ...wait(ID), title: 'Lesson one', channelName: 'A channel' }]);
+	});
+	it('are null when the media Worker does not say, absent when there is none; the jobs still show', async () => {
+		const { env } = setup({ status: 'queued' }, worker(() => new Response('Not found', { status: 404 })) as never);
+		const out = await readTroubleshootJobs(env, T);
+		assert.equal(out.exports, null);
+		assert.equal(out.items.length, 1);
+		assert.equal('exports' in (await readTroubleshootJobs(setup({ status: 'queued' }).env, T)), false);
 	});
 });
 

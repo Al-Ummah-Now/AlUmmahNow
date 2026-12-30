@@ -1,10 +1,12 @@
 import { isMediaRev, isMediaVideoId } from '@al-ummah/shared-types';
 import { hasInternalKey, type Env } from './env';
+import { slotsOf } from './slot-state';
 
 /**
  * Internal job routes (X-API-Key), for api-videos over its MEDIA_WORKER binding (the admin's
  * troubleshooting panel, docs/media-delivery/RUNBOOK.md):
  *   GET  /internal/jobs/:videoId            { job (stored), view, startFailure, durableObjectId }
+ *   GET  /internal/exports                  { waiting }: the Studio exports that wait for a place, and why
  *   POST /internal/jobs/:videoId/cancel     { jobId, rev, access, queuedAt } → { outcome }
  *   POST /internal/jobs/:videoId/retry-now  { jobId } → { outcome }: a scheduled retry runs at once
  */
@@ -26,4 +28,9 @@ export async function handleInternalJob(request: Request, env: Env, videoId: str
 	}
 	const outcome = await stub.cancelJob({ videoId, jobId: body.jobId, rev: body.rev, access: body.access, queuedAt: body.queuedAt });
 	return Response.json({ outcome });
+}
+
+export async function handleWaitingExports(request: Request, env: Env): Promise<Response> {
+	if (!(await hasInternalKey(request, env.INTERNAL_API_KEY))) return new Response('Unauthorized', { status: 401 });
+	return Response.json({ waiting: await slotsOf(env).waitingExports() });
 }
