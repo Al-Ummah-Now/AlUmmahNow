@@ -37,6 +37,30 @@ describe('ExploreFeatured', () => {
     expect(mockGetFeatured).toHaveBeenCalledWith('explore', 'en');
   });
 
+  it('starts from what the server sent and does not ask again', async () => {
+    const { container } = render(<ExploreFeatured initial={video} />);
+    expect(screen.getByTestId('explore-featured')).toHaveTextContent('The night journey and ascension, explained');
+    expect(container.querySelector('h2')).not.toHaveAttribute('data-late');
+    await Promise.resolve();
+    expect(mockGetFeatured).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing, and asks for nothing, when the server found none', () => {
+    const { container } = render(<ExploreFeatured initial={null} />);
+    expect(container).toBeEmptyDOMElement();
+    expect(mockGetFeatured).not.toHaveBeenCalled();
+  });
+
+  it('asks for another viewer than the one the server read it for', async () => {
+    mockGetFeatured.mockResolvedValueOnce({ video: { ...(video as object), title: 'Another pick' } as never, source: 'pin' });
+    const { container, rerender } = render(<ExploreFeatured initial={video} />);
+    mockChannel = 'studio';
+    rerender(<ExploreFeatured initial={video} />);
+    await waitFor(() => expect(screen.getByTestId('explore-featured')).toHaveTextContent('Another pick'));
+    expect(mockGetFeatured).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('h2')).toHaveAttribute('data-late');
+  });
+
   it('reads again when the viewer switches channel', async () => {
     mockGetFeatured.mockResolvedValueOnce({ video, source: 'automatic' }).mockResolvedValueOnce({ video: null, source: 'newest' });
     const { rerender } = render(<ExploreFeatured />);

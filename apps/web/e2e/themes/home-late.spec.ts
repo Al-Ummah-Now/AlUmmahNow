@@ -51,7 +51,14 @@ for (const lang of LANGS) {
       window.scrollTo({ top: heading.getBoundingClientRect().top + scrollY - 300, behavior: 'instant' });
       const at = heading.getBoundingClientRect().top;
       let most = 0;
-      for (const end = performance.now() + 5000; performance.now() < end;) {
+      // Until a second after the hero is there too: on a busy machine it is the last to come
+      let end = performance.now() + 5000;
+      const limit = performance.now() + 25_000;
+      for (let hero = false; performance.now() < end;) {
+        if (!hero) {
+          hero = !!document.querySelector('[data-testid="hero-thumb"]');
+          end = hero ? Math.max(end, performance.now() + 1000) : Math.max(end, Math.min(limit, performance.now() + 1000));
+        }
         await new Promise((done) => { requestAnimationFrame(done); });
         most = Math.max(most, Math.abs(document.querySelector(selector)!.getBoundingClientRect().top - at));
       }
@@ -63,6 +70,11 @@ for (const lang of LANGS) {
     expect(await off, 'the videos under the hero and the rails').toBeLessThanOrEqual(1);
     const { hero } = await seen(page);
     expect(hero, `the hero: ${hero.join(', ')}`).toHaveLength(1);
+  });
+
+  test(`Explore comes with its featured video, ${lang}`, async ({ request }) => {
+    // The first answer of a cold server may take longer than the page waits for it
+    await expect.poll(async () => (await request.get(`/${lang}/explore`, { timeout: 90_000 })).text(), { timeout: 60_000 }).toMatch(/data-testid="explore-featured"/);
   });
 
   test(`the prayer strip has its place on the next visit, ${lang}`, async ({ page, baseURL }) => {

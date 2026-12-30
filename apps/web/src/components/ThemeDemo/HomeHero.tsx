@@ -101,7 +101,7 @@ export function HeroThumb({ video, href, label, alt, children }: HeroThumbProps)
 /** Characters past which the hero title uses the long-title size (theme/pages.css h2[data-long]) */
 const LONG_TITLE = 60;
 
-/** `late`: it takes the placeholder's place, so a title of one line keeps the room of two */
+/** `late`: it takes the placeholder's place, so its title keeps at least the room of the placeholder's (theme/pages.css h2[data-late]) */
 export function HomeHero({ video, late = false }: { video: VideoObject; late?: boolean }) {
   const { lang } = useLanguage();
   const title = getLocalizedValue(video.titleLocalized, video.title, lang);
@@ -113,7 +113,7 @@ export function HomeHero({ video, late = false }: { video: VideoObject; late?: b
       <div className="home-hero-b">
         <span className="home-hero-tag">{copy.tag}</span>
         {/* A long title (creators' series titles run to ~100 characters) gets a smaller size and more lines, never an ellipsis */}
-        <h2 dir="auto" className="own-dir" style={late ? { ...heroTitleWrap(title, lang), minHeight: '2lh' } : heroTitleWrap(title, lang)} data-long={title.length > LONG_TITLE ? '' : undefined}>{keepLastWordsTogether(glueDashes(title))}</h2>
+        <h2 dir="auto" className="own-dir" style={heroTitleWrap(title, lang)} data-late={late ? '' : undefined} data-long={title.length > LONG_TITLE ? '' : undefined}>{keepLastWordsTogether(glueDashes(title))}</h2>
         <p>
           {creditNames(video, lang)}
           <span className="block"><VideoMeta video={video} lang={lang} /></span>
@@ -138,7 +138,7 @@ export function HomeHeroPlaceholder() {
       <div className="home-hero-t" />
       <div className="home-hero-b">
         <span className="home-hero-tag">{copy.tag}</span>
-        <h2 className="w-full">
+        <h2 className="w-full" data-late="">
           {/* Each bar in a line of the text's own height */}
           <span className="flex h-[1lh] items-center"><span className={`${bar} h-[1em] w-11/12`} /></span>
           <span className="flex h-[1lh] items-center"><span className={`${bar} h-[1em] w-2/3`} /></span>
