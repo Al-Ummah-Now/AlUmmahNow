@@ -8,11 +8,12 @@
  * redesign). An <img> is content, so no theme rule can blank it, and tests can
  * check that it actually loaded (naturalWidth > 0).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Camera } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { openFilePicker } from '@/lib/forms/picker-before-hydration';
 import { normalizeImageUrl } from '@/lib/image-url';
+import { whenFailedEarly } from '@/lib/images/failed-early';
 
 /** Stored image URLs as the page should load them (lib/image-url) */
 export { normalizeImageUrl };
@@ -20,18 +21,18 @@ export { normalizeImageUrl };
 /** An <img> that disappears (leaving the placeholder behind it) when it fails to load. */
 function FillImage({ src, alt, className, testId }: { src?: string; alt: string; className: string; testId?: string }) {
   const url = normalizeImageUrl(src);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [url]);
-  if (!url || failed) return null;
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!url || failed === url) return null;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- user uploads from the image host; no optimiser in front of them
     <img
+      ref={(img) => whenFailedEarly(img, () => setFailed(url))}
       src={url}
       alt={alt}
       data-testid={testId}
       className={className}
       decoding="async"
-      onError={() => setFailed(true)}
+      onError={() => setFailed(url)}
     />
   );
 }

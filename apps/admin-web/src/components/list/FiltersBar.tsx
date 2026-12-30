@@ -11,7 +11,7 @@
  * elsewhere (a saved view, Clear) re-mounts the uncontrolled fields while the
  * box being typed in keeps its focus.
  */
-import { useId } from 'react';
+import { useEffect, useId } from 'react';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { FilterField } from '@/components/content/FilterForm';
 import { Autocomplete } from '@/components/search/Autocomplete';
@@ -51,6 +51,19 @@ export function FiltersBar({ label, fields, values, onChange, onText, onClear, r
   const key = `${JSON.stringify(Object.entries(values).filter(([k]) => !textNames.has(k)))}|${resetKey}`;
   const chips = fields.filter((f) => f.kind !== 'pick' && values[f.name]);
   const active = fields.some((f) => values[f.name]);
+
+  // A box ticked before React had it: nobody heard the change. After every first effect, so the router follows
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const changes: ListChanges = {};
+      for (const field of fields) {
+        const box = field.kind === 'flag' ? (document.getElementById(`${id}-${field.name}`) as HTMLInputElement | null) : null;
+        if (field.kind === 'flag' && box && box.checked !== (values[field.name] === field.value)) changes[field.name] = box.checked ? field.value : undefined;
+      }
+      if (Object.keys(changes).length) onChange(changes);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = (form: HTMLFormElement) => {
     const data = new FormData(form);

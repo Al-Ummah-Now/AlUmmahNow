@@ -18,7 +18,8 @@
  *   them closes the menu, and Next follows a changed address (a tab, a filter) only after another.
  * - scheduleKeepClickBeforeHydration(), mounted once in the root layout, makes the noted click once
  *   the button is hydrated, unless the click is older than MAX_AGE_MS or the button has left the screen:
- *   the person has moved on. From then on the recorder looks only at the buttons that were still
+ *   the person has moved on. A menu that opens on the press itself (Radix) gets the press as well, unless
+ *   it is open already: it does nothing on a click. From then on the recorder looks only at the buttons that were still
  *   waiting: buttons added later without React (the player's controls) are never its business.
  * Left alone as well, because the browser or another script answers them: links, buttons that submit
  * a form, popover buttons and photo pickers (web's picker-before-hydration.ts).
@@ -50,6 +51,16 @@ function onScreen(el: Element): boolean {
   return width > 0 && height > 0 && bottom > 0 && right > 0 && top < window.innerHeight && left < window.innerWidth;
 }
 
+/** The person's press again: a menu button may answer the pointer going down, the click, or either */
+function press(button: HTMLElement): void {
+  if (button.getAttribute('aria-haspopup') === 'menu' && button.getAttribute('aria-expanded') === 'false') {
+    const init = { bubbles: true, cancelable: true, composed: true, button: 0, isPrimary: true };
+    button.dispatchEvent(new PointerEvent('pointerdown', init));
+    button.dispatchEvent(new PointerEvent('pointerup', init));
+  }
+  button.click();
+}
+
 /** Makes the noted click once its button is hydrated. Call it from an effect; returns the clean-up. */
 export function scheduleKeepClickBeforeHydration(): () => void {
   let first = true;
@@ -70,7 +81,7 @@ export function scheduleKeepClickBeforeHydration(): () => void {
       return;
     }
     page()[CLICKED_PROP] = undefined;
-    if (button.isConnected && onScreen(button)) button.click();
+    if (button.isConnected && onScreen(button)) press(button);
   };
   // After every effect of this first render: one of them closes the menu when the page changes
   const start = window.setTimeout(() => {

@@ -19,6 +19,16 @@ async function load(img: HTMLElement, natural: [number, number], box: [number, n
   });
 }
 
+/** A picture that failed before React was there: complete, no size, decode() refuses; no error event comes */
+function failedEarly(src: string) {
+  const proto = HTMLImageElement.prototype;
+  const before = ['complete', 'currentSrc', 'decode'].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const);
+  Object.defineProperty(proto, 'complete', { configurable: true, get: () => true });
+  Object.defineProperty(proto, 'currentSrc', { configurable: true, get: () => src });
+  Object.defineProperty(proto, 'decode', { configurable: true, value: () => Promise.reject(new Error('broken')) });
+  return () => before.forEach(([k, d]) => (d ? Object.defineProperty(proto, k, d) : delete (proto as unknown as Record<string, unknown>)[k]));
+}
+
 describe('FitImage', () => {
   it('a 16:9 thumbnail covers its 16:9 box, with no backdrop', async () => {
     render(<div style={BOX}><FitImage src="https://cdn/a.jpg" alt="Lecture" /></div>);
@@ -81,5 +91,18 @@ describe('VideoThumbnail', () => {
     render(<VideoThumbnail src="https://cdn/broken.jpg" alt="Broken" />);
     fireEvent.error(screen.getByTestId('thumbnail-image'));
     expect(screen.getByTestId('video-thumbnail-placeholder')).toBeInTheDocument();
+  });
+
+  it.each(['https://cdn/broken.jpg', '/thumb/3b1f7a52.jpg'])('shows it too when the image failed before React was there, and nobody says so again: %s', (src) => {
+    const restore = failedEarly(src);
+    try {
+      const { rerender } = render(<VideoThumbnail src={src} alt="Broken" />);
+      expect(screen.getByTestId('video-thumbnail-placeholder')).toBeInTheDocument();
+      restore();
+      rerender(<VideoThumbnail src="https://cdn/new.jpg" alt="New" />);
+      expect(screen.getByTestId('thumbnail-image')).toBeInTheDocument();
+    } finally {
+      restore();
+    }
   });
 });

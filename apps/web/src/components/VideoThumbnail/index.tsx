@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useState, type CSSProperties } from "react";
+import React, { useState, type CSSProperties } from "react";
 import { resolveUrl } from "@/lib/utility";
 import { FitImage, type ImageLoading } from "./FitImage";
 
@@ -49,14 +49,10 @@ const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   children,
   loading,
 }) => {
-  const [failed, setFailed] = useState(false);
-
-  // A new src (e.g. after re-render with fresh data) deserves a fresh attempt
-  useEffect(() => {
-    setFailed(false);
-  }, [src]);
-
-  const showImage = Boolean(src) && !failed;
+  // The src that failed: a new one (e.g. after re-render with fresh data) deserves a fresh attempt. (No reset
+  // effect: it would run right after FitImage reports a picture that failed before React was there, and undo it.)
+  const [failed, setFailed] = useState<string | null>(null);
+  const showImage = Boolean(src) && failed !== src;
 
   return (
     <div className={`relative w-full overflow-hidden bg-gray-200 dark:bg-black ${className}`} style={style}>
@@ -68,7 +64,7 @@ const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
           sizes={sizes}
           videoWidth={videoWidth}
           videoHeight={videoHeight}
-          onError={() => setFailed(true)}
+          onError={() => setFailed(src ?? null)}
           loading={loading}
         />
       ) : (
