@@ -50,7 +50,9 @@ export function placeFor(own: Box, always: readonly Box[], withRoom: readonly Bo
 }
 
 /** The notices on screen, oldest first: a later one goes past the earlier ones */
+// tenant-safe: elements of the page open in this browser tab
 const notices: HTMLElement[] = [];
+// tenant-safe: as above
 const updates = new Set<() => void>();
 
 function boxesOf(selector: string, own: HTMLElement): Box[] {
