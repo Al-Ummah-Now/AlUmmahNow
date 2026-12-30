@@ -262,6 +262,11 @@ jobs:
         run: node --experimental-strip-types --no-warnings scripts/ci/check-worker-size.ts apps/web
         timeout-minutes: 3
 
+      # What a browser and a cold server load per page, against fixed limits (docs/release-pipeline/WORKER-SIZE.md)
+      - name: Check the web page sizes
+        run: node --experimental-strip-types --no-warnings scripts/ci/check-page-size.ts apps/web
+        timeout-minutes: 2
+
       - name: Debug - Check .open-next contents
         if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'deploy-preview')
         run: |
@@ -561,6 +566,11 @@ jobs:
       - name: Check the admin-web Worker size
         run: node --experimental-strip-types --no-warnings scripts/ci/check-worker-size.ts apps/admin-web
         timeout-minutes: 3
+
+      # What a browser and a cold server load per page, against fixed limits (docs/release-pipeline/WORKER-SIZE.md)
+      - name: Check the admin-web page sizes
+        run: node --experimental-strip-types --no-warnings scripts/ci/check-page-size.ts apps/admin-web
+        timeout-minutes: 2
 
       - name: Prepare admin-web artifacts
         if: github.event_name != 'pull_request'

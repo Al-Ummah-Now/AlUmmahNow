@@ -2,6 +2,13 @@
   "name": "@al-ummah/shared-types",
   "version": "1.0.0",
   "description": "Shared TypeScript types for Al Ummah Now",
+  "sideEffects": [
+    "./dist/error-reporting/trail.js",
+    "./dist/zod.js",
+    "./src/error-reporting/trail.ts",
+    "./src/zod.ts",
+    "*.css"
+  ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

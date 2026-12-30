@@ -16,3 +16,15 @@ counts nearly double, because the bundler writes each letter as `\uXXXX`.
   `@/i18n/dictionaries`, and read them inside a function, never while a module loads.
 - `await import('@al-ummah/shared-types')` bundles the whole package again. Import the subpath that has what you need,
   such as `@al-ummah/shared-types/error-reporting`.
+
+## Page sizes
+
+`scripts/ci/check-page-size.ts` runs right after it, also on every pull request. For each page it adds up the JavaScript a
+browser loads (gzipped) and the server code that is read before a cold server can answer. The home, video, embed and
+admin videos pages have their own limits, every other page shares one. A page over its limit fails the pull request, and the
+message says what to do. The sizes depend only on the code, so the check never flickers.
+
+What keeps pages light is `sideEffects` in `packages/shared-types/package.json`: it tells the bundler that it may leave out
+every module of the package a page doesn't use, except the ones listed. A module that does something for others just by
+being loaded (registers something, sets a global, configures a library) must be on that list, or it can silently disappear
+from a page. `packages/shared-types/test/side-effects.test.ts` reads every module and fails when the list is wrong.
