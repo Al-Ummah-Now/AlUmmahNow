@@ -3,6 +3,7 @@
  * removed soon. One source for the web's texts and for the pushes of these keys, which go out as finished text:
  * apps released before a key was added have no text of their own for it (processor push/senders).
  */
+import { COLLABORATION_NOTICES } from './collaboration-notices';
 import type { NotificationKey, NotificationParams } from './notifications';
 
 export const HELD_COMMENT_NOTICES = {
@@ -35,13 +36,13 @@ export const UPLOAD_EXPIRING_NOTICE = {
   },
 } as const;
 
-/** The finished text of a push the released apps cannot word themselves; null for every other key. */
-export function pushTextOf(key: NotificationKey, params: NotificationParams, locale: string | null | undefined): { title: string; body: string } | null {
+/** The finished text of a push the released apps cannot word themselves; null for every other key. `brand`: the site's name, for {brand}. */
+export function pushTextOf(key: NotificationKey, params: NotificationParams, locale: string | null | undefined, brand?: Record<'en' | 'ar', string>): { title: string; body: string } | null {
   const language = /^ar\b/i.test(locale ?? '') ? 'ar' : 'en';
-  const texts: Record<string, string> = { ...HELD_COMMENT_NOTICES[language], ...UPLOAD_EXPIRING_NOTICE[language] };
+  const texts: Record<string, string> = { ...HELD_COMMENT_NOTICES[language], ...UPLOAD_EXPIRING_NOTICE[language], ...COLLABORATION_NOTICES[language] };
   const title = texts[`${key}Title`];
   const message = texts[`${key}Message`];
   if (!title || !message) return null;
-  const fill = (text: string) => text.replace(/\{(\w+)\}/g, (_, name: string) => String(params[`${name}_${language}`] ?? params[name] ?? ''));
+  const fill = (text: string) => text.replace(/\{(\w+)\}/g, (_, name: string) => name === 'brand' ? brand?.[language] ?? '' : String(params[`${name}_${language}`] ?? params[name] ?? ''));
   return { title: fill(title), body: fill(message) };
 }

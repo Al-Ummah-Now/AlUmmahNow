@@ -147,7 +147,7 @@ export class ApnsPushProvider implements PushProvider {
       { 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-expiration': expiration, 'apns-collapse-id': message.notificationId.slice(0, 64) },
       {
         // Localised on the device from the app's own strings (loc-key + loc-args)
-        aps: { alert: pushTextOf(message.notificationKey, message.params, target.locale) ?? { 'loc-key': `notification.${message.notificationKey}`, 'loc-args': Object.values(message.params).map(String) }, 'thread-id': message.category, sound: 'default' },
+        aps: { alert: pushTextOf(message.notificationKey, message.params, target.locale, brandOfEnv(this.env).name) ?? { 'loc-key': `notification.${message.notificationKey}`, 'loc-args': Object.values(message.params).map(String) }, 'thread-id': message.category, sound: 'default' },
         notificationId: message.notificationId,
         key: message.notificationKey,
         params: message.params,
