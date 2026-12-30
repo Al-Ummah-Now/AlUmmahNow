@@ -28,6 +28,7 @@
  * (or THUMB_CHECK_STRICT_STORED=1), which the release uses; without it they are warnings.
  */
 import { pathToFileURL } from 'node:url';
+import { withClosedBodies } from './closed-bodies.ts';
 
 export type CheckEnv = 'stage' | 'production';
 type Level = 'fail' | 'warn';
@@ -255,6 +256,10 @@ function itemsOf(d: unknown): Record<string, unknown>[] {
 }
 
 export async function thumbnailCheck(env: CheckEnv, deps: Deps, opts: { strictStored: boolean }): Promise<{ findings: Finding[]; checked: string[] }> {
+	return withClosedBodies(deps.fetch, (fetch) => checkSurfaces(env, { ...deps, fetch }, opts));
+}
+
+async function checkSurfaces(env: CheckEnv, deps: Deps, opts: { strictStored: boolean }): Promise<{ findings: Finding[]; checked: string[] }> {
 	const h = hosts(env);
 	const findings: Finding[] = [];
 	const checked: string[] = [];

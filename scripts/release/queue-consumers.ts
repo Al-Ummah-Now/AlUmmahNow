@@ -3,6 +3,9 @@
  * missing. `wrangler versions upload` (the promote) does not register consumers,
  * so a consumer added to an existing Worker would otherwise never receive messages.
  * Run after the promote; idempotent (present consumers are left as they are).
+ * It does not update present consumers either, so a present consumer's retries, batch size and dead
+ * letter queue are read back and printed next to the config's: a difference fails the run, after
+ * every consumer was looked at.
  *
  *   node --experimental-strip-types scripts/release/queue-consumers.ts --config apps/admin-api/wrangler.jsonc [--env stage] [--dry-run]
  *
@@ -66,18 +69,38 @@ interface QueueConsumer {
 	script?: string;
 	script_name?: string;
 	service?: string;
+	dead_letter_queue?: string | null;
+	settings?: { batch_size?: number; max_retries?: number };
 }
 
-export async function ensureConsumers(cf: CfClient, specs: ConsumerSpec[], dryRun = false): Promise<string[]> {
+/** What a consumer that leaves a setting out gets (Cloudflare Queues' defaults, as wrangler documents them). */
+const DEFAULTS = { retries: 3, batch: 10 };
+
+/** The compared settings on one line; a value Cloudflare did not report shows as "?" and never equals the config's. */
+const describe = (retries: number | undefined, batch: number | undefined, dlq: string | null | undefined) =>
+	`max_retries ${retries ?? '?'}, max_batch_size ${batch ?? '?'}, dead_letter_queue ${dlq || 'none'}`;
+
+/** The config's and the live settings of a consumer. */
+export function compareConsumer(spec: ConsumerSpec, live: QueueConsumer): { config: string; live: string; same: boolean } {
+	const config = describe(spec.settings.max_retries ?? DEFAULTS.retries, spec.settings.batch_size ?? DEFAULTS.batch, spec.dead_letter_queue);
+	const found = describe(live.settings?.max_retries, live.settings?.batch_size, live.dead_letter_queue);
+	return { config, live: found, same: config === found };
+}
+
+export async function ensureConsumers(cf: CfClient, specs: ConsumerSpec[], dryRun = false): Promise<{ lines: string[]; different: string[] }> {
 	const lines: string[] = [];
-	if (!specs.length) return lines;
+	const different: string[] = [];
+	if (!specs.length) return { lines, different };
 	const queues = await cf.request<QueueInfo[]>('GET', '/queues?per_page=1000');
 	for (const spec of specs) {
 		const queue = queues.find((q) => q.queue_name === spec.queue);
 		if (!queue) throw new Error(`Queue ${spec.queue} does not exist (wrangler queues create ${spec.queue})`);
 		const consumers = await cf.request<QueueConsumer[]>('GET', `/queues/${queue.queue_id}/consumers`);
-		if (consumers.some((c) => (c.script_name ?? c.script ?? c.service) === spec.worker)) {
-			lines.push(`ok       ${spec.queue} -> ${spec.worker}`);
+		const present = consumers.find((c) => (c.script_name ?? c.script ?? c.service) === spec.worker);
+		if (present) {
+			const { config, live, same } = compareConsumer(spec, present);
+			lines.push(`${same ? 'ok       ' : 'DIFFERS  '}${spec.queue} -> ${spec.worker}`, `           config: ${config}`, `           live:   ${live}`);
+			if (!same) different.push(spec.queue);
 			continue;
 		}
 		if (dryRun) {
@@ -92,7 +115,7 @@ export async function ensureConsumers(cf: CfClient, specs: ConsumerSpec[], dryRu
 		});
 		lines.push(`added    ${spec.queue} -> ${spec.worker}`);
 	}
-	return lines;
+	return { lines, different };
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -106,7 +129,9 @@ if (isMain) {
 		const configPath = value('--config');
 		if (!configPath) throw new Error('--config is required');
 		const specs = consumersOf(parseJsonc(readFileSync(configPath, 'utf8')) as Block, value('--env'));
-		for (const line of await ensureConsumers(createCfClient(), specs, args.includes('--dry-run'))) console.log(line);
+		const { lines, different } = await ensureConsumers(createCfClient(), specs, args.includes('--dry-run'));
+		for (const line of lines) console.log(line);
+		if (different.length) throw new Error(`the live settings of ${different.join(', ')} differ from ${configPath}; the release does not change a present consumer`);
 	} catch (error) {
 		console.error(`queue-consumers: ${error instanceof Error ? error.message : String(error)}`);
 		process.exit(1);

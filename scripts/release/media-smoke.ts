@@ -15,6 +15,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { withClosedBodies } from './closed-bodies.ts';
 import { createCfClient, type CfClient } from './cf-api.ts';
 
 export type MediaEnv = 'stage' | 'production';
@@ -60,10 +61,18 @@ export interface SmokeResult {
 	detail: string;
 }
 
-export async function mediaSmoke(
-	env: MediaEnv,
-	deps: { fetch: typeof fetch; cf: Pick<CfClient, 'request'>; sleep?: (ms: number) => Promise<void>; now?: () => number },
-): Promise<SmokeResult[]> {
+interface MediaDeps {
+	fetch: typeof fetch;
+	cf: Pick<CfClient, 'request'>;
+	sleep?: (ms: number) => Promise<void>;
+	now?: () => number;
+}
+
+export async function mediaSmoke(env: MediaEnv, deps: MediaDeps): Promise<SmokeResult[]> {
+	return withClosedBodies(deps.fetch, (fetch) => checkMedia(env, { ...deps, fetch }));
+}
+
+async function checkMedia(env: MediaEnv, deps: MediaDeps): Promise<SmokeResult[]> {
 	const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 	const now = deps.now ?? Date.now;
 	const since = now();

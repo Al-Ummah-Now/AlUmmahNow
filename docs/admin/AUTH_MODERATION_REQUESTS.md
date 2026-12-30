@@ -96,7 +96,8 @@ Errors (synchronous): 400 (validation), 403 (moderator writing), 404, 409.
 The release's promote uploads versions, which never registers queue consumers, so `release.yml`
 runs `pnpm release:queue-consumers --config apps/admin-api/wrangler.jsonc [--env stage]` after each
 promote (`scripts/release/queue-consumers.ts`: adds the consumers the config declares that
-Cloudflare lacks; idempotent).
+Cloudflare lacks; idempotent). It does not change a consumer that exists: it prints its live retries,
+batch size and dead letter queue next to the config's, and a difference fails the step.
 
 ## Statuses
 
