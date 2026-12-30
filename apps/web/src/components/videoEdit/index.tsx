@@ -1,6 +1,7 @@
 'use client';
 import { CommentApprovalNote } from '@/components/comments-shared/CommentApprovalNote';
 import { BilingualPair } from '@/components/bulkEdit/BilingualPair';
+import { apiTranslator } from '@/components/translate/InlineTranslatorRegistrar';
 import { OptionCard } from '@/components/ui/OptionCard';
 import { inputClass } from '@/components/bulkEdit/RenameFields';
 import { TagField } from '@/components/tags/TagField';
@@ -540,6 +541,7 @@ export default function VideoEdit({
                 textOf={(lang) => (lang === 'en' ? formData.titleEn : formData.titleAr)}
                 onTranslated={(lang, text) => handleInputChange(lang === 'en' ? 'titleEn' : 'titleAr', text)}
                 field="title"
+                firstTranslator={studio?.features?.inlineTranslate ? apiTranslator : undefined}
                 videoId={video.id}
                 idPrefix="video-edit-title"
                 testId="video-edit-title-pair"
@@ -574,6 +576,7 @@ export default function VideoEdit({
             textOf={(lang) => (lang === 'en' ? formData.descriptionEn : formData.descriptionAr)}
             onTranslated={(lang, text) => handleInputChange(lang === 'en' ? 'descriptionEn' : 'descriptionAr', text)}
             field="description"
+            firstTranslator={studio?.features?.inlineTranslate ? apiTranslator : undefined}
             videoId={video.id}
             idPrefix="video-edit-description"
             testId="video-edit-description-pair"

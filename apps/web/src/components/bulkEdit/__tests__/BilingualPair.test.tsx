@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { BilingualPair } from '../BilingualPair';
-import { registerTranslator, TranslateFailure } from '@/lib/i18n/translate-text';
+import { registerTranslator, TranslateFailure, type Translator } from '@/lib/i18n/translate-text';
 
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({ t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS, lang: 'en', isRTL: false }),
 }));
 
-function Titles({ withTicks = false, initial = { en: 'Lesson', ar: '' } }: { withTicks?: boolean; initial?: { en: string; ar: string } }) {
+function Titles({ withTicks = false, firstTranslator, initial = { en: 'Lesson', ar: '' } }: { withTicks?: boolean; firstTranslator?: Translator; initial?: { en: string; ar: string } }) {
   const [values, setValues] = useState(initial);
   const [ticked, setTicked] = useState({ en: true, ar: false });
   return (
@@ -17,6 +17,7 @@ function Titles({ withTicks = false, initial = { en: 'Lesson', ar: '' } }: { wit
       {...(withTicks ? { ticked, onTick: (l, on) => setTicked((t) => ({ ...t, [l]: on })) } : {})}
       textOf={(l) => values[l]}
       onTranslated={(l, text) => setValues((v) => ({ ...v, [l]: text }))}
+      firstTranslator={firstTranslator}
       idPrefix="t"
       testId="pair"
     >
@@ -62,6 +63,28 @@ describe('BilingualPair', () => {
 
   // #2581: ghost buttons are bare text when enabled and filled when disabled, so the two
   // Translate buttons looked like different controls. Both are the same pill now.
+  it('has a working Translate from the first paint when the server says it is on', async () => {
+    render(<Titles firstTranslator={async () => 'الدرس'} />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pair-translate-ar'));
+    });
+    expect(screen.getByTestId('field-ar')).toHaveValue('الدرس');
+  });
+
+  it('takes that Translate away when it is switched off after all', async () => {
+    const first = render(<Titles firstTranslator={async () => { throw new TranslateFailure('feature_off'); }} />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pair-translate-ar'));
+    });
+    expect(screen.queryByTestId('pair-translate-ar')).toBeNull();
+    first.unmount();
+    render(<Titles firstTranslator={async (text) => text} />);
+    act(() => registerTranslator(async (text) => text));
+    expect(screen.getByTestId('pair-translate-ar')).toBeInTheDocument();
+    act(() => registerTranslator(null));
+    expect(screen.queryByTestId('pair-translate-ar')).toBeNull();
+  });
+
   it('draws Translate as the same pill whether or not there is text to translate', () => {
     render(<Titles />);
     act(() => registerTranslator(async (text) => text));
