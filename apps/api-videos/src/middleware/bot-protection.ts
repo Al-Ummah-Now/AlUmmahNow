@@ -1,8 +1,9 @@
 /**
  * Edge bot protection for the write and search endpoints (docs/features/bot-protection.md).
  *
- * - edgeRateLimit: Workers Rate Limiting bindings (atomic per location, no storage
- *   writes), keyed by the signed-in user, else the client IP. Requests from
+ * - edgeRateLimit: Workers Rate Limiting bindings (approximate: counted per location and
+ *   synchronised in the background, so more can pass; no storage writes), keyed by the
+ *   signed-in user, else the client IP. Requests from
  *   Cloudflare's own addresses (the web app's server actions and SSR, which call
  *   this API from a Worker) are keyed by user only, never by that shared IP.
  * - scriptedClientBlock: production with TURNSTILE_MODE=enforce refuses writes from

@@ -357,5 +357,6 @@ describe('POST /api/app-config/update-failure', () => {
 		assert.equal((await post({ ...report, tag: 'release-1' }, {})).status, 400);
 		assert.equal((await post({ ...report, tag: 'admin-windows-v1.4.0' }, {})).status, 202, 'admin tags are tags');
 		assert.equal((await post(report, { SUGGEST_LIMITER: { limit: async () => ({ success: false }) } })).status, 429);
+		assert.equal((await post(report, { SUGGEST_LIMITER: { limit: async () => { throw new Error('limiter down'); } } })).status, 202, 'a limiter that fails refuses nobody');
 	});
 });

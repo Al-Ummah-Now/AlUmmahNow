@@ -207,3 +207,16 @@ test('errors go to the admin Errors page: a 5xx carries an ERR- reference and no
     if (body.reference) assert.equal(body.reference, ref);
     assert.doesNotMatch(text, /secret internals|TypeError/);
 });
+
+test('a connection limiter refuses when it says so, and refuses nobody when it fails', async () => {
+	const open = (WS_CONNECT_LIMITER: { limit(): Promise<{ success: boolean }> }) => {
+		const ns = new FakeNamespace((ctx, env) => new WebSocketDurableObject(ctx as any, env));
+		ns.env = baseEnv;
+		return app.fetch(
+			new Request('https://realtime.test/ws', { headers: { Upgrade: 'websocket', 'CF-Connecting-IP': '203.0.113.7' } }),
+			{ ...baseEnv, WEBSOCKET_DO: ns, WS_CONNECT_LIMITER } as any,
+		);
+	};
+	assert.equal((await open({ limit: async () => ({ success: false }) })).status, 429);
+	assert.equal((await open({ limit: async () => { throw new Error('limiter down'); } })).status, 101);
+});
