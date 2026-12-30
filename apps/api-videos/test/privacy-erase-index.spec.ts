@@ -353,6 +353,58 @@ describe('privacy footprints', () => {
 		assert.equal(await footprintsComplete(db as never, 'videos'), false, 'the erase scans videos until the next pass');
 	});
 
+	it('new names are written in one round trip after the signature read, rows before the signature', async () => {
+		const db = new SqliteD1();
+		const trips: string[][] = [];
+		const wrap = (sql: string, stmt: any): any => ({
+			sql, inner: stmt,
+			bind: (...v: unknown[]) => wrap(sql, stmt.bind(...v)),
+			first: (...a: unknown[]) => (trips.push([sql]), stmt.first(...a)),
+			all: () => (trips.push([sql]), stmt.all()),
+			run: () => (trips.push([sql]), stmt.run()),
+		});
+		let broken: RegExp | null = null;
+		const counted = {
+			prepare: (sql: string) => wrap(sql, db.prepare(sql)),
+			batch: (list: any[]) => {
+				trips.push(list.map((s) => s.sql));
+				if (list.some((s) => broken?.test(s.sql))) return Promise.reject(new Error('D1 down'));
+				return db.batch(list.map((s) => s.inner));
+			},
+		};
+		const videos = withFootprints(new MemoryBucket(), 'videos', counted as never);
+		const put = async (...users: string[]) => {
+			trips.length = 0;
+			await videos.put('v1', JSON.stringify({ id: 'v1', likes: users.map((userId) => ({ userId })) }));
+			return trips.map((t) => t.map((sql) => sql.replace(/\s+/g, ' ').split(' (')[0]!.slice(0, 48)));
+		};
+		const names = () => (db.db.prepare("SELECT user_id FROM privacy_footprints WHERE target_id = 'v1' ORDER BY user_id").all() as Array<{ user_id: string }>).map((r) => r.user_id);
+		const READ = ['SELECT sig FROM privacy_footprint_sigs WHERE kin'];
+		const WRITE = ['INSERT OR IGNORE INTO privacy_footprints', 'INSERT INTO privacy_footprint_sigs'];
+		assert.deepEqual(await put('a'), [READ, WRITE]);
+		assert.deepEqual(await put('a', 'b'), [READ, WRITE]);
+		assert.deepEqual(names(), ['a', 'b']);
+		assert.deepEqual(await put('b', 'a'), [READ]);
+		// Nobody named: only the signature
+		assert.deepEqual(await put(), [READ, ['INSERT INTO privacy_footprint_sigs']]);
+		assert.deepEqual(names(), ['a', 'b'], 'rows are only added');
+
+		// A failed write leaves neither the names nor a signature that would hide them from the next write
+		broken = /privacy_footprint_sigs/;
+		await put('c');
+		assert.deepEqual(names(), ['a', 'b']);
+		broken = null;
+		assert.deepEqual(await put('c'), [READ, WRITE]);
+		assert.deepEqual(names(), ['a', 'b', 'c']);
+
+		// Many names: the ones already there are read, and only the new one is written
+		const many = Array.from({ length: 200 }, (_, i) => `u${i}`);
+		await put(...many);
+		const more = await put(...many, 'last');
+		assert.deepEqual(more, [READ, ['SELECT user_id FROM privacy_footprints WHERE kin'], WRITE]);
+		assert.equal(names().length, 204);
+	});
+
 	it('a dry run writes no rows and trusts nothing; a duplicate page message changes nothing', async () => {
 		const b = buckets();
 		const db = new SqliteD1();
