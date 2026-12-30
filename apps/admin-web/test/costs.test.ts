@@ -468,7 +468,7 @@ describe('costs audit fixes (AUDIT-2 2026-11-21)', () => {
       const t = createTranslator(locale);
       const f = opsFormats(locale);
       const d = freshDashboard({ trend: { days, values: days.map(() => 1.6), series: [{ key: 'production', values: days.map(() => 1.6) }] } as CostsDashboard['trend'] });
-      const html = render(h(sections.TrendPanel, { d, t, f, locale }));
+      const html = render(h(sections.TrendPanel, { d, t, f, locale, now: Date.parse('2026-11-30T15:00:00Z') }));
       assert.match(html, new RegExp(`data-testid="costs-trend-unit"[^>]*>${locale === 'ar' ? 'دولار' : 'USD'}<`));
       const ticks = [...html.matchAll(/data-value="([^"]+)"[^>]*>([^<]+)</g)].map((m) => m[2]);
       assert.ok(ticks.length >= 3, 'several ticks');
