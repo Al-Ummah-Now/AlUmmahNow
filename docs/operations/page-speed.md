@@ -24,6 +24,21 @@ Which video guests get is kept for at most 60 seconds, per surface, language and
 
 `test/featured-kept.spec.ts` has a case for each way a video can disappear. Add one there for a new rule.
 
+## The website's reads of the API (QA only)
+
+On QA the website's server reads the videos API through a service binding (`API_VIDEOS` in `apps/web/wrangler.qa.jsonc`), not through its public address. It is a trial. Every environment without the binding, local development and tests included, fetches the public address; removing the binding turns it off.
+
+`apps/web/src/lib/http/direct-api.ts` does it for reads of Home, Explore and a video's page (`DIRECT`), GET and HEAD:
+
+- Only the reads named there go directly; everything else keeps the public address.
+- The API is asked under its public URL, so the brand, the routes and the edge-cache keys are the same.
+- The visitor's address and country come from Cloudflare, never from a header on the call.
+- Next's cache and its one answer for equal reads of a page work as before: its fetch is around this one. If Next's were there first, every read would keep the public address (`[DirectApi] Off` in the log).
+- A redirect, or a call that breaks on the way, is asked on the public address. The log line is `[DirectApi] Asked on the public address instead`.
+- It adds no request fee: Cloudflare bills a call between Workers as part of the first request, and its CPU time as before. One page may start 32 Workers at most.
+
+`apps/api-videos/test/direct-api.spec.ts` asks both ways between two real Workers and compares the answers.
+
 ## The guard
 
 `apps/api-videos/test/round-trips.spec.ts` asks the real Worker for each page's API path and counts the waits, in a fresh isolate and in one that has answered before. There is no clock in it. Its number goes up when a read starts to wait for another; the failure lists every wait with its reads. `SHOW_TRIPS=1` prints the lists of passing paths too:
