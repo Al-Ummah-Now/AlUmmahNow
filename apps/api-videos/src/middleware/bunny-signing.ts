@@ -44,16 +44,21 @@ function ownerResolver(env: { SEARCH_DB?: D1Database }): ((guids: string[]) => P
 
 /**
  * For a route that knows which video it will answer with: looks up whose copy its URLs name beside the route's own
- * reads. The signing below decides as always; it only finds the answer kept.
+ * reads. The signing below decides as always; it only finds the answer kept. Never throws: a stored URL that can't be
+ * read must not cost the route its answer.
  */
 export async function readCopyOwnersAhead(env: unknown, video: { id?: string; playUrl?: string | null; thumbnailUrl?: string | null }): Promise<void> {
 	const e = env as BunnyLibrariesEnv & { SEARCH_DB?: D1Database };
 	if (e.BUNNY_SIGN_URLS !== 'true') return;
-	const guids = [video.playUrl, video.thumbnailUrl].flatMap((url) => {
-		const guid = url && namesBunnyHost(e, url) ? new RegExp(`^https://[^/]+/(${VIDEO_ID})/`).exec(unsignedBunnyUrl(url))?.[1] : undefined;
-		return guid && guid !== video.id ? [guid] : [];
-	});
-	if (guids.length) await ownerResolver(e)?.([...new Set(guids)]);
+	try {
+		const guids = [video.playUrl, video.thumbnailUrl].flatMap((url) => {
+			const guid = url && namesBunnyHost(e, url) ? new RegExp(`^https://[^/]+/(${VIDEO_ID})/`).exec(unsignedBunnyUrl(url))?.[1] : undefined;
+			return guid && guid !== video.id ? [guid] : [];
+		});
+		if (guids.length) await ownerResolver(e)?.([...new Set(guids)]);
+	} catch (error) {
+		logger.warn('[bunnySigning] Copy owners not looked up ahead', { videoId: video.id, error: error instanceof Error ? error.message : String(error) });
+	}
 }
 
 /** For tests */

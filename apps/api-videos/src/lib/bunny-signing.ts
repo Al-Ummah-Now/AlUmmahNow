@@ -162,8 +162,8 @@ export async function signBunnyUrlsInText(
 		if (!node || typeof node !== 'object') return;
 
 		const owners = new Set<string>();
-		if (typeof node.id === 'string') owners.add(node.id);
-		if (typeof node.videoId === 'string') owners.add(node.videoId);
+		if (typeof node.id === 'string' && node.id) owners.add(node.id);
+		if (typeof node.videoId === 'string' && node.videoId) owners.add(node.videoId);
 
 		for (const [key, value] of Object.entries(node)) {
 			if (typeof value === 'string') {
@@ -186,7 +186,8 @@ export async function signBunnyUrlsInText(
 	const ownerOf: ReadonlyMap<string, string> = unknown.length && resolveOwners ? await resolveOwners(unknown).catch(() => new Map<string, string>()) : new Map<string, string>();
 
 	for (const { holder, key, guid, file, owners } of places) {
-		if (!owners.has(guid) && !owners.has(ownerOf.get(guid) ?? '')) continue;
+		const owner = ownerOf.get(guid);
+		if (!owners.has(guid) && !(owner && owners.has(owner))) continue;
 		changed = true;
 		if (file === PLAYLIST_FILE) {
 			if (!directoryTokens.has(guid)) directoryTokens.set(guid, await bunnyDirectoryToken(securityKey, guid, expires));

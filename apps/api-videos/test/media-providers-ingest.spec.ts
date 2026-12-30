@@ -667,6 +667,21 @@ describe('signing, thumbnails, originals', () => {
 		assert.equal(await signBunnyUrlsInText(body, BUNNY_HOST, 'token-key', 1_800_000_000), body);
 	});
 
+	it('an object without an id gets no signed URL, whether the copy is unknown, has an empty owner or can\'t be looked up', async () => {
+		const urls = { playUrl: `https://${BUNNY_HOST}/${GUID}/playlist.m3u8`, thumbnailUrl: `https://${BUNNY_HOST}/${GUID}/thumbnail.jpg`, thumbnailSizes: { hd: `https://${BUNNY_HOST}/${GUID}/thumbnail.jpg` } };
+		const lookups = {
+			unknown: async () => new Map<string, string>(),
+			empty: async () => new Map([[GUID, '']]),
+			failed: () => Promise.reject(new Error('down')),
+		};
+		for (const ids of [{ id: '' }, { videoId: '' }, { id: '', videoId: '' }, { id: '', videoId: OTHER }]) {
+			const body = JSON.stringify({ items: [{ ...ids, ...urls }] });
+			for (const [name, lookup] of Object.entries(lookups)) {
+				assert.equal(await signBunnyUrlsInText(body, BUNNY_HOST, 'token-key', 1_800_000_000, lookup), body, `${JSON.stringify(ids)}, ${name}`);
+			}
+		}
+	});
+
 	it('a stored private R2 frame is signed per response for its own video only', async () => {
 		const frame = `https://${MEDIA_HOST}/priv/-/${ID}/abcdefgh12345678/thumb.jpg`;
 		const body = JSON.stringify({ videos: [{ id: ID, thumbnailUrl: frame }, { id: OTHER, thumbnailUrl: frame }] });

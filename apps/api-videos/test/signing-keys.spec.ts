@@ -3,7 +3,7 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { bunnyLibraries, signingLibraries } from '../src/lib/bunny/libraries';
-import { bunnySigningMiddleware } from '../src/middleware/bunny-signing';
+import { bunnySigningMiddleware, readCopyOwnersAhead } from '../src/middleware/bunny-signing';
 
 const HOST = 'vz-test.b-cdn.net';
 const VIDEO = '443418c1-dc70-43d9-944d-5388ab7dc4c3';
@@ -95,5 +95,15 @@ describe('kept signing keys', () => {
 		const b = bindings();
 		b.token.get = () => new Promise(() => {});
 		assert.deepEqual(await (await app.request('/plain', {}, envOf(b))).json(), { ok: true });
+	});
+});
+
+describe('copy owners looked up ahead', () => {
+	it('never cost a route its answer, whatever URL is stored or however the lookup ends', async () => {
+		console.warn = () => undefined;
+		const down = { prepare: () => { throw new Error('down'); } };
+		for (const file of ['thumbnail.jpg', 'thumbnail.jpg?%zz=1&token=x']) {
+			await readCopyOwnersAhead({ ...envOf(bindings()), SEARCH_DB: down }, { id: 'v1', thumbnailUrl: `https://${HOST}/${VIDEO}/${file}` });
+		}
 	});
 });
