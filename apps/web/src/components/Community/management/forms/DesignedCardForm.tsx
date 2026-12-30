@@ -14,6 +14,8 @@ class CardSlideLimitError extends Error {
   constructor(readonly limit: number) { super('Card slide limit exceeded'); }
 }
 
+class CardTooOftenError extends Error {}
+
 export async function cardAction<T>(channelId: string, path = '', body?: object, signal?: AbortSignal, turnstileToken?: string): Promise<T> {
   const response = await fetch(`/api/studio/cards/${encodeURIComponent(channelId)}${path}`, {
     method: body ? 'POST' : 'GET',
@@ -24,6 +26,7 @@ export async function cardAction<T>(channelId: string, path = '', body?: object,
   });
   if (!response.ok) {
     const result = await response.json().catch(() => null);
+    if (response.status === 429 && result?.code === 'rate_limited') throw new CardTooOftenError('Too many cards in a minute');
     if (result?.error === 'card_slide_limit' && Number.isInteger(result.limit)) throw new CardSlideLimitError(result.limit);
     throw new Error('Card request failed');
   }
@@ -72,7 +75,7 @@ function CardPreview({ preview, title }: { preview: { html: string; width: numbe
 
 export function DesignedCardForm({ channelId, locale, onPublished }: { channelId: string; locale: Locale; onPublished: () => void }) {
   const ar = locale === 'ar';
-  const { ensureHuman } = useHumanCheck();
+  const { ensureHuman, messages } = useHumanCheck();
   const pick = (en: string, arabic: string) => ar ? arabic : en;
   const [kind, setKind] = useState<SourceKind>('quran');
   const [surah, setSurah] = useState('');
@@ -85,6 +88,7 @@ export function DesignedCardForm({ channelId, locale, onPublished }: { channelId
   const [preview, setPreview] = useState<{ image: Preview; fingerprint: string; id: string } | null>(null);
   const [status, setStatus] = useState<'idle' | 'previewing' | 'publishing' | 'failure'>('idle');
   const [slideLimit, setSlideLimit] = useState<number | null>(null);
+  const [tooOften, setTooOften] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -129,6 +133,7 @@ export function DesignedCardForm({ channelId, locale, onPublished }: { channelId
     } catch (error) {
       if (!request.signal.aborted) {
         setSlideLimit(error instanceof CardSlideLimitError ? error.limit : null);
+        setTooOften(error instanceof CardTooOftenError);
         setStatus('failure');
       }
     }
@@ -182,7 +187,7 @@ export function DesignedCardForm({ channelId, locale, onPublished }: { channelId
         </label>
       </div>
     </fieldset>
-    {status === 'failure' && <p role="alert" className="text-sm text-destructive">{slideLimit !== null
+    {status === 'failure' && <p role="alert" className="text-sm text-destructive">{tooOften ? messages.rateLimited : slideLimit !== null
       ? fillTemplate(locale, pick('This passage needs more than {n, plural, one {# card} other {# cards}}. Choose a shorter passage.', 'يحتاج هذا المقطع إلى أكثر من {n, plural, one {بطاقة واحدة} two {بطاقتين} few {# بطاقات} many {# بطاقة} other {# بطاقة}}. اختر مقطعًا أقصر.'), { n: slideLimit })
       : pick('Could not finish the card. Check the source and try again.', 'تعذّر إكمال البطاقة. تحقّق من المصدر وحاول مجددًا.')}</p>}
     {busy && <p role="status" className="text-sm">{status === 'publishing' ? pick('Publishing card…', 'جارٍ نشر البطاقة…') : pick('Preparing preview…', 'جارٍ إعداد المعاينة…')}</p>}

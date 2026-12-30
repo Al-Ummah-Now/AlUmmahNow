@@ -56,6 +56,16 @@ describe('CommentForm without a channel', () => {
     await waitFor(() => expect(createPostComment).toHaveBeenCalledWith('their-ch', 'p1', { content: 'Hello' }, { channelId: 'my-ch' }, undefined));
   });
 
+  it('too many in a minute: says to wait, and keeps the text', async () => {
+    account = { id: 'viewer', channel: null, channels: [] };
+    (createPostComment as jest.Mock).mockResolvedValue({ success: false, error: 'rate_limited' });
+    render(<CommentForm postChannelId="their-ch" postId="p1" userId="viewer" userDisplayName="Amina Yusuf" />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Once more' } });
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    expect(await screen.findByText('You are doing that too often. Please wait a minute and try again.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('Once more');
+  });
+
   it('signed out it still refuses', async () => {
     render(<CommentForm postChannelId="their-ch" postId="p1" userDisplayName="Guest" />);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hi' } });

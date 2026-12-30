@@ -44,3 +44,6 @@ export type {
 
 // Type alias for backwards compatibility
 export type { PaginatedResponse as PaginationResponse } from '@al-ummah/shared-types';
+
+/** Too many in a minute: the form says to wait instead of "failed" */
+export type TooOften = { success: false; error: 'rate_limited' };

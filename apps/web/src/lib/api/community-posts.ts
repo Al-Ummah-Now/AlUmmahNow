@@ -13,11 +13,11 @@ import {
   type CommunityFileTooLargeBody,
   COMMUNITY_FILE_TOO_LARGE,
 } from "@al-ummah/shared-types";
-import { apiRequestServer, buildApiUrl, buildQueryParams } from "./api-client";
+import { apiRequestServer, apiRequestServerResult, buildApiUrl, buildQueryParams } from "./api-client";
 import { apiSegment } from "@/lib/security/safe-input";
 import { getServerAuthContext } from "./server-auth";
 import { logger } from "@/lib/logger-server";
-import { ApiHeaders } from "./types";
+import { ApiHeaders, TooOften } from "./types";
 
 /**
  * List community posts for a channel
@@ -75,8 +75,8 @@ export async function createCommunityPost(
   headers: Required<Pick<ApiHeaders, 'channelId'>>,
   /** Turnstile token (hooks/useHumanCheck) when the account's first post needs one */
   turnstileToken?: string
-): Promise<{ success: boolean; post: CommunityPost } | null> {
-  return apiRequestServer<{ success: boolean; post: CommunityPost }>({
+): Promise<{ success: boolean; post: CommunityPost } | TooOften | null> {
+  const answer = await apiRequestServerResult<{ success: boolean; post: CommunityPost }>({
     method: 'POST',
     url: buildApiUrl(`/api/community/channels/${apiSegment(channelId)}/posts`),
     body: data,
@@ -86,6 +86,7 @@ export async function createCommunityPost(
     channelId: headers.channelId,
     accessToken: (await getServerAuthContext())?.accessToken || '',
   }), true);
+  return answer.data ?? (answer.status === 429 ? { success: false, error: 'rate_limited' } : null);
 }
 
 /**

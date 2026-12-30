@@ -10,10 +10,10 @@ import {
   PostCommentPinResponse,
   PostCommentHeartResponse,
 } from '@al-ummah/shared-types';
-import { apiRequestServer, buildApiUrl, buildQueryParams } from './api-client';
+import { apiRequestServer, apiRequestServerResult, buildApiUrl, buildQueryParams } from './api-client';
 import { apiSegment } from '@/lib/security/safe-input';
 import { getServerAuthContext } from './server-auth';
-import { ApiHeaders } from './types';
+import { ApiHeaders, TooOften } from './types';
 
 /**
  * List top-level comments for a post
@@ -86,8 +86,8 @@ export async function createPostComment(
   headers: Pick<ApiHeaders, 'channelId'>,
   /** Turnstile token (hooks/useHumanCheck) when the account's first comment needs one */
   turnstileToken?: string
-): Promise<PostCommentCreateResponse | null> {
-  return apiRequestServer<PostCommentCreateResponse>(
+): Promise<PostCommentCreateResponse | TooOften | null> {
+  const answer = await apiRequestServerResult<PostCommentCreateResponse>(
     {
       method: 'POST',
       url: buildApiUrl(`/api/community/channels/${apiSegment(channelId)}/posts/${apiSegment(postId)}/comments`),
@@ -102,6 +102,7 @@ export async function createPostComment(
     }),
     true
   );
+  return answer.data ?? (answer.status === 429 ? { success: false, error: 'rate_limited' } : null);
 }
 
 /**

@@ -353,8 +353,8 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
                   busy={busy}
                   replying={replyingTo === comment.id}
                   onReply={() => setReplyingTo((id) => (id === comment.id ? null : comment.id))}
-                  onReplied={(ok) => {
-                    setNotice(ok ? text.reply.sent : text.reply.failed);
+                  onReplied={(ok, tooOften) => {
+                    setNotice(ok ? text.reply.sent : tooOften ? t.humanCheck.rateLimited : text.reply.failed);
                     if (ok) {
                       setReplyingTo(null);
                       setItems((prev) => prev.map((c) => (c.id === comment.id ? { ...c, hasChannelReply: true, repliesCount: c.repliesCount + 1 } : c)));
@@ -411,7 +411,7 @@ interface RowProps {
   busy: boolean;
   replying: boolean;
   onReply: () => void;
-  onReplied: (ok: boolean) => void;
+  onReplied: (ok: boolean, tooOften?: boolean) => void;
   onApprove: () => void;
   onRemove: () => void;
   onRestore: () => void;
@@ -573,7 +573,7 @@ function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selec
   );
 }
 
-function ReplyForm({ comment, channel, onDone, onCancel }: { comment: StudioComment; channel: { id: string; name: string }; onDone: (ok: boolean) => void; onCancel: () => void }) {
+function ReplyForm({ comment, channel, onDone, onCancel }: { comment: StudioComment; channel: { id: string; name: string }; onDone: (ok: boolean, tooOften?: boolean) => void; onCancel: () => void }) {
   const { t } = useLanguage();
   const text = t.studio.commentsPage.reply;
   const [value, setValue] = useState('');
@@ -587,18 +587,23 @@ function ReplyForm({ comment, channel, onDone, onCancel }: { comment: StudioComm
     if (!body) return;
     setSending(true);
     let ok = false;
+    let tooOften = false;
     try {
       if (comment.kind === 'video') {
-        ok = (await createComment(comment.targetId, body, channel.id, parentId)).ok;
+        const result = await createComment(comment.targetId, body, channel.id, parentId);
+        ok = result.ok;
+        tooOften = !result.ok && result.error === 'rate_limited';
       } else {
-        ok = !!(await createPostComment(channel.id, comment.targetId, { content: body, parentCommentId: parentId }, { channelId: channel.id }))?.success;
+        const result = await createPostComment(channel.id, comment.targetId, { content: body, parentCommentId: parentId }, { channelId: channel.id });
+        ok = !!result?.success;
+        tooOften = !!result && 'error' in result;
       }
     } catch (error) {
       logger.error('[Studio] Reply as channel failed', { channelId: channel.id, kind: comment.kind, error });
     }
     setSending(false);
     if (ok) setValue('');
-    onDone(ok);
+    onDone(ok, tooOften);
   };
 
   return (
