@@ -277,7 +277,8 @@ from R2 on every request, at Class B cost and with no edge cache.
     start by themselves, oldest first, when one ends or its slot lapses. The creator sees "Queued". Waiting for
     its line, an export takes no slot, opens none and holds nobody else back. When a newer version of the same
     edit is exported, one that still waits gives way: `replaced.json` beside it names the newer one, and whoever
-    asks for the old one gets the newer one. One that already runs goes on. Shorts keep their own limit.
+    asks for the old one gets the newer one. Which is newer is decided by when the edit was saved (`order` in the
+    spec's metadata and in `newest-export.json`), not by which request came last. One that already runs goes on. Shorts keep their own limit.
   - While at least `min` transcode, a job waiting in `queued` is its turn coming, not stuck: the
     10-min sweep doesn't re-queue it and the troubleshooting panel doesn't flag `queued_too_long`.
   - Media pipeline › Overview's "Transcoder now" card shows "N running · M waiting · range min–max", the range

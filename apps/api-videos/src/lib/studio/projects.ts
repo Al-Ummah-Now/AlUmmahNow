@@ -1,6 +1,6 @@
 import {
 	makeStudioProject, pruneStudioTimelineSources, studioClipDuration, studioDuration, studioEdlSchema, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey, studioExportLogoKey, studioExportSpecKey,
-	STUDIO_EXPORT_HEARTBEAT_MS, STUDIO_EXPORT_LINE, studioExportReplacedKey, studioNewestExportKey, STUDIO_EXPORT_MAX_DURATION_MS, STUDIO_EXPORT_MAX_FPS, studioExportSpecSchema, visibleStudioTitles,
+	STUDIO_EXPORT_HEARTBEAT_MS, STUDIO_EXPORT_LINE, STUDIO_EXPORT_ORDER, studioExportReplacedKey, studioNewestExportKey, STUDIO_EXPORT_MAX_DURATION_MS, STUDIO_EXPORT_MAX_FPS, studioExportSpecSchema, visibleStudioTitles,
 	type StudioEdl, type StudioExportSpec, type StudioRenderJob, type VideoObject,
 } from '@al-ummah/shared-types';
 import type { MediaVideo } from '../media/r2-delivery';
@@ -106,7 +106,7 @@ export async function saveStudioProject(bucket: R2Bucket, videos: R2Bucket, vide
 	await checkStudioTimeline(videos, video, pruned, previous.project);
 	const parsed = studioEdlSchema.safeParse({
 		...pruned,
-		metadata: { ...input.metadata, createdAtMs: previous.project.metadata.createdAtMs, updatedAtMs: Date.now() },
+		metadata: { ...input.metadata, createdAtMs: previous.project.metadata.createdAtMs, updatedAtMs: Math.max(Date.now(), previous.project.metadata.updatedAtMs + 1) },
 	});
 	if (!parsed.success) throw new StudioProjectError(422, 'unsupported_project');
 	const project = parsed.data;
@@ -173,8 +173,9 @@ export async function queueStudioExport(bucket: R2Bucket, videos: R2Bucket, queu
 		spec = parsed.data;
 		if (logo) await bucket.put(studioExportLogoKey(video.id, revision), logo.body, { httpMetadata: logo.httpMetadata });
 	}
+	const order = current.project.metadata.updatedAtMs;
 	const claimed = await bucket.put(key, JSON.stringify(spec), {
-		...json, ...(video.channelId ? { customMetadata: { [STUDIO_EXPORT_LINE]: video.channelId } } : {}),
+		...json, ...(video.channelId ? { customMetadata: { [STUDIO_EXPORT_LINE]: video.channelId, [STUDIO_EXPORT_ORDER]: String(order) } } : {}),
 		onlyIf: existing ? { etagMatches: existing.etag } : { etagDoesNotMatch: '*' },
 	});
 	if (claimed) {
@@ -185,10 +186,23 @@ export async function queueStudioExport(bucket: R2Bucket, videos: R2Bucket, queu
 			throw error;
 		}
 		// An older version of this edit that still waits in line gives way to this one (apps/media studio-render.ts)
-		await bucket.put(studioNewestExportKey(video.id), JSON.stringify({ exportId: revision }), json)
+		await noteNewestExport(bucket, video.id, revision, order)
 			.catch((error: unknown) => logger.warn('[Studio project] An older export may still run', { videoId: video.id, exportId: revision, error }));
 	}
 	return queued;
+}
+
+/** Names this export the newest, unless a later version of the edit was exported already, whoever writes last. */
+async function noteNewestExport(bucket: R2Bucket, videoId: string, exportId: string, order: number): Promise<void> {
+	const key = studioNewestExportKey(videoId);
+	for (let attempt = 0; attempt < 5; attempt++) {
+		const found = await bucket.get(key);
+		if (found && (await found.json<{ order?: number }>()).order! >= order) return;
+		if (await bucket.put(key, JSON.stringify({ exportId, order }), {
+			...json, onlyIf: found ? { etagMatches: found.etag } : { etagDoesNotMatch: '*' },
+		})) return;
+	}
+	throw new Error('newest export changed too often');
 }
 
 /** The export that stands in for this one: itself, or the newer version it gave way to while it waited in line. */

@@ -80,7 +80,9 @@ export const studioExportLogoKey = (videoId: string, exportId: string) => `${stu
 export const STUDIO_EXPORTS_PER_CHANNEL = 3;
 /** Custom metadata of an export's spec: the channel in whose line it waits. A cut Short has none (it has its own limit). */
 export const STUDIO_EXPORT_LINE = 'line';
-/** The export asked for last for this video: one that still waits gives way to it. */
+/** Beside it: when this version of the edit was saved (its `updatedAtMs`, which only grows from save to save). */
+export const STUDIO_EXPORT_ORDER = 'order';
+/** `{ exportId, order }`: the latest version of this video's edit that was exported. An earlier one that still waits gives way to it. */
 export const studioNewestExportKey = (videoId: string) => `studio-edits/${videoId}/newest-export.json`;
 /** Written when an export gave way before it started: `{ by }`, the export that stands in for it. */
 export const studioExportReplacedKey = (videoId: string, exportId: string) => `${studioExportPrefix(videoId, exportId)}replaced.json`;

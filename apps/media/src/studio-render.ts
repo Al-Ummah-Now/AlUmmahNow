@@ -1,5 +1,5 @@
 import {
-	reportNeedsAction, STUDIO_EXPORT_LINE, STUDIO_EXPORTS_PER_CHANNEL, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey,
+	reportNeedsAction, STUDIO_EXPORT_LINE, STUDIO_EXPORT_ORDER, STUDIO_EXPORTS_PER_CHANNEL, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey,
 	studioExportReplacedKey, studioExportSpecKey, studioNewestExportKey,
 	 type StudioExportSpec, type StudioRenderJob,
 } from '@al-ummah/shared-types';
@@ -29,11 +29,11 @@ export function studioRenderDecision(status: string, starts: number) {
 	return status === 'failed' ? 'reset' : 'start';
 }
 
-/** The export asked for last for this video. Unreadable: none, and this one goes on. */
-async function newestExport(env: Env, videoId: string): Promise<string | undefined> {
+/** The exported later version of this edit, if there is one. Unreadable: none, and this one goes on. */
+async function laterExport(env: Env, videoId: string, order: number): Promise<string | undefined> {
 	try {
-		const { exportId } = (await (await env.MEDIA_PRIVATE.get(studioNewestExportKey(videoId)))?.json<{ exportId?: unknown }>()) ?? {};
-		return typeof exportId === 'string' ? exportId : undefined;
+		const newest = await (await env.MEDIA_PRIVATE.get(studioNewestExportKey(videoId)))?.json<{ exportId: string; order: number }>();
+		return newest && newest.order > order ? newest.exportId : undefined;
 	} catch (error) {
 		log.warn('[Studio export] Could not read which export is the newest', { videoId, error: errorText(error) });
 		return undefined;
@@ -89,12 +89,12 @@ export async function handleStudioRender(msg: Message<StudioRenderJob>, env: Env
 			if (!cleared) return repeat(msg, env);
 		}
 		const channel = spec.customMetadata?.[STUDIO_EXPORT_LINE];
-		const newest = channel ? await newestExport(env, videoId) : undefined;
+		const later = channel ? await laterExport(env, videoId, Number(spec.customMetadata?.[STUDIO_EXPORT_ORDER])) : undefined;
 		const slot = await slotsOf(env).acquire(instance, exportId, await readTranscodeLimit(env), channel
-			? { key: `studio:${channel}`, max: STUDIO_EXPORTS_PER_CHANNEL, replaced: !!newest && newest !== exportId } : undefined);
+			? { key: `studio:${channel}`, max: STUDIO_EXPORTS_PER_CHANNEL, replaced: !!later } : undefined);
 		if (slot.reason === 'replaced') {
 			// Whoever asks for this export gets the newer one (api-videos lib/studio/projects.ts). Not a failure
-			await env.MEDIA_PRIVATE.put(studioExportReplacedKey(videoId, exportId), JSON.stringify({ by: newest }));
+			await env.MEDIA_PRIVATE.put(studioExportReplacedKey(videoId, exportId), JSON.stringify({ by: later }));
 			await stubFor(instance).cancelStudioExport();
 			msg.ack();
 			return;
