@@ -105,7 +105,7 @@ export default function ReplyForm({
           onReplyCreated(result.comment);
         }
       } else {
-        setError(isRTL ? 'فشل نشر الرد' : 'Failed to post reply');
+        setError(result && 'error' in result ? t.humanCheck.rateLimited : isRTL ? 'فشل نشر الرد' : 'Failed to post reply');
       }
     } catch (err) {
       logger.error('Failed to create reply:', err);

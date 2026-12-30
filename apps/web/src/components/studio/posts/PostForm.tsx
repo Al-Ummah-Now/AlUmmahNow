@@ -377,7 +377,7 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
       if (result?.success) {
         router.push(postsHref);
       } else {
-        setError(t.studio.postForm.publishFailed);
+        setError(result && 'error' in result ? t.humanCheck.rateLimited : t.studio.postForm.publishFailed);
       }
     } catch (err) {
       setError(t.studio.postForm.genericError);

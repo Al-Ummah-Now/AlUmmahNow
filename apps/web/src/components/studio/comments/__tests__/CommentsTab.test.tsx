@@ -28,7 +28,7 @@ jest.mock('@/lib/api/studio-comments', () => ({
 jest.mock('@/lib/api/video-comments', () => ({ createComment: (...a: unknown[]) => videoReply(...a) }));
 jest.mock('@/lib/api/post-comments', () => ({ createPostComment: (...a: unknown[]) => postReply(...a) }));
 
-const mockT = { studio: STUDIO_EN, common: { loading: 'Loading', cancel: 'Cancel' } };
+const mockT = { humanCheck: { rateLimited: 'You are doing that too often.' }, studio: STUDIO_EN, common: { loading: 'Loading', cancel: 'Cancel' } };
 const text = STUDIO_EN.commentsPage;
 
 const c = (id: string, extra: Partial<StudioComment> = {}): StudioComment => ({
@@ -230,6 +230,19 @@ describe('CommentsTab', () => {
     await userEvent.type(within(reply).getByTestId('studio-comment-reply-text'), 'Ok');
     await userEvent.click(within(reply).getByTestId('studio-comment-reply-send'));
     await waitFor(() => expect(postReply).toHaveBeenCalledWith('ch1', 'p1', { content: 'Ok', parentCommentId: 'top' }, { channelId: 'ch1' }));
+  });
+
+  it('says to wait when there were too many replies in a minute', async () => {
+    videoReply.mockResolvedValue({ ok: false, error: 'rate_limited' });
+    postReply.mockResolvedValue({ success: false, error: 'rate_limited' });
+    list.mockResolvedValue({ items: [c('a'), c('r', { kind: 'post', targetId: 'p1', parentId: 'top' })], nextCursor: null, total: 2 });
+    show();
+    for (const row of await rows()) {
+      await userEvent.click(within(row).getByTestId('studio-comment-reply'));
+      await userEvent.type(within(row).getByTestId('studio-comment-reply-text'), 'Thanks');
+      await userEvent.click(within(row).getByTestId('studio-comment-reply-send'));
+      await waitFor(() => expect(screen.getByTestId('studio-comments-notice')).toHaveTextContent(/too often/));
+    }
   });
 
   it('blocks the author after confirming and lists blocked people with Unblock', async () => {

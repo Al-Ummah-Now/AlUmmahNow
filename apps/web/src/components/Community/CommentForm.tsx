@@ -103,7 +103,7 @@ export default function CommentForm({
           onCommentCreated(result.comment);
         }
       } else {
-        setError(t.comments.postFailed);
+        setError(result && 'error' in result ? t.humanCheck.rateLimited : t.comments.postFailed);
       }
     } catch (err) {
       logger.error('Failed to create comment:', err);
