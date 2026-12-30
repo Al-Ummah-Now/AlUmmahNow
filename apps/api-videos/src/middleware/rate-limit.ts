@@ -293,6 +293,46 @@ export async function refundRateLimit(db: D1Database, userId: string, operation:
 }
 
 /**
+ * Takes one unit from this person's allowance for the current window. Check and count are one
+ * statement, so requests at the same moment can never share the last unit. False when none is left;
+ * a refused request is not counted. Throws when the database cannot answer: the caller decides.
+ */
+export async function takeFromWindow(
+  db: D1Database,
+  userId: string,
+  operation: string,
+  period: Period,
+  limit: number,
+  nowMs = Date.now()
+): Promise<boolean> {
+  if (limit < 1) return false;
+  const row = await db
+    .prepare(
+      // An instance whose clock is a little behind counts in the newer window, never starts the old one again
+      `INSERT INTO upload_rate_windows (user_id, operation, period, window_start, count) VALUES (?, ?, ?, ?, 1)
+       ON CONFLICT (user_id, operation, period) DO UPDATE SET
+         count = CASE WHEN excluded.window_start > upload_rate_windows.window_start THEN 1 ELSE upload_rate_windows.count + 1 END,
+         window_start = MAX(upload_rate_windows.window_start, excluded.window_start)
+       WHERE excluded.window_start > upload_rate_windows.window_start OR upload_rate_windows.count < ?
+       RETURNING count`
+    )
+    .bind(userId, operation, period, windowStart(period, Math.floor(nowMs / 1000)), limit)
+    .first<{ count: number }>();
+  return row !== null;
+}
+
+/** `takeFromWindow` where a count that fails must not stop the person: logged, and let through. */
+export async function withinLimit(db: D1Database | undefined, userId: string, operation: string, period: Period, limit: number): Promise<boolean> {
+  if (!db) return true;
+  try {
+    return await takeFromWindow(db, userId, operation, period, limit);
+  } catch (error) {
+    logger.error('Rate limiter failed', { operation, error: error instanceof Error ? error.message : String(error) });
+    return true;
+  }
+}
+
+/**
  * Deletes windows that ended more than a day ago and expired leases
  * (daily cron). Rows are rewritten in place while a user is active, so this
  * only drops users who stopped uploading.

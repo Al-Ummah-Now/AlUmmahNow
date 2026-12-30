@@ -368,6 +368,7 @@ describe('the text of a post comment is what was typed', () => {
 	it('for a new one and an edited one, everywhere it is read', async () => {
 		const s = await setup();
 		for (const text of TYPED) {
+			s.raw.SEARCH_DB.db.exec('DELETE FROM upload_rate_windows'); // more than one person may post in a minute
 			const { id, ...created } = await s.say('u1', 'post', text);
 			assert.equal(created.text, text);
 			const other = await s.say('u1', 'post', 'Plain');

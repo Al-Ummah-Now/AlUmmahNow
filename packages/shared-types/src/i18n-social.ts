@@ -224,6 +224,7 @@ export const SOCIAL_STUDIO_EN = {
   },
   errors: {
     generic: 'Something went wrong. Try again.',
+    rate_limited: 'You are doing that too often. Please wait a minute and try again.',
     invalid_handle: 'Enter a valid handle.',
     invalid_instance: 'Enter a valid server name.',
     handle_not_found: 'No account was found for this handle.',
@@ -457,6 +458,7 @@ export const SOCIAL_STUDIO_AR: SocialStudioTranslations = {
   },
   errors: {
     generic: 'حدث خطأ. حاول مرة أخرى.',
+    rate_limited: 'تكرّر هذا الإجراء كثيرًا. يُرجى الانتظار دقيقة ثم المحاولة مرة أخرى.',
     invalid_handle: 'أدخل معرّفًا صالحًا.',
     invalid_instance: 'أدخل اسم خادم صالحًا.',
     handle_not_found: 'لم يُعثر على حساب بهذا المعرّف.',

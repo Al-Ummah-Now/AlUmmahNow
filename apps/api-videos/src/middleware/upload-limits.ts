@@ -64,7 +64,7 @@ import {
   RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS,
   refundRateLimit,
   releaseRateLimit,
-  windowStart,
+  takeFromWindow,
   type RateLimitConfig,
   type RateLimitResult,
 } from './rate-limit';
@@ -476,7 +476,7 @@ export async function refundUploadSession(
   // A failure the client reports itself is refunded only up to a daily cap:
   // otherwise initiate → report failed → initiate would never reach a limit.
   // Failures the server finds (the sweep) are always refunded.
-  if (opts.source === 'client' && !(await takeClientRefund(db, subjectId, opts.nowMs ?? Date.now()))) {
+  if (opts.source === 'client' && !(await takeFromWindow(db, subjectId, CLIENT_REFUND_OPERATION, 'day', CLIENT_REFUNDS_PER_DAY, opts.nowMs))) {
     logger.warn('[Uploads] Client-reported failure not refunded: daily refund cap reached', { subjectId });
     return false;
   }
@@ -487,20 +487,3 @@ export async function refundUploadSession(
 /** Refunds for failures the client reports, per tier holder and day. */
 export const CLIENT_REFUNDS_PER_DAY = 20;
 const CLIENT_REFUND_OPERATION = 'video_upload_client_refund';
-
-/** Takes one client refund from today's allowance, atomically (one upsert). False when none is left. */
-async function takeClientRefund(db: D1Database, subjectId: string, nowMs: number): Promise<boolean> {
-  const window = windowStart('day', Math.floor(nowMs / 1000));
-  const row = await db
-    .prepare(
-      `INSERT INTO upload_rate_windows (user_id, operation, period, window_start, count) VALUES (?, ?, 'day', ?, 1)
-       ON CONFLICT (user_id, operation, period) DO UPDATE SET
-         count = CASE WHEN window_start = excluded.window_start THEN count + 1 ELSE 1 END,
-         window_start = excluded.window_start
-       WHERE upload_rate_windows.window_start <> excluded.window_start OR upload_rate_windows.count < ?
-       RETURNING count`,
-    )
-    .bind(subjectId, CLIENT_REFUND_OPERATION, window, CLIENT_REFUNDS_PER_DAY)
-    .first<{ count: number }>();
-  return row !== null;
-}

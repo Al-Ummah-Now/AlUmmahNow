@@ -6,6 +6,7 @@ import { getJob, retryJob } from '../../lib/admin/jobs';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { readQuranCurrent } from '../../lib/quran/copy';
 import { openPost } from '../../lib/community-posts';
+import { refuseOverLimit } from '../../middleware/bot-protection';
 import { communityPostAccess, postAccessError } from '../../lib/community/post-access';
 import { CARD_JOB, cardImageKey, cardRequest, enqueueCard, flagCardPublishFailed, previewCard, queueQuranCardRefresh } from '../../lib/cards/publish';
 
@@ -63,7 +64,11 @@ export class PublishCard extends AuthenticatedRoute {
   async handle(c: AppContext) {
     const { body, params } = await this.getValidatedData<typeof this.schema>();
     const auth = this.getAuth(c);
-    const access = await communityPostAccess(c.env, params.channelId, auth.userId);
+    const [access, refusal] = await Promise.all([
+      communityPostAccess(c.env, params.channelId, auth.userId),
+      refuseOverLimit(c, 'POST_LIMITER', 'videos.post', auth.userId),
+    ]);
+    if (refusal) return refusal;
     if (access.ok === false) return postAccessError(c, access);
     const origin = c.env.CARD_PUBLIC_ORIGIN;
     if (!origin || !cardsConfigured(c.env)) {

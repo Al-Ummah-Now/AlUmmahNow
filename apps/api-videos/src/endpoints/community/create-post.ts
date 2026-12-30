@@ -10,6 +10,7 @@ import {
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { audienceProblem, postAudience, validateCreatePost } from '../../validation/community-posts';
+import { refuseOverLimit } from '../../middleware/bot-protection';
 import { logger } from '../../lib/logger';
 import { rethrowBusy } from '../../lib/r2Repo';
 import { writeCommunityPost } from '../../lib/community/writePost';
@@ -209,7 +210,11 @@ export class CreateCommunityPost extends AuthenticatedRoute {
     }
 
     try {
-      const access = await communityPostAccess(c.env, channelId, userId);
+      const [access, refusal] = await Promise.all([
+        communityPostAccess(c.env, channelId, userId),
+        refuseOverLimit(c, 'POST_LIMITER', 'videos.post', userId),
+      ]);
+      if (refusal) return refusal;
       if (access.ok === false) return postAccessError(c, access);
       const { channel } = access;
       const ownerId = channel.userId;

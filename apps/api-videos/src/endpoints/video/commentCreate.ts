@@ -26,6 +26,7 @@ import { blockedChannelsOf } from "../../lib/channelComments/blocks";
 import { ownerOfRecord, ownsRecord } from '../../lib/channelAccess';
 import { commentApprovalRequired } from '../../lib/platform/limits';
 import { notifyWaitingForApproval } from '../../lib/postCommentPublish';
+import { refuseOverLimit } from '../../middleware/bot-protection';
 import { isClosedTo } from '../../lib/videoReadAccess';
 
 
@@ -110,7 +111,11 @@ export class CommentCreate extends AuthenticatedRoute {
 		let held = false;
 		let blocked = false;
 		// Channels that blocked the commenter (silent: the comment is held for them alone, #771)
-		const blockedBy = await blockedChannelsOf(c.env.SEARCH_DB as never, userId);
+		const [blockedBy, refusal] = await Promise.all([
+			blockedChannelsOf(c.env.SEARCH_DB as never, userId),
+			refuseOverLimit(c, 'COMMENT_LIMITER', 'videos.comment', userId),
+		]);
+		if (refusal) return refusal;
 
 		// No comments on a video made for kids (wiki E20 §5.5); unreadable switches count as on
 		const kidsRules = await ageRulesOn(c.env).catch(() => true);
