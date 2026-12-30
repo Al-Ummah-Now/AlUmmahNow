@@ -7,7 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { __setJwksForTests } from '../src/auth.ts';
 import { WebSocketDurableObject } from '../src/websocket.ts';
-import { SHARD_HEADER, socketShardName, topicName, topicRoutingReady } from '../src/shards.ts';
+import { SHARD_HEADER, shardRequest, socketShardName, topicName, topicRoutingReady } from '../src/shards.ts';
 import { app } from '../src/index.ts';
 import { adminLiveItem } from '@al-ummah/shared-types';
 import { ISSUER, WEB_CLIENT, makeSigner, type Signer } from './helpers.ts';
@@ -339,4 +339,85 @@ test('a shard that stays away is asked three times, an overloaded one once, and 
 		assert.deepEqual(shardNames.map((name) => asked.filter((n) => n === name).length), [1, 1, times, 1]);
 		t.ns.get = get;
 	}
+});
+
+/** The next call to `path` on these objects does its work, but its answer is lost on the way back. */
+function loseAnswers(ns: FakeNamespace<any>, path: string) {
+	const lost = new Set<string>();
+	const asked: string[] = [];
+	const real = ns.get.bind(ns);
+	ns.get = (id: { name: string }) => ({
+		fetch: async (request: Request) => {
+			const here = new URL(request.url).pathname === path;
+			if (here) asked.push(id.name);
+			const res = await real(id).fetch(request);
+			if (here && lost.delete(id.name)) throw new Error('Network connection lost');
+			return res;
+		},
+	});
+	return { lose: (name: string) => lost.add(name), asked };
+}
+
+test('a shard that delivered but whose answer was lost is asked again and does not deliver twice', async () => {
+	const t = setup();
+	const sockets = await t.connect(24);
+	await t.signIn(sockets);
+	await t.post(note('warm-up'));
+	const { lose, asked } = loseAnswers(t.ns, '/broadcast');
+
+	// Every shard takes it
+	shardNames.forEach(lose);
+	const batch = { items: sockets.map((_, i) => note(`u${i}`)) };
+	const all = await t.post(batch);
+	assert.deepEqual([all.status, all.body.delivered], [200, 24]);
+	assert.equal(asked.length, 2 * SHARDS);
+	sockets.forEach((ws, i) => assert.deepEqual(notesFor(ws), [`u${i}`]));
+
+	// Through a channel's directory
+	asked.length = 0;
+	lose(t.shardOf.get(sockets[5])!);
+	const one = await t.post(note('u5'));
+	assert.deepEqual([one.status, one.body.delivered], [200, 1]);
+	assert.equal(asked.length, 2);
+	assert.deepEqual(notesFor(sockets[5]), ['u5', 'u5']);
+
+	// The same items sent again on purpose are a new broadcast
+	assert.equal((await t.post(batch)).body.delivered, 24);
+	assert.deepEqual(notesFor(sockets[5]), ['u5', 'u5', 'u5']);
+});
+
+test('a directory that routed a broadcast but whose answer was lost does not make the shards deliver twice', async () => {
+	const t = setup();
+	const sockets = await t.connect(20);
+	await t.signIn(sockets);
+	await t.post(note('warm-up'));
+	const { lose } = loseAnswers(t.ns, '/topic/route');
+	lose(topicName('user:u3'));
+	const r = await t.post(note('u3'));
+	assert.deepEqual([r.status, r.body.delivered], [200, 1]);
+	assert.deepEqual(notesFor(sockets[3]), ['u3']);
+});
+
+test('a shard remembers a broadcast for a few seconds, and only so many of them', async (ctx) => {
+	const { FakeCtx } = await import('./fakes.ts');
+	ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+	const shard = new WebSocketDurableObject(new FakeCtx() as any, { Issuer: ISSUER, ENVIRONMENT: 'production' } as any) as any;
+	let sent = 0;
+	shard.deliver = () => ++sent && 1;
+	const send = (id?: string) => shard.fetch(shardRequest('sockets:0', '/broadcast', { method: 'POST', body: JSON.stringify(note('x')), broadcastId: id }));
+	await send('a');
+	assert.equal((await (await send('a')).json()).delivered, 1);
+	assert.equal(sent, 1);
+	ctx.mock.timers.tick(10_001);
+	await send('a');
+	assert.equal(sent, 2);
+	// A sender on older code names nothing: always delivered
+	await send();
+	await send();
+	assert.equal(sent, 4);
+	for (let i = 0; i < 2_100; i++) await send(`n${i}`);
+	assert.ok(shard.recentBroadcasts.size <= 2_000);
+	const before = sent;
+	await send('n2099');
+	assert.equal(sent, before);
 });
