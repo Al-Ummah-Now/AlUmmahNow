@@ -250,6 +250,7 @@ export * from './bidi';
 export * from './workflows';
 export * from './workflow-scopes';
 export * from './d1-capacity';
+export * from './d1-location';
 // Retries for transient R2/KV errors
 export * from './storage-retry';
 export * from './events-calendar';

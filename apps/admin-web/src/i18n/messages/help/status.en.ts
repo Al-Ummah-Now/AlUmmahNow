@@ -15,6 +15,11 @@ const status = {
       tip: 'One incident or maintenance: its type, status, impact and affected components, with its updates newest first.',
       body: 'Post an update to change its status or tell people what is happening; subscribers get each update. Deleting it removes it from the public page and its feeds, and you can restore it for {#30} days.',
     },
+    places: {
+      label: 'Where the databases run',
+      tip: 'The data centre that answered for each database when this page opened.',
+      body: 'Pages open faster when the API runs near its databases. Opening this page asks each database one trivial question and shows which data centre answered; nothing is stored. “Unknown” means the database did not answer in time or did not say; open the page again.',
+    },
     checks: {
       label: 'Automatic checks',
       tip: 'The latest result of the automatic check on every component, public and internal, with its {#90}-day uptime.',

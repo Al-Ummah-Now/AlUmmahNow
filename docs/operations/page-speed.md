@@ -2,7 +2,7 @@
 
 The database and the buckets are in one place; the API runs near the visitor. Every wait for storage therefore costs the distance once: about 60 ms from the east of North America to storage in the west, 150 ms or more from Europe. What makes a page slow is not how many reads it does but **how many wait for one another**.
 
-A database's region is only a rough label. To see where it really runs, read `served_by_colo` in the answer of `wrangler d1 execute <database> --remote --json --command "SELECT 1"`: the QA databases say `WNAM` and run in Dallas. Placing the API by the label (Seattle) made it no nearer to them than Newark is, and added the way there to every answer.
+A database's region is only a rough label. Where each one really runs is on the admin's Status › Checks page (read when the page opens, nothing stored), and in the log of every release's migration step (`d1-migrate.ts`). By hand, for QA: read `served_by_colo` in the answer of `wrangler d1 execute <database> --remote --json --command "SELECT 1"`: the QA databases say `WNAM` and run in Dallas. Placing the API by the label (Seattle) made it no nearer to them than Newark is, and added the way there to every answer.
 
 - Reads that don't need each other's answer start together (`Promise.all`), also when one of them is only for a check further down.
 - What every request needs (brand text, restore windows, feature switches, categories) is read together before the first answer of an isolate: `loadRequestSettings` in `apps/api-videos/src/index.ts`, called beside the brand settings through `besideFirstRead` of `withTenancy`.

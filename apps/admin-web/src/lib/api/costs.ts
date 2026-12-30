@@ -6,7 +6,7 @@
  * manages their own alert emails. A key passes through here once, to admin-api, which seals it:
  * it is never logged, returned or kept.
  */
-import type { CostAccessCredential, CostJobKind, CostJobProgress, CostRateKey, CostRatesView, ScheduledRateChange } from '@al-ummah/shared-types';
+import type { CostAccessCredential, CostJobKind, CostJobProgress, CostRateKey, CostRatesView, DatabaseLocation, ScheduledRateChange } from '@al-ummah/shared-types';
 import type { ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
 import type { CostAlertKind, CostAlertSettings, CostCredentialResult, CostDatabases, CostPlanKey, CostPlanState, CostProvider, CostSubscription, CostsDashboard, FixedCost, FixedCostInput } from './costs-types';
@@ -82,6 +82,11 @@ export async function saveMyCostAlerts(kinds: CostAlertKind[], locale: 'en' | 'a
 /** D1 capacity (wiki AUN-D1-SCALING D1-1): every database against the limits, the account total and the capacity rules. */
 export async function getCostDatabases(): Promise<CostDatabases> {
   return fetchAdmin<CostDatabases>('/api/costs/databases');
+}
+
+/** Where each database really runs: read when the page opens, nothing stored. */
+export async function getDatabaseLocations(): Promise<DatabaseLocation[]> {
+  return (await fetchAdmin<{ locations: DatabaseLocation[] }>('/api/costs/databases/locations')).locations;
 }
 
 /** The limits the capacity alerts judge against, in whole GB (ops:manage). */

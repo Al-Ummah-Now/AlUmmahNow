@@ -734,6 +734,16 @@ describe('d1-migrate', () => {
 	});
 });
 
+describe('where a database runs (d1-migrate)', () => {
+	it('is read with the arguments of its migration, and is unknown for anything unexpected', async () => {
+		const { databasePlace, migrateCommands, placeCommand } = await import('../d1-migrate.ts');
+		assert.deepEqual(placeCommand(migrateCommands('stage')[0]!.argv), ['d1', 'execute', 'al-ummah-now-search-stage', '--remote', '-c', 'wrangler.jsonc', '--env', 'stage', '--json', '--command', 'SELECT 1']);
+		assert.equal(databasePlace('note\n[{"results":[],"meta":{"served_by_region":"WNAM","served_by_colo":"DFW"}}]'), 'DFW (region WNAM)');
+		assert.equal(databasePlace('[{"meta":{"served_by_region":"WNAM"}}]'), 'unknown (region WNAM)');
+		for (const output of ['', 'not json', '[]x', '{"error":{}}']) assert.match(databasePlace(output), /^unknown/);
+	});
+});
+
 describe('custom domains', () => {
 	it('expects each public host on its env worker, only for the apps released', () => {
 		assert.deepEqual(expectedDomains('production', ['admin-api', 'api-videos', 'processor']), {

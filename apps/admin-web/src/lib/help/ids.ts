@@ -654,6 +654,7 @@ export const HELP_REGISTRY = {
     new: card,
     incident: card,
     checks: card,
+    places: card,
     state: colour,
     uptime: badge,
     subscriptions: card,
