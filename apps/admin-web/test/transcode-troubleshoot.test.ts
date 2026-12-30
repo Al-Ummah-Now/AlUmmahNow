@@ -3,6 +3,7 @@
  * words for every state, reason and Cloudflare problem in en and ar, the logs filter check, the
  * no-token note and the new admin job kinds.
  */
+import { assertNoElement } from './support/elements';
 import { stubModule } from './support/next-navigation-stub';
 import { JSDOM } from 'jsdom';
 import * as React from 'react';
@@ -260,7 +261,7 @@ describe('waiting Studio exports', () => {
   });
 
   it('show nothing while none waits, and say so when the transcoder does not answer', async () => {
-    for (const none of [[], undefined]) assert.equal((await page(none)).querySelector('[data-testid^="troubleshoot-export"]'), null);
+    for (const none of [[], undefined]) assertNoElement((await page(none)).querySelector('[data-testid^="troubleshoot-export"]'));
     assert.ok((await page(null)).querySelector('[data-testid="troubleshoot-exports-unavailable"]'));
   });
 });
