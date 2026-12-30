@@ -1,11 +1,10 @@
 /**
- * Registers the queue consumers a Worker's wrangler config declares, when they are
- * missing. `wrangler versions upload` (the promote) does not register consumers,
- * so a consumer added to an existing Worker would otherwise never receive messages.
- * Run after the promote; idempotent (present consumers are left as they are).
- * It does not update present consumers either, so a present consumer's retries, batch size and dead
- * letter queue are read back and printed next to the config's: a difference fails the run, after
- * every consumer was looked at.
+ * Checks, after the promote, that Cloudflare has the queue consumers a Worker's wrangler config
+ * declares. `wrangler versions upload` leaves consumers alone; the promote's `wrangler triggers
+ * deploy` adds the missing ones and sends the config's settings to the present ones. So this only
+ * reads a present consumer: its retries, batch size and dead letter queue are printed next to the
+ * config's, and a difference fails the run, after every consumer was looked at. A consumer that is
+ * still missing is added (without it the Worker never receives the messages).
  *
  *   node --experimental-strip-types scripts/release/queue-consumers.ts --config apps/admin-api/wrangler.jsonc [--env stage] [--dry-run]
  *
@@ -131,7 +130,7 @@ if (isMain) {
 		const specs = consumersOf(parseJsonc(readFileSync(configPath, 'utf8')) as Block, value('--env'));
 		const { lines, different } = await ensureConsumers(createCfClient(), specs, args.includes('--dry-run'));
 		for (const line of lines) console.log(line);
-		if (different.length) throw new Error(`the live settings of ${different.join(', ')} differ from ${configPath}; the release does not change a present consumer`);
+		if (different.length) throw new Error(`the live settings of ${different.join(', ')} differ from ${configPath}, although the promote's \`wrangler triggers deploy\` sends them`);
 	} catch (error) {
 		console.error(`queue-consumers: ${error instanceof Error ? error.message : String(error)}`);
 		process.exit(1);
