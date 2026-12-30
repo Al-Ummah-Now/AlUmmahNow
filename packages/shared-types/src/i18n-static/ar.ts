@@ -2551,7 +2551,6 @@ export const AR_TRANSLATIONS: AppTranslations = {
     tryAgain: 'حاول مرة أخرى',
     noLiveStreams: 'لا توجد بثوث مباشرة',
     noLiveStreamsDescription: 'لا توجد بثوث مباشرة في الوقت الحالي. تحقق لاحقًا أو استكشف البثوث المجدولة.',
-    updatingLiveStreams: 'جاري تحديث البثوث المباشرة...',
     showingStreamsCount: 'عرض {count, plural, one {بث مباشر واحد} two {بثين مباشرين} few {# بثوث مباشرة} many {# بثًا مباشرًا} other {# بث مباشر}}',
   },
 

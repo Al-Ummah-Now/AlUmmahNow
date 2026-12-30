@@ -14,8 +14,7 @@ const HOUR = 3_600_000;
 const stream = (id: string, inMs: number | null) => ({ id, title: id, scheduledStartTime: inMs === null ? undefined : new Date(Date.now() + inMs) });
 const page = (streams: object[], hasNextPage = false) => ({ streams, hasNextPage, fetchNextPage: jest.fn(), isFetchingNextPage: false });
 const Card = ({ stream: s, onPlay }: { stream: { id: string }; onPlay: () => void }) => <button type="button" data-testid="card" onClick={onPlay}>{s.id}</button>;
-const Grid = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
-const show = (onOpen = jest.fn()) => render(<UpcomingLive card={Card as never} grid={Grid} onOpen={onOpen} />);
+const show = (onOpen = jest.fn()) => render(<UpcomingLive card={Card as never} onOpen={onOpen} />);
 
 beforeEach(() => {
   jest.clearAllMocks();

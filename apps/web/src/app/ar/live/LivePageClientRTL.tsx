@@ -22,32 +22,10 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { LiveStreamCardRTL } from '@/components/live-streaming/LiveStreamCard/rtl';
 import { LiveStreamCardSkeleton } from '@/components/live-streaming/LiveStreamCard/Skeleton';
 import { LiveEventFilter, UpcomingLive, useLiveEventFilter } from '@/components/live/LiveBrowse';
+import { LiveNowGrid, StreamGrid } from '@/components/live/LiveGrid';
 import { AlertCircle, Radio } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { logger } from '@/lib/logger-client';
 import { keepLastWordsTogether } from '@/lib/format/titleWrap';
-import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
-
-/**
- * Grid layout component for live stream cards (RTL)
- */
-function StreamGrid({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div
-      className={cn(
-        'grid gap-4 sm:gap-6',
-        'grid-cols-1',
-        'sm:grid-cols-2',
-        'lg:grid-cols-3',
-        'xl:grid-cols-4',
-        className
-      )}
-      dir="rtl"
-    >
-      {children}
-    </div>
-  );
-}
 
 /**
  * Loading skeleton grid (RTL)
@@ -100,7 +78,7 @@ function ErrorState({
  */
 function EmptyState({ t }: { t: ReturnType<typeof useLanguage>['t'] }) {
   return (
-    <div className="flex flex-col items-center justify-center py-16 px-4 text-center" dir="rtl">
+    <div className="flex flex-col items-center justify-center py-4 px-4 text-center" dir="rtl">
       <div className="rounded-full bg-gray-100 dark:bg-gray-800 p-4 mb-4">
         <Radio className="w-12 h-12 text-gray-400 dark:text-gray-600" />
       </div>
@@ -155,8 +133,6 @@ export function formatStreamCount(count: number): string {
 export function LivePageClientRTL() {
   const router = useRouter();
   const { t } = useLanguage();
-  // Streams of channels the viewer blocked are not listed (wiki AUN-VIEWER-BLOCKS)
-  const { filter: filterBlocked } = useViewerBlocks();
 
   const { enabled: eventsOn, eventType, choose } = useLiveEventFilter();
 
@@ -164,10 +140,9 @@ export function LivePageClientRTL() {
   const {
     streams,
     isLoading,
-    isError,
+    isLoadingError: failed,
     error,
     refetch,
-    isFetching,
   } = useLiveStreams({
     status: 'live',
     eventType,
@@ -199,46 +174,21 @@ export function LivePageClientRTL() {
           </div>
         )}
 
-        {/* Error State */}
-        {isError && !isLoading && (
+        {/* Error State: only with nothing to show, a refresh that fails leaves the page as it is */}
+        {failed && (
           <ErrorState error={error} onRetry={() => refetch()} t={t} />
         )}
 
-        {/* Empty State */}
-        {!isLoading && !isError && streams.length === 0 && (
-          <EmptyState t={t} />
-        )}
-
-        {/* Stream Grid */}
-        {!isLoading && !isError && streams.length > 0 && (
-          <>
-            {/* Refetching indicator (Arabic) */}
-            {isFetching && !isLoading && (
-              <div className="mb-4 flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400" dir="rtl">
-                <span>{t.live?.updatingLiveStreams || 'جاري تحديث البثوث المباشرة...'}</span>
-                <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              </div>
-            )}
-
-            <StreamGrid>
-              {filterBlocked(streams, (s) => ({ channelId: s.channel?.id })).map((stream, index) => (
-                <LiveStreamCardRTL
-                  key={stream.id}
-                  stream={stream}
-                  onPlay={() => handleStreamClick(stream.id)}
-                  priority={index < 4} // Prioritize first 4 images for LCP
-                />
-              ))}
-            </StreamGrid>
-
-            {/* Stream count (Arabic) */}
-            <div className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400" dir="rtl">
-              {formatStreamCount(streams.length)}
-            </div>
-          </>
-        )}
-
-        <UpcomingLive eventType={eventType} card={LiveStreamCardRTL} grid={StreamGrid} onOpen={handleStreamClick} />
+        <LiveNowGrid
+          streams={isLoading || failed ? undefined : streams}
+          eventType={eventType}
+          card={LiveStreamCardRTL}
+          onOpen={handleStreamClick}
+          empty={<EmptyState t={t} />}
+          count={formatStreamCount}
+        >
+          <UpcomingLive eventType={eventType} card={LiveStreamCardRTL} onOpen={handleStreamClick} />
+        </LiveNowGrid>
       </div>
     </main>
   );

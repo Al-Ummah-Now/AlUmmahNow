@@ -2720,7 +2720,6 @@ export interface AppTranslations {
     tryAgain?: string;
     noLiveStreams?: string;
     noLiveStreamsDescription?: string;
-    updatingLiveStreams?: string;
     showingStreamsCount?: string;
   };
 
