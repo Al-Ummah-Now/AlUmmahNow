@@ -105,6 +105,44 @@ describe('D1 round trips of a transcoder event', () => {
 	});
 });
 
+describe('what follows a video turning ready', () => {
+	it('its job row and the waiting import are written beside the announcement, not after it', async () => {
+		const t = await transcoding(FIRST_COPY);
+		await t.event({ type: 'started' });
+		// The announcement waits here: nothing else of the event may wait for it
+		const queue = t.raw.queue as MemoryQueue;
+		const send = queue.send.bind(queue);
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		let announcing = false;
+		queue.send = async (...args: Parameters<typeof send>) => {
+			announcing = true;
+			await held;
+			return send(...args);
+		};
+		const ready = t.event({ type: 'ready', result: RESULT as never });
+		for (let i = 0; i < 200 && !(announcing && count(t.calls, /INTO media_jobs/)); i++) await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(announcing, true);
+		assert.equal(count(t.calls, /INTO media_jobs/), 1);
+		assert.equal(count(t.calls, /kind = 'import.attach'/), 1);
+		const waiting = JSON.parse(t.raw.videos.store.get(ID)!);
+		assert.deepEqual([waiting.uploadStatus, waiting.processingAnnounced], ['ready', undefined], 'the announcement is recorded once it landed');
+		release();
+		assert.equal((await ready).result.applied, true);
+		assert.equal(JSON.parse(t.raw.videos.store.get(ID)!).processingAnnounced, 'ready');
+	});
+
+	it('an announcement that fails still fails the event, with the job row written', async () => {
+		const t = await transcoding(FIRST_COPY);
+		await t.event({ type: 'started' });
+		(t.raw.queue as MemoryQueue).send = async () => { throw new Error('queue down'); };
+		await assert.rejects(t.event({ type: 'ready', result: RESULT as never }), /queue down/);
+		await t.settle();
+		assert.equal((await t.sqlite.prepare('SELECT status AS s FROM media_jobs WHERE video_id = ?').bind(ID).first<{ s: string }>())?.s, 'ready');
+		assert.equal(JSON.parse(t.raw.videos.store.get(ID)!).processingAnnounced, undefined);
+	});
+});
+
 describe('a job reporting its progress', () => {
 	it('costs no D1 round trip, and the record carries it', async () => {
 		const t = await transcoding(FIRST_COPY);
