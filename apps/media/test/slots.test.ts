@@ -23,6 +23,53 @@ function filled(n: number, limit: number): SlotState {
 	return s;
 }
 
+describe('a line of its own (Studio exports of one channel)', () => {
+	const A = { key: 'studio:a', max: 3 };
+	const ask = (s: SlotState, n: number, line: { key: string; max: number; replaced?: boolean } | undefined, now: number, range = R(20)) => acquireSlot(s, vid(n), job(n), range, now, line);
+	const running = (n: number, range = R(20)) => { let s = emptySlots(); for (let i = 1; i <= n; i++) s = ask(s, i, A, T, range).state; return s; };
+
+	it('three run, the fourth waits although slots are free, and starts when one ends: the oldest first', () => {
+		let s = running(3);
+		assert.equal(Object.keys(s.leases).length, 3);
+		let r = ask(s, 4, A, T + 1);
+		assert.deepEqual([r.answer.granted, r.answer.reason, r.answer.ahead], [false, 'line_full', 0]);
+		r = ask(r.state, 5, A, T + 2);
+		assert.deepEqual([r.answer.granted, r.answer.ahead], [false, 1]);
+		s = releaseSlot(r.state, vid(2), job(2), T + 3);
+		r = ask(s, 5, A, T + 4);
+		assert.equal(r.answer.granted, false, 'the one before it goes first');
+		r = ask(r.state, 4, A, T + 5);
+		assert.equal(r.answer.granted, true);
+		assert.equal(ask(r.state, 5, A, T + 6).answer.reason, 'line_full');
+	});
+
+	it('holds back no other channel, no transcode and no helper, and opens no extra slot', () => {
+		const s = ask(running(3, R(4, 8)), 4, A, T + 1, R(4, 8)).state;
+		assert.equal(s.allowed, 4, 'autoscaling counts only what waits for a slot');
+		assert.equal(acquireHelpers(s, vid(1), job(1), [`split:${vid(1)}:h1`], R(4, 8), T + 1).granted.length, 1);
+		assert.equal(ask(s, 9, undefined, T + 2, R(4, 8)).answer.granted, true, 'a later transcode');
+		assert.equal(ask(s, 10, { key: 'studio:b', max: 3 }, T + 2, R(4, 8)).answer.granted, true, 'another channel');
+	});
+
+	it('a run that is lost gives its place back by itself, one that goes on keeps it', () => {
+		let s = running(3);
+		s = ask(s, 1, A, T + LEASE_MS - 1).state;
+		s = ask(s, 2, A, T + LEASE_MS - 1).state;
+		assert.equal(ask(s, 4, A, T + LEASE_MS - 1).answer.granted, false);
+		const r = ask(s, 4, A, T + LEASE_MS + 1);
+		assert.equal(r.answer.granted, true, 'run 3 stopped renewing');
+		assert.equal(ask(renewSlot(r.state, vid(1), job(1), 0, T + LEASE_MS + 2), 5, A, T + LEASE_MS + 3).answer.reason, 'line_full', 'a renewed lease stays in its line');
+	});
+
+	it('one that waits gives way to a newer one; one that runs goes on', () => {
+		const s = ask(running(3), 4, A, T + 1).state;
+		const gone = ask(s, 4, { ...A, replaced: true }, T + 2);
+		assert.deepEqual([gone.answer.granted, gone.answer.reason, gone.state.waiters[vid(4)]], [false, 'replaced', undefined]);
+		assert.equal(ask(s, 1, { ...A, replaced: true }, T + 2).answer.granted, true);
+		assert.equal(ask(emptySlots(), 1, { ...A, replaced: true }, T).answer.reason, 'replaced', 'also when a place is free');
+	});
+});
+
 describe('helpers of a long video', () => {
 	const names = (n: number, of = 1) => Array.from({ length: n }, (_, i) => `split:${vid(of)}:h${i + 1}`);
 

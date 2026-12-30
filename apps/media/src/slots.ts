@@ -1,6 +1,6 @@
 /** The TranscodeSlots Durable Object (rules and state in slot-state.ts). */
 import { DurableObject } from 'cloudflare:workers';
-import { acquireHelpers, acquireSlot, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotState } from './slot-state';
+import { acquireHelpers, acquireSlot, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotLine, type SlotState } from './slot-state';
 import type { TranscodeRange } from '@al-ummah/shared-types';
 import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { errorText, log, type Env } from './env';
@@ -17,8 +17,8 @@ export class TranscodeSlots extends DurableObject<Env> {
 		return (await this.ctx.storage.get<SlotState>('slots')) ?? emptySlots();
 	}
 
-	async acquire(videoId: string, jobId: string, range: TranscodeRange): Promise<SlotAnswer> {
-		const { state, answer, evicted } = acquireSlot(await this.load(), videoId, jobId, range, Date.now());
+	async acquire(videoId: string, jobId: string, range: TranscodeRange, line?: SlotLine): Promise<SlotAnswer> {
+		const { state, answer, evicted } = acquireSlot(await this.load(), videoId, jobId, range, Date.now(), line);
 		await this.ctx.storage.put('slots', state);
 		if (evicted.length) {
 			const stopped = Promise.all(evicted.map((id) => this.env.TRANSCODER.get(this.env.TRANSCODER.idFromString(id)).stopHelping('a job needs its place')

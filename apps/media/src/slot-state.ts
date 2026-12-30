@@ -12,6 +12,9 @@
  *   finish (scaleStep) up to max; with nothing waiting it falls back to min.
  * `min` is a concurrency floor, not warm instances: nothing runs (or is billed) without a job.
  *
+ * A Studio export also has a line of its own per channel (SlotLine): past its `max` it waits however many
+ * slots are free, and while it waits for its line it holds nobody else back.
+ *
  * A long video is encoded on several containers when some are free (split.ts): its helpers are listed beside the
  * leases and stop as soon as a job needs their place.
  *
@@ -34,6 +37,15 @@ export interface Lease {
 	jobId: string;
 	since: number;
 	until: number;
+	/** The line it runs in (SlotLine.key) */
+	line?: string;
+}
+/** Jobs of one kind and channel, of which only `max` run at once. */
+export interface SlotLine {
+	key: string;
+	max: number;
+	/** A newer job stands in for this one: it does not start any more (one that already runs goes on) */
+	replaced?: boolean;
 }
 /** A container that only encodes windows of another video's long transcode (split.ts). */
 export interface HelperLease extends Lease {
@@ -43,6 +55,9 @@ export interface Waiter {
 	jobId: string;
 	since: number;
 	seen: number;
+	/** The line it waits in; `held` while that line is full, so it waits for no slot */
+	line?: string;
+	held?: boolean;
 }
 export interface SlotState {
 	leases: Record<string, Lease>;
@@ -66,7 +81,11 @@ export interface SlotAnswer {
 	ahead: number;
 	/** Jobs waiting (this one included when it waits) */
 	waiting: number;
+	/** Its line was full, or a newer job stands in for it */
+	reason?: 'line_full' | 'replaced';
 }
+
+const waitsForSlot = (state: SlotState) => Object.values(state.waiters).filter((w) => !w.held).length;
 
 /** Fresh: `allowed` 0 reads as the range's min on the first request. */
 export const emptySlots = (): SlotState => ({ leases: {}, waiters: {}, helpers: {}, allowed: 0, stepArmed: false, min: TRANSCODE_LIMIT_DEFAULT_MIN });
@@ -87,20 +106,33 @@ export function pruneSlots(state: SlotState, now: number): SlotState {
  * and while jobs wait `allowed` steps up (one per job start or finish, up to max). `evicted`: helpers that
  * have to stop now, so that this job has a container. Pure.
  */
-export function acquireSlot(prev: SlotState, videoId: string, jobId: string, range: TranscodeRange, now: number): { state: SlotState; answer: SlotAnswer; evicted: string[] } {
+export function acquireSlot(prev: SlotState, videoId: string, jobId: string, range: TranscodeRange, now: number, line?: SlotLine): { state: SlotState; answer: SlotAnswer; evicted: string[] } {
 	const state = pruneSlots({ ...prev, min: range.min }, now);
 	const inUse = Object.keys(state.leases).length;
 	const evicted: string[] = [];
 	const answer = (granted: boolean, ahead: number): SlotAnswer => ({ granted, inUse: Object.keys(state.leases).length, allowed: state.allowed, ahead, waiting: Object.keys(state.waiters).length });
 	if (state.leases[videoId]) {
-		state.leases[videoId] = { jobId, since: state.leases[videoId]!.since, until: now + LEASE_MS };
+		state.leases[videoId] = { ...state.leases[videoId]!, jobId, until: now + LEASE_MS };
 		delete state.waiters[videoId];
 		return { state, answer: answer(true, 0), evicted };
 	}
 	const since = state.waiters[videoId]?.since ?? now;
-	const ahead = Object.entries(state.waiters).filter(([id, w]) => id !== videoId && w.since < since).length;
+	if (line?.replaced) {
+		delete state.waiters[videoId];
+		return { state, answer: { ...answer(false, 0), reason: 'replaced' }, evicted };
+	}
+	if (line) {
+		const running = Object.values(state.leases).filter((l) => l.line === line.key).length;
+		const before = Object.entries(state.waiters).filter(([id, w]) => id !== videoId && w.line === line.key && w.since < since).length;
+		if (running + before >= line.max) {
+			state.waiters[videoId] = { jobId, since, seen: now, line: line.key, held: true };
+			return { state, answer: { ...answer(false, before), reason: 'line_full' }, evicted };
+		}
+	}
+	const inLine = line ? { line: line.key } : {};
+	const ahead = Object.entries(state.waiters).filter(([id, w]) => id !== videoId && !w.held && w.since < since).length;
 	const grant = () => {
-		state.leases[videoId] = { jobId, since: now, until: now + LEASE_MS };
+		state.leases[videoId] = { jobId, since: now, until: now + LEASE_MS, ...inLine };
 		delete state.waiters[videoId];
 		// A start: the next waiting job may open one more slot
 		state.stepArmed = true;
@@ -116,8 +148,8 @@ export function acquireSlot(prev: SlotState, videoId: string, jobId: string, ran
 	state.allowed = Math.min(Math.max(state.allowed, range.min), range.max);
 	if (inUse + ahead < state.allowed) return grant();
 	// Can't start: it waits, and the queue is not empty, so autoscaling may open one more slot
-	state.waiters[videoId] = { jobId, since, seen: now };
-	const step = scaleStep(state, Object.keys(state.waiters).length, range);
+	state.waiters[videoId] = { jobId, since, seen: now, ...inLine };
+	const step = scaleStep(state, waitsForSlot(state), range);
 	state.allowed = step.allowed;
 	state.stepArmed = step.stepArmed;
 	if (inUse + ahead < state.allowed) return grant();
@@ -130,7 +162,7 @@ export function acquireSlot(prev: SlotState, videoId: string, jobId: string, ran
  */
 export function acquireHelpers(prev: SlotState, videoId: string, jobId: string, names: string[], range: TranscodeRange, now: number): { state: SlotState; granted: string[] } {
 	const state = pruneSlots(prev, now);
-	if (Object.keys(state.waiters).length || state.leases[videoId]?.jobId !== jobId) return { state, granted: [] };
+	if (waitsForSlot(state) || state.leases[videoId]?.jobId !== jobId) return { state, granted: [] };
 	const room = Math.max(0, range.max - Object.keys(state.leases).length - Object.keys(state.helpers).length);
 	const granted = names.filter((name) => !state.helpers[name]).slice(0, room);
 	for (const name of granted) state.helpers[name] = { videoId, jobId, since: now, until: now + LEASE_MS };
@@ -156,7 +188,7 @@ export function releaseHelper(prev: SlotState, name: string, jobId: string, now:
 export function renewSlot(prev: SlotState, videoId: string, jobId: string, until: number, now: number): SlotState {
 	const state = pruneSlots(prev, now);
 	const held = state.leases[videoId];
-	state.leases[videoId] = { jobId, since: held?.since ?? now, until: Math.max(until, now + LEASE_MS) };
+	state.leases[videoId] = { ...held, jobId, since: held?.since ?? now, until: Math.max(until, now + LEASE_MS) };
 	return state;
 }
 
@@ -171,7 +203,7 @@ export function releaseSlot(prev: SlotState, videoId: string, jobId: string, now
 		state.stepArmed = true;
 	}
 	delete state.waiters[videoId];
-	if (!Object.keys(state.waiters).length) state.allowed = state.min;
+	if (!waitsForSlot(state)) state.allowed = state.min;
 	return state;
 }
 

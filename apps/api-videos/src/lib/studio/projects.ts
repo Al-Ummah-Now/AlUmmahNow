@@ -1,9 +1,10 @@
 import {
 	makeStudioProject, pruneStudioTimelineSources, studioClipDuration, studioDuration, studioEdlSchema, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey, studioExportLogoKey, studioExportSpecKey,
-	STUDIO_EXPORT_HEARTBEAT_MS, STUDIO_EXPORT_MAX_DURATION_MS, STUDIO_EXPORT_MAX_FPS, studioExportSpecSchema, visibleStudioTitles,
+	STUDIO_EXPORT_HEARTBEAT_MS, STUDIO_EXPORT_LINE, studioExportReplacedKey, studioNewestExportKey, STUDIO_EXPORT_MAX_DURATION_MS, STUDIO_EXPORT_MAX_FPS, studioExportSpecSchema, visibleStudioTitles,
 	type StudioEdl, type StudioExportSpec, type StudioRenderJob, type VideoObject,
 } from '@al-ummah/shared-types';
 import type { MediaVideo } from '../media/r2-delivery';
+import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { RecordId } from '../../validation/identifiers';
 import { assetKey, DEFAULT_BRAND_KIT, readBrandKit } from './brandKit';
@@ -173,7 +174,8 @@ export async function queueStudioExport(bucket: R2Bucket, videos: R2Bucket, queu
 		if (logo) await bucket.put(studioExportLogoKey(video.id, revision), logo.body, { httpMetadata: logo.httpMetadata });
 	}
 	const claimed = await bucket.put(key, JSON.stringify(spec), {
-		...json, onlyIf: existing ? { etagMatches: existing.etag } : { etagDoesNotMatch: '*' },
+		...json, ...(video.channelId ? { customMetadata: { [STUDIO_EXPORT_LINE]: video.channelId } } : {}),
+		onlyIf: existing ? { etagMatches: existing.etag } : { etagDoesNotMatch: '*' },
 	});
 	if (claimed) {
 		try {
@@ -182,8 +184,23 @@ export async function queueStudioExport(bucket: R2Bucket, videos: R2Bucket, queu
 			await bucket.put(studioExportFailureKey(video.id, revision, runId), '{}', json);
 			throw error;
 		}
+		// An older version of this edit that still waits in line gives way to this one (apps/media studio-render.ts)
+		await bucket.put(studioNewestExportKey(video.id), JSON.stringify({ exportId: revision }), json)
+			.catch((error: unknown) => logger.warn('[Studio project] An older export may still run', { videoId: video.id, exportId: revision, error }));
 	}
 	return queued;
+}
+
+/** The export that stands in for this one: itself, or the newer version it gave way to while it waited in line. */
+export async function standingExport(bucket: R2Bucket, videoId: string, exportId: string): Promise<string> {
+	const seen = new Set<string>();
+	for (let id = exportId; !seen.has(id);) {
+		seen.add(id);
+		const { by } = (await (await bucket.get(studioExportReplacedKey(videoId, id)))?.json<{ by?: string }>()) ?? {};
+		if (!by) return id;
+		id = by;
+	}
+	return exportId;
 }
 
 export async function studioExportStatus(bucket: R2Bucket, videoId: string, exportId: string) {

@@ -5,7 +5,7 @@ import { addAuthToSchema } from '../../lib/openapi-auth';
 import { loadChannelRecord } from '../../lib/channelAccess';
 import R2Repository from '../../lib/r2Repo';
 import { RecordId } from '../../validation/identifiers';
-import { readStudioProject, saveStudioProject, queueStudioExport, studioExportStatus, resolveTimelineSource, StudioProjectError } from '../../lib/studio/projects';
+import { readStudioProject, saveStudioProject, standingExport, queueStudioExport, studioExportStatus, resolveTimelineSource, StudioProjectError } from '../../lib/studio/projects';
 import type { ProviderVideo } from '../../lib/media/providers';
 import { choosePlayback, type PlaybackEnv } from '../../lib/media/playback';
 import { apiError } from '../../lib/api-error';
@@ -102,7 +102,7 @@ export class StudioExportGet extends AuthenticatedRoute {
 	async handle(c: AppContext) {
 		const { params } = await this.getValidatedData<typeof this.schema>();
 		return withProject(c, params.videoId, this.getUserId(c), async (bucket) =>
-			c.json({ success: true, data: await studioExportStatus(bucket, params.videoId, params.exportId) }));
+			c.json({ success: true, data: await studioExportStatus(bucket, params.videoId, await standingExport(bucket, params.videoId, params.exportId)) }));
 	}
 }
 
@@ -116,7 +116,7 @@ export class StudioExportDownload extends AuthenticatedRoute {
 	async handle(c: AppContext) {
 		const { params } = await this.getValidatedData<typeof this.schema>();
 		return withProject(c, params.videoId, this.getUserId(c), async (bucket) => {
-			const object = await bucket.get(studioExportFileKey(params.videoId, params.exportId));
+			const object = await bucket.get(studioExportFileKey(params.videoId, await standingExport(bucket, params.videoId, params.exportId)));
 			if (!object) throw new StudioProjectError(404, 'export_not_found');
 			return new Response(object.body, { headers: {
 				'Content-Type': 'video/mp4',
@@ -140,8 +140,8 @@ export class StudioPublicationGet extends AuthenticatedRoute {
 
 	async handle(c: AppContext) {
 		const { params, query } = await this.getValidatedData<typeof this.schema>();
-		return withProject(c, params.videoId, this.getUserId(c), async (_bucket, video) => {
-			const state = await publicationStatus(c, video, params.exportId, query.mode);
+		return withProject(c, params.videoId, this.getUserId(c), async (bucket, video) => {
+			const state = await publicationStatus(c, video, await standingExport(bucket, video.id, params.exportId), query.mode);
 			if (!state) throw new StudioProjectError(404, 'publication_not_found');
 			return c.json({ success: true, data: state });
 		});
@@ -162,8 +162,9 @@ export class StudioPublicationCreate extends AuthenticatedRoute {
 		const { params, body } = await this.getValidatedData<typeof this.schema>();
 		const userId = this.getUserId(c);
 		return withProject(c, params.videoId, userId, async (bucket, video, ownerId) => {
-			if (body.mode === 'draft') return publishStudioDraft(c, bucket, video, ownerId, userId, params.exportId);
-			const data = await replaceStudioMedia(c, bucket, video, params.exportId, body.mode, userId);
+			const exportId = await standingExport(bucket, video.id, params.exportId);
+			if (body.mode === 'draft') return publishStudioDraft(c, bucket, video, ownerId, userId, exportId);
+			const data = await replaceStudioMedia(c, bucket, video, exportId, body.mode, userId);
 			return c.json({ success: true, data });
 		}, true);
 	}

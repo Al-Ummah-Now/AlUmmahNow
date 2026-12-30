@@ -76,6 +76,15 @@ export const studioExportHeartbeatKey = (videoId: string, exportId: string, runI
   `${studioExportPrefix(videoId, exportId)}${runId ? `runs/${runId}/` : ''}heartbeat.json`;
 export const studioExportLogoKey = (videoId: string, exportId: string) => `${studioExportPrefix(videoId, exportId)}logo`;
 
+/** Exports of one channel that may render at once; the others wait in line and start by themselves. */
+export const STUDIO_EXPORTS_PER_CHANNEL = 3;
+/** Custom metadata of an export's spec: the channel in whose line it waits. A cut Short has none (it has its own limit). */
+export const STUDIO_EXPORT_LINE = 'line';
+/** The export asked for last for this video: one that still waits gives way to it. */
+export const studioNewestExportKey = (videoId: string) => `studio-edits/${videoId}/newest-export.json`;
+/** Written when an export gave way before it started: `{ by }`, the export that stands in for it. */
+export const studioExportReplacedKey = (videoId: string, exportId: string) => `${studioExportPrefix(videoId, exportId)}replaced.json`;
+
 export const studioOriginalKey = (videoId: string) => `studio-edits/${videoId}/original`;
 export type StudioSourceChoice = z.infer<typeof studioSourceChoice>;
 export const studioSourceKey = (videoId: string, choice: StudioSourceChoice) =>
