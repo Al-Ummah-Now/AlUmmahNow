@@ -19,6 +19,7 @@ import {
 	resolveFeatured,
 	rotationOrder,
 } from '../src/lib/ranking/featured';
+import { resetKeptFeaturedForTests } from '../src/lib/ranking/featured-kept';
 import { channelIdMiddleware } from '../src/middleware/auth';
 import { railPage } from '../src/lib/ranking/serve';
 import { subscribe } from '../src/lib/subscription-store';
@@ -85,7 +86,10 @@ const manual = (search: SqliteD1, surface = 'home') =>
 
 const guest = (language: 'en' | 'ar' = 'en') => ({ userId: null, language });
 
-beforeEach(() => resetFeaturedCacheForTests());
+beforeEach(() => {
+	resetFeaturedCacheForTests();
+	resetKeptFeaturedForTests();
+});
 
 describe('featured rules (pure)', () => {
 	it('a pin is active inside its schedule only', () => {
@@ -525,7 +529,7 @@ describe('GET /api/discovery/featured', () => {
 		const waiting: Promise<unknown>[] = [];
 		const res = await app.request('/api/discovery/featured?surface=home&language=en', {}, env, { waitUntil: (work: Promise<unknown>) => void waiting.push(work), passThroughOnException() {}, props: {} } as never);
 		assert.equal(res.status, 200);
-		assert.equal(waiting.length, 1);
+		assert.equal(waiting.length, 2, 'the other candidates, and the choice for the edge');
 		assert.equal(seen[1], seen[0], 'nothing more was read while the answer was still worked on');
 		await Promise.all(waiting);
 		assert.ok(reads > seen[1], 'and then the others were read');
@@ -556,6 +560,7 @@ describe('GET /api/discovery/featured', () => {
 			thumbnailCheck: { outcome: 'skipped', reason: 'thumbnail changed while the job ran', thumbnail: { width: 640, height: 360 } },
 		}));
 		resetFeaturedCacheForTests();
+		resetKeptFeaturedForTests();
 		const resChanged = await featuredApp().request('/api/discovery/featured?surface=home&language=en', {}, env);
 		const bodyChanged = await resChanged.json() as { data: { id: string }; metadata: { source: string } };
 		assert.deepEqual([bodyChanged.metadata.source, bodyChanged.data.id], ['automatic', picked]);

@@ -138,28 +138,34 @@ export function resetFeaturedCacheForTests(): void {
 	autoCache.clear();
 }
 
-/** The surfaces' modes, live pins and the never list; fails soft (Automatic, no pins) before migration 0145. */
+/** The surfaces' modes, live pins and the never list as stored now. Throws when they can't be read. */
+export async function readFeaturedConfig(env: { SEARCH_DB?: unknown }, now: number): Promise<FeaturedConfig> {
+	const db = env.SEARCH_DB as Db;
+	const [modes, pins, never] = await Promise.all([
+		db.prepare('SELECT surface, mode FROM featured_settings').all<{ surface: FeaturedSurface; mode: FeaturedMode }>(),
+		db
+			.prepare(
+				'SELECT id, surface, video_id, audience, language, priority, starts_at, ends_at, created_at, updated_at FROM featured_pins WHERE deleted_at IS NULL AND (ends_at IS NULL OR ends_at > ?) ORDER BY surface, priority DESC, created_at DESC',
+			)
+			.bind(now)
+			.all<FeaturedPinRow>(),
+		db.prepare('SELECT video_id FROM featured_never').all<{ video_id: string }>(),
+	]);
+	const config = DEFAULT_CONFIG();
+	for (const m of modes.results ?? []) {
+		if ((FEATURED_SURFACES as readonly string[]).includes(m.surface) && (m.mode === 'manual' || m.mode === 'automatic')) config.modes[m.surface] = m.mode;
+	}
+	config.pins = (pins.results ?? []).map((p) => ({ ...p, priority: Number(p.priority), starts_at: p.starts_at === null ? null : Number(p.starts_at), ends_at: p.ends_at === null ? null : Number(p.ends_at), created_at: Number(p.created_at), updated_at: p.updated_at === undefined || p.updated_at === null ? Number(p.created_at) : Number(p.updated_at) }));
+	config.never = new Set((never.results ?? []).map((r) => r.video_id));
+	return config;
+}
+
+/** The same, cached 60 s; fails soft (Automatic, no pins) before migration 0145. */
 export async function loadFeaturedConfig(env: { SEARCH_DB?: unknown }, now = Date.now(), fresh = false): Promise<FeaturedConfig> {
 	if (!fresh && cached.value && now - cached.value.at < FEATURED_CACHE_MS) return cached.value.config;
-	const db = env.SEARCH_DB as Db | undefined;
-	if (!db) return DEFAULT_CONFIG();
+	if (!env.SEARCH_DB) return DEFAULT_CONFIG();
 	try {
-		const [modes, pins, never] = await Promise.all([
-			db.prepare('SELECT surface, mode FROM featured_settings').all<{ surface: FeaturedSurface; mode: FeaturedMode }>(),
-			db
-				.prepare(
-					'SELECT id, surface, video_id, audience, language, priority, starts_at, ends_at, created_at, updated_at FROM featured_pins WHERE deleted_at IS NULL AND (ends_at IS NULL OR ends_at > ?) ORDER BY surface, priority DESC, created_at DESC',
-				)
-				.bind(now)
-				.all<FeaturedPinRow>(),
-			db.prepare('SELECT video_id FROM featured_never').all<{ video_id: string }>(),
-		]);
-		const config = DEFAULT_CONFIG();
-		for (const m of modes.results ?? []) {
-			if ((FEATURED_SURFACES as readonly string[]).includes(m.surface) && (m.mode === 'manual' || m.mode === 'automatic')) config.modes[m.surface] = m.mode;
-		}
-		config.pins = (pins.results ?? []).map((p) => ({ ...p, priority: Number(p.priority), starts_at: p.starts_at === null ? null : Number(p.starts_at), ends_at: p.ends_at === null ? null : Number(p.ends_at), created_at: Number(p.created_at), updated_at: p.updated_at === undefined || p.updated_at === null ? Number(p.created_at) : Number(p.updated_at) }));
-		config.never = new Set((never.results ?? []).map((r) => r.video_id));
+		const config = await readFeaturedConfig(env, now);
 		if (!fresh) cached.value = { at: now, config };
 		return config;
 	} catch (error) {
@@ -324,17 +330,26 @@ async function readOn(env: FeaturedEnv, language: 'en' | 'ar', ranked: Ranked): 
 	return whole;
 }
 
-/** How many of the newest indexed videos the last resort reads when the 'new' rail has none */
-const NEWEST_INDEX_CANDIDATES = 24;
+/** How many of the newest videos the last resort looks at: on the 'new' rail, or in the search index when it has none */
+const NEWEST_CANDIDATES = 24;
 
-const isLandscape = (v: VideoObject): boolean => {
+export const isLandscape = (v: VideoObject): boolean => {
 	const s = v as VideoObject & { width?: number | null; height?: number | null };
 	return !isShortOrFlag(v as never) && !(s.width && s.height && s.height >= s.width);
 };
 
+/** How many of the newest are read before the others: nearly always one of these is the answer */
+const FIRST_NEWEST = 4;
+
+/** The last resort: the newest public landscape video, else the newest public one. */
 async function newestFallback(env: FeaturedEnv, viewer: FeaturedViewer, never: ReadonlySet<string>): Promise<VideoObject | null> {
-	const page = await railPage(env as never, { rail: 'new', scope: `lang:${viewer.language}`, limit: 24, names: false }).catch(() => null);
-	const videos = (page?.entries ?? []).map((e) => e.video).filter((v) => isVideoPubliclyVisible(v as never) && !never.has(v.id) && (!viewer.actingChannelId || v.channelId !== viewer.actingChannelId));
+	const page = await railPage(env as never, { rail: 'new', scope: `lang:${viewer.language}`, limit: NEWEST_CANDIDATES, names: false, first: FIRST_NEWEST }).catch(() => null);
+	const allowed = (entries: RailEntry[]) => entries.map((e) => e.video).filter((v) => !never.has(v.id) && (!viewer.actingChannelId || v.channelId !== viewer.actingChannelId));
+	const first = page?.entries ?? [];
+	const early = allowed(first).find(isLandscape);
+	if (early) return early;
+	const rest = page?.unread?.length ? await railEntries(env, page.unread) : [];
+	const videos = allowed([...first, ...rest].slice(0, NEWEST_CANDIDATES));
 	const picked = videos.find(isLandscape) ?? videos[0];
 	if (picked) return picked;
 	// No 'new' rail yet (a new environment before its first ranking run) or nothing on it: today's rule,
@@ -350,15 +365,19 @@ async function newestIndexed(env: FeaturedEnv, viewer: FeaturedViewer, never: Re
 	try {
 		const { results = [] } = await db
 			.prepare('SELECT id FROM search_videos WHERE visible = 1 AND is_short = 0 AND is_live = 0 AND (?1 IS NULL OR channel_id IS NOT ?1) ORDER BY (language = ?) DESC, created_at DESC LIMIT ?')
-			.bind(viewer.actingChannelId ?? null, viewer.language, NEWEST_INDEX_CANDIDATES)
+			.bind(viewer.actingChannelId ?? null, viewer.language, NEWEST_CANDIDATES)
 			.all<{ id: string }>();
 		ids = results.map((r) => r.id).filter((id) => !never.has(id));
 	} catch (error) {
 		logger.warn('[Featured] Newest indexed read failed', { error: error instanceof Error ? error.message : String(error) });
 		return null;
 	}
-	const videos = (await mapVideoReads(ids, (id) => readPublicVideo(env, id))).filter((v): v is VideoObject => !!v);
-	return videos.find(v => isLandscape(v) && (!viewer.actingChannelId || v.channelId !== viewer.actingChannelId)) ?? null;
+	for (const part of [ids.slice(0, FIRST_NEWEST), ids.slice(FIRST_NEWEST)]) {
+		const videos = await mapVideoReads(part, (id) => readPublicVideo(env, id));
+		const picked = videos.find((v) => v && isLandscape(v) && (!viewer.actingChannelId || v.channelId !== viewer.actingChannelId));
+		if (picked) return picked;
+	}
+	return null;
 }
 
 export async function readPublicVideo(env: FeaturedEnv, id: string): Promise<VideoObject | null> {
@@ -378,7 +397,7 @@ interface ViewerState {
 }
 
 async function viewerState(env: FeaturedEnv, { userId, actingChannelId }: FeaturedViewer): Promise<ViewerState> {
-	if (!userId) return { historyOn: false, subscribed: async () => new Set() };
+	if (!userId) return NO_STATE;
 	const profile = await env.profiles
 		?.get(userId)
 		.then((o) => (o ? o.json<{ watchHistoryPaused?: boolean; subscribedTo?: string[] }>() : null))
@@ -483,6 +502,28 @@ export async function automaticPick(
 	return null;
 }
 
+/** What shows when no pin does: the automatic pick, else the newest. */
+export async function pickUnpinned(
+	env: FeaturedEnv,
+	config: FeaturedConfig,
+	surface: FeaturedSurface,
+	viewer: FeaturedViewer,
+	state: ViewerState,
+	now: number,
+	fresh?: boolean,
+	afterAnswer?: AfterAnswer,
+): Promise<{ source: 'automatic' | 'newest'; video: VideoObject | null }> {
+	const auto = await automaticPick(env, config, surface, viewer, state, now, fresh, afterAnswer);
+	if (auto) return { source: 'automatic', video: auto };
+	return { source: 'newest', video: await newestFallback(env, viewer, config.never) };
+}
+
+/** When the ranked list this isolate holds for a language was read. */
+export const rankedAt = (language: 'en' | 'ar'): number | undefined => autoCache.get(language)?.at;
+
+/** A viewer with no history and no subscriptions: every guest. */
+export const NO_STATE: ViewerState = { historyOn: false, subscribed: async () => new Set() };
+
 /**
  * The featured video for one viewer on one surface (§3.2). `viewerOverride` lets the admin preview
  * resolve as a signed-in viewer with no subscriptions and no history.
@@ -499,7 +540,7 @@ export async function resolveFeatured(
 	const config = hidden ? { ...loaded, never: new Set([...loaded.never, ...hidden]) } : loaded;
 	const mode = config.modes[surface];
 	const signedIn = viewer.userId !== null || options.anonymousSignedIn === true;
-	const state = options.anonymousSignedIn ? { historyOn: false, subscribed: async () => new Set<string>() } : await viewerState(env, viewer);
+	const state = options.anonymousSignedIn ? NO_STATE : await viewerState(env, viewer);
 
 	// Every live pin counts, whatever the mode, watched or not (owner, 2026-12-10)
 	const picked = await pickFeaturedPin(
@@ -513,10 +554,8 @@ export async function resolveFeatured(
 
 	// Live pins, none for this viewer: the automatic pick stands in
 	const fallback = livePins(config.pins, surface, now).length > 0;
-	const auto = await automaticPick(env, config, surface, viewer, state, now, options.fresh, options.afterAnswer);
-	if (auto) return { surface, mode, source: 'automatic', fallback, pinId: null, video: auto };
-	const newest = await newestFallback(env, viewer, config.never);
-	return { surface, mode, source: 'newest', fallback, pinId: null, video: newest };
+	const unpinned = await pickUnpinned(env, config, surface, viewer, state, now, options.fresh, options.afterAnswer);
+	return { surface, mode, fallback, pinId: null, ...unpinned };
 }
 
 /** The 10-minute check: a live pin whose video stopped being public is flagged to admins; old rows purged. */
