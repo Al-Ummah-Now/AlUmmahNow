@@ -847,7 +847,7 @@
 .video-js.vjs-fanous .vjs-text-track-display {
   bottom: max(88px, var(--fanous-letterbox, 0px));
   z-index: 2;
-  transition: bottom 200ms ease;
+  transition: top 200ms ease, bottom 200ms ease;
 }
 
 .video-js.vjs-fanous.vjs-user-inactive.vjs-playing:not(.vjs-menu-open) .vjs-text-track-display {
@@ -880,7 +880,10 @@
    the big play button and the control bar. First use: Quran Foundation's credit next to Quran
    captions (QF 2026-11-23). */
 
+/* The whole box moves up by the row and keeps its height: Video.js sizes the captions by it, and a lower box
+   made the caption shrink while it was being read. (Video.js writes the letterbox on `top` itself.) */
 .video-js.vjs-fanous.vjs-fanous-caption-credit .vjs-text-track-display {
+  top: calc(var(--fanous-letterbox, 0px) - var(--fanous-link-row, 24px)) !important;
   bottom: calc(max(88px, var(--fanous-letterbox, 0px)) + var(--fanous-link-row, 24px));
 }
 
