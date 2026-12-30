@@ -212,7 +212,7 @@ function signature(userIds: string[]): string {
 
 /**
  * Record footprints of one write. A whole-record footprint whose user set is
- * unchanged costs one read; otherwise only the users not recorded yet are inserted.
+ * unchanged costs one read. Otherwise its users are written; of many, only those not recorded yet.
  * Throws on a D1 failure (the caller marks the bucket incomplete).
  */
 export async function recordFootprints(db: SearchDb, footprints: Footprint[]): Promise<void> {
@@ -226,7 +226,10 @@ export async function recordFootprints(db: SearchDb, footprints: Footprint[]): P
 		const sig = signature(fp.userIds);
 		const current = await db.prepare('SELECT sig FROM privacy_footprint_sigs WHERE kind = ? AND target_id = ?').bind(fp.kind, fp.targetId).first<{ sig: string }>();
 		if (current?.sig === sig) continue;
-		if (fp.userIds.length) {
+		if (fp.userIds.length <= ROWS_PER_INSERT) {
+			// One statement holds them all, and it skips the ones already there
+			for (const userId of fp.userIds) rows.push([userId, fp.kind, fp.targetId]);
+		} else {
 			const { results } = await db
 				.prepare('SELECT user_id FROM privacy_footprints WHERE kind = ? AND target_id = ?')
 				.bind(fp.kind, fp.targetId)
@@ -241,8 +244,7 @@ export async function recordFootprints(db: SearchDb, footprints: Footprint[]): P
 		);
 	}
 	// Rows before signatures: a failure part-way never leaves a signature for rows that were not written
-	await runBatches(db, insertStatements(db, rows));
-	await runBatches(db, sigs);
+	await runBatches(db, [...insertStatements(db, rows), ...sigs]);
 }
 
 /** Inserts for a backfill page (no signatures: the next write of a target compares against its rows). */
