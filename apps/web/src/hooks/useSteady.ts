@@ -15,9 +15,50 @@ import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from '
 /** No scroll and no finger for this long before the page is scrolled: it would stop a flick on an iPhone */
 export const STEADY_QUIET_MS = 150;
 /** Counts as in view under the bottom edge: a phone browser's bars come and go over it */
-const BELOW_MARGIN_PX = 120;
+export const BELOW_MARGIN_PX = 120;
 
-const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+export const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+/** Calls `run` after the page was scrolled or touched, once it is quiet, and at once when the page is hidden */
+export function onQuiet(run: () => void): () => void {
+  let touching = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (!touching) run(); }, STEADY_QUIET_MS);
+  };
+  const touch = (event: TouchEvent) => {
+    touching = event.touches.length > 0;
+    wait();
+  };
+  const hidden = () => {
+    if (document.visibilityState === 'hidden') run();
+  };
+  wait();
+  const passive = { passive: true } as const;
+  window.addEventListener('scroll', wait, passive);
+  window.addEventListener('resize', wait, passive);
+  window.addEventListener('touchstart', touch, passive);
+  window.addEventListener('touchend', touch, passive);
+  window.addEventListener('touchcancel', touch, passive);
+  document.addEventListener('visibilitychange', hidden);
+  return () => {
+    clearTimeout(timer);
+    window.removeEventListener('scroll', wait);
+    window.removeEventListener('resize', wait);
+    window.removeEventListener('touchstart', touch);
+    window.removeEventListener('touchend', touch);
+    window.removeEventListener('touchcancel', touch);
+    document.removeEventListener('visibilitychange', hidden);
+  };
+}
+
+/** Scrolls by what a change above the view added or took, before the browser paints */
+export function scrollByMoved(moved: number): void {
+  if (moved !== 0) window.scrollBy({ top: moved, behavior: 'instant' });
+  // Two frames: the browser's own anchoring must not correct the same change again
+  requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.style.removeProperty('overflow-anchor')));
+}
 
 type Place = 'above' | 'view' | 'below';
 
@@ -77,9 +118,7 @@ export function useSteady<T>(value: T, { present, free = false, scope = null }: 
     if (endBefore.current === null || !slot.current) return;
     const moved = endOf(slot.current) - endBefore.current;
     endBefore.current = null;
-    if (moved !== 0) window.scrollBy({ top: moved, behavior: 'instant' });
-    // Two frames: the browser's own anchoring must not correct the same change again
-    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.style.removeProperty('overflow-anchor')));
+    scrollByMoved(moved);
   });
 
   // How tall it is while there is something in it
@@ -94,9 +133,6 @@ export function useSteady<T>(value: T, { present, free = false, scope = null }: 
 
   useBrowserLayoutEffect(() => {
     if (!waits) return;
-    let touching = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
     const draw = (place: Place) => {
       if (place === 'above' && slot.current) {
         document.documentElement.style.setProperty('overflow-anchor', 'none');
@@ -106,21 +142,10 @@ export function useSteady<T>(value: T, { present, free = false, scope = null }: 
       redraw();
     };
     const whenQuiet = () => {
-      if (touching || !slot.current) return;
+      if (!slot.current) return;
       const place = placeOf(slot.current);
       const tailInView = !!tail.current && tail.current.getBoundingClientRect().top < window.innerHeight;
-      if (place !== 'view' && !tailInView) draw(place);
-    };
-    const wait = () => {
-      clearTimeout(timer);
-      timer = setTimeout(whenQuiet, STEADY_QUIET_MS);
-    };
-    const touch = (event: TouchEvent) => {
-      touching = event.touches.length > 0;
-      wait();
-    };
-    const hidden = () => {
-      if (document.visibilityState === 'hidden' && slot.current) draw(placeOf(slot.current));
+      if (document.visibilityState === 'hidden' || (place !== 'view' && !tailInView)) draw(place);
     };
 
     const place = slot.current ? placeOf(slot.current) : 'below';
@@ -129,23 +154,7 @@ export function useSteady<T>(value: T, { present, free = false, scope = null }: 
       draw(place);
       return;
     }
-    wait();
-    const passive = { passive: true } as const;
-    window.addEventListener('scroll', wait, passive);
-    window.addEventListener('resize', wait, passive);
-    window.addEventListener('touchstart', touch, passive);
-    window.addEventListener('touchend', touch, passive);
-    window.addEventListener('touchcancel', touch, passive);
-    document.addEventListener('visibilitychange', hidden);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('scroll', wait);
-      window.removeEventListener('resize', wait);
-      window.removeEventListener('touchstart', touch);
-      window.removeEventListener('touchend', touch);
-      window.removeEventListener('touchcancel', touch);
-      document.removeEventListener('visibilitychange', hidden);
-    };
+    return onQuiet(whenQuiet);
   }, [waits]);
 
   return { slot, shown, space: waits && !present ? height.current : undefined, waits: comes, tail };
