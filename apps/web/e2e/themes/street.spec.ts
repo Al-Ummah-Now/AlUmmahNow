@@ -14,6 +14,7 @@ import { applyTheme, mockApi, signIn, THEMES, type Mode } from './harness';
  *   - this app keeps the street at the theme's faint opacity (its content spans the page, so the
  *     lanterns lie behind text);
  *   - no control or text block on the page is see-through (the street must never show through one);
+ *   - Studio's pages, the video editor too, are plain from edge to edge;
  * the other themes have no street; the street adds no element, fixed layer or animation (nothing
  * to do on scroll, nothing may wait forever on getAnimations), so the watch page keeps it.
  * Contrast in every theme is the pages spec's job.
@@ -169,6 +170,34 @@ for (const lang of LANGS) {
       }
     }
     expect(problems, problems.join('\n')).toEqual([]);
+  });
+}
+
+// A work tool stays plain (docs/design/FAWANEES-STREET.md): its frame paints the page colour over the street, from edge to
+// edge. The video editor has no rail and no tabs, and once had no frame either: lights and lanterns stood behind its text
+for (const path of ['/en/studio/c1/content/videos/v1/edit', '/en/studio/c1/content/videos']) {
+  test(`street: Studio stays plain, ${path.endsWith('edit') ? 'the video editor' : 'a page with the rail'}`, async ({ page, context, baseURL }) => {
+    await signIn(context, baseURL!, { channel: true, token: 'c1-credits' });
+    await mockApi(page);
+    await open(page, path);
+    const frame = page.locator('.studio-frame');
+    for (const mode of MODES) {
+      await applyTheme(page, 'fawanees', mode);
+      await settle(page);
+      await expect(page.locator('html'), mode).toHaveClass(/fanous-street/);
+      await expect(frame.locator('main#main-content'), mode).toBeVisible();
+      const s = await frame.evaluate((el) => {
+        const page = document.createElement('i');
+        page.style.color = 'var(--fanous-color-background)';
+        el.append(page);
+        const colour = getComputedStyle(page).color;
+        page.remove();
+        // The whole page, or beside the site's own rail on a wide screen
+        const r = el.getBoundingClientRect(), room = el.querySelector('[data-studio-video-edit]') ? { left: 0, right: document.documentElement.clientWidth } : el.parentElement!.getBoundingClientRect();
+        return { painted: getComputedStyle(el).backgroundColor === colour, left: Math.round(r.left - room.left), right: Math.round(room.right - r.right) };
+      });
+      expect(s, mode).toEqual({ painted: true, left: 0, right: 0 });
+    }
   });
 }
 

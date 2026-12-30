@@ -112,6 +112,8 @@ describe('StudioFrame', () => {
       expect(screen.queryByTestId(id)).toBeNull();
     }
     expect(screen.getByRole('main')).toHaveTextContent('page body');
+    // Still the plain work area: no string lights behind its text
+    expect(screen.getByRole('main').parentElement).toHaveClass('studio-frame');
     editor.unmount();
 
     pathname = '/en/studio/c1/content/videos/v1/analytics';

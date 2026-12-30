@@ -40,3 +40,23 @@ for (const lang of LANGS) {
     expect(seen, `where it stood, from the first paint on: ${seen.join(', ')}`).toHaveLength(1);
   });
 }
+
+/** Under each other on a narrow phone, the two chapter buttons' icons stand in one line, at the start of the line of reading */
+for (const lang of LANGS) {
+  test(`the video editor's chapter buttons line up when stacked, ${lang}`, async ({ context, page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await signIn(context, baseURL!, { channel: true, token: 'c1-credits' });
+    await mockApi(page);
+    await page.goto(`/${lang}/studio/c1/content/videos/v1/edit`, { timeout: 90_000 });
+    await waitForApp(page);
+    const buttons = page.locator('[data-testid^="chapter-mode-"]');
+    await expect(buttons).toHaveCount(2);
+    const [one, two] = await buttons.evaluateAll((all, rtl) => all.map((b) => {
+      const start = (el: Element) => { const r = el.getBoundingClientRect(); return Math.round(rtl ? innerWidth - r.right : r.left); };
+      return { top: Math.round(b.getBoundingClientRect().top), button: start(b), icon: start(b.querySelector('svg')!), words: start(b.querySelector('div')!) };
+    }), lang === 'ar');
+    expect(two.top).toBeGreaterThan(one.top);
+    expect(one.icon - one.button, 'at the start').toBeLessThan(32);
+    expect({ ...two, top: 0 }).toEqual({ ...one, top: 0 });
+  });
+}
