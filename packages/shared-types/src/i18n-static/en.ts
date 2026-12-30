@@ -2557,7 +2557,6 @@ export const EN_TRANSLATIONS: AppTranslations = {
     tryAgain: 'Try Again',
     noLiveStreams: 'No Live Streams',
     noLiveStreamsDescription: 'There are no live streams at the moment. Check back later or explore scheduled streams.',
-    updatingLiveStreams: 'Updating live streams...',
     showingStreamsCount: 'Showing {count, plural, one {# live stream} other {# live streams}}',
   },
 

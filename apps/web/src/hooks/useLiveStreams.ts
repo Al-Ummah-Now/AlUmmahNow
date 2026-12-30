@@ -102,6 +102,11 @@ export interface UseLiveStreamsReturn {
   isError: boolean;
 
   /**
+   * The first read failed: there is nothing to show. A refresh that fails keeps what was read before
+   */
+  isLoadingError: boolean;
+
+  /**
    * Error object if the query failed
    */
   error: Error | null;
@@ -217,6 +222,7 @@ export function useLiveStreams({
     data,
     isLoading,
     isError,
+    isLoadingError,
     error,
     isRefetching,
     hasNextPage,
@@ -295,6 +301,7 @@ export function useLiveStreams({
     streams,
     isLoading,
     isError,
+    isLoadingError,
     error: error as Error | null,
     isRefetching,
     hasNextPage: hasNextPage ?? false,
