@@ -56,6 +56,8 @@
     "WEBSOCKET_URL": "wss://realtime.qa.alummahnow.net/ws",
     "ClientId": "e0de3c30-0304-4ac4-86d6-1e185dec0439"
   },
+  // The server's reads of the videos API, without the public address between them (src/lib/http/direct-api.ts). QA only
+  "services": [{ "binding": "API_VIDEOS", "service": "videos-qa" }],
   "images": { "binding": "IMAGES" },
   "r2_buckets": [
     {
