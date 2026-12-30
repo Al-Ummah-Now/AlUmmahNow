@@ -288,6 +288,17 @@ createServer(async (req, res) => {
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });
     return res.end(JSON.stringify({ success: true, data: { rails: ['trending', 'new', 'popular'].map(rail) } }));
   }
+  if (path === '/api/channels/c7/tabs' && LIVE.has(token)) {
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ defaultTab: 'home', tabs: ['home', 'live', 'about'].map((id, position) => ({ id, visible: true, position })) }));
+  }
+  // The same streams as a channel's Live tab reads them
+  if (path === '/api/channels/c7/live' && LIVE.has(token)) {
+    const all = ['live', 'scheduled', 'ended'].flatMap((status) => (searchParams.get('active') && status !== 'live' ? [] : LIVE.get(token)[status] ?? []));
+    const item = ({ id, title, titleLocalized, status, kind, actualStartTime, scheduledStartTime }) => ({ ...VIDEOS[0], id, title, titleLocalized, channelId: 'c7', liveStream: { status, kind, actualStartTime, scheduledStartTime, currentViewers: 0 } });
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ data: all.map(item), cursor: '' }));
+  }
   const fixture = fixtureAnswer(path, token, req.method);
   if (fixture) {
     res.writeHead(fixture.status, { ...cors, 'content-type': 'application/json' });

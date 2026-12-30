@@ -112,4 +112,28 @@ describe('useCursorList', () => {
     expect(result.current.items.map((i) => i.id)).toEqual(['new1']);
     expect(result.current.hasMore).toBe(false);
   });
+
+  it('reads the pages again when the list changed, and keeps what is shown meanwhile', async () => {
+    const answers: Record<string, ReturnType<typeof page>> = { first: page(['a', 'b'], 'c1'), c1: page(['c'], 'c2') };
+    let fails = false;
+    const fetchPage: FetchCursorPage<Item> = jest.fn(async (cursor) => { if (fails) throw new Error('down'); return answers[cursor ?? 'first']!; });
+    const { result, rerender } = renderHook(({ revision }) => useCursorList<Item>('ch1', fetchPage, 'streams', undefined, revision), { initialProps: { revision: 0 } });
+    const ids = () => result.current.items.map((i) => i.id).join();
+    await waitFor(() => expect(ids()).toBe('a,b'));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(ids()).toBe('a,b,c'));
+
+    // One started, one is gone: both pages are read, nothing is taken away meanwhile
+    answers.first = page(['new', 'b'], 'c1');
+    rerender({ revision: 1 });
+    expect([ids(), result.current.loading]).toEqual(['a,b,c', false]);
+    await waitFor(() => expect(ids()).toBe('new,b,c'));
+    expect(result.current.hasMore).toBe(true);
+
+    // It cannot be read: what may be gone does not stay
+    fails = true;
+    rerender({ revision: 2 });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(ids()).toBe('');
+  });
 });

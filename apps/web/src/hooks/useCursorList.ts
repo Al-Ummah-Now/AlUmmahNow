@@ -12,6 +12,9 @@
  *
  * `initial` is the first page the server already read (server-rendered list, wiki AUN-SEO phase 4):
  * it is shown from the first paint and not fetched again; later pages load as usual.
+ *
+ * `revision` changes when the list did (a stream started): as many pages as are shown are read again while they
+ * stay on the page, and take their place. When that fails the list loads anew: what is gone must not stay.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { logger } from '@/lib/logger-client';
@@ -42,7 +45,7 @@ export interface CursorListState<T> {
   retry: () => void;
 }
 
-export function useCursorList<T extends { id?: string }>(key: string, fetchPage: FetchCursorPage<T>, label: string, initial?: CursorPage<T>): CursorListState<T> {
+export function useCursorList<T extends { id?: string }>(key: string, fetchPage: FetchCursorPage<T>, label: string, initial?: CursorPage<T>, revision = 0): CursorListState<T> {
   const [items, setItems] = useState<T[]>(() => initial?.data ?? []);
   const [cursor, setCursor] = useState<string | null>(() => initial?.cursor || null);
   const [loading, setLoading] = useState(!initial);
@@ -57,6 +60,10 @@ export function useCursorList<T extends { id?: string }>(key: string, fetchPage:
   fetchRef.current = fetchPage;
 
   // The server's page dropped an image: fetch the first page once, quietly, and take its items in place
+  /** Pages read so far */
+  const pages = useRef(1);
+  const readRevision = useRef(revision);
+
   const refreshKey = useRef<string | null>(initial?.partial ? key : null);
   useEffect(() => {
     if (refreshKey.current !== key) return;
@@ -74,6 +81,7 @@ export function useCursorList<T extends { id?: string }>(key: string, fetchPage:
     if (seededKey.current === key && attempt === 0) return;
     seededKey.current = null;
     const mine = ++generation.current;
+    pages.current = 1;
     setItems([]);
     setCursor(null);
     setLoading(true);
@@ -98,6 +106,34 @@ export function useCursorList<T extends { id?: string }>(key: string, fetchPage:
       });
   }, [key, label, attempt]);
 
+  useEffect(() => {
+    if (readRevision.current === revision) return;
+    readRevision.current = revision;
+    const mine = ++generation.current;
+    setLoadingMore(false);
+    void (async () => {
+      try {
+        const fresh = new Map<string | number, T>();
+        let next: string | undefined;
+        for (let read = 0; read < pages.current; read += 1) {
+          const page = await fetchRef.current(next);
+          if (mine !== generation.current) return;
+          for (const item of page?.data ?? []) fresh.set(item.id ?? fresh.size, item);
+          next = page?.cursor || undefined;
+          if (!next) break;
+        }
+        setItems([...fresh.values()]);
+        setCursor(next ?? null);
+        setLoading(false);
+        setFailed(false);
+      } catch (error) {
+        if (mine !== generation.current) return;
+        logger.warn(`Failed to read ${label} again`, { error });
+        setAttempt((n) => n + 1);
+      }
+    })();
+  }, [revision, label]);
+
   const loadMore = useCallback(() => {
     if (!cursor || loadingMore) return;
     const mine = generation.current;
@@ -107,6 +143,7 @@ export function useCursorList<T extends { id?: string }>(key: string, fetchPage:
       .current(cursor)
       .then((page) => {
         if (mine !== generation.current) return;
+        pages.current += 1;
         // A page can overlap the previous one if the list changed meanwhile
         setItems((prev) => {
           const seen = new Set(prev.map((item) => item.id));

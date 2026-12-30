@@ -98,4 +98,44 @@ for (const lang of LANGS) {
     await page.getByTestId('live-late').evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await picture(page, `${lang}-live-page-late`);
   });
+
+  test(`a stream that starts or ends never moves a channel's Live tab, ${lang}`, async ({ context, page, baseURL }) => {
+    const token = `live-tab-${lang}-${test.info().project.name}-${test.info().retry}-${Date.now()}`;
+    const answer = (live: string[]) => page.request.post(`${MOCK}/__fixtures/live?token=${token}`, {
+      data: { live: live.map((id) => stream(id)), ended: ['p1', 'p2', 'p3'].map((id) => ({ ...stream(id), status: 'ended' })) },
+    });
+    const next = async (live: string[]) => {
+      await answer(live);
+      await page.clock.fastForward(POLL);
+      await tick(page, 20);
+    };
+    await answer(['a']);
+    await signIn(context, baseURL!, { token });
+    await mockApi(page);
+    await openSteady(page, `/${lang}/channels/c7?tab=live`);
+    const cards = '[data-testid="channel-live-grid"] > *';
+    await expect(page.locator(cards)).toHaveCount(4);
+    await page.locator(cards).nth(2).evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + scrollY - 200, behavior: 'instant' }));
+    await tick(page, 5);
+
+    await watch(page, cards);
+    await next(['b', 'a']);
+    expect(await movedBy(page), 'a stream starts').toBeLessThan(1);
+    await expect(page.locator(cards)).toHaveCount(5);
+
+    // The one that ends is above the view: its place is closed. Safari rounds a scroll to whole pixels
+    const past = page.locator(cards).filter({ hasText: lang === 'ar' ? 'درس الجمعة' : 'Lesson p2' }).nth(lang === 'ar' ? 2 : 0);
+    const top = (await past.boundingBox())!.y;
+    await next(['b']);
+    await expect(page.locator(cards)).toHaveCount(4);
+    const now = page.locator(cards).filter({ hasText: lang === 'ar' ? 'درس الجمعة' : 'Lesson p2' }).nth(lang === 'ar' ? 1 : 0);
+    expect(Math.abs((await now.boundingBox())!.y - top), 'a stream ends').toBeLessThanOrEqual(1);
+
+    // One that ends in view leaves its place, and says so
+    await page.locator(cards).last().evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await tick(page, 5);
+    await next([]);
+    await expect(page.getByTestId('live-over')).toBeInViewport();
+    await picture(page, `${lang}-live-tab-over`);
+  });
 }
