@@ -778,13 +778,14 @@ export default function VideoEdit({
 
           {/* Chapter Mode Selector */}
           {chapterMode === 'none' && (
-            // Side by side where both fit, else one under the other: on a narrow phone they made the page scroll sideways
-            <div className="flex flex-wrap gap-3">
+            // Side by side where both fit, else one under the other with their icons and words lined up:
+            // side by side on a narrow phone they made the page scroll sideways
+            <div className="@container"><div className="grid gap-3 @min-[31rem]:grid-cols-2">
               <button
                 type="button"
                 data-testid="chapter-mode-manual"
                 onClick={() => setChapterMode('manual')}
-                className="min-w-0 grow basis-60 flex items-center justify-center gap-2 px-6 py-4 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                className="min-w-0 flex items-center @min-[31rem]:justify-center gap-2 px-6 py-4 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
               >
                 <Edit3 size={20} className="shrink-0 text-blue-500" />
                 <div className="min-w-0 text-start [overflow-wrap:anywhere]">
@@ -798,7 +799,7 @@ export default function VideoEdit({
                 type="button"
                 data-testid="chapter-mode-upload"
                 onClick={() => setChapterMode('upload')}
-                className="min-w-0 grow basis-60 flex items-center justify-center gap-2 px-6 py-4 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                className="min-w-0 flex items-center @min-[31rem]:justify-center gap-2 px-6 py-4 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
               >
                 <FileText size={20} className="shrink-0 text-green-500" />
                 <div className="min-w-0 text-start [overflow-wrap:anywhere]">
@@ -808,7 +809,7 @@ export default function VideoEdit({
                   </div>
                 </div>
               </button>
-            </div>
+            </div></div>
           )}
 
           {/* Manual Chapter Editor */}

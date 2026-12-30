@@ -270,12 +270,15 @@ export function StudioFrame({ locale, role, channel, features, children }: Props
 
   if (isStudioVideoEditPath(pathname)) {
     return (
-      <main id="main-content" className="mx-auto min-h-[calc(100dvh-4rem)] w-full px-4 pt-4 text-foreground md:px-6" data-studio-video-edit>
-        {channel.isHidden && (
-          <p role="status" className="mb-4 rounded-md border border-border bg-muted p-3 text-sm">{t.studio.channelHidden}</p>
-        )}
-        {children}
-      </main>
+      // No rail and no tabs here, but the same plain work area across the page (theme/fawanees.css)
+      <div className="studio-frame">
+        <main id="main-content" className="mx-auto min-h-[calc(100dvh-4rem)] w-full px-4 pt-4 text-foreground md:px-6" data-studio-video-edit>
+          {channel.isHidden && (
+            <p role="status" className="mb-4 rounded-md border border-border bg-muted p-3 text-sm">{t.studio.channelHidden}</p>
+          )}
+          {children}
+        </main>
+      </div>
     );
   }
 
