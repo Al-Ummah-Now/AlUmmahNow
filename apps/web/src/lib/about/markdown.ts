@@ -30,6 +30,13 @@ export interface LinkContext {
 
 import { safeHttpUrl, safeMailtoHref, safeSameOriginPath } from '@/lib/security/safe-input';
 
+/** An address without its trailing slashes. */
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === '/') end--;
+  return url.slice(0, end);
+}
+
 /** A link target, or null when it is not safe to link. */
 export function resolveHref(raw: string, ctx: LinkContext): { href: string; external: boolean } | null {
   const href = raw.trim();
@@ -44,7 +51,7 @@ export function resolveHref(raw: string, ctx: LinkContext): { href: string; exte
   if (rel) {
     const path = /^\/(en|ar)(\/|$)/.test(rel) ? rel : `/${ctx.locale}${rel}`;
     const wwwBase = ctx.wwwUrl ? safeHttpUrl(ctx.wwwUrl) : null;
-    return wwwBase ? { href: `${wwwBase.replace(/\/+$/, '')}${path}`, external: true } : { href: path, external: false };
+    return wwwBase ? { href: `${withoutTrailingSlashes(wwwBase)}${path}`, external: true } : { href: path, external: false };
   }
   if (href.startsWith('#') && /^#[A-Za-z0-9._:-]+$/.test(href)) return { href, external: false };
   return null;

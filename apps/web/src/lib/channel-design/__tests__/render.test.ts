@@ -232,6 +232,18 @@ describe('forcedModeScript', () => {
     expect(document.documentElement.classList.contains('light')).toBe(true);
     expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
+
+  it.each(['light', 'dark'] as const)('the script for %s', (mode) => {
+    expect(forcedModeScript(mode)).toBe(
+      `(function(){var h=document.documentElement;h.dataset.viewerMode=h.classList.contains('dark')?'dark':'light';h.classList.remove('light','dark');h.classList.add("${mode}");h.style.colorScheme="${mode}";})();`,
+    );
+  });
+
+  it('holds only a known mode, whatever is stored', () => {
+    for (const stored of ['</script><b>', '"+x+"', '\u2028', '', undefined]) {
+      expect(forcedModeScript(stored as unknown as 'light')).toBe(forcedModeScript('light'));
+    }
+  });
 });
 
 describe('channelRouteOf', () => {

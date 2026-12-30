@@ -1549,12 +1549,24 @@ export class CdnPurgeFailed extends Error {
 	}
 }
 
+/** How the message of a refused purge starts and ends: cdnPurgeRefusal finds it by these in a job's error. */
+const REFUSED_START = 'Cloudflare refused the cache purge';
+const REFUSED_END = 'then Retry.';
+
 /** What to say, and do, about a purge that failed. A refusal is the token's: trying again does not help. */
 export function cdnPurgeProblem(status: number | null, zone: string): string {
 	if (status === 401 || status === 403) {
-		return `Cloudflare refused the cache purge (${status}): the token in the Secrets Store secret media-cdn-api-token may not purge the ${zone} zone. Give it the Cache Purge permission on that zone, or store one that has it, then Retry.`;
+		return `${REFUSED_START} (${status}): the token in the Secrets Store secret media-cdn-api-token may not purge the ${zone} zone. Give it the Cache Purge permission on that zone, or store one that has it, ${REFUSED_END}`;
 	}
 	return `Cloudflare cache purge failed${status === null ? '' : ` (${status})`}`;
+}
+
+/** The first whole refusal message (cdnPurgeProblem) in a job's error, or null. */
+export function cdnPurgeRefusal(error: string): string | null {
+	const start = error.indexOf(REFUSED_START);
+	if (start < 0) return null;
+	const end = error.indexOf(REFUSED_END, start + REFUSED_START.length);
+	return end < 0 ? null : error.slice(start, end + REFUSED_END.length);
 }
 
 async function purgeRenditionCdn(env: MediaEnv, videoId: string, rev: string): Promise<void> {
