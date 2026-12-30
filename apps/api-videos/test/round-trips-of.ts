@@ -5,7 +5,19 @@ import { runDiscoveryRank } from '../src/lib/ranking/job';
 import { libraryEnv } from './library-fixture';
 import { RoundTrips } from './round-trips';
 
-async function main(path: string) {
+/** Web Crypto that answers late, as on a machine under load: the count must be the same. */
+function slowCrypto(ms: number) {
+	const subtle = crypto.subtle as any;
+	for (const name of ['digest', 'sign', 'importKey']) {
+		const native = subtle[name];
+		subtle[name] = async (...args: unknown[]) => {
+			await new Promise((resolve) => setTimeout(resolve, ms));
+			return native.apply(subtle, args);
+		};
+	}
+}
+
+async function main(path: string, cryptoDelay: number) {
 	const module = workerModule as any;
 	const worker = module.default?.default ?? module.default;
 	// Nothing kept at the edge: what is counted is the answer itself
@@ -18,17 +30,18 @@ async function main(path: string) {
 	await runDiscoveryRank(env as never);
 	await buildAndStoreHomeSnapshot(env as never);
 
+	if (cryptoDelay) slowCrypto(cryptoDelay);
 	const trips = new RoundTrips();
 	const held = trips.env(env);
 	const runs = [];
 	for (let i = 0; i < 2; i++) {
-		const { result, rounds, steps } = await trips.count(async () => {
+		const { result, rounds, steps, later } = await trips.count(async () => {
 			const response = await worker.fetch(new Request(`https://api.test${path}`), held, { waitUntil() {}, passThroughOnException() {} });
 			return { status: response.status, body: await response.json() };
 		});
-		runs.push({ ...result, rounds, steps });
+		runs.push({ ...result, rounds, steps, later });
 	}
 	console.log(`TRIPS ${JSON.stringify(runs)}`);
 }
 
-main(process.argv[2]).then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
+main(process.argv[2], Number(process.argv[3] ?? 0)).then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });

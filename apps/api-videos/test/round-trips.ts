@@ -13,12 +13,36 @@ export interface Trips {
 	calls: number;
 	/** The calls of each round, `binding.method key` */
 	steps: string[][];
+	/** Calls the answer did not wait for: it was complete, body included, while they were still unanswered */
+	later: string[];
 }
 
 type AnyObject = Record<PropertyKey, any>;
 const METHODS = new Set(['get', 'head', 'put', 'delete', 'list', 'getWithMetadata']);
-/** Turns of the event loop with nothing new before a round is answered: Web Crypto answers from another thread. */
+/** Turns of the event loop with nothing new before a round is answered. Enough for work on this thread, however slow the machine. */
 const QUIET_TURNS = 12;
+
+/** Web Crypto answers from another thread, after any number of turns: while it works, the request can still go on. */
+let cryptoAtWork = 0;
+function watchCrypto(): () => void {
+	const subtle = crypto.subtle as unknown as AnyObject;
+	const names = ['digest', 'sign', 'verify', 'importKey', 'exportKey', 'encrypt', 'decrypt', 'deriveBits', 'deriveKey', 'generateKey'];
+	const before = names.map((name) => [name, Object.getOwnPropertyDescriptor(subtle, name)] as const);
+	for (const name of names) {
+		const native = subtle[name];
+		const watched = async (...args: unknown[]) => {
+			cryptoAtWork++;
+			try { return await Reflect.apply(native, subtle, args); } finally { cryptoAtWork--; }
+		};
+		Object.defineProperty(subtle, name, { value: watched, configurable: true, writable: true });
+	}
+	return () => {
+		for (const [name, own] of before) {
+			if (own) Object.defineProperty(subtle, name, own);
+			else delete subtle[name];
+		}
+	};
+}
 
 export class RoundTrips {
 	private held: { label: string; go: () => void }[] = [];
@@ -71,6 +95,7 @@ export class RoundTrips {
 	/** Runs `request` and answers its result with what it waited for. */
 	async count<T>(request: () => Promise<T>): Promise<{ result: T } & Trips> {
 		this.steps = [];
+		const unwatch = watchCrypto();
 		let done = false;
 		const running = request().finally(() => { done = true; });
 		running.catch(() => undefined);
@@ -78,7 +103,7 @@ export class RoundTrips {
 			let known = -1;
 			for (let quiet = 0; quiet < QUIET_TURNS && !done; quiet++) {
 				await nextTurn();
-				if (this.held.length !== known) {
+				if (this.held.length !== known || cryptoAtWork > 0) {
 					known = this.held.length;
 					quiet = 0;
 				}
@@ -88,13 +113,18 @@ export class RoundTrips {
 			this.steps.push(round.map((h) => h.label));
 			for (const h of round) h.go();
 		}
-		const result = await running;
 		const steps = this.steps;
-		// Work handed to waitUntil goes on after the answer: let it finish, uncounted
-		for (let i = 0; i < 200; i++) {
+		// The answer is there. What is still held it did not need, nor what comes now: work handed to waitUntil
+		const later: string[] = [];
+		for (let quiet = 0; quiet < 200; quiet++) {
+			if (this.held.length || cryptoAtWork > 0) quiet = 0;
+			for (const h of this.held.splice(0)) {
+				later.push(h.label);
+				h.go();
+			}
 			await nextTurn();
-			for (const h of this.held.splice(0)) h.go();
 		}
-		return { result, rounds: steps.length, calls: steps.flat().length, steps };
+		unwatch();
+		return { result: await running, rounds: steps.length, calls: steps.flat().length, steps, later };
 	}
 }

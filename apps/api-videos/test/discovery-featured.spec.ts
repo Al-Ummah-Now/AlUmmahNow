@@ -505,6 +505,32 @@ describe('GET /api/discovery/featured', () => {
 		assert.deepEqual([pinned.metadata.source, pinned.data.id], ['pin', top]);
 	});
 
+	it('starts the reads that only fill the kept list once everything inside has finished with the answer', async () => {
+		const { env } = await site(60, () => ({ dateCreated: new Date().toISOString(), language: 'en' }));
+		const { get } = env.videos;
+		let reads = 0;
+		env.videos.get = function (this: typeof env.videos, key: string) { reads++; return get.call(this, key); } as typeof get;
+		const seen: number[] = [];
+		const app = buildApp(router => {
+			router.use('/api/discovery/featured', featuredCachePolicy);
+			// Where the credits and the signing stand
+			router.use('/api/*', async (_c, next) => {
+				await next();
+				seen.push(reads);
+				await new Promise((resolve) => setTimeout(resolve, 30));
+				seen.push(reads);
+			});
+			router.get('/api/discovery/featured', DiscoveryFeatured);
+		}, null);
+		const waiting: Promise<unknown>[] = [];
+		const res = await app.request('/api/discovery/featured?surface=home&language=en', {}, env, { waitUntil: (work: Promise<unknown>) => void waiting.push(work), passThroughOnException() {}, props: {} } as never);
+		assert.equal(res.status, 200);
+		assert.equal(waiting.length, 1);
+		assert.equal(seen[1], seen[0], 'nothing more was read while the answer was still worked on');
+		await Promise.all(waiting);
+		assert.ok(reads > seen[1], 'and then the others were read');
+	});
+
 	it('skips a video whose thumbnail was measured sub-HD even when repair outcome was skipped (unknown video size)', async () => {
 		const { env } = await site(2, () => ({ dateCreated: new Date().toISOString(), language: 'en' }));
 		// Identify the current 6-hour guest rotation winner first so the test is invariant across rotation buckets.
