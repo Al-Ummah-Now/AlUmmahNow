@@ -54,15 +54,18 @@ async function open() {
 }
 
 it('counts every subscription and pages to the last one', async () => {
+  // Two full pages and a short last one
+  rows = rows.slice(0, 50);
   await open();
-  expect(screen.getByTestId('subscriptions-total')).toHaveTextContent('130 channels');
+  expect(screen.getByTestId('subscriptions-total')).toHaveTextContent('50 channels');
   expect(items()).toHaveLength(24);
   while (screen.queryByTestId('subscriptions-load-more')) {
     const before = items().length;
     fireEvent.click(screen.getByTestId('subscriptions-load-more'));
     await waitFor(() => expect(items().length).toBeGreaterThan(before));
   }
-  expect(ids()).toEqual(Array.from({ length: 130 }, (_, i) => `c${i}`));
+  expect(service.list.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 3]);
+  expect(ids()).toEqual(Array.from({ length: 50 }, (_, i) => `c${i}`));
 });
 
 it('skips no channel after unsubscribing from some', async () => {
