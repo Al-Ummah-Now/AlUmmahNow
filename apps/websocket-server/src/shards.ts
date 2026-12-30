@@ -23,6 +23,8 @@
  * class also hosts the view counter under `views:<videoId>:<shard>`.
  */
 
+import { logger } from './lib/logger';
+
 export const DEFAULT_SOCKET_SHARDS = 8;
 /** Tells an internal request which shard it is for (set by the Worker, never taken from clients). */
 export const SHARD_HEADER = 'X-Socket-Shard';
@@ -84,6 +86,32 @@ export interface FanOutResult {
 	delivered: number;
 }
 
+/** Waits before a shard that did not take a broadcast is asked again: short, the sender waits for the answer. */
+const SHARD_RETRY_DELAYS_MS = [50, 200];
+
+/**
+ * Hands one shard a broadcast (`body`: `{ items }`). An object can be reset or moved while it is called; it is back a
+ * moment later, so it alone is asked again. An overloaded object is not: more calls would not help it. Throws when it
+ * still did not take it.
+ */
+export async function sendToShard(ns: ShardNamespace, name: string, body: string): Promise<{ delivered?: number; held?: string[] }> {
+	for (let attempt = 0; ; attempt++) {
+		let status = 0;
+		try {
+			// A stub that threw may stay broken: each attempt takes a new one
+			const res = await ns.get(ns.idFromName(name)).fetch(shardRequest(name, '/broadcast', { method: 'POST', body }));
+			if (res.ok) return (await res.json()) as { delivered?: number; held?: string[] };
+			status = res.status;
+			throw new Error(`shard ${name}: ${status}`);
+		} catch (error) {
+			const refused = status >= 400 && status < 500;
+			if (refused || (error as { overloaded?: boolean } | null)?.overloaded || attempt >= SHARD_RETRY_DELAYS_MS.length) throw error;
+			logger.warn('A shard did not take a broadcast; asking it again', { shard: name, attempt: attempt + 1, error: String(error) });
+			await new Promise((resolve) => setTimeout(resolve, SHARD_RETRY_DELAYS_MS[attempt]));
+		}
+	}
+}
+
 /**
  * Sends broadcast items to every socket shard (one request per shard, all items
  * in it). `delivered` is the number of sockets reached across shards.
@@ -96,19 +124,17 @@ export async function broadcastToShards(
 	const names = socketShardNames(env);
 	const body = JSON.stringify({ items });
 	const results = await Promise.allSettled(
-		names.map(async (name) => {
-			const res = await ns.get(ns.idFromName(name)).fetch(shardRequest(name, '/broadcast', { method: 'POST', body }));
-			if (!res.ok) throw new Error(`shard ${name}: ${res.status}`);
-			const json = (await res.json()) as { delivered?: number };
-			return json.delivered ?? 0;
-		}),
+		names.map(async (name) => (await sendToShard(ns, name, body)).delivered ?? 0),
 	);
 	let failed = 0;
 	let delivered = 0;
-	for (const r of results) {
+	results.forEach((r, i) => {
 		if (r.status === 'fulfilled') delivered += r.value;
-		else failed++;
-	}
+		else {
+			failed++;
+			logger.error('Broadcast to a shard failed', { shard: names[i], error: String(r.reason) });
+		}
+	});
 	return { shards: names.length, failed, delivered };
 }
 
