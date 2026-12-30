@@ -40,7 +40,8 @@ test.describe('public profile settings (signed in)', () => {
   test('pick a handle, show subscriptions, save; no liked-videos switch', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name.startsWith('Mobile'), 'Writes the run account profile; covered by the desktop projects');
     await page.goto('/en/settings');
-    await page.getByRole('link', { name: /Public profile/ }).click();
+    // The card: the tabs above it have the same link
+    await page.getByTestId('settings-section').filter({ hasText: 'Public profile' }).click();
     await expect(page).toHaveURL(/\/en\/settings\/public-profile$/);
     const input = page.getByTestId('public-profile-handle-input');
     await expect(input).toBeEnabled();
