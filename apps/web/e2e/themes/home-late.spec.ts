@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { KEPT_PLACES, type KeptPlace } from '../../src/lib/home/kept-space';
 import { LANGS, mockApi, signIn, waitForApp } from './harness';
 
 /** What Home learns after its first paint has its place from the start: nothing under it moves (hooks/useSteady.ts, lib/home/kept-space.ts). */
@@ -22,6 +23,9 @@ async function record(page: Page, names: (keyof typeof PLACES)[]) {
   }, names.map((name) => [name, PLACES[name]] as const));
 }
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { __seen: Record<string, number[]> }).__seen);
+
+/** The first visit is over once the height is kept: that takes a painted frame, and a busy machine may paint none for a while */
+const kept = (page: Page, place: KeptPlace) => expect.poll(() => page.evaluate((key) => localStorage.getItem(key), KEPT_PLACES[place].key), { message: 'the height is kept for the next visit' }).not.toBeNull();
 
 const CITY = { city: { id: '360630', name: 'Cairo', nameAr: 'القاهرة', country: 'EG', timeZone: 'Africa/Cairo', latitude: 30.0626, longitude: 31.2497 }, defaultMethod: 5 };
 function times(month: string) {
@@ -79,7 +83,7 @@ for (const lang of LANGS) {
     const strip = page.getByTestId('prayer-strip');
     await page.goto(`/${lang}`, { timeout: 90_000 });
     await expect(strip).toBeVisible({ timeout: 30_000 });
-    await page.waitForTimeout(300);
+    await kept(page, 'strip');
 
     wait = 1500;
     await page.reload();
@@ -110,7 +114,7 @@ for (const lang of LANGS) {
     const strip = page.getByTestId('ramadan-row');
     await page.goto(`/${lang}`, { timeout: 90_000 });
     await expect(strip).toBeVisible({ timeout: 30_000 });
-    await page.waitForTimeout(300);
+    await kept(page, 'ramadan');
 
     wait = 1500;
     await page.reload();
