@@ -76,14 +76,14 @@ describe('Home: Live now', () => {
   });
 
   it('draws nothing when no one is live, comes when a stream starts and goes when it ends', async () => {
-    const { container } = show(<HomeLiveNow initial={[]} />);
-    expect(container.innerHTML).toBe('');
+    show(<HomeLiveNow initial={[]} />);
+    expect(screen.queryByTestId('home-live-now')).toBeNull();
     mockFetch.mockResolvedValue(answer([stream('a')]));
     await act(() => jest.advanceTimersByTimeAsync(ON_AIR_POLL_MS + 100));
     expect(screen.getByText('Lesson a')).toBeTruthy();
     mockFetch.mockResolvedValue(answer([]));
     await act(() => jest.advanceTimersByTimeAsync(ON_AIR_POLL_MS + 100));
-    expect(container.innerHTML).toBe('');
+    expect(screen.queryByTestId('home-live-now')).toBeNull();
   });
 
   it('asks as a visitor even when signed in, and shows no private stream or blocked channel', async () => {

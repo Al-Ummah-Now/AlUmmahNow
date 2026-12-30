@@ -33,8 +33,8 @@ export default defineConfig({
     // The same browser as desktop, in a job of its own: these tests last minutes
     { name: 'slow-line', testMatch: SLOW_LINE, use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
     { name: 'phone', use: { ...devices['Pixel 7'] } },
-    // The header's controls and the letters in text inputs are measured in Safari's engine too: its fonts and widths differ
-    { name: 'phone-webkit', testMatch: /(header-(phone|text)|text-input-marks)\.spec\.ts/, use: { ...devices['iPhone 14'] } },
+    // The header's controls and the letters in text inputs are measured in Safari's engine too (its fonts and widths differ), and that a page stays still
+    { name: 'phone-webkit', testMatch: /(header-(phone|text)|text-input-marks|steady-taps)\.spec\.ts/, use: { ...devices['iPhone 14'] } },
   ],
   webServer: [
     {

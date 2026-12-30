@@ -2624,6 +2624,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
     categoryVideos: '{count} videos',
     liveNow: 'Live now',
     noLive: 'No one is live right now.',
+    liveOver: 'The live stream is over.',
     watching: '{count} watching',
     viewAll: 'View all',
     newChannels: 'New channels',

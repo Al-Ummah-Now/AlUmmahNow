@@ -18,6 +18,13 @@ test.use({ trace: 'off', video: 'off' });
 /** One poll of an open page (30 s) and the reads after it */
 const SHOWN_WITHIN = 45_000;
 
+/** On a page long enough to scroll the row comes while its place is out of view, so that it moves nothing under a finger */
+async function scrolled(page: Page): Promise<void> {
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+}
+
 async function newPage(browser: Browser): Promise<Page> {
   const context = await browser.newContext();
   await context.addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web, sameSite: 'Lax' }]);
@@ -90,7 +97,10 @@ test.describe('Release: a live stream is listed everywhere', () => {
         test.info().annotations.push({ type: 'shown-after-ms', description: `${name}: ${Date.now() - started}` });
       };
       await Promise.all([
-        ...places.map(([name, place]) => took(name, expect(card(place), name).toBeVisible({ timeout: SHOWN_WITHIN }))),
+        ...places.map(([name, place]) => took(name, expect(async () => {
+          await scrolled(place.page());
+          await expect(card(place), name).toBeVisible({ timeout: 3_000 });
+        }).toPass({ timeout: SHOWN_WITHIN }))),
         took('watch page', expect(watch.getByTestId('live-watch')).toHaveAttribute('data-mode', 'live', { timeout: SHOWN_WITHIN })),
       ]);
       await expect(search.getByTestId('search-empty')).toHaveCount(0);
