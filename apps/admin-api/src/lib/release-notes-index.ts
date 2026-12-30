@@ -26,6 +26,8 @@ const FAILED_RETRY_MS = 6 * 3600_000;
 const RECOVER_PER_SCAN = 10;
 /** While a release is this fresh, its notes are looked for again each hour until they are there */
 const FRESH_MS = 86_400_000;
+/** Deliveries before a job is a dead letter; keep max_retries of the release notes queue in wrangler = this - 1 */
+const DELIVERIES = 5;
 /** Cloudflare Queues delays a retry by at most 12 hours */
 const MAX_QUEUE_DELAY_S = 12 * 3600;
 const actionKey = (id: string) => `release-notes:${id}`;
@@ -288,7 +290,27 @@ function retryDelay(error: unknown, attempts: number) {
   return Math.min(Math.max(error.retryAfter ?? 0, wait), MAX_QUEUE_DELAY_S);
 }
 
-export async function consumeReleaseNotes(batch: { queue: string; messages: readonly QueueMessageLike<Work>[] }, env: AdminBindings) {
+type Batch = { queue: string; messages: readonly QueueMessageLike<Work>[] };
+
+/**
+ * Never throws: a message that a handler throws on is delivered again at once, so a database that is away for a few
+ * seconds would use up every attempt before it is back. What fails here waits like any other failed attempt.
+ */
+export async function consumeReleaseNotes(batch: Batch, env: AdminBindings) {
+  for (const message of batch.messages) {
+    try {
+      await consumeMessages({ queue: batch.queue, messages: [message] }, env);
+    } catch (error) {
+      const delaySeconds = backoffSeconds(message.attempts);
+      logger.warn('[ReleaseNotes] Attempt ended early; it runs again', {
+        job: message.body?.id, queue: batch.queue, attempt: message.attempts, delaySeconds, error: error instanceof Error ? error.message : String(error),
+      });
+      message.retry({ delaySeconds });
+    }
+  }
+}
+
+async function consumeMessages(batch: Batch, env: AdminBindings) {
   for (const message of batch.messages) {
     const work = message.body;
     if (!work?.id || !work.revision) {
@@ -301,14 +323,18 @@ export async function consumeReleaseNotes(batch: { queue: string; messages: read
       continue;
     }
     if (batch.queue.startsWith(queueName + '-dlq')) {
-      const history = await env.REPORTS_DB.prepare(`SELECT attempt, reason FROM release_notes_job_log
+      // Its row was never written to: the only step before that is the database, so every delivery failed there.
+      // (What the log has then is of an earlier run.)
+      const unrecorded = job.attempt === 0;
+      const attempt = unrecorded ? DELIVERIES : job.attempt;
+      const history = unrecorded ? { results: [] } : await env.REPORTS_DB.prepare(`SELECT attempt, reason FROM release_notes_job_log
         WHERE job_id = ?1 AND state = 'retrying' AND seq > COALESCE((SELECT MAX(seq) FROM release_notes_job_log
           WHERE job_id = ?1 AND state = 'running' AND attempt = 1), 0)
         ORDER BY seq DESC LIMIT 5`).bind(job.id).all<{ attempt: number; reason: string | null }>();
       const attempts = history.results.reverse().map(row => `${row.attempt} ${safeReleaseReason(row.reason)}`);
-      const reason = safeReleaseReason(job.reason);
-      const summary = attempts.length ? attempts.join(', ') : `${job.attempt} ${reason}`;
-      await logState(env, work, 'failed', job.attempt, reason);
+      const reason = unrecorded ? 'db Error' : safeReleaseReason(job.reason);
+      const summary = attempts.length ? attempts.join(', ') : `${attempt} ${reason}`;
+      await logState(env, work, 'failed', attempt, reason);
       const occurredAt = new Date().toISOString();
       const event = scrubEvent({
         app: 'admin-api', kind: 'action', ref: newErrorRef(),
@@ -340,7 +366,12 @@ export async function consumeReleaseNotes(batch: { queue: string; messages: read
       const reason = (error instanceof ReleaseFailure ? error : new ReleaseFailure('db', error)).message;
       logger.warn('[ReleaseNotes] Index attempt failed', { attempt: message.attempts, reason });
       const delaySeconds = retryDelay(error instanceof ReleaseFailure ? error.cause : error, message.attempts);
-      await logState(env, work, 'retrying', message.attempts, reason, new Date(Date.now() + delaySeconds * 1000).toISOString());
+      try {
+        await logState(env, work, 'retrying', message.attempts, reason, new Date(Date.now() + delaySeconds * 1000).toISOString());
+      } catch (failure) {
+        // The wait matters more than its record
+        logger.warn('[ReleaseNotes] Attempt not recorded', { job: work.id, attempt: message.attempts, error: failure instanceof Error ? failure.message : String(failure) });
+      }
       message.retry({ delaySeconds });
     }
   }

@@ -2,6 +2,7 @@ import releaseNotesRouter from './routers/release-notes.router';
 import { consumeJobs, isJobsQueue } from './lib/jobs-dashboard/queue';
 import { scheduleJobReads } from './lib/jobs-dashboard/project';
 import { consumeReleaseNotes, isReleaseNotesQueue, requestReleaseScan } from './lib/release-notes-index';
+import { withBatchFailureLog } from './lib/queue-failure';
 import { sendHourlyAdminNotifications } from './lib/admin-notification-email';
 import { errorIngestSealed, writeFreezeResponse } from './lib/write-freeze';
 import { fromHono } from "chanfana";
@@ -595,7 +596,7 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
  *   - the jobs dashboard and its DLQ: al-ummah-now-jobs[-dlq][-env] (lib/jobs-dashboard/queue.ts)
  */
 function queue(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
-  return runWithErrorTrail({ job: batchJob(batch as never) }, () => withJobPokes(env, jobSourcesOf(batch.queue), undefined, () => handleQueueBatch(batch, withDiscoveryVisibilityWrites(env))));
+  return runWithErrorTrail({ job: batchJob(batch as never) }, () => withBatchFailureLog(batch, () => withJobPokes(env, jobSourcesOf(batch.queue), undefined, () => handleQueueBatch(batch, withDiscoveryVisibilityWrites(env)))));
 }
 
 /** The databases whose job rows a queue's work changes: the jobs dashboard reads them while it runs */

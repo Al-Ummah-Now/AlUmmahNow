@@ -5,11 +5,13 @@
  */
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import legacy from '../src/lib/release-notes-legacy';
 import { consumeReleaseNotes, requestReleaseScan, retryReleaseJob } from '../src/lib/release-notes-index';
 import { GitHubLimitError, releaseFetch, releaseSubjects, releaseText } from '../src/lib/release-notes-source';
 import { consumeErrorQueue, type ErrorIngestMessage } from '../src/endpoints/errors/ErrorsIngest';
 import { RELEASE_ATTEMPTS_SQL } from '../../../scripts/ops/prod-errors';
+import { logger } from '../src/lib/logger';
 import { safeReleaseReason } from '../src/lib/release-notes-reason';
 import { sqliteD1 } from './d1-sqlite';
 
@@ -363,4 +365,79 @@ test('a required notes service failure still retries and identifies the service'
   env.VIDEOS!.fetch = async () => new Response(null, { status: 502 });
   assert.deepEqual(await deliver(sent[0]), { delaySeconds: 30 });
   assert.equal(safeReleaseReason((await job(sent[0].id))?.reason), 'api-videos notes HTTP 502');
+});
+
+/** The database fails these calls (1 = the next one), as Cloudflare's own errors do for a few seconds */
+function failDatabase(fails: (call: number) => boolean) {
+  const real = env.REPORTS_DB;
+  let call = 0;
+  const run = <T>(work: () => Promise<T>) => (fails(++call) ? Promise.reject(new Error('D1_ERROR: internal error; reference = abc')) : work());
+  const bare = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const wrapped = new Proxy(statement, {
+      get: (target, key) => {
+        const method = (Reflect.get(target, key) as (...args: unknown[]) => unknown).bind(target);
+        return key === 'bind' ? (...args: unknown[]) => wrap(target.bind(...args)) : (...args: unknown[]) => run(async () => method(...args));
+      },
+    });
+    bare.set(wrapped, statement);
+    return wrapped;
+  };
+  env.REPORTS_DB = {
+    prepare: (sql: string) => wrap(real.prepare(sql)),
+    batch: (list: D1PreparedStatement[]) => run(() => real.batch(list.map((item) => bare.get(item) ?? item))),
+  } as unknown as D1Database;
+  return () => { env.REPORTS_DB = real; };
+}
+
+test('a database that is away makes an attempt wait instead of ending the batch', async () => {
+  const id = 'AlUmmahNowAndroid:v2026.12.12';
+  await addJob(id, 'queued', new Date(NOW).toISOString());
+  const warned: unknown[][] = [];
+  mock.method(logger, 'warn', (...args: unknown[]) => { warned.push(args); });
+  // The first read; and the first write with the record of its failure
+  for (const [fails, attempt, delaySeconds] of [[() => true, 1, 30], [(call: number) => call > 1, 2, 60], [() => true, 4, 240]] as const) {
+    const back = failDatabase(fails);
+    assert.deepEqual(await deliver({ id, revision: 'legacy' }, attempt), { delaySeconds });
+    back();
+    const last = warned.at(-1)![1] as { job: string; attempt: number; error: string };
+    assert.deepEqual([last.job, last.attempt], [id, attempt]);
+    assert.match(last.error, /internal error/);
+  }
+  assert.equal(await deliver({ id, revision: 'legacy' }, 5), 'ack', 'the database is back');
+  assert.equal((await job(id))?.state, 'succeeded');
+});
+
+test('a GitHub limit is still waited out when its record fails', async () => {
+  await requestReleaseScan(env, true);
+  const [work] = sent.splice(0);
+  answer = () => {
+    failDatabase(() => true);
+    return limited({ 'Retry-After': '1800' }, 429);
+  };
+  assert.deepEqual(await deliver(work), { delaySeconds: 1800 });
+});
+
+test('a dead letter waits for the database too, and names attempts that could not be recorded', async () => {
+  const id = 'AlUmmahNowTools:v2026.12.12';
+  await addJob(id, 'queued', new Date(NOW).toISOString());
+  await db.prepare('UPDATE release_notes_jobs SET attempt = 0, reason = NULL WHERE id = ?').bind(id).run();
+  // An earlier run of this job, long over
+  await db.prepare("INSERT INTO release_notes_job_log (job_id, state, attempt, reason, created_at) VALUES (?, 'retrying', 2, 'GitHub feed HTTP 429', ?)").bind(id, '2026-12-01T00:00:00Z').run();
+  const back = failDatabase(() => true);
+  assert.deepEqual(await deliver({ id, revision: 'legacy' }, 1, `${QUEUE}-dlq`), { delaySeconds: 30 });
+  back();
+  assert.equal(ingested.length, 0);
+  assert.equal(await deliver({ id, revision: 'legacy' }, 2, `${QUEUE}-dlq`), 'ack');
+  const failed = await job(id);
+  assert.deepEqual([failed?.state, failed?.attempt, failed?.reason], ['failed', 5, 'db Error']);
+  assert.equal((ingested[0].events[0] as { message: string }).message, 'Release indexing attempts: 5 db Error');
+});
+
+test('the attempts in the code are the ones the queue gives, and dead letters outlast a short outage', () => {
+  for (const file of ['wrangler.jsonc', 'wrangler.qa.jsonc']) {
+    const lines = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').split('\n').filter((line) => line.includes('{ "queue": "al-ummah-now-release-notes'));
+    assert.ok(lines.length >= 2);
+    for (const line of lines) assert.match(line, line.includes('"queue": "al-ummah-now-release-notes-dlq') ? /"max_retries": 10\b/ : /"max_retries": 4\b/);
+  }
 });
