@@ -4,9 +4,9 @@
   "description": "Shared TypeScript types for Al Ummah Now",
   "sideEffects": [
     "./dist/error-reporting/trail.js",
-    "./dist/zod.js",
+    "./dist/zod-setup.js",
     "./src/error-reporting/trail.ts",
-    "./src/zod.ts",
+    "./src/zod-setup.ts",
     "*.css"
   ],
   "main": "./dist/index.js",

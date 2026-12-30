@@ -39,11 +39,16 @@ describe('zod runs jitless (CSP has no unsafe-eval)', () => {
     assert.equal(calls, 0);
   });
 
-  it('only src/zod.ts imports zod directly', () => {
-    const direct = sources(SRC)
-      .map((p) => relative(SRC, p))
-      .filter((p) => p !== 'zod.ts')
-      .filter((p) => /from\s+['"]zod(\/[^'"]*)?['"]/.test(readFileSync(join(SRC, p), 'utf8')));
-    assert.deepEqual(direct, [], 'import { z } from ./zod.ts instead, so the jitless config always applies');
+  it('every module that uses zod imports zod-setup first, then `* as z`', () => {
+    let found = 0;
+    const wrong = sources(SRC).map((p) => relative(SRC, p)).filter((p) => p !== 'zod-setup.ts').filter((p) => {
+      const text = readFileSync(join(SRC, p), 'utf8');
+      const uses = [...text.matchAll(/^(?:import|export)\b.*['"][^'"]*\bzod\b[^'"]*['"]/gm)].map((m) => m[0]);
+      if (!uses.length) return false;
+      found++;
+      return !(uses.length === 2 && /^import '(\.\.?\/)+zod-setup(\.ts)?'$/.test(uses[0]!) && uses[1] === "import * as z from 'zod'");
+    });
+    assert.ok(found >= 10, `only ${found} modules found: did the pattern change?`);
+    assert.deepEqual(wrong, [], "write `import './zod-setup.ts';`, then `import * as z from 'zod';`: the setting must always apply, and any other form makes browsers load all of zod (src/zod-setup.ts)");
   });
 });

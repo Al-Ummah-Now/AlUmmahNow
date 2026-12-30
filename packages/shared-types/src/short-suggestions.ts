@@ -12,7 +12,8 @@
  *
  * Ships dark: the `shortsSuggest` switch is off by default and tiers start with 0 hours.
  */
-import { z } from './zod.ts';
+import './zod-setup.ts';
+import * as z from 'zod';
 import type { CaptionCue } from './captions';
 import type { AudioProfile, AudioProfilePause } from './shorts-audio-profile';
 import { parseQuranRange } from './quran.ts';

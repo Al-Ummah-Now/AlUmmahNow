@@ -4,7 +4,8 @@
  */
 
 import { CHAPTER_TITLE_MAX, longerThan, TITLE_TOO_LONG } from '../text-limits.ts';
-import { z } from '../zod.ts';
+import '../zod-setup.ts';
+import * as z from 'zod';
 
 /** One chapter title. Over the cap it is refused with `title_too_long`, never cut. */
 const chapterTitle = z.string()

@@ -17,7 +17,8 @@
  * is switched on here with the values it needs (Play Integrity: the Cloud project number, a package
  * and the service account key, mobileAppsSaveSchema).
  */
-import { z } from './zod.ts';
+import './zod-setup.ts';
+import * as z from 'zod';
 
 export const MOBILE_APPS_SETTING_KEY = 'mobile_apps';
 

@@ -7,7 +7,8 @@
  * default and the creator-tier allowances are 0, so nothing here is reachable until an admin turns
  * a switch on and gives a tier an allowance.
  */
-import { z } from './zod.ts';
+import './zod-setup.ts';
+import * as z from 'zod';
 import type { CaptionCue } from './captions';
 import { SHORT_MAX_SECONDS } from './video-format.ts';
 import { VIDEO_TITLE_MAX } from './video-title.ts';

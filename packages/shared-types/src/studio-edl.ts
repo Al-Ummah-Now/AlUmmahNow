@@ -1,4 +1,5 @@
-import { z } from './zod.ts';
+import './zod-setup.ts';
+import * as z from 'zod';
 
 /** Core schemas/edl/v1.json. File paths are opaque to editing; the server resolves authorized source IDs separately. */
 const id = z.string().min(1).max(128);

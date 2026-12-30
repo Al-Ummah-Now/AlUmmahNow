@@ -2,7 +2,8 @@
  * Suggested playlists and suggested videos in Studio (wiki AUN-PLAYLIST-SUGGEST).
  * Wire models of `/api/playlist-suggestions` on api-videos, shared by the web, Core and the apps.
  */
-import { z } from './zod';
+import './zod-setup';
+import * as z from 'zod';
 
 const identifier = z.string().min(1);
 const timestamp = z.iso.datetime({ offset: true });

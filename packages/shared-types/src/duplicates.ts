@@ -1,4 +1,5 @@
-import { z } from './zod';
+import './zod-setup';
+import * as z from 'zod';
 
 const identifier = z.string().min(1);
 const timestamp = z.iso.datetime({ offset: true });
