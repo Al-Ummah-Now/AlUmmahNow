@@ -175,7 +175,8 @@ export function CollaboratorsField({ channelId, rows, onChange, max, status = 'r
         {status === 'ready' && <span className="text-xs text-muted-foreground" data-testid="collab-count">{fill(text.count)}</span>}
       </div>
       <p className={cn(hintClass, 'mb-2')}>{text.fieldHelp}</p>
-      {status === 'loading' && <div role="status" aria-label={t.common.loading} className="space-y-3 py-1">{[0, 1].map((i) => <div key={i} className="flex items-center gap-3"><span className="size-10 animate-pulse rounded-full bg-muted motion-reduce:animate-none" /><span className="h-4 w-1/3 animate-pulse rounded bg-muted motion-reduce:animate-none" /></div>)}</div>}
+      {/* As tall as the search box it becomes */}
+      {status === 'loading' && <div role="status" aria-label={t.common.loading} className="h-11 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />}
       {status === 'failed' && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-[var(--fanous-color-error-text)]"><span>{text.loadFailed}</span><Button type="button" variant="outline" className="min-h-11!" onClick={onRetry}>{t.common.retry}</Button></div>}
       {status === 'ready' && (
         <>

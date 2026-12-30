@@ -118,6 +118,8 @@ export const CHANNEL_FIXTURES = {
   },
   // Owns c1 (CHANNEL): its settings pages open (photo-picker.spec.ts)
   'c1-owner': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier() },
+  // The same, with everything that stands above the video editor's preview (editor-steady.spec.ts)
+  'c1-credits': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier(), features: { collaborations: true, aiCategorySuggest: true } },
   // The same with Live on and no picture, so its letter shows (go-live-steps.spec.ts)
   'c1-live': { channels: [{ ...ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true), avatarUrl: null }], creator: tier(), features: { live: true } },
   // The same, with premieres (live-titles.spec.ts)
@@ -222,6 +224,13 @@ function answer(path, params = new URLSearchParams()) {
   }
   if (path === '/api/channels/c1/content/summary') return { success: true, result: { counts: { all: 13, published: 9, scheduled: 1, drafts: 1, processing: 1, in_review: 0, not_approved: 1, failed: 0, needs_attention: ATTENTION_ROWS.length, duplicates: DUPLICATE_ROWS.length } } };
   if (/^\/api\/videos\/[^/]+\/comments$/.test(path)) return { success: true, result: { comments: COMMENTS, nextCursor: null, total: COMMENTS.length, sort: 'newest', commentSettings: 'on' } };
+  if (/^\/api\/videos\/[^/]+\/collaborators$/.test(path)) return { success: true, data: { revision: 'r1', limit: 10, collaborators: [
+    { id: 'col1', channel: { id: 'c5', name: 'Tafsir Lessons', nameLocalized: { ar: 'دروس التفسير' }, handle: 'tafsir' }, state: 'accepted', analytics: true },
+    { id: 'col2', channel: { id: 'c6', name: 'Hadith Circle', nameLocalized: { ar: 'حلقة الحديث' }, handle: 'hadith' }, state: 'waiting', analytics: false },
+  ] } };
+  if (/^\/api\/videos\/[^/]+\/kids-check$/.test(path)) return { success: true, result: { state: 'checking', kidsCategory: true, reasons: [], canAskAgain: false, asked: false } };
+  if (path === '/api/videos/category-suggestions') return { success: true, result: { status: 'empty', preselect: null, lowConfidence: false, category: null, confidence: null, options: [], model: null, outcome: 'none', categorySource: null } };
+  if (/^\/api\/videos\/[^/]+\/audio-tracks$/.test(path)) return { success: true, data: { tracks: [], package: { status: 'none', playing: false }, limit: { allowed: 0, used: 0, unlimited: false }, detected: null, detecting: false, ready: true } };
   if (/^\/api\/videos\/shape-[a-z]+$/.test(path)) return shapeVideo(path.split('/').pop());
   if (/^\/api\/videos\/[^/]+$/.test(path)) return { ...VIDEOS[0], id: path.split('/').pop() };
   if (path === '/api/watch-history/settings') return { paused: false };
@@ -241,7 +250,7 @@ const late = () => new Promise((done) => { setTimeout(done, 1800); });
 
 createServer(async (req, res) => {
   const { pathname: path, searchParams } = new URL(req.url, base);
-  const cors = { 'access-control-allow-origin': siteOrigin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization, content-type, x-channel-id', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', vary: 'Origin' };
+  const cors = { 'access-control-allow-origin': siteOrigin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization, content-type, x-channel-id, channelid', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', vary: 'Origin' };
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
   if (path.startsWith('/thumb/')) { res.writeHead(200, { ...cors, 'content-type': 'image/svg+xml' }); return res.end(thumb(parseInt(path.slice(7), 10) || 1)); }
   if (path === '/__fixtures/reset') { resetFixtures(); res.writeHead(204, cors); return res.end(); }

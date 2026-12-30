@@ -13,13 +13,14 @@ function toRows(answer: VideoCollaborators, lang: string): CollaboratorRow[] {
   });
 }
 
-/** A video's (or a recording's) collaborators for its edit page: loaded once, changed in the form, saved with the page's Save. */
-export function useCollaborators({ itemId, kind = 'video', channelId, enabled, lang }: { itemId: string; kind?: CollaborationItemKind; channelId: string; enabled: boolean; lang: string }) {
-  const [rows, setRows] = useState<CollaboratorRow[]>([]);
-  const [saved, setSaved] = useState<CollaboratorRow[]>([]);
-  const [max, setMax] = useState(DEFAULT_MAX_COLLABORATORS as number);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const revision = useRef('');
+/** `first`: the list read with the page, so its rows are there from the start. A video's (or a recording's) collaborators for its edit page: loaded once, changed in the form, saved with the page's Save. */
+export function useCollaborators({ itemId, kind = 'video', channelId, enabled, lang, first }: { itemId: string; kind?: CollaborationItemKind; channelId: string; enabled: boolean; lang: string; first?: VideoCollaborators }) {
+  const [rows, setRows] = useState<CollaboratorRow[]>(() => (first ? toRows(first, lang) : []));
+  const [saved, setSaved] = useState<CollaboratorRow[]>(rows);
+  const [max, setMax] = useState(first?.limit ?? (DEFAULT_MAX_COLLABORATORS as number));
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>(first ? 'ready' : 'loading');
+  const revision = useRef(first?.revision ?? '');
+  const known = useRef(!!first);
   const item = useMemo(() => ({ id: itemId, kind }), [itemId, kind]);
 
   /** Shows the list as the API has it, and returns its rows. */
@@ -42,7 +43,11 @@ export function useCollaborators({ itemId, kind = 'video', channelId, enabled, l
       setStatus('failed');
     }
   }, [channelId, item, take]);
-  useEffect(() => { if (enabled) void load(); }, [enabled, load]);
+  useEffect(() => {
+    if (!enabled) return;
+    if (known.current) known.current = false;
+    else void load();
+  }, [enabled, load]);
 
   /** False when a channel could not be invited; throws when nothing was saved. */
   const save = useCallback(async () => {
