@@ -59,7 +59,7 @@ jobs:
           pattern: release-outcomes-qa*
           merge-multiple: true
           path: outcomes
-        continue-on-error: true # none at all is reported by the script as a failure
+        continue-on-error: true # what is missing is reported by the script as a failure
 
       - name: Create or update the flaky-tests issue
         env:
@@ -67,4 +67,4 @@ jobs:
         run: >-
           node --experimental-strip-types --no-warnings scripts/ci/nightly-flaky-issue.ts
           --repeat 3 --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          outcomes/release-outcomes.json outcomes/release-outcomes-shared-state.json outcomes/release-outcomes-encode.json
+          outcomes

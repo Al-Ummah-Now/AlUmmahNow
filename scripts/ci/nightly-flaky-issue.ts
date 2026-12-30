@@ -12,12 +12,12 @@
  * @<owner>" (scripts/ci/check-quarantine.ts); nothing goes quiet otherwise.
  *
  * Usage: node --experimental-strip-types scripts/ci/nightly-flaky-issue.ts
- *          --repeat 3 --run-url <url> [--dry-run] <release-outcomes*.json>...
+ *          --repeat 3 --run-url <url> [--dry-run] <directory of the outcome files>
  * Env: GITHUB_TOKEN, GITHUB_REPOSITORY (owner/name).
  */
-import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readOutcomes, reportGaps } from './release-outcomes.ts';
 
 export interface OutcomeRow {
   id: string;
@@ -87,38 +87,36 @@ async function main(argv: string[]): Promise<number> {
   let repeat = 3;
   let runUrl = '';
   let dryRun = false;
-  const files: string[] = [];
+  let dir = '';
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--repeat') repeat = Number(argv[++i]);
     else if (argv[i] === '--run-url') runUrl = argv[++i];
     else if (argv[i] === '--dry-run') dryRun = true;
-    else files.push(argv[i]);
+    else dir = argv[i];
   }
-  const present = files.filter((f) => existsSync(f));
-  if (!present.length) {
-    // No outcomes at all: the suite did not run. That is a failure to look at, not "all green".
-    process.stdout.write('::error::No release-outcomes files: the nightly suite did not report\n');
-    return 1;
-  }
-  const rows = present.flatMap((f) => JSON.parse(readFileSync(f, 'utf8')) as OutcomeRow[]);
+  if (!dir) throw new Error('the directory of the outcome files is missing');
+  // A part without results is a failure to look at, not "all green"
+  const { rows, gaps } = readOutcomes<OutcomeRow>(dir, { full: true });
+  reportGaps(gaps);
+  const code = gaps.length ? 1 : 0;
   const bad = tally(rows, repeat);
   const date = new Date().toISOString().slice(0, 10);
   process.stdout.write(`${rows.length} results, ${bad.length} tests not ${repeat}/${repeat}\n`);
   for (const t of bad) process.stdout.write(`  ${t.passed}/${t.runs} ${t.id}\n`);
   if (dryRun) {
     process.stdout.write(`${issueBody(bad, runUrl, date)}\n`);
-    return 0;
+    return code;
   }
 
   const open = (await (await gh(`/issues?state=open&labels=${LABEL}&per_page=10`)).json()) as Array<{ number: number; pull_request?: unknown }>;
   const issue = open.find((i) => !i.pull_request);
   if (!bad.length) {
-    if (issue) {
+    if (issue && !gaps.length) {
       await gh(`/issues/${issue.number}/comments`, { method: 'POST', body: JSON.stringify({ body: `${date}: every test was ${repeat}/${repeat} ([run](${runUrl})). Closing.` }) });
       await gh(`/issues/${issue.number}`, { method: 'PATCH', body: JSON.stringify({ state: 'closed', state_reason: 'completed' }) });
       process.stdout.write(`Closed #${issue.number}\n`);
     }
-    return 0;
+    return code;
   }
   const body = issueBody(bad, runUrl, date);
   if (issue) {
@@ -132,7 +130,7 @@ async function main(argv: string[]): Promise<number> {
     const created = (await (await gh('/issues', { method: 'POST', body: JSON.stringify({ title: TITLE, body, labels: [LABEL] }) })).json()) as { number: number };
     process.stdout.write(`Created #${created.number}\n`);
   }
-  return 0;
+  return code;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
