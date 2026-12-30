@@ -11,10 +11,10 @@
  */
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Languages } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
-import { TranslateFailure, useTranslator } from '@/lib/i18n/translate-text';
+import { TranslateFailure, useTranslator, type Translator } from '@/lib/i18n/translate-text';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import type { InlineTranslateField, TitleLanguage } from '@al-ummah/shared-types';
 
@@ -37,6 +37,8 @@ interface BilingualPairProps {
   onTranslated?: (language: TitleLanguage, text: string) => void;
   /** Whether a column has the Translate button (always, unless the column says otherwise) */
   translates?: (language: TitleLanguage) => boolean;
+  /** The translator until one is registered, when the server says Translate is on: its button is there from the first paint, and moves nothing by coming later */
+  firstTranslator?: Translator;
   /** What the texts are (title by default) and, in the video editor, the video they belong to */
   field?: InlineTranslateField;
   videoId?: string;
@@ -44,10 +46,14 @@ interface BilingualPairProps {
   testId?: string;
 }
 
-export function BilingualPair({ legend, labels, children, ticked, onTick, tickLabel, tickTestId, textOf, onTranslated, translates, field, videoId, idPrefix, testId }: BilingualPairProps) {
+export function BilingualPair({ legend, labels, children, ticked, onTick, tickLabel, tickTestId, textOf, onTranslated, translates, firstTranslator, field, videoId, idPrefix, testId }: BilingualPairProps) {
   const { t } = useLanguage();
   const ti = t.captions.inline;
-  const translator = useTranslator();
+  const registered = useTranslator();
+  // Switched off, or signed out, after all
+  const [gone, setGone] = useState(false);
+  useEffect(() => (registered ? () => setGone(true) : undefined), [registered]);
+  const translator = registered ?? (firstTranslator && !gone ? firstTranslator : null);
   const { confirm, dialog } = useConfirm();
   const [busy, setBusy] = useState<TitleLanguage | null>(null);
   const [notes, setNotes] = useState<Partial<Record<TitleLanguage, { text: string; error: boolean }>>>({});
@@ -70,7 +76,10 @@ export function BilingualPair({ legend, labels, children, ticked, onTick, tickLa
       result = await translator(text, from, to, { field: field ?? 'title', ...(videoId ? { videoId } : {}) });
     } catch (error) {
       // Switched off meanwhile: the button goes away (the features are read again), nothing to say
-      if (error instanceof TranslateFailure && error.code === 'feature_off') return;
+      if (error instanceof TranslateFailure && error.code === 'feature_off') {
+        setGone(true);
+        return;
+      }
       setNotes((n) => ({ ...n, [to]: { text: failureText(error), error: true } }));
       return;
     } finally {

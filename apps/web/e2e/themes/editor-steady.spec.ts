@@ -3,10 +3,12 @@ import { LANGS, mockApi, signIn, waitForApp } from './harness';
 
 /**
  * The preview of the video editor stays where it was first drawn. What stands above it (collaborators, the kids check, the category's
- * suggestion) came in later and pushed it down: a press on Play that began on the button ended on the picture, and nothing played.
+ * suggestion, the Translate buttons) came in later and pushed it down: a press on Play that began on the button ended on the picture,
+ * and nothing played. A vertical video's button is the smaller one: 32px were enough.
  */
-for (const lang of LANGS) {
-  test(`the video editor's preview keeps its place, ${lang}`, async ({ context, page, baseURL }) => {
+const VIDEOS = { 'a wide video': 'v1', 'a vertical video': 'shape-tall' };
+for (const lang of LANGS) for (const [name, video] of Object.entries(VIDEOS)) {
+  test(`the video editor's preview keeps its place, ${name}, ${lang}`, async ({ context, page, baseURL }) => {
     await signIn(context, baseURL!, { channel: true, token: 'c1-credits' });
     await mockApi(page);
     // The browser's own answers come late, one after the other
@@ -30,8 +32,9 @@ for (const lang of LANGS) {
       requestAnimationFrame(look);
     });
     const answered = page.waitForResponse(/\/api\/me\/features\?channelId=c1/);
-    await page.goto(`/${lang}/studio/c1/content/videos/v1/edit`, { timeout: 90_000 });
+    await page.goto(`/${lang}/studio/c1/content/videos/${video}/edit`, { timeout: 90_000 });
     await waitForApp(page);
+    await expect(page.getByTestId('video-edit-title-pair-translate-ar')).toBeVisible();
     await expect(page.getByTestId('collab-row')).toHaveCount(2);
     await expect(page.getByTestId('video-edit-kids-check')).toBeVisible();
     await answered;
