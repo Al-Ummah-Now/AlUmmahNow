@@ -48,7 +48,12 @@ const nextConfig = {
             config.devtool = "source-map";
         }
         const resolve = (config.resolve ?? {}) as { alias?: Record<string, string> };
-        resolve.alias = { ...(resolve.alias ?? {}), jose$: joseWebCrypto };
+        resolve.alias = {
+            ...(resolve.alias ?? {}),
+            jose$: joseWebCrypto,
+            // Only the browser plays: the server's bundles get a stand-in instead of the whole player library
+            ...(isServer ? { "video.js$": path.join(process.cwd(), "src/lib/video/video-js.server.ts") } : {}),
+        };
         config.resolve = resolve;
         const cache = config.cache as { version?: string } | boolean | undefined;
         if (cache && typeof cache === "object") cache.version = `${cache.version ?? ""}|${patchesHash()}`;
