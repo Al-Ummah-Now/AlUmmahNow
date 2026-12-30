@@ -107,6 +107,12 @@ test.describe('email templates', () => {
     const saved = await adminApi<{ version: number; content: { copy: { en: Record<string, string>; ar: Record<string, string> } } }>('/api/email-templates/creator_invite');
     expect(saved.body.result!.content.copy.en.button).toBe(BUTTON_EN);
     expect(saved.body.result!.content.copy.ar.button).toBe(BUTTON_AR);
+    // The Undo notice leaves the Save bar free, also with the pointer resting on it
+    const notice = page.getByTestId('undo-toast');
+    await notice.hover();
+    const [noticeBox, saveBar] = [await page.getByTestId('undo-toasts').boundingBox(), await page.getByTestId('email-template-savebar').boundingBox()];
+    const apart = noticeBox!.y + noticeBox!.height <= saveBar!.y || saveBar!.y + saveBar!.height <= noticeBox!.y || noticeBox!.x >= saveBar!.x + saveBar!.width || noticeBox!.x + noticeBox!.width <= saveBar!.x;
+    expect(apart, `the notice ${JSON.stringify(noticeBox)} covers the Save bar ${JSON.stringify(saveBar)}`).toBe(true);
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect(page.getByTestId('email-template-version')).toContainText(`Version ${before + 2}`);
     await expect(page.getByTestId('email-field-button-en')).not.toHaveValue(BUTTON_EN);
