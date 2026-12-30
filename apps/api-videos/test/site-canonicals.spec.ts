@@ -11,7 +11,8 @@ import { reserveDomain, setPrimaryHost, updateDomain } from '../src/lib/sites/do
 import { SITE_CANONICALS_KEY, publicSiteLink, resetSiteCanonicalMemo, siteCanonicalChannels, syncSiteCanonical } from '../src/lib/sites/canonical';
 import { sitesRouter } from '../src/routers/sites.router';
 import { sitemapPage, sitemapSummary } from '../src/lib/sitemap';
-import { MemoryBucket } from './helpers';
+import { VideoFetch } from '../src/endpoints/video/videoFetch';
+import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const CH = 'ch_scholar';
@@ -135,6 +136,53 @@ describe('GET /api/sites/by-channel/:id', () => {
 		assert.deepEqual(await ok.json(), { channelId: CH, primaryHost: 'scholar-site.qa.alummahnow.org', primaryKind: 'subdomain', locales: ['en', 'ar'] });
 		const none = await sitesRouter.request('/by-channel/ch_other', {}, e as never);
 		assert.equal(none.status, 404);
+	});
+});
+
+describe('GET /api/videos/:id sends the same site with the video (channelSite)', () => {
+	async function video(e: ReturnType<typeof env>, query = '', userId: string | null = null) {
+		const videos = new MemoryBucket({ v1: videoFixture({ channelId: CH, userId: 'usr_owner', uploadStatus: 'ready', playUrl: 'https://cdn.test/v1/playlist.m3u8' }) });
+		const res = await buildApp((r: any) => r.get('/api/videos/:id', VideoFetch), userId ? { userId } : null).request(`/api/videos/v1${query}`, {}, { global_settings: new MemoryBucket(), subtitles: new MemoryBucket(), ...e, videos } as never);
+		assert.equal(res.status, 200);
+		return (await res.json()) as Record<string, unknown>;
+	}
+
+	it('in every state of the site and its channel', async () => {
+		const e = env();
+		const states: [string, boolean, () => Promise<unknown>][] = [
+			['no site', false, async () => undefined],
+			['being set up', false, () => grantSite(e, CH, { slug: 'scholar-site', tier: 'white-label-domain', actor: 'adm' })],
+			['live', true, () => adminUpdateSite(e, CH, { status: 'live', actor: 'adm' })],
+			['on its own domain', true, () => onOwnDomain(e)],
+			['switched off', false, () => adminUpdateSite(e, CH, { status: 'suspended', actor: 'adm' })],
+			['live again', true, () => adminUpdateSite(e, CH, { status: 'live', actor: 'adm' })],
+			['channel suspended', false, () => e.channels.put(CH, JSON.stringify({ id: CH, name: 'Scholar', userId: 'usr_owner', isSuspended: true }))],
+			['channel back', true, () => e.channels.put(CH, JSON.stringify({ id: CH, name: 'Scholar', userId: 'usr_owner' }))],
+			['revoked', false, () => revokeSite(e, CH, 'adm')],
+		];
+		for (const [name, live, change] of states) {
+			await change();
+			resetSiteCanonicalMemo();
+			const sent = (await video(e)).channelSite;
+			resetSiteCanonicalMemo();
+			assert.deepEqual(sent, await publicSiteLink(e, CH), name);
+			assert.equal(sent !== null, live, name);
+		}
+	});
+
+	it('leaves the field out, and answers the video, when the sites or the channel can\'t be read', async () => {
+		for (const bucket of ['channel_tabs', 'channels'] as const) {
+			const e = await liveSite();
+			resetSiteCanonicalMemo();
+			e[bucket].get = (async () => { throw new Error('down'); }) as never;
+			const body = await video(e);
+			assert.equal(body.id, 'v1');
+			assert.ok(!('channelSite' in body), bucket);
+		}
+	});
+
+	it('is not part of the editor\'s view', async () => {
+		assert.ok(!('channelSite' in (await video(await liveSite(), '?for=edit', 'usr_owner'))));
 	});
 });
 

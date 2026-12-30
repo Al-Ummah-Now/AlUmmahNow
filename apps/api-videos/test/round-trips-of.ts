@@ -13,7 +13,7 @@ async function main(path: string) {
 	(globalThis as any).caches = { default: nothing, open: async () => nothing };
 
 	const { env } = await libraryEnv({ videos: 60, channels: 6 });
-	await env.channel_tabs.put('site-canonicals.json', JSON.stringify({ version: 1, channels: { c0: { host: 'c0.sites.test', kind: 'subdomain', locales: ['ar'] } } }));
+	await env.channel_tabs.put('site-canonicals.json', JSON.stringify({ version: 1, channels: { c0: { host: 'c0.sites.test', kind: 'subdomain', locales: ['ar'] }, c1: { host: 'c1.sites.test', kind: 'custom', locales: ['ar', 'en'] } } }));
 	await env.videos.put('hidden', JSON.stringify({ ...JSON.parse(env.videos.store.get('v7')), id: 'hidden', isPublic: false, visibility: 'private' }));
 	await runDiscoveryRank(env as never);
 	await buildAndStoreHomeSnapshot(env as never);

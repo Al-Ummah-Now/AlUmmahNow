@@ -1,4 +1,4 @@
-import { can, channelRoleOf, featureGate, publishedSubtitleTracks, STUDIO_VIDEO_STATUSES, VIDEO_FAILURE_REASONS, studioTranscodeState, studioVideoStatus, type SubtitleTrack } from '@al-ummah/shared-types';
+import { can, channelRoleOf, featureGate, publishedSubtitleTracks, SITE_LOCALES, STUDIO_VIDEO_STATUSES, VIDEO_FAILURE_REASONS, studioTranscodeState, studioVideoStatus, type SiteLocale, type SubtitleTrack } from '@al-ummah/shared-types';
 import { publishedCaptionSources } from '../../lib/captions/sources';
 import { selectedThumbnailChoice, thumbnailChoicesFor } from '../../lib/media/thumbnail-choices';
 import { privateAnswer } from '../../lib/private-answer';
@@ -19,6 +19,7 @@ import { studioProcessingFailures } from '../../lib/media/studio-reprocess';
 import { resolveSourceVideoAttribution } from '../../lib/studio/shorts';
 import { videoReadAccess } from '../../lib/videoReadAccess';
 import { readCopyOwnersAhead } from '../../middleware/bunny-signing';
+import { siteCanonicalIndex, siteLinkIn } from '../../lib/sites/canonical';
 import { readCreditsAhead } from '../../lib/credits';
 import { commentApprovalRequired } from '../../lib/platform/limits';
 import { servedTracks } from '../../lib/subtitles/tracks';
@@ -30,6 +31,12 @@ const EditableVideoView = VideoView.extend({
         reason: z.enum(VIDEO_FAILURE_REASONS),
         recovery: z.enum(['process_again', 'upload_again', 'contact_team']),
     }).optional().describe("Channel members' editor view recovery options after a processing failure"),
+    channelSite: z.object({
+        channelId: z.string(),
+        primaryHost: z.string(),
+        primaryKind: z.enum(['subdomain', 'custom']),
+        locales: z.array(z.enum(SITE_LOCALES as [SiteLocale, ...SiteLocale[]])),
+    }).nullable().optional().describe("The channel's live scholar site, as GET /api/sites/by-channel/:channelId answers; null when it has none. Left out when it could not be read: ask that path then"),
 });
 
 export class VideoFetch extends OptionalAuthRoute {
@@ -172,6 +179,13 @@ export class VideoFetch extends OptionalAuthRoute {
 			// exposed only when includeSourceLink !== false and the source is public or unlisted and not deleted/held
 			video.extractedFrom ? resolveSourceVideoAttribution(c.env.videos, video.extractedFrom) : undefined,
 			readCopyOwnersAhead(c.env, video),
+			// A site that can't be read is left out of the answer, never the video
+			!forEdit && video.channelId
+				? siteCanonicalIndex(c.env as never).catch((error) => {
+					logger.warn('[VideoFetch] Could not read the channel sites', { videoId: id, error: error instanceof Error ? error.message : String(error) });
+					return undefined;
+				})
+				: undefined,
 		]);
 		reads.catch(() => undefined); // answered below, once the channel is read
 
@@ -211,7 +225,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		// Transform to view model for response with channel data
 		// R2 beside Bunny (epic #687): the API picks the source; playUrl/thumbnailUrl are that source's
 		// and delivery.source labels it (lib/media/playback.ts). Players never choose.
-		const [sources, sourceVideo] = await reads;
+		const [sources, sourceVideo, , sites] = await reads;
 		const baseView: z.infer<typeof EditableVideoView> = {
 			...transformVideoToView(video, channel),
 			...uploaderProcessingIssue(video, channel, userId),
@@ -256,6 +270,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		if (!forEdit && (await kidsRulesApply(c.env, video))) Object.assign(videoView, { commentSettings: 'off' as const, comments: [], commentsCount: 0 });
 
 		if (sourceVideo) videoView.sourceVideo = sourceVideo;
+		if (sites && video.channelId && !channelReadFailed) videoView.channelSite = siteLinkIn(sites, video.channelId, channel);
 
 		// No queue message: a fetch is not a view (POST /videos/:id/view records views),
 		// and per-read messages only cost queue operations and processor invocations.

@@ -8,7 +8,7 @@
  * `site-canonicals.json` in `channel_tabs`: { channelId: { host, kind, locales } } for live sites only.
  * Every settings write goes through writeSettings, which calls syncSiteCanonical; the host lookup the
  * sites Worker makes every minute repairs an entry that a failed sync left wrong (publicSiteForHost).
- * The sitemaps and GET /api/sites/by-channel/:id read the index (one object, memoised per isolate).
+ * The sitemaps and GET /api/sites/by-channel/:id read the index, and so does GET /api/videos/:id (channelSite) (one object, memoised per isolate).
  */
 import { primarySiteHost, type PublicSiteLink, type SiteLocale, type SiteSettings, perTenant } from '@al-ummah/shared-types';
 import { logger } from '../logger';
@@ -24,7 +24,7 @@ export interface SiteCanonicalEntry {
 	locales: SiteLocale[];
 }
 
-interface SiteCanonicalIndex {
+export interface SiteCanonicalIndex {
 	version: 1;
 	channels: Record<string, SiteCanonicalEntry>;
 }
@@ -111,15 +111,21 @@ export async function siteCanonicalChannels(env: SitesEnv): Promise<SiteCanonica
 	return { posts: entries.map(([id]) => id), videos: entries.filter(([, e]) => e.kind === 'custom').map(([id]) => id) };
 }
 
+type SiteChannel = { isDeleted?: boolean; isSuspended?: boolean } | null;
+
+/** The one rule for who has a public site link: a live site of a channel that exists and isn't suspended or deleted. */
+export function siteLinkIn(index: SiteCanonicalIndex, channelId: string, channel: SiteChannel): PublicSiteLink | null {
+	const entry = CHANNEL_ID.test(channelId) ? index.channels[channelId] : undefined;
+	if (!entry || !channel || channel.isDeleted || channel.isSuspended) return null;
+	return { channelId, primaryHost: entry.host, primaryKind: entry.kind, locales: entry.locales };
+}
+
 /** `GET /api/sites/by-channel/:id`: the channel's live site, or null (no site, not live, channel suspended or gone). */
 export async function publicSiteLink(env: SitesEnv, channelId: string): Promise<PublicSiteLink | null> {
 	if (!CHANNEL_ID.test(channelId)) return null;
-	const entry = (await siteCanonicalIndex(env)).channels[channelId];
-	if (!entry) return null;
-	if (env.channels) {
-		const object = await env.channels.get(channelId);
-		const channel = object ? await object.json<{ isDeleted?: boolean; isSuspended?: boolean }>() : null;
-		if (!channel || channel.isDeleted || channel.isSuspended) return null;
-	}
-	return { channelId, primaryHost: entry.host, primaryKind: entry.kind, locales: entry.locales };
+	const index = await siteCanonicalIndex(env);
+	if (!index.channels[channelId]) return null;
+	if (!env.channels) return siteLinkIn(index, channelId, {});
+	const object = await env.channels.get(channelId);
+	return siteLinkIn(index, channelId, object ? await object.json<NonNullable<SiteChannel>>() : null);
 }
