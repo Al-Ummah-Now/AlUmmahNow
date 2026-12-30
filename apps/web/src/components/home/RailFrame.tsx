@@ -101,13 +101,13 @@ export function RailFrame({ icon: Icon, heading, headingHref, headingId, testId,
         )}
       </div>
       {count > 0 && <div className="hr-track" data-more-start={edges.start ? undefined : ''} data-more-end={edges.end ? undefined : ''}>
-        <button type="button" className="hr-nav" data-side="start" onClick={() => page(-1)} disabled={edges.start} aria-label={previousLabel}>
+        <button type="button" data-keep-clicks="" className="hr-nav" data-side="start" onClick={() => page(-1)} disabled={edges.start} aria-label={previousLabel}>
           <ChevronLeft aria-hidden="true" />
         </button>
         <ul ref={listRef} className="hr-list" onScroll={measure} data-testid="home-rail-list">
           {children}
         </ul>
-        <button type="button" className="hr-nav" data-side="end" onClick={() => page(1)} disabled={edges.end} aria-label={nextLabel}>
+        <button type="button" data-keep-clicks="" className="hr-nav" data-side="end" onClick={() => page(1)} disabled={edges.end} aria-label={nextLabel}>
           <ChevronRight aria-hidden="true" />
         </button>
       </div>}

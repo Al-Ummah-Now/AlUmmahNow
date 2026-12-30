@@ -50,6 +50,7 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
                 key={code ?? 'all'}
                 type="button"
                 aria-pressed={selected}
+                data-keep-clicks=""
                 data-testid={`explore-language-${code ?? 'all'}`}
                 onClick={() => model.setLanguage(code)}
                 className={`h-9 rounded-full border px-3 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${selected

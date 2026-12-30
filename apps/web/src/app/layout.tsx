@@ -39,7 +39,10 @@ import { initialViewerBlocks } from "@/lib/viewer-blocks/server";
 import { NONCE_HEADER } from "@/lib/security/nonce-header";
 import { PICKER_BEFORE_HYDRATION_SCRIPT } from "@/lib/forms/picker-before-hydration";
 import { TYPED_RECORDER_SCRIPT } from "@/lib/forms/keep-typed-before-hydration";
+import { SUBMIT_GUARD_SCRIPT } from "@/lib/forms/submit-before-hydration";
+import { CLICK_RECORDER_SCRIPT } from "@/lib/forms/keep-click-before-hydration";
 import { KeepTypedBeforeHydration } from "@/components/forms/KeepTypedBeforeHydration";
+import { KeepClickBeforeHydration } from "@/components/forms/KeepClickBeforeHydration";
 import { serializeForInlineScript } from "@/lib/security/csp";
 import { authOrigin, deriveAuthProfileUrl, deriveShortLinkUrl } from "@/lib/runtime-config";
 import { deriveCmsUrl, deriveWwwUrl } from "@/lib/scholars/sites";
@@ -254,12 +257,17 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
         <RuntimeConfigScript nonce={nonce} />
         {/* Text typed before hydration is kept (#1462, lib/forms/keep-typed-before-hydration.ts) */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: TYPED_RECORDER_SCRIPT }} />
+        {/* A form sent that early never puts it in the address (lib/forms/submit-before-hydration.ts) */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: SUBMIT_GUARD_SCRIPT }} />
+        {/* A click on a menu, chip or filter is kept too (lib/forms/keep-click-before-hydration.ts) */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: CLICK_RECORDER_SCRIPT }} />
         {/* A photo's Change button opens its picker before hydration too (lib/forms/picker-before-hydration.ts) */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: PICKER_BEFORE_HYDRATION_SCRIPT }} />
       </head>
       <body className="font-inter">
         <SecurityBootstrap />
         <KeepTypedBeforeHydration />
+        <KeepClickBeforeHydration />
         {/* Every client-side error reaches the admin Errors page (lib/errors/reporter.ts) */}
         <ErrorReportingProvider userId={user?.id} workerVersion={reporting.workerVersion} environment={reporting.environment} />
         {/* A deploy while this page is open: notice + reload, never mid-upload */}

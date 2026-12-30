@@ -119,7 +119,7 @@ function ActionButton({ action, variant }: { action: ErrorAction; variant: 'prim
   if (action.href) {
     return <a href={action.href} className={cls} data-testid={action.testId}>{inner}</a>;
   }
-  return <button type="button" onClick={action.onClick} className={cls} data-testid={action.testId}>{inner}</button>;
+  return <button type="button" data-keep-clicks={action.icon === 'back' ? '' : undefined} onClick={action.onClick} className={cls} data-testid={action.testId}>{inner}</button>;
 }
 
 const noSubscribe = () => () => undefined;

@@ -57,6 +57,13 @@ describe('SearchBar', () => {
   });
   afterEach(() => jest.useRealTimers());
 
+  it('without scripts the browser opens the search page with the words typed', () => {
+    render(<Harness value="fiqh" channelId="ch1" />);
+    const form = screen.getByRole('search') as HTMLFormElement;
+    expect([form.getAttribute('action'), form.method]).toEqual(['/en/search', 'get']);
+    expect(new URLSearchParams(new FormData(form) as unknown as Record<string, string>).toString()).toBe('channelId=ch1&q=fiqh');
+  });
+
   it('asks for videos, channels, playlists and categories and groups them with thumbnails', async () => {
     render(<Harness />);
     await type('seer');

@@ -30,6 +30,7 @@ export const LOCAL_WEB_SPECS: readonly string[] = [
   '82-identity-switch-no-email.spec.ts',
   '83-injection-security.spec.ts',
   '84-build-version.spec.ts',
+  '85-press-before-ready.spec.ts',
   // Sub-batch 2: watch page, player, library, comments, history, home grid
   '02-video-player.spec.ts',
   '14-video-upload-playback.spec.ts',

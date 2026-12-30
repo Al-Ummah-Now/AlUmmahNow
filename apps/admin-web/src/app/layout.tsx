@@ -11,7 +11,10 @@ import { defaultSiteTheme, getSiteTheme } from '@/lib/site-theme';
 import { STATIC_FILE_HEADER } from '@/lib/http/static-file';
 import { MODE_SCRIPT } from '@/lib/color-mode';
 import { TYPED_RECORDER_SCRIPT } from '@/lib/forms/keep-typed-before-hydration';
+import { CLICK_RECORDER_SCRIPT } from '@/lib/forms/keep-click-before-hydration';
+import { SUBMIT_GUARD_SCRIPT } from '@/lib/forms/submit-before-hydration';
 import { KeepTypedBeforeHydration } from '@/components/forms/KeepTypedBeforeHydration';
+import { KeepClickBeforeHydration } from '@/components/forms/KeepClickBeforeHydration';
 import { FanousStreet } from '@/components/FanousStreet';
 // The lantern street's tile variant, picked per request on the server (shared street module)
 import { pickStreetVariant } from '../../../../packages/fanous-tokens/street/fanous-street.js';
@@ -67,12 +70,17 @@ export default async function RootLayout({
         {brand && <script dangerouslySetInnerHTML={{ __html: brand }} />}
         {/* Text typed before hydration is kept (#1462, src/lib/forms/keep-typed-before-hydration.ts) */}
         <script dangerouslySetInnerHTML={{ __html: TYPED_RECORDER_SCRIPT }} />
+        {/* A form sent that early never puts it in the address (src/lib/forms/submit-before-hydration.ts) */}
+        <script dangerouslySetInnerHTML={{ __html: SUBMIT_GUARD_SCRIPT }} />
+        {/* A click on a menu or filter is kept too (src/lib/forms/keep-click-before-hydration.ts) */}
+        <script dangerouslySetInnerHTML={{ __html: CLICK_RECORDER_SCRIPT }} />
         {siteTheme.css && <style data-site-theme={siteTheme.id} dangerouslySetInnerHTML={{ __html: siteTheme.css }} />}
       </head>
       <body className="min-h-screen bg-bg text-fg">
         {/* A deploy while this page is open: notice + reload */}
         <VersionSkewProvider />
         <KeepTypedBeforeHydration />
+        <KeepClickBeforeHydration />
         {/* Browser errors → Errors page (src/lib/errors/reporter.ts) */}
         <ErrorReportingProvider locale={locale} theme={theme ?? 'device'} />
         <I18nProvider locale={locale} theme={theme}>
