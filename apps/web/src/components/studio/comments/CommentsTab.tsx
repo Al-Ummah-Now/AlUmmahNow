@@ -298,7 +298,7 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
       )}
 
       {selected.size > 0 && (
-        <div className="sticky bottom-0 z-10 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-2 md:static" data-testid="studio-comments-bulk-bar">
+        <div className="sticky bottom-0 z-10 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-2 md:static" data-keep-clear="" data-testid="studio-comments-bulk-bar">
           <span className="text-sm font-medium">{text.bulk.selected.replace('{count}', numberFormat.format(selected.size))}</span>
           {tab === 'held' && (
             <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void moveOut('approve', selectedComments)} data-testid="studio-comments-bulk-approve">{text.actions.approve}</Button>

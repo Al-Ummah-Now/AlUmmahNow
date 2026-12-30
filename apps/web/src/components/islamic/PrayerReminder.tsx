@@ -16,6 +16,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { cityName } from '@/lib/islamic/cities';
 import { dayKey } from '@/lib/islamic/prayer-api';
 import { useIslamic, useNow, usePrayerToday } from '@/lib/islamic/useIslamic';
+import { keepClear } from '@/lib/notices/keep-clear';
 import '@/theme/islamic.css';
 
 const BEFORE_MS = 10 * 60_000;
@@ -71,6 +72,7 @@ export function PrayerReminder() {
   return (
     <BodyPortal>
       <div
+        ref={fullscreen ? undefined : keepClear}
         className="toast isl-reminder"
         data-fullscreen={fullscreen ? '' : undefined}
         dir={dir}

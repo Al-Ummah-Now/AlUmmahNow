@@ -41,6 +41,7 @@ import {
 import { logger } from '@/lib/logger-client';
 import type { NotificationEvent } from '@/interfaces/websocket';
 import { CHANNEL_ACCESS_CHANGED_EVENT, changesChannelAccess } from '@/lib/notifications/channel-access';
+import { keepClear } from '@/lib/notices/keep-clear';
 import './realtime-toasts.css';
 
 /** Bulk arrivals settle into one screen-reader announcement after this long. */
@@ -129,6 +130,14 @@ export function NotificationCenter() {
   const [paused, setPaused] = useState(false);
   const pausedAtRef = useRef<number | null>(null);
   const regionRef = useRef<HTMLElement>(null);
+  const region = useCallback((el: HTMLElement | null) => {
+    regionRef.current = el;
+    const stop = keepClear(el);
+    return () => {
+      regionRef.current = null;
+      stop?.();
+    };
+  }, []);
 
   // The socket callback is subscribed once; it reads the latest values through refs
   const live = useRef({ t, lang, pathname });
@@ -233,7 +242,7 @@ export function NotificationCenter() {
       </div>
       {visible.length > 0 && (
         <section
-          ref={regionRef}
+          ref={region}
           className="rt-toasts"
           aria-label={texts.region}
           data-testid="realtime-toasts"

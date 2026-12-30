@@ -20,6 +20,7 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { listKeyAction } from '@/lib/list/keyboard';
 import { latestUndoable, nextExpiry, undoReducer, type UndoToast } from '@/lib/list/undo';
 import { reportError } from '@/lib/errors/reporter';
+import { keepClear } from '@/lib/notices/keep-clear';
 import { logger } from '@/lib/logger-client';
 import { AdminClientError } from '@/lib/list/api-client';
 
@@ -120,8 +121,9 @@ export function UndoToastProvider({ children }: { children: React.ReactNode }) {
   const toastsRegion = (
       // Phone: below the header (never over it); wider screens: the bottom corner
       <section
+        ref={keepClear}
         aria-label={t('undo.region')}
-        className="fixed z-50 inset-x-4 top-[calc(env(safe-area-inset-top,0px)+4.25rem)] sm:top-auto sm:bottom-4 sm:inset-x-auto sm:end-4 sm:w-96 flex flex-col gap-2 pointer-events-none"
+        className="fixed z-50 [--notice-from:top] sm:[--notice-from:bottom] inset-x-4 top-[calc(env(safe-area-inset-top,0px)+4.25rem)] sm:top-auto sm:bottom-4 sm:inset-x-auto sm:end-4 sm:w-96 flex flex-col gap-2 pointer-events-none"
         onMouseEnter={pause}
         onMouseLeave={() => resume()}
         onFocus={pause}

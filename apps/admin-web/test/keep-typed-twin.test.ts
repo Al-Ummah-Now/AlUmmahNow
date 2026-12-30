@@ -14,6 +14,10 @@ test('submit-before-hydration matches apps/web', () => {
   assert.equal(read('../src/lib/forms/submit-before-hydration.ts'), read('../../web/src/lib/forms/submit-before-hydration.ts'));
 });
 
+test('keep-clear matches apps/web', () => {
+  assert.equal(read('../src/lib/notices/keep-clear.ts'), read('../../web/src/lib/notices/keep-clear.ts'));
+});
+
 test('keep-click-before-hydration matches apps/web', () => {
   assert.equal(read('../src/lib/forms/keep-click-before-hydration.ts'), read('../../web/src/lib/forms/keep-click-before-hydration.ts'));
   assert.equal(read('../src/components/forms/KeepClickBeforeHydration.tsx'), read('../../web/src/components/forms/KeepClickBeforeHydration.tsx'));

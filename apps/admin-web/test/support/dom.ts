@@ -19,7 +19,7 @@ export function dialogMethods(dom: JSDOM) {
 }
 
 export function openDom(): JSDOM {
-  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' });
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
   const g = globalThis as Record<string, unknown>;
   for (const k of GLOBALS) Object.defineProperty(g, k, { value: (dom.window as unknown as Record<string, unknown>)[k], configurable: true, writable: true });
   g.IS_REACT_ACT_ENVIRONMENT = true;

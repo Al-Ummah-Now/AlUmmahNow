@@ -364,6 +364,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/themes/home-late.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (what Home learns after its first paint, the hero, the rails and the prayer strip, has its place)' },
   'apps/web/e2e/themes/editor-steady.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the video editor\'s preview keeps its place while the page loads)' },
   'apps/web/e2e/themes/vertical-frame.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (a video\'s frame has its final shape in the server\'s page)' },
+  'apps/web/e2e/themes/notice-clear.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (a live notification never covers Save)' },
   'apps/web/e2e/themes/late-space.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (what a page learns after its first paint has its place from the start: settings, history, subscriptions, page not found)' },
   'apps/web/e2e/themes/save-bar-phone.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the Save bar on a phone page with and without the tab bar)' },
   'apps/web/e2e/themes/round-things.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (round pictures and pills are round in every theme; the cards of My channels)' },
