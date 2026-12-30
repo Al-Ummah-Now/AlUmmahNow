@@ -22,9 +22,9 @@ interface SteadyListOptions {
   scope?: unknown;
 }
 
-export interface SteadyList<T> {
+export interface SteadyList<T, E extends HTMLElement = HTMLDivElement> {
   /** On the element whose children are the places, one each */
-  grid: RefObject<HTMLDivElement | null>;
+  grid: RefObject<E | null>;
   /** On what stands under the list and must not move (it may be empty) */
   after: RefObject<HTMLDivElement | null>;
   /** On the element that holds `late`, at the end of the page */
@@ -37,8 +37,8 @@ export interface SteadyList<T> {
 const inWindow = (r: DOMRect) => r.height > 0 && r.bottom > 0 && r.top < window.innerHeight + BELOW_MARGIN_PX;
 
 /** `items` is undefined until the list is known */
-export function useSteadyList<T extends { id: string }>(items: readonly T[] | undefined, { scope }: SteadyListOptions = {}): SteadyList<T> {
-  const grid = useRef<HTMLDivElement>(null);
+export function useSteadyList<T extends { id: string }, E extends HTMLElement = HTMLDivElement>(items: readonly T[] | undefined, { scope }: SteadyListOptions = {}): SteadyList<T, E> {
+  const grid = useRef<E>(null);
   const after = useRef<HTMLDivElement>(null);
   const tail = useRef<HTMLDivElement>(null);
   /** The order on the page; null: nothing drawn yet */

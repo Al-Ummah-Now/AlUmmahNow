@@ -6,6 +6,7 @@ import type { LiveEventType, LiveStream } from '@al-ummah/shared-types';
 import { LiveStreamCardSkeleton } from '@/components/live-streaming/LiveStreamCard/Skeleton';
 import type { LiveStreamCardProps } from '@/components/live-streaming/LiveStreamCard/types';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
+import { LiveOver } from './LiveOver';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useSteadyList, type SteadyPlace } from '@/hooks/useSteadyList';
 import { cn } from '@/lib/utils';
@@ -22,12 +23,11 @@ export function StreamGrid({ children, className, ref, testId }: { children: Rea
 
 /** One cell per place. A stream that is over leaves its cell, with a line saying so when `over` */
 export function StreamPlaces({ places, card: CardView, onOpen, over = false }: { places: SteadyPlace<LiveStream>[]; card: LiveCard; onOpen: (id: string) => void; over?: boolean }) {
-  const { t } = useLanguage();
   return places.map(({ id, item, space }, index) => item
     ? <CardView key={id} stream={item} onPlay={() => onOpen(id)} priority={index < 4} />
     : (
       <div key={id} className="grid place-items-center" style={{ minHeight: space }}>
-        {over && <p role="status" className="street-plate text-sm text-[var(--fanous-color-text-secondary)]" data-testid="live-over">{t.explore.liveOver}</p>}
+        {over && <LiveOver />}
       </div>
     ));
 }

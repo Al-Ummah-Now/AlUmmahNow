@@ -8,6 +8,8 @@ import { LiveStreamCardRTL } from '@/components/live-streaming/LiveStreamCard/rt
 import { toLiveStreamCardModel } from '@/components/ChannelSections/sectionData';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useCursorList } from '@/hooks/useCursorList';
+import { useSteadyList } from '@/hooks/useSteadyList';
+import { LiveOver } from '@/components/live/LiveOver';
 import { useChannelLiveChanges, useViewerId } from '@/hooks/useChannelLiveNow';
 import { getChannelLiveStreams } from '@/lib/api/channels';
 import { toChannelLiveStream, type ChannelLiveItem } from '@/lib/live/channel-live';
@@ -21,7 +23,8 @@ interface LiveTabContentProps {
 
 /**
  * The channel's streams in the server's order: live now, upcoming, then past ones with a recording.
- * Loaded as the viewer scrolls (useCursorList), and again when a stream starts or ends.
+ * Loaded as the viewer scrolls (useCursorList), and again when a stream starts or ends, without moving what is on
+ * the page (useSteadyList).
  */
 export function LiveTabContent({ channelId }: LiveTabContentProps) {
   const { t, locale, isRTL } = useLanguage();
@@ -34,7 +37,10 @@ export function LiveTabContent({ channelId }: LiveTabContentProps) {
     if (!page) throw new Error('channel live streams unavailable');
     return page;
   }, [channelId]);
-  const list = useCursorList<ChannelLiveItem>(`${channelId}:${viewer ?? ''}:${changes}`, fetchPage, 'channel live streams');
+  const key = `${channelId}:${viewer ?? ''}`;
+  const list = useCursorList<ChannelLiveItem>(key, fetchPage, 'channel live streams', undefined, changes);
+  const known = !list.loading && !list.failed;
+  const { grid, places } = useSteadyList<ChannelLiveItem, HTMLUListElement>(known ? list.items : undefined, { scope: key });
   const Card = isRTL ? LiveStreamCardRTL : LiveStreamCard;
 
   return (
@@ -46,19 +52,21 @@ export function LiveTabContent({ channelId }: LiveTabContentProps) {
             {t.common.retry}
           </button>
         </div>
-      ) : list.loading || list.items.length === 0 ? (
+      ) : list.loading || places.length === 0 ? (
         <VideoGrid videos={[]} loading={list.loading} emptyMessage={t.explore.noLive} />
       ) : (
         <>
-          <ul data-testid="channel-live-grid" role="list" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {list.items.map((item) => (
-              <li key={item.id} className="min-w-0">
+          <ul ref={grid} data-testid="channel-live-grid" role="list" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {places.map(({ id, item, space }) => item ? (
+              <li key={id} className="min-w-0">
                 <Card
                   stream={toLiveStreamCardModel(toChannelLiveStream(item), '', locale)}
                   showChannel={item.channelId !== channelId || !!item.collaborators?.length}
-                  onPlay={() => router.push(`/${locale}/live/${encodeURIComponent(item.id)}`)}
+                  onPlay={() => router.push(`/${locale}/live/${encodeURIComponent(id)}`)}
                 />
               </li>
+            ) : (
+              <li key={id} className="grid place-items-center" style={{ minHeight: space }}><LiveOver /></li>
             ))}
           </ul>
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failed={list.moreFailed} onLoadMore={list.loadMore} />
