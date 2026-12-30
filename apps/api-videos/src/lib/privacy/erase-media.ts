@@ -36,7 +36,7 @@ import { imagePathOf, isUploadRow } from '../csam/imageOwners';
 import { logger } from '../logger';
 import { deleteImageFile, imageStorageConfigured, listImageFolder, purgeBunnyEdge } from '../media/imageFiles';
 import { bunnyRef } from '../media/providers/bunny';
-import { CdnPurgeFailed, forgetVideoMedia, purgeCdnOrThrow, purgeVideoCdn } from '../media/r2-delivery';
+import { CdnPurgeFailed, cdnPurgeRefusal, forgetVideoMedia, purgeCdnOrThrow, purgeVideoCdn } from '../media/r2-delivery';
 import { PLAYLIST_ADD_PREFIX } from '../playlistUploadAdds';
 import Queue from '../queue';
 import { isOwnershipComplete } from '../search/ownership';
@@ -1077,7 +1077,7 @@ export async function onEraseMediaFailed(env: unknown, job: AdminJob, error: str
 	const db = dbOf(env as Env);
 	if (db) await endStaleParts(db, job.id).catch((e) => logger.warn('[EraseMedia] Marks not taken back', { jobId: job.id, error: e instanceof Error ? e.message : String(e) }));
 	// What to fix comes first, once: the list of what is left can be long
-	const fix = /Cloudflare refused the cache purge.*?then Retry\./.exec(error)?.[0];
+	const fix = cdnPurgeRefusal(error);
 	reportNeedsAction('api-videos', env as ErrorReporterEnv, undefined, {
 		key: `admin-job:${job.id}`,
 		source: 'admin-job',

@@ -40,6 +40,17 @@ describe('About markdown', () => {
     expect(parseInline('see *this* and `code`', ctx)).toEqual([{ t: 'text', v: 'see ' }, { t: 'em', c: [{ t: 'text', v: 'this' }] }, { t: 'text', v: ' and ' }, { t: 'code', v: 'code' }]);
   });
 
+  it("www's address with or without trailing slashes gives the same link, in linear time", () => {
+    for (const wwwUrl of ['https://www.alummahnow.net', 'https://www.alummahnow.net/', 'https://www.alummahnow.net///']) {
+      expect(resolveHref('/videos', { ...ctx, wwwUrl })).toEqual({ href: 'https://www.alummahnow.net/en/videos', external: true });
+    }
+    expect(resolveHref('/videos', { ...ctx, wwwUrl: 'https://www.alummahnow.net/a//b/' })?.href).toBe('https://www.alummahnow.net/a//b/en/videos');
+    const long = `https://www.alummahnow.net${'/'.repeat(200_000)}x`;
+    const start = performance.now();
+    expect(resolveHref('/videos', { ...ctx, wwwUrl: long })?.href).toBe(`${long}/en/videos`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it('plain text for a description, cut at a word with an ellipsis', () => {
     const text = plainText(parseMarkdown(ABOUT_FALLBACK.en.body, ctx), 60);
     expect(text.length).toBeLessThanOrEqual(60);

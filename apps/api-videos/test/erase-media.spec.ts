@@ -14,6 +14,7 @@ import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { recordDeletion } from '../src/lib/admin/deletions';
 import { createJob, getJob } from '../src/lib/admin/jobs';
 import { ERASE_DELAY, ERASE_MEDIA_JOB, RATE_LIMITED_DELAY, RATE_LIMITED_ROUNDS, RETRY_DELAYS, RUN_ACCOUNT_DELAY, SWEEP_DELAY, eraseMediaHooks, onEraseMediaFailed, runEraseMedia } from '../src/lib/privacy/erase-media';
+import { cdnPurgeProblem, cdnPurgeRefusal } from '../src/lib/media/r2-delivery';
 import { ownershipCompleteKey } from '@al-ummah/shared-types';
 import { runOwnershipPass } from '../src/lib/search/ownership';
 import { PartTaken, endParts, erasedRecord, erasedTargets, holdTargets, takePart, uploadersUnderTakedown, writeTarget } from '../src/lib/privacy/erase-targets';
@@ -1418,6 +1419,17 @@ describe('the day before anything is deleted', () => {
 			assert.ok(item.message.includes('v-mine') && item.message.includes('v-member'), item.message);
 		}
 		Object.assign(out, { failCdn: false });
+	});
+
+	it('the refusal is found whole in a longer error, once, and in linear time', () => {
+		const refusal = cdnPurgeProblem(403, 'alummahnow.net');
+		assert.equal(cdnPurgeRefusal(`Not erased: v-1 (${refusal}); v-2 (${refusal})`), refusal);
+		assert.equal(cdnPurgeRefusal(cdnPurgeProblem(500, 'alummahnow.net')), null);
+		assert.equal(cdnPurgeRefusal(`Not erased: v-1 (${refusal.slice(0, -1)}`), null, 'cut off');
+		assert.equal(cdnPurgeRefusal(''), null);
+		const t0 = performance.now();
+		assert.equal(cdnPurgeRefusal('Cloudflare refused the cache purge'.repeat(50_000)), null);
+		assert.ok(performance.now() - t0 < 1000, `took ${Math.round(performance.now() - t0)} ms`);
 	});
 
 	it('what fails of a run account is tried again within seconds', async () => {

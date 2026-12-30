@@ -186,6 +186,7 @@ export function channelDesignRender(design: PublishedChannelDesign | null | unde
  * mode, with the viewer's own remembered for the way out. The viewer's stored choice is not changed.
  */
 export function forcedModeScript(mode: 'light' | 'dark'): string {
-  const m = JSON.stringify(mode);
+  // One of two fixed literals: the stored value itself is never written into the script
+  const m = mode === 'dark' ? '"dark"' : '"light"';
   return `(function(){var h=document.documentElement;h.dataset.viewerMode=h.classList.contains('dark')?'dark':'light';h.classList.remove('light','dark');h.classList.add(${m});h.style.colorScheme=${m};})();`;
 }
