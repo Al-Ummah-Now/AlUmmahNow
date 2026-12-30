@@ -64,12 +64,12 @@ test('a creator edits titles and tags, then adds a tag to two videos at once, on
       }
       await expect(chips).toHaveText(tags);
       await page.getByTestId('video-edit-save').click();
+      // Saved: back on the Videos list
+      await expect(page.getByTestId('studio-video-select')).toHaveCount(2, SOON);
       await expect.poll(() => saved(first!.id), SOON).toEqual({ en, ar, tags });
     });
 
     await test.step('one tag added to both videos', async () => {
-      await page.goto(videos);
-      await expect(page.getByTestId('studio-video-select')).toHaveCount(2, SOON);
       await expectHydrated(page.getByTestId('studio-select-all'));
       await page.getByTestId('studio-select-all').check();
       await page.getByTestId('studio-bulk-bar').getByTestId('studio-bulk-edit').click();
