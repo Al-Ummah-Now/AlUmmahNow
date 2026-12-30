@@ -19,19 +19,21 @@ export interface PageSize {
   browser: number;
   /** Server code loaded for the page, in KB */
   server: number;
+  /** Its heaviest server files, for the error text */
+  heaviest?: string[];
 }
 
 /** KB per page. `*` is every page without its own line. Raise one only with a reason in the pull request. */
 export const LIMITS: Record<string, Record<string, PageSize>> = {
   web: {
-    '[locale]/page': { browser: 760, server: 4050 },
-    '[locale]/video/[id]/page': { browser: 1135, server: 5000 },
-    'embed/v/[id]/page': { browser: 965, server: 4700 },
-    '*': { browser: 1350, server: 5400 },
+    '[locale]/page': { browser: 700, server: 3700 },
+    '[locale]/video/[id]/page': { browser: 1080, server: 3950 },
+    'embed/v/[id]/page': { browser: 905, server: 3680 },
+    '*': { browser: 1290, server: 4350 },
   },
   'admin-web': {
-    '(protected)/videos/page': { browser: 830, server: 6900 },
-    '*': { browser: 900, server: 7300 },
+    '(protected)/videos/page': { browser: 830, server: 740 },
+    '*': { browser: 845, server: 1000 },
   },
 };
 
@@ -45,16 +47,29 @@ export function browserFiles(manifest: string): string[] {
   if (!page?.clientModules) throw new Error('No clientModules in a page manifest: did the output of Next change?');
   const files = new Set<string>();
   for (const { chunks = [] } of Object.values(page.clientModules)) {
-    for (const chunk of chunks) if (typeof chunk === 'string' && chunk.endsWith('.js')) files.add(decodeURI(chunk).replace(/^\/?_next\//, ''));
+    for (const chunk of chunks) {
+      // CI's builds add the deployment: static/chunks/7.js?dpl=…
+      const file = typeof chunk === 'string' ? chunk.split('?')[0]! : '';
+      if (file.endsWith('.js')) files.add(decodeURI(file).replace(/^\/?_next\//, ''));
+    }
   }
   return [...files];
 }
 
-/** The server chunks a page's entry loads: the list in its last `.X(0,[1,2,3],…)`. The minifier writes 7000 as 7e3. */
-export function serverChunks(entry: string): string[] {
+/**
+ * The server files a page's entry loads, from the site's .next folder.
+ * - webpack (web): the list in its last `.X(0,[1,2,3],…)`. The minifier writes 7000 as 7e3.
+ * - Turbopack (admin-web): the runtime it requires and one `R.c("server/chunks/…")` per file.
+ */
+export function serverFiles(entry: string): string[] {
+  const runtime = entry.match(/^var R=require\("(?:\.\.\/)+(chunks\/[^"]+)"\)/);
+  if (runtime) {
+    const files = [...entry.matchAll(/\bR\.c\(("[^"]+")\)/g)].map(([, file]) => JSON.parse(file!) as string);
+    if (files.length) return [...new Set([`server/${runtime[1]}`, ...files])];
+  }
   const list = [...entry.matchAll(/\.X\((?:void 0|0),\s*\[([^\]]*)\]/g)].pop();
   if (!list) throw new Error('No chunk list in a page entry: did the output of Next change?');
-  return list[1]!.split(',').map((id) => id.trim()).filter(Boolean).map((id) => String(Number(id)));
+  return list[1]!.split(',').map((id) => id.trim()).filter(Boolean).map((id) => `server/chunks/${Number(id)}.js`);
 }
 
 /** Every page of a built site, by its path under `app/`. */
@@ -75,10 +90,11 @@ export function measure(nextDir: string): Map<string, PageSize> {
     const page = name.slice(0, -CLIENT_MANIFEST.length);
     const entry = `server/app/${page}.js`;
     const browser = new Set([...rootMainFiles, ...browserFiles(readFileSync(join(nextDir, 'server/app', name), 'utf8'))]);
-    const server = [entry, ...serverChunks(readFileSync(join(nextDir, entry), 'utf8')).map((id) => `server/chunks/${id}.js`)];
+    const server = [entry, ...serverFiles(readFileSync(join(nextDir, entry), 'utf8'))];
     pages.set(page, {
       browser: [...browser].reduce((sum, file) => sum + size(file, true), 0) / 1024,
       server: server.reduce((sum, file) => sum + size(file, false), 0) / 1024,
+      heaviest: server.sort((a, b) => size(b, false) - size(a, false)).slice(0, 8).map((file) => `${file.split('/').pop()} ${kb(size(file, false) / 1024)}`),
     });
   }
   if (!pages.size) throw new Error('No pages found: did the output of Next change?');
@@ -93,7 +109,7 @@ export function problems(pages: Map<string, PageSize>, limits: Record<string, Pa
   for (const [page, size] of pages) {
     const limit = limits[page] ?? limits['*']!;
     if (size.browser > limit.browser) out.push(`${page}: a browser loads ${kb(size.browser)} of JavaScript (gzipped), over our ${kb(limit.browser)}.`);
-    if (size.server > limit.server) out.push(`${page}: the server loads ${kb(size.server)} of code, over our ${kb(limit.server)}.`);
+    if (size.server > limit.server) out.push(`${page}: the server loads ${kb(size.server)} of code, over our ${kb(limit.server)}.${size.heaviest ? ` Heaviest files: ${size.heaviest.join(', ')}.` : ''}`);
   }
   return out;
 }

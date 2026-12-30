@@ -4,20 +4,26 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
-import { browserFiles, LIMITS, measure, problems, serverChunks, type PageSize } from '../check-page-size.ts';
+import { browserFiles, LIMITS, measure, problems, serverFiles, type PageSize } from '../check-page-size.ts';
 
 const manifest = (page: string, chunks: string[]) =>
   `globalThis.__RSC_MANIFEST=globalThis.__RSC_MANIFEST||{};globalThis.__RSC_MANIFEST[${JSON.stringify(page)}]=${JSON.stringify({ clientModules: { a: { id: 1, chunks }, b: { id: 2, chunks: chunks.slice(0, 2) } } })};`;
 
 test('reads the scripts of a page once each, with their real file names', () => {
-  assert.deepEqual(browserFiles(manifest('/[locale]/page', ['7', '/_next/static/chunks/7.js', '8', 'static/chunks/app/%5Blocale%5D/page.js'])), ['static/chunks/7.js', 'static/chunks/app/[locale]/page.js']);
+  assert.deepEqual(browserFiles(manifest('/[locale]/page', ['7', '/_next/static/chunks/7.js?dpl=abc-1', '8', 'static/chunks/app/%5Blocale%5D/page.js'])), ['static/chunks/7.js', 'static/chunks/app/[locale]/page.js']);
   assert.throws(() => browserFiles('globalThis.x=1'), /did the output of Next change/);
 });
 
+test('reads the server files of a Turbopack entry', () => {
+  const entry = 'var R=require("../../chunks/ssr/[turbopack]_runtime.js")("server/app/a/page.js")\nR.c("server/chunks/ssr/a_1.js")\nR.c("server/chunks/ssr/b.js")\nR.m(1)';
+  assert.deepEqual(serverFiles(entry), ['server/chunks/ssr/[turbopack]_runtime.js', 'server/chunks/ssr/a_1.js', 'server/chunks/ssr/b.js']);
+  assert.throws(() => serverFiles('something else'), /did the output of Next change/);
+});
+
 test('reads the server chunks of an entry, also when the minifier shortened a number', () => {
-  assert.deepEqual(serverChunks('t.X(0,[1],()=>1);var r=t.X(0,[12,6e3, 7],()=>t(5));'), ['12', '6000', '7']);
-  assert.deepEqual(serverChunks('t.X(void 0,[3],()=>1)'), ['3']);
-  assert.throws(() => serverChunks('nothing'), /did the output of Next change/);
+  assert.deepEqual(serverFiles('t.X(0,[1],()=>1);var r=t.X(0,[12,6e3, 7],()=>t(5));'), ['server/chunks/12.js', 'server/chunks/6000.js', 'server/chunks/7.js']);
+  assert.deepEqual(serverFiles('t.X(void 0,[3],()=>1)'), ['server/chunks/3.js']);
+  assert.throws(() => serverFiles('nothing'), /did the output of Next change/);
 });
 
 test('adds up a page: shared scripts once, a missing file is an error and not a zero', () => {
