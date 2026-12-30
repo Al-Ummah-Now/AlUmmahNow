@@ -28,6 +28,7 @@ const covered = (page: Page) => page.evaluate(() => {
   const notice = document.querySelector('[data-testid="realtime-toasts"]')!.getBoundingClientRect();
   const out: string[] = [];
   if (notice.top < 0 || notice.bottom > innerHeight || notice.height < 60) out.push(`the notice is at ${Math.round(notice.top)}–${Math.round(notice.bottom)} of ${innerHeight}`);
+  if (getComputedStyle(document.querySelector('[data-testid="realtime-toasts"]')!).visibility === 'hidden') out.push('the notice is hidden');
   for (const el of document.querySelectorAll('[data-save-bar], button[type="submit"], [data-testid="video-edit-save"], nav.tabbar, .ah, .vjs-control-bar')) {
     const r = el.getBoundingClientRect();
     if (r.width && r.height && r.left < notice.right && r.right > notice.left && r.top < notice.bottom && r.bottom > notice.top) out.push(`${el.tagName}.${String(el.className).slice(0, 40)} ${el.getAttribute('data-testid') ?? ''}`);
