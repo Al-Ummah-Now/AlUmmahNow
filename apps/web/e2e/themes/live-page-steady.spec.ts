@@ -46,10 +46,13 @@ for (const lang of LANGS) {
     await next(['a', 'b', 'c']);
     expect(await movedBy(page), 'the page asks again').toBeLessThan(1);
 
-    // The newest comes first in the answer, and last on the page
+    // The newest comes first in the answer, and last on the page: in the list, or at the end of a wide page, where
+    // what is to come is in view under the list
+    const phone = page.viewportSize()!.width < 640;
     await next(['d', 'a', 'b', 'c']);
     expect(await movedBy(page), 'a stream starts').toBeLessThan(1);
-    await expect(cards).toHaveCount(4);
+    await expect(cards).toHaveCount(phone ? 4 : 3);
+    await expect(page.getByTestId('live-late').getByText(lang === 'ar' ? 'درس الجمعة' : 'Lesson d')).toHaveCount(phone ? 0 : 1);
 
     // The first ends: its card is gone, its place stays and says so
     await watch(page, CARDS, 'anywhere');
@@ -60,6 +63,8 @@ for (const lang of LANGS) {
     await expect(cards.first()).toHaveText(lang === 'ar' ? 'انتهى البث المباشر.' : 'The live stream is over.');
     await picture(page, `${lang}-live-page-over`);
 
+    // The wide page is too short to scroll past the first row
+    if (!phone) return;
     // Scrolled past it, its place is closed and nothing in view moves
     await cards.nth(2).evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + scrollY - 200, behavior: 'instant' }));
     const third = cards.filter({ hasNot: page.getByTestId('live-over') }).nth(1);
