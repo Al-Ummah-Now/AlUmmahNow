@@ -81310,6 +81310,44 @@
                         "recovery"
                       ],
                       "description": "Channel members' editor view recovery options after a processing failure"
+                    },
+                    "channelSite": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "channelId": {
+                          "type": "string"
+                        },
+                        "primaryHost": {
+                          "type": "string"
+                        },
+                        "primaryKind": {
+                          "type": "string",
+                          "enum": [
+                            "subdomain",
+                            "custom"
+                          ]
+                        },
+                        "locales": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "en",
+                              "ar"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "channelId",
+                        "primaryHost",
+                        "primaryKind",
+                        "locales"
+                      ],
+                      "description": "The channel's live scholar site, as GET /api/sites/by-channel/:channelId answers; null when it has none. Left out when it could not be read: ask that path then"
                     }
                   },
                   "required": [

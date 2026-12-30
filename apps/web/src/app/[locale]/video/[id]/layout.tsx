@@ -5,7 +5,7 @@ import { loadPublicChapters, loadPublicVideo } from '@/lib/embed/content';
 import { isValidContentId } from '@/lib/embed/params';
 import { originFromHost } from '@/lib/embed/request-origin';
 import { buildWatchMetadata } from '@/lib/embed/watch-metadata';
-import { loadSiteLink, siteWatchCanonical } from '@/lib/seo/site-link';
+import { loadVideoSiteLink, siteWatchCanonical } from '@/lib/seo/site-link';
 import { ContentUnavailableError } from '@/lib/seo/availability';
 import { videoAvailability } from '@/lib/seo/availability-server';
 import { channelLabel } from '@/lib/channel-name';
@@ -36,7 +36,7 @@ export async function generateMetadata({ params }: Pick<WatchLayoutProps, 'param
   const host = (await headers()).get('host');
   if (!host) return {};
   // The channel's scholar site on its own domain holds the canonical (AUN-SCHOLAR-SITES §4.4)
-  const onSite = siteWatchCanonical(await loadSiteLink(video.channelId), locale, video.id);
+  const onSite = siteWatchCanonical(await loadVideoSiteLink(video.id, video.channelId), locale, video.id);
   const meta = buildWatchMetadata(video, locale, originFromHost(host), onSite);
   // Unlisted (D-SEO-5): the share card stays, search engines never index it
   return video.isUnlisted ? { ...meta, robots: { index: false, follow: false } } : meta;
@@ -70,7 +70,7 @@ async function WatchStructuredData({ id, locale }: { id: string; locale: string 
   // Chapters become the VideoObject's Clip parts (key moments); fetched only when the API says there are some
   const [chapters, link] = await Promise.all([
     video.hasChapters ? loadPublicChapters(id) : [],
-    loadSiteLink(video.channelId),
+    loadVideoSiteLink(video.id, video.channelId),
   ]);
   const ld = videoObjectLd(video, lang, origin, chapters);
   const onSite = siteWatchCanonical(link, lang, video.id);

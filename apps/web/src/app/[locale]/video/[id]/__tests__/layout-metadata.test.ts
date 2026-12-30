@@ -10,7 +10,7 @@ jest.mock('next/headers', () => ({ headers: async () => new Map([['host', 'video
 jest.mock('next/navigation', () => ({ notFound: jest.fn() }));
 jest.mock('@/lib/seo/availability-server', () => ({ videoAvailability: jest.fn(async () => 'public') }));
 jest.mock('@/lib/embed/content', () => ({ loadPublicVideo: jest.fn(), loadPublicChapters: jest.fn() }));
-jest.mock('@/lib/seo/site-link', () => ({ loadSiteLink: jest.fn(async () => null), siteWatchCanonical: () => null }));
+jest.mock('@/lib/seo/site-link', () => ({ loadVideoSiteLink: jest.fn(async () => null), siteWatchCanonical: () => null }));
 
 import { generateMetadata } from '../layout';
 import { loadPublicVideo } from '@/lib/embed/content';

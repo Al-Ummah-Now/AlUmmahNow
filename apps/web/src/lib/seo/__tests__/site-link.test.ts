@@ -7,10 +7,12 @@
 // React.cache exists in Next's server React build, not in the react@18 test copy
 jest.mock('react', () => ({ ...jest.requireActual('react'), cache: <T,>(fn: T) => fn }));
 jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
+const mockVideo = jest.fn();
+jest.mock('@/lib/embed/content', () => ({ loadPublicVideoResult: (id: string) => mockVideo(id) }));
 jest.mock('@/lib/api/api-client', () => ({ buildApiUrl: (path: string) => `https://api.test${path}` }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { loadSiteLink, resetSiteLinkMemo, sitePostCanonical, siteWatchCanonical } = require('../site-link') as typeof import('../site-link');
+const { loadSiteLink, loadVideoSiteLink, resetSiteLinkMemo, sitePostCanonical, siteWatchCanonical } = require('../site-link') as typeof import('../site-link');
 
 const custom = { channelId: 'ch1', primaryHost: 'scholar.example', primaryKind: 'custom' as const, locales: ['en' as const, 'ar' as const] };
 const subdomain = { ...custom, primaryHost: 'scholar.alummahnow.org', primaryKind: 'subdomain' as const, locales: ['ar' as const] };
@@ -46,6 +48,30 @@ describe('loadSiteLink', () => {
     mockFetch(() => Response.json({ ...custom, primaryHost: 'evil.example/"><script>' }));
     expect(await loadSiteLink('ch1')).toBeNull();
     expect(await loadSiteLink(null)).toBeNull();
+  });
+});
+
+describe('loadVideoSiteLink', () => {
+  const sent = (channelSite?: unknown) => mockVideo.mockResolvedValue({ status: 200, data: { id: 'v1', channelId: 'ch1', ...(channelSite === undefined ? {} : { channelSite }) } });
+
+  it('takes the site, or that there is none, from the video without a second call', async () => {
+    const fetch = mockFetch(() => Response.json(subdomain));
+    sent(custom);
+    expect(await loadVideoSiteLink('v1', 'ch1')).toEqual(custom);
+    sent(null);
+    expect(await loadVideoSiteLink('v1', 'ch1')).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('asks as before when the field is missing or not a site of this channel', async () => {
+    for (const field of [undefined, 'x', { ...custom, channelId: 'someone-else' }, { ...custom, primaryHost: 'evil.example/"><script>' }]) {
+      resetSiteLinkMemo();
+      const fetch = mockFetch(() => Response.json(custom));
+      sent(field);
+      expect(await loadVideoSiteLink('v1', 'ch1')).toEqual(custom);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+    expect(await loadVideoSiteLink('v1', null)).toBeNull();
   });
 });
 
