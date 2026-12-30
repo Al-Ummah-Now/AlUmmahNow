@@ -11,6 +11,7 @@ A database's region is only a rough label. To see where it really runs, read `se
 - A promise of one request is never handed to another: Workers refuses that. Keep the value, not the promise.
 - A lookup per item is one query for all items: `signBunnyUrlsInText` asks once for the owners of all copies in an answer.
 - A page doesn't ask twice for one thing: `GET /api/videos/:id` sends the channel's scholar site with the video (`channelSite`), so the watch page needs no second call. `null` = no live site; the field is left out when the site or the channel could not be read, and the web then asks `GET /api/sites/by-channel/:channelId` as before. Both use the same rule and the same one-minute copy of the site index (`lib/sites/canonical.ts`). Lists and the editor's view don't carry it.
+- Read a ranked list in steps when the first step usually decides: a guest's featured video comes from the first 16 ranked videos when 5 of them qualify, and the other candidates are read after the answer, for whoever comes next. Signed-in viewers need them all and get them at once, as before (`lib/ranking/featured.ts`).
 
 ## The guard
 

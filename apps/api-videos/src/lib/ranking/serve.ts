@@ -66,7 +66,8 @@ export function hdThumbnail(video: ThumbnailRecord): boolean | undefined {
 	return undefined;
 }
 
-interface RailRow {
+/** One position of a rail as the index has it, before its video is read. */
+export interface RailRow {
 	position: number;
 	video_id: string;
 	reason: ItemReason;
@@ -90,6 +91,8 @@ export interface RailPage {
 	entries: RailEntry[];
 	/** Cursor of the next page, when there is one */
 	nextCursor?: string;
+	/** With `first`: the positions whose videos were not read (railEntries reads them) */
+	unread?: RailRow[];
 }
 
 /** Pure: the position a cursor stands after (0 = first page). */
@@ -147,13 +150,36 @@ async function readMeta(db: Db, rail: RailId, scope: string): Promise<RailMeta |
 	};
 }
 
+function railEntry(row: RailRow, video: VideoObject, featuredSignals?: boolean): RailEntry {
+	return {
+		video,
+		position: Number(row.position),
+		reason: row.reason,
+		score: Number(row.score) || 0,
+		...(featuredSignals && {
+			channelQuality: row.channel_id === video.channelId ? row.channel_quality ?? undefined : undefined,
+			hdThumbnail: hdThumbnail(video),
+		}),
+	};
+}
+
+/** The publicly visible videos of these positions, read now, in their order and with the names stored on them. */
+export async function railEntries(env: { videos: R2Bucket }, rows: readonly RailRow[], featuredSignals?: boolean): Promise<RailEntry[]> {
+	const repo = new R2Repository<VideoObject>(env.videos);
+	const objects = await mapVideoReads(rows, (row) => repo.getObject(row.video_id).catch(() => null));
+	return rows.flatMap((row, i) => {
+		const video = objects[i];
+		return video && isVideoPubliclyVisible(video) ? [railEntry(row, video, featuredSignals)] : [];
+	});
+}
+
 /**
  * One page of a rail. A language scope without rails falls back to the
  * unscoped rail; a category without rails is an empty page.
  */
 export async function railPage(
 	env: { SEARCH_DB?: unknown; videos: R2Bucket; channels?: R2Bucket },
-	options: { rail: RailId; scope: string; limit: number; cursor?: string | null; featuredSignals?: boolean; readVideo?: (id: string) => Promise<VideoObject | null>; onReadFailure?: () => void; /** false: the caller names the videos it shows */ names?: boolean },
+	options: { rail: RailId; scope: string; limit: number; cursor?: string | null; featuredSignals?: boolean; readVideo?: (id: string) => Promise<VideoObject | null>; onReadFailure?: () => void; /** false: the caller names the videos it shows */ names?: boolean; /** Read only the videos of the first positions and hand back the rest `unread`. Needs `names: false` */ first?: number },
 ): Promise<RailPage | null> {
 	const db = env.SEARCH_DB as Db | undefined;
 	if (!db) return null;
@@ -192,6 +218,10 @@ export async function railPage(
 		logger.warn('[Discovery] Rail read failed', { rail: options.rail, scope, error: error instanceof Error ? error.message : String(error) });
 		return null;
 	}
+	if (options.first) {
+		const entries = await railEntries(env, rows.slice(0, options.first), options.featuredSignals);
+		return { meta: { ...meta, scope }, entries: entries.slice(0, limit), unread: rows.slice(options.first) };
+	}
 	const repo = new R2Repository<VideoObject>(env.videos);
 	const readVideo = options.readVideo ?? ((id: string) => repo.getObject(id));
 	const objects = await mapVideoReads(rows, (row) => readVideo(row.video_id).catch(() => null));
@@ -203,17 +233,7 @@ export async function railPage(
 		lastPosition = Number(rows[i].position);
 		const video = objects[i];
 		if (!video || !isVideoPubliclyVisible(video)) continue;
-		const row = rows[i];
-		kept.push({
-			video,
-			position: lastPosition,
-			reason: row.reason,
-			score: Number(row.score) || 0,
-			...(options.featuredSignals && {
-				channelQuality: row.channel_id === video.channelId ? row.channel_quality ?? undefined : undefined,
-				hdThumbnail: hdThumbnail(video),
-			}),
-		});
+		kept.push(railEntry(rows[i], video, options.featuredSignals));
 	}
 	const videos = kept.map((e) => e.video);
 	const named = options.names === false ? videos : ((await withChannelNames(env.channels, videos)) as VideoObject[]);
