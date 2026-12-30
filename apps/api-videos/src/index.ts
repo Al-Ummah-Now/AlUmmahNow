@@ -6,7 +6,7 @@ import { queueDueSources } from './lib/importSources/job';
 import { queueDuplicateReconciliation } from './lib/duplicates/scan-job';
 import { edgeRateLimit, humanCheckStatus, requireHuman, scriptedClientBlock } from './middleware/bot-protection';
 import attestationRouter from './routers/attestation.router';
-import { loadVideoCategories, withJobPokes, type JobSourceDb, type SearchDb, recordDiscoveryWriter, reconcileDiscoveryVisibility, withDiscoveryVisibilityWrites, batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
+import { loadVideoCategories, readDatabaseLocation, withJobPokes, type JobSourceDb, type SearchDb, recordDiscoveryWriter, reconcileDiscoveryVisibility, withDiscoveryVisibilityWrites, batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
 // Request/job trail for error context (ids, failed upstream calls, breadcrumbs); registers itself with the reporter
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
@@ -453,6 +453,10 @@ app.get('/api/comments/policy', async (c) => {
 });
 app.post('/internal/categories/invalidate', handleInvalidateCategories);
 app.post('/internal/community/cards/retry', retryCardPublish);
+// Where the databases only this worker reads really run (admin → Status › Checks; admin-api adds its own)
+app.get('/internal/database-locations', async (c) =>
+	c.json({ success: true, result: await Promise.all([readDatabaseLocation('notifications', c.env.NOTIFICATIONS_DB), readDatabaseLocation('accounts', (c.env as { AUTH_DB?: D1Database }).AUTH_DB)]) }),
+);
 // What the signed-in user may do (Upload, Create channel) for the web UI
 app.get('/api/me/creator', authMiddleware, handleCreatorAccess);
 app.post('/api/me/creator/terms', authMiddleware, handleAcceptCreatorTerms);

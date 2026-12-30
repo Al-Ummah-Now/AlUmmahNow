@@ -13,6 +13,7 @@ import { Hono } from 'hono';
 import costsRouter from '../src/routers/costs.router';
 import { CAPACITY_SQL, databasesOverview, parseD1LimitsInput, queueCapacityEmails } from '../src/lib/d1Capacity';
 import { renderCostEmail } from '../src/lib/cost-alert-mail';
+import { readDatabaseLocation } from '@al-ummah/shared-types';
 import { sqliteD1 } from './d1-sqlite';
 
 const GB = 1e9;
@@ -83,8 +84,8 @@ describe('databases overview', () => {
   });
 });
 
-function app(roles: string[]) {
-  const env = { COSTS_DB: costsD1(), REPORTS_DB: sqliteD1(), ENVIRONMENT: 'qa' };
+function app(roles: string[], extra: Record<string, unknown> = {}) {
+  const env = { ...extra, COSTS_DB: costsD1(), REPORTS_DB: sqliteD1(), ENVIRONMENT: 'qa' };
   const a = new Hono();
   a.use('*', async (c, next) => {
     c.set('auth' as never, { userId: 'admin-1', roles, email: 'owner@example.com', payload: { name: 'Owner' } } as never);
@@ -162,6 +163,45 @@ describe('/api/costs/databases and /d1-limits', () => {
     assert.equal(typeof parseD1LimitsInput({ maxDbGb: 10 }), 'string');
     assert.equal(typeof parseD1LimitsInput(null), 'string');
     assert.equal(typeof parseD1LimitsInput({ maxDbGb: 1.5, accountGb: 1000 }), 'string', 'fractional GB is refused, not rounded');
+  });
+});
+
+describe('/api/costs/databases/locations', () => {
+  const at = (colo: string, asked: string[] = []) => ({ prepare: (sql: string) => ({ all: async () => (asked.push(sql), { results: [], meta: { served_by_colo: colo, served_by_region: 'WNAM' } }) }) });
+  const videos = (answer: () => Response) => ({ VIDEOS: { fetch: async () => answer() }, INTERNAL_API_KEY: 'k' });
+  const read = async (a: ReturnType<typeof app>) => {
+    const res = await a.req('/api/costs/databases/locations');
+    assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
+    return ((await res.json()) as { result: { locations: { name: string; colo: string | null; region: string | null }[] } }).result.locations;
+  };
+
+  it('one trivial read of each database; its own and those of the videos API, in a fixed order', async () => {
+    const asked: string[] = [];
+    const a = app(['Admin'], {
+      SEARCH_DB: at('DFW', asked),
+      STATUS_DB: at('EWR', asked),
+      ...videos(() => Response.json({ success: true, result: [{ name: 'notifications', colo: 'DFW', region: 'WNAM' }, { name: 'accounts', colo: 'SJC', region: 'WNAM' }] })),
+    });
+    const list = await read(a);
+    assert.deepEqual(list.map((d) => d.name), ['search', 'notifications', 'accounts', 'reports', 'costs', 'status']);
+    assert.deepEqual(list.map((d) => d.colo), ['DFW', 'DFW', 'SJC', null, null, 'EWR']);
+    assert.deepEqual(asked, ['SELECT 1', 'SELECT 1']);
+  });
+
+  it('a read that fails, and a videos API that does not answer, are unknown', async () => {
+    const broken = { prepare: () => ({ all: async () => { throw new Error('down'); } }) };
+    const list = await read(app(['Admin'], { SEARCH_DB: broken, STATUS_DB: at('EWR'), ...videos(() => new Response('no', { status: 500 })) }));
+    assert.deepEqual(list.filter((d) => d.colo).map((d) => d.name), ['status']);
+    assert.equal(list.length, 6);
+  });
+
+  it('a database that does not answer in time is unknown', async () => {
+    const never = { prepare: () => ({ all: () => new Promise<never>(() => undefined) }) };
+    assert.deepEqual(await readDatabaseLocation('search', never, 5), { name: 'search', colo: null, region: null });
+  });
+
+  it('needs ops:read', async () => {
+    assert.equal((await app(['Moderator']).req('/api/costs/databases/locations')).status, 403);
   });
 });
 

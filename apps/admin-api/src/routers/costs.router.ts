@@ -13,6 +13,7 @@
  *   GET    /subscriptions/me         my alert emails
  *   PUT    /subscriptions/me         { kinds: ['budget'|'spike'|'digest'|'capacity'], locale }
  *   GET    /databases                D1 capacity: every database's size, trend, days to 70%, activity, open alerts; the account total; the capacity rules
+ *   GET    /databases/locations      where each database really runs: one trivial read of each, nothing stored
  *   PUT    /plans                    { workers_paid?, r2_paid?: boolean | null } the paid plans the account is on (ops:manage)
  *   PUT    /d1-limits                { maxDbGb, accountGb } the limits the capacity alerts judge against (ops:manage)
  *   GET    /fixed                    fixed and other costs (COST-GAPS)
@@ -26,13 +27,14 @@
  *   POST   /access/:credential/read-again   "Read again now": queue the jobs that read the credential's no-access days (ops:manage)
  */
 import { Hono, type Context } from 'hono';
-import { COST_ACCESS_CREDENTIALS, isCostJobKind, isCostProvider, parseFixedCostInput, rereadJobsFor, validateCostCredential, type CostAccessCredential } from '@al-ummah/shared-types';
+import { COST_ACCESS_CREDENTIALS, isCostJobKind, isCostProvider, parseFixedCostInput, rereadJobsFor, validateCostCredential, LOCATED_DATABASES, readDatabaseLocation, type CostAccessCredential, type DatabaseLocation } from '@al-ummah/shared-types';
 import { createFixedCost, deleteFixedCost, listFixedCosts, updateFixedCost } from '../lib/fixedCosts';
 import { apiError } from '../lib/api-error';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 import { loadCostSettings } from '../lib/opsCost';
 import { logger } from '../lib/logger';
 import { databasesOverview } from '../lib/d1Capacity';
+import { callVideosInternal, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
 import type { AdminBindings, AuthContext } from '../base/types';
 import {
   costsDashboard,
@@ -233,6 +235,24 @@ app.put('/rates', async (c) => {
 app.get('/databases', async (c) => {
   const overview = await databasesOverview(c.env.COSTS_DB!);
   return c.json({ success: true, result: { ...overview, canManage: canManage(c) } });
+});
+
+app.get('/databases/locations', async (c) => {
+  const [read, ofVideos] = await Promise.all([
+    Promise.all([
+      readDatabaseLocation('search', c.env.SEARCH_DB),
+      readDatabaseLocation('reports', c.env.REPORTS_DB),
+      readDatabaseLocation('costs', c.env.COSTS_DB),
+      readDatabaseLocation('status', c.env.STATUS_DB),
+    ]),
+    callVideosInternal<DatabaseLocation[]>(c.env as ProcessingClientEnv, '/internal/database-locations').catch((error) => {
+      logger.warn('[Costs] The videos API did not say where its databases run', { error: error instanceof Error ? error.message : String(error) });
+      return [];
+    }),
+  ]);
+  const known = [...read, ...ofVideos];
+  const locations: DatabaseLocation[] = LOCATED_DATABASES.map((name) => known.find((d) => d.name === name) ?? { name, colo: null, region: null });
+  return c.json({ success: true, result: { locations } });
 });
 
 app.put('/d1-limits', async (c) => {

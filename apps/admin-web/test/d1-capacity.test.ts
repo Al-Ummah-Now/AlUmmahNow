@@ -13,6 +13,7 @@ import { opsFormats } from '../src/app/(protected)/operations/model';
 import { DatabasesSection, shareTone } from '../src/app/(protected)/operations/DatabasesSection';
 import { ruleInputOf, ruleValueFromInput } from '../src/app/(protected)/costs/model';
 import { DatabaseCapacityGauge } from '../src/components/capacity/DatabaseCapacityGauge';
+import { DatabaseLocations } from '../src/components/capacity/DatabaseLocations';
 import type { CostDatabases } from '../src/lib/api/costs-types';
 
 // The components are compiled with the classic JSX runtime here
@@ -80,6 +81,30 @@ describe('capacity gauge', () => {
     const t = createTranslator('en');
     assert.equal(render(React.createElement(DatabaseCapacityGauge, { data: null, t, f: opsFormats('en'), testId: 'x' })), '');
     assert.equal(render(React.createElement(DatabaseCapacityGauge, { data: { ...DATA, databases: [], account: null }, t, f: opsFormats('en'), testId: 'x' })), '');
+  });
+});
+
+describe('where the databases run', () => {
+  const locations = [
+    { name: 'search' as const, colo: 'DFW', region: 'WNAM' },
+    { name: 'accounts' as const, colo: null, region: null },
+    { name: 'costs' as const, colo: 'JNB', region: 'AFR' },
+  ];
+  for (const [locale, west, unknown, note] of [['en', 'North America, west', 'Unknown', 'nearest airport'], ['ar', 'غرب أمريكا الشمالية', 'غير معروف', 'أقرب مطار']] as const) {
+    it(`names the place and the region, and says unknown (${locale})`, () => {
+      const html = render(React.createElement(DatabaseLocations, { locations, t: createTranslator(locale) }));
+      const row = (name: string) => new RegExp(`data-database="${name}".*?</tr>`, 's').exec(html)![0];
+      assert.ok(html.includes(note));
+      assert.match(row('search'), />DFW</);
+      assert.ok(row('search').includes(west));
+      assert.equal(row('accounts').split(unknown).length, 3);
+      assert.match(row('costs'), />AFR</);
+      assert.doesNotMatch(html, /statusPage\./);
+    });
+  }
+
+  it('renders nothing when they could not be asked for', () => {
+    assert.equal(render(React.createElement(DatabaseLocations, { locations: null, t: createTranslator('en') })), '');
   });
 });
 

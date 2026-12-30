@@ -6558,6 +6558,16 @@ const en = {
     purgeTitle: 'Delete “{name}” permanently?',
     purgeBody: 'It and its updates are removed now and cannot be restored.',
     purged: 'Deleted permanently.',
+    places: {
+      title: 'Where the databases run',
+      note: 'Read just now, when this page opened. Places are named after the nearest airport: DFW is Dallas, EWR is Newark near New York. The region is only Cloudflare’s rough label for the area.',
+      database: 'Database',
+      place: 'Place',
+      region: 'Region',
+      unknown: 'Unknown',
+      names: { search: 'Videos and search', notifications: 'Notifications', accounts: 'Accounts', reports: 'Reports and admin', costs: 'Costs', status: 'Status page' },
+      regions: { WNAM: 'North America, west', ENAM: 'North America, east', WEUR: 'Europe, west', EEUR: 'Europe, east', APAC: 'Asia and Pacific', OC: 'Oceania' },
+    },
     checks: {
       title: 'Automatic checks',
       note: 'Every component, public and internal, is checked every {#2} minutes in production ({#5} on QA and stage). A state changes only after two checks in a row agree; an outage alerts admins on the Errors page.',

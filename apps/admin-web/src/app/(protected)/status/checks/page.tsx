@@ -4,8 +4,9 @@ import { getI18n } from '@/i18n/server';
 import { type MessageKey } from '@/i18n/translate';
 import { cardClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
-import { getCostDatabases } from '@/lib/api/costs';
+import { getCostDatabases, getDatabaseLocations } from '@/lib/api/costs';
 import { DatabaseCapacityGauge } from '@/components/capacity/DatabaseCapacityGauge';
+import { DatabaseLocations } from '@/components/capacity/DatabaseLocations';
 import { stackTable } from '@/components/stack-table';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
@@ -22,14 +23,18 @@ const STATE_CLASS: Record<string, string> = {
   major: 'text-danger-fg',
 };
 
-/** Status › Checks: database capacity (internal, never on the public page) and what every check sees now. */
+/** Status › Checks: database capacity and places (internal, never on the public page) and what every check sees now. */
 export default async function StatusChecksPage() {
   if (!(await requireTab('/status', 'checks'))) return null;
-  const [{ t, locale }, { overview, failed }, databases] = await Promise.all([
+  const [{ t, locale }, { overview, failed }, databases, locations] = await Promise.all([
     getI18n(),
     loadOverview(),
     getCostDatabases().catch((error) => {
       logger.error('[status] Failed to load database capacity', { error: error instanceof Error ? error.message : String(error) });
+      return null;
+    }),
+    getDatabaseLocations().catch((error) => {
+      logger.error('[status] Failed to load where the databases run', { error: error instanceof Error ? error.message : String(error) });
       return null;
     }),
   ]);
@@ -38,6 +43,7 @@ export default async function StatusChecksPage() {
   return (
     <>
       <DatabaseCapacityGauge data={databases} t={t} f={opsFormats(locale)} testId="status-capacity" />
+      <DatabaseLocations locations={locations} t={t} />
       {overview ? (
         <HelpCard help="status.checks" className={cardClass} aria-labelledby="status-checks-title" data-testid="status-checks">
           <h2 id="status-checks-title" className="text-lg font-semibold text-fg mb-1">{t('statusPage.checks.title')}</h2>
