@@ -55,6 +55,8 @@ html[lang=ar] .hx-title,.hx-title:dir(rtl){line-height:1.65}
 .hx-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;max-width:1120px;margin-inline:auto}
 @media(min-width:1024px){.hx-layout{grid-template-columns:minmax(0,1fr) 300px;gap:40px;align-items:start}.hx-side{position:sticky;inset-block-start:88px}}
 /* Below 1024px the tools come right after the page title, above the list */
+/* A line of its own on a phone: the words that stand there before the count are longer than it, and the link under them moved */
+@media(max-width:639px){.hx-count{flex:1 0 100%}}
 @media(max-width:1023px){.hx-main{display:contents}.hx-main-head{order:-2;margin-block-end:0}.hx-side{order:-1}}
 .hx-main{min-width:0}
 .hx-main-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-block-end:16px}
