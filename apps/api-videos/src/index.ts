@@ -133,6 +133,7 @@ import { kickRepairJobIfPending } from './lib/search/repairs';
 import { startImageIndexOnce } from './lib/csam/imageOwners';
 import { finishCaptionChangesIfPending } from './lib/captions/finish-changes';
 import { startTranscriptRecoveryOnce } from './lib/captions/recover-transcripts';
+import { normalizeApiPath } from './lib/apiPath';
 import { API_VERSION_HEADER, deprecationHeaders, findDeprecation, resolveApiVersion, unsupportedVersionResponse } from './lib/api-version';
 import { buildContractDocument } from './lib/api-contract';
 
@@ -143,7 +144,7 @@ import { createTusRouter } from "./endpoints/video/tus";
 import { createProcessingInternalRouter } from "./endpoints/video/processingInternal";
 import { loadKidsRules } from "./lib/contentFlags";
 import { createKidsCheckInternalRouter } from "./endpoints/video/kidsCheckInternal";
-import { handleInvalidateCategories, handleListCategories, videoCategoriesMiddleware } from "./lib/categories";
+import { handleInvalidateCategories, handleListCategories, loadCategorySettings, videoCategoriesMiddleware } from "./lib/categories";
 import scholarsInternalRouter from "./routers/scholars-internal.router";
 import postsInternalRouter from "./routers/posts-internal.router";
 import { sitesInternalRouter, sitesRouter } from "./routers/sites.router";
@@ -201,10 +202,19 @@ app.use('*', async (c, next) => {
 app.use('*', errorEnvelope);
 // Platform settings → Retention (#1432): the restore window read synchronously by trash, deletions
 // and sites; one R2 read per isolate every 30 s, the 30-day default when it can't be read
+// The settings every API answer needs are read beside it, not after it; the middleware below find them read.
+// A CORS preflight needs none of them.
 app.use('*', async (c, next) => {
-	await loadRetention((c.env as { global_settings?: RetentionBucket }).global_settings);
+	if (c.req.method !== 'OPTIONS') await loadRequestSettings(c.env, c.req.method, c.req.path);
 	await next();
 });
+
+async function loadRequestSettings(env: AppBindings, method: string, path: string): Promise<void> {
+	await Promise.all([
+		loadRetention((env as { global_settings?: RetentionBucket }).global_settings),
+		path.startsWith('/api/') ? loadCategorySettings(env, method, path) : undefined,
+	]);
+}
 
 // ==========================================
 // GLOBAL MIDDLEWARE
@@ -1542,7 +1552,11 @@ export default withTenancy({
 		const response = robotsTxtResponse(request) ?? withNoIndex(await routeFetch(request, env, ctx));
 		return withReleaseCheck(request, env, response);
 	},
-}, { brandSettings: savedSettingsFromSearchDb });
+}, {
+	brandSettings: savedSettingsFromSearchDb,
+	// The app reads its settings through the timed bindings, and a kept copy belongs to the binding it was read from
+	besideFirstRead: (request: Request, env: AppBindings) => loadRequestSettings(timedBindings(env), request.method, normalizeApiPath(new URL(request.url).pathname)),
+});
 
 async function routeFetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
 	env = withDiscoveryVisibilityWrites(env);

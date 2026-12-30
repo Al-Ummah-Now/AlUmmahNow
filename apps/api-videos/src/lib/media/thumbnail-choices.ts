@@ -1,6 +1,6 @@
 import { mediaFrameUrl, mediaTokenExpiry, shownR2, THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE } from '@al-ummah/shared-types';
 import { bunnyFileToken, tokenExpiry } from '../bunny-signing';
-import { bunnyLibraryForVideo, type BunnyLibrariesEnv } from '../bunny/libraries';
+import { signingLibraryForVideo, type BunnyLibrariesEnv } from '../bunny/libraries';
 import { getSecret } from '../env-helpers';
 import { bunnyProvider } from './providers/bunny';
 import { storedRef, type ProviderVideo } from './providers/types';
@@ -45,7 +45,7 @@ export async function thumbnailChoicesFor(env: Env, video: ProviderVideo, nowSec
 	const r2Choices = () => r2ThumbnailChoices(env, video, nowSeconds);
 	const bunny = bunnyProvider.record(video);
 	if (bunny?.status === 'ready') {
-		const library = await bunnyLibraryForVideo(env, { ...video, bunnyLibraryId: storedRef(video, 'bunny')?.libraryId ?? video.bunnyLibraryId });
+		const library = await signingLibraryForVideo(env, { ...video, bunnyLibraryId: storedRef(video, 'bunny')?.libraryId ?? video.bunnyLibraryId });
 		let count = bunnyChoiceCount(video);
 		if (count === null) {
 			// Count unknown: R2's own choices are files we know exist; else the one frame Bunny always makes

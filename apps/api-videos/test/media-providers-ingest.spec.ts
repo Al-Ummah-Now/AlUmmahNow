@@ -654,11 +654,15 @@ describe('signing, thumbnails, originals', () => {
 			// Another record claiming the same GUID gets nothing
 			{ id: OTHER, playUrl: `https://${BUNNY_HOST}/${GUID}/playlist.m3u8` },
 		] });
-		const resolve = async (guid: string) => (guid === GUID ? ID : null);
+		const asked: string[][] = [];
+		const resolve = async (guids: string[]) => (asked.push(guids), new Map([[GUID, ID]]));
 		const out = JSON.parse(await signBunnyUrlsInText(body, BUNNY_HOST, 'token-key', 1_800_000_000, resolve));
+		assert.deepEqual(asked, [[GUID]], 'one lookup for the whole answer');
 		assert.match(out.items[0].playUrl, /bcdn_token=/);
 		assert.match(out.items[0].thumbnailUrl, /\?token=/);
 		assert.equal(out.items[1].playUrl, `https://${BUNNY_HOST}/${GUID}/playlist.m3u8`, 'not signed for another record');
+		// Nor when the lookup fails
+		assert.equal(await signBunnyUrlsInText(body, BUNNY_HOST, 'token-key', 1_800_000_000, () => Promise.reject(new Error('down'))), body);
 		// Without the resolver (old behaviour) a GUID that is not the id stays unsigned
 		assert.equal(await signBunnyUrlsInText(body, BUNNY_HOST, 'token-key', 1_800_000_000), body);
 	});

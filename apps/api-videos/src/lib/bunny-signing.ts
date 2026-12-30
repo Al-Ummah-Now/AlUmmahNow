@@ -19,7 +19,7 @@ const TOKEN_TTL_SECONDS = 6 * 60 * 60;
 /** Expiry is rounded up to the hour so URLs stay identical (and cacheable) for an hour */
 const EXPIRY_GRANULARITY_SECONDS = 60 * 60;
 
-const VIDEO_ID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+export const VIDEO_ID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 
 function base64Url(bytes: ArrayBuffer): string {
 	let binary = '';
@@ -115,8 +115,8 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
  * such as descriptions or comments), and a URL is signed only when its video
  * id is the id (or videoId) of the object that holds it, so a record cannot
  * obtain tokens for another video. A new video's Bunny copy lives under its own GUID
- * (docs/media-delivery/PROVIDERS.md §IDs): `resolveOwner` maps such a GUID to our id, and the
- * URL is signed only when that id owns the object. Only the canonical playUrl
+ * (docs/media-delivery/PROVIDERS.md §IDs): `resolveOwners` maps such GUIDs to our ids, all in one
+ * call, and a URL is signed only when that id owns the object. Only the canonical playUrl
  * (<id>/playlist.m3u8) gets a directory token; images get single-file tokens;
  * anything else stays unsigned. Non-JSON bodies are returned unchanged.
  */
@@ -125,7 +125,7 @@ export async function signBunnyUrlsInText(
 	host: string,
 	securityKey: string,
 	nowSeconds?: number,
-	resolveOwner?: (guid: string) => Promise<string | null>,
+	resolveOwners?: (guids: string[]) => Promise<ReadonlyMap<string, string>>,
 ): Promise<string> {
 	if (!host || !securityKey || !text.includes(host)) return text;
 
@@ -141,43 +141,22 @@ export async function signBunnyUrlsInText(
 	const urlPattern = new RegExp(`^https://${escapeRegExp(host)}/(${VIDEO_ID})/([A-Za-z0-9_-][A-Za-z0-9_.-]*)$`);
 	const expires = tokenExpiry(nowSeconds);
 	const directoryTokens = new Map<string, string>();
-	const resolved = new Map<string, Promise<string | null>>();
 	let changed = false;
 
-	const owns = async (owners: Set<string>, guid: string): Promise<boolean> => {
-		if (owners.has(guid)) return true;
-		if (!resolveOwner) return false;
-		if (!resolved.has(guid)) resolved.set(guid, resolveOwner(guid).catch(() => null));
-		const id = await resolved.get(guid)!;
-		return !!id && owners.has(id);
-	};
-
+	/** The URLs that may be signed, each with the ids of the object that holds it. */
+	const places: { holder: { [key: string]: Json }; key: string; guid: string; file: string; owners: Set<string> }[] = [];
 	// A stored URL may already carry a token (Studio once saved signed frame
 	// URLs): sign its unsigned form again, so an old token never reaches a client
-	const signImage = async (stored: string, owners: Set<string>): Promise<string> => {
-		const url = unsignedBunnyUrl(stored);
-		const match = urlPattern.exec(url);
-		if (!match || !IMAGE_FILE.test(match[2]) || match[2].includes('..') || !(await owns(owners, match[1]))) return stored;
-		const path = `/${match[1]}/${match[2]}`;
-		changed = true;
-		return `https://${host}${path}?token=${await bunnyFileToken(securityKey, path, expires)}&expires=${expires}`;
+	const place = (holder: { [key: string]: Json }, key: string, stored: string, owners: Set<string>, fits: (file: string) => boolean): void => {
+		const match = urlPattern.exec(unsignedBunnyUrl(stored));
+		if (match && fits(match[2])) places.push({ holder, key, guid: match[1], file: match[2], owners });
 	};
+	const isPlaylist = (file: string) => file === PLAYLIST_FILE;
+	const isImage = (file: string) => IMAGE_FILE.test(file) && !file.includes('..');
 
-	const signPlaylist = async (stored: string, owners: Set<string>): Promise<string> => {
-		const url = unsignedBunnyUrl(stored);
-		const match = urlPattern.exec(url);
-		if (!match || match[2] !== PLAYLIST_FILE || !(await owns(owners, match[1]))) return stored;
-		const videoId = match[1];
-		if (!directoryTokens.has(videoId)) {
-			directoryTokens.set(videoId, await bunnyDirectoryToken(securityKey, videoId, expires));
-		}
-		changed = true;
-		return signedBunnyUrl(host, videoId, PLAYLIST_FILE, directoryTokens.get(videoId)!, expires);
-	};
-
-	const walk = async (node: Json): Promise<void> => {
+	const walk = (node: Json): void => {
 		if (Array.isArray(node)) {
-			for (const item of node) await walk(item);
+			for (const item of node) walk(item);
 			return;
 		}
 		if (!node || typeof node !== 'object') return;
@@ -189,18 +168,33 @@ export async function signBunnyUrlsInText(
 		for (const [key, value] of Object.entries(node)) {
 			if (typeof value === 'string') {
 				if (owners.size === 0) continue;
-				if (key === PLAYLIST_FIELD) node[key] = await signPlaylist(value, owners);
-				else if (IMAGE_FIELDS.has(key)) node[key] = await signImage(value, owners);
+				if (key === PLAYLIST_FIELD) place(node, key, value, owners, isPlaylist);
+				else if (IMAGE_FIELDS.has(key)) place(node, key, value, owners, isImage);
 			} else if (key === IMAGE_MAP_FIELD && value && typeof value === 'object' && !Array.isArray(value)) {
 				for (const [size, url] of Object.entries(value)) {
-					if (typeof url === 'string' && owners.size > 0) value[size] = await signImage(url, owners);
+					if (typeof url === 'string' && owners.size > 0) place(value, size, url, owners, isImage);
 				}
 			} else {
-				await walk(value);
+				walk(value);
 			}
 		}
 	};
 
-	await walk(body);
+	walk(body);
+	// One lookup for all of them: a list of new videos must not wait once per video
+	const unknown = [...new Set(places.filter((p) => !p.owners.has(p.guid)).map((p) => p.guid))];
+	const ownerOf: ReadonlyMap<string, string> = unknown.length && resolveOwners ? await resolveOwners(unknown).catch(() => new Map<string, string>()) : new Map<string, string>();
+
+	for (const { holder, key, guid, file, owners } of places) {
+		if (!owners.has(guid) && !owners.has(ownerOf.get(guid) ?? '')) continue;
+		changed = true;
+		if (file === PLAYLIST_FILE) {
+			if (!directoryTokens.has(guid)) directoryTokens.set(guid, await bunnyDirectoryToken(securityKey, guid, expires));
+			holder[key] = signedBunnyUrl(host, guid, PLAYLIST_FILE, directoryTokens.get(guid)!, expires);
+		} else {
+			const path = `/${guid}/${file}`;
+			holder[key] = `https://${host}${path}?token=${await bunnyFileToken(securityKey, path, expires)}&expires=${expires}`;
+		}
+	}
 	return changed ? JSON.stringify(body) : text;
 }

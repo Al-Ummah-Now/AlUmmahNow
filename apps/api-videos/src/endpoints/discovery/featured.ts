@@ -16,6 +16,8 @@ import { logger } from '../../lib/logger';
 import { withChannelNames } from '../../lib/channelNames';
 import { FeedVideoFields, feedItem } from '../../lib/ranking/sectionResponse';
 import { resolveFeatured } from '../../lib/ranking/featured';
+import { readCopyOwnersAhead } from '../../middleware/bunny-signing';
+import { readCreditsAhead } from '../../lib/credits';
 import { requestNotInterested } from '../../lib/viewer-block-filter';
 
 const FeaturedResponse = z.object({
@@ -61,7 +63,11 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 		try {
 			const actingChannelId = userId ? c.get('channelId') : undefined;
 			const result = await resolveFeatured(c.env as never, surface, { userId, language, actingChannelId, hidden: await requestNotInterested(c) });
-			const [named] = result.video ? await withChannelNames(c.env.channels, [result.video]) : [null];
+			if (result.video) readCreditsAhead(c, result.video.id);
+			const [[named]] = await Promise.all([
+				result.video ? withChannelNames(c.env.channels, [result.video]) : [null],
+				result.video ? readCopyOwnersAhead(c.env, result.video) : undefined,
+			]);
 			const carriesAuth = userId !== null || c.req.raw.headers.has('Authorization');
 			if (!carriesAuth) c.header('Cache-Control', 'private, max-age=60');
 			return c.json({

@@ -5,7 +5,7 @@
  */
 import type { StudioMediaState, VideoProviderRecord } from '@al-ummah/shared-types';
 import { bunnyDirectoryToken, bunnyFileToken, signedBunnyUrl, tokenExpiry, unsignedBunnyUrl } from '../../bunny-signing';
-import { bunnyLibraries, bunnyLibraryForVideo, type BunnyLibrariesEnv } from '../../bunny/libraries';
+import { bunnyLibraries, signingLibraryForVideo, type BunnyLibrariesEnv } from '../../bunny/libraries';
 import { isLegacyRow, storedRef, type MediaProvider, type ProbeResult, type ProviderPlayback, type ProviderVideo, type ProvidersEnv } from './types';
 
 const BUNNY_STREAM_HOST = /^https:\/\/(vz-[a-z0-9-]+\.b-cdn\.net)\/([0-9a-fA-F-]{36})\/([A-Za-z0-9_.-]+)$/;
@@ -58,7 +58,7 @@ export const bunnyProvider: MediaProvider = {
 	},
 
 	async playback(env, video, record, opts): Promise<ProviderPlayback | null> {
-		const library = await bunnyLibraryForVideo(env as BunnyLibrariesEnv, { bunnyLibraryId: storedRef(video, 'bunny')?.libraryId ?? video.bunnyLibraryId, playUrl: video.playUrl, thumbnailUrl: video.thumbnailUrl });
+		const library = await signingLibraryForVideo(env as BunnyLibrariesEnv, { bunnyLibraryId: storedRef(video, 'bunny')?.libraryId ?? video.bunnyLibraryId, playUrl: video.playUrl, thumbnailUrl: video.thumbnailUrl });
 		const host = library.host;
 		if (!host) return null;
 		const ref = record.ref;

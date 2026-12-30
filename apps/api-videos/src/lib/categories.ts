@@ -39,12 +39,18 @@ function edgeCache(): Cache | null {
 const LIBRARY_READ = /^\/api\/(?:library\/(?:liked|watch-later)|watch-history(?:\/settings)?)\/?$/;
 
 export async function videoCategoriesMiddleware(c: Context, next: Next) {
-	if (c.req.method === 'GET' && LIBRARY_READ.test(c.req.path)) {
-		if (await loadKidsRules(c.env)) await loadVideoCategories(searchDb(c));
-		return next();
-	}
-	await Promise.all([loadVideoCategories(searchDb(c)), loadKidsRules(c.env)]);
+	await loadCategorySettings(c.env, c.req.method, c.req.path);
 	return next();
+}
+
+/** The category list and the kids switch a request needs, each kept in this isolate for its own time. Never throws. */
+export async function loadCategorySettings(env: unknown, method: string, path: string): Promise<void> {
+	const db = (env as { SEARCH_DB?: SearchDb } | undefined)?.SEARCH_DB ?? null;
+	if (method === 'GET' && LIBRARY_READ.test(path)) {
+		if (await loadKidsRules(env)) await loadVideoCategories(db);
+		return;
+	}
+	await Promise.all([loadVideoCategories(db), loadKidsRules(env)]);
 }
 
 export async function handleListCategories(c: Context) {

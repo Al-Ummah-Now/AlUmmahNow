@@ -14,7 +14,7 @@
  * thumbnail), else to the primary library.
  */
 
-import { getSecret } from '../env-helpers';
+import { getCachedSecret, getSecret } from '../env-helpers';
 import { BunnyStreamClient } from './stream';
 
 export interface BunnyLibrariesEnv {
@@ -56,26 +56,56 @@ async function load(env: BunnyLibrariesEnv): Promise<BunnyLibrary[]> {
 	const libraries: BunnyLibrary[] = [];
 	// Missing secrets do not throw here (signing only needs hosts and token
 	// keys); Bunny API callers go through bunnyApi(), which does.
-	const primaryId = parseInt(await getSecret(env.bunny_stream_library_id, 'bunny_stream_library_id'), 10);
-	libraries.push({
-		libraryId: primaryId,
-		host: env.bunny_hostname || undefined,
-		apiKey: await getSecret(env['bunny-stream-key'], 'bunny-stream-key'),
-		tokenKey: sign ? await getSecret(env.BUNNY_TOKEN_KEY, 'BUNNY_TOKEN_KEY') : '',
-		primary: true,
-	});
 	const legacyId = parseInt(env.BUNNY_LEGACY_LIBRARY_ID || '', 10);
-	if (Number.isFinite(legacyId) && legacyId !== primaryId) {
-		const apiKey = await getSecret(env.BUNNY_LEGACY_STREAM_KEY, 'BUNNY_LEGACY_STREAM_KEY');
-		libraries.push({
-			libraryId: legacyId,
-			host: env.BUNNY_LEGACY_HOSTNAME || undefined,
-			apiKey,
-			tokenKey: sign ? await getSecret(env.BUNNY_LEGACY_TOKEN_KEY, 'BUNNY_LEGACY_TOKEN_KEY') : '',
-			primary: false,
-		});
+	const hasLegacy = Number.isFinite(legacyId);
+	const [id, apiKey, tokenKey, legacyApiKey, legacyTokenKey] = await Promise.all([
+		getSecret(env.bunny_stream_library_id, 'bunny_stream_library_id'),
+		getSecret(env['bunny-stream-key'], 'bunny-stream-key'),
+		sign ? getSecret(env.BUNNY_TOKEN_KEY, 'BUNNY_TOKEN_KEY') : '',
+		hasLegacy ? getSecret(env.BUNNY_LEGACY_STREAM_KEY, 'BUNNY_LEGACY_STREAM_KEY') : '',
+		hasLegacy && sign ? getSecret(env.BUNNY_LEGACY_TOKEN_KEY, 'BUNNY_LEGACY_TOKEN_KEY') : '',
+	]);
+	const primaryId = parseInt(id, 10);
+	libraries.push({ libraryId: primaryId, host: env.bunny_hostname || undefined, apiKey, tokenKey, primary: true });
+	if (hasLegacy && legacyId !== primaryId) {
+		libraries.push({ libraryId: legacyId, host: env.BUNNY_LEGACY_HOSTNAME || undefined, apiKey: legacyApiKey, tokenKey: legacyTokenKey, primary: false });
 	}
 	return libraries;
+}
+
+/** What signing a URL needs of a library: never its API key. */
+export type SigningLibrary = Omit<BunnyLibrary, 'apiKey'>;
+
+/**
+ * Every configured library as the read paths need it, primary first. The API builds a new env for each request, so a
+ * copy kept by env is never found again there: each value is kept by its own binding instead (getCachedSecret, at
+ * most five minutes; one that is missing or can't be read is asked for again next time). These keys only sign URLs
+ * that Bunny checks. The API key stays out of it: calls to Bunny read it anew (bunnyLibraries).
+ */
+export async function signingLibraries(env: BunnyLibrariesEnv): Promise<SigningLibrary[]> {
+	const sign = env.BUNNY_SIGN_URLS === 'true';
+	const legacyId = parseInt(env.BUNNY_LEGACY_LIBRARY_ID || '', 10);
+	const hasLegacy = Number.isFinite(legacyId);
+	const [id, tokenKey, legacyTokenKey] = await Promise.all([
+		getCachedSecret(env.bunny_stream_library_id, 'bunny_stream_library_id'),
+		sign ? getCachedSecret(env.BUNNY_TOKEN_KEY, 'BUNNY_TOKEN_KEY') : '',
+		hasLegacy && sign ? getCachedSecret(env.BUNNY_LEGACY_TOKEN_KEY, 'BUNNY_LEGACY_TOKEN_KEY') : '',
+	]);
+	const libraryId = parseInt(id, 10);
+	const libraries: SigningLibrary[] = [{ libraryId, host: env.bunny_hostname || undefined, tokenKey, primary: true }];
+	if (hasLegacy && legacyId !== libraryId) libraries.push({ libraryId: legacyId, host: env.BUNNY_LEGACY_HOSTNAME || undefined, tokenKey: legacyTokenKey, primary: false });
+	return libraries;
+}
+
+/** Whether a text holds a URL of a configured library: without one there is nothing to sign and no key to read. */
+export function namesBunnyHost(env: BunnyLibrariesEnv, text: string): boolean {
+	return [env.bunny_hostname, env.BUNNY_LEGACY_HOSTNAME].some((host) => !!host && text.includes(host));
+}
+
+/** The library a video plays from, for signing (see bunnyLibraryForVideo). */
+export async function signingLibraryForVideo(env: BunnyLibrariesEnv, video: LibraryHints | null | undefined): Promise<SigningLibrary> {
+	const libraries = await signingLibraries(env);
+	return pickLibrary(libraries, video) ?? libraries[0];
 }
 
 /** Every configured library, primary first. Cached per env object. */
@@ -100,7 +130,7 @@ export function bunnyHostOf(url: string | null | undefined): string | undefined 
 }
 
 /** Library of a video by its record alone; undefined when the record names an unknown library */
-export function pickLibrary(libraries: BunnyLibrary[], video: LibraryHints | null | undefined): BunnyLibrary | undefined {
+export function pickLibrary<L extends SigningLibrary>(libraries: L[], video: LibraryHints | null | undefined): L | undefined {
 	const id = video?.bunnyLibraryId != null ? Number(video.bunnyLibraryId) : NaN;
 	if (Number.isFinite(id)) return libraries.find((l) => l.libraryId === id);
 	for (const url of [video?.playUrl, video?.thumbnailUrl]) {
