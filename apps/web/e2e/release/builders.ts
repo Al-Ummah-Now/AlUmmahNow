@@ -597,8 +597,10 @@ export class DataScope {
    */
   async createCreator(browser: Browser, prefix: string, opts: { channels?: number; locale?: Locale } = {}): Promise<Creator> {
     // Sign-up drives the header menu, so it needs JavaScript even when the calling file's test.use()
-    // turns it off (Playwright applies those options to browser.newContext() too: 79-server-rendered)
-    const context = await browser.newContext({ javaScriptEnabled: true });
+    // turns it off (Playwright applies those options to browser.newContext() too: 79-server-rendered).
+    // The same goes for a storageState: a creator made while a signed-in block runs would open the
+    // site as that block's user, with no Sign in button (55-community)
+    const context = await browser.newContext({ javaScriptEnabled: true, storageState: { cookies: [], origins: [] } });
     try {
       const page = await context.newPage();
       const first = await this.createUser(page, prefix, opts.locale);
