@@ -106,6 +106,7 @@ channel is gone with the server's next answer.
 - The invited side's title follows `isShownToInvited`; otherwise the notice says "Title not shown". A removal
   keeps the title of that moment on its event (`title`, migration 0192) until the notice is sent.
 - Nobody banned or waiting for their account's deletion is told.
+- Nobody is told anything of a video or recording under a trust and safety case; a notice still waiting is closed unsent.
 - The trigger writes the event with the change. The request sends it after answering; a sweep every 5 minutes
   sends the rest. After 5 tries it is on the Errors page with Retry. Storage that can't be read is a failed
   try, not a video that is gone.
