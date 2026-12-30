@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { STUDIO_EXPORT_LINE, studioExportFailureKey, studioExportReplacedKey, studioNewestExportKey, studioExportHeartbeatKey, studioExportSpecKey, type StudioRenderJob } from '@al-ummah/shared-types';
+import { STUDIO_EXPORT_LINE, STUDIO_EXPORT_ORDER, studioExportFailureKey, studioExportReplacedKey, studioNewestExportKey, studioExportHeartbeatKey, studioExportSpecKey, type StudioRenderJob } from '@al-ummah/shared-types';
 import type { Env } from '../src/env';
 import { handleStudioRender, MAX_STUDIO_RENDER_STARTS, studioRenderDecision } from '../src/studio-render';
 
@@ -115,9 +115,13 @@ test('capacity_full from renderStudioExport postpones via TRANSCODE_QUEUE withou
 	assert.deepEqual(events, ['put:heartbeat', 'render', 'requeue', 'ack']);
 });
 
-for (const [name, newest, reason] of [['waits in line', 'itself', 'line_full'], ['gives way to a newer version', 'other', 'replaced']] as const) test(`an export of a channel ${name}`, async () => {
+for (const [name, newest, reason] of [
+	['waits in line', 200, 'line_full'],
+	['is not replaced by an earlier version, though that one was noted last', 100, 'line_full'],
+	['gives way to a newer version', 300, 'replaced'],
+] as const) test(`an export of a channel ${name}`, async () => {
 	const body: StudioRenderJob = { kind: 'studio_export', videoId: 'video', exportId: crypto.randomUUID(), runId: crypto.randomUUID() };
-	const newer = newest === 'other' ? crypto.randomUUID() : body.exportId;
+	const newer = newest === 200 ? body.exportId : crypto.randomUUID();
 	const events: string[] = [];
 	const writes = new Map<string, string>();
 	const msg = { body, attempts: 1, ack() { events.push('ack'); }, retry() { assert.fail('unexpected retry'); } } as unknown as Message<StudioRenderJob>;
@@ -126,8 +130,8 @@ for (const [name, newest, reason] of [['waits in line', 'itself', 'line_full'], 
 		MEDIA_PRIVATE: {
 			async head() { return null; },
 			async get(key: string) {
-				if (key === studioNewestExportKey(body.videoId)) return { async json() { return { exportId: newer }; } };
-				return { etag: 'claim', customMetadata: { [STUDIO_EXPORT_LINE]: 'ch1' }, async json() { return { runId: body.runId }; } };
+				if (key === studioNewestExportKey(body.videoId)) return { async json() { return { exportId: newer, order: newest }; } };
+				return { etag: 'claim', customMetadata: { [STUDIO_EXPORT_LINE]: 'ch1', [STUDIO_EXPORT_ORDER]: '200' }, async json() { return { runId: body.runId }; } };
 			},
 			async put(key: string, value: string) { writes.set(key, value); return {}; },
 		},

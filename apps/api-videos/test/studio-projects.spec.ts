@@ -84,8 +84,11 @@ test('an export that gave way while it waited answers as the newer one, never as
 	await queueStudioExport(bucket, bucket, queue, video, 'owner', older);
 	const newer = await save(2);
 	await queueStudioExport(bucket, bucket, queue, video, 'owner', newer);
-	assert.deepEqual(options.map((o) => o?.customMetadata), [{ line: 'channel-id' }, { line: 'channel-id' }]);
-	assert.deepEqual(await (await bucket.get(studioNewestExportKey(video.id)))!.json(), { exportId: newer });
+	const [first, second] = options.map((o) => o!.customMetadata!);
+	assert.deepEqual([first.line, second.line], ['channel-id', 'channel-id']);
+	assert.ok(Number(second.order) > Number(first.order), 'a later version has a higher number, even in the same millisecond');
+	assert.deepEqual(await (await bucket.get(studioNewestExportKey(video.id)))!.json(), { exportId: newer, order: Number(second.order) });
+	await assert.rejects(queueStudioExport(bucket, bucket, queue, video, 'owner', older), { code: 'project_changed' }, 'an earlier version cannot be exported again');
 
 	const channels = { get: async () => ({ json: async () => ({ id: 'channel-id', userId: 'owner' }) }) };
 	const app = buildApp((router) => {
@@ -101,6 +104,39 @@ test('an export that gave way while it waited answers as the newer one, never as
 	assert.equal(await standingExport(bucket, video.id, older), newer);
 	await bucket.put(studioExportReplacedKey(video.id, newer), JSON.stringify({ by: older }));
 	assert.equal(await standingExport(bucket, video.id, older), older, 'never goes round in circles');
+});
+
+test('an export that is slow to be queued does not become the newest over a later version', async () => {
+	const bucket = new Bucket() as unknown as R2Bucket;
+	const save = async (n: number) => {
+		const at = await readStudioProject(bucket, video);
+		return (await saveStudioProject(bucket, bucket, video, at.revision, applyTitleEdit(at.project, { kind: 'addTitle', title: { ...overlay, id: `title-${n}`, startMs: 500 + n * 2500 } }))).revision!;
+	};
+	const newest = async () => (await (await bucket.get(studioNewestExportKey(video.id)))!.json<{ exportId: string }>()).exportId;
+	const older = await save(1);
+	let newer = '';
+	// The older request is past its check when somebody else saves and exports a later version
+	await queueStudioExport(bucket, bucket, { async send() {
+		newer = await save(2);
+		await queueStudioExport(bucket, bucket, { async send() {} }, video, 'owner', newer);
+	} } as never, video, 'owner', older);
+	assert.equal(await newest(), newer);
+
+	// Both find the same note and write at once: the later version stays
+	const older2 = await save(3);
+	const get = bucket.get.bind(bucket);
+	let newer2 = '';
+	(bucket as any).get = async (key: string) => {
+		const found = await get(key);
+		if (key === studioNewestExportKey(video.id) && !newer2) {
+			newer2 = 'pending';
+			newer2 = await save(4);
+			await queueStudioExport(bucket, bucket, { async send() {} }, video, 'owner', newer2);
+		}
+		return found;
+	};
+	await queueStudioExport(bucket, bucket, { async send() {} }, video, 'owner', older2);
+	assert.equal(await newest(), newer2);
 });
 
 test('a forged source path cannot be saved even when its duration and resolution match', async () => {

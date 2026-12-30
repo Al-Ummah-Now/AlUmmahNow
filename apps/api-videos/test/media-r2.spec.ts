@@ -4,7 +4,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { MessageType, STORAGE_BUSY_RETRY_AFTER_S, TOO_LONG_REASON, originalManifestKey, MEDIA_MAX_EDGE_TTL_SECONDS, publicMp4Path, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, transcodeCeilingOf, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
+import { MessageType, STORAGE_BUSY_RETRY_AFTER_S, TOO_LONG_REASON, originalManifestKey, studioExportReplacedKey, studioExportSpecKey, studioNewestExportKey, MEDIA_MAX_EDGE_TTL_SECONDS, publicMp4Path, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, transcodeCeilingOf, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
 import {
 	accessDrift,
 	applyJobEvent,
@@ -544,7 +544,12 @@ describe('access follows visibility', () => {
 		raw.MEDIA.store.set(`pub/${ID}/r1/master.m3u8`, 'a');
 		raw.MEDIA_PRIVATE.store.set(`priv/${ID}/r2/master.m3u8`, 'b');
 		raw.MEDIA.store.set('pub/other-video-1234/r1/master.m3u8', 'c');
-		assert.equal(await purgeVideoMedia(env, ID), 2);
+		// A Studio export with the notes that belong to it
+		const exportId = crypto.randomUUID();
+		for (const key of [studioExportSpecKey(ID, exportId), studioExportReplacedKey(ID, exportId), studioNewestExportKey(ID)]) raw.MEDIA_PRIVATE.store.set(key, '{}');
+		raw.MEDIA_PRIVATE.store.set(studioNewestExportKey('other-video-1234'), '{}');
+		assert.equal(await purgeVideoMedia(env, ID), 5);
+		assert.deepEqual([...raw.MEDIA_PRIVATE.store.keys()], [studioNewestExportKey('other-video-1234')]);
 		assert.deepEqual([...raw.MEDIA.store.keys()], ['pub/other-video-1234/r1/master.m3u8']);
 	});
 
