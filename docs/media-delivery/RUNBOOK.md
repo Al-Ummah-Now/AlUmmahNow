@@ -273,6 +273,11 @@ from R2 on every request, at Class B cost and with no edge cache.
     cancelled; a slot nobody renews lapses after 10 min. If the slots object can't be reached the job
     starts anyway, under `max_instances`. Remux, caption-audio and live-review jobs are short and are not
     counted; they share the `max_instances` ceiling.
+  - **Studio exports, 3 per channel** (`STUDIO_EXPORTS_PER_CHANNEL`): further ones wait in the channel's own line and
+    start by themselves, oldest first, when one ends or its slot lapses. The creator sees "Queued". Waiting for
+    its line, an export takes no slot, opens none and holds nobody else back. When a newer version of the same
+    edit is exported, one that still waits gives way: `replaced.json` beside it names the newer one, and whoever
+    asks for the old one gets the newer one. One that already runs goes on. Shorts keep their own limit.
   - While at least `min` transcode, a job waiting in `queued` is its turn coming, not stuck: the
     10-min sweep doesn't re-queue it and the troubleshooting panel doesn't flag `queued_too_long`.
   - Media pipeline › Overview's "Transcoder now" card shows "N running · M waiting · range min–max", the range

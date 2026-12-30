@@ -3,13 +3,13 @@ import { mock, test } from 'node:test';
 import { Hono, type Next } from 'hono';
 import {
 	applyStudioTimelineEdit, applyTitleEdit, originalPartKey, STUDIO_EXPORT_MAX_DURATION_MS, studioExportFailureKey, studioExportFileKey,
-	studioExportHeartbeatKey, studioExportPrefix, studioExportSpecKey, studioOriginalKey, studioEdlSchema,
+	studioExportHeartbeatKey, studioExportPrefix, studioExportReplacedKey, studioNewestExportKey, studioExportSpecKey, studioOriginalKey, studioEdlSchema,
 	type StudioRenderJob, type StudioTitle, type VideoObject,
 } from '@al-ummah/shared-types';
 import {
-	queueStudioExport, readStudioProject, resolveTimelineSource, saveStudioProject, StudioProjectError, studioExportStatus,
+	queueStudioExport, readStudioProject, resolveTimelineSource, saveStudioProject, standingExport, StudioProjectError, studioExportStatus,
 } from '../src/lib/studio/projects';
-import { StudioCaptionReviewDismiss, StudioOriginalPreview, StudioProjectGet, StudioPublicationCreate, StudioSourceGet } from '../src/endpoints/studio/projects';
+import { StudioCaptionReviewDismiss, StudioExportGet, StudioOriginalPreview, StudioProjectGet, StudioPublicationCreate, StudioSourceGet } from '../src/endpoints/studio/projects';
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { publicationStatus, publishStudioDraft } from '../src/lib/studio/publish';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -67,6 +67,40 @@ test('saves and queues an immutable Core project revision; stale saves cannot ov
 	assert.equal(jobs.length, 2);
 	assert.notEqual(jobs[1].runId, jobs[0].runId);
 	assert.equal((await studioExportStatus(bucket, video.id, saved.revision)).status, 'queued');
+});
+
+test('an export that gave way while it waited answers as the newer one, never as failed', async () => {
+	const store = new Bucket();
+	const bucket = store as unknown as R2Bucket;
+	const options: (R2PutOptions | undefined)[] = [];
+	const put = store.put.bind(store);
+	store.put = async (key, body, given) => { if (key.endsWith('/spec.json')) options.push(given as R2PutOptions); return put(key, body, given); };
+	const queue = { async send() {} };
+	const save = async (n: number) => {
+		const at = await readStudioProject(bucket, video);
+		return (await saveStudioProject(bucket, bucket, video, at.revision, applyTitleEdit(at.project, { kind: 'addTitle', title: { ...overlay, id: `title-${n}`, startMs: 500 + n * 2500 } }))).revision!;
+	};
+	const older = await save(1);
+	await queueStudioExport(bucket, bucket, queue, video, 'owner', older);
+	const newer = await save(2);
+	await queueStudioExport(bucket, bucket, queue, video, 'owner', newer);
+	assert.deepEqual(options.map((o) => o?.customMetadata), [{ line: 'channel-id' }, { line: 'channel-id' }]);
+	assert.deepEqual(await (await bucket.get(studioNewestExportKey(video.id)))!.json(), { exportId: newer });
+
+	const channels = { get: async () => ({ json: async () => ({ id: 'channel-id', userId: 'owner' }) }) };
+	const app = buildApp((router) => {
+		router.get('/p/:videoId/exports/:exportId', StudioExportGet);
+	}, { userId: 'owner' });
+	const env = { videos: { get: async () => ({ json: async () => video }) }, channels, MEDIA_PRIVATE: bucket } as never;
+	const ask = async (id: string) => ((await (await app.request(`/p/${video.id}/exports/${id}`, {}, env)).json()) as any).data;
+	assert.deepEqual(await ask(older), { exportId: older, status: 'queued' }, 'its own answer while it stands');
+	await bucket.put(studioExportReplacedKey(video.id, older), JSON.stringify({ by: newer }));
+	assert.deepEqual(await ask(older), { exportId: newer, status: 'queued' });
+	await bucket.put(studioExportFileKey(video.id, newer), 'mp4');
+	assert.deepEqual(await ask(older), { exportId: newer, status: 'ready' });
+	assert.equal(await standingExport(bucket, video.id, older), newer);
+	await bucket.put(studioExportReplacedKey(video.id, newer), JSON.stringify({ by: older }));
+	assert.equal(await standingExport(bucket, video.id, older), older, 'never goes round in circles');
 });
 
 test('a forged source path cannot be saved even when its duration and resolution match', async () => {

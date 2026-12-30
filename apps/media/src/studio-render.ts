@@ -1,4 +1,8 @@
-import { reportNeedsAction, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey, studioExportSpecKey, type StudioExportSpec, type StudioRenderJob } from '@al-ummah/shared-types';
+import {
+	reportNeedsAction, STUDIO_EXPORT_LINE, STUDIO_EXPORTS_PER_CHANNEL, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey,
+	studioExportReplacedKey, studioExportSpecKey, studioNewestExportKey,
+	 type StudioExportSpec, type StudioRenderJob,
+} from '@al-ummah/shared-types';
 import { errorText, log, type Env } from './env';
 import { readTranscodeLimit, SLOT_WAIT_SECONDS, slotsOf } from './slot-state';
 
@@ -23,6 +27,17 @@ export function studioRenderDecision(status: string, starts: number) {
 	if (status === 'running' || status === 'ready') return status;
 	if (starts >= MAX_STUDIO_RENDER_STARTS) return 'failed';
 	return status === 'failed' ? 'reset' : 'start';
+}
+
+/** The export asked for last for this video. Unreadable: none, and this one goes on. */
+async function newestExport(env: Env, videoId: string): Promise<string | undefined> {
+	try {
+		const { exportId } = (await (await env.MEDIA_PRIVATE.get(studioNewestExportKey(videoId)))?.json<{ exportId?: unknown }>()) ?? {};
+		return typeof exportId === 'string' ? exportId : undefined;
+	} catch (error) {
+		log.warn('[Studio export] Could not read which export is the newest', { videoId, error: errorText(error) });
+		return undefined;
+	}
 }
 
 async function repeat(msg: Message<StudioRenderJob>, env: Env) {
@@ -69,11 +84,21 @@ export async function handleStudioRender(msg: Message<StudioRenderJob>, env: Env
 			}
 			delete claim.supersedes;
 			const cleared = await env.MEDIA_PRIVATE.put(studioExportSpecKey(videoId, exportId), JSON.stringify(claim), {
-				onlyIf: { etagMatches: spec.etag }, httpMetadata: spec.httpMetadata,
+				onlyIf: { etagMatches: spec.etag }, httpMetadata: spec.httpMetadata, customMetadata: spec.customMetadata,
 			});
 			if (!cleared) return repeat(msg, env);
 		}
-		const slot = await slotsOf(env).acquire(instance, exportId, await readTranscodeLimit(env));
+		const channel = spec.customMetadata?.[STUDIO_EXPORT_LINE];
+		const newest = channel ? await newestExport(env, videoId) : undefined;
+		const slot = await slotsOf(env).acquire(instance, exportId, await readTranscodeLimit(env), channel
+			? { key: `studio:${channel}`, max: STUDIO_EXPORTS_PER_CHANNEL, replaced: !!newest && newest !== exportId } : undefined);
+		if (slot.reason === 'replaced') {
+			// Whoever asks for this export gets the newer one (api-videos lib/studio/projects.ts). Not a failure
+			await env.MEDIA_PRIVATE.put(studioExportReplacedKey(videoId, exportId), JSON.stringify({ by: newest }));
+			await stubFor(instance).cancelStudioExport();
+			msg.ack();
+			return;
+		}
 		if (!slot.granted) return repeat(msg, env);
 		const stub = stubFor(instance);
 		const result = await stub.renderStudioExport(msg.body);

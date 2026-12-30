@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { studioExportFailureKey, studioExportHeartbeatKey, studioExportSpecKey, type StudioRenderJob } from '@al-ummah/shared-types';
+import { STUDIO_EXPORT_LINE, studioExportFailureKey, studioExportReplacedKey, studioNewestExportKey, studioExportHeartbeatKey, studioExportSpecKey, type StudioRenderJob } from '@al-ummah/shared-types';
 import type { Env } from '../src/env';
 import { handleStudioRender, MAX_STUDIO_RENDER_STARTS, studioRenderDecision } from '../src/studio-render';
 
@@ -113,4 +113,31 @@ test('capacity_full from renderStudioExport postpones via TRANSCODE_QUEUE withou
 	} as unknown as Env;
 	await handleStudioRender(msg, env);
 	assert.deepEqual(events, ['put:heartbeat', 'render', 'requeue', 'ack']);
+});
+
+for (const [name, newest, reason] of [['waits in line', 'itself', 'line_full'], ['gives way to a newer version', 'other', 'replaced']] as const) test(`an export of a channel ${name}`, async () => {
+	const body: StudioRenderJob = { kind: 'studio_export', videoId: 'video', exportId: crypto.randomUUID(), runId: crypto.randomUUID() };
+	const newer = newest === 'other' ? crypto.randomUUID() : body.exportId;
+	const events: string[] = [];
+	const writes = new Map<string, string>();
+	const msg = { body, attempts: 1, ack() { events.push('ack'); }, retry() { assert.fail('unexpected retry'); } } as unknown as Message<StudioRenderJob>;
+	let line: unknown;
+	const env = {
+		MEDIA_PRIVATE: {
+			async head() { return null; },
+			async get(key: string) {
+				if (key === studioNewestExportKey(body.videoId)) return { async json() { return { exportId: newer }; } };
+				return { etag: 'claim', customMetadata: { [STUDIO_EXPORT_LINE]: 'ch1' }, async json() { return { runId: body.runId }; } };
+			},
+			async put(key: string, value: string) { writes.set(key, value); return {}; },
+		},
+		TRANSCODE_QUEUE: { async send() { events.push('poll'); } },
+		TRANSCODE_SLOTS: { idFromName: (n: string) => n, get: () => ({ async acquire(...args: unknown[]) { line = args[3]; return { granted: false, reason, ahead: 0 }; } }) },
+		TRANSCODER: { idFromName: (n: string) => n, get: () => ({ async cancelStudioExport() { events.push('stop'); }, async renderStudioExport() { assert.fail('rendered'); } }) },
+	} as unknown as Env;
+	await handleStudioRender(msg, env);
+	assert.deepEqual(line, { key: 'studio:ch1', max: 3, replaced: reason === 'replaced' });
+	assert.deepEqual(events, reason === 'replaced' ? ['stop', 'ack'] : ['poll', 'ack']);
+	assert.equal(writes.get(studioExportReplacedKey(body.videoId, body.exportId)), reason === 'replaced' ? JSON.stringify({ by: newer }) : undefined);
+	assert.equal(writes.has(studioExportFailureKey(body.videoId, body.exportId, body.runId)), false, 'never a failure');
 });
