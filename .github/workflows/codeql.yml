@@ -31,7 +31,8 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
-    # javascript-typescript takes ~7.5 min; a timed-out nightly run would drop a day of main analysis
+    # javascript-typescript takes 4 to 11 min on a pull request and 20 to 24 on main, where it also saves what pull
+    # requests start from; a timed-out nightly run would drop a day of main analysis
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -52,3 +53,8 @@ jobs:
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:${{ matrix.language }}"
+          # The results are what code scanning shows. The database itself is a copy for research queries run from outside
+          # (variant analysis), which nobody here uses. With overlay analysis on main it holds every cached result
+          # (1.4 GB): packing it, sending it and packing it again to measure it took 10 minutes and ended the nightly run.
+          # Pull requests read main's results from the Actions cache, which this does not change.
+          upload-database: false
