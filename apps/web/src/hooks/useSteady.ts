@@ -15,7 +15,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from '
 /** No scroll and no finger for this long before the page is scrolled: it would stop a flick on an iPhone */
 export const STEADY_QUIET_MS = 150;
 /** Counts as in view under the bottom edge: a phone browser's bars come and go over it */
-export const BELOW_MARGIN_PX = 48;
+export const BELOW_MARGIN_PX = 120;
 
 export const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
