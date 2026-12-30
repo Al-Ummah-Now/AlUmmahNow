@@ -1,5 +1,5 @@
 diff --git a/dist/video.cjs.js b/dist/video.cjs.js
-index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..c0566601ad06c56c287ece4f11c126992e79065c 100644
+index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf239f120a 100644
 --- a/dist/video.cjs.js
 +++ b/dist/video.cjs.js
 @@ -7653,8 +7653,9 @@ class TextTrack extends Track {
@@ -23,7 +23,53 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..c0566601ad06c56c287ece4f11c12699
            if (active.length !== this.activeCues_.length) {
              changed = true;
            } else {
-@@ -47964,6 +47966,9 @@ const pushQueue = ({
+@@ -28399,6 +28401,45 @@ const TIME_FUDGE_FACTOR = 1 / 30; // Comparisons between time values such as cur
+ // for these scenarios.
+ 
+ const SAFE_TIME_DELTA = TIME_FUDGE_FACTOR * 3;
++// Al Ummah Now: every move of the playhead the engine makes by itself goes through here, except one to where it is and the start
++// of a live stream. A viewer's seek is on its way for a moment before its `seeking` event: the buffer is still the one of the old
++// place, and WebKit may even say that nothing is sought, as it ends the seek before. Moved then, the viewer's seek was lost.
++// So the engine waits a moment, and leaves the playhead alone if the viewer went elsewhere.
++const moveSoon = (tech, move) => {
++  const pending = tech.pendingMove_;
++  if (pending) {
++    // Asked again from the same place: the newest move, at the time the first one was due. `waiting` can come faster than the
++    // wait is long, and put off each time the move would never be made
++    if (!pending.wentElsewhere()) {
++      pending.move = move;
++      pending.wasSeeking = tech.seeking();
++      return;
++    }
++    pending.cancel();
++  }
++  const from = tech.currentTime();
++  const since = Date.now();
++  const events = ['seeking', 'loadstart', 'dispose'];
++  const next = { move, wasSeeking: tech.seeking() };
++  next.wentElsewhere = () => {
++    const moved = tech.currentTime() - from;
++    const played = (Date.now() - since) / 1000 * (tech.playbackRate() || 1);
++    return tech.seeking() && !next.wasSeeking || moved < -SAFE_TIME_DELTA || moved > played + SAFE_TIME_DELTA;
++  };
++  next.cancel = () => {
++    window__default["default"].clearTimeout(next.timeout);
++    tech.off(events, next.cancel);
++    tech.pendingMove_ = null;
++  };
++  tech.pendingMove_ = next;
++  tech.on(events, next.cancel);
++  next.timeout = window__default["default"].setTimeout(() => {
++    next.cancel();
++    if (!next.wentElsewhere()) {
++      next.move();
++    }
++  }, SAFE_TIME_DELTA * 1000);
++};
+ const filterRanges = function (timeRanges, predicate) {
+   const results = [];
+   let i;
+@@ -47964,6 +48005,9 @@ const pushQueue = ({
    });
    shiftQueue(type, sourceUpdater);
  };
@@ -33,7 +79,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..c0566601ad06c56c287ece4f11c12699
  const onUpdateend = (type, sourceUpdater) => e => {
    // Although there should, in theory, be a pending action for any updateend receieved,
    // there are some actions that may trigger updateend events without set definitions in
-@@ -48354,7 +48359,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48354,7 +48398,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeAudio(start, end, done = noop) {
@@ -42,7 +88,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..c0566601ad06c56c287ece4f11c12699
        done();
        return;
      }
-@@ -48377,7 +48382,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48377,7 +48421,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeVideo(start, end, done = noop) {
@@ -51,7 +97,53 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..c0566601ad06c56c287ece4f11c12699
        done();
        return;
      }
-@@ -54549,6 +54554,13 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -52711,7 +52755,7 @@ class PlaylistController extends videojs.EventTarget {
+       // are on the same timeline.
+ 
+       const newTime = segmentInfo.segment.syncInfo.end + 0.01;
+-      this.tech_.setCurrentTime(newTime);
++      moveSoon(this.tech_, () => this.tech_.setCurrentTime(newTime));
+     });
+     this.timelineChangeController_.on('fixBadTimelineChange', () => {
+       // pause, reset-everything and load for all segment-loaders
+@@ -52862,7 +52906,7 @@ class PlaylistController extends videojs.EventTarget {
+       return;
+     }
+     if (this.tech_.ended()) {
+-      this.tech_.setCurrentTime(0);
++      moveSoon(this.tech_, () => this.tech_.setCurrentTime(0));
+     }
+     if (this.hasPlayed_) {
+       this.load();
+@@ -52872,7 +52916,7 @@ class PlaylistController extends videojs.EventTarget {
+ 
+     if (this.tech_.duration() === Infinity) {
+       if (this.tech_.currentTime() < seekable.start(0)) {
+-        return this.tech_.setCurrentTime(seekable.end(seekable.length - 1));
++        return moveSoon(this.tech_, () => this.tech_.setCurrentTime(seekable.end(seekable.length - 1)));
+       }
+     }
+   }
+@@ -54329,6 +54373,9 @@ class PlaybackWatcher extends videojs.EventTarget {
+ 
+     this.dispose = () => {
+       this.clearSeekingAppendCheck_();
++      if (this.tech_.pendingMove_) {
++        this.tech_.pendingMove_.cancel();
++      }
+       this.logger_('dispose');
+       this.tech_.off('waiting', waitingHandler);
+       this.tech_.off(timerCancelEvents, cancelTimerHandler);
+@@ -54523,7 +54570,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+     }
+     if (typeof seekTo !== 'undefined') {
+       this.logger_(`Trying to seek outside of seekable at time ${currentTime} with ` + `seekable range ${printableRange(seekable)}. Seeking to ` + `${seekTo}.`);
+-      this.tech_.setCurrentTime(seekTo);
++      moveSoon(this.tech_, () => this.tech_.seeking() && this.tech_.setCurrentTime(seekTo));
+       return true;
+     }
+     const sourceUpdater = this.playlistController_.sourceUpdater_;
+@@ -54549,6 +54596,13 @@ class PlaybackWatcher extends videojs.EventTarget {
          return false;
        }
      }
@@ -65,8 +157,35 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..c0566601ad06c56c287ece4f11c12699
      const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
      // to seek over the gap
  
+@@ -54557,7 +54611,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+     }
+     seekTo = nextRange.start(0) + SAFE_TIME_DELTA;
+     this.logger_(`Buffered region starts (${nextRange.start(0)}) ` + ` just beyond seek point (${currentTime}). Seeking to ${seekTo}.`);
+-    this.tech_.setCurrentTime(seekTo);
++    moveSoon(this.tech_, () => this.tech_.seeking() && this.tech_.setCurrentTime(seekTo));
+     return true;
+   }
+   /**
+@@ -54614,7 +54668,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+       const livePoint = seekable.end(seekable.length - 1);
+       this.logger_(`Fell out of live window at time ${currentTime}. Seeking to ` + `live point (seekable end) ${livePoint}`);
+       this.resetTimeUpdate_();
+-      this.tech_.setCurrentTime(livePoint); // live window resyncs may be useful for monitoring QoS
++      moveSoon(this.tech_, () => this.tech_.setCurrentTime(livePoint)); // live window resyncs may be useful for monitoring QoS
+ 
+       this.tech_.trigger({
+         type: 'usage',
+@@ -54648,7 +54702,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+     if (nextRange.length > 0) {
+       this.logger_(`Stopped at ${currentTime} and seeking to ${nextRange.start(0)}`);
+       this.resetTimeUpdate_();
+-      this.skipTheGap_(currentTime);
++      moveSoon(this.tech_, () => this.skipTheGap_(this.tech_.currentTime()));
+       return true;
+     } // All checks failed. Returning false to indicate failure to correct waiting
+ 
 diff --git a/dist/video.es.js b/dist/video.es.js
-index aa0e425ef3d577f9e112600672dc9f2fdb084317..da855bf3a5461d29990bd3fca65d7d99d789b37f 100644
+index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b37093a3cf5d 100644
 --- a/dist/video.es.js
 +++ b/dist/video.es.js
 @@ -7641,8 +7641,9 @@ class TextTrack extends Track {
@@ -90,7 +209,53 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..da855bf3a5461d29990bd3fca65d7d99
            if (active.length !== this.activeCues_.length) {
              changed = true;
            } else {
-@@ -47952,6 +47954,9 @@ const pushQueue = ({
+@@ -28387,6 +28389,45 @@ const TIME_FUDGE_FACTOR = 1 / 30; // Comparisons between time values such as cur
+ // for these scenarios.
+ 
+ const SAFE_TIME_DELTA = TIME_FUDGE_FACTOR * 3;
++// Al Ummah Now: every move of the playhead the engine makes by itself goes through here, except one to where it is and the start
++// of a live stream. A viewer's seek is on its way for a moment before its `seeking` event: the buffer is still the one of the old
++// place, and WebKit may even say that nothing is sought, as it ends the seek before. Moved then, the viewer's seek was lost.
++// So the engine waits a moment, and leaves the playhead alone if the viewer went elsewhere.
++const moveSoon = (tech, move) => {
++  const pending = tech.pendingMove_;
++  if (pending) {
++    // Asked again from the same place: the newest move, at the time the first one was due. `waiting` can come faster than the
++    // wait is long, and put off each time the move would never be made
++    if (!pending.wentElsewhere()) {
++      pending.move = move;
++      pending.wasSeeking = tech.seeking();
++      return;
++    }
++    pending.cancel();
++  }
++  const from = tech.currentTime();
++  const since = Date.now();
++  const events = ['seeking', 'loadstart', 'dispose'];
++  const next = { move, wasSeeking: tech.seeking() };
++  next.wentElsewhere = () => {
++    const moved = tech.currentTime() - from;
++    const played = (Date.now() - since) / 1000 * (tech.playbackRate() || 1);
++    return tech.seeking() && !next.wasSeeking || moved < -SAFE_TIME_DELTA || moved > played + SAFE_TIME_DELTA;
++  };
++  next.cancel = () => {
++    window$1.clearTimeout(next.timeout);
++    tech.off(events, next.cancel);
++    tech.pendingMove_ = null;
++  };
++  tech.pendingMove_ = next;
++  tech.on(events, next.cancel);
++  next.timeout = window$1.setTimeout(() => {
++    next.cancel();
++    if (!next.wentElsewhere()) {
++      next.move();
++    }
++  }, SAFE_TIME_DELTA * 1000);
++};
+ const filterRanges = function (timeRanges, predicate) {
+   const results = [];
+   let i;
+@@ -47952,6 +47993,9 @@ const pushQueue = ({
    });
    shiftQueue(type, sourceUpdater);
  };
@@ -100,7 +265,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..da855bf3a5461d29990bd3fca65d7d99
  const onUpdateend = (type, sourceUpdater) => e => {
    // Although there should, in theory, be a pending action for any updateend receieved,
    // there are some actions that may trigger updateend events without set definitions in
-@@ -48342,7 +48347,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48342,7 +48386,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeAudio(start, end, done = noop) {
@@ -109,7 +274,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..da855bf3a5461d29990bd3fca65d7d99
        done();
        return;
      }
-@@ -48365,7 +48370,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48365,7 +48409,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeVideo(start, end, done = noop) {
@@ -118,7 +283,53 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..da855bf3a5461d29990bd3fca65d7d99
        done();
        return;
      }
-@@ -54537,6 +54542,13 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -52699,7 +52743,7 @@ class PlaylistController extends videojs.EventTarget {
+       // are on the same timeline.
+ 
+       const newTime = segmentInfo.segment.syncInfo.end + 0.01;
+-      this.tech_.setCurrentTime(newTime);
++      moveSoon(this.tech_, () => this.tech_.setCurrentTime(newTime));
+     });
+     this.timelineChangeController_.on('fixBadTimelineChange', () => {
+       // pause, reset-everything and load for all segment-loaders
+@@ -52850,7 +52894,7 @@ class PlaylistController extends videojs.EventTarget {
+       return;
+     }
+     if (this.tech_.ended()) {
+-      this.tech_.setCurrentTime(0);
++      moveSoon(this.tech_, () => this.tech_.setCurrentTime(0));
+     }
+     if (this.hasPlayed_) {
+       this.load();
+@@ -52860,7 +52904,7 @@ class PlaylistController extends videojs.EventTarget {
+ 
+     if (this.tech_.duration() === Infinity) {
+       if (this.tech_.currentTime() < seekable.start(0)) {
+-        return this.tech_.setCurrentTime(seekable.end(seekable.length - 1));
++        return moveSoon(this.tech_, () => this.tech_.setCurrentTime(seekable.end(seekable.length - 1)));
+       }
+     }
+   }
+@@ -54317,6 +54361,9 @@ class PlaybackWatcher extends videojs.EventTarget {
+ 
+     this.dispose = () => {
+       this.clearSeekingAppendCheck_();
++      if (this.tech_.pendingMove_) {
++        this.tech_.pendingMove_.cancel();
++      }
+       this.logger_('dispose');
+       this.tech_.off('waiting', waitingHandler);
+       this.tech_.off(timerCancelEvents, cancelTimerHandler);
+@@ -54511,7 +54558,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+     }
+     if (typeof seekTo !== 'undefined') {
+       this.logger_(`Trying to seek outside of seekable at time ${currentTime} with ` + `seekable range ${printableRange(seekable)}. Seeking to ` + `${seekTo}.`);
+-      this.tech_.setCurrentTime(seekTo);
++      moveSoon(this.tech_, () => this.tech_.seeking() && this.tech_.setCurrentTime(seekTo));
+       return true;
+     }
+     const sourceUpdater = this.playlistController_.sourceUpdater_;
+@@ -54537,6 +54584,13 @@ class PlaybackWatcher extends videojs.EventTarget {
          return false;
        }
      }
@@ -132,8 +343,35 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..da855bf3a5461d29990bd3fca65d7d99
      const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
      // to seek over the gap
  
+@@ -54545,7 +54599,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+     }
+     seekTo = nextRange.start(0) + SAFE_TIME_DELTA;
+     this.logger_(`Buffered region starts (${nextRange.start(0)}) ` + ` just beyond seek point (${currentTime}). Seeking to ${seekTo}.`);
+-    this.tech_.setCurrentTime(seekTo);
++    moveSoon(this.tech_, () => this.tech_.seeking() && this.tech_.setCurrentTime(seekTo));
+     return true;
+   }
+   /**
+@@ -54602,7 +54656,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+       const livePoint = seekable.end(seekable.length - 1);
+       this.logger_(`Fell out of live window at time ${currentTime}. Seeking to ` + `live point (seekable end) ${livePoint}`);
+       this.resetTimeUpdate_();
+-      this.tech_.setCurrentTime(livePoint); // live window resyncs may be useful for monitoring QoS
++      moveSoon(this.tech_, () => this.tech_.setCurrentTime(livePoint)); // live window resyncs may be useful for monitoring QoS
+ 
+       this.tech_.trigger({
+         type: 'usage',
+@@ -54636,7 +54690,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+     if (nextRange.length > 0) {
+       this.logger_(`Stopped at ${currentTime} and seeking to ${nextRange.start(0)}`);
+       this.resetTimeUpdate_();
+-      this.skipTheGap_(currentTime);
++      moveSoon(this.tech_, () => this.skipTheGap_(this.tech_.currentTime()));
+       return true;
+     } // All checks failed. Returning false to indicate failure to correct waiting
+ 
 diff --git a/dist/video.js b/dist/video.js
-index 510f8aed8042385c23bf6e272f496fd4d1e82a83..abbef9db0bf24dc1111af1257416a7762dfce452 100644
+index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10879df496 100644
 --- a/dist/video.js
 +++ b/dist/video.js
 @@ -8242,8 +8242,9 @@
@@ -157,7 +395,53 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..abbef9db0bf24dc1111af1257416a776
              if (active.length !== this.activeCues_.length) {
                changed = true;
              } else {
-@@ -61270,6 +61272,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -41705,6 +41707,45 @@
+   // for these scenarios.
+ 
+   const SAFE_TIME_DELTA = TIME_FUDGE_FACTOR * 3;
++  // Al Ummah Now: every move of the playhead the engine makes by itself goes through here, except one to where it is and the start
++  // of a live stream. A viewer's seek is on its way for a moment before its `seeking` event: the buffer is still the one of the old
++  // place, and WebKit may even say that nothing is sought, as it ends the seek before. Moved then, the viewer's seek was lost.
++  // So the engine waits a moment, and leaves the playhead alone if the viewer went elsewhere.
++  const moveSoon = (tech, move) => {
++    const pending = tech.pendingMove_;
++    if (pending) {
++      // Asked again from the same place: the newest move, at the time the first one was due. `waiting` can come faster than the
++      // wait is long, and put off each time the move would never be made
++      if (!pending.wentElsewhere()) {
++        pending.move = move;
++        pending.wasSeeking = tech.seeking();
++        return;
++      }
++      pending.cancel();
++    }
++    const from = tech.currentTime();
++    const since = Date.now();
++    const events = ['seeking', 'loadstart', 'dispose'];
++    const next = { move, wasSeeking: tech.seeking() };
++    next.wentElsewhere = () => {
++      const moved = tech.currentTime() - from;
++      const played = (Date.now() - since) / 1000 * (tech.playbackRate() || 1);
++      return tech.seeking() && !next.wasSeeking || moved < -SAFE_TIME_DELTA || moved > played + SAFE_TIME_DELTA;
++    };
++    next.cancel = () => {
++      window.clearTimeout(next.timeout);
++      tech.off(events, next.cancel);
++      tech.pendingMove_ = null;
++    };
++    tech.pendingMove_ = next;
++    tech.on(events, next.cancel);
++    next.timeout = window.setTimeout(() => {
++      next.cancel();
++      if (!next.wentElsewhere()) {
++        next.move();
++      }
++    }, SAFE_TIME_DELTA * 1000);
++  };
+   const filterRanges = function (timeRanges, predicate) {
+     const results = [];
+     let i;
+@@ -61270,6 +61311,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
      });
      shiftQueue(type, sourceUpdater);
    };
@@ -167,7 +451,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..abbef9db0bf24dc1111af1257416a776
    const onUpdateend = (type, sourceUpdater) => e => {
      // Although there should, in theory, be a pending action for any updateend receieved,
      // there are some actions that may trigger updateend events without set definitions in
-@@ -61660,7 +61665,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -61660,7 +61704,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
       */
  
      removeAudio(start, end, done = noop) {
@@ -176,7 +460,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..abbef9db0bf24dc1111af1257416a776
          done();
          return;
        }
-@@ -61683,7 +61688,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -61683,7 +61727,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
       */
  
      removeVideo(start, end, done = noop) {
@@ -185,7 +469,53 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..abbef9db0bf24dc1111af1257416a776
          done();
          return;
        }
-@@ -67855,6 +67860,13 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -66017,7 +66061,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+         // are on the same timeline.
+ 
+         const newTime = segmentInfo.segment.syncInfo.end + 0.01;
+-        this.tech_.setCurrentTime(newTime);
++        moveSoon(this.tech_, () => this.tech_.setCurrentTime(newTime));
+       });
+       this.timelineChangeController_.on('fixBadTimelineChange', () => {
+         // pause, reset-everything and load for all segment-loaders
+@@ -66168,7 +66212,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+         return;
+       }
+       if (this.tech_.ended()) {
+-        this.tech_.setCurrentTime(0);
++        moveSoon(this.tech_, () => this.tech_.setCurrentTime(0));
+       }
+       if (this.hasPlayed_) {
+         this.load();
+@@ -66178,7 +66222,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+ 
+       if (this.tech_.duration() === Infinity) {
+         if (this.tech_.currentTime() < seekable.start(0)) {
+-          return this.tech_.setCurrentTime(seekable.end(seekable.length - 1));
++          return moveSoon(this.tech_, () => this.tech_.setCurrentTime(seekable.end(seekable.length - 1)));
+         }
+       }
+     }
+@@ -67635,6 +67679,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+ 
+       this.dispose = () => {
+         this.clearSeekingAppendCheck_();
++        if (this.tech_.pendingMove_) {
++          this.tech_.pendingMove_.cancel();
++        }
+         this.logger_('dispose');
+         this.tech_.off('waiting', waitingHandler);
+         this.tech_.off(timerCancelEvents, cancelTimerHandler);
+@@ -67829,7 +67876,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+       }
+       if (typeof seekTo !== 'undefined') {
+         this.logger_(`Trying to seek outside of seekable at time ${currentTime} with ` + `seekable range ${printableRange(seekable)}. Seeking to ` + `${seekTo}.`);
+-        this.tech_.setCurrentTime(seekTo);
++        moveSoon(this.tech_, () => this.tech_.seeking() && this.tech_.setCurrentTime(seekTo));
+         return true;
+       }
+       const sourceUpdater = this.playlistController_.sourceUpdater_;
+@@ -67855,6 +67902,13 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
            return false;
          }
        }
@@ -198,4 +528,31 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..abbef9db0bf24dc1111af1257416a776
 +      }
        const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
        // to seek over the gap
+ 
+@@ -67863,7 +67917,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+       }
+       seekTo = nextRange.start(0) + SAFE_TIME_DELTA;
+       this.logger_(`Buffered region starts (${nextRange.start(0)}) ` + ` just beyond seek point (${currentTime}). Seeking to ${seekTo}.`);
+-      this.tech_.setCurrentTime(seekTo);
++      moveSoon(this.tech_, () => this.tech_.seeking() && this.tech_.setCurrentTime(seekTo));
+       return true;
+     }
+     /**
+@@ -67920,7 +67974,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+         const livePoint = seekable.end(seekable.length - 1);
+         this.logger_(`Fell out of live window at time ${currentTime}. Seeking to ` + `live point (seekable end) ${livePoint}`);
+         this.resetTimeUpdate_();
+-        this.tech_.setCurrentTime(livePoint); // live window resyncs may be useful for monitoring QoS
++        moveSoon(this.tech_, () => this.tech_.setCurrentTime(livePoint)); // live window resyncs may be useful for monitoring QoS
+ 
+         this.tech_.trigger({
+           type: 'usage',
+@@ -67954,7 +68008,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+       if (nextRange.length > 0) {
+         this.logger_(`Stopped at ${currentTime} and seeking to ${nextRange.start(0)}`);
+         this.resetTimeUpdate_();
+-        this.skipTheGap_(currentTime);
++        moveSoon(this.tech_, () => this.skipTheGap_(this.tech_.currentTime()));
+         return true;
+       } // All checks failed. Returning false to indicate failure to correct waiting
  

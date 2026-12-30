@@ -97,7 +97,7 @@ export interface HarnessOptions {
   lang?: 'en' | 'ar';
   src?: 'bright' | 'dark' | 'short' | 'live' | 'audio';
   /** Another fixture folder's index.m3u8 in place of the bright one's renditions */
-  playlist?: 'reconnect';
+  playlist?: 'reconnect' | 'hole';
   watch?: boolean;
   width?: number;
   /** Seed a saved position (seconds) so the player resumes and offers Start over */

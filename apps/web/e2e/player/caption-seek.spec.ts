@@ -34,7 +34,7 @@ for (const lang of ['en', 'ar'] as const) {
           await page.waitForFunction((at) => {
             const v = document.querySelector<HTMLVideoElement>('.video-js video')!;
             return !v.seeking && v.currentTime >= at - 0.1 && v.currentTime < at + 20;
-          }, second);
+          }, second, { timeout: 15_000 }).catch(() => { throw new Error(`the seek to ${second} s was lost`); });
           await expect(player.locator('.vjs-text-track-display .vjs-text-track-cue > div'), `at ${second} s`).toHaveText(TEXT[lang][second >= 40 ? 1 : 0]);
         }
         expect(await page.evaluate(() => document.querySelector<HTMLVideoElement>('.video-js video')!.paused)).toBe(state === 'paused');

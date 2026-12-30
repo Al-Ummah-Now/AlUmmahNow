@@ -487,6 +487,13 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
 - Caption after a seek (`caption-seek.spec.ts`), English and Arabic, paused and playing, in the page and in fullscreen:
   the caption on screen is the one for the time the viewer went to. Video.js uses up a cue change when anything reads
   `activeCues` (the Quran credit does), so our patch keeps the change until the track has told the caption display.
+- Seek again (`seek-again.spec.ts`): a viewer who seeks while the last seek still loads, or has only just ended, goes to the
+  new place. VHS moves the playhead by itself (a seek that landed in a gap, a video that stopped at one, a live stream that
+  left its window, replay, sound behind the picture). A new time is there a moment before its `seeking` event, and WebKit may
+  then even say that nothing is sought, so VHS judged the new time by the old place's buffer and moved it back. Our patch
+  sends all these moves through one place, `moveSoon`: it waits 0.1 s (asked again meanwhile, it keeps to
+  the first time) and drops the move if the viewer went elsewhere. The same file checks that a real gap is still skipped, that
+  Play at the end starts again and that Play after a long pause of a live stream goes to what is live. `engine-moves.test.ts` fails when an upgrade brings a move that does not go through it.
 - Touch hint (`mobile-touch-hint.spec.ts`): no painted frame has it over a caption or beside the chapter note, its
   close button is on top, it never covers Play, and at 320px it gives way to the progress bar's label; it stays above the controls from 320 to 820px, in an embed, and with text at 130% and 200%. Chapter list button (`mobile-chapter-button.spec.ts`): over no control at eight phone sizes.
 - Layers (`overlays.spec.ts`), in Chrome, WebKit and the installed Firefox, left to right and right to
