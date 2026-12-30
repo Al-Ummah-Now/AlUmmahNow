@@ -41,7 +41,7 @@ export function HelpHome() {
         <h2 id="hp-tour-title" className="hp-card-title">{h.takeTour}</h2>
         <p className="hp-card-text">{h.takeTourHint}</p>
         <div className="aun-actions">
-          <button type="button" className="b b-primary" data-testid="help-take-tour" onClick={() => requestIdentityTour()}>
+          <button type="button" className="b b-primary" data-testid="help-take-tour" data-keep-clicks="" onClick={() => requestIdentityTour()}>
             {h.takeTour}
           </button>
         </div>

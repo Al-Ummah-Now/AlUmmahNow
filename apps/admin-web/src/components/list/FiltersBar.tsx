@@ -66,6 +66,8 @@ export function FiltersBar({ label, fields, values, onChange, onText, onClear, r
       <form
         ref={formRef}
         key={key}
+        // Its fields are the address, also before the page has hydrated
+        method="get"
         role="search"
         aria-label={label}
         className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3"

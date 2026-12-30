@@ -81,7 +81,7 @@ export function SignInBanner() {
           <ArrowRight className="sib-cta-arrow" aria-hidden="true" />
         </button>
       </form>
-      <button type="button" className="sib-x" onClick={dismiss} aria-label={copy.dismiss} title={copy.dismiss} data-testid="signin-banner-dismiss">
+      <button type="button" data-keep-clicks="" className="sib-x" onClick={dismiss} aria-label={copy.dismiss} title={copy.dismiss} data-testid="signin-banner-dismiss">
         <X aria-hidden="true" />
       </button>
     </section>

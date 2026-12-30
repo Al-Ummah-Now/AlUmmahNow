@@ -28,7 +28,7 @@ export function CategoryChips({ categories, picked, onPick }: { categories: WebV
       onSelect={(item) => pick(item.id)}
       rowProps={{ role: 'group', 'aria-label': t.homeFeed.chipsLabel, 'data-testid': 'home-chips', className: 'gap-2' }}
       renderItem={(item) => (
-        <button key={item.id} type="button" className="chip whitespace-nowrap" aria-pressed={item.current} onClick={() => pick(item.id)} data-testid={`home-chip-${item.id}`}>
+        <button key={item.id} type="button" data-keep-clicks="" className="chip whitespace-nowrap" aria-pressed={item.current} onClick={() => pick(item.id)} data-testid={`home-chip-${item.id}`}>
           {item.label}
         </button>
       )}

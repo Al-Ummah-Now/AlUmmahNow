@@ -183,7 +183,7 @@ export function AppShell() {
       {/* The shared header (docs/design/NAV.md "Header"; pieces in Header/HeaderParts.tsx, checked against
           packages/fanous-tokens/nav/header.js): drawer toggle, brand, env badge, search, then Upload, the
           bell, language, light/dark and the account (or Sign in); mirrored in RTL */}
-      <header className="ah aun-header aun-header-more" data-focused-video-edit={focusedVideoEdit || undefined}>
+      <header data-keep-clicks="" className="ah aun-header aun-header-more" data-focused-video-edit={focusedVideoEdit || undefined}>
         {/* The video editor has no tab bar and no drawer: its menu button is there only while larger text has taken
             something out of the bar, and its menu holds only that. It carries the bell's unread dot while the bell is in it */}
         <HeaderMenuButton lang={lang} label={open ? c.close : undefined} unread={focusedVideoEdit && bellOut ? bellNew : null} className={focusedVideoEdit ? 'aun-more-menu' : 'ah-menu'} aria-expanded={open} data-testid="nav-drawer-toggle" onClick={() => setOpen(!open)} />
@@ -243,7 +243,7 @@ export function AppShell() {
 
       {/* Phone tab bar. Below 640px it also carries Upload (centre) and More (the drawer), which leave the header
           there so that language, light/dark and the account fit beside the logo (docs/design/NAV.md "Phone") */}
-      {!focusedVideoEdit && <nav className="tabbar" aria-label={c.browse}>
+      {!focusedVideoEdit && <nav className="tabbar" data-keep-clicks="" aria-label={c.browse}>
         {tabs.slice(0, 2).map(tab)}
         <UploadAction variant="tab" />
         {tabs.slice(2).map(tab)}

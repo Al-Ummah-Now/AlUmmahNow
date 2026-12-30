@@ -80,6 +80,33 @@ test.describe('menus stay inside the viewport', () => {
 });
 
 /**
+ * The page is on screen before its scripts are there: a tap on Menu or Search in that moment is answered as soon as they are
+ * (src/lib/forms/keep-click-before-hydration.ts). The scripts are held until the tap was made.
+ */
+test.describe('a tap before the page is ready', () => {
+  test.skip(({ isMobile }) => isMobile, 'viewports are set per test');
+
+  for (const { button, opens, width } of [{ button: 'nav-open', opens: 'admin-sidebar', width: 390 }, { button: 'command-open-icon', opens: 'command-input', width: 900 }] as const) {
+    test(`EARLY-TAP ${button} opens once the scripts arrive`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.goto('/moderation', { waitUntil: 'commit' });
+      const target = page.getByTestId(button);
+      await expect(target).toBeVisible();
+      await target.click();
+      await expect(page.getByTestId(opens)).toBeHidden();
+      release();
+      await expect(page.getByTestId(opens)).toBeVisible();
+    });
+  }
+});
+
+/**
  * Larger text (docs/design/NAV.md "Larger text"): the bar's breakpoints are in rem, so a phone with larger text lays out as
  * a narrower one: 320px at 200% is 160px here, 390px at 200% 195px, 320px at 150% 213px, 320px at 130% 246px, 406px at 130% 312px
  * (19.5rem: in English nothing has left the bar yet).

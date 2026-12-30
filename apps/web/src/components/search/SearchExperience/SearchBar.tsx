@@ -20,6 +20,7 @@ import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { fetchSuggestions, suggestionHref, suggestionLabel, suggestionSubtitle, type SuggestKind } from '@/lib/search/suggest-client';
 import type { SearchHistoryEntry } from '@/lib/search/history';
 import { useLanguage } from '@/hooks/useLanguage';
+import { HEADER_PATHS } from '@/lib/navigation/destinations';
 
 interface SearchBarProps {
   value: string;
@@ -145,12 +146,16 @@ export function SearchBar({
       <form
         role="search"
         aria-label={t.search.searchInputLabel}
+        // Sent before the page has hydrated, the browser itself opens the search page with the words typed
+        action={`/${lang}${HEADER_PATHS.search}`}
+        method="get"
         onSubmit={(event) => {
           event.preventDefault();
           onSubmit();
         }}
         className={header ? 'ah-search aun-search' : 'flex items-stretch'}
       >
+        {channelId && <input type="hidden" name="channelId" value={channelId} />}
         <Autocomplete
           className={header ? 'aun-search-field' : 'flex-1 min-w-0'}
           value={value}
@@ -176,6 +181,7 @@ export function SearchBar({
           removeTestId="search-history-remove"
           inputProps={{
             type: 'search',
+            name: 'q',
             autoFocus,
             enterKeyHint: 'search',
             placeholder: placeholder ?? t.search.searchPlaceholder,
@@ -195,6 +201,7 @@ export function SearchBar({
                 (event.currentTarget.parentElement?.querySelector('input') as HTMLInputElement | null)?.focus();
               }}
               aria-label={t.search.clear}
+              data-keep-clicks=""
               data-testid={header ? 'header-search-clear' : 'search-input-clear'}
               className={header ? 'aun-search-clear' : 'absolute end-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'}
             >

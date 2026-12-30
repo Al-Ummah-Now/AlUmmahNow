@@ -62,7 +62,7 @@ export function SearchTypeChips({ state, onChange }: { state: SearchUrlState; on
       onSelect={item => onChange(item.type)}
       rowProps={{ role: 'group', 'aria-label': t.search.resultType, className: 'tab-strip' }}
       renderItem={item => (
-        <button type="button" key={item.id} className="tab-item" aria-pressed={item.current} data-active={item.current} onClick={() => onChange(item.type)} data-testid={`search-type-${item.id}`}>
+        <button type="button" key={item.id} data-keep-clicks="" className="tab-item" aria-pressed={item.current} data-active={item.current} onClick={() => onChange(item.type)} data-testid={`search-type-${item.id}`}>
           {item.label}
         </button>
       )}

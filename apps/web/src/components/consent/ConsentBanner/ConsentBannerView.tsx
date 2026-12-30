@@ -68,6 +68,7 @@ export function ConsentBannerView({ dir, initialVisible = false }: ConsentBanner
       aria-labelledby="consent-banner-title"
       aria-describedby="consent-banner-description"
       data-testid="consent-banner"
+      data-keep-clicks=""
       className="fixed inset-x-0 bottom-0 z-[60] p-4 sm:p-6"
     >
       <div className="mx-auto max-w-3xl rounded-lg border border-[var(--fanous-c-dialog-border)] bg-[var(--fanous-c-dialog-bg)] p-4 shadow-2xl sm:p-6">
