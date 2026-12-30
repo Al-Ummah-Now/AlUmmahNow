@@ -273,7 +273,9 @@ waited, Bunny's last status and %), is skipped, and `outcome-reporter.ts` lists 
 is vendor-degraded the run still passes with a loud warning that the media gate proved nothing. The
 `vendor-report` job of `release-e2e.yml` (`scripts/ci/vendor-degraded-issue.ts`) opens or updates
 one issue per target, "Bunny stage encode degraded" (label `vendor-degraded`), with the numbers, and
-closes it after a full run without any. `RELEASE_SKIP_STAGE_E2E` is not involved: it stays the
+closes it after a full run without any. A part of the run that delivers no results (its
+`release-outcomes*.json` is missing or empty, `scripts/ci/release-outcomes.ts`) makes that job red and
+keeps the issue open; it does not block the release. `RELEASE_SKIP_STAGE_E2E` is not involved: it stays the
 all-or-nothing override.
 
 ## Thumbnails

@@ -8,14 +8,16 @@
  * - release-outcomes<suffix>.json next to the config: one row per test and
  *   repeat (title, project, file:line, outcome, attempts, error lines). The
  *   nightly job (release-e2e-nightly.yml) runs the suite 3 times and files an
- *   issue for any test that was not 3/3 (scripts/ci/nightly-flaky-issue.ts).
+ *   issue for any test that was not 3/3 (scripts/ci/nightly-flaky-issue.ts). `--list` writes
+ *   nothing, and in CI a file is never replaced (outcomes-file.ts).
  *
  * Titles and error lines only: no step titles, no attachments (secret-safe; the
  * artifact scan still runs over everything).
  */
-import { writeFileSync, appendFileSync } from 'fs';
+import { appendFileSync } from 'fs';
 import * as path from 'path';
 import type { FullConfig, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
+import { isListing, writeOutcomes } from './outcomes-file';
 import { describeVendorNote, parseVendorNote, releaseGate, VENDOR_DEGRADED, type VendorNote } from './vendor-rules';
 
 export interface OutcomeRow {
@@ -103,9 +105,11 @@ export default class OutcomeReporter implements Reporter {
   }
 
   async onEnd(): Promise<{ status: 'failed' } | undefined> {
+    // No test ran: nothing to report, and nothing to check
+    if (isListing()) return undefined;
     const rows = this.rows();
     const suffix = /^[a-z0-9-]{1,32}$/.test(process.env.E2E_OUTPUT_SUFFIX ?? '') ? `-${process.env.E2E_OUTPUT_SUFFIX}` : '';
-    writeFileSync(path.join(this.rootDir, `release-outcomes${suffix}.json`), JSON.stringify(rows, null, 1));
+    writeOutcomes(this.rootDir, suffix, rows, !!process.env.CI);
 
     const flaky = rows.filter((r) => r.outcome === 'flaky');
     const failed = rows.filter((r) => r.outcome === 'unexpected');
