@@ -279,3 +279,64 @@ test('uses every-shard routing until the first readiness probe settles', async (
 	assert.equal(await first, true);
 	assert.equal(await topicRoutingReady(ns, env), true);
 });
+
+/** These objects fail their next `times` calls to /broadcast, as an object that is being reset does. */
+function failBroadcasts(ns: FakeNamespace<any>, times: number, error = () => new Error('caused object to be reset')) {
+	const left = new Map<string, number>();
+	const asked: string[] = [];
+	const real = ns.get.bind(ns);
+	ns.get = (id: { name: string }) => ({
+		fetch: async (request: Request) => {
+			if (new URL(request.url).pathname === '/broadcast' && id.name.startsWith('sockets:')) {
+				asked.push(id.name);
+				const n = left.get(id.name) ?? 0;
+				if (n > 0) {
+					left.set(id.name, n - 1);
+					throw error();
+				}
+			}
+			return real(id).fetch(request);
+		},
+	});
+	return { fail: (name: string) => left.set(name, times), asked };
+}
+
+test('one shard that fails for a moment is asked again, and the others get the broadcast once', async () => {
+	const t = setup();
+	const sockets = await t.connect(24);
+	await t.signIn(sockets);
+	await t.post(note('warm-up'));
+	const { fail, asked } = failBroadcasts(t.ns, 2);
+	fail(shardNames[1]);
+	// More channels than shards: every shard takes it
+	const r = await t.post({ items: sockets.map((_, i) => note(`u${i}`)) });
+	assert.deepEqual([r.status, r.body.delivered], [200, 24]);
+	assert.deepEqual(shardNames.map((name) => asked.filter((n) => n === name).length), [1, 3, 1, 1]);
+	sockets.forEach((ws, i) => assert.deepEqual(notesFor(ws), [`u${i}`]));
+
+	// Through a channel's directory
+	asked.length = 0;
+	fail(t.shardOf.get(sockets[5])!);
+	const one = await t.post(note('u5'));
+	assert.deepEqual([one.status, one.body.delivered], [200, 1]);
+	assert.equal(asked.length, 3);
+	assert.deepEqual(notesFor(sockets[5]), ['u5', 'u5']);
+});
+
+test('a shard that stays away is asked three times, an overloaded one once, and the answer says it failed', async () => {
+	const t = setup();
+	const sockets = await t.connect(24);
+	await t.signIn(sockets);
+	await t.post(note('warm-up'));
+	const batch = { items: sockets.map((_, i) => note(`u${i}`)) };
+	const here = sockets.filter((ws) => t.shardOf.get(ws) === shardNames[2]).length;
+	for (const [error, times] of [[undefined, 3], [() => Object.assign(new Error('Durable Object is overloaded'), { overloaded: true }), 1]] as const) {
+		const get = t.ns.get;
+		const { fail, asked } = failBroadcasts(t.ns, 99, error);
+		fail(shardNames[2]);
+		const r = await t.post(batch);
+		assert.deepEqual([r.status, r.body.failed, r.body.shards, r.body.delivered], [500, 1, SHARDS, 24 - here]);
+		assert.deepEqual(shardNames.map((name) => asked.filter((n) => n === name).length), [1, 1, times, 1]);
+		t.ns.get = get;
+	}
+});

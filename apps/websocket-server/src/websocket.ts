@@ -28,7 +28,7 @@ import { AdminCoalescer, coalescerName, eventsOf } from './admin-coalescer';
 import { QoeLive, type QoeStorage } from './qoe-live';
 import { LiveViewers, isNet, isViewerId } from './live-viewers';
 import { ACCESS_CHANGED_EVENT, adminLevelOf, adminLiveChannel, adminLiveItem, canSubscribeAdminLive, isAdminLiveChannel, type AdminLiveLevel } from '@al-ummah/shared-types';
-import { SHARD_HEADER, isSocketShardName, routeBroadcast, shardRequest, topicName, type FanOutResult } from './shards';
+import { SHARD_HEADER, isSocketShardName, routeBroadcast, sendToShard, topicName, type FanOutResult } from './shards';
 import { channelFeatureOff } from './lib/feature-gate';
 import { mayJoinLiveChat } from './lib/live-chat';
 
@@ -942,11 +942,7 @@ export class WebSocketDurableObject extends DurableObject {
     const results = await Promise.allSettled(
       [...holders].map(async ([key, generation]) => {
         const shard = key.slice(TOPIC_SHARD_PREFIX.length);
-        const res = await env.WEBSOCKET_DO.get(env.WEBSOCKET_DO.idFromName(shard)).fetch(
-          shardRequest(shard, '/broadcast', { method: 'POST', body }),
-        );
-        if (!res.ok) throw new Error(`shard ${shard}: ${res.status}`);
-        const json = (await res.json()) as { delivered?: number; held?: string[] };
+        const json = await sendToShard(env.WEBSOCKET_DO, shard, body);
         if (Array.isArray(json.held) && !json.held.includes(channel as string)) {
           // The shard no longer holds the channel; drop it unless it joined again meanwhile
           if ((await this.ctx.storage.get<string>(key)) === generation) await this.ctx.storage.delete(key);
