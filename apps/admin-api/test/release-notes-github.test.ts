@@ -359,6 +359,47 @@ test('a compare gateway failure leaves verified notes and a compare link, with a
   assert.equal((await job(work.id))?.reason, 'GitHub compare patch HTTP 502 (PR list unavailable)');
 });
 
+test('a comparison GitHub is still preparing is asked for again, and never costs the release', async () => {
+  const id = 'AlUmmahNowAndroid:v2';
+  const compare = (response: () => Response) => { answer = (url) => (url.endsWith('.patch') ? response() : undefined); };
+  const notes = () => db.prepare("SELECT payload FROM release_notes WHERE tag = 'v2'").first<{ payload: string }>();
+  tags = { AlUmmahNowAndroid: ['v2', 'v1'] };
+  verified = { notes: { en: 'Faster', ar: 'أسرع' }, platforms: [{ app: 'studio', platform: 'android' }] };
+  await scan();
+  const work = sent.find((item) => item.id === id)!;
+  const again = () => db.prepare("UPDATE release_notes_jobs SET state = 'queued' WHERE id = ?").bind(id).run();
+
+  // It is ready on the second attempt: the list is complete
+  compare(() => new Response('busy', { status: 503, headers: { 'Retry-After': '5' } }));
+  assert.deepEqual(await deliver(work, 1), { delaySeconds: 30 });
+  assert.equal(await notes(), null);
+  compare(() => new Response('Subject: [PATCH] Uploads go on (#7)\n'));
+  assert.equal(await deliver(work, 2), 'ack');
+  assert.deepEqual(JSON.parse((await notes())!.payload).technical.map(({ pr }: { pr: number }) => pr), [7]);
+
+  // It never comes
+  for (const [response, reason] of [
+    [() => new Response('busy', { status: 503 }), 'HTTP 503'],
+    [() => { throw new DOMException('too slow', 'TimeoutError'); }, 'Error'],
+    [() => { throw new Error('Network connection lost.'); }, 'Error'],
+  ] as const) {
+    await db.prepare('DELETE FROM release_notes').run();
+    await again();
+    compare(response);
+    assert.deepEqual(await deliver(work, 2), { delaySeconds: 60 });
+    assert.equal(await deliver(work, 3), 'ack');
+    const payload = JSON.parse((await notes())!.payload);
+    assert.equal(payload.summary.en, 'Faster');
+    assert.deepEqual(payload.technical, []);
+    assert.match((await job(id))!.reason!, new RegExp(`^GitHub compare patch (${reason}|TimeoutError) \\(PR list unavailable\\)$`));
+  }
+
+  // A limit is waited out at every attempt
+  await again();
+  compare(() => limited({ 'Retry-After': '7200' }, 429));
+  assert.deepEqual(await deliver(work, 4), { delaySeconds: 7200 });
+});
+
 test('a required notes service failure still retries and identifies the service', async () => {
   tags = { AlUmmahNowAndroid: ['v1'] };
   await scan();
