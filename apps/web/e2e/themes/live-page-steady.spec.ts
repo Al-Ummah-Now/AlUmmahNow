@@ -66,7 +66,7 @@ for (const lang of LANGS) {
     const before = (await third.boundingBox())!.y;
     await tick(page, 5);
     await expect(cards).toHaveCount(3);
-    expect(Math.abs((await third.boundingBox())!.y - before), 'its place is closed').toBeLessThan(1);
+    expect(Math.abs((await third.boundingBox())!.y - before), 'its place is closed, but for the whole pixel Safari rounds a scroll to').toBeLessThanOrEqual(1);
   });
 
   test(`a stream that starts never moves what is to come, ${lang}`, async ({ context, page, baseURL }) => {
