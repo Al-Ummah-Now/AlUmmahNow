@@ -8,6 +8,7 @@
 
 import type { AppTranslations } from '../i18n';
 import { DISLIKES_DISABLED_MESSAGE } from '../video-reactions';
+import { COLLABORATION_NOTICES } from '../collaboration-notices';
 import { HELD_COMMENT_NOTICES, UPLOAD_EXPIRING_NOTICE } from '../held-comment-notices';
 import { LIBRARY_AR, NOTIFICATION_CENTER_AR } from '../i18n-library';
 import { BULK_EDIT_AR } from '../i18n-bulk-edit';
@@ -1901,26 +1902,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
       channelMoveCancelledMessage: 'سُحب عرض نقل القناة \u2068{channel}\u2069 إليك.',
       channelMoveStoppedTitle: 'أُوقف نقل القناة',
       channelMoveStoppedMessage: 'أوقف فريق {brand} نقل القناة \u2068{channel}\u2069.',
-      collaborationInvitedTitle: 'دعوة إلى التعاون',
-      collaborationInvitedMessage: 'دعت القناة \u2068{ownerChannel}\u2069 قناتك \u2068{channel}\u2069 إلى التعاون على المرئي «\u2068{videoTitle}\u2069». يمكنك قبول الدعوة أو رفضها.',
-      collaborationAcceptedTitle: 'قُبلت دعوة التعاون',
-      collaborationAcceptedMessage: 'أصبحت القناة \u2068{channel}\u2069 متعاونة على المرئي «\u2068{videoTitle}\u2069».',
-      collaborationDeclinedTitle: 'رُفضت دعوة التعاون',
-      collaborationDeclinedMessage: 'رفضت القناة \u2068{channel}\u2069 التعاون على المرئي «\u2068{videoTitle}\u2069».',
-      collaborationWithdrawnTitle: 'انسحبت قناة من التعاون',
-      collaborationWithdrawnMessage: 'لم تعد القناة \u2068{channel}\u2069 متعاونة على المرئي «\u2068{videoTitle}\u2069».',
-      collaborationRemovedTitle: 'انتهى التعاون',
-      collaborationRemovedMessage: 'أزالت القناة \u2068{ownerChannel}\u2069 قناتك \u2068{channel}\u2069 من المتعاونين على المرئي «\u2068{videoTitle}\u2069».',
-      collaborationRemovedByTeamTitle: 'أُزيل التعاون',
-      collaborationRemovedByTeamMessage: 'أزال فريق {brand} القناة \u2068{channel}\u2069 من المتعاونين على المرئي «\u2068{videoTitle}\u2069». السبب: \u2068{reason}\u2069',
-      collaborationCancelledByTeamTitle: 'أُلغيت الدعوة',
-      collaborationCancelledByTeamMessage: 'ألغى فريق {brand} دعوة القناة \u2068{channel}\u2069 إلى التعاون على المرئي «\u2068{videoTitle}\u2069».',
-      collaborationFileReplacedTitle: 'استُبدل ملف مرئي',
-      collaborationFileReplacedMessage: 'استبدلت القناة \u2068{ownerChannel}\u2069 ملف المرئي «\u2068{videoTitle}\u2069» الذي تتعاون عليه قناتك \u2068{channel}\u2069. يمكنك الانسحاب من التعاون.',
-      collaborationAudienceChangedTitle: 'تغيّر جمهور مرئي',
-      collaborationAudienceChangedMessage: 'غيّرت القناة \u2068{ownerChannel}\u2069 تصنيف المرئي «\u2068{videoTitle}\u2069» من حيث كونه مخصصًا للأطفال. تتعاون عليه قناتك \u2068{channel}\u2069 ويمكنك الانسحاب.',
-      collaborationTakenDownTitle: 'أُزيل مرئي من الموقع',
-      collaborationTakenDownMessage: 'أُزيل المرئي «\u2068{videoTitle}\u2069» الذي تتعاون عليه قناتك \u2068{channel}\u2069. لا يُحتسب ذلك مخالفة على قناتك.',
+      ...COLLABORATION_NOTICES.ar,
       uploadReadyMessage: 'اكتملت معالجة مرئيك «{videoTitle}»',
       uploadFailedTitle: 'فشل الرفع',
       uploadFailedMessage: 'تعذرت معالجة مرئيك «{videoTitle}»',

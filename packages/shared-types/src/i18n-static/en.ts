@@ -8,6 +8,7 @@
 
 import type { AppTranslations } from '../i18n';
 import { DISLIKES_DISABLED_MESSAGE } from '../video-reactions';
+import { COLLABORATION_NOTICES } from '../collaboration-notices';
 import { HELD_COMMENT_NOTICES, UPLOAD_EXPIRING_NOTICE } from '../held-comment-notices';
 import { LIBRARY_EN, NOTIFICATION_CENTER_EN } from '../i18n-library';
 import { BULK_EDIT_EN } from '../i18n-bulk-edit';
@@ -1902,26 +1903,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
       channelMoveCancelledMessage: 'The offer to take over \u2068{channel}\u2069 is no longer open.',
       channelMoveStoppedTitle: 'Channel move stopped',
       channelMoveStoppedMessage: 'The {brand} team stopped the move of \u2068{channel}\u2069.',
-      collaborationInvitedTitle: 'Invitation to collaborate',
-      collaborationInvitedMessage: '\u2068{ownerChannel}\u2069 invited \u2068{channel}\u2069 to collaborate on “\u2068{videoTitle}\u2069”. Open it to accept or decline.',
-      collaborationAcceptedTitle: 'Collaboration accepted',
-      collaborationAcceptedMessage: '\u2068{channel}\u2069 is now a collaborator on “\u2068{videoTitle}\u2069”.',
-      collaborationDeclinedTitle: 'Collaboration declined',
-      collaborationDeclinedMessage: '\u2068{channel}\u2069 declined to collaborate on “\u2068{videoTitle}\u2069”.',
-      collaborationWithdrawnTitle: 'A channel left a collaboration',
-      collaborationWithdrawnMessage: '\u2068{channel}\u2069 is no longer a collaborator on “\u2068{videoTitle}\u2069”.',
-      collaborationRemovedTitle: 'Collaboration ended',
-      collaborationRemovedMessage: '\u2068{ownerChannel}\u2069 removed \u2068{channel}\u2069 from the collaborators on “\u2068{videoTitle}\u2069”.',
-      collaborationRemovedByTeamTitle: 'Collaboration removed',
-      collaborationRemovedByTeamMessage: 'The {brand} team removed \u2068{channel}\u2069 from the collaborators on “\u2068{videoTitle}\u2069”. Reason: \u2068{reason}\u2069',
-      collaborationCancelledByTeamTitle: 'Invitation cancelled',
-      collaborationCancelledByTeamMessage: 'The {brand} team cancelled the invitation for \u2068{channel}\u2069 to collaborate on “\u2068{videoTitle}\u2069”.',
-      collaborationFileReplacedTitle: 'A video was replaced',
-      collaborationFileReplacedMessage: '\u2068{ownerChannel}\u2069 replaced the video file of “\u2068{videoTitle}\u2069”, which \u2068{channel}\u2069 collaborates on. You can leave the collaboration.',
-      collaborationAudienceChangedTitle: 'A video’s audience changed',
-      collaborationAudienceChangedMessage: '\u2068{ownerChannel}\u2069 changed whether “\u2068{videoTitle}\u2069” is made for kids. \u2068{channel}\u2069 collaborates on it and can leave.',
-      collaborationTakenDownTitle: 'A video was taken down',
-      collaborationTakenDownMessage: '“\u2068{videoTitle}\u2069”, which \u2068{channel}\u2069 collaborates on, was taken down. This does not count against your channel.',
+      ...COLLABORATION_NOTICES.en,
       uploadReadyMessage: 'Your video “{videoTitle}” has finished processing',
       uploadFailedTitle: 'Upload Failed',
       uploadFailedMessage: 'Your video “{videoTitle}” could not be processed',

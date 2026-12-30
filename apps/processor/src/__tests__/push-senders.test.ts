@@ -6,6 +6,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createLogger } from '@al-ummah/logger';
+import { NOTIFICATION_KEYS, pushTextOf } from '@al-ummah/shared-types';
 import { LogOnlyPushProvider, resolvePushProviders, type AlertPush, type PushMessage, type PushProvider, type PushTarget } from '../push/provider';
 import { brandOf } from '@al-ummah/tenancy';
 import { ApnsPushProvider, APNS_TOKEN_RENEW_SECONDS, bundleIdFor, resetApnsTokenCache } from '../push/senders/apns';
@@ -95,6 +96,8 @@ const target = (over: Partial<PushTarget> = {}): PushTarget => ({ installId: 'in
 const alert: AlertPush = { kind: 'alert', reviewId: 'rev-1', title: 'Review queue', body: 'An item is waiting for review.', openLabel: 'Open', claimLabel: 'Claim', actionUrl: '/moderation/review/rev-1', ttlSeconds: 600 };
 const clear: AlertPush = { kind: 'clear', reviewId: 'rev-1', ttlSeconds: 3600 };
 const notice = staffNotice('site_down', 'en');
+const cancelledByTeam: Partial<PushMessage> = { notificationKey: 'collaborationCancelledByTeam', category: 'collaborations', params: { channel: 'Noor', videoTitle: 'Patience' } };
+const CANCELLED_BY_TEAM = 'The Al Ummah Now team cancelled the invitation for \u2068Noor\u2069 to collaborate on “\u2068Patience\u2069”.';
 const message: PushMessage = { notificationId: 'n-1', notificationKey: 'newVideo', category: 'new_videos', params: { title: 'x' }, actionUrl: '/watch/v1' };
 
 const server = new MockPushServer();
@@ -168,6 +171,11 @@ describe('APNs', () => {
       { title: 'تعليق بانتظار موافقتك', body: 'تعليق على منشور من القناة بانتظار موافقتك' },
       { 'loc-key': 'notification.newVideo', 'loc-args': ['x'] },
     ]);
+  });
+
+  it('a collaboration notice from the team names the site', async () => {
+    await new ApnsPushProvider(env, new Counting(), server.fetch).send(target({ app: 'viewer' }), { ...message, ...cancelledByTeam });
+    expect(JSON.parse(server.on('api.push.apple.com')[0]!.body).aps.alert).toEqual({ title: 'Invitation cancelled', body: CANCELLED_BY_TEAM });
   });
 
   it('per app and platform topics: macOS Admin, Studio, viewer; an app without a bundle id stays log-only', async () => {
@@ -282,6 +290,11 @@ describe('FCM HTTP v1', () => {
     expect(held).not.toHaveProperty('body_loc_key');
     expect(other).toMatchObject({ body_loc_key: 'notification_newVideo', body_loc_args: ['x'] });
     expect(other).not.toHaveProperty('body');
+  });
+
+  it('a collaboration notice from the team names the site', async () => {
+    await new FcmPushProvider(env, new Counting(), server.fetch).send(target({ app: 'viewer', platform: 'android', provider: 'fcm' }), { ...message, ...cancelledByTeam });
+    expect(JSON.parse(server.on('fcm.googleapis.com')[0]!.body).message.android.notification).toMatchObject({ title: 'Invitation cancelled', body: CANCELLED_BY_TEAM });
   });
 
   it('exchanges a signed RS256 assertion once (only at Google), then sends a high-priority alert that the app draws itself', async () => {
@@ -459,5 +472,22 @@ describe('end to end: a held item reaches an Admin iPhone through the APNs sende
     const body = JSON.parse(server.on('api.push.apple.com')[0]!.body);
     expect(body.aps.alert).toEqual({ title: 'طابور المراجعة', body: 'عنصر ينتظر المراجعة.' });
     expect((db.raw.prepare("SELECT alerted_at FROM review_alerts WHERE review_id = 'rev-9'").get() as { alerted_at: number }).alerted_at).toBe(at);
+  });
+});
+
+describe('collaboration notices (AUN-958)', () => {
+  const keys = NOTIFICATION_KEYS.filter((key) => key.startsWith('collaboration'));
+  const params = { ownerChannel: 'Corner', ownerChannel_ar: 'الركن', channel: 'Noor', channel_ar: 'نور', videoTitle: 'Patience', videoTitle_ar: 'الصبر', reason: 'Asked by email' };
+
+  it('every one goes out as finished text, so an app from before them shows words', () => {
+    expect(keys).toHaveLength(10);
+    const brand = brandOf('default').name;
+    for (const key of keys) {
+      for (const locale of ['en', 'ar-SA']) {
+        const text = pushTextOf(key, params, locale, brand)!;
+        for (const part of [text.title, text.body]) expect(part).toMatch(/^[^{}]+$/);
+      }
+    }
+    expect(pushTextOf('collaborationInvited', params, 'ar', brand)!.body.replace(/[\u2068\u2069]/g, '')).toBe('دعت القناة الركن قناتك نور إلى التعاون على المرئي «الصبر». يمكنك قبول الدعوة أو رفضها.');
   });
 });
