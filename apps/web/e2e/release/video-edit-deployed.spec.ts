@@ -8,6 +8,7 @@
  * videos are deleted afterwards.
  */
 import { expect } from '@playwright/test';
+import { workerAdminPage } from './admin-session';
 import { test } from './builders';
 import { target } from './targets';
 import { apiFetch, expectHydrated } from './web-session';
@@ -23,12 +24,9 @@ interface Saved {
 
 test('a creator edits titles and tags, then adds a tag to two videos at once, on the deployed site', async ({ browser, ownData }) => {
   test.setTimeout(180_000);
-  const creator = await ownData.createCreator(browser, 'video-edit');
+  // The worker's tier admin signs in while the creator signs up, not after
+  const [creator] = await Promise.all([ownData.createCreator(browser, 'video-edit'), workerAdminPage()]);
   const channelId = creator.channelIds[0]!;
-  const [first, second] = await Promise.all(
-    ['First', 'Second'].map((name) => ownData.initiateVideo(creator.user, channelId, { title: `${name} before editing`, size: 1024, isPublic: false })),
-  );
-
   /** What the API has for a video now: titles, and tags in any order */
   const saved = async (id: string) => {
     const res = await apiFetch(creator.user, `/api/videos/${id}`, { headers: { channelId } });
@@ -51,6 +49,11 @@ test('a creator edits titles and tags, then adds a tag to two videos at once, on
     const page = await context.newPage();
     const videos = `${target().web}/en/studio/${channelId}/content/videos`;
     const chips = page.getByTestId('video-edit-tags-tag');
+    // Studio's first load, while the videos are made
+    const [first, second] = await Promise.all([
+      ...['First', 'Second'].map((name) => ownData.initiateVideo(creator.user, channelId, { title: `${name} before editing`, size: 1024, isPublic: false })),
+      page.goto(videos).then(() => undefined),
+    ]);
 
     await test.step('titles and tags in the editor', async () => {
       await page.goto(`${videos}/${first!.id}/edit`);
