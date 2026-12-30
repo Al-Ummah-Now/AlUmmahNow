@@ -4,7 +4,8 @@
  * else the newest ready landscape video (lib/ranking/featured.ts).
  *
  * Signed out, the answer is the same for every guest of a language within a 6-hour rotation, so a
- * browser may keep it 60 s (private: no shared cache needs it, and none caches it today). Any request
+ * browser may keep it 60 s (private: no shared cache holds the answer). Which video it is is kept at the edge
+ * for as long, and checked on every request (lib/ranking/featured-kept.ts). Any request
  * that carries an Authorization header (valid, expired or invalid) is never stored: its answer may
  * depend on the viewer's subscriptions, and a token that failed must not leave a cached guest answer.
  */
@@ -17,6 +18,7 @@ import { withChannelNames } from '../../lib/channelNames';
 import { FeedVideoFields, feedItem } from '../../lib/ranking/sectionResponse';
 import { waitUntilOf } from '../../lib/search/ownership';
 import { resolveFeatured } from '../../lib/ranking/featured';
+import { guestFeatured } from '../../lib/ranking/featured-kept';
 import { readCopyOwnersAhead } from '../../middleware/bunny-signing';
 import { readCreditsAhead } from '../../lib/credits';
 import { requestNotInterested } from '../../lib/viewer-block-filter';
@@ -32,7 +34,7 @@ const FeaturedResponse = z.object({
 	}),
 });
 
-/** Reads that only fill the kept list: featuredCachePolicy starts them once the answer is ready. */
+/** Work that only fills what is kept for the next request: featuredCachePolicy starts them once the answer is ready. */
 const LATER = 'featuredLater';
 type Later = (() => Promise<unknown>)[];
 
@@ -46,7 +48,7 @@ export const featuredCachePolicy: MiddlewareHandler = async (c, next) => {
 	// Here the body is signed and complete. Started in the handler, these reads would share the Worker's few
 	// connections with what the credits and the signing still wait for
 	const waitUntil = later.length ? waitUntilOf(c as never) : null;
-	for (const work of later) waitUntil?.(work().catch((error) => logger.warn('[Featured] Candidates not read on', { error: error instanceof Error ? error.message : String(error) })));
+	for (const work of later) waitUntil?.(work().catch((error) => logger.warn('[Featured] Kept copies not filled', { error: error instanceof Error ? error.message : String(error) })));
 };
 
 export class DiscoveryFeatured extends OptionalAuthRoute {
@@ -74,13 +76,18 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 		try {
 			const later = waitUntilOf(c as never) ? (c.get(LATER as never) as Later | undefined) : undefined;
 			const actingChannelId = userId ? c.get('channelId') : undefined;
-			const result = await resolveFeatured(c.env as never, surface, { userId, language, actingChannelId, hidden: await requestNotInterested(c) }, later ? { afterAnswer: (work) => void later.push(work) } : {});
+			const hidden = await requestNotInterested(c);
+			const options = later ? { afterAnswer: (work: () => Promise<unknown>) => void later.push(work) } : {};
+			// Every guest of a language gets the same one. A failed token or a guest's own "Not interested" list stays out of what is kept for them
+			const carriesAuth = userId !== null || c.req.raw.headers.has('Authorization');
+			const result = carriesAuth || hidden.size
+				? await resolveFeatured(c.env as never, surface, { userId, language, actingChannelId, hidden }, options)
+				: await guestFeatured(c.env as never, surface, language, c.req.url, options);
 			if (result.video) readCreditsAhead(c, result.video.id);
 			const [[named]] = await Promise.all([
 				result.video ? withChannelNames(c.env.channels, [result.video]) : [null],
 				result.video ? readCopyOwnersAhead(c.env, result.video) : undefined,
 			]);
-			const carriesAuth = userId !== null || c.req.raw.headers.has('Authorization');
 			if (!carriesAuth) c.header('Cache-Control', 'private, max-age=60');
 			return c.json({
 				success: true,
