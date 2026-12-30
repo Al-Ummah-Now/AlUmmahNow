@@ -1,6 +1,9 @@
 import { test, expect } from './support/fixtures';
-import { adminApi, listReports } from './support/api';
+import { adminApi, listReports, PAGINATION_REASON } from './support/api';
 import { pickOption, optionTexts } from './support/ui';
+
+/** The pagination fixture's reports only: other tests file and close pending comment reports meanwhile */
+const PAGED = `status=pending&entity_type=comment&reason=${PAGINATION_REASON}`;
 
 test.describe('moderation queue', () => {
   test('MOD-01 lists a newly filed report with its details and a View link', async ({ page, makeReport }) => {
@@ -91,9 +94,9 @@ test.describe('moderation queue', () => {
   });
 
   test('MOD-06 pagination moves between pages and keeps the filters', async ({ page }) => {
-    const api = await listReports('status=pending&entity_type=comment&limit=1');
+    const api = await listReports(`${PAGED}&limit=1`);
     test.skip(api.total <= 10, 'needs more than one page of pending comment reports (seeded by global setup)');
-    await page.goto('/moderation?status=pending&entity_type=comment');
+    await page.goto(`/moderation?${PAGED}`);
     // 10 rows a page by default (owner 2026-12-20)
     await expect(page.getByTestId('report-row')).toHaveCount(10);
     await expect(page.getByTestId('table-pager-range')).toHaveText(new RegExp(`^1–10 of ${api.total}$`));
@@ -104,6 +107,7 @@ test.describe('moderation queue', () => {
     await expect(page).toHaveURL(/page=2/);
     await expect(page).toHaveURL(/status=pending/);
     await expect(page).toHaveURL(/entity_type=comment/);
+    await expect(page).toHaveURL(new RegExp(`reason=${PAGINATION_REASON}`));
     await expect(page.getByTestId('page-indicator')).toHaveText(/^Page 2 of \d+$/);
     await expect(page.getByTestId('table-pager-range')).toHaveText(/^11–/);
     await expect(page.getByTestId('report-row').first()).toBeVisible();
@@ -118,10 +122,10 @@ test.describe('moderation queue', () => {
   });
 
   test('MOD-06b rows per page: a new size keeps the first row in view, stays in the URL and is remembered', async ({ page }) => {
-    const api = await listReports('status=pending&entity_type=comment&limit=1');
+    const api = await listReports(`${PAGED}&limit=1`);
     test.skip(api.total <= 10, 'needs more than one page of pending comment reports (seeded by global setup)');
     // Page 2 at 10 a page shows rows 11–20; at 25 a page row 11 is on page 1
-    await page.goto('/moderation?status=pending&entity_type=comment&page=2');
+    await page.goto(`/moderation?${PAGED}&page=2`);
     await expect(page.getByTestId('table-pager-range')).toHaveText(/^11–/);
     await page.getByRole('combobox', { name: 'Rows per page' }).click();
     await page.getByRole('option', { name: '25', exact: true }).click();
@@ -139,7 +143,7 @@ test.describe('moderation queue', () => {
     }
 
     // Remembered for this table: the plain URL opens on 25, other tables stay on 10
-    await page.goto('/moderation?status=pending&entity_type=comment');
+    await page.goto(`/moderation?${PAGED}`);
     await expect(page.getByTestId('report-row')).toHaveCount(Math.min(25, api.total));
     await expect(page.getByRole('combobox', { name: 'Rows per page' })).toHaveAttribute('data-value', '25');
 

@@ -30,7 +30,7 @@ import {
 import { promoteToAdmin, registerSinkUser } from './support/run-accounts';
 import { grantRole } from './support/local-stack';
 import { getAccessToken } from './support/oauth';
-import { closeOpenE2eReports, createReport } from './support/api';
+import { closeOpenE2eReports, createReport, PAGINATION_REASON } from './support/api';
 import { uiLogin } from './support/ui';
 
 export const PAGINATION_LABEL = 'page';
@@ -108,13 +108,13 @@ export default async function globalSetup(_config: FullConfig) {
   }
 
   // Close anything a previous, aborted run left open, then seed the
-  // pagination fixture (> one page of pending comment reports). The
+  // pagination fixture (> one page of pending comment reports, with a reason of their own). The
   // shared-state specs do not use it, so that job files no reports.
   await closeOpenE2eReports();
   if (adminProject() !== SHARED_STATE_PROJECT) {
     for (let i = 0; i < PAGINATION_REPORTS; i += 7) {
       const batch = Math.min(7, PAGINATION_REPORTS - i);
-      await Promise.all(Array.from({ length: batch }, () => createReport({ label: PAGINATION_LABEL, entityType: 'comment' })));
+      await Promise.all(Array.from({ length: batch }, () => createReport({ label: PAGINATION_LABEL, entityType: 'comment', reason: PAGINATION_REASON })));
     }
   }
   fs.writeFileSync(path.join(AUTH_DIR, 'run.json'), JSON.stringify({ seededAt: new Date().toISOString() }));

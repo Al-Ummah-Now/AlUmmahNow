@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { test as fixturesTest, expect } from './fixtures';
-import type { Locator, Page } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import { ANONYMOUS_STATE } from './test-utils/auth-state';
 import { centerX, clickUntil, expectRtl, fillStable, tempName } from './test-utils/channel-content';
 import { useOwnData, type Creator } from './release/builders';
@@ -24,16 +24,20 @@ const localIn = (ms: number) => {
  * for a new post (Story 29.4), and how posts render on the channel Community
  * tab (post card, like/unlike, comments).
  *
- * Own data (release/builders.ts): an owner and a viewer, each a creator with
- * one channel, made for this spec and deleted afterwards. The owner's posts
- * carry a unique "E2E Temp …" marker; those made through the API are
- * registered with the scope, those made through the UI are deleted in the
- * test's finally, and every post of the owner's channel is swept at cleanup.
+ * Own data (release/builders.ts): four owners and a viewer, each a creator with
+ * one channel, made for this spec and deleted afterwards. One person may make
+ * five posts a minute (POST_LIMITER, counted exactly), through the API and the
+ * UI together, so every describe block has an owner of its own and makes at
+ * most five posts: how fast the tests run then never matters.
+ * An owner's posts carry a unique "E2E Temp …" marker; those made through the
+ * API are registered with the scope, those made through the UI are deleted in
+ * the test's finally, and every post of an owner's channel is swept at cleanup.
  * The viewer acts as the signed-in visitor that likes and comments, and its
  * channel never gets a post (the empty state).
  */
 
 const data = useOwnData(fixturesTest);
+/** The owner of the describe block that runs (its beforeEach sets it) */
 let owner: Creator;
 let viewer: Creator;
 
@@ -41,20 +45,27 @@ let viewer: Creator;
 // worker must not come back to this file afterwards with the (worker-scoped) creators still set
 fixturesTest.describe.configure({ mode: 'default' });
 
+async function newOwner(browser: Browser, prefix: string): Promise<Creator> {
+  const creator = await data.createCreator(browser, prefix);
+  const channel = creator.channelIds[0];
+  // Every post of the owner's channel is the spec's: swept at cleanup, before the channel goes
+  data.onCleanup(`posts of channel ${channel}`, async () => {
+    for (const post of await listPosts(creator, channel, channel)) await deletePost(post.id, creator);
+  });
+  return creator;
+}
+
 /**
  * The file's creators, made in a worker fixture rather than beforeAll: Playwright resolves a context
  * option such as storageState before beforeAll runs, so a creator made there was undefined in
  * test.use (every signed-in test failed with "reading 'state'"). Deleted by the file's DataScope.
  */
-const test = fixturesTest.extend<object, { creators: { owner: Creator; viewer: Creator } }>({
-  creators: [
-    async ({ browser }, use) => {
-      owner = await data.createCreator(browser, 'comm-owner');
-      viewer = await data.createCreator(browser, 'comm-viewer');
-      await use({ owner, viewer });
-    },
-    { scope: 'worker', timeout: 300_000 },
-  ],
+const test = fixturesTest.extend<object, { ownerA: Creator; ownerB: Creator; ownerC: Creator; ownerD: Creator; viewerCreator: Creator }>({
+  ownerA: [async ({ browser }, use) => use(await newOwner(browser, 'comm-owner-a')), { scope: 'worker', timeout: 300_000 }],
+  ownerB: [async ({ browser }, use) => use(await newOwner(browser, 'comm-owner-b')), { scope: 'worker', timeout: 300_000 }],
+  ownerC: [async ({ browser }, use) => use(await newOwner(browser, 'comm-owner-c')), { scope: 'worker', timeout: 300_000 }],
+  ownerD: [async ({ browser }, use) => use(await newOwner(browser, 'comm-owner-d')), { scope: 'worker', timeout: 300_000 }],
+  viewerCreator: [async ({ browser }, use) => use(await data.createCreator(browser, 'comm-viewer')), { scope: 'worker', timeout: 300_000 }],
 });
 const channelId = () => owner.channelIds[0];
 
@@ -75,8 +86,9 @@ async function listPosts(as: Creator, postsOf: string, actingChannel?: string): 
   return ((await res.json()) as { posts?: PostRow[] }).posts ?? [];
 }
 
-async function deletePost(id: string) {
-  return apiFetch(owner.user, `/api/community/channels/${channelId()}/posts/${id}`, { method: 'DELETE', headers: { channelId: channelId() } });
+async function deletePost(id: string, by = owner) {
+  const channel = by.channelIds[0];
+  return apiFetch(by.user, `/api/community/channels/${channel}/posts/${id}`, { method: 'DELETE', headers: { channelId: channel } });
 }
 
 /** Deletes the owner's posts whose text or question contains `marker` (posts made through the UI) */
@@ -143,16 +155,6 @@ async function selectType(page: Page, type: string) {
   await clickUntil(option, async () => expect(option).toHaveAttribute('aria-checked', 'true', { timeout: 3000 }));
 }
 
-test.beforeAll(async ({ browser, creators }) => {
-    void browser;
-    void creators;
-  test.setTimeout(300000);
-  // Every post of the owner's channel is the spec's: swept at cleanup, before the channel goes
-  data.onCleanup(`posts of channel ${channelId()}`, async () => {
-    for (const post of await listPosts(owner, channelId(), channelId())) await deletePost(post.id);
-  });
-});
-
 /** Resolves once every running CSS transition/animation on the page has finished (a frame later). */
 async function settleTransitions(page: Page): Promise<void> {
   await page.evaluate(async () => {
@@ -163,8 +165,10 @@ async function settleTransitions(page: Page): Promise<void> {
   });
 }
 
+// Posts: COMM-001, 002, 003, 004 and the GIF one
 test.describe('Post manager', () => {
-  test.use({ storageState: async ({ creators }, use) => use(creators.owner.state) });
+  test.use({ storageState: async ({ ownerA }, use) => use(ownerA.state) });
+  test.beforeEach(({ ownerA }) => { owner = ownerA; });
 
   test('COMM-001 lists published posts with search and type filter (en)', async ({ page }) => {
     const marker = tempName('Listed');
@@ -320,6 +324,13 @@ test.describe('Post manager', () => {
       for (const id of created) await deletePost(id);
     }
   });
+});
+
+// Posts: COMM-007, 016, 009, 014 and 013
+test.describe('Post manager: edit, schedule, delete, Arabic', () => {
+  test.use({ storageState: async ({ ownerB }, use) => use(ownerB.state) });
+  // COMM-016 looks at the channel as the viewer too
+  test.beforeEach(({ ownerB, viewerCreator }) => { viewer = viewerCreator; owner = ownerB; });
 
   test('COMM-005 text post requires content', async ({ page }) => {
     await openNewPost(page);
@@ -501,8 +512,10 @@ test.describe('Post manager', () => {
   });
 });
 
+// Posts: COMM-010, 015, 012 and 011
 test.describe('Community tab - engagement', () => {
-  test.use({ storageState: async ({ creators }, use) => use(creators.viewer.state) });
+  test.use({ storageState: async ({ viewerCreator }, use) => use(viewerCreator.state) });
+  test.beforeEach(({ ownerC, viewerCreator }) => { viewer = viewerCreator; owner = ownerC; });
 
   test('COMM-010 a signed-in viewer likes and unlikes a post', async ({ page }) => {
     const marker = tempName('Like');
@@ -620,8 +633,11 @@ test.describe('Community tab - engagement', () => {
   });
 });
 
+// Posts: COMM-020 and 021
 test.describe('Community tab - visitor', () => {
   test.use({ storageState: ANONYMOUS_STATE });
+  // The viewer's channel is the one without posts (COMM-022)
+  test.beforeEach(({ ownerD, viewerCreator }) => { viewer = viewerCreator; owner = ownerD; });
 
   test('COMM-020 anonymous visitors can read posts and comments but not like', async ({ page }) => {
     const marker = tempName('Anon');
