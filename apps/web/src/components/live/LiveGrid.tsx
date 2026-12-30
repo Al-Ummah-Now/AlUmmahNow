@@ -71,7 +71,7 @@ export function LiveNowGrid({ streams, eventType, card, onOpen, empty, count, ch
             ? <CardSpace>{empty}</CardSpace>
             : <StreamGrid ref={grid} testId="live-now-grid"><StreamPlaces places={places} card={card} onOpen={onOpen} over /></StreamGrid>}
           {/* Its line is there with no one live too */}
-          <div className="mt-6 min-h-5 text-center text-sm text-gray-500 dark:text-gray-400">{shown.length > 0 && count(shown.length)}</div>
+          <div className="mt-6 min-h-5 text-center text-sm text-[var(--fanous-color-text-secondary)]">{shown.length > 0 && count(shown.length)}</div>
         </>
       )}
       <div ref={after}>{children}</div>
