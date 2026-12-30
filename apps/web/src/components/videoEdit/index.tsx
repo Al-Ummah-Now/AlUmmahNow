@@ -778,15 +778,16 @@ export default function VideoEdit({
 
           {/* Chapter Mode Selector */}
           {chapterMode === 'none' && (
-            <div className="flex gap-3">
+            // Side by side where both fit, else one under the other: on a narrow phone they made the page scroll sideways
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
                 data-testid="chapter-mode-manual"
                 onClick={() => setChapterMode('manual')}
-                className="flex-1 flex items-center justify-center gap-2 px-6 py-4 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                className="min-w-0 grow basis-60 flex items-center justify-center gap-2 px-6 py-4 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
               >
-                <Edit3 size={20} className="text-blue-500" />
-                <div className="text-start">
+                <Edit3 size={20} className="shrink-0 text-blue-500" />
+                <div className="min-w-0 text-start [overflow-wrap:anywhere]">
                   <div className="font-medium dark:text-white">{t.video.manualChapters}</div>
                   <div className="text-sm text-gray-600 dark:text-gray-400">
                     {t.video.createChaptersManually}
@@ -797,10 +798,10 @@ export default function VideoEdit({
                 type="button"
                 data-testid="chapter-mode-upload"
                 onClick={() => setChapterMode('upload')}
-                className="flex-1 flex items-center justify-center gap-2 px-6 py-4 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                className="min-w-0 grow basis-60 flex items-center justify-center gap-2 px-6 py-4 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
               >
-                <FileText size={20} className="text-green-500" />
-                <div className="text-start">
+                <FileText size={20} className="shrink-0 text-green-500" />
+                <div className="min-w-0 text-start [overflow-wrap:anywhere]">
                   <div className="font-medium dark:text-white">{t.video.importedChapters}</div>
                   <div className="text-sm text-gray-600 dark:text-gray-400">
                     {t.video.uploadChapterFile}
