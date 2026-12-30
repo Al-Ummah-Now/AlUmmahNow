@@ -47,3 +47,13 @@ it("leaves webpack's own tags and scripts from elsewhere alone", () => {
   jest.runAllTimers();
   expect([...document.scripts]).toEqual([own, other]);
 });
+
+it('does not ask again for a file that webpack got meanwhile, its tag already gone', () => {
+  const src = '/_next/static/chunks/4.js';
+  fail(add(src));
+  const own = add(src, true);
+  own.dispatchEvent(new Event('load'));
+  own.remove();
+  jest.runAllTimers();
+  expect(tags(src)).toHaveLength(0);
+});
