@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from '@/components/common/AppLink';
 import Image from 'next/image';
 import { BadgeCheck } from 'lucide-react';
@@ -13,6 +13,7 @@ import { formatSubscribers, formatVideoCount } from '@/lib/format/videoMeta';
 
 import { MetaSep } from '@/components/ui/MetaSep';
 import { avatarInitial } from '@/lib/avatar-initial';
+import { whenFailedEarly } from '@/lib/images/failed-early';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 interface ChannelTileProps {
   channel: ChannelSummary;
@@ -36,6 +37,8 @@ export function ChannelTile({ channel, variant = 'card', className = '' }: Chann
   const subscribers = formatSubscribers(channel.subscribersCount || 0, lang);
   const videos = formatVideoCount(channel.videosCount, lang, { compact: true });
   const avatarSize = variant === 'compact' ? 'w-20 h-20' : 'w-24 h-24';
+  // The picture that failed to load: a listed channel's can be gone, and then its initial shows, as without one
+  const [failed, setFailed] = useState<string | null>(null);
   if (isChannelBlocked(channel.id)) return null;
 
   return (
@@ -46,13 +49,15 @@ export function ChannelTile({ channel, variant = 'card', className = '' }: Chann
       className={`group flex flex-col items-center text-center gap-2 p-4 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:shadow-md transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${className}`}
     >
       <div className={`relative ${avatarSize} rounded-full overflow-hidden bg-gray-200 dark:bg-gray-700 flex items-center justify-center`}>
-        {channel.avatarUrl ? (
+        {channel.avatarUrl && failed !== channel.avatarUrl ? (
           <Image
+            ref={(img) => whenFailedEarly(img, () => setFailed(channel.avatarUrl ?? null))}
             src={resolveUrl(channel.avatarUrl)}
             alt={name}
             fill
             sizes="96px"
             className="object-cover"
+            onError={() => setFailed(channel.avatarUrl ?? null)}
           />
         ) : (
           <span className="text-2xl font-semibold text-gray-600 dark:text-gray-300" aria-hidden="true">

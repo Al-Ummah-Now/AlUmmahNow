@@ -41,6 +41,14 @@ export function FitImage({ src, alt, sizes, videoWidth, videoHeight, onError, lo
     const rect = img.getBoundingClientRect();
     setMeasured({ src, image: aspectOf(img.naturalWidth, img.naturalHeight), box: aspectOf(rect.width, rect.height) });
   };
+  // Server-rendered, so it may have loaded (or failed) before hydration, when React attaches no handler: checked
+  // once mounted too. (next/image asks for a failed one again, but WebKit does not always report that failure.)
+  const checkEarly = (img: HTMLImageElement | null) => {
+    // currentSrc is empty while a lazy image has not started: nothing to judge yet
+    if (!img?.complete || !img.currentSrc || measured?.src === src) return;
+    if (img.naturalWidth > 0) measure(img);
+    else onError?.();
+  };
   // The stable /thumb image (server-rendered lists, #1209) has width variants: a responsive srcset
   const srcSet = thumbSrcSet(src);
   const common = {
@@ -71,8 +79,7 @@ export function FitImage({ src, alt, sizes, videoWidth, videoHeight, onError, lo
         </span>
       )}
       {srcSet ? (
-        // A plain img: next/image drops a srcset when unoptimized. Server-rendered, so it may have loaded
-        // (or failed) before hydration, when React attaches no handler: checked once mounted too.
+        // A plain img: next/image drops a srcset when unoptimized
         // eslint-disable-next-line @next/next/no-img-element
         <img
           {...common}
@@ -81,18 +88,14 @@ export function FitImage({ src, alt, sizes, videoWidth, videoHeight, onError, lo
           srcSet={srcSet}
           decoding="async"
           className={`absolute inset-0 h-full w-full ${fit === "contain" ? "object-contain" : "object-cover"}`}
-          ref={(img) => {
-            // currentSrc is empty while a lazy image has not started: nothing to judge yet
-            if (!img?.complete || !img.currentSrc || measured?.src === src) return;
-            if (img.naturalWidth > 0) measure(img);
-            else onError?.();
-          }}
+          ref={checkEarly}
           onLoad={(e) => measure(e.currentTarget)}
           onError={onError}
         />
       ) : (
         <Image
           {...common}
+          ref={checkEarly}
           alt={alt}
           src={src}
           fill

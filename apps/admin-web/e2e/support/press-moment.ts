@@ -1,14 +1,14 @@
 import { expect, type Page } from '@playwright/test';
 
-/** `before`: React does not have the button yet. `gap`: it has, and the page's first effects have not run. */
+/** `before`: React does not have the button (or box) yet. `gap`: it has, and the page's first effects have not run. */
 export type Moment = 'before' | 'gap';
 
-/** In the page: one press on the button (its test id or its text) at that moment of the page's start. */
+/** In the page: one press on the button (its test id or its text) or the box (its name) at that moment of the page's start. */
 const watch = (moment: string, find: string) => {
   const w = window as unknown as { __pressed?: boolean; __aunButtonsBeforeHydration?: unknown };
   const { port1, port2 } = new MessageChannel();
   port1.onmessage = () => {
-    const button = [...document.querySelectorAll('button')].find((b) => b.dataset.testid === find || b.textContent === find);
+    const button = [...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input[type=checkbox]')].find((b) => b.dataset.testid === find || b.name === find || b.textContent === find);
     if (w.__aunButtonsBeforeHydration) {
       w.__pressed = false; // too late
       return;

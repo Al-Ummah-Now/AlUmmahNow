@@ -7,6 +7,9 @@ import { CLICK_RECORDER_SCRIPT, MAX_AGE_MS, WAITING_PROP, scheduleKeepClickBefor
 // The <head> recorder, as the page runs it before hydration
 new Function(CLICK_RECORDER_SCRIPT)();
 
+// jsdom has no PointerEvent; a mouse event of that name reaches React just the same
+globalThis.PointerEvent ??= MouseEvent as unknown as typeof PointerEvent;
+
 const clicks: string[] = [];
 let top = 0;
 /** Forgets the page before: the recorder's state lives as long as the document */
@@ -14,6 +17,12 @@ const newPage = () => { delete (window as unknown as Record<string, unknown>)[WA
 let keep = true;
 /** Runs when React has the buttons and the page's first effects have not run yet */
 let inTheGap: (() => void) | undefined;
+
+/** As Radix does it: the press opens and closes the menu, a click does nothing */
+function PressMenu() {
+  const [open, setOpen] = useState(false);
+  return <button type="button" data-id="press-menu" aria-haspopup="menu" aria-expanded={open} onPointerDown={(e) => { if (e.button === 0) setOpen((v) => !v); }} />;
+}
 
 function Shell() {
   const [open, setOpen] = useState(false);
@@ -31,6 +40,7 @@ function Shell() {
       <form onSubmit={(e) => e.preventDefault()}><button type="submit" data-id="submit" onClick={() => clicks.push('submit')} /></form>
       <div data-file-picker="f"><button type="button" data-id="picker" onClick={() => clicks.push('picker')} /></div>
       <button data-id="opens" aria-haspopup="menu" onClick={() => clicks.push('opens')} />
+      <PressMenu />
       <div data-keep-clicks=""><button type="button" data-id="chip" onClick={() => clicks.push('chip')} /></div>
       <button type="button" data-id="approve" onClick={() => clicks.push('approve')} />
       <button type="button" data-id="switch" role="switch" aria-checked="false" onClick={() => clicks.push('switch')} />
@@ -84,6 +94,22 @@ it('a click after React has the button and before the first effects opens the me
   await serverPage(() => undefined);
   expect(clicks).toEqual(['menu']);
   expect(el('menu').dataset.open).toBe('true');
+});
+
+const fullPress = (target: Element) => {
+  target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
+  press(target);
+};
+
+it('a menu that opens on the press itself opens', async () => {
+  await serverPage(() => fullPress(el('press-menu')));
+  expect(el('press-menu')).toHaveAttribute('aria-expanded', 'true');
+});
+
+it('and stays open when React answered the press already', async () => {
+  inTheGap = () => fullPress(el('press-menu'));
+  await serverPage(() => undefined);
+  expect(el('press-menu')).toHaveAttribute('aria-expanded', 'true');
 });
 
 it('in that gap a button that decides something is answered by React, once', async () => {

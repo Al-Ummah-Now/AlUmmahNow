@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { ANONYMOUS_STATE } from './test-utils/auth-state';
 import { useOwnData, type CreatedVideo } from './release/builders';
+import { target } from './release/targets';
 
 /**
  * An uncaught script error or console.error on a public page fails the build.
@@ -17,7 +18,20 @@ const EMBEDS = [(id: string) => `/embed/v/${id}`, (id: string) => `/embed/commen
 /** Connection failures say nothing about the page; a 4xx or 5xx on a normal page does. */
 const NETWORK_NOISE = /net::ERR_/;
 
+/**
+ * Home's lists are kept for up to a minute (api-videos lib/ranking/homeCache.ts), so just after a spec has removed its videos
+ * they can still name one: its card shows the placeholder, but the browser logs the missing picture. How many pictures of removed
+ * videos the page asks for; a missing picture of a video that is still there is not counted, and fails the check below.
+ */
+async function removedVideosOn(page: Page, path: string): Promise<number> {
+  const html = await (await page.request.get(path)).text();
+  const ids = [...new Set([...html.matchAll(/\/thumb\/([0-9a-f-]{36})\.jpg/g)].map((m) => m[1]))];
+  const states = await Promise.all(ids.map(async (id) => (await page.request.get(`${target().api}/api/videos/${id}`)).status()));
+  return states.filter((status) => status === 404).length;
+}
+
 async function expectCleanConsole(page: Page, path: string) {
+  await expect.poll(() => removedVideosOn(page, path), { message: `${path} no longer lists removed videos`, timeout: 90_000, intervals: [1000, 5000] }).toBe(0);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
   page.on('console', (message) => {

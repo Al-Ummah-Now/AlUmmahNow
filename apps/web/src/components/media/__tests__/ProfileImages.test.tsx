@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { AvatarImage, CoverImage, EditableAvatar, EditableCover, normalizeImageUrl } from '../ProfileImages';
 
 const labels = { pick: 'Click to change cover', change: 'Change cover', remove: 'Remove cover' };
@@ -13,6 +13,16 @@ const withInput = (el: React.ReactElement) => (
 beforeEach(() => inputClick.mockClear());
 afterAll(() => inputClick.mockRestore());
 const COVER = 'https://images.alummahnow.net/5f09f3bb_cover.jpeg';
+
+/** A picture that failed before React was there: complete, no size, decode() refuses; no error event comes */
+function failedEarly(src: string) {
+  const proto = HTMLImageElement.prototype;
+  const before = ['complete', 'currentSrc', 'decode'].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const);
+  Object.defineProperty(proto, 'complete', { configurable: true, get: () => true });
+  Object.defineProperty(proto, 'currentSrc', { configurable: true, get: () => src });
+  Object.defineProperty(proto, 'decode', { configurable: true, value: () => Promise.reject(new Error('broken')) });
+  return () => before.forEach(([k, d]) => (d ? Object.defineProperty(proto, k, d) : delete (proto as unknown as Record<string, unknown>)[k]));
+}
 
 describe('normalizeImageUrl', () => {
   it('collapses the doubled slash old uploads saved after the host', () => {
@@ -112,5 +122,17 @@ describe('EditableAvatar', () => {
     expect(screen.getByTestId('ea-remove')).toBeDisabled();
     fireEvent.click(screen.getByTestId('ea-change'));
     expect(inputClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a picture that failed before React was there', () => {
+  it('goes, and leaves what is behind it', async () => {
+    const restore = failedEarly(COVER);
+    try {
+      await act(async () => { render(<CoverImage src={COVER} alt="cover" testId="early" />); });
+      expect(screen.queryByTestId('early')).toBeNull();
+    } finally {
+      restore();
+    }
   });
 });
