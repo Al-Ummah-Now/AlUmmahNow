@@ -11,6 +11,7 @@ import { MoonStar } from 'lucide-react';
 import { fillTemplate, type FivePrayer, type VideoObject } from '@al-ummah/shared-types';
 import { islamicTranslations } from '@/lib/brand';
 import { HomeRailRow } from '@/components/home/HomeRails';
+import { useFeatures } from '@/hooks/useFeatures';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useSuggestions } from '@/components/not-interested/NotInterestedProvider';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
@@ -20,6 +21,7 @@ import { dayKey } from '@/lib/islamic/prayer-api';
 import { useHijriFor, useIslamic, useNow, usePrayerToday } from '@/lib/islamic/useIslamic';
 import { detectBrowserTimeZone } from '@/lib/notifications/prayer-quiet-windows';
 import { iftarText, prayerTime } from './format';
+import { KeptSpace } from './KeptSpace';
 
 const RAMADAN = 9;
 /** The live line shows in the last hour before Maghrib */
@@ -39,7 +41,9 @@ export function RamadanRail() {
   const now = useNow();
   const date = now !== null ? dayKey(now, city?.timeZone ?? detectBrowserTimeZone() ?? 'UTC') : null;
   const hijri = useHijriFor(ramadan, date, islamic.prefs.hijriShiftDays);
-  const [season, setSeason] = useState<Season | null>(null);
+  /** undefined: not read yet */
+  const [season, setSeason] = useState<Season | null | undefined>();
+  const { ready: featuresKnown } = useFeatures();
   const { filter } = useViewerBlocks();
   const { filter: filterSuggestions } = useSuggestions();
 
@@ -60,9 +64,8 @@ export function RamadanRail() {
     };
   }, [ramadan, date]);
 
-  const shown = ramadan && (hijri?.month === RAMADAN || season !== null);
+  const shown = ramadan && (hijri?.month === RAMADAN || !!season);
   const { prayers } = usePrayerToday(shown, city, islamic.prefs, now);
-  if (!shown) return null;
 
   // What comes next: after tonight's iftar, tomorrow's
   const upcoming = (name: FivePrayer) => prayers.find((p) => p.name === name && now !== null && p.at > now);
@@ -77,19 +80,25 @@ export function RamadanRail() {
   const untilIftar = maghrib && now !== null ? maghrib.at - now : null;
   const soon = markers !== null && untilIftar !== null && untilIftar <= IFTAR_SOON_MS;
   const videos = filterSuggestions(filter(season?.videos ?? [], (v) => ({ channelId: v.channelId })));
-  if (!markers && videos.length === 0) return null;
+  const shows = shown && (!!markers || videos.length > 0);
+  // Switched off, or another month and no season
+  const none = featuresKnown && islamic.ready && (!ramadan || (hijri !== null && hijri.month !== RAMADAN && season === null));
 
   return (
-    <div className="hr-stack">
-      <HomeRailRow
-        rail={{ key: 'featured', rail: 'season:ramadan', info: { mode: 'featured', label: 'featured', signalItems: 0, computedAt: '' }, data: videos }}
-        heading={(lang === 'ar' ? season?.title.ar : season?.title.en) ?? t.ramadan.title}
-        index={0}
-        icon={MoonStar}
-        href={null}
-        subtitle={soon ? <><strong className="isl-iftar-live" data-testid="iftar-live">{iftarText(lang, untilIftar)}</strong>{markers}</> : markers}
-        testId="ramadan-rail"
-      />
-    </div>
+    <KeptSpace place="ramadan" shows={shows} none={none}>
+      {shows && (
+        <div className="hr-stack" data-testid="ramadan-row">
+          <HomeRailRow
+            rail={{ key: 'featured', rail: 'season:ramadan', info: { mode: 'featured', label: 'featured', signalItems: 0, computedAt: '' }, data: videos }}
+            heading={(lang === 'ar' ? season?.title.ar : season?.title.en) ?? t.ramadan.title}
+            index={0}
+            icon={MoonStar}
+            href={null}
+            subtitle={soon ? <><strong className="isl-iftar-live" data-testid="iftar-live">{iftarText(lang, untilIftar)}</strong>{markers}</> : markers}
+            testId="ramadan-rail"
+          />
+        </div>
+      )}
+    </KeptSpace>
   );
 }

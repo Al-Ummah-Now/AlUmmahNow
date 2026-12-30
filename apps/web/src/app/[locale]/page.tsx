@@ -17,7 +17,7 @@ import { hasStableThumb, stableImages } from '@/lib/ssr/stable-images';
 import { withPublicHistoryThumbs } from '@/lib/home/library-row';
 import { NONCE_HEADER } from '@/lib/security/nonce-header';
 import { SIGN_IN_BANNER_SCRIPT } from '@/lib/home/sign-in-banner';
-import { STRIP_SPACE_SCRIPT } from '@/lib/home/strip-space';
+import { KEPT_SPACE_SCRIPT } from '@/lib/home/kept-space';
 import HomePageClient from './HomePageClient';
 
 /**
@@ -88,8 +88,8 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
   return (
     <>
       {host ? <JsonLd data={websiteLd(locale, originFromHost(host))} /> : null}
-      {/* Before the sign-in banner in the HTML: hides a dismissed one before the first paint (CLS 0), and keeps the prayer strip's place */}
-      <script nonce={requestHeaders.get(NONCE_HEADER) ?? undefined} dangerouslySetInnerHTML={{ __html: `${SIGN_IN_BANNER_SCRIPT};${STRIP_SPACE_SCRIPT}` }} />
+      {/* Before the sign-in banner in the HTML: hides a dismissed one before the first paint (CLS 0), and keeps the places of the prayer strip and the Ramadan row */}
+      <script nonce={requestHeaders.get(NONCE_HEADER) ?? undefined} dangerouslySetInnerHTML={{ __html: `${SIGN_IN_BANNER_SCRIPT};${KEPT_SPACE_SCRIPT}` }} />
       <HomePageClient
         initialPage={stable?.value}
         initialPartial={stable?.partial}
