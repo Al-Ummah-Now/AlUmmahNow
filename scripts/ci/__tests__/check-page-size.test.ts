@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -67,4 +67,12 @@ test('both sites are measured on every pull request, right after their build', (
     assert.ok(at > workflow.indexOf(`cd apps/${app} && pnpm opennextjs-cloudflare build`), app);
     assert.doesNotMatch(workflow.slice(workflow.lastIndexOf('- name:', at), at), /\bif:/, `${app}: the check has no condition`);
   }
+});
+
+test("a site's build cache is not reused as it is after a change in one of our package.json files", () => {
+  const dir = new URL('../../../.github/workflows/', import.meta.url);
+  const keys = readdirSync(dir).flatMap((name) => readFileSync(new URL(name, dir), 'utf8').split('\n').filter((line) => /^\s*key: .*-next-/.test(line)).map((line) => `${name}: ${line.trim()}`));
+  assert.ok(keys.length >= 5, 'the cache keys are found');
+  assert.deepEqual(keys.filter((key) => !key.includes("'packages/*/package.json'")), []);
+  assert.match(readFileSync(new URL('../../../apps/web/next.config.ts', import.meta.url), 'utf8'), /packages\/\$\{name\}\/package\.json[\s\S]*cache\.version = .*cacheInputsHash\(\)/);
 });

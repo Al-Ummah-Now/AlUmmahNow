@@ -227,7 +227,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: apps/web/.next/cache
-          key: ${{ runner.os }}-next-web-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/*/src/**') }}
+          key: ${{ runner.os }}-next-web-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/*/src/**', 'packages/*/package.json') }}
           restore-keys: |
             ${{ runner.os }}-next-web-${{ hashFiles('pnpm-lock.yaml') }}-
             ${{ runner.os }}-next-web-
@@ -532,7 +532,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: apps/admin-web/.next/cache
-          key: ${{ runner.os }}-next-admin-web-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/admin-web/src/**', 'packages/*/src/**') }}
+          key: ${{ runner.os }}-next-admin-web-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/admin-web/src/**', 'packages/*/src/**', 'packages/*/package.json') }}
           restore-keys: |
             ${{ runner.os }}-next-admin-web-${{ hashFiles('pnpm-lock.yaml') }}-
             ${{ runner.os }}-next-admin-web-
