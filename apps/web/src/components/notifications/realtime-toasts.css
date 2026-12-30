@@ -9,6 +9,8 @@
 /* A vertical video floats in a portrait box (player-skin.css) */
 @media(min-width:640px){body:has(.custom-video-player[data-mini][data-portrait]) .rt-toasts{inset-block-end:calc(16px + min(216px,42vw,(100vh - 160px) * 9 / 16) * 16 / 9 + 12px)}}
 .rt-toasts>*{pointer-events:auto}
+/* No room for two between the header and a Save bar (a phone held sideways): the newest one (lib/notices/keep-clear) */
+.rt-toasts[data-low] .rt-toast:not(:first-child){display:none}
 .rt-list{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
 .rt-toast.toast{align-items:flex-start;max-width:none;width:100%;margin:0;padding-block:12px;padding-inline:14px 8px;-webkit-backdrop-filter:var(--m-blur);backdrop-filter:var(--m-blur);animation:rt-in 180ms cubic-bezier(.2,0,0,1)}
 .rt-toast .rt-icon{margin-block-start:2px;color:var(--fanous-c-nav-indicator)}

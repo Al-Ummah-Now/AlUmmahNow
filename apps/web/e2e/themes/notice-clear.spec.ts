@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Page, type Request, type WebSocketRoute } from '@playwright/test';
 import { applyTheme, LANGS, mockApi, signIn } from './harness';
 
 /**
@@ -19,6 +19,9 @@ const PAGES = [
   { name: 'layout', path: '/studio/c1/customisation/layout', main: '[data-save-bar]' },
   { name: 'upload', path: '/upload', main: '' },
 ] as const;
+
+/** A press in the editor saves by a server action: a POST of the page with this header */
+const saves = (r: Request) => r.method() === 'POST' && !!r.headers()['next-action'];
 
 /** What the notice covers of the page's bars and main buttons, or '' */
 const covered = (page: Page) => page.evaluate(() => {
@@ -41,6 +44,8 @@ for (const lang of LANGS) {
       await page.route('**/api/realtime/token', (route) => route.fulfill({ json: { ticket: 'wst_theme_sweep' } }));
       await signIn(context, baseURL!, { channel: true, token: 'c1-owner' });
       await mockApi(page);
+      // The account's picture, for the screenshots
+      await page.route(/\/avatar\/\d+\.svg/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path fill="#1f6f78" d="M0 0h8v8H0z"/><circle cx="4" cy="3" r="1.5" fill="#f4ede0"/><path fill="#f4ede0" d="M1.2 8a2.8 2.8 0 0 1 5.6 0z"/></svg>' }));
       let seq = 0;
       const push = (notificationKey: string, params: Record<string, string>) => {
         seq += 1;
@@ -75,8 +80,9 @@ for (const lang of LANGS) {
         }
 
         if (entry.name === 'video-edit') {
-          const saved = page.waitForRequest((r) => r.method() === 'PUT' && /\/api\/videos\/v1$/.test(new URL(r.url()).pathname), { timeout: 15_000 });
-          await page.getByTestId('video-edit-title-pair').locator('input').first().fill(`Good deeds ${seq}`);
+          const title = `Good deeds ${seq}`;
+          const saved = page.waitForRequest((r) => saves(r) && !!r.postData()?.includes(title), { timeout: 15_000 });
+          await page.getByTestId('video-edit-title-pair').locator('input').first().fill(title);
           await notice.hover({ position: { x: 40, y: 12 } });
           await page.getByTestId('video-edit-save').click({ timeout: 5000 });
           await saved;
