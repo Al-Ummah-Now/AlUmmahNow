@@ -32,11 +32,21 @@ const FeaturedResponse = z.object({
 	}),
 });
 
+/** Reads that only fill the kept list: featuredCachePolicy starts them once the answer is ready. */
+const LATER = 'featuredLater';
+type Later = (() => Promise<unknown>)[];
+
 // Install before auth and channel validation so even a rejected identity cannot be cached.
 export const featuredCachePolicy: MiddlewareHandler = async (c, next) => {
 	c.header('Vary', 'Authorization, channelId', { append: true });
 	c.header('Cache-Control', 'private, no-store');
+	const later: Later = [];
+	c.set(LATER, later);
 	await next();
+	// Here the body is signed and complete. Started in the handler, these reads would share the Worker's few
+	// connections with what the credits and the signing still wait for
+	const waitUntil = later.length ? waitUntilOf(c as never) : null;
+	for (const work of later) waitUntil?.(work().catch((error) => logger.warn('[Featured] Candidates not read on', { error: error instanceof Error ? error.message : String(error) })));
 };
 
 export class DiscoveryFeatured extends OptionalAuthRoute {
@@ -62,17 +72,14 @@ export class DiscoveryFeatured extends OptionalAuthRoute {
 		const { surface, language } = data.query;
 		const userId = this.getUserId(c) ?? null;
 		try {
-			// Reads that only fill the kept list start once this answer has its own
-			const waitUntil = waitUntilOf(c as never);
-			const later: (() => Promise<unknown>)[] = [];
+			const later = waitUntilOf(c as never) ? (c.get(LATER as never) as Later | undefined) : undefined;
 			const actingChannelId = userId ? c.get('channelId') : undefined;
-			const result = await resolveFeatured(c.env as never, surface, { userId, language, actingChannelId, hidden: await requestNotInterested(c) }, waitUntil ? { afterAnswer: (work) => void later.push(work) } : {});
+			const result = await resolveFeatured(c.env as never, surface, { userId, language, actingChannelId, hidden: await requestNotInterested(c) }, later ? { afterAnswer: (work) => void later.push(work) } : {});
 			if (result.video) readCreditsAhead(c, result.video.id);
 			const [[named]] = await Promise.all([
 				result.video ? withChannelNames(c.env.channels, [result.video]) : [null],
 				result.video ? readCopyOwnersAhead(c.env, result.video) : undefined,
 			]);
-			for (const work of later) waitUntil?.(work().catch((error) => logger.warn('[Featured] Candidates not read on', { error: error instanceof Error ? error.message : String(error) })));
 			const carriesAuth = userId !== null || c.req.raw.headers.has('Authorization');
 			if (!carriesAuth) c.header('Cache-Control', 'private, max-age=60');
 			return c.json({
