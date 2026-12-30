@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { brandHostSet, listTenants } from "@al-ummah/tenancy";
@@ -16,12 +16,17 @@ const joseWebCrypto = path.join(
   "dist/browser/index.js",
 );
 
-// webpack's cache takes a package in node_modules as unchanged while its version is the same. A changed patch
-// (patches/, applied by pnpm) keeps the version, so without this a build from an older cache ships the unpatched code.
-function patchesHash(): string {
-  const dir = path.join(process.cwd(), "../../patches");
+// webpack's cache does not always notice a change that is only in these files, so a build from an older cache ships the
+// old code: patches/ (applied by pnpm) leave a package's version as it is, and "sideEffects" or "exports" in the
+// package.json of our own packages decide what a page loads. Any change to them starts from an empty cache.
+function cacheInputsHash(): string {
+  const root = path.join(process.cwd(), "../..");
+  const files = [
+    ...readdirSync(path.join(root, "patches")).map((name) => `patches/${name}`),
+    ...readdirSync(path.join(root, "packages")).map((name) => `packages/${name}/package.json`),
+  ].filter((file) => existsSync(path.join(root, file)));
   const hash = createHash("sha256");
-  for (const name of readdirSync(dir).sort()) hash.update(name).update(readFileSync(path.join(dir, name)));
+  for (const file of files.sort()) hash.update(file).update(readFileSync(path.join(root, file)));
   return hash.digest("hex");
 }
 
@@ -56,7 +61,7 @@ const nextConfig = {
         };
         config.resolve = resolve;
         const cache = config.cache as { version?: string } | boolean | undefined;
-        if (cache && typeof cache === "object") cache.version = `${cache.version ?? ""}|${patchesHash()}`;
+        if (cache && typeof cache === "object") cache.version = `${cache.version ?? ""}|${cacheInputsHash()}`;
         return config;
     },
 

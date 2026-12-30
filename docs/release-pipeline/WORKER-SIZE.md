@@ -22,7 +22,13 @@ counts nearly double, because the bundler writes each letter as `\uXXXX`.
 `scripts/ci/check-page-size.ts` runs right after it, also on every pull request. For each page it adds up the JavaScript a
 browser loads (gzipped) and the server code that is read before a cold server can answer. The home, video, embed and
 admin videos pages have their own limits, every other page shares one. A page over its limit fails the pull request, and the
-message says what to do. The sizes depend only on the code, so the check never flickers.
+message says what to do.
+
+The same code gives the same sizes, as long as the build doesn't reuse outdated parts of an older one. CI starts from the
+build cache of an earlier run, and webpack missed a change that was only in a `package.json`: the server code came out
+425 KB larger than from an empty cache. So `apps/web/next.config.ts` starts from an empty cache when `patches/` or a
+`packages/*/package.json` changes, and the cache keys in the workflows include those `package.json` files. If a size still
+differs between CI and your computer, compare with a build without `.next/cache` first.
 
 What keeps pages light is `sideEffects` in `packages/shared-types/package.json`: it tells the bundler that it may leave out
 every module of the package a page doesn't use, except the ones listed. A module that does something for others just by

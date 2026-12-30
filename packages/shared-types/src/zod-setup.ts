@@ -4,7 +4,7 @@
  *   import './zod-setup.ts';
  *   import * as z from 'zod';
  *
- * in this order, so the setting is there before any schema is built or parsed (test/zod-imports.test.ts).
+ * in this order, so the setting is there before any schema is built or parsed (test/zod-jitless.test.ts).
  *
  * jitless: zod v4 speeds up object parsing by compiling parsers with `new Function`, and before
  * that it probes `Function("")`. Our CSP has no 'unsafe-eval' (and must not get it), so the probe
