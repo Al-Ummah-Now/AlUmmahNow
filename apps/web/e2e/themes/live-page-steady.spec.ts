@@ -123,13 +123,17 @@ for (const lang of LANGS) {
     expect(await movedBy(page), 'a stream starts').toBeLessThan(1);
     await expect(page.locator(cards)).toHaveCount(5);
 
-    // The one that ends is above the view: its place is closed. Safari rounds a scroll to whole pixels
+    // The one that ends is above the view: its place is closed. Safari rounds a scroll to whole pixels.
+    // On a wide page the row it stands in is still in view: it leaves its place, and says so
+    const phone = page.viewportSize()!.width < 640;
     const past = page.locator(cards).filter({ hasText: lang === 'ar' ? 'درس الجمعة' : 'Lesson p2' }).nth(lang === 'ar' ? 2 : 0);
     const top = (await past.boundingBox())!.y;
     await next(['b']);
-    await expect(page.locator(cards)).toHaveCount(4);
+    await expect(page.locator(cards)).toHaveCount(phone ? 4 : 5);
+    await expect(page.getByTestId('live-over')).toHaveCount(phone ? 0 : 1);
     const now = page.locator(cards).filter({ hasText: lang === 'ar' ? 'درس الجمعة' : 'Lesson p2' }).nth(lang === 'ar' ? 1 : 0);
     expect(Math.abs((await now.boundingBox())!.y - top), 'a stream ends').toBeLessThanOrEqual(1);
+    if (!phone) return;
 
     // One that ends in view leaves its place, and says so
     await page.locator(cards).last().evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
