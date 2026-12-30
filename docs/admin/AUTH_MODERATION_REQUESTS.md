@@ -93,11 +93,12 @@ Errors (synchronous): 400 (validation), 403 (moderator writing), 404, 409.
 | stage | `auth-moderation-requests-stage` | `auth-moderation-requests-dlq-stage` | `al-ummah-admin-api-stage` |
 | production | `auth-moderation-requests` | `auth-moderation-requests-dlq` | `al-ummah-admin-api` |
 
-The release's promote uploads versions, which never registers queue consumers, so `release.yml`
-runs `pnpm release:queue-consumers --config apps/admin-api/wrangler.jsonc [--env stage]` after each
-promote (`scripts/release/queue-consumers.ts`: adds the consumers the config declares that
-Cloudflare lacks; idempotent). It does not change a consumer that exists: it prints its live retries,
-batch size and dead letter queue next to the config's, and a difference fails the step.
+The release's promote uploads versions, which leaves queue consumers alone, and then runs `wrangler
+triggers deploy`, which adds missing consumers and updates present ones from the config. After each
+promote `release.yml` runs `pnpm release:queue-consumers --config apps/admin-api/wrangler.jsonc
+[--env stage]` (`scripts/release/queue-consumers.ts`) to check the result: it prints each consumer's
+live retries, batch size and dead letter queue next to the config's, a difference fails the step, and
+a consumer that is still missing is added. It never changes a consumer that exists.
 
 ## Statuses
 
@@ -140,7 +141,7 @@ node --experimental-strip-types scripts/release/rotate-client-secret.ts \
 - `apps/admin-api/test/auth-moderation-queue.test.ts` (migration 0011 on SQLite): send → sent; transient
   retries with the same key then failed; permanent errors flag at once; no queue → flagged; status reads
   (throttle, audit on change, sync_error); queued answers; the batch handler's ack/retry/DLQ.
-- `scripts/release/__tests__/queue-consumers.test.ts`: the release registers only missing consumers.
+- `scripts/release/__tests__/queue-consumers.test.ts`: the release compares present consumers and adds only missing ones.
 - `apps/admin-web/test/auth-requests.test.ts`: en/ar labels, lists match admin-api.
 - `apps/admin-web/e2e/12-auth-requests.spec.ts` (QA, chromium): registers a test user, sends a request,
   the auth admin rejects it (note shown here), sends "Delete account", the auth admin approves (auth

@@ -368,7 +368,7 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 		failRelease((error as Error).message);
 	}
 
-	// 3. 100% traffic, triggers (crons, custom domains), and the smoke a user would see
+	// 3. 100% traffic, triggers (crons, custom domains, queue consumers), and the smoke a user would see
 	try {
 		for (const { r, a } of gradual) {
 			selectDiscoveryWriter(run, env, a.app, a.cwd, r.candidate);

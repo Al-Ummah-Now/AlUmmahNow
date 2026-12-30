@@ -1,5 +1,5 @@
 /**
- * The release registers queue consumers that `wrangler versions upload` leaves out
+ * The release checks the queue consumers after the promote and adds one that is still missing
  * (auth-moderation-requests on admin-api, docs/admin/AUTH_MODERATION_REQUESTS.md).
  */
 import { describe, it } from 'node:test';

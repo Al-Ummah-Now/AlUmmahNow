@@ -363,21 +363,19 @@ jobs:
           RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
         run: pnpm release:promote --env stage --message "release $RELEASE_LABEL"
 
-      # versions upload does not register queue consumers (admin-api: auth-moderation-requests-stage)
+      # The promote's `triggers deploy` sends the consumers to Cloudflare: compare what is live with the config
       - name: Queue consumers (stage)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm release:queue-consumers --config apps/admin-api/wrangler.jsonc --env stage
 
-      # The processor's review-alerts consumer (#1265) is new to an existing Worker: register it too
       - name: Queue consumers, processor (stage)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm release:queue-consumers --config apps/processor/wrangler.jsonc --env stage
 
-      # api-videos' Move from YouTube consumer (al-ummah-now-yt-import-stage) is new to an existing Worker
       - name: Queue consumers, api-videos (stage)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -817,21 +815,19 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm exec tsx scripts/release/sync-translations.ts --env production --check
 
-      # versions upload does not register queue consumers (admin-api: auth-moderation-requests)
+      # The promote's `triggers deploy` sends the consumers to Cloudflare: compare what is live with the config
       - name: Queue consumers (production)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm release:queue-consumers --config apps/admin-api/wrangler.jsonc
 
-      # The processor's review-alerts consumer (#1265) is new to an existing Worker: register it too
       - name: Queue consumers, processor (production)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm release:queue-consumers --config apps/processor/wrangler.jsonc
 
-      # api-videos' Move from YouTube consumer (al-ummah-now-yt-import) is new to an existing Worker
       - name: Queue consumers, api-videos (production)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
