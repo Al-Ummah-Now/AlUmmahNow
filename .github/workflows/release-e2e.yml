@@ -322,9 +322,11 @@ jobs:
             echo "### Load and timing specs (non-blocking)"
             if [ "$code" = 0 ]; then echo "All @load specs passed."; else echo "Some @load specs failed (exit $code). They are reported here and do not gate this run."; fi
             echo '```'
-            grep -E "^ +[0-9]+ (passed|failed|flaky|skipped)|^ +[0-9]+\) \[" "$RUNNER_TEMP/load.txt" | head -40
+            # The end of the log: how many, and the name of every spec that failed or was flaky
+            grep -E "^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +\[[^]]+\] › " "$RUNNER_TEMP/load.txt" | head -40
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" != 0 ]; then echo "::warning title=Load and timing specs::$(grep -E "^ +[0-9]+ failed" "$RUNNER_TEMP/load.txt" | tail -1 | xargs) - see this run's summary"; fi
           exit "$code"
 
       # Real Bunny uploads are capped (owner, 2026-11-12: a full QA run made 200-300 and ~9,000 piled up

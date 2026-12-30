@@ -8,7 +8,7 @@ name: E2E Tests
 # the local stack (e2e/test-utils/local-web-specs.ts, run by Local E2E on every PR, every push to
 # main, nightly and in every release), so this run shrinks as each batch moves. Owner (2026-11-12):
 # no spec may stop running. Nothing gates on this workflow (no PR check, not in a release): a red
-# night is a report to act on. 07-performance (@load) runs in the chromium job's non-blocking load
+# night is a report to act on. The time limits in 07-performance (@load) run in the chromium job's non-blocking load
 # step, permanently. workflow_dispatch also serves update_snapshots (the visual baselines PR).
 on:
   workflow_run:
@@ -219,7 +219,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node --experimental-strip-types --no-warnings scripts/ci/qa-lock.ts release qa-global --holder "${{ steps.lock.outputs.holder }}"
 
-      # Load / performance / timing specs (tag @load, e.g. 07-performance): reported in the job
+      # Load / performance / timing specs (tag @load, e.g. the time limits in 07-performance): reported in the job
       # summary, never gating (owner rule 2026-11-12). Chromium only, not on PRs: nightly, after a
       # Release and by hand.
       - name: Load and timing specs (non-blocking)
@@ -245,9 +245,11 @@ jobs:
             echo "### Load and timing specs (non-blocking)"
             if [ "$code" = 0 ]; then echo "All @load specs passed."; else echo "Some @load specs failed (exit $code). They are reported here and do not gate this run."; fi
             echo '```'
-            grep -E "^ +[0-9]+ (passed|failed|flaky|skipped)|^ +[0-9]+\) \[" "$RUNNER_TEMP/load.txt" | head -40
+            # The end of the log: how many, and the name of every spec that failed or was flaky
+            grep -E "^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +\[[^]]+\] › " "$RUNNER_TEMP/load.txt" | head -40
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" != 0 ]; then echo "::warning title=Load and timing specs::$(grep -E "^ +[0-9]+ failed" "$RUNNER_TEMP/load.txt" | tail -1 | xargs) - see this run's summary"; fi
           exit "$code"
 
       # Teardown, pass, fail or cancelled: everything the run accounts own goes

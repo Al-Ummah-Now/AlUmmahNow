@@ -777,7 +777,7 @@ H.264 HLS streams.
   `E2E_SHARED_RUN_VIDEOS=1` and deleted at the end), never its own upload.
 - **Functional gates, load does not.** Specs that assert speed, latency budgets or behaviour under
   parallel load carry the tag `@load` (studio-list-speed, load-hot-paths, the recommendations
-  budget, 07-performance). Every run leaves them out (`grepInvert`); `E2E_LOAD=only` runs just them
+  budget, the time limits in 07-performance). Every run leaves them out (`grepInvert`); `E2E_LOAD=only` runs just them
   in a non-blocking step (`continue-on-error`, job summary) by hand and in releases, never
   on PRs. A spec whose only failure mode is a slow third-party encode skips with #929 instead of
   failing (`untilEncoded` in `e2e/release/encode.ts`, `skipSlowEncode` in the legacy helpers);
@@ -839,7 +839,9 @@ red) **and by hand**, never per PR, per push or on a schedule, and only for the 
 config leaves out every spec moved to the local stack (`e2e/test-utils/local-web-specs.ts`), which
 Local E2E runs on every PR, push to main, nightly and in every release. No spec may stop running:
 a spec leaves this run only by moving to the local list. Nothing gates on it; a red run is a
-report to act on. `07-performance` (`@load`) stays here as a non-blocking load step. Use
+report to act on. `07-performance` stays here: what is right or wrong anywhere (which
+thumbnails load at once, cache headers, the menu opening) turns the run red, its time limits (`@load`) are
+a non-blocking step that names each failure in the run's summary and warns on the run's page. Use
 `workflow_dispatch` for a one-off QA run or to update the visual baselines (`update_snapshots`).
 Each job registers its own run accounts in global setup (`auth.setup.ts`, code-sink addresses,
 `E2E_CODE_SINK_SECRET` from `E2E_CODE_SINK_SECRET_QA`).

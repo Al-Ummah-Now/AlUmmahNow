@@ -305,7 +305,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
           ) : (
             <div data-testid="video-grid" className={HOME_GRID}>
               {shownVideos.map((video, index) => (
-                <VideoCard key={video.id} {...video} imageLoading={cardLoading(index, !!featured)} />
+                <VideoCard key={video.id} {...video} imageLoading={cardLoading(index, !!featured, railsPending || rails.length > 0)} />
               ))}
             </div>
           )}

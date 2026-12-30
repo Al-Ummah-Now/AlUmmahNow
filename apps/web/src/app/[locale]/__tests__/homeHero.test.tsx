@@ -30,7 +30,7 @@ jest.mock('@/components/home/SignInBanner', () => ({ SignInBanner: () => null })
 jest.mock('@/components/home/LibraryRow', () => ({ LibraryRow: () => null }));
 jest.mock('@/components/videoCard/index', () => ({
   __esModule: true,
-  default: ({ title }: { title: string }) => <div data-testid="video-card">{title}</div>,
+  default: ({ title, imageLoading }: { title: string; imageLoading?: string }) => <div data-testid="video-card" data-loading={imageLoading ?? 'lazy'}>{title}</div>,
 }));
 jest.mock('@/components/videoCard/rtl/index', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/lib/api/videos', () => ({ fetchVideosWithPagination: jest.fn() }));
@@ -71,6 +71,21 @@ describe('home featured hero', () => {
   });
 
   beforeEach(() => jest.clearAllMocks());
+
+  it('loads the grid\'s thumbnails at once only while no rail is above them', () => {
+    const page = { data: [video('v1', 'Tafsir'), video('v2', 'Hadith')], cursor: '' } as never;
+    const grid = (container: HTMLElement) => [...container.querySelectorAll('[data-testid=video-grid] [data-testid=video-card]')].map((card) => card.getAttribute('data-loading'));
+    const props = { initialPage: page, initialFeatured: video('v1', 'Tafsir') };
+    const none = render(<VideosPage {...props} initialRails={[]} />);
+    expect(grid(none.container)).toEqual(['eager', 'eager']);
+    none.unmount();
+    const rail = { key: 'new', category: null, info: { mode: 'new', label: 'new' }, data: [video('r1', 'Seerah')] } as never;
+    const some = render(<VideosPage {...props} initialRails={[rail]} />);
+    expect(grid(some.container)).toEqual(['lazy', 'lazy']);
+    some.unmount();
+    // Not read yet: they will most likely come
+    expect(grid(render(<VideosPage {...props} />).container)).toEqual(['lazy', 'lazy']);
+  });
 
   it('should never start a title line with a dash (it is glued to the word before it), nor end with one word alone', () => {
     const { container } = render(<VideosPage initialPage={{ data: [video('v1', 'Surah Al-Kahf — full recitation')], cursor: '' } as never} initialFeatured={video('v1', 'Surah Al-Kahf — full recitation')} />);

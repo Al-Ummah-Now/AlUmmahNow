@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
 import { ANONYMOUS_STATE } from './test-utils/auth-state';
-import { openAccountMenu } from './test-utils/navigation';
+import { openSideDrawer } from './test-utils/navigation';
 
 /**
  * Performance E2E Tests
@@ -10,6 +10,10 @@ import { openAccountMenu } from './test-utils/navigation';
  * APIs (not wall-clock time around Playwright calls) so they reflect the page,
  * not test-runner overhead. Budgets are for a deployed environment reached
  * over the internet.
+ *
+ * Only what depends on the machine or the network (times, long tasks, layout shift, the number of
+ * requests) carries @load: it is reported, in the run's summary. The rest is right or wrong
+ * anywhere, has no tag and turns the run red.
  */
 
 test.use({ storageState: ANONYMOUS_STATE });
@@ -20,6 +24,74 @@ async function navigationTiming(page: Page) {
     return { domInteractive: nav.domInteractive, domContentLoaded: nav.domContentLoadedEventEnd };
   });
 }
+
+test.describe('Page loading rules', () => {
+  test('images have a source and alt text', async ({ page }) => {
+    await page.goto('/en/');
+    await expect(page.getByTestId('video-card').first()).toBeVisible();
+
+    // One pass (the feed re-renders cards while it loads)
+    const broken = await page.locator('img').evaluateAll((els) =>
+      els.filter((el) => !el.getAttribute('src') || !el.hasAttribute('alt')).map((el) => el.outerHTML.slice(0, 200)),
+    );
+    expect(broken).toEqual([]);
+  });
+
+  test('only the first thumbnails load at once, the ones further down as they near the screen', async ({ page }) => {
+    await page.goto('/en/');
+    await expect(page.getByTestId('video-card').first()).toBeVisible();
+
+    await page.waitForLoadState('networkidle').catch(() => undefined);
+    // One pass (the feed re-renders cards while it loads)
+    const thumbs = await page.getByTestId('video-card').locator('img').evaluateAll((els) =>
+      els.map((el) => ({
+        lazy: el.getAttribute('loading') === 'lazy',
+        screensDown: (el.getBoundingClientRect().top + window.scrollY) / window.innerHeight,
+        html: el.outerHTML.slice(0, 200),
+      })),
+    );
+    expect(thumbs.some((thumb) => thumb.lazy)).toBe(true);
+    const atOnce = thumbs.filter((thumb) => !thumb.lazy);
+    // The first row, on purpose (components/VideoThumbnail/leading.ts), and nothing far down
+    expect(atOnce.length, JSON.stringify(atOnce)).toBeLessThanOrEqual(4);
+    expect(atOnce.filter((thumb) => thumb.screensDown > 2)).toEqual([]);
+  });
+
+  test('the menu button opens the menu for a signed-out visitor', async ({ page }) => {
+    await page.goto('/en/');
+    await openSideDrawer(page);
+  });
+
+  test('static assets are served with long-lived cache headers', async ({ page }) => {
+    const chunkResponses: Array<string | null> = [];
+    page.on('response', (r) => {
+      if (r.url().includes('/_next/static/')) chunkResponses.push(r.headers()['cache-control'] ?? null);
+    });
+
+    await page.goto('/en/');
+    await page.waitForLoadState('networkidle');
+
+    expect(chunkResponses.length).toBeGreaterThan(0);
+    for (const header of chunkResponses) {
+      expect(header).toMatch(/max-age=\d{5,}|immutable/);
+    }
+  });
+
+  test('reload returns 200', async ({ page }) => {
+    await page.goto('/en/');
+    const response = await page.reload();
+    expect(response?.status()).toBe(200);
+  });
+
+  test('should have a single responsive viewport meta tag', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto('/en/');
+
+    const viewportMetas = page.locator('meta[name="viewport"]');
+    await expect(viewportMetas).toHaveCount(1);
+    await expect(viewportMetas).toHaveAttribute('content', /width=device-width/);
+  });
+});
 
 test.describe('Performance - Page Load', { tag: '@load' }, () => {
   test('homepage DOM is ready within budget', async ({ page }) => {
@@ -51,29 +123,6 @@ test.describe('Performance - Resource Loading', { tag: '@load' }, () => {
     await page.waitForLoadState('networkidle');
 
     expect(requests.length).toBeLessThan(100);
-  });
-
-  test('images have a source and alt text', async ({ page }) => {
-    await page.goto('/en/');
-    await expect(page.getByTestId('video-card').first()).toBeVisible();
-
-    // One pass (the feed re-renders cards while it loads)
-    const broken = await page.locator('img').evaluateAll((els) =>
-      els.filter((el) => !el.getAttribute('src') || !el.hasAttribute('alt')).map((el) => el.outerHTML.slice(0, 200)),
-    );
-    expect(broken).toEqual([]);
-  });
-
-  test('next/image thumbnails are lazy loaded', async ({ page }) => {
-    await page.goto('/en/');
-    await expect(page.getByTestId('video-card').first()).toBeVisible();
-
-    await page.waitForLoadState('networkidle').catch(() => undefined);
-    const thumbs = page.getByTestId('video-card').locator('img');
-    expect(await thumbs.count()).toBeGreaterThan(0);
-    // One pass (the feed re-renders cards while it loads)
-    const eager = await thumbs.evaluateAll((els) => els.filter((el) => el.getAttribute('loading') !== 'lazy').map((el) => el.outerHTML.slice(0, 200)));
-    expect(eager).toEqual([]);
   });
 });
 
@@ -129,8 +178,8 @@ test.describe('Performance - Core Web Vitals', { tag: '@load' }, () => {
     test.skip(browserName !== 'chromium', 'Event Timing API (first-input) is Chromium-only');
 
     await page.goto('/en/');
-    // The account menu trigger (exact name; the drawer toggle is "Open navigation menu")
-    await openAccountMenu(page);
+    // Signed out the header has no account menu: the side menu's button is the first thing pressed
+    await openSideDrawer(page);
 
     const delay = await page.evaluate(
       () =>
@@ -142,29 +191,6 @@ test.describe('Performance - Core Web Vitals', { tag: '@load' }, () => {
         }),
     );
     expect(delay).toBeLessThan(300);
-  });
-});
-
-test.describe('Performance - Caching', { tag: '@load' }, () => {
-  test('static assets are served with long-lived cache headers', async ({ page }) => {
-    const chunkResponses: Array<string | null> = [];
-    page.on('response', (r) => {
-      if (r.url().includes('/_next/static/')) chunkResponses.push(r.headers()['cache-control'] ?? null);
-    });
-
-    await page.goto('/en/');
-    await page.waitForLoadState('networkidle');
-
-    expect(chunkResponses.length).toBeGreaterThan(0);
-    for (const header of chunkResponses) {
-      expect(header).toMatch(/max-age=\d{5,}|immutable/);
-    }
-  });
-
-  test('reload returns 200', async ({ page }) => {
-    await page.goto('/en/');
-    const response = await page.reload();
-    expect(response?.status()).toBe(200);
   });
 });
 
@@ -202,15 +228,6 @@ test.describe('Performance - Mobile Performance', { tag: '@load' }, () => {
     await page.goto('/en/');
     const { domContentLoaded } = await navigationTiming(page);
     expect(domContentLoaded).toBeLessThan(8000);
-  });
-
-  test('should have a single responsive viewport meta tag', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
-    await page.goto('/en/');
-
-    const viewportMetas = page.locator('meta[name="viewport"]');
-    await expect(viewportMetas).toHaveCount(1);
-    await expect(viewportMetas).toHaveAttribute('content', /width=device-width/);
   });
 });
 
