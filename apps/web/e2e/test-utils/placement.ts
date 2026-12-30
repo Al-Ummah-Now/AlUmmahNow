@@ -114,7 +114,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/04-channels.spec.ts': { placement: 'local', reason: 'channel page for the single user\'s channel' },
   'apps/web/e2e/05-accessibility.spec.ts': { placement: 'local', reason: 'keyboard and landmark accessibility of pages and menus' },
   'apps/web/e2e/06-navigation.spec.ts': { placement: 'local', reason: 'anonymous navigation, drawer and routes' },
-  'apps/web/e2e/07-performance.spec.ts': { placement: 'deployed', reason: 'shared-env: perf budgets meant for deployed edge over internet', load: true },
+  'apps/web/e2e/07-performance.spec.ts': { placement: 'deployed', reason: 'shared-env: page loading rules and time budgets, meant for deployed edge over internet', load: true },
   'apps/web/e2e/08-unified-navigation.spec.ts': { placement: 'local', reason: 'account menu and drawer; sign-in link only checks issuer redirect' },
   'apps/web/e2e/09-channel-switching.spec.ts': { placement: 'local', reason: 'channel switch rewrites session cookie; channel create via API' },
   'apps/web/e2e/10-profile-guard-debug.spec.ts': { placement: 'local', reason: 'profile guard redirects per auth state' },

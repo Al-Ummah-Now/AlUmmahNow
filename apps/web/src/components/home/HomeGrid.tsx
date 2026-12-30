@@ -9,8 +9,9 @@ export const HOME_GRID = 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid
 const EAGER_CARDS = 3;
 
 /** The first card is the largest image only when there is no hero (the hero's image is then the LCP element) */
-export function cardLoading(index: number, hasHero: boolean): 'high' | 'eager' | undefined {
-  if (index >= EAGER_CARDS) return undefined;
+export function cardLoading(index: number, hasHero: boolean, belowRails = false): 'high' | 'eager' | undefined {
+  // Under the rails the grid is far down the page: none of it loads before it nears the screen
+  if (belowRails || index >= EAGER_CARDS) return undefined;
   return index === 0 && !hasHero ? 'high' : 'eager';
 }
 
