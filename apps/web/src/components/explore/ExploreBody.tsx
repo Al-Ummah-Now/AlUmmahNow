@@ -10,6 +10,7 @@ import { ExploreFeatured } from './ExploreFeatured';
 import type { LiveStream } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useLiveStreams } from '@/hooks/useLiveStreams';
+import { useSteady } from '@/hooks/useSteady';
 import { EXPLORE_LANGUAGES, ExploreModel } from '@/hooks/useExplore';
 import { SuggestionSurface } from '@/components/not-interested/NotInterestedProvider';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
@@ -28,6 +29,8 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
   const { isChannelBlocked } = useViewerBlocks();
   const { t } = useLanguage();
   const live = useLiveStreams({ status: 'live', limit: 8 });
+  // The note that no one is live and the cards are not equally tall: one makes way for the other out of view only
+  const liveRow = useSteady(live.streams, { present: live.streams.length > 0, free: live.isLoading || live.isError });
   const { trending, explore, language } = model;
   const languageName = (code: string) => (code === 'ar' ? t.explore.arabic : t.explore.english);
 
@@ -73,13 +76,15 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
       {explore.status === 'error' && <SectionError onRetry={model.retryExplore} />}
       {explore.status === 'ready' && <CategoryGrid categories={explore.data.categories} />}
 
-      <LiveNowSection
-        streams={live.streams}
-        loading={live.isLoading}
-        error={live.isError}
-        onRetry={() => live.refetch()}
-        renderCard={(stream: LiveStream) => (isChannelBlocked(stream.channel?.id) ? null : renderLiveCard(stream))}
-      />
+      <div ref={liveRow.slot} style={{ minHeight: liveRow.space }}>
+        <LiveNowSection
+          streams={liveRow.shown}
+          loading={live.isLoading}
+          error={live.isError}
+          onRetry={() => live.refetch()}
+          renderCard={(stream: LiveStream) => (isChannelBlocked(stream.channel?.id) ? null : renderLiveCard(stream))}
+        />
+      </div>
 
       {explore.status === 'ready' && <NewChannelsSection channels={explore.data.newChannels} />}
     </main>

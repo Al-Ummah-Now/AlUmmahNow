@@ -14,8 +14,11 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { getSubscriptionFeed } from '@/lib/api/channels';
 import { useSubscriptionRow } from '@/lib/subscriptions/menu-store';
 import { visitFeed } from '@/lib/subscriptions/visits';
+import { LiveSlot } from '@/components/live/LiveSlot';
 import { LiveNowRow } from '@/components/live/LiveNowRow';
 import { useOnAir } from '@/hooks/useOnAir';
+import { useBriefWait } from '@/hooks/useBriefWait';
+import { useSteadyStreams } from '@/hooks/useSteadyStreams';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
 import { SubscriptionChannels } from './SubscriptionChannels';
 
@@ -45,7 +48,10 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
   // match the client's and break hydration (React error #418)
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
 
-  const { streams: onAir } = useOnAir({ subscribed: true }, { enabled: !!userId, userId });
+  const { streams: onAir, pending: onAirPending } = useOnAir({ subscribed: true }, { enabled: !!userId, userId });
+
+  // The live row and the videos come together: a row that came later would have to wait until it is out of view
+  const awaitsLive = useBriefWait(onAirPending);
 
   const row = useSubscriptionRow(userId ?? null);
   const { refresh: refreshRow } = row;
@@ -113,12 +119,14 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
     loadSubscriptionFeed();
   };
 
+  // Without videos the page says why, so it waits for the channels too (their failure is an answer)
+  const waiting = awaitsLive || (videos.length === 0 && !loadError && (isLoading || !lastRefresh || (!row.menu && !row.failed)));
+  const live = useSteadyStreams(onAir, { free: waiting, scope: userId });
+
   if (!isAuthenticated) {
     return <SignInPrompt title={t.subscriptions.subscriptionFeed} message={t.subscriptions.loginToSeeVideos} />;
   }
 
-  // Without videos the page says why, so it waits for the channels too (their failure is an answer)
-  const waiting = videos.length === 0 && !loadError && (isLoading || !lastRefresh || (!row.menu && !row.failed));
   const emptyTitle = !row.menu ? t.subscriptions.noVideosInFeed : row.menu.total === 0 ? t.subscriptions.notSubscribed : t.subscriptions.noVideosFromChannels;
 
   const isNew = (video: VideoObject) => lastVisit !== null && Date.parse(String(video.publishedAt ?? video.dateCreated ?? '')) > lastVisit;
@@ -164,7 +172,9 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
 
       <SubscriptionChannels row={row} />
 
-      <LiveNowRow streams={onAir} testId="subscriptions-live-now" />
+      <LiveSlot row={live}>
+        <LiveNowRow streams={live.shown} testId="subscriptions-live-now" />
+      </LiveSlot>
 
       {waiting ? (
         <div className="flex justify-center py-12">
@@ -217,6 +227,12 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
               {t.subscriptions.wantMore}
             </span>
           </p>
+        </div>
+      )}
+
+      {live.late.length > 0 && (
+        <div ref={live.tail} className="mt-8">
+          <LiveNowRow streams={live.late} testId="subscriptions-live-now" />
         </div>
       )}
     </div>

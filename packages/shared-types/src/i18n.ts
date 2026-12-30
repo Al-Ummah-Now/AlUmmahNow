@@ -2941,6 +2941,8 @@ export interface AppTranslations {
     categoryVideos: string;
     liveNow: string;
     noLive: string;
+    /** In the space of a row of live cards that has just gone */
+    liveOver: string;
     watching: string;
     viewAll: string;
     newChannels: string;

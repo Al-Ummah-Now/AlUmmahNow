@@ -2618,6 +2618,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
     categoryVideos: '{count, plural, one {مرئي واحد} two {مرئيان} few {# مرئيات} many {# مرئيًا} other {# مرئي}}',
     liveNow: 'مباشر الآن',
     noLive: 'لا يوجد بث مباشر الآن.',
+    liveOver: 'انتهى البث المباشر.',
     watching: '{count} يشاهدون',
     viewAll: 'عرض الكل',
     newChannels: 'قنوات جديدة',

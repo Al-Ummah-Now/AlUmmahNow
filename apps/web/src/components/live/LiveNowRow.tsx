@@ -6,11 +6,13 @@
 import { useRouter } from 'next/navigation';
 import { Radio } from 'lucide-react';
 import { toLiveStreamCardModel } from '@/components/ChannelSections/sectionData';
+import { LiveSlot } from './LiveSlot';
 import { RailFrame } from '@/components/home/RailFrame';
 import { LiveStreamCard } from '@/components/live-streaming/LiveStreamCard';
 import { LiveStreamCardRTL } from '@/components/live-streaming/LiveStreamCard/rtl';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useOnAir } from '@/hooks/useOnAir';
+import { useSteadyStreams } from '@/hooks/useSteadyStreams';
 import type { OnAirStream } from '@/lib/live/on-air';
 
 interface LiveNowRowProps {
@@ -53,8 +55,16 @@ export function LiveNowRow({ streams, testId, viewAll = false, first = false }: 
   );
 }
 
-/** Home's row: in the page's HTML as a visitor sees it, for the owner of a private stream too, then kept up to date. */
+/**
+ * Home's row: in the page's HTML as a visitor sees it, for the owner of a private stream too, then kept up to date.
+ * It comes and goes while its place is out of view, so the page never moves under the person's finger.
+ */
 export function HomeLiveNow({ initial, initialPartial }: { initial?: OnAirStream[]; initialPartial?: boolean }) {
   const { streams } = useOnAir({}, { initial, initialPartial });
-  return <LiveNowRow streams={streams} testId="home-live-now" viewAll first />;
+  const row = useSteadyStreams(streams);
+  return (
+    <LiveSlot row={row}>
+      <LiveNowRow streams={row.shown} testId="home-live-now" viewAll first />
+    </LiveSlot>
+  );
 }

@@ -13,6 +13,9 @@ import React, { useState } from 'react';
 import { AlertCircle, Search as SearchIcon } from 'lucide-react';
 import type { SearchPageModel } from '@/hooks/useSearchPage';
 import { useOnAir } from '@/hooks/useOnAir';
+import { useBriefWait } from '@/hooks/useBriefWait';
+import { useSteadyStreams } from '@/hooks/useSteadyStreams';
+import { LiveSlot } from '@/components/live/LiveSlot';
 import { LiveNowRow } from '@/components/live/LiveNowRow';
 import { useLanguage } from '@/hooks/useLanguage';
 import { SearchBar } from './SearchBar';
@@ -49,13 +52,19 @@ function EmptySearch({ model }: { model: SearchPageModel }) {
 export function SearchPageBody({ model }: { model: SearchPageModel }) {
   const { t, lang } = useLanguage();
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const { state, status, results, transcripts } = model;
+  const { state, results, transcripts } = model;
 
   // Streams on air say it too: no filter of the panel fits one (none has a length, a date or a category to go by)
   const liveSearched = !!state.q && (!state.type || state.type === 'video') && activeFilterKeys(state).every((key) => key === 'channelId');
   const live = useOnAir({ q: state.q, channelId: state.channelId }, { enabled: liveSearched });
 
-  const empty = status === 'done' && results.length === 0 && transcripts.length === 0 && live.streams.length === 0 && !live.pending;
+  // The live row and the results come together: a row that came later would have to wait until it is out of view
+  const awaitsLive = useBriefWait(model.status === 'done' && live.pending);
+  const status = awaitsLive ? 'loading' : model.status;
+
+  const row = useSteadyStreams(live.streams, { free: status !== 'done', scope: `${state.q}|${state.channelId ?? ''}` });
+
+  const empty = status === 'done' && results.length === 0 && transcripts.length === 0 && row.shown.length === 0 && !live.pending;
   const resultCount = results.length + live.streams.length || transcripts.length;
   const announcement = resultCount === 1 ? t.search.foundOneResult : fillTemplate(lang, t.search.foundResults, { count: resultCount });
 
@@ -128,7 +137,9 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
               {t.search.relaxedNotice}
             </p>
           )}
-          <LiveNowRow streams={live.streams} testId="search-live-now" />
+          <LiveSlot row={row}>
+            <LiveNowRow streams={row.shown} testId="search-live-now" />
+          </LiveSlot>
           <SearchTranscriptMatches matches={transcripts} query={state.q} />
           {results.length > 0 ? (
             <>
@@ -148,6 +159,11 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
               )}
             </>
           ) : empty ? <EmptySearch model={model} /> : null}
+          {row.late.length > 0 && (
+            <div ref={row.tail}>
+              <LiveNowRow streams={row.late} testId="search-live-now" />
+            </div>
+          )}
         </>
       )}
     </main>

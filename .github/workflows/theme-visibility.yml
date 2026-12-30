@@ -126,6 +126,8 @@ jobs:
           REPEAT_EACH: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_each || '' }}
           # The tag suggestions in each state (tag-offers-steady.spec.ts), for a person to look at
           TAG_SHOTS: ${{ runner.temp }}/tag-pictures
+          # A live row that comes and goes without moving the page (steady-taps.spec.ts), for a person to look at
+          STEADY_SHOTS: ${{ runner.temp }}/steady-pictures
         run: |
           REPEAT=()
           if [ -n "$REPEAT_SPEC" ]; then
@@ -134,6 +136,15 @@ jobs:
             REPEAT=("$REPEAT_SPEC" --repeat-each="$REPEAT_EACH" --pass-with-no-tests)
           fi
           pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }} --workers=${{ matrix.workers || 2 }} "${REPEAT[@]}"
+
+      - name: Upload the pictures of a row that comes and goes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: steady-pictures-${{ matrix.project }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/steady-pictures
+          if-no-files-found: ignore
+          retention-days: 5
 
       - name: Upload the tag suggestions' pictures
         if: ${{ !cancelled() && matrix.project != 'phone-webkit' }}
