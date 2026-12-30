@@ -47,7 +47,8 @@ There are no CSS animations (the lanterns hang still). Reduced motion: the light
 The page keeps its own background; the body is isolated so both layers sit just above it.
 
 Where it does not draw: inside cards, menus and controls, and where an app paints its own opaque
-frame around the content (Studio's work area, which stays plain as a work tool).
+frame around the content (Studio's work area with the video editor, and the upload page, which stay plain as
+work tools).
 
 The street option needs room: with the street on, the apps widen the gaps between rows and
 sections enough for a garland (videos home: 92 px between rows on desktop, 76 px on phones).
@@ -75,5 +76,5 @@ in the gaps fixes both.
   street tokens and their validation).
 - Videos web, Theme visibility suite (`apps/web/e2e/themes`): `pages.spec.ts` (pixels and axe in
   every theme, mode and language) and `street.spec.ts` (no see-through controls, every lantern on
-  screen drawn whole, street present, other themes draw none, Studio stays plain, reduced motion
+  screen drawn whole, street present, other themes draw none, Studio and the upload page stay plain, reduced motion
   still). Visual snapshot tests stay pinned to Lantern.

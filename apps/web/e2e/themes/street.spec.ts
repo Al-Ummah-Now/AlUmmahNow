@@ -14,7 +14,7 @@ import { applyTheme, mockApi, signIn, THEMES, type Mode } from './harness';
  *   - this app keeps the street at the theme's faint opacity (its content spans the page, so the
  *     lanterns lie behind text);
  *   - no control or text block on the page is see-through (the street must never show through one);
- *   - Studio's pages, the video editor too, are plain from edge to edge;
+ *   - Studio's pages, the video editor too, and the upload page are plain from edge to edge;
  * the other themes have no street; the street adds no element, fixed layer or animation (nothing
  * to do on scroll, nothing may wait forever on getAnimations), so the watch page keeps it.
  * Contrast in every theme is the pages spec's job.
@@ -175,8 +175,8 @@ for (const lang of LANGS) {
 
 // A work tool stays plain (docs/design/FAWANEES-STREET.md): its frame paints the page colour over the street, from edge to
 // edge. The video editor has no rail and no tabs, and once had no frame either: lights and lanterns stood behind its text
-for (const path of ['/en/studio/c1/content/videos/v1/edit', '/en/studio/c1/content/videos']) {
-  test(`street: Studio stays plain, ${path.endsWith('edit') ? 'the video editor' : 'a page with the rail'}`, async ({ page, context, baseURL }) => {
+for (const [name, path] of [['the video editor', '/en/studio/c1/content/videos/v1/edit'], ['Studio with its rail', '/en/studio/c1/content/videos'], ['the upload page', '/en/upload']] as const) {
+  test(`street: a work tool stays plain, ${name}`, async ({ page, context, baseURL }) => {
     await signIn(context, baseURL!, { channel: true, token: 'c1-credits' });
     await mockApi(page);
     await open(page, path);
@@ -185,7 +185,7 @@ for (const path of ['/en/studio/c1/content/videos/v1/edit', '/en/studio/c1/conte
       await applyTheme(page, 'fawanees', mode);
       await settle(page);
       await expect(page.locator('html'), mode).toHaveClass(/fanous-street/);
-      await expect(frame.locator('main#main-content'), mode).toBeVisible();
+      await expect(frame.locator('main'), mode).toBeVisible();
       const s = await frame.evaluate((el) => {
         const page = document.createElement('i');
         page.style.color = 'var(--fanous-color-background)';
