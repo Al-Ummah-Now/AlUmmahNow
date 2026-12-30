@@ -165,7 +165,12 @@ export class AppUpdateFailurePost extends PublicRoute {
 		const limiter = c.env.SUGGEST_LIMITER;
 		if (limiter) {
 			const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
-			if (!(await limiter.limit({ key: `update-failure:${ip}` })).success) return apiError(c, 429, 'rate_limited');
+			const { success } = await limiter.limit({ key: `update-failure:${ip}` }).catch((error: unknown) => {
+				// The limiter is a guard, not a dependency
+				logger.error('Rate limiter failed', { binding: 'SUGGEST_LIMITER', error: error instanceof Error ? error.message : String(error) });
+				return { success: true };
+			});
+			if (!success) return apiError(c, 429, 'rate_limited');
 		}
 		const kv = c.env.APP_CONFIG;
 		const releases = await readReleases(kv);

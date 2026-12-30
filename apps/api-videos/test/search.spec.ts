@@ -624,6 +624,11 @@ describe('search endpoints', () => {
 		const limited = await routes.request('/api/search/suggestions?q=seer', {}, { ...env, SUGGEST_LIMITER });
 		assert.equal(limited.status, 429);
 		assert.equal(limited.headers.get('Retry-After'), '60');
+
+		const failing = { limit: async () => { throw new Error('limiter down'); } };
+		const answered = await routes.request('/api/search/suggestions?q=seer', {}, { ...env, SUGGEST_LIMITER: failing });
+		assert.equal(answered.status, 200, 'a limiter that fails refuses nobody');
+		assert.ok((await answered.json() as unknown[]).length > 0);
 	});
 
 	it('activeSeasonalRails ignores invalid, disabled and out-of-window rails', () => {

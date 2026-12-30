@@ -122,7 +122,11 @@ export class SearchSuggestionsGet extends OptionalAuthRoute {
     const limiter = c.env.SUGGEST_LIMITER as RateLimit | undefined;
     if (limiter) {
       const key = (c.get("userId") as string | undefined) || c.req.header("CF-Connecting-IP") || "anonymous";
-      const { success } = await limiter.limit({ key: `suggest:${key}` });
+      const { success } = await limiter.limit({ key: `suggest:${key}` }).catch((error: unknown) => {
+        // The limiter is a guard, not a dependency
+        logger.error("Rate limiter failed", { binding: "SUGGEST_LIMITER", error: error instanceof Error ? error.message : String(error) });
+        return { success: true };
+      });
       if (!success) {
         logger.debug("[SearchSuggestions] Rate limited", { anonymous: !c.get("userId") });
         return c.json({ success: false, error: "Too many suggestion lookups; try again shortly" }, 429, { "Retry-After": "60" });
