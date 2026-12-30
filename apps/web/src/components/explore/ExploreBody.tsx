@@ -8,6 +8,7 @@
 import React from 'react';
 import { ExploreFeatured } from './ExploreFeatured';
 import type { LiveStream } from '@al-ummah/shared-types';
+import type { VideoObject } from '@/interfaces';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useLiveStreams } from '@/hooks/useLiveStreams';
 import { useSteady } from '@/hooks/useSteady';
@@ -24,7 +25,7 @@ import {
   TrendingSection,
 } from './ExploreSections';
 
-export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; renderLiveCard: (stream: LiveStream) => React.ReactNode }) {
+export function ExploreBody({ model, initialFeatured, renderLiveCard }: { model: ExploreModel; initialFeatured?: VideoObject | null; renderLiveCard: (stream: LiveStream) => React.ReactNode }) {
   // Channels the viewer blocked: their live streams are left out (wiki AUN-VIEWER-BLOCKS)
   const { isChannelBlocked } = useViewerBlocks();
   const { t } = useLanguage();
@@ -65,7 +66,7 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
       </header>
 
       {/* The featured video: an admin's pin for this viewer, else the automatic pick (AUN-FEED-RANKING §3) */}
-      <ExploreFeatured />
+      <ExploreFeatured initial={initialFeatured} />
 
       {explore.status === 'ready' && explore.data.seasonal.map(rail => <SeasonalSection key={rail.id} rail={rail} />)}
 

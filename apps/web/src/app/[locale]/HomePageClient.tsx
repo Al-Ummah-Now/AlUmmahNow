@@ -277,7 +277,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
     initialUserId={initialLibraryUserId}
   />
 )}
-{featured ? <HomeHero video={featured} late={initialFeatured === undefined} /> : (featuredPending || ((loading || readOn) && shownVideos.length === 0)) && <HomeHeroPlaceholder />}
+{featured ? <HomeHero video={featured} late={featured !== initialFeatured} /> : (featuredPending || ((loading || readOn) && shownVideos.length === 0)) && <HomeHeroPlaceholder />}
 <RamadanRail />
 <HomeRails rails={rails} pending={railsPending} />
 <h1 className="home-h street-plate text-2xl font-bold text-[var(--fanous-color-text-primary)] mb-4">{t.video.videos}</h1>
