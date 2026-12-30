@@ -321,6 +321,8 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			...importFields,
 		};
 
+		/** The record `create` wrote */
+		let created: PlaceholderRecord | null = null;
 		// Creates the Bunny video and its record (the claim, when there is
 		// one, guarantees this runs once per file).
 		const create = async (reserveVideoId?: (videoId: string) => Promise<void>): Promise<string> => {
@@ -377,6 +379,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			try {
 				await reserveVideoId?.(videoId);
 				await repository.putObject(videoId, video as VideoType);
+				created = video as unknown as PlaceholderRecord;
 				logger.debug('[UploadInitiate] Video metadata saved to R2', { videoId, channelId, fingerprinted: !!claimKey });
 			} catch (error) {
 				// The Bunny video has no record now: the reaper's orphan sweep removes it.
@@ -509,7 +512,8 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			thumbnailUrl = stored.thumbnailUrl as string | undefined;
 			thumbnailSizes = stored.thumbnailSizes as Record<string, string> | undefined;
 		} else {
-			stored = (await repository.getObject(videoId)) as unknown as PlaceholderRecord | null;
+			// Not reused: this request wrote it
+			stored = created;
 			thumbnailUrl = stored?.thumbnailUrl as string | undefined;
 			thumbnailSizes = stored?.thumbnailSizes as Record<string, string> | undefined;
 		}
@@ -521,7 +525,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 
 		// TUS proxy session (no Bunny credentials reach the client); for a
 		// reused video also its earlier upload, resumed at Bunny's offset.
-		const session = await issueTusSession(c.env.TUS_SESSIONS, {
+		const opened = issueTusSession(c.env.TUS_SESSIONS, {
 			libraryId,
 			bunnyKey,
 			userId,
@@ -533,6 +537,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			// The request's own: a YouTube item is claimed without it. An admin's import is held to its whole-file hash
 			...(who.adminImport ? { adminImport: true } : { fingerprint: body.fingerprint }),
 		});
+		const [session, finish] = await Promise.all([opened, finishByOfOpened(c.env as never)]);
 
 		return c.json({
 			success: true,
@@ -544,7 +549,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 				minChunkSize: MIN_TUS_CHUNK_BYTES,
 				resumable: session.resumable,
 				expiresAt: session.expiresAt,
-				...(await finishByOfOpened(c.env as never)),
+				...finish,
 				reused,
 				// Thumbnail fields (a stored thumbnail only; Bunny's comes once the video plays)
 				thumbnailUrl: thumbnailUrl || undefined,

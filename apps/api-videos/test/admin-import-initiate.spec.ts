@@ -100,6 +100,45 @@ describe('/internal/admin/import/initiate', () => {
 		assert.equal(created.length <= 1, true);
 	});
 
+	it('reads back nothing it wrote, and opens the session together with its index entry', async () => {
+		const h = harness();
+		await h.env.channels.put('ch1', JSON.stringify({ id: 'ch1', userId: OWNER }));
+		// Our own storage takes the upload, so every call below is this route's
+		const { clearMediaSettingsCache } = await import('../src/lib/media/settings');
+		clearMediaSettingsCache();
+		await h.env.global_settings.put('ops/media-delivery.json', JSON.stringify({ version: 2, providers: { bunny: { enabled: false }, r2: { enabled: true } }, ingest: ['r2'] }));
+		const calls: string[] = [];
+		for (const name of ['videos', 'global_settings'] as const) {
+			const bucket = h.env[name] as any;
+			for (const op of ['get', 'put', 'head', 'list']) {
+				const run = bucket[op].bind(bucket);
+				bucket[op] = (...args: unknown[]) => (calls.push(`${name}.${op}`), run(...args));
+			}
+		}
+		let open = 0;
+		let together = 0;
+		const put = h.env.TUS_SESSIONS.put;
+		h.env.TUS_SESSIONS.put = async (k: string, v: string) => {
+			together = Math.max(together, ++open);
+			await new Promise((resolve) => setImmediate(resolve));
+			await put(k, v);
+			open--;
+		};
+		const res = await h.initiate({ fingerprint: FP });
+		clearMediaSettingsCache();
+		assert.equal(res.status, 200, JSON.stringify(res.body));
+		assert.equal(created.length, 0);
+		assert.deepEqual(calls.filter((c) => c.startsWith('videos.')), ['videos.put']);
+		// The file's claim (read, taken, reserved, bound), the delivery settings and the clean-up's switch
+		assert.deepEqual(calls.filter((c) => c === 'global_settings.put').length, 3);
+		assert.deepEqual(calls.filter((c) => c === 'global_settings.get').length, 3);
+		assert.equal(together, 2);
+		const { tusSessionId, chunkSize } = res.body.result;
+		assert.deepEqual([...h.env.TUS_SESSIONS.data.keys()].sort(), [`tus:session:${tusSessionId}`, `tus:user:${ADMIN}:${tusSessionId}`]);
+		// What the record says still decides the answer: our own target takes bigger chunks
+		assert.equal(chunkSize, (await import('../src/lib/media/r2-tus')).R2_TUS_CHUNK_BYTES);
+	});
+
 	it('keeps a title over the cap whole and flags it for review; an ordinary long one is not flagged', async () => {
 		const stub = globalThis.fetch;
 		const flagged: any[] = [];

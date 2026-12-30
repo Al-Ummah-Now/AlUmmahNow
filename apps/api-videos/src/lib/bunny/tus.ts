@@ -318,10 +318,10 @@ export async function createTusProxySession(
     ...(params.uploadRound ? { uploadRound: params.uploadRound } : {}),
   };
 
-  await kv.put(getTusSessionKey(tusSessionId), JSON.stringify(session), {
-    expirationTtl: ttlSeconds,
-  });
-  await kv.put(`${tusUserIndexPrefix(params.userId)}${tusSessionId}`, '1', { expirationTtl: ttlSeconds });
+  await Promise.all([
+    kv.put(getTusSessionKey(tusSessionId), JSON.stringify(session), { expirationTtl: ttlSeconds }),
+    kv.put(`${tusUserIndexPrefix(params.userId)}${tusSessionId}`, '1', { expirationTtl: ttlSeconds }),
+  ]);
 
   logger.debug('[TUS] Proxy session created', {
     tusSessionId,
