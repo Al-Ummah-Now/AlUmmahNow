@@ -6,7 +6,8 @@
  * - Release channel (`preview` / `beta` / `stable`) derives ONLY from the real release channel or
  *   version pre-release suffix, NEVER from code-signing state ("NOT SIGNED DOESNT MEAN PREVIEW")
  */
-import { z } from './zod.ts';
+import './zod-setup.ts';
+import * as z from 'zod';
 import { APP_CONFIG_PLATFORMS, type AppConfigApp, type AppConfigPlatform } from './app-config.ts';
 import { APP_RELEASE_ARTIFACT_KINDS, APP_UPDATE_CHANNELS, type AppReleaseArtifact, type AppReleaseArtifactKind, type AppUpdateChannel } from './app-updates.ts';
 

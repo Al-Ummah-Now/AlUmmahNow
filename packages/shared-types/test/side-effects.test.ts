@@ -14,6 +14,9 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** Modules whose loading code only fills tables of their own: whoever imports the module gets them filled. */
 const OWN_TABLES = new Set(['category-suggestion.ts', 'natural-title.ts', 'search/glossary.ts']);
 
+/** The library setting every schema module loads (zod-jitless.test.ts holds them to it). */
+const LISTED_IMPORT = /^import '(\.\.?\/)+zod-setup(\.ts)?';$/;
+
 /** What a module does when it is loaded, besides declaring things. */
 function effects(source: string): string[] {
 	const file = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, true);
@@ -25,7 +28,8 @@ function effects(source: string): string[] {
 	};
 	for (const node of file.statements) {
 		if (ts.isImportDeclaration(node)) {
-			if (!node.importClause) found.push(node.getText());
+			// A listed module is kept wherever the module that imports it is
+			if (!node.importClause && !LISTED_IMPORT.test(node.getText())) found.push(node.getText());
 		} else if (ts.isVariableStatement(node) || ts.isExportAssignment(node) || ts.isClassDeclaration(node)) {
 			mutates(node);
 		} else if (!ts.isFunctionDeclaration(node) && !ts.isInterfaceDeclaration(node) && !ts.isTypeAliasDeclaration(node)
