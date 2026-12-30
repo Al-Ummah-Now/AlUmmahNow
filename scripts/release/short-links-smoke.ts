@@ -20,6 +20,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { withClosedBodies } from './closed-bodies.ts';
 import { waitForHost, type SmokeDeps } from './status-smoke.ts';
 
 export type ShortLinksEnv = 'qa' | 'stage' | 'production';
@@ -45,6 +46,10 @@ export interface SmokeResult {
 const UA = { 'User-Agent': 'al-ummah-release-smoke' };
 
 export async function shortLinksSmoke(env: ShortLinksEnv, deps: { fetch: typeof fetch }): Promise<SmokeResult[]> {
+	return withClosedBodies(deps.fetch, (fetch) => checkShortLinks(env, { fetch }));
+}
+
+async function checkShortLinks(env: ShortLinksEnv, deps: { fetch: typeof fetch }): Promise<SmokeResult[]> {
 	const h = SHORT_LINK_HOSTS[env];
 	const out: SmokeResult[] = [];
 	const check = async (name: string, fn: () => Promise<string>) => {

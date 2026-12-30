@@ -18,6 +18,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { withClosedBodies } from './closed-bodies.ts';
 import { waitForHost, type SmokeDeps } from './status-smoke.ts';
 
 export type McpEnv = 'qa' | 'stage' | 'production';
@@ -46,6 +47,10 @@ const UA = { 'User-Agent': 'al-ummah-release-smoke' };
 const INITIALIZE = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'al-ummah-release-smoke', version: '1' } } });
 
 export async function mcpSmoke(env: McpEnv, deps: { fetch: typeof fetch }): Promise<SmokeResult[]> {
+	return withClosedBodies(deps.fetch, (fetch) => checkMcp(env, { fetch }));
+}
+
+async function checkMcp(env: McpEnv, deps: { fetch: typeof fetch }): Promise<SmokeResult[]> {
 	const { origin, issuer } = MCP_HOSTS[env];
 	const resource = `${origin}/mcp`;
 	const metadata = `${origin}/.well-known/oauth-protected-resource/mcp`;
