@@ -19,7 +19,8 @@ type StepState = 'done' | 'current' | 'todo' | 'failed';
 /**
  * Shown once a single upload's bytes are uploaded: says the upload is done and
  * the video is processing on the server, then follows it to Ready (with a
- * link to watch) or to "couldn't be processed" (with a link to edit it).
+ * link to watch) or to "couldn't be processed". It links to the video's edit
+ * page throughout: details can be changed while it processes.
  * The uploader is notified by the server either way, so nothing here depends
  * on the tab staying open, but the card does not invite leaving either.
  */
@@ -98,11 +99,13 @@ export function UploadProcessingCard({ videoId, title, phase, onUploadAnother }:
             {s.viewVideo}
           </Link>
         )}
-        {phase === 'failed' && (
-          <Link href={`/${lang}/studio/video/${videoId}/edit`} className="b b-primary" data-testid="upload-edit-video">
-            {s.editVideo}
-          </Link>
-        )}
+        <Link
+          href={`/${lang}/studio/video/${videoId}/edit`}
+          className={`b ${phase === 'failed' ? 'b-primary' : 'b-secondary'}`}
+          data-testid="upload-edit-video"
+        >
+          {s.editVideo}
+        </Link>
         <button type="button" className="b b-secondary" data-testid="upload-another" onClick={onUploadAnother}>
           {s.uploadAnother}
         </button>
