@@ -1018,13 +1018,15 @@ export async function applyJobEvent(
 		// failed transiently is retried here instead of failing the event (production 2026-12-01: R2 10001/10043 → 500)
 	}, { retryTransientWrites: true });
 	if (!saved) return { applied: false, why: 'video not found' };
-	if (ev.type === 'ready' && (!why || why === 'already ready') && (saved as SoleCopyVideo).uploadStatus === 'ready') {
+	const resumeImport = async () => {
+		if (ev.type !== 'ready' || (saved as SoleCopyVideo).uploadStatus !== 'ready') return;
 		const { resumeImportAttachments } = await import('../admin/importAttach');
 		await resumeImportAttachments(env, ev.videoId).catch((error) =>
 			logger.warn('[Media] Could not resume import sidecars', { videoId: ev.videoId, error: String(error) }),
 		);
-	}
+	};
 	if (why) {
+		if (why === 'already ready') await resumeImport();
 		if (why === 'already ready' && ev.type === 'ready') {
 			await Promise.all((saved.r2?.retired ?? []).map((r) => queueRetiredRendition(env, saved, r)));
 			await reconcileRenditions(env, saved);
@@ -1037,19 +1039,27 @@ export async function applyJobEvent(
 		const { tellCollaborators } = await import('../collaborationNotices');
 		await tellCollaborators(env as never, 'video', ev.videoId, 'file_replaced', (replaced as { by: string | null }).by, ctx, `file-${ev.jobId}`);
 	}
-	if (transition) {
+	const announce = async () => {
+		if (!transition) return;
 		// Same downstream path as Bunny's: uploader notification, subscriber fan-out (lib/notification-events.ts)
 		const { announceAndRecordProcessingResult } = await import('../notification-events');
 		await announceAndRecordProcessingResult(env as never, { ...(saved as object), id: ev.videoId } as never, transition);
-		// Suggested Shorts Phase 2: a ready video that already has subtitles may be analysed now (best-effort)
-		if (transition === 'ready') {
-			const { maybeAutoSuggestShorts } = await import('../shorts/suggestions');
-			await maybeAutoSuggestShorts(env as never, { ...(saved as object), id: ev.videoId } as never).catch(() => undefined);
-		}
-	}
+	};
+	// Suggested Shorts Phase 2: a ready video that already has subtitles may be analysed now (best-effort)
+	const suggestShorts = async () => {
+		if (transition !== 'ready') return;
+		const { maybeAutoSuggestShorts } = await import('../shorts/suggestions');
+		await maybeAutoSuggestShorts(env as never, { ...(saved as object), id: ev.videoId } as never).catch(() => undefined);
+	};
 	// Live admin view (admin:media, docs/admin/LIVE_OPS.md): this job, then the transcoder figures
 	pushMediaLive(env, ctx, saved);
-	if (ev.type !== 'progress' || touchJob) await recordJob(env, saved);
+	// Together: only the announcement writes the video, and only it can fail the event
+	await Promise.all([
+		announce(),
+		resumeImport(),
+		suggestShorts(),
+		ev.type !== 'progress' || touchJob ? recordJob(env, saved) : undefined,
+	]);
 	if (ev.type === 'failed') await recordSourceFacts(env, ev);
 
 	if (ev.type === 'ready') {
