@@ -164,7 +164,7 @@
 			{ "queue": "auth-moderation-requests", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 6, "retry_delay": 30, "dead_letter_queue": "auth-moderation-requests-dlq" },
 			{ "queue": "auth-moderation-requests-dlq", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 3 },
 			{ "queue": "al-ummah-now-release-notes", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 4, "dead_letter_queue": "al-ummah-now-release-notes-dlq" },
-			{ "queue": "al-ummah-now-release-notes-dlq", "max_batch_size": 1, "max_batch_timeout": 1 },
+			{ "queue": "al-ummah-now-release-notes-dlq", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 10 },
 			// One delivery at a time: changes of jobs are applied in order (lib/jobs-dashboard/queue.ts)
 			{ "queue": "al-ummah-now-jobs", "max_batch_size": 50, "max_batch_timeout": 1, "max_retries": 5, "max_concurrency": 1, "dead_letter_queue": "al-ummah-now-jobs-dlq" },
 			{ "queue": "al-ummah-now-jobs-dlq", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 10 },
@@ -377,7 +377,7 @@
 					{ "queue": "auth-moderation-requests-stage", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 6, "retry_delay": 30, "dead_letter_queue": "auth-moderation-requests-dlq-stage" },
 					{ "queue": "auth-moderation-requests-dlq-stage", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 3 },
 					{ "queue": "al-ummah-now-release-notes-stage", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 4, "dead_letter_queue": "al-ummah-now-release-notes-dlq-stage" },
-					{ "queue": "al-ummah-now-release-notes-dlq-stage", "max_batch_size": 1, "max_batch_timeout": 1 },
+					{ "queue": "al-ummah-now-release-notes-dlq-stage", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 10 },
 					// One delivery at a time: changes of jobs are applied in order (lib/jobs-dashboard/queue.ts)
 					{ "queue": "al-ummah-now-jobs-stage", "max_batch_size": 50, "max_batch_timeout": 1, "max_retries": 5, "max_concurrency": 1, "dead_letter_queue": "al-ummah-now-jobs-dlq-stage" },
 					{ "queue": "al-ummah-now-jobs-dlq-stage", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 10 },

@@ -128,7 +128,7 @@
       { "queue": "auth-moderation-requests-qa", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 6, "retry_delay": 30, "dead_letter_queue": "auth-moderation-requests-dlq-qa" },
       { "queue": "auth-moderation-requests-dlq-qa", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 3 },
       { "queue": "al-ummah-now-release-notes-qa", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 4, "dead_letter_queue": "al-ummah-now-release-notes-dlq-qa" },
-      { "queue": "al-ummah-now-release-notes-dlq-qa", "max_batch_size": 1, "max_batch_timeout": 1 },
+      { "queue": "al-ummah-now-release-notes-dlq-qa", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 10 },
       // One delivery at a time: changes of jobs are applied in order (lib/jobs-dashboard/queue.ts)
       { "queue": "al-ummah-now-jobs-qa", "max_batch_size": 50, "max_batch_timeout": 1, "max_retries": 5, "max_concurrency": 1, "dead_letter_queue": "al-ummah-now-jobs-dlq-qa" },
       { "queue": "al-ummah-now-jobs-dlq-qa", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 10 },

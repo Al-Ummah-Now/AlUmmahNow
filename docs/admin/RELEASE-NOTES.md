@@ -18,7 +18,7 @@ When a release does not list its pull requests, they come from the subjects of i
 
 Device summaries use verified manifests from the app-release index. D1 retains the full release history and preserves editorial changes when the source refreshes.
 
-Indexing jobs shows the product, version, state, attempts and next retry time. The Logs disclosure contains technical errors. A job has five attempts. Most failures retry within minutes. When GitHub refuses a request (HTTP 403 or 429) the job waits as long as GitHub asks, and at least 15 minutes, 30 minutes, then an hour. After retries are exhausted, open Errors and select Retry; a failed release is also tried again by itself six hours later. A successful run resolves its action item. A newly published release creates an in-app notification for each product it covers.
+Indexing jobs shows the product, version, state, attempts and next retry time. The Logs disclosure contains technical errors. A job has five attempts. Most failures, a failed database call too, retry after 30 seconds, then 1, 2 and 4 minutes. When GitHub refuses a request (HTTP 403 or 429) the job waits as long as GitHub asks, and at least 15 minutes, 30 minutes, then an hour. After retries are exhausted, open Errors and select Retry; a failed release is also tried again by itself six hours later. A successful run resolves its action item. A newly published release creates an in-app notification for each product it covers.
 
 ## Reloading
 
