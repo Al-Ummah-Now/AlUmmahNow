@@ -429,7 +429,7 @@ export class ResilientUpload {
     this.unauthorised = 0;
     this.sayGoingOn = true;
     this.speed.reset();
-    this.timeLeft.reset();
+    this.timeLeft.begins(this.memory.speed() !== null);
     this.listen();
     if (browserOffline()) this.setState('waiting');
     await this.begin();
@@ -454,6 +454,7 @@ export class ResilientUpload {
     this.stopper = new AbortController();
     void this.upload?.abort(false).catch(() => undefined);
     this.piece = null;
+    this.timeLeft.broke();
 
     if (this.needsReauthorisation && !(await this.reauthorise(mine))) return;
 
@@ -576,6 +577,7 @@ export class ResilientUpload {
   private progressed(sent: number, total: number): void {
     const now = Date.now();
     const piece = this.piece;
+    const flowing = !!piece && sent - piece.start > piece.handed;
     if (piece) {
       const handed = sent - piece.start;
       if (handed > piece.handed) {
@@ -590,7 +592,8 @@ export class ResilientUpload {
       }
       this.show(Math.max(this.saved, sent - ARRIVES_WITHIN_BYTES), total);
     }
-    this.tellTimeLeft(this.timeLeft.update(Math.max(this.saved, sent), total, now));
+    const left = this.timeLeft.update(Math.max(this.saved, sent), total, now, flowing);
+    if (this.state === 'sending') this.tellTimeLeft(left);
   }
 
   /** A piece this line needs minutes for: what was sent of it is given up, and it goes on in smaller ones. */
@@ -631,6 +634,7 @@ export class ResilientUpload {
       this.pieceBytes = nextPieceBytes(from, speed, this.memory.pieceSeconds(), this.limitsAt(speed));
     }
     this.lastSign = now;
+    this.timeLeft.arrived();
     this.bytesAccepted(offset);
     this.setState('sending');
     this.show(offset);
@@ -665,7 +669,7 @@ export class ResilientUpload {
     this.state = state;
     if (state !== 'sending') {
       this.sayGoingOn = true;
-      this.timeLeft.reset();
+      this.timeLeft.broke();
       this.tellTimeLeft(null);
     }
     this.opts.onState?.(state);
