@@ -141,7 +141,8 @@ All keys are listed in `apps/web/src/lib/privacy/local-data.ts` (`LOCAL_DATA_INV
 | `aun.enc.watchProgress` | Personal | Resume playback for signed-out viewers | 90 days, max 50 videos, no user id | **AES-GCM-256 encrypted** |
 | `aun:not-interested:v1`, mirrored in the `aun_ni` cookie | Personal | Videos a signed-out viewer asked not to be suggested; the server renders pages without them | Until sign-in (merged into the account) or cleared, max 50 videos | Minimised: video ids only. The cookie is first-party, SameSite=Lax, Secure on https, 1 year |
 | `video_views_tracked` | Personal | Avoid double-counting a view | 30 minutes (pruned on every load) | Minimised: video ids and timestamps only |
-| `al-ummah-active-channel*` | Session | Active channel | Until sign-out | Not sensitive |
+| `aun_acting_as` | Session | Account and channel in use, so open tabs agree | Until sign-out | Not sensitive |
+| `aun_auth_active` | Session | Active account last seen on the sign-in server | Until sign-out | Not sensitive |
 | `al-ummah-ab-assignments` | Tracking | Stable A/B variants | Only with experiments consent; purged on withdrawal | |
 | `darkmode`, `preferred-language`, `videoPlayerVolume`, `video-player-playback-rate`, `subtitle-settings`, `last-subtitle-track` | Preference | UI preferences | Until cleared | Not personal |
 | `pendingVideoAnalytics` (legacy) | Tracking | No longer written. It was an unbounded backup of analytics events that was never sent | Purged on every load | |

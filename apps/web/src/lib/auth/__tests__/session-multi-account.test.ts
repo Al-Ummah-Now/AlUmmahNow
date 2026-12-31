@@ -106,7 +106,7 @@ describe('session cookie with several accounts', () => {
     for (let i = 0; i < 10; i++) await signIn(`usr_${i}`);
 
     expect(Math.max(...Object.values(wireSizes()))).toBeLessThanOrEqual(BROWSER_COOKIE_LIMIT);
-    expect(jar.size).toBe(30);
+    expect(jar.size).toBe(40);
     expect(Object.values(wireSizes()).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(12 * 3900);
     expect((await SessionManager.getAllSessions()).length).toBe(10);
   });
@@ -114,7 +114,7 @@ describe('session cookie with several accounts', () => {
   it('keeps a single account and its selection in bounded cookies', async () => {
     await signIn('usr_a');
 
-    expect(jar.size).toBe(3);
+    expect(jar.size).toBe(4);
   });
 
   it('switching accounts works, and signing out of one keeps the other', async () => {
@@ -128,8 +128,8 @@ describe('session cookie with several accounts', () => {
     const left = await SessionManager.getAllSessions();
     expect(left.map((a) => a.userId)).toEqual(['usr_b']);
     expect(left[0].isActive).toBe(true);
-    // One grant, its payload and the active selection remain.
-    expect(jar.size).toBe(3);
+    // One grant, its payload, its details and its choice remain.
+    expect(jar.size).toBe(4);
   });
 
   it('refuses prototype keys as account ids without touching Object.prototype', async () => {

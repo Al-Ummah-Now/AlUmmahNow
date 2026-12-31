@@ -19,6 +19,7 @@ import { useProfile } from "@/hooks/useProfile";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useMultiAccount } from "@/hooks/useMultiAccount";
+import { useIdentityPending } from "@/hooks/multiAccountContext";
 import { User } from "@/interfaces";
 import { formatRelativeTime } from '@/lib/format/videoMeta';
 import { userDisplayName } from '@/lib/display-name';
@@ -49,6 +50,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
   const { confirm, dialog: confirmDialog } = useConfirm();
   const { profile } = useProfile(user || null);
   const { user: account } = useMultiAccount();
+  const identityPending = useIdentityPending();
   const [newCommentText, setNewCommentText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionError, setActionError] = useState(false);
@@ -205,7 +207,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
 
   const handleSubmitComment = async () => {
     const text = newCommentText.trim();
-    if (!text || !canInteract || isSubmitting) return;
+    if (!text || !canInteract || isSubmitting || identityPending) return;
 
     setIsSubmitting(true);
     setActionError(false);
@@ -221,7 +223,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
 
   const handleSubmitReply = async (parentId: string) => {
     const text = replyText.trim();
-    if (!text || replySubmitting) return;
+    if (!text || replySubmitting || identityPending) return;
     setReplySubmitting(true);
     setActionError(false);
     try {
@@ -291,7 +293,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
               <Button variant="outline" size="sm" onClick={() => { setReplyingTo(null); setReplyText(""); }} disabled={replySubmitting}>
                 {t.comments.cancel}
               </Button>
-              <Button size="sm" onClick={() => handleSubmitReply(comment.id)} disabled={!replyText.trim() || replySubmitting} data-testid="reply-submit">
+              <Button size="sm" onClick={() => handleSubmitReply(comment.id)} disabled={!replyText.trim() || replySubmitting || identityPending} data-testid="reply-submit">
                 {replySubmitting ? t.comments.replying : t.comments.reply}
               </Button>
             </div>
@@ -370,7 +372,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
             <Button
               size="sm"
               onClick={handleSubmitComment}
-              disabled={!newCommentText.trim() || isSubmitting}
+              disabled={!newCommentText.trim() || isSubmitting || identityPending}
               data-testid="comment-submit"
             >
               {isSubmitting ? t.comments.commenting : t.comments.comment}

@@ -295,8 +295,8 @@ export async function createChannelForActiveUserResult(
       // Reload channels to include the new one
       await SessionManager.loadUserChannels(session.userId);
 
-      // If this is the first channel, set it as active
-      if (!session.channelId) {
+      // A first channel is acted as straight away. Someone who chose their own profile keeps it
+      if (session.undecided) {
         await SessionManager.setActiveChannel(created.id);
       }
 
@@ -443,6 +443,7 @@ export async function getActiveSessionInfo() {
       displayName: session.displayName,
       avatarUrl: session.avatarUrl,
       channel: channelData,
+      ...(session.lostChannel ? { lostChannel: session.lostChannel } : {}),
       channels: userChannels.map(ch => ({
         id: ch.id,
         userId: ch.userId,
@@ -461,6 +462,7 @@ export async function getActiveSessionInfo() {
       avatarUrl: acc.avatarUrl,
       isActive: acc.isActive,
       channelsCount: acc.channelsCount,
+      ...(acc.needsSignIn ? { needsSignIn: true } : {}),
     })),
   };
 

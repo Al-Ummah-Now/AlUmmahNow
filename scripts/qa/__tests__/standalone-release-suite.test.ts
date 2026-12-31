@@ -51,7 +51,7 @@ const WORKFLOW_SUITES: readonly WorkflowSuiteSpec[] = [
 
 // Kept in step with ALL_BROWSERS in apps/web/playwright.release.config.ts
 const ALL_BROWSERS =
-  /(anonymous-console|arabic-hydration|realtime-toasts|admin-content|embed-frame-sound|autofill-forms|studio-[\w-]+)\.spec\.ts$/;
+  /(anonymous-console|arabic-hydration|realtime-toasts|admin-content|embed-frame-sound|autofill-forms|collaborations|acting-as-stays|studio-[\w-]+)\.spec\.ts$/;
 
 const STATIC_IMPORT_RE =
   /^\s*(?:import|export)\s+(?!type\b)(?:[^;'"]*?\s+from\s+)?['"]([^'"]+)['"]/gm;

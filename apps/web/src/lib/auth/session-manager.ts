@@ -122,8 +122,24 @@ export interface UserSession {
   needsSignIn?: boolean;
   /** First-paint cache of the account's channels (cacheChannels), not the live list */
   channels: SessionChannel[];
+  /** Who the account acts as: a channel, or null for the person's own profile */
   activeChannelId: string | null;
+  /**
+   * What the person chose, own profile included (null). Absent until they choose: only then may a
+   * default be picked. The channel's details are kept so it can be shown when a list misses it.
+   */
+  choice?: { channelId: string | null; channel?: SessionChannel };
+  /** The chosen channel this account can no longer use, until the person chooses again */
+  lostChannel?: { id: string; name: string; nameLocalized?: Record<string, string> };
   lastActivity: number;
+}
+
+/**
+ * No choice was ever made or defaulted. An account without a stored choice but with cached channels
+ * had its own profile chosen (sessions from before the choice was stored).
+ */
+function isUndecided(account: UserSession): boolean {
+  return !account.choice && !account.activeChannelId && !account.lostChannel && account.channels.length === 0;
 }
 
 export interface SessionData {
@@ -147,6 +163,10 @@ export interface SessionContext {
   channelId?: string;
   channelName?: string;
   channel?: SessionChannel;
+  /** The channel the person acted as until their access ended (they act as themselves now) */
+  lostChannel?: UserSession['lostChannel'];
+  /** The account never had a channel to choose: its first one becomes active */
+  undecided?: boolean;
 
   // Available accounts and the first-paint channel cache
   availableAccounts: AccountInfo[];
@@ -583,10 +603,8 @@ export class SessionManager {
 
     // Add the account, or refresh the tokens of one signed in before (keeping
     // its channels and channel choice until loadUserChannels refreshes them)
-    const channels = (existing?.channels ?? []).filter(c => c.userId === userInfo.id);
-    const activeChannelId = existing?.activeChannelId && channels.some(c => c.id === existing.activeChannelId)
-      ? existing.activeChannelId
-      : null;
+    const channels = (existing?.channels ?? []).filter(c => isCacheableChannel(c, userInfo.id));
+    const activeChannelId = existing?.activeChannelId ?? null;
     // A new sign-in: the account's earlier (possibly signed-out) tokens no longer count
     const tracked = sessionData as TrackedSession;
     tracked[READ_TOKENS]?.delete(userInfo.id);
@@ -601,6 +619,8 @@ export class SessionManager {
       expiresAt: computeExpiresAt(tokens.accessToken, tokens.expiresIn),
       channels,
       activeChannelId,
+      ...(existing?.choice ? { choice: existing.choice } : {}),
+      ...(existing?.lostChannel ? { lostChannel: existing.lostChannel } : {}),
       lastActivity: Date.now(),
     };
 
@@ -672,24 +692,9 @@ export class SessionManager {
 
     sessionData.activeUserId = userId;
 
-    // Validate and set active channel
-    if (targetAccount.activeChannelId) {
-      // Check if the stored channel still exists for this user
-      const channelStillExists = targetAccount.channels.find(c => c.id === targetAccount.activeChannelId);
-      if (channelStillExists) {
-        sessionData.activeChannelId = targetAccount.activeChannelId;
-      } else {
-        // Stored channel no longer exists, reset to first/main channel or null
-        const mainChannel = targetAccount.channels.find(c => c.isMain) || targetAccount.channels[0];
-        targetAccount.activeChannelId = mainChannel?.id || null;
-        sessionData.activeChannelId = mainChannel?.id || null;
-      }
-    } else {
-      // No stored channel, try to set first/main channel or null
-      const mainChannel = targetAccount.channels.find(c => c.isMain) || targetAccount.channels[0];
-      targetAccount.activeChannelId = mainChannel?.id || null;
-      sessionData.activeChannelId = mainChannel?.id || null;
-    }
+    // The account comes back as the person left it: their own profile, or the channel they acted as.
+    // Whether they may still use that channel is settled by loadUserChannels, never guessed here
+    sessionData.activeChannelId = targetAccount.activeChannelId;
 
     targetAccount.lastActivity = Date.now();
 
@@ -717,15 +722,19 @@ export class SessionManager {
 
     // The channel must be one the account owns or holds a role on, per the
     // live list (the cache may not hold it, or may be stale after a revoke)
+    let chosen: SessionChannel | undefined;
     if (channelId) {
-      const live = await this.fetchAccessibleChannels(activeAccount);
-      const target = live?.find(c => c.id === channelId);
-      if (!target) {
+      const live = await this.fetchAccessibleChannels(activeAccount, channelId);
+      const target = live?.channels.find(c => c.id === channelId);
+      if (!live || !target) {
         throw new Error('Channel is not available to this account');
       }
-      activeAccount.channels = cacheChannels(live!.map(toSessionChannel), activeAccount.userId, channelId);
+      chosen = toSessionChannel(target);
+      activeAccount.channels = cacheChannels(live.channels.map(toSessionChannel), activeAccount.userId, channelId);
     }
 
+    activeAccount.choice = { channelId, ...(chosen ? { channel: chosen } : {}) };
+    delete activeAccount.lostChannel;
     activeAccount.activeChannelId = channelId;
     sessionData.activeChannelId = channelId;
     activeAccount.lastActivity = Date.now();
@@ -795,6 +804,12 @@ export class SessionManager {
       }
     });
 
+    // The account's own choice decides; the session-level copy only mirrors it
+    if (sessionData.activeChannelId !== activeAccount.activeChannelId) {
+      sessionData.activeChannelId = activeAccount.activeChannelId;
+      sessionNeedsUpdate = true;
+    }
+
     // Find active channel - MUST belong to active user
     const activeChannel = activeAccount.channels.find(
       c => c.id === sessionData.activeChannelId
@@ -847,6 +862,8 @@ export class SessionManager {
       channelId: activeChannel?.id,
       channelName: activeChannel?.name,
       channel: activeChannel,
+      ...(activeAccount.lostChannel ? { lostChannel: activeAccount.lostChannel } : {}),
+      ...(isUndecided(activeAccount) ? { undecided: true } : {}),
       availableAccounts,
       availableChannels: activeAccount.channels,
     };
@@ -888,18 +905,23 @@ export class SessionManager {
   /**
    * The channels an account owns or holds a channel role on, live from
    * GET /api/channels/access (with that account's token), or null when the
-   * API could not be reached.
+   * API could not be reached. `confirmId` asks about one channel by itself:
+   * `confirmed` is false only when the API read that channel's own record and
+   * the account has no access to it (undefined: not answered).
    */
-  private static async fetchAccessibleChannels(account: UserSession): Promise<AccessibleChannel[] | null> {
+  private static async fetchAccessibleChannels(
+    account: UserSession,
+    confirmId?: string | null,
+  ): Promise<{ channels: AccessibleChannel[]; confirmed?: boolean } | null> {
     // Never send a signed-out account's token (it may have been read before the
     // sign-out), nor one whose revocation could not be checked
     if (!(await this.tokenIsLive(account))) return null;
     // Imported dynamically to avoid a circular dependency
     const { apiRequestServer, buildApiUrl } = await import('../api/api-client');
-    const response = await apiRequestServer<{ success?: boolean; data?: AccessibleChannel[] }>(
+    const response = await apiRequestServer<{ success?: boolean; data?: AccessibleChannel[]; confirmed?: { id?: string; access?: boolean } }>(
       {
         method: 'GET',
-        url: buildApiUrl('/api/channels/access'),
+        url: buildApiUrl(`/api/channels/access${confirmId ? `?confirm=${encodeURIComponent(confirmId)}` : ''}`),
         functionName: 'SessionManager.fetchAccessibleChannels',
       },
       async () => ({
@@ -908,14 +930,18 @@ export class SessionManager {
       }),
       false, // The token is provided explicitly
     );
-    return Array.isArray(response?.data) ? response!.data : null;
+    if (!Array.isArray(response?.data)) return null;
+    const answered = confirmId && response.confirmed?.id === confirmId && typeof response.confirmed.access === 'boolean';
+    return { channels: response.data, ...(answered ? { confirmed: response.confirmed!.access } : {}) };
   }
 
   /**
    * Refresh an account's first-paint channel cache from the live list (at
    * sign-in, after creating a channel, or when the menu's live list differs
-   * from the cache). Picks the main owned channel when none is active, and
-   * clears an active channel the account can no longer use.
+   * from the cache). The person's choice, own profile included, is never
+   * changed here, with two exceptions: an account that has never had a choice
+   * starts on its main channel, and a channel the API confirms the account can
+   * no longer use gives way to the own profile (`lostChannel` tells the person).
    */
   static async loadUserChannels(userId: string): Promise<SessionChannel[]> {
     const sessionData = await this.getSessionData();
@@ -925,14 +951,25 @@ export class SessionManager {
     }
 
     try {
-      const live = await this.fetchAccessibleChannels(account);
+      const live = await this.fetchAccessibleChannels(account, account.activeChannelId);
       if (live) {
-        const channels = live.map(toSessionChannel);
+        const channels = live.channels.map(toSessionChannel);
 
-        if (account.activeChannelId && !channels.some(c => c.id === account.activeChannelId)) {
-          account.activeChannelId = null;
+        const undecided = isUndecided(account);
+        const activeId = account.activeChannelId;
+        const active = activeId ? channels.find(c => c.id === activeId) : undefined;
+        if (activeId && !active) {
+          const known = account.channels.find(c => c.id === activeId);
+          if (live.confirmed === false) {
+            logger.info('[SessionManager] Access to the active channel ended; acting as the own profile', { userId, channelId: activeId });
+            account.lostChannel = { id: activeId, name: known?.name ?? '', ...(known?.nameLocalized ? { nameLocalized: known.nameLocalized } : {}) };
+            account.activeChannelId = null;
+          } else if (known) {
+            // One list without it proves nothing (a list being rebuilt, or cut short)
+            channels.unshift(known);
+          }
         }
-        if (!account.activeChannelId && channels.length > 0) {
+        if (undecided && channels.length > 0) {
           // Default: the main owned channel, then any owned one, then the first managed one
           const owned = channels.filter(c => c.role === 'owner' || c.userId === userId);
           const preferred = owned.find(c => c.isMain) || owned[0] || channels[0];

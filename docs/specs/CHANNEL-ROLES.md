@@ -133,7 +133,7 @@ Accept re-checks the channel exists and isn't deleted, that the caller is the in
 - Removing a member, or changing them to a role without `members.manage`, cancels the pending invitations they sent.
 - Content a removed member uploaded stays with the channel (§7).
 - When a member who held `live.manage` is removed, leaves or loses it, the channel's live sessions that haven't started are ended, so the next start provisions a fresh session with a new stream key. A broadcast already on air is left running. Its session ends with the broadcast.
-- A member whose active channel is no longer theirs gets 403 and the web moves the session back to their own channel (shipped in #625).
+- A member whose active channel is no longer theirs gets 403. Once the API confirms the loss (`GET /api/channels/access?confirm=<id>`, read from the channel's own record), the web acts as the person's own profile, never as another channel, and tells them.
 
 ## 5. Storage
 
