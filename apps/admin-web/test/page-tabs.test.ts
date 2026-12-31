@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { breadcrumbs, currentSubPage, NAV_ITEMS, pageEntries, SUB_PAGES, visibleItems, visibleSubPages, type NavAccess } from '../src/components/shell/nav-model';
 import { matchPages } from '../src/components/shell/palette-model';
 import { ALERTS_HASH_TABS, COSTS_HASH_TABS, costsHashTarget } from '../src/app/(protected)/costs/HashRedirect';
@@ -255,13 +256,14 @@ describe('the tab bar', () => {
       React.createElement(
         I18nProvider,
         { locale: 'ar', children: null } as never,
-        React.createElement(PriorityTabs, {
+        // Its links ask for the app's router, as on every admin page
+        React.createElement(AppRouterContext.Provider, { value: { push: () => {} } as never }, React.createElement(PriorityTabs, {
           label: 'أقسام مسار المرئيات',
           testId: 'media-tabs',
           tabTestIdPrefix: 'media-tab-',
           ...PAGE_TAB_CLASSES,
           tabs: visibleSubPages('/media', admin).map((p) => ({ id: p.id, label: createTranslator('ar')(p.label as MessageKey), href: p.href, current: p.id === 'processing' })),
-        }),
+        })),
       ),
     );
     assert.match(html, /^<nav aria-label="أقسام مسار المرئيات"/);

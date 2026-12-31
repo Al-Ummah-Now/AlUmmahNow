@@ -19,6 +19,7 @@ import { DataTable, type DataColumn } from '@/components/list/DataTable';
 import { BulkBar } from '@/components/list/BulkBar';
 import { SavedViews, type SavedViewTab } from '@/components/list/SavedViews';
 import { useListKeyboard } from '@/components/list/useListKeyboard';
+import { useListMove } from '@/components/list/useListMove';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { logger } from '@/lib/logger-client';
 import { AssigneePicker } from './AssigneePicker';
@@ -74,6 +75,7 @@ export function ContactInbox({ messages: serverMessages, filters, viewerId, canM
     setChanges((prev) => Object.fromEntries([...Object.entries(prev), ...ids.map((id) => [id, { ...prev[id], ...change }])]));
   const { t } = useLanguage();
   const router = useRouter();
+  const move = useListMove();
   const undoable = useUndoableAction();
   const tableRef = useRef<HTMLTableElement>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -291,7 +293,7 @@ export function ContactInbox({ messages: serverMessages, filters, viewerId, canM
         onSelect={(id) => {
           const view = CONTACT_VIEWS.find((v) => v.id === id);
           // A view keeps the search, topic, dates and assignee; it sets status and read
-          if (view) router.push(contactHref({ ...filters, status: undefined, read: undefined, page: 1, ...view.filters }));
+          if (view) move(contactHref({ ...filters, status: undefined, read: undefined, page: 1, ...view.filters }), ['status', 'read']);
         }}
       />
       {error && <ErrorAlert testId="contact-bulk-error">{error}</ErrorAlert>}

@@ -1,6 +1,6 @@
 'use client';
 
-import Form from 'next/form';
+import { ListForm } from '@/components/list/ListForm';
 import Link from '@/components/AppLink';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
@@ -36,7 +36,7 @@ export function FilterBar({ status, entityType, reason, entityId, reporterId }: 
   };
 
   return (
-    <Form
+    <ListForm
       action="/moderation"
       role="search"
       aria-label={t('moderation.filtersLabel')}
@@ -140,6 +140,6 @@ export function FilterBar({ status, entityType, reason, entityId, reporterId }: 
           {t('moderation.clearFilters')}
         </Link>
       )}
-    </Form>
+    </ListForm>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import Form from 'next/form';
+import { ListForm } from '@/components/list/ListForm';
 import Link from '@/components/AppLink';
 import { useId } from 'react';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -47,11 +47,9 @@ export function FilterForm({ action, label, fields, values, testId, hidden, clas
   const submit = (e: React.ChangeEvent<HTMLInputElement> | SelectChangeEvent) => e.currentTarget.form?.requestSubmit();
   const active = Object.keys(values).some((k) => k !== 'page' && !(hidden && k in hidden) && values[k]);
   const clearHref = hidden && Object.keys(hidden).length ? `${action}?${new URLSearchParams(hidden).toString()}` : action;
-  // Re-mount the fields when the URL changes so defaultValue follows it
-  const key = JSON.stringify(values);
 
   return (
-    <Form action={action} role="search" aria-label={label} className={`flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3 ${className}`} data-testid={testId} key={key}>
+    <ListForm action={action} role="search" aria-label={label} className={`flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3 ${className}`} data-testid={testId} values={values}>
       {hidden && Object.entries(hidden).map(([name, value]) => <input key={`hidden-${name}`} type="hidden" name={name} value={value} />)}
       {fields.map((field) => {
         const fieldId = `${id}-${field.name}`;
@@ -119,6 +117,6 @@ export function FilterForm({ action, label, fields, values, testId, hidden, clas
           </Link>
         )}
       </div>
-    </Form>
+    </ListForm>
   );
 }

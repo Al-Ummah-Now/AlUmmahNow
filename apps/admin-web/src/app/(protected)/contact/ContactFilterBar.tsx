@@ -1,6 +1,6 @@
 'use client';
 
-import Form from 'next/form';
+import { ListForm } from '@/components/list/ListForm';
 import Link from '@/components/AppLink';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
@@ -14,10 +14,9 @@ import { Select, type SelectChangeEvent } from '@/components/select/Select';
 export function ContactFilterBar({ filters, active }: { filters: ContactInboxFilters; active: boolean }) {
   const { t } = useLanguage();
   const submitOnChange = (e: SelectChangeEvent) => e.currentTarget.form?.requestSubmit();
-  const key = JSON.stringify(filters);
 
   return (
-    <Form action="/contact" role="search" aria-label={t('contact.filtersLabel')} className="flex flex-wrap items-end gap-3" data-testid="contact-filters" key={key}>
+    <ListForm action="/contact" role="search" aria-label={t('contact.filtersLabel')} className="flex flex-wrap items-end gap-3" data-testid="contact-filters" values={filters}>
       {/* The Unread view keeps its filter when the form is applied */}
       {filters.read && <input type="hidden" name="read" value={filters.read} />}
       <Autocomplete
@@ -91,6 +90,6 @@ export function ContactFilterBar({ filters, active }: { filters: ContactInboxFil
           {t('contact.clear')}
         </Link>
       )}
-    </Form>
+    </ListForm>
   );
 }
