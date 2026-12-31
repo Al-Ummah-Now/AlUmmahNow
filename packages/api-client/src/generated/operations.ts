@@ -2188,7 +2188,9 @@ export interface Operations {
 	/** GET /api/v1/channels/access — My channels, with my role on each */
 	get_ChannelAccessList: {
 		path: never;
-		query: never;
+		query: {
+			confirm?: string;
+		};
 		headers: never;
 		body: never;
 		response: {
@@ -2209,6 +2211,10 @@ export interface Operations {
 					reason?: string;
 				};
 			})[];
+			confirmed?: {
+				id: string;
+				access: boolean;
+			};
 		};
 	};
 	/** GET /api/v1/channels/{id}/audit — A channel's team activity, newest first */
