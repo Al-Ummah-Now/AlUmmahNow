@@ -10,6 +10,9 @@ const url = new URL('https://admin.test/moderation');
 const href = ({ pathname, search }: URL) => pathname + search;
 const types = { ACTION_REFRESH: 'refresh', ACTION_SERVER_PATCH: 'patch' };
 
+// eslint-disable-next-line no-restricted-syntax -- what the patch listens to, only while a refresh is on its way
+const LEAVING = ['beforeunload', 'pagehide'];
+
 interface Action { type: string }
 interface Rsc { status?: string; value?: unknown }
 interface Task { status: number; node: { data: { rsc: unknown; refreshedFrom?: { rsc: unknown } } }; children: null }
@@ -45,8 +48,10 @@ for (const dist of ['dist', 'dist/esm']) {
       const queue: Action[] = [];
       let refreshes = 0;
       let nextTimer = 0;
-      const fetchServerResponse = (_url: URL, options: { refresh: { answered: boolean } | null }) =>
+      const leaving = new Map<string, Set<() => void>>(LEAVING.map((type) => [type, new Set()]));
+      const fetchServerResponse = (_url: URL, options: { refresh: { answered: boolean } | null; signal?: AbortSignal }) =>
         new Promise<string>((resolve, reject) => {
+          options.signal?.addEventListener('abort', () => reject(new Error('aborted')));
           requests.push({ refresh: options.refresh, fail: () => reject(new TypeError('Load failed')), answer: resolve });
         });
       const dispatchAppRouterAction = (action: Action) => { if (action.type === 'refresh') refreshes += 1; else queue.push(action); };
@@ -54,7 +59,11 @@ for (const dist of ['dist', 'dist/esm']) {
       const completeHardNavigation = (state: object, target: URL) => { loaded.push(target.href); return state; };
       const refreshReducer = (state: object) => { refreshes += 1; return state; };
       const context = {
-        location: { origin: url.origin }, URL,
+        location: { origin: url.origin }, URL, AbortController,
+        window: {
+          addEventListener: (type: string, listener: () => void) => { leaving.get(type)!.add(listener); },
+          removeEventListener: (type: string, listener: () => void) => { leaving.get(type)!.delete(listener); },
+        },
         setTimeout: (run: () => void, ms: number) => { nextTimer += 1; timers.set(nextTimer, { ms, run }); return nextTimer; },
         clearTimeout: (id: number) => { timers.delete(id); },
         fetchServerResponse, _fetchserverresponse: { fetchServerResponse },
@@ -90,7 +99,12 @@ for (const dist of ['dist', 'dist/esm']) {
           answer: (document = 'https://admin.test/login') => asked.answer(document),
         };
       };
-      return { refresh: (before: unknown = 'the page') => start(3, before), navigate: () => start(0), timers, loaded, router, refreshes: () => refreshes,
+      return {
+        leave: (type: string) => { for (const listener of [...leaving.get(type)!]) listener(); },
+        listeners: () => [...leaving.values()].reduce((n, set) => n + set.size, 0),
+        /** A refresh of a part that showed nothing before */
+        refreshOfNew: () => start(3),
+        refresh: (before: unknown = 'the page') => start(3, before), navigate: () => start(0), timers, loaded, router, refreshes: () => refreshes,
         /** The router takes up what was dispatched: after a link on its way, if there is one */
         runQueue: () => { for (const action of queue.splice(0)) assert.equal(patch(router, action), router); },
         /** A second mismatch in a row: Next loads the page */
@@ -126,6 +140,34 @@ for (const dist of ['dist', 'dist/esm']) {
       first.fail();
       await first.done;
       assert.equal(await second.content, 'the page');
+      assert.equal(timers.size, 1);
+    });
+
+    for (const type of LEAVING) {
+      it(`is given up when the browser leaves the page (${type}), whatever its answer brings`, async () => {
+        const { refresh, leave, listeners, loaded, timers, runQueue } = setUp();
+        for (let n = 0; n < 4; n += 1) {
+          const { done, content, answer } = refresh();
+          assert.equal(listeners(), 2);
+          leave(type);
+          answer(); // too late
+          await done;
+          runQueue();
+          assert.equal(content.value, 'the page', 'a page that stays after all waits for nothing');
+          assert.equal(listeners(), 0);
+          assert.equal(timers.size, 1, 'and is refreshed later');
+        }
+        assert.deepEqual(loaded, []);
+      });
+    }
+
+    it('never loads the page being left, also with nothing to give back', async () => {
+      const { refreshOfNew, leave, loaded, timers, runQueue } = setUp();
+      const { done } = refreshOfNew();
+      leave(LEAVING[0]!);
+      await done;
+      runQueue();
+      assert.deepEqual(loaded, []);
       assert.equal(timers.size, 1);
     });
 
@@ -182,10 +224,31 @@ for (const dist of ['dist', 'dist/esm']) {
       assert.equal(timers.size, 0);
     });
 
-    it('is told when an answer began', () => {
+    it('takes only a whole answer', async () => {
       const source = readFileSync(requireNext.resolve(`next/${dist}/client/components/router-reducer/fetch-server-response.js`), 'utf8');
-      assert.match(source, /await createFetch\([^\n]+\n\s+if \(options\.refresh\) options\.refresh\.answered = true;/);
+      assert.equal(source.match(/refresh \? readWhole\(response, refresh\) : response/g)?.length, 2, 'the request, and the one after a redirect');
       assert.match(source, /if \(options\.signal\?\.aborted \|\| options\.refresh\) \{[^}]*throw err;/);
+      const code = source.match(/async function readWhole\([\s\S]+?\n}/)?.[0];
+      assert.ok(code, 'Next moved createFetch');
+      const readWhole = runInNewContext(`(${code})`, { Response }) as (response: Response, refresh: { answered: boolean }) => Promise<Response>;
+      const answer = (parts: string[], end: (c: ReadableStreamDefaultController) => void, type = 'text/x-component') => {
+        const body = new ReadableStream({
+          start(c) { for (const part of parts) c.enqueue(new TextEncoder().encode(part)); end(c); },
+        });
+        return Object.defineProperty(new Response(body, { headers: { 'content-type': type } }), 'url', { value: url.href });
+      };
+
+      const refresh = { answered: false };
+      const whole = await readWhole(answer(['0:"a', 'b"'], (c) => c.close()), refresh);
+      assert.deepEqual([await whole.text(), whole.url, whole.redirected, whole.headers.get('content-type')], ['0:"ab"', url.href, false, 'text/x-component']);
+      assert.equal(refresh.answered, true);
+
+      const broken = { answered: false };
+      await assert.rejects(readWhole(answer(['0:"a'], (c) => c.error(new TypeError('Load failed'))), broken), /Load failed/);
+      assert.equal(broken.answered, true);
+
+      const page = answer(['<h1>'], () => {}, 'text/html');
+      assert.equal(await readWhole(page, { answered: false }), page, 'another page is not waited for');
     });
   });
 }

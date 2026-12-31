@@ -192,3 +192,104 @@ test('LEAVE-06 an answer that cannot be read three times in a row loads the page
   await expect.poll(() => isSameDocument(page).catch(() => true), { message: 'the page is loaded again' }).toBe(false);
   expect(answered).toBe(3);
 });
+
+test('LEAVE-07 an answer that breaks off after its first part keeps the page, and is asked for again', async ({ page }) => {
+  // What the browser does when it leaves the page, or the connection drops, while an answer comes in
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    const state = window as unknown as { breakAnswers?: boolean; broken: number };
+    state.broken = 0;
+    window.fetch = async (input, init) => {
+      const response = await original(input, init);
+      const url = new URL(response.url || String(input), location.href);
+      const asked = new Headers(init?.headers);
+      if (!state.breakAnswers || !url.searchParams.has('_rsc') || asked.has('next-router-prefetch')) return response;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      // Up to the line the router starts from: what follows never comes
+      const text = new TextDecoder('latin1').decode(bytes);
+      const root = /(^|\n)0:/.exec(text)!;
+      const end = text.indexOf('\n', root.index + 1) + 1;
+      state.broken += 1;
+      state.breakAnswers = false;
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.slice(0, end));
+          setTimeout(() => controller.error(new TypeError('Load failed')), 100);
+        },
+      });
+      return Object.defineProperty(new Response(body, { status: response.status, headers: response.headers }), 'url', { value: response.url });
+    };
+  });
+  await page.goto('/contact');
+  const search = page.getByTestId('contact-search-input');
+  await waitForHydration(search);
+  await search.fill('schedule');
+  await markDocument(page);
+  await page.evaluate(() => { (window as unknown as { breakAnswers: boolean }).breakAnswers = true; });
+  let answered = 0;
+  page.on('response', (r) => { if (routerAsks('/contact')(new URL(r.url())) && r.request().headers()['next-router-prefetch'] === undefined) answered += 1; });
+  await startRefresh(page);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { broken: number }).broken)).toBe(1);
+  await expect.poll(() => answered, { message: 'asked for again' }).toBe(2);
+  await expect(page.getByTestId('header-preferences')).toHaveAttribute('aria-busy', 'false');
+  await expect(search).toHaveValue('schedule');
+  expect(await isSameDocument(page), 'the page was not loaded again').toBe(true);
+});
+
+test('LEAVE-08 a refresh on its way when the browser leaves is given up', async ({ page }) => {
+  await page.goto('/contact');
+  await waitForHydration(page.getByTestId('contact-search-input'));
+  let answerRefresh = () => {};
+  const refreshHeld = new Promise<void>((resolve) => { answerRefresh = resolve; });
+  let answerPage = () => {};
+  const pageHeld = new Promise<void>((resolve) => { answerPage = resolve; });
+  await page.route(routerAsks('/contact'), async (route) => {
+    if (route.request().headers()['next-router-prefetch'] !== undefined) return route.continue();
+    await refreshHeld;
+    // Another page: followed, it would load in place of the one the person goes to
+    return route.fulfill({ contentType: 'text/html', body: '<h1>Another page</h1>' }).catch(() => {}); // given up meanwhile
+  });
+  await page.route('**/dashboard', async (route) => {
+    await pageHeld;
+    await route.continue().catch(() => {});
+  });
+  const isRefresh = routerAsks('/contact');
+  const refreshing = page.waitForRequest((r) => isRefresh(new URL(r.url())) && !r.headers()['next-router-prefetch']);
+  await startRefresh(page);
+  const refresh = await refreshing;
+  const givenUp = page.waitForEvent('requestfailed', (r) => r === refresh);
+  const asked = page.waitForRequest((r) => r.isNavigationRequest() && new URL(r.url()).pathname === '/dashboard');
+  const left = page.goto('/dashboard').then(() => 'left', (error: Error) => error.message.split('\n')[0]);
+  await asked;
+  await givenUp;
+  answerRefresh();
+  await page.waitForTimeout(500);
+  answerPage();
+  expect(await left).toBe('left');
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+test('LEAVE-09 a page that stays after all is not left waiting, and is refreshed later', async ({ page }) => {
+  await page.goto('/contact');
+  const search = page.getByTestId('contact-search-input');
+  await waitForHydration(search);
+  await search.fill('schedule');
+  await markDocument(page);
+  let asked = 0;
+  await page.route(routerAsks('/contact'), async (route) => {
+    if (route.request().headers()['next-router-prefetch'] !== undefined) return route.continue();
+    asked += 1;
+    if (asked > 1) return route.continue();
+    return undefined; // never answered
+  });
+  await startRefresh(page);
+  await expect.poll(() => asked).toBe(1);
+  // What a link to a download, or "stay on this page", comes to
+  // eslint-disable-next-line no-restricted-syntax -- the browser's own event
+  await page.evaluate(() => { window.dispatchEvent(new Event('beforeunload')); });
+  await expect(page.getByTestId('header-preferences')).toHaveAttribute('aria-busy', 'false');
+  await expect.poll(() => asked, { message: 'refreshed later' }).toBe(2);
+  await expect(page.getByTestId('header-preferences')).toHaveAttribute('aria-busy', 'false');
+  await expect(search).toHaveValue('schedule');
+  expect(await isSameDocument(page), 'the page was not loaded again').toBe(true);
+});

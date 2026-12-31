@@ -19,10 +19,11 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
      const primaryRequestPromise = fetchMissingDynamicData(navigation.tree, navigation.head, dynamicRequestTree, primaryUrl, nextUrl, freshnessPolicy, routeCacheEntry, navigationLock, map, signal);
      const separateRefreshUrls = accumulation.separateRefreshUrls;
      let refreshRequestPromises = null;
-@@ -894,6 +898,59 @@
+@@ -893,7 +897,60 @@
+     // `finishNavigationTask` is responsible for error handling, so we can attach
      // noop callbacks to this promise.
      voidPromise.then(noop, noop);
- }
++}
 +// A refresh whose request fails keeps the page: each part gets back what it showed, so that no link, filter or save
 +// waits for it, and the page shown by then is refreshed later. Nobody asked a refresh to load a document. A full load
 +// dropped what was typed, and in WebKit, which refuses every request while it leaves a page, it cancelled the way to
@@ -43,7 +44,7 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
 +        });
 +    }, refreshWait);
 +    refreshWait = Math.min(refreshWait * 2, LONGEST_REFRESH_WAIT);
-+}
+ }
 +function refreshSucceeded() {
 +    clearTimeout(refreshTimer);
 +    refreshTimer = null;
@@ -79,12 +80,14 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
  async function finishNavigationTask(navigation, nextUrl, primaryRequestPromise, refreshRequestPromises, routeCacheEntry, navigateType) {
      // Wait for all the requests to finish, or for the first one to fail.
      let exitStatus = await waitForRequestsToFinish(primaryRequestPromise, refreshRequestPromises);
-@@ -914,6 +971,34 @@
+@@ -914,6 +971,40 @@
              exitStatus = headExitStatus;
          }
      }
 +    if (navigation.isRefresh) {
 +        if (exitStatus === 0) refreshSucceeded();
++        const isLeft = exitStatus === 5;
++        if (isLeft) exitStatus = 4;
 +        const canKeep = (exitStatus === 4 || exitStatus === 2) && canKeepPage(navigation.tree) && canKeepPage(navigation.head);
 +        if (canKeep) {
 +            keepPage(navigation.tree);
@@ -109,12 +112,16 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
 +            });
 +            return;
 +        }
++        if (isLeft) {
++            refreshLater();
++            return;
++        }
 +        if (exitStatus === 4) exitStatus = 2;
 +    }
      switch(exitStatus){
          case -1:
              {
-@@ -1078,13 +1163,19 @@
+@@ -1078,18 +1169,34 @@
          seed,
          mpa: isHardRetry,
          navigateType: retryNavigateType,
@@ -129,16 +136,38 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
 +    const refresh = freshnessPolicy === 3 ? {
 +        answered: false
 +    } : null;
++    // Leaving the page wins: a refresh on its way is given up, and can neither show what came of its answer nor load
++    // the old page. If the page stays after all (a download, "stay on this page"), it is refreshed later.
++    const leaving = refresh === null ? null : new AbortController();
++    const leave = ()=>leaving.abort();
++    if (leaving !== null) {
++        window.addEventListener('beforeunload', leave);
++        window.addEventListener('pagehide', leave);
++        signal = leaving.signal;
++    }
      try {
          const result = await (0, _fetchserverresponse.fetchServerResponse)(url, {
 +            refresh,
              flightRouterState: dynamicRequestTree,
              nextUrl,
              isHmrRefresh: freshnessPolicy === 4,
-@@ -1157,6 +1248,15 @@
+             signal
+         });
++        leaving?.signal.throwIfAborted();
+         if (typeof result === 'string') {
+             // fetchServerResponse will return an href to indicate that the SPA
+             // navigation failed. For example, if the server triggered a hard
+@@ -1157,6 +1264,22 @@
              seed
          };
      } catch  {
++        if (leaving?.signal.aborted) {
++            return {
++                exitStatus: 5,
++                url,
++                seed: null
++            };
++        }
 +        if (refresh !== null) {
 +            const isUnreadable = refresh.answered && ++unreadableRefreshes >= UNREADABLE_REFRESHES;
 +            if (isUnreadable) unreadableRefreshes = 0;
@@ -151,7 +180,19 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
          if (signal?.aborted) {
              // A newer HMR refresh superseded this one and aborted its request. Treat
              // it as canceled rather than a failure, so we don't retry or
-@@ -1253,6 +1353,7 @@
+@@ -1175,6 +1298,11 @@
+             url: url,
+             seed: null
+         };
++    } finally {
++        if (leaving !== null) {
++            window.removeEventListener('beforeunload', leave);
++            window.removeEventListener('pagehide', leave);
++        }
+     }
+ }
+ function writeDynamicDataIntoNavigationTask(task, serverRouteTree, dynamicStaleAt, debugInfo, revealAfter) {
+@@ -1253,6 +1381,7 @@
      // Use the dynamic data from the server to fulfill the deferred RSC promise.
      const rsc = cacheNode.rsc;
      const dynamicSegmentData = dynamicData.rsc;
@@ -162,15 +203,16 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
 diff --git a/dist/client/components/router-reducer/fetch-server-response.js b/dist/client/components/router-reducer/fetch-server-response.js
 --- a/dist/client/components/router-reducer/fetch-server-response.js
 +++ b/dist/client/components/router-reducer/fetch-server-response.js
-@@ -115,6 +115,7 @@
+@@ -114,7 +114,7 @@
+         // only ever receive live-render responses (per-segment prefetch
          // responses, which omit some fields, are decoded by the segment cache
          // instead), so the decode is typed as the live-render variant.
-         const res = await createFetch(url, headers, 'auto', true, options.signal);
-+        if (options.refresh) options.refresh.answered = true;
+-        const res = await createFetch(url, headers, 'auto', true, options.signal);
++        const res = await createFetch(url, headers, 'auto', true, options.signal, options.refresh);
          // If the fetch succeeds while we're in the offline state, notify the
          // offline module so it can short-circuit the polling loop.
          if (process.env.__NEXT_USE_OFFLINE) {
-@@ -197,7 +198,8 @@
+@@ -197,7 +197,8 @@
              revealAfter: flightResponse._revealAfter ?? null
          };
      } catch (err) {
@@ -180,6 +222,53 @@ diff --git a/dist/client/components/router-reducer/fetch-server-response.js b/di
              // A newer HMR refresh superseded this one and aborted its request.
              // Rethrow so the caller treats it as canceled, rather than logging a
              // failure or falling back to an MPA navigation.
+@@ -478,7 +479,27 @@
+     }
+     return createFromNextFetch(fetchPromise, headers);
+ }
+-async function createFetch(url, headers, fetchPriority, shouldImmediatelyDecode, signal) {
++// A refresh takes an answer only once all of it is there. One that broke off, as when the browser left the page or the
++// connection dropped, was shown as far as it had come: an error in place of the page.
++async function readWhole(response, refresh) {
++    refresh.answered = true;
++    const isFlight = (response.headers.get('content-type') || '').startsWith('text/x-component');
++    if (!response.ok || !response.body || !isFlight) return response;
++    const whole = new Response(await response.arrayBuffer(), {
++        headers: response.headers,
++        status: response.status,
++        statusText: response.statusText
++    });
++    // The Response constructor takes neither
++    Object.defineProperty(whole, 'url', {
++        value: response.url
++    });
++    Object.defineProperty(whole, 'redirected', {
++        value: response.redirected
++    });
++    return whole;
++}
++async function createFetch(url, headers, fetchPriority, shouldImmediatelyDecode, signal, refresh) {
+     // TODO: In output: "export" mode, the headers do nothing. Omit them (and the
+     // cache busting search param) from the request so they're
+     // maximally cacheable.
+@@ -510,7 +531,7 @@
+     // track them separately.
+     let fetchUrl = new URL(url);
+     await (0, _setcachebustingsearchparam.setCacheBustingSearchParam)(fetchUrl, headers);
+-    let processed = (0, _fetch.fetch)(fetchUrl, fetchOptions).then(processFetch);
++    let processed = (0, _fetch.fetch)(fetchUrl, fetchOptions).then((response)=>refresh ? readWhole(response, refresh) : response).then(processFetch);
+     let fetchPromise = processed.then(({ response })=>response);
+     // Immediately pass the fetch promise to the Flight client so that the debug
+     // info includes the latency from the client to the server. The internal timer
+@@ -565,7 +586,7 @@
+             // TODO: We should abort the previous request.
+             fetchUrl = new URL(responseUrl);
+             await (0, _setcachebustingsearchparam.setCacheBustingSearchParam)(fetchUrl, headers);
+-            processed = (0, _fetch.fetch)(fetchUrl, fetchOptions).then(processFetch);
++            processed = (0, _fetch.fetch)(fetchUrl, fetchOptions).then((response)=>refresh ? readWhole(response, refresh) : response).then(processFetch);
+             fetchPromise = processed.then(({ response })=>response);
+             flightResponsePromise = shouldImmediatelyDecode ? decodeFlightResponse(fetchPromise, headers, signal) : null;
+             browserResponse = await fetchPromise;
 diff --git a/dist/client/components/router-reducer/reducers/server-patch-reducer.js b/dist/client/components/router-reducer/reducers/server-patch-reducer.js
 --- a/dist/client/components/router-reducer/reducers/server-patch-reducer.js
 +++ b/dist/client/components/router-reducer/reducers/server-patch-reducer.js
@@ -251,7 +340,7 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
 +        });
 +    }, refreshWait);
 +    refreshWait = Math.min(refreshWait * 2, LONGEST_REFRESH_WAIT);
- }
++}
 +function refreshSucceeded() {
 +    clearTimeout(refreshTimer);
 +    refreshTimer = null;
@@ -265,7 +354,7 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
 +        if (old === null || isDeferredRsc(old) && old.status === 'rejected') return false; // nothing to show again
 +    }
 +    return task.children === null || [...task.children.values()].every(canKeepPage);
-+}
+ }
 +function keepPage(task) {
 +    const node = task.node.data;
 +    const before = node.refreshedFrom;
@@ -287,14 +376,14 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
  async function finishNavigationTask(navigation, nextUrl, primaryRequestPromise, refreshRequestPromises, routeCacheEntry, navigateType) {
      // Wait for all the requests to finish, or for the first one to fail.
      let exitStatus = await waitForRequestsToFinish(primaryRequestPromise, refreshRequestPromises);
-@@ -906,7 +963,35 @@
-         const headExitStatus = abortRemainingPendingTasks(navigation.head, null, null);
-         if (headExitStatus > exitStatus) {
+@@ -908,6 +965,40 @@
              exitStatus = headExitStatus;
-+        }
-+    }
+         }
+     }
 +    if (navigation.isRefresh) {
 +        if (exitStatus === 0) refreshSucceeded();
++        const isLeft = exitStatus === 5;
++        if (isLeft) exitStatus = 4;
 +        const canKeep = (exitStatus === 4 || exitStatus === 2) && canKeepPage(navigation.tree) && canKeepPage(navigation.head);
 +        if (canKeep) {
 +            keepPage(navigation.tree);
@@ -318,12 +407,17 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
 +                isPageKept: true
 +            });
 +            return;
-         }
++        }
++        if (isLeft) {
++            refreshLater();
++            return;
++        }
 +        if (exitStatus === 4) exitStatus = 2;
-     }
++    }
      switch(exitStatus){
          case -1:
-@@ -1072,13 +1157,19 @@
+             {
+@@ -1072,18 +1163,34 @@
          seed,
          mpa: isHardRetry,
          navigateType: retryNavigateType,
@@ -338,16 +432,38 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
 +    const refresh = freshnessPolicy === 3 ? {
 +        answered: false
 +    } : null;
++    // Leaving the page wins: a refresh on its way is given up, and can neither show what came of its answer nor load
++    // the old page. If the page stays after all (a download, "stay on this page"), it is refreshed later.
++    const leaving = refresh === null ? null : new AbortController();
++    const leave = ()=>leaving.abort();
++    if (leaving !== null) {
++        window.addEventListener('beforeunload', leave);
++        window.addEventListener('pagehide', leave);
++        signal = leaving.signal;
++    }
      try {
          const result = await fetchServerResponse(url, {
 +            refresh,
              flightRouterState: dynamicRequestTree,
              nextUrl,
              isHmrRefresh: freshnessPolicy === 4,
-@@ -1151,6 +1242,15 @@
+             signal
+         });
++        leaving?.signal.throwIfAborted();
+         if (typeof result === 'string') {
+             // fetchServerResponse will return an href to indicate that the SPA
+             // navigation failed. For example, if the server triggered a hard
+@@ -1151,6 +1258,22 @@
              seed
          };
      } catch  {
++        if (leaving?.signal.aborted) {
++            return {
++                exitStatus: 5,
++                url,
++                seed: null
++            };
++        }
 +        if (refresh !== null) {
 +            const isUnreadable = refresh.answered && ++unreadableRefreshes >= UNREADABLE_REFRESHES;
 +            if (isUnreadable) unreadableRefreshes = 0;
@@ -360,7 +476,19 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
          if (signal?.aborted) {
              // A newer HMR refresh superseded this one and aborted its request. Treat
              // it as canceled rather than a failure, so we don't retry or
-@@ -1247,6 +1347,7 @@
+@@ -1169,6 +1292,11 @@
+             url: url,
+             seed: null
+         };
++    } finally {
++        if (leaving !== null) {
++            window.removeEventListener('beforeunload', leave);
++            window.removeEventListener('pagehide', leave);
++        }
+     }
+ }
+ function writeDynamicDataIntoNavigationTask(task, serverRouteTree, dynamicStaleAt, debugInfo, revealAfter) {
+@@ -1247,6 +1375,7 @@
      // Use the dynamic data from the server to fulfill the deferred RSC promise.
      const rsc = cacheNode.rsc;
      const dynamicSegmentData = dynamicData.rsc;
@@ -371,15 +499,16 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
 diff --git a/dist/esm/client/components/router-reducer/fetch-server-response.js b/dist/esm/client/components/router-reducer/fetch-server-response.js
 --- a/dist/esm/client/components/router-reducer/fetch-server-response.js
 +++ b/dist/esm/client/components/router-reducer/fetch-server-response.js
-@@ -78,6 +78,7 @@
+@@ -77,7 +77,7 @@
+         // only ever receive live-render responses (per-segment prefetch
          // responses, which omit some fields, are decoded by the segment cache
          // instead), so the decode is typed as the live-render variant.
-         const res = await createFetch(url, headers, 'auto', true, options.signal);
-+        if (options.refresh) options.refresh.answered = true;
+-        const res = await createFetch(url, headers, 'auto', true, options.signal);
++        const res = await createFetch(url, headers, 'auto', true, options.signal, options.refresh);
          // If the fetch succeeds while we're in the offline state, notify the
          // offline module so it can short-circuit the polling loop.
          if (process.env.__NEXT_USE_OFFLINE) {
-@@ -160,7 +161,8 @@
+@@ -160,7 +160,8 @@
              revealAfter: flightResponse._revealAfter ?? null
          };
      } catch (err) {
@@ -389,6 +518,53 @@ diff --git a/dist/esm/client/components/router-reducer/fetch-server-response.js 
              // A newer HMR refresh superseded this one and aborted its request.
              // Rethrow so the caller treats it as canceled, rather than logging a
              // failure or falling back to an MPA navigation.
+@@ -474,7 +475,27 @@
+     }
+     return createFromNextFetch(fetchPromise, headers);
+ }
+-export async function createFetch(url, headers, fetchPriority, shouldImmediatelyDecode, signal) {
++// A refresh takes an answer only once all of it is there. One that broke off, as when the browser left the page or the
++// connection dropped, was shown as far as it had come: an error in place of the page.
++async function readWhole(response, refresh) {
++    refresh.answered = true;
++    const isFlight = (response.headers.get('content-type') || '').startsWith('text/x-component');
++    if (!response.ok || !response.body || !isFlight) return response;
++    const whole = new Response(await response.arrayBuffer(), {
++        headers: response.headers,
++        status: response.status,
++        statusText: response.statusText
++    });
++    // The Response constructor takes neither
++    Object.defineProperty(whole, 'url', {
++        value: response.url
++    });
++    Object.defineProperty(whole, 'redirected', {
++        value: response.redirected
++    });
++    return whole;
++}
++export async function createFetch(url, headers, fetchPriority, shouldImmediatelyDecode, signal, refresh) {
+     // TODO: In output: "export" mode, the headers do nothing. Omit them (and the
+     // cache busting search param) from the request so they're
+     // maximally cacheable.
+@@ -506,7 +527,7 @@
+     // track them separately.
+     let fetchUrl = new URL(url);
+     await setCacheBustingSearchParam(fetchUrl, headers);
+-    let processed = fetch(fetchUrl, fetchOptions).then(processFetch);
++    let processed = fetch(fetchUrl, fetchOptions).then((response)=>refresh ? readWhole(response, refresh) : response).then(processFetch);
+     let fetchPromise = processed.then(({ response })=>response);
+     // Immediately pass the fetch promise to the Flight client so that the debug
+     // info includes the latency from the client to the server. The internal timer
+@@ -561,7 +582,7 @@
+             // TODO: We should abort the previous request.
+             fetchUrl = new URL(responseUrl);
+             await setCacheBustingSearchParam(fetchUrl, headers);
+-            processed = fetch(fetchUrl, fetchOptions).then(processFetch);
++            processed = fetch(fetchUrl, fetchOptions).then((response)=>refresh ? readWhole(response, refresh) : response).then(processFetch);
+             fetchPromise = processed.then(({ response })=>response);
+             flightResponsePromise = shouldImmediatelyDecode ? decodeFlightResponse(fetchPromise, headers, signal) : null;
+             browserResponse = await fetchPromise;
 diff --git a/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js b/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js
 --- a/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js
 +++ b/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js
