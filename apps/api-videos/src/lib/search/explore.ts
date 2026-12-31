@@ -60,11 +60,12 @@ export function nonEmptyCategories(counts: Map<string, number>): ExploreCategory
 export async function buildExplore(
   db: SearchDb,
   settings: R2Bucket | undefined,
-  options: { language?: string; now?: number } = {},
+  /** `categories: false`: viewers don't see them now (viewer-categories.ts), so none are read */
+  options: { language?: string; now?: number; categories?: boolean } = {},
 ): Promise<{ categories: ExploreCategory[]; newChannels: SearchChannelPayload[]; seasonal: SeasonalRail[] }> {
   const now = options.now ?? Date.now();
   const [counts, channels, seasonalConfig] = await Promise.all([
-    categoryCounts(db, options.language),
+    options.categories === false ? new Map<string, number>() : categoryCounts(db, options.language),
     searchIndex(db, { type: 'channel', sort: 'date', limit: 12 }, { now }),
     loadSeasonalConfig(settings),
   ]);

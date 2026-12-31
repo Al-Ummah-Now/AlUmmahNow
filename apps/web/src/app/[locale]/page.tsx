@@ -62,7 +62,8 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
 
   const stableOnAir = onAir ? stableImages(onAir) : undefined;
   // Not one the API could not read, or with an image only the viewer may see: the client asks for those
-  const stableCategory = categoryPage && !categoryPage.metadata?.degraded ? stableImages(categoryPage) : undefined;
+  // Nor while the categories are hidden from viewers: an old ?category= link then opens the plain Home
+  const stableCategory = categories?.length !== 0 && categoryPage && !categoryPage.metadata?.degraded ? stableImages(categoryPage) : undefined;
 
   let stableLibrary: ReturnType<typeof stableImages<NonNullable<typeof library>['cards']>> | undefined;
   if (library) {

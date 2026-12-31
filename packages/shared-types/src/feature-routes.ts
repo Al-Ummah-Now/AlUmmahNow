@@ -428,6 +428,7 @@ export const FEATURE_KEYS_WITHOUT_ROUTES: Readonly<Partial<Record<FeatureKey, st
   charityDonations: 'MEMBERS adds its routes and maps them here',
   supportDormantTransfer: 'no route: the monthly support.dormant job reads it',
   playerCredits: 'Video and subtitle handlers apply the switch to caption content and attribution while keeping playback routes available',
+  videoCategories: 'the Home, Explore, suggestions and category list routes stay open and leave the categories out (api-videos viewer-categories.ts)',
   qibla: 'the device works out the direction from the chosen city; that city and the choice come from routes mapped to prayerTimes, which answer while any Islamic feature is on',
   ageRules: 'the content flag and made-for-kids handlers read it (E20-B1); E20-B4 adds requireMinimumAge and maps its routes here',
   parentsGuide: 'the Help topic page of apps/web reads GET /api/me/features and is a 404 while off (E20-S1)',

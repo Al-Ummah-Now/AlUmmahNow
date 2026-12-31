@@ -4,9 +4,11 @@
  * video marked "Not interested" is neither in the grid nor the hero. en and ar.
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import HomePageClient from '../HomePageClient';
 import { NotInterestedProvider } from '@/components/not-interested/NotInterestedProvider';
+import { FALLBACK_CATEGORIES, FIRST_ANSWER_WAIT_MS, LAST_CATEGORIES_KEY, loadCategories, resetCategoriesForTests } from '@/lib/api/categories';
 import { getCategoryVideos } from '@/lib/api/sections';
 import { fetchVideosWithPagination } from '@/lib/api/videos';
 import { writeDeviceList } from '@/lib/not-interested/device';
@@ -55,8 +57,8 @@ jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest
 const category = getCategoryVideos as jest.MockedFunction<typeof getCategoryVideos>;
 const list = fetchVideosWithPagination as jest.MockedFunction<typeof fetchVideosWithPagination>;
 const CATEGORIES = [
-  { value: 'quran', label: { en: 'Quran', ar: 'القرآن' } },
-  { value: 'seerah', label: { en: 'Seerah', ar: 'السيرة' } },
+  { value: 'quran', label: { en: 'Quran', ar: 'القرآن' }, retired: false },
+  { value: 'seerah', label: { en: 'Seerah', ar: 'السيرة' }, retired: false },
 ] as never;
 const V = ['0f8fad5b-d9cb-469f-a165-70867728950e', '7c9e6679-7425-40de-944b-e07fc1f90ae7', '16fd2706-8baf-433b-82eb-8c7fada847da'];
 const page = (ids: string[], cursor: string | null = null, degraded = false) =>
@@ -155,4 +157,95 @@ it('reads on when everything on the first page is hidden', async () => {
   show({ initialPage: page([V[0]!, V[1]!], 'c2') });
   await waitFor(() => expect(cards()).toEqual([V[2]]));
   expect(screen.queryByTestId('home-empty')).not.toBeInTheDocument();
+});
+
+describe.each(['en', 'ar'] as const)('categories hidden from viewers (%s)', (lang) => {
+  beforeEach(() => { mockLang = lang; });
+
+  it('no chips at all, not even All; the videos as always', () => {
+    show({ initialCategories: [] });
+    expect(screen.queryByTestId('home-chips')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-chip-all')).not.toBeInTheDocument();
+    expect(cards()).toEqual([V[0], V[1]]);
+  });
+
+  it('an old link with a category opens the plain Home', () => {
+    mockUrl = { category: 'quran' };
+    show({ initialCategories: [], initialCategoryPage: { category: 'quran', page: page([V[2]!]) } });
+    expect(cards()).toEqual([V[0], V[1]]);
+    expect(screen.queryByTestId('home-category-failed')).not.toBeInTheDocument();
+    expect(category).not.toHaveBeenCalled();
+  });
+});
+
+describe.each(['en', 'ar'] as const)('the server could not read the categories (%s)', (lang) => {
+  const names = () => [...screen.getByTestId('home-chips').querySelectorAll('button')].slice(1).map((c) => c.textContent);
+  const builtIn = FALLBACK_CATEGORIES.map((c) => c.label[lang]);
+  const body = (hidden: boolean) => ({ result: { categories: CATEGORIES, hidden } });
+  let reply: (response: unknown) => Promise<void>;
+  beforeEach(() => {
+    mockLang = lang;
+    resetCategoriesForTests();
+    const response = new Promise((resolve) => { reply = async (r) => { await act(async () => { resolve(r); await loaded; }); }; });
+    const loaded = loadCategories(Date.now(), (() => response) as unknown as typeof fetch);
+  });
+  afterEach(() => resetCategoriesForTests());
+  const open = () => {
+    show({ initialCategories: undefined });
+    expect(screen.getByTestId('home-chips-place')).toHaveClass('invisible');
+    expect(screen.queryByTestId('home-chips')).not.toBeInTheDocument();
+  };
+
+  it('keeps the place of the row, names nothing, then shows the chips in it', async () => {
+    open();
+    for (const name of builtIn) expect(screen.queryByText(name)).not.toBeInTheDocument();
+    await reply({ ok: true, json: async () => body(false) });
+    expect(names()).toEqual(lang === 'ar' ? ['القرآن', 'السيرة'] : ['Quran', 'Seerah']);
+    expect(screen.queryByTestId('home-chips-place')).not.toBeInTheDocument();
+  });
+
+  it('hidden: neither the row nor its place', async () => {
+    open();
+    await reply({ ok: true, json: async () => body(true) });
+    expect(screen.queryByTestId('home-chips')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-chips-place')).not.toBeInTheDocument();
+  });
+
+  it('the browser cannot read them either: the built-in list', async () => {
+    open();
+    await reply({ ok: false, status: 503 });
+    expect(names()).toEqual(builtIn);
+  });
+
+  it.each([true, false])('nor can it, but it had an answer before (hidden: %s): that one', async (hidden) => {
+    localStorage.setItem(LAST_CATEGORIES_KEY, JSON.stringify(body(hidden)));
+    open();
+    await reply({ ok: false, status: 503 });
+    if (hidden) expect(screen.queryByTestId('home-chips')).not.toBeInTheDocument();
+    else expect(names()).toEqual(lang === 'ar' ? ['القرآن', 'السيرة'] : ['Quran', 'Seerah']);
+    expect(screen.queryByTestId('home-chips-place')).not.toBeInTheDocument();
+  });
+
+  it('no answer at all: the built-in list after the wait', () => {
+    jest.useFakeTimers();
+    try {
+      resetCategoriesForTests();
+      void loadCategories(Date.now(), (() => new Promise(() => undefined)) as unknown as typeof fetch);
+      open();
+      act(() => { jest.advanceTimersByTime(FIRST_ANSWER_WAIT_MS); });
+      expect(names()).toEqual(builtIn);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+it.each([
+  ['hidden: nothing', [], [false, false]],
+  ['shown: the chips', CATEGORIES, [true, false]],
+  ['not read: the place', undefined, [false, true]],
+])('the first HTML, %s', (_, initialCategories, expected) => {
+  resetCategoriesForTests();
+  const html = renderToString(<NotInterestedProvider><HomePageClient initialPage={page([V[0]!])} initialCategories={initialCategories as never} /></NotInterestedProvider>);
+  expect([html.includes('data-testid="home-chips"'), html.includes('data-testid="home-chips-place"')]).toEqual(expected);
 });

@@ -4,6 +4,7 @@ import type { SearchDb } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { logger } from "../../lib/logger";
 import { buildExplore } from "../../lib/search/explore";
+import { viewerCategoriesOn } from "../../lib/viewer-categories";
 import { attachLiveChannelVideoCounts } from "../../lib/search/channelCounts";
 
 const ErrorSchema = z.object({ success: z.boolean(), error: z.string(), message: z.string().optional() });
@@ -17,7 +18,7 @@ export class ExploreGet extends OptionalAuthRoute {
   schema = {
     tags: ["Search"],
     summary: "Explore page data",
-    description: "🔓 Public. Returns the video categories that have at least one public, ready video (optionally in one language) with their counts; empty categories are left out, the newest public channels, and seasonal rails that are active now. Seasonal rails are configured in the global_settings bucket at `explore/seasonal.json` (array of `{ id, title: {en, ar}, subtitle?, startsAt, endsAt, category?, query?, limit?, enabled? }`).",
+    description: "🔓 Public. Returns the video categories that have at least one public, ready video (optionally in one language) with their counts; empty categories are left out, and all of them while the admin hides categories from viewers, the newest public channels, and seasonal rails that are active now. Seasonal rails are configured in the global_settings bucket at `explore/seasonal.json` (array of `{ id, title: {en, ar}, subtitle?, startsAt, endsAt, category?, query?, limit?, enabled? }`).",
     request: {
       query: z.object({
         language: Str({ description: "Content language code for category counts and seasonal rails" }).regex(/^[a-z]{2,3}$/).optional(),
@@ -49,7 +50,7 @@ export class ExploreGet extends OptionalAuthRoute {
       return c.json({ success: false, error: "search_unavailable", message: "Search index is not configured" }, 503);
     }
     try {
-      const data = await buildExplore(db, c.env.global_settings, { language: query.language });
+      const data = await buildExplore(db, c.env.global_settings, { language: query.language, categories: await viewerCategoriesOn(c.env) });
       await attachLiveChannelVideoCounts(c.env as never, data.newChannels);
       logger.debug("[Explore] Served explore data", {
         language: query.language,
@@ -57,7 +58,8 @@ export class ExploreGet extends OptionalAuthRoute {
         newChannels: data.newChannels.length,
         seasonal: data.seasonal.map(rail => rail.id),
       });
-      c.header("Cache-Control", "public, max-age=120");
+      // Short, so a change of the categories switch shows within a minute
+      c.header("Cache-Control", "public, max-age=30");
       return c.json({ success: true, ...data });
     } catch (error) {
       logger.error("[Explore] Failed to build explore data", { error: error instanceof Error ? error.message : String(error) });

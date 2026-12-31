@@ -23,7 +23,7 @@ import {
   SearchUrlState,
   activeFilterKeys,
 } from '@/lib/search/url-state';
-import { useVideoCategories } from '@/hooks/useVideoCategories';
+import { useViewerCategories } from '@/hooks/useVideoCategories';
 import { pickerCategories } from '@/lib/api/categories';
 import { categoryLabel, dateLabel, durationLabel, filterChipLabel, languageLabel, sortLabel, typeLabel } from './labels';
 
@@ -88,9 +88,15 @@ function FilterGroup({ title, children }: { title: string; children: React.React
   );
 }
 
+/** The filters to name to the viewer: the category only where viewers see categories */
+function useShownFilterKeys(state: SearchUrlState): SearchFilterKey[] {
+  const { shown } = useViewerCategories();
+  return activeFilterKeys(state).filter(key => key !== 'category' || shown);
+}
+
 export function SearchFilterButton({ state, open, onOpenChange }: Pick<FilterPanelProps, 'state' | 'open' | 'onOpenChange'>) {
   const { t } = useLanguage();
-  const count = activeFilterKeys(state).length + (state.sort !== 'relevance' ? 1 : 0);
+  const count = useShownFilterKeys(state).length + (state.sort !== 'relevance' ? 1 : 0);
   return (
     <button
       type="button"
@@ -111,7 +117,7 @@ export function SearchFilterButton({ state, open, onOpenChange }: Pick<FilterPan
 
 export function SearchFilterPanel({ state, open, onOpenChange, onChange, onClear }: FilterPanelProps) {
   const { t, lang } = useLanguage();
-  const categories = useVideoCategories();
+  const categories = useViewerCategories();
   const panelRef = useRef<HTMLDivElement>(null);
   const categoryId = useId();
   const videoOnly = !state.type || state.type === 'video';
@@ -184,21 +190,23 @@ export function SearchFilterPanel({ state, open, onOpenChange, onChange, onClear
             ))}
           </FilterGroup>
 
-          <div className="space-y-2">
-            <label htmlFor={categoryId} className="block text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.search.category}</label>
-            <ThemedSelectField
-              id={categoryId}
-              data-testid="search-filter-category"
-              value={state.category ?? ''}
-              onChange={event => onChange({ category: event.target.value || undefined })}
-              className="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            >
-              <option value="">{t.search.allCategories}</option>
-              {pickerCategories(categories.all, state.category).map(category => (
-                <option key={category.value} value={category.value}>{categoryLabel(category.value, lang, category.value, categories.all)}</option>
-              ))}
-            </ThemedSelectField>
-          </div>
+          {!categories.hidden && (
+            <div className={categories.pending ? 'invisible space-y-2' : 'space-y-2'}>
+              <label htmlFor={categoryId} className="block text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.search.category}</label>
+              <ThemedSelectField
+                id={categoryId}
+                data-testid="search-filter-category"
+                value={state.category ?? ''}
+                onChange={event => onChange({ category: event.target.value || undefined })}
+                className="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <option value="">{t.search.allCategories}</option>
+                {pickerCategories(categories.all, state.category).map(category => (
+                  <option key={category.value} value={category.value}>{categoryLabel(category.value, lang, category.value, categories.all)}</option>
+                ))}
+              </ThemedSelectField>
+            </div>
+          )}
 
           <FilterGroup title={t.search.sortBy}>
             {SEARCH_SORTS.map(sort => (
@@ -250,9 +258,10 @@ export function ActiveFilterChips({
   onRemove: (key: SearchFilterKey) => void;
 }) {
   const { t, lang } = useLanguage();
-  const { all: categories } = useVideoCategories();
-  const keys = activeFilterKeys(state);
-  if (keys.length === 0) return null;
+  const { all: categories, pending } = useViewerCategories();
+  const keys = useShownFilterKeys(state);
+  const place = pending && !!state.category;
+  if (keys.length === 0 && !place) return null;
   return (
     <ul className="flex flex-wrap gap-2" aria-label={t.search.activeFilters}>
       {keys.map(key => {
@@ -272,6 +281,8 @@ export function ActiveFilterChips({
           </li>
         );
       })}
+      {/* Its place until its name may be shown: the results under it stay where they are */}
+      {place && <li className="invisible h-8" aria-hidden="true" />}
     </ul>
   );
 }

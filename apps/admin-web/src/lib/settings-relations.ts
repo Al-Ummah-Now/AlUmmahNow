@@ -167,6 +167,7 @@ export const SETTING_IDS = [
   'features-quran-editions',
   'features-social-autopost',
   'features-ai-category-suggest',
+  'features-video-categories',
   'features-site-domains',
   'features-tier-requests',
   'features-collaborations',
@@ -845,6 +846,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     pageLabelKey: 'nav.features',
     access: 'any_admin',
   },
+  'features-video-categories': {
+    id: 'features-video-categories',
+    route: '/features',
+    anchor: 'videoCategories',
+    labelKey: 'relatedSettings.items.featuresVideoCategories',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
   'features-site-domains': {
     id: 'features-site-domains',
     route: '/features',
@@ -1135,6 +1144,8 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'categorize-settings', to: 'costs-workers-ai', kind: 'shared_budget' },
 
   { from: 'categories-list', to: 'discovery-home-rails', kind: 'affects' },
+  // Off: viewers see no categories, whatever this list says
+  { from: 'categories-list', to: 'features-video-categories', kind: 'depends_on' },
 
   // Tiers, payments, users, invites & approvals
   { from: 'tiers-default', to: 'tiers-limits', kind: 'depends_on' },

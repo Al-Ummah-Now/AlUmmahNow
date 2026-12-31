@@ -11,6 +11,7 @@ import { PublicRoute, type AppContext } from '../../base';
 import { Num, Str } from '../../lib/chanfana-params';
 import { waitUntilOf } from '../../lib/search/ownership';
 import { FeedVideoFields, RailInfoSchema } from '../../lib/ranking/sectionResponse';
+import { viewerCategoriesOn } from '../../lib/viewer-categories';
 import type { RailId } from '../../lib/ranking/job';
 import type { RailPage } from '../../lib/ranking/serve';
 import {
@@ -26,6 +27,8 @@ import {
 } from '../../lib/ranking/homeCache';
 
 export { DEFAULT_HOME_RAILS, HOME_RAIL_KEYS, MAX_CATEGORY_RAILS, MIN_HOME_ITEMS, dedupeHome, homeRailOrder, type HomeRailKey };
+
+const CLIENT_MAX_AGE = 30;
 
 export interface HomeRailOut {
 	key: HomeRailKey;
@@ -49,7 +52,7 @@ export class DiscoveryHome extends PublicRoute {
 		tags: ['Video Sections'],
 		summary: 'Home rails',
 		description:
-			'🔓 Public. The home page rails in the order set in the videos admin, each the first page of its ranked list (wiki E07 Discovery ranking). Rails never repeat a video or a heading, and thin rails are left out. `info.label` is the heading to show (with no viewer signal Trending reads new_this_week, Popular reads featured).',
+			'🔓 Public. The home page rails in the order set in the videos admin, each the first page of its ranked list (wiki E07 Discovery ranking). Rails never repeat a video or a heading, and thin rails are left out, as are the category rails while the admin hides categories from viewers. `info.label` is the heading to show (with no viewer signal Trending reads new_this_week, Popular reads featured).',
 		request: {
 			query: z.object({
 				language: z.enum(['ar', 'en']).optional().describe("Viewer's language: its videos rank higher (others stay)"),
@@ -75,8 +78,10 @@ export class DiscoveryHome extends PublicRoute {
 			language,
 			limit,
 			waitUntil,
+			categories: await viewerCategoriesOn(c.env),
 		});
-		c.header('Cache-Control', cacheControl);
+		// At most 30 s in browsers and apps, so a change of the categories switch shows within a minute
+		c.header('Cache-Control', cacheControl.replace(/max-age=(\d+)/, (_, age) => `max-age=${Math.min(Number(age), CLIENT_MAX_AGE)}`));
 		return c.json(body);
 	}
 }

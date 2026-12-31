@@ -202,3 +202,13 @@ test('settings and setup links point at admin pages and confirm values are valid
     assert.ok((r.FEATURE_GROUPS as readonly string[]).includes(d.group));
   }
 });
+
+test('the switch that hides categories from viewers is on until an admin turns it off, asks first, and gates no creator feature', () => {
+  const d = r.featureDefinition('videoCategories');
+  assert.deepEqual(d.name, { en: 'Video categories', ar: 'تصنيفات المرئيات' });
+  assert.equal(r.effectiveSwitches(r.DEFAULT_FEATURE_SWITCHES).videoCategories, true);
+  assert.equal(d.confirm, 'off');
+  assert.deepEqual(d.userFeatureKeys, []);
+  // Creators' category suggestions go on without it
+  assert.equal(r.effectiveSwitches(r.withDefaults({ videoCategories: false })).aiCategorySuggest, true);
+});

@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { resetVideoCategories } from '@al-ummah/shared-types';
+import { resetVideoCategories, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { registerTestTenant } from '@al-ummah/tenancy';
 import { currentTenantId, runWithTenant, withTenancy } from '@al-ummah/tenancy/worker';
 import { testTenant } from '../../../packages/tenancy/test/fixture.ts';
@@ -90,6 +90,16 @@ describe('two brands in one isolate', () => {
 		assert.equal(edge.stored.size, 2, 'an edge entry per brand');
 		// From the edge alone
 		assert.deepEqual(await eachBrand({}, list), fresh);
+	});
+
+	it('categories hidden from viewers at one brand stay at the other, past memory and edge', async () => {
+		const env = { SEARCH_DB: new SqliteD1(), SEARCH_DB__TESTBRAND: new SqliteD1() };
+		await writeFeatureSwitch({ SEARCH_DB: env.SEARCH_DB__TESTBRAND } as never, { key: 'videoCategories', enabled: false, expectedVersion: 0, actorId: 'usr_admin1', currentStored: true });
+		const list = async (view: unknown) => {
+			const res = await handleListCategories({ env: view, req: { query: () => 'all' } } as never);
+			return ((await res.json()) as { result: { hidden: boolean } }).result.hidden;
+		};
+		assert.deepEqual(await eachBrand(env, list), { home: false, other: true });
 	});
 
 	it('R2 documents: settings and the site index', async () => {

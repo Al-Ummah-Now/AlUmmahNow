@@ -8,7 +8,7 @@ import VideoCardRTL from "@/components/videoCard/rtl/index";
 import { useQueryState } from "nuqs";
 import type { VideoSectionResponse } from "@/lib/api/sections";
 import type { WebVideoCategory } from "@/lib/api/categories";
-import { useVideoCategories } from "@/hooks/useVideoCategories";
+import { useViewerCategories } from "@/hooks/useVideoCategories";
 import { HOME_CATEGORY_PARAM } from "@/lib/home/category";
 import { fetchVideosWithPagination } from "@/lib/api/videos";
 import { getNextVideosCursor } from "./videos/VideosPageClient";
@@ -73,7 +73,7 @@ interface HomePageClientProps {
   initialLibraryPartial?: boolean;
   /** Which signed-in user `initialLibrary` belongs to */
   initialLibraryUserId?: string | null;
-  /** The categories for the chips; missing when the server could not read them (the built-in list shows first) */
+  /** The categories for the chips; missing when the server could not read them (they show once the browser has). Empty: hidden from viewers */
   initialCategories?: WebVideoCategory[];
   /** The first page of the category in the URL (`?category=`), read on the server */
   initialCategoryPage?: { category: string; page: VideoSectionResponse };
@@ -103,7 +103,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
   const actingChannelId = session?.user?.channel?.id;
   const viewerKey = JSON.stringify([session?.user?.id, actingChannelId, lang]);
   const serverLibraryReady = initialLibrary !== undefined;
-  const { active } = useVideoCategories();
+  const { active, pending: categoriesPending } = useViewerCategories();
   const categories = initialCategories ?? active;
   // In the URL, so a picked category can be shared and Back returns to the one before
   const [categoryParam, setCategoryParam] = useQueryState(HOME_CATEGORY_PARAM, { shallow: true, history: 'push' });
@@ -258,7 +258,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
 <PrayerStrip />
 {/* Signed-out visitors only, decided on the server (no flash for the signed-in) */}
 <SignInBanner />
-<CategoryChips categories={categories} picked={category?.value ?? null} onPick={(value) => void setCategoryParam(value)} />
+<CategoryChips categories={categories} pending={!initialCategories && categoriesPending} picked={category?.value ?? null} onPick={(value) => void setCategoryParam(value)} />
 {category ? (
   <CategoryFeed
     key={category.value}

@@ -172,12 +172,12 @@ describe('video categories: api-videos', () => {
 		return app;
 	}
 
-	it('GET /api/categories lists every category with retired flags, cacheable for a minute; invalidate reloads', async () => {
+	it('GET /api/categories lists every category with retired flags, cacheable for 30 s; invalidate reloads', async () => {
 		const sqlite = new SqliteD1();
 		const env = { SEARCH_DB: sqlite } as never;
 		const res = await listApp().request('/api/categories', {}, env);
 		assert.equal(res.status, 200);
-		assert.equal(res.headers.get('Cache-Control'), 'public, max-age=60');
+		assert.equal(res.headers.get('Cache-Control'), 'public, max-age=30');
 		const body = (await res.json()) as { result: { categories: Array<{ value: string; retired: boolean; label: { en: string } }> } };
 		assert.equal(body.result.categories.length, VIDEO_CATEGORIES.length);
 		assert.ok(!('hint' in body.result.categories[0]!));

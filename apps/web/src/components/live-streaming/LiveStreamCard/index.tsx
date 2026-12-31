@@ -259,12 +259,6 @@ export const LiveStreamCard = React.memo<LiveStreamCardProps>(
 
           {/* Metadata */}
           <div className="flex items-center gap-1.5 text-[10px] md:text-xs text-gray-500 dark:text-gray-500">
-            {stream.category && (
-              <>
-                <span className="truncate">{stream.category}</span>
-                {relativeTime && <span aria-hidden="true">•</span>}
-              </>
-            )}
             {/* A server-rendered page is read a moment later: the minutes may have moved on */}
             {relativeTime && <span className="truncate" suppressHydrationWarning>{relativeTime}</span>}
           </div>

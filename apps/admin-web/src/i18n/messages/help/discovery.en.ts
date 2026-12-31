@@ -18,7 +18,7 @@ const discovery = {
     'home-rails': {
       label: 'Home page rails',
       tip: 'The order of the rails on the home page, and which are shown. A rail with too few videos is left out on its own.',
-      body: 'Move a rail with its arrows, or with Alt and the up or down arrow. Keep at least one rail shown.',
+      body: 'Move a rail with its arrows, or with Alt and the up or down arrow. Keep at least one rail shown. The category rails also stay off while Video categories is off on the Features page.',
     },
     'rail-state': {
       label: 'Shown or hidden',

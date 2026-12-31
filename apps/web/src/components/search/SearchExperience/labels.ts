@@ -57,11 +57,10 @@ export function sortLabel(t: Search, value: SearchSort): string {
   }
 }
 
-/** `categories`: the live list (useVideoCategories().all); retired categories keep their label. */
+/** `categories`: the live list (useVideoCategories().all); retired categories keep their label. `fallback` for one not in it, never its raw value. */
 export function categoryLabel(value: string | undefined, lang: string, fallback: string, categories: readonly WebVideoCategory[] = FALLBACK_CATEGORIES): string {
-  if (!value) return fallback;
-  const def = categories.find(c => c.value === value);
-  if (!def) return value;
+  const def = value ? categories.find(c => c.value === value) : undefined;
+  if (!def) return fallback;
   return lang === 'ar' ? def.label.ar : def.label.en;
 }
 
@@ -77,7 +76,7 @@ export function filterChipLabel(
     case 'duration': return durationLabel(t, state.duration);
     case 'date': return dateLabel(t, state.date);
     case 'language': return languageLabel(t, state.language);
-    case 'category': return categoryLabel(state.category, lang, t.allCategories, categories);
+    case 'category': return categoryLabel(state.category, lang, t.category, categories);
     case 'verified': return t.verified;
     case 'channelId': return t.inChannel.replace('{name}', channelName || t.thisChannel);
   }
