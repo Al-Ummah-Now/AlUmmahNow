@@ -27,7 +27,6 @@ import { appAssociationResponse } from './src/lib/well-known/app-association';
 import { markStaticFile } from './src/lib/http/static-file';
 import { rejectMalformedRequest } from './src/lib/http/malformed-request';
 import { withWholeBody } from './src/lib/http/whole-body';
-import { withHomeTiming } from './src/lib/http/home-timing';
 import { pausedAccess } from './src/lib/paused-access';
 
 interface Handler {
@@ -65,7 +64,7 @@ const worker: Handler = {
     const summarise = !STATIC_PATH.test(route);
     const base = { method: request.method, route, ray: request.headers.get('cf-ray') || undefined };
     const slowMs = BACKGROUND_SLOW_MS[route] ?? SLOW_MS;
-    return withHomeTiming(request, env, () => runWithSteps(async () => {
+    return runWithSteps(async () => {
       try {
         const response = await (openNext as Handler).fetch(markStaticFile(request), env, ctx);
         const durationMs = Date.now() - startedAt;
@@ -77,7 +76,7 @@ const worker: Handler = {
         logger.request({ ...base, status: 500, durationMs, error, ...(durationMs >= slowMs ? stepSummary() : {}) }, slowMs);
         throw error;
       }
-    }));
+    });
   },
 };
 

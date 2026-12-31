@@ -33,10 +33,6 @@ Cloudflare starts a new instance of the API when no running one is free, after a
 - **Nothing dear at the top level of a module.** Number and date formats (`Intl.*`) take milliseconds the first time: make them when they are used. `apps/api-videos/test/start.spec.ts` fails when loading the API makes one.
 - Size and wrapped modules are checked on every pull request (`docs/release-pipeline/WORKER-SIZE.md`). There is no limit on the time, because it varies: `wrangler deploy` prints it as "Worker Startup Time".
 
-## Being measured on QA (temporary)
-
-`apps/web/src/lib/http/home-timing.ts` logs one `[HomeTiming]` line for a load of `/en` by the page-speed probe, on QA only: when each of Home's reads was asked for, when the start of its answer came, when its value was ready, and when rendering started and ended. To be removed once the delayed loads are explained.
-
 ## Tried without a gain
 
 - The website's server reading the API through a service binding, not its public address (QA, December 30, 2026). 60 rounds before and after: Home loads still waiting more than 400 ms after the API was done, 15 of 98 and 18 of 110; reads missing at the 1.2 s limit, 8 and 7 in 120 loads. So those waits do not come from the way between the two. Removed.
