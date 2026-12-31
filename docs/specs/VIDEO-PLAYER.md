@@ -498,6 +498,10 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
 - Play again (`play-again.spec.ts`, `mobile-play-again.spec.ts`): Play at the end, and Watch again, start the video again with
   one move to the start, and time and bar show the start from the first frame on. In Safari Video.js went to 0 a second time
   while the browser was on its way, and WebKit now and then stopped in between; our patch leaves that move out.
+- Line speed (`line-speed.spec.ts`): the quality follows how fast the parts really come. Chrome's own estimate of the line
+  (`navigator.connection.downlink`, VHS's `useNetworkInformationApi`) chooses the first quality only; VHS used it for good, so
+  behind a slow server Chrome stayed on parts that never came in time. Our patch lets what was measured decide after the first part
+  that arrived or was given up, as in the browsers that have no estimate. A quality chosen in the menu stays.
 - Touch hint (`mobile-touch-hint.spec.ts`): no painted frame has it over a caption or beside the chapter note, its
   close button is on top, it never covers Play, and at 320px it gives way to the progress bar's label; it stays above the controls from 320 to 820px, in an embed, and with text at 130% and 200%. Chapter list button (`mobile-chapter-button.spec.ts`): over no control at eight phone sizes.
 - Layers (`overlays.spec.ts`), in Chrome, WebKit and the installed Firefox, left to right and right to

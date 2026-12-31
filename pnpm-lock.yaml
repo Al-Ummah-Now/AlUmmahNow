@@ -61,7 +61,7 @@ patchedDependencies:
     hash: rjcvrymyhc5zmkok6o556mivhe
     path: patches/next@16.4.6.patch
   video.js@8.24.2:
-    hash: 3jmx6dpht2i2qbnfdkiqhldpwq
+    hash: jszqtdqxith6aq2itzmcshn5p4
     path: patches/video.js@8.24.2.patch
 
 importers:
@@ -633,7 +633,7 @@ importers:
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
       '@videojs/http-streaming':
         specifier: ^3.17.6
-        version: 3.17.6(video.js@8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq))
+        version: 3.17.6(video.js@8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4))
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -690,10 +690,10 @@ importers:
         version: 1.6.0(typescript@5.9.3)
       video.js:
         specifier: ^8.24.2
-        version: 8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq)
+        version: 8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4)
       videojs-contrib-quality-levels:
         specifier: ^4.1.0
-        version: 4.1.0(video.js@8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq))
+        version: 4.1.0(video.js@8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4))
       videojs-hls-quality-selector:
         specifier: ^2.0.0
         version: 2.0.0
@@ -9989,7 +9989,7 @@ snapshots:
   '@unrs/resolver-binding-win32-x64-msvc@1.13.0':
     optional: true
 
-  '@videojs/http-streaming@3.17.6(video.js@8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq))':
+  '@videojs/http-streaming@3.17.6(video.js@8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4))':
     dependencies:
       '@babel/runtime': 7.29.17
       '@videojs/vhs-utils': 4.1.3
@@ -9998,7 +9998,7 @@ snapshots:
       m3u8-parser: 7.2.1
       mpd-parser: 1.4.1
       mux.js: 7.1.1
-      video.js: 8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq)
+      video.js: 8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4)
 
   '@videojs/vhs-utils@4.1.3':
     dependencies:
@@ -13415,10 +13415,10 @@ snapshots:
 
   vary@1.1.2: {}
 
-  video.js@8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq):
+  video.js@8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4):
     dependencies:
       '@babel/runtime': 7.29.20
-      '@videojs/http-streaming': 3.17.6(video.js@8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq))
+      '@videojs/http-streaming': 3.17.6(video.js@8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4))
       '@videojs/vhs-utils': 4.1.3
       '@videojs/xhr': 2.7.0
       aes-decrypter: 4.0.3
@@ -13426,21 +13426,21 @@ snapshots:
       m3u8-parser: 7.2.1
       mpd-parser: 1.4.1
       mux.js: 7.1.1
-      videojs-contrib-quality-levels: 4.1.0(video.js@8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq))
+      videojs-contrib-quality-levels: 4.1.0(video.js@8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4))
       videojs-font: 4.2.0
       videojs-vtt.js: 0.15.5
 
-  videojs-contrib-quality-levels@4.1.0(video.js@8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq)):
+  videojs-contrib-quality-levels@4.1.0(video.js@8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4)):
     dependencies:
       global: 4.4.0
-      video.js: 8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq)
+      video.js: 8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4)
 
   videojs-font@4.2.0: {}
 
   videojs-hls-quality-selector@2.0.0:
     dependencies:
       global: 4.4.0
-      video.js: 8.24.2(patch_hash=3jmx6dpht2i2qbnfdkiqhldpwq)
+      video.js: 8.24.2(patch_hash=jszqtdqxith6aq2itzmcshn5p4)
 
   videojs-vtt.js@0.15.5:
     dependencies:

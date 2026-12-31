@@ -1,5 +1,4 @@
 diff --git a/dist/video.cjs.js b/dist/video.cjs.js
-index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95dc9190f3 100644
 --- a/dist/video.cjs.js
 +++ b/dist/video.cjs.js
 @@ -7653,8 +7653,9 @@ class TextTrack extends Track {
@@ -109,7 +108,32 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
  const filterRanges = function (timeRanges, predicate) {
    const results = [];
    let i;
-@@ -47964,6 +48010,9 @@ const pushQueue = ({
+@@ -46303,6 +46349,7 @@ Fetch At Buffer: ${this.fetchAtBuffer_}
+     // BANDWIDTH_VARIANCE and add one so the playlist selector does not exclude it
+     // don't trigger a bandwidthupdate as the bandwidth is artifial
+ 
++    this.bandwidthMeasured_ = true;
+     this.bandwidth = switchCandidate.playlist.attributes.BANDWIDTH * Config.BANDWIDTH_VARIANCE + 1;
+     this.trigger('earlyabort');
+   }
+@@ -47187,6 +47234,8 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+       type: 'bandwidthupdated',
+       metadata
+     });
++    // Al Ummah Now: from here on the browser's estimate of the line no longer counts (see `bandwidth` of VhsHandler)
++    this.bandwidthMeasured_ = true;
+     this.bandwidth = stats.bandwidth;
+     this.roundTrip = stats.roundTripTime;
+   }
+@@ -47194,6 +47243,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+     // although the VTT segment loader bandwidth isn't really used, it's good to
+     // maintain functinality between segment loaders
+     this.mediaRequestsTimedout += 1;
++    this.bandwidthMeasured_ = true;
+     this.bandwidth = 1;
+     this.roundTrip = NaN;
+     this.trigger('bandwidthupdate');
+@@ -47964,6 +48014,9 @@ const pushQueue = ({
    });
    shiftQueue(type, sourceUpdater);
  };
@@ -119,7 +143,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
  const onUpdateend = (type, sourceUpdater) => e => {
    // Although there should, in theory, be a pending action for any updateend receieved,
    // there are some actions that may trigger updateend events without set definitions in
-@@ -48354,7 +48403,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48354,7 +48407,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeAudio(start, end, done = noop) {
@@ -128,7 +152,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
        done();
        return;
      }
-@@ -48377,7 +48426,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48377,7 +48430,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeVideo(start, end, done = noop) {
@@ -137,7 +161,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
        done();
        return;
      }
-@@ -52711,7 +52760,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52711,7 +52764,7 @@ class PlaylistController extends videojs.EventTarget {
        // are on the same timeline.
  
        const newTime = segmentInfo.segment.syncInfo.end + 0.01;
@@ -146,7 +170,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
      });
      this.timelineChangeController_.on('fixBadTimelineChange', () => {
        // pause, reset-everything and load for all segment-loaders
-@@ -52862,7 +52911,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52862,7 +52915,7 @@ class PlaylistController extends videojs.EventTarget {
        return;
      }
      if (this.tech_.ended()) {
@@ -155,7 +179,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
      }
      if (this.hasPlayed_) {
        this.load();
-@@ -52872,7 +52921,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52872,7 +52925,7 @@ class PlaylistController extends videojs.EventTarget {
  
      if (this.tech_.duration() === Infinity) {
        if (this.tech_.currentTime() < seekable.start(0)) {
@@ -164,7 +188,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
        }
      }
    }
-@@ -54329,6 +54378,9 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54329,6 +54382,9 @@ class PlaybackWatcher extends videojs.EventTarget {
  
      this.dispose = () => {
        this.clearSeekingAppendCheck_();
@@ -174,7 +198,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
        this.logger_('dispose');
        this.tech_.off('waiting', waitingHandler);
        this.tech_.off(timerCancelEvents, cancelTimerHandler);
-@@ -54523,7 +54575,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54523,7 +54579,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      }
      if (typeof seekTo !== 'undefined') {
        this.logger_(`Trying to seek outside of seekable at time ${currentTime} with ` + `seekable range ${printableRange(seekable)}. Seeking to ` + `${seekTo}.`);
@@ -183,7 +207,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
        return true;
      }
      const sourceUpdater = this.playlistController_.sourceUpdater_;
-@@ -54549,6 +54601,13 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54549,6 +54605,13 @@ class PlaybackWatcher extends videojs.EventTarget {
          return false;
        }
      }
@@ -197,7 +221,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
      const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
      // to seek over the gap
  
-@@ -54557,7 +54616,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54557,7 +54620,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      }
      seekTo = nextRange.start(0) + SAFE_TIME_DELTA;
      this.logger_(`Buffered region starts (${nextRange.start(0)}) ` + ` just beyond seek point (${currentTime}). Seeking to ${seekTo}.`);
@@ -206,7 +230,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
      return true;
    }
    /**
-@@ -54614,7 +54673,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54614,7 +54677,7 @@ class PlaybackWatcher extends videojs.EventTarget {
        const livePoint = seekable.end(seekable.length - 1);
        this.logger_(`Fell out of live window at time ${currentTime}. Seeking to ` + `live point (seekable end) ${livePoint}`);
        this.resetTimeUpdate_();
@@ -215,7 +239,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
  
        this.tech_.trigger({
          type: 'usage',
-@@ -54648,7 +54707,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54648,7 +54711,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      if (nextRange.length > 0) {
        this.logger_(`Stopped at ${currentTime} and seeking to ${nextRange.start(0)}`);
        this.resetTimeUpdate_();
@@ -224,8 +248,18 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95
        return true;
      } // All checks failed. Returning false to indicate failure to correct waiting
  
+@@ -55609,7 +55672,9 @@ class VhsHandler extends Component {
+           let playerBandwidthEst = this.playlistController_.mainSegmentLoader_.bandwidth;
+           const networkInformation = window__default["default"].navigator.connection || window__default["default"].navigator.mozConnection || window__default["default"].navigator.webkitConnection;
+           const tenMbpsAsBitsPerSecond = 10e6;
+-          if (this.options_.useNetworkInformationApi && networkInformation) {
++          // Al Ummah Now: Chrome's estimate chooses the first quality. Kept after that, it hid a slow server: the player stayed on a
++          // quality whose parts never came in time
++          if (this.options_.useNetworkInformationApi && networkInformation && !this.playlistController_.mainSegmentLoader_.bandwidthMeasured_) {
+             // downlink returns Mbps
+             // https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/downlink
+             const networkInfoBandwidthEstBitsPerSec = networkInformation.downlink * 1000 * 1000; // downlink maxes out at 10 Mbps. In the event that both networkInformationApi and the player
 diff --git a/dist/video.es.js b/dist/video.es.js
-index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c020181b37d 100644
 --- a/dist/video.es.js
 +++ b/dist/video.es.js
 @@ -7641,8 +7641,9 @@ class TextTrack extends Track {
@@ -335,7 +369,32 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
  const filterRanges = function (timeRanges, predicate) {
    const results = [];
    let i;
-@@ -47952,6 +47998,9 @@ const pushQueue = ({
+@@ -46291,6 +46337,7 @@ Fetch At Buffer: ${this.fetchAtBuffer_}
+     // BANDWIDTH_VARIANCE and add one so the playlist selector does not exclude it
+     // don't trigger a bandwidthupdate as the bandwidth is artifial
+ 
++    this.bandwidthMeasured_ = true;
+     this.bandwidth = switchCandidate.playlist.attributes.BANDWIDTH * Config.BANDWIDTH_VARIANCE + 1;
+     this.trigger('earlyabort');
+   }
+@@ -47175,6 +47222,8 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+       type: 'bandwidthupdated',
+       metadata
+     });
++    // Al Ummah Now: from here on the browser's estimate of the line no longer counts (see `bandwidth` of VhsHandler)
++    this.bandwidthMeasured_ = true;
+     this.bandwidth = stats.bandwidth;
+     this.roundTrip = stats.roundTripTime;
+   }
+@@ -47182,6 +47231,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+     // although the VTT segment loader bandwidth isn't really used, it's good to
+     // maintain functinality between segment loaders
+     this.mediaRequestsTimedout += 1;
++    this.bandwidthMeasured_ = true;
+     this.bandwidth = 1;
+     this.roundTrip = NaN;
+     this.trigger('bandwidthupdate');
+@@ -47952,6 +48002,9 @@ const pushQueue = ({
    });
    shiftQueue(type, sourceUpdater);
  };
@@ -345,7 +404,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
  const onUpdateend = (type, sourceUpdater) => e => {
    // Although there should, in theory, be a pending action for any updateend receieved,
    // there are some actions that may trigger updateend events without set definitions in
-@@ -48342,7 +48391,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48342,7 +48395,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeAudio(start, end, done = noop) {
@@ -354,7 +413,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
        done();
        return;
      }
-@@ -48365,7 +48414,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48365,7 +48418,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeVideo(start, end, done = noop) {
@@ -363,7 +422,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
        done();
        return;
      }
-@@ -52699,7 +52748,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52699,7 +52752,7 @@ class PlaylistController extends videojs.EventTarget {
        // are on the same timeline.
  
        const newTime = segmentInfo.segment.syncInfo.end + 0.01;
@@ -372,7 +431,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
      });
      this.timelineChangeController_.on('fixBadTimelineChange', () => {
        // pause, reset-everything and load for all segment-loaders
-@@ -52850,7 +52899,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52850,7 +52903,7 @@ class PlaylistController extends videojs.EventTarget {
        return;
      }
      if (this.tech_.ended()) {
@@ -381,7 +440,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
      }
      if (this.hasPlayed_) {
        this.load();
-@@ -52860,7 +52909,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52860,7 +52913,7 @@ class PlaylistController extends videojs.EventTarget {
  
      if (this.tech_.duration() === Infinity) {
        if (this.tech_.currentTime() < seekable.start(0)) {
@@ -390,7 +449,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
        }
      }
    }
-@@ -54317,6 +54366,9 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54317,6 +54370,9 @@ class PlaybackWatcher extends videojs.EventTarget {
  
      this.dispose = () => {
        this.clearSeekingAppendCheck_();
@@ -400,7 +459,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
        this.logger_('dispose');
        this.tech_.off('waiting', waitingHandler);
        this.tech_.off(timerCancelEvents, cancelTimerHandler);
-@@ -54511,7 +54563,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54511,7 +54567,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      }
      if (typeof seekTo !== 'undefined') {
        this.logger_(`Trying to seek outside of seekable at time ${currentTime} with ` + `seekable range ${printableRange(seekable)}. Seeking to ` + `${seekTo}.`);
@@ -409,7 +468,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
        return true;
      }
      const sourceUpdater = this.playlistController_.sourceUpdater_;
-@@ -54537,6 +54589,13 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54537,6 +54593,13 @@ class PlaybackWatcher extends videojs.EventTarget {
          return false;
        }
      }
@@ -423,7 +482,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
      const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
      // to seek over the gap
  
-@@ -54545,7 +54604,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54545,7 +54608,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      }
      seekTo = nextRange.start(0) + SAFE_TIME_DELTA;
      this.logger_(`Buffered region starts (${nextRange.start(0)}) ` + ` just beyond seek point (${currentTime}). Seeking to ${seekTo}.`);
@@ -432,7 +491,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
      return true;
    }
    /**
-@@ -54602,7 +54661,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54602,7 +54665,7 @@ class PlaybackWatcher extends videojs.EventTarget {
        const livePoint = seekable.end(seekable.length - 1);
        this.logger_(`Fell out of live window at time ${currentTime}. Seeking to ` + `live point (seekable end) ${livePoint}`);
        this.resetTimeUpdate_();
@@ -441,7 +500,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
  
        this.tech_.trigger({
          type: 'usage',
-@@ -54636,7 +54695,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54636,7 +54699,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      if (nextRange.length > 0) {
        this.logger_(`Stopped at ${currentTime} and seeking to ${nextRange.start(0)}`);
        this.resetTimeUpdate_();
@@ -450,8 +509,18 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c02
        return true;
      } // All checks failed. Returning false to indicate failure to correct waiting
  
+@@ -55597,7 +55660,9 @@ class VhsHandler extends Component {
+           let playerBandwidthEst = this.playlistController_.mainSegmentLoader_.bandwidth;
+           const networkInformation = window$1.navigator.connection || window$1.navigator.mozConnection || window$1.navigator.webkitConnection;
+           const tenMbpsAsBitsPerSecond = 10e6;
+-          if (this.options_.useNetworkInformationApi && networkInformation) {
++          // Al Ummah Now: Chrome's estimate chooses the first quality. Kept after that, it hid a slow server: the player stayed on a
++          // quality whose parts never came in time
++          if (this.options_.useNetworkInformationApi && networkInformation && !this.playlistController_.mainSegmentLoader_.bandwidthMeasured_) {
+             // downlink returns Mbps
+             // https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/downlink
+             const networkInfoBandwidthEstBitsPerSec = networkInformation.downlink * 1000 * 1000; // downlink maxes out at 10 Mbps. In the event that both networkInformationApi and the player
 diff --git a/dist/video.js b/dist/video.js
-index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938f62130d8 100644
 --- a/dist/video.js
 +++ b/dist/video.js
 @@ -8242,8 +8242,9 @@
@@ -561,7 +630,32 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
    const filterRanges = function (timeRanges, predicate) {
      const results = [];
      let i;
-@@ -61270,6 +61316,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -59609,6 +59655,7 @@ Fetch At Buffer: ${this.fetchAtBuffer_}
+       // BANDWIDTH_VARIANCE and add one so the playlist selector does not exclude it
+       // don't trigger a bandwidthupdate as the bandwidth is artifial
+ 
++      this.bandwidthMeasured_ = true;
+       this.bandwidth = switchCandidate.playlist.attributes.BANDWIDTH * Config.BANDWIDTH_VARIANCE + 1;
+       this.trigger('earlyabort');
+     }
+@@ -60493,6 +60540,8 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+         type: 'bandwidthupdated',
+         metadata
+       });
++      // Al Ummah Now: from here on the browser's estimate of the line no longer counts (see `bandwidth` of VhsHandler)
++      this.bandwidthMeasured_ = true;
+       this.bandwidth = stats.bandwidth;
+       this.roundTrip = stats.roundTripTime;
+     }
+@@ -60500,6 +60549,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+       // although the VTT segment loader bandwidth isn't really used, it's good to
+       // maintain functinality between segment loaders
+       this.mediaRequestsTimedout += 1;
++      this.bandwidthMeasured_ = true;
+       this.bandwidth = 1;
+       this.roundTrip = NaN;
+       this.trigger('bandwidthupdate');
+@@ -61270,6 +61320,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
      });
      shiftQueue(type, sourceUpdater);
    };
@@ -571,7 +665,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
    const onUpdateend = (type, sourceUpdater) => e => {
      // Although there should, in theory, be a pending action for any updateend receieved,
      // there are some actions that may trigger updateend events without set definitions in
-@@ -61660,7 +61709,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -61660,7 +61713,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
       */
  
      removeAudio(start, end, done = noop) {
@@ -580,7 +674,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
          done();
          return;
        }
-@@ -61683,7 +61732,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -61683,7 +61736,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
       */
  
      removeVideo(start, end, done = noop) {
@@ -589,7 +683,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
          done();
          return;
        }
-@@ -66017,7 +66066,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -66017,7 +66070,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
          // are on the same timeline.
  
          const newTime = segmentInfo.segment.syncInfo.end + 0.01;
@@ -598,7 +692,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
        });
        this.timelineChangeController_.on('fixBadTimelineChange', () => {
          // pause, reset-everything and load for all segment-loaders
-@@ -66168,7 +66217,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -66168,7 +66221,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
          return;
        }
        if (this.tech_.ended()) {
@@ -607,7 +701,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
        }
        if (this.hasPlayed_) {
          this.load();
-@@ -66178,7 +66227,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -66178,7 +66231,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
  
        if (this.tech_.duration() === Infinity) {
          if (this.tech_.currentTime() < seekable.start(0)) {
@@ -616,7 +710,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
          }
        }
      }
-@@ -67635,6 +67684,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67635,6 +67688,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
  
        this.dispose = () => {
          this.clearSeekingAppendCheck_();
@@ -626,7 +720,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
          this.logger_('dispose');
          this.tech_.off('waiting', waitingHandler);
          this.tech_.off(timerCancelEvents, cancelTimerHandler);
-@@ -67829,7 +67881,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67829,7 +67885,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
        }
        if (typeof seekTo !== 'undefined') {
          this.logger_(`Trying to seek outside of seekable at time ${currentTime} with ` + `seekable range ${printableRange(seekable)}. Seeking to ` + `${seekTo}.`);
@@ -635,7 +729,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
          return true;
        }
        const sourceUpdater = this.playlistController_.sourceUpdater_;
-@@ -67855,6 +67907,13 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67855,6 +67911,13 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
            return false;
          }
        }
@@ -649,7 +743,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
        const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
        // to seek over the gap
  
-@@ -67863,7 +67922,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67863,7 +67926,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
        }
        seekTo = nextRange.start(0) + SAFE_TIME_DELTA;
        this.logger_(`Buffered region starts (${nextRange.start(0)}) ` + ` just beyond seek point (${currentTime}). Seeking to ${seekTo}.`);
@@ -658,7 +752,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
        return true;
      }
      /**
-@@ -67920,7 +67979,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67920,7 +67983,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
          const livePoint = seekable.end(seekable.length - 1);
          this.logger_(`Fell out of live window at time ${currentTime}. Seeking to ` + `live point (seekable end) ${livePoint}`);
          this.resetTimeUpdate_();
@@ -667,7 +761,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
  
          this.tech_.trigger({
            type: 'usage',
-@@ -67954,7 +68013,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67954,7 +68017,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
        if (nextRange.length > 0) {
          this.logger_(`Stopped at ${currentTime} and seeking to ${nextRange.start(0)}`);
          this.resetTimeUpdate_();
@@ -676,3 +770,14 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938
          return true;
        } // All checks failed. Returning false to indicate failure to correct waiting
  
+@@ -68915,7 +68978,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+             let playerBandwidthEst = this.playlistController_.mainSegmentLoader_.bandwidth;
+             const networkInformation = window.navigator.connection || window.navigator.mozConnection || window.navigator.webkitConnection;
+             const tenMbpsAsBitsPerSecond = 10e6;
+-            if (this.options_.useNetworkInformationApi && networkInformation) {
++            // Al Ummah Now: Chrome's estimate chooses the first quality. Kept after that, it hid a slow server: the player stayed on a
++            // quality whose parts never came in time
++            if (this.options_.useNetworkInformationApi && networkInformation && !this.playlistController_.mainSegmentLoader_.bandwidthMeasured_) {
+               // downlink returns Mbps
+               // https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/downlink
+               const networkInfoBandwidthEstBitsPerSec = networkInformation.downlink * 1000 * 1000; // downlink maxes out at 10 Mbps. In the event that both networkInformationApi and the player
