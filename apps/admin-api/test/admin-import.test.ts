@@ -53,7 +53,7 @@ const post = (json: unknown): RequestInit => ({ method: 'POST', body: JSON.strin
 describe('/api/admin/import', () => {
   it('refuses moderators on every route before calling api-videos', async () => {
     const { req, calls } = setup(['Moderator']);
-    for (const [path, init] of [['/api/admin/import/me'], ['/api/admin/import/encoding'], ['/api/admin/import/quran-index'], ['/api/admin/import/channels', post({ nameLocalized: { en: 'X', ar: 'س' } })]] as const) {
+    for (const [path, init] of [['/api/admin/import/me'], ['/api/admin/import/encoding'], ['/api/admin/import/quran-index'], ['/api/admin/import/items/i1/edge-hash', post({ sha256: 'a'.repeat(64), edgeHash: 'b'.repeat(64) })], ['/api/admin/import/channels', post({ nameLocalized: { en: 'X', ar: 'س' } })]] as const) {
       const res = await req(path, init);
       assert.equal(res.status, 403, path);
       assert.equal((await res.json()).code, 'forbidden');
@@ -513,6 +513,48 @@ describe('/api/admin/import batches and items (TA-5)', () => {
     assert.equal((await list('?after=x')).status, 400);
     Object.assign(opts, { unreadable: false, statusDown: true });
     assert.ok((await list()).status >= 500, 'never a list that hides what could not be read');
+  });
+
+  it('keeps the hash of a file\'s first and last MiB and lists it; a file from before has none until it is sent again', async () => {
+    const h = importSetup();
+    const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+    const send = (sha: string, fingerprint: unknown) => h.req(`/api/admin/import/batches/${batch}/items`, post({ ...FILE, sha256: sha.repeat(64), fingerprint }));
+    const edges = async () => (await h.req('/api/admin/import/channels/ch1/files')).body.result.files.map((f: any) => f.edgeHash);
+    await send('a', { ...FILE.fingerprint, hash: 'e'.repeat(64) });
+    await send('b', { ...FILE.fingerprint, hash: 'not a hash' });
+    await send('c', undefined);
+    assert.deepEqual(await edges(), ['e'.repeat(64), undefined, undefined]);
+    // The same file goes on: its hash is filled in, and never taken away
+    await send('c', { ...FILE.fingerprint, hash: 'f'.repeat(64) });
+    await send('a', undefined);
+    assert.deepEqual(await edges(), ['e'.repeat(64), undefined, 'f'.repeat(64)]);
+  });
+
+  it('takes the first and last MiB hash of a file from before, only for the same file and only once', async () => {
+    const h = importSetup();
+    const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+    const { item } = (await h.req(`/api/admin/import/batches/${batch}/items`, post({ ...FILE, sha256: 'a'.repeat(64), fingerprint: undefined }))).body.result;
+    const note = (body: unknown, id = item.id) => h.req(`/api/admin/import/items/${id}/edge-hash`, post(body));
+    const sha256 = 'a'.repeat(64);
+    assert.equal((await note({ sha256, edgeHash: 'x' })).status, 400);
+    assert.equal((await note({ edgeHash: 'e'.repeat(64) })).status, 400);
+    assert.equal((await note({ sha256, edgeHash: 'e'.repeat(64) }, 'nope')).status, 404);
+    const other = await note({ sha256: 'b'.repeat(64), edgeHash: 'e'.repeat(64) });
+    assert.deepEqual([other.status, other.body.code], [409, 'other_file']);
+    assert.deepEqual((await note({ sha256, edgeHash: 'e'.repeat(64) })).body.result, { kept: true });
+    assert.deepEqual((await note({ sha256, edgeHash: 'f'.repeat(64) })).body.result, { kept: false });
+    assert.equal((await h.req('/api/admin/import/channels/ch1/files')).body.result.files[0].edgeHash, 'e'.repeat(64));
+  });
+
+  it('a hash of the first and last MiB that another file has too refuses nothing', async () => {
+    const h = importSetup();
+    const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+    for (const sha of ['a', 'b']) {
+      const { status, body } = await h.req(`/api/admin/import/batches/${batch}/items`, post({ ...FILE, sha256: sha.repeat(64) }));
+      assert.equal(status, 201);
+      await h.req(`/api/admin/import/items/${body.result.item.id}/uploaded`, post({}));
+    }
+    assert.equal((await h.req('/api/admin/import/channels/ch1/files')).body.result.files.length, 2);
   });
 
   it('asks for the videos of a page of 100 files in parts the video API takes', async () => {

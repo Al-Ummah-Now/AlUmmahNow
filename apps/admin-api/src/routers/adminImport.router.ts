@@ -53,12 +53,16 @@ import { bodyLimit } from 'hono/body-limit';
  *                                 `ifDeleted: 'refuse'` answers 409 video_deleted and makes nothing (an app that
  *                                 uploads by itself never brings a deleted video back). Audited per video.
  *   GET  /channels/:id/files[?after=<sha256>][&limit=]  the channel's imported files by SHA-256 → { files:
- *                                 [{ sha256, fileName, fileSize, itemId, videoId, video }], next } — video: there,
+ *                                 [{ sha256, edgeHash?, fileName, fileSize, itemId, videoId, video }], next } — edgeHash:
+ *                                 the SHA-256 of its first and last MiB, for files imported since it is kept; video: there,
  *                                 deleted, needs_file (its bytes did not arrive as sent), unfinished (never
  *                                 uploaded whole) or unknown (could not be read just now)
  *   GET  /items/by-video/:videoId[?pageSize=] the file a video was imported from, and where it is in its batch's pages:
  *                                 { item, page } (the Errors page links here through the Imports view)
  *   POST /items/:id/uploaded      the app sent the whole file → { item }
+ *   POST /items/:id/edge-hash     { sha256, edgeHash } the app read the whole file and it is this item's: the hash of
+ *                                 its first and last MiB, for a file imported before that was kept → { kept }. Only a
+ *                                 hint for the apps: which files are the same is decided by the SHA-256 alone
  *   POST /items/:id/sidecars      { captions?, chapters?, thumbnail?, playlistId?, publishAt? } (TA-6) → 202
  *                                 { item, jobId } — attached by api-videos' queued job 'import.attach'
  *                                 (retried, on the Jobs page; a failure goes to the Errors page with Retry).
@@ -414,6 +418,8 @@ export interface ImportItemRow {
   state: 'initiated' | 'uploaded' | 'failed';
   error: string | null;
   attach_job_id?: string | null;
+  /** SHA-256 of the first and last MiB (the upload fingerprint's hash); null: imported before it was kept */
+  edge_hash?: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -451,7 +457,7 @@ const UPLOAD_FIELDS = ['title', 'description', 'fileSize', 'mimeType', 'isPublic
 
 /** Validates a new item: the file (sha256, name, size, mime type) and its title; api-videos checks the rest. */
 export function parseNewItem(body: unknown):
-  | { ok: true; value: { sha256: string; fileName: string; fileSize: number; upload: Record<string, unknown>; ifDeleted?: 'refuse' } }
+  | { ok: true; value: { sha256: string; edgeHash: string | null; fileName: string; fileSize: number; upload: Record<string, unknown>; ifDeleted?: 'refuse' } }
   | { ok: false; error: string } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'A JSON object is required' };
   const b = body as Record<string, unknown>;
@@ -463,9 +469,10 @@ export function parseNewItem(body: unknown):
   if (typeof b.mimeType !== 'string' || !b.mimeType.startsWith('video/')) return { ok: false, error: 'mimeType must be a video type' };
   if (typeof b.title !== 'string' || !b.title.trim()) return { ok: false, error: 'title is required' };
   if (b.ifDeleted !== undefined && b.ifDeleted !== 'refuse') return { ok: false, error: 'ifDeleted can only be "refuse"' };
+  const edgeHash = (b.fingerprint as { hash?: unknown } | null | undefined)?.hash;
   const upload: Record<string, unknown> = {};
   for (const key of UPLOAD_FIELDS) if (b[key] !== undefined) upload[key] = b[key];
-  return { ok: true, value: { sha256, fileName, fileSize: b.fileSize, upload, ...(b.ifDeleted === 'refuse' ? { ifDeleted: 'refuse' as const } : {}) } };
+  return { ok: true, value: { sha256, edgeHash: typeof edgeHash === 'string' && SHA256.test(edgeHash) ? edgeHash : null, fileName, fileSize: b.fileSize, upload, ...(b.ifDeleted === 'refuse' ? { ifDeleted: 'refuse' as const } : {}) } };
 }
 
 const now = () => new Date().toISOString();
@@ -623,6 +630,7 @@ app.get('/channels/:channelId/files', async (c) => {
     result: {
       files: page.map((i) => ({
         sha256: i.sha256,
+        ...(i.edge_hash ? { edgeHash: i.edge_hash } : {}),
         fileName: baseName(i.file_name),
         fileSize: i.file_size,
         itemId: i.id,
@@ -642,7 +650,7 @@ app.post('/batches/:id/items', async (c) => {
   if (!batch) return fail(c, 404, 'batch_not_found', 'No such import batch');
   const parsed = parseNewItem(await c.req.json().catch(() => null));
   if (parsed.ok === false) return fail(c, 400, 'invalid_request', parsed.error);
-  const { sha256, fileName, fileSize, upload, ifDeleted } = parsed.value;
+  const { sha256, edgeHash, fileName, fileSize, upload, ifDeleted } = parsed.value;
   const db = c.env.REPORTS_DB;
   const existing = await db.prepare('SELECT * FROM import_items WHERE channel_id = ? AND sha256 = ?').bind(batch.channel_id, sha256).first<ImportItemRow>();
   if (existing?.state === 'uploaded') {
@@ -694,7 +702,7 @@ app.post('/batches/:id/items', async (c) => {
   await setAuditSubject(db, auditId, 'import', initiated.videoId).catch((e) => logger.warn('[AdminImport] Could not point the audit row at the video', { auditId, error: String(e) }));
   // Another video than before: the attach job was the earlier one's
   const attachJobId = initiated.videoId === item.video_id ? item.attach_job_id ?? null : null;
-  await db.prepare("UPDATE import_items SET video_id = ?, attach_job_id = ?, state = 'initiated', error = NULL, updated_at = ? WHERE id = ?").bind(initiated.videoId, attachJobId, now(), item.id).run();
+  await db.prepare("UPDATE import_items SET video_id = ?, attach_job_id = ?, edge_hash = COALESCE(?, edge_hash), state = 'initiated', error = NULL, updated_at = ? WHERE id = ?").bind(initiated.videoId, attachJobId, edgeHash, now(), item.id).run();
   logger.info('[AdminImport] Upload opened', { itemId: item.id, videoId: initiated.videoId, reused: !!initiated.reused, actorId: actorOf(c) });
   return c.json({ success: true, result: { item: itemView({ ...item, video_id: initiated.videoId, attach_job_id: attachJobId }), upload: initiated } }, existing ? 200 : 201);
 });
@@ -721,6 +729,19 @@ app.get('/items/by-video/:videoId', async (c) => {
 });
 
 app.post('/items/:id/uploaded', (c) => setItemState(c, 'uploaded', null));
+
+app.post('/items/:id/edge-hash', async (c) => {
+  const b = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  if (typeof b.sha256 !== 'string' || !SHA256.test(b.sha256) || typeof b.edgeHash !== 'string' || !SHA256.test(b.edgeHash)) {
+    return fail(c, 400, 'invalid_request', 'sha256 and edgeHash must be SHA-256 hashes (64 hex digits)');
+  }
+  const item = await readItem(c, c.req.param('id'));
+  if (!item) return fail(c, 404, 'item_not_found', 'No such import item');
+  if (item.sha256 !== b.sha256) return apiError(c, 409, 'other_file', { error: 'This item is another file' });
+  // One that is known stays
+  const set = await c.env.REPORTS_DB.prepare('UPDATE import_items SET edge_hash = ? WHERE id = ? AND sha256 = ? AND edge_hash IS NULL').bind(b.edgeHash, item.id, b.sha256).run();
+  return c.json({ success: true, result: { kept: ((set as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0 } });
+});
 
 app.post('/items/:id/sidecars', async (c) => {
   const item = await readItem(c, c.req.param('id'));
