@@ -1,4 +1,4 @@
-import { CATEGORY_SLUG_PATTERN, findVideoCategory, mayBeKidsCategory } from "@al-ummah/shared-types";
+import { CATEGORY_SLUG_PATTERN, findVideoCategory, isShort, mayBeKidsCategory } from "@al-ummah/shared-types";
 import { PublicRoute, AppContext } from "../../base";
 import { isVideoPubliclyVisible } from "../../lib/visibility";
 import { Num, Str } from "../../lib/chanfana-params";
@@ -127,7 +127,7 @@ export class CategoryVideosSection extends PublicRoute {
           metadata: { category, totalCount: ranked.meta.items, lastUpdated: ranked.meta.computedAt, sortBy: sort, fromIndex: true, rail: railLabelFields(ranked.meta) },
         });
       }
-      // Before the first ranking run: the old index query ('top' reads as popular there)
+      // Before the first ranking run: the old index query ('top' reads as popular there), without Shorts like the ranked lists
       const indexSort = sort === 'top' ? 'popular' : sort;
 
       // Initialize managers
@@ -136,7 +136,7 @@ export class CategoryVideosSection extends PublicRoute {
       const videoRepo = new R2Repository<VideoObject>(videoBucket);
 
       // From the D1 search index when it is bound (SCALABILITY-AUDIT AV-15)
-      const page = await sectionFromIndex(c.env, { sort: indexSort, limit, offset: decodeOffset(cursor), category });
+      const page = await sectionFromIndex(c.env, { sort: indexSort, limit, offset: decodeOffset(cursor), category, excludeShorts: true });
       if (page) {
         return c.json({
           success: true,
@@ -205,7 +205,7 @@ export class CategoryVideosSection extends PublicRoute {
             const video = await videoRepo.getObject(indexVideo.videoId);
             return video;
           })
-        ).then(results => results.filter(v => isVideoPubliclyVisible(v)) as VideoObject[]);
+        ).then(results => results.filter(v => isVideoPubliclyVisible(v) && !isShort(v)) as VideoObject[]);
 
         // Create next cursor if there are more results
         if (endIndex < sortedIndexVideos.length) {
@@ -236,7 +236,7 @@ export class CategoryVideosSection extends PublicRoute {
         while (iterations < 1) { // One page: a bounded fallback while the search index is unavailable
           const result = await videoRepo.listObjects(100, fetchCursor);
           const categoryVideos = (result.items || []).filter(v =>
-            v.category === category && isVideoPubliclyVisible(v)
+            v.category === category && isVideoPubliclyVisible(v) && !isShort(v)
           );
           allVideos.push(...categoryVideos);
 
