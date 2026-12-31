@@ -1,7 +1,7 @@
 'use client';
 
 import { formatBytes, normalizeSubtitleLanguage } from '@al-ummah/shared-types';
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { Upload, FileText, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { validateSubtitleFile } from '@/lib/api/subtitle-validation';
@@ -49,6 +49,9 @@ export default function SubtitleUploadModal({
   // State
   const [selectedLanguage, setSelectedLanguage] = useState<string>('');
   const [customLanguage, setCustomLanguage] = useState('');
+  const tagRef = useRef<HTMLInputElement>(null);
+  /** "Other language" was just chosen: the focus goes on to its tag */
+  const toTag = useRef(false);
   const language = normalizeSubtitleLanguage(selectedLanguage === 'custom' ? customLanguage : selectedLanguage);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDefault, setIsDefault] = useState(false);
@@ -59,6 +62,25 @@ export default function SubtitleUploadModal({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  /** The file whose check counts: an earlier file's check can end later, or after the dialog closed */
+  const latestFile = useRef<File | null>(null);
+
+  // What Upload still waits for. Each is said beside its field and, together, above the button.
+  const languageMissing = language ? null : selectedLanguage === 'custom' ? t.subtitle.typeLanguageTag : t.subtitle.chooseLanguage;
+  const fileMissing = !selectedFile ? t.subtitle.chooseSubtitleFile
+    : isValidating ? t.subtitle.validating
+      : validation?.valid ? null : t.subtitle.chooseAnotherFile;
+  const missing = isUploading || success ? [] : [languageMissing, fileMissing].filter((text) => text !== null);
+  const missingText = missing.length ? `${t.subtitle.beforeUpload} ${missing.join(' · ')}` : '';
+  /** Not while the dialog is still untouched: its fields say the same then */
+  const started = selectedLanguage !== '' || selectedFile !== null;
+
+  // Announced once typing rests: half a language tag ("ar-") is missing something at every other key
+  const [announced, setAnnounced] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setAnnounced(open ? missingText : ''), 700);
+    return () => clearTimeout(timer);
+  }, [missingText, open]);
 
   // Reset state when modal closes
   const handleOpenChange = useCallback((newOpen: boolean) => {
@@ -67,6 +89,8 @@ export default function SubtitleUploadModal({
       setSelectedLanguage('');
       setCustomLanguage('');
       setSelectedFile(null);
+      latestFile.current = null;
+      setIsValidating(false);
       setIsDefault(false);
       setValidation(null);
       setError(null);
@@ -81,25 +105,31 @@ export default function SubtitleUploadModal({
     setError(null);
     setValidation(null);
     setSelectedFile(file);
+    latestFile.current = file;
     setIsValidating(true);
 
     try {
       const result = await validateSubtitleFile(file);
+      if (latestFile.current !== file) return;
       setValidation(result);
 
       if (!result.valid) {
-        setError(result.errors.join(', '));
+        const { fileProblems } = t.subtitle;
+        // The parser says what is wrong with single captions in English only
+        setError(result.problem ? fileProblems[result.problem] : lang === 'ar' ? fileProblems.captions : `${fileProblems.captions} ${result.errors.join(', ')}`);
       }
     } catch (_err) {
-      setError(t.subtitle?.validationFailed || 'Couldn’t check the caption file');
+      if (latestFile.current === file) setError(t.subtitle?.validationFailed || 'Couldn’t check the caption file');
     } finally {
-      setIsValidating(false);
+      if (latestFile.current === file) setIsValidating(false);
     }
-  }, [t]);
+  }, [t, lang]);
 
   // Handle file input change
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // The same file, corrected, can be chosen again
+    e.target.value = '';
     if (file) {
       handleFileSelect(file);
     }
@@ -223,12 +253,16 @@ export default function SubtitleUploadModal({
             </Label>
             <Select
               value={selectedLanguage}
-              onValueChange={setSelectedLanguage}
+              onValueChange={(value) => {
+                toTag.current = value === 'custom';
+                setSelectedLanguage(value);
+              }}
               disabled={isUploading}
             >
               <SelectTrigger
                 id="language"
                 data-testid="subtitle-language"
+                aria-describedby={started && languageMissing && selectedLanguage !== 'custom' ? 'subtitle-language-missing' : undefined}
                 className="
                   w-full
                   h-10
@@ -240,7 +274,16 @@ export default function SubtitleUploadModal({
               >
                 <SelectValue placeholder={t.subtitle?.chooseLanguage || 'Choose a language'} />
               </SelectTrigger>
-              <SelectContent className="dark:bg-gray-800 dark:border-gray-700">
+              <SelectContent
+                className="dark:bg-gray-800 dark:border-gray-700"
+                // The list gives the focus back to its button a moment after it closes: what was typed into the tag by then was lost
+                onCloseAutoFocus={(event) => {
+                  if (!toTag.current || !tagRef.current) return;
+                  toTag.current = false;
+                  event.preventDefault();
+                  tagRef.current.focus();
+                }}
+              >
                 {SUPPORTED_LANGUAGES.map((language) => (
                   <SelectItem
                     key={language.code}
@@ -259,10 +302,17 @@ export default function SubtitleUploadModal({
             {selectedLanguage === 'custom' && (
               <div className="space-y-1">
                 <Label htmlFor="subtitle-language-tag">{t.subtitle.languageTag}</Label>
-                <input id="subtitle-language-tag" dir="ltr" value={customLanguage} maxLength={35}
+                <input ref={tagRef} id="subtitle-language-tag" dir="ltr" value={customLanguage} maxLength={35}
                   onChange={event => setCustomLanguage(event.target.value)} disabled={isUploading}
+                  aria-describedby={languageMissing ? 'subtitle-language-missing' : undefined}
                   placeholder="zh-Hans-CN" className="w-full rounded border bg-transparent px-3 py-2" />
               </div>
+            )}
+            {started && languageMissing && (
+              <p id="subtitle-language-missing" data-testid="subtitle-language-missing" className="flex items-center gap-1.5 text-sm text-foreground">
+                <AlertCircle aria-hidden className="h-4 w-4 shrink-0" />
+                {languageMissing}
+              </p>
             )}
           </div>
 
@@ -381,6 +431,12 @@ export default function SubtitleUploadModal({
                 </div>
               )}
             </div>
+            {started && !selectedFile && fileMissing && (
+              <p data-testid="subtitle-file-missing" className="flex items-center gap-1.5 text-sm text-foreground">
+                <AlertCircle aria-hidden className="h-4 w-4 shrink-0" />
+                {fileMissing}
+              </p>
+            )}
           </div>
 
           {/* Validation Status */}
@@ -521,6 +577,11 @@ export default function SubtitleUploadModal({
             </div>
           )}
 
+          <p role="status" data-testid="subtitle-upload-missing-announced" className="sr-only">{announced}</p>
+          {missingText && (
+            <p id="subtitle-upload-missing" data-testid="subtitle-upload-missing" className="text-sm text-foreground">{missingText}</p>
+          )}
+
           {/* Action Buttons */}
           <div className="
             flex
@@ -553,6 +614,7 @@ export default function SubtitleUploadModal({
               type="button"
               data-testid="subtitle-upload-submit"
               onClick={handleUpload}
+              aria-describedby={missingText ? 'subtitle-upload-missing' : undefined}
               disabled={
                 !selectedFile ||
                 !language ||

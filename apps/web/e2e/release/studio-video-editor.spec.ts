@@ -45,6 +45,8 @@ test.describe('Release: Studio video editor', () => {
           name: 'lecture.ar_EG.vtt', mimeType: 'text/vtt', buffer: Buffer.from('WEBVTT\n\n00:00.000 --> 00:01.000\nالسلام عليكم'),
         });
         await expect(page.getByRole('dialog').getByText('السلام عليكم', { exact: true })).toBeVisible();
+        // A failure names what the dialog still waits for
+        await expect(page.getByTestId('subtitle-upload-missing')).toBeHidden();
         await expect(page.getByTestId('subtitle-upload-submit')).toBeEnabled();
         await page.screenshot({ path: info.outputPath(`caption-preview-${locale}.png`), animations: 'disabled' });
       } finally {

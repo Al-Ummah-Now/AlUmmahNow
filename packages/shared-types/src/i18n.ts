@@ -2111,6 +2111,12 @@ export interface AppTranslations {
     otherLanguage: string;
     languageTag: string;
     chooseLanguage: string;
+    /** Starts the line above a disabled Upload, before what is still missing */
+    beforeUpload: string;
+    typeLanguageTag: string;
+    chooseSubtitleFile: string;
+    chooseAnotherFile: string;
+    fileProblems: { type: string; size: string; text: string; cues: string; captions: string };
     selectFile: string;
     subtitleFile: string;
     uploadProgress: string;
