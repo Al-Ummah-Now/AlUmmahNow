@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Search } from 'lucide-react';
 import { SearchBar } from '@/components/search/SearchExperience/SearchBar';
@@ -28,7 +28,15 @@ export function openHeaderSearch() {
   document.getElementById(SLOT_ID)?.showPopover();
 }
 
-function HeaderSearchInner() {
+/**
+ * The shared header search (packages/fanous-tokens nav/aun-nav.css "header search", the same elements as
+ * header.js searchHtml()) with suggestions and history; below 1024px an icon opens it over the header.
+ *
+ * No <Suspense> around it: React sends such a part after the page, in a hidden block, and moves it in later. The header
+ * showed without its search until then, and had the button twice when React drew its own first. Every route is dynamic
+ * (app/layout.tsx), so useSearchParams needs none.
+ */
+export function HeaderSearch() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -126,17 +134,5 @@ function HeaderSearchInner() {
         />
       </div>
     </>
-  );
-}
-
-/**
- * The shared header search (packages/fanous-tokens nav/aun-nav.css "header search", the same elements as
- * header.js searchHtml()) with suggestions and history; below 1024px an icon opens it over the header.
- */
-export function HeaderSearch() {
-  return (
-    <Suspense fallback={<div className="aun-search-slot" aria-hidden="true"><div className="aun-search" /></div>}>
-      <HeaderSearchInner />
-    </Suspense>
   );
 }

@@ -57,6 +57,22 @@ test.describe('Menus stay inside the viewport - signed out', () => {
   }
 });
 
+test.describe('The header comes whole', () => {
+  test.use({ storageState: ANONYMOUS_STATE });
+
+  for (const locale of LOCALES) {
+    for (const path of ['', '/search']) {
+      test(`MENU-VP-003 ${locale}${path}: the search button is in the header the server sends, once`, async ({ page }) => {
+        const html = await (await page.request.get(`/${locale}${path}`)).text();
+        const header = /<header[^>]*\baun-header\b[\s\S]*?<\/header>/.exec(html)?.[0] ?? '';
+        // Sent later in a hidden block, it showed late and could be on the page twice for a moment
+        expect(header.split('data-testid="header-search-open"').length - 1, 'in the header').toBe(1);
+        expect(html.split('data-testid="header-search-open"').length - 1, 'on the page').toBe(1);
+      });
+    }
+  }
+});
+
 test.describe('Menus stay inside the viewport - signed in', () => {
   test.use({ storageState: AUTH_STATE.single });
   test.skip(({ isMobile }) => isMobile, 'viewports are set per test');
