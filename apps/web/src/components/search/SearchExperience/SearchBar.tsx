@@ -13,13 +13,15 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Clock, LayoutGrid, ListVideo, Search, X } from 'lucide-react';
+import { Clock, Compass, LayoutGrid, ListVideo, Search, X } from 'lucide-react';
 import type { SearchSuggestion } from '@al-ummah/shared-types';
+import Link from '@/components/common/AppLink';
 import { Autocomplete, type AutocompleteOption } from '@/components/ui/Autocomplete';
 import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { fetchSuggestions, suggestionHref, suggestionLabel, suggestionSubtitle, type SuggestKind } from '@/lib/search/suggest-client';
 import type { SearchHistoryEntry } from '@/lib/search/history';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { HEADER_PATHS } from '@/lib/navigation/destinations';
 
 interface SearchBarProps {
@@ -124,6 +126,21 @@ export function SearchBar({
     onSubmit(suggestion.text);
   };
 
+  // On a phone Explore is not in the tab bar: a way to it before anything is typed. Only in the open
+  // search sheet (autoFocus), so no page has the way there twice
+  const onPhone = useMediaQuery('(max-width: 639.98px)');
+  const exploreLink = header && !channelId && onPhone && autoFocus && (
+    <Link
+      href={`/${lang}/explore`}
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={(event) => event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover()}
+      className="flex min-h-11 items-center gap-3 border-t border-[var(--fanous-color-divider)] px-4 text-sm font-medium text-[var(--fanous-color-link)] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+      data-testid="search-explore"
+    >
+      <Compass className="h-4 w-4" aria-hidden="true" />{t.navigation.explore}
+    </Link>
+  );
+
   const emptyHeader = (
     <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1 text-xs text-[var(--fanous-color-text-secondary)]">
       <span>{t.search.recentSearches}</span>
@@ -169,7 +186,7 @@ export function SearchBar({
           emptyOptions={recent}
           emptyHeader={emptyHeader}
           emptyText={t.search.historyEmpty}
-          emptyFooter={<p className="px-4 py-2 text-xs text-[var(--fanous-color-text-secondary)] border-t border-[var(--fanous-color-divider)]">{t.search.historyPrivacyNote}</p>}
+          emptyFooter={<>{exploreLink}<p className="px-4 py-2 text-xs text-[var(--fanous-color-text-secondary)] border-t border-[var(--fanous-color-divider)]">{t.search.historyPrivacyNote}</p></>}
           onRemove={(option) => onRemoveHistory(option.label)}
           minChars={2}
           maxOptions={10}

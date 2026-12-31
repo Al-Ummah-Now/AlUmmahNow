@@ -214,8 +214,8 @@ changes nothing at 100%. Controls leave the bar for the app's menu in this order
 width from 320px (at the normal text size the language, light/dark and account controls never move):
 - *Videos web.* Below 1024px the brand is the logo alone, the search is an icon that opens a sheet,
   and Upload is a 40px icon (its label stays its name). Below 640px the drawer toggle and Upload
-  leave the bar for the bottom tab bar (Home, Explore, Upload, Subscriptions, You, More; More opens
-  the drawer; Upload only while a channel is active, so acting as yourself the bar has five tabs).
+  leave the bar for the bottom tab bar (Home, Shorts, Upload, Subscriptions, You, More; More opens
+  the drawer, with Explore first; Upload only while a channel is active, so acting as yourself the bar has five tabs).
   Upload shows only for a signed-in account whose creator tier allows uploads (uploads are by
   invitation): signed out, or while the tier is still being read, there is no Upload in the bar or
   the tab bar at all; without such a tier the Request tier pill takes its place; and empty video

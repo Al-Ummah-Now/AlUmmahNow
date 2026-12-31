@@ -301,7 +301,10 @@ test.describe('Header - language and light/dark; drawer links', () => {
     await page.goto('/en');
     const drawer = await openSideDrawer(page);
 
-    await expect(drawer.getByRole('link', { name: 'Home' })).toHaveAttribute('href', /^\/en\/?$/);
+    // Home is in the tab bar below 1024px, and the drawer leaves out what the bar has
+    const main = (page.viewportSize()?.width ?? 1280) < 1024 ? page.locator('nav.tabbar') : drawer;
+    await expect(main.getByRole('link', { name: 'Home' })).toHaveAttribute('href', /^\/en\/?$/);
+    await expect(drawer.getByRole('link', { name: 'Explore' })).toHaveAttribute('href', '/en/explore');
     // Upload lives in the top bar (the tab bar on phones), never in the drawer; so do language and light/dark
     await expect(drawer.getByRole('link', { name: /Upload/ })).toHaveCount(0);
     await expect(drawer.getByTestId('theme-toggle')).toHaveCount(0);

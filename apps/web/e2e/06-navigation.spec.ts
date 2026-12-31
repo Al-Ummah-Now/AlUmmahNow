@@ -52,7 +52,7 @@ test.describe('Navigation - English Routes', () => {
   test('side drawer links navigate', async ({ page }) => {
     await page.goto('/en/search');
     await openSideDrawer(page);
-    await clickAndWaitForURL(page, page.getByTestId('side-nav').getByRole('link', { name: 'Home' }), /\/en\/?$/);
+    await clickAndWaitForURL(page, page.getByTestId('side-nav').getByRole('link', { name: 'Explore' }), /\/en\/explore$/);
   });
 });
 

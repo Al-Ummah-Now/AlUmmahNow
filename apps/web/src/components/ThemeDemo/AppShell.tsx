@@ -4,7 +4,7 @@
 import { useChannelForcedMode } from '@/lib/channel-design/use-channel-mode';
 import { HeaderSearch, openHeaderSearch } from '@/components/Header/HeaderSearch';
 import { Fragment, useEffect, useState, type MouseEvent } from 'react';
-import Link from '@/components/common/AppLink';
+import Link, { useLinkStatus } from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { CalendarDays, ChevronLeft, ChevronRight, CircleUserRound, Clock, Compass, Download, Heart, History, Home, Menu, ShieldCheck, Tv, BookOpen, BookOpenText, Mail, Activity, Info, MoonStar, X, type LucideIcon } from 'lucide-react';
@@ -13,6 +13,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { saveLanguagePreference } from '@/lib/i18n/utils';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { UnifiedNavigation } from '@/components/UnifiedNavigation';
+import { ShortsIcon } from '@/components/shorts/ShortsIcon';
 import { UploadAction } from '@/components/Header/UploadAction';
 import { HeaderBrand, HeaderEnvBadge, HeaderLangButton, HeaderMenuButton, HeaderModeButton, HeaderMoreRows, langSwitchHref } from '@/components/Header/HeaderParts';
 import { useBellOut } from '@/components/Header/useBellOut';
@@ -45,6 +46,10 @@ interface Item {
   href: string;
   icon: LucideIcon;
   tab?: boolean;
+  /** In the tab bar only from 640px: on a phone it is in More, the first entry */
+  tabWide?: boolean;
+  /** A link that answers with another page at each press: never read ahead */
+  fresh?: boolean;
   hub?: boolean;
   /** Extra section paths highlighted under this phone bottom-nav tab (e.g. History under You). */
   tabPaths?: string[];
@@ -71,6 +76,11 @@ export function currentTabHref(
     }
   }
   return best?.href;
+}
+
+/** In a link: marks it as current from the press on, while the page it leads to is on its way (system.css) */
+function Opening() {
+  return useLinkStatus().pending ? <i hidden data-opening="" /> : null;
 }
 
 export function AppShell() {
@@ -122,7 +132,9 @@ export function AppShell() {
   const groups: { title?: string; items: Item[] }[] = [
     { items: [
       { label: t.navigation.homeLink, href: `${base}/`, icon: Home, tab: true },
-      { label: t.navigation.explore, href: `${base}/explore`, icon: Compass, tab: true },
+      // The player at the newest Short, at each press (app/[locale]/shorts/newest)
+      { label: t.rails.shorts, href: `${base}/shorts/newest`, icon: ShortsIcon, tab: true, tabPaths: [`${base}/shorts`], fresh: true, testId: 'nav-shorts' },
+      { label: t.navigation.explore, href: `${base}/explore`, icon: Compass, tab: true, tabWide: true },
       { label: t.navigation.subscriptions, href: `${base}/subscriptions`, icon: Tv, tab: true },
       ...(features.eventCalendar ? [{ label: c.events, href: `${base}/events`, icon: CalendarDays, testId: 'nav-events' }] : []),
     ] },
@@ -147,11 +159,6 @@ export function AppShell() {
     ] },
   ];
 
-  const matches = (href: string) => matchNavPath(pathname, base, href);
-  // One current item per list: when a parent and its sub-page are both listed ("You" and Watch later), only the
-  // most specific match is the current page
-  const currentOf = (hrefs: string[]) => hrefs.filter(matches).sort((a, b) => b.length - a.length)[0];
-
   // The same page and query in the other language (the locale prefix swapped)
   const langHref = langSwitchHref(pathname, lang, params?.toString());
   const switchLanguage = (e: MouseEvent<HTMLAnchorElement>) => {
@@ -174,10 +181,14 @@ export function AppShell() {
     </div>
   );
   const tabs = groups.flatMap((g) => g.items).filter((i) => i.tab);
-  const currentRail = currentOf(groups.flatMap((g) => g.items).filter((i) => !i.external).map((i) => i.href));
+  // One current item per list: when a parent and its sub-page are both listed ("You" and Watch later), only the
+  // most specific match is the current page. The rail lists History itself, so it is not under "You" there
+  const currentRail = currentTabHref(pathname, base, groups.flatMap((g) => g.items).filter((i) => !i.external).map((i) => (i.hub ? { href: i.href } : i)));
   const currentTab = currentTabHref(pathname, base, tabs);
+  // Pressed on a Short it leads to the newest in its place, as every move in the player does: no Back to the same Short
+  const freshLink = { prefetch: false, replace: pathname.startsWith(`${base}/shorts/`) };
   const tab = (it: Item) => (
-    <Link key={it.href} href={it.href} className="tb" aria-current={it.href === currentTab ? 'page' : undefined}><it.icon aria-hidden="true" /><span>{it.label}</span></Link>
+    <Link key={it.href} href={it.href} {...(it.fresh && freshLink)} className={it.tabWide ? 'tb tb-wide' : 'tb'} aria-current={it.href === currentTab ? 'page' : undefined}><it.icon aria-hidden="true" /><span>{it.label}</span>{it.fresh && <Opening />}</Link>
   );
 
   return (
@@ -226,8 +237,9 @@ export function AppShell() {
                   <it.icon aria-hidden="true" /><span>{it.label}</span>
                 </a>
               ) : (
-                <Link key={it.href} href={it.href} className={it.hub ? 'nv nv-hub' : 'nv'} data-testid={it.hub ? 'nav-you' : it.testId} aria-current={it.href === currentRail ? 'page' : undefined} title={it.label}>
+                <Link key={it.href} href={it.href} {...(it.fresh && freshLink)} className={it.hub ? 'nv nv-hub' : it.tab && !it.tabWide ? 'nv nv-in-bar' : 'nv'} data-testid={it.hub ? 'nav-you' : it.testId} aria-current={it.href === currentRail ? 'page' : undefined} title={it.label}>
                   <it.icon aria-hidden="true" /><span>{it.label}</span>
+                  {it.fresh && <Opening />}
                   {it.hub && (rtl ? <ChevronLeft className="nv-chev" aria-hidden="true" /> : <ChevronRight className="nv-chev" aria-hidden="true" />)}
                 </Link>
               ))}
@@ -247,13 +259,14 @@ export function AppShell() {
       {/* The identity tour: offered once per account, re-opened from Help */}
       <IdentityTour />
 
-      {/* Phone tab bar. Below 640px it also carries Upload (centre) and More (the drawer), which leave the header
+      {/* Phone tab bar: Home, Shorts, Subscriptions, You and More; Explore is the first entry in More, which is then the
+          current one (wiki AUN-FEED-RANKING §10.3). From 640px it has Explore itself. Below 640px it also carries Upload (centre) and More (the drawer), which leave the header
           there so that language, light/dark and the account fit beside the logo (docs/design/NAV.md "Phone") */}
       {!focusedVideoEdit && <nav className="tabbar" data-keep-clicks="" aria-label={c.browse}>
         {tabs.slice(0, 2).map(tab)}
         <UploadAction variant="tab" />
         {tabs.slice(2).map(tab)}
-        <button type="button" className="tb tb-phone" aria-expanded={open} data-testid="nav-more-tab" onClick={() => setOpen(!open)}><Menu aria-hidden="true" /><span>{c.more}</span></button>
+        <button type="button" className="tb tb-phone" aria-expanded={open} aria-current={tabs.some((i) => i.tabWide && i.href === currentTab) ? 'page' : undefined} data-testid="nav-more-tab" onClick={() => setOpen(!open)}><Menu aria-hidden="true" /><span>{c.more}</span></button>
       </nav>}
     </div>
   );

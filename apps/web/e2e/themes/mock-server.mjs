@@ -306,6 +306,8 @@ createServer(async (req, res) => {
   // home-shorts.spec.ts: three Shorts only, none to be had, or later than the server waits
   if (path === '/api/v1/shorts') {
     if (token === 'late-home') await late();
+    // shorts-bar.spec.ts: an API that takes six seconds
+    if (token === 'slow-shorts') await new Promise((done) => { setTimeout(done, 6000); });
     if (token === 'no-shorts') {
       res.writeHead(503, { ...cors, 'content-type': 'application/json' });
       return res.end(JSON.stringify({ success: false, error: 'shorts_unavailable' }));

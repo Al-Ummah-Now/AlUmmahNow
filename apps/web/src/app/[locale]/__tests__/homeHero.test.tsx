@@ -117,7 +117,7 @@ describe('home featured hero', () => {
     // Between the hero and the heading only the places of the Ramadan row and the rails
     const ramadan = container.querySelector('[data-place=ramadan]')!;
     expect(ramadan).toBeEmptyDOMElement();
-    const between = [ramadan, screen.getByTestId('home-rails'), container.querySelector('h1')];
+    const between = [ramadan, screen.getByTestId('home-rails'), container.querySelector('h1')!.parentElement];
     expect([placeholder.nextElementSibling, ramadan.nextElementSibling, between[1]?.nextElementSibling]).toEqual(between);
     const before = frame(placeholder);
 
@@ -126,7 +126,7 @@ describe('home featured hero', () => {
     const hero = container.querySelector('section.home-hero')!;
     expect(hero).toHaveTextContent('Tafsir of Al-Fatiha');
     expect(hero.nextElementSibling).toBe(ramadan);
-    expect(ramadan.nextElementSibling?.nextElementSibling?.tagName).toBe('H1');
+    expect(ramadan.nextElementSibling?.nextElementSibling?.firstElementChild?.tagName).toBe('H1');
     // Same thumbnail box and the same rows (tag, title, channel, button) in the same order
     expect(frame(hero)).toEqual(before);
     expect(before).toEqual({ thumb: 1, rows: ['span.home-hero-tag', 'h2.', 'p.', '.b.b-primary'] });
