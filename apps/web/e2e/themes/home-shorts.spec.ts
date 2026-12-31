@@ -133,14 +133,17 @@ test('a guest sees the row without the channels they blocked', async ({ context,
   await expect(page.locator('[data-video-id="short-4"]')).toHaveCount(1);
 });
 
-test('the row takes the place kept for it when it comes late', async ({ context, page, baseURL }) => {
+for (const lang of LANGS) test(`${lang}: the row takes the place kept for it when it comes late`, async ({ context, page, baseURL }) => {
   await signIn(context, baseURL!, { token: 'late-home' });
   await mockApi(page);
-  await page.goto('/en', { waitUntil: 'commit' });
+  await page.goto(`/${lang}`, { waitUntil: 'commit' });
   const waiting = page.getByTestId('home-shorts-loading');
   await expect(waiting).toBeVisible();
   const before = (await waiting.boundingBox())!;
   await expect(page.locator(CARDS)).toHaveCount(12);
   const after = (await page.locator(ROW).boundingBox())!;
-  expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(2);
+  expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(1);
+  // A long count stays on one line, whatever the font
+  await page.locator(CARDS).nth(9).locator('p').evaluate((line) => { line.textContent = 'مشاهدة '.repeat(20); });
+  expect((await page.locator(ROW).boundingBox())!.height).toBeCloseTo(after.height, 0);
 });

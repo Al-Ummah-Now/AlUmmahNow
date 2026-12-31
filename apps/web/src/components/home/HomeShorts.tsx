@@ -5,8 +5,8 @@
  * videos. Each opens in the Shorts player. Styles: `.hr-shorts` in theme/home-rails.css.
  */
 import React from 'react';
-import { RectangleVertical } from 'lucide-react';
 import type { VideoObject } from '@al-ummah/shared-types';
+import { ShortsIcon } from '@/components/shorts/ShortsIcon';
 import VideoCard from '@/components/videoCard/index';
 import { TallSkeleton } from '@/components/VideoGrid';
 import { useSuggestions } from '@/components/not-interested/NotInterestedProvider';
@@ -27,7 +27,7 @@ export function HomeShorts({ shorts }: { shorts: VideoObject[] }) {
   const { t, lang } = useLanguage();
   return (
     <RailFrame
-      icon={RectangleVertical}
+      icon={ShortsIcon}
       heading={t.rails.shorts}
       headingId="home-shorts"
       testId="home-shorts"

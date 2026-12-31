@@ -75,7 +75,8 @@ export function VideoCardView({ video, imageLoading, href, locale, dir, tall = f
                         {keepLastWordsTogether(cleanTitle)}
                     </h3>
                     {tall ? null : <CardCredit video={video} lang={locale} />}
-                    <p className="text-sm">
+                    {/* A tall card is narrow: its views stay on one line, also under the menu button */}
+                    <p className={tall ? "text-sm truncate -me-8" : "text-sm"}>
                         {tall ? hasViews(video.views) && <ViewCount count={video.views} lang={locale} /> : <VideoMeta video={video} lang={locale} />}
                     </p>
                 </div>

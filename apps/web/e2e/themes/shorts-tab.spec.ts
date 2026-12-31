@@ -72,10 +72,10 @@ test('the menu button sits under the picture, not on it', async ({ context, page
   await mockApi(page);
   await page.goto(url('en'));
   await waitForApp(page);
-  const [picture] = await boxes(page, `${CARDS} > :first-child`);
-  const [menu] = await boxes(page, '[data-testid="tabpanel-shorts"] [data-testid="video-card-menu"]');
-  expect(menu.y).toBeGreaterThanOrEqual(picture.y + picture.height);
-  expect(menu.y).toBeLessThan(picture.y + picture.height + 30);
+  // Both in one look: the page may still settle between two
+  const gap = await page.locator(CARDS).first().evaluate((card) => card.parentElement!.querySelector('[data-testid="video-card-menu"]')!.getBoundingClientRect().top - card.firstElementChild!.getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(-1);
+  expect(gap).toBeLessThan(30);
 });
 
 test('the placeholders have the shape of the cards: nothing jumps when they come', async ({ context, page, baseURL }) => {
