@@ -4,7 +4,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page, type Route } from '@playwright/test';
 
 const FIXTURES = path.join(__dirname, 'fixtures');
 const TYPES: Record<string, string> = { '.m3u8': 'application/vnd.apple.mpegurl', '.ts': 'video/mp2t', '.vtt': 'text/vtt', '.mp4': 'video/mp4', '.m4s': 'video/iso.segment' };
@@ -98,6 +98,8 @@ export interface HarnessOptions {
   src?: 'bright' | 'dark' | 'short' | 'live' | 'audio';
   /** Another fixture folder's index.m3u8 in place of the bright one's renditions */
   playlist?: 'reconnect' | 'hole';
+  /** Gets every media part before the fixtures answer it (`route.fallback()`), from the first one on */
+  onPart?: (route: Route) => Promise<void>;
   watch?: boolean;
   width?: number;
   /** Seed a saved position (seconds) so the player resumes and offers Start over */
@@ -222,6 +224,8 @@ export async function openHarness(page: Page, opts: HarnessOptions = {}): Promis
     const body = `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-STREAM-INF:BANDWIDTH=100000,RESOLUTION=320x180\n../${opts.playlist}/index.m3u8\n`;
     await page.route('**/__player-fixtures/bright/master.m3u8', (route) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': TYPES['.m3u8'] }, body }));
   }
+  // After the fixtures: the route added last is asked first
+  if (opts.onPart) await page.route(/\/__player-fixtures\/.*\.(ts|m4s)$/, opts.onPart);
   await routeFeatures(page, opts.features ?? {});
   // A recorded consent choice keeps the consent banner out of the frame (lib/consent/consent-cookie.ts)
   const origin = new URL(process.env.PLAYER_BASE_URL || `http://localhost:${process.env.PLAYER_PORT || 3101}`).origin;
