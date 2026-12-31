@@ -1,0 +1,91 @@
+/*
+  The full-screen player of Shorts (components/shorts/ShortStage.tsx; wiki AUN-FEED-RANKING §10.4, SH24-SH26).
+  Two layouts of the same elements. Phones, also on their side: the video fills the space above the tab bar, on black,
+  with everything over it. Larger screens: the video in the middle, its buttons beside it, title and channel under it.
+  The server's placeholder (.wsk-*) takes the same places, so nothing moves when the player replaces it.
+*/
+.short-stage{--col:44px;position:relative;flex:1;overflow:hidden;color:var(--fanous-color-text-primary);
+  --under:112px;--gap:16px;
+  --h:max(200px,calc(100dvh - var(--aun-header-height,3.5rem) - var(--tabbar-space,0px) - var(--gap) - var(--under)));
+  --w:min(calc(var(--h) * 9 / 16),calc(100% - 2 * (var(--col) + 28px)));
+  height:calc(100dvh - var(--aun-header-height,3.5rem) - var(--tabbar-space,0px));min-height:calc(200px + var(--gap) + var(--under))}
+/* The player's own wrappers give way: the frame and the details are placed on the stage */
+.short-stage .short-player,.short-stage .short-player>div:not(.custom-video-player,.wsk-player,.watch-details,.watch-channel,.video-js),.short-stage .short-player>div>div:not(.custom-video-player,.wsk-player,.watch-details,.watch-channel,.video-js),.short-stage .short-player>div>div>div:not(.custom-video-player,.wsk-player,.watch-details,.watch-channel,.video-js){position:static!important}
+.short-stage :is(.custom-video-player,.wsk-player):not(#_){position:absolute;inset-block-start:var(--gap);inset-inline:0;margin-inline:auto!important;width:var(--w)!important;height:var(--h)!important;max-width:none;max-height:none;aspect-ratio:auto;background:#000;border-radius:var(--r-xl);overflow:hidden}
+.short-stage .custom-video-player:not(#_) :is([data-vjs-player],.video-js){position:absolute!important;inset:0;width:100%!important;height:100%!important;padding:0!important;border-radius:inherit}
+.short-stage .custom-video-player :is(video,.vjs-poster img){object-fit:contain!important}
+/* Not on a Short: chapters, listening only, the details' lower rows */
+.short-stage :is(.wsk-metrics,.wsk-actions,.wsk-desc,.watch-avatar,.watch-subs-count){display:none}
+.short-stage .wsk-desc-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.short-stage .watch-details:not(#_){position:absolute;inset-block-start:calc(var(--gap) + var(--h) + 8px);inset-inline:0;margin:0 auto;padding:0!important;width:var(--w)}
+.short-stage .watch-title:not(#_){display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:0 0 6px;font-size:16px;line-height:22px}
+.short-stage .watch-channel{min-height:40px;gap:10px}
+.short-stage .watch-mt{display:none}
+
+/* Like, Comments, Share, More: a column, each a round button with its count under it */
+.short-stage .short-actions{position:absolute;z-index:3;inset-block-end:calc(100% - var(--gap) - var(--h));inset-inline-start:calc(50% + var(--w) / 2 + 14px);flex-direction:column;align-items:center;gap:14px;width:var(--col);margin:0;padding:0;overflow:visible}
+.short-stage .short-actions [data-testid=video-metrics]{flex-direction:column;gap:14px}
+.short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_){flex-direction:column;gap:4px;width:var(--col);height:auto;min-width:0;min-height:var(--col);padding:0;background:none!important;box-shadow:none!important;font-size:12px;line-height:16px;font-weight:600;opacity:1}
+.short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_)>svg{box-sizing:border-box;width:var(--col)!important;height:var(--col)!important;padding:11px;border-radius:50%;background:var(--wa-bg);color:inherit}
+.short-stage .short-actions .wa-comments:not(#_){display:inline-flex}
+.short-stage .short-actions .wa-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.short-round{display:inline-grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;background:color-mix(in srgb,var(--fanous-color-text-primary) 9%,transparent);color:var(--fanous-color-text-primary);cursor:pointer}
+.short-round>svg{width:22px;height:22px}
+.short-round:focus-visible{outline:2px solid var(--fanous-color-primary);outline-offset:2px}
+.short-round:disabled{cursor:not-allowed;color:var(--fanous-c-button-secondary-disabled-text);background:var(--fanous-c-button-secondary-disabled-bg)}
+@media(hover:hover){.short-round:not(:disabled):hover{background:color-mix(in srgb,var(--fanous-color-text-primary) 16%,transparent)}}
+.short-top{position:absolute;z-index:3;inset-block-start:var(--gap);inset-inline:16px;display:flex;justify-content:space-between;pointer-events:none}
+.short-top>*{pointer-events:auto}
+.short-search{display:none}
+.short-moves{position:absolute;z-index:2;inset-block-start:calc(var(--gap) + var(--h) / 2);inset-inline-end:calc(50% + var(--w) / 2 + 14px);display:flex;flex-direction:column;gap:12px;transform:translateY(-50%)}
+
+/* Save to a playlist: in the middle, over the page */
+.short-save{position:fixed;z-index:60;inset:0;display:grid;place-items:center;background:var(--aun-scrim)}
+.short-save>div>div{position:static!important;margin:0!important;padding:0!important}
+
+/* Comments: a panel at the end side */
+.short-sheet:not(#_){inset-block:0;inset-inline:auto 0;left:auto;top:0;translate:none;transform:none;display:block;width:min(420px,100vw);max-width:none;height:100dvh;padding:0;border-radius:0}
+[dir=rtl].short-sheet:not(#_){left:0;right:auto}
+[dir=ltr].short-sheet:not(#_){right:0}
+.short-sheet-body{height:100%;overflow-y:auto;overscroll-behavior:contain;padding:52px 16px 24px}
+.short-sheet #comments:not(#_){margin-block-start:16px;padding:0;background:none!important;box-shadow:none!important;border:0}
+.short-keep{display:flex;flex-wrap:wrap;gap:8px;margin-block:12px}
+
+/* Phones */
+@media(max-width:639px),(max-width:1023px) and (max-height:499px){
+  .short-stage{--h:100%;--w:100%;--gap:0px;--wa-bg:rgb(0 0 0/.45);position:fixed;z-index:43;inset:0 0 var(--tabbar-space,0px);height:auto;min-height:0;background:#000;color:#fff;touch-action:pan-x}
+  .short-stage :is(.custom-video-player,.wsk-player):not(#_){border-radius:0}
+  /* The page under it neither scrolls nor takes the focus; the search sheet opens from the header all the same */
+  body:has(.short-stage){overflow:hidden}
+  body:has(.short-stage) .ah{visibility:hidden}
+  body:has(.short-stage) .ah :popover-open{visibility:visible}
+  /* Behind the words; under the player's own bar */
+  .short-stage .video-js::before{content:"";position:absolute;z-index:1;inset:auto 0 0;height:300px;background:linear-gradient(0deg,rgb(0 0 0/.75),transparent);pointer-events:none}
+  .short-stage .watch-details:not(#_){z-index:2;inset-block:auto 92px;inset-inline:16px calc(var(--col) + 28px);width:auto;margin:0}
+  .short-stage :is(.watch-title,.watch-channel-name):not(#_){color:#fff;text-shadow:0 1px 3px rgb(0 0 0/.7)}
+  .short-stage .watch-channel{width:fit-content;max-width:100%}
+  .short-stage .short-actions{inset-block-end:96px;inset-inline:auto 12px}
+  .short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_){color:#fff!important;text-shadow:0 1px 3px rgb(0 0 0/.8)}
+  .short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_)>svg{background:rgb(0 0 0/.45)}
+  .short-stage .short-actions [aria-pressed=true]:not(#_):not(#_)>svg{color:var(--fanous-color-primary)}
+  .short-top{inset-block-start:calc(8px + env(safe-area-inset-top,0px));inset-inline:12px}
+  .short-stage .short-round{background:rgb(0 0 0/.45);color:#fff}
+  .short-stage .video-js :is(.vjs-tap-unmute,.vjs-start-over):not(#_){top:calc(64px + env(safe-area-inset-top,0px))}
+  .short-search{display:inline-grid;margin-inline-start:auto}
+  /* A swipe is the way on; the buttons stay for the keyboard and screen readers */
+  .short-moves{inset-block-start:50%;inset-inline:auto 12px;opacity:0;pointer-events:none}
+  .short-moves:focus-within{opacity:1;pointer-events:auto}
+  .short-stage .video-js .vjs-control-bar{z-index:2}
+  .short-sheet:not(#_){inset-block:auto 0;inset-inline:0;left:0;right:0;top:auto;width:100%;height:min(72dvh,640px);border-radius:var(--r-xl) var(--r-xl) 0 0}
+  /* What the player shows over the video keeps clear of the top buttons, the column and the title */
+  .short-stage .video-js .vjs-fanous-end:not(#_){direction:inherit;padding:64px 16px 200px;padding-inline-end:76px}
+}
+/* On its side: four buttons fit between Search and the player's bar without their counts, which their names have */
+@media(max-width:1023px) and (max-height:499px){
+  .short-stage{--col:40px}
+  .short-stage .short-actions,.short-stage .short-actions [data-testid=video-metrics]{gap:4px}
+  .short-stage .short-actions{inset-block-end:88px}
+  .short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_)>span:not(.sr-only){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_)>svg{padding:9px}
+  .short-stage .video-js .vjs-fanous-end:not(#_){padding-block:8px}
+}

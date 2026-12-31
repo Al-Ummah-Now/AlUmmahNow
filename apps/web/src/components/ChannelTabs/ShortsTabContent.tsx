@@ -3,6 +3,7 @@
 import React, { useCallback } from 'react';
 import { VideoGrid } from '@/components/VideoGrid';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useKeptList } from '@/components/shorts/useKeptList';
 import { useCursorList, type CursorPage } from '@/hooks/useCursorList';
 import { getChannelShorts } from '@/lib/api/channels';
 import { VideoObject } from '@al-ummah/shared-types';
@@ -25,10 +26,11 @@ export function ShortsTabContent({ channelId, initialPage }: ShortsTabContentPro
     if (!page) throw new Error('channel shorts unavailable');
     return page;
   }, [channelId]);
-  const list = useCursorList<VideoObject>(channelId, fetchPage, 'channel shorts', initialPage);
+  const kept = useKeptList(`channel-${channelId}`, initialPage);
+  const list = useCursorList<VideoObject>(channelId, fetchPage, 'channel shorts', kept.initialPage);
 
   return (
-    <div role="tabpanel" id="tabpanel-shorts" data-testid="tabpanel-shorts" aria-labelledby="tab-shorts">
+    <div role="tabpanel" id="tabpanel-shorts" data-testid="tabpanel-shorts" aria-labelledby="tab-shorts" onClickCapture={kept.onClickCapture(list)}>
       {list.failed ? (
         <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center text-[var(--fanous-color-text-secondary)]">
           <p>{t.common.error}</p>
@@ -39,6 +41,7 @@ export function ShortsTabContent({ channelId, initialPage }: ShortsTabContentPro
       ) : (
         <>
           <VideoGrid
+            within={channelId}
             videos={list.items}
             loading={list.loading}
             emptyMessage={t.video.noVideosAvailable}

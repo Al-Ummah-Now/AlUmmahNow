@@ -16,7 +16,8 @@ import { hasViews, type MetaLang } from "@/lib/format/videoMeta";
 import { useSuggestions } from "@/components/not-interested/NotInterestedProvider";
 import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
 
-export type VideoCardProps = VideoObject & { imageLoading?: ImageLoading; tall?: boolean };
+/** `within`: the channel whose Shorts these are; the player then goes on inside that channel first */
+export type VideoCardProps = VideoObject & { imageLoading?: ImageLoading; tall?: boolean; within?: string };
 
 interface VideoCardViewProps {
     video: VideoObject;

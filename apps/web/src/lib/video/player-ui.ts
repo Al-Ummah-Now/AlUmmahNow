@@ -105,8 +105,9 @@ export function setTheatre(on: boolean): void {
 }
 
 /** The watch page turns its features on while mounted. Returns the cleanup. */
-export function enableWatchPageFeatures(): () => void {
-  updatePlayerUi({ theatreAvailable: true, miniPlayerAvailable: true, theatre: readTheatrePreference(), autoplayNext: readAutoplayNext() });
+export function enableWatchPageFeatures({ short = false } = {}): () => void {
+  // The Shorts player has one size and does not scroll: no theatre, nothing to float
+  updatePlayerUi({ theatreAvailable: !short, miniPlayerAvailable: !short, theatre: !short && readTheatrePreference(), autoplayNext: readAutoplayNext() });
   return () => updatePlayerUi({ theatreAvailable: false, miniPlayerAvailable: false, theatre: false, upNext: null, replayList: null, suggestions: [], reportProblem: null });
 }
 

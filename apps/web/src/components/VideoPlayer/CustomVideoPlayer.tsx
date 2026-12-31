@@ -807,8 +807,8 @@ export default function CustomVideoPlayer({
             enableLongPress: true,
             lang,
           });
-          const stopHint = showGestureHintOnce(player.el() as HTMLElement, lang);
-          player.on('dispose', stopHint);
+          // Not in the Shorts player: a swipe there goes to the next Short, not to the volume
+          if (!player.el().closest('.short-stage')) player.on('dispose', showGestureHintOnce(player.el() as HTMLElement, lang));
         }
 
         // Phase 4.21: Setup accessibility enhancements
@@ -1288,7 +1288,7 @@ export default function CustomVideoPlayer({
     // The Shorts viewer never pins: on a phone a Short there scrolls away with the page, so the
     // details and comments are never underneath a pinned portrait player (#1513). A video (vertical
     // or not) on the watch page keeps the pin.
-    if (!frame || frame.closest('.shorts-viewer') || !playerUi.miniPlayerAvailable || typeof window.matchMedia !== 'function') {
+    if (!frame || frame.closest('.short-stage') || !playerUi.miniPlayerAvailable || typeof window.matchMedia !== 'function') {
       setPinned(false);
       return undefined;
     }

@@ -21,6 +21,8 @@ interface VideoMetricsDisplayProps {
   /** Existing reactions on the video (from GET /api/videos/:id) */
   likes?: VideoReaction[];
   onMetricsUpdate?: (metrics: unknown) => void;
+  /** Opens the comments where they are not on the page itself (the Shorts player); without it the pill leads to them */
+  onComments?: () => void;
 }
 
 export function VideoMetricsDisplay({
@@ -30,7 +32,8 @@ export function VideoMetricsDisplay({
   initialLikesCount = 0,
   initialCommentsCount = 0,
   likes,
-  onMetricsUpdate
+  onMetricsUpdate,
+  onComments
 }: VideoMetricsDisplayProps) {
   const { user } = useAuth();
   const { t, lang } = useLanguage();
@@ -139,6 +142,7 @@ export function VideoMetricsDisplay({
       {/* Comments: a pill like the other actions, jumping to the comments section */}
       <a
         href={`#${COMMENTS_ID}`}
+        {...(onComments && { role: 'button', 'aria-haspopup': 'dialog' as const, onClick: (e: React.MouseEvent) => { e.preventDefault(); onComments(); } })}
         className="wa-comments"
         data-testid="video-comments-count"
         aria-label={fillTemplate(lang, t.a11y.commentsCount, { count: metrics.commentsCount })}

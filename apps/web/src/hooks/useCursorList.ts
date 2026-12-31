@@ -31,6 +31,8 @@ export type FetchCursorPage<T> = (cursor: string | undefined) => Promise<CursorP
 
 export interface CursorListState<T> {
   items: T[];
+  /** Where the next page starts; null at the end */
+  cursor: string | null;
   /** The first page is loading */
   loading: boolean;
   /** A later page is loading */
@@ -163,5 +165,5 @@ export function useCursorList<T extends { id?: string }>(key: string, fetchPage:
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
-  return { items, loading, loadingMore, hasMore: !!cursor, failed, moreFailed, loadMore, retry };
+  return { items, cursor, loading, loadingMore, hasMore: !!cursor, failed, moreFailed, loadMore, retry };
 }

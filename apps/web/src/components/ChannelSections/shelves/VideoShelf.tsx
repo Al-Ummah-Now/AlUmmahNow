@@ -15,7 +15,7 @@ export function VideoShelf({ videos, shorts = false, leading = false }: { videos
       items={videos}
       getKey={(video) => video.id}
       itemClassName={shorts ? 'w-44' : undefined}
-      renderItem={(video, index) => <VideoCard {...video} imageLoading={leadingImageLoading(index, leading)} />}
+      renderItem={(video, index) => <VideoCard {...video} within={shorts ? video.channelId ?? undefined : undefined} imageLoading={leadingImageLoading(index, leading)} />}
     />
   );
 }

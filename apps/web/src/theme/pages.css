@@ -53,4 +53,4 @@ section[data-section=shorts] .flex.gap-4>*{width:178px}section[data-section=shor
 /* Community posts on the Home tab: compact cards on the theme's card material */
 section[data-section=community] .community-card{background:var(--m-card) padding-box,var(--m-border) border-box;border-color:transparent;box-shadow:var(--m-card-edge);border-radius:var(--r-lg)}section[data-section=community] .community-card:hover{border-color:transparent;filter:brightness(1.03)}section[data-section=community] .community-card img{border-radius:var(--r-lg) var(--r-lg) 0 0}
 /* Shorts: the ↑/↓ buttons sit inside the player box at its inline-end edge (#1513) */
-.shorts-viewer #video-player{position:relative}
+

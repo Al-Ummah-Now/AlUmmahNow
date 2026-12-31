@@ -32,6 +32,7 @@ export function HomeShorts({ shorts }: { shorts: VideoObject[] }) {
       headingId="home-shorts"
       testId="home-shorts"
       className="hr-shorts"
+      placeName="home-shorts"
       all={{ href: `/${lang}/shorts`, label: t.rails.seeAll, name: t.rails.seeAllLabel.replace('{rail}', t.rails.shorts) }}
       previousLabel={t.rails.previousShorts}
       nextLabel={t.rails.nextShorts}

@@ -65,10 +65,12 @@ function currentUrlWithout(keys: string[], set: Record<string, string> = {}): st
 export interface PlaylistPlaybackOptions {
   /** The URL of an item (the dev player harness plays fixtures on its own route) */
   buildHref?: (videoId: string, list: string, index: number) => string;
+  /** A move takes the page's place in the history (the Shorts player: Back leaves it) */
+  replace?: boolean;
 }
 
 export function usePlaylistPlayback(videoId: string, lang: string, options: PlaylistPlaybackOptions = {}): PlaylistPlayback {
-  const { buildHref } = options;
+  const { buildHref, replace = false } = options;
   const router = useRouter();
   const searchParams = useSearchParams();
   const params = useMemo(() => parseListParams(searchParams), [searchParams]);
@@ -103,8 +105,8 @@ export function usePlaylistPlayback(videoId: string, lang: string, options: Play
   const play = useCallback((item: QueueItem, opts: { auto?: boolean } = {}) => {
     requestAutoplay(item.id, opts);
     // The page keeps its scroll: the mini player takes over when the player is out of view
-    navigateOrLoad((href) => router.push(href, { scroll: false }), hrefFor(item));
-  }, [router, hrefFor]);
+    navigateOrLoad((href) => (replace ? router.replace : router.push)(href, { scroll: false }), hrefFor(item));
+  }, [router, hrefFor, replace]);
 
   const { itemAt } = queue;
   const playAt = useCallback(async (pos: number | null) => {

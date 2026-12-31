@@ -1,5 +1,6 @@
 // Local API for the theme sweep (playwright.themes.config.ts): canned answers for what the pages
 // read, so signed-in pages render their real layout. Never forwards anything.
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const port = Number(process.env.MOCK_API_PORT || 3158);
@@ -244,6 +245,11 @@ function answer(path, params = new URLSearchParams()) {
   if (path === '/api/videos/category-suggestions') return { success: true, result: { status: 'empty', preselect: null, lowConfidence: false, category: null, confidence: null, options: [], model: null, outcome: 'none', categorySource: null } };
   if (/^\/api\/videos\/[^/]+\/audio-tracks$/.test(path)) return { success: true, data: { tracks: [], package: { status: 'none', playing: false }, limit: { allowed: 0, used: 0, unlimited: false }, detected: null, detecting: false, ready: true } };
   if (/^\/api\/videos\/shape-[a-z]+$/.test(path)) return shapeVideo(path.split('/').pop());
+  // short-player.spec.ts: the newest Shorts, playable
+  if (/^\/api\/videos\/short-\d+$/.test(path)) {
+    const short = NEWEST_SHORTS.find((s) => s.id === path.split('/').pop());
+    if (short) return { ...shapeVideo('shape-tall'), id: short.id, isShort: true, title: short.title, titleLocalized: short.titleLocalized, channelId: short.channelId, channel: short.channelId, userId: 'u2' };
+  }
   if (/^\/api\/videos\/[^/]+$/.test(path)) return { ...VIDEOS[0], id: path.split('/').pop() };
   if (path === '/api/watch-history/settings') return { paused: false };
   if (path === '/api/watch-history') return { entries: HISTORY, total: HISTORY.length, hasMore: false };
@@ -263,9 +269,19 @@ const late = () => new Promise((done) => { setTimeout(done, 1800); });
 
 createServer(async (req, res) => {
   const { pathname: path, searchParams } = new URL(req.url, base);
-  const cors = { 'access-control-allow-origin': siteOrigin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization, content-type, x-channel-id, channelid', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', vary: 'Origin' };
+  const cors = { 'access-control-allow-origin': siteOrigin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization, content-type, x-channel-id, channelid, range', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', vary: 'Origin' };
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
   if (path.startsWith('/thumb/')) { res.writeHead(200, { ...cors, 'content-type': 'image/svg+xml' }); return res.end(thumb(parseInt(path.slice(7), 10) || 1)); }
+  // The stream of a shape (fixtures/shapes), in parts as Safari's own player asks for it: a spec cannot answer that one
+  const media = /^\/shapes\/(\w+\/\w+\.(?:m3u8|mp4|m4s))$/.exec(path);
+  if (media) {
+    const file = readFileSync(new URL(`fixtures/shapes/${media[1]}`, import.meta.url));
+    const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '') ?? [];
+    const end = Math.min(to ? Number(to) : file.length - 1, file.length - 1);
+    const part = from === undefined ? file : file.subarray(Number(from), end + 1);
+    res.writeHead(from === undefined ? 200 : 206, { ...cors, 'content-type': path.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4', 'accept-ranges': 'bytes', 'content-length': part.length, ...(from !== undefined && { 'content-range': `bytes ${from}-${end}/${file.length}` }) });
+    return res.end(part);
+  }
   if (path === '/__fixtures/reset') { resetFixtures(); res.writeHead(204, cors); return res.end(); }
   if (path === '/__fixtures/features' && req.method === 'POST') {
     let body = '';
