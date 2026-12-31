@@ -482,6 +482,10 @@ test('on its side every button of a phone is on the screen and none is over anot
           if (a.box.top < 0 || a.box.left < 0 || a.box.right > stage.right + 1 || a.box.bottom > stage.bottom + 1) out.push(`${a.name} off the screen`);
           for (const b of named.slice(i + 1)) if (a.box.left < b.box.right - 1 && b.box.left < a.box.right - 1 && a.box.top < b.box.bottom - 1 && b.box.top < a.box.bottom - 1) out.push(`${a.name} over ${b.name}`);
         }
+        // Like, Comments, Share, More, Search and Back on one line, by their pictures
+        const line = [...document.querySelectorAll('.short-actions svg,[data-testid=short-search] svg,[data-testid=short-back] svg')].map((el) => el.getBoundingClientRect()).filter((box) => box.width);
+        const middles = line.map((box) => box.top + box.height / 2);
+        if (line.length !== 6 || Math.max(...middles) - Math.min(...middles) > 1) out.push(`not on one line: ${middles.join(', ')}`);
         return out;
       });
       expect.soft(wrong, `${lang} ${width}x${height}`).toEqual([]);

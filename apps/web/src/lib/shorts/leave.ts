@@ -13,6 +13,7 @@ interface EntryList {
 export const BACK_WAIT_MS = 1500;
 
 const FIELD = 'aunShortsBehind';
+// tenant-safe: the browser's own, a count of pages in this tab, kept from one move to the next page; only effects and presses set it
 let carried: number | undefined;
 
 function noted(): number | undefined {

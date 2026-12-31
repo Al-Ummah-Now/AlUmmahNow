@@ -105,6 +105,8 @@
   .short-stage{--col:40px}
   .short-stage .short-actions{flex-direction:row;inset-block:calc(10px + env(safe-area-inset-top,0px)) auto;inset-inline:auto 64px;width:auto}
   .short-stage .short-actions [data-testid=video-metrics]{flex-direction:row}
+  /* No room for a line of text under More: all stand on one line */
+  .short-stage .short-actions>div{display:flex}
   .short-stage .short-actions,.short-stage .short-actions [data-testid=video-metrics]{gap:8px}
   .short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_)>span:not(.sr-only){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_)>svg{padding:9px}
