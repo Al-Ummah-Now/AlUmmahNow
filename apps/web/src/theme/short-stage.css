@@ -4,14 +4,15 @@
   with everything over it. Larger screens: the video in the middle, its buttons beside it, title and channel under it.
   The server's placeholder (.wsk-*) takes the same places, so nothing moves when the player replaces it.
 */
-.short-stage{--col:44px;position:relative;flex:1;overflow:hidden;color:var(--fanous-color-text-primary);
+/* --film: the black behind every video; --light: the words and icons over it, as on the player's own bar */
+.short-stage{--film:black;--light:var(--fanous-player-icon);--col:44px;position:relative;flex:1;overflow:hidden;color:var(--fanous-color-text-primary);
   --under:112px;--gap:16px;
   --h:max(200px,calc(100dvh - var(--aun-header-height,3.5rem) - var(--tabbar-space,0px) - var(--gap) - var(--under)));
   --w:min(calc(var(--h) * 9 / 16),calc(100% - 2 * (var(--col) + 28px)));
   height:calc(100dvh - var(--aun-header-height,3.5rem) - var(--tabbar-space,0px));min-height:calc(200px + var(--gap) + var(--under))}
 /* The player's own wrappers give way: the frame and the details are placed on the stage */
 .short-stage .short-player,.short-stage .short-player>div:not(.custom-video-player,.wsk-player,.watch-details,.watch-channel,.video-js),.short-stage .short-player>div>div:not(.custom-video-player,.wsk-player,.watch-details,.watch-channel,.video-js),.short-stage .short-player>div>div>div:not(.custom-video-player,.wsk-player,.watch-details,.watch-channel,.video-js){position:static!important}
-.short-stage :is(.custom-video-player,.wsk-player):not(#_){position:absolute;inset-block-start:var(--gap);inset-inline:0;margin-inline:auto!important;width:var(--w)!important;height:var(--h)!important;max-width:none;max-height:none;aspect-ratio:auto;background:#000;border-radius:var(--r-xl);overflow:hidden}
+.short-stage :is(.custom-video-player,.wsk-player):not(#_){position:absolute;inset-block-start:var(--gap);inset-inline:0;margin-inline:auto!important;width:var(--w)!important;height:var(--h)!important;max-width:none;max-height:none;aspect-ratio:auto;background:var(--film);border-radius:var(--r-xl);overflow:hidden}
 .short-stage .custom-video-player:not(#_) :is([data-vjs-player],.video-js){position:absolute!important;inset:0;width:100%!important;height:100%!important;padding:0!important;border-radius:inherit}
 .short-stage .custom-video-player :is(video,.vjs-poster img){object-fit:contain!important}
 /* Not on a Short: chapters, listening only, the details' lower rows */
@@ -40,14 +41,14 @@
 .short-moves{position:absolute;z-index:2;inset-block-start:calc(var(--gap) + var(--h) / 2);inset-inline-end:calc(50% + var(--w) / 2 + 14px);display:flex;flex-direction:column;gap:12px;transform:translateY(-50%)}
 
 /* A Short that did not load, in the video's place; and what Next says when it found only blocked channels */
-.short-missing{position:absolute;inset-block-start:var(--gap);inset-inline:0;margin-inline:auto;width:var(--w);height:var(--h);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:#000;color:#fff;border-radius:var(--r-xl)}
+.short-missing{position:absolute;inset-block-start:var(--gap);inset-inline:0;margin-inline:auto;width:var(--w);height:var(--h);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:var(--film);color:var(--light);border-radius:var(--r-xl)}
 .short-missing>svg{width:40px;height:40px;opacity:.7}
 .short-missing h1{font-size:18px;line-height:24px;font-weight:700}
 .short-missing p{font-size:14px;line-height:20px}
-.short-missing button{min-height:44px;margin-block-start:6px;padding:0 20px;border:1px solid rgb(255 255 255/.6);border-radius:22px;background:transparent;color:#fff;font-weight:600;cursor:pointer}
-.short-missing button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.short-missing button{min-height:44px;margin-block-start:6px;padding:0 20px;border:1px solid color-mix(in srgb,var(--light) 60%,transparent);border-radius:22px;background:transparent;color:var(--light);font-weight:600;cursor:pointer}
+.short-missing button:focus-visible{outline:2px solid var(--light);outline-offset:2px}
 .short-note{position:absolute;z-index:3;inset-block-start:calc(var(--gap) + var(--h) / 2);inset-inline:0;margin-inline:auto;width:fit-content;max-width:min(260px,calc(100% - 120px));text-align:center;font-size:14px;line-height:20px;pointer-events:none}
-.short-note:not(:empty){padding:10px 16px;border-radius:12px;background:rgb(0 0 0/.8);color:#fff}
+.short-note:not(:empty){padding:10px 16px;border-radius:12px;background:color-mix(in srgb,var(--film) 80%,transparent);color:var(--light)}
 .short-note-phone{display:none}
 
 /* Save to a playlist: in the middle, over the page */
@@ -64,23 +65,23 @@
 
 /* Phones */
 @media(max-width:639px),(max-width:1023px) and (max-height:499px){
-  .short-stage{--h:100%;--w:100%;--gap:0px;--wa-bg:rgb(0 0 0/.45);position:fixed;z-index:43;inset:0 0 var(--tabbar-space,0px);height:auto;min-height:0;background:#000!important;color:#fff;touch-action:pan-x}
+  .short-stage{--h:100%;--w:100%;--gap:0px;--wa-bg:color-mix(in srgb,var(--film) 45%,transparent);position:fixed;z-index:43;inset:0 0 var(--tabbar-space,0px);height:auto;min-height:0;background:var(--film)!important;color:var(--light);touch-action:pan-x}
   .short-stage :is(.custom-video-player,.wsk-player):not(#_){border-radius:0}
   /* The page under it neither scrolls nor takes the focus; the search sheet opens from the header all the same */
   body:has(.short-stage){overflow:hidden}
   body:has(.short-stage) .ah{visibility:hidden}
   body:has(.short-stage) .ah :popover-open{visibility:visible}
   /* Behind the words; under the player's own bar */
-  .short-stage .video-js::before{content:"";position:absolute;z-index:1;inset:auto 0 0;height:300px;background:linear-gradient(0deg,rgb(0 0 0/.75),transparent);pointer-events:none}
+  .short-stage .video-js::before{content:"";position:absolute;z-index:1;inset:auto 0 0;height:300px;background:linear-gradient(0deg,color-mix(in srgb,var(--film) 75%,transparent),transparent);pointer-events:none}
   .short-stage .watch-details:not(#_){z-index:2;inset-block:auto 92px;inset-inline:16px calc(var(--col) + 28px);width:auto;margin:0}
-  .short-stage :is(.watch-title,.watch-channel-name):not(#_){color:#fff;text-shadow:0 1px 3px rgb(0 0 0/.7)}
+  .short-stage :is(.watch-title,.watch-channel-name):not(#_){color:var(--light);text-shadow:0 1px 3px color-mix(in srgb,var(--film) 70%,transparent)}
   .short-stage .watch-channel{width:fit-content;max-width:100%}
   .short-stage .short-actions{inset-block-end:96px;inset-inline:auto 12px}
-  .short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_){color:#fff!important;text-shadow:0 1px 3px rgb(0 0 0/.8)}
-  .short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_)>svg{background:rgb(0 0 0/.45)}
+  .short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_){color:var(--light)!important;text-shadow:0 1px 3px color-mix(in srgb,var(--film) 80%,transparent)}
+  .short-stage .short-actions :is(button,a):not([role^=menuitem],[role=dialog] *):not(#_)>svg{background:color-mix(in srgb,var(--film) 45%,transparent)}
   .short-stage .short-actions [aria-pressed=true]:not(#_):not(#_)>svg{color:var(--fanous-color-primary)}
   .short-top{inset-block-start:calc(8px + env(safe-area-inset-top,0px));inset-inline:12px}
-  .short-stage .short-round{background:rgb(0 0 0/.45);color:#fff}
+  .short-stage .short-round{background:color-mix(in srgb,var(--film) 45%,transparent);color:var(--light)}
   .short-stage .video-js :is(.vjs-tap-unmute,.vjs-start-over):not(#_){top:calc(64px + env(safe-area-inset-top,0px))}
   .short-search{display:inline-grid;margin-inline-start:auto}
   .short-missing{border-radius:0}

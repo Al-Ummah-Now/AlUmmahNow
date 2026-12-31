@@ -24,6 +24,7 @@ import { SETTINGS_TOGGLE_EVENT } from '@/lib/video/components';
 import { useVideoPlayerI18n } from '@/lib/video/i18n';
 import { captionOptions, qualityOptions, type QualityLevelLike, type TextTrackLike } from '@/lib/video/settings-model';
 import type { ShortsMoves } from './useShortsMoves';
+import '@/theme/player-themes.css';
 import '@/theme/short-stage.css';
 
 const SWIPE_MIN_PX = 80;
