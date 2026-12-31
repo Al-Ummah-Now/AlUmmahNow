@@ -9276,7 +9276,7 @@ const en = {
       keysSet: '{repo}: key list {serial}',
       keysMissing: 'No signing keys yet: downloaded builds get a notice with the download page, and install nothing.',
       downloadsTitle: 'Public download page visibility',
-      downloadsHint: 'Show or hide each app platform on the public Apps pages. Leave mobile hidden until mobile apps are published, even while desktop is on. Everything also stays off until the App downloads switch in Features is turned on.',
+      downloadsHint: 'Show or hide each app platform on the public Apps pages. This is about files: an app published in a public store shows its store link whatever is chosen here. No file is offered until the App downloads switch in Features is turned on.',
       downloadsFeatureLink: 'Features switches',
       downloadsShown: 'Shown',
       downloadsHidden: 'Hidden',

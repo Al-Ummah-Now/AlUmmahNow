@@ -85,6 +85,8 @@ const AL_UMMAH_NOW: Tenant = {
       samsungTv: { viewer: 'net.alummahnow.tv' },
       urlSchemes: { viewer: 'alummahnow', studio: 'alummahnow-studio' },
     },
+    // The Android viewer has been on Google Play since 2026-12-31
+    stores: { googlePlay: ['viewer'] },
     // The site's default theme, Fawanees (packages/fanous-tokens/generated/fawanees/web/tokens.css), and its fonts
     look: {
       colors: {

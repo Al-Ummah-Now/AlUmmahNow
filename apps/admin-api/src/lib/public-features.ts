@@ -8,16 +8,22 @@
  *
  *               And the Features page's newsletter switch is on (FEAT-4, wiki AUN-FEATURES §5.3).
  *
- * Booleans only, nothing secret. When a feature is off, its /internal routes answer
+ *   stores: the public store pages of the brand's released apps (packages/tenancy `brand.stores`), on
+ *           production only and left out when there are none. They don't follow the appDownloads switch:
+ *           it is about the files we host.
+ *
+ * Nothing secret. When a feature is off, its /internal routes answer
  * 404 { success: false, code: 'feature_off' } (unsubscribe always keeps working).
  */
 import type { Context } from 'hono';
 import { readFeatureSwitches } from '@al-ummah/shared-types';
+import { brandOfEnv, storeListings, type StoreListing } from '@al-ummah/tenancy';
 import type { AdminBindings } from '../base/types';
 
 export interface PublicFeatures {
   newsletter: boolean;
   appDownloads: boolean;
+  stores?: StoreListing[];
 }
 
 type SecretBinding = string | { get(): Promise<string> } | undefined;
@@ -32,6 +38,7 @@ async function hasSecret(binding: SecretBinding): Promise<boolean> {
 }
 
 export type FeaturesEnv = Pick<AdminBindings, 'RESEND_API_KEY' | 'INTERNAL_API_KEY' | 'CONTACT_MAIL_QUEUE'> & {
+  ENVIRONMENT?: string;
   SEARCH_DB?: unknown;
   FEATURES_FORCE_OFF?: string;
   VIDEOS?: { fetch(input: Request | string, init?: RequestInit): Promise<Response> };
@@ -84,7 +91,8 @@ export async function publicFeatures(env: FeaturesEnv): Promise<PublicFeatures> 
     newsletterAvailable(env),
     appDownloadsAvailable(env),
   ]);
-  return { newsletter, appDownloads };
+  const stores = storeListings(brandOfEnv(env), env.ENVIRONMENT);
+  return { newsletter, appDownloads, ...(stores.length ? { stores } : {}) };
 }
 
 export const FEATURE_OFF = { success: false, code: 'feature_off' } as const;

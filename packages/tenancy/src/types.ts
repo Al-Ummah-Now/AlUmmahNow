@@ -82,6 +82,20 @@ export interface BrandApps {
   urlSchemes?: { viewer?: string; studio?: string };
 }
 
+/** The apps a store page can be offered for. */
+export type StoreApp = 'viewer' | 'studio';
+
+/**
+ * The released apps people can get from a public store today (stores.ts). An app goes here the day its store page
+ * is public, not before: every page that offers apps follows it.
+ */
+export interface BrandStores {
+  /** The page follows from the app's ID in `apps.android`. */
+  googlePlay?: readonly StoreApp[];
+  /** Apple's number for the app, from its page's address (`apps.apple.com/app/id…`). */
+  appStore?: Partial<Record<StoreApp, string>>;
+}
+
 /** Colours of the brand's site theme in one mode, as CSS colours. */
 export interface BrandColors {
   background: string;
@@ -114,6 +128,8 @@ export interface Brand {
   icons: BrandIcons;
   email: BrandEmail;
   apps: BrandApps;
+  /** Unset: its apps are in no store yet */
+  stores?: BrandStores;
   /** Without one, those pages are plain black and white */
   look?: BrandLook;
   /** Legal pages an admin set elsewhere (settings.ts), with `{lang}` for the page's language. Unset: brandLinks' own. */

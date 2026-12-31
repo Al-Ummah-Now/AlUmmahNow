@@ -20,6 +20,7 @@ import { safeSameOriginPath } from '@/lib/security/safe-input';
 import { InviteWelcome } from '@/components/onboarding/InviteWelcome';
 import { useFeatures } from '@/hooks/useFeatures';
 import { APPS_COPY } from '@/lib/apps/copy';
+import { pageStoreListings } from '@/lib/apps/stores';
 
 /** A summary card's counts: compact and cut ("5.4K"), the number kept on one line with its noun */
 const CARD_COUNT = { compact: true, joiner: '\u00a0' } as const;
@@ -91,7 +92,8 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
   const showAppsFeature = features.appDownloads === true;
   const targets = studioTargets ?? { desktop: false, mobile: false };
   const showDesktopApps = showAppsFeature && targets.desktop;
-  const showMobileApps = showAppsFeature && targets.mobile;
+  // A store page doesn't follow the switch, which is about the files
+  const showMobileApps = targets.mobile && (showAppsFeature || pageStoreListings().some((s) => s.app === 'studio'));
   const showAppsCard = showDesktopApps || showMobileApps;
   const appsCardResponsiveClass =
     showDesktopApps && showMobileApps

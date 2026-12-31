@@ -8,7 +8,9 @@ export type {
   BrandEmail,
   BrandIcons,
   BrandLogo,
+  BrandStores,
   LocalizedText,
+  StoreApp,
   Tenant,
   TenantApp,
   TenantEnvironment,
@@ -20,6 +22,7 @@ export { activeTenants, DEFAULT_TENANT_ID, findTenant, getTenant, listTenants, r
 export { normalizeHost, tenantForHost } from './hosts.ts';
 export { brandLink, brandLinks, brandName, brandOf, brandOrigin, isDefaultBrand, savedLegalLink, type BrandLinks } from './brand.ts';
 export { brandsFile, BRANDS_FILE_VERSION, type BrandEntry, type BrandsFile } from './brands-file.ts';
+export { storeListings, type AppStoreId, type StoreListing } from './stores.ts';
 export { arabicPrefixed, brandCopy, brandText, rebrandDocument, rebrandSeedText } from './copy.ts';
 export { brandHostsOfEnv, brandOfEnv, brandOriginOfEnv, tenantEnvironment, tenantIdOfEnv } from './env.ts';
 export {

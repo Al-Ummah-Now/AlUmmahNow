@@ -62,7 +62,7 @@ describe('GET /public/features', () => {
     a.get('/public/features', (c) => publicFeaturesRoute(c as never));
     return (path: string) => a.request(path, {}, env);
   };
-  it('answers booleans only, cached briefly at the edge', async () => {
+  it('answers cached briefly at the edge', async () => {
     const res = await app(on)('/public/features');
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('Cache-Control'), 'public, max-age=30');
@@ -71,6 +71,18 @@ describe('GET /public/features', () => {
   it('says off when unconfigured', async () => {
     const res = await app({})('/public/features');
     assert.deepEqual(await res.json(), { newsletter: false, appDownloads: false });
+  });
+  it('names the store pages on production, whatever the downloads switch says, and none elsewhere', async () => {
+    const res = await app({ ...on, ENVIRONMENT: 'production' })('/public/features');
+    const play = 'https://play.google.com/store/apps/details?id=net.alummahnow.app';
+    assert.deepEqual(await res.json(), {
+      newsletter: true,
+      appDownloads: false,
+      stores: [{ app: 'viewer', store: 'googlePlay', url: { en: `${play}&hl=en`, ar: `${play}&hl=ar` } }],
+    });
+    for (const ENVIRONMENT of ['qa', 'stage']) {
+      assert.deepEqual(await (await app({ ...on, ENVIRONMENT })('/public/features')).json(), { newsletter: true, appDownloads: false });
+    }
   });
   it('hides appDownloads when the switch is on but the catalogue is empty, and shows it once non-empty', async () => {
     forgetFeatureSwitches();

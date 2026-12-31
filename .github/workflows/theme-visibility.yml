@@ -56,6 +56,8 @@ jobs:
         include:
           # Uploads on slow and broken internet: minutes of waiting, little work, so more of them side by side
           - { project: slow-line, shard: 1, shards: 1, workers: 4 }
+          # The store links in Firefox too (playwright.themes.config.ts)
+          - { project: firefox, shard: 1, shards: 1 }
 
     env:
       CI: true
@@ -113,7 +115,7 @@ jobs:
         uses: ./.github/actions/playwright-install
         with:
           working-directory: apps/web
-          browsers: ${{ matrix.project == 'phone-webkit' && 'webkit' || 'chromium' }}
+          browsers: ${{ matrix.project == 'phone-webkit' && 'webkit' || matrix.project == 'firefox' && 'firefox' || 'chromium' }}
 
       - name: Run theme visibility specs
         working-directory: apps/web
