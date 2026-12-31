@@ -1,102 +1,407 @@
 diff --git a/dist/client/components/render-tree.js b/dist/client/components/render-tree.js
 --- a/dist/client/components/render-tree.js
 +++ b/dist/client/components/render-tree.js
-@@ -1083,6 +1083,15 @@
+@@ -235,6 +235,8 @@
+         // the scroll handler has had a chance to fire — e.g. when router.push()
+         // and router.refresh() are called in the same startTransition batch.
+         newRenderTree.data.scrollRef = oldRenderTree.data.scrollRef;
++        // What it shows now, for a refresh whose request fails (keepPage)
++        if (freshness === 3 && needsDynamicRequest) newRenderTree.data.refreshedFrom = oldRenderTree.data;
+     } else {
+         // This segment appears in both the old and new routes. Reuse the existing
+         // data without triggering a request.
+@@ -847,6 +849,8 @@
+     // block the navigation, and collect the promises. The next function,
+     // `finishNavigationTask`, can await the promises in any order without
+     // accidentally introducing a network waterfall.
++    navigation.isRefresh = freshnessPolicy === 3;
++    navigation.refreshOf = navigation.isRefresh ? (0, _createhreffromurl.createHrefFromUrl)(primaryUrl) : undefined;
+     const primaryRequestPromise = fetchMissingDynamicData(navigation.tree, navigation.head, dynamicRequestTree, primaryUrl, nextUrl, freshnessPolicy, routeCacheEntry, navigationLock, map, signal);
+     const separateRefreshUrls = accumulation.separateRefreshUrls;
+     let refreshRequestPromises = null;
+@@ -894,6 +898,59 @@
+     // noop callbacks to this promise.
+     voidPromise.then(noop, noop);
+ }
++// A refresh whose request fails keeps the page: each part gets back what it showed, so that no link, filter or save
++// waits for it, and the page shown by then is refreshed later. Nobody asked a refresh to load a document. A full load
++// dropped what was typed, and in WebKit, which refuses every request while it leaves a page, it cancelled the way to
++// the next page and brought the old one back.
++const FIRST_REFRESH_WAIT = 1000;
++const LONGEST_REFRESH_WAIT = 10000;
++// Answers in a row that broke off or could not be read; after these a full load helps (another build, for example).
++const UNREADABLE_REFRESHES = 3;
++let refreshWait = FIRST_REFRESH_WAIT;
++let refreshTimer = null;
++let unreadableRefreshes = 0;
++function refreshLater() {
++    clearTimeout(refreshTimer);
++    refreshTimer = setTimeout(()=>{
++        refreshTimer = null;
++        (0, _useactionqueue.dispatchAppRouterAction)({
++            type: _routerreducertypes.ACTION_REFRESH
++        });
++    }, refreshWait);
++    refreshWait = Math.min(refreshWait * 2, LONGEST_REFRESH_WAIT);
++}
++function refreshSucceeded() {
++    clearTimeout(refreshTimer);
++    refreshTimer = null;
++    refreshWait = FIRST_REFRESH_WAIT;
++    unreadableRefreshes = 0;
++}
++function canKeepPage(task) {
++    if (task.status === 0) {
++        const before = task.node.data.refreshedFrom;
++        const old = before === undefined ? null : isDeferredRsc(before.rsc) && before.rsc.status === 'fulfilled' ? before.rsc.value : before.rsc;
++        if (old === null || isDeferredRsc(old) && old.status === 'rejected') return false; // nothing to show again
++    }
++    return task.children === null || [...task.children.values()].every(canKeepPage);
++}
++function keepPage(task) {
++    const node = task.node.data;
++    const before = node.refreshedFrom;
++    if (task.status === 0 && before !== undefined) {
++        task.status = 2;
++        delete node.refreshedFrom;
++        node.varyParams = before.varyParams;
++        const { rsc } = node;
++        const old = before.rsc;
++        if (isDeferredRsc(old) && old.status !== 'fulfilled') {
++            // An earlier refresh that is still on its way, or failed
++            old.then((value)=>rsc.resolve(value, null), (error)=>rsc.reject(error, null));
++        } else {
++            rsc.resolve(isDeferredRsc(old) ? old.value : old, null);
++        }
++    }
++    if (task.children !== null) task.children.forEach(keepPage);
++}
+ async function finishNavigationTask(navigation, nextUrl, primaryRequestPromise, refreshRequestPromises, routeCacheEntry, navigateType) {
+     // Wait for all the requests to finish, or for the first one to fail.
+     let exitStatus = await waitForRequestsToFinish(primaryRequestPromise, refreshRequestPromises);
+@@ -914,6 +971,34 @@
+             exitStatus = headExitStatus;
+         }
+     }
++    if (navigation.isRefresh) {
++        if (exitStatus === 0) refreshSucceeded();
++        const canKeep = (exitStatus === 4 || exitStatus === 2) && canKeepPage(navigation.tree) && canKeepPage(navigation.head);
++        if (canKeep) {
++            keepPage(navigation.tree);
++            keepPage(navigation.head);
++            if (exitStatus === 4) {
++                refreshLater();
++                return;
++            }
++            // The page to load instead. A link pressed meanwhile goes first (serverPatchReducer)
++            const { url: loadUrl } = await primaryRequestPromise;
++            (0, _useactionqueue.dispatchAppRouterAction)({
++                type: _routerreducertypes.ACTION_SERVER_PATCH,
++                previousTree: null,
++                url: loadUrl,
++                nextUrl: null,
++                seed: null,
++                mpa: true,
++                navigateType: 'replace',
++                freshnessPolicy: 3,
++                refreshOf: navigation.refreshOf,
++                isPageKept: true
++            });
++            return;
++        }
++        if (exitStatus === 4) exitStatus = 2;
++    }
+     switch(exitStatus){
+         case -1:
+             {
+@@ -1078,13 +1163,19 @@
+         seed,
+         mpa: isHardRetry,
+         navigateType: retryNavigateType,
+-        freshnessPolicy: retryFreshnessPolicy
++        freshnessPolicy: retryFreshnessPolicy,
++        refreshOf: navigation.refreshOf
+     };
      (0, _useactionqueue.dispatchAppRouterAction)(retryAction);
  }
  async function fetchMissingDynamicData(tree, head, dynamicRequestTree, url, nextUrl, freshnessPolicy, routeCacheEntry, navigationLock, map, signal) {
-+    // WebKit can cancel the refresh fetch before pagehide. Abort it at
-+    // beforeunload so Next does not hard-navigate back to the departing URL.
-+    const refresh = freshnessPolicy === FreshnessPolicy.RefreshAll ? new AbortController() : null;
-+    const abortRefresh = () => refresh?.abort();
-+    if (refresh !== null) {
-+        window.addEventListener('beforeunload', abortRefresh);
-+        window.addEventListener('pagehide', abortRefresh);
-+        signal = refresh.signal;
-+    }
++    // `answered`: the server's answer began to arrive (fetchServerResponse)
++    const refresh = freshnessPolicy === 3 ? {
++        answered: false
++    } : null;
      try {
          const result = await (0, _fetchserverresponse.fetchServerResponse)(url, {
++            refresh,
              flightRouterState: dynamicRequestTree,
-@@ -1090,6 +1099,7 @@
+             nextUrl,
              isHmrRefresh: freshnessPolicy === 4,
-             signal
-         });
-+        signal?.throwIfAborted();
-         if (typeof result === 'string') {
-             // fetchServerResponse will return an href to indicate that the SPA
-             // navigation failed. For example, if the server triggered a hard
-@@ -1158,9 +1168,8 @@
+@@ -1157,6 +1248,15 @@
+             seed
          };
      } catch  {
-         if (signal?.aborted) {
--            // A newer HMR refresh superseded this one and aborted its request. Treat
--            // it as canceled rather than a failure, so we don't retry or
--            // hard-navigate.
-+            // A document navigation or newer HMR refresh superseded this
-+            // request. Do not retry or hard-navigate.
-             return {
-                 exitStatus: -1,
-                 url,
-@@ -1175,6 +1184,11 @@
-             url: url,
-             seed: null
-         };
-+    } finally {
 +        if (refresh !== null) {
-+            window.removeEventListener('beforeunload', abortRefresh);
-+            window.removeEventListener('pagehide', abortRefresh);
++            const isUnreadable = refresh.answered && ++unreadableRefreshes >= UNREADABLE_REFRESHES;
++            if (isUnreadable) unreadableRefreshes = 0;
++            return {
++                exitStatus: isUnreadable ? 2 : 4,
++                url,
++                seed: null
++            };
 +        }
-     }
- }
- function writeDynamicDataIntoNavigationTask(task, serverRouteTree, dynamicStaleAt, debugInfo, revealAfter) {
+         if (signal?.aborted) {
+             // A newer HMR refresh superseded this one and aborted its request. Treat
+             // it as canceled rather than a failure, so we don't retry or
+@@ -1253,6 +1353,7 @@
+     // Use the dynamic data from the server to fulfill the deferred RSC promise.
+     const rsc = cacheNode.rsc;
+     const dynamicSegmentData = dynamicData.rsc;
++    if (dynamicSegmentData !== null) delete cacheNode.refreshedFrom;
+     if (dynamicSegmentData === null) {
+         // This particular server request did not
+         // render this segment. There may be a separate pending request that will,
+diff --git a/dist/client/components/router-reducer/fetch-server-response.js b/dist/client/components/router-reducer/fetch-server-response.js
+--- a/dist/client/components/router-reducer/fetch-server-response.js
++++ b/dist/client/components/router-reducer/fetch-server-response.js
+@@ -115,6 +115,7 @@
+         // responses, which omit some fields, are decoded by the segment cache
+         // instead), so the decode is typed as the live-render variant.
+         const res = await createFetch(url, headers, 'auto', true, options.signal);
++        if (options.refresh) options.refresh.answered = true;
+         // If the fetch succeeds while we're in the offline state, notify the
+         // offline module so it can short-circuit the polling loop.
+         if (process.env.__NEXT_USE_OFFLINE) {
+@@ -197,7 +198,8 @@
+             revealAfter: flightResponse._revealAfter ?? null
+         };
+     } catch (err) {
+-        if (options.signal?.aborted) {
++        // A failed refresh keeps the page (finishNavigationTask)
++        if (options.signal?.aborted || options.refresh) {
+             // A newer HMR refresh superseded this one and aborted its request.
+             // Rethrow so the caller treats it as canceled, rather than logging a
+             // failure or falling back to an MPA navigation.
+diff --git a/dist/client/components/router-reducer/reducers/server-patch-reducer.js b/dist/client/components/router-reducer/reducers/server-patch-reducer.js
+--- a/dist/client/components/router-reducer/reducers/server-patch-reducer.js
++++ b/dist/client/components/router-reducer/reducers/server-patch-reducer.js
+@@ -24,6 +24,12 @@
+     const retrySeed = action.seed;
+     const navigateType = action.navigateType;
+     if (retryMpa || retrySeed === null) {
++        // A refresh asked for it, and the person has gone to another page since: that one stays
++        if (action.refreshOf !== undefined && action.refreshOf !== state.canonicalUrl) {
++            return action.isPageKept ? state : (0, _refreshreducer.refreshReducer)(state, {
++                type: _routerreducertypes.ACTION_REFRESH
++            });
++        }
+         // If the server did not send back data during the mismatch, fall back to
+         // an MPA navigation.
+         return (0, _approuterstate.completeHardNavigation)(state, retryUrl, navigateType);
 diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/components/render-tree.js
 --- a/dist/esm/client/components/render-tree.js
 +++ b/dist/esm/client/components/render-tree.js
-@@ -1077,6 +1077,15 @@
+@@ -4,7 +4,7 @@
+ import { createHrefFromUrl } from './router-reducer/create-href-from-url';
+ import { fetchServerResponse } from './router-reducer/fetch-server-response';
+ import { dispatchAppRouterAction } from './use-action-queue';
+-import { ACTION_SERVER_PATCH } from './router-reducer/router-reducer-types';
++import { ACTION_REFRESH, ACTION_SERVER_PATCH } from './router-reducer/router-reducer-types';
+ import { isNavigatingToNewRootLayout } from './router-reducer/is-navigating-to-new-root-layout';
+ import { getLastCommittedTree } from './router-reducer/reducers/committed-state';
+ import { createNavigationSeed } from './segment-cache/decode-server-response';
+@@ -214,6 +214,8 @@
+         // the scroll handler has had a chance to fire — e.g. when router.push()
+         // and router.refresh() are called in the same startTransition batch.
+         newRenderTree.data.scrollRef = oldRenderTree.data.scrollRef;
++        // What it shows now, for a refresh whose request fails (keepPage)
++        if (freshness === 3 && needsDynamicRequest) newRenderTree.data.refreshedFrom = oldRenderTree.data;
+     } else {
+         // This segment appears in both the old and new routes. Reuse the existing
+         // data without triggering a request.
+@@ -841,6 +843,8 @@
+     // block the navigation, and collect the promises. The next function,
+     // `finishNavigationTask`, can await the promises in any order without
+     // accidentally introducing a network waterfall.
++    navigation.isRefresh = freshnessPolicy === 3;
++    navigation.refreshOf = navigation.isRefresh ? createHrefFromUrl(primaryUrl) : undefined;
+     const primaryRequestPromise = fetchMissingDynamicData(navigation.tree, navigation.head, dynamicRequestTree, primaryUrl, nextUrl, freshnessPolicy, routeCacheEntry, navigationLock, map, signal);
+     const separateRefreshUrls = accumulation.separateRefreshUrls;
+     let refreshRequestPromises = null;
+@@ -887,7 +891,60 @@
+     // `finishNavigationTask` is responsible for error handling, so we can attach
+     // noop callbacks to this promise.
+     voidPromise.then(noop, noop);
++}
++// A refresh whose request fails keeps the page: each part gets back what it showed, so that no link, filter or save
++// waits for it, and the page shown by then is refreshed later. Nobody asked a refresh to load a document. A full load
++// dropped what was typed, and in WebKit, which refuses every request while it leaves a page, it cancelled the way to
++// the next page and brought the old one back.
++const FIRST_REFRESH_WAIT = 1000;
++const LONGEST_REFRESH_WAIT = 10000;
++// Answers in a row that broke off or could not be read; after these a full load helps (another build, for example).
++const UNREADABLE_REFRESHES = 3;
++let refreshWait = FIRST_REFRESH_WAIT;
++let refreshTimer = null;
++let unreadableRefreshes = 0;
++function refreshLater() {
++    clearTimeout(refreshTimer);
++    refreshTimer = setTimeout(()=>{
++        refreshTimer = null;
++        dispatchAppRouterAction({
++            type: ACTION_REFRESH
++        });
++    }, refreshWait);
++    refreshWait = Math.min(refreshWait * 2, LONGEST_REFRESH_WAIT);
+ }
++function refreshSucceeded() {
++    clearTimeout(refreshTimer);
++    refreshTimer = null;
++    refreshWait = FIRST_REFRESH_WAIT;
++    unreadableRefreshes = 0;
++}
++function canKeepPage(task) {
++    if (task.status === 0) {
++        const before = task.node.data.refreshedFrom;
++        const old = before === undefined ? null : isDeferredRsc(before.rsc) && before.rsc.status === 'fulfilled' ? before.rsc.value : before.rsc;
++        if (old === null || isDeferredRsc(old) && old.status === 'rejected') return false; // nothing to show again
++    }
++    return task.children === null || [...task.children.values()].every(canKeepPage);
++}
++function keepPage(task) {
++    const node = task.node.data;
++    const before = node.refreshedFrom;
++    if (task.status === 0 && before !== undefined) {
++        task.status = 2;
++        delete node.refreshedFrom;
++        node.varyParams = before.varyParams;
++        const { rsc } = node;
++        const old = before.rsc;
++        if (isDeferredRsc(old) && old.status !== 'fulfilled') {
++            // An earlier refresh that is still on its way, or failed
++            old.then((value)=>rsc.resolve(value, null), (error)=>rsc.reject(error, null));
++        } else {
++            rsc.resolve(isDeferredRsc(old) ? old.value : old, null);
++        }
++    }
++    if (task.children !== null) task.children.forEach(keepPage);
++}
+ async function finishNavigationTask(navigation, nextUrl, primaryRequestPromise, refreshRequestPromises, routeCacheEntry, navigateType) {
+     // Wait for all the requests to finish, or for the first one to fail.
+     let exitStatus = await waitForRequestsToFinish(primaryRequestPromise, refreshRequestPromises);
+@@ -906,7 +963,35 @@
+         const headExitStatus = abortRemainingPendingTasks(navigation.head, null, null);
+         if (headExitStatus > exitStatus) {
+             exitStatus = headExitStatus;
++        }
++    }
++    if (navigation.isRefresh) {
++        if (exitStatus === 0) refreshSucceeded();
++        const canKeep = (exitStatus === 4 || exitStatus === 2) && canKeepPage(navigation.tree) && canKeepPage(navigation.head);
++        if (canKeep) {
++            keepPage(navigation.tree);
++            keepPage(navigation.head);
++            if (exitStatus === 4) {
++                refreshLater();
++                return;
++            }
++            // The page to load instead. A link pressed meanwhile goes first (serverPatchReducer)
++            const { url: loadUrl } = await primaryRequestPromise;
++            dispatchAppRouterAction({
++                type: ACTION_SERVER_PATCH,
++                previousTree: null,
++                url: loadUrl,
++                nextUrl: null,
++                seed: null,
++                mpa: true,
++                navigateType: 'replace',
++                freshnessPolicy: 3,
++                refreshOf: navigation.refreshOf,
++                isPageKept: true
++            });
++            return;
+         }
++        if (exitStatus === 4) exitStatus = 2;
+     }
+     switch(exitStatus){
+         case -1:
+@@ -1072,13 +1157,19 @@
+         seed,
+         mpa: isHardRetry,
+         navigateType: retryNavigateType,
+-        freshnessPolicy: retryFreshnessPolicy
++        freshnessPolicy: retryFreshnessPolicy,
++        refreshOf: navigation.refreshOf
+     };
      dispatchAppRouterAction(retryAction);
  }
  async function fetchMissingDynamicData(tree, head, dynamicRequestTree, url, nextUrl, freshnessPolicy, routeCacheEntry, navigationLock, map, signal) {
-+    // WebKit can cancel the refresh fetch before pagehide. Abort it at
-+    // beforeunload so Next does not hard-navigate back to the departing URL.
-+    const refresh = freshnessPolicy === FreshnessPolicy.RefreshAll ? new AbortController() : null;
-+    const abortRefresh = () => refresh?.abort();
-+    if (refresh !== null) {
-+        window.addEventListener('beforeunload', abortRefresh);
-+        window.addEventListener('pagehide', abortRefresh);
-+        signal = refresh.signal;
-+    }
++    // `answered`: the server's answer began to arrive (fetchServerResponse)
++    const refresh = freshnessPolicy === 3 ? {
++        answered: false
++    } : null;
      try {
          const result = await fetchServerResponse(url, {
++            refresh,
              flightRouterState: dynamicRequestTree,
-@@ -1084,6 +1093,7 @@
+             nextUrl,
              isHmrRefresh: freshnessPolicy === 4,
-             signal
-         });
-+        signal?.throwIfAborted();
-         if (typeof result === 'string') {
-             // fetchServerResponse will return an href to indicate that the SPA
-             // navigation failed. For example, if the server triggered a hard
-@@ -1152,9 +1162,8 @@
+@@ -1151,6 +1242,15 @@
+             seed
          };
      } catch  {
-         if (signal?.aborted) {
--            // A newer HMR refresh superseded this one and aborted its request. Treat
--            // it as canceled rather than a failure, so we don't retry or
--            // hard-navigate.
-+            // A document navigation or newer HMR refresh superseded this
-+            // request. Do not retry or hard-navigate.
-             return {
-                 exitStatus: -1,
-                 url,
-@@ -1169,6 +1178,11 @@
-             url: url,
-             seed: null
-         };
-+    } finally {
 +        if (refresh !== null) {
-+            window.removeEventListener('beforeunload', abortRefresh);
-+            window.removeEventListener('pagehide', abortRefresh);
++            const isUnreadable = refresh.answered && ++unreadableRefreshes >= UNREADABLE_REFRESHES;
++            if (isUnreadable) unreadableRefreshes = 0;
++            return {
++                exitStatus: isUnreadable ? 2 : 4,
++                url,
++                seed: null
++            };
 +        }
-     }
- }
- function writeDynamicDataIntoNavigationTask(task, serverRouteTree, dynamicStaleAt, debugInfo, revealAfter) {
+         if (signal?.aborted) {
+             // A newer HMR refresh superseded this one and aborted its request. Treat
+             // it as canceled rather than a failure, so we don't retry or
+@@ -1247,6 +1347,7 @@
+     // Use the dynamic data from the server to fulfill the deferred RSC promise.
+     const rsc = cacheNode.rsc;
+     const dynamicSegmentData = dynamicData.rsc;
++    if (dynamicSegmentData !== null) delete cacheNode.refreshedFrom;
+     if (dynamicSegmentData === null) {
+         // This particular server request did not
+         // render this segment. There may be a separate pending request that will,
+diff --git a/dist/esm/client/components/router-reducer/fetch-server-response.js b/dist/esm/client/components/router-reducer/fetch-server-response.js
+--- a/dist/esm/client/components/router-reducer/fetch-server-response.js
++++ b/dist/esm/client/components/router-reducer/fetch-server-response.js
+@@ -78,6 +78,7 @@
+         // responses, which omit some fields, are decoded by the segment cache
+         // instead), so the decode is typed as the live-render variant.
+         const res = await createFetch(url, headers, 'auto', true, options.signal);
++        if (options.refresh) options.refresh.answered = true;
+         // If the fetch succeeds while we're in the offline state, notify the
+         // offline module so it can short-circuit the polling loop.
+         if (process.env.__NEXT_USE_OFFLINE) {
+@@ -160,7 +161,8 @@
+             revealAfter: flightResponse._revealAfter ?? null
+         };
+     } catch (err) {
+-        if (options.signal?.aborted) {
++        // A failed refresh keeps the page (finishNavigationTask)
++        if (options.signal?.aborted || options.refresh) {
+             // A newer HMR refresh superseded this one and aborted its request.
+             // Rethrow so the caller treats it as canceled, rather than logging a
+             // failure or falling back to an MPA navigation.
+diff --git a/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js b/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js
+--- a/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js
++++ b/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js
+@@ -14,6 +14,12 @@
+     const retrySeed = action.seed;
+     const navigateType = action.navigateType;
+     if (retryMpa || retrySeed === null) {
++        // A refresh asked for it, and the person has gone to another page since: that one stays
++        if (action.refreshOf !== undefined && action.refreshOf !== state.canonicalUrl) {
++            return action.isPageKept ? state : refreshReducer(state, {
++                type: ACTION_REFRESH
++            });
++        }
+         // If the server did not send back data during the mismatch, fall back to
+         // an MPA navigation.
+         return completeHardNavigation(state, retryUrl, navigateType);
