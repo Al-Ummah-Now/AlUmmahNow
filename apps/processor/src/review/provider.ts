@@ -9,7 +9,9 @@
  * spend in tests). Every call reports its usage so the budget and ai_usage_daily stay exact.
  */
 import { parseGuardResponse } from '../moderation/ai';
-import { isShare, parseJsonObject, parseTextLook, parseTextPolicy, PLATFORM, ProviderError, readable, sentence, share, TEXT_LOOK, TEXT_POLICY, textLookInput, textPolicyInput, UnreadableAnswer, type TextAbout, type TextLook, type TextLookVerdict, type TextVerdict } from '../text-check/rules';
+import { LOOK_TOKENS, lookTokens, type AskHow } from '../text-check/judge';
+import { askedHow, chatContent, readReply, SCHEMA_NOT_MET } from '../text-check/reply';
+import { isShare, parseJsonObject, parseTextLook, parseTextPolicy, PLATFORM, ProviderError, readable, sentence, share, TEXT_LOOK, TEXT_POLICY, TEXT_POLICY_FORMAT, textLookFormat, textLookInput, textPolicyInput, UnreadableAnswer, type TextAbout, type TextLook, type TextLookVerdict, type TextVerdict } from '../text-check/rules';
 import type { ImageReviewCategory, VideoReviewSettings } from '@al-ummah/shared-types';
 
 export { ProviderError, UnreadableAnswer } from '../text-check/rules';
@@ -152,10 +154,7 @@ export function parseImageVerdict(value: unknown): ImageReviewVerdict {
   return { category: category as ImageReviewVerdict['category'], score: category === 'none' ? 0 : score!, minorPresent, rationale: sentence(json.rationale) ?? '' };
 }
 
-export function chatText(result: unknown): unknown {
-  const r = result as { response?: unknown; choices?: Array<{ message?: { content?: unknown } }> } | null;
-  return r?.choices?.[0]?.message?.content ?? r?.response ?? result;
-}
+export const chatText = chatContent;
 
 export function tokenUsage(result: unknown): { in: number; out: number } {
   const u = (result as { usage?: { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number } } | null)?.usage;
@@ -210,6 +209,7 @@ export class WorkersAiModerationProvider implements ModerationProvider {
       return await this.ai.run(model, input, this.gatewayId ? { gateway: { id: this.gatewayId } } : undefined);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (SCHEMA_NOT_MET.test(message)) throw new UnreadableAnswer(`${model}: no answer in the form asked for`, true);
       // Capacity and timeouts are retried by the queue; a refused input is not
       const rateLimited = isRateLimitMessage(message);
       const retryable = rateLimited || !/invalid|too large|unsupported|400/i.test(message);
@@ -295,28 +295,28 @@ export class WorkersAiModerationProvider implements ModerationProvider {
     }
   }
 
-  /** One question to the text model. */
-  private async askText(system: string, user: string, maxTokens: number, usage: Usage[]): Promise<unknown> {
+  /** One question to the text model; gives its reply. */
+  private async askText(system: string, user: string, maxTokens: number, how: AskHow, usage: Usage[]): Promise<unknown> {
     const result = await this.call(this.models.textPolicy, {
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: user },
       ],
       max_completion_tokens: maxTokens,
-      temperature: 0,
-      chat_template_kwargs: { enable_thinking: false },
+      ...askedHow(this.models.textPolicy, how.format, how.again),
     });
     const t = usedTokens(result, { in: Math.ceil((system.length + user.length) / 3), out: 0 });
     usage.push({ model: this.models.textPolicy, inputUnits: t.in, outputUnits: t.out });
-    return chatText(result);
+    return result;
   }
 
   policyText(text: string, about: TextAbout | undefined, usage: Usage[]): Promise<TextVerdict> {
-    return readable(async () => parseTextPolicy(await this.askText(TEXT_POLICY, textPolicyInput(text, about), 700, usage)));
+    return readable(async (again) => readReply(await this.askText(TEXT_POLICY, textPolicyInput(text, about), LOOK_TOKENS.policy, { format: TEXT_POLICY_FORMAT, again }, usage), parseTextPolicy));
   }
 
   confirmText(look: TextLook, usage: Usage[]): Promise<TextLookVerdict> {
-    return readable(async () => parseTextLook(await this.askText(TEXT_LOOK, textLookInput(look), 200 + look.categories.length * 150, usage), look.categories));
+    const format = textLookFormat(look.categories);
+    return readable(async (again) => readReply(await this.askText(TEXT_LOOK, textLookInput(look), lookTokens(look.categories.length), { format, again }, usage), (content) => parseTextLook(content, look.categories)));
   }
 }
 

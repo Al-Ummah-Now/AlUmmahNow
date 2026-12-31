@@ -3,10 +3,16 @@
  * says so too and the words are quoted. The video review and AI moderation both decide here.
  */
 import { locateQuote, passageOfText, type Located } from '../review/words';
-import { MESSAGE_LOOK, MESSAGE_POLICY, parseTextLook, parseTextPolicy, plainText, readable, TEXT_LOOK, TEXT_POLICY, textLookInput, textPolicyInput, type TextAbout, type TextExample, type TextField, type TextLookVerdict } from './rules';
+import { readReply } from './reply';
+import { MESSAGE_LOOK, MESSAGE_POLICY, parseTextLook, parseTextPolicy, plainText, readable, TEXT_LOOK, TEXT_POLICY, TEXT_POLICY_FORMAT, textLookFormat, textLookInput, textPolicyInput, type TextAbout, type TextExample, type TextField, type TextLookVerdict } from './rules';
 
-/** One question to the text model: its instructions, the input, and how long the answer may be. */
-export type Ask = (system: string, user: string, maxTokens: number) => Promise<unknown>;
+/** The form of an answer (none: asked in words only), and whether the last one could not be read. */
+export interface AskHow {
+  format: unknown;
+  again: boolean;
+}
+/** One question to the text model: its instructions, the input, and how long the answer may be. Gives the model's reply. */
+export type Ask = (system: string, user: string, maxTokens: number, how: AskHow) => Promise<unknown>;
 
 export interface Marked {
   category: string;
@@ -75,7 +81,8 @@ export async function confirmMarks(ask: Ask, input: Written, marks: Marked[]): P
   if (!marks.length) return out;
   const categories = marks.map((m) => m.category);
   const look = { text: input.text, about: input.about, categories, examples: input.examples?.(categories) };
-  const verdicts = await readable(async () => parseTextLook(await ask(input.message ? MESSAGE_LOOK : TEXT_LOOK, textLookInput(look), lookTokens(categories.length)), categories, input.message));
+  const format = input.message ? undefined : textLookFormat(categories);
+  const verdicts = await readable(async (again) => readReply(await ask(input.message ? MESSAGE_LOOK : TEXT_LOOK, textLookInput(look), lookTokens(categories.length), { format, again }), (content) => parseTextLook(content, categories, input.message)));
   const { words } = passageOfText(input.text);
   for (const mark of marks) {
     const stands = await standing(mark, verdicts[mark.category], words, input.about);
@@ -107,7 +114,8 @@ export async function confirmHints(ask: Ask, input: Written, marks: Marked[]): P
   return { found: found.filter((f) => !extra(f.category) || !known(f.category)), cleared: cleared.filter((c) => !extra(c.category)) };
 }
 
-export const LOOK_TOKENS = { policy: 700, base: 200, each: 150 } as const;
+/** `policy`: a score and a 25-word quote in Arabic for every category, and the rationale, fit */
+export const LOOK_TOKENS = { policy: 1500, base: 200, each: 150 } as const;
 export const lookTokens = (categories: number): number => LOOK_TOKENS.base + categories * LOOK_TOKENS.each;
 
 /**
@@ -115,7 +123,7 @@ export const lookTokens = (categories: number): number => LOOK_TOKENS.base + cat
  * from; `hints`: what another check marked in a message, asked about as well.
  */
 export async function judgeWritten(ask: Ask, input: Written, doubt: (category: string) => number, hints: Marked[] = []): Promise<Judged> {
-  const first = await readable(async () => parseTextPolicy(await ask(input.message ? MESSAGE_POLICY : TEXT_POLICY, textPolicyInput(input.text, input.about), LOOK_TOKENS.policy)));
+  const first = await readable(async (again) => readReply(await ask(input.message ? MESSAGE_POLICY : TEXT_POLICY, textPolicyInput(input.text, input.about), LOOK_TOKENS.policy, { format: TEXT_POLICY_FORMAT, again }), parseTextPolicy));
   const marks = Object.entries(first.scores)
     .map(([category, score]): Marked => ({ category, score, said: first.quotes?.[category], rationale: first.rationale }))
     .filter((m) => m.score >= doubt(m.category) || asksForMinors(m));

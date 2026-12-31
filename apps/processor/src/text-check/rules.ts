@@ -5,6 +5,8 @@
  * an error, never "nothing found".
  */
 
+import type { ReplyShape } from './reply';
+
 export class ProviderError extends Error {
   constructor(
     message: string,
@@ -17,15 +19,18 @@ export class ProviderError extends Error {
 }
 
 /** The model answered, but not with what was asked for. */
-export class UnreadableAnswer extends ProviderError {}
+export class UnreadableAnswer extends ProviderError {
+  /** What the reply looked like, for the log (reply.ts) */
+  shape?: ReplyShape;
+}
 
-/** Asks once more when the answer cannot be read: a second unreadable one fails the check. */
-export async function readable<T>(ask: () => Promise<T>): Promise<T> {
+/** Asks once more when the answer cannot be read (`again`): a second unreadable one fails the check. */
+export async function readable<T>(ask: (again: boolean) => Promise<T>): Promise<T> {
   try {
-    return await ask();
+    return await ask(false);
   } catch (error) {
     if (!(error instanceof UnreadableAnswer)) throw error;
-    return ask();
+    return ask(true);
   }
 }
 
@@ -116,6 +121,28 @@ export const TEXT_CATEGORIES = [
 ] as const;
 
 const ORDINARY = `Most text here is ordinary. Learning, exams and tests of students, competitions, children who take part with their first name and age, names of books, scholars, groups, battles and punishments break no rule by being mentioned. Titles can hold decorative quotation marks, bars, emoji and digits in Arabic: they mean nothing.`;
+
+/** The longest quote a reply holds: the 25 words asked for, long ones included */
+const QUOTE_CHARS = 300;
+const strictObject = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+const eachOf = (categories: readonly string[], value: unknown) => strictObject(Object.fromEntries(categories.map((c) => [nameOf(c), value])));
+const answerFormat = (name: string, properties: Record<string, unknown>) => ({ type: 'json_schema', json_schema: { name, strict: true, schema: strictObject(properties) } });
+const QUOTE = { type: 'string', maxLength: QUOTE_CHARS };
+const SENTENCE = { type: 'string', maxLength: 300 };
+
+/**
+ * The answers as JSON schemas the provider enforces while the model writes (as for the kids check, whose model this is).
+ * Asked for in words only, a quote with a quotation mark of its own, or a stray bracket after one, makes the whole
+ * answer unreadable. The parsers below still check every field: this only makes a readable answer likely.
+ */
+export const TEXT_POLICY_FORMAT = answerFormat('text_check', { scores: eachOf(TEXT_CATEGORIES, { type: 'number' }), quotes: eachOf(TEXT_CATEGORIES, QUOTE), rationale: SENTENCE });
+/** Not for a message: its "unsure" beside true and false is no form the provider is known to take, so it is asked in words. */
+export const textLookFormat = (categories: string[]) =>
+  answerFormat('text_look', {
+    verdicts: strictObject(
+      Object.fromEntries(categories.map((c) => [nameOf(c), strictObject({ violates: { type: 'boolean' }, score: { type: 'number' }, quote: QUOTE, rationale: SENTENCE })])),
+    ),
+  });
 
 const policyFor = (what: string, more = ''): string => `You review text (${what}, in English or Arabic, including dialects) for an Islamic video platform's Community Guidelines. ${PLATFORM}
 Score each category from 0 to 1:

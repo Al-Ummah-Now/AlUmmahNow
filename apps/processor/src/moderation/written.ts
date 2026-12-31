@@ -3,8 +3,9 @@
  * text, and what people answered about earlier ones.
  */
 import { aboutChildren, aiCategoryOf, aiFound, type AiFound, isSevereReviewCategory, MODERATION_SURFACE_SUBJECT, reviewCategoryOf, type D1Database, type ModerationScanPayload, type ModerationSurface } from '@al-ummah/shared-types';
-import { plainText, type TextAbout, type TextExample } from '../text-check/rules';
-import { chatContent, runModel, type AiContext } from './ai';
+import { askedHow, SCHEMA_NOT_MET } from '../text-check/reply';
+import { plainText, UnreadableAnswer, type TextAbout, type TextExample } from '../text-check/rules';
+import { runModel, type AiContext } from './ai';
 import type { Ask, Judged } from '../text-check/judge';
 import { MODELS } from './pricing';
 import { estimateTokens } from './text';
@@ -40,7 +41,7 @@ export function foundOf(judged: Judged): AiFound[] {
 }
 
 /** The questions go to the model that also translates; what they cost is booked with the scan. */
-export const askHere = (ctx: AiContext): Ask => (system, user, maxTokens) =>
+export const askHere = (ctx: AiContext): Ask => (system, user, maxTokens, how) =>
   runModel(
     ctx,
     MODELS.extensions,
@@ -50,12 +51,13 @@ export const askHere = (ctx: AiContext): Ask => (system, user, maxTokens) =>
         { role: 'user', content: user },
       ],
       max_tokens: maxTokens,
-      temperature: 0,
-      chat_template_kwargs: { enable_thinking: false },
+      ...askedHow(MODELS.extensions, how.format, how.again),
     },
     estimateTokens(system) + estimateTokens(user),
     () => maxTokens / 2,
-  ).then(chatContent);
+  ).catch((error: unknown) => {
+    throw error instanceof Error && SCHEMA_NOT_MET.test(error.message) ? new UnreadableAnswer('Text check got no answer in the form asked for', true) : error;
+  });
 
 /** What is known about the text: what it is, the video's category, and the names of the channel and of what it is on. */
 export async function aboutText(env: { SEARCH_DB?: unknown }, payload: ModerationScanPayload, onError: (error: unknown) => void): Promise<TextAbout> {

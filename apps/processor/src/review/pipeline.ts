@@ -65,6 +65,8 @@ export interface PipelineResult {
   framesSkipped: number;
   /** Steps that could not be done, by name: a person decides */
   unfinished: string[];
+  /** Why the last of them failed */
+  lastFailure?: unknown;
 }
 
 const TEXT_WINDOW_CHARS = 1500;
@@ -238,6 +240,7 @@ export async function runReviewPipeline(
   const findings: ReviewFinding[] = [];
   const minors: ReviewFinding[] = [];
   const unfinished: string[] = [];
+  let lastFailure: unknown;
   const fetchImpl = deps.fetchImpl ?? fetch;
   // While other steps still get done, a failed one is left for the next run, which has attempts of its own
   const progressedBefore = () => run.progressed && run.resumable;
@@ -252,12 +255,13 @@ export async function runReviewPipeline(
           failed: (step: string, error: unknown) => {
             if (!unfinished.length && progressedBefore()) throw error;
             unfinished.push(step.split(':')[0]!);
+            lastFailure = error;
           },
           gaveUp: () => unfinished.length >= MAX_FAILED,
         }
       : {}),
   };
-  const end = (rest: Partial<PipelineResult> = {}): PipelineResult => ({ partial: false, transcript: [], framesChecked: 0, framesSkipped: 0, ...rest, findings: [...findings, ...relevantMinors(minors, findings, payload.settings)], unfinished });
+  const end = (rest: Partial<PipelineResult> = {}): PipelineResult => ({ partial: false, transcript: [], framesChecked: 0, framesSkipped: 0, ...rest, findings: [...findings, ...relevantMinors(minors, findings, payload.settings)], unfinished, ...(lastFailure === undefined ? {} : { lastFailure }) });
 
   // 1. Metadata (title, description, tags). The text is in the step's name: an edited one is checked anew
   const metadataText = plainText(payload.metadataText);
