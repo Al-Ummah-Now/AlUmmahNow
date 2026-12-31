@@ -327,6 +327,18 @@ jobs:
           if [ -n "${STACK_PID:-}" ] && kill -0 "$STACK_PID" 2>/dev/null; then kill "$STACK_PID"; fi
           grep -h "refused" "$RUNNER_TEMP/stack.log" | sort | uniq -c | sort -rn | head -30 || true
 
+      # A test that passed on its second attempt leaves the job green: what the first one did is kept as well
+      - name: Upload the first attempts of tests that passed on the second
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-release-second-attempts-${{ strategy.job-index }}
+          path: |
+            apps/web/test-results/**/trace.zip
+            apps/web/test-results/**/error-context.md
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -522,6 +534,18 @@ jobs:
           if [ -n "${STACK_PID:-}" ] && kill -0 "$STACK_PID" 2>/dev/null; then kill "$STACK_PID"; fi
           grep -h "refused" "$RUNNER_TEMP/stack.log" | sort | uniq -c | sort -rn | head -30 || true
 
+      # A test that passed on its second attempt leaves the job green: what the first one did is kept as well
+      - name: Upload the first attempts of tests that passed on the second
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-admin-second-attempts-${{ strategy.job-index }}
+          path: |
+            apps/admin-web/test-results/**/trace.zip
+            apps/admin-web/test-results/**/error-context.md
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -683,6 +707,18 @@ jobs:
         with:
           name: visual-baselines-${{ strategy.job-index }}
           path: apps/web/e2e/visual/__screenshots__
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # A test that passed on its second attempt leaves the job green: what the first one did is kept as well
+      - name: Upload the first attempts of tests that passed on the second
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-web-second-attempts-${{ strategy.job-index }}
+          path: |
+            apps/web/test-results/**/trace.zip
+            apps/web/test-results/**/error-context.md
           retention-days: 7
           if-no-files-found: ignore
 
