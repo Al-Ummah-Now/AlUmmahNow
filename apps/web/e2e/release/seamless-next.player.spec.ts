@@ -12,7 +12,7 @@
  *   - the URL (history push: Back returns), the document title, the heading and the pane's
  *     highlight follow the video; the next video plays on its own;
  *   - on a phone the player stays pinned to the top across Next (owner: "when I scroll, the
- *     player disappears"), for a 16:9 video and a vertical one.
+ *     player disappears"); a Short in a playlist opens in the Shorts player, which stays across Next too.
  */
 import { expect, type Page } from '@playwright/test';
 import { test } from './builders';
@@ -121,49 +121,74 @@ test.describe('Release: seamless next', () => {
     await expectSamePlayer(page, 'Back');
   });
 
-  for (const clip of ['landscape40', 'vertical'] as const) {
-    test(`phone: the player stays pinned at the top while scrolling, and across Next (${clip})`, async ({ page, browser, ownData }) => {
-      test.setTimeout(600_000);
-      const creator = await ownData.createCreator(browser, `seamless-pin-${clip}`);
-      const user = creator.user;
-      const channelId = creator.channelIds[0];
-      const stamp = Date.now().toString(36);
-      const first = await ownData.createVideo(user, channelId, { clip, title: `Pin A ${stamp}` });
-      const second = await ownData.createVideo(user, channelId, { clip, title: `Pin B ${stamp}` });
-      const playlistId = await ownData.createPlaylist(user, channelId, { videoIds: [first.id, second.id], isPublic: true });
+  test('phone: the player stays pinned at the top while scrolling, and across Next', async ({ page, browser, ownData }) => {
+    test.setTimeout(600_000);
+    const creator = await ownData.createCreator(browser, 'seamless-pin');
+    const user = creator.user;
+    const channelId = creator.channelIds[0];
+    const stamp = Date.now().toString(36);
+    const first = await ownData.createVideo(user, channelId, { clip: 'landscape40', title: `Pin A ${stamp}` });
+    const second = await ownData.createVideo(user, channelId, { clip: 'landscape40', title: `Pin B ${stamp}` });
+    const playlistId = await ownData.createPlaylist(user, channelId, { videoIds: [first.id, second.id], isPublic: true });
 
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto(`${target().web}/ar/video/${first.id}?list=${playlistId}&index=0`);
-      await expect(current(page)).toHaveAttribute('data-video-id', first.id, { timeout: 45_000 });
-      await expectPlaying(page, 'the first item', first.id);
-      const frame = page.locator('.custom-video-player').first();
-      const pinnedOnScreen = async (what: string) => {
-        await expect(frame, `${what}: pinned`).toHaveAttribute('data-pinned', 'true', { timeout: 10_000 });
-        const box = (await page.locator('.video-js').first().boundingBox())!;
-        // Right under the top bar, which stays at the top while the page scrolls (#1544; the pin reads
-        // its bottom through stickyTopInset)
-        const barBottom = await page.evaluate(() => Math.max(0, document.querySelector('header')!.getBoundingClientRect().bottom));
-        expect(barBottom, `${what}: the top bar stays`).toBeGreaterThan(0);
-        expect(Math.abs(box.y - barBottom), `${what}: right under the top bar`).toBeLessThanOrEqual(1);
-        expect(box.height, `${what}: with a size`).toBeGreaterThan(100);
-        expect(box.y + box.height, `${what}: on screen`).toBeLessThanOrEqual(844);
-      };
-      // Scroll the comments under it: the player stays at the top
-      await page.evaluate(() => window.scrollTo(0, 900));
-      await pinnedOnScreen('scrolled');
-      await watchPlayer(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${target().web}/ar/video/${first.id}?list=${playlistId}&index=0`);
+    await expect(current(page)).toHaveAttribute('data-video-id', first.id, { timeout: 45_000 });
+    await expectPlaying(page, 'the first item', first.id);
+    const frame = page.locator('.custom-video-player').first();
+    const pinnedOnScreen = async (what: string) => {
+      await expect(frame, `${what}: pinned`).toHaveAttribute('data-pinned', 'true', { timeout: 10_000 });
+      const box = (await page.locator('.video-js').first().boundingBox())!;
+      // Right under the top bar, which stays at the top while the page scrolls (#1544; the pin reads
+      // its bottom through stickyTopInset)
+      const barBottom = await page.evaluate(() => Math.max(0, document.querySelector('header')!.getBoundingClientRect().bottom));
+      expect(barBottom, `${what}: the top bar stays`).toBeGreaterThan(0);
+      expect(Math.abs(box.y - barBottom), `${what}: right under the top bar`).toBeLessThanOrEqual(1);
+      expect(box.height, `${what}: with a size`).toBeGreaterThan(100);
+      expect(box.y + box.height, `${what}: on screen`).toBeLessThanOrEqual(844);
+    };
+    // Scroll the comments under it: the player stays at the top
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await pinnedOnScreen('scrolled');
+    await watchPlayer(page);
 
-      // Pressed where it is (a real click would first scroll the pane into view, unpinning)
-      await page.getByTestId('playlist-pane-next').dispatchEvent('click');
-      await expect(page).toHaveURL(new RegExp(`/ar/video/${second.id}\\?list=${playlistId}&index=1`), { timeout: 20_000 });
-      await expect(heading(page)).toHaveText(second.title, { timeout: 20_000 });
-      await expectPlaying(page, 'the next item', second.id);
-      await pinnedOnScreen('after Next');
-      await expectSamePlayer(page, 'Next on a phone');
+    // Pressed where it is (a real click would first scroll the pane into view, unpinning)
+    await page.getByTestId('playlist-pane-next').dispatchEvent('click');
+    await expect(page).toHaveURL(new RegExp(`/ar/video/${second.id}\\?list=${playlistId}&index=1`), { timeout: 20_000 });
+    await expect(heading(page)).toHaveText(second.title, { timeout: 20_000 });
+    await expectPlaying(page, 'the next item', second.id);
+    await pinnedOnScreen('after Next');
+    await expectSamePlayer(page, 'Next on a phone');
 
-      // Back at the top it docks again
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await expect(frame).not.toHaveAttribute('data-pinned', 'true');
-    });
-  }
+    // Back at the top it docks again
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(frame).not.toHaveAttribute('data-pinned', 'true');
+  });
+
+  test('phone: a Short in a playlist opens in the Shorts player, and Next keeps that player', async ({ page, browser, ownData }) => {
+    test.setTimeout(600_000);
+    const creator = await ownData.createCreator(browser, 'seamless-shorts');
+    const user = creator.user;
+    const channelId = creator.channelIds[0];
+    const stamp = Date.now().toString(36);
+    const first = await ownData.createVideo(user, channelId, { clip: 'vertical', title: `Short A ${stamp}` });
+    const second = await ownData.createVideo(user, channelId, { clip: 'vertical', title: `Short B ${stamp}` });
+    const playlistId = await ownData.createPlaylist(user, channelId, { videoIds: [first.id, second.id], isPublic: true });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${target().web}/ar/video/${first.id}?list=${playlistId}&index=0`);
+    await expect(page).toHaveURL(new RegExp(`/ar/shorts/${first.id}\\?list=${playlistId}&index=0`), { timeout: 20_000 });
+    await expect(page.getByTestId('short-stage')).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByTestId('shorts-next')).toBeEnabled({ timeout: 45_000 });
+    await expectPlaying(page, 'the first Short', first.id);
+    // Held, so that its own end does not move on first
+    await page.evaluate((sel) => document.querySelector<HTMLVideoElement>(sel)!.pause(), VIDEO);
+    await watchPlayer(page);
+
+    await page.keyboard.press('ArrowDown');
+    await expect(page).toHaveURL(new RegExp(`/ar/shorts/${second.id}\\?list=${playlistId}&index=1`), { timeout: 20_000 });
+    await expect(page.locator('.short-stage')).toContainText(second.title, { timeout: 20_000 });
+    await expectPlaying(page, 'the next Short', second.id);
+    await expectSamePlayer(page, 'Next in the Shorts player');
+  });
 });
