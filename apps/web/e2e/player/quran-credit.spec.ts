@@ -7,6 +7,7 @@ import { AxeBuilder } from '@axe-core/playwright';
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { animationsDone, layoutBox, mediaState, openHarness, pauseAt, startPlayback, test } from './harness';
+import { quranCreditTests } from './quran-credit-cases';
 
 // What GET /subtitles/:lang serves: a speech cue, a Quran cue with the credit line, a speech cue
 const EN = `WEBVTT
@@ -192,35 +193,7 @@ test('a 320px-wide player: the credit stays clear of the control bar and inside 
   expect(box.right).toBeLessThanOrEqual(frame.right);
 });
 
-for (const [track, row] of [['en', '0'], ['ar', '1']] as const) {
-  test(`${track} track: the credit stays in line with its cue from the first frame on, and the cue keeps its size`, async ({ page }) => {
-    const player = await openHarness(page, { lang: 'en', captions: { en: EN, ar: AR } });
-    await startPlayback(page, player);
-    await pauseAt(page, player, 5);
-    await showTrack(page, player, row);
-    await pauseAt(page, player, 5);
-    // Looks at every frame, from before the credit shows until the caption box has long stopped moving
-    const seen = page.evaluate((rtl) => new Promise<{ off: number; font: string; width: number }[]>((done) => {
-      const frames: { off: number; font: string; width: number }[] = [];
-      let first = 0;
-      const look = () => {
-        const cue = [...document.querySelectorAll('.vjs-text-track-display .vjs-text-track-cue > div')].pop();
-        const link = document.querySelector('[data-testid="player-quran-credit"]');
-        if (cue && link) {
-          first ||= performance.now();
-          const [c, l] = [cue.getBoundingClientRect(), link.getBoundingClientRect()];
-          frames.push({ off: Math.abs(rtl ? l.left - c.left : l.right - c.right), font: getComputedStyle(cue).fontSize, width: Math.round(c.width) });
-        }
-        if (first && performance.now() - first > 1500) done(frames);
-        else requestAnimationFrame(look);
-      };
-      look();
-    }), track === 'ar');
-    await pauseAt(page, player, 20);
-    const frames = await seen;
-    expect(frames.length).toBeGreaterThan(5);
-    expect(Math.max(...frames.map((f) => f.off))).toBeLessThanOrEqual(2);
-    const widths = frames.map((f) => f.width);
-    expect(Math.max(...widths) - Math.min(...widths), [...new Set(frames.map((f) => f.font))].join(' ')).toBeLessThanOrEqual(1);
-  });
-}
+quranCreditTests([
+  { name: 'page', width: 1280, height: 800 },
+  { name: 'fullscreen', width: 1280, height: 800, fullscreen: true },
+]);

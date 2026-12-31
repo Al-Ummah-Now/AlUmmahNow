@@ -207,6 +207,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/player/mobile-caption-size.spec.ts': { placement: 'local', reason: 'local player harness; the caption tracks are served by the spec' },
   'apps/web/e2e/player/mobile-chapter-button.spec.ts': { placement: 'local', reason: 'already local player harness' },
   'apps/web/e2e/player/mobile-chapter-note.spec.ts': { placement: 'local', reason: 'local player harness; the chapters and caption tracks are served by the spec' },
+  'apps/web/e2e/player/mobile-quran-credit.spec.ts': { placement: 'local', reason: 'local player harness; the caption tracks are served by the spec' },
   'apps/web/e2e/player/mobile-touch-hint.spec.ts': { placement: 'local', reason: 'local player harness; the chapters and caption tracks are served by the spec' },
   'apps/web/e2e/player/mobile-half-visible.spec.ts': { placement: 'local', reason: 'already local player harness' },
   'apps/web/e2e/player/mobile-layout.spec.ts': { placement: 'local', reason: 'already local player harness' },

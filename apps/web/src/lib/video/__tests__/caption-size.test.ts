@@ -69,6 +69,15 @@ describe('sizeCaptions', () => {
     }
   });
 
+  it('leaves a row for the credit under the bottom captions, at the same size, and none at the top', () => {
+    const { el, cues } = area(600, [0, 558]);
+    sizeCaptions(el, 1, true);
+    expect(size(cues[0]!)).toBe(30);
+    // 21px, one and a half lines of it, and 4px
+    expect(cues[0]!.style.bottom).toBe('36px');
+    expect(cues[1]!.style.top).toBe('0px');
+  });
+
   it('leaves a large player as Video.js laid it out', () => {
     const { el, cues } = area(600, [0]);
     sizeCaptions(el, 1);

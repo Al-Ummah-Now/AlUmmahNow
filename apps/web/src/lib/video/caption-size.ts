@@ -28,6 +28,13 @@ export function captionSize(usual: number, percent: number): number {
   return Math.max(usual * percent, SMALLEST + (usual - SMALLEST) * Math.max(0, percent * 2 - 1));
 }
 
+/** The class of a player that shows a credit under its caption (useQuranCaptionCredit.ts) */
+export const CAPTION_CREDIT_CLASS = 'vjs-fanous-caption-credit';
+/** The credit's size under a caption of this size */
+export const creditSize = (caption: number) => Math.max(11, Math.round(caption * 0.7));
+/** The credit's line box (1.5) and padding, and 2px between it and the caption */
+const creditRow = (caption: number) => Math.ceil(creditSize(caption) * 1.5) + 4;
+
 /** Where Video.js laid out each caption, from the area's edges: it can hand out the same box again */
 // tenant-safe: the player's own caption boxes in this page, kept by the box itself
 const laidOut = new WeakMap<HTMLElement, { top: number; bottom: number }>();
@@ -37,8 +44,12 @@ const words = (cue: HTMLElement) => cue.firstElementChild!.getBoundingClientRect
 const tall = (cue: HTMLElement) => Math.max(cue.offsetHeight, words(cue).height);
 const sum = (cues: HTMLElement[]) => cues.reduce((all, cue) => all + tall(cue), 0);
 
-/** Sizes the captions in one area, and places them again unless they are as Video.js laid them out */
-export function sizeCaptions(area: HTMLElement, percent: number): void {
+/**
+ * Sizes the captions in one area, and places them again unless they are as Video.js laid them out. With a
+ * `credit`, the captions at the bottom leave a row for it. The area keeps its height, which the size follows:
+ * a lower one made the caption shrink as its credit came. Captions at the top stay where they are.
+ */
+export function sizeCaptions(area: HTMLElement, percent: number, credit = false): void {
   const all = [...area.children].filter((el): el is HTMLElement => el instanceof HTMLElement && !!el.firstElementChild);
   const height = area.getBoundingClientRect().height;
   if (!all.length || !height) return;
@@ -48,7 +59,7 @@ export function sizeCaptions(area: HTMLElement, percent: number): void {
   const draw = (size: number) => { for (const cue of all) cue.style.fontSize = `${size}px`; };
   // Vertical captions run down the picture: only their size changes
   const cues = all.filter((cue) => !cue.style.writingMode.startsWith('vertical'));
-  if (wanted === own && !cues.some((cue) => laidOut.has(cue))) return draw(wanted);
+  if (!credit && wanted === own && !cues.some((cue) => laidOut.has(cue))) return draw(wanted);
 
   draw(own);
   for (const cue of cues) {
@@ -59,25 +70,31 @@ export function sizeCaptions(area: HTMLElement, percent: number): void {
     laidOut.set(cue, { top: height - bottom - cue.offsetHeight, bottom });
   }
 
+  // The credit stands at the bottom of the caption box, whose edge is this far under the area
+  const inset = credit ? parseFloat(getComputedStyle(area).marginBottom) || 0 : 0;
+  const row = (size: number) => (credit ? Math.max(0, creditRow(size) - inset) : 0);
+
   // Smaller only as far as it takes, and never under the usual size: longer text than that stays as it is
   draw(wanted);
-  const fits = () => sum(cues) <= height && cues.every((cue) => words(cue).width <= cue.clientWidth + 1);
-  if (wanted > usual && !fits()) {
+  const fits = (size: number) => sum(cues) + row(size) <= height && cues.every((cue) => words(cue).width <= cue.clientWidth + 1);
+  let drawn = wanted;
+  if (wanted > usual && !fits(wanted)) {
     // The largest size that fits: a bigger step never comes out smaller than the one before it
     let [small, large] = [usual, wanted];
     while (large - small > 0.25) {
       const size = (small + large) / 2;
       draw(size);
-      if (fits()) small = size;
+      if (fits(size)) small = size;
       else large = size;
     }
     draw(small);
+    drawn = small;
   }
 
   // Each grows away from the edge it is nearer to, and one after the other
   for (const edge of ['top', 'bottom'] as const) {
     const near = cues.filter((cue) => (laidOut.get(cue)!.top < laidOut.get(cue)!.bottom) === (edge === 'top'));
-    let taken = 0;
+    let taken = edge === 'bottom' ? row(drawn) : 0;
     for (const cue of near.sort((a, b) => laidOut.get(a)![edge] - laidOut.get(b)![edge])) {
       const at = Math.max(0, Math.min(Math.max(laidOut.get(cue)![edge], taken), height - tall(cue)));
       cue.style.top = edge === 'top' ? `${at}px` : 'auto';
@@ -113,6 +130,6 @@ export function keepCaptionSizes(player: CaptionSizePlayer): void {
   display.updateForTrack = (tracks) => {
     draw(tracks);
     const area = display.el().firstElementChild;
-    if (area instanceof HTMLElement) sizeCaptions(area, Number(settings.getValues().fontPercent) || 1);
+    if (area instanceof HTMLElement) sizeCaptions(area, Number(settings.getValues().fontPercent) || 1, !!area.closest(`.${CAPTION_CREDIT_CLASS}`));
   };
 }

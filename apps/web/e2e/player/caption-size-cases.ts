@@ -30,7 +30,7 @@ type PlayerEl = HTMLElement & {
 
 const cue = (player: Locator) => player.locator('.vjs-text-track-display .vjs-text-track-cue > div').last();
 
-async function showCaptions(player: Locator, lang: 'en' | 'ar'): Promise<void> {
+export async function showCaptions(player: Locator, lang: 'en' | 'ar'): Promise<void> {
   // The track list is filled once the subtitles API has answered
   await expect.poll(() => player.evaluate((el, code) => {
     for (const track of Array.from((el as PlayerEl).player.textTracks())) {
@@ -52,7 +52,7 @@ async function setSize(player: Locator, size: number): Promise<void> {
 }
 
 /** Seeks into a caption while paused, controls up */
-async function pauseIn(page: Page, second: number): Promise<void> {
+export async function pauseIn(page: Page, second: number): Promise<void> {
   await page.evaluate((at) => {
     const v = document.querySelector<HTMLVideoElement>('.video-js video')!;
     v.pause();
@@ -148,6 +148,14 @@ async function checkSample(page: Page, player: Locator, lang: 'en' | 'ar', exact
   }
 }
 
+/** The player takes a portrait frame from the video's own size; the fixture is a wide one */
+export async function tallVideo(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { get: () => 360 });
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { get: () => 640 });
+  });
+}
+
 export interface SizeLayout {
   name: string;
   width: number;
@@ -169,11 +177,7 @@ export function captionSizeTests(layouts: SizeLayout[]): void {
         await page.setViewportSize({ width: layout.width, height: layout.height });
         // Its own spec: mobile-touch-hint.spec.ts
         await page.addInitScript(() => localStorage.setItem('playerGestureHintSeen', '1'));
-        // The player takes a portrait frame from the video's own size; the fixture is a wide one
-        if (layout.tall) await page.addInitScript(() => {
-          Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { get: () => 360 });
-          Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { get: () => 640 });
-        });
+        if (layout.tall) await tallVideo(page);
         const player = layout.embed ? await openEmbed(page, lang) : await openHarness(page, { lang, captions: CAPTIONS });
         if (!layout.embed) await startPlayback(page, player);
         if (layout.tall) {

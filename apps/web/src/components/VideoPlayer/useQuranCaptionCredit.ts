@@ -9,12 +9,14 @@
  * - measures the cue's box so the credit sits under it at the cue's end side, at 70% of the cue's
  *   text size (at least 11px), in the cue's colours (the viewer's Caption style included). The values
  *   go on the player element as CSS custom properties.
- * Meanwhile the player element has `vjs-fanous-caption-credit`, which lifts the captions a row.
+ * Meanwhile the player element has `vjs-fanous-caption-credit`: the captions at the bottom leave a row for it
+ * (lib/video/caption-size.ts).
  */
 'use client';
 
 import { useEffect, useState } from 'react';
 import { QURAN_FOUNDATION_CREDIT, RTL_CAPTION_LANGUAGES } from '@al-ummah/shared-types';
+import { CAPTION_CREDIT_CLASS, creditSize } from '@/lib/video/caption-size';
 import { activeCueCredited, liftQuranCredits, showingCaptionTrack, type CreditTrackLike } from '@/lib/video/quran-credit';
 
 type Listener = () => void;
@@ -42,7 +44,6 @@ export interface CaptionCredit {
   dir: 'ltr' | 'rtl';
 }
 
-export const CAPTION_CREDIT_CLASS = 'vjs-fanous-caption-credit';
 const SUPPRESSED_CLASS = 'vjs-fanous-caption-credit-off';
 
 export function quranPlayerCredit(language: string) {
@@ -73,13 +74,8 @@ export function placeCredit(playerEl: HTMLElement, dir: 'ltr' | 'rtl'): void {
   if (!frame.width || !r.width) return;
   const end = dir === 'rtl' ? r.left - frame.left : frame.right - r.right;
   const css = getComputedStyle(box);
-  const size = Math.max(11, Math.round(parseFloat(css.fontSize || '16') * 0.7));
   playerEl.style.setProperty('--fanous-credit-end', `${Math.max(6, Math.round(end))}px`);
-  playerEl.style.setProperty('--fanous-credit-size', `${size}px`);
-  // The row the captions move up by: the credit's line box (1.5) and padding plus a 2px gap, less the
-  // margin Video.js already leaves under the cues (1.5% of the caption box)
-  const inset = parseFloat(box.parentElement?.parentElement ? getComputedStyle(box.parentElement.parentElement).marginBottom : '0') || 0;
-  playerEl.style.setProperty('--fanous-link-row', `${Math.max(0, Math.ceil(size * 1.5) + 4 - Math.round(inset))}px`);
+  playerEl.style.setProperty('--fanous-credit-size', `${creditSize(parseFloat(css.fontSize || '16'))}px`);
   if (css.color) playerEl.style.setProperty('--fanous-credit-color', css.color);
   if (css.backgroundColor) playerEl.style.setProperty('--fanous-credit-bg', css.backgroundColor);
 }
@@ -119,7 +115,7 @@ export function useQuranCaptionCredit(player: CreditPlayerLike | null | undefine
       if (on) player.addClass?.(CAPTION_CREDIT_CLASS);
       else player.removeClass?.(CAPTION_CREDIT_CLASS);
       // Draw the cues again when one lost its credit line after Video.js drew it, and whenever the
-      // credit shows: the caption box just moved up a row (Video.js lays cues out only when it draws them)
+      // credit shows: they make room for it only when they are drawn
       const turned = on !== shown;
       shown = on;
       if (redraw || on || turned) (player.getChild?.('textTrackDisplay') ?? player.getChild?.('TextTrackDisplay'))?.updateDisplay?.();
@@ -138,8 +134,8 @@ export function useQuranCaptionCredit(player: CreditPlayerLike | null | undefine
     };
 
     // The caption box moves with the controls (88px or 16px, plus the credit row) over 200 ms. Video.js
-    // lays cues out in pixels when it draws them, so a cue drawn mid-move (a seek or a credit row that
-    // came or went while the controls were showing or hiding) would keep the old box's position and could
+    // lays cues out in pixels when it draws them, so a cue drawn mid-move (a seek
+    // while the controls were showing or hiding) would keep the old box's position and could
     // sit over the controls. Once the move has ended, the shown cues are drawn again in the box as it is.
     const settled = (e: TransitionEvent) => {
       if (e.target !== displayEl || e.propertyName !== 'bottom' || !showingCaptionTrack(list)) return;

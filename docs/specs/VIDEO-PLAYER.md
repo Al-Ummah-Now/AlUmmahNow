@@ -255,7 +255,8 @@ placement. The one placement today is `caption-end`: a compact link directly und
 cue's end side (the cue's direction, not the page's: right for English, left for Arabic), with the
 cue's colours (the viewer's Caption style included) and 70% of its text size, at least 11px (the
 player measures the cue box; wiki AUN-PLAYER-LINKS §6.2). While it shows, the player has
-`vjs-fanous-caption-credit` and the captions move up one credit row, so the two never overlap; it
+`vjs-fanous-caption-credit` and the captions at the bottom leave one credit row, so the two never overlap
+(captions placed at the top stay there, and the caption keeps its size: `lib/video/caption-size.ts`); it
 follows the caption band as the controls show and hide (88px over the bar, 16px when they hide, and never
 in the black bars under the picture when the screen is taller than it: `lib/video/caption-area.ts`), so
 it never covers the control bar, the centre of the video or the big play button. Its hit area is the
