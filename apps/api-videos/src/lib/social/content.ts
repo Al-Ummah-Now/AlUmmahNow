@@ -28,6 +28,7 @@ import { loadPublicPlay, type PublicPlayEnv } from '../media/public-play';
 import { logger } from '../logger';
 import { videosWebOrigin } from '../brand';
 import { shortLinkOriginFor } from '@al-ummah/tenancy';
+import { hydrateDesignedCard } from '../cards/publish';
 
 export interface SocialContentEnv {
 	videos: R2Bucket;
@@ -208,7 +209,6 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 	// readers get them (feeds and previews skip it, like the playback lookup)
 	let imagesPending = false;
 	if (post.designedCard?.quran && opts.playable !== false) {
-		const { hydrateDesignedCard } = await import('../cards/publish');
 		post = await hydrateDesignedCard(env as never, post);
 		imagesPending = !post.slides?.length;
 	}

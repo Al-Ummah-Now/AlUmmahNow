@@ -24,6 +24,7 @@ import { resolveSourceUrl } from './media';
 import type { FetchedVideo } from './fetchers';
 import { SourceError } from './store';
 import { logger } from '../logger';
+import adminInternalRouter from '../../routers/admin.router';
 
 /** Part size written to the originals bucket (one part in memory at a time). */
 export const PART_BYTES = 8 * 1024 * 1024;
@@ -134,7 +135,6 @@ export interface ImportUpload {
 
 export async function initiateImportVideo(env: ImportVideoEnv, ctx: ExecutionContext, input: InitiateInput): Promise<{ videoId: string; upload: ImportUpload }> {
 	// In process: the route is behind the INTERNAL_API_KEY check of /internal/* (src/index.ts), already passed here
-	const { default: adminInternalRouter } = await import('../../routers/admin.router');
 	const hash = await sha256Hex(`import-source:${input.sourceId}:${input.itemId}`);
 	const res = await adminInternalRouter.request(
 		'/import/initiate',

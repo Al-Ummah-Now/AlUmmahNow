@@ -45,6 +45,7 @@ import { publicVideoFields } from './transformations';
 import { OWNER_DELETE_REASON, OWNER_DELETED_HOLD, type OwnerDeletionMark } from './videoTrashMarks';
 import { markPublished, type PublishableState } from './published';
 import { withDuplicateVideoLeases, type DuplicateVideoLease } from './duplicates/leases';
+import { readRemoval, finishDuplicateRestore } from './duplicates/removal-job';
 
 export { OWNER_DELETE_REASON, OWNER_DELETED_HOLD };
 
@@ -215,7 +216,6 @@ async function restorableDeletion(env: TrashEnv, video: Row, now: number): Promi
 /** Restores a creator-deleted video (callers check access on `video`). */
 export async function restoreDeletedVideo(env: TrashEnv, video: Row, actorId: string, now = Date.now(), lease?: DuplicateVideoLease): Promise<{ restoredAt: string }> {
 	if (!lease) {
-		const { readRemoval, finishDuplicateRestore } = await import('./duplicates/removal-job');
 		const row = await readRemoval(env as never, video.id);
 		const ids = row ? [video.id, row.keeper_id] : [video.id];
 		return withDuplicateVideoLeases(db(env), ids, async (held) => {

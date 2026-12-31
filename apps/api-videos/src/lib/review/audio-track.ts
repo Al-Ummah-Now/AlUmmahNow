@@ -27,6 +27,7 @@ import { TAKEN, decisionTransition, outcomeTransition } from './apply';
 import { reviewGateFor } from './gate';
 import { openEditCheck, type ReviewScanEnv } from './scan';
 import type { AudioTracksEnv } from '../audio-tracks/service';
+import { queueAudioPackage, withdrawPackagedTrack } from '../audio-tracks/service';
 
 type Video = VideoObject & { audioTracks?: AudioTrack[] };
 export type AudioTrackReviewEnv = ReviewScanEnv & AudioTracksEnv;
@@ -130,7 +131,6 @@ async function write(
 
 async function repackageIfChanged(env: AudioTrackReviewEnv, videoId: string, trackId: string, res: { audibleBefore?: boolean; audibleAfter?: boolean }): Promise<void> {
 	if (res.audibleBefore === res.audibleAfter) return;
-	const { queueAudioPackage, withdrawPackagedTrack } = await import('../audio-tracks/service');
 	// A track pulled back or rejected stops being served at once, before the rebuild lands
 	if (res.audibleBefore && !res.audibleAfter) await withdrawPackagedTrack(env, videoId, trackId);
 	await queueAudioPackage(env, undefined, videoId);

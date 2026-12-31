@@ -5,7 +5,9 @@
  * uploads. Cloudflare refuses source maps over 60 MiB together and a Worker over 10 MB gzipped; the check
  * fails before that, and names the largest parts of the bundle so the cause is quick to find.
  *
- * Usage, after `opennextjs-cloudflare build`:
+ * For the API it also guards the start of an instance (START_LIMITS).
+ *
+ * Usage, for the two sites after `opennextjs-cloudflare build`:
  *   node --experimental-strip-types scripts/ci/check-worker-size.ts apps/admin-web
  */
 import { spawnSync } from 'node:child_process';
@@ -24,11 +26,28 @@ export const LIMITS = {
   gzip: { cloudflare: 10 * MB, fail: 9.5 * MB },
 } as const;
 
+/**
+ * Workers whose start visitors wait for (docs/operations/page-speed.md): a new instance downloads and parses all of
+ * the Worker and runs its top level before it answers. The compressed size, where this check stops.
+ */
+export const START_LIMITS: Readonly<Record<string, { gzip: number }>> = { 'api-videos': { gzip: 3.3 * MB } };
+
 export interface WorkerSize {
   /** All source maps together, in bytes. */
   sourceMaps: number;
   /** The code gzipped, in bytes: wrangler's own number. */
   gzip: number;
+  /** Modules of ours that the bundler wrapped in a function, by path. */
+  wrapped?: string[];
+}
+
+/**
+ * Our own modules that esbuild put in a function of their own. It does that to a module loaded with import() and to
+ * everything that one needs, because there is one file: the code is still parsed at the start and mostly run too, only
+ * through these functions, which is slower (954 of them cost the API about 35 of 250 ms).
+ */
+export function wrappedModules(code: string): string[] {
+  return [...code.matchAll(/= __esm\(\{\s*"([^"]+)"/g)].map((m) => m[1]!).filter((name) => /^(?:\.\.\/)*(?:src|packages)\//.test(name));
 }
 
 /** The gzip size in wrangler's "Total Upload: 40671.36 KiB / gzip: 8286.20 KiB", in bytes. */
@@ -56,6 +75,13 @@ export function problems(app: string, size: WorkerSize): string[] {
   }
   if (size.gzip > LIMITS.gzip.fail) {
     out.push(`${app}: the Worker is ${mb(size.gzip)} gzipped, over our ${mb(LIMITS.gzip.fail)} (Cloudflare refuses the deploy at ${mb(LIMITS.gzip.cloudflare)}).`);
+  }
+  const start = START_LIMITS[app];
+  if (start && size.gzip > start.gzip) {
+    out.push(`${app}: the Worker is ${mb(size.gzip)} gzipped, over the ${mb(start.gzip)} set for a quick start. Data belongs in a text file or in storage, not in the code. Raise the limit only with a reason.`);
+  }
+  if (start && size.wrapped?.length) {
+    out.push(`${app}: ${size.wrapped.length} of our modules are wrapped in functions, because one of them is loaded with import(): ${size.wrapped.slice(0, 3).join(', ')}${size.wrapped.length > 3 ? ', …' : ''}. Import it at the top of the file instead; in one bundled file import() saves nothing.`);
   }
   return out;
 }
@@ -92,7 +118,8 @@ export function measure(appDir: string): WorkerSize {
     if (run.status !== 0) throw new Error(`The wrangler dry run failed:\n${run.stdout ?? ''}${run.stderr ?? ''}${run.error?.message ?? ''}`);
     const sourceMaps = sourceMapBytes(outDir);
     if (!sourceMaps) throw new Error('The dry run wrote no source maps: is upload_source_maps still on? The Errors page needs them.');
-    return { sourceMaps, gzip: gzipOf(run.stdout + run.stderr) };
+    const entry = join(outDir, 'index.js');
+    return { sourceMaps, gzip: gzipOf(run.stdout + run.stderr), wrapped: existsSync(entry) ? wrappedModules(readFileSync(entry, 'utf8')) : [] };
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
@@ -106,7 +133,7 @@ function main(dir: string | undefined): number {
   const appDir = resolve(dir);
   const app = appDir.split('/').pop()!;
   const size = measure(appDir);
-  const line = `${app}: source maps ${mib(size.sourceMaps)} (limit ${mib(LIMITS.sourceMaps.fail)}), gzip ${mb(size.gzip)} (limit ${mb(LIMITS.gzip.fail)})`;
+  const line = `${app}: source maps ${mib(size.sourceMaps)} (limit ${mib(LIMITS.sourceMaps.fail)}), gzip ${mb(size.gzip)} (limit ${mb(START_LIMITS[app]?.gzip ?? LIMITS.gzip.fail)})`;
   process.stdout.write(`${line}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Worker size, ${line}\n`);
 

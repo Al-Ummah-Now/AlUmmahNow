@@ -4,7 +4,7 @@ import { runChannelDesignPublish, type DesignEnv } from '../channel-design/servi
 import { CAPTION_TITLE_JOB, runBulkCaptionTitles, type BulkCaptionTitleEnv } from '../translate/bulk-caption-titles';
 import { BULK_TRANSLATE_JOB, runBulkTranslate, type BulkTranslateEnv } from '../translate/bulk-translate';
 import { hasOnlyPlaceholderTitles, VIDEO_TITLE_MAX, loadRetention, placeholderTitleSnapshot, RETENTION_PURGE_JOB, RETENTION_PURGE_JOB_STUCK_MS, RETENTION_PURGE_JOB_TARGET, retentionPurgeJobId, type RetentionBucket } from '@al-ummah/shared-types';
-import { isAdminIndexComplete } from './adminListIndexes';
+import { isAdminIndexComplete, runAdminListsStep } from './adminListIndexes';
 /**
  * Admin actions on platform content, called by admin-api through
  * /internal/admin/* (admin-api checks the admin's permissions and writes the
@@ -129,6 +129,15 @@ import { markPublished, type PublishableState } from '../published';
 import { runContainStep, type ContainEnv } from '../csam/contain';
 import { runDownloadRevokeJob, type DownloadRevokeEnv } from '../downloads/revocations';
 import { runImageIndexStep } from '../csam/imageOwners';
+import { runProcessingRetryAllStep } from '../processing/retry';
+import { loadProcessingCandidates } from '../../endpoints/video/processingInternal';
+import { finalizeDuplicatePurge, readRemoval, finishDuplicateRestore, runDuplicateRemovalStep, runDuplicateRestoreStep } from '../duplicates/removal-job';
+import { adminPostsPage } from './postIndex';
+import { runPlaylistDuplicateRemoval } from '../duplicates/jobs';
+import { runDuplicateScanStep } from '../duplicates/scan-job';
+import { runPlaylistSuggestScanStep } from '../playlistSuggest/scan-job';
+import { runBulkTranscribe } from '../captions/bulk-transcribe';
+import { runOriginalDates } from './originalDates';
 
 type Row = Record<string, any>;
 
@@ -1653,7 +1662,6 @@ async function purgeVideo(
 
 /** The CSAM takedown's final purge (lib/csam/contain.ts): strict, after the evidence copy. */
 export async function purgeVideoForCsam(env: AdminServiceEnv, videoId: string, channelId: string | null): Promise<void> {
-	const { finalizeDuplicatePurge } = await import('../duplicates/removal-job');
 	await finalizeDuplicatePurge(env as never, videoId, false);
 	const stored = (await repo(env.videos).getObject(videoId).catch(() => null)) as Row | null;
 	// Deleted with its account meanwhile: what that erasure wrote down (lib/privacy/erase-targets.ts)
@@ -1803,7 +1811,6 @@ async function purgeChannel(env: AdminServiceEnv, job: AdminJob): Promise<JobOut
 				// Each video is deleted from its own Bunny library; one under a takedown case waits for it
 				const purged = await unlessUnderCase(env.SEARCH_DB as never, job, [{ kind: 'video', id: videoId }], async () => {
 					await purgeVideo(env, videoId, { userId, channelId: id }, undefined, { strict: true, keepReferences: true });
-					const { finalizeDuplicatePurge } = await import('../duplicates/removal-job');
 					await finalizeDuplicatePurge(env as never, videoId, false);
 				});
 				if (!purged) held++;
@@ -2121,7 +2128,6 @@ const ADMIN_DELETED_HOLD = 'admin:deleted';
 
 export async function restoreVideo(env: AdminServiceEnv, id: string, lease?: DuplicateVideoLease): Promise<Row> {
 	if (!lease && env.SEARCH_DB) {
-		const { readRemoval, finishDuplicateRestore } = await import('../duplicates/removal-job');
 		const row = await readRemoval(env as never, id);
 		const ids = row ? [id, row.keeper_id] : [id];
 		return withDuplicateVideoLeases(env.SEARCH_DB, ids, async (held) => {
@@ -2179,7 +2185,6 @@ async function runVideoPurge(env: AdminServiceEnv, job: AdminJob, lease?: Duplic
 	}
 	const purged = await unlessUnderCase(env.SEARCH_DB as never, job, [{ kind: 'video', id: job.targetId }], () => purgeVideo(env, job.targetId, { userId: job.params.userId, channelId: job.params.channelId }, undefined, { strict: true }));
 	if (purged) {
-		const { finalizeDuplicatePurge } = await import('../duplicates/removal-job');
 		await finalizeDuplicatePurge(env as never, job.targetId, job.params.duplicateAliasAfterRetention === true);
 	}
 	return purged ? { done: true } : underCase(job);
@@ -2376,7 +2381,6 @@ const POST_KEY = /^posts\/([^/]+)\/([^/]+)\.json$/;
 export async function listPosts(env: AdminServiceEnv, query: { q?: string; channelId?: string; ownerId?: string; cursor?: string | null; pageSize?: number }) {
 	// The admin posts index (lib/admin/postIndex.ts) once the admin job has filled it; the R2 scan below until then
 	if (await isAdminIndexComplete(env.SEARCH_DB as never, 'posts')) {
-		const { adminPostsPage } = await import('./postIndex');
 		return adminPostsPage(env.SEARCH_DB as never, query);
 	}
 	const { values, nextCursor } = await scanMatching(env.community_posts, {
@@ -3051,19 +3055,19 @@ export async function runDeletionSafetyNet(env: AdminServiceEnv, now = Date.now(
 
 export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, JobHandler> = {
 	// Channel design publish (wiki AUN-CHANNEL-DESIGN §14): failures get the generic Errors item with Retry
-	'duplicates.playlist-remove': async (env, job) => (await import('../duplicates/jobs')).runPlaylistDuplicateRemoval(env as never, job),
-	'duplicates.remove': async (env, job) => (await import('../duplicates/removal-job')).runDuplicateRemovalStep(env as never, job),
-	'duplicates.bulk-remove': async (env, job) => (await import('../duplicates/removal-job')).runDuplicateRemovalStep(env as never, job),
-	'duplicates.restore': async (env, job) => (await import('../duplicates/removal-job')).runDuplicateRestoreStep(env as never, job),
-	'duplicates.scan': async (env, job) => (await import('../duplicates/scan-job')).runDuplicateScanStep(env as never, job),
-	'playlist-suggest.scan': async (env, job) => (await import('../playlistSuggest/scan-job')).runPlaylistSuggestScanStep(env as never, job),
+	'duplicates.playlist-remove': (env, job) => runPlaylistDuplicateRemoval(env as never, job),
+	'duplicates.remove': (env, job) => runDuplicateRemovalStep(env as never, job),
+	'duplicates.bulk-remove': (env, job) => runDuplicateRemovalStep(env as never, job),
+	'duplicates.restore': (env, job) => runDuplicateRestoreStep(env as never, job),
+	'duplicates.scan': (env, job) => runDuplicateScanStep(env as never, job),
+	'playlist-suggest.scan': (env, job) => runPlaylistSuggestScanStep(env as never, job),
 	'channel.design-publish': (env, job) => runChannelDesignPublish(env as DesignEnv, job),
 	'channel.sync-holds': (env, job) => syncChannelHolds(env as AdminServiceEnv, job),
 	'channel.purge': (env, job) => purgeChannel(env as AdminServiceEnv, job),
 	'channel.transfer': (env, job) => runTransfer(env as AdminServiceEnv, job),
 	'video.move': (env, job) => runMove(env as AdminServiceEnv, job),
 	[CAPTION_TITLE_JOB]: (env, job) => runBulkCaptionTitles(env as BulkCaptionTitleEnv, job),
-	'video.transcribe-missing': async (env, job) => (await import('../captions/bulk-transcribe')).runBulkTranscribe(env as never, job),
+	'video.transcribe-missing': (env, job) => runBulkTranscribe(env as never, job),
 	[BULK_TRANSLATE_JOB]: (env, job) => runBulkTranslate(env as BulkTranslateEnv, job),
 	'user.erase-media': (env, job) => runEraseMedia(env, job),
 	'video.purge': (env, job) => runVideoPurge(env as AdminServiceEnv, job),
@@ -3080,12 +3084,12 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	// Ownership index rebuild (lib/search/ownershipRebuild.ts), started from the Errors page's drift flag
 	'search.rebuild-ownership': (env, job) => runOwnershipRebuildStep(env as OwnershipRebuildEnv, job),
 	// Admin list counts and indexes of migration 0154 (lib/admin/adminListIndexes.ts), started by an admin
-	'search.rebuild-admin-lists': async (env, job) => (await import('./adminListIndexes')).runAdminListsStep(env as never, job),
+	'search.rebuild-admin-lists': (env, job) => runAdminListsStep(env as never, job),
 	// Bulk adds to a channel playlist above the inline cap, or after an inline write failed (lib/playlistBulk.ts)
 	'playlist.add-videos': (env, job) => runPlaylistAddStep(env as PlaylistEnv, job),
 	// Admin Tools import: a file's sidecars onto its video (lib/admin/importAttach.ts, wiki TOOLS-ADMIN TA-6)
 	'import.attach': (env, job) => runImportAttach(env as AttachEnv, job),
-	'import.original-dates': async (env, job) => (await import('./originalDates')).runOriginalDates(env as never, job),
+	'import.original-dates': (env, job) => runOriginalDates(env as never, job),
 	'import.source-sync': (env, job) => runSourceSync(env as SourceSyncEnv, job),
 	'import.takeout-match': (env, job) => runTakeoutJob(env as SourceSyncEnv, job),
 	// CSAM takedown (lib/csam/contain.ts) and the image owner index it maps images with
@@ -3097,7 +3101,6 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'media.transcode-retry': (env, job) => runTranscodeAction(env as never, job),
 	// Retry processing of every video in one filter (lib/processing/retry.ts), Media pipeline › Processing
 	'processing.retry-all': async (env, job) => {
-		const [{ runProcessingRetryAllStep }, { loadProcessingCandidates }] = await Promise.all([import('../processing/retry'), import('../../endpoints/video/processingInternal')]);
 		return runProcessingRetryAllStep(env as never, job, async (e, filter, max) => {
 			const ids: string[] = [];
 			let offset = 0;

@@ -21,6 +21,8 @@ import { ADMIN_JOB_LOG_LIMIT, ADMIN_JOB_MAX_RETRIES, ADMIN_JOB_UNCANCELLABLE_KIN
 import { reportNeedsAction, withStorageRetry, type ErrorReporterEnv, type SearchDb } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { PartTaken } from '../privacy/erase-targets';
+import { releaseHelpSyncLease } from '../help/sync';
+import { reportActionFailed } from '../media/troubleshoot';
 
 export interface JobQueue {
 	send(message: unknown, options?: { delaySeconds?: number }): Promise<unknown>;
@@ -495,7 +497,6 @@ export async function cancelJob(env: JobEnv, id: string, by?: AdminJobLogEntry['
 	await log(env, job.id, { event: 'cancelled', ...(by ? { by } : {}) });
 	// The admin guide's sync holds a lease while it runs (one run at a time): a cancelled run frees it
 	if (job.kind === 'help.sync') {
-		const { releaseHelpSyncLease } = await import('../help/sync');
 		await releaseHelpSyncLease(env, job.id);
 	}
 	return { ...job, status: 'cancelled', finishedAt: at, nextRunAt: null };
@@ -775,7 +776,6 @@ async function failAttempt(
 		logger.error('[AdminJobs] Job failed after retries', { alert: 'admin_job_failed', jobId: job.id, kind: job.kind, target: job.targetId, attempts: msg.attempts, error: reason });
 		// R2 transcode actions also raise an Errors page item with Retry (videos admin → Delivery)
 		if (job.kind.startsWith('media.transcode-')) {
-			const { reportActionFailed } = await import('../media/troubleshoot');
 			await reportActionFailed(env as never, job, reason).catch(() => undefined);
 		}
 		if (opts.onFailed) await opts.onFailed(job, reason).catch(() => undefined);

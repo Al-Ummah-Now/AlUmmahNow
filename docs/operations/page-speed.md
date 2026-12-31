@@ -24,6 +24,15 @@ Which video guests get is kept for at most 60 seconds, per surface, language and
 
 `test/featured-kept.spec.ts` has a case for each way a video can disappear. Add one there for a new rule.
 
+## The start of an instance
+
+Cloudflare starts a new instance of the API when no running one is free, after a release, and after a quiet time. The first requests wait for it, and no log says so: the API's own time begins after the start. On QA those answers came 480 to 600 ms late (December 30, 2026). A start downloads the Worker, parses **all** of its code, and runs the top level of every module.
+
+- **No `import()` of our own code.** The Worker is one file, so it is parsed at the start either way, and a module that anything else imports normally runs at the start too. The bundler also wraps the module, and all it needs, in functions, which costs more than it saves. The lint refuses it.
+- **Data is not code.** A large table goes into a `.txt` file: it is uploaded beside the code and never parsed (`lib/prayer/cities.data.txt`). It still counts towards the download.
+- **Nothing dear at the top level of a module.** Number and date formats (`Intl.*`) take milliseconds the first time: make them when they are used. `apps/api-videos/test/start.spec.ts` fails when loading the API makes one.
+- Size and wrapped modules are checked on every pull request (`docs/release-pipeline/WORKER-SIZE.md`). There is no limit on the time, because it varies: `wrangler deploy` prints it as "Worker Startup Time".
+
 ## Being measured on QA (temporary)
 
 `apps/web/src/lib/http/home-timing.ts` logs one `[HomeTiming]` line for a load of `/en` by the page-speed probe, on QA only: when each of Home's reads was asked for, when the start of its answer came, when its value was ready, and when rendering started and ended. To be removed once the delayed loads are explained.

@@ -29,6 +29,7 @@ import { logger } from '../logger';
 import { isSourceChanged, usableBunnyRef } from '../media/source-changed';
 import { startProcessingLoop, type ProcessingEnv } from './loop';
 import type { JobOutcome } from '../admin/jobs';
+import { enqueueTranscode } from '../media/r2-delivery';
 
 /** The fields of a video record a retry reads and writes. */
 export interface RetryVideo {
@@ -81,7 +82,6 @@ async function retryOnR2(env: RetryEnv, id: string, video: RetryVideo, plan: Ext
 			return result(id, plan.reason === 'reupload_from_original' ? 'needs_reupload' : 'needs_upload', { why: 'no kept original and no Bunny copy' });
 		}
 	}
-	const { enqueueTranscode } = await import('../media/r2-delivery');
 	// The video goes back to processing in the same write as the queued job (enqueueTranscode reopenFailed),
 	// so a fast final event of the job can't be overwritten afterwards
 	const queued = await enqueueTranscode(env as never, id, 'retry', { force: true, reopenFailed: true });

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { gzipOf, largestInputs, LIMITS, problems, sourceMapBytes } from '../check-worker-size.ts';
+import { gzipOf, largestInputs, LIMITS, problems, sourceMapBytes, START_LIMITS, wrappedModules } from '../check-worker-size.ts';
 
 const MIB = 1024 * 1024;
 
@@ -37,6 +37,24 @@ test('adds up the maps in every folder, and only the maps', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('finds our modules that import() wrapped in functions, not those of libraries', () => {
+  const code = [
+    'var init_utils = __esm({\n  "../../node_modules/.pnpm/unenv@2/node_modules/unenv/dist/utils.mjs"() {',
+    'var init_fake = __esm({\n  "src/lib/billing/fake.ts"() {',
+    'var init_format = __esm({\n  "../../packages/shared-types/dist/locale-format.js"() {',
+  ].join('\n');
+  assert.deepEqual(wrappedModules(code), ['src/lib/billing/fake.ts', '../../packages/shared-types/dist/locale-format.js']);
+  assert.deepEqual(wrappedModules('// src/lib/billing/fake.ts\nvar FAKE = 1;'), []);
+});
+
+test('the API has a limit of its own and no wrapped modules, for a quick start', () => {
+  const size = { sourceMaps: 1, gzip: START_LIMITS['api-videos']!.gzip };
+  assert.deepEqual(problems('api-videos', { ...size, wrapped: [] }), []);
+  assert.match(problems('api-videos', { ...size, gzip: size.gzip + 1 })[0]!, /set for a quick start/);
+  assert.match(problems('api-videos', { ...size, wrapped: ['src/a.ts'] })[0]!, /1 of our modules are wrapped.*src\/a\.ts/);
+  assert.deepEqual(problems('web', { ...size, gzip: size.gzip + 1, wrapped: ['src/a.ts'] }), []);
 });
 
 test('names the largest inputs, largest first', () => {

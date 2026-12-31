@@ -333,6 +333,11 @@ jobs:
           pnpm wrangler deploy --dry-run
         timeout-minutes: 2
 
+      # A visitor waits while a new instance starts: its size, and nothing wrapped by import() (docs/operations/page-speed.md)
+      - name: Check the API Worker size
+        run: node --experimental-strip-types --no-warnings scripts/ci/check-worker-size.ts apps/api-videos
+        timeout-minutes: 3
+
   # The API's unit tests, in parts side by side: together they took 11 to 19 minutes on 2026-12-29, when the 20 minutes
   # they had killed a green run. Each part takes every third test file.
   api-unit-tests:

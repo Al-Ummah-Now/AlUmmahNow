@@ -64,6 +64,7 @@ import { logger } from '../logger';
 import { originOf } from '../importSources/store';
 import { videosWebOrigin, brandToken } from '../brand';
 import { brandOfEnv } from '@al-ummah/tenancy';
+import R2Repo from '../r2Repo';
 
 async function enqueue(env: SocialEnv, payload: SocialDeliveryPayload, delaySeconds?: number): Promise<void> {
 	if (!env.queue) throw new Error('queue not bound');
@@ -395,7 +396,7 @@ const WEBHOOK_TIMEOUT_MS = 10_000;
 export async function buildWebhookPayload(env: SocialEnv, row: Pick<WebhookDeliveryRow, 'id' | 'channel_id' | 'event' | 'entity_id'>): Promise<SocialWebhookPayload | null> {
 	const createdAt = new Date().toISOString();
 	if (row.event === 'ping') {
-		const channel = await new (await import('../r2Repo')).default<{ name?: string; handle?: string }>(env.channels).getObject(row.channel_id);
+		const channel = await new R2Repo<{ name?: string; handle?: string }>(env.channels).getObject(row.channel_id);
 		const origin = trimTrailingSlashes(env.VIDEOS_WEB_URL || videosWebOrigin(env));
 		return {
 			id: row.id,

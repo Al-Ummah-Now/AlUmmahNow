@@ -28,6 +28,7 @@ import {
 } from '@al-ummah/shared-types';
 import { getSecret } from '../env-helpers';
 import type { ProviderContext } from './provider';
+import { FAKE_SECRET } from './fake';
 
 export class BillingError extends Error {
 	constructor(
@@ -94,7 +95,6 @@ const UNSET = new Set(['', 'unset']);
  */
 export async function readCredential(env: BillingEnv, provider: PaymentProviderId, field: PaymentCredentialField, mode: PaymentMode): Promise<string | null> {
 	if (provider === 'fake') {
-		const { FAKE_SECRET } = await import('./fake');
 		return FAKE_SECRET;
 	}
 	const binding = env[paymentSecretBinding(provider, field, mode)] as SecretBinding;

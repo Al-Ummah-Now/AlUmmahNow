@@ -2,6 +2,7 @@
  * Test helpers: in-memory R2 bucket and a Hono/chanfana app factory that
  * mirrors the production auth context wiring.
  */
+import './text-modules';
 import { Hono } from 'hono';
 import { errorHandler } from '../src/middleware/error-handler';
 import { fromHono } from 'chanfana';
