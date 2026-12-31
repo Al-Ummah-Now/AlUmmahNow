@@ -495,6 +495,10 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
   sends all these moves through one place, `moveSoon`: it waits 0.1 s (asked again meanwhile, it keeps to
   the first time) and drops the move if the viewer went elsewhere. The same file checks that a real gap is still skipped and that
   Play after a long pause of a live stream goes to what is live. `engine-moves.test.ts` fails when an upgrade brings a move that does not go through it.
+- Seek while offline or on a slow line (`seek-offline.spec.ts`): no flood of requests, and the video plays on when the network is
+  back or the part has arrived. A seek that does not finish is tried again (`seek-recovery.ts`): after 4 s, 4 s later, then with
+  growing waits of up to 10 s for as long as it is stuck. If its target is not loaded and no request failed, only twice, because
+  each try can throw away a slow download. After a failed request it goes on, and at once when the browser says the network is back.
 - Play again (`play-again.spec.ts`, `mobile-play-again.spec.ts`): Play at the end, and Watch again, start the video again with
   one move to the start, and time and bar show the start from the first frame on. In Safari Video.js went to 0 a second time
   while the browser was on its way, and WebKit now and then stopped in between; our patch leaves that move out.
