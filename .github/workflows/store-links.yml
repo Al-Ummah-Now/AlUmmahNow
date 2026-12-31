@@ -1,0 +1,25 @@
+name: Store links check
+
+# Do the Apps pages of the videos site and of www link to the brand's store pages, on PRODUCTION? The step of every
+# release (scripts/release/store-links-check.ts), by hand: after a www release, or when a store listing changes.
+# Reads our own four pages, writes nothing, needs no secret. Whatever is wrong is a warning on the run.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  store-links:
+    name: Store links on the Apps pages (production)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: node --experimental-strip-types --no-warnings scripts/release/store-links-check.ts
