@@ -57,6 +57,12 @@ import { bodyLimit } from 'hono/body-limit';
  *                                 the SHA-256 of its first and last MiB, for files imported since it is kept; video: there,
  *                                 deleted, needs_file (its bytes did not arrive as sent), unfinished (never
  *                                 uploaded whole) or unknown (could not be read just now)
+ *   GET  /channels/:id/videos[?after=<videoId>][&limit=]  every video of the channel, however it was uploaded, with what is known
+ *                                 of its file → { videos: [{ videoId, video, fileSize?, fileName?, edgeHash?, sha256?, durationSeconds?,
+ *                                 title? (only without a size), hasOriginal? }], next }
+ *   POST /channels/:id/edge-hashes { videoIds } the hashes of the first and last MiB of originals that are kept → { videos: [{
+ *                                 videoId, state: known | pending | none, edgeHash? }] }. What is pending is made by api-videos'
+ *                                 queued job 'import.edge-hashes'; the same request again answers what it has by then
  *   GET  /items/by-video/:videoId[?pageSize=] the file a video was imported from, and where it is in its batch's pages:
  *                                 { item, page } (the Errors page links here through the Imports view)
  *   POST /items/:id/uploaded      the app sent the whole file → { item }
@@ -119,6 +125,8 @@ import {
   ERROR_LIMITS,
   ERROR_REF_PATTERN,
   PREBUILT_LIMITS,
+  type AdminImportChannelVideo,
+  type AdminImportEdgeHashes,
   type AdminImportItemStatus,
   ORIGINAL_DATES_MAX_VIDEOS,
   type OriginalDatesRun,
@@ -234,7 +242,7 @@ app.get('/placeholder-title', async (c) => {
   }
 });
 
-/** Tags for an imported video: api-videos answers what the channel's own editors get. */
+/** A channel's own path at api-videos, under /import. */
 const tagsPath = (c: C, what: string) => `/import/channels/${encodeURIComponent((c.req.param('channelId') ?? '').slice(0, 200))}/${what}`;
 
 app.get('/channels/:channelId/tag-suggestions', async (c) => {
@@ -641,6 +649,18 @@ app.get('/channels/:channelId/files', async (c) => {
       next: rows.length > limit ? page[page.length - 1].sha256 : null,
     },
   });
+});
+
+app.get('/channels/:channelId/videos', async (c) => {
+  const { after, limit } = c.req.query();
+  const result = await videos<{ videos: AdminImportChannelVideo[]; next: string | null }>(c, tagsPath(c, 'videos'), { query: { ...(after ? { after } : {}), ...(limit ? { limit } : {}) } });
+  return c.json({ success: true, result }, 200, { 'Cache-Control': 'private, no-store' });
+});
+
+app.post('/channels/:channelId/edge-hashes', bodyLimit({ maxSize: 50_000 }), async (c) => {
+  const input = await c.req.json().catch(() => null);
+  const result = await videos<AdminImportEdgeHashes>(c, tagsPath(c, 'edge-hashes'), { method: 'POST', json: input ?? {} });
+  return c.json({ success: true, result }, 200, { 'Cache-Control': 'private, no-store' });
 });
 
 type Initiated = { videoId: string; tusSessionId: string; tusUploadId?: string; chunkSize: number; resumable: boolean; expiresAt?: string; reused?: boolean };

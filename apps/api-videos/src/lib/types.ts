@@ -185,6 +185,8 @@ export const Video = z.object({
     language: z.enum(['en', 'ar', 'ur', 'fr']).optional(),
     // The file's name as picked on upload (bulk rename's {filename})
     originalFilename: z.string().optional(),
+    // What the upload said about its file (lib/admin/channelVideos.ts); never in a video view (transformations.ts)
+    sourceFile: z.object({ name: z.string(), size: z.number(), edgeHash: z.string().optional() }).optional(),
     availableResolutions: z.array(z.string()).default([]),
     comments: z.array(Comment).default([]),
     likes: z.array(Like).default([]),

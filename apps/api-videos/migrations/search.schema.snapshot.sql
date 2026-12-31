@@ -145,6 +145,7 @@
 --   apps/api-videos/migrations/search/0193_collaborations_admin.sql
 --   apps/api-videos/migrations/search/0194_upload_progress.sql
 --   apps/api-videos/migrations/search/0195_upload_reaper_items.sql
+--   apps/api-videos/migrations/search/0196_original_edge_hash.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -259,7 +260,7 @@ CREATE TABLE media_backfill_runs (id TEXT PRIMARY KEY, status TEXT NOT NULL, sco
 CREATE TABLE media_bunny_removals (video_id TEXT PRIMARY KEY, library_id INTEGER NOT NULL, guid TEXT, status TEXT NOT NULL, scheduled_by TEXT NOT NULL, scheduled_at TEXT NOT NULL, delete_after TEXT NOT NULL, removed_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, error TEXT, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE media_erase_targets (target_kind TEXT NOT NULL, target_id TEXT NOT NULL, job_id TEXT NOT NULL, erased_at TEXT, media TEXT, held_by TEXT, claimed_at TEXT, claim_token TEXT, first_deleted_at TEXT, last_deleted_at TEXT, stopped_at TEXT, PRIMARY KEY (target_kind, target_id, job_id)) WITHOUT ROWID;
 CREATE TABLE media_jobs (video_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, status TEXT NOT NULL, access TEXT NOT NULL, reason TEXT, attempts INTEGER NOT NULL DEFAULT 0, queued_at TEXT NOT NULL, started_at TEXT, ready_at TEXT, failed_at TEXT, error TEXT, duration_seconds REAL, bytes INTEGER, objects INTEGER, rungs TEXT, container_seconds INTEGER, instance_type TEXT, bunny_ready_at TEXT, updated_at TEXT NOT NULL, start_cold INTEGER, start_dispatch_ms INTEGER, start_ready_ms INTEGER, start_accept_ms INTEGER, start_ffmpeg_ms INTEGER, source_facts TEXT);
-CREATE TABLE media_originals (video_id TEXT PRIMARY KEY, upload_id TEXT NOT NULL, bytes INTEGER NOT NULL, parts INTEGER NOT NULL, completed_at TEXT NOT NULL, deleted_at TEXT, keep TEXT);
+CREATE TABLE media_originals (video_id TEXT PRIMARY KEY, upload_id TEXT NOT NULL, bytes INTEGER NOT NULL, parts INTEGER NOT NULL, completed_at TEXT NOT NULL, deleted_at TEXT, keep TEXT, edge_hash TEXT);
 CREATE TABLE media_provider_health (provider TEXT NOT NULL, minute TEXT NOT NULL, reporter TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (provider, minute, reporter));
 CREATE TABLE media_provider_refs (provider TEXT NOT NULL, ref TEXT NOT NULL, video_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (provider, ref));
 CREATE TABLE media_r2_verified (video_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, rev TEXT NOT NULL, library_id INTEGER, channel_id TEXT, verified_at TEXT NOT NULL, checks TEXT NOT NULL) WITHOUT ROWID;

@@ -1,3 +1,4 @@
+import { sourceFileOf } from "../../lib/admin/channelVideos";
 import { finishByOfOpened } from '../../lib/uploads/finish-by';
 import { newTagsText } from '../../lib/tagInput';
 import { MIN_TUS_CHUNK_BYTES } from '../../lib/media/r2-tus';
@@ -280,6 +281,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 							now: new Date(now),
 						}),
 						...(claimKey ? { uploadFingerprint: claimKey, lastInitiateAt: now } : {}),
+						...sourceFileOf(videoData.fingerprint, videoData.fileName),
 					};
 
 					await repository.putObject(videoId, video);

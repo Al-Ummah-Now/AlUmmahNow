@@ -2392,6 +2392,7 @@ const en = {
       searchRebuildAdminLists: 'Fill the admin list counts and indexes',
       playlistAddVideos: 'Add videos to a playlist',
       importAttach: 'Add an imported file’s captions, chapters and thumbnail',
+      importEdgeHashes: 'Compare a channel’s videos with files to import',
       csamContain: 'CSAM takedown',
       downloadsRevoke: 'Revoke offline downloads',
       imagesIndexOwners: 'Index image uploaders',

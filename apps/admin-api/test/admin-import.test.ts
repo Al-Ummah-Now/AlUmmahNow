@@ -91,6 +91,26 @@ describe('/api/admin/import', () => {
     assert.equal((await missing.audit()).length, 0);
   });
 
+  it('the videos of a channel and the hashes of its originals: api-videos answers, only with imports:manage', async () => {
+    const base = '/api/admin/import/channels/ch%201';
+    const refused = setup(['Moderator']);
+    for (const [path, init] of [[`${base}/videos`], [`${base}/edge-hashes`, post({ videoIds: ['v1'] })]] as const) assert.equal((await refused.req(path, init)).status, 403, path);
+    assert.equal(refused.calls.length, 0);
+
+    const page = { videos: [{ videoId: 'v1', video: 'there', fileSize: 5 }], next: 'v1' };
+    const { req, calls } = setup(['Admin'], { result: page });
+    const res = await req(`${base}/videos?after=v0&limit=50&other=1`);
+    assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
+    assert.deepEqual(await res.json(), { success: true, result: page });
+    assert.equal((await req(`${base}/edge-hashes`, post({ videoIds: ['v1'] }))).status, 200);
+    assert.deepEqual(calls.map((x) => [x.method, x.path, x.actor, x.body]), [
+      ['GET', '/internal/admin/import/channels/ch%201/videos', ADMIN, null],
+      ['POST', '/internal/admin/import/channels/ch%201/edge-hashes', ADMIN, { videoIds: ['v1'] }],
+    ]);
+    const missing = setup(['Admin'], { refuse: { status: 404, code: 'channel_not_found' } });
+    assert.equal((await missing.req(`${base}/videos`)).status, 404);
+  });
+
   it('tags from a video: only with imports:manage; one audit entry for each AI job it starts', async () => {
     const path = '/api/admin/import/channels/ch%201/tag-suggestions';
     const body = { videoId: 'v1', title: { en: 'Hajj' } };

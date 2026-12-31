@@ -40,6 +40,7 @@ import { contentFlagFields } from "@al-ummah/shared-types";
 import { flagOverlongImportTitle, videoTitleMap, videoTitleText } from "../../lib/videoTitle";
 import { executionCtxOf } from "../../lib/channelComments";
 import { contentFlagRefusal } from "../../lib/contentFlags";
+import { sourceFileOf } from "../../lib/admin/channelVideos";
 
 /** The initiate's JSON body (also the admin import's, wiki TOOLS-ADMIN TA-5, without youtubeImport). */
 export const InitiateBodySchema = z.object({
@@ -369,6 +370,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 					now: new Date(now),
 				}),
 				...(claimKey ? { uploadFingerprint: claimKey, lastInitiateAt: now } : {}),
+				...sourceFileOf(body.fingerprint),
 				...(who.sourceSha256 ? { sourceSha256: who.sourceSha256 } : {}),
 				...(isDraft ? { isDraft: true } : {}),
 				// An admin's import (wiki TOOLS-ADMIN TA-5): no plan limit applies to it, now or after the upload
@@ -460,6 +462,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 					const fields = reuseFields(fresh as unknown as PlaceholderRecord, metadata, nowIso, { adminImport: who.adminImport });
 					if (!fields) return false;
 					// The import's new session: its hash, and who sends the file now (the session restored from the record is theirs, tusProxy.ts)
+					Object.assign(fields, sourceFileOf(body.fingerprint));
 					if (who.adminImport) Object.assign(fields, { sourceSha256: who.sourceSha256, uploadedBy, adminImport: true });
 					if (thumb?.custom) Object.assign(fields, { thumbnailUrl: thumb.thumbnailUrl, thumbnailType: thumb.thumbnailType, thumbnailSizes: thumb.thumbnailSizes, thumbnailSource: 'selected' });
 					return fields as Partial<VideoType>;

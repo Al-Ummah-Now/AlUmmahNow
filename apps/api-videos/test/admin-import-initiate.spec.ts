@@ -93,6 +93,7 @@ describe('/internal/admin/import/initiate', () => {
 		assert.equal(video.uploadedBy, ADMIN);
 		assert.equal(video.channelId, 'ch1');
 		assert.equal(video.title, 'Lesson 1');
+		assert.deepEqual(video.sourceFile, { name: FP.name, size: FP.size, edgeHash: FP.hash });
 		const session = JSON.parse(h.env.TUS_SESSIONS.data.get(`tus:session:${tusSessionId}`)!);
 		assert.equal(session.userId, ADMIN, 'the admin\'s token uploads to the proxy');
 		assert.equal(session.channelId, 'ch1');

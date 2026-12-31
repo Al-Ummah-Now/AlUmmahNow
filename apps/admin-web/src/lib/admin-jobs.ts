@@ -22,6 +22,7 @@ export const JOB_KIND_LABEL: Record<AdminJobKind, MessageKey> = {
   'search.rebuild-admin-lists': 'adminJobs.kinds.searchRebuildAdminLists',
   'playlist.add-videos': 'adminJobs.kinds.playlistAddVideos',
   'import.attach': 'adminJobs.kinds.importAttach',
+  'import.edge-hashes': 'adminJobs.kinds.importEdgeHashes',
   'import.original-dates': 'adminJobs.kinds.importOriginalDates',
   'import.source-sync': 'adminJobs.kinds.importSourceSync',
   'import.takeout-match': 'adminJobs.kinds.importTakeoutMatch',

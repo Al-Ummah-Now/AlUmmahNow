@@ -130,6 +130,12 @@ failure and offers Retry.
 D1: `media_originals (video_id PK, upload_id, bytes, parts, completed_at, deleted_at)`, migration
 `search/0023`.
 
+`edge_hash` (migration `search/0196`) is the SHA-256 of the original's first and last MiB, or of all of a file up to 2 MiB.
+The import app compares it with files of a folder, to tell which of them a channel has. It is empty until asked for: the
+admin job `import.edge-hashes` (`apps/api-videos/src/lib/admin/channelVideos.ts`) then reads those bytes with ranged reads,
+once per original, 10 videos a step. A new file of the video empties it. It is a hint for that comparison only: no upload is
+refused or replaced by it.
+
 ### What does not change
 
 - **Bunny:** the upload to Bunny is byte-for-byte the same request, and its response decides the

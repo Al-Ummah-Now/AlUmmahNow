@@ -2389,6 +2389,7 @@ const ar: Messages = {
       searchRebuildAdminLists: 'ملء أعداد قوائم الإدارة وفهارسها',
       playlistAddVideos: 'إضافة مرئيات إلى قائمة تشغيل',
       importAttach: 'إضافة الترجمات النصية والفصول والصورة المصغّرة لملف مستورد',
+      importEdgeHashes: 'مقارنة مرئيات القناة بالملفات المراد استيرادها',
       csamContain: 'إزالة مواد استغلال جنسي للأطفال',
       downloadsRevoke: 'إلغاء التنزيلات دون اتصال',
       imagesIndexOwners: 'فهرسة رافعي الصور',

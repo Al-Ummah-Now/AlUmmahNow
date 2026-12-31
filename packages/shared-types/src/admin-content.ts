@@ -681,6 +681,11 @@ export const ADMIN_JOB_KINDS = [
   // Admin Tools import (wiki TOOLS-ADMIN TA-6): a file's sidecars (captions, chapters, thumbnail, playlist, publish date) onto its video
   'import.attach',
   /**
+   * Hashes of the first and last MiB of a channel's kept originals (api-videos lib/admin/channelVideos.ts), so the import app
+   * can tell which files of a folder the channel has. Resumable, each video once. Target the channel.
+   */
+  'import.edge-hashes',
+  /**
    * Original publish dates for a channel's videos that are already imported (api-videos
    * lib/admin/originalDates.ts): check, apply or undo, in resumable idempotent steps. Target the channel.
    */
@@ -949,6 +954,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   // It spends the channel owner's caption minutes, like the Captions jobs page's Retry
   'video.transcribe-missing': ['creators:manage'],
   'import.attach': ['videos:manage'],
+  'import.edge-hashes': ['videos:manage'],
   'import.original-dates': ['videos:manage'],
   // admin-api also requires a super admin (import_sources:manage is super admin only)
   'import.source-sync': ['videos:manage'],
