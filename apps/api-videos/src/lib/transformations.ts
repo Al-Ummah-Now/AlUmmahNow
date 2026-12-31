@@ -26,7 +26,7 @@ import { countSubscribers } from './subscriptions';
 /** Stored fields no video view returns (server-only state). */
 type PrivateVideoField =
     | 'processingCheck' | 'processingIssue' | 'thumbnailPending' | 'thumbnailSource' | 'importThumbnail' | 'reviewShadow'
-    | 'r2' | 'media' | 'mediaOverride' | 'bunnyLibraryId' | 'tusUpload' | 'bunnyCopy' | 'uploadFingerprint' | 'lastInitiateAt' | 'abandoned' | 'processingAnnounced' | 'thumbnailCheck' | 'audioPackage' | 'audioDetected' | 'sourceSha256' | 'sourceFile' | 'originalFilename' | 'uploadRound' | 'extractedFrom'
+    | 'r2' | 'media' | 'mediaOverride' | 'bunnyLibraryId' | 'tusUpload' | 'bunnyCopy' | 'uploadFingerprint' | 'lastInitiateAt' | 'abandoned' | 'processingAnnounced' | 'thumbnailCheck' | 'audioPackage' | 'audioDetected' | 'sourceSha256' | 'sourceFile' | 'uploadedBytes' | 'originalFilename' | 'uploadRound' | 'extractedFrom'
     | 'uploadRefundedAt' | 'tooLongRefusedAt' | 'adminImport' | 'originalPublishedAt' | 'uploadUncharged' | 'comments';
 
 export function publicVideoFields<T extends Record<string, any>>(video: T): Omit<T, PrivateVideoField> & { processingIssueKind?: 'encode_failed' | 'needs_reupload' | 'stalled' } {
@@ -38,7 +38,7 @@ export function publicVideoFields<T extends Record<string, any>>(video: T): Omit
     // play the signed `sources` / playUrl the API adds, never a provider id.
     const {
         processingCheck: _check, processingIssue, thumbnailPending, review: storedReview, reviewShadow: _shadow,
-        r2: _r2, media: _media, mediaOverride: _override, bunnyLibraryId: _library, tusUpload: _tus, bunnyCopy: _bunnyCopy, uploadFingerprint: _fingerprint, sourceSha256: _sha, sourceFile: _file, originalFilename: _name, uploadRound: _round, lastInitiateAt: _initiate,
+        r2: _r2, media: _media, mediaOverride: _override, bunnyLibraryId: _library, tusUpload: _tus, bunnyCopy: _bunnyCopy, uploadFingerprint: _fingerprint, sourceSha256: _sha, sourceFile: _file, uploadedBytes: _bytes, originalFilename: _name, uploadRound: _round, lastInitiateAt: _initiate,
         abandoned: _abandoned, processingAnnounced: _announced, thumbnailCheck: _thumbCheck, thumbnailSource: _thumbSource, importThumbnail: _importThumbnail,
         // Extra audio tracks (wiki AUN-MULTI-AUDIO): viewers get only the tracks the package plays
         // (id, language, label, kind, default); uploads, jobs and review stay in the Studio view

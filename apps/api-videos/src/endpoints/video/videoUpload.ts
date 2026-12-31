@@ -230,6 +230,7 @@ export class VideoUpload extends AuthenticatedRoute {
                 isLive,
                 tags: cleanTagList(tags),
                 fileSize: file.size,
+                uploadedBytes: file.size,
                 originalFormat: file.type,
                 uploadStatus: 'uploading' as const,
                 ...(plan.bunny ? { bunnyLibraryId: plan.bunny.libraryId } : {}),

@@ -242,7 +242,7 @@ export class VideoUploadStatus extends OptionalAuthRoute {
 			metadata: {
 				title: video.title,
 				duration: bunnyStreamStatus?.length || video.duration || undefined,
-				fileSize: bunnyStreamStatus?.storageSize || video.fileSize || undefined,
+				fileSize: video.fileSize || undefined,
 				originalFormat: video.originalFormat || undefined,
 			},
 			timestamps: {

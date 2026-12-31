@@ -7,7 +7,12 @@
  *                       admin job 'import.edge-hashes' (a few videos a step, two or three small ranged reads each), once
  *
  * The file name comes from the upload (kept since it is, never shown to viewers), a bulk upload or a matched YouTube export.
- * A hash is used only while the original is the file the video has: its size must be the record's.
+ * A hash is used only while the original is the file the video has: its size must be the video's.
+ *
+ * The size is the uploaded file's, or it is not given: until 2026-12-31 a video's `fileSize` became what Bunny stores of it
+ * (every encoded version) once it was ready, so on a finished video it says nothing. `uploadedBytes` is written when the file
+ * has arrived whole; an older video has its size from its upload's fingerprint or the row of its original, which stays when the
+ * original itself is deleted.
  */
 import {
 	baseName,
@@ -53,6 +58,7 @@ interface FileRecord {
 	abandoned?: unknown;
 	title?: string;
 	fileSize?: number;
+	uploadedBytes?: number;
 	duration?: number;
 	originalFilename?: string;
 	sourceFile?: SourceFile;
@@ -92,8 +98,18 @@ const originalsOf = (env: ChannelVideosEnv, ids: string[]) =>
 
 const readVideo = (env: ChannelVideosEnv, id: string) => new R2Repository<FileRecord>(env.videos as never).getObject(id);
 
-/** Whether an original is the file the video has: a copy that was taken from an encoded version has another size. */
-const isOwnFile = (row: OriginalRow, video: FileRecord) => (sizeOr(video.fileSize) !== undefined ? row.bytes === video.fileSize : row.keep !== 'backfill');
+/** The size of the file the video was made from; undefined: nobody wrote it down, and a guess would make the file look new. */
+function uploadedSize(video: FileRecord, row: OriginalRow | undefined): number | undefined {
+	const known = sizeOr(video.uploadedBytes);
+	if (known !== undefined) return known;
+	// A copy that was taken from an encoded version later (media/backfill) is not the uploaded file
+	if (row && row.keep !== 'backfill') return sizeOr(row.bytes);
+	if (stateOf(video) !== 'there') return sizeOr(video.fileSize);
+	// Of a video that got another file since, the fingerprint may be the earlier one's
+	return video.uploadRound ? undefined : sizeOr(video.sourceFile?.size);
+}
+
+const isOwnFile = (row: OriginalRow, size: number | undefined) => size !== undefined && row.bytes === size;
 
 export async function channelVideos(env: ChannelVideosEnv, channelId: string, after: string, limit: number): Promise<{ videos: AdminImportChannelVideo[]; next: string | null }> {
 	const size = Math.max(1, Math.min(CHANNEL_VIDEOS_MAX, limit));
@@ -121,8 +137,8 @@ export async function channelVideos(env: ChannelVideosEnv, channelId: string, af
 		// The index is behind: it was deleted, or moved to another channel
 		if (!video || video.isDeleted || video.channelId !== channelId) return;
 		const original = originals.get(videoId);
-		const own = original && isOwnFile(original, video) ? original : undefined;
-		const fileSize = sizeOr(video.fileSize) ?? sizeOr(own?.bytes);
+		const fileSize = uploadedSize(video, original);
+		const own = original && isOwnFile(original, fileSize) ? original : undefined;
 		const source = video.sourceFile && video.sourceFile.size === fileSize ? video.sourceFile : undefined;
 		const fileName = video.originalFilename || source?.name || matchedName(matches.get(videoId)?.match_json, fileSize);
 		const evidence = hashes.get(videoId);
@@ -148,7 +164,7 @@ function matchedName(json: string | undefined, size: number | undefined): string
 	if (!json) return undefined;
 	try {
 		const match = JSON.parse(json) as { fileName?: unknown; size?: unknown };
-		return typeof match.fileName === 'string' && match.fileName && match.size === size ? match.fileName : undefined;
+		return typeof match.fileName === 'string' && match.fileName && (size === undefined || match.size === size) ? match.fileName : undefined;
 	} catch {
 		return undefined;
 	}
@@ -167,7 +183,7 @@ export async function askForEdgeHashes(env: ChannelVideosEnv, channelId: string,
 	const kept = ids.map((videoId, n) => {
 		const video = records[n];
 		const row = originals.get(videoId);
-		return video && !video.isDeleted && video.channelId === channelId && row && isOwnFile(row, video) ? row : undefined;
+		return video && !video.isDeleted && video.channelId === channelId && row && isOwnFile(row, uploadedSize(video, row)) ? row : undefined;
 	});
 	const open = (row: OriginalRow | undefined): row is OriginalRow => !!row && !row.edge_hash && !row.deleted_at;
 	let pending = false;
