@@ -3,7 +3,8 @@
  * itself no longer carries the credit line (QF 2026-11-23).
  */
 import { act, renderHook } from '@testing-library/react';
-import { CAPTION_CREDIT_CLASS, placeCredit, useQuranCaptionCredit } from '../useQuranCaptionCredit';
+import { CAPTION_CREDIT_CLASS } from '@/lib/video/caption-size';
+import { placeCredit, useQuranCaptionCredit } from '../useQuranCaptionCredit';
 
 function fakeTrack(cues: Array<{ text: string }>) {
   const listeners = new Map<string, Set<() => void>>();
