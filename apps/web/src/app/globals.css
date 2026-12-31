@@ -39,6 +39,18 @@
   }
 }
 
+/*
+  A press on a button is the button's, also when its icon, picture or placeholder is replaced meanwhile (the icon of a play
+  button at the end, a name that arrives). A browser makes a click only of a press and a release on the same element, so one
+  that began on an icon that is gone by then did nothing. An icon with a tooltip of its own (<title>) keeps it.
+  apps/web/e2e/themes/press-kept.spec.ts
+*/
+@layer base {
+  button :is(svg:not(:has(> title)), .aun-avatar, [data-skeleton]) {
+    pointer-events: none;
+  }
+}
+
 @layer utilities {
   .text-balance {
     text-wrap: balance;
