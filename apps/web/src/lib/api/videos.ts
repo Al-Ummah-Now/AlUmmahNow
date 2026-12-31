@@ -1188,11 +1188,13 @@ export async function fetchVideos(cursor: string | null = null): Promise<VideoIn
     }
 }
 
-export async function fetchVideosWithPagination(cursor: string | null = null): Promise<PaginationResponse<VideoObject> | null> {
+/** `format: 'video'` leaves the Shorts out (Home, which has them in a row of their own) */
+export async function fetchVideosWithPagination(cursor: string | null = null, format?: 'video'): Promise<PaginationResponse<VideoObject> | null> {
     try {
         const result = await listVideos({
             limit: 15,
-            cursor: cursor || undefined
+            cursor: cursor || undefined,
+            format: format === 'video' ? format : undefined
         }, undefined);
         return result;
     } catch (error) {

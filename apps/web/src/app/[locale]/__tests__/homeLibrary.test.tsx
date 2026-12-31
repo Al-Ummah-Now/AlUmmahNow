@@ -35,6 +35,7 @@ jest.mock('@/components/videoCard/index', () => ({
   default: ({ title }: { title: string }) => <div data-testid="video-card">{title}</div>,
 }));
 jest.mock('@/components/videoCard/rtl/index', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/lib/api/shorts', () => ({ getHomeShorts: jest.fn(() => Promise.resolve([])) }));
 jest.mock('@/lib/api/videos', () => ({ fetchVideosWithPagination: jest.fn() }));
 jest.mock('@/lib/api/discovery-home', () => ({ getHomeRails: jest.fn(() => Promise.resolve([])) }));
 jest.mock('@/lib/api/featured', () => ({ getFeatured: jest.fn(() => Promise.resolve(undefined)) }));

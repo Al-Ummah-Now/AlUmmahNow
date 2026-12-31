@@ -40,6 +40,7 @@ export function VideoCardView({ video, imageLoading, href, locale, dir, tall = f
     const { isChannelBlocked } = useViewerBlocks();
     // Not interested (Epic 29.11): out of the lists that suggest videos
     const { isHidden } = useSuggestions();
+    const channel = channelLabel(video, locale);
     if (isChannelBlocked(video.channelId) || isHidden(video.id)) return null;
 
     // A real link (not an onClick redirect) so cards are keyboard focusable,
@@ -75,16 +76,19 @@ export function VideoCardView({ video, imageLoading, href, locale, dir, tall = f
                         {keepLastWordsTogether(cleanTitle)}
                     </h3>
                     {tall ? null : <CardCredit video={video} lang={locale} />}
-                    <p className="text-sm">
+                    {/* A tall card is narrow: its views stay on one line, also under the menu button */}
+                    <p className={tall ? "text-sm truncate -me-8" : "text-sm"}>
                         {tall ? hasViews(video.views) && <ViewCount count={video.views} lang={locale} /> : <VideoMeta video={video} lang={locale} />}
                     </p>
+                    {/* A tall card does not show its channel, but a screen reader hears it */}
+                    {tall && channel ? <span className="sr-only">{channel}</span> : null}
                 </div>
             </Link>
             {/* Outside the link: interactive controls must not be nested in an anchor */}
             <VideoCardMenu
                 videoId={video.id}
                 title={cleanTitle}
-                channel={video.channelId ? { id: video.channelId, name: channelLabel(video, locale), names: blockNames(video.channelName, video.channelNameLocalized), ownerId: video.userId } : undefined}
+                channel={video.channelId ? { id: video.channelId, name: channel, names: blockNames(video.channelName, video.channelNameLocalized), ownerId: video.userId } : undefined}
                 className="video-card-menu absolute end-1.5 top-[calc(var(--vc-thumb-h,56.25cqw)+10px)] z-10"
             />
         </div>

@@ -100,7 +100,7 @@ function VideoSkeleton() {
 }
 
 /** A tall card with its text still to come: the card's own frame, so nothing moves when it does */
-function TallSkeleton() {
+export function TallSkeleton() {
   return (
     <div className="video-card" data-testid="video-skeleton">
       <div className="sk aspect-[9/16]" />

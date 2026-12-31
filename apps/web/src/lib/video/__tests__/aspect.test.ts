@@ -21,6 +21,17 @@ describe('thumbnailFit: thumbnails are never stretched or cut to a strip', () =>
     expect(thumbnailFit(r(16, 9), undefined, r(9, 16))).toBe('contain');
   });
 
+  it.each([
+    ['3:4', 3 / 4, 'contain'],
+    ['2:3', 2 / 3, 'contain'],
+    ['4:5', 4 / 5, 'contain'],
+    ['9:19.5', 9 / 19.5, 'contain'],
+    ['368x640 encode', 368 / 640, 'cover'],
+    ['1080x1920', 1080 / 1920, 'cover'],
+  ])('a %s poster on a tall card → %s: never cut', (_label, image, expected) => {
+    expect(thumbnailFit(image, undefined, r(9, 16))).toBe(expected);
+  });
+
   it('a 16:9 image keeps filling a card that is narrower than 16:9 (fixed-height cards)', () => {
     expect(thumbnailFit(r(16, 9), undefined, 1.44)).toBe('cover');
     expect(thumbnailFit(r(4, 3), undefined, 1.44)).toBe('cover');

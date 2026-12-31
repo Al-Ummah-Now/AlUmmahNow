@@ -42,7 +42,7 @@ export interface SitemapPost { id: string; channelId?: string; lastModified: str
 
 const LOCALES = ['en', 'ar'] as const;
 /** Static pages listed in static.xml ('' is the home page). */
-export const STATIC_PATHS = ['', '/videos', '/channels', '/sections', '/live'] as const;
+export const STATIC_PATHS = ['', '/videos', '/channels', '/sections', '/live', '/shorts'] as const;
 
 const xml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);

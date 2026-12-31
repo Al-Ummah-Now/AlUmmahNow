@@ -15,7 +15,9 @@ import { homeRailHeading, homeRailHref, type HomeRail } from '@/lib/discovery/ho
 import { useSuggestions } from '@/components/not-interested/NotInterestedProvider';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { useSteady } from '@/hooks/useSteady';
+import type { VideoObject } from '@al-ummah/shared-types';
 import { CardPlaceholder } from './HomeGrid';
+import { HomeShorts, HomeShortsPlaceholder, useHomeShorts } from './HomeShorts';
 import { RailFrame } from './RailFrame';
 
 const MODE_ICONS: Record<string, LucideIcon> = {
@@ -85,8 +87,10 @@ function RailPlaceholder() {
 /**
  * `pending`: the server could not read them and the page is asking. One rail's place is kept meanwhile; how many
  * more there will be is not known, so those come once their place is out of view (hooks/useSteady.ts).
+ *
+ * The Shorts stand after the first rail, or in its place when there is none (HomeShorts.tsx).
  */
-export function HomeRails({ rails, pending = false }: { rails: HomeRail[]; pending?: boolean }) {
+export function HomeRails({ rails, pending = false, shorts = [], shortsPending = false }: { rails: HomeRail[]; pending?: boolean; shorts?: VideoObject[]; shortsPending?: boolean }) {
   const { t, lang } = useLanguage();
   // Without the channels the viewer blocked and what they are not interested in; a rail left empty is not shown (wiki AUN-VIEWER-BLOCKS)
   const { filter } = useViewerBlocks();
@@ -97,15 +101,21 @@ export function HomeRails({ rails, pending = false }: { rails: HomeRail[]; pendi
     return heading && data.length ? [{ rail: data === rail.data ? rail : { ...rail, data }, heading }] : [];
   });
   const first = useSteady(shown.slice(0, 1), { present: pending || shown.length > 0 });
+  const shownShorts = useHomeShorts(shorts);
+  const tall = useSteady(shownShorts, { present: shortsPending || shownShorts.length > 0 });
   const rest = useSteady(shown.slice(1), { present: shown.length > 1 });
   const row = ({ rail, heading }: (typeof shown)[number], index: number) => (
     <HomeRailRow key={`${rail.key}:${rail.category ?? ''}`} rail={rail} heading={heading} index={index} />
   );
-  const none = !pending && shown.length === 0;
+  const noFirst = !pending && shown.length === 0 && !first.space;
+  const noShorts = !(shortsPending && !shownShorts.length) && tall.shown.length === 0 && !tall.space;
   return (
-    <div className="hr-stack" data-testid="home-rails" hidden={none && !first.space}>
-      <div ref={first.slot} style={{ minHeight: first.space }}>
+    <div className="hr-stack" data-testid="home-rails" hidden={noFirst && noShorts}>
+      <div ref={first.slot} style={{ minHeight: first.space }} hidden={noFirst}>
         {pending && shown.length === 0 ? <RailPlaceholder /> : first.shown.map(row)}
+      </div>
+      <div ref={tall.slot} style={{ minHeight: tall.space }} hidden={noShorts}>
+        {shortsPending && shownShorts.length === 0 ? <HomeShortsPlaceholder /> : tall.shown.length > 0 && <HomeShorts shorts={tall.shown} />}
       </div>
       <div ref={rest.slot} className="hr-rest" style={{ minHeight: rest.space }} hidden={rest.shown.length === 0 && !rest.space}>
         {rest.shown.map((item, i) => row(item, i + 1))}

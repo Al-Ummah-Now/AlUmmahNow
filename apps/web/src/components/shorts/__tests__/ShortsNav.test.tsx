@@ -49,6 +49,22 @@ describe('ShortsNav previous', () => {
   });
 });
 
+describe('ShortsNav after the page of all Shorts', () => {
+  it('has no previous Short: the ones seen before the list are not behind it', () => {
+    pathname = '/en/shorts/a';
+    back.mockReset();
+    document.body.innerHTML = '<section id="video-player"></section>';
+    const { rerender } = render(<ShortsNav />, { container: document.body.appendChild(document.createElement('div')) });
+    for (const path of ['/en/shorts', '/en/shorts/d']) {
+      pathname = path;
+      act(() => rerender(<ShortsNav />));
+    }
+    expect(screen.getByTestId('shorts-prev')).toBeDisabled();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); });
+    expect(back).not.toHaveBeenCalled();
+  });
+});
+
 describe('ShortsNav inside the player box', () => {
   beforeEach(() => {
     pathname = '/en/shorts/a';

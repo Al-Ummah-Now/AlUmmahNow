@@ -45,6 +45,7 @@ jest.mock('@/components/ThemeDemo/HomeHero', () => ({
 jest.mock('@/lib/api/discovery-home', () => ({ getHomeRails: jest.fn(() => Promise.resolve([])) }));
 jest.mock('@/lib/api/featured', () => ({ getFeatured: jest.fn(() => Promise.resolve(undefined)) }));
 jest.mock('@/lib/api/sections', () => ({ getCategoryVideos: jest.fn() }));
+jest.mock('@/lib/api/shorts', () => ({ getHomeShorts: jest.fn(() => Promise.resolve([])) }));
 jest.mock('@/lib/api/videos', () => ({ fetchVideosWithPagination: jest.fn() }));
 jest.mock('@/components/common/AppLink', () => ({
   __esModule: true,
