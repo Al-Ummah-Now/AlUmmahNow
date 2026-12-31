@@ -14,6 +14,7 @@ import { apiError } from '../../lib/api-error';
 import { storeSubtitleTrack, type StoreSubtitleResult } from '../../lib/subtitles/store';
 import { captionsEnv } from '../captions/captionDrafts';
 import Queue, { MessageType } from '../../lib/queue';
+import { publicVideoFields } from '../../lib/transformations';
 import { normalizeSubtitleLanguage, VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../../lib/logger';
 
@@ -194,7 +195,7 @@ export class SubtitlesUpload extends AuthenticatedRoute {
         data: {
           track,
           versionId,
-          video: updatedVideo,
+          video: publicVideoFields(updatedVideo),
         },
       });
     } catch (error: any) {

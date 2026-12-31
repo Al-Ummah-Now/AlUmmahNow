@@ -383,6 +383,14 @@ describe('caption versions: files the channel brings', () => {
 		assert.equal((await tracks(e))[0]!.isDefault, true, 'still the default');
 	});
 
+	it('the answer to an upload carries the video view, not the stored record', async () => {
+		const e = setup();
+		e.videos.store.set('v1', JSON.stringify(videoFixture({ sourceFile: { name: 'a.mp4', size: 10, edgeHash: 'e'.repeat(64) }, sourceSha256: 'a'.repeat(64) } as never)));
+		const up = await upload(e, 'my words');
+		assert.equal(up.data.video.subtitles.length, 1);
+		for (const field of ['sourceFile', 'sourceSha256', 'comments']) assert.ok(!(field in up.data.video), field);
+	});
+
 	it('an explicit publish may take an upload’s place, and the upload can come back as it was', async () => {
 		const e = setup();
 		const up = await upload(e, 'my words');
