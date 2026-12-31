@@ -13,6 +13,7 @@
  * The Containers API, queue analytics and logs are read by admin-api with the admin-set token
  * (apps/admin-api/src/lib/media-troubleshoot/); nothing here talks to the Cloudflare API.
  */
+import { provide } from '../late';
 import {
 	reportNeedsAction,
 	resolveNeedsAction,
@@ -409,3 +410,5 @@ export async function reportActionFailed(env: ErrorReporterEnv, job: { id: strin
 		reportNeedsAction('api-videos', env, ctx, actionFailedNotice(job, reason));
 	});
 }
+
+provide('reportActionFailed', reportActionFailed);

@@ -15,14 +15,13 @@
  * (admin_job_log, the newest ADMIN_JOB_LOG_LIMIT lines) come from search/0071 (TA-8: the Jobs page shows
  * attempts n/max, the next retry and what happened). Log writes never fail or stall the job.
  */
+import { late } from '../late';
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { ADMIN_JOB_LOG_LIMIT, ADMIN_JOB_MAX_RETRIES, ADMIN_JOB_UNCANCELLABLE_KINDS, collectPersonIds, type AdminJobLogEntry, type AdminJobLogEvent, ERASED_USER_ID, isSuperAdminOnlyJob, MessageType, OTHER_RUN_NOTE, publishAdminLiveFor, SUPER_ADMIN_ACTION_JOB_KINDS, SUPER_ADMIN_ONLY_JOB_KINDS, type AdminLiveEnv, type AdminJob, type AdminJobKind, type AdminJobStatus, type AdminJobTarget } from '@al-ummah/shared-types';
 import { reportNeedsAction, withStorageRetry, type ErrorReporterEnv, type SearchDb } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { PartTaken } from '../privacy/erase-targets';
-import { releaseHelpSyncLease } from '../help/sync';
-import { reportActionFailed } from '../media/troubleshoot';
 
 export interface JobQueue {
 	send(message: unknown, options?: { delaySeconds?: number }): Promise<unknown>;
@@ -497,7 +496,7 @@ export async function cancelJob(env: JobEnv, id: string, by?: AdminJobLogEntry['
 	await log(env, job.id, { event: 'cancelled', ...(by ? { by } : {}) });
 	// The admin guide's sync holds a lease while it runs (one run at a time): a cancelled run frees it
 	if (job.kind === 'help.sync') {
-		await releaseHelpSyncLease(env, job.id);
+		await late('releaseHelpSyncLease')(env, job.id);
 	}
 	return { ...job, status: 'cancelled', finishedAt: at, nextRunAt: null };
 }
@@ -776,7 +775,7 @@ async function failAttempt(
 		logger.error('[AdminJobs] Job failed after retries', { alert: 'admin_job_failed', jobId: job.id, kind: job.kind, target: job.targetId, attempts: msg.attempts, error: reason });
 		// R2 transcode actions also raise an Errors page item with Retry (videos admin → Delivery)
 		if (job.kind.startsWith('media.transcode-')) {
-			await reportActionFailed(env as never, job, reason).catch(() => undefined);
+			await late('reportActionFailed')(env as never, job, reason).catch(() => undefined);
 		}
 		if (opts.onFailed) await opts.onFailed(job, reason).catch(() => undefined);
 		// Failed for good and recorded: the job shows "failed — Retry" and its Errors page item has the Retry.

@@ -14,6 +14,7 @@
  * and, after the last retry, the job is failed (DLQ) and listed on the Errors
  * page with Retry.
  */
+import { provide } from '../late';
 import { ALL_OWNERSHIP_KINDS, repairCollaborationsPage, type AdminJob, type AdminJobTarget, type OwnershipKind } from '@al-ummah/shared-types';
 import { createExclusiveJob, currentJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
@@ -116,3 +117,5 @@ async function repairCollaborationsStep(env: OwnershipRebuildEnv, params: Record
   }
   return { done: false, params: { ...params, collaborationsAfter: after, collaborationsRepaired: repaired }, result: result() };
 }
+
+provide('startOwnershipRebuild', startOwnershipRebuild);

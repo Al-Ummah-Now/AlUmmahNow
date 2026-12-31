@@ -25,6 +25,8 @@ import { cancelJob, getJobWithLog } from '../src/lib/admin/jobs';
 import { planEvent } from '../src/lib/social/deliver';
 import importSourcesRouter from '../src/routers/importSources.router';
 import { socialRouter } from '../src/routers/social.router';
+// The import of a video calls it (src/lib/late.ts)
+import '../src/routers/admin.router';
 
 // Workers' FixedLengthStream, for Node (length checks are the runtime's job)
 (globalThis as Record<string, unknown>).FixedLengthStream ??= class {
