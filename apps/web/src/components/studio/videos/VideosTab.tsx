@@ -10,6 +10,7 @@ import { useVideoCategories } from '@/hooks/useVideoCategories';
 import { pickerCategories } from '@/lib/api/categories';
 import { activeVideoFilterCount, clearAllVideoFilters } from '@/lib/studio/filter-state';
 import { VideosFilterBar } from './VideosFilterBar';
+import { addressParams, writeAddress } from '@/lib/url/address-filters';
 import { attentionHref } from '@/lib/studio/attention';
 import { copyText } from '@/lib/share/copy';
 import { shareLink } from '@/lib/share/short-link';
@@ -109,9 +110,8 @@ export function VideosTab({ locale, channelId, role }: Props) {
   const [search, setSearch] = useState(query.q);
 
   const update = useCallback((changes: Partial<VideosQuery>) => {
-    const next = videosQueryString({ ...query, ...changes });
-    router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
-  }, [pathname, query, router]);
+    writeAddress(pathname, videosQueryString({ ...parseVideosQuery(addressParams()), ...changes }));
+  }, [pathname]);
 
   const showingCalendar = query.status === 'scheduled' && query.view === 'calendar';
   const showingDeleted = query.status === 'deleted';

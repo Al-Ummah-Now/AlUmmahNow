@@ -369,6 +369,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/themes/notice-clear.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (a live notification never covers Save)' },
   'apps/web/e2e/themes/missing-pictures.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (a video whose picture is gone shows the placeholder)' },
   'apps/web/e2e/themes/early-menu.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (a menu pressed before the page is ready opens)' },
+  'apps/web/e2e/themes/quick-filters.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (filters show and count at once while the server is slow)' },
   'apps/web/e2e/themes/late-space.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (what a page learns after its first paint has its place from the start: settings, history, subscriptions, page not found)' },
   'apps/web/e2e/themes/save-bar-phone.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the Save bar on a phone page with and without the tab bar)' },
   'apps/web/e2e/themes/round-things.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (round pictures and pills are round in every theme; the cards of My channels)' },

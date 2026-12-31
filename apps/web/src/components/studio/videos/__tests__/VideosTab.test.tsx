@@ -3,17 +3,28 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { BULK_EDIT_EN, STUDIO_EN, fillTemplate } from '@al-ummah/shared-types';
 import { VideosTab } from '../VideosTab';
 
-const replace = jest.fn();
-let search = '';
+/** The address the page is opened with; what the page writes there is read back, as Next does */
+const setSearch = (search: string) => window.history.replaceState(null, '', `/en/studio/c1/content/videos${search && `?${search}`}`);
+const address = () => window.location.pathname + window.location.search;
 const list = jest.fn();
 const counts = jest.fn();
 const bulkDelete = jest.fn();
 
-jest.mock('next/navigation', () => ({
-  usePathname: () => '/en/studio/c1/content/videos',
-  useRouter: () => ({ replace, push: jest.fn() }),
-  useSearchParams: () => new URLSearchParams(search),
-}));
+jest.mock('next/navigation', () => {
+  const { useMemo, useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  const heard = new Set<() => void>();
+  const write = window.history.replaceState.bind(window.history);
+  window.history.replaceState = (...args) => { write(...args); heard.forEach((tell) => tell()); };
+  const listen = (tell: () => void) => { heard.add(tell); return () => heard.delete(tell); };
+  return {
+    usePathname: () => '/en/studio/c1/content/videos',
+    useRouter: () => ({ push: jest.fn(), prefetch: jest.fn() }),
+    useSearchParams: () => {
+      const search = useSyncExternalStore(listen, () => window.location.search);
+      return useMemo(() => new URLSearchParams(search), [search]);
+    },
+  };
+});
 jest.mock('next/dynamic', () => function mockDynamic() {
   return function MockCalendar() {
     return <div data-testid="calendar" />;
@@ -86,7 +97,7 @@ function renderTab(role: 'owner' | 'editor' | 'moderator' = 'owner') {
 
 describe('VideosTab', () => {
   beforeEach(() => {
-    search = '';
+    setSearch('');
     mockFeatures = { bulkSchedule: true, upload: true };
     jest.clearAllMocks();
     counts.mockResolvedValue(ZERO);
@@ -95,7 +106,7 @@ describe('VideosTab', () => {
   });
 
   it('lists the videos of the status in the URL, with counts', async () => {
-    search = 'status=drafts';
+    setSearch('status=drafts');
     renderTab();
     expect(await screen.findAllByTestId('studio-video-row')).toHaveLength(2);
     expect(list.mock.calls[0][1]).toMatchObject({ status: 'drafts' });
@@ -163,12 +174,12 @@ describe('VideosTab', () => {
   });
 
   it('the link from a video’s Subtitles section opens it, and closing drops the parameter', async () => {
-    search = 'status=published&transcribe=1';
+    setSearch('status=published&transcribe=1');
     mockFeatures = { captionsTranscribe: true };
     renderTab();
     fireEvent.click(within(await screen.findByTestId('transcribe-dialog')).getByText('close'));
     expect(screen.queryByTestId('transcribe-dialog')).toBeNull();
-    expect(replace).toHaveBeenCalledWith('/en/studio/c1/content/videos?status=published', { scroll: false });
+    expect(address()).toBe('/en/studio/c1/content/videos?status=published');
   });
 
   it('the search box shows a short placeholder that never clips, and keeps the full name', async () => {
@@ -225,25 +236,25 @@ describe('VideosTab', () => {
   });
 
   it('a chosen status or value picked again turns off (back to All / Any)', async () => {
-    search = 'status=drafts&type=shorts';
+    setSearch('status=drafts&type=shorts');
     renderTab();
     await screen.findAllByTestId('studio-video-row');
     const sheet = await openSheet();
     fireEvent.click(within(sheet).getByTestId('studio-sheet-status-drafts'));
-    expect(replace).toHaveBeenLastCalledWith('/en/studio/c1/content/videos?type=shorts', { scroll: false });
+    expect(address()).toBe('/en/studio/c1/content/videos?type=shorts');
     fireEvent.click(within(sheet).getByTestId('studio-sheet-type-shorts'));
-    expect(replace).toHaveBeenLastCalledWith('/en/studio/c1/content/videos?status=drafts', { scroll: false });
+    expect(address()).toBe('/en/studio/c1/content/videos');
   });
 
   it('shows the message for an empty status', async () => {
-    search = 'status=failed';
+    setSearch('status=failed');
     list.mockResolvedValue({ items: [], cursor: null });
     renderTab();
     expect(await screen.findByTestId('studio-videos-empty')).toHaveTextContent(STUDIO_EN.videos.empty.failed);
   });
 
   it('offers to clear filters when they match nothing', async () => {
-    search = 'visibility=private';
+    setSearch('visibility=private');
     list.mockResolvedValue({ items: [], cursor: null });
     renderTab();
     expect(await screen.findByTestId('studio-videos-empty')).toHaveTextContent(STUDIO_EN.videos.empty.filtered);
@@ -254,7 +265,7 @@ describe('VideosTab', () => {
     await screen.findAllByTestId('studio-video-row');
     const sheet = await openSheet();
     fireEvent.click(within(sheet).getByTestId('studio-sheet-status-scheduled'));
-    expect(replace).toHaveBeenCalledWith('/en/studio/c1/content/videos?status=scheduled', { scroll: false });
+    expect(address()).toBe('/en/studio/c1/content/videos?status=scheduled');
   });
 
   it('shows Retry when loading fails, and recovers', async () => {
@@ -295,7 +306,7 @@ describe('VideosTab', () => {
   });
 
   it('opens Recently deleted for roles that can delete, and only for them', async () => {
-    search = 'status=deleted';
+    setSearch('status=deleted');
     renderTab();
     expect(await screen.findByTestId('studio-deleted')).toBeInTheDocument();
     expect(screen.getByTestId('studio-filter-chip-status')).toHaveTextContent(`Status: ${STUDIO_EN.videos.trash.tab}`);
@@ -305,7 +316,7 @@ describe('VideosTab', () => {
   });
 
   it('shows each set filter as one chip that × removes, and one Clear all for the rest', async () => {
-    search = 'status=drafts&visibility=private&uploaded=30d&q=patience&sort=views';
+    setSearch('status=drafts&visibility=private&uploaded=30d&q=patience&sort=views');
     renderTab();
     await screen.findAllByTestId('studio-video-row');
     const visibility = screen.getByTestId('studio-filter-chip-visibility');
@@ -317,11 +328,25 @@ describe('VideosTab', () => {
     expect(screen.getByTestId('studio-filter-sort')).toHaveAccessibleName('Sort by: Most viewed');
     expect(screen.getByTestId('studio-filter-sort')).toHaveTextContent('Most viewed');
     fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Uploaded: Last 30 days' }));
-    expect(replace).toHaveBeenLastCalledWith('/en/studio/c1/content/videos?status=drafts&q=patience&sort=views&visibility=private', { scroll: false });
-    // Three chips: the status and two filters; the remove button names the chip
-    expect(screen.getAllByTestId(/^studio-filter-chip-/)).toHaveLength(3);
+    expect(address()).toBe('/en/studio/c1/content/videos?status=drafts&q=patience&sort=views&visibility=private');
+    // The status and one filter are left, at once
+    expect(screen.getAllByTestId(/^studio-filter-chip-/)).toHaveLength(2);
     fireEvent.click(screen.getByTestId('studio-filter-clear'));
-    expect(replace).toHaveBeenLastCalledWith('/en/studio/c1/content/videos?sort=views', { scroll: false });
+    expect(address()).toBe('/en/studio/c1/content/videos?sort=views');
+  });
+
+  it('a second change right after the first keeps both: a removed filter does not come back', async () => {
+    setSearch('category=fiqh');
+    renderTab();
+    await screen.findAllByTestId('studio-video-row');
+    const sheet = await openSheet();
+    // Both before React has drawn the first
+    act(() => {
+      within(sheet).getByTestId('studio-sheet-category-any').click();
+      within(sheet).getByTestId('studio-sheet-language-en').click();
+    });
+    expect(address()).toBe('/en/studio/c1/content/videos?language=en');
+    expect(screen.queryByTestId('studio-filter-chip-category')).not.toBeInTheDocument();
   });
 
   it('adds the title-suggestion filter from the one Filter menu', async () => {
@@ -332,11 +357,11 @@ describe('VideosTab', () => {
     const item = await screen.findByTestId('studio-has-caption-title');
     expect(item).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(item);
-    expect(replace).toHaveBeenLastCalledWith('/en/studio/c1/content/videos?hasTitleSuggestion=true', { scroll: false });
+    expect(address()).toBe('/en/studio/c1/content/videos?hasTitleSuggestion=true');
   });
 
   it('phone: one Filters button with the count opens the sheet, where each choice is pressed or not', async () => {
-    search = 'type=shorts&language=ar';
+    setSearch('type=shorts&language=ar');
     renderTab();
     await screen.findAllByTestId('studio-video-row');
     const toggle = screen.getByTestId('studio-videos-filters-toggle');
@@ -347,7 +372,7 @@ describe('VideosTab', () => {
     expect(within(sheet).getByTestId('studio-sheet-type-shorts')).toHaveAttribute('aria-pressed', 'true');
     expect(within(sheet).getByTestId('studio-sheet-type-all')).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(within(sheet).getByTestId('studio-sheet-duration-long'));
-    expect(replace).toHaveBeenLastCalledWith('/en/studio/c1/content/videos?type=shorts&duration=long&language=ar', { scroll: false });
+    expect(address()).toBe('/en/studio/c1/content/videos?type=shorts&duration=long&language=ar');
     fireEvent.click(within(sheet).getByTestId('studio-sheet-done'));
     await waitFor(() => expect(screen.queryByTestId('studio-videos-filter-sheet')).not.toBeInTheDocument());
   });
@@ -371,11 +396,11 @@ describe('VideosTab', () => {
     await waitFor(() => expect(toggle).toHaveTextContent('Has duplicates (2)'));
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(toggle);
-    expect(replace).toHaveBeenLastCalledWith('/en/studio/c1/content/videos?duplicates=true', { scroll: false });
+    expect(address()).toBe('/en/studio/c1/content/videos?duplicates=true');
   });
 
   it('Has duplicates set: a chip, the list asked with duplicates=true, rows link to their group', async () => {
-    search = 'duplicates=true';
+    setSearch('duplicates=true');
     list.mockResolvedValue({ items: [video('a', { attention: ['duplicate'], duplicateGroupId: 'g7' })], cursor: null });
     renderTab();
     const [row] = await screen.findAllByTestId('studio-video-row');
@@ -385,7 +410,7 @@ describe('VideosTab', () => {
   });
 
   it('Needs attention: each row says why, links to the fix and acts as its own status', async () => {
-    search = 'status=needs_attention';
+    setSearch('status=needs_attention');
     counts.mockResolvedValue({ ...ZERO, needs_attention: 2 });
     list.mockResolvedValue({ items: [
       video('a', { studioStatus: 'not_approved', attention: ['not_approved'] }),
@@ -443,7 +468,7 @@ describe('VideosTab', () => {
     });
 
     it('an empty Published list has no Upload invitation', async () => {
-      search = 'status=published';
+      setSearch('status=published');
       list.mockResolvedValue({ items: [], cursor: null });
       renderTab();
       expect(await screen.findByTestId('studio-videos-empty')).toHaveTextContent(STUDIO_EN.videos.empty.published);
@@ -451,7 +476,7 @@ describe('VideosTab', () => {
     });
 
     it('an empty Scheduled list does not mention uploading', async () => {
-      search = 'status=scheduled';
+      setSearch('status=scheduled');
       list.mockResolvedValue({ items: [], cursor: null });
       renderTab();
       expect(await screen.findByTestId('studio-videos-empty')).toHaveTextContent(STUDIO_EN.videos.empty.scheduledNoUpload);
@@ -495,7 +520,7 @@ describe('VideosTab', () => {
   });
 
   it('shows the calendar when asked', async () => {
-    search = 'status=scheduled&view=calendar';
+    setSearch('status=scheduled&view=calendar');
     renderTab();
     expect(await screen.findByTestId('calendar')).toBeInTheDocument();
     expect(list.mock.calls[0][1]).toMatchObject({ status: 'scheduled', limit: 100 });

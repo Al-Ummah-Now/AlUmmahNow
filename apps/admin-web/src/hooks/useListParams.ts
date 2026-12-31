@@ -23,8 +23,8 @@ export function useListParams(spec: ListSpec, views: readonly SavedView[] = []) 
   const searchParams = useSearchParams();
   const search = searchParams.toString();
   const values = useMemo(() => parseListParams(spec, new URLSearchParams(search)), [spec, search]);
-  const latest = useRef(values);
-  latest.current = values;
+  // From the address, not from what was drawn last: a second change right after the first starts from both
+  const latest = useCallback(() => parseListParams(spec, new URLSearchParams(window.location.search)), [spec]);
   const timer = useRef<number | null>(null);
 
   const write = useCallback(
@@ -46,9 +46,9 @@ export function useListParams(spec: ListSpec, views: readonly SavedView[] = []) 
   const update = useCallback(
     (changes: ListChanges) => {
       cancelPending();
-      write(mergeListParams(spec, latest.current, changes));
+      write(mergeListParams(spec, latest(), changes));
     },
-    [cancelPending, spec, write],
+    [cancelPending, latest, spec, write],
   );
 
   /** Sets a text key after the admin pauses typing. */
@@ -57,25 +57,26 @@ export function useListParams(spec: ListSpec, views: readonly SavedView[] = []) 
       cancelPending();
       timer.current = window.setTimeout(() => {
         timer.current = null;
-        write(mergeListParams(spec, latest.current, { [key]: text }));
+        write(mergeListParams(spec, latest(), { [key]: text }));
       }, TEXT_DEBOUNCE_MS);
     },
-    [cancelPending, spec, write],
+    [cancelPending, latest, spec, write],
   );
 
   /** Clears every filter (keeps the sort). */
   const clear = useCallback(() => {
     cancelPending();
-    write(latest.current.sort ? { sort: latest.current.sort } : {});
-  }, [cancelPending, write]);
+    const { sort } = latest();
+    write(sort ? { sort } : {});
+  }, [cancelPending, latest, write]);
 
   const view = useMemo(() => activeView(views, values), [views, values]);
   const setView = useCallback(
     (id: string) => {
       cancelPending();
-      write(selectView(spec, views, latest.current, id));
+      write(selectView(spec, views, latest(), id));
     },
-    [cancelPending, spec, views, write],
+    [cancelPending, latest, spec, views, write],
   );
 
   useEffect(() => cancelPending, [cancelPending]);
