@@ -41,6 +41,24 @@ Cloudflare starts a new instance of the API when no running one is free, after a
 
 Not worth trying: minifying the API's code. The Errors page groups errors by function names, and code and API operation names rely on class names, so both would suffer; the start would gain about 10 ms.
 
+## Looked at and left: a small Worker for Home's reads
+
+Only the five reads that Home makes for guests, as a Worker of their own that starts faster (December 31, 2026; built and started on a developer's machine only, code compressed, median of 7 starts):
+
+| | Size | Start |
+|---|---|---|
+| The whole API | 2.2 MB | 206 to 210 ms |
+| The five reads with the API's general checks | 0.82 MB | 71 to 72 ms |
+| The same, with three small helpers of the live list (`forManager`, `recordingHidden`, `isPremiere`) in a light file | 0.36 MB | 41 to 43 ms |
+
+Not built, because a rule would then exist twice, even with shared code:
+
+- **In time.** Two Workers are released one after the other, so a new visibility rule holds in one before the other.
+- **In settings.** It needs its own list of databases, buckets, keys and switches for each environment.
+- **In memory.** What the API drops at once after a change has to be dropped there too. Cloudflare does not document whether a Worker called through a service binding shares that cache; without it, Home could show a change up to 30 seconds later than today.
+
+The gain is also unsure: it would serve only guests on Home, so it would be idle, and start, more often than the API.
+
 ## The guard
 
 `apps/api-videos/test/round-trips.spec.ts` asks the real Worker for each page's API path and counts the waits, in a fresh isolate and in one that has answered before. There is no clock in it. Its number goes up when a read starts to wait for another; the failure lists every wait with its reads. `SHOW_TRIPS=1` prints the lists of passing paths too:
