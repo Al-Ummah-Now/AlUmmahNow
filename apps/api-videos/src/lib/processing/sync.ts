@@ -237,7 +237,7 @@ export function planSync(video: SyncableVideo, bunny: BunnyVideoState | null, op
 		const resolutions = parseResolutions(bunny.availableResolutions);
 		if (resolutions.length && !sameList(video.availableResolutions, resolutions)) patch.availableResolutions = resolutions;
 		if (bunny.length && video.duration !== bunny.length) patch.duration = bunny.length;
-		if (bunny.storageSize && video.fileSize !== bunny.storageSize) patch.fileSize = bunny.storageSize;
+		// Not its storageSize: what Bunny stores is every encoded version, and fileSize is the uploaded file's
 		// Dimensions decide what is a short (<= 180 s and height >= width)
 		if (bunny.width && video.width !== bunny.width) patch.width = bunny.width;
 		if (bunny.height && video.height !== bunny.height) patch.height = bunny.height;

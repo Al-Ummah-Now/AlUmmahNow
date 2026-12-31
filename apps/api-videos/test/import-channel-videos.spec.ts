@@ -11,6 +11,8 @@ import adminInternalRouter from '../src/routers/admin.router';
 import { completeOriginal } from '../src/lib/media/originals';
 import { EDGE_HASHES_STEP, sourceFileOf } from '../src/lib/admin/channelVideos';
 import { publicVideoFields } from '../src/lib/transformations';
+import { applyPlan, planSync } from '../src/lib/processing/sync';
+import { markUploadComplete } from '../src/lib/uploads/lifecycle';
 import { drainJobs, JobsQueue, MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -51,8 +53,9 @@ function world() {
 		env,
 		call,
 		channel: (id: string) => env.channels.put(id, JSON.stringify({ id, userId: 'usr_owner' })),
+		/** With a size: as every upload since the size that arrived is kept; `uploadedBytes: undefined` is one from before. */
 		async video(id: string, record: Record<string, unknown> = {}) {
-			const v = { id, channelId: 'c1', title: `Title ${id}`, uploadStatus: 'ready', ...record };
+			const v = { id, channelId: 'c1', title: `Title ${id}`, uploadStatus: 'ready', ...(record.fileSize ? { uploadedBytes: record.fileSize } : {}), ...record };
 			await env.videos.put(id, JSON.stringify(v));
 			env.SEARCH_DB.db.prepare("INSERT INTO content_ownership (kind, id, channel_id, is_deleted) VALUES ('video', ?, ?, ?)").run(id, v.channelId, v.isDeleted ? 1 : 0);
 		},
@@ -139,7 +142,47 @@ describe('the videos of a channel, to compare a folder with', () => {
 		for (const body of [{}, { videoIds: [] }, { videoIds: ['a/b'] }, { videoIds: Array.from({ length: 101 }, (_, i) => `v${i}`) }]) assert.equal((await w.call('c1/edge-hashes', body)).status, 400);
 	});
 
+	it('keeps the uploaded file’s size, name and hash when Bunny has encoded the video', async () => {
+		const w = world();
+		await w.channel('c1');
+		await w.video('v1', { userId: 'usr_owner', uploadStatus: 'uploading', fileSize: 1000, uploadedBytes: undefined, sourceFile: { name: 'one.mp4', size: 1000, edgeHash: hash('a') } });
+		const record = async () => JSON.parse(await (await w.env.videos.get('v1'))!.text());
+		await markUploadComplete({ ...w.env, queue: { send: async () => {} } } as never, { videoId: 'v1', userId: 'usr_owner', fileSize: 1000 });
+		const video = await record();
+		applyPlan(video, planSync(video, { guid: 'v1', status: 4, encodeProgress: 100, availableResolutions: '360p,720p', length: 34, storageSize: 51_901_807, thumbnailFileName: 'thumbnail.jpg' } as never, { host: 'cdn.example', now: new Date() }));
+		assert.deepEqual([video.uploadStatus, video.fileSize, video.uploadedBytes], ['ready', 1000, 1000]);
+		await w.env.videos.put('v1', JSON.stringify(video));
+		assert.deepEqual((await w.videos()).videos, [{ videoId: 'v1', video: 'there', fileSize: 1000, fileName: 'one.mp4', edgeHash: hash('a'), durationSeconds: 34 }]);
+	});
+
+	it('an older video whose size became what Bunny stores: the true size where it was written down, else none', async () => {
+		const w = world();
+		await w.channel('c1');
+		const old = { fileSize: 51_901_807, uploadedBytes: undefined, duration: 34 };
+		await w.video('a-print', { ...old, sourceFile: { name: 'one.mp4', size: 1000, edgeHash: hash('a') } });
+		await w.video('b-original', old);
+		await w.original('b-original', 'up', bytesOf(64, 1));
+		// Deleted after its days: its row still says how large the file was
+		await w.video('c-original-gone', { ...old, originalFilename: 'clip.mov' });
+		await w.original('c-original-gone', 'up', bytesOf(65, 1));
+		w.env.SEARCH_DB.db.exec("UPDATE media_originals SET deleted_at = 'x' WHERE video_id = 'c-original-gone'");
+		await w.video('d-copied-later', old);
+		await w.original('d-copied-later', 'bf-run', bytesOf(66, 1));
+		w.env.SEARCH_DB.db.exec("UPDATE media_originals SET keep = 'backfill' WHERE video_id = 'd-copied-later'");
+		await w.video('e-nothing', { ...old, originalFilename: 'talk.mp4' });
+		await w.video('f-new-file', { ...old, uploadRound: 1, sourceFile: { name: 'old.mp4', size: 1000, edgeHash: hash('b') } });
+		assert.deepEqual((await w.videos()).videos, [
+			{ videoId: 'a-print', video: 'there', fileSize: 1000, fileName: 'one.mp4', edgeHash: hash('a'), durationSeconds: 34 },
+			{ videoId: 'b-original', video: 'there', fileSize: 64, durationSeconds: 34, hasOriginal: true },
+			{ videoId: 'c-original-gone', video: 'there', fileSize: 65, fileName: 'clip.mov', durationSeconds: 34 },
+			{ videoId: 'd-copied-later', video: 'there', durationSeconds: 34, title: 'Title d-copied-later' },
+			{ videoId: 'e-nothing', video: 'there', fileName: 'talk.mp4', durationSeconds: 34, title: 'Title e-nothing' },
+			{ videoId: 'f-new-file', video: 'there', durationSeconds: 34, title: 'Title f-new-file' },
+		]);
+	});
+
 	it('never shows viewers what an upload said about its file', () => {
+		assert.ok(!('uploadedBytes' in publicVideoFields({ id: 'v', uploadedBytes: 5 } as never)));
 		assert.ok(!('sourceFile' in publicVideoFields({ id: 'v', sourceFile: { name: 'x.mp4', size: 1 } })));
 	});
 

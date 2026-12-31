@@ -162,7 +162,7 @@ describe('R2 dual write', () => {
 	});
 
 	it('applies started → ready, ignores stale jobs, and exposes signed private URLs', async () => {
-		const { env, raw, videos } = setup({ isPublic: false });
+		const { env, raw, videos } = setup({ isPublic: false, fileSize: 1000, uploadedBytes: 1000 });
 		await enqueueTranscode(env, ID, 'upload');
 		const job = raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage;
 		assert.equal((await applyJobEvent(env, undefined, ev(job, { jobId: 'other' }))).applied, false);
@@ -172,6 +172,7 @@ describe('R2 dual write', () => {
 		const r2 = videos.read(ID).r2;
 		assert.equal(r2.status, 'ready');
 		assert.deepEqual(r2.rungs, [{ name: '360p', state: 'done' }], 'ready: every rung done');
+		assert.deepEqual([videos.read(ID).fileSize, videos.read(ID).uploadedBytes], [1000, 1000], 'the size stays the uploaded file’s');
 		assert.equal(r2.containerSeconds, 42);
 		const urls = await r2Urls(env, videos.read(ID));
 		assert.match(urls!.playUrl, new RegExp(`^https://media\\.qa\\.alummahnow\\.net/priv/\\d{10}\\.[A-Za-z0-9_-]{32}/${ID}/${r2.rev}/master\\.m3u8$`));

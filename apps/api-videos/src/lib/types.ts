@@ -187,6 +187,7 @@ export const Video = z.object({
     originalFilename: z.string().optional(),
     // What the upload said about its file (lib/admin/channelVideos.ts); never in a video view (transformations.ts)
     sourceFile: z.object({ name: z.string(), size: z.number(), edgeHash: z.string().optional() }).optional(),
+    uploadedBytes: z.number().optional(),
     availableResolutions: z.array(z.string()).default([]),
     comments: z.array(Comment).default([]),
     likes: z.array(Like).default([]),

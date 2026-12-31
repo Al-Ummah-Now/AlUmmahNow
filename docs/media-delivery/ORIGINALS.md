@@ -65,6 +65,12 @@ lists the upload's parts and checks they cover `[0, size)`:
 
 The transcode is queued at the same moment as today, now with a source that already exists.
 
+The video also gets `uploadedBytes`, the size that arrived. No provider's numbers change it or `fileSize`. Until 2026-12-31 Bunny's
+`storageSize` (every encoded version) replaced `fileSize` once a video was ready, so on older finished videos `fileSize` is not the
+size of the file. The list of a channel's videos for the import app (`lib/admin/channelVideos.ts`) therefore takes the size from
+`uploadedBytes`, the `media_originals` row (which stays when the original is deleted) or the upload's fingerprint, and leaves it out
+when none of them has it.
+
 ### Reading (apps/media)
 
 The source handler (`http://source.internal/src`) prefers the original. With a manifest present it

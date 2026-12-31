@@ -115,6 +115,14 @@ function clearUploadFlags(video: UploadVideo): void {
   delete (video as { processingAnnounced?: unknown }).processingAnnounced;
 }
 
+/** The size of the file that arrived whole, which no provider's own numbers change (lib/admin/channelVideos.ts compares files by it). */
+function keepUploadedBytes(video: object, bytes: number): boolean {
+  const v = video as { uploadedBytes?: number };
+  if (!(bytes > 0) || v.uploadedBytes === bytes) return false;
+  v.uploadedBytes = bytes;
+  return true;
+}
+
 /**
  * Bunny has every byte: mark the video `processing` and enqueue the
  * post-upload steps. Idempotent: only the call that moves the video sends the
@@ -146,12 +154,14 @@ export async function markUploadComplete(
       // Its bytes were not the file (an admin's import reopens it first), or it was refused as too long
       if (isUploadClosed(video)) return false;
       if (video.uploadStatus === 'ready' || video.uploadStatus === 'processing') {
-        if (!video.tusUpload && !video.uploadWatch) return false;
+        const counted = keepUploadedBytes(video, upload.fileSize);
+        if (!video.tusUpload && !video.uploadWatch) return counted;
         delete video.tusUpload;
         delete video.uploadWatch;
         return true;
       }
       video.uploadStatus = 'processing';
+      keepUploadedBytes(video, upload.fileSize);
       if (gate?.state && !(video as { review?: unknown }).review) (video as { review?: unknown }).review = gate.state;
       // Both sources' time to playable start here (epic #687)
       (video as { uploadCompletedAt?: string }).uploadCompletedAt = new Date().toISOString();
