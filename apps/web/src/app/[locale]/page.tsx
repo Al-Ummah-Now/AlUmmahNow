@@ -6,6 +6,7 @@ import { homeMetadata, websiteLd } from '@/lib/seo/structured-data';
 import { fetchVideosWithPagination } from '@/lib/api/videos';
 import { getOnAir } from '@/lib/live/on-air-server';
 import { getHomeRails } from '@/lib/api/discovery-home';
+import { getHomeShorts } from '@/lib/api/shorts';
 import { getHomeLibrary } from '@/lib/api/home-library';
 import { getFeatured } from '@/lib/api/featured';
 import { getHomeCategories } from '@/lib/api/home-categories';
@@ -44,19 +45,21 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
   const picked = (await searchParams)?.[HOME_CATEGORY_PARAM];
   const category = isCategorySlug(picked) ? picked : null;
   const language = locale === 'ar' ? 'ar' : 'en';
-  const [requestHeaders, firstPage, rails, library, featured, categories, categoryPage, onAir] = await Promise.all([
+  const [requestHeaders, firstPage, rails, library, featured, categories, categoryPage, onAir, shorts] = await Promise.all([
     headers(),
-    withinBudget(() => fetchVideosWithPagination(null)),
+    withinBudget(() => fetchVideosWithPagination(null, 'video')),
     withinBudget(() => getHomeRails(language)),
     withinBudget(() => getHomeLibrary()),
     withinBudget(() => getFeatured('home', language)),
     withinBudget(() => getHomeCategories()),
     category ? withinBudget(() => getCategoryVideos(category, { limit: HOME_CATEGORY_LIMIT })) : undefined,
     category ? undefined : withinBudget(() => getOnAir()),
+    category ? undefined : withinBudget(() => getHomeShorts()),
   ]);
   const host = requestHeaders.get('host');
   const stable = firstPage ? stableImages(firstPage) : undefined;
   const stableRails = rails ? stableImages(rails) : undefined;
+  const stableShorts = shorts ? stableImages(shorts) : undefined;
   // The featured video (wiki AUN-FEED-RANKING §3): null = none qualifies; undefined = not read, the client asks
   const stableFeatured = featured ? stableImages(featured.video) : undefined;
 
@@ -95,6 +98,8 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
         initialPartial={stable?.partial}
         initialRails={stableRails?.value}
         initialRailsPartial={stableRails?.partial}
+        initialShorts={stableShorts?.value}
+        initialShortsPartial={stableShorts?.partial}
         initialOnAir={stableOnAir?.value}
         initialOnAirPartial={stableOnAir?.partial}
         initialFeatured={stableFeatured && !stableFeatured.partial ? stableFeatured.value : undefined}

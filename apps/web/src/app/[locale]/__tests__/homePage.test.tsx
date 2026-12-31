@@ -46,6 +46,7 @@ jest.mock('@/components/home/LibraryRow', () => ({
 }));
 
 const mockFetchVideos = jest.fn();
+jest.mock('@/lib/api/shorts', () => ({ getHomeShorts: jest.fn(() => Promise.resolve([])) }));
 jest.mock('@/lib/api/videos', () => ({
   fetchVideosWithPagination: (...args: unknown[]) => mockFetchVideos(...args),
 }));

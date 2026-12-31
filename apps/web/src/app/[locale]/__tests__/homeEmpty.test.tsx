@@ -41,6 +41,7 @@ jest.mock('@/components/videoCard/rtl/index', () => ({
   __esModule: true,
   default: ({ title }: { title: string }) => <div data-testid="video-card">{title}</div>,
 }));
+jest.mock('@/lib/api/shorts', () => ({ getHomeShorts: jest.fn(() => Promise.resolve([])) }));
 jest.mock('@/lib/api/videos', () => ({ fetchVideosWithPagination: jest.fn() }));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 
@@ -74,7 +75,7 @@ describe('home with no videos (#1629)', () => {
     mockFetchVideos.mockRejectedValueOnce(new Error('An unexpected response was received from the server.')).mockResolvedValueOnce(EMPTY);
     render(<VideosPage />);
     expect(await screen.findByTestId('home-empty')).toBeInTheDocument();
-    expect(mockFetchVideos.mock.calls).toEqual([[null], [null]]);
+    expect(mockFetchVideos.mock.calls).toEqual([[null, 'video'], [null, 'video']]);
   });
 
   it('shows the empty state once a client-side first page comes back empty', async () => {

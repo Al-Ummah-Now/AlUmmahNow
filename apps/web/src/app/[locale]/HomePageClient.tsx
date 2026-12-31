@@ -30,6 +30,7 @@ import { SuggestionSurface, useSuggestions } from "@/components/not-interested/N
 import { PrayerStrip } from "@/components/islamic/PrayerStrip";
 import { RamadanRail } from "@/components/islamic/RamadanRail";
 import { getHomeRails } from "@/lib/api/discovery-home";
+import { getHomeShorts } from "@/lib/api/shorts";
 import { getFeatured } from "@/lib/api/featured";
 import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
 import type { OnAirStream } from "@/lib/live/on-air";
@@ -52,6 +53,10 @@ interface HomePageClientProps {
   initialRails?: HomeRail[];
   /** The server dropped an image in the rails: reload them after hydration */
   initialRailsPartial?: boolean;
+  /** The newest Shorts for their row, read on the server. Missing when the API was slow or down: the page then asks after hydration */
+  initialShorts?: VideoObject[];
+  /** The server dropped an image of a Short: ask again after hydration */
+  initialShortsPartial?: boolean;
   /** Who is live, as a visitor sees it, read on the server. Missing when the API was slow or down: the row asks itself */
   initialOnAir?: OnAirStream[];
   /** The server dropped an image of a live card: the row asks again after hydration */
@@ -84,6 +89,8 @@ const HomePage: React.FC<HomePageClientProps> = ({
   initialPartial = false,
   initialRails,
   initialRailsPartial = false,
+  initialShorts,
+  initialShortsPartial = false,
   initialOnAir,
   initialOnAirPartial,
   initialFeatured,
@@ -96,6 +103,8 @@ const HomePage: React.FC<HomePageClientProps> = ({
   const { t, isRTL, lang } = useLanguage();
   const [rails, setRails] = useState<HomeRail[]>(() => initialRails ?? []);
   const [railsPending, setRailsPending] = useState(initialRails === undefined);
+  const [shorts, setShorts] = useState<VideoObject[]>(() => initialShorts ?? []);
+  const [shortsPending, setShortsPending] = useState(initialShorts === undefined);
   // undefined while unknown; null when the API answered that nothing qualifies, or could not be read
   const [featuredVideo, setFeaturedVideo] = useState<VideoObject | null | undefined>(initialFeatured);
   const [featuredFailed, setFeaturedFailed] = useState(false);
@@ -130,9 +139,9 @@ const HomePage: React.FC<HomePageClientProps> = ({
     try {
       // A non-Flight response can be a transient gateway page. Retry only this read,
       // once, with the same cursor. Missing action IDs have a separate skew signal.
-      const data = await fetchVideosWithPagination(cursor).catch((error: unknown) => {
+      const data = await fetchVideosWithPagination(cursor, 'video').catch((error: unknown) => {
         if (!(error instanceof Error) || error.message !== 'An unexpected response was received from the server.') throw error;
-        return fetchVideosWithPagination(cursor);
+        return fetchVideosWithPagination(cursor, 'video');
       });
 
       if (!data) {
@@ -162,7 +171,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
   useEffect(() => {
     if (!initialPartial || refreshed.current) return;
     refreshed.current = true;
-    fetchVideosWithPagination(null)
+    fetchVideosWithPagination(null, 'video')
       .then((page) => {
         if (page?.data) setVideos((shown) => mergeFresh(shown, page.data));
       })
@@ -193,6 +202,20 @@ const HomePage: React.FC<HomePageClientProps> = ({
       .catch((error) => logger.warn('VideosPage: loading the home rails failed', { error }))
       .finally(() => setRailsPending(false));
   }, [lang]);
+
+  // The Shorts likewise, once Home itself is shown (not a category). When they cannot be read there is no row and no message
+  const shortsLoaded = useRef(!!initialShorts && !initialShortsPartial);
+  const onHome = !category;
+  useEffect(() => {
+    if (!onHome || shortsLoaded.current) return;
+    shortsLoaded.current = true;
+    getHomeShorts()
+      .then((fresh) => {
+        if (fresh) setShorts(fresh);
+      })
+      .catch((error) => logger.warn('VideosPage: loading the Shorts failed', { error }))
+      .finally(() => setShortsPending(false));
+  }, [onHome]);
 
   // The featured video when the server could not read it (or dropped an image only the viewer may see)
   // The multi-account provider hydrates after the server pick. Associate that pick with
@@ -240,6 +263,9 @@ const HomePage: React.FC<HomePageClientProps> = ({
     if (readOn) void fetchVideos(nextCursor);
   }, [readOn, fetchVideos, nextCursor]);
 
+  // The empty Home stays as it is: no row of Shorts over it
+  const noVideos = !loading && !failed && !readOn && shownVideos.length === 0 && rails.length === 0;
+
   const handleNextPage = () => {
     if (nextCursor) {
       setCursor(nextCursor); // Update the cursor in the query state
@@ -279,7 +305,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
 )}
 {featured ? <HomeHero video={featured} late={featured !== initialFeatured} /> : (featuredPending || ((loading || readOn) && shownVideos.length === 0)) && <HomeHeroPlaceholder />}
 <RamadanRail />
-<HomeRails rails={rails} pending={railsPending} />
+<HomeRails rails={rails} pending={railsPending} shorts={noVideos ? undefined : shorts} shortsPending={!noVideos && shortsPending} />
 <h1 className="home-h street-plate text-2xl font-bold text-[var(--fanous-color-text-primary)] mb-4">{t.video.videos}</h1>
           {(loading || readOn) && shownVideos.length === 0 ? (
             <HomeGridPlaceholder />

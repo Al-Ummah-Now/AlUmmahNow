@@ -39,6 +39,12 @@ export interface RailTranslations {
   /** And on the row of subscribed channels */
   previousChannels: string;
   nextChannels: string;
+  /** And on the row of Shorts, with its heading (also the title of the page with all of them) */
+  previousShorts: string;
+  nextShorts: string;
+  shorts: string;
+  /** The page with all Shorts, for search engines */
+  shortsDescription: string;
 }
 
 export const RAILS_EN: RailTranslations = {
@@ -62,6 +68,10 @@ export const RAILS_EN: RailTranslations = {
   nextLive: 'More live streams',
   previousChannels: 'Previous channels',
   nextChannels: 'More channels',
+  previousShorts: 'Previous Shorts',
+  nextShorts: 'More Shorts',
+  shorts: 'Shorts',
+  shortsDescription: 'The newest Shorts from every channel.',
 };
 
 export const RAILS_AR: RailTranslations = {
@@ -85,6 +95,10 @@ export const RAILS_AR: RailTranslations = {
   nextLive: 'بثوث مباشرة أخرى',
   previousChannels: 'القنوات السابقة',
   nextChannels: 'قنوات أخرى',
+  previousShorts: 'المقاطع القصيرة السابقة',
+  nextShorts: 'مقاطع قصيرة أخرى',
+  shorts: 'المقاطع القصيرة',
+  shortsDescription: 'أحدث المقاطع القصيرة من كل القنوات.',
 };
 
 /** The heading for a rail label, or null for a label this build does not know (show a default). */

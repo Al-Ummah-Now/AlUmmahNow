@@ -31,6 +31,11 @@ const SHORTS = Array.from({ length: 10 }, (_, n) => n + 1).map((i) => ({
   title: i === 1 ? 'A short reminder about patience when a day goes wrong from its first hour to its last' : video(i).title,
   thumbnailUrl: `https://img.example.test/thumb/short-${i}.svg`,
 }));
+// home-shorts.spec.ts: the newest Shorts of all channels as GET /api/v1/shorts gives them, 26 of them; every third is channel c9's
+const NEWEST_SHORTS = Array.from({ length: 26 }, (_, n) => ({ ...SHORTS[n % 10], id: `short-${n + 1}`, channelId: n % 3 === 2 ? 'c9' : 'c7' })).map((v, n) => ({
+  id: v.id, format: 'short', title: v.title, titleLocalized: n === 0 ? { ar: 'تذكرة قصيرة بالصبر حين يتعثر اليوم من أول ساعة فيه إلى آخر ساعة' } : undefined, views: v.views, channelName: v.channelName, channelHandle: null, channelId: v.channelId,
+  width: v.width, height: v.height, durationSeconds: 40, poster: `https://img.example.test/thumb/${v.id}.svg`, mp4: null, hls: null, expiresAt: iso(-1), watchUrl: '',
+}));
 const VIDEOS = Array.from({ length: 12 }, (_, i) => video(i + 1));
 // Watch history across days (today, yesterday, this week, older): the Continue watching grid and the
 // day-grouped history list
@@ -253,6 +258,7 @@ function answer(path, params = new URLSearchParams()) {
 const LIVE = new Map();
 
 /** Longer than the server waits for a part of Home (lib/ssr/first-data.ts) */
+const HOME_TOKENS = new Set(['home-shorts', 'few-shorts', 'no-shorts', 'no-videos']);
 const late = () => new Promise((done) => { setTimeout(done, 1800); });
 
 createServer(async (req, res) => {
@@ -296,6 +302,29 @@ createServer(async (req, res) => {
   if (path === '/api/live-streams' && LIVE.has(token)) {
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });
     return res.end(JSON.stringify({ success: true, result: { data: LIVE.get(token)[searchParams.get('status')] ?? [], cursor: '' } }));
+  }
+  // home-shorts.spec.ts: three Shorts only, none to be had, or later than the server waits
+  if (path === '/api/v1/shorts') {
+    if (token === 'late-home') await late();
+    if (token === 'no-shorts') {
+      res.writeHead(503, { ...cors, 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'shorts_unavailable' }));
+    }
+    const from = NEWEST_SHORTS.findIndex((v) => v.id === searchParams.get('after')) + 1;
+    const to = token === 'few-shorts' ? 3 : from + Number(searchParams.get('limit') ?? 5);
+    const items = NEWEST_SHORTS.slice(from, to);
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ items, next: to < NEWEST_SHORTS.length && token !== 'few-shorts' ? items.at(-1)?.id ?? null : null }));
+  }
+  // The list on Home has a Short in it unless it is asked for videos only
+  if (path === '/api/videos' && HOME_TOKENS.has(token)) {
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ data: token === 'no-videos' ? [] : searchParams.get('format') === 'video' ? VIDEOS : [SHORTS[0], ...VIDEOS], cursor: '' }));
+  }
+  if (path === '/api/discovery/home' && HOME_TOKENS.has(token)) {
+    const rail = (key) => ({ key, rail: key, info: { mode: key, label: key, signalItems: 1, computedAt: '' }, data: VIDEOS.slice(0, 8) });
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, data: { rails: token === 'no-videos' ? [] : ['popular', 'featured'].map(rail) } }));
   }
   // Home when the API is slow (home-late.spec.ts): later than the server waits, so the page asks itself
   if (path === '/api/discovery/home' && token === 'late-home') {
