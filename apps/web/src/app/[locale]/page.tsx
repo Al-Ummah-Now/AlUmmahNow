@@ -13,6 +13,7 @@ import { isCategorySlug } from '@/lib/api/categories';
 import { getCategoryVideos } from '@/lib/api/sections';
 import { HOME_CATEGORY_LIMIT, HOME_CATEGORY_PARAM } from '@/lib/home/category';
 import { withinBudget } from '@/lib/ssr/first-data';
+import { markHome, timedRead } from '@/lib/http/home-timing';
 import { hasStableThumb, stableImages } from '@/lib/ssr/stable-images';
 import { withPublicHistoryThumbs } from '@/lib/home/library-row';
 import { NONCE_HEADER } from '@/lib/security/nonce-header';
@@ -39,6 +40,7 @@ interface HomePageProps {
 }
 
 export default async function HomePage({ params, searchParams }: HomePageProps) {
+  markHome('page');
   const { locale } = await params;
   // The picked category chip (Epic 29.11), its first page read here too
   const picked = (await searchParams)?.[HOME_CATEGORY_PARAM];
@@ -46,14 +48,15 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
   const language = locale === 'ar' ? 'ar' : 'en';
   const [requestHeaders, firstPage, rails, library, featured, categories, categoryPage, onAir] = await Promise.all([
     headers(),
-    withinBudget(() => fetchVideosWithPagination(null)),
-    withinBudget(() => getHomeRails(language)),
-    withinBudget(() => getHomeLibrary()),
-    withinBudget(() => getFeatured('home', language)),
-    withinBudget(() => getHomeCategories()),
+    withinBudget(timedRead('videos', () => fetchVideosWithPagination(null))),
+    withinBudget(timedRead('rails', () => getHomeRails(language))),
+    withinBudget(timedRead('library', () => getHomeLibrary())),
+    withinBudget(timedRead('featured', () => getFeatured('home', language))),
+    withinBudget(timedRead('categories', () => getHomeCategories())),
     category ? withinBudget(() => getCategoryVideos(category, { limit: HOME_CATEGORY_LIMIT })) : undefined,
-    category ? undefined : withinBudget(() => getOnAir()),
+    category ? undefined : withinBudget(timedRead('onAir', () => getOnAir())),
   ]);
+  markHome('render');
   const host = requestHeaders.get('host');
   const stable = firstPage ? stableImages(firstPage) : undefined;
   const stableRails = rails ? stableImages(rails) : undefined;
@@ -85,6 +88,7 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
     stableLibrary = stableImages(withPublicHistoryThumbs(library.cards, publicVideoIds));
   }
 
+  markHome('rendered');
   return (
     <>
       {host ? <JsonLd data={websiteLd(locale, originFromHost(host))} /> : null}
