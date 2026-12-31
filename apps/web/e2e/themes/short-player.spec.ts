@@ -209,10 +209,14 @@ test('a Short that is gone keeps the player: on, back and try again', async ({ c
   await signIn(context, baseURL!, { token: 'gone-short' });
   await open(page, baseURL!, '/en/shorts/short-6');
   await ready(page);
+  const frame = () => page.locator('.short-stage :is(.custom-video-player,.short-missing)').first().boundingBox();
+  const video = await frame();
   await page.keyboard.press('ArrowDown');
   await expect(page).toHaveURL(at('en', 'short-7'));
   const missing = page.getByTestId('short-missing');
   await expect(missing).toBeVisible();
+  // In the video's place, all of it
+  expect(await frame()).toEqual(video);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/player-missing-en-${test.info().project.name}.png` });
   await expect(page.getByTestId('short-back')).toBeVisible();
   await page.getByTestId('short-retry').click();

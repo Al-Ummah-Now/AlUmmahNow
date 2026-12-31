@@ -151,13 +151,11 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
   return (
     <main ref={stage} id={MAIN_CONTENT_ID} className="short-stage" dir={isRTL ? 'rtl' : 'ltr'} data-testid="short-stage">
       {retry ? (
-        <div className="short-player">
-          <div className="short-missing" role="alert" data-testid="short-missing">
-            <VideoOff aria-hidden="true" />
-            <h1>{t.rails.shortFailed}</h1>
-            <p>{t.rails.shortFailedHint}</p>
-            <button type="button" onClick={retry} data-testid="short-retry">{t.video.relatedRetry}</button>
-          </div>
+        <div className="short-missing" role="alert" data-testid="short-missing">
+          <VideoOff aria-hidden="true" />
+          <h1>{t.rails.shortFailed}</h1>
+          <p>{t.rails.shortFailedHint}</p>
+          <button type="button" onClick={retry} data-testid="short-retry">{t.video.relatedRetry}</button>
         </div>
       ) : player ? (
         <section id={VIDEO_PLAYER_ID} className="short-player" tabIndex={-1}>{player}</section>
