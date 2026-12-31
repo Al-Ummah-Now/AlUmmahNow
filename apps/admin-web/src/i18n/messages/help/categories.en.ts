@@ -8,7 +8,7 @@ const categories = {
     list: {
       label: 'Order and status',
       tip: 'The categories in the order pickers, filters and Explore show them, and whether each is available or retired.',
-      body: 'Move a row with its buttons, or with Alt+↑ and Alt+↓. A retired category is hidden from pickers, Explore, filters and AI suggestions; videos that have it keep it and its name. Restore it to make it available again.',
+      body: 'Move a row with its buttons, or with Alt+↑ and Alt+↓. A retired category is hidden from pickers, Explore, filters and AI suggestions; videos that have it keep it and its name. Restore it to make it available again. To hide every category from viewers for a while, turn off Video categories on the Features page instead: creators keep choosing categories, and nothing is lost.',
     },
     kids: {
       label: 'For kids',

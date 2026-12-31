@@ -3,6 +3,7 @@ import { z } from "zod";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { ageRulesOn } from "../../lib/contentFlags";
 import { collaborationsOn } from "../../lib/credits";
+import { viewerCategoriesOn } from "../../lib/viewer-categories";
 import { logger } from "../../lib/logger";
 import {
   DiscoveryVideo,
@@ -90,7 +91,7 @@ export class SearchSuggestionsGet extends OptionalAuthRoute {
   schema = {
     tags: ["Search"],
     summary: "Search suggestions",
-    description: "🔓 Public. Returns typeahead suggestions matching the query by word prefix, served from the search index with Arabic normalization (tashkeel, alef forms, taa marbuta, alef maqsura). `types` picks the kinds (video, channel, playlist, category; default channel,video,category) and `channelId` limits videos and playlists to one channel. Only publicly visible items of visible channels are returned. Each suggestion carries the item's id, thumbnail and a subtitle (channel name, or the channel's @handle). Rate limited per client (429 with Retry-After). Falls back to scanning stored videos when the index is not configured or fails. An empty `q` returns a picker's first page instead (pickers open with content): most viewed channels, or with `channelId` that channel's newest videos and playlists (newest public videos without it); page with `offset`, a page shorter than `limit` is the last.",
+    description: "🔓 Public. Returns typeahead suggestions matching the query by word prefix, served from the search index with Arabic normalization (tashkeel, alef forms, taa marbuta, alef maqsura). `types` picks the kinds (video, channel, playlist, category; default channel,video,category; no categories while the admin hides them from viewers) and `channelId` limits videos and playlists to one channel. Only publicly visible items of visible channels are returned. Each suggestion carries the item's id, thumbnail and a subtitle (channel name, or the channel's @handle). Rate limited per client (429 with Retry-After). Falls back to scanning stored videos when the index is not configured or fails. An empty `q` returns a picker's first page instead (pickers open with content): most viewed channels, or with `channelId` that channel's newest videos and playlists (newest public videos without it); page with `offset`, a page shorter than `limit` is the last.",
     request: {
       query: z.object({
         q: Str({ description: "Partial search query; empty for a picker's first page" }).optional().nullable(),
@@ -115,7 +116,7 @@ export class SearchSuggestionsGet extends OptionalAuthRoute {
     const { query } = await this.getValidatedData<typeof this.schema>();
     const q = (query.q || "").trim().slice(0, SUGGEST_MAX_QUERY);
     const limit = clampLimit(query.limit, 5, 20);
-    const types = parseSuggestionTypes(query.types);
+    const asked = parseSuggestionTypes(query.types);
     const channelId = query.channelId?.trim() || undefined;
 
     // Typing sends a lookup per pause; this caps a client that hammers the endpoint
@@ -133,6 +134,13 @@ export class SearchSuggestionsGet extends OptionalAuthRoute {
       }
     }
 
+    // While viewers don't see categories none is suggested; asked for nothing else, the answer is empty, not the default kinds
+    const types = asked.includes("category") && !(await viewerCategoriesOn(c.env)) ? asked.filter(t => t !== "category") : asked;
+    if (types.length === 0) {
+      c.header("Cache-Control", "public, max-age=30");
+      return c.json([]);
+    }
+
     const db = c.env.SEARCH_DB as SearchDb | undefined;
     if (!q) {
       // A picker opening: an index-backed first page; no scan fallback (that would read every video)
@@ -141,7 +149,7 @@ export class SearchSuggestionsGet extends OptionalAuthRoute {
       try {
         const suggestions = await withChannelHandles(c, await initialSuggestionsFromIndex(db, limit, { types, channelId, offset }));
         logger.debug("[SearchSuggestions] Served initial suggestions", { types, channelId, offset, count: suggestions.length });
-        c.header("Cache-Control", "public, max-age=60");
+        c.header("Cache-Control", "public, max-age=30");
         return c.json(suggestions);
       } catch (error) {
         logger.error("[SearchSuggestions] Initial suggestions failed", { types, channelId, error: error instanceof Error ? error.message : String(error) });
@@ -153,7 +161,7 @@ export class SearchSuggestionsGet extends OptionalAuthRoute {
       try {
         const suggestions = await withChannelHandles(c, await suggestFromIndex(db, q, limit, { types, channelId, credits }));
         logger.debug("[SearchSuggestions] Served suggestions from index", { q, types, channelId, count: suggestions.length });
-        c.header("Cache-Control", "public, max-age=60");
+        c.header("Cache-Control", "public, max-age=30");
         return c.json(suggestions);
       } catch (error) {
         logger.warn("[SearchSuggestions] Index lookup failed, falling back to scan", { q, error: error instanceof Error ? error.message : String(error) });
@@ -171,7 +179,7 @@ export class SearchSuggestionsGet extends OptionalAuthRoute {
         .filter(s => allowed.has(s.type))
         .slice(0, limit);
       logger.debug("[SearchSuggestions] Served suggestions", { q, count: suggestions.length });
-      c.header("Cache-Control", "public, max-age=60");
+      c.header("Cache-Control", "public, max-age=30");
       return c.json(suggestions);
     } catch (error) {
       logger.error("[SearchSuggestions] Failed to build suggestions", { error, q });

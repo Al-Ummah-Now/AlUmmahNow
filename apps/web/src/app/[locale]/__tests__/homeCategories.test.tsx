@@ -156,3 +156,22 @@ it('reads on when everything on the first page is hidden', async () => {
   await waitFor(() => expect(cards()).toEqual([V[2]]));
   expect(screen.queryByTestId('home-empty')).not.toBeInTheDocument();
 });
+
+describe.each(['en', 'ar'] as const)('categories hidden from viewers (%s)', (lang) => {
+  beforeEach(() => { mockLang = lang; });
+
+  it('no chips at all, not even All; the videos as always', () => {
+    show({ initialCategories: [] });
+    expect(screen.queryByTestId('home-chips')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-chip-all')).not.toBeInTheDocument();
+    expect(cards()).toEqual([V[0], V[1]]);
+  });
+
+  it('an old link with a category opens the plain Home', () => {
+    mockUrl = { category: 'quran' };
+    show({ initialCategories: [], initialCategoryPage: { category: 'quran', page: page([V[2]!]) } });
+    expect(cards()).toEqual([V[0], V[1]]);
+    expect(screen.queryByTestId('home-category-failed')).not.toBeInTheDocument();
+    expect(category).not.toHaveBeenCalled();
+  });
+});

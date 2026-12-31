@@ -4,8 +4,11 @@
  * - `videoCategoriesMiddleware` refreshes this isolate's list from the search
  *   D1 at most once a minute, so explore, search, suggest, uploads and edits
  *   use the live list through the synchronous shared helpers.
- * - GET /api/categories: the list for browsers and apps (retired ones flagged,
- *   so old videos still show their label), edge-cached for a minute.
+ * - GET /api/categories: the viewers' list (retired ones flagged, so old videos
+ *   still show their label), edge-cached. Empty, with `hidden: true`, while the
+ *   Features page switch `videoCategories` is off; the installed Android viewer
+ *   reads this one. `?list=all` always has every category, with the same
+ *   `hidden`: Studio's pickers need them, and the web hides them from viewers.
  * - POST /internal/categories/invalidate: admin-api after a change; drops this
  *   isolate's list and the edge copy of this colo (other colos expire within
  *   a minute).
@@ -23,9 +26,16 @@ import {
 	tenantCacheKey,
 } from '@al-ummah/shared-types';
 import { loadKidsRules } from './contentFlags';
+import { viewerCategoriesOn } from './viewer-categories';
 
-const cacheKey = () => tenantCacheKey('https://videos.internal/api/categories');
-const MAX_AGE = Math.floor(VIDEO_CATEGORY_CACHE_TTL_MS / 1000);
+/** Kept apart by the switch, so a change never waits for the other state's copy to expire. */
+const cacheKey = (hidden: boolean) => tenantCacheKey(`https://videos.internal/api/categories${hidden ? '?hidden=1' : ''}`);
+const EDGE_MAX_AGE = Math.floor(VIDEO_CATEGORY_CACHE_TTL_MS / 1000);
+/** Browsers and apps: with the switch's own 30 s, a change reaches them within a minute. */
+const CLIENT_MAX_AGE = 30;
+
+const listResponse = (body: string) =>
+	new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${CLIENT_MAX_AGE}` } });
 
 function searchDb(c: Context): SearchDb | null {
 	return ((c.env as { SEARCH_DB?: SearchDb } | undefined)?.SEARCH_DB) ?? null;
@@ -54,9 +64,13 @@ export async function loadCategorySettings(env: unknown, method: string, path: s
 }
 
 export async function handleListCategories(c: Context) {
+	const hidden = !(await viewerCategoriesOn(c.env));
+	if (hidden && c.req.query('list') !== 'all') {
+		return listResponse(JSON.stringify({ success: true, result: { categories: [], hidden } }));
+	}
 	const cache = edgeCache();
-	const hit = cache ? await cache.match(cacheKey()).catch(() => undefined) : undefined;
-	if (hit) return new Response(hit.body, hit);
+	const hit = cache ? await cache.match(cacheKey(hidden)).catch(() => undefined) : undefined;
+	if (hit) return listResponse(await hit.text());
 	await loadVideoCategories(searchDb(c));
 	const categories = getVideoCategories().map((cat) => ({
 		value: cat.value,
@@ -65,14 +79,10 @@ export async function handleListCategories(c: Context) {
 		retired: cat.retired,
 		kids: cat.kids,
 	}));
-	const res = new Response(JSON.stringify({ success: true, result: { categories } }), {
-		headers: {
-			'Content-Type': 'application/json; charset=utf-8',
-			'Cache-Control': `public, max-age=${MAX_AGE}`,
-		},
-	});
+	const body = JSON.stringify({ success: true, result: { categories, hidden } });
 	if (cache) {
-		const put = cache.put(cacheKey(), res.clone()).catch(() => undefined);
+		const copy = new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${EDGE_MAX_AGE}` } });
+		const put = cache.put(cacheKey(hidden), copy).catch(() => undefined);
 		const ctx = (c as unknown as { executionCtx?: { waitUntil(p: Promise<unknown>): void } }).executionCtx;
 		try {
 			ctx?.waitUntil(put);
@@ -80,12 +90,13 @@ export async function handleListCategories(c: Context) {
 			await put;
 		}
 	}
-	return res;
+	return listResponse(body);
 }
 
 export async function handleInvalidateCategories(c: Context) {
 	invalidateVideoCategories();
-	await edgeCache()?.delete(cacheKey()).catch(() => false);
+	const cache = edgeCache();
+	await Promise.all([false, true].map((hidden) => cache?.delete(cacheKey(hidden)).catch(() => false)));
 	await loadVideoCategories(searchDb(c), { force: true });
 	return c.json({ success: true });
 }

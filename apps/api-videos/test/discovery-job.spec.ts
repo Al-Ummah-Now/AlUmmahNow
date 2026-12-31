@@ -13,6 +13,7 @@ import { parseJsonc } from '../../../scripts/release/jsonc';
 import { APPS } from '../../../scripts/release/apps';
 import { SEED_ACCOUNTS } from '../../web/e2e/seed/seed-config';
 import { MAX_PIN_SKIPS, runDiscoveryRank, readLastRun, isTestOwnerEmail, seedOwners, summarizePinSkips } from '../src/lib/ranking/job';
+import { viewerCategoriesOn } from '../src/lib/viewer-categories';
 import { encodeRailCursor, railPage } from '../src/lib/ranking/serve';
 import { dedupeHome, DiscoveryHome, MIN_HOME_ITEMS } from '../src/endpoints/discovery/home';
 import {
@@ -1060,6 +1061,7 @@ describe('home rails', () => {
 		const reads: string[] = [];
 		const get = env.videos.get.bind(env.videos);
 		env.videos.get = (key: string) => { reads.push(key); return get(key); };
+		await viewerCategoriesOn(env); // The feature switches: one read per isolate per 30 s, shared by every route
 		for (const language of ['en', 'ar']) {
 			search.trace = [];
 			const before = env.videos.calls;
@@ -1086,6 +1088,7 @@ describe('home rails', () => {
 		const { env, search, request } = await categorySnapshot(i => ({ id: uuid(i) }), 100);
 		assert.equal(env.videos.store.size, 12000);
 		assert.equal(search.count('search_videos'), 12000);
+		await viewerCategoriesOn(env); // The feature switches: one read per isolate per 30 s
 		search.trace = [];
 		const lists: string[] = [];
 		const list = env.global_settings.list.bind(env.global_settings);
@@ -1518,7 +1521,7 @@ describe('home rails', () => {
 		const hiddenId = seedBody.data.rails[0].data[0].id as string;
 
 		// 1) When stale edge body is still 100% public & snapshot unreadable (e.g. R2 throw) during D1 overload:
-		// stale is revalidated cleanly -> public max-age=60, and L1 hit returns remaining TTL (<= 60)
+		// stale is revalidated cleanly -> public max-age=30, and L1 hit returns remaining TTL (<= 30)
 		resetHomeCacheForTests();
 		for (const key of [...cache.keys()]) {
 			if (key.includes('/discovery-home/') || key.includes('/discovery-home-video/')) cache.delete(key);
@@ -1533,10 +1536,10 @@ describe('home rails', () => {
 		};
 		const cold1 = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, global_settings: failingSettings as never });
 		assert.equal(cold1.status, 200);
-		assert.equal(cold1.headers.get('Cache-Control'), 'public, max-age=60');
+		assert.equal(cold1.headers.get('Cache-Control'), 'public, max-age=30');
 		const cold2 = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, global_settings: failingSettings as never });
 		assert.equal(cold2.status, 200);
-		assert.match(cold2.headers.get('Cache-Control') ?? '', /^public, max-age=(?:[1-5]?\d|60)$/);
+		assert.match(cold2.headers.get('Cache-Control') ?? '', /^public, max-age=(?:[12]?\d|30)$/);
 
 		// 2) Now make hiddenId private, expire L1 + video cache, corrupt snapshot (unreadable v !== 1):
 		// respondD1Failure revalidates the stale edge body, drops hiddenId, and returns no-store (never caching the partial stale)
@@ -1593,7 +1596,7 @@ describe('home rails', () => {
 		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
 		const res = await app.request('/api/discovery/home?limit=4&language=en', {}, env);
 		assert.equal(res.status, 200);
-		assert.match(res.headers.get('Cache-Control') ?? '', /^public, max-age=60$/);
+		assert.match(res.headers.get('Cache-Control') ?? '', /^public, max-age=30$/);
 		const body = (await res.json()) as any;
 		assert.deepEqual(body.data.rails.map((r: any) => r.category), ['catA', 'catB', 'catD', 'catE']);
 		const railE = body.data.rails.find((r: any) => r.category === 'catE');

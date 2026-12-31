@@ -7,6 +7,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { EN_TRANSLATIONS as en } from '@/lib/i18n/translations/en';
 import { AR_TRANSLATIONS as ar } from '@/lib/i18n/translations/ar';
 import { parseSearchParams } from '@/lib/search/url-state';
+import { FALLBACK_CATEGORIES, loadCategories, resetCategoriesForTests } from '@/lib/api/categories';
 import { ActiveFilterChips, SearchFilterButton, SearchFilterPanel, SearchTypeChips } from '../SearchFilterPanel';
 
 const mockLanguage = { t: en, lang: 'en', locale: 'en', isRTL: false, dir: 'ltr' };
@@ -17,6 +18,28 @@ function useLocale(locale: 'en' | 'ar') {
     ? { t: ar, lang: 'ar', locale: 'ar', isRTL: true, dir: 'rtl' }
     : { t: en, lang: 'en', locale: 'en', isRTL: false, dir: 'ltr' });
 }
+
+/** The API's answer: the categories, hidden from viewers or not */
+const answer = (hidden: boolean) =>
+  loadCategories(Date.now(), (async () => ({ ok: true, json: async () => ({ result: { categories: FALLBACK_CATEGORIES, hidden } }) })) as unknown as typeof fetch);
+beforeEach(() => answer(false));
+afterEach(() => resetCategoriesForTests());
+
+describe.each(['en', 'ar'] as const)('categories hidden from viewers (%s)', (locale) => {
+  beforeEach(async () => {
+    useLocale(locale);
+    resetCategoriesForTests();
+    await answer(true);
+  });
+  afterEach(() => useLocale('en'));
+
+  it('the panel has every filter but the category, heading included', () => {
+    render(<SearchFilterPanel state={parseSearchParams(null)} open onOpenChange={jest.fn()} onChange={jest.fn()} onClear={jest.fn()} />);
+    expect(screen.queryByTestId('search-filter-category')).toBeNull();
+    expect(screen.queryByText((locale === 'ar' ? ar : en).search.category)).toBeNull();
+    expect(screen.getByTestId('search-filter-date-week')).toBeInTheDocument();
+  });
+});
 
 describe('SearchTypeChips', () => {
   afterEach(() => useLocale('en'));

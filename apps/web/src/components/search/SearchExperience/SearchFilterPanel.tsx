@@ -23,7 +23,7 @@ import {
   SearchUrlState,
   activeFilterKeys,
 } from '@/lib/search/url-state';
-import { useVideoCategories } from '@/hooks/useVideoCategories';
+import { useViewerCategories } from '@/hooks/useVideoCategories';
 import { pickerCategories } from '@/lib/api/categories';
 import { categoryLabel, dateLabel, durationLabel, filterChipLabel, languageLabel, sortLabel, typeLabel } from './labels';
 
@@ -111,7 +111,7 @@ export function SearchFilterButton({ state, open, onOpenChange }: Pick<FilterPan
 
 export function SearchFilterPanel({ state, open, onOpenChange, onChange, onClear }: FilterPanelProps) {
   const { t, lang } = useLanguage();
-  const categories = useVideoCategories();
+  const categories = useViewerCategories();
   const panelRef = useRef<HTMLDivElement>(null);
   const categoryId = useId();
   const videoOnly = !state.type || state.type === 'video';
@@ -184,21 +184,23 @@ export function SearchFilterPanel({ state, open, onOpenChange, onChange, onClear
             ))}
           </FilterGroup>
 
-          <div className="space-y-2">
-            <label htmlFor={categoryId} className="block text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.search.category}</label>
-            <ThemedSelectField
-              id={categoryId}
-              data-testid="search-filter-category"
-              value={state.category ?? ''}
-              onChange={event => onChange({ category: event.target.value || undefined })}
-              className="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            >
-              <option value="">{t.search.allCategories}</option>
-              {pickerCategories(categories.all, state.category).map(category => (
-                <option key={category.value} value={category.value}>{categoryLabel(category.value, lang, category.value, categories.all)}</option>
-              ))}
-            </ThemedSelectField>
-          </div>
+          {categories.shown && (
+            <div className="space-y-2">
+              <label htmlFor={categoryId} className="block text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.search.category}</label>
+              <ThemedSelectField
+                id={categoryId}
+                data-testid="search-filter-category"
+                value={state.category ?? ''}
+                onChange={event => onChange({ category: event.target.value || undefined })}
+                className="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <option value="">{t.search.allCategories}</option>
+                {pickerCategories(categories.all, state.category).map(category => (
+                  <option key={category.value} value={category.value}>{categoryLabel(category.value, lang, category.value, categories.all)}</option>
+                ))}
+              </ThemedSelectField>
+            </div>
+          )}
 
           <FilterGroup title={t.search.sortBy}>
             {SEARCH_SORTS.map(sort => (
@@ -250,7 +252,7 @@ export function ActiveFilterChips({
   onRemove: (key: SearchFilterKey) => void;
 }) {
   const { t, lang } = useLanguage();
-  const { all: categories } = useVideoCategories();
+  const { all: categories } = useViewerCategories();
   const keys = activeFilterKeys(state);
   if (keys.length === 0) return null;
   return (

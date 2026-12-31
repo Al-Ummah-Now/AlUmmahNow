@@ -316,6 +316,12 @@ export function dedupeHome<T extends { key: HomeRailKey; category?: string; page
 	return out.map((o) => o.row);
 }
 
+/** Pure: the snapshot as viewers may see it: without its category rows while categories are hidden from them (viewer-categories.ts). */
+export function snapshotForViewers(snapshot: HomeSnapshot, categories: boolean): HomeSnapshot {
+	if (categories) return snapshot;
+	return { ...snapshot, order: snapshot.order.filter((key) => key !== 'categories'), rails: snapshot.rails.filter((rail) => rail.key !== 'categories') };
+}
+
 /** Pure: materialize a language + limit view from a precomputed HomeSnapshot without hitting D1 or R2. */
 export function materializeHomeResponse(snapshot: HomeSnapshot, language: 'ar' | 'en' | undefined, limit: number): HomeApiResponse {
 	const preferredScope = railScope({ language });
@@ -1098,11 +1104,17 @@ export async function serveDiscoveryHome(
 		language: 'ar' | 'en' | undefined;
 		limit: number;
 		waitUntil: WaitUntil;
+		/** false: viewers don't see categories now; the stored snapshot keeps them for when they do */
+		categories?: boolean;
 	},
 ): Promise<{ body: HomeApiResponse; cacheControl: string; d1Failed: boolean; r2Failed: boolean }> {
 	const { requestUrl, language, limit, waitUntil } = options;
-	const cacheUrl = edgeCacheUrl(requestUrl, `discovery-home/${language ?? ''}/${limit}`);
-	const staleUrl = edgeCacheUrl(requestUrl, `discovery-home-stale/${language ?? ''}/${limit}`);
+	const categories = options.categories !== false;
+	const forViewers = (snapshot: HomeSnapshot) => snapshotForViewers(snapshot, categories);
+	// Kept apart by the switch: a change never serves the other state's copy, the stale one included
+	const view = `${language ?? ''}/${limit}${categories ? '' : '/no-categories'}`;
+	const cacheUrl = edgeCacheUrl(requestUrl, `discovery-home/${view}`);
+	const staleUrl = edgeCacheUrl(requestUrl, `discovery-home-stale/${view}`);
 	const now = Date.now();
 
 	// L1: Per-colo Edge Cache (returns remaining TTL via X-Cached-At)
@@ -1120,7 +1132,7 @@ export async function serveDiscoveryHome(
 		if (snapshot) {
 			const age = now - snapshot.generatedAt;
 			if (age < HOME_SNAPSHOT_MAX_AGE_MS) {
-				const { body, r2Failed } = await revalidateSnapshotForRequest(env, snapshot, language, limit, requestUrl, waitUntil);
+				const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil);
 				const isStale = age >= HOME_SNAPSHOT_TTL_MS;
 				if (isStale && !(await checkD1Backoff(requestUrl, now))) {
 					const refresh = trySnapshotBuild(env, requestUrl, waitUntil).catch((error) => {
@@ -1146,7 +1158,7 @@ export async function serveDiscoveryHome(
 			if (!(await checkD1Backoff(requestUrl, now))) {
 				const built = await trySnapshotBuild(env, requestUrl, waitUntil);
 				if (built && !built.d1Failed && built.snapshot) {
-					const body = materializeHomeResponse(built.snapshot, language, limit);
+					const body = materializeHomeResponse(forViewers(built.snapshot), language, limit);
 					if (body.data.rails.length > 0 && !built.r2Failed) {
 						writeHomeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil, now);
 						writeEdgeCache(staleUrl, body, HOME_STALE_TTL_SECONDS, waitUntil);
@@ -1158,7 +1170,7 @@ export async function serveDiscoveryHome(
 						r2Failed: built.r2Failed,
 					};
 				}
-				const { body, r2Failed } = await revalidateSnapshotForRequest(env, snapshot, language, limit, requestUrl, waitUntil);
+				const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil);
 				return {
 					body,
 					cacheControl: 'no-store',
@@ -1167,7 +1179,7 @@ export async function serveDiscoveryHome(
 				};
 			}
 
-			const { body, r2Failed } = await revalidateSnapshotForRequest(env, snapshot, language, limit, requestUrl, waitUntil);
+			const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil);
 			return { body, cacheControl: 'no-store', d1Failed: true, r2Failed };
 		}
 	}
@@ -1182,14 +1194,14 @@ export async function serveDiscoveryHome(
 		const built = await trySnapshotBuild(env, requestUrl, waitUntil);
 		if (!built) return respondD1Failure(env, requestUrl, cacheUrl, staleUrl, null, waitUntil, false, now, false);
 		if (built.d1Failed) {
-			const partialBody = built.snapshot ? materializeHomeResponse(built.snapshot, language, limit) : null;
+			const partialBody = built.snapshot ? materializeHomeResponse(forViewers(built.snapshot), language, limit) : null;
 			return respondD1Failure(env, requestUrl, cacheUrl, staleUrl, partialBody, waitUntil, built.r2Failed, now);
 		}
 		if (!built.snapshot) {
 			logger.debug('[Discovery] Home has no rails yet (no ranking run)');
 			return { body: emptyBody, cacheControl: 'no-store', d1Failed: false, r2Failed: built.r2Failed };
 		}
-		const body = materializeHomeResponse(built.snapshot, language, limit);
+		const body = materializeHomeResponse(forViewers(built.snapshot), language, limit);
 		if (body.data.rails.length > 0 && !built.r2Failed) {
 			writeHomeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil, now);
 			writeEdgeCache(staleUrl, body, HOME_STALE_TTL_SECONDS, waitUntil);
@@ -1225,7 +1237,7 @@ export async function serveDiscoveryHome(
 			if (built.d1Failed) {
 				tripD1Backoff(requestUrl, waitUntil);
 				if (built.snapshot && built.snapshot.rails.length > 0) {
-					const partialPre = materializeHomeResponse(built.snapshot, language, limit);
+					const partialPre = materializeHomeResponse(forViewers(built.snapshot), language, limit);
 					const partialBody =
 						partialPre.data.rails.length > 0
 							? await resolveChannelNamesOnBody(env, partialPre, () => {
@@ -1237,7 +1249,7 @@ export async function serveDiscoveryHome(
 				return { body: null, d1Failed: true, r2Failed: built.r2Failed || r2Failed };
 			}
 			if (!built.snapshot) return { body: emptyBody, d1Failed: false, r2Failed: built.r2Failed || r2Failed };
-			const preBody = materializeHomeResponse(built.snapshot, language, limit);
+			const preBody = materializeHomeResponse(forViewers(built.snapshot), language, limit);
 			const body = await resolveChannelNamesOnBody(env, preBody, () => {
 				r2Failed = true;
 			});

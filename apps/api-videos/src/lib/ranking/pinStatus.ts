@@ -12,10 +12,11 @@
  */
 import { FEATURED_SURFACES, type SearchDb, type PinLiveStatus, type PinNotShowingReason, type PinSegment, type PinStatusReport, type PinStatusViewer, type PinWinReason, type VideoObject } from '@al-ummah/shared-types';
 import { FEATURED_CACHE_MS, livePins, loadFeaturedConfig, orderPins, pinMatches, readPublicVideo, type FeaturedEnv, type FeaturedPinRow } from './featured';
-import { HOME_MEMORY_TTL_MS, HOME_RAIL_ID, HOME_SNAPSHOT_KEY, HOME_TTL, revalidateSnapshotForRequest, type HomeApiResponse, type HomeRailKey, type HomeSnapshot } from './homeCache';
+import { HOME_MEMORY_TTL_MS, HOME_RAIL_ID, HOME_SNAPSHOT_KEY, HOME_TTL, revalidateSnapshotForRequest, snapshotForViewers, type HomeApiResponse, type HomeRailKey, type HomeSnapshot } from './homeCache';
 import { discoveryJobs, readLastRun, type DiscoveryEnv, type RailId } from './job';
 import { railPage } from './serve';
 import { logger } from '../logger';
+import { viewerCategoriesOn } from '../viewer-categories';
 
 const LANGUAGES = ['en', 'ar'] as const;
 type Language = (typeof LANGUAGES)[number];
@@ -211,7 +212,8 @@ export async function slotPinStatuses(env: Env, now: number, ranking: { active: 
 		.bind(now)
 		.all<SlotPinRow>();
 	if (rows.length === 0) return [];
-	const [lastRun, snapshot] = await Promise.all([readLastRun(env).catch(() => null), readSnapshot(env)]);
+	const [lastRun, stored, categories] = await Promise.all([readLastRun(env).catch(() => null), readSnapshot(env), viewerCategoriesOn(env)]);
+	const snapshot = stored && snapshotForViewers(stored, categories);
 	const lastRunAt = lastRun ? Date.parse(lastRun.at) : 0;
 	const skips = new Map<string, PinNotShowingReason>();
 	for (const skip of lastRun?.pinSkips ?? []) {

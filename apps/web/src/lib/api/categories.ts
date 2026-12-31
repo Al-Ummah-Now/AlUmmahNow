@@ -5,6 +5,10 @@
  * VIDEO_CATEGORIES) is the value until the first answer and whenever the API
  * cannot be read, so nothing waits on it. One request at a time, read again
  * after a minute (the API's own cache time).
+ *
+ * The admin can hide the categories from viewers (Features page switch
+ * `videoCategories`). The list stays whole, for Studio's pickers; `hidden` says
+ * so, and what viewers see reads it (hooks/useVideoCategories.ts useViewerCategories).
  */
 import { CATEGORY_SLUG_PATTERN, VIDEO_CATEGORIES } from '@al-ummah/shared-types';
 import { getApiUrl } from '@/lib/runtime-config';
@@ -25,21 +29,37 @@ export const FALLBACK_CATEGORIES: WebVideoCategory[] = VIDEO_CATEGORIES.map((c) 
 
 export const CATEGORY_REFRESH_MS = 60_000;
 
-const current = perTenant<WebVideoCategory[]>(() => FALLBACK_CATEGORIES);
-const inflight = perTenant<Promise<WebVideoCategory[]> | null>(() => null);
+export interface CategoriesState {
+  list: WebVideoCategory[];
+  /** From viewers. null until the API has said so once */
+  hidden: boolean | null;
+  /** The first request has ended, with an answer or without */
+  read: boolean;
+}
+
+const INITIAL: CategoriesState = { list: FALLBACK_CATEGORIES, hidden: null, read: false };
+const current = perTenant<CategoriesState>(() => INITIAL);
+const inflight = perTenant<Promise<CategoriesState> | null>(() => null);
 const lastFetch = perTenant(() => 0);
-const listeners = perTenant(() => new Set<(list: WebVideoCategory[]) => void>());
+const listeners = perTenant(() => new Set<(state: CategoriesState) => void>());
 
 export function getCachedCategories(): WebVideoCategory[] {
+  return current.value.list;
+}
+
+export function getCategoriesState(): CategoriesState {
   return current.value;
 }
 
-export function subscribeCategories(listener: (list: WebVideoCategory[]) => void): () => void {
+export function subscribeCategories(listener: (state: CategoriesState) => void): () => void {
   listeners.value.add(listener);
   return () => listeners.value.delete(listener);
 }
 
-/** The categories of a GET /api/categories answer; null when it has none. */
+/**
+ * The categories of a GET /api/categories answer; null when it is not one. An empty list is an answer (viewers
+ * see no categories now), never a reason to show the built-in list.
+ */
 export function parseCategories(body: unknown): WebVideoCategory[] | null {
   const list = (body as { result?: { categories?: unknown } } | null)?.result?.categories;
   if (!Array.isArray(list)) return null;
@@ -48,11 +68,16 @@ export function parseCategories(body: unknown): WebVideoCategory[] | null {
     if (typeof v.value !== 'string' || typeof v.label?.en !== 'string' || typeof v.label?.ar !== 'string') return [];
     return [{ value: v.value, label: { en: v.label.en, ar: v.label.ar }, retired: v.retired === true }];
   });
-  return out.length ? out : null;
+  return out.length || list.length === 0 ? out : null;
+}
+
+/** Whether a GET /api/categories answer says viewers see no categories. */
+export function categoriesHidden(body: unknown): boolean {
+  return (body as { result?: { hidden?: unknown } } | null)?.result?.hidden === true;
 }
 
 /** The live list (cached for a minute; the last good list or the built-in one when it cannot be read). */
-export function loadCategories(now = Date.now(), fetchImpl?: typeof fetch): Promise<WebVideoCategory[]> {
+export function loadCategories(now = Date.now(), fetchImpl?: typeof fetch): Promise<CategoriesState> {
   if (inflight.value) return inflight.value;
   const doFetch = fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
   if (!doFetch) return Promise.resolve(current.value);
@@ -60,11 +85,11 @@ export function loadCategories(now = Date.now(), fetchImpl?: typeof fetch): Prom
   lastFetch.value = now;
   inflight.value = (async () => {
     try {
-      const res = await doFetch(`${getApiUrl()}/api/categories`);
-      const list = res.ok ? parseCategories(await res.json()) : null;
+      const res = await doFetch(`${getApiUrl()}/api/categories?list=all`);
+      const body: unknown = res.ok ? await res.json() : null;
+      const list = parseCategories(body);
       if (list) {
-        current.value = list;
-        for (const listener of listeners.value) listener(list);
+        current.value = { list, hidden: categoriesHidden(body), read: true };
       } else {
         logger.warn('Video categories not read; keeping the current list', { status: res.status });
       }
@@ -73,6 +98,8 @@ export function loadCategories(now = Date.now(), fetchImpl?: typeof fetch): Prom
     } finally {
       inflight.value = null;
     }
+    if (!current.value.read) current.value = { ...current.value, read: true };
+    for (const listener of listeners.value) listener(current.value);
     return current.value;
   })();
   return inflight.value;
@@ -80,7 +107,7 @@ export function loadCategories(now = Date.now(), fetchImpl?: typeof fetch): Prom
 
 /** Tests: back to the built-in list. */
 export function resetCategoriesForTests(): void {
-  current.value = FALLBACK_CATEGORIES;
+  current.value = INITIAL;
   inflight.value = null;
   lastFetch.value = 0;
   listeners.value.clear();

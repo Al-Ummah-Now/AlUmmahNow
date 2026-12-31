@@ -27,6 +27,7 @@ import {
   toSearchQuery,
   withoutFilter,
 } from '@/lib/search/url-state';
+import { useViewerCategories } from '@/hooks/useVideoCategories';
 import { addressParams, writeAddress } from '@/lib/url/address-filters';
 import { logger } from '@/lib/logger-client';
 
@@ -41,7 +42,12 @@ export function useSearchPage() {
   const params = useSearchParams();
   const pathname = usePathname();
   const paramsKey = params?.toString() ?? '';
-  const state = useMemo(() => parseSearchParams(new URLSearchParams(paramsKey)), [paramsKey]);
+  const address = useMemo(() => parseSearchParams(new URLSearchParams(paramsKey)), [paramsKey]);
+  // While the admin hides the categories, an old link's category is left out: the search runs without it. Until the
+  // first answer says so, a search with a category waits, so its results are not replaced under the viewer
+  const { hidden, pending } = useViewerCategories();
+  const waiting = !!address.category && pending;
+  const state = useMemo(() => (hidden && address.category ? { ...address, category: undefined } : address), [address, hidden]);
 
   const [draft, setDraft] = useState(state.q);
   const [results, setResults] = useState<SearchResultItem[]>([]);
@@ -94,7 +100,9 @@ export function useSearchPage() {
 
   useEffect(() => {
     leaving.current = false;
-    if (canSearch(state)) {
+    if (waiting) {
+      setStatus('loading');
+    } else if (canSearch(state)) {
       runSearch(state);
     } else {
       requestId.current++;
@@ -103,11 +111,12 @@ export function useSearchPage() {
       setNextCursor(null);
       setStatus('idle');
     }
-  }, [state, runSearch]);
+  }, [state, waiting, runSearch]);
 
-  const navigate = useCallback((next: SearchUrlState) => {
+  const navigate = useCallback((to: SearchUrlState) => {
+    const next = hidden ? { ...to, category: undefined } : to;
     const query = toSearchParams(normalizeState(next)).toString();
-    if (query !== toSearchParams(state).toString()) {
+    if (query !== toSearchParams(address).toString()) {
       leaving.current = true;
       requestId.current++;
       setStatus(canSearch(next) ? 'loading' : 'idle');
@@ -118,7 +127,7 @@ export function useSearchPage() {
       else setStatus('idle');
     }
     writeAddress(pathname, query, 'push');
-  }, [pathname, runSearch, state]);
+  }, [address, hidden, pathname, runSearch, state]);
 
   const submit = useCallback((query?: string) => {
     const q = (query ?? draft).trim();

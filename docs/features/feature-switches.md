@@ -39,6 +39,24 @@ Rows are memoised per isolate for 30 s, so every server refuses within 30 s; eve
 within 2 minutes (`/api/me/features` signed out is `public, max-age=30`, signed in revalidates
 with its ETag). A write clears the memo in the isolate that made it.
 
+## Video categories (`videoCategories`)
+
+Hides the categories from viewers for a while, on the web and in the apps, and brings them back
+unchanged. It hides; it does not retire: nothing is written to videos or to the category list.
+
+- **Off:** no category rows in `GET /api/discovery/home`, no tiles in `GET /api/explore`, no category
+  suggestions, and an empty viewers' list (`GET /api/categories`, `hidden: true`). On the web the Home
+  chips, the search filter's category and the category of an old link (`?category=`) go too. The gate
+  is `viewerCategoriesOn` (`apps/api-videos/src/lib/viewer-categories.ts`); the web reads `hidden`
+  through `useViewerCategories()`.
+- **Not touched:** uploads, imports, Studio, templates, admin pages, AI suggestions, ranking, related
+  videos, and the kids and age rules. Studio reads `GET /api/categories?list=all`, always the whole list.
+- **How fast:** about a minute both ways. The edge copies are keyed by the switch's state, and browsers
+  and apps keep these answers for 30 s at most. A screen that is already open keeps what it loaded.
+
+A new place that shows categories to viewers must ask `viewerCategoriesOn` (server) or use
+`useViewerCategories()` (web), and show nothing for an empty list, never the built-in one.
+
 ## API (admin-api)
 
 | Route | Permission | Notes |
