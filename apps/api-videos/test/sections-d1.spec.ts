@@ -16,6 +16,7 @@ import { PopularVideosSection } from '../src/endpoints/sections/popular';
 import { RecentVideosSection } from '../src/endpoints/sections/recent';
 import { TrendingVideosSection } from '../src/endpoints/sections/trending';
 import { CategoryVideosSection } from '../src/endpoints/sections/by-category';
+import { TrendingGet } from '../src/endpoints/discovery/discovery';
 import { processTrendingVideos } from '../src/lib/trendingAlgorithm';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -66,6 +67,7 @@ const app = buildApp((r: any) => {
 	r.get('/api/sections/recent', RecentVideosSection);
 	r.get('/api/sections/trending', TrendingVideosSection);
 	r.get('/api/sections/by-category/:category', CategoryVideosSection);
+	r.get('/api/trending', TrendingGet);
 });
 const get = async (path: string, env: unknown) => {
 	const res = await app.request(path, {}, env);
@@ -143,6 +145,46 @@ describe('home sections from the search index (AV-15)', () => {
 		const { bucket, env } = await catalogue(400);
 		await Promise.all(Array.from({ length: 100 }, (_, i) => get(`/api/sections/${['popular', 'recent', 'trending'][i % 3]}?limit=10`, env)));
 		assert.deepEqual(bucket.ops, { get: 1000, list: 0, put: 0 });
+	});
+});
+
+describe('a category leaves the Shorts out when its ranking cannot be read (AUN-967)', () => {
+	const category = CATEGORIES[1];
+	/** Six videos of one category; every second one is a Short, the most viewed and newest among them */
+	async function withShorts() {
+		const db = new SqliteD1();
+		const all: Record<string, any> = {};
+		for (let i = 0; i < 6; i++) {
+			const short = i % 2 === 0;
+			const v = video(i, { category, views: 100 - i, duration: short ? 40 : 600, width: short ? 1080 : 1920, height: short ? 1920 : 1080 });
+			all[v.id] = v;
+			await syncSearchDocument(db as never, 'video', v.id, v, { version: 1 });
+		}
+		return { db, all };
+	}
+	const ids = (res: any) => res.data.map((v: any) => v.id).sort();
+	const VIDEOS = ['v001', 'v003', 'v005'];
+
+	for (const sort of ['top', 'recent', 'popular', 'trending']) {
+		it(`${sort}: from the search index, the stored index and the bucket`, async () => {
+			const { db, all } = await withShorts();
+			const url = `/api/sections/by-category/${category}?limit=6&sort=${sort}`;
+
+			const indexed = await get(url, { SEARCH_DB: db, videos: new CountingBucket(all) });
+			assert.deepEqual(ids(indexed), VIDEOS);
+			assert.equal(indexed.metadata.totalCount, 3, 'the total and the pages count videos only');
+
+			const videos = Object.values(all).map((v: any) => ({ videoId: v.id, dateCreated: v.dateCreated, views: v.views, likesCount: 0, title: v.title, thumbnailUrl: '', channelId: v.channelId }));
+			const stored = new CountingBucket({ ...all, [`index:category:${category}`]: { id: `index:category:${category}`, category, lastUpdated: new Date().toISOString(), videos } });
+			assert.deepEqual(ids(await get(url, { videos: stored })), VIDEOS);
+
+			assert.deepEqual(ids(await get(url, { videos: new CountingBucket(all) })), VIDEOS);
+		});
+	}
+
+	it('and so does the trending list', async () => {
+		const { db, all } = await withShorts();
+		assert.deepEqual(ids(await get(`/api/trending?limit=6&category=${category}`, { SEARCH_DB: db, videos: new CountingBucket(all) })), VIDEOS);
 	});
 });
 

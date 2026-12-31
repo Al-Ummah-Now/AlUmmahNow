@@ -277,7 +277,7 @@ export class TrendingGet extends OptionalAuthRoute {
         body = { success: true, period, category: query.category, language: query.language, data, videos: data, cursor: ranked.nextCursor, rail: railLabelFields(ranked.meta) };
       } else {
         // Before the first ranking run: the search index's trending query (never a bucket scan, #990)
-        const page = await sectionFromIndex(c.env, { sort: "trending", limit, offset: 0, category: query.category });
+        const page = await sectionFromIndex(c.env, { sort: "trending", limit, offset: 0, category: query.category, excludeShorts: true });
         const data = (page?.videos ?? []).map((video, i) => ({ ...feedItem(video as never), trendingMetadata: { rank: i + 1, score: page?.trending?.get(video.id)?.score ?? 0, viewsVelocity: page?.trending?.get(video.id)?.viewsVelocity ?? 0 } }));
         body = { success: true, period, category: query.category, language: query.language, data, videos: data };
       }

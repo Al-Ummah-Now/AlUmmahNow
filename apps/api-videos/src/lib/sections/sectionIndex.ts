@@ -33,6 +33,8 @@ export interface SectionQuery {
 	excludeChannels?: string[];
 	/** Also leave out the videos an excluded channel is credited on (AUN-958, R16) */
 	excludeCredited?: boolean;
+	/** Leave the Shorts out, as the ranked lists do */
+	excludeShorts?: boolean;
 	/** Only videos created at or after this time (epoch ms) */
 	since?: number;
 	minViews?: number;
@@ -103,6 +105,7 @@ function filters(q: SectionQuery): { where: string; binds: unknown[]; excluded: 
 		clauses.push(`(channel_id IS NULL OR channel_id NOT IN (${excluded.map(() => '?').join(', ')}))`);
 		binds.push(...excluded);
 	}
+	if (q.excludeShorts) clauses.push('is_short = 0');
 	if (q.since !== undefined) {
 		clauses.push('created_at >= ?');
 		binds.push(q.since);
