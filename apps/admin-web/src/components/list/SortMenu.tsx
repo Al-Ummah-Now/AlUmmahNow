@@ -15,7 +15,7 @@ import { sortHref } from '@/lib/list/sort';
 
 export function SortMenu({ value, standard, options }: { value: string; /** The order the list opens in */ standard: string; options: readonly { value: string; label: string }[] }) {
   const { t } = useLanguage();
-  const move = useListMove();
+  const { move } = useListMove();
   const pathname = usePathname();
   const search = useSearchParams()?.toString() ?? '';
   const id = useId();
@@ -24,7 +24,7 @@ export function SortMenu({ value, standard, options }: { value: string; /** The 
     <div className="mb-3" data-testid="sort-menu">
       <div className="flex items-center gap-2 md:hidden">
         <label htmlFor={id} className="whitespace-nowrap text-sm text-fg-muted">{t('list.sort.label')}</label>
-        <Select id={id} value={value} onChange={(e) => move(hrefFor(e.target.value), ['sort'])} className={`${fieldClass} min-w-0 flex-1`} data-testid="sort-select">
+        <Select id={id} value={value} onChange={(e) => move(hrefFor(e.target.value), ['sort'], false)} className={`${fieldClass} min-w-0 flex-1`} data-testid="sort-select">
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
       </div>

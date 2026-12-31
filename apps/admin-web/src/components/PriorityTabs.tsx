@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import Link from '@/components/AppLink';
 import { NavProgress } from '@/components/NavProgress';
 import { ListLink } from '@/components/list/ListLink';
-import { noteMove, onTopOfMove, tabParams } from '@/lib/list/pending-address';
+import { useListMove } from '@/components/list/useListMove';
+import { tabParams } from '@/lib/list/pending-address';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { fitToViewport } from '../../../../packages/fanous-tokens/nav/menu-fit.js';
 
@@ -121,17 +121,14 @@ export function fitItems(widths: number[], gap: number, available: number, moreW
 }
 
 /** A link in the More menu: it closes the menu, so the row follows the move itself (and shows the progress bar) */
-function MenuLink({ start, href, own, ...props }: Omit<Parameters<typeof Link>[0], 'href'> & { href: string; own: readonly string[]; start: (move: () => void) => void }) {
-  const router = useRouter();
+function MenuLink({ move, href, own, ...props }: Omit<Parameters<typeof Link>[0], 'href'> & { href: string; own: readonly string[]; move: (href: string, own: readonly string[]) => void }) {
   return (
     <Link
       {...props}
       href={href}
       onNavigate={(event) => {
         event.preventDefault();
-        const to = onTopOfMove(href, own);
-        noteMove(to);
-        start(() => router.push(to));
+        move(href, own);
       }}
     />
   );
@@ -146,7 +143,7 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   const menuId = useId();
   const [open, setOpen] = useState(false);
   /** A tab picked in the menu is on its way: the menu (and its link, with the link's own progress) is gone by then */
-  const [moving, startMoving] = useTransition();
+  const { move, moving } = useListMove();
   const [widths, setWidths] = useState<{ byId: Record<string, number>; more: number; gap: number } | null>(null);
   const [fontVersion, setFontVersion] = useState(0);
   /** The nav's inner width (the observer updates it; it does not depend on which tab is current) */
@@ -376,7 +373,7 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
                 <li key={tab.id} role="none">
                   {tab.href ? (
                     <MenuLink
-                      start={startMoving}
+                      move={move}
                       own={own}
                       href={tab.href}
                       role="menuitem"

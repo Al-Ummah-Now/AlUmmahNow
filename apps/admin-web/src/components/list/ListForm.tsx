@@ -9,15 +9,16 @@
  */
 import Form from 'next/form';
 import { useCallback, useRef, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { filtersOf, noteMove, onTopOfMove } from '@/lib/list/pending-address';
+import { useSearchParams } from 'next/navigation';
+import { filtersOf } from '@/lib/list/pending-address';
+import { useListMove } from './useListMove';
 
 type FormProps = Omit<Parameters<typeof Form>[0], 'action' | 'ref' | 'onSubmit'> & { action: string; values?: unknown };
 
 const entries = (form: HTMLFormElement) => [...new FormData(form)].filter((entry): entry is [string, string] => typeof entry[1] === 'string');
 
 export function ListForm({ action, values, children, ...props }: FormProps) {
-  const router = useRouter();
+  const { move } = useListMove();
   const search = useSearchParams()?.toString() ?? '';
   const drawn = JSON.stringify(values ?? null);
   const [asked, setAsked] = useState<string | null>(null);
@@ -40,14 +41,11 @@ export function ListForm({ action, values, children, ...props }: FormProps) {
         const now = entries(event.currentTarget);
         const own = [...new Set([...sent.current.keys(), ...now.map(([name]) => name)])].filter((name) => (sent.current.get(name) ?? '') !== (new Map(now).get(name) ?? ''));
         const href = `${action}?${new URLSearchParams(now).toString()}`;
-        const to = onTopOfMove(href, own);
+        event.preventDefault();
+        const to = move(href, own);
         sent.current = new Map(now);
         // Also what the earlier change added: then the fields have to be drawn anew to show it
         setAsked(filtersOf(to) === filtersOf(href) ? filtersOf(to) : null);
-        noteMove(to);
-        if (to === href) return;
-        event.preventDefault();
-        router.push(to);
       }}
     >
       {children}

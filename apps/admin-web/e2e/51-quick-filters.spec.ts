@@ -119,4 +119,30 @@ test.describe('two quick choices in a list the server draws', () => {
     await expect.poll(() => query(page)).toEqual({ type: 'video_comment' });
     await expect(select(form, 'category')).toHaveAttribute('aria-expanded', 'true');
   });
+
+  test('QF-08: a choice the server sent back is not added to the next one', async ({ page, browserName }) => {
+    test.skip(browserName === 'webkit', 'Playwright cannot answer with a redirect in WebKit');
+    const start = `${AI}?category=S10&pageSize=25`;
+    await page.goto(start);
+    const size = page.getByTestId('table-pager-size');
+    await waitForHydration(size);
+    let sentBack = 0;
+    await page.route('**/*', async (route) => {
+      const r = route.request();
+      if (r.headers()['rsc'] !== '1' || r.headers()['next-router-prefetch'] || !r.url().includes('pageSize=50')) return route.fallback();
+      sentBack += 1;
+      const url = new URL(start, r.url());
+      url.searchParams.set('_rsc', new URL(r.url()).searchParams.get('_rsc') ?? '');
+      return route.fulfill({ status: 307, headers: { location: url.toString() } });
+    });
+    const back = page.waitForResponse((r) => r.url().includes('pageSize=25') && r.url().includes('_rsc') && r.status() === 200);
+    await choose(size, '50');
+    await (await back).finished();
+    expect(sentBack).toBeGreaterThan(0);
+    // The answer is drawn: still the old address
+    await page.waitForTimeout(1000);
+    expect(query(page)).toEqual({ category: 'S10', pageSize: '25' });
+    await openTab(page, 'ai', 'all');
+    await expect.poll(() => query(page)).toEqual({ category: 'S10', pageSize: '25', tab: 'all' });
+  });
 });

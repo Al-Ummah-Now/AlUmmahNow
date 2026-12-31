@@ -1,7 +1,7 @@
 /** A list's next change on top of one the server has not answered yet (lib/list/pending-address.ts) */
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filtersOf, forgetMove, noteMove, onTopOfMove, tabParams } from '../src/lib/list/pending-address';
+import { endMove, filtersOf, forgetMove, noteMove, onTopOfMove, tabParams } from '../src/lib/list/pending-address';
 
 const at = (address: string) => {
   const url = new URL(address, 'https://admin.example');
@@ -47,4 +47,20 @@ test('tabs decide what differs between them, and the order', () => {
 test('two addresses with the same filters', () => {
   assert.equal(filtersOf('/users?b=1&a=&page=2'), filtersOf('?b=1'));
   assert.notEqual(filtersOf('?b=1'), filtersOf('?b=2'));
+});
+
+test('a move that ended where it began is forgotten: the next change does not bring it back', () => {
+  // Sent back to the same page, failed, or the filter that was already chosen: the address is still the old one
+  const move = noteMove('/users?tier=gold&banned=yes');
+  endMove(move);
+  assert.equal(onTopOfMove('/users?tier=gold&sort=name', ['sort']), '/users?tier=gold&sort=name');
+});
+
+test('the end of an earlier move leaves the later one, which holds both changes', () => {
+  const first = noteMove('/users?tier=gold&banned=yes');
+  const second = noteMove(onTopOfMove('/users?tier=gold&sort=name', ['sort']));
+  endMove(first);
+  assert.equal(onTopOfMove('/users?tier=gold&pageSize=50', ['pageSize']), '/users?tier=gold&banned=yes&sort=name&pageSize=50');
+  endMove(second);
+  assert.equal(onTopOfMove('/users?tier=gold&pageSize=50', ['pageSize']), '/users?tier=gold&pageSize=50');
 });

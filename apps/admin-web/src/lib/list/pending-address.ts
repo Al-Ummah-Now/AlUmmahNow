@@ -1,16 +1,17 @@
 /**
  * The address a list is on its way to. A list the server draws keeps the old address until the server has answered; a
  * second choice made by then must start from the first one, not from the address that is still there. So whatever moves
- * the page notes where it is going (AppLink, ListForm, useListMove), and ReturnTrail forgets it once the page is there.
+ * the page notes where it is going (AppLink, useListMove), and forgets it once the page is there (ReturnTrail) or the move
+ * ended without a new address: sent back to the same page, failed, or to where the page already was.
  */
 import { hrefWithParams } from './page-size';
 
 /** Where in a list the page is: a changed filter starts again at the beginning */
 const POSITION = ['page', 'cursor', 'offset'];
 
-interface Pending { from: string; to: string }
+export interface Move { readonly from: string; readonly to: string }
 // tenant-safe: one browser tab's own navigation; nothing is noted on the server
-let pending: Pending | null = null;
+let pending: Move | null = null;
 
 const split = (href: string): [string, URLSearchParams] => {
   const [path = '', query = ''] = href.split('#')[0]!.split('?');
@@ -18,8 +19,13 @@ const split = (href: string): [string, URLSearchParams] => {
 };
 const here = () => `${window.location.pathname}${window.location.search}`;
 
-export function noteMove(to: string): void {
-  if (typeof window !== 'undefined') pending = { from: here(), to };
+export function noteMove(to: string): Move | null {
+  pending = typeof window === 'undefined' ? null : { from: here(), to };
+  return pending;
+}
+/** `move` is over, wherever the page is now. A later one stays. */
+export function endMove(move: Move | null): void {
+  if (pending === move) pending = null;
 }
 export function forgetMove(): void {
   pending = null;

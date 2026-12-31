@@ -1,18 +1,34 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { noteMove, onTopOfMove } from '@/lib/list/pending-address';
+import { endMove, noteMove, onTopOfMove, type Move } from '@/lib/list/pending-address';
+
+/** Forgets a noted move once it is no longer under way, or its control has gone */
+export function useMoveEnd(moving: boolean) {
+  const move = useRef<Move | null>(null);
+  useEffect(() => {
+    if (moving) return;
+    endMove(move.current);
+    move.current = null;
+  }, [moving]);
+  useEffect(() => () => endMove(move.current), []);
+  return move;
+}
 
 /** Moves a list to `href`, which changes the parameters `own`; a move still under way keeps its own changes. */
-export function useListMove(): (href: string, own: readonly string[]) => void {
+export function useListMove() {
   const router = useRouter();
-  return useCallback(
-    (href, own) => {
+  const [moving, start] = useTransition();
+  const current = useMoveEnd(moving);
+  const move = useCallback(
+    (href: string, own: readonly string[], scroll?: boolean) => {
       const to = onTopOfMove(href, own);
-      noteMove(to);
-      router.push(to, { scroll: false });
+      current.current = noteMove(to);
+      start(() => router.push(to, { scroll }));
+      return to;
     },
-    [router],
+    [router, current],
   );
+  return { move, moving };
 }

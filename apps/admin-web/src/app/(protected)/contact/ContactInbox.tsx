@@ -75,7 +75,7 @@ export function ContactInbox({ messages: serverMessages, filters, viewerId, canM
     setChanges((prev) => Object.fromEntries([...Object.entries(prev), ...ids.map((id) => [id, { ...prev[id], ...change }])]));
   const { t } = useLanguage();
   const router = useRouter();
-  const move = useListMove();
+  const { move } = useListMove();
   const undoable = useUndoableAction();
   const tableRef = useRef<HTMLTableElement>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
