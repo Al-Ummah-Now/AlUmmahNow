@@ -8,7 +8,7 @@
  *
  * Every first-page key carries a generation stamp; a request that changes what
  * the list shows bumps it, so every cached variant (limit, sort, filter,
- * category) is dropped at once. The Cache API is per colo: the colo that served
+ * category, format) and the newest Shorts (publicPlay.ts) are dropped at once. The Cache API is per colo: the colo that served
  * the change sees it at once, the others within the entry's short TTL.
  *
  * The pages are keyed by the request's origin (environments share one zone),

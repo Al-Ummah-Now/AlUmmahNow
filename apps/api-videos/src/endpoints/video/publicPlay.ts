@@ -3,6 +3,9 @@ import { z } from "zod";
 import { PublicRoute, AppContext } from "../../base";
 import { ResponseError } from "../../lib/types";
 import { logger } from "../../lib/logger";
+import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from "../../lib/edge-cache";
+import { waitUntilOf } from "../../lib/search/ownership";
+import { videoListGeneration } from "../../lib/videoListCache";
 import {
 	SHORTS_DEFAULT_LIMIT,
 	SHORTS_MAX_LIMIT,
@@ -15,6 +18,8 @@ import {
 
 /** Seconds a response may be reused (browsers, CDNs). Signed URLs inside live 6 to 7 hours. */
 export const PUBLIC_PLAY_MAX_AGE = 300;
+/** How long the newest Shorts are kept at the edge: Home's row and the player's start, the same for everyone. */
+const NEWEST_SHORTS_TTL_SECONDS = 60;
 
 /** `public, max-age=N` with N never past the earliest URL expiry in the body. */
 export function publicPlayCacheControl(items: Pick<PublicPlayItem, "expiresAt">[], nowMs: number = Date.now()): string {
@@ -30,7 +35,11 @@ export const PublicPlayItemSchema = z.object({
 	id: z.string(),
 	format: z.enum(["short", "video"]).describe("Short or video (shared-types video-format.ts: <= 180 s and height >= width, the uploader's choice wins)"),
 	title: z.string(),
+	titleLocalized: z.record(z.string(), z.string()).optional().describe("Title per language (en, ar); a language without one shows `title`"),
+	views: z.number().describe("Views; a card shows none at 0"),
 	channelName: z.string(),
+	channelNameLocalized: z.record(z.string(), z.string()).optional().describe("The channel's name per language"),
+	channelAvatarUrl: z.string().optional(),
 	channelHandle: z.string().nullable().describe("The channel's @handle without the @, or null"),
 	channelId: z.string().nullable().describe("The channel's id, for a viewer's blocked channels (wiki AUN-VIEWER-BLOCKS), or null"),
 	madeForKids: z.boolean().optional().describe("Made for kids: names of channels are text, not links"),
@@ -79,7 +88,8 @@ export class VideoPublicPlay extends PublicRoute {
 
 /**
  * GET /api/v1/shorts?after=<id>&limit=<1..20> — the next public Shorts after one (the
- * www Shorts viewer), newest first, each with the same data as /videos/:id/play.
+ * www Shorts viewer), newest first, each with the same data as /videos/:id/play. Without `after` it is
+ * also Home's row of Shorts in every app (wiki AUN-FEED-RANKING, R11): the player goes on from any of them.
  */
 export class ShortsPublicFeed extends PublicRoute {
 	schema = {
@@ -87,7 +97,8 @@ export class ShortsPublicFeed extends PublicRoute {
 		summary: "Public Shorts after a Short",
 		description:
 			"🌐 **Public**: the next public Shorts, newest first (the order of `GET /api/v1/search?type=video&format=short&sort=date`). " +
-			"Starts after `after`; from the newest when `after` is missing or not a listed Short. Pass `next` back as `after`.",
+			"Starts after `after`; from the newest when `after` is missing or not a listed Short. Pass `next` back as `after`. " +
+			"Without `after`: the row of Shorts on Home (limit 12; show no row with fewer than 4), so the player continues in the same order.",
 		request: {
 			query: z.object({
 				after: Str({ description: "Id of the Short the viewer is on" }).max(64).optional(),
@@ -113,7 +124,16 @@ export class ShortsPublicFeed extends PublicRoute {
 	async handle(c: AppContext) {
 		const { query } = await this.getValidatedData<typeof this.schema>();
 		try {
-			const page = await publicShortsAfter(c.env as unknown as PublicPlayEnv, query.after || null, query.limit ?? SHORTS_DEFAULT_LIMIT);
+			const limit = query.limit ?? SHORTS_DEFAULT_LIMIT;
+			// Kept under the video list's generation: a deleted, hidden or edited Short is dropped at once. A viewer's
+			// blocks are taken out of the answer later (lib/viewer-block-filter.ts), never of what is kept
+			const cacheUrl = query.after ? null : edgeCacheUrl(c.req.url, `shorts/v1/newest/${await videoListGeneration(c.env)}/${limit}`);
+			type Page = Awaited<ReturnType<typeof publicShortsAfter>>;
+			let page = cacheUrl ? await readEdgeCache<Page>(cacheUrl) : null;
+			if (!page) {
+				page = await publicShortsAfter(c.env as unknown as PublicPlayEnv, query.after || null, limit);
+				if (cacheUrl) writeEdgeCache(cacheUrl, page, NEWEST_SHORTS_TTL_SECONDS, waitUntilOf(c as never));
+			}
 			return c.json(page, 200, { "Cache-Control": publicPlayCacheControl(page.items) });
 		} catch (error) {
 			if (!(error instanceof ShortsUnavailableError)) throw error;
