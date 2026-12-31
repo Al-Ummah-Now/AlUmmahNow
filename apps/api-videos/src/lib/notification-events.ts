@@ -8,7 +8,7 @@
  */
 
 import { isShort, MessageType, newVideoFanout, type VideoFormatInput } from '@al-ummah/shared-types';
-import R2Repository from './r2Repo';
+import R2Repository, { type WriteChain } from './r2Repo';
 import { logger } from './logger';
 import { bumpVideoListGenerationNow } from './videoListCache';
 import { enqueueFanout, NotificationsEnv } from './notifications';
@@ -159,11 +159,13 @@ export function pendingProcessingResult(video: AnnounceableRecord | null | undef
 /**
  * Announce a terminal status and record it on the video, so the processing
  * loop knows the announcement landed (and repeats it on its next attempt if not).
+ * `chain`: the caller wrote the record just before (R2Repository.updateObject).
  */
 export async function announceAndRecordProcessingResult(
 	env: EventsEnv & { videos: R2Bucket },
 	video: AnnounceableRecord,
 	status: ProcessingResult,
+	chain?: WriteChain,
 ): Promise<void> {
 	// A newly ready video that is publicly visible is now listable: drop cached first
 	// pages of GET /api/videos, /api/trending, and /api/recommendations at once so
@@ -178,7 +180,7 @@ export async function announceAndRecordProcessingResult(
 		if (fresh.uploadStatus !== status || fresh.processingAnnounced === status) return false;
 		fresh.processingAnnounced = status;
 		return true;
-	});
+	}, { chain });
 	logger.info('[notification-events] Processing result announced', { videoId: video.id, status });
 	if (status === 'ready') {
 		// Automatic transcription (admin › Captions & translation); never fails the announcement

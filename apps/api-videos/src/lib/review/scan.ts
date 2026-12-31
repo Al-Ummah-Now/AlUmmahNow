@@ -20,7 +20,7 @@ import {
 	type VideoReviewShadowMarker,
 	type VideoReviewState,
 } from '@al-ummah/shared-types';
-import R2Repository from '../r2Repo';
+import R2Repository, { type WriteChain } from '../r2Repo';
 import { logger } from '../logger';
 import { videoScanAbout, videoScanText } from '../moderation-scan';
 
@@ -128,11 +128,12 @@ export async function queueEditCheck(env: ReviewScanEnv, videoId: string, now = 
  * Queue the scan for the video's current review (or, in shadow mode, a recorded-only one).
  * `force` re-queues even when this review was already scanned (resubmit uses a new review id).
  * `recordedAs`: only that recorded result is checked again, under its own id.
+ * `chain`: the caller wrote the record just before (R2Repository.updateObject).
  */
 export async function queueReviewScan(
 	env: ReviewScanEnv,
 	videoId: string,
-	opts: { trigger: ScanTrigger; manifestKey?: string; force?: boolean; recordedAs?: string; now?: Date },
+	opts: { trigger: ScanTrigger; manifestKey?: string; force?: boolean; recordedAs?: string; now?: Date; chain?: WriteChain },
 ): Promise<{ queued: boolean; why?: string }> {
 	try {
 		if (!env.MODERATION_QUEUE) return { queued: false, why: 'moderation queue not bound' };
@@ -191,7 +192,7 @@ export async function queueReviewScan(
 				queuedAt: now.toISOString(),
 			};
 			return true;
-		});
+		}, { chain: opts.chain });
 		if (!payload) return { queued: false, why: why ?? 'video not found' };
 		await env.MODERATION_QUEUE.send({ id: crypto.randomUUID(), type: MessageType.VideoReviewScan, payload, timestamp: now.getTime() });
 		logger.debug('[Review] Scan queued', { videoId, trigger: opts.trigger, mode, partial: !(payload as VideoReviewScanPayload).manifestKey });

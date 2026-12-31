@@ -21,6 +21,14 @@ const READ_RETRY = { retries: 2, baseDelayMs: 100 };
  */
 export const WRITE_RETRY = { retries: 3, baseDelayMs: 200 };
 
+/**
+ * What one request wrote last to one record, for `updateObject({ chain })`: the next write starts from it instead of
+ * reading the record again. Its put still names that version, so a write by anyone else in between is never lost.
+ */
+export interface WriteChain {
+  last?: { id: string; etag: string; body: string };
+}
+
 /** R2 precondition that only lets a put through when the key does not exist. */
 export const CREATE_ONLY: R2Conditional = { etagDoesNotMatch: '*' };
 
@@ -163,13 +171,36 @@ class R2Repository<T> {
    *
    * Between attempts it waits a short, growing, random delay so writers that
    * collided do not collide again.
+   *
+   * `chain`: the first try starts from what this request wrote last (WriteChain), without a read. When someone else
+   * wrote since, or `mutate` finds nothing to do there, the record is read and everything goes on as without it.
    */
   async updateObject(
     id: string,
     mutate: (data: T) => boolean | void,
-    opts: { maxAttempts?: number; initial?: () => T; retryTransientWrites?: boolean } = {},
+    opts: { maxAttempts?: number; initial?: () => T; retryTransientWrites?: boolean; chain?: WriteChain } = {},
   ): Promise<T | null> {
     if (this.foreign(id)) return null;
+    const { chain } = opts;
+    const put = async (data: T, onlyIf: R2Conditional): Promise<R2Object | null> => {
+      const body = JSON.stringify(data);
+      const written = await this.bucket.put(id, body, this.putOptions(data, onlyIf));
+      if (chain) chain.last = written?.etag ? { id, etag: written.etag, body } : undefined;
+      return written;
+    };
+    if (chain?.last?.id === id) {
+      const { etag, body } = chain.last;
+      // Whatever comes of this try, the version is used up
+      chain.last = undefined;
+      const data = JSON.parse(body) as T;
+      if (mutate(data) !== false) {
+        try {
+          if (await put(data, { etagMatches: etag })) return data;
+        } catch (error) {
+          if (!opts.retryTransientWrites || !isTransientStorageError(error)) throw error;
+        }
+      }
+    }
     const maxAttempts = opts.maxAttempts ?? DEFAULT_CAS_ATTEMPTS;
     let transientWrites = 0;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -179,7 +210,7 @@ class R2Repository<T> {
       if (mutate(data) === false) return data;
       let written: R2Object | null;
       try {
-        written = await this.bucket.put(id, JSON.stringify(data), this.putOptions(data, object ? { etagMatches: object.etag } : CREATE_ONLY));
+        written = await put(data, object ? { etagMatches: object.etag } : CREATE_ONLY);
       } catch (error) {
         if (!opts.retryTransientWrites || !isTransientStorageError(error) || error instanceof TransientStorageError) throw error;
         if (transientWrites >= WRITE_RETRY.retries) throw new TransientStorageError('put', error, transientWrites + 1);
