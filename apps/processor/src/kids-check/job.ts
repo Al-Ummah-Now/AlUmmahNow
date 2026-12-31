@@ -87,7 +87,8 @@ import { neuronsFor } from '../moderation/pricing';
 import { estimateTokens } from '../moderation/text';
 import { fetchReviewImage, readReviewImage, type ReviewMediaBucket } from '../review/pipeline';
 import type { ReviewImage } from '../review/provider';
-import { KIDS_MAX_OUTPUT_TOKENS, asKidsAnswerError, kidsModelInput, kidsReplyShape, readKidsReply } from './reply';
+import { KIDS_MAX_OUTPUT_TOKENS, asKidsAnswerError, kidsModelInput, readKidsReply } from './reply';
+import { replyShape } from '../text-check/reply';
 
 interface ReadBucket {
   get(key: string): Promise<{ text(): Promise<string>; uploaded?: Date } | null>;
@@ -498,7 +499,7 @@ export async function handleKidsCheck(
     let model = KIDS_CHECK_MODEL;
     /** A reply that is no answer: tried again, and after the last try a person decides without one. It is never guessed at. */
     const unreadable = (error: KidsAnswerError, reply?: unknown): null => {
-      logger.warn('[KidsCheck] The model gave no answer that could be read', { videoId, attempt, problem: error.message, ...(reply === undefined ? {} : { reply: kidsReplyShape(reply) }) });
+      logger.warn('[KidsCheck] The model gave no answer that could be read', { videoId, attempt, problem: error.message, ...(reply === undefined ? {} : { reply: replyShape(reply) }) });
       if (!opts.lastAttempt) throw error;
       note('unreadable');
       return null;

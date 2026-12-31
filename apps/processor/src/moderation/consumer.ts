@@ -23,6 +23,7 @@ import { AI_AUTO_HIDE_SURFACES, aiCategoryOf, CHILD_SAFETY_CATEGORIES, DEFAULT_L
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { answeredCategories, textHash } from './answers';
 import { AiBinding, AiContext, runExtensions, runGuard, translateToEnglish } from './ai';
+import { shapeIn } from '../text-check/reply';
 import { judgeWritten, type Judged, type Written } from '../text-check/judge';
 import { plainText } from '../text-check/rules';
 import { aboutText, answeredTexts, askHere, FIRST_DOUBT, foundOf, scoresOf } from './written';
@@ -190,10 +191,10 @@ export async function handleModerationScan(
     await settle(ctx.spent);
     const message = error instanceof Error ? error.message : String(error);
     if (!opts.lastAttempt) {
-      logger.warn('[Moderation] AI call failed, will retry', { subjectId: payload.subjectId, error: message });
+      logger.warn('[Moderation] AI call failed, will retry', { subjectId: payload.subjectId, error: message, ...shapeIn(error) });
       return { status: 'retry', error: message };
     }
-    logger.error('[Moderation] AI call failed on last attempt, scan skipped', { subjectId: payload.subjectId, error: message });
+    logger.error('[Moderation] AI call failed on last attempt, scan skipped', { subjectId: payload.subjectId, error: message, ...shapeIn(error) });
     if (chat) return { status: 'done', decision: 'skipped:error' };
     const signalId = await writeSignal(db, { ...base, models, decision: 'skipped', skipReason: 'error' }, now);
     return { status: 'done', signalId, decision: 'skipped:error' };

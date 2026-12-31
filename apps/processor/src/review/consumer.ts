@@ -41,6 +41,8 @@ import { ANIMATED, isAnimated, personApproved } from './animated';
 import { answeredExamples, silencedFindings } from './answers';
 import { NotReadyYet, checkPassage, isSilenced, relevantMinors } from './looks';
 import { passageOfText } from './words';
+import { LOOK_TOKENS } from '../text-check/judge';
+import { shapeIn } from '../text-check/reply';
 import { plainText } from '../text-check/rules';
 import { channelName, writtenResult } from './written';
 import { alertRecipients, finishReviewRow, getReviewRow, imageResultSettled, openAppealRow, recordOnly, settleImageResult, startReviewRow } from './store';
@@ -193,7 +195,7 @@ export function estimateReviewNeurons(p: VideoReviewScanPayload, frames: number,
     neuronsFor(m.imageReview, (Math.min(frames, 300) + 1) * IMAGE_TOKENS.reviewed, (Math.min(frames, 300) + 1) * IMAGE_TOKENS.verdict) +
     neuronsFor(m.transcribe, audioSeconds, 0) +
     // Each passage once, and once more with what stands around it, both with their instructions
-    neuronsFor(m.textPolicy, (p.metadataText.length + speechSeconds * 20) * 2 + passages * 2 * TEXT_INSTRUCTIONS, passages * 900) +
+    neuronsFor(m.textPolicy, (p.metadataText.length + speechSeconds * 20) * 2 + passages * 2 * TEXT_INSTRUCTIONS, passages * (LOOK_TOKENS.policy + LOOK_TOKENS.base)) +
     neuronsFor(m.textGuard, (p.metadataText.length + speechSeconds * 20) / 3, 100)
   );
 }
@@ -303,7 +305,7 @@ export async function handleVideoReviewScan(
         frames = { checked: result.framesChecked, skipped: result.framesSkipped };
         // What was not seen or could not be judged is never approved (fail safe)
         routing = routeReview(findings, p.settings, { mode, checkFailed: partial });
-        if (result.unfinished.length) logger.error('[Review] Parts of the check failed for good; a person decides', { ...ids, parts: [...new Set(result.unfinished)].join(','), count: result.unfinished.length });
+        if (result.unfinished.length) logger.error('[Review] Parts of the check failed for good; a person decides', { ...ids, parts: [...new Set(result.unfinished)].join(','), count: result.unfinished.length, ...(result.lastFailure === undefined ? {} : { error: result.lastFailure instanceof Error ? result.lastFailure.message : String(result.lastFailure), ...shapeIn(result.lastFailure) }) });
         if (result.transcript.length && p.manifestKey && env.REVIEW_MEDIA?.put) {
           // VR11: the creator may claim it as a caption draft; purged with the review media
           await env.REVIEW_MEDIA.put(p.manifestKey.replace(/manifest\.json$/, 'transcript.json'), JSON.stringify({ videoId: p.videoId, reviewId: p.reviewId, segments: result.transcript }), { httpMetadata: { contentType: 'application/json' } }).catch(() => undefined);
@@ -325,13 +327,13 @@ export async function handleVideoReviewScan(
       if (retryable && booked && run.resumable && (stopped || run.progressed)) {
         const continuation = (p.continuation ?? 0) + 1;
         if (continuation <= MAX_CONTINUATIONS && (await queueNextRun({ continuation }, stopped ? 0 : AFTER_FAILURE_SECONDS))) {
-          if (!stopped) logger.warn('[Review] Check interrupted, will go on', { ...ids, continuation, error: message });
+          if (!stopped) logger.warn('[Review] Check interrupted, will go on', { ...ids, continuation, error: message, ...shapeIn(error) });
           return { status: 'continued' };
         }
       }
       const outOfRuns = stopped && (p.continuation ?? 0) >= MAX_CONTINUATIONS;
       if (retryable && !opts.lastAttempt && !outOfRuns) {
-        logger.warn('[Review] Check failed, will retry', { videoId: p.videoId, error: message });
+        logger.warn('[Review] Check failed, will retry', { videoId: p.videoId, error: message, ...shapeIn(error) });
         return { status: 'retry', error: message, delaySeconds: AFTER_FAILURE_SECONDS };
       }
       logger.error('[Review] Check failed for good; held for a person', { videoId: p.videoId, continuation: p.continuation ?? 0, error: message });
@@ -496,7 +498,7 @@ export async function handleImageReviewScan(
   const before = p.run ?? { done: 0, findings: [], minors: [], neurons: 0, models: [] };
   const images = p.images.slice(before.done, before.done + IMAGES_PER_RUN);
   const text = p.run ? '' : (p.text ?? '');
-  const estimate = neuronsFor(m.imageReview, images.length * IMAGE_TOKENS.reviewed, images.length * IMAGE_TOKENS.verdict) + (text ? neuronsFor(m.textPolicy, text.length * 2 + 2 * TEXT_INSTRUCTIONS, 1200) + neuronsFor(m.textGuard, text.length / 3, 100) : 0);
+  const estimate = neuronsFor(m.imageReview, images.length * IMAGE_TOKENS.reviewed, images.length * IMAGE_TOKENS.verdict) + (text ? neuronsFor(m.textPolicy, text.length * 2 + 2 * TEXT_INSTRUCTIONS, LOOK_TOKENS.policy + 500) + neuronsFor(m.textGuard, text.length / 3, 100) : 0);
   // The stop is for new checks: one that has begun is finished, or what it cost is wasted
   const reserved = !opts.giveUp && (await reserveBudget(db, p.run ? null : p.settings.dailyBudgetUsd / USD_PER_NEURON, estimate, now, REVIEW_FEATURE));
   const usage: Usage[] = [];
@@ -548,7 +550,7 @@ export async function handleImageReviewScan(
         await settleBudget(db, estimate, settled.neurons, now, REVIEW_FEATURE);
         return { status: 'retry', error: message };
       }
-      logger.error('[Review] Image check failed for good; held for a person', { subject: p.subject, subjectId: p.subjectId, error: message });
+      logger.error('[Review] Image check failed for good; held for a person', { subject: p.subject, subjectId: p.subjectId, error: message, ...shapeIn(error) });
       next = undefined;
       routing = couldNotFinish();
     }

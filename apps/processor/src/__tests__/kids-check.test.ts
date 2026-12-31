@@ -17,7 +17,7 @@ import {
 } from '@al-ummah/shared-types';
 import { handleKidsCheck, nextBudgetDay, type KidsCheckEnv } from '../kids-check/job';
 import { KIDS_CATEGORY_PAGE, handleKidsCategorySync, handleKidsCheckRetry, kidsRetryDelaySeconds, processKidsCheckMessages } from '../kids-check/queue';
-import { kidsReplyShape } from '../kids-check/reply';
+import { replyShape } from '../text-check/reply';
 import { applyModerationToSearchIndex, handleSearchIndexSync } from '../handlers/search-index';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
@@ -699,11 +699,11 @@ describe('a reply that is no answer', () => {
     const warn = jest.spyOn(logger, 'warn');
     await t.check();
     const call = warn.mock.calls.find(([text]) => String(text).includes('no answer that could be read'))!;
-    expect(call[1]).toMatchObject({ videoId: 'k1', attempt: 1, reply: { finish: 'stop', kind: 'text', length: stray.length, tokens: 210, starts: 'brace', ends: 'brace' } });
+    expect(call[1]).toMatchObject({ videoId: 'k1', attempt: 1, reply: { finish: 'stop', kind: 'text', json: 'broken', length: stray.length, outputUnits: 210, starts: 'brace', ends: 'brace' } });
     expect(JSON.stringify(warn.mock.calls)).not.toContain('sword');
     warn.mockRestore();
-    expect(kidsReplyShape({ choices: [{ message: { content: 'اللعبة' }, finish_reason: 'The secret sword!' }] })).toEqual({ finish: 'other', kind: 'text', length: 6, tokens: null, starts: 'letter', ends: 'letter' });
-    expect(kidsReplyShape(null)).toEqual({ finish: 'none', kind: 'none', length: 0, tokens: null, starts: 'nothing', ends: 'nothing' });
+    expect(replyShape({ choices: [{ message: { content: 'اللعبة' }, finish_reason: 'The secret sword!' }] })).toEqual({ finish: 'other', kind: 'text', json: 'none', length: 6, outputUnits: null, starts: 'letter', ends: 'letter' });
+    expect(replyShape(null)).toEqual({ finish: 'none', kind: 'none', json: 'none', length: 0, outputUnits: null, starts: 'nothing', ends: 'nothing' });
   });
 
   it('the test hook can ask for one', async () => {

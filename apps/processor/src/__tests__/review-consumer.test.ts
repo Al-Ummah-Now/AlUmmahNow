@@ -10,7 +10,7 @@ import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, 
 import { parseTextPolicy, textPolicyInput } from '../text-check/rules';
 import { firstAnswer } from './text-check-answers';
 import { fetchReviewImage } from '../review/pipeline';
-import { FixtureModerationProvider, ProviderError, usedTokens, WorkersAiModerationProvider, assertRealAiAllowed } from '../review/provider';
+import { FixtureModerationProvider, ProviderError, UnreadableAnswer, usedTokens, WorkersAiModerationProvider, assertRealAiAllowed } from '../review/provider';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
 const logger = createLogger('processor-test', { logLevel: 'error' });
@@ -120,6 +120,24 @@ describe('the automated check', () => {
     expect(row.media_purge_after).toBe('2026-12-13T12:00:00.000Z');
     expect(row.partial).toBe(0);
     expect(t.sent.filter((m) => m.type === MessageType.NotificationCreate)).toHaveLength(0);
+  });
+
+  it('a text whose check cannot be read is tried again, then goes to a person; the log says what the replies looked like', async () => {
+    const t = setup();
+    const unread = new UnreadableAnswer('Text check returned an unreadable verdict', true);
+    unread.shape = { finish: 'length', kind: 'text', json: 'broken', length: 900, outputUnits: 700, starts: 'brace', ends: 'letter' };
+    const policy = jest.spyOn(FixtureModerationProvider.prototype, 'policyText').mockRejectedValue(unread);
+    const [warn, error] = [jest.spyOn(logger, 'warn').mockImplementation(() => undefined), jest.spyOn(logger, 'error').mockImplementation(() => undefined)];
+    const scan = (lastAttempt: boolean) => handleVideoReviewScan(t.payload('A talk [review-fixture:clean]', { manifestKey: undefined }), t.env, logger, { lastAttempt, now: NOW });
+    try {
+      expect((await scan(false)).status).toBe('retry');
+      expect(warn).toHaveBeenCalledWith('[Review] Check failed, will retry', { videoId: 'v1', error: unread.message, reply: unread.shape });
+      expect(await scan(true)).toEqual({ status: 'done', route: 'hold' });
+      expect(t.row()).toMatchObject({ status: 'in_review', hold_cause: 'check_failed' });
+      expect(error).toHaveBeenCalledWith('[Review] Parts of the check failed for good; a person decides', expect.objectContaining({ parts: 'metadata', error: unread.message, reply: unread.shape }));
+    } finally {
+      for (const spy of [policy, warn, error]) spy.mockRestore();
+    }
   });
 
   it('a hold that api-videos does not apply alerts nobody', async () => {
