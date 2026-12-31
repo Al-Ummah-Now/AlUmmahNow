@@ -103,7 +103,7 @@ before(async () => {
 	dir = mkdtempSync(join(tmpdir(), 'media-container-split-'));
 	try {
 		const ffmpeg = (await exec('which', ['ffmpeg'])).stdout.trim();
-		// One x264 thread, so that bytes compare (container-disk.test.ts)
+		// One x264 thread, so that bytes compare (fixtures/small-disk.ts)
 		mkdirSync(join(dir, 'bin'));
 		writeFileSync(join(dir, 'bin/ffmpeg'), `#!/bin/bash\nargs=(); for a in "$@"; do [ "$a" = -preset ] && args+=(-threads 1); args+=("$a"); done\nexec ${ffmpeg} "\${args[@]}"\n`);
 		chmodSync(join(dir, 'bin/ffmpeg'), 0o755);
