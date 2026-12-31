@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { LANGS, mockApi, signIn } from './harness';
+import { LANGS, mockApi, signIn, waitForStreamed } from './harness';
 
 /**
  * Filters show and count at once, also while the server is slow to answer: a second choice right after the first
@@ -67,6 +67,7 @@ for (const lang of LANGS) {
 
     test('Search: two filters removed one right after the other are both gone', async ({ page }) => {
       await page.goto(`/${lang}/search?q=test&duration=short&language=en&verified=true`);
+      await waitForStreamed(page);
       const duration = page.getByTestId('active-filter-duration');
       await expect(duration).toBeVisible();
       const answer = await slowServer(page);
