@@ -13,7 +13,8 @@ const LEGACY_PATH = /^\/[^/]+\/video\/?$/;
 export function watchIdFromPath(pathname: string | null | undefined, vid?: string | null): string | null {
   if (!pathname) return null;
   const match = WATCH_PATH.exec(pathname);
-  if (match) return decodeURIComponent(match[1]);
+  // /shorts/newest only leads to a Short
+  if (match) return match[1] === 'newest' ? null : decodeURIComponent(match[1]);
   return LEGACY_PATH.test(pathname) && vid ? vid : null;
 }
 

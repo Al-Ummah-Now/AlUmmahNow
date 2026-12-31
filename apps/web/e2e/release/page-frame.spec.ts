@@ -156,10 +156,10 @@ test.describe('Release: page frame', () => {
         await expect(page.getByTestId('header-search-open')).toBeVisible();
         await expect(page.getByTestId('header-search-input')).toBeHidden();
 
-        // Bottom tab bar signed out: home, explore, subscriptions, library, More; home is current
+        // Bottom tab bar signed out: home, shorts, subscriptions, library, More; home is current
         const tabs = page.locator('nav.tabbar a');
         await expect(page.locator('nav.tabbar')).toBeVisible();
-        await expect(tabs).toHaveCount(4);
+        await expect(tabs.filter({ visible: true })).toHaveCount(4);
         await expect(tabs.nth(0)).toHaveAttribute('aria-current', 'page');
         const bar = (await page.locator('nav.tabbar').boundingBox())!;
         expect(Math.round(bar.y + bar.height)).toBe(PHONE.height);
@@ -186,9 +186,9 @@ test.describe('Release: page frame', () => {
         await expect(page).toHaveURL(new RegExp(`/${locale}/community-guidelines$`));
         await expect(side).toHaveAttribute('data-open', 'false');
 
-        // A tab navigates and becomes current
+        // A tab navigates and becomes current: Shorts opens the newest one, or the page of all Shorts when there is none
         await tabs.nth(1).click();
-        await expect(page).toHaveURL(new RegExp(`/${locale}/explore$`));
+        await expect(page).toHaveURL(new RegExp(`/${locale}/shorts(/(?!newest)[^/]+)?$`));
         await expect(tabs.nth(1)).toHaveAttribute('aria-current', 'page');
         await expectNoSidewaysScroll(page);
       });

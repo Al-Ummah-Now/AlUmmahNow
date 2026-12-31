@@ -36,7 +36,7 @@ import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider
 import type { OnAirStream } from "@/lib/live/on-air";
 import type { HomeRail } from "@/lib/discovery/home-rails";
 import Link from "@/components/common/AppLink";
-import { AlertCircle, Compass, Film } from "lucide-react";
+import { AlertCircle, ChevronRight, Compass, Film } from "lucide-react";
 
 interface HomePageClientProps {
   /**
@@ -303,7 +303,11 @@ const HomePage: React.FC<HomePageClientProps> = ({
 {featured ? <HomeHero video={featured} late={featured !== initialFeatured} /> : (featuredPending || ((loading || readOn) && shownVideos.length === 0)) && <HomeHeroPlaceholder />}
 <RamadanRail />
 <HomeRails rails={rails} pending={railsPending} shorts={noVideos ? undefined : shorts} shortsPending={!noVideos && shortsPending} />
-<h1 className="home-h street-plate text-2xl font-bold text-[var(--fanous-color-text-primary)] mb-4">{t.video.videos}</h1>
+<div className="mb-4 mt-[var(--fanous-spacing-xl)] flex items-center justify-between gap-3">
+  <h1 className="home-h !mt-0 street-plate text-2xl font-bold text-[var(--fanous-color-text-primary)]">{t.video.videos}</h1>
+  {/* On a phone Explore is not in the tab bar */}
+  <Link href={`/${lang}/explore`} className="hr-all sm:hidden" data-testid="home-explore">{t.navigation.explore}<ChevronRight aria-hidden="true" /></Link>
+</div>
           {(loading || readOn) && shownVideos.length === 0 ? (
             <HomeGridPlaceholder />
           ) : shownVideos.length === 0 && failed ? (
