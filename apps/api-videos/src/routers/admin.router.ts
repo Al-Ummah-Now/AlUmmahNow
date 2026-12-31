@@ -105,6 +105,7 @@ import { FromVideoBody, recordKeptTags, tagsFromVideo } from '../lib/tags/from-v
 import { suggestWhileTyping } from '../lib/tags/suggest';
 import { FIRST_ORIGINAL_DATE } from '../lib/published';
 import { continueOriginalDates, OriginalDatesError, readOriginalDates, startOriginalDatesCheck, type OriginalDatesEnv, type OriginalDatesInput } from '../lib/admin/originalDates';
+import { askForEdgeHashes, CHANNEL_VIDEOS_MAX, channelVideos, type ChannelVideosEnv } from '../lib/admin/channelVideos';
 import { IMPORT_ATTACH_JOB_KIND, stageImportSidecars, validateSidecars, type AttachEnv } from '../lib/admin/importAttach';
 import { attachExistingDate, attachExistingSidecar, existingSidecarReply } from '../lib/admin/importExistingSidecar';
 import importSourcesRouter from './importSources.router';
@@ -994,6 +995,20 @@ app.post('/import/channels/:channelId/tag-counterparts', async (c) => {
 	const { tags } = parse(CounterpartsBody, await body(c));
 	await importChannel(c);
 	return ok(c, { counterparts: await tagCounterparts(c.env as never, adminId, tags, executionCtxOf(c), STAFF_TAG_TRANSLATE_DAILY_ITEMS) });
+});
+// Every video of the channel with what is known of its file, and the hashes of originals (lib/admin/channelVideos.ts)
+const ChannelVideosQuery = z.object({
+	after: z.string().regex(/^[A-Za-z0-9_-]{0,200}$/).default(''),
+	limit: z.coerce.number().int().min(1).max(CHANNEL_VIDEOS_MAX).default(CHANNEL_VIDEOS_MAX),
+});
+app.get('/import/channels/:channelId/videos', async (c) => {
+	const { after, limit } = parse(ChannelVideosQuery, c.req.query());
+	return ok(c, await channelVideos(c.env as unknown as ChannelVideosEnv, await importChannel(c), after, limit));
+});
+app.post('/import/channels/:channelId/edge-hashes', async (c) => {
+	const adminId = importingAdmin(c);
+	const { videoIds } = parse(z.object({ videoIds: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,200}$/)).min(1).max(CHANNEL_VIDEOS_MAX) }).strict(), await body(c));
+	return ok(c, await askForEdgeHashes(c.env as unknown as ChannelVideosEnv, await importChannel(c), videoIds, adminId));
 });
 app.get('/import/channels/:channelId/delivery', async (c) => ok(c, { takesRenditions: await channelTakesRenditions(c, c.req.param('channelId')) }));
 // What the server did with an imported video's renditions, for the app's queue and log: still staged,

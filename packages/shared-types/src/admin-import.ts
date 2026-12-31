@@ -93,6 +93,31 @@ export interface AdminImportItemStatus {
   captions: ImportCaptionStatus[];
 }
 
+/**
+ * A video of a channel, however it was uploaded, with what is known about its file (admin-api GET
+ * /api/admin/import/channels/:id/videos).
+ *   video  there; needs_file: its bytes did not arrive as sent; unfinished: never uploaded whole; unknown: not readable just now
+ */
+export interface AdminImportChannelVideo {
+  videoId: string;
+  video: 'there' | 'needs_file' | 'unfinished' | 'unknown';
+  fileSize?: number;
+  fileName?: string;
+  /** SHA-256 of the file's first and last MiB (the whole file up to 2 MiB) */
+  edgeHash?: string;
+  sha256?: string;
+  durationSeconds?: number;
+  /** Only when the size is not known */
+  title?: string;
+  /** Its original is kept, so its edgeHash can be asked for (POST …/edge-hashes) */
+  hasOriginal?: boolean;
+}
+
+/** pending: ask again; none: there is no original, or it could not be read. */
+export interface AdminImportEdgeHashes {
+  videos: { videoId: string; state: 'known' | 'pending' | 'none'; edgeHash?: string }[];
+}
+
 /** Files a batch page shows at once (and the most the status lookup takes). */
 export const ADMIN_IMPORT_PAGE_SIZE = 50;
 

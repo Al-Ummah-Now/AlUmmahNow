@@ -163,7 +163,7 @@ export async function copyStep(
 	await bucket.put(originalManifestKey(item.video_id), JSON.stringify(manifest), { httpMetadata: { contentType: 'application/json' } });
 	await env.SEARCH_DB!.prepare(
 		`INSERT INTO media_originals (video_id, upload_id, bytes, parts, completed_at, deleted_at, keep) VALUES (?1, ?2, ?3, ?4, ?5, NULL, 'backfill')
-		 ON CONFLICT (video_id) DO UPDATE SET upload_id = excluded.upload_id, bytes = excluded.bytes, parts = excluded.parts, completed_at = excluded.completed_at, deleted_at = NULL, keep = 'backfill'`,
+		 ON CONFLICT (video_id) DO UPDATE SET upload_id = excluded.upload_id, bytes = excluded.bytes, parts = excluded.parts, completed_at = excluded.completed_at, deleted_at = NULL, keep = 'backfill', edge_hash = CASE WHEN media_originals.upload_id = excluded.upload_id THEN media_originals.edge_hash END`,
 	)
 		.bind(item.video_id, uploadId, size, keys.length, manifest.completedAt)
 		.run();

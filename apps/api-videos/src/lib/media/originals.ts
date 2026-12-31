@@ -76,7 +76,8 @@ export async function completeOriginal(env: OriginalsEnv, videoId: string, size:
 		await bucket.put(originalManifestKey(videoId), JSON.stringify(manifest), { httpMetadata: { contentType: 'application/json' } });
 		await env.SEARCH_DB?.prepare(
 			`INSERT INTO media_originals (video_id, upload_id, bytes, parts, completed_at, deleted_at) VALUES (?1, ?2, ?3, ?4, ?5, NULL)
-			 ON CONFLICT (video_id) DO UPDATE SET upload_id = excluded.upload_id, bytes = excluded.bytes, parts = excluded.parts, completed_at = excluded.completed_at, deleted_at = NULL`,
+			 ON CONFLICT (video_id) DO UPDATE SET upload_id = excluded.upload_id, bytes = excluded.bytes, parts = excluded.parts, completed_at = excluded.completed_at, deleted_at = NULL,
+			 edge_hash = CASE WHEN media_originals.upload_id = excluded.upload_id THEN media_originals.edge_hash END`,
 		)
 			.bind(videoId, uploadId, size, parts.length, manifest.completedAt)
 			.run()

@@ -110,6 +110,7 @@ import { accessChangedFor } from '../websocket-notify';
 import { runSearchReconcileStep, type SearchReconcileEnv } from '../search/backfill';
 import { runPlaylistAddStep, type PlaylistEnv } from '../playlistBulk';
 import { runImportAttach, type AttachEnv } from './importAttach';
+import { runEdgeHashes, type ChannelVideosEnv } from './channelVideos';
 import { runSourceSync, type SourceSyncEnv } from '../importSources/job';
 import { runTakeoutJob } from '../importSources/takeout';
 import {
@@ -3089,6 +3090,8 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'playlist.add-videos': (env, job) => runPlaylistAddStep(env as PlaylistEnv, job),
 	// Admin Tools import: a file's sidecars onto its video (lib/admin/importAttach.ts, wiki TOOLS-ADMIN TA-6)
 	'import.attach': (env, job) => runImportAttach(env as AttachEnv, job),
+	// The first and last MiB of originals, to tell which files of a folder a channel has (lib/admin/channelVideos.ts)
+	'import.edge-hashes': (env, job) => runEdgeHashes(env as ChannelVideosEnv, job),
 	'import.original-dates': (env, job) => runOriginalDates(env as never, job),
 	'import.source-sync': (env, job) => runSourceSync(env as SourceSyncEnv, job),
 	'import.takeout-match': (env, job) => runTakeoutJob(env as SourceSyncEnv, job),

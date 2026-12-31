@@ -67,6 +67,7 @@ function env() {
 		channels: new MemoryBucket({ [CHANNEL]: { id: CHANNEL, userId: OWNER, name: 'Owner channel' } }),
 		profiles: new MemoryBucket(),
 		'upload-defaults': new MemoryBucket(),
+		global_settings: new MemoryBucket(),
 		queue: new MemoryQueue(),
 		TUS_SESSIONS: new MemoryKV(),
 		'bunny-stream-key': 'key',
@@ -129,6 +130,7 @@ describe('single and bulk initiate write the same record', () => {
 				title: 'Lesson 01', fileSize: 10, mimeType: 'video/mp4', isPublic: false,
 				titleLocalized: { en: 'Lesson 01', ar: 'درس ٠١' }, descriptionLocalized: { en: 'About', ar: '' },
 				language: 'ar', commentSettings: 'held', fileName: 'lesson-1.mp4',
+				fingerprint: { name: 'lesson-1.mp4', size: 10, lastModified: 1762700000000, hash: 'e'.repeat(64) },
 			}] }),
 		}, e);
 		assert.equal(b.status, 200, await b.clone().text());
@@ -138,6 +140,7 @@ describe('single and bulk initiate write the same record', () => {
 		assert.equal(record.language, 'ar');
 		assert.equal(record.commentSettings, 'held');
 		assert.equal(record.originalFilename, 'lesson-1.mp4');
+		assert.deepEqual(record.sourceFile, { name: 'lesson-1.mp4', size: 10, edgeHash: 'e'.repeat(64) });
 		assert.equal(record.isPublic, false);
 	});
 
