@@ -56,7 +56,7 @@ for (const lang of LANGS) {
     }
 
     const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
-    expect(ld.join()).toContain(`"installUrl":"${PLAY}&hl=${lang}"`.replace('&', '\\u0026'));
+    expect(ld.join()).toContain(`"installUrl":"${PLAY}&hl=${lang}"`.replaceAll('&', '\\u0026'));
 
     if (SHOTS) {
       const size = info.project.name.startsWith('phone') ? 'phone' : 'desktop';
