@@ -138,16 +138,29 @@ export function PriorityStrip<T extends PriorityItem>({
     return () => observer.disconnect();
   }, [measureAvailable]);
 
-  // Web fonts change the widths: measure again once they are in
+  // Web fonts change the widths: measure again when they are in, also those that come later (another theme's). An open
+  // menu keeps its row until it closes
+  const [fontsIn, setFontsIn] = useState(0);
   useEffect(() => {
+    const fonts = document.fonts;
+    if (!fonts) return;
+    const again = () => setFontsIn((n) => n + 1);
     let live = true;
-    document.fonts?.ready.then(() => {
-      if (live) setWidths(null);
+    void fonts.ready.then(() => {
+      if (live) again();
     });
+    fonts.addEventListener?.('loadingdone', again);
     return () => {
       live = false;
+      fonts.removeEventListener?.('loadingdone', again);
     };
   }, []);
+  const measuredFonts = useRef(0);
+  useEffect(() => {
+    if (open || measuredFonts.current === fontsIn) return;
+    measuredFonts.current = fontsIn;
+    setWidths(null);
+  }, [fontsIn, open]);
 
   // Which items are in the row, worked out on every render from the current item, so a change of
   // current item (a click, or a navigation in a transition) is always reflected; nothing kept in

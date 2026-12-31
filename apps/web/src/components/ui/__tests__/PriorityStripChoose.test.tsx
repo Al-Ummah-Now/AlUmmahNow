@@ -76,3 +76,37 @@ it('themes More as a Button only when the row is made of Buttons', async () => {
   rerender(strip(true));
   expect(screen.getByTestId('s-more')).toHaveAttribute('data-slot', 'button');
 });
+
+describe('fonts that come after the page is ready', () => {
+  const fonts = new EventTarget();
+  let width = 100;
+  beforeAll(() => {
+    Object.defineProperty(document, 'fonts', { configurable: true, value: Object.assign(fonts, { ready: Promise.resolve() }) });
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width, height: 20, top: 0, left: 0, right: width, bottom: 20, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect);
+  });
+  afterAll(() => { delete (document as unknown as { fonts?: unknown }).fonts; });
+  beforeEach(() => { width = 100; });
+
+  it('are measured too: another theme has wider letters', async () => {
+    render(<Strip />);
+    await act(async () => {});
+    expect(rowIds()).toEqual(['row-a', 'row-b']);
+    width = 160;
+    await act(async () => { fonts.dispatchEvent(new Event('loadingdone')); });
+    expect(rowIds()).toEqual(['row-a']);
+  });
+
+  it('wait for an open menu to close', async () => {
+    render(<Strip />);
+    await act(async () => {});
+    fireEvent.keyDown(screen.getByTestId('s-more'), { key: 'Enter' });
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
+    width = 160;
+    await act(async () => { fonts.dispatchEvent(new Event('loadingdone')); });
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(rowIds()).toEqual(['row-a', 'row-b']);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await act(async () => {});
+    expect(rowIds()).toEqual(['row-a']);
+  });
+});
