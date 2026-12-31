@@ -1063,6 +1063,12 @@ jobs:
           pnpm release:rollback --env production --reason "release ${GITHUB_SHA::7}: production signed-in check failed"
           echo "### Rollback ran after the production signed-in check failed on ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
 
+      # The Apps page links to the brand's store pages, which only production shows. After the last
+      # rollback decision on purpose: a wrong link is a warning on the run, never a rollback.
+      - name: Store links on the Apps page (production, warning only)
+        continue-on-error: true
+        run: node --experimental-strip-types --no-warnings scripts/release/store-links-check.ts
+
       - name: Production result
         if: always()
         run: |
