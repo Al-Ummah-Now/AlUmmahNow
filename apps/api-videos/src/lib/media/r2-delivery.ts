@@ -97,6 +97,12 @@ import { bunnyRef } from './providers';
 import { bunnyDirectoryToken, signedBunnyUrl, tokenExpiry } from '../bunny-signing';
 import { claimMp4Remux, recordMp4Outcome, sendClaimedMp4Job } from './mp4-missing';
 import { mp4NeedsActionKey } from '@al-ummah/shared-types';
+import { announceAndRecordProcessingResult } from '../notification-events';
+import { resumeImportAttachments } from '../admin/importAttach';
+import { tellCollaborators } from '../collaborationNotices';
+import { maybeAutoSuggestShorts } from '../shorts/suggestions';
+import { onRenditionReady, purgeVideoAudio } from '../audio-tracks/service';
+import { refuseTooLong } from '../uploads/too-long';
 
 type SecretLike = { get(): Promise<string> } | { text(): Promise<string> } | string;
 
@@ -830,7 +836,6 @@ export async function promoteR2Copy(env: MediaEnv, videoId: string): Promise<boo
 			return turned;
 		});
 		if (saved && turned) {
-			const { announceAndRecordProcessingResult } = await import('../notification-events');
 			await announceAndRecordProcessingResult(env as never, { ...(saved as object), id: videoId } as never, 'ready');
 			logger.warn('[Media] Bunny failed; the video plays from R2', { videoId });
 		}
@@ -1020,7 +1025,6 @@ export async function applyJobEvent(
 	if (!saved) return { applied: false, why: 'video not found' };
 	const resumeImport = async () => {
 		if (ev.type !== 'ready' || (saved as SoleCopyVideo).uploadStatus !== 'ready') return;
-		const { resumeImportAttachments } = await import('../admin/importAttach');
 		await resumeImportAttachments(env, ev.videoId).catch((error) =>
 			logger.warn('[Media] Could not resume import sidecars', { videoId: ev.videoId, error: String(error) }),
 		);
@@ -1036,19 +1040,16 @@ export async function applyJobEvent(
 	if (replaced) {
 		// The channels credited on it agreed to the file before (AUN-958). First of all that follows: the record no
 		// longer knows of the replacement, so an event delivered again would not tell them
-		const { tellCollaborators } = await import('../collaborationNotices');
 		await tellCollaborators(env as never, 'video', ev.videoId, 'file_replaced', (replaced as { by: string | null }).by, ctx, `file-${ev.jobId}`);
 	}
 	const announce = async () => {
 		if (!transition) return;
 		// Same downstream path as Bunny's: uploader notification, subscriber fan-out (lib/notification-events.ts)
-		const { announceAndRecordProcessingResult } = await import('../notification-events');
 		await announceAndRecordProcessingResult(env as never, { ...(saved as object), id: ev.videoId } as never, transition);
 	};
 	// Suggested Shorts Phase 2: a ready video that already has subtitles may be analysed now (best-effort)
 	const suggestShorts = async () => {
 		if (transition !== 'ready') return;
-		const { maybeAutoSuggestShorts } = await import('../shorts/suggestions');
 		await maybeAutoSuggestShorts(env as never, { ...(saved as object), id: ev.videoId } as never).catch(() => undefined);
 	};
 	// Live admin view (admin:media, docs/admin/LIVE_OPS.md): this job, then the transcoder figures
@@ -1072,7 +1073,6 @@ export async function applyJobEvent(
 		if (drift) await queueMediaMove(env, ev.videoId, drift);
 		// Audio tracks (wiki AUN-MULTI-AUDIO): a new rendition gets its own demuxed package
 		else {
-			const { onRenditionReady } = await import('../audio-tracks/service');
 			await onRenditionReady(env as never, ctx, saved as never).catch((error) => logger.warn('[Media] Could not queue the audio package', { videoId: ev.videoId, error: error instanceof Error ? error.message : String(error) }));
 		}
 		// Pre-publication review: the job extracted the review media (or tried to); a gated video is
@@ -1088,7 +1088,6 @@ export async function applyJobEvent(
 		// Longer than the owner's plan allows (#1429): the video fails with "longer than your plan allows" (Studio and the
 		// troubleshooting view), Bunny's copy is deleted and the upload session refunded. A plan matter, not ours: no Errors
 		// item, and no pre-publication review scan (paid AI) of a video that will not be published
-		const { refuseTooLong } = await import('../uploads/too-long');
 		await refuseTooLong(env as never, ev.videoId, { where: 'r2', ...tooLong });
 		resolveNeedsAction(env, ctx, needsActionKey(ev.videoId));
 		return { applied: true };
@@ -1534,7 +1533,6 @@ export async function purgeVideoMedia(env: MediaEnv, videoId: string): Promise<n
 	// The kept original (docs/media-delivery/ORIGINALS.md)
 	n += await deleteOriginal(env as never, videoId);
 	// Audio track files (wiki AUN-MULTI-AUDIO)
-	const { purgeVideoAudio } = await import('../audio-tracks/service');
 	n += await purgeVideoAudio(env as never, videoId);
 	await forgetVideoMedia(env, videoId);
 	return n;
@@ -1724,7 +1722,6 @@ export async function moveMedia(env: MediaEnv, msg: MediaMoveMessage): Promise<'
 		await reconcileRenditions(env, fresh ?? saved);
 		const shown = shownR2(saved);
 		if (shown && shown === saved.r2) {
-			const { onRenditionReady } = await import('../audio-tracks/service');
 			await onRenditionReady(env as never, undefined, saved as never);
 		}
 	}
@@ -1951,7 +1948,6 @@ export async function recoverLostTranscode(env: MediaEnv & ErrorReporterEnv, vid
 			return true;
 		});
 		if (!saved || !turned) return null;
-		const { announceAndRecordProcessingResult } = await import('../notification-events');
 		await announceAndRecordProcessingResult(env as never, { ...(saved as object), id: video.id } as never, 'failed');
 		const channelId = (saved as LostJobVideo).channelId;
 		reportNeedsAction('api-videos', env, ctx, {

@@ -43,6 +43,9 @@ import {
 } from './sync';
 
 export const PROCESSING_CHECK_KIND = 'processing-check';
+import { refuseTooLong } from '../uploads/too-long';
+import { sendAgainFromOriginal, startBunnySend } from '../uploads/bunny-lost';
+import { promoteR2Copy, requeueAfterBunnyReady, recoverLostTranscode } from '../media/r2-delivery';
 
 const ProcessingCheckBody = z.object({
 	kind: z.literal(PROCESSING_CHECK_KIND),
@@ -263,7 +266,6 @@ export async function syncVideoFromBunny(
 	if (!opts.dryRun && bunny && (bunny.length ?? 0) > 0 && lengthLimitApplies(video, 'upload')) {
 		const limits = await ownerUploadLimits(env as never, video);
 		if (overDurationLimit(bunny.length, limits)) {
-			const { refuseTooLong } = await import('../uploads/too-long');
 			const refused = await refuseTooLong(env as never, videoId, { where: 'bunny', seconds: Math.round(bunny.length), maxSeconds: limits?.maxDurationSeconds ?? null, now });
 			// The record as refused (or as another writer left it): a refused video ends the loop, failed
 			const after = (await repo.getObject(videoId)) ?? video;
@@ -288,7 +290,6 @@ export async function syncVideoFromBunny(
 		: null;
 	// The file came whole and Bunny lost it: it is sent again from our original, nobody uploads it twice
 	if (!opts.dryRun && video.uploadStatus === 'processing' && (plan.outcome === 'needs_reupload' || phase === 'missing' || bunny?.status === 6)) {
-		const { sendAgainFromOriginal } = await import('../uploads/bunny-lost');
 		if (await sendAgainFromOriginal(env as never, videoId, bunnyId)) return { videoId, found: true, dryRun: false, bunny: bunnyView, ours: summary(video), changed: true };
 	}
 	const nothingToDo = Object.keys(plan.patch).length === 0 && plan.unset.length === 0;
@@ -326,7 +327,6 @@ export async function syncVideoFromBunny(
 	});
 	// Bunny's copy failed while another provider's was ready: that copy makes the video ready now
 	if (saved && otherCopy && (saved as { media?: VideoMediaProviders }).media?.providers.bunny?.status === 'failed') {
-		const { promoteR2Copy } = await import('../media/r2-delivery');
 		await promoteR2Copy(env as never, videoId);
 	}
 	if (saved && transition) {
@@ -335,7 +335,6 @@ export async function syncVideoFromBunny(
 		await announceAndRecordProcessingResult(env as never, { ...saved, id: videoId }, transition);
 		// R2 beside Bunny (epic #687): the transcode reads Bunny's encoded MP4, which exists now
 		if (transition === 'ready') {
-			const { requeueAfterBunnyReady } = await import('../media/r2-delivery');
 			await requeueAfterBunnyReady(env as never, videoId);
 		}
 	}
@@ -479,7 +478,6 @@ async function flagStalled(env: ProcessingEnv, videoId: string, reason: string, 
 	});
 	if (!saved) return;
 	if (outcome === 'bunny_failed') {
-		const { promoteR2Copy } = await import('../media/r2-delivery');
 		await promoteR2Copy(env as never, videoId);
 	}
 	if (failed) await announceAndRecordProcessingResult(env as never, { ...saved, id: videoId }, 'failed');
@@ -775,7 +773,6 @@ export async function sweepProcessingVideos(env: ProcessingEnv, opts: { now?: Da
 			const wait = waitsForBunny(video);
 			if (wait) {
 				try {
-					const { startBunnySend } = await import('../uploads/bunny-lost');
 					await startBunnySend(env as never, video.id, wait);
 					stats.alreadyActive++;
 				} catch (error) {
@@ -786,7 +783,6 @@ export async function sweepProcessingVideos(env: ProcessingEnv, opts: { now?: Da
 			}
 			// Bunny holds no copy: R2's transcode makes it ready. One never queued (a lost job) is queued now, or failed
 			if (!usableBunnyRef(video)) {
-				const { recoverLostTranscode } = await import('../media/r2-delivery');
 				const lost = await recoverLostTranscode(env as never, video as never, now.getTime(), opts.ctx as never);
 				if (lost === 'queued') stats.lostTranscodes!.queued++;
 				if (lost === 'failed') {

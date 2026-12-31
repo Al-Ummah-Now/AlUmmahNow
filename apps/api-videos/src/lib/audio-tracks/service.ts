@@ -61,6 +61,9 @@ import R2Repository from '../r2Repo';
 import { logger } from '../logger';
 import { isSuperAdmin, resolveCreator } from '../creatorTiers';
 import { reviewGateFor, type ReviewGateEnv } from '../review/gate';
+import { syncVideoFromBunny } from '../processing/loop';
+import { enqueueTranscode } from '../media/r2-delivery';
+import { queueAudioTrackScan, recheckPendingLabel } from '../review/audio-track';
 
 type Queue = { send(message: unknown): Promise<unknown> };
 
@@ -199,7 +202,6 @@ export function packageView(video: Video): { status: 'none' | 'building' | 'read
 export type BunnySync = (env: AudioTracksEnv, videoId: string) => Promise<unknown>;
 
 const syncFromBunny: BunnySync = async (env, videoId) => {
-	const { syncVideoFromBunny } = await import('../processing/loop');
 	return syncVideoFromBunny(env as never, videoId);
 };
 
@@ -497,7 +499,6 @@ export async function ensureRendition(env: AudioTracksEnv, video: Video): Promis
 	const s = video.r2?.status;
 	if (s === 'ready' || s === 'queued' || s === 'transcoding') return;
 	try {
-		const { enqueueTranscode } = await import('../media/r2-delivery');
 		const out = await enqueueTranscode(env as never, video.id, 'audio', { force: s === 'failed' });
 		logger.info('[AudioTracks] R2 rendition requested for audio tracks', { videoId: video.id, queued: out.queued, why: out.why });
 	} catch (error) {
@@ -583,7 +584,6 @@ async function recheckTrackLabel(env: AudioTracksEnv, video: Video, track: Audio
 	try {
 		const gate = await reviewGateFor(env, video, now);
 		if (!scansInMode(gate.mode)) return;
-		const { queueAudioTrackScan } = await import('../review/audio-track');
 		const r = track.review;
 		// Still checking: the scan in flight read the old name. A text-only result must never finish
 		// that check, so the name is checked once the check has ended (applyAudioTrackOutcome), when
@@ -591,7 +591,6 @@ async function recheckTrackLabel(env: AudioTracksEnv, video: Video, track: Audio
 		// current name; a rejected one is not heard.
 		if ((track as AudioTrack & { labelCheckPending?: boolean }).labelCheckPending) {
 			// The check may have ended since the save: settle it now (otherwise its outcome does)
-			const { recheckPendingLabel } = await import('../review/audio-track');
 			await recheckPendingLabel(env as never, video.id, track.id);
 		} else if (r && (r.status === 'approved' || r.status === 'post_review') && gate.mode !== 'shadow') {
 			await queueAudioTrackScan(env as never, video, track, { reviewId: r.reviewId, mode: gate.mode as 'enforce' | 'enforce_nsfw', trigger: 'metadata_edit', now });
@@ -761,7 +760,6 @@ export async function onTrackPrepared(env: AudioTracksEnv, ctx: ExecutionContext
 	}
 	resolveNeedsAction(env, ctx, trackNeedsActionKey(videoId, trackId));
 	if (scan) {
-		const { queueAudioTrackScan } = await import('../review/audio-track');
 		const s = scan as { reviewId: string; mode: 'shadow' | 'enforce' | 'enforce_nsfw' };
 		await queueAudioTrackScan(env as never, video!, track, { reviewId: s.reviewId, mode: s.mode, manifestKey: report.reviewManifestKey, now });
 	}

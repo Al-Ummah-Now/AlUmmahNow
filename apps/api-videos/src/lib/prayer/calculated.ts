@@ -82,12 +82,14 @@ const METHODS: Record<PrayerMethodId, () => CalculationParameters> = {
 const pad = (n: number) => String(n).padStart(2, '0');
 const DAY_MS = 86_400_000;
 
+// tenant-safe: a formatter, the same for everyone; made on the first use, not at the start of every instance
+let hijriFormat: Intl.DateTimeFormat | undefined;
 // locale-format: machine (numbers only, never shown)
-const HIJRI = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const hijri = () => hijriFormat ??= new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 /** The Umm al-Qura date of a Gregorian day (its published tables, 1300 to 1600 AH) */
 export function ummAlQura(year: number, month: number, day: number): HijriParts {
-	const parts = HIJRI.formatToParts(Date.UTC(year, month - 1, day, 12));
+	const parts = hijri().formatToParts(Date.UTC(year, month - 1, day, 12));
 	const of = (type: string) => Number.parseInt(parts.find((p) => p.type === type)?.value ?? '', 10);
 	return { day: of('day'), month: of('month'), year: of('year') };
 }

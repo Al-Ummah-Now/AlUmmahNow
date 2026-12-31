@@ -14,6 +14,7 @@ import { bumpVideoListGenerationNow } from './videoListCache';
 import { enqueueFanout, NotificationsEnv } from './notifications';
 import { isVideoPubliclyVisible } from './visibility';
 import { channelNameParams, type NamedChannel } from './channelName';
+import { autoTranscribe } from './captions/auto';
 
 interface PublishableVideo {
 	id: string;
@@ -181,7 +182,6 @@ export async function announceAndRecordProcessingResult(
 	logger.info('[notification-events] Processing result announced', { videoId: video.id, status });
 	if (status === 'ready') {
 		// Automatic transcription (admin › Captions & translation); never fails the announcement
-		const { autoTranscribe } = await import('./captions/auto');
 		if (current) await autoTranscribe(env as never, current as never, undefined);
 	}
 }

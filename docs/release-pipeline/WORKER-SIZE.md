@@ -17,6 +17,12 @@ counts nearly double, because the bundler writes each letter as `\uXXXX`.
 - `await import('@al-ummah/shared-types')` bundles the whole package again. Import the subpath that has what you need,
   such as `@al-ummah/shared-types/error-reporting`.
 
+## The API's start
+
+A visitor waits while a new instance of the API starts, so `api-videos` has a lower limit of its own, 3.3 MB gzipped
+(`START_LIMITS`), and none of our modules may be wrapped in functions by an `import()`. The job `validate-api` runs the same
+script. Why: "The start of an instance" in `docs/operations/page-speed.md`.
+
 ## Page sizes
 
 `scripts/ci/check-page-size.ts` runs right after it, also on every pull request. For each page it adds up the JavaScript a

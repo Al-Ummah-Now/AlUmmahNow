@@ -20,6 +20,7 @@ import { bunnyRef } from '../media/providers/bunny';
 import { enqueueBunnyDelete } from './bunnyDelete';
 import { refundUploadSession } from '../../middleware/upload-limits';
 import { claimSessionRefund, isStoppedUpload, uploadSubjectOf, type UploadLifecycleEnv } from './lifecycle';
+import { announceAndRecordProcessingResult } from '../notification-events';
 
 type TooLongVideo = {
 	userId: string;
@@ -84,7 +85,6 @@ export async function refuseTooLong(
 	}
 	if (!announce) return true;
 	// The uploader is told, as for any failed upload
-	const { announceAndRecordProcessingResult } = await import('../notification-events');
 	await announceAndRecordProcessingResult(env as never, { ...(saved as object), id: videoId } as never, 'failed').catch((error) =>
 		logger.warn('[Uploads] Could not announce the refused video', { videoId, error: error instanceof Error ? error.message : String(error) }),
 	);
