@@ -838,7 +838,8 @@ each release tag's Release run** (`workflow_run`, a run of its own, so it never 
 red) **and by hand**, never per PR, per push or on a schedule, and only for the web specs still placed on QA: the
 config leaves out every spec moved to the local stack (`e2e/test-utils/local-web-specs.ts`), which
 Local E2E runs on every PR, push to main, nightly and in every release. No spec may stop running:
-a spec leaves this run only by moving to the local list. Nothing gates on it; a red run is a
+a spec leaves this run only by moving to the local list. The run waits until QA serves the commit its
+specs are from, or a later one (`scripts/ci/qa-commit.ts`); the summary names both, and says so when QA changed in the middle. Nothing gates on it; a red run is a
 report to act on. `07-performance` stays here: what is right or wrong anywhere (which
 thumbnails load at once, cache headers, the menu opening) turns the run red, its time limits (`@load`) are
 a non-blocking step that names each failure in the run's summary and warns on the run's page. Use
