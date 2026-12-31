@@ -183,6 +183,8 @@ The collector also watches every D1 database against Cloudflare's limits: 10 GB 
 - `UserAuthRequestsPanel`, `ChannelTransfer` and `contact/[id]/DeliveryRetry` poll with `setInterval`.
 - The Errors, Processing, Delivery, Stale uploads and Moderation pages need a reload.
 
+A refresh whose request fails gives the page back at once, so no link, filter or save waits for it, and the page shown by then is refreshed after 1, 2, 4, 8, then every 10 s (`patches/next@16.4.6.patch`). An answer that breaks off three times in a row loads the page, and one that names another page is followed only while its own page is shown. Next loads the whole page at the first failure, which drops what was typed; in Safari, which refuses requests while it leaves a page, that also cancelled the way to the next page and brought the old one back. Tests: `e2e/53-refresh-and-leaving.spec.ts`, `test/live-refresh-navigation.test.ts`.
+
 ### B.2 Channels
 
 `apps/websocket-server` gets an **admin channel type**: `admin:<topic>`. Each environment has its own realtime worker and issuer, so a QA token can't open prod's channels, and topics aren't prefixed with the env.
