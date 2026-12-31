@@ -251,6 +251,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
       ? <RelatedVideosSectionRTL relatedVideos={related} status={shelfStatus} onRetry={retryRelated} />
       : <RelatedVideosSection relatedVideos={related} keyPrefix={keyPrefix} status={shelfStatus} onRetry={retryRelated} />;
   const sidePane = renderPane('side');
+  const hasSide = !!sidePane || shelfStatus !== 'empty';
 
   useEffect(() => {
     let cancelled = false;
@@ -324,7 +325,9 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
           sideways, and min-w-0 lets the player column shrink. A clip here cut the cards' glow at the cards' own
           edges into a hard-edged box (overflow-clip-margin only applies when both axes clip). */}
       <div className={`flex flex-col ${theatre ? '' : 'lg:flex-row'} gap-4 p-4 w-full mt-0 lg:mt-0`} data-theatre={theatre || undefined} data-testid="watch-layout">
-        <div className={`flex flex-col w-full min-w-0 ${theatre ? '' : 'lg:flex-1'}`} data-testid="watch-primary">
+        {/* The width is set here, not left over by the side column: the page can be drawn before that column has arrived,
+            and the player was then full width for a moment */}
+        <div className={`flex flex-col w-full min-w-0 ${theatre ? '' : hasSide ? 'lg:flex-none lg:w-[calc(100%-1rem-clamp(300px,30%,402px))]' : 'lg:flex-1'}`} data-testid="watch-primary">
           {!videoDetails && <div data-testid="watch-skeleton" className="watch-skeleton w-full">{skeleton ?? <WatchDetailsSkeleton />}</div>}
           {videoDetails && (
             <div className="flex flex-col w-full mt-0 items-center">
@@ -475,7 +478,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
         {/* Not a scroll box either (it has no height of its own, so overflow-auto only clipped): the
             clip cut the related card's glow at the column's top and outer edge (re-audit 7).
             With nothing to hold (no playlist pane, no related videos) the column goes and the player takes the width (#1552) */}
-        {(sidePane || shelfStatus !== 'empty') && (
+        {hasSide && (
           <div className={`hidden lg:block min-w-0 ${theatre ? 'lg:w-full' : 'lg:flex-none lg:w-[clamp(300px,30%,402px)]'} pt-4`} data-testid="watch-secondary">
             {sidePane}
             {renderRelated("t_")}
