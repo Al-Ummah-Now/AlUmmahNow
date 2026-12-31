@@ -59,7 +59,7 @@ export function TablePager({ table, position, pageSize, shown, onNavigate, busy 
   const { t, locale } = useLanguage();
   const pathname = usePathname();
   const search = useSearchParams();
-  const moveTo = useListMove();
+  const { move: moveTo } = useListMove();
   const n = (value: number) => numberFormat(locale).format(value);
 
   const hrefFor = useCallback((changes: PagerChanges) => hrefWithParams(pathname, search?.toString() ?? '', changes), [pathname, search]);
@@ -68,7 +68,7 @@ export function TablePager({ table, position, pageSize, shown, onNavigate, busy 
       const size = parsePageSize(changes[position.sizeParam ?? PAGE_SIZE_PARAM]);
       if (size) rememberPageSize(table, size);
       if (onNavigate) onNavigate(changes);
-      else moveTo(hrefFor(changes), Object.keys(changes));
+      else moveTo(hrefFor(changes), Object.keys(changes), false);
     },
     [hrefFor, onNavigate, moveTo, position.sizeParam, table],
   );

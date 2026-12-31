@@ -2,16 +2,21 @@
 
 import NextLink, { useLinkStatus } from 'next/link';
 import { NavProgress } from '@/components/NavProgress';
-import { noteMove } from '@/lib/list/pending-address';
-import { useState, type FocusEvent, type MouseEvent, type TouchEvent } from 'react';
+import { noteMove, type Move } from '@/lib/list/pending-address';
+import { useMoveEnd } from '@/components/list/useListMove';
+import { useEffect, useRef, useState, type FocusEvent, type MouseEvent, type TouchEvent } from 'react';
 
 // Exactly the props next/link accepts, typed by next's own React types (taken from
 // its call signature: ComponentProps resolves to {} where two @types/react meet)
 type LinkProps = Parameters<typeof NextLink>[0];
 
 /** Inside a link: the progress bar while that link's page loads */
-function LinkProgress() {
+function LinkProgress({ noted }: { noted: { current: Move | null } }) {
   const { pending } = useLinkStatus();
+  const move = useMoveEnd(pending);
+  useEffect(() => {
+    if (pending) move.current = noted.current;
+  }, [pending, move, noted]);
   return pending ? <NavProgress /> : null;
 }
 
@@ -29,6 +34,7 @@ function LinkProgress() {
  */
 export default function Link({ prefetch, onMouseEnter, onFocus, onTouchStart, onNavigate, ref, children, ...props }: LinkProps) {
   const [intent, setIntent] = useState(false);
+  const noted = useRef<Move | null>(null);
   return (
     <NextLink
       ref={ref}
@@ -40,7 +46,7 @@ export default function Link({ prefetch, onMouseEnter, onFocus, onTouchStart, on
       onNavigate={(event) => {
         let stopped = false;
         onNavigate?.({ preventDefault: () => { stopped = true; event.preventDefault(); } });
-        if (!stopped) noteMove(typeof props.href === 'string' ? props.href : '');
+        if (!stopped) noted.current = noteMove(typeof props.href === 'string' ? props.href : '');
       }}
       onMouseEnter={(e: MouseEvent<HTMLAnchorElement>) => {
         setIntent(true);
@@ -56,7 +62,7 @@ export default function Link({ prefetch, onMouseEnter, onFocus, onTouchStart, on
       }}
     >
       {children}
-      <LinkProgress />
+      <LinkProgress noted={noted} />
     </NextLink>
   );
 }

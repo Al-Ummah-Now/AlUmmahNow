@@ -3,6 +3,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { JSDOM } from 'jsdom';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { shownViews } from '../src/lib/list/shown-views';
 import { fitItems, widthsForTabs } from '../src/components/PriorityTabs';
 import { SavedViews, type SavedViewTab } from '../src/components/list/SavedViews';
@@ -10,6 +11,9 @@ import { I18nProvider } from '../src/i18n/I18nProvider';
 import { assertNoElement, assertSameElement } from './support/elements';
 
 (globalThis as { React?: unknown }).React = React;
+
+/** Every admin page has the app's router; the strip's links ask for it */
+const withRouter = (page: React.ReactNode) => React.createElement(AppRouterContext.Provider, { value: { push: () => {} } as never }, page);
 
 const ids = (views: { id: string; count?: number | null }[], current = '') => shownViews(views, (v) => v.id === current).map((v) => v.id);
 
@@ -103,7 +107,7 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     const show = (views: SavedViewTab[], active: string | null = 'all', locale: 'en' | 'ar' = initialLocale) =>
       React.act(async () =>
         root.render(
-          React.createElement(
+          withRouter(React.createElement(
             I18nProvider as unknown as React.FC<Record<string, unknown>>,
             { locale, theme: 'light' },
             React.createElement(SavedViews, {
@@ -113,7 +117,7 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
               label: 'Processing status',
               testId: 'video-status-summary',
             }),
-          ),
+          )),
         ),
       );
     await show(initialViews);
@@ -139,11 +143,11 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
   it('the server page shows every tab before anything is measured; only More is out of sight (#1972)', async () => {
     const { renderToStaticMarkup } = await import('react-dom/server');
     const html = renderToStaticMarkup(
-      React.createElement(
+      withRouter(React.createElement(
         I18nProvider as unknown as React.FC<Record<string, unknown>>,
         { locale: 'en', theme: 'light' },
         React.createElement(SavedViews, { views: [{ id: 'all', label: 'All', count: 14 }, { id: 'failed', label: 'Failed', count: 3 }], active: 'all', onSelect: () => {}, label: 'Processing status', testId: 'strip' }),
-      ),
+      )),
     );
     const page = new JSDOM(html).window.document;
     assert.equal(page.querySelector('[data-testid="strip"]')!.hasAttribute('data-measuring'), true);
