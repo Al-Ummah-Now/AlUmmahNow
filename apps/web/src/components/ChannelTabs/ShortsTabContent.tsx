@@ -43,7 +43,7 @@ export function ShortsTabContent({ channelId, initialPage }: ShortsTabContentPro
             loading={list.loading}
             emptyMessage={t.video.noVideosAvailable}
             leading
-          columns={{ mobile: 2, tablet: 3, desktop: 4 }}
+            tall
           />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failed={list.moreFailed} onLoadMore={list.loadMore} />
         </>

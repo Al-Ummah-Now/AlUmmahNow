@@ -20,6 +20,8 @@ import type { PlaylistQueueState } from '@/hooks/usePlaylistQueue';
 import { channelLabel } from '@/lib/channel-name';
 import { ChannelNames } from '@/components/collaborations/ChannelCredit';
 import { creditChannels } from '@/lib/collaborations/credit';
+import { FitImage } from '@/components/VideoThumbnail/FitImage';
+import { resolveUrl } from '@/lib/utility';
 
 export interface PlaylistPaneProps {
   queue: PlaylistQueueState;
@@ -217,8 +219,7 @@ export function PlaylistPane(props: PlaylistPaneProps) {
                       </span>
                       <span className="relative block aspect-video w-24 shrink-0 overflow-hidden rounded-md bg-[var(--fanous-color-surface-raised)]">
                         {item.thumbnailUrl && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={item.thumbnailUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                          <FitImage src={resolveUrl(item.thumbnailUrl)} alt="" sizes="96px" />
                         )}
                         {duration && (
                           <span className="absolute bottom-1 end-1 rounded bg-[var(--fanous-color-surface)] px-1 text-[11px] font-medium tabular-nums text-[var(--fanous-color-text-primary)]" dir="ltr">

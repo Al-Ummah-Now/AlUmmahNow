@@ -63,6 +63,8 @@ import { counted, fill, formatDuration, formatPosition, localTitle } from './tex
 import { LABEL, MUTED, NOTICE, TEXT } from './styles';
 import { managePlaylistsHref } from '@/components/PlaylistManager';
 import { formatVideoCount } from '@/lib/format/videoMeta';
+import { FitImage } from '@/components/VideoThumbnail/FitImage';
+import { resolveUrl } from '@/lib/utility';
 
 interface Props {
   channelId: string;
@@ -662,8 +664,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
                   return (
                     <label key={item.id} className="pl-cover aspect-video" data-checked={cover === item.id || undefined} title={fill(p.coverUse, { title }, lang)}>
                       <input type="radio" name="playlist-cover" className="pl-hit" checked={cover === item.id} onChange={() => setCover(item.id)} aria-label={fill(p.coverUse, { title }, lang)} disabled={savingDetails} />
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={item.video!.thumbnailUrl} alt="" className="h-full w-full object-cover" loading="lazy" />
+                      <FitImage src={resolveUrl(item.video!.thumbnailUrl!)} alt="" sizes="160px" />
                     </label>
                   );
                 })}

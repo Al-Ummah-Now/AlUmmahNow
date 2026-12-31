@@ -18,6 +18,8 @@ export interface VideoThumbnailProps {
   /** The video's size (Bunny's width/height): vertical and square videos letterbox from the first paint */
   videoWidth?: number | null;
   videoHeight?: number | null;
+  /** The box's width / height, when `className` or `style` makes it another shape than 16:9 */
+  boxAspect?: number;
   children?: React.ReactNode;
   /** `eager` for the first row of a list, `high` for the page's largest image (FitImage) */
   loading?: ImageLoading;
@@ -46,6 +48,7 @@ const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   style,
   videoWidth,
   videoHeight,
+  boxAspect,
   children,
   loading,
 }) => {
@@ -64,6 +67,7 @@ const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
           sizes={sizes}
           videoWidth={videoWidth}
           videoHeight={videoHeight}
+          boxAspect={boxAspect}
           onError={() => setFailed(src ?? null)}
           loading={loading}
         />
