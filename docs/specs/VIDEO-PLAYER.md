@@ -493,8 +493,11 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
   left its window, replay, sound behind the picture). A new time is there a moment before its `seeking` event, and WebKit may
   then even say that nothing is sought, so VHS judged the new time by the old place's buffer and moved it back. Our patch
   sends all these moves through one place, `moveSoon`: it waits 0.1 s (asked again meanwhile, it keeps to
-  the first time) and drops the move if the viewer went elsewhere. The same file checks that a real gap is still skipped, that
-  Play at the end starts again and that Play after a long pause of a live stream goes to what is live. `engine-moves.test.ts` fails when an upgrade brings a move that does not go through it.
+  the first time) and drops the move if the viewer went elsewhere. The same file checks that a real gap is still skipped and that
+  Play after a long pause of a live stream goes to what is live. `engine-moves.test.ts` fails when an upgrade brings a move that does not go through it.
+- Play again (`play-again.spec.ts`, `mobile-play-again.spec.ts`): Play at the end, and Watch again, start the video again with
+  one move to the start, and time and bar show the start from the first frame on. In Safari Video.js went to 0 a second time
+  while the browser was on its way, and WebKit now and then stopped in between; our patch leaves that move out.
 - Touch hint (`mobile-touch-hint.spec.ts`): no painted frame has it over a caption or beside the chapter note, its
   close button is on top, it never covers Play, and at 320px it gives way to the progress bar's label; it stays above the controls from 320 to 820px, in an embed, and with text at 130% and 200%. Chapter list button (`mobile-chapter-button.spec.ts`): over no control at eight phone sizes.
 - Layers (`overlays.spec.ts`), in Chrome, WebKit and the installed Firefox, left to right and right to

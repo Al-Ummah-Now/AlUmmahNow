@@ -103,24 +103,6 @@ for (const often of [false, true]) {
   });
 }
 
-test('Play at the end starts the video again, once', async ({ page }) => {
-  await watchSeeks(page);
-  const player = await openHarness(page, { src: 'dark' });
-  await startPlayback(page, player);
-  await player.evaluate((el) => {
-    const v = el.querySelector('video')!;
-    // What the Play button does, before the next video's countdown
-    v.addEventListener('ended', () => {
-      (window as unknown as { seekState: SeekState }).seekState.seeks.length = 0;
-      (el as PlayerEl).player.play();
-    }, { once: true });
-    v.currentTime = v.duration - 1.5;
-  });
-  await expect.poll(() => seeks(page), { message: 'back to the start', timeout: 30_000 }).toContain(0);
-  await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => !v.paused && !v.seeking && v.currentTime > 1 && v.currentTime < 15), 'it plays from there').toBe(true);
-  expect(new Set(await seeks(page)), 'and only there').toEqual(new Set([0]));
-});
-
 test('Play after a long pause of a live stream goes to what is live now', async ({ page }) => {
   const player = await openHarness(page, { src: 'live' });
   await startPlayback(page, player);

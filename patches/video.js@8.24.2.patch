@@ -1,5 +1,5 @@
 diff --git a/dist/video.cjs.js b/dist/video.cjs.js
-index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf239f120a 100644
+index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..701536ab186f5f5e21ec34bacf8caa95dc9190f3 100644
 --- a/dist/video.cjs.js
 +++ b/dist/video.cjs.js
 @@ -7653,8 +7653,9 @@ class TextTrack extends Track {
@@ -23,7 +23,47 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
            if (active.length !== this.activeCues_.length) {
              changed = true;
            } else {
-@@ -28399,6 +28401,45 @@ const TIME_FUDGE_FACTOR = 1 / 30; // Comparisons between time values such as cur
+@@ -23958,10 +23960,12 @@ class Player extends Component$1 {
+     // If the player/tech is ready and we have a source, we can attempt playback.
+     const val = this.techGet_('play');
+ 
+-    // For native playback, reset the progress bar if we get a play call from a replay.
+-    const isNativeReplay = isSafariOrIOS && this.hasClass('vjs-ended');
+-    if (isNativeReplay) {
+-      this.resetProgressBar_();
++    // Al Ummah Now: a replay shows the start at once, in every browser. The way there is the browser's: play() at the end has
++    // begun it already. A second seek, which Safari and iOS got here, can make WebKit stop in the middle of the first one, and
++    // the picture stands still
++    const isReplay = this.hasClass('vjs-ended');
++    if (isReplay) {
++      this.resetProgressBar_(isSafariOrIOS && !this.techGet_('seeking'));
+     }
+     // play was terminated if the returned value is null
+     if (val === null) {
+@@ -25266,8 +25270,10 @@ class Player extends Component$1 {
+   /**
+    * Reset tech's progress so progress bar is reset in the UI
+    */
+-  resetProgressBar_() {
+-    this.currentTime(0);
++  resetProgressBar_(toStart = true) {
++    if (toStart) {
++      this.currentTime(0);
++    }
+     const {
+       currentTimeDisplay,
+       durationDisplay,
+@@ -25287,7 +25293,8 @@ class Player extends Component$1 {
+       remainingTimeDisplay.updateContent();
+     }
+     if (seekBar) {
+-      seekBar.update();
++      // Al Ummah Now: not the throttled one, which leaves the bar full when the last update was a moment ago
++      seekBar.update_();
+       if (seekBar.loadProgressBar) {
+         seekBar.loadProgressBar.update();
+       }
+@@ -28399,6 +28406,45 @@ const TIME_FUDGE_FACTOR = 1 / 30; // Comparisons between time values such as cur
  // for these scenarios.
  
  const SAFE_TIME_DELTA = TIME_FUDGE_FACTOR * 3;
@@ -69,7 +109,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
  const filterRanges = function (timeRanges, predicate) {
    const results = [];
    let i;
-@@ -47964,6 +48005,9 @@ const pushQueue = ({
+@@ -47964,6 +48010,9 @@ const pushQueue = ({
    });
    shiftQueue(type, sourceUpdater);
  };
@@ -79,7 +119,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
  const onUpdateend = (type, sourceUpdater) => e => {
    // Although there should, in theory, be a pending action for any updateend receieved,
    // there are some actions that may trigger updateend events without set definitions in
-@@ -48354,7 +48398,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48354,7 +48403,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeAudio(start, end, done = noop) {
@@ -88,7 +128,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
        done();
        return;
      }
-@@ -48377,7 +48421,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48377,7 +48426,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeVideo(start, end, done = noop) {
@@ -97,7 +137,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
        done();
        return;
      }
-@@ -52711,7 +52755,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52711,7 +52760,7 @@ class PlaylistController extends videojs.EventTarget {
        // are on the same timeline.
  
        const newTime = segmentInfo.segment.syncInfo.end + 0.01;
@@ -106,7 +146,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
      });
      this.timelineChangeController_.on('fixBadTimelineChange', () => {
        // pause, reset-everything and load for all segment-loaders
-@@ -52862,7 +52906,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52862,7 +52911,7 @@ class PlaylistController extends videojs.EventTarget {
        return;
      }
      if (this.tech_.ended()) {
@@ -115,7 +155,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
      }
      if (this.hasPlayed_) {
        this.load();
-@@ -52872,7 +52916,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52872,7 +52921,7 @@ class PlaylistController extends videojs.EventTarget {
  
      if (this.tech_.duration() === Infinity) {
        if (this.tech_.currentTime() < seekable.start(0)) {
@@ -124,7 +164,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
        }
      }
    }
-@@ -54329,6 +54373,9 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54329,6 +54378,9 @@ class PlaybackWatcher extends videojs.EventTarget {
  
      this.dispose = () => {
        this.clearSeekingAppendCheck_();
@@ -134,7 +174,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
        this.logger_('dispose');
        this.tech_.off('waiting', waitingHandler);
        this.tech_.off(timerCancelEvents, cancelTimerHandler);
-@@ -54523,7 +54570,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54523,7 +54575,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      }
      if (typeof seekTo !== 'undefined') {
        this.logger_(`Trying to seek outside of seekable at time ${currentTime} with ` + `seekable range ${printableRange(seekable)}. Seeking to ` + `${seekTo}.`);
@@ -143,7 +183,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
        return true;
      }
      const sourceUpdater = this.playlistController_.sourceUpdater_;
-@@ -54549,6 +54596,13 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54549,6 +54601,13 @@ class PlaybackWatcher extends videojs.EventTarget {
          return false;
        }
      }
@@ -157,7 +197,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
      const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
      // to seek over the gap
  
-@@ -54557,7 +54611,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54557,7 +54616,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      }
      seekTo = nextRange.start(0) + SAFE_TIME_DELTA;
      this.logger_(`Buffered region starts (${nextRange.start(0)}) ` + ` just beyond seek point (${currentTime}). Seeking to ${seekTo}.`);
@@ -166,7 +206,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
      return true;
    }
    /**
-@@ -54614,7 +54668,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54614,7 +54673,7 @@ class PlaybackWatcher extends videojs.EventTarget {
        const livePoint = seekable.end(seekable.length - 1);
        this.logger_(`Fell out of live window at time ${currentTime}. Seeking to ` + `live point (seekable end) ${livePoint}`);
        this.resetTimeUpdate_();
@@ -175,7 +215,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
  
        this.tech_.trigger({
          type: 'usage',
-@@ -54648,7 +54702,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54648,7 +54707,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      if (nextRange.length > 0) {
        this.logger_(`Stopped at ${currentTime} and seeking to ${nextRange.start(0)}`);
        this.resetTimeUpdate_();
@@ -185,7 +225,7 @@ index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..6eaaba81e1607ce694c987f1fe8c19cf
      } // All checks failed. Returning false to indicate failure to correct waiting
  
 diff --git a/dist/video.es.js b/dist/video.es.js
-index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b37093a3cf5d 100644
+index aa0e425ef3d577f9e112600672dc9f2fdb084317..af0cb62cc244b93501ea2bef569a4c020181b37d 100644
 --- a/dist/video.es.js
 +++ b/dist/video.es.js
 @@ -7641,8 +7641,9 @@ class TextTrack extends Track {
@@ -209,7 +249,47 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
            if (active.length !== this.activeCues_.length) {
              changed = true;
            } else {
-@@ -28387,6 +28389,45 @@ const TIME_FUDGE_FACTOR = 1 / 30; // Comparisons between time values such as cur
+@@ -23946,10 +23948,12 @@ class Player extends Component$1 {
+     // If the player/tech is ready and we have a source, we can attempt playback.
+     const val = this.techGet_('play');
+ 
+-    // For native playback, reset the progress bar if we get a play call from a replay.
+-    const isNativeReplay = isSafariOrIOS && this.hasClass('vjs-ended');
+-    if (isNativeReplay) {
+-      this.resetProgressBar_();
++    // Al Ummah Now: a replay shows the start at once, in every browser. The way there is the browser's: play() at the end has
++    // begun it already. A second seek, which Safari and iOS got here, can make WebKit stop in the middle of the first one, and
++    // the picture stands still
++    const isReplay = this.hasClass('vjs-ended');
++    if (isReplay) {
++      this.resetProgressBar_(isSafariOrIOS && !this.techGet_('seeking'));
+     }
+     // play was terminated if the returned value is null
+     if (val === null) {
+@@ -25254,8 +25258,10 @@ class Player extends Component$1 {
+   /**
+    * Reset tech's progress so progress bar is reset in the UI
+    */
+-  resetProgressBar_() {
+-    this.currentTime(0);
++  resetProgressBar_(toStart = true) {
++    if (toStart) {
++      this.currentTime(0);
++    }
+     const {
+       currentTimeDisplay,
+       durationDisplay,
+@@ -25275,7 +25281,8 @@ class Player extends Component$1 {
+       remainingTimeDisplay.updateContent();
+     }
+     if (seekBar) {
+-      seekBar.update();
++      // Al Ummah Now: not the throttled one, which leaves the bar full when the last update was a moment ago
++      seekBar.update_();
+       if (seekBar.loadProgressBar) {
+         seekBar.loadProgressBar.update();
+       }
+@@ -28387,6 +28394,45 @@ const TIME_FUDGE_FACTOR = 1 / 30; // Comparisons between time values such as cur
  // for these scenarios.
  
  const SAFE_TIME_DELTA = TIME_FUDGE_FACTOR * 3;
@@ -255,7 +335,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
  const filterRanges = function (timeRanges, predicate) {
    const results = [];
    let i;
-@@ -47952,6 +47993,9 @@ const pushQueue = ({
+@@ -47952,6 +47998,9 @@ const pushQueue = ({
    });
    shiftQueue(type, sourceUpdater);
  };
@@ -265,7 +345,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
  const onUpdateend = (type, sourceUpdater) => e => {
    // Although there should, in theory, be a pending action for any updateend receieved,
    // there are some actions that may trigger updateend events without set definitions in
-@@ -48342,7 +48386,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48342,7 +48391,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeAudio(start, end, done = noop) {
@@ -274,7 +354,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
        done();
        return;
      }
-@@ -48365,7 +48409,7 @@ class SourceUpdater extends videojs.EventTarget {
+@@ -48365,7 +48414,7 @@ class SourceUpdater extends videojs.EventTarget {
     */
  
    removeVideo(start, end, done = noop) {
@@ -283,7 +363,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
        done();
        return;
      }
-@@ -52699,7 +52743,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52699,7 +52748,7 @@ class PlaylistController extends videojs.EventTarget {
        // are on the same timeline.
  
        const newTime = segmentInfo.segment.syncInfo.end + 0.01;
@@ -292,7 +372,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
      });
      this.timelineChangeController_.on('fixBadTimelineChange', () => {
        // pause, reset-everything and load for all segment-loaders
-@@ -52850,7 +52894,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52850,7 +52899,7 @@ class PlaylistController extends videojs.EventTarget {
        return;
      }
      if (this.tech_.ended()) {
@@ -301,7 +381,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
      }
      if (this.hasPlayed_) {
        this.load();
-@@ -52860,7 +52904,7 @@ class PlaylistController extends videojs.EventTarget {
+@@ -52860,7 +52909,7 @@ class PlaylistController extends videojs.EventTarget {
  
      if (this.tech_.duration() === Infinity) {
        if (this.tech_.currentTime() < seekable.start(0)) {
@@ -310,7 +390,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
        }
      }
    }
-@@ -54317,6 +54361,9 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54317,6 +54366,9 @@ class PlaybackWatcher extends videojs.EventTarget {
  
      this.dispose = () => {
        this.clearSeekingAppendCheck_();
@@ -320,7 +400,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
        this.logger_('dispose');
        this.tech_.off('waiting', waitingHandler);
        this.tech_.off(timerCancelEvents, cancelTimerHandler);
-@@ -54511,7 +54558,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54511,7 +54563,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      }
      if (typeof seekTo !== 'undefined') {
        this.logger_(`Trying to seek outside of seekable at time ${currentTime} with ` + `seekable range ${printableRange(seekable)}. Seeking to ` + `${seekTo}.`);
@@ -329,7 +409,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
        return true;
      }
      const sourceUpdater = this.playlistController_.sourceUpdater_;
-@@ -54537,6 +54584,13 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54537,6 +54589,13 @@ class PlaybackWatcher extends videojs.EventTarget {
          return false;
        }
      }
@@ -343,7 +423,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
      const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
      // to seek over the gap
  
-@@ -54545,7 +54599,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54545,7 +54604,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      }
      seekTo = nextRange.start(0) + SAFE_TIME_DELTA;
      this.logger_(`Buffered region starts (${nextRange.start(0)}) ` + ` just beyond seek point (${currentTime}). Seeking to ${seekTo}.`);
@@ -352,7 +432,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
      return true;
    }
    /**
-@@ -54602,7 +54656,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54602,7 +54661,7 @@ class PlaybackWatcher extends videojs.EventTarget {
        const livePoint = seekable.end(seekable.length - 1);
        this.logger_(`Fell out of live window at time ${currentTime}. Seeking to ` + `live point (seekable end) ${livePoint}`);
        this.resetTimeUpdate_();
@@ -361,7 +441,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
  
        this.tech_.trigger({
          type: 'usage',
-@@ -54636,7 +54690,7 @@ class PlaybackWatcher extends videojs.EventTarget {
+@@ -54636,7 +54695,7 @@ class PlaybackWatcher extends videojs.EventTarget {
      if (nextRange.length > 0) {
        this.logger_(`Stopped at ${currentTime} and seeking to ${nextRange.start(0)}`);
        this.resetTimeUpdate_();
@@ -371,7 +451,7 @@ index aa0e425ef3d577f9e112600672dc9f2fdb084317..7b8abcb8a3384c274dbddbe8a2a2b370
      } // All checks failed. Returning false to indicate failure to correct waiting
  
 diff --git a/dist/video.js b/dist/video.js
-index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10879df496 100644
+index 510f8aed8042385c23bf6e272f496fd4d1e82a83..9f59009c8ad67476dedb44149798a938f62130d8 100644
 --- a/dist/video.js
 +++ b/dist/video.js
 @@ -8242,8 +8242,9 @@
@@ -395,7 +475,47 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
              if (active.length !== this.activeCues_.length) {
                changed = true;
              } else {
-@@ -41705,6 +41707,45 @@
+@@ -26251,10 +26253,12 @@
+       // If the player/tech is ready and we have a source, we can attempt playback.
+       const val = this.techGet_('play');
+ 
+-      // For native playback, reset the progress bar if we get a play call from a replay.
+-      const isNativeReplay = isSafariOrIOS && this.hasClass('vjs-ended');
+-      if (isNativeReplay) {
+-        this.resetProgressBar_();
++      // Al Ummah Now: a replay shows the start at once, in every browser. The way there is the browser's: play() at the end has
++      // begun it already. A second seek, which Safari and iOS got here, can make WebKit stop in the middle of the first one, and
++      // the picture stands still
++      const isReplay = this.hasClass('vjs-ended');
++      if (isReplay) {
++        this.resetProgressBar_(isSafariOrIOS && !this.techGet_('seeking'));
+       }
+       // play was terminated if the returned value is null
+       if (val === null) {
+@@ -27559,8 +27563,10 @@
+     /**
+      * Reset tech's progress so progress bar is reset in the UI
+      */
+-    resetProgressBar_() {
+-      this.currentTime(0);
++    resetProgressBar_(toStart = true) {
++      if (toStart) {
++        this.currentTime(0);
++      }
+       const {
+         currentTimeDisplay,
+         durationDisplay,
+@@ -27580,7 +27586,8 @@
+         remainingTimeDisplay.updateContent();
+       }
+       if (seekBar) {
+-        seekBar.update();
++        // Al Ummah Now: not the throttled one, which leaves the bar full when the last update was a moment ago
++        seekBar.update_();
+         if (seekBar.loadProgressBar) {
+           seekBar.loadProgressBar.update();
+         }
+@@ -41705,6 +41712,45 @@
    // for these scenarios.
  
    const SAFE_TIME_DELTA = TIME_FUDGE_FACTOR * 3;
@@ -441,7 +561,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
    const filterRanges = function (timeRanges, predicate) {
      const results = [];
      let i;
-@@ -61270,6 +61311,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -61270,6 +61316,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
      });
      shiftQueue(type, sourceUpdater);
    };
@@ -451,7 +571,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
    const onUpdateend = (type, sourceUpdater) => e => {
      // Although there should, in theory, be a pending action for any updateend receieved,
      // there are some actions that may trigger updateend events without set definitions in
-@@ -61660,7 +61704,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -61660,7 +61709,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
       */
  
      removeAudio(start, end, done = noop) {
@@ -460,7 +580,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
          done();
          return;
        }
-@@ -61683,7 +61727,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -61683,7 +61732,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
       */
  
      removeVideo(start, end, done = noop) {
@@ -469,7 +589,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
          done();
          return;
        }
-@@ -66017,7 +66061,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -66017,7 +66066,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
          // are on the same timeline.
  
          const newTime = segmentInfo.segment.syncInfo.end + 0.01;
@@ -478,7 +598,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
        });
        this.timelineChangeController_.on('fixBadTimelineChange', () => {
          // pause, reset-everything and load for all segment-loaders
-@@ -66168,7 +66212,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -66168,7 +66217,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
          return;
        }
        if (this.tech_.ended()) {
@@ -487,7 +607,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
        }
        if (this.hasPlayed_) {
          this.load();
-@@ -66178,7 +66222,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -66178,7 +66227,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
  
        if (this.tech_.duration() === Infinity) {
          if (this.tech_.currentTime() < seekable.start(0)) {
@@ -496,7 +616,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
          }
        }
      }
-@@ -67635,6 +67679,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67635,6 +67684,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
  
        this.dispose = () => {
          this.clearSeekingAppendCheck_();
@@ -506,7 +626,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
          this.logger_('dispose');
          this.tech_.off('waiting', waitingHandler);
          this.tech_.off(timerCancelEvents, cancelTimerHandler);
-@@ -67829,7 +67876,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67829,7 +67881,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
        }
        if (typeof seekTo !== 'undefined') {
          this.logger_(`Trying to seek outside of seekable at time ${currentTime} with ` + `seekable range ${printableRange(seekable)}. Seeking to ` + `${seekTo}.`);
@@ -515,7 +635,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
          return true;
        }
        const sourceUpdater = this.playlistController_.sourceUpdater_;
-@@ -67855,6 +67902,13 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67855,6 +67907,13 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
            return false;
          }
        }
@@ -529,7 +649,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
        const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
        // to seek over the gap
  
-@@ -67863,7 +67917,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67863,7 +67922,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
        }
        seekTo = nextRange.start(0) + SAFE_TIME_DELTA;
        this.logger_(`Buffered region starts (${nextRange.start(0)}) ` + ` just beyond seek point (${currentTime}). Seeking to ${seekTo}.`);
@@ -538,7 +658,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
        return true;
      }
      /**
-@@ -67920,7 +67974,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67920,7 +67979,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
          const livePoint = seekable.end(seekable.length - 1);
          this.logger_(`Fell out of live window at time ${currentTime}. Seeking to ` + `live point (seekable end) ${livePoint}`);
          this.resetTimeUpdate_();
@@ -547,7 +667,7 @@ index 510f8aed8042385c23bf6e272f496fd4d1e82a83..0a9b46f24ff39ca85997fc0cd15d1a10
  
          this.tech_.trigger({
            type: 'usage',
-@@ -67954,7 +68008,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+@@ -67954,7 +68013,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
        if (nextRange.length > 0) {
          this.logger_(`Stopped at ${currentTime} and seeking to ${nextRange.start(0)}`);
          this.resetTimeUpdate_();
