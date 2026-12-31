@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
 import type { Channel } from '@al-ummah/shared-types';
 
@@ -63,6 +64,45 @@ export function SuspendedChannelNotice({ channels }: { channels: Channel[] }) {
           )}
         </div>
       ))}
+    </>
+  );
+}
+
+interface LostIdentityNoticeProps {
+  lostChannel: { id: string; name: string; nameLocalized?: Record<string, string> } | null;
+  lostAccount: { name: string } | null;
+  /** The account in use now */
+  currentAccount: string;
+  onDismissChannel: () => void;
+  onDismissAccount?: () => void;
+}
+
+/**
+ * The person no longer acts as who they chose, because their access ended: says so, and as whom they
+ * act now. It stays until they answer, or choose another channel or account.
+ */
+export function LostIdentityNotice({ lostChannel, lostAccount, currentAccount, onDismissChannel, onDismissAccount }: LostIdentityNoticeProps) {
+  const { t, lang } = useLanguage();
+  if (!lostChannel && !lostAccount) return null;
+  const channelName = lostChannel ? lostChannel.nameLocalized?.[lang] || lostChannel.name : '';
+  return (
+    <>
+      {lostAccount && (
+        <div role="alert" data-testid="lost-account-notice" className={boxClass}>
+          <p className="font-semibold [overflow-wrap:anywhere]">{t.profile.lostAccountTitle.replace('{name}', () => lostAccount.name)}</p>
+          <p className="mt-1 text-sm [overflow-wrap:anywhere]">{t.profile.lostAccountBody.replace('{current}', () => currentAccount)}</p>
+          <Button variant="outline" className="mt-3 min-h-11" onClick={onDismissAccount} data-testid="lost-account-ok">{t.profile.lostIdentityOk}</Button>
+        </div>
+      )}
+      {lostChannel && (
+        <div role="alert" data-testid="lost-channel-notice" data-channel-id={lostChannel.id} className={boxClass}>
+          <p className="font-semibold [overflow-wrap:anywhere]">
+            {channelName ? t.profile.lostChannelTitle.replace('{name}', () => channelName) : t.profile.lostChannelTitleUnnamed}
+          </p>
+          <p className="mt-1 text-sm">{t.profile.lostChannelBody}</p>
+          <Button variant="outline" className="mt-3 min-h-11" onClick={onDismissChannel} data-testid="lost-channel-ok">{t.profile.lostIdentityOk}</Button>
+        </div>
+      )}
     </>
   );
 }

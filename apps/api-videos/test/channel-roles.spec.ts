@@ -223,6 +223,29 @@ describe('GET /api/channels/access (owned + channel roles)', () => {
 		assert.deepEqual(((await res.json()) as any).data, []);
 	});
 
+	it('answers for one channel from its own record, so a list that misses it is not a loss of access', async () => {
+		const ask = async (env: unknown, id: string) => (await (await buildApp(ROUTES, { userId: 'sara' }).request(`/api/channels/access?confirm=${id}`, {}, env as never)).json()) as any;
+		const { raw, db } = await indexedEnv({
+			main: channel('main', { userId: 'sara', isMain: true }),
+			team: channel('team', { members: [member('sara', 'editor')] }),
+			other: channel('other'),
+			gone: channel('gone', { userId: 'sara', isDeleted: true }),
+			hidden: channel('hidden', { userId: 'sara', isHidden: true }),
+		});
+		// The index misses the row
+		db.db.exec("DELETE FROM channel_access WHERE channel_id = 'team'");
+		assert.deepEqual((await listAccess(raw, 'sara')).map(c => c.id), ['main']);
+		const team = await ask(raw, 'team');
+		assert.deepEqual(team.confirmed, { id: 'team', access: true });
+		assert.deepEqual(team.data.map((c: any) => [c.id, c.role]), [['main', 'owner'], ['team', 'editor']]);
+		assert.deepEqual((await ask(raw, 'main')).confirmed, { id: 'main', access: true });
+		for (const id of ['other', 'gone', 'hidden', 'missing']) {
+			const body = await ask(raw, id);
+			assert.deepEqual(body.confirmed, { id, access: false }, id);
+			assert.deepEqual(body.data.map((c: any) => c.id), ['main'], id);
+		}
+	});
+
 	it('requires sign-in', async () => {
 		const { raw } = await indexedEnv({});
 		assert.equal((await buildApp(ROUTES, null).request('/api/channels/access', {}, raw as never)).status, 401);

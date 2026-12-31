@@ -4243,6 +4243,18 @@
         "summary": "My channels, with my role on each",
         "description": "Channels the caller owns, then channels where they hold a channel role (admin, editor, moderator), each once with `role` and its capabilities. Channel roles are separate from site roles: a site admin's powers over other channels are not listed here. Deleted and moderation-hidden channels are left out. Never cached.",
         "operationId": "get_ChannelAccessList",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "A channel to answer for by itself, from its own record: `confirmed.access` is false only when the caller really has no access to it"
+            },
+            "required": false,
+            "description": "A channel to answer for by itself, from its own record: `confirmed.access` is false only when the caller really has no access to it",
+            "name": "confirm",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Accessible channels",
@@ -4325,6 +4337,21 @@
                           "capabilities"
                         ]
                       }
+                    },
+                    "confirmed": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "access": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "access"
+                      ]
                     }
                   },
                   "required": [

@@ -8,6 +8,7 @@ import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { createPostComment } from '@/lib/api/post-comments';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useHumanCheck } from '@/hooks/useHumanCheck';
+import { useIdentityPending } from '@/hooks/multiAccountContext';
 
 const MAX_COMMENT_LENGTH = 10000;
 const SHOW_COUNTER_THRESHOLD = 500;
@@ -42,6 +43,7 @@ export default function ReplyForm({
 }: ReplyFormProps) {
   const { t } = useLanguage();
   const { ensureHuman } = useHumanCheck();
+  const identityPending = useIdentityPending();
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -217,7 +219,7 @@ export default function ReplyForm({
 
           <button
             type="submit"
-            disabled={loading || !content.trim() || remainingChars < 0 || !userId}
+            disabled={loading || identityPending || !content.trim() || remainingChars < 0 || !userId}
             className={cn(
               'px-3 py-1.5 rounded-full text-sm font-medium transition-colors',
               'bg-blue-600 text-white',
