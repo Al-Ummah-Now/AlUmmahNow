@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { LANGS, mockApi, signIn, waitForApp } from './harness';
 
 const TEXT = {
@@ -78,5 +78,50 @@ for (const lang of LANGS) {
     await page.keyboard.type('ar_EG', { delay: 200 });
     await expect(tag).toHaveValue('ar_EG');
     await expect(tag).toBeFocused();
+  });
+}
+
+/** Where each time of a range is drawn, from the left */
+const times = (range: Locator) => range.evaluate((el) => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const lefts: number[] = [];
+  while (walker.nextNode()) {
+    if (!/[\d٠-٩]/.test(walker.currentNode.textContent ?? '')) continue;
+    const part = document.createRange();
+    part.selectNodeContents(walker.currentNode);
+    lefts.push(Math.round(part.getBoundingClientRect().left));
+  }
+  return lefts;
+});
+
+for (const lang of LANGS) {
+  test(`the preview's times read from start to end, and each label keeps off its field, ${lang}`, async ({ context, page, baseURL }, info) => {
+    await signIn(context, baseURL!, { channel: true, token: 'c1-credits' });
+    await mockApi(page);
+    await page.goto(`/${lang}/studio/c1/content/videos/v1/edit`, { timeout: 90_000 });
+    await waitForApp(page);
+    const picture = (name: string) => page.screenshot({ path: info.outputPath(`caption-upload-${info.project.name}-${lang}-${name}.png`), animations: 'disabled' });
+
+    await page.getByTestId('subtitle-add').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByTestId('subtitle-file-input').setInputFiles(file('WEBVTT\n\n00:00.000 --> 00:01.000\nالسلام عليكم'));
+    await dialog.getByTestId('subtitle-language').click();
+    await page.getByRole('option', { name: TEXT[lang].other }).click();
+    await expect(dialog.locator('#subtitle-language-tag')).toBeFocused();
+    await dialog.locator('#subtitle-language-tag').scrollIntoViewIfNeeded();
+    await picture('6-label');
+    const gaps = await dialog.evaluate((el) => ['language', 'subtitle-language-tag'].map((id) => {
+      const words = document.createRange();
+      words.selectNodeContents(el.querySelector(`label[for="${id}"]`)!);
+      return Math.round(el.querySelector(`#${id}`)!.getBoundingClientRect().top - words.getBoundingClientRect().bottom);
+    }));
+    expect(gaps[1], 'the tag as far from its label as the language').toBe(gaps[0]);
+    expect(gaps[1], 'and clear of the focus ring').toBeGreaterThanOrEqual(5);
+
+    const range = dialog.getByTestId('subtitle-preview-range').first();
+    await range.scrollIntoViewIfNeeded();
+    await picture('7-range');
+    const [start, end] = await times(range);
+    expect(start, 'a caption starts at the left').toBeLessThan(end!);
   });
 }

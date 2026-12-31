@@ -23,6 +23,9 @@ interface SubtitleUploadModalProps {
   onUploadSuccess?: (subtitle: SubtitleTrack) => void;
 }
 
+/** A block, so the gap under it counts: an inline label's own field came up to its letters */
+const labelClass = 'block text-sm md:text-base font-medium dark:text-white';
+
 /**
  * SubtitleUploadModal Component
  *
@@ -243,12 +246,7 @@ export default function SubtitleUploadModal({
         ">
           {/* Language Selector */}
           <div className="space-y-2">
-            <Label htmlFor="language" className="
-              text-sm
-              md:text-base
-              font-medium
-              dark:text-white
-            ">
+            <Label htmlFor="language" className={labelClass}>
               {t.subtitle?.selectLanguage || 'Select Language'} *
             </Label>
             <Select
@@ -300,8 +298,8 @@ export default function SubtitleUploadModal({
               </SelectContent>
             </Select>
             {selectedLanguage === 'custom' && (
-              <div className="space-y-1">
-                <Label htmlFor="subtitle-language-tag">{t.subtitle.languageTag}</Label>
+              <div className="space-y-2 pt-1">
+                <Label htmlFor="subtitle-language-tag" className={labelClass}>{t.subtitle.languageTag}</Label>
                 <input ref={tagRef} id="subtitle-language-tag" dir="ltr" value={customLanguage} maxLength={35}
                   onChange={event => setCustomLanguage(event.target.value)} disabled={isUploading}
                   aria-describedby={languageMissing ? 'subtitle-language-missing' : undefined}
@@ -318,12 +316,7 @@ export default function SubtitleUploadModal({
 
           {/* File Upload Area */}
           <div className="space-y-2">
-            <Label className="
-              text-sm
-              md:text-base
-              font-medium
-              dark:text-white
-            ">
+            <Label className={labelClass}>
               {t.subtitle?.subtitleFile || 'Caption file'} *
             </Label>
 
