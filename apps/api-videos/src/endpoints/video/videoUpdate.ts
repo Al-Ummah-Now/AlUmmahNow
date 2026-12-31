@@ -16,7 +16,7 @@ import { executionCtxOf } from "../../lib/channelComments";
 import { tellCollaborators } from "../../lib/collaborationNotices";
 import { VideoView } from "../../lib/model/view";
 import { pinThumbnailChoice } from '../../lib/media/thumbnail-choices';
-import { transformVideoToView } from "../../lib/transformations";
+import { studioFileName, transformVideoToView } from "../../lib/transformations";
 import R2Repository from "../../lib/r2Repo";
 import { heldForPremiere, premiereFollowsKids } from '../../lib/live/premieres';
 import { apiError } from '../../lib/api-error';
@@ -363,7 +363,7 @@ export class VideoUpdate extends AuthenticatedRoute {
 		}
 
 		// Transform to view model for response
-		const videoView = transformVideoToView(updatedVideo);
+		const videoView = { ...transformVideoToView(updatedVideo), ...studioFileName(updatedVideo) };
 
 		// Return the updated video
 		return {

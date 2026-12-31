@@ -1276,7 +1276,7 @@ describe('failure details', () => {
 	});
 
 	it('a failed video says what its file is, as a code its creator\'s app words', async () => {
-		const { uploaderProcessingIssue } = await import('../src/lib/transformations');
+		const { uploaderFields } = await import('../src/lib/transformations');
 		const codeOf = async (sourceFacts: unknown, error = 'no_video_stream') => {
 			const { env, raw, videos } = setup({ uploadStatus: 'processing', media: { providers: { r2: { ref: ID, status: 'pending' } } } });
 			await enqueueTranscode(env, ID, 'upload');
@@ -1292,9 +1292,9 @@ describe('failure details', () => {
 		assert.equal(await codeOf({ ...AUDIO, streams: [{ kind: 'video', codec: 'hevc' }] }, 'dolby_vision_5'), 'colour_unsupported');
 		assert.equal(await codeOf({ ...AUDIO, streams: undefined }, 'source_read_failed: Original range unavailable (HTTP 503)'), undefined);
 		const video = (code: string) => ({ userId: 'u1', processingIssue: { kind: 'encode_failed', code } });
-		assert.equal(uploaderProcessingIssue(video('audio_only'), null, 'u1').processingIssue?.code, 'audio_only');
-		assert.equal(uploaderProcessingIssue(video('x'), null, 'u1').processingIssue?.code, undefined);
-		assert.deepEqual(uploaderProcessingIssue(video('audio_only'), null, 'u2'), {});
+		assert.equal(uploaderFields(video('audio_only'), null, 'u1').processingIssue?.code, 'audio_only');
+		assert.equal(uploaderFields(video('x'), null, 'u1').processingIssue?.code, undefined);
+		assert.deepEqual(uploaderFields(video('audio_only'), null, 'u2'), {});
 	});
 
 	it('tells an audio file from a damaged one on the Errors page, without the hash', async () => {

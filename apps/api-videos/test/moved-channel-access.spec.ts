@@ -43,7 +43,7 @@ import { loadOwnedVideos } from '../src/lib/analytics';
 import { can, markCategorySuggestionPending } from '@al-ummah/shared-types';
 import { createSqliteD1 } from './sqlite-d1';
 import { saveTier } from '../src/lib/creatorTiers';
-import { uploaderProcessingIssue } from '../src/lib/transformations';
+import { uploaderFields } from '../src/lib/transformations';
 import { CategorySuggestionGet } from '../src/endpoints/video/categorySuggestions';
 import { LikedVideosList } from '../src/endpoints/library/liked';
 import { ContinueWatchingList, WatchStatePut } from '../src/endpoints/watch-state/watchState';
@@ -696,9 +696,9 @@ describe('what hangs on a private video follows its channel of now, a move finis
 	it('the processing issue\'s reason goes to who may upload to the channel now', () => {
 		const video = { userId: BEFORE, channelId: 'ch1', processingIssue: { kind: 'needs_reupload', reason: 'r' } };
 		const channel = { userId: NOW, members: [{ userId: EDITOR, role: 'editor' as const }] };
-		for (const [who, sees] of [[BEFORE, false], [NOW, true], [EDITOR, true]] as const) assert.equal(!!uploaderProcessingIssue(video, channel as never, who).processingIssue, sees, who);
-		assert.deepEqual(uploaderProcessingIssue(video, null, BEFORE), {}, 'a channel that was not read');
-		assert.ok(uploaderProcessingIssue({ ...video, channelId: null }, null, BEFORE).processingIssue, 'a video without one');
+		for (const [who, sees] of [[BEFORE, false], [NOW, true], [EDITOR, true]] as const) assert.equal(!!uploaderFields(video, channel as never, who).processingIssue, sees, who);
+		assert.deepEqual(uploaderFields(video, null, BEFORE), {}, 'a channel that was not read');
+		assert.ok(uploaderFields({ ...video, channelId: null }, null, BEFORE).processingIssue, 'a video without one');
 	});
 
 	it('an uploader whose role no longer uploads cannot report a failure', async () => {

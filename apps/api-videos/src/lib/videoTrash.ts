@@ -41,7 +41,7 @@ import { logger } from './logger';
 import { hideNotificationsOf } from './notifications';
 import { getDeletion, pendingDeletion, purgeDeletionNow, recordDeletion, removeDeletion, requestPurge } from './admin/deletions';
 import { purgeDeletion, type AdminServiceEnv } from './admin/service';
-import { publicVideoFields } from './transformations';
+import { publicVideoFields, studioFileName } from './transformations';
 import { OWNER_DELETE_REASON, OWNER_DELETED_HOLD, type OwnerDeletionMark } from './videoTrashMarks';
 import { markPublished, type PublishableState } from './published';
 import { withDuplicateVideoLeases, type DuplicateVideoLease } from './duplicates/leases';
@@ -361,7 +361,7 @@ export async function channelTrashRows(
 /** Internal fields a trash item never shows. */
 function trashView(video: Row, deletedAt: string): Row {
 	const { ownerDeletion: _o, adminDeletion: _a, suspensionHolds: _h, hiddenBeforeSuspension: _b, deletedBy: _d, ...rest } = publicVideoFields(video) as Row;
-	return { ...rest, isDeleted: true, deletedAt, restorableUntil: restorableUntilOf(deletedAt) };
+	return { ...rest, ...studioFileName(video), isDeleted: true, deletedAt, restorableUntil: restorableUntilOf(deletedAt) };
 }
 
 /**

@@ -26,7 +26,7 @@ import { countSubscribers } from './subscriptions';
 /** Stored fields no video view returns (server-only state). */
 type PrivateVideoField =
     | 'processingCheck' | 'processingIssue' | 'thumbnailPending' | 'thumbnailSource' | 'importThumbnail' | 'reviewShadow'
-    | 'r2' | 'media' | 'mediaOverride' | 'bunnyLibraryId' | 'tusUpload' | 'bunnyCopy' | 'uploadFingerprint' | 'lastInitiateAt' | 'abandoned' | 'processingAnnounced' | 'thumbnailCheck' | 'audioPackage' | 'audioDetected' | 'sourceSha256' | 'sourceFile' | 'uploadRound' | 'extractedFrom'
+    | 'r2' | 'media' | 'mediaOverride' | 'bunnyLibraryId' | 'tusUpload' | 'bunnyCopy' | 'uploadFingerprint' | 'lastInitiateAt' | 'abandoned' | 'processingAnnounced' | 'thumbnailCheck' | 'audioPackage' | 'audioDetected' | 'sourceSha256' | 'sourceFile' | 'originalFilename' | 'uploadRound' | 'extractedFrom'
     | 'uploadRefundedAt' | 'tooLongRefusedAt' | 'adminImport' | 'originalPublishedAt' | 'uploadUncharged' | 'comments';
 
 export function publicVideoFields<T extends Record<string, any>>(video: T): Omit<T, PrivateVideoField> & { processingIssueKind?: 'encode_failed' | 'needs_reupload' | 'stalled' } {
@@ -38,7 +38,7 @@ export function publicVideoFields<T extends Record<string, any>>(video: T): Omit
     // play the signed `sources` / playUrl the API adds, never a provider id.
     const {
         processingCheck: _check, processingIssue, thumbnailPending, review: storedReview, reviewShadow: _shadow,
-        r2: _r2, media: _media, mediaOverride: _override, bunnyLibraryId: _library, tusUpload: _tus, bunnyCopy: _bunnyCopy, uploadFingerprint: _fingerprint, sourceSha256: _sha, sourceFile: _file, uploadRound: _round, lastInitiateAt: _initiate,
+        r2: _r2, media: _media, mediaOverride: _override, bunnyLibraryId: _library, tusUpload: _tus, bunnyCopy: _bunnyCopy, uploadFingerprint: _fingerprint, sourceSha256: _sha, sourceFile: _file, originalFilename: _name, uploadRound: _round, lastInitiateAt: _initiate,
         abandoned: _abandoned, processingAnnounced: _announced, thumbnailCheck: _thumbCheck, thumbnailSource: _thumbSource, importThumbnail: _importThumbnail,
         // Extra audio tracks (wiki AUN-MULTI-AUDIO): viewers get only the tracks the package plays
         // (id, language, label, kind, default); uploads, jobs and review stay in the Studio view
@@ -64,24 +64,28 @@ export function publicVideoFields<T extends Record<string, any>>(video: T): Omit
     } as never;
 }
 
+/** The name of the file a video was uploaded from, for Studio alone. Spread after publicVideoFields() where only the channel's people read. */
+export const studioFileName = (video: { originalFilename?: string }): { originalFilename?: string } => (video.originalFilename ? { originalFilename: video.originalFilename } : {});
+
 /**
- * The processing issue with its reason (why an upload failed or stalled), for
- * the people who can act on it: the video's owner and channel members who may
- * upload (they re-upload it). Visitors only ever get processingIssueKind from
- * publicVideoFields(); the check-loop state stays server-side for everyone.
+ * What only the people who may upload to the video's channel get: the name of its file, and the processing issue
+ * with its reason (why an upload failed or stalled; they re-upload it). Visitors only ever get processingIssueKind
+ * from publicVideoFields(); the check-loop state stays server-side for everyone.
  * Spread after publicVideoFields() in list views.
  */
-export function uploaderProcessingIssue(
-    video: { userId?: string | null; channelId?: string | null; processingIssue?: { kind?: string; reason?: string; at?: string; code?: string; canContinue?: boolean } | null },
+export function uploaderFields(
+    video: { userId?: string | null; channelId?: string | null; originalFilename?: string; processingIssue?: { kind?: string; reason?: string; at?: string; code?: string; canContinue?: boolean } | null },
     channel: ChannelRoleSource | null | undefined,
     viewerId: string | null | undefined,
-): { processingIssue?: { kind: 'encode_failed' | 'needs_reupload' | 'stalled'; reason?: string; at?: string; code?: UploadIssueCode; canContinue?: boolean } } {
-    const issue = video.processingIssue;
-    if (!issue?.kind || !viewerId) return {};
+): { originalFilename?: string; processingIssue?: { kind: 'encode_failed' | 'needs_reupload' | 'stalled'; reason?: string; at?: string; code?: UploadIssueCode; canContinue?: boolean } } {
+    if (!viewerId) return {};
     // The channel of now; the record's own owner only where it names none
     const mayUpload = channel ? can(channelRoleOf(channel, viewerId), 'video.upload') : !video.channelId && !!video.userId && video.userId === viewerId;
     if (!mayUpload) return {};
+    const issue = video.processingIssue;
+    if (!issue?.kind) return studioFileName(video);
     return {
+        ...studioFileName(video),
         processingIssue: {
             kind: issue.kind as 'encode_failed' | 'needs_reupload' | 'stalled',
             ...(issue.reason ? { reason: issue.reason } : {}),
