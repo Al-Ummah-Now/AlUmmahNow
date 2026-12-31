@@ -39,21 +39,24 @@ export function useVideoCategories(): VideoCategoriesState {
 }
 
 export interface ViewerCategoriesState extends VideoCategoriesState {
-  /** Viewers may see categories. False until the API has said so, so hidden ones never flash up */
+  /** Viewers may see categories */
   shown: boolean;
   /** The admin hides them now */
   hidden: boolean;
-  /** Still waiting for the first answer */
+  /** Neither is known yet (FIRST_ANSWER_WAIT_MS at most): keep the place, name nothing */
   pending: boolean;
 }
 
 const NONE: WebVideoCategory[] = [];
 
-/** The categories as viewers may see them: none while the admin hides them (Features page switch `videoCategories`). */
+/**
+ * The categories as viewers may see them: none while the admin hides them (Features page switch `videoCategories`).
+ * Exactly one of `shown`, `hidden` and `pending` is true (the rule: lib/api/categories.ts).
+ */
 export function useViewerCategories(): ViewerCategoriesState {
   const state = useCategoriesState();
   const shown = state.hidden === false;
-  return { ...useLabelled(shown ? state.list : NONE), shown, hidden: state.hidden === true, pending: !state.read };
+  return { ...useLabelled(shown ? state.list : NONE), shown, hidden: state.hidden === true, pending: state.hidden === null };
 }
 
 function useLabelled(all: WebVideoCategory[]): VideoCategoriesState {

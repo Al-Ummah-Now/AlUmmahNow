@@ -105,6 +105,33 @@ for (const lang of LANGS) {
     expect(chips, `what stands under it: ${chips.join(', ')}`).toHaveLength(1);
   });
 
+  // The local API gives the server no list of categories, so the page starts without one in each of these
+  for (const [name, answer] of [
+    ['that come late', { status: 200, json: { success: true, result: { hidden: false, categories: [{ value: 'fiqh', label: { en: 'Fiqh', ar: 'الفقه' }, retired: false }] } } }],
+    ['that cannot be read', { status: 503, json: { success: false } }],
+  ] as const) {
+    test(`the category chips ${name} have their place, ${lang}`, async ({ context, page, baseURL }) => {
+      await signIn(context, baseURL!, { token: 'late-home' });
+      await mockApi(page);
+      let asked = false;
+      await page.route(/\/api\/categories(\?|$)/, async (route) => {
+        asked = true;
+        await new Promise((done) => { setTimeout(done, 1000); });
+        await route.fulfill({ ...answer, headers: { 'access-control-allow-origin': baseURL!, 'access-control-allow-credentials': 'true' } }).catch(() => {});
+      });
+      await record(page, ['chips', 'hero']);
+      await page.goto(`/${lang}`, { timeout: 90_000 });
+      await expect(page.getByTestId('home-chips-place')).toBeAttached();
+      await expect(page.getByTestId('home-chip-fiqh')).toBeAttached({ timeout: 30_000 });
+      expect(asked).toBe(true);
+      await expect(page.getByTestId('hero-thumb')).toBeAttached({ timeout: 20_000 });
+      await page.waitForTimeout(300);
+      const { chips, hero } = await seen(page);
+      expect(chips, `the chips: ${chips.join(', ')}`).toHaveLength(1);
+      expect(hero, `what stands under them: ${hero.join(', ')}`).toHaveLength(1);
+    });
+  }
+
   test(`in Ramadan the row of iftar and suhoor has its place on the next visit, ${lang}`, async ({ page, baseURL }) => {
     await mockApi(page);
     let wait = 0;

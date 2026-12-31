@@ -4,7 +4,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useSearchPage } from '../useSearchPage';
 import { searchContent } from '@/lib/api/search';
-import { FALLBACK_CATEGORIES, loadCategories, resetCategoriesForTests } from '@/lib/api/categories';
+import { FALLBACK_CATEGORIES, FIRST_ANSWER_WAIT_MS, loadCategories, resetCategoriesForTests } from '@/lib/api/categories';
 
 let mockParams = new URLSearchParams('q=patience');
 jest.mock('next/navigation', () => ({
@@ -109,5 +109,35 @@ describe('an old link with a category', () => {
     await reply(null);
     await waitFor(() => expect(result.current.status).toBe('done'));
     expect(searched()).toEqual(['fiqh']);
+  });
+
+  it('the list never answers: after a short wait the search runs as the link says, once', async () => {
+    jest.useFakeTimers();
+    try {
+      categories();
+      const { result } = open();
+      act(() => { jest.advanceTimersByTime(FIRST_ANSWER_WAIT_MS - 1); });
+      expect(search).not.toHaveBeenCalled();
+      await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+      expect(result.current.status).toBe('done');
+      expect(searched()).toEqual(['fiqh']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('an answer after the wait still counts: hidden drops the category, shown changes nothing', async () => {
+    for (const [hidden, expected] of [[false, ['fiqh']], [true, ['fiqh', undefined]]] as const) {
+      search.mockClear();
+      resetCategoriesForTests();
+      jest.useFakeTimers();
+      const reply = categories();
+      const { unmount } = open();
+      await act(async () => { await jest.advanceTimersByTimeAsync(FIRST_ANSWER_WAIT_MS); });
+      jest.useRealTimers();
+      await reply(hidden);
+      expect(searched()).toEqual(expected);
+      unmount();
+    }
   });
 });

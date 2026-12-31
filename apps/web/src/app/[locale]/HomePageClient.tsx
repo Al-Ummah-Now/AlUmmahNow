@@ -103,7 +103,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
   const actingChannelId = session?.user?.channel?.id;
   const viewerKey = JSON.stringify([session?.user?.id, actingChannelId, lang]);
   const serverLibraryReady = initialLibrary !== undefined;
-  const { active } = useViewerCategories();
+  const { active, pending: categoriesPending } = useViewerCategories();
   const categories = initialCategories ?? active;
   // In the URL, so a picked category can be shared and Back returns to the one before
   const [categoryParam, setCategoryParam] = useQueryState(HOME_CATEGORY_PARAM, { shallow: true, history: 'push' });
@@ -258,7 +258,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
 <PrayerStrip />
 {/* Signed-out visitors only, decided on the server (no flash for the signed-in) */}
 <SignInBanner />
-<CategoryChips categories={categories} picked={category?.value ?? null} onPick={(value) => void setCategoryParam(value)} />
+<CategoryChips categories={categories} pending={!initialCategories && categoriesPending} picked={category?.value ?? null} onPick={(value) => void setCategoryParam(value)} />
 {category ? (
   <CategoryFeed
     key={category.value}

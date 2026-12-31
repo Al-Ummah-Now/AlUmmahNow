@@ -10,6 +10,7 @@
 import { EncryptedStorage } from '@/lib/storage/EncryptedStorage';
 import { ConsentManager } from '@/lib/consent/ConsentManager';
 import { NOT_INTERESTED_STORAGE_KEY, writeDeviceList } from '@/lib/not-interested/device';
+import { LAST_CATEGORIES_KEY } from '@/lib/api/categories';
 import { logger } from '@/lib/logger-client';
 
 export type LocalDataClass = 'preference' | 'personal' | 'tracking' | 'session';
@@ -33,6 +34,7 @@ export const LOCAL_DATA_INVENTORY: ReadonlyArray<LocalDataEntry> = [
   { key: 'aun_auth_active', classification: 'session', purpose: 'Follow an account switch made in another of our apps once', retention: 'Until sign-out', encrypted: false },
   { key: 'al-ummah-active-channel', prefix: true, classification: 'session', purpose: 'Written by earlier releases to remember the active channel', retention: 'Removed at the next visit', encrypted: false },
   { key: 'al-ummah-ab-assignments', classification: 'tracking', purpose: 'Keep A/B experiment variants stable (experiments consent only)', retention: '30 days unused', encrypted: false },
+  { key: LAST_CATEGORIES_KEY, classification: 'preference', purpose: 'The video categories as last read, for when they cannot be read', retention: 'Until cleared', encrypted: false },
   { key: 'darkmode', classification: 'preference', purpose: 'Theme preference', retention: 'Until cleared', encrypted: false },
   { key: 'preferred-language', classification: 'preference', purpose: 'Language preference', retention: 'Until cleared', encrypted: false },
   { key: 'playerGestureHintSeen', classification: 'preference', purpose: 'Touch gesture hint already shown', retention: 'Until cleared', encrypted: false },

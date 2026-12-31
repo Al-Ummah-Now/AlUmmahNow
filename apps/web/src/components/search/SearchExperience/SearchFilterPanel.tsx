@@ -88,9 +88,15 @@ function FilterGroup({ title, children }: { title: string; children: React.React
   );
 }
 
+/** The filters to name to the viewer: the category only where viewers see categories */
+function useShownFilterKeys(state: SearchUrlState): SearchFilterKey[] {
+  const { shown } = useViewerCategories();
+  return activeFilterKeys(state).filter(key => key !== 'category' || shown);
+}
+
 export function SearchFilterButton({ state, open, onOpenChange }: Pick<FilterPanelProps, 'state' | 'open' | 'onOpenChange'>) {
   const { t } = useLanguage();
-  const count = activeFilterKeys(state).length + (state.sort !== 'relevance' ? 1 : 0);
+  const count = useShownFilterKeys(state).length + (state.sort !== 'relevance' ? 1 : 0);
   return (
     <button
       type="button"
@@ -184,8 +190,8 @@ export function SearchFilterPanel({ state, open, onOpenChange, onChange, onClear
             ))}
           </FilterGroup>
 
-          {categories.shown && (
-            <div className="space-y-2">
+          {!categories.hidden && (
+            <div className={categories.pending ? 'invisible space-y-2' : 'space-y-2'}>
               <label htmlFor={categoryId} className="block text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.search.category}</label>
               <ThemedSelectField
                 id={categoryId}
@@ -252,9 +258,10 @@ export function ActiveFilterChips({
   onRemove: (key: SearchFilterKey) => void;
 }) {
   const { t, lang } = useLanguage();
-  const { all: categories } = useViewerCategories();
-  const keys = activeFilterKeys(state);
-  if (keys.length === 0) return null;
+  const { all: categories, pending } = useViewerCategories();
+  const keys = useShownFilterKeys(state);
+  const place = pending && !!state.category;
+  if (keys.length === 0 && !place) return null;
   return (
     <ul className="flex flex-wrap gap-2" aria-label={t.search.activeFilters}>
       {keys.map(key => {
@@ -274,6 +281,8 @@ export function ActiveFilterChips({
           </li>
         );
       })}
+      {/* Its place until its name may be shown: the results under it stay where they are */}
+      {place && <li className="invisible h-8" aria-hidden="true" />}
     </ul>
   );
 }

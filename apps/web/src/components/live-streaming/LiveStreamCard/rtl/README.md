@@ -164,9 +164,7 @@ interface LiveStreamCardProps {
 ```tsx
 // Metadata flows right-to-left
 <div className="flex flex-row-reverse items-center gap-1.5 justify-end">
-  {relativeTime && <span>{relativeTime}</span>}       {/* Right */}
-  {stream.category && relativeTime && <span>•</span>}
-  {stream.category && <span>{stream.category}</span>} {/* Left */}
+  {relativeTime && <span>{relativeTime}</span>}
 </div>
 ```
 

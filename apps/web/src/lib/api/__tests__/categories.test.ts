@@ -6,6 +6,7 @@
 import { VIDEO_CATEGORIES } from '@al-ummah/shared-types';
 import {
   CATEGORY_REFRESH_MS,
+  LAST_CATEGORIES_KEY,
   categoryLabelIn,
   getCachedCategories,
   getCategoriesState,
@@ -68,13 +69,37 @@ describe('video categories (web)', () => {
   it('knows whether viewers see them once the API has said so; the list stays whole for Studio', async () => {
     expect(getCategoriesState()).toMatchObject({ hidden: null, read: false });
     await loadCategories(1_000, jest.fn(async () => { throw new Error('offline'); }) as unknown as typeof fetch);
-    expect(getCategoriesState()).toMatchObject({ hidden: null, read: true });
+    expect(getCategoriesState()).toMatchObject({ hidden: false, read: true });
     await loadCategories(1_000 + CATEGORY_REFRESH_MS, ok({ ...live, result: { ...live.result, hidden: true } }));
     expect(getCategoriesState()).toMatchObject({ hidden: true, read: true });
     expect(getCachedCategories()).toHaveLength(3);
     // An answer from before the switch existed: shown
     await loadCategories(1_000 + 2 * CATEGORY_REFRESH_MS, ok(live));
     expect(getCategoriesState().hidden).toBe(false);
+  });
+
+  it.each([true, false])('a failed read on a later visit: the last answer this browser had (hidden: %s)', async (hidden) => {
+    await loadCategories(1_000, ok({ ...live, result: { ...live.result, hidden } }));
+    const last = localStorage.getItem(LAST_CATEGORIES_KEY)!;
+    resetCategoriesForTests();
+    localStorage.setItem(LAST_CATEGORIES_KEY, last);
+    expect(getCategoriesState().hidden).toBeNull();
+    await loadCategories(1_000, jest.fn(async () => ({ ok: false, status: 503 })) as unknown as typeof fetch);
+    expect(getCategoriesState()).toMatchObject({ hidden, read: true });
+    expect(getCachedCategories().map((c) => c.value)).toEqual(['seerah_for_kids', 'fiqh', 'islamic_news']);
+  });
+
+  it.each(['not json', '{"result":{"categories":[],"hidden":true}}', '{"result":5}'])('a stored answer that is none (%s): the built-in list, shown', async (stored) => {
+    localStorage.setItem(LAST_CATEGORIES_KEY, stored);
+    await loadCategories(1_000, jest.fn(async () => { throw new Error('offline'); }) as unknown as typeof fetch);
+    expect(getCategoriesState().hidden).toBe(false);
+    expect(getCachedCategories()).toHaveLength(VIDEO_CATEGORIES.length);
+  });
+
+  it('a failed read later in the same visit keeps what was read', async () => {
+    await loadCategories(1_000, ok({ ...live, result: { ...live.result, hidden: true } }));
+    await loadCategories(1_000 + CATEGORY_REFRESH_MS, jest.fn(async () => { throw new Error('offline'); }) as unknown as typeof fetch);
+    expect(getCategoriesState()).toMatchObject({ hidden: true });
   });
 
   it('pickers show active categories; a retired current value stays selectable; labels cover retired ones', async () => {

@@ -15,6 +15,11 @@ describe('LiveStreamCardRTL', () => {
     expect(container.textContent).not.toMatch(/\bLIVE\b/);
   });
 
+  it('never prints the raw category', () => {
+    renderWithProviders(<LiveStreamCardRTL stream={createMockLiveStream({ status: 'live', category: 'quran_tafsir' })} />);
+    expect(screen.queryByText('quran_tafsir')).not.toBeInTheDocument();
+  });
+
   it('shows the viewer count on the duration badge colours, never red text on the thumbnail', () => {
     const { container } = renderWithProviders(<LiveStreamCardRTL stream={createMockLiveStream({ status: 'live' })} />);
     const pill = [...container.querySelectorAll<HTMLElement>('[role="status"]')].find((el) => el.textContent?.includes('ألف')) as HTMLElement;

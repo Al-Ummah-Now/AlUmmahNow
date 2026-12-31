@@ -9,7 +9,7 @@ import { featureGate, type SwitchesEnv } from '@al-ummah/shared-types';
 import { perTenant } from '@al-ummah/shared-types/per-tenant';
 import { logger } from './logger';
 
-/** The last answer this isolate read, for when the switches cannot be read. */
+/** The last answer this isolate read, for when the switches cannot be read. A new isolate that cannot read them shows the categories: only a display is at stake. */
 const lastKnown = perTenant(() => true);
 
 /** At most 30 s behind the switch (feature-switch-store.ts). Never throws: an unreadable switch keeps its last known value. */

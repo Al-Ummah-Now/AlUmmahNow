@@ -6,6 +6,9 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { VIDEO_CATEGORIES, resetVideoCategories, syncSearchDocument, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { registerTestTenant } from '@al-ummah/tenancy';
+import { runWithTenant } from '@al-ummah/tenancy/worker';
+import { testTenant } from '../../../packages/tenancy/test/fixture.ts';
 import { DiscoveryHome } from '../src/endpoints/discovery/home';
 import { SearchSuggestionsGet } from '../src/endpoints/discovery/discovery';
 import { ExploreGet } from '../src/endpoints/search/exploreGet';
@@ -13,7 +16,7 @@ import { CategoryVideosSection } from '../src/endpoints/sections/by-category';
 import { VideoUpdate } from '../src/endpoints/video/videoUpdate';
 import { handleListCategories } from '../src/lib/categories';
 import { forgetFeatureCaches } from '../src/lib/features';
-import { resetHomeCacheForTests } from '../src/lib/ranking/homeCache';
+import { resetHomeCacheForTests, serveDiscoveryHome } from '../src/lib/ranking/homeCache';
 import { runDiscoveryRank } from '../src/lib/ranking/job';
 import { slotPinStatuses } from '../src/lib/ranking/pinStatus';
 import { viewerCategoriesOn } from '../src/lib/viewer-categories';
@@ -188,5 +191,26 @@ describe('categories hidden from viewers', () => {
 		forgetFeatureCaches();
 		const broken = { SEARCH_DB: { prepare() { throw new Error('D1 down'); } } };
 		assert.equal(await viewerCategoriesOn(broken), false);
+	});
+
+	it('a new isolate that cannot read the switch shows categories, and nothing of that is served once it can', async () => {
+		const { env, flip } = await site();
+		await flip(false);
+		// Another isolate: a brand of its own in memory stands for one that has read nothing
+		const cold = registerTestTenant(testTenant());
+		try {
+			const broken = { SEARCH_DB: { prepare() { throw new Error('D1 down'); } } };
+			assert.equal(await runWithTenant('testbrand', () => viewerCategoriesOn(broken)), true);
+		} finally {
+			cold();
+		}
+		// What it leaves behind: the edge copy of Home with the category rows
+		const seen = { requestUrl: 'http://localhost/api/discovery/home', language: 'en' as const, limit: 12, waitUntil: () => undefined };
+		const wrong = await serveDiscoveryHome(env, { ...seen, categories: true });
+		assert.ok(wrong.body.data.rails.some((r) => r.key === 'categories'));
+		assert.ok([...edge.stored.keys()].some((key) => key.includes('discovery-home/en/12')));
+		assert.deepEqual(await homeKeys(env, 'en'), ['new']);
+		resetHomeCacheForTests();
+		assert.deepEqual(await homeKeys(env, 'en'), ['new']);
 	});
 });

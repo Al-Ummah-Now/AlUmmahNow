@@ -9,9 +9,13 @@
  * The admin can hide the categories from viewers (Features page switch
  * `videoCategories`). The list stays whole, for Studio's pickers; `hidden` says
  * so, and what viewers see reads it (hooks/useVideoCategories.ts useViewerCategories).
+ * One rule for every place viewers see: still waiting, nothing is named; no answer (or none in
+ * time), the last answer this browser had counts; with none, they are shown, as the API does when
+ * it cannot read the switch.
  */
 import { CATEGORY_SLUG_PATTERN, VIDEO_CATEGORIES } from '@al-ummah/shared-types';
 import { getApiUrl } from '@/lib/runtime-config';
+import { browserStorage } from '@/lib/home/sign-in-banner';
 import { logger } from '@/lib/logger-client';
 import { perTenant } from '@al-ummah/shared-types/per-tenant';
 
@@ -28,12 +32,14 @@ export const FALLBACK_CATEGORIES: WebVideoCategory[] = VIDEO_CATEGORIES.map((c) 
 }));
 
 export const CATEGORY_REFRESH_MS = 60_000;
+/** What waits for the first answer goes on without it after this long; the answer still counts when it comes */
+export const FIRST_ANSWER_WAIT_MS = 1_500;
 
 export interface CategoriesState {
   list: WebVideoCategory[];
-  /** From viewers. null until the API has said so once */
+  /** From viewers. null while the first answer is on its way */
   hidden: boolean | null;
-  /** The first request has ended, with an answer or without */
+  /** The first request has ended, with an answer or without, or took longer than FIRST_ANSWER_WAIT_MS */
   read: boolean;
 }
 
@@ -42,6 +48,30 @@ const current = perTenant<CategoriesState>(() => INITIAL);
 const inflight = perTenant<Promise<CategoriesState> | null>(() => null);
 const lastFetch = perTenant(() => 0);
 const listeners = perTenant(() => new Set<(state: CategoriesState) => void>());
+
+/** localStorage: the last answer of the API, for a visit on which it cannot be read */
+export const LAST_CATEGORIES_KEY = 'aun:video-categories:v1';
+
+function rememberAnswer(list: WebVideoCategory[], hidden: boolean): void {
+  try {
+    browserStorage()?.setItem(LAST_CATEGORIES_KEY, JSON.stringify({ result: { categories: list, hidden } }));
+  } catch {
+    // Storage is blocked or full: a failed read then shows the built-in list
+  }
+}
+
+/** The state without an answer from the API: what is known already, else this browser's last answer, else shown */
+function withoutAnswer(): CategoriesState {
+  if (current.value.hidden !== null) return { ...current.value, read: true };
+  try {
+    const last: unknown = JSON.parse(browserStorage()?.getItem(LAST_CATEGORIES_KEY) ?? 'null');
+    const list = parseCategories(last);
+    if (list?.length) return { list, hidden: categoriesHidden(last), read: true };
+  } catch {
+    // Storage is blocked, or not what was written
+  }
+  return { list: FALLBACK_CATEGORIES, hidden: false, read: true };
+}
 
 export function getCachedCategories(): WebVideoCategory[] {
   return current.value.list;
@@ -83,23 +113,30 @@ export function loadCategories(now = Date.now(), fetchImpl?: typeof fetch): Prom
   if (!doFetch) return Promise.resolve(current.value);
   if (lastFetch.value && now - lastFetch.value < CATEGORY_REFRESH_MS) return Promise.resolve(current.value);
   lastFetch.value = now;
+  const publish = (next: CategoriesState) => {
+    current.value = next;
+    for (const listener of listeners.value) listener(next);
+  };
+  const limit = current.value.read ? undefined : setTimeout(() => publish(withoutAnswer()), FIRST_ANSWER_WAIT_MS);
   inflight.value = (async () => {
+    let next: CategoriesState | null = null;
     try {
       const res = await doFetch(`${getApiUrl()}/api/categories?list=all`);
       const body: unknown = res.ok ? await res.json() : null;
       const list = parseCategories(body);
       if (list) {
-        current.value = { list, hidden: categoriesHidden(body), read: true };
+        next = { list, hidden: categoriesHidden(body), read: true };
+        rememberAnswer(list, next.hidden === true);
       } else {
         logger.warn('Video categories not read; keeping the current list', { status: res.status });
       }
     } catch (error) {
       logger.warn('Video categories not read; keeping the current list', { error: error instanceof Error ? error.message : String(error) });
     } finally {
+      clearTimeout(limit);
       inflight.value = null;
     }
-    if (!current.value.read) current.value = { ...current.value, read: true };
-    for (const listener of listeners.value) listener(current.value);
+    publish(next ?? withoutAnswer());
     return current.value;
   })();
   return inflight.value;
@@ -111,6 +148,7 @@ export function resetCategoriesForTests(): void {
   inflight.value = null;
   lastFetch.value = 0;
   listeners.value.clear();
+  browserStorage()?.removeItem(LAST_CATEGORIES_KEY);
 }
 
 /** A category's label in a language (retired ones keep theirs); null when the value is unknown. */

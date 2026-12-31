@@ -209,23 +209,13 @@ describe('LiveStreamCard Component', () => {
   });
 
   describe('Category and Metadata', () => {
-    it('shows category when provided', () => {
-      const stream = createMockLiveStream({
-        category: 'Islamic Lectures',
-      });
+    it('never prints the category: its raw value is not for viewers, who may not see categories', () => {
+      const stream = createMockLiveStream({ category: 'quran_tafsir' });
 
       renderWithProviders(<LiveStreamCard stream={stream} />);
 
-      expect(screen.getByText('Islamic Lectures')).toBeInTheDocument();
-    });
-
-    it('handles missing category', () => {
-      const stream = createMockLiveStream({ category: undefined });
-
-      renderWithProviders(<LiveStreamCard stream={stream} />);
-
-      // Should still render without error
       expect(screen.getByText(stream.title)).toBeInTheDocument();
+      expect(screen.queryByText('quran_tafsir')).not.toBeInTheDocument();
     });
   });
 

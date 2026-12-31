@@ -53,6 +53,14 @@ unchanged. It hides; it does not retire: nothing is written to videos or to the 
   videos, and the kids and age rules. Studio reads `GET /api/categories?list=all`, always the whole list.
 - **How fast:** about a minute both ways. The edge copies are keyed by the switch's state, and browsers
   and apps keep these answers for 30 s at most. A screen that is already open keeps what it loaded.
+- **On the web, before and without an answer** (one rule for Home, the search filter and its chip,
+  `lib/api/categories.ts`): while waiting, 1.5 s at most, nothing is named and its place is kept; with
+  no answer, the last one this browser had counts, hidden or shown; with none, the built-in list shows.
+- **When the server can't read the switch** (search D1 down): an isolate keeps the last value it read; one that
+  never read it shows the categories. This is a display switch, so that is the safe side. Nothing wrong
+  is stored: the Home snapshot in R2 always has the category rows, whatever the switch says, and they
+  are left out when it is served; what such an isolate puts at the edge has the key for "on", which is
+  not read while the switch is off.
 
 A new place that shows categories to viewers must ask `viewerCategoriesOn` (server) or use
 `useViewerCategories()` (web), and show nothing for an empty list, never the built-in one.

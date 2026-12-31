@@ -44,7 +44,7 @@ export function useSearchPage() {
   const paramsKey = params?.toString() ?? '';
   const address = useMemo(() => parseSearchParams(new URLSearchParams(paramsKey)), [paramsKey]);
   // While the admin hides the categories, an old link's category is left out: the search runs without it. Until the
-  // first answer says so, a search with a category waits, so its results are not replaced under the viewer
+  // first answer says so (FIRST_ANSWER_WAIT_MS at most), a search with a category waits, so its results are not replaced under the viewer
   const { hidden, pending } = useViewerCategories();
   const waiting = !!address.category && pending;
   const state = useMemo(() => (hidden && address.category ? { ...address, category: undefined } : address), [address, hidden]);

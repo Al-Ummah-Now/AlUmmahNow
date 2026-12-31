@@ -3,11 +3,11 @@
  * in English (LTR) and Arabic (RTL).
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { EN_TRANSLATIONS as en } from '@/lib/i18n/translations/en';
 import { AR_TRANSLATIONS as ar } from '@/lib/i18n/translations/ar';
 import { parseSearchParams } from '@/lib/search/url-state';
-import { FALLBACK_CATEGORIES, loadCategories, resetCategoriesForTests } from '@/lib/api/categories';
+import { FALLBACK_CATEGORIES, FIRST_ANSWER_WAIT_MS, loadCategories, resetCategoriesForTests } from '@/lib/api/categories';
 import { ActiveFilterChips, SearchFilterButton, SearchFilterPanel, SearchTypeChips } from '../SearchFilterPanel';
 
 const mockLanguage = { t: en, lang: 'en', locale: 'en', isRTL: false, dir: 'ltr' };
@@ -112,5 +112,52 @@ describe('ActiveFilterChips', () => {
     useLocale('ar');
     render(<ActiveFilterChips state={parseSearchParams(new URLSearchParams('category=fiqh'))} onRemove={jest.fn()} />);
     expect(screen.getByTestId('active-filter-category')).toHaveTextContent('الفقه');
+  });
+});
+
+describe.each(['en', 'ar'] as const)('the category of the search as a chip (%s)', (locale) => {
+  const label = FALLBACK_CATEGORIES.find((c) => c.value === 'quran_tafsir')!.label[locale];
+  const request = (reply: () => Promise<unknown>) => loadCategories(Date.now(), reply as unknown as typeof fetch);
+  const show = (query = 'q=x&category=quran_tafsir&date=week') => {
+    const state = parseSearchParams(new URLSearchParams(query));
+    render(<><SearchFilterButton state={state} open={false} onOpenChange={jest.fn()} /><ActiveFilterChips state={state} onRemove={jest.fn()} /></>);
+  };
+  const chip = () => screen.queryByTestId('active-filter-category')?.textContent ?? null;
+  const count = () => screen.getByTestId('search-filters-count').textContent;
+
+  beforeEach(() => {
+    useLocale(locale);
+    resetCategoriesForTests();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    useLocale('en');
+  });
+
+  it('neither shown nor counted while the first answer is on its way; by its name after the wait', () => {
+    jest.useFakeTimers();
+    void request(() => new Promise(() => undefined));
+    show();
+    expect([chip(), count()]).toEqual([null, '1']);
+    act(() => { jest.advanceTimersByTime(FIRST_ANSWER_WAIT_MS); });
+    expect([chip(), count()]).toEqual([label, '2']);
+  });
+
+  it('the list cannot be read: the name from the built-in list', async () => {
+    await request(async () => ({ ok: false, status: 503 }));
+    show();
+    expect([chip(), count()]).toEqual([label, '2']);
+  });
+
+  it.each([[false, 2], [true, 1]])('hidden from viewers %s: %s filters', async (hidden, filters) => {
+    await answer(hidden);
+    show();
+    expect([chip(), count()]).toEqual([hidden ? null : label, String(filters)]);
+  });
+
+  it('one that is in no list is called a category, never by its raw value', async () => {
+    await answer(false);
+    show('q=x&category=made_up');
+    expect(chip()).toBe((locale === 'ar' ? ar : en).search.category);
   });
 });
