@@ -24,6 +24,16 @@ describe('IconActionBar', () => {
     document.documentElement.style.fontSize = '';
   });
 
+  it('fits its icons in the same step as something beside them takes their room', () => {
+    // No ResizeObserver in jsdom: nothing else could tell the bar
+    const width = jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    const { rerender } = bar();
+    expect(screen.getAllByRole('button')).toHaveLength(4);
+    width.mockReturnValue(140);
+    rerender(<IconActionBar label="Video actions" moreLabel="More" actions={actions()} testId="bar"><span>2 selected</span></IconActionBar>);
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Edit', 'Transcribe', 'More']);
+  });
+
   it('a hovered icon shows its name after a moment; Escape and leaving hide it', () => {
     jest.useFakeTimers();
     bar();
