@@ -26,7 +26,6 @@ import { rootLocaleRedirect } from './src/lib/seo/root-locale';
 import { appAssociationResponse } from './src/lib/well-known/app-association';
 import { markStaticFile } from './src/lib/http/static-file';
 import { rejectMalformedRequest } from './src/lib/http/malformed-request';
-import { runWithDirectApi } from './src/lib/http/direct-api';
 import { withWholeBody } from './src/lib/http/whole-body';
 import { pausedAccess } from './src/lib/paused-access';
 
@@ -65,7 +64,7 @@ const worker: Handler = {
     const summarise = !STATIC_PATH.test(route);
     const base = { method: request.method, route, ray: request.headers.get('cf-ray') || undefined };
     const slowMs = BACKGROUND_SLOW_MS[route] ?? SLOW_MS;
-    return runWithDirectApi(request, env, () => runWithSteps(async () => {
+    return runWithSteps(async () => {
       try {
         const response = await (openNext as Handler).fetch(markStaticFile(request), env, ctx);
         const durationMs = Date.now() - startedAt;
@@ -77,7 +76,7 @@ const worker: Handler = {
         logger.request({ ...base, status: 500, durationMs, error, ...(durationMs >= slowMs ? stepSummary() : {}) }, slowMs);
         throw error;
       }
-    }));
+    });
   },
 };
 
