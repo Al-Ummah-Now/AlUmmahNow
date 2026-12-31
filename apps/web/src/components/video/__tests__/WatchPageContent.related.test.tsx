@@ -169,7 +169,8 @@ describe('WatchPageContent related shelf', () => {
       isShort: true,
       sources: [],
     });
-    render(<WatchPageContent videoId="cur" />);
+    global.fetch = jest.fn(() => new Promise(() => undefined)) as never;
+    render(<WatchPageContent videoId="cur" short />);
     const state = await screen.findByTestId('video-processing-state');
     expect(state).toHaveAttribute('data-status', 'unavailable');
     expect(state).toHaveAttribute('data-portrait', 'true');

@@ -29,6 +29,8 @@ export interface ShortsMoves {
   /** The list is over: the player stays on this Short */
   atEnd: boolean;
   busy: boolean;
+  /** Only blocked channels' Shorts in what a move read, and the list goes on: say so */
+  keepLooking: boolean;
   previous: () => void;
   next: (opts?: { auto?: boolean }) => void;
   /** What plays after this one, for the player's own Next and end screen */
@@ -44,7 +46,8 @@ export function useShortsMoves(id: string, lang: string, enabled: boolean, playb
   const hidden = useCallback((item: QueueShort) => isChannelBlocked(item.channelId ?? null), [isChannelBlocked]);
   const queue = useRef<{ key: string | null; list: ShortsQueue } | null>(null);
   const [trail, setTrail] = useState<string[]>([]);
-  const [upcoming, setUpcoming] = useState<{ after: string; item: QueueShort | null } | null>(null);
+  const [upcoming, setUpcoming] = useState<{ after: string; item: QueueShort | null | undefined } | null>(null);
+  const [looked, setLooked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const list = useCallback(() => {
@@ -61,6 +64,13 @@ export function useShortsMoves(id: string, lang: string, enabled: boolean, playb
     }
     return queue.current.list;
   }, [channel, id]);
+
+  // The Short that is open; none once the player is closed. An answer that comes later than that moves nothing
+  const open = useRef<string | null>(id);
+  useEffect(() => {
+    open.current = id;
+    return () => { open.current = null; };
+  }, [id]);
 
   const inPlaylist = playback.active && (playback.queue.status !== 'ready' || playback.canNext);
 
@@ -99,10 +109,15 @@ export function useShortsMoves(id: string, lang: string, enabled: boolean, playb
     }
     if (busy) return;
     setBusy(true);
+    setLooked(null);
+    // Back changes the address before the page is gone
+    const address = window.location.pathname;
     list().next(id, hidden)
       .then((item) => {
+        if (open.current !== id || window.location.pathname !== address) return;
         setUpcoming({ after: id, item });
-        if (item) go(item.id, opts?.auto);
+        if (item === undefined) setLooked(id);
+        else if (item) go(item.id, opts?.auto);
       })
       .catch((error) => logger.warn('[Shorts] the next Short failed', { id, error }))
       .finally(() => setBusy(false));
@@ -131,6 +146,7 @@ export function useShortsMoves(id: string, lang: string, enabled: boolean, playb
     canPrevious: (playback.active && playback.canPrevious) || !!before,
     atEnd: !inPlaylist && item === null,
     busy,
+    keepLooking: !inPlaylist && !busy && looked === id,
     previous,
     next,
     upNext,

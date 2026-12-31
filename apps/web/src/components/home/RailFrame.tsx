@@ -5,11 +5,11 @@
  * (snap); on a pointer device round buttons page it, and the edge it can still scroll to fades out.
  * The ranked rails (HomeRails) and Live now (live/LiveNowRow) fill it. Styles: theme/home-rails.css.
  */
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react';
 import Link from '@/components/common/AppLink';
 import { useLanguage } from '@/hooks/useLanguage';
-import { keepPlace, keptPlace } from '@/lib/shorts/place';
+import { useKeptRow } from '@/components/shorts/useKeptRow';
 import '@/theme/home-rails.css';
 
 /** How far a button pages: most of the visible width, so one card stays in view for context */
@@ -69,13 +69,7 @@ export function RailFrame({ icon: Icon, heading, headingHref, headingId, testId,
     return () => observer.disconnect();
   }, [measure, count]);
 
-  useLayoutEffect(() => {
-    const place = placeName ? keptPlace<{ left: number; top: number }>(placeName) : undefined;
-    if (!place) return;
-    if (listRef.current) listRef.current.scrollLeft = place.left;
-    window.scrollTo({ top: place.top, behavior: 'instant' });
-  }, [placeName]);
-  const keep = placeName ? () => keepPlace(placeName, { left: listRef.current?.scrollLeft ?? 0, top: window.scrollY }) : undefined;
+  const keep = useKeptRow(listRef, placeName);
 
   const page = (direction: 1 | -1) => {
     const list = listRef.current;

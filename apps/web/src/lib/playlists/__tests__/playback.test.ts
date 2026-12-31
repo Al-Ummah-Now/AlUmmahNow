@@ -30,6 +30,7 @@ describe('watch URL with a list (docs/specs/PLAYLIST-PLAYBACK.md section 2)', ()
     expect(watchHref('ar', 'v1', { list: 'pl', index: 0 })).toBe('/ar/video/v1?list=pl&index=0');
     expect(watchHref('en', 'v1', { list: 'WL', index: 4, t: 75.6 })).toBe('/en/video/v1?list=WL&index=4&t=75');
     expect(watchHref('en', 'v/1', { index: 2 })).toBe('/en/video/v%2F1');
+    expect(watchHref('en', 's1', { list: 'pl', index: 1, isShort: true })).toBe('/en/shorts/s1?list=pl&index=1');
   });
 
   it('private aliases never go into shared links', () => {

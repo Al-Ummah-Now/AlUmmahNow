@@ -45,6 +45,12 @@ export interface RailTranslations {
   shorts: string;
   /** The page with all Shorts, for search engines */
   shortsDescription: string;
+  /** In the Shorts player: one that did not load (removed, or no connection), with "Try again" beside it */
+  shortFailed: string;
+  shortFailedHint: string;
+  /** Only Shorts of blocked channels came in the last pages: with the Next button, and on a phone by swiping */
+  shortsKeepLooking: string;
+  shortsKeepLookingSwipe: string;
 }
 
 export const RAILS_EN: RailTranslations = {
@@ -72,6 +78,10 @@ export const RAILS_EN: RailTranslations = {
   nextShorts: 'More Shorts',
   shorts: 'Shorts',
   shortsDescription: 'The newest Shorts from every channel.',
+  shortFailed: 'This Short did not load',
+  shortFailedHint: 'It may have been removed, or the connection was lost.',
+  shortsKeepLooking: 'Nothing new yet. Press Next to keep looking.',
+  shortsKeepLookingSwipe: 'Nothing new yet. Swipe up to keep looking.',
 };
 
 export const RAILS_AR: RailTranslations = {
@@ -99,6 +109,10 @@ export const RAILS_AR: RailTranslations = {
   nextShorts: 'مقاطع قصيرة أخرى',
   shorts: 'المقاطع القصيرة',
   shortsDescription: 'أحدث المقاطع القصيرة من كل القنوات.',
+  shortFailed: 'لم يُحمَّل هذا المقطع القصير',
+  shortFailedHint: 'ربما حُذف، أو انقطع الاتصال.',
+  shortsKeepLooking: 'لا جديد بعد. اضغط «التالي» لمتابعة البحث.',
+  shortsKeepLookingSwipe: 'لا جديد بعد. اسحب للأعلى لمتابعة البحث.',
 };
 
 /** The heading for a rail label, or null for a label this build does not know (show a default). */

@@ -98,6 +98,7 @@ type VideoState =
  */
 export default function WatchPageContent({ videoId, skeleton, short = false }: { videoId: string; skeleton?: React.ReactNode; short?: boolean }) {
   const [state, setState] = useState<VideoState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
   // Started alongside the video details, not after them
   const { videos: fetchedRelated, status: relatedStatus, retry: retryRelated } = useRelatedVideos(videoId, !short);
   const { user } = useAuth();
@@ -113,7 +114,19 @@ export default function WatchPageContent({ videoId, skeleton, short = false }: {
   const playerRef = useRef<Player | null>(null);
   const handlePlayerReady = useCallback((player: Player) => {
     playerRef.current = player;
-  }, []);
+    // The Shorts player starts with the focus on play (wiki AUN-FEED-RANKING §10.5), unless the viewer has it elsewhere
+    if (!short) return;
+    const focusPlay = () => {
+      const holder = document.activeElement;
+      // The large play button keeps the focus for a moment after it is gone
+      if ((holder !== document.body && !holder?.classList.contains('vjs-big-play-button')) || player.isDisposed()) return;
+      // The bar's button is there once it has played, the large one until then
+      const buttons = player.el()?.querySelectorAll<HTMLElement>('.vjs-play-control,.vjs-big-play-button') ?? [];
+      [...buttons].find((el) => el.getClientRects().length)?.focus({ preventScroll: true });
+    };
+    focusPlay();
+    player.one('playing', focusPlay);
+  }, [short]);
   const getCurrentTime = useCallback(() => {
     const player = playerRef.current;
     if (!player || player.isDisposed()) return 0;
@@ -279,15 +292,22 @@ export default function WatchPageContent({ videoId, skeleton, short = false }: {
     // screen until the next one's details arrive, then the player swaps its source in place.
     // Only a first load (or after "not found") shows the skeleton.
     setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
-    loadVideo(videoId).then((details) => {
+    // In the Shorts player a lost connection reads as a Short that did not load, with a way to try again
+    loadVideo(videoId).catch((error: unknown) => { if (short) return undefined; throw error; }).then((details) => {
       if (cancelled) return;
+      // A Short only its owner or a signed-in viewer may see: the server, which asks without the account, left it on /video
+      if (details?.isShort && !short) {
+        preloaded.set(videoId, Promise.resolve(details));
+        routerRef.current.replace(`/${lang}/shorts/${encodeURIComponent(videoId)}${window.location.search}${window.location.hash}`);
+        return;
+      }
       if (!details) logger.warn('[WatchPage] Video not found or not viewable', { videoId });
       setState(details ? { status: 'ready', video: details } : { status: 'notFound' });
     });
     return () => {
       cancelled = true;
     };
-  }, [videoId]);
+  }, [videoId, short, lang, attempt]);
 
   const videoDetails = current;
   // The tab title follows the video shown. /video/[id] sets it from the server's metadata too; the
@@ -318,7 +338,7 @@ export default function WatchPageContent({ videoId, skeleton, short = false }: {
   // One line of actions at every width: labels drop to icons, then the comment pill goes
   useActionRowFit(actionsRef, [videoDetails?.id, !!user, isOwnVideo, canEditVideo, canShowDownload, lang]);
 
-  if (state.status === 'notFound') {
+  if (state.status === 'notFound' && !short) {
     return (
       <main
         id={MAIN_CONTENT_ID}
@@ -450,6 +470,7 @@ export default function WatchPageContent({ videoId, skeleton, short = false }: {
         skeleton={skeleton}
         playerRef={playerRef}
         moves={moves}
+        retry={state.status === 'notFound' ? () => setAttempt((n) => n + 1) : undefined}
         actions={<>{metrics}{share}</>}
         more={{
           report: !videoDetails || isOwnVideo ? undefined : user ? () => setReportOpen(true) : `/${lang}/report?type=video&id=${encodeURIComponent(videoDetails.id)}`,

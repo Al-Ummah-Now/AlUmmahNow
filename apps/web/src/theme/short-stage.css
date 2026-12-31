@@ -39,6 +39,17 @@
 .short-search{display:none}
 .short-moves{position:absolute;z-index:2;inset-block-start:calc(var(--gap) + var(--h) / 2);inset-inline-end:calc(50% + var(--w) / 2 + 14px);display:flex;flex-direction:column;gap:12px;transform:translateY(-50%)}
 
+/* A Short that did not load, in the video's place; and what Next says when it found only blocked channels */
+.short-missing{position:absolute;inset-block-start:var(--gap);inset-inline:0;margin-inline:auto;width:var(--w);height:var(--h);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:#000;color:#fff;border-radius:var(--r-xl)}
+.short-missing>svg{width:40px;height:40px;opacity:.7}
+.short-missing h1{font-size:18px;line-height:24px;font-weight:700}
+.short-missing p{font-size:14px;line-height:20px}
+.short-missing button{min-height:44px;margin-block-start:6px;padding:0 20px;border:1px solid rgb(255 255 255/.6);border-radius:22px;background:transparent;color:#fff;font-weight:600;cursor:pointer}
+.short-missing button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.short-note{position:absolute;z-index:3;inset-block-start:calc(var(--gap) + var(--h) / 2);inset-inline:0;margin-inline:auto;width:fit-content;max-width:min(260px,calc(100% - 120px));text-align:center;font-size:14px;line-height:20px;pointer-events:none}
+.short-note:not(:empty){padding:10px 16px;border-radius:12px;background:rgb(0 0 0/.8);color:#fff}
+.short-note-phone{display:none}
+
 /* Save to a playlist: in the middle, over the page */
 .short-save{position:fixed;z-index:60;inset:0;display:grid;place-items:center;background:var(--aun-scrim)}
 .short-save>div>div{position:static!important;margin:0!important;padding:0!important}
@@ -72,6 +83,9 @@
   .short-stage .short-round{background:rgb(0 0 0/.45);color:#fff}
   .short-stage .video-js :is(.vjs-tap-unmute,.vjs-start-over):not(#_){top:calc(64px + env(safe-area-inset-top,0px))}
   .short-search{display:inline-grid;margin-inline-start:auto}
+  .short-missing{border-radius:0}
+  .short-note-phone{display:inline}
+  .short-note-wide{display:none}
   /* A swipe is the way on; the buttons stay for the keyboard and screen readers */
   .short-moves{inset-block-start:50%;inset-inline:auto 12px;opacity:0;pointer-events:none}
   .short-moves:focus-within{opacity:1;pointer-events:auto}

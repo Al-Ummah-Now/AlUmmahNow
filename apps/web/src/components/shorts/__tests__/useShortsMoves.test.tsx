@@ -36,6 +36,34 @@ describe('moving between Shorts', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it.each(['closed', 'on another Short', 'left with Back'])('a list that comes when the player is %s moves nothing', async (how) => {
+    const waiting: Array<(value: unknown) => void> = [];
+    global.fetch = jest.fn(() => new Promise((done) => { waiting.push(done); })) as never;
+    window.history.replaceState(null, '', '/en/shorts/a');
+    const { result, rerender, unmount } = draw('a');
+    act(() => result.current.next());
+    if (how === 'closed') unmount();
+    else if (how === 'on another Short') rerender({ at: 'z' });
+    else window.history.replaceState(null, '', '/en');
+    await act(async () => waiting.forEach((answer) => answer({ ok: true, json: async () => ({ items: [{ id: 'b', channelId: 'c1' }], next: null }) })));
+    expect(replace).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('says to keep looking when only blocked channels came, and goes on at the next press', async () => {
+    let read = 0;
+    global.fetch = jest.fn(async () => { read += 1; return { ok: true, json: async () => ({ items: [{ id: `n${read}`, channelId: read < 11 ? 'bad' : 'c1' }], next: `n${read}` }) }; }) as never;
+    const { result } = draw('a');
+    await waitFor(() => expect(read).toBeGreaterThanOrEqual(5));
+    await act(async () => undefined);
+    expect([result.current.atEnd, result.current.keepLooking]).toEqual([false, false]);
+    await act(async () => result.current.next());
+    expect([result.current.atEnd, result.current.keepLooking]).toEqual([false, true]);
+    expect(replace).not.toHaveBeenCalled();
+    await act(async () => result.current.next());
+    expect(replace).toHaveBeenLastCalledWith('/en/shorts/n11', { scroll: false });
+  });
+
   it('at the end it stays', async () => {
     feed([]);
     const { result } = draw('a');

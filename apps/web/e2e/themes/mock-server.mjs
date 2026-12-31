@@ -248,8 +248,9 @@ function answer(path, params = new URLSearchParams()) {
   // short-player.spec.ts: the newest Shorts, playable
   if (/^\/api\/videos\/short-\d+$/.test(path)) {
     const short = NEWEST_SHORTS.find((s) => s.id === path.split('/').pop());
-    if (short) return { ...shapeVideo('shape-tall'), id: short.id, isShort: true, title: short.title, titleLocalized: short.titleLocalized, channelId: short.channelId, channel: short.channelId, userId: 'u2' };
+    if (short) return { ...shapeVideo('shape-tall'), id: short.id, playUrl: `${base}/shapes/${short.id}/master.m3u8`, isShort: true, title: short.title, titleLocalized: short.titleLocalized, channelId: short.channelId, channel: short.channelId, userId: 'u2' };
   }
+  if (path === '/api/videos/private-short') return { ...shapeVideo('shape-tall'), id: 'private-short', isShort: true, isPublic: false };
   if (/^\/api\/videos\/[^/]+$/.test(path)) return { ...VIDEOS[0], id: path.split('/').pop() };
   if (path === '/api/watch-history/settings') return { paused: false };
   if (path === '/api/watch-history') return { entries: HISTORY, total: HISTORY.length, hasMore: false };
@@ -273,9 +274,9 @@ createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
   if (path.startsWith('/thumb/')) { res.writeHead(200, { ...cors, 'content-type': 'image/svg+xml' }); return res.end(thumb(parseInt(path.slice(7), 10) || 1)); }
   // The stream of a shape (fixtures/shapes), in parts as Safari's own player asks for it: a spec cannot answer that one
-  const media = /^\/shapes\/(\w+\/\w+\.(?:m3u8|mp4|m4s))$/.exec(path);
+  const media = /^\/shapes\/([\w-]+)\/(\w+\.(?:m3u8|mp4|m4s))$/.exec(path);
   if (media) {
-    const file = readFileSync(new URL(`fixtures/shapes/${media[1]}`, import.meta.url));
+    const file = readFileSync(new URL(`fixtures/shapes/${media[1].startsWith('short-') ? 'tall' : media[1]}/${media[2]}`, import.meta.url));
     const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '') ?? [];
     const end = Math.min(to ? Number(to) : file.length - 1, file.length - 1);
     const part = from === undefined ? file : file.subarray(Number(from), end + 1);
@@ -356,6 +357,15 @@ createServer(async (req, res) => {
     const rail = (key) => ({ key, rail: key, info: { mode: key, label: key, signalItems: 1, computedAt: '' }, data: VIDEOS.slice(0, 8) });
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });
     return res.end(JSON.stringify({ success: true, data: { rails: ['trending', 'new', 'popular'].map(rail) } }));
+  }
+  // short-player.spec.ts: a Short that is gone, one only its owner may see, and channel c9's own list (every third of the public one)
+  if ((path === '/api/videos/short-7' && token === 'gone-short') || (path === '/api/videos/private-short' && !token)) {
+    res.writeHead(404, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ success: false, error: 'not found' }));
+  }
+  if (path === '/api/channels/c9/shorts') {
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ data: NEWEST_SHORTS.filter((v) => v.channelId === 'c9'), cursor: '', limit: 24 }));
   }
   // shorts-tab.spec.ts; with `late-shorts`, later than the server waits
   if (path === '/api/channels/c7/shorts') {

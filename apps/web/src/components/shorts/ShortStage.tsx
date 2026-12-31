@@ -9,7 +9,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Player } from 'video.js';
 import { useRouter } from 'next/navigation';
-import { ArrowDown, ArrowLeft, ArrowUp, Ban, Captions, Edit, Flag, ListPlus, MoreHorizontal, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Ban, Captions, Edit, Flag, ListPlus, MoreHorizontal, Search, SlidersHorizontal, VideoOff } from 'lucide-react';
 import SaveToPlaylist from '@/components/SaveToPlaylist';
 import SaveToPlaylistRTL from '@/components/SaveToPlaylist/rtl';
 import { COMMENTS_ID, MAIN_CONTENT_ID, VIDEO_PLAYER_ID } from '@/components/SkipLinks/SkipLinksBase';
@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 import { useLanguage } from '@/hooks/useLanguage';
 import { openedFromBar, subscribeOpenedFromBar } from '@/lib/shorts/from-bar';
+import { leavePlayer } from '@/lib/shorts/leave';
 import { SETTINGS_TOGGLE_EVENT } from '@/lib/video/components';
 import { useVideoPlayerI18n } from '@/lib/video/i18n';
 import { captionOptions, qualityOptions, type QualityLevelLike, type TextTrackLike } from '@/lib/video/settings-model';
@@ -45,6 +46,8 @@ interface ShortStageProps {
   skeleton?: React.ReactNode;
   playerRef: React.RefObject<Player | null>;
   moves: ShortsMoves;
+  /** This Short did not load: reads it again. Moving on and Back work all the same */
+  retry?: () => void;
   /** Like, Comments and Share */
   actions: React.ReactNode;
   more: ShortMore;
@@ -56,12 +59,15 @@ interface ShortStageProps {
   children?: React.ReactNode;
 }
 
+/** A browser that does not know the word refuses the whole selector (Safari before 17) */
+const openSheets = () => (typeof CSS !== 'undefined' && CSS.supports?.('selector(:popover-open)') ? ',[popover]:popover-open' : '');
+
 /** Keys and swipes that belong to a field, a menu or an open dialog are not moves */
 const taken = (target: EventTarget | null) =>
-  !!document.querySelector('[role=dialog][data-state=open],[role=alertdialog],[role=menu],[popover]:popover-open,[data-testid=save-to-playlist-menu]')
+  !!document.querySelector(`[role=dialog][data-state=open],[role=alertdialog],[role=menu],[data-testid=save-to-playlist-menu]${openSheets()}`)
   || (target instanceof Element && !!target.closest('input,textarea,select,[contenteditable],[role=slider],.nv-panel'));
 
-export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves, actions, more, commentsOpen, onCommentsOpenChange, about, comments, children }: ShortStageProps) {
+export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves, retry, actions, more, commentsOpen, onCommentsOpenChange, about, comments, children }: ShortStageProps) {
   const { t, isRTL } = useLanguage();
   const blockText = useViewerBlocksText();
   const { t: playerText } = useVideoPlayerI18n(lang === 'ar' ? 'ar' : 'en');
@@ -77,6 +83,8 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || taken(e.target)) return;
       const down = e.key === 'ArrowDown' || e.key === 'PageDown';
       if (!down && e.key !== 'ArrowUp' && e.key !== 'PageUp') return;
+      // On More the arrows open its menu
+      if (e.target instanceof Element && e.target.closest('[aria-haspopup=menu]')) return;
       // Before the player, where these keys change the volume
       e.preventDefault();
       e.stopPropagation();
@@ -118,11 +126,8 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
     setSaveOpen(false);
   }, [id, onCommentsOpenChange]);
 
-  const back = () => {
-    // A link opened in a new tab has nothing behind it
-    if (window.history.length > 1) router.back();
-    else router.push(`/${lang}`);
-  };
+  const back = () => leavePlayer(() => router.back(), () => router.push(`/${lang}`));
+  const stage = useRef<HTMLElement>(null);
 
   const readPlayer = () => {
     const p = playerRef.current as unknown as (Player & { textTracks(): ArrayLike<TextTrackLike>; qualityLevels?: () => ArrayLike<QualityLevelLike> }) | null;
@@ -144,8 +149,17 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
   ];
 
   return (
-    <main id={MAIN_CONTENT_ID} className="short-stage" dir={isRTL ? 'rtl' : 'ltr'} data-testid="short-stage">
-      {player ? (
+    <main ref={stage} id={MAIN_CONTENT_ID} className="short-stage" dir={isRTL ? 'rtl' : 'ltr'} data-testid="short-stage">
+      {retry ? (
+        <div className="short-player">
+          <div className="short-missing" role="alert" data-testid="short-missing">
+            <VideoOff aria-hidden="true" />
+            <h1>{t.rails.shortFailed}</h1>
+            <p>{t.rails.shortFailedHint}</p>
+            <button type="button" onClick={retry} data-testid="short-retry">{t.video.relatedRetry}</button>
+          </div>
+        </div>
+      ) : player ? (
         <section id={VIDEO_PLAYER_ID} className="short-player" tabIndex={-1}>{player}</section>
       ) : (
         <div className="short-player" data-testid="watch-skeleton">{skeleton}</div>
@@ -154,7 +168,7 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
         {!fromBar && <button type="button" className="short-round" onClick={back} aria-label={t.common.back} data-testid="short-back"><ArrowLeft className="rtl:-scale-x-100" aria-hidden="true" /></button>}
         <button type="button" className="short-round short-search" onClick={openHeaderSearch} aria-label={t.common.search} data-testid="short-search"><Search aria-hidden="true" /></button>
       </div>
-      {player && (
+      {!retry && player && (
         <div className="watch-actions short-actions" data-testid="watch-actions">
           {actions}
           <MenuButton label={t.a11y.moreVideoActions} testId="watch-more-button" onOpen={readPlayer} items={items}>
@@ -166,9 +180,14 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
         <button type="button" className="short-round" onClick={previous} disabled={!moves.canPrevious} aria-label={t.video.previousShort} data-testid="shorts-prev"><ArrowUp aria-hidden="true" /></button>
         <button type="button" className="short-round" onClick={() => next()} disabled={moves.busy || moves.atEnd} aria-label={t.video.nextShort} data-testid="shorts-next"><ArrowDown aria-hidden="true" /></button>
       </nav>
+      <p className="short-note" role="status">
+        {moves.keepLooking && <><span className="short-note-wide">{t.rails.shortsKeepLooking}</span><span className="short-note-phone">{t.rails.shortsKeepLookingSwipe}</span></>}
+      </p>
       {canSave && saveOpen && <div className="short-save"><Save videoId={id} open onOpenChange={setSaveOpen} /></div>}
       <Dialog open={commentsOpen} onOpenChange={onCommentsOpenChange}>
-        <DialogContent className="short-sheet" data-testid="short-comments" aria-describedby={undefined}>
+        <DialogContent className="short-sheet" data-testid="short-comments" aria-describedby={undefined}
+          // Back to the button that opens it, also when a link to the comments did
+          onCloseAutoFocus={(e) => { e.preventDefault(); stage.current?.querySelector<HTMLElement>('.wa-comments')?.focus({ preventScroll: true }); }}>
           <DialogTitle className="sr-only">{title}</DialogTitle>
           <div className="short-sheet-body">
             {about}

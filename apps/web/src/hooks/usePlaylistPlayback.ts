@@ -98,7 +98,7 @@ export function usePlaylistPlayback(videoId: string, lang: string, options: Play
   const prevPos = queue.status === 'ready' ? previousPosition(step) : null;
 
   const hrefFor = useCallback(
-    (item: QueueItem) => (buildHref && list ? buildHref(item.id, list, item.index) : watchHref(lang, item.id, { list, index: item.index })),
+    (item: QueueItem) => (buildHref && list ? buildHref(item.id, list, item.index) : watchHref(lang, item.id, { list, index: item.index, isShort: item.isShort })),
     [buildHref, lang, list],
   );
 
@@ -111,8 +111,10 @@ export function usePlaylistPlayback(videoId: string, lang: string, options: Play
   const { itemAt } = queue;
   const playAt = useCallback(async (pos: number | null) => {
     if (pos === null) return;
+    const address = window.location.pathname;
     const item = await itemAt(pos);
-    if (item) play(item);
+    // Not when the viewer has gone elsewhere while the list was read
+    if (item && window.location.pathname === address) play(item);
   }, [itemAt, play]);
 
   // Corrections replace the entry (no history step, D5): a dead list is dropped, a stale index fixed

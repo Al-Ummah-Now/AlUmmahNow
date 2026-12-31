@@ -53,6 +53,24 @@ describe('what the Shorts player shows next', () => {
     expect((await queue.next('s1', nothingHidden))?.id).toBe('s2');
   });
 
+  it('goes on inside the channel from a Short far down its list', async () => {
+    const all = Array.from({ length: 160 }, (_, i) => `c${i}`);
+    const channel = jest.fn(async (after?: string) => { const at = Number(after ?? 0); return page(all.slice(at, at + 20), at + 20 < all.length ? String(at + 20) : null); });
+    const feed = jest.fn();
+    expect((await new ShortsQueue('c130', feed, channel).next('c130', nothingHidden))?.id).toBe('c131');
+    expect(feed).not.toHaveBeenCalled();
+  });
+
+  it('many blocked ones in a row are not the end: asked again, it goes on from there', async () => {
+    const all = Array.from({ length: 60 }, (_, i) => (i < 40 ? `b${i}` : `s${i}`));
+    const feed = jest.fn(async (after?: string) => { const at = all.indexOf(after ?? '') + 1; return page(all.slice(at, at + 5), at + 5 < all.length ? all[at + 4] : null); });
+    const queue = new ShortsQueue('start', feed);
+    expect(await queue.next('start', blocked)).toBeUndefined();
+    expect(feed).toHaveBeenCalledTimes(5);
+    expect((await queue.next('start', blocked))?.id).toBe('s40');
+    expect(feed.mock.calls[5]).toEqual(['b24']);
+  });
+
   it('asks the public list without the account', async () => {
     const fetcher = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ items: [{ id: 's2' }], next: null }) });
     expect((await feedReader('https://api.test/', fetcher as never)('s1'))?.data.map((s) => s.id)).toEqual(['s2']);

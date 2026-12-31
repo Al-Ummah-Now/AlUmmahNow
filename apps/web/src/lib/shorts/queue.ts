@@ -9,8 +9,10 @@ export type QueueShort = Pick<VideoObject, 'id'> & Partial<VideoObject>;
 
 export const FEED_PAGE = 5;
 const READ_AHEAD = 2;
-/** Pages read for one move, past Shorts of blocked channels or up to the Short a channel's list was opened at */
-const MAX_PAGES = 6;
+/** Pages read for one move past Shorts of blocked channels; the next move goes on from there */
+const MAX_PAGES = 5;
+/** Pages read to find the Short a channel's list was opened at: 2,000 Shorts of 20 a page */
+const MAX_SEEK_PAGES = 100;
 
 type ReadPage = (after: string | undefined) => Promise<ShortsPage | null>;
 
@@ -48,15 +50,18 @@ export class ShortsQueue {
     return at < 0 ? undefined : this.items.slice(at + 1).find((item) => !hidden(item));
   }
 
-  /** The Short after `id`, reading on when needed; null at the end. Rejects when the list cannot be read. */
-  async next(id: string, hidden: (item: QueueShort) => boolean): Promise<QueueShort | null> {
-    for (let page = 0; page < MAX_PAGES; page++) {
+  /**
+   * The Short after `id`, reading on when needed. Null only where the server says the list ends; undefined when the pages read
+   * held nothing to show: asked again, it goes on from there. Rejects when the list cannot be read.
+   */
+  async next(id: string, hidden: (item: QueueShort) => boolean): Promise<QueueShort | null | undefined> {
+    for (let page = 0, seek = 0; ;) {
       const found = this.peek(id, hidden);
       if (found) return found;
       if (this.done) return null;
+      if (this.items.some((item) => item.id === id) ? page++ >= MAX_PAGES : seek++ >= MAX_SEEK_PAGES) return undefined;
       await this.read();
     }
-    return this.peek(id, hidden) ?? null;
   }
 
   /** Reads the next page when `id` is near the end of what is read */
