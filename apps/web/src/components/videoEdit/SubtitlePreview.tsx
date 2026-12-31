@@ -189,7 +189,8 @@ export default function SubtitlePreview({
               text-gray-600
               dark:text-gray-400
             ">
-              <span className="font-semibold">
+              {/* The arrow points right, so the start stays on its left in Arabic too */}
+              <span className="font-semibold" dir="ltr" data-testid="subtitle-preview-range">
                 [{formatSubtitleTime(cue.startTime)} → {formatSubtitleTime(cue.endTime)}]
               </span>
             </div>
