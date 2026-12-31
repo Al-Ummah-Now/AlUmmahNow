@@ -61,10 +61,10 @@ function publish(tag: string) {
 			if (pull.merged_at && pull.base.ref === 'main') pulls.set(pull.number, pull);
 		}
 	}
-	const migrations = (previous ? git('diff', '--name-only', '--diff-filter=A', previous, tag) : git('ls-tree', '-r', '--name-only', tag))
-		.split('\n').filter((path) => /\/migrations\/[^/]+\.sql$/.test(path));
+	const addedFiles = (previous ? git('diff', '--name-only', '--diff-filter=A', previous, tag) : git('ls-tree', '-r', '--name-only', tag))
+		.split('\n');
 	const notes = buildReleaseNotes({
-		tag, previousTag: previous, publishedAt: existing?.published_at ?? new Date().toISOString(), migrations,
+		tag, previousTag: previous, publishedAt: existing?.published_at ?? new Date().toISOString(), addedFiles,
 		deployed: result.released,
 		pulls: [...pulls.values()].reverse().map((pull) => ({
 			number: pull.number,
