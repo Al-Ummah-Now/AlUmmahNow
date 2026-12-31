@@ -254,7 +254,14 @@ test('LEAVE-08 a refresh on its way when the browser leaves is given up', async 
     await route.continue().catch(() => {});
   });
   const isRefresh = routerAsks('/contact');
+  let refreshes = 0;
+  const oldPageLoads: string[] = [];
   const refreshing = page.waitForRequest((r) => isRefresh(new URL(r.url())) && !r.headers()['next-router-prefetch']);
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (isRefresh(url) && !r.headers()['next-router-prefetch']) refreshes += 1;
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame() && url.pathname === '/contact') oldPageLoads.push(r.url());
+  });
   await startRefresh(page);
   const refresh = await refreshing;
   const givenUp = page.waitForEvent('requestfailed', (r) => r === refresh);
@@ -263,7 +270,10 @@ test('LEAVE-08 a refresh on its way when the browser leaves is given up', async 
   await asked;
   await givenUp;
   answerRefresh();
+  // The next page takes longer than the wait before the page is refreshed again (1 s)
+  await expect.poll(() => refreshes, { message: 'refreshed again while the browser is leaving' }).toBeGreaterThan(1);
   await page.waitForTimeout(500);
+  expect(oldPageLoads, 'the old page is not loaded while the browser is leaving it').toEqual([]);
   answerPage();
   expect(await left).toBe('left');
   await expect(page).toHaveURL(/\/dashboard$/);
