@@ -42,6 +42,8 @@ export type SupportedLanguageCode = typeof SUPPORTED_LANGUAGES[number]['code'];
  * Client-side subtitle validation types
  */
 export interface SubtitleValidationResult {
+  /** Why the file cannot be used at all; none: its captions have the `errors` */
+  problem?: 'type' | 'size' | 'text' | 'cues';
   valid: boolean;
   errors: string[];
   warnings: string[];
