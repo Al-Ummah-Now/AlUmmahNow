@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { PublicDownloadsResponse } from '@al-ummah/shared-types';
+import { storeListings } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 import { AppsDownloadPage } from '../AppsDownloadPage';
 
 const SHA_MSI = 'a'.repeat(64);
@@ -316,5 +318,58 @@ describe('AppsDownloadPage', () => {
     const desktopViewer = screen.getByTestId('apps-desktop-view-viewer');
     expect(within(desktopViewer).queryByTestId('desktop-channel-viewer')).not.toBeInTheDocument();
     expect(within(desktopViewer).getByTestId('desktop-unsigned-viewer')).toBeInTheDocument();
+  });
+
+  describe('apps in a public store', () => {
+    const stores = storeListings(pageBrand(), 'production');
+    const none: PublicDownloadsResponse = { updatedAt: null, files: [] };
+    const noAndroid = { ...DOWNLOADS, files: DOWNLOADS.files.filter((f) => f.platform !== 'android') };
+    const play = (view: string) => within(screen.getByTestId(`apps-${view}-view-viewer`)).getByTestId(`${view}-store-viewer-googlePlay`);
+
+    it.each(['mobile', 'desktop'])('Google Play is the main action for an Android visitor (%s)', (view) => {
+      render(<AppsDownloadPage locale="en" downloads={DOWNLOADS} stores={stores} initialOs="android" />);
+      expect(play(view)).toHaveAttribute('href', 'https://play.google.com/store/apps/details?id=net.alummahnow.app&hl=en');
+      expect(play(view)).toHaveAccessibleName('Get it on Google Play: Al Ummah Now');
+      expect(screen.queryByTestId(`${view}-cta-viewer`)).toBeNull();
+      expect(screen.queryByTestId(`${view}-mobile-stores-viewer`)).toBeNull();
+      // The file stays, one step further
+      expect(screen.getByTestId(`${view}-file-viewer-android-apk`)).toBeInTheDocument();
+    });
+
+    it('others keep their own download and see it under Mobile apps', () => {
+      render(<AppsDownloadPage locale="en" downloads={DOWNLOADS} stores={stores} initialOs="windows" />);
+      expect(screen.getByTestId('desktop-cta-viewer')).toHaveTextContent('Download for Windows');
+      expect(screen.getByTestId('desktop-mobile-stores-viewer')).toHaveTextContent('Mobile apps');
+      expect(screen.getByTestId('desktop-mobile-stores-viewer')).toContainElement(play('desktop'));
+    });
+
+    it('never tells an Android visitor the app is not available when only the store has it', () => {
+      render(<AppsDownloadPage locale="en" downloads={noAndroid} stores={stores} initialOs="android" />);
+      expect(play('mobile')).toBeInTheDocument();
+      expect(screen.queryByTestId('mobile-unavailable-viewer')).toBeNull();
+      expect(screen.queryByTestId('desktop-unavailable-viewer')).toBeNull();
+    });
+
+    it.each(['ios', 'windows', null] as const)('with no files it shows the store alone and promises nothing (%s)', (initialOs) => {
+      render(<AppsDownloadPage locale="en" downloads={none} stores={stores} initialOs={initialOs} />);
+      expect(play('mobile')).toBeInTheDocument();
+      expect(play('desktop')).toBeInTheDocument();
+      expect(screen.queryByTestId('apps-section-studio')).toBeNull();
+      expect(screen.getByTestId('apps-download-page').textContent).not.toMatch(/yet|soon|App Store/i);
+    });
+
+    it('Arabic goes to the Arabic store page and says it in Arabic', () => {
+      render(<AppsDownloadPage locale="ar" downloads={none} stores={stores} initialOs="android" />);
+      expect(play('mobile')).toHaveAttribute('href', expect.stringMatching(/&hl=ar$/));
+      expect(play('mobile')).toHaveAccessibleName('احصل عليه من Google Play: الأمة الآن');
+    });
+
+    it('Studio and the App Store take the same places once they are listed', () => {
+      const all = storeListings({ ...pageBrand(), stores: { googlePlay: ['viewer', 'studio'], appStore: { viewer: '1234567890' } } }, 'production');
+      render(<AppsDownloadPage locale="en" downloads={none} stores={all} initialOs="ios" />);
+      expect(screen.getByTestId('mobile-store-viewer-appStore')).toHaveAccessibleName('Download on the App Store: Al Ummah Now');
+      expect(screen.getByTestId('mobile-mobile-stores-viewer')).toContainElement(play('mobile'));
+      expect(screen.getByTestId('mobile-store-studio-googlePlay')).toBeInTheDocument();
+    });
   });
 });

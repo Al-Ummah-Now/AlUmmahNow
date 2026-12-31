@@ -13,8 +13,14 @@ const baseURL = process.env.THEMES_BASE_URL || `http://localhost:${port}`;
 const mockPort = Number(process.env.MOCK_API_PORT || 3158);
 export const MOCK_API = `http://127.0.0.1:${mockPort}`;
 
+/** The same build as production serves it (NEXTJS_ENV): what only production shows (store-links.spec.ts) */
+const productionPort = Number(process.env.THEMES_PRODUCTION_PORT || 3159);
+export const PRODUCTION_URL = `http://localhost:${productionPort}`;
+
 /** Uploads on very slow and broken internet */
 const SLOW_LINE = /slow-uploads\.spec\.ts/;
+
+const siteEnv = { API_URL: MOCK_API, NEXT_PUBLIC_API_URL: MOCK_API, WWW_URL: 'https://www.example.test', AUTH_PROFILE_URL: 'https://profile.auth.example.test', WEBSOCKET_URL: `${MOCK_API.replace('http', 'ws')}/ws`, NEXT_PUBLIC_WEBSOCKET_URL: `${MOCK_API.replace('http', 'ws')}/ws` };
 
 export default defineConfig({
   testDir: './e2e/themes',
@@ -34,7 +40,8 @@ export default defineConfig({
     { name: 'slow-line', testMatch: SLOW_LINE, use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
     { name: 'phone', use: { ...devices['Pixel 7'] } },
     // The header's controls and the letters in text inputs are measured in Safari's engine too (its fonts and widths differ), and that a page stays still
-    { name: 'phone-webkit', testMatch: /(header-(phone|text)|text-input-marks|steady-taps|live-page-steady|home-late|late-space|notice-clear|missing-pictures|editor-steady|caption-upload|vertical-frame)\.spec\.ts/, use: { ...devices['iPhone 14'] } },
+    { name: 'phone-webkit', testMatch: /(header-(phone|text)|text-input-marks|steady-taps|live-page-steady|home-late|late-space|notice-clear|missing-pictures|editor-steady|caption-upload|vertical-frame|store-links)\.spec\.ts/, use: { ...devices['iPhone 14'] } },
+    { name: 'firefox', testMatch: /store-links\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 800 } } },
   ],
   webServer: [
     {
@@ -50,9 +57,19 @@ export default defineConfig({
         url: `${baseURL}/en`,
         reuseExistingServer: !process.env.CI,
         timeout: 300_000,
-        env: { API_URL: MOCK_API, NEXT_PUBLIC_API_URL: MOCK_API, WWW_URL: 'https://www.example.test', AUTH_PROFILE_URL: 'https://profile.auth.example.test', WEBSOCKET_URL: `${MOCK_API.replace('http', 'ws')}/ws`, NEXT_PUBLIC_WEBSOCKET_URL: `${MOCK_API.replace('http', 'ws')}/ws` },
+        env: siteEnv,
         stdout: 'ignore' as const,
         stderr: 'pipe' as const,
       }]),
+    {
+      // After the other server: they share its build
+      command: `until curl -sf -o /dev/null ${baseURL}/en; do sleep 1; done; pnpm run start -p ${productionPort}`,
+      url: `${PRODUCTION_URL}/en`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 330_000,
+      env: { ...siteEnv, NEXTJS_ENV: 'production' },
+      stdout: 'ignore' as const,
+      stderr: 'pipe' as const,
+    },
   ],
 });

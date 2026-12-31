@@ -6,8 +6,8 @@
     "ar": "تطبيقات الجوّال"
   },
   "intro": {
-    "en": "What the store releases of the native apps need from this site: the Apple and Android ids that build the link files (universal links, App Links and passkeys in the apps), and app attestation (App Attest, Play Integrity). Every value here is public: it is published in those files. Empty values publish nothing. Every admin role can read the page; admins and super admins change it, and each save is in the audit log.",
-    "ar": "ما تحتاجه إصدارات التطبيقات في المتاجر من هذا الموقع: معرّفات آبل وأندرويد التي تُبنى منها ملفات الروابط (الروابط العامة وروابط التطبيقات ومفاتيح المرور داخل التطبيقات)، والتحقق من أصالة التطبيق (App Attest وPlay Integrity). كل قيمة هنا عامة، إذ تُنشر في تلك الملفات. والقيم الفارغة لا تنشر شيئًا. يقرأ الصفحةَ كلُّ أدوار الإدارة، ويغيّرها المشرفون والمشرفون العامّون، وكل حفظ يُسجَّل في سجل التدقيق."
+    "en": "What the store releases of the native apps need from this site: the Apple and Android ids that build the link files (universal links, App Links and passkeys in the apps), and app attestation (App Attest, Play Integrity). Every value here is public: it is published in those files. Empty values publish nothing. The store links on the Apps pages are not set here: they come from the list of published apps in the platform’s code, and show on production only. Every admin role can read the page; admins and super admins change it, and each save is in the audit log.",
+    "ar": "ما تحتاجه إصدارات التطبيقات في المتاجر من هذا الموقع: معرّفات آبل وأندرويد التي تُبنى منها ملفات الروابط (الروابط العامة وروابط التطبيقات ومفاتيح المرور داخل التطبيقات)، والتحقق من أصالة التطبيق (App Attest وPlay Integrity). كل قيمة هنا عامة، إذ تُنشر في تلك الملفات. والقيم الفارغة لا تنشر شيئًا. وروابط المتاجر في صفحات التطبيقات لا تُضبط هنا، بل تأتي من قائمة التطبيقات المنشورة في شيفرة المنصة، وتظهر في الإنتاج وحده. يقرأ الصفحةَ كلُّ أدوار الإدارة، ويغيّرها المشرفون والمشرفون العامّون، وكل حفظ يُسجَّل في سجل التدقيق."
   },
   "settings": [
     {

@@ -368,6 +368,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/themes/text-input-marks.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs (text inputs do not cut the marks of Arabic letters, in every theme)' },
   'apps/web/e2e/themes/tag-offers-steady.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the tag suggestions keep their place, docs/features/25-tag-suggestions.md)' },
   'apps/web/e2e/themes/live-page-steady.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs (streams that start or end move nothing on the live page)' },
+  'apps/web/e2e/themes/store-links.spec.ts': { placement: 'local', reason: 'local: next start as production and as an unnamed environment + mock-server.mjs (the Apps page offers the store the app is published in, on production only)' },
   'apps/web/e2e/themes/steady-taps.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs (a live stream that starts or ends moves nothing on Home or in search)' },
   'apps/web/e2e/themes/home-late.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (what Home learns after its first paint, the hero, the rails and the prayer strip, has its place)' },
   'apps/web/e2e/themes/editor-steady.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the video editor\'s preview keeps its place while the page loads)' },

@@ -946,10 +946,10 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     key: 'appDownloads',
     group: 'watching',
     name: { en: 'App downloads', ar: 'تنزيل التطبيقات' },
-    line: { en: 'Show the pages where people get the apps', ar: 'عرض صفحات تنزيل التطبيقات' },
+    line: { en: 'Offer the apps as files to download', ar: 'عرض ملفات التطبيقات للتنزيل' },
     help: {
-      en: 'The Apps download pages on the main site and the videos site stay hidden, and Studio and the footers do not link to them. Turn this on when at least one app is ready to download.',
-      ar: 'تبقى صفحات تنزيل التطبيقات في الموقع الرئيسي وموقع المرئيات مخفية، ولا يشير الاستوديو ولا التذييلات إليها. شغّل هذا الخيار عندما يصبح تطبيق واحد على الأقل جاهزًا للتنزيل.',
+      en: 'The Apps pages on the main site and the videos site offer no files to download, and Studio does not mention them. Apps published in a public store stay there with a link to their store page. With no such app the pages and the links to them are hidden. Turn this on when at least one app is ready to download.',
+      ar: 'لا تعرض صفحات التطبيقات في الموقع الرئيسي وموقع المرئيات ملفات للتنزيل، ولا يذكرها الاستوديو. وتبقى فيها التطبيقات المنشورة في متجر عام مع رابط صفحتها في المتجر. فإن لم يوجد تطبيق كهذا فالصفحات وروابطها مخفية. شغّل هذا الخيار عندما يصبح تطبيق واحد على الأقل جاهزًا للتنزيل.',
     },
     default: false,
     toggle: 'admin',
