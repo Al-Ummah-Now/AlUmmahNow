@@ -43,7 +43,8 @@ export function isIgnorableError(error: unknown, stack?: string): boolean {
   if (/ResizeObserver loop (limit exceeded|completed with undelivered notifications)/i.test(msg)) return true;
   if (/^(AbortError|The (operation|user) (was|aborted)|signal is aborted)/i.test(msg) || (error as { name?: string })?.name === 'AbortError') return true;
   if (/NEXT_(REDIRECT|NOT_FOUND|HTTP_ERROR_FALLBACK)/.test(msg)) return true; // Next control flow, not errors
-  if (stack && /(chrome|moz|safari-web)-extension:\/\//.test(stack) && !/\/_next\//.test(stack)) return true;
+  // Scripts of a browser extension, or of the Facebook and Instagram in-app browser (iabjs://)
+  if (stack && /((chrome|moz|safari-web)-extension|iabjs):\/\//.test(stack) && !/\/_next\//.test(stack)) return true;
   return false;
 }
 
