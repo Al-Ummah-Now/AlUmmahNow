@@ -7,11 +7,12 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import type { ExploreResponse, VideoObject } from '@al-ummah/shared-types';
 import { getExploreData, searchContent } from '@/lib/api/search';
 import { getTrendingRail } from '@/lib/api/videos';
 import { searchVideoToVideoObject } from '@/lib/search/mappers';
+import { addressParams, writeAddress } from '@/lib/url/address-filters';
 import { logger } from '@/lib/logger-client';
 
 export const EXPLORE_LANGUAGES = ['en', 'ar'] as const;
@@ -28,7 +29,6 @@ export interface TrendingData {
 
 export function useExplore() {
   const params = useSearchParams();
-  const router = useRouter();
   const pathname = usePathname();
   const raw = params?.get('language');
   const language = (EXPLORE_LANGUAGES as ReadonlyArray<string>).includes(raw ?? '') ? (raw as ExploreLanguage) : undefined;
@@ -72,12 +72,11 @@ export function useExplore() {
   }, [loadTrending, loadExplore]);
 
   const setLanguage = useCallback((next?: ExploreLanguage) => {
-    const query = new URLSearchParams(params?.toString() ?? '');
+    const query = addressParams();
     if (next) query.set('language', next);
     else query.delete('language');
-    const qs = query.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [params, pathname, router]);
+    writeAddress(pathname, query.toString());
+  }, [pathname]);
 
   return { language, setLanguage, trending, explore, retryTrending: loadTrending, retryExplore: loadExplore };
 }

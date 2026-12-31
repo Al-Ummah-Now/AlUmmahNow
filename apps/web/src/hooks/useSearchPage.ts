@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import type { SearchResultItem, SearchTranscriptMatch } from '@al-ummah/shared-types';
 import { searchContent } from '@/lib/api/search';
 import {
@@ -27,7 +27,11 @@ import {
   toSearchQuery,
   withoutFilter,
 } from '@/lib/search/url-state';
+import { addressParams, writeAddress } from '@/lib/url/address-filters';
 import { logger } from '@/lib/logger-client';
+
+/** The search as it is now: a change right after another starts from both */
+const newest = () => parseSearchParams(addressParams());
 
 export type SearchStatus = 'idle' | 'loading' | 'done' | 'error';
 
@@ -35,7 +39,6 @@ const PAGE_SIZE = 20;
 
 export function useSearchPage() {
   const params = useSearchParams();
-  const router = useRouter();
   const pathname = usePathname();
   const paramsKey = params?.toString() ?? '';
   const state = useMemo(() => parseSearchParams(new URLSearchParams(paramsKey)), [paramsKey]);
@@ -114,8 +117,8 @@ export function useSearchPage() {
       if (canSearch(state)) runSearch(state);
       else setStatus('idle');
     }
-    router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  }, [pathname, router, runSearch, state]);
+    writeAddress(pathname, query, 'push');
+  }, [pathname, runSearch, state]);
 
   const submit = useCallback((query?: string) => {
     const q = (query ?? draft).trim();
@@ -125,12 +128,12 @@ export function useSearchPage() {
       runSearch(state);
       return;
     }
-    navigate({ ...state, q });
+    navigate({ ...newest(), q });
   }, [draft, navigate, runSearch, state]);
 
-  const update = useCallback((patch: Partial<SearchUrlState>) => navigate({ ...state, ...patch }), [navigate, state]);
-  const removeFilter = useCallback((key: SearchFilterKey) => navigate(withoutFilter(state, key)), [navigate, state]);
-  const clearFilters = useCallback(() => navigate({ q: state.q, verified: false, sort: 'relevance' }), [navigate, state.q]);
+  const update = useCallback((patch: Partial<SearchUrlState>) => navigate({ ...newest(), ...patch }), [navigate]);
+  const removeFilter = useCallback((key: SearchFilterKey) => navigate(withoutFilter(newest(), key)), [navigate]);
+  const clearFilters = useCallback(() => navigate({ q: newest().q, verified: false, sort: 'relevance' }), [navigate]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
