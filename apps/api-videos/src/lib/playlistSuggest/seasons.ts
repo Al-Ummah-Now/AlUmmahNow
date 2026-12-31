@@ -68,6 +68,7 @@ interface Part {
 
 /** Texts normalized() worked out: a part is read more than once. */
 const READ_MAX = 2000;
+// tenant-safe: a text and its normalized form, the same for everyone
 const read = new Map<string, string>();
 
 /** Normalized, with a number set apart from the Arabic word or part label it touches («اليوم١٥٥», «ج٥من٥», "P1"). */

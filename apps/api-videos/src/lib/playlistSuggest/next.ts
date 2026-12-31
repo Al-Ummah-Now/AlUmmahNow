@@ -23,6 +23,7 @@ export function hasSeriesNumber(titles: readonly string[]): boolean {
 
 /** Titles whose keys are remembered: a viewer goes through one channel, and its titles rarely change. */
 const REMEMBERED = 5000;
+// tenant-safe: titles and the keys read from them alone, the same for everyone
 const remembered = new Map<string, SuggestKey[]>();
 function keysOfTitles(titles: string[]): SuggestKey[] {
   const id = JSON.stringify(titles);

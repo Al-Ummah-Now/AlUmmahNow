@@ -75,6 +75,7 @@ export function numberWordsToDigits(normalized: string): string {
 }
 
 const PLAIN_MAX = 2000;
+// tenant-safe: a text and its normalized form, the same for everyone
 const plain = new Map<string, string>();
 /** Normalized with number words as digits. One title is read part by part in several ways: each text is worked out once. */
 function plainText(text: string): string {
