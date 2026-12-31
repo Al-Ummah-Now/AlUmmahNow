@@ -68,7 +68,11 @@ export function ShortsNav() {
   const [host, setHost] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!id) return;
+    // On the page of all Shorts, which shares this layout: the next Short opened is the first one again
+    if (!id) {
+      setTrail([]);
+      return;
+    }
     setTrail((current) => {
       const at = current.indexOf(id);
       return at >= 0 ? current.slice(0, at + 1) : [...current, id];

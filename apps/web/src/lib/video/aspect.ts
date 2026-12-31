@@ -24,6 +24,8 @@ export const NARROWER_TOLERANCE = 1.15;
  * landscape thumbnail in a 9:16 shorts box.
  */
 export const WIDER_TOLERANCE = 1.4;
+/** A tall box (a Short's card) cuts nothing off a picture of another shape: only an encoder's rounding fills it. */
+export const TALL_TOLERANCE = 1.05;
 
 /** width / height, or undefined when either is missing or not positive. */
 export function aspectOf(width?: number | null, height?: number | null): number | undefined {
@@ -47,7 +49,8 @@ export function thumbnailFit(
   const box = boxAspect > 0 && Number.isFinite(boxAspect) ? boxAspect : DEFAULT_BOX_ASPECT;
   if (aspect === undefined) return 'cover';
   const ratio = aspect / box;
-  return ratio < 1 / NARROWER_TOLERANCE || ratio > WIDER_TOLERANCE ? 'contain' : 'cover';
+  const [narrower, wider] = box < 1 ? [TALL_TOLERANCE, TALL_TOLERANCE] : [NARROWER_TOLERANCE, WIDER_TOLERANCE];
+  return ratio < 1 / narrower || ratio > wider ? 'contain' : 'cover';
 }
 
 /** Height >= width: a vertical (or square) video. */

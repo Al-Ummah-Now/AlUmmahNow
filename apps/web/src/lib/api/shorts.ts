@@ -4,6 +4,7 @@
 import { buildApiUrl } from './api-client';
 import { logger } from '@/lib/logger-server';
 import { viewerBlockHeaders } from '@/lib/viewer-blocks/server';
+import { stableImages } from '@/lib/ssr/stable-images';
 import { HOME_SHORTS_LIMIT, SHORTS_PAGE_LIMIT, parseShorts, type ShortsPage } from '@/lib/home/shorts';
 
 async function readShorts(limit: number, after?: string): Promise<ShortsPage | null> {
@@ -18,7 +19,9 @@ async function readShorts(limit: number, after?: string): Promise<ShortsPage | n
       logger.warn('[readShorts] API error', { status: response.status });
       return null;
     }
-    return parseShorts(await response.json());
+    const page = parseShorts(await response.json());
+    // Pictures by the site's own address: the API's expire within hours, and a tab may stay open longer
+    return page && stableImages(page).value;
   } catch (error) {
     logger.error('[readShorts] Request failed', { error: error instanceof Error ? error.message : String(error) });
     return null;

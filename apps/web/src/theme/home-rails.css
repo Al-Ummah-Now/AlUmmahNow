@@ -74,12 +74,18 @@ html[lang=ar] .hr-title{line-height:1.6}
 @media(prefers-reduced-motion:reduce){.hr-all,.hr-all svg,.hr-nav{transition:none}}
 
 /* Shorts on Home (components/home/HomeShorts.tsx): tall cards, so narrower columns; the page buttons are centred on the pictures */
-.hr-shorts{--short:185px}
+.hr-shorts{--short:184.5px;--short-title:14px}
 .hr-shorts .hr-list{grid-auto-columns:var(--short)}
 .hr-shorts .hr-list>li{display:grid}
 .hr-shorts .video-card-wrap{container-type:inline-size;--vc-thumb-h:calc((100cqw - 18px) * 16 / 9)}
 .hr-shorts .hr-nav{inset-block-start:calc(8px + 9px + (var(--short) - 18px) * 8 / 9)}
-@media(max-width:639px){.hr-shorts{--short:151px}.hr-shorts .hr-list{gap:12px}}
+/* The sizes are §10.2's: the heading as on a computer, and the views two points smaller than the title */
+.hr-shorts .hr-list{gap:14px}
+.hr-shorts .hr-title{font-size:20px}
+.hr-shorts .video-card h3{font-size:var(--short-title)}
+.hr-shorts .video-card p{font-size:calc(var(--short-title) - 2px)}
+.hr-shorts .video-card-title-room{height:calc(var(--short-title)*3.3)}
+@media(max-width:639px){.hr-shorts{--short:151px;--short-title:13px}.hr-shorts .hr-list{gap:12px}}
 
 /* Your channels, on the Subscriptions page (components/subscription/SubscriptionChannels.tsx): a rail of round pictures (.sub-av, .sub-dot and .sub-live: system.css) with the name under each, two lines at most. The Live badge stands on the picture's lower edge, the dot at its upper corner, each ringed in the page's colour. */
 .hr-subs{margin-block:var(--fanous-spacing-sm) var(--fanous-spacing-lg)}

@@ -7,12 +7,12 @@ const ROW = '[data-testid="home-shorts"]';
 const CARDS = `${ROW} [data-testid="video-card"]`;
 const NAME = { en: 'Shorts', ar: 'المقاطع القصيرة' };
 
-/** Tall pictures with a mark near each end, so a cut one shows; short-2 has a wide one */
+/** Tall pictures with a mark near each end, so a cut one shows; short-2 has a wide one, short-4 a 3:4 one */
 async function answerPictures(page: Page) {
   await page.route(/\/thumb\//, (route) => {
     const name = new URL(route.request().url()).pathname;
     const hue = (Number(/(\d+)\.\w+$/.exec(name)?.[1]) * 47) % 360;
-    const [width, height] = !name.includes('/short-') || name.includes('/short-2.') ? [640, 360] : [360, 640];
+    const [width, height] = !name.includes('/short-') || name.includes('/short-2.') ? [640, 360] : name.includes('/short-4.') ? [480, 640] : [360, 640];
     return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="hsl(${hue} 45% 32%)"/><circle cx="${width / 2}" cy="${height * 0.14}" r="${height * 0.09}" fill="#f4d9b8"/><rect x="${width * 0.17}" y="${height * 0.89}" width="${width * 0.66}" height="${height * 0.05}" rx="12" fill="#fff"/></svg>` });
   });
 }
@@ -45,6 +45,7 @@ for (const lang of LANGS) {
     await cards.first().scrollIntoViewIfNeeded();
     await expect(cards.nth(0).getByTestId('thumbnail-image')).toHaveAttribute('data-fit', 'cover');
     await expect(cards.nth(1).getByTestId('thumbnail-image')).toHaveAttribute('data-fit', 'contain');
+    await expect(cards.nth(3).getByTestId('thumbnail-image'), 'a 3:4 picture is not cut').toHaveAttribute('data-fit', 'contain');
     if (lang === 'ar') await expect(cards.first()).toContainText('تذكرة قصيرة بالصبر');
     await expect(cards.nth(1)).toContainText(lang === 'ar' ? 'مشاهدة' : 'views');
     await expect(cards.nth(2)).not.toContainText(lang === 'ar' ? /مشاهد/ : /view/i);
@@ -86,6 +87,49 @@ for (const lang of LANGS) {
     await expect(page.getByTestId('tab-load-more')).toHaveCount(0);
   });
 }
+
+for (const lang of LANGS) test(`${lang}: the sizes are the approved ones`, async ({ context, page, baseURL }, info) => {
+  await signIn(context, baseURL!, { token: 'home-shorts' });
+  await mockApi(page);
+  await answerPictures(page);
+  await page.goto(`/${lang}`);
+  await waitForApp(page);
+  const measured = await page.locator(ROW).evaluate((row) => {
+    const font = (selector: string) => parseFloat(getComputedStyle(row.querySelector(selector)!).fontSize);
+    const cards = [...row.querySelectorAll('[data-testid="video-card"]')].map((card) => card.getBoundingClientRect());
+    return {
+      picture: Math.round(row.querySelector('[data-testid="video-card"] > :first-child')!.getBoundingClientRect().height),
+      gap: Math.round(Math.max(cards[0].left, cards[1].left) - Math.min(cards[0].right, cards[1].right)),
+      heading: font('.hr-title'), title: font('h3'), views: font('p'),
+    };
+  });
+  // Wiki AUN-FEED-RANKING §10.2, the table of sizes
+  expect(measured).toEqual(info.project.name.startsWith('phone')
+    ? { picture: 236, gap: 12, heading: 20, title: 13, views: 11 }
+    : { picture: 296, gap: 14, heading: 20, title: 14, views: 12 });
+});
+
+test('a later page of all Shorts that fails keeps the cards and offers to try again', async ({ context, page, baseURL }) => {
+  await signIn(context, baseURL!, { token: 'later-shorts-fail' });
+  await mockApi(page);
+  await page.goto('/en/shorts');
+  await waitForApp(page);
+  const cards = page.getByTestId('all-shorts').getByTestId('video-card');
+  await cards.nth(19).scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('all-shorts').getByRole('button', { name: /try again|retry/i })).toBeVisible();
+  await expect(cards).toHaveCount(20);
+});
+
+test("a guest's blocked channel is not in the HTML the server sends", async ({ request }) => {
+  for (const path of ['/en', '/en/shorts']) {
+    const all = await (await localGet(request, path)).text();
+    expect(all, path).toContain('data-video-id="short-3"');
+    const html = await (await localGet(request, path, { headers: { cookie: 'aun_vb=cc9' } })).text();
+    expect(html, path).toContain('data-video-id="short-4"');
+    expect(html, path).not.toContain('short-3"');
+    expect(html, path).not.toContain('short-3\\"');
+  }
+});
 
 test('three Shorts are no row, and leave no gap', async ({ context, page, baseURL }) => {
   await signIn(context, baseURL!, { token: 'few-shorts' });

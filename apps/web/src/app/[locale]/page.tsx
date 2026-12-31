@@ -59,7 +59,6 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
   const host = requestHeaders.get('host');
   const stable = firstPage ? stableImages(firstPage) : undefined;
   const stableRails = rails ? stableImages(rails) : undefined;
-  const stableShorts = shorts ? stableImages(shorts) : undefined;
   // The featured video (wiki AUN-FEED-RANKING §3): null = none qualifies; undefined = not read, the client asks
   const stableFeatured = featured ? stableImages(featured.video) : undefined;
 
@@ -98,8 +97,7 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
         initialPartial={stable?.partial}
         initialRails={stableRails?.value}
         initialRailsPartial={stableRails?.partial}
-        initialShorts={stableShorts?.value}
-        initialShortsPartial={stableShorts?.partial}
+        initialShorts={shorts ?? undefined}
         initialOnAir={stableOnAir?.value}
         initialOnAirPartial={stableOnAir?.partial}
         initialFeatured={stableFeatured && !stableFeatured.partial ? stableFeatured.value : undefined}

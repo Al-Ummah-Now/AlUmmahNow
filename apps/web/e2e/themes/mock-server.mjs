@@ -312,7 +312,13 @@ createServer(async (req, res) => {
     }
     const from = NEWEST_SHORTS.findIndex((v) => v.id === searchParams.get('after')) + 1;
     const to = token === 'few-shorts' ? 3 : from + Number(searchParams.get('limit') ?? 5);
-    const items = NEWEST_SHORTS.slice(from, to);
+    // Later pages fail; and a guest's blocked channel is left out (wiki AUN-VIEWER-BLOCKS: `c` and its id, joined by dots)
+    if (token === 'later-shorts-fail' && from > 0) {
+      res.writeHead(503, { ...cors, 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'shorts_unavailable' }));
+    }
+    const blocked = String(req.headers['x-viewer-blocks'] ?? '').split('.');
+    const items = NEWEST_SHORTS.slice(from, to).filter((v) => !blocked.includes(`c${v.channelId}`));
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });
     return res.end(JSON.stringify({ items, next: to < NEWEST_SHORTS.length && token !== 'few-shorts' ? items.at(-1)?.id ?? null : null }));
   }

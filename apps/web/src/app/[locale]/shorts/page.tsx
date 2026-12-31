@@ -4,7 +4,6 @@ import { getShortsPage } from '@/lib/api/shorts';
 import { getTranslations } from '@/lib/i18n/utils/getTranslations';
 import { listPageMetadata } from '@/lib/seo/structured-data';
 import { withinBudget } from '@/lib/ssr/first-data';
-import { stableImages } from '@/lib/ssr/stable-images';
 import { AllShorts } from '@/components/shorts/AllShorts';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
@@ -15,6 +14,5 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 
 export default async function ShortsPage() {
   const first = await withinBudget(() => getShortsPage());
-  const stable = first ? stableImages(first) : undefined;
-  return <AllShorts initialPage={stable && { ...stable.value, partial: stable.partial }} />;
+  return <AllShorts initialPage={first ?? undefined} />;
 }

@@ -55,8 +55,6 @@ interface HomePageClientProps {
   initialRailsPartial?: boolean;
   /** The newest Shorts for their row, read on the server. Missing when the API was slow or down: the page then asks after hydration */
   initialShorts?: VideoObject[];
-  /** The server dropped an image of a Short: ask again after hydration */
-  initialShortsPartial?: boolean;
   /** Who is live, as a visitor sees it, read on the server. Missing when the API was slow or down: the row asks itself */
   initialOnAir?: OnAirStream[];
   /** The server dropped an image of a live card: the row asks again after hydration */
@@ -90,7 +88,6 @@ const HomePage: React.FC<HomePageClientProps> = ({
   initialRails,
   initialRailsPartial = false,
   initialShorts,
-  initialShortsPartial = false,
   initialOnAir,
   initialOnAirPartial,
   initialFeatured,
@@ -204,7 +201,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
   }, [lang]);
 
   // The Shorts likewise, once Home itself is shown (not a category). When they cannot be read there is no row and no message
-  const shortsLoaded = useRef(!!initialShorts && !initialShortsPartial);
+  const shortsLoaded = useRef(!!initialShorts);
   const onHome = !category;
   useEffect(() => {
     if (!onHome || shortsLoaded.current) return;

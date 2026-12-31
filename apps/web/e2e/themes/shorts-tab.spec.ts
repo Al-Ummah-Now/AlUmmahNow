@@ -59,7 +59,10 @@ for (const lang of LANGS) {
     expect(title).toBeCloseTo(2, 0);
     await expect(cards.first()).toContainText(lang === 'ar' ? 'مشاهدة' : 'views');
     await expect(cards.nth(2)).not.toContainText(lang === 'ar' ? /مشاهد/ : /view/i);
-    await expect(cards.filter({ hasText: /Noor Channel|قناة نور|shorts/i })).toHaveCount(0);
+    // (a screen reader hears the channel: wiki AUN-FEED-RANKING §10.5)
+    const shown = await cards.evaluateAll((all) => all.map((card) => [...card.querySelectorAll('h3, p')].map((line) => line.textContent).join(' ')));
+    expect(shown.filter((words) => /Noor Channel|قناة نور|shorts/i.test(words))).toEqual([]);
+    for (const { width } of await boxes(page, `${CARDS} .sr-only`)) expect(width).toBeLessThanOrEqual(1);
 
     await expect(cards.first()).toHaveAttribute('href', `/${lang}/shorts/short-1`);
     await cards.first().click();
