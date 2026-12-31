@@ -21,7 +21,7 @@ import { addAuthToSchema } from '../../lib/openapi-auth';
 import { rankSuggestedVideos } from '../../lib/playlistSuggest/group';
 import { queueSuggestScan } from '../../lib/playlistSuggest/scan-job';
 import {
-  needsFullScan, readMemberships, scanState, readPreviews, readRowsForVideos, SUGGEST_SYSTEM_ACTOR, toMember, withPlaylistNames, type SuggestEnv,
+  needsFullScan, readMemberships, scanState, readPreviews, readRowsForVideos, SUGGEST_KEYS_VERSION, SUGGEST_SYSTEM_ACTOR, toMember, withPlaylistNames, type SuggestEnv,
 } from '../../lib/playlistSuggest/store';
 import R2Repository from '../../lib/r2Repo';
 
@@ -170,12 +170,12 @@ export class PlaylistSuggestionsList extends AuthenticatedRoute {
 /**
  * The scan a Studio visit starts: a channel never fully scanned (its videos from before the feature, or
  * only regroups after uploads), scanned with older keys, or last scanned over a week ago gets one full
- * scan, at most one a day whoever visits. Returns the scan that is moving, if any.
+ * scan, at most one a day and keys version whoever visits (so a release with new keys rescans the same day). Returns the scan that is moving, if any.
  */
 async function visitScan(env: SuggestEnv, channelId: string, state: Awaited<ReturnType<typeof scanState>>): Promise<AdminJob | null> {
   const job = await activeJob(env, channelId);
   if (job || !needsFullScan(state, PLAYLIST_SUGGEST_STALE_DAYS) || !env.ADMIN_JOBS_QUEUE) return job;
-  const queued = await queueSuggestScan(env, channelId, SUGGEST_SYSTEM_ACTOR, `visit:${new Date().toISOString().slice(0, 10)}`);
+  const queued = await queueSuggestScan(env, channelId, SUGGEST_SYSTEM_ACTOR, `visit:v${SUGGEST_KEYS_VERSION}:${new Date().toISOString().slice(0, 10)}`);
   return ACTIVE.has(queued.status) ? queued : null;
 }
 

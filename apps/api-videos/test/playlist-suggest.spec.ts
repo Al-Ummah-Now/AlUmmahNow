@@ -581,3 +581,445 @@ test('an older channel: videos from before the feature and a regroup after one u
     db.db.close();
   }
 });
+
+// --- Seasons numbered on the series name (D21, owner 2026-12-31) --------------------------------------
+
+/** The owner's 17 videos of one channel, as written (both ｜ and |; season 1 has the speaker first and no number). */
+const NUMBERED_SEASONS = [
+  'ويبقى الأثر 4 ｜ 1. مذكرات حجة الإسلام الغزالي.. المنقذ من الضلال ｜ محمد إلهامي',
+  'محمد إلهامي ｜ ويبقى الأثر ｜ 12. مذكرات جون بيركنز القاتل الاقتصادي',
+  'ويبقى الأثر 4 | 4. رحلة رفاعة الطهطاوي إلى باريس.. الصدمة الأولى! | محمد إلهامي',
+  'ويبقى الأثر 2 ｜ 15. مذكرات أحمد عرابي ｜ محمد إلهامي',
+  'ويبقى الأثر 2 ｜ 8. مذكرات أحمد شفيق باشا ｜ محمد إلهامي',
+  'ويبقى الأثر 4 ｜ 2. رحلة فريدة إلى قرية المؤمنين العابدين ｜ محمد إلهامي',
+  'ويبقى الأثر 3 ｜ 7. مذكرات الأمير السفير الشاعر الفارس المؤرخ أسامة بن منقذ ｜ محمد إلهامي',
+  'ويبقى الأثر 4 ｜ 13. مذكرات أحمد جبريل.. مؤسس الجبهة الشعبية لتحرير فلسطين ｜ محمد إلهامي',
+  'ويبقى الأثر 3 ｜ 13. مذكرات الأسير حسن سلامة.. خمسة آلاف يوم في القبر ｜ محمد إلهامي',
+  'محمد إلهامي ｜ ويبقى الأثر ｜ 1. مميزات قراءة المذكرات',
+  'ويبقى الأثر 4 ｜ 7. مذكرات أحمد الشقيري.. شاهد على ضياع فلسطين ｜ محمد إلهامي',
+  'ويبقى الأثر 5 | 4. مذكرات أسد البحار وأسطورة الأسطول الإسلامي.. خير الدين بربروس | محمد إلهامي',
+  'ويبقى الأثر 3 ｜ 5. مذكرات حكيم التاريخ ابن خلدون ｜ محمد إلهامي',
+  'ويبقى الأثر 2 ｜ 12. مذكرات سعد الدين الشاذلي ｜ محمد إلهامي',
+  'ويبقى الأثر 4 ｜ 5. مذكرات نوبار.. أخطر وزير في عهد أسرة محمد علي ｜ محمد إلهامي',
+  'ويبقى الأثر 2 ｜ 3. مذكرات الشيخ كشك ｜ محمد إلهامي',
+  'ويبقى الأثر 3 ｜ 6. رحلة الشيخ الأسير صالح الشامي في كتب السنة النبوية ونتائجها الفريدة ｜ محمد إلهامي',
+];
+
+const ids = (titles: readonly string[]) => Object.fromEntries(titles.map((t, i) => [`v${i + 1}`, t]));
+/** What a channel of these titles is offered: [kind, drafted title, numbers], by title. */
+function offered(titles: readonly string[], channelCount = 500, playlistTitles: string[] = []) {
+  const byId = ids(titles);
+  return buildGroups(rowsOf(byId), channelCount, new Map(), playlistTitles)
+    .map((g) => [g.kind, draftTitles(g, { title: byId[g.members[0].videoId], titleEn: null, titleAr: null }).title, g.members.map((m) => m.num)] as const)
+    .sort((a, b) => (a[1] < b[1] ? -1 : 1));
+}
+const OWNER_SEASONS = [
+  ['series', 'ويبقى الأثر 2', [3, 8, 12, 15]],
+  ['series', 'ويبقى الأثر 3', [5, 6, 7, 13]],
+  ['series', 'ويبقى الأثر 4', [1, 2, 4, 5, 7, 13]],
+];
+
+test('the owner’s 17 titles: each numbered season is its own series in episode order; seasons 1 and 5 are too small and join nothing', () => {
+  for (const count of [17, 30, 500]) assert.deepEqual(offered(NUMBERED_SEASONS, count), OWNER_SEASONS, `channel of ${count}`);
+});
+
+test('season 1 (no number, speaker first) and season 5 form their own groups at three videos, never merged with the others', () => {
+  const more = [
+    ...NUMBERED_SEASONS, 'محمد إلهامي ｜ ويبقى الأثر ｜ 2. مذكرات مالكوم إكس',
+    'ويبقى الأثر 5 ｜ 1. مذكرات ابن بطوطة ｜ محمد إلهامي', 'ويبقى الأثر 5 ｜ 2. مذكرات ابن جبير ｜ محمد إلهامي',
+  ];
+  assert.deepEqual(offered(more), [['series', 'ويبقى الأثر', [1, 2, 12]], ...OWNER_SEASONS, ['series', 'ويبقى الأثر 5', [1, 2, 4]]]);
+  // Season 1 put the other way round belongs with it too
+  assert.deepEqual(offered([...NUMBERED_SEASONS, 'ويبقى الأثر ｜ 3. مذكرات مالكوم إكس ｜ محمد إلهامي'])[0], ['series', 'ويبقى الأثر', [1, 3, 12]]);
+});
+
+test('a playlist owns the season it names, and only that one', () => {
+  assert.deepEqual(offered(NUMBERED_SEASONS, 500, ['ويبقى الأثر 4']), OWNER_SEASONS.slice(0, 2));
+  assert.deepEqual(offered(NUMBERED_SEASONS, 500, ['ويبقى الأثر ٤ ｜ محمد إلهامي']), OWNER_SEASONS.slice(0, 2));
+  assert.deepEqual(offered(NUMBERED_SEASONS, 500, ['ويبقى الأثر - الموسم الرابع']), OWNER_SEASONS.slice(0, 2));
+  // The unnumbered name is season 1's
+  const withFirst = [...NUMBERED_SEASONS, 'محمد إلهامي ｜ ويبقى الأثر ｜ 2. مذكرات مالكوم إكس'];
+  assert.deepEqual(offered(withFirst, 500, ['ويبقى الأثر']), OWNER_SEASONS);
+  // The playlist names the season in one language, the videos in both
+  const rows = [1, 2, 3].flatMap((n) => videoKeys({ titles: [`ويبقى الأثر 4 ｜ ${n}. مذكرات ${'ابج'[n - 1]}`, `A Lasting Mark 4 | ${n}. Memoir ${'abc'[n - 1]}`] }).map((k) => row(k.key, `v${n}`, k.num)));
+  assert.equal(buildGroups(rows, 500).length, 1);
+  for (const name of ['ويبقى الأثر 4', 'A Lasting Mark 4']) assert.deepEqual(buildGroups(rows, 500, new Map(), [name]), []);
+});
+
+test('the picker suggests a season’s next and missing episodes, never another season’s as the next', () => {
+  const titles = ids(NUMBERED_SEASONS);
+  const channel = rowsOf(titles);
+  // The playlist «ويبقى الأثر 4» holds episodes 2 and 5
+  for (const held of [['v6', 'v15'], ['v6']]) {
+    const own = channel.filter((r) => held.includes(r.videoId));
+    const ranked = rankSuggestedVideos(own, channel, new Set(held), 50).filter((r) => r.reason !== 'related');
+    const want = held.length === 2 ? [['next_in_series', 7], ['next_in_series', 13], ['missing_in_series', 1], ['missing_in_series', 4]]
+      : [['next_in_series', 4], ['next_in_series', 5], ['next_in_series', 7], ['next_in_series', 13], ['missing_in_series', 1]];
+    assert.deepEqual(ranked.map((r) => [r.reason, r.num]), want);
+    assert.ok(ranked.every((r) => titles[r.videoId].startsWith('ويبقى الأثر 4')));
+  }
+});
+
+test('a season is read however it is written: digits of any script, words, «الموسم», Season, S2, its own part, SxEy', () => {
+  const names = ['Badr', 'Uhud', 'Khandaq'];
+  const forms: [string, (n: number, name: string) => string][] = [
+    ['السيرة ٢', (n, x) => `السيرة ٢ ｜ ${'٠١٢٣'[n]}. ${x}`],
+    ['السيرة الثانية', (n, x) => `السيرة الثانية ｜ ${['', 'الأولى', 'الثانية', 'الثالثة'][n]}: ${x}`],
+    ['السيرة الموسم الثاني', (n, x) => `السيرة الموسم الثاني ｜ الحلقة ${n} ｜ ${x}`],
+    ['السيرة ｜ الموسم الثاني', (n, x) => `السيرة ｜ الموسم الثاني ｜ ${n} - ${x}`],
+    ['Seerah Season 2', (n, x) => `Seerah Season 2 | ${n}. ${x}`],
+    ['Seerah Season Two', (n, x) => `Seerah Season Two | Episode ${n}: ${x}`],
+    ['Seerah | S2', (n, x) => `Seerah | S2 | ${n}) ${x}`],
+    ['Seerah S2', (n, x) => `Seerah S2 | ${n} - ${x}`],
+    ['Seerah S2', (n, x) => `Seerah S2E${n} | ${x}`],
+    ['Seerah Season 2', (n, x) => `Seerah Season 2 Episode ${n} | ${x}`],
+    ['Seerah (2)', (n, x) => `Seerah (2) | ${n}. ${x}`],
+    ['Seerah 2', (n, x) => `${n}. ${x} | Seerah 2 | Sheikh Ahmad`],
+  ];
+  for (const [name, form] of forms) {
+    // Another season beside it, with the same episodes
+    const titles = names.map((x, i) => form(i + 1, x));
+    const other = names.map((x, i) => `${/[a-z]/.test(name) ? 'Seerah' : 'السيرة'} 3 | ${i + 1}. ${x} again`);
+    const got = offered([...titles, ...other]);
+    assert.equal(got.length, 2, `${titles[0]}: ${JSON.stringify(got)}`);
+    assert.ok(got.some((g) => g[1] === name && String(g[2]) === '1,2,3'), `${titles[0]}: ${JSON.stringify(got)}`);
+  }
+  // Every way of writing one season gives one key
+  const key = (t: string) => videoKeys({ titles: [t] }).find((k) => k.key.includes(' @'))?.key;
+  for (const t of ['Seerah 2 | 1. Badr', 'Seerah S2E1 | Badr', 'Seerah | Second Season | 1 - Badr']) assert.equal(key(t), key('Seerah Season 2 | 1. Badr'), t);
+});
+
+test('a season’s videos with no episode number still stay together', () => {
+  const titles = ['بدر', 'أحد', 'الخندق'].flatMap((x) => [`ويبقى الأثر 2 ｜ ${x} ｜ محمد إلهامي`, `ويبقى الأثر 3 ｜ ${x} ثانية ｜ محمد إلهامي`]);
+  assert.deepEqual(offered(titles).map((g) => g.slice(0, 2)), [['topic', 'ويبقى الأثر 2'], ['topic', 'ويبقى الأثر 3']]);
+});
+
+test('numbers that are not seasons: the episode on the first part, hadith numbers, years', () => {
+  const names = ['الطهارة', 'الصلاة', 'الزكاة', 'الصيام', 'الحج'];
+  const nums = [1, 2, 3, 4, 5];
+  // «درس 4 ｜ name ｜ speaker»: one series in lesson order
+  assert.deepEqual(offered(names.map((x, i) => `درس ${i + 1} ｜ ${x} ｜ محمد إلهامي`)), [['series', 'محمد إلهامي', nums]]);
+  assert.deepEqual(offered(names.map((x, i) => `شرح الزاد ${i + 1} ｜ ${x} ｜ محمد إلهامي`)), [['series', 'شرح الزاد', nums]]);
+  // The channel decides: a first number that never repeats counts the videos, whatever number follows it
+  assert.deepEqual(offered(names.map((x, i) => `تفسير القرآن ${i + 1} ｜ ${[2, 2, 3, 3, 4][i]}. ${x} ｜ محمد إلهامي`)), [['series', 'تفسير القرآن', nums]]);
+  // A hadith number or a year on the series part is no season
+  for (const t of ['شرح الأربعين الحديث 4 ｜ 1. فوائد', 'رمضان 2024 ｜ 1. فوائد', 'رمضان 1445 ｜ 1. فوائد']) {
+    assert.ok(videoKeys({ titles: [t] }).every((k) => !k.key.includes(' @')), t);
+  }
+  assert.deepEqual(offered(names.map((x, i) => `رمضان 2024 ｜ ${i + 1}. ${x} ｜ محمد إلهامي`)), [['series', 'رمضان 2024', nums]]);
+  // Years on the first part number nothing
+  assert.ok(offered(names.map((x, i) => `رحلات العمرة ${2020 + i} ｜ ${x}`)).every((g) => g[0] !== 'series'));
+});
+
+test('a channel scanned today with older keys gets its full scan at the next Studio visit, not in seven days or tomorrow', async () => {
+  const { db, env, channelId } = await scannedChannel();
+  try {
+    const app = buildApp((r) => r.route('/api/playlist-suggestions', playlistSuggestionsRouter), { userId: 'creator' });
+    const visit = async () => (await (await app.request(`/api/playlist-suggestions?channelId=${channelId}`, {}, env as never)).json() as { data: { activeJob: { status: string } | null } }).data.activeJob;
+    assert.equal(await visit(), null);
+    // Today's visit already ran a scan with the previous version (its job id was per day), then this release
+    await queueSuggestScan(env as never, channelId, SUGGEST_SYSTEM_ACTOR, `visit:${new Date().toISOString().slice(0, 10)}`);
+    await drainJobs(env as never);
+    await db.prepare('UPDATE playlist_suggest_state SET full_scan_version = 2').run();
+    assert.equal((await visit())?.status, 'queued');
+    await drainJobs(env as never);
+    const state = await db.prepare('SELECT full_scan_version AS v FROM playlist_suggest_state').first<{ v: number }>();
+    assert.ok((state?.v ?? 0) >= 4);
+    assert.equal(await visit(), null);
+  } finally {
+    db.db.close();
+  }
+});
+
+test('the owner’s channel through the scan and the routes: three seasons, by name, and the picker keeps to the season', async () => {
+  const db = new SqliteD1();
+  const channelId = 'ch-seasons';
+  const videos = Object.fromEntries(NUMBERED_SEASONS.map((title, i) => [`v${i + 1}`, videoFixture({
+    id: `v${i + 1}`, title, channelId, userId: 'creator', createdAt: new Date(Date.UTC(2025, 0, i + 1)).toISOString(),
+  })]));
+  const env = {
+    ENVIRONMENT: 'test', SEARCH_DB: db, ADMIN_JOBS_QUEUE: new JobsQueue(), videos: new MemoryBucket(videos),
+    playlists: new MemoryBucket({ 'pl-4': { id: 'pl-4', channelId, title: 'ويبقى الأثر 4', videos: ['v1', 'v6'] } }),
+    channels: new MemoryBucket({ [channelId]: { id: channelId, userId: 'creator', name: 'Seasons' } }),
+  };
+  try {
+    await seedOwnership(db, channelId, Object.keys(videos));
+    await db.prepare(`INSERT INTO content_ownership (kind, id, owner_id, channel_id) VALUES ('playlist', 'pl-4', 'creator', ?)`).bind(channelId).run();
+    await queueSuggestScan(env as never, channelId, 'creator', 'k1');
+    await drainJobs(env as never);
+    const app = buildApp((r) => r.route('/api/playlist-suggestions', playlistSuggestionsRouter), { userId: 'creator' });
+    const get = async (path: string) => (await app.request(`/api/playlist-suggestions${path}`, {}, env as never)).json();
+    const list = await get(`?channelId=${channelId}`) as { data: { items: Array<{ titleAr: string; titleEn: string | null; memberCount: number }> } };
+    assert.deepEqual(list.data.items.map((i) => [i.titleAr, i.titleEn, i.memberCount]).sort(), [['ويبقى الأثر 2', null, 4], ['ويبقى الأثر 3', null, 4]]);
+    // The playlist holds episodes 1 and 2 of season 4
+    const picker = await get(`/videos?channelId=${channelId}&playlistId=pl-4`) as { data: { items: Array<{ reason: string; number: number }> } };
+    assert.deepEqual(picker.data.items.filter((i) => i.reason !== 'related').map((i) => [i.reason, i.number]),
+      [4, 5, 7, 13].map((n) => ['next_in_series', n]));
+  } finally {
+    db.db.close();
+  }
+});
+
+// --- The number on the series part counts its videos, wherever the part stands (D21, owner 2026-12-31) ---
+
+/** The owner's second case, as written: the number in brackets is the episode, «اليوم N» and the dates are not. */
+const EPISODE_ON_NAME = [
+  'فلسطين في دقيقة (٥٥) .. وتطورات مهمة ｜ اليوم ٣٣١',
+  'فلسطين في دقيقة (٥٦) ｜ توابع الأسرى الستة ｜ اليوم ٣٣٢',
+  'فلسطين في دقيقة (٥٧) ｜ اليمن السعيد ｜ اليوم ٣٣٣',
+  'فلسطين في دقيقة (٥٨) ｜ معضلة فلاديلفيا ｜ اليوم ٣٣٤',
+  'فلسطين في دقيقة (٦١) ｜ حيفا ولبنان! ｜ اليوم ٣٤٥',
+  'فلسطين في دقيقة (٦٢) ｜ العمليات الفردية و عام من الطوفان ｜ اليوم ٣٦٦',
+  'فلسطين في دقيقة (٦٣) ｜ بيت لاهيا و مستشفى كمال عدوان ｜ اليوم ٤٤٩',
+  'فلسطين في دقيقة (٦٤) ｜ جباليا و جنين ｜ اليوم ٤٥٠',
+  'فلسطين في دقيقة (٦٥) ｜ البال ستي اليمني! ｜ اليوم ٤٥٤',
+  'فلسطين في دقيقة (٦٦) ｜ الأخيرة إن شاء الله',
+  'فلسطين في دقيقة ｜ مُهمة نتنياهو والمقترح التركي  ｜ اليوم ٦٧٥',
+  'فلسطين في دقيقة ｜ المساعدات.. Mission Impossible ｜ اليوم ٦٧٦',
+  'عودة فلسطين في دقيقة ｜ التغطية مستمرة .. ｜ اليوم ٦٧٤',
+  'فلسطين في دقيقة (٥٤) ｜ الإ＊بادة التعليمية ｜ ٥-١٤ أغسطس ٢٠٢٤',
+  'فلسطين في دقيقة (٥٣) ｜ يافا ! ｜ ١٦-٢٥ يوليو ٢٠٢٤',
+  'فلسطين في دقيقة (٥٢) ｜ الصفقة وأطرافها ! ｜ ٩-١٥ يوليو ٢٠٢٤',
+  'فلسطين في دقيقة (٥١) ｜ بنموت وما نسلم دار ! ｜ ٩-١٤ يوليو ٢٠٢٤',
+  'فلسطين في دقيقة (٥٠)： مستشفيات غزة خارج الخدمة ! (٣-٨ يوليو ٢٠٢٤ )',
+  'فلسطين في دقيقة (٤٩)：  أبوسلمية قهرهم! (٢٩يونيو-٢يوليو ٢٠٢٤)',
+  'فلسطين في دقيقة (١٦) ： اليوم ١٧٢-١٧٣ من الطوفان (٢٦-٢٧ مارس ٢٠٢٤)',
+  'ألش خانة ｜ فلسطين في دقيقة (٤) - اليوم ١٥٣ من الطوفان  (٧مارس2024)',
+];
+
+/** The same series as its YouTube playlist has it (read 2026-12-31): the titles that arrive later. */
+const EPISODE_ON_NAME_ALL = [
+  'فلسطين في دقيقة | صورة وداعية | اليوم ٧١٧ #اكسبلور #news #عاجل',
+  'فلسطين في دقيقة | معبر الكرامة | اليوم ٧١٣ #اكسبلور #news #عاجل',
+  'فلسطين في دقيقة | الاغتيالات | اليوم ٦٩٧ #اكسبلور #news #عاجل',
+  'فلسطين في دقيقة | باقون في حي الزيتون | اليوم ٦٩٤  #اكسبلور #news #عاجل',
+  'فلسطين في دقيقة | مريم وغيث | اليوم ٦٨٨  #اكسبلور #news #عاجل',
+  'فلسطين في دقيقة | فضيحة تقارير الاستخبارات | اليوم ٦٨٦  #اكسبلور #news #عاجل',
+  'فلسطين في دقيقة | كابوس الا*حتلال | اليوم ٦٨٤  #اكسبلور #news #عاجل',
+  'فلسطين في دقيقة | الموافقة عالصفقة | اليوم ٦٨٢  #اكسبلور #news #عاجل',
+  'فلسطين في دقيقة | حُجة علينا | اليوم ٦٨٠   #اكسبلور #news #عاجل',
+  'فلسطين في دقيقة | المساعدات.. Mission Impossible | اليوم ٦٧٦',
+  'فلسطين في دقيقة | مُهمة نتنياهو والمقترح التركي  | اليوم ٦٧٥',
+  'عودة فلسطين في دقيقة | التغطية مستمرة .. | اليوم ٦٧٤',
+  'فلسطين في دقيقة (٦٦) | الأخيرة إن شاء الله',
+  'فلسطين في دقيقة (٦٥) | البال ستي اليمني! | اليوم ٤٥٤',
+  'فلسطين في دقيقة (٦٣) | بيت لاهيا و مستشفى كمال عدوان | اليوم ٤٤٩',
+  'فلسطين في دقيقة (٦٤) | جباليا و جنين | اليوم ٤٥٠',
+  'فلسطين في دقيقة (٦٢) | العمليات الفردية و عام من الطوفان | اليوم ٣٦٦',
+  'فلسطين في دقيقة (٦١) | حيفا ولبنان! | اليوم ٣٤٥',
+  'فلسطين في دقيقة (٦٠) | بيجر لبنان | اليوم ٣٥١',
+  'فلسطين في دقيقة (٥٩) | ما حدش يجرب اليمن | اليوم ٣٤٦',
+  'فلسطين في دقيقة (٥٨) | معضلة فلاديلفيا | اليوم ٣٣٤',
+  'فلسطين في دقيقة (٥٧) | اليمن السعيد | اليوم ٣٣٣',
+  'فلسطين في دقيقة (٥٦) | توابع الأسرى الستة | اليوم ٣٣٢',
+  'فلسطين في دقيقة (٥٥) .. وتطورات مهمة | اليوم ٣٣١',
+  'فلسطين في دقيقة (٥٤) | الإ*بادة التعليمية | ٥-١٤ أغسطس ٢٠٢٤',
+  'فلسطين في دقيقة (٥٣) | يافا ! | ١٦-٢٥ يوليو ٢٠٢٤',
+  'فلسطين في دقيقة (٥٢) | الصفقة وأطرافها ! | ٩-١٥ يوليو ٢٠٢٤',
+  'فلسطين في دقيقة (٥١) | بنموت وما نسلم دار ! | ٩-١٤ يوليو ٢٠٢٤',
+  'فلسطين في دقيقة (٥٠): مستشفيات غزة خارج الخدمة ! (٣-٨ يوليو ٢٠٢٤ )',
+  'فلسطين في دقيقة (٤٩):  أبوسلمية قهرهم! (٢٩يونيو-٢يوليو ٢٠٢٤)',
+  'فلسطين في دقيقة (٤٨):  الشجاعية (٢٦-٢٨ يونيو ٢٠٢٤)',
+  'فلسطين في دقيقة (٤٧): عرب الكوشير وقائمة النجاسة !!! (٢٣-٢٥ يونيو ٢٠٢٤)',
+  'فلسطين في دقيقة (٤٦): أزمة نواية بين الإمارات والكيان (٢١-٢٢ يونيو ٢٠٢٤)',
+  'فلسطين في دقيقة (٤٥): هدهد حزب الله (١٧-٢٠ يونيو ٢٠٢٤)',
+  'فلسطين في دقيقة (٤٤): السبت الأسود والحرب مع لبنان !! (١٣-١٦ يونيو ٢٠٢٤)',
+  'فلسطين في دقيقة (٤٣): مجاعة شمال غزة واشتعال الشمال المحتل (١١-١٢ يونيو ٢٠٢٤)',
+  'فلسطين في دقيقة (٤٢): إنهيار حكومة طوارئ الكيان وعجز موازنة غير مسبوق .. اليوم ٢٤٨ (١٠ يونيو ٢٠٢٤)',
+  'فلسطين في دقيقة (٤١): عملية النصيرات وانقلب السحر ..  الأيام ٢٤٦-٢٤٧ (٨-٩ يونيو ٢٠٢٤)',
+  'فلسطين في دقيقة (٤٠): الأقصى والبريج والنصيرات ..  الأيام ٢٤٢-٢٤٥ (٤-٧ يونيو ٢٠٢٤)',
+  'فلسطين في دقيقة (٣٩): صفقة بايدن و كذب الكيان ..  الأيام ٢٣٩-٢٤١ (١-٣ يونيو ٢٠٢٤)',
+  'فلسطين في دقيقة (٣٨): كل العيون على رفح ..  الأيام ٢٣٦-٢٣٨ (٢٩-٣١ مايو ٢٠٢٤)',
+  'فلسطين في دقيقة (٣٧): ولادنا جنود مقاتلين مش "عناصر تأمين" ..  اليوم ٢٣٥ (٢٦-٢٨ مايو ٢٠٢٤)',
+  'فلسطين في دقيقة (٣٦): شحطوه شحط ..  اليوم ٢٣٢ (٢٤-٢٥ مايو ٢٠٢٤)',
+  'فلسطين في دقيقة (٣٥): قرار وقف إطلاق النار  مع إيقاف التنفيذ ..  اليوم ٢٣٠ (٢٣ مايو ٢٠٢٤)',
+  'فلسطين في دقيقة (٣٤): الاعتراف بالدولة  ..  الأيام ٢٢٧-٢٢٩  (٢٠-٢٢ مايو ٢٠٢٤)',
+  'فلسطين في دقيقة (٣٣):  شروط غانتس ..  اليوم ٢٢٦ (١٩ مايو ٢٠٢٤)',
+  'فلسطين في دقيقة (٣٢):  مخيم جباليا ..  اليوم ٢١٩ (١٢مايو ٢٠٢٤)',
+  'فلسطين في دقيقة (٣١): كل العيون على غزة .. اليوم ٢١٨     (١١مايو ٢٠٢٤)',
+  'فلسطين في دقيقة (٣٠): عش الدبابير.. الأيام ٢١٦-٢١٧ من الطوفان       (٩-١٠ مايو ٢٠٢٤)',
+  'فلسطين في دقيقة (٢٩): اليوم ٢١٥ من الطوفان (٨ مايو ٢٠٢٤)',
+  'فلسطين في دقيقة (٢٨): اليوم ١٩٧ من الطوفان (٢٠ إبريل ٢٠٢٤)',
+  'فلسطين في دقيقة (٢٧): اليوم ١٩٦ من الطوفان (١٩ إبريل ٢٠٢٤)',
+  'فلسطين في دقيقة (٢٦): الأيام ١٩٤-١٩٥ من الطوفان (١٧-١٨ إبريل ٢٠٢٤)',
+  'فلسطين في دقيقة (٢٥): الأيام ١٩٢-١٩٣ من الطوفان (١٥-١٦ إبريل ٢٠٢٤)',
+  'فلسطين في دقيقة (٢٤): الأيام ١٩٠-١٩١ من الطوفان (١٣-١٤ إبريل ٢٠٢٤)',
+  'فلسطين في دقيقة (٢٣): الأيام ١٨٧-١٨٩ من الطوفان (١٠-١٢ إبريل ٢٠٢٤)',
+  'فلسطين في دقيقة (٢٢): الأيام ١٨٥-١٨٦ من الطوفان (٨-٩ إبريل ٢٠٢٤)',
+  'فلسطين في دقيقة (٢١): الأيام ١٨٢-١٨٤ من الطوفان (٥-٧ إبريل ٢٠٢٤)',
+  'فلسطين في دقيقة (٢٠): الأيام ١٨٠-١٨١ من الطوفان (٣-٤ إبريل ٢٠٢٤)',
+  'فلسطين في دقيقة (١٩): الأيام ١٧٧-١٧٨-١٧٩ من الطوفان (٣١مارس-٢ابريل ٢٠٢٤)',
+  'فلسطين في دقيقة (١٨): اليوم ١٧٥-١٧٦ من الطوفان (٢٩-٣٠ مارس ٢٠٢٤)',
+  'فلسطين في دقيقة (١٧): اليوم ١٧٤ من الطوفان ٢٨ مارس ٢٠٢٤)',
+  'فلسطين في دقيقة (١٦) : اليوم ١٧٢-١٧٣ من الطوفان (٢٦-٢٧ مارس ٢٠٢٤)',
+  'فلسطين في دقيقة (١٥) : اليوم ١٧٠-١٧١ من الطوفان (٢٤-٢٥ مارس ٢٠٢٤)',
+  'فلسطين في دقيقة (١٤) : اليوم ١٦٩ من الطوفان (٢٣ مارس ٢٠٢٤)',
+  'فلسطين في دقيقة (١٣) : الأيام ١٦٦-١٦٨ من الطوفان (٢٠-٢٢ مارس ٢٠٢٤)',
+  'فلسطين في دقيقة (١٢) : اليوم ١٦٥ من الطوفان (١٩ مارس ٢٠٢٤)',
+  'فلسطين في دقيقة (١١) : دخول المساعدات واقتحام مستشفى الشفا  (الأيام ١٦٣-١٦٤ من الطوفان)',
+  'ألش خانة | فلسطين في دقيقة (٩) - اليوم ١٥٩ من الطوفان (١٣مارس٢٠٢٤)',
+  'ألش خانة | فلسطين في دقيقة (٨) - اليوم ١٥٨ من الطوفان (١٢مارس٢٠٢٤)',
+  'ألش خانة | فلسطين في دقيقة (٧) - الأيام ١٥٦و١٥٧ من الطوفان (١١مارس٢٠٢٤)',
+  'ألش خانة | فلسطين في دقيقة (٦) - اليوم١٥٥ من الطوفان  (٩مارس٢٠٢٤)',
+  'ألش خانة | فلسطين في دقيقة (٥) - اليوم ١٥٤ من الطوفان  (٨مارس٢٠٢٤)',
+  'ألش خانة | فلسطين في دقيقة (٤) - اليوم ١٥٣ من الطوفان  (٧مارس2024)',
+  'ألش خانة | فلسطين في دقيقة (٣) - اليوم ١٥٢ من الطوفان  (٦مارس2024)',
+  'ألش خانة | فلسطين في دقيقة (٢) - اليوم ١٥٠ و ١٥١ الطوفان (٥مارس2024)',
+  'ألش خانة | فلسطين في دقيقة (١) - اليوم ١٤٨ و١٤٩ من الطوفان (٣مارس2024)',
+];
+
+/** The owner's third case: a one-word series name at the end; episode 2 is there twice. */
+const NAME_LAST = [
+  'الاستبداد والعجز الجماعي ： لماذا نتألم ولا نتحرك؟ مع د. عماد شاهين - وبعدين ( ١)',
+  'الوطن المستعبد “سجن مريح” ： كيف نصبح أحرارا؟ مع د. عماد شاهين - وبعدين (٢)',
+  'كيف نصبح أحرارا؟ مع د. عماد شاهين - وبعدين (٢)',
+  'إزاي نكشف المزيّف من الحقيقي؟ تمييز الخبيث من الطيب مع د. عماد شاهين - وبعدين (٣)',
+  'لماذا فشلت ثورات الربيع العربي؟ الإجابة في الفكرة المركزية - وبعدين (٤)',
+  'أولادنا لله مش للسوق - وبعدين (٥)',
+  'هل لنا “نظرية” خاصة بالعلاقات الدولية؟ الرؤية الإسلامية مقابل الواقعية - وبعدين (٦)',
+  'الإصلاح التجميلي： لماذا فشلت الحركات الإسلامية في التغيير؟ - وبعدين ٧',
+  'مصير المقاومة： مَن نقاوم؟وما هو المطلوب؟ - وبعدين ٨',
+];
+
+const PALESTINE = 'فلسطين في دقيقة';
+const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+test('a number that differs on nearly every video is the episode: one series, numbered first, then the rest by day', () => {
+  const others = [
+    'وباينانس تخسر ٦.٣ مليار دولار في ٢٠ دقيقة!', 'Palestine in a Minute (59) ｜ Don\'t Mess With Yemen ｜ Day 346',
+    'Palestine in a Minute (60) ｜ The Lebanon Pager ｜ Day 351',
+  ];
+  const titles = [...EPISODE_ON_NAME, ...others];
+  for (const count of [titles.length, 486]) {
+    assert.deepEqual(offered(titles, count), [['series', PALESTINE, [4, 16, ...range(49, 58), ...range(61, 66), null, null, null]]]);
+  }
+  const [group] = buildGroups(rowsOf(ids(titles)), 486);
+  assert.deepEqual(group.members.slice(-3).map((m) => /اليوم (\S+)/.exec(ids(titles)[m.videoId])?.[1]), ['٦٧٤', '٦٧٥', '٦٧٦']);
+});
+
+test('the whole series, with every way its titles are written, is one list', () => {
+  const got = offered(EPISODE_ON_NAME_ALL, 500);
+  assert.equal(EPISODE_ON_NAME_ALL.length, 77);
+  assert.deepEqual(got.map((g) => g.slice(0, 2)), [['series', PALESTINE]]);
+  assert.equal(got[0][2].length, 77);
+  const numbered = got[0][2].filter((n) => n !== null);
+  assert.deepEqual(numbered, [...new Set(numbered)].sort((a, b) => a! - b!));
+  assert.deepEqual([numbered[0], numbered.length, numbered.at(-1)], [1, 65, 66]);
+});
+
+test('episodes that arrive after the playlist was made are offered for it, not as a second list', () => {
+  const byId = ids([...EPISODE_ON_NAME, ...EPISODE_ON_NAME_ALL.filter((t) => /\((٣٥|٦٠|١)\)|٧٠٠|٧١٧/.test(t)), 'فلسطين في دقيقة (٦٧) ｜ جديد ｜ اليوم ٧٢٠']);
+  const held = Object.keys(byId).slice(0, EPISODE_ON_NAME.length);
+  const rows = rowsOf(byId);
+  assert.deepEqual(buildGroups(rows, 500, new Map(held.map((id) => [id, ['pl']])), [PALESTINE]), []);
+  const ranked = rankSuggestedVideos(rows.filter((r) => held.includes(r.videoId)), rows, new Set(held), 12);
+  assert.deepEqual(ranked.map((r) => [r.reason, r.num]), [
+    ['next_in_series', 67], ['missing_in_series', 1], ['missing_in_series', 35], ['missing_in_series', 60], ['related', null],
+  ]);
+});
+
+test('a one-word name at the end of the title is a series when it is numbered; a repeat is a re-upload, a restart is not one series', () => {
+  const teaser = 'تشويقية وبعدين !! بكرة إن شاء الله بداية الرحلة الساعة ٨م بتوقيت مصر المخروسة!';
+  for (const count of [10, 486]) assert.deepEqual(offered([...NAME_LAST, teaser], count), [['series', 'وبعدين', [1, 2, 2, 3, 4, 5, 6, 7, 8]]]);
+  // Never a plain topic, nor with numbers that don't count its videos
+  assert.deepEqual(offered(['بدر', 'أحد', 'حنين'].map((x) => `${x} - وبعدين`)), []);
+  assert.deepEqual(offered([15, 16, 17].map((n) => `Review ${'abc'[n - 15]} - iPhone ${n}`)), []);
+  // Two runs that each start at 1
+  const runs = [1, 2, 3, 4].flatMap((n) => [`موضوع ${'ابجد'[n - 1]} - وبعدين ${n}`, `حديث ${'هوزح'[n - 1]} - وبعدين ${n}`]);
+  assert.deepEqual(offered(runs), []);
+});
+
+test('one series whatever its spacing, speakers and part label; a name that is mostly unnumbered stays one topic', () => {
+  assert.deepEqual(offered(['على ما تفرج (١٤١) ｜ نحل', 'على ماتفرج (١٤٢) ｜ أحداث', 'على ماتفرج (١٤٣) ｜ غزة', 'على ما تفرج (١٤٤) ｜ رجال', 'على ما تفرج (١٤٥) ｜ مبادرات', 'على ما تفرج ｜ لغز']),
+    [['series', 'على ما تفرج', [141, 142, 143, 144, 145, null]]]);
+  assert.deepEqual(offered([1, 2, 3].map((n) => `ألش خانة ｜ الجزائر من ثورة الإباء إلى العشرية السوداء ج${n}`)),
+    [['series', 'ألش خانة ｜ الجزائر من ثورة الإباء إلى العشرية السوداء', [1, 2, 3]]]);
+  assert.equal(titleWithoutNumber('FOREIGN AFFAIRS- P1', 1), 'FOREIGN AFFAIRS');
+  // Two sets of speakers, one numbering; the speaker stands elsewhere on the channel too
+  const speakers = [1, 2, 3].map((n) => `أحمد علي وعمر زيد ｜ عن الثورة ｜ ${n}. باب`).concat([4, 5, 6].map((n) => `عمر زيد ｜ عن الثورة ｜ ${n}. باب`));
+  assert.deepEqual(offered(speakers), [['series', 'عن الثورة', [1, 2, 3, 4, 5, 6]]]);
+  const roaming = [1, 2, 3].flatMap((n) => [`عمر زيد ｜ مجد أمة ｜ ${n}. باب ${'ابج'[n - 1]}`, `قصة الفتح ｜ ${n}. باب الفتح ${'ابج'[n - 1]} ｜ عمر زيد`]);
+  assert.deepEqual(offered(roaming), [['series', 'قصة الفتح', [1, 2, 3]], ['series', 'مجد أمة', [1, 2, 3]]]);
+  const loose = [7, 8, 9].map((n) => `ألش خانة ｜ سلام ما بعده سلام ${n} - ${'ابج'[n - 7]}`).concat(['اللعبة الكبرى ١', 'الاتحاد والترقي ٢', 'مع الكبار ٣', 'حلقة مجمعة'].map((x) => `ألش خانة ｜ سلام ما بعده سلام - ${x}`), 'ألش خانة ｜ المواطنون الشرفاء');
+  assert.deepEqual(offered(loose).map((g) => [g[0], g[1], g[2].length]), [['topic', 'ألش خانة ｜ سلام ما بعده سلام', 7]]);
+});
+
+test('a series that changes how it writes its number goes on as one', () => {
+  const titles = ['0. برومو', '1. مسلمون فقدوا رمضان', '2. كيف عاش المسلمون', '3 رمضان ｜ وفاة طغرل بك', '4 رمضان ｜ فتح الأندلس', '5 رمضان ｜ معركة شقحب', '30 الأخيرة ｜ عظمة رمضان']
+    .map((x) => `في أروقة رمضان ｜ ${x}`);
+  assert.deepEqual(offered(titles), [['series', 'في أروقة رمضان', [0, 1, 2, 3, 4, 5, null]]]);
+});
+
+test('a speaker’s name on most of the channel stays branding after the seasons take their videos', () => {
+  const talks = ['فضل الصبر', 'حق الجار', 'بر الوالدين', 'صلة الرحم'].map((x) => `${x} ｜ محمد إلهامي`);
+  assert.deepEqual(offered([...NUMBERED_SEASONS, ...talks], 21), OWNER_SEASONS);
+});
+
+test('a channel with more subtitles than one regroup reads keys: the series name still gathers none of them', async () => {
+  const db = new SqliteD1();
+  try {
+    const letters = 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي';
+    for (let i = 0; i < 230; i++) {
+      const name = `${letters[i % 28]}${letters[(i * 5) % 28]}ميم ${letters[Math.floor(i / 28)]}لام نون`;
+      await indexSuggestVideo(db as unknown as D1Database, videoFixture({ id: `s${i}`, title: `أبجديات الثقافة ｜ ${name}`, channelId: 'ch-many', userId: 'creator' }) as never, `s${i}`);
+    }
+    await groupChannel({ SEARCH_DB: db } as never, 'ch-many');
+    const groups = await db.prepare('SELECT title FROM playlist_suggest_groups').all<{ title: string }>();
+    assert.deepEqual(groups.results, []);
+  } finally {
+    db.db.close();
+  }
+});
+
+// --- The channel's own name, dangling part labels, dismissals that last (D22, owner 2026-12-31) -------
+
+test('the channel’s own name is no topic, by title or tag, in any language or spelling; series under it stay', () => {
+  const titles: Record<string, string> = Object.fromEntries([1, 2, 3].flatMap((n) => [
+    [`i${n}`, `ألش خانة ｜ إيران ج${n}`], [`t${n}`, `ألش خانة ｜ ${['شرارات', 'سياسة', 'أسئلة'][n - 1]}`],
+  ]));
+  const rows = Object.entries(titles).flatMap(([id, title], i) =>
+    videoKeys({ titles: [title], tags: id[0] === 't' ? ['الش خانه', 'ألشخانة', 'Alshkhanah', 'سياسة عامة'] : [] }).map((k) => row(k.key, id, k.num, i)));
+  assert.ok(buildGroups(rows, 40).some((g) => /خان/.test(g.key) && g.kind === 'topic'));
+  const groups = buildGroups(rows, 40, new Map(), [], ['Alshkhanah', 'ألش خانة']);
+  const names = groups.map((g) => draftTitles(g, { title: titles[g.members[0].videoId], titleEn: null, titleAr: null, tags: ['سياسة عامة'] }).title);
+  assert.deepEqual(names, ['ألش خانة ｜ إيران', 'سياسة عامة']);
+});
+
+test('a part label between two separators leaves the draft with its number', () => {
+  const titles = ['الأول', 'الثاني', 'الثالث'].map((n) => `حلقات النكبة الفلسطينية - الجزء ${n} - محمد إلهامي مع محمد ناصر`);
+  assert.deepEqual(offered(titles), [['series', 'حلقات النكبة الفلسطينية - محمد إلهامي مع محمد ناصر', [1, 2, 3]]]);
+  assert.equal(titleWithoutNumber('الحلقة الحادية عشرة - الطهارة', 11), 'الطهارة');
+});
+
+test('"Not now" follows its videos to a new key; Show again and a group already open are left alone', async () => {
+  const { db, env, channelId, count } = await scannedChannel();
+  try {
+    const state = async () => (await db.prepare('SELECT group_key, state FROM playlist_suggest_decisions ORDER BY group_key').all<{ group_key: string; state: string }>()).results.map((r) => [r.group_key, r.state]);
+    const key = (await db.prepare('SELECT group_key FROM playlist_suggest_groups').first<{ group_key: string }>())!.group_key;
+    // The same videos were once grouped, and dismissed, under another key
+    const asOld = async (dismissed: boolean) => {
+      await db.prepare('DELETE FROM playlist_suggest_decisions').run();
+      await db.prepare("UPDATE playlist_suggest_groups SET id = 'old', group_key = 't:old way'").run();
+      if (dismissed) await db.prepare(`INSERT INTO playlist_suggest_decisions (channel_id, group_key, state, playlist_id, actor_id, decided_at) VALUES (?, 't:old way', 'dismissed', NULL, 'creator', 7)`).bind(channelId).run();
+    };
+    await asOld(true);
+    await groupChannel(env as never, channelId);
+    assert.deepEqual(await state(), [[key, 'dismissed']]);
+    assert.equal(await count("SELECT COUNT(*) AS n FROM playlist_suggest_decisions WHERE actor_id = 'creator' AND decided_at = 7"), 1);
+    // Show again, then another search: it stays shown
+    await db.prepare('DELETE FROM playlist_suggest_decisions').run();
+    await groupChannel(env as never, channelId);
+    assert.deepEqual(await state(), []);
+    // Taken back while the search ran
+    await asOld(true);
+    await groupChannel(env as never, channelId, Date.now(), async () => { await db.prepare('DELETE FROM playlist_suggest_decisions').run(); return true; });
+    assert.deepEqual(await state(), []);
+    // Few of the new group's videos were in it: a different group
+    await asOld(true);
+    await db.prepare("UPDATE playlist_suggest_groups SET member_ids = '[\"v1\",\"x\",\"y\"]'").run();
+    await groupChannel(env as never, channelId);
+    assert.deepEqual(await state(), [['t:old way', 'dismissed']]);
+  } finally {
+    db.db.close();
+  }
+});

@@ -4,11 +4,13 @@
  *
  * - `s:<pattern>` a numbered series: the normalized title with one number left open (`#`), and that
  *   number. A title with several numbers gives one key per position; grouping keeps the position
- *   most videos share (as findSeriesNext does). Numbers compare as integers (lib/series.ts).
+ *   most videos share (as next.ts does). Numbers compare as integers (lib/series.ts).
  * - `t:<segment>` a title segment shared by other videos (text between separators), numbers removed.
  * - `g:<tag>` a tag.
+ * - the season and episode keys of seasons.ts (D21).
  */
 import { normalizeTitle, parseTitle } from '../series';
+import { episodeKeys } from './seasons';
 
 export interface SuggestKey {
   key: string;
@@ -43,7 +45,7 @@ const EN_CARDINALS: Record<string, number> = Object.fromEntries([
   'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty',
 ].map((w, i) => [w, i + 1]));
 /** A cardinal word is a series number only after one of these ("Part One"), never on its own ("One Ummah"). */
-const EN_SERIES_WORDS = new Set(['part', 'episode', 'ep', 'lesson', 'lecture', 'chapter', 'session', 'day', 'volume', 'vol', 'class', 'juz']);
+const EN_SERIES_WORDS = new Set(['part', 'episode', 'ep', 'lesson', 'lecture', 'chapter', 'session', 'day', 'volume', 'vol', 'class', 'juz', 'season']);
 
 function stripArticle(word: string): string {
   return word.length > 3 && word.startsWith('ال') ? word.slice(2) : word;
@@ -72,13 +74,26 @@ export function numberWordsToDigits(normalized: string): string {
   return out.join(' ');
 }
 
+const PLAIN_MAX = 2000;
+// tenant-safe: a text and its normalized form, the same for everyone
+const plain = new Map<string, string>();
+/** Normalized with number words as digits. One title is read part by part in several ways: each text is worked out once. */
+function plainText(text: string): string {
+  let out = plain.get(text);
+  if (out === undefined) {
+    if (plain.size >= PLAIN_MAX) plain.clear();
+    plain.set(text, out = numberWordsToDigits(normalizeTitle(text)));
+  }
+  return out;
+}
+
 /** The Arabic article is left off every word of a pattern, so «درس ٣» and «الدرس ٤» share one. */
-function patternText(text: string): string {
+export function patternText(text: string): string {
   return text.split(' ').map(stripArticle).join(' ');
 }
 
 const LETTERS = /\p{L}/gu;
-function letterCount(text: string): number {
+export function letterCount(text: string): number {
   return text.match(LETTERS)?.length ?? 0;
 }
 
@@ -87,7 +102,7 @@ const MAX_SERIES_NUMBER = 9999;
 
 /** `s:` keys of one title (D1, D3). */
 export function seriesKeys(title: string): SuggestKey[] {
-  const parsed = parseTitle(numberWordsToDigits(normalizeTitle(title)));
+  const parsed = parseTitle(plainText(title));
   if (parsed.nums.length === 0) return [];
   const keys: SuggestKey[] = [];
   for (let k = 0; k < parsed.nums.length; k++) {
@@ -125,7 +140,7 @@ export function segmentSeriesKeys(title: string): SuggestKey[] {
 
 /** A title part with exactly one number: its text with the number left open (`شخصيات #`), and the number. */
 export function numberedPartPattern(part: string): { text: string; num: number } | null {
-  const parsed = parseTitle(numberWordsToDigits(normalizeTitle(part)));
+  const parsed = parseTitle(plainText(part));
   if (parsed.nums.length !== 1 || parsed.nums[0] > MAX_SERIES_NUMBER) return null;
   const text = (patternText(parsed.texts[0]) + '#' + patternText(parsed.texts[1])).replace(/\s+/g, ' ').trim();
   return letterCount(text) >= 2 ? { text, num: parsed.nums[0] } : null;
@@ -148,6 +163,9 @@ export function seriesParts(title: string): { text: string; after: string }[] {
   }
   return out;
 }
+
+/** An opening bracket between two parts gets its closing one after the second. */
+export const CLOSING: Record<string, string> = { '«': '»', '(': ')', '[': ']', '【': '】' };
 
 /** Separators between a title's parts ("Tafsir Al-Kahf | Sheikh X", «شرح الأربعين – الحديث ٣»). Not a bare "-", which joins names. */
 const SEGMENT_SPLIT = /\s[-–—]\s|[|｜│¦:：·•/«»()[\]【】]|\s[–—]|[–—]\s/u;
@@ -214,7 +232,7 @@ export function titlePartsWithSeparators(title: string): { text: string; after: 
 
 /** The key text of one title part: normalized, numbers and the Arabic article left out; null when too short (D5). */
 export function segmentText(part: string): string | null {
-  const text = numberWordsToDigits(normalizeTitle(part)).replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
+  const text = plainText(part).replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
   const words = text.split(' ').filter((w) => letterCount(w) > 0);
   if (words.length < 2 || letterCount(text) < 6) return null;
   return words.map(stripArticle).join(' ');
@@ -248,6 +266,7 @@ export function videoKeys(source: KeySource): SuggestKey[] {
     seriesKeys(title).forEach(add);
     segmentSeriesKeys(title).forEach(add);
     segmentKeys(title).forEach(add);
+    episodeKeys(title).forEach(add);
   }
   for (const tag of new Set((source.tags ?? []).filter((t) => typeof t === 'string'))) {
     const k = tagKey(tag);
@@ -287,7 +306,8 @@ export function titleWithoutNumber(title: string, num: number): string {
       const one = numberWordsToDigits(normalizeTitle(body));
       const next = i + 2 < words.length ? core(words[i + 2]) : null;
       const pair = next ? numberWordsToDigits(normalizeTitle(body + ' ' + next[2])) : '';
-      if (next && pair === String(num)) { words.splice(i, 3, lead + next[3]); removed = true; }
+      // «الحادي عشر»: two words, never a word and the separator after it
+      if (next?.[2] && pair === String(num)) { words.splice(i, 3, lead + next[3]); removed = true; }
       else if (one === String(num)) { words[i] = lead + trail; removed = true; }
     }
     out = words.join('');
@@ -302,9 +322,14 @@ export function titleWithoutNumber(title: string, num: number): string {
   // «الدرس: الطهارة»), goes too, as long as a name with letters remains
   const end = new RegExp(`\\s*[-–—|｜│:،,]\\s*(?:${NUMBERING_WORDS})$`, 'iu');
   const start = new RegExp(`^(?:${NUMBERING_WORDS})\\s*[-–—|｜│:،,]\\s*`, 'iu');
+  // Between two separators («… - الجزء - …») it leaves with one of them
+  const middle = new RegExp(`(\\s*[-–—|｜│])\\s*(?:${NUMBERING_WORDS})\\s*(?=[-–—|｜│]\\s*\\P{N}*\\p{L}{2})`, 'iu');
+  out = tidy(out.replace(middle, ' '));
   for (const pattern of [end, start]) {
     const trimmed = tidy(out.replace(pattern, ''));
     if (trimmed !== out && /\p{L}{2}/u.test(trimmed)) out = trimmed;
   }
-  return out;
+  // So does its abbreviation, with the count of parts: "… ج", "… ج من ٥", "… - P"
+  const short = tidy(out.replace(/(?<=[\s(-])(?:ج|pt?)(?:\s*من(?:\s*[0-9٠-٩۰-۹]+)?)?$/iu, ''));
+  return /\p{L}{2}/u.test(short) ? short : out;
 }
