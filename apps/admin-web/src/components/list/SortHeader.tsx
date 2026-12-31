@@ -3,7 +3,7 @@
  * and a second press turns the order round; `aria-sort` on the header says how the list is sorted. Below md the
  * tables stack and show no header, so SortMenu takes its place. No hooks: server and client pages both use it.
  */
-import Link from '@/components/AppLink';
+import { ListLink } from './ListLink';
 import type { Translator } from '@/i18n/translate';
 
 export interface SortColumn {
@@ -36,7 +36,8 @@ function SortLink({ label, column, current, hrefFor, orderName, t }: Omit<SortHe
   return (
     <>
       <span className="md:hidden">{label}</span>
-      <Link
+      <ListLink
+        own={['sort']}
         href={hrefFor(next)}
         scroll={false}
         aria-label={t('list.sort.header', { column: label, order: orderName(next) })}
@@ -47,7 +48,7 @@ function SortLink({ label, column, current, hrefFor, orderName, t }: Omit<SortHe
           <path d="M5 1 9 6H1Z" opacity={now === 'descending' ? 0.3 : now === 'ascending' ? 1 : 0.45} />
           <path d="M5 13 1 8h8Z" opacity={now === 'ascending' ? 0.3 : now === 'descending' ? 1 : 0.45} />
         </svg>
-      </Link>
+      </ListLink>
     </>
   );
 }

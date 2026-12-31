@@ -15,8 +15,9 @@
  * wrap onto their own lines; nothing scrolls sideways.
  */
 import { useCallback, useId } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import Link from '@/components/AppLink';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { ListLink } from './ListLink';
+import { useListMove } from './useListMove';
 import { Select } from '@/components/select/Select';
 import { fieldClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -58,7 +59,7 @@ export function TablePager({ table, position, pageSize, shown, onNavigate, busy 
   const { t, locale } = useLanguage();
   const pathname = usePathname();
   const search = useSearchParams();
-  const router = useRouter();
+  const moveTo = useListMove();
   const n = (value: number) => numberFormat(locale).format(value);
 
   const hrefFor = useCallback((changes: PagerChanges) => hrefWithParams(pathname, search?.toString() ?? '', changes), [pathname, search]);
@@ -67,9 +68,9 @@ export function TablePager({ table, position, pageSize, shown, onNavigate, busy 
       const size = parsePageSize(changes[position.sizeParam ?? PAGE_SIZE_PARAM]);
       if (size) rememberPageSize(table, size);
       if (onNavigate) onNavigate(changes);
-      else router.push(hrefFor(changes), { scroll: false });
+      else moveTo(hrefFor(changes), Object.keys(changes));
     },
-    [hrefFor, onNavigate, router, position.sizeParam, table],
+    [hrefFor, onNavigate, moveTo, position.sizeParam, table],
   );
 
   if (!pagerVisible(position, pageSize, shown)) return null;
@@ -82,9 +83,9 @@ export function TablePager({ table, position, pageSize, shown, onNavigate, busy 
         {label}
       </button>
     ) : (
-      <Link href={hrefFor(changes)} className={pagerButton} rel={rel} scroll={false} data-testid={`${testId}-${testIdPart}`}>
+      <ListLink own={Object.keys(changes)} href={hrefFor(changes)} className={pagerButton} rel={rel} scroll={false} data-testid={`${testId}-${testIdPart}`}>
         {label}
-      </Link>
+      </ListLink>
     );
   };
 

@@ -1,6 +1,6 @@
 'use client';
 
-import Form from 'next/form';
+import { ListForm } from '@/components/list/ListForm';
 import Link from '@/components/AppLink';
 import { CLIENT_SURFACES, ERROR_STATUSES } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -17,13 +17,12 @@ import { Select, type SelectChangeEvent } from '@/components/select/Select';
 export function ErrorFilterBar({ filters, facets, active }: { filters: ErrorListFilters; facets: ErrorFacets | null; active: boolean }) {
   const { t } = useLanguage();
   const submitOnChange = (e: SelectChangeEvent) => e.currentTarget.form?.requestSubmit();
-  const key = JSON.stringify(filters);
   const apps = facets?.apps ?? [];
   const environments = facets?.environments ?? [];
   const releases = facets?.releases ?? [];
 
   return (
-    <Form action="/errors" role="search" aria-label={t('errorsPage.filtersLabel')} className="flex flex-wrap items-end gap-3" data-testid="errors-filters" key={key}>
+    <ListForm action="/errors" role="search" aria-label={t('errorsPage.filtersLabel')} className="flex flex-wrap items-end gap-3" data-testid="errors-filters" values={filters}>
       {filters.needsAction && <input type="hidden" name="tab" value="needs-action" />}
       <Autocomplete
         kind="error"
@@ -141,6 +140,6 @@ export function ErrorFilterBar({ filters, facets, active }: { filters: ErrorList
           {t('errorsPage.clear')}
         </Link>
       )}
-    </Form>
+    </ListForm>
   );
 }

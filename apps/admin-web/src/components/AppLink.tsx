@@ -2,6 +2,7 @@
 
 import NextLink, { useLinkStatus } from 'next/link';
 import { NavProgress } from '@/components/NavProgress';
+import { noteMove } from '@/lib/list/pending-address';
 import { useState, type FocusEvent, type MouseEvent, type TouchEvent } from 'react';
 
 // Exactly the props next/link accepts, typed by next's own React types (taken from
@@ -26,7 +27,7 @@ function LinkProgress() {
  * A link that passes `prefetch` explicitly keeps exactly that behaviour.
  * Import this instead of `next/link` (lint enforces it). React 19: `ref` is a plain prop.
  */
-export default function Link({ prefetch, onMouseEnter, onFocus, onTouchStart, ref, children, ...props }: LinkProps) {
+export default function Link({ prefetch, onMouseEnter, onFocus, onTouchStart, onNavigate, ref, children, ...props }: LinkProps) {
   const [intent, setIntent] = useState(false);
   return (
     <NextLink
@@ -35,6 +36,12 @@ export default function Link({ prefetch, onMouseEnter, onFocus, onTouchStart, re
       // false: no prefetch at all; null ("auto"): Next's default prefetch, which
       // starts as soon as this link instance mounts with prefetch on
       prefetch={prefetch !== undefined ? prefetch : intent ? null : false}
+      // A list's next change starts from here, also before this page is there
+      onNavigate={(event) => {
+        let stopped = false;
+        onNavigate?.({ preventDefault: () => { stopped = true; event.preventDefault(); } });
+        if (!stopped) noteMove(typeof props.href === 'string' ? props.href : '');
+      }}
       onMouseEnter={(e: MouseEvent<HTMLAnchorElement>) => {
         setIntent(true);
         onMouseEnter?.(e);

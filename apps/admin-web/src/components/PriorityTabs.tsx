@@ -4,6 +4,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
 import { NavProgress } from '@/components/NavProgress';
+import { ListLink } from '@/components/list/ListLink';
+import { noteMove, onTopOfMove, tabParams } from '@/lib/list/pending-address';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { fitToViewport } from '../../../../packages/fanous-tokens/nav/menu-fit.js';
 
@@ -119,7 +121,7 @@ export function fitItems(widths: number[], gap: number, available: number, moreW
 }
 
 /** A link in the More menu: it closes the menu, so the row follows the move itself (and shows the progress bar) */
-function MenuLink({ start, href, ...props }: Omit<Parameters<typeof Link>[0], 'href'> & { href: string; start: (move: () => void) => void }) {
+function MenuLink({ start, href, own, ...props }: Omit<Parameters<typeof Link>[0], 'href'> & { href: string; own: readonly string[]; start: (move: () => void) => void }) {
   const router = useRouter();
   return (
     <Link
@@ -127,7 +129,9 @@ function MenuLink({ start, href, ...props }: Omit<Parameters<typeof Link>[0], 'h
       href={href}
       onNavigate={(event) => {
         event.preventDefault();
-        start(() => router.push(href));
+        const to = onTopOfMove(href, own);
+        noteMove(to);
+        start(() => router.push(to));
       }}
     />
   );
@@ -150,6 +154,8 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   const signature = tabs.map((tab) => `${tab.id}\u0000${tab.label}\u0000${tab.extraKey ?? ''}`).join('\u0001');
   const measureKey = `${locale}\u0002${signature}\u0002${fontVersion}`;
   const current = tabs.findIndex((tab) => tab.current);
+  /** What these tabs decide in the address; a filter just chosen stays when one is pressed */
+  const own = tabParams(tabs.flatMap((tab) => tab.href ?? []));
   const tabWidths = useMemo(() => (widths ? widthsForTabs(widths.byId, tabs) : null), [widths, tabs]);
   const allMeasured = tabWidths !== null;
   const restoreFocus = useRef(false);
@@ -326,10 +332,10 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
         {rowTabs.map((tab) => (
           <li key={tab.id}>
             {tab.href ? (
-              <Link href={tab.href} aria-current={tab.current ? 'page' : undefined} className={`${tabClassName} ${tab.current ? currentClassName : idleClassName}`} data-testid={tabTestIdPrefix ? `${tabTestIdPrefix}${tab.id}` : undefined}>
+              <ListLink own={own} href={tab.href} aria-current={tab.current ? 'page' : undefined} className={`${tabClassName} ${tab.current ? currentClassName : idleClassName}`} data-testid={tabTestIdPrefix ? `${tabTestIdPrefix}${tab.id}` : undefined}>
                 {tab.label}
                 {tab.extra}
-              </Link>
+              </ListLink>
             ) : (
               <button type="button" {...(currentButtons ? { 'aria-current': tab.current ? ('page' as const) : undefined } : { 'aria-pressed': tab.current })} onClick={() => onSelect?.(tab.id)} className={`${tabClassName} ${tab.current ? currentClassName : idleClassName}`} data-testid={tabTestIdPrefix ? `${tabTestIdPrefix}${tab.id}` : undefined}>
                 {tab.label}
@@ -371,6 +377,7 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
                   {tab.href ? (
                     <MenuLink
                       start={startMoving}
+                      own={own}
                       href={tab.href}
                       role="menuitem"
                       tabIndex={-1}
