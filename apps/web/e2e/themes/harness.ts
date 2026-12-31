@@ -99,6 +99,15 @@ export async function waitForApp(page: Page, timeout = 60_000) {
   await expect(page.locator('span.aun-acct-btn[aria-hidden="true"]'), 'the header never loaded the session').toHaveCount(0, { timeout });
 }
 
+/**
+ * The streamed parts of the page are in their places. React sends such a part in a hidden `<div id="S:0">` and moves it
+ * in an animation frame. When the page's scripts are faster they draw the part themselves, and until that frame it is in
+ * the document twice, one of them hidden. A part that is there twice after this is a real double.
+ */
+export async function waitForStreamed(page: Page) {
+  await expect(page.locator('div[hidden][id^="S:"]'), 'a streamed part was never put in its place').toHaveCount(0);
+}
+
 /** Applies a site theme and colour mode the way the server and next-themes do (once the page is usable). */
 export async function applyTheme(page: Page, theme: string, mode: Mode) {
   await waitForApp(page);
