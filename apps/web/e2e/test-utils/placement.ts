@@ -219,6 +219,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/player/play-again.spec.ts': { placement: 'local', reason: 'local player harness; the spec records who moves the video at its end' },
   'apps/web/e2e/player/mobile-play-again.spec.ts': { placement: 'local', reason: 'local player harness; the spec records who moves the video at its end, on phones' },
   'apps/web/e2e/player/seek-again.spec.ts': { placement: 'local', reason: 'local player harness; the spec makes the second seek at the moment that matters' },
+  'apps/web/e2e/player/seek-offline.spec.ts': { placement: 'local', reason: 'local player harness; the spec cuts the video\'s requests off and lets them through again' },
   'apps/web/e2e/player/seek-while-loading.spec.ts': { placement: 'local', reason: 'local player harness with its own small recording' },
   'apps/web/e2e/player/settings-small.spec.ts': { placement: 'local', reason: 'already local player harness' },
   'apps/web/e2e/player/themes.spec.ts': { placement: 'local', reason: 'already local player harness' },

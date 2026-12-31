@@ -696,11 +696,12 @@ export default function CustomVideoPlayer({
         volumeControlsCleanupRef.current = initializeVolumeControls(player, lang);
         // A seek that never finishes (Firefox/VHS, paused) is tried again (lib/video/seek-recovery.ts).
         // Cleared on the player's dispose.
+        const vhsStats = () => (player as unknown as { tech?: (o: unknown) => { vhs?: { stats?: { mediaBytesTransferred?: number; mediaRequestsErrored?: number; mediaRequestsTimedout?: number } } } })
+          .tech?.({ IWillNotUseThisInPlugins: true })?.vhs?.stats;
         recoverStuckSeeks(player as never, {
-          progress: () => {
-            const tech = (player as unknown as { tech?: (o: unknown) => { vhs?: { stats?: { mediaBytesTransferred?: number } } } }).tech?.({ IWillNotUseThisInPlugins: true });
-            return tech?.vhs?.stats?.mediaBytesTransferred ?? NaN;
-          },
+          progress: () => vhsStats()?.mediaBytesTransferred ?? NaN,
+          // VHS breaks a request off after 1.5 times the segment's length, and then may ask for no more
+          failed: () => (vhsStats()?.mediaRequestsErrored ?? NaN) + (vhsStats()?.mediaRequestsTimedout ?? 0),
           onRetry: (target, attempt) => logger.warn('[CustomVideoPlayer] Seek did not finish; seeking again', { videoId, target, attempt }),
         });
         // Muted start wins over the remembered volume (browsers only autoplay muted). Once the
