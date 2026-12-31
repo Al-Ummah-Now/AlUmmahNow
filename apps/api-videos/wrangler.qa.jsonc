@@ -12,8 +12,8 @@
   },
   // Trial, QA only: runs beside QA's databases, so that a request pays the distance to them once and not for every wait
   // (docs/operations/page-speed.md). They run in Dallas (served_by_colo DFW), although their region reads "WNAM".
-  // Undo with "mode": "off".
-  "placement": { "region": "gcp:us-south1" },
+  // Off for a measurement of what the way to Dallas and back costs an answer. On: { "region": "gcp:us-south1" }.
+  "placement": { "mode": "off" },
   "observability": {
     "enabled": true,
     // Workers Logs bills per line (docs/operations/logging.md): keep every invocation
