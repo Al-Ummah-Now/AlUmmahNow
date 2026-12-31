@@ -10,7 +10,7 @@ const url = new URL('https://admin.test/moderation');
 const href = ({ pathname, search }: URL) => pathname + search;
 const types = { ACTION_REFRESH: 'refresh', ACTION_SERVER_PATCH: 'patch' };
 
-// eslint-disable-next-line no-restricted-syntax -- what the patch listens to, only while a refresh is on its way
+// eslint-disable-next-line no-restricted-syntax -- what gives up a refresh on its way
 const LEAVING = ['beforeunload', 'pagehide'];
 
 interface Action { type: string }
@@ -39,8 +39,9 @@ for (const dist of ['dist', 'dist/esm']) {
         /function isDeferredRsc\([\s\S]+?\n}/,
         /function createDeferredRsc\([\s\S]+?\n}/,
         /function dispatchRetryDueToTreeMismatch\([\s\S]+?\n}/,
-      ].map((pattern) => take(pattern)).join('\n')
-        + `\n${take(/function serverPatchReducer\([\s\S]+?\n}/, read('router-reducer/reducers/server-patch-reducer'))}`;
+      ].map((pattern) => take(pattern)).join('\n').replaceAll(/^export /gm, '')
+        + `\n${take(/function serverPatchReducer\([\s\S]+?\n}/, read('router-reducer/reducers/server-patch-reducer'))}`
+        + '\nconst _rendertree = { isLeavingPage, refreshLater };';
       const requests: Array<{ refresh: { answered: boolean } | null; fail: () => void; answer: (document: string) => void }> = [];
       const timers = new Map<number, { ms: number; run: () => void }>();
       const loaded: string[] = [];
@@ -48,7 +49,9 @@ for (const dist of ['dist', 'dist/esm']) {
       const queue: Action[] = [];
       let refreshes = 0;
       let nextTimer = 0;
-      const leaving = new Map<string, Set<() => void>>(LEAVING.map((type) => [type, new Set()]));
+      let clock = 0;
+      const soon: Array<() => void> = []; // timers without a wait
+      const leaving = new Map<string, Set<(event: object) => void>>([...LEAVING, 'pageshow'].map((type) => [type, new Set()]));
       const fetchServerResponse = (_url: URL, options: { refresh: { answered: boolean } | null; signal?: AbortSignal }) =>
         new Promise<string>((resolve, reject) => {
           options.signal?.addEventListener('abort', () => reject(new Error('aborted')));
@@ -61,10 +64,11 @@ for (const dist of ['dist', 'dist/esm']) {
       const context = {
         location: { origin: url.origin }, URL, AbortController,
         window: {
-          addEventListener: (type: string, listener: () => void) => { leaving.get(type)!.add(listener); },
-          removeEventListener: (type: string, listener: () => void) => { leaving.get(type)!.delete(listener); },
+          addEventListener: (type: string, listener: (event: object) => void) => { leaving.get(type)!.add(listener); },
+          removeEventListener: (type: string, listener: (event: object) => void) => { leaving.get(type)!.delete(listener); },
         },
-        setTimeout: (run: () => void, ms: number) => { nextTimer += 1; timers.set(nextTimer, { ms, run }); return nextTimer; },
+        performance: { now: () => clock },
+        setTimeout: (run: () => void, ms?: number) => { if (ms === undefined) { soon.push(run); return 0; } nextTimer += 1; timers.set(nextTimer, { ms, run }); return nextTimer; },
         clearTimeout: (id: number) => { timers.delete(id); },
         fetchServerResponse, _fetchserverresponse: { fetchServerResponse },
         dispatchAppRouterAction, _useactionqueue: { dispatchAppRouterAction },
@@ -86,6 +90,7 @@ for (const dist of ['dist', 'dist/esm']) {
         request: (...args: unknown[]) => Promise<unknown>;
         deferred: () => Rsc;
       };
+      const always = [...leaving.values()].reduce((n, set) => n + set.size, 0);
       const start = (policy: number, before?: unknown): Refresh => {
         const content = deferred();
         const task = (rsc: unknown): Task => ({ status: 0, node: { data: { rsc, ...(before === undefined ? {} : { refreshedFrom: { rsc: before } }) } }, children: null });
@@ -100,8 +105,16 @@ for (const dist of ['dist', 'dist/esm']) {
         };
       };
       return {
-        leave: (type: string) => { for (const listener of [...leaving.get(type)!]) listener(); },
-        listeners: () => [...leaving.values()].reduce((n, set) => n + set.size, 0),
+        /** `question`: how long the browser asked "leave this page?", which holds every timer */
+        leave: (type: string, question = 0) => {
+          for (const listener of [...leaving.get(type)!]) listener({});
+          clock += question;
+          for (const run of soon.splice(0)) run();
+        },
+        show: (persisted: boolean) => { for (const listener of [...leaving.get('pageshow')!]) listener({ persisted }); },
+        wait: (ms: number) => { clock += ms; },
+        /** Those of a refresh on its way */
+        listeners: () => [...leaving.values()].reduce((n, set) => n + set.size, 0) - always,
         /** A refresh of a part that showed nothing before */
         refreshOfNew: () => start(3),
         refresh: (before: unknown = 'the page') => start(3, before), navigate: () => start(0), timers, loaded, router, refreshes: () => refreshes,
@@ -169,6 +182,76 @@ for (const dist of ['dist', 'dist/esm']) {
       runQueue();
       assert.deepEqual(loaded, []);
       assert.equal(timers.size, 1);
+    });
+
+    describe('while the browser is leaving', () => {
+      /** Answered with another page */
+      const refreshOnce = async ({ refresh, runQueue }: ReturnType<typeof setUp>) => {
+        const { done, content, answer } = refresh();
+        answer();
+        await done;
+        runQueue();
+        assert.equal(content.value, 'the page', 'nothing waits meanwhile');
+      };
+
+      it('loads no page, and is made again later', async () => {
+        const next = setUp();
+        next.leave(LEAVING[0]!);
+        for (let n = 0; n < 3; n += 1) {
+          await refreshOnce(next);
+          assert.deepEqual(next.loaded, []);
+          assert.equal(next.timers.size, 1);
+        }
+      });
+
+      it('loads the page once it has stayed for 30 seconds', async () => {
+        const next = setUp();
+        next.leave(LEAVING[0]!);
+        next.wait(29_999);
+        await refreshOnce(next);
+        assert.deepEqual(next.loaded, []);
+        next.wait(1);
+        await refreshOnce(next);
+        assert.deepEqual(next.loaded, ['https://admin.test/login']);
+      });
+
+      it('counts them from the answer to "leave this page?"', async () => {
+        const next = setUp();
+        next.leave(LEAVING[0]!, 60_000);
+        await refreshOnce(next);
+        assert.deepEqual(next.loaded, []);
+      });
+
+      it('loads the page when the browser shows it again from memory', async () => {
+        const next = setUp();
+        next.leave(LEAVING[0]!);
+        next.show(false);
+        await refreshOnce(next);
+        assert.deepEqual(next.loaded, []);
+        next.show(true);
+        await refreshOnce(next);
+        assert.deepEqual(next.loaded, ['https://admin.test/login']);
+      });
+
+      it('never holds back where the person goes', async () => {
+        const { leave, navigate, loaded, timers, runQueue } = setUp();
+        leave(LEAVING[0]!);
+        const { done, fail } = navigate();
+        fail();
+        await done;
+        runQueue();
+        assert.deepEqual(loaded, [url.href]);
+        assert.equal(timers.size, 0);
+      });
+
+      it('holds back the page Next loads after a second mismatch as well', () => {
+        const { leave, mismatch, loaded, runQueue, timers } = setUp();
+        leave(LEAVING[0]!);
+        mismatch();
+        runQueue();
+        assert.deepEqual(loaded, []);
+        assert.equal(timers.size, 1);
+      });
     });
 
     it('goes where the server says while its page is shown', async () => {

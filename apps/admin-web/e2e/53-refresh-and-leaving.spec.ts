@@ -29,17 +29,16 @@ test('LEAVE-01 a refresh that starts while the browser is leaving does not bring
     await held;
     await route.continue().catch(() => {}); // the old page had cancelled it
   });
-  // Set off from inside the page, a second ahead: Playwright waits with every action while the browser is leaving
-  let refreshed = false;
-  const started = page.waitForEvent('console', (message) => message.text() === 'refresh started').then(() => { refreshed = true; });
+  // Set off by the browser leaving: Playwright waits with every action from then on
+  const started = page.waitForEvent('console', (message) => message.text() === 'refresh started');
   await page.evaluate(() => {
     const toggle = document.querySelector<HTMLElement>('[data-testid="theme-toggle"]')!;
-    setTimeout(() => { toggle.click(); console.log('refresh started'); }, 1000);
+    // eslint-disable-next-line no-restricted-syntax -- the browser's own event
+    window.addEventListener('beforeunload', () => { setTimeout(() => { toggle.click(); console.log('refresh started'); }, 200); }, { once: true });
   });
   const asked = page.waitForRequest((r) => r.isNavigationRequest() && new URL(r.url()).pathname === '/dashboard');
   const left = page.goto('/dashboard').then(() => 'left', (error: Error) => error.message.split('\n')[0]);
   await asked;
-  expect(refreshed, 'the browser is leaving first').toBe(false);
   await started;
   // Long enough for the refused request and for what followed it
   await page.waitForTimeout(500);
@@ -302,4 +301,61 @@ test('LEAVE-09 a page that stays after all is not left waiting, and is refreshed
   await expect(page.getByTestId('header-preferences')).toHaveAttribute('aria-busy', 'false');
   await expect(search).toHaveValue('schedule');
   expect(await isSameDocument(page), 'the page was not loaded again').toBe(true);
+});
+
+test.describe('an answer that asks for a whole page while the browser is leaving', () => {
+  /** Every refresh of /contact is answered with another page, as after a release. Returns how many were made */
+  async function answerWithAnotherPage(page: Page) {
+    let refreshes = 0;
+    await page.route(routerAsks('/contact'), (route) => {
+      if (route.request().headers()['next-router-prefetch'] !== undefined) return route.continue();
+      refreshes += 1;
+      return route.fulfill({ contentType: 'text/html', body: '<h1>Another page</h1>' });
+    });
+    return () => refreshes;
+  }
+  /** What a link to a download, Stop or "stay on this page" comes to: the browser says it leaves, and the page stays */
+  // eslint-disable-next-line no-restricted-syntax -- the browser's own event
+  const leaveAndStay = (page: Page) => page.evaluate(() => { window.dispatchEvent(new Event('beforeunload')); });
+
+  test.beforeEach(async ({ page }) => {
+    await page.clock.install();
+    await page.goto('/contact');
+    await waitForHydration(page.getByTestId('contact-search-input'));
+    await markDocument(page);
+  });
+
+  test('LEAVE-10 a page that stays after all is loaded once leaving is over', async ({ page }) => {
+    const refreshes = await answerWithAnotherPage(page);
+    await leaveAndStay(page);
+    await startRefresh(page);
+    await expect.poll(refreshes, { message: 'refreshed again meanwhile' }).toBeGreaterThan(1);
+    expect(await isSameDocument(page), 'the page waits').toBe(true);
+    await page.clock.fastForward(31_000);
+    await expect.poll(() => isSameDocument(page).catch(() => true), { message: 'the page is loaded', timeout: 20_000 }).toBe(false);
+    await expect(page.getByTestId('contact-search-input')).toBeVisible();
+  });
+
+  test('LEAVE-11 a page the browser shows again from memory is loaded without that wait', async ({ page }) => {
+    const refreshes = await answerWithAnotherPage(page);
+    await leaveAndStay(page);
+    await startRefresh(page);
+    await expect.poll(refreshes).toBeGreaterThan(1);
+    expect(await isSameDocument(page), 'the page waits').toBe(true);
+    // eslint-disable-next-line no-restricted-syntax -- the browser's own event
+    await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
+    await expect.poll(() => isSameDocument(page).catch(() => true), { message: 'the page is loaded', timeout: 20_000 }).toBe(false);
+  });
+
+  test('LEAVE-12 a link pressed meanwhile is not held back, also when it needs a whole page', async ({ page }) => {
+    const refreshes = await answerWithAnotherPage(page);
+    await page.route((url) => url.pathname === '/videos' && url.searchParams.has('_rsc'), (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Another page</h1>' }));
+    await leaveAndStay(page);
+    await startRefresh(page);
+    await expect.poll(refreshes).toBeGreaterThan(0);
+    await (await openMainNav(page)).locator('a[href="/videos"]').first().click();
+    await expect(page).toHaveURL(/\/videos$/);
+    await expect(page.getByTestId('videos-filters')).toBeVisible();
+    expect(await isSameDocument(page), 'the page the person asked for was loaded').toBe(false);
+  });
 });
