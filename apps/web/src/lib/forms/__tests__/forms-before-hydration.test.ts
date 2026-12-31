@@ -28,6 +28,7 @@ const GO_BY_THEMSELVES = [
   'admin-web/src/components/content/shorts-jobs.tsx',
   'admin-web/src/components/help/HelpSearch.tsx',
   'admin-web/src/components/list/FiltersBar.tsx',
+  'admin-web/src/components/list/ListForm.tsx',
   'admin-web/src/components/sites/SitesView.tsx',
   'web/src/components/AuthErrorPage/index.tsx',
   'web/src/components/UnifiedNavigation/index.tsx',
@@ -63,10 +64,11 @@ function goesByItself(form: ts.JsxOpeningLikeElement): boolean {
   return outside;
 }
 
+/** Every form, also next/form's Form and the admin lists' ListForm, which puts its fields in the address: each page using it is named above */
 function formsIn(file: string, code = fs.readFileSync(file, 'utf8')): ts.JsxOpeningLikeElement[] {
   const found: ts.JsxOpeningLikeElement[] = [];
   const visit = (node: ts.Node) => {
-    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && /^form$/i.test(node.tagName.getText())) found.push(node);
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && /^(list)?form$/i.test(node.tagName.getText())) found.push(node);
     ts.forEachChild(node, visit);
   };
   visit(ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
@@ -85,6 +87,7 @@ it('finds a form that would put its fields in the address', () => {
   expect(outside('<form method="get" onSubmit={send}><textarea name="details" /></form>')).toEqual([true]);
   expect(outside('<form action="/contact" onSubmit={send} />')).toEqual([true]);
   expect(outside('<form {...props} />')).toEqual([true]);
+  expect(outside('<ListForm action="/contact"><textarea name="details" /></ListForm>')).toEqual([true]);
   expect(outside('<form onSubmit={send} />')).toEqual([false]);
   expect(outside('<form action="/api/logout" method="POST" />')).toEqual([false]);
 });
