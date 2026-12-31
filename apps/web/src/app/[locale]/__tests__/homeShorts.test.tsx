@@ -72,7 +72,8 @@ it('does not ask again for the ones the server read', () => {
   expect(shorts).not.toHaveBeenCalled();
 });
 
-// The server read neither the Shorts nor who is live for a link with a category; hidden categories make it the plain Home
+// The server does not read the Shorts for a link with a category; hidden categories make it the plain Home. Shorts only:
+// the row of live streams is an empty stand-in in this file
 it('has the row when an old link names a category and the categories are hidden', async () => {
   mockCategory = 'fiqh';
   shorts.mockResolvedValue(items('s', 5));

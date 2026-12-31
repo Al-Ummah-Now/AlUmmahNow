@@ -464,8 +464,19 @@ export function Autocomplete(props: AutocompleteProps) {
         }
         break;
       case 'Tab':
-        // Forward from a failure goes to Retry; leaving that closes the popup (onBlur)
-        if (!failure || event.shiftKey) setOpen(false);
+        // Forward goes to what the open list has besides its options (Retry, Clear, a link); leaving that closes it (onBlur).
+        // Moved here: the popup may stand elsewhere in the page (popupHost), after other buttons
+        if (!event.shiftKey && expanded && !inline) {
+          const stop = [...(popupRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([tabindex="-1"]):not(:disabled)') ?? [])]
+            .find((el) => el.checkVisibility?.() !== false);
+          if (stop) {
+            event.preventDefault();
+            stop.focus();
+            setActive(-1);
+            break;
+          }
+        }
+        setOpen(false);
         setActive(-1);
         break;
       case 'Delete':

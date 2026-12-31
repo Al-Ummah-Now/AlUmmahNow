@@ -21,6 +21,7 @@ import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { fetchSuggestions, suggestionHref, suggestionLabel, suggestionSubtitle, type SuggestKind } from '@/lib/search/suggest-client';
 import type { SearchHistoryEntry } from '@/lib/search/history';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { HEADER_PATHS } from '@/lib/navigation/destinations';
 
 interface SearchBarProps {
@@ -125,13 +126,15 @@ export function SearchBar({
     onSubmit(suggestion.text);
   };
 
-  // On a phone Explore is not in the tab bar: a way to it before anything is typed
-  const exploreLink = header && !channelId && (
+  // On a phone Explore is not in the tab bar: a way to it before anything is typed. Only in the open
+  // search sheet (autoFocus), so no page has the way there twice
+  const onPhone = useMediaQuery('(max-width: 639.98px)');
+  const exploreLink = header && !channelId && onPhone && autoFocus && (
     <Link
       href={`/${lang}/explore`}
       onPointerDown={(event) => event.preventDefault()}
       onClick={(event) => event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover()}
-      className="flex min-h-11 items-center gap-3 border-t border-[var(--fanous-color-divider)] px-4 text-sm font-medium text-[var(--fanous-color-link)] sm:hidden"
+      className="flex min-h-11 items-center gap-3 border-t border-[var(--fanous-color-divider)] px-4 text-sm font-medium text-[var(--fanous-color-link)] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
       data-testid="search-explore"
     >
       <Compass className="h-4 w-4" aria-hidden="true" />{t.navigation.explore}

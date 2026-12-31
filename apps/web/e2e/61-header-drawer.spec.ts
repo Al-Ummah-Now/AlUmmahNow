@@ -214,8 +214,11 @@ test.describe('Side drawer', () => {
     await page.goto('/ar');
     const drawer = await openSideDrawer(page);
     await expect(drawer).toHaveCSS('direction', 'rtl');
-    await expect(drawer.getByRole('link', { name: 'الرئيسية' })).toHaveAttribute('href', /^\/ar\/?$/);
-    await expect(drawer.getByRole('link', { name: 'الاشتراكات' })).toHaveAttribute('href', '/ar/subscriptions');
+    // Home and Subscriptions are in the tab bar below 1024px, and the drawer leaves out what the bar has
+    const main = (page.viewportSize()?.width ?? 1280) < 1024 ? page.locator('nav.tabbar') : drawer;
+    await expect(main.getByRole('link', { name: 'الرئيسية' })).toHaveAttribute('href', /^\/ar\/?$/);
+    await expect(main.getByRole('link', { name: 'الاشتراكات' })).toHaveAttribute('href', '/ar/subscriptions');
+    await expect(drawer.getByRole('link', { name: 'استكشف' })).toHaveAttribute('href', '/ar/explore');
     // Language and light/dark are in the header, never in the drawer (docs/design/NAV.md)
     await expect(drawer.getByTestId('theme-toggle')).toHaveCount(0);
     await expect(drawer.getByTestId('language-toggle')).toHaveCount(0);

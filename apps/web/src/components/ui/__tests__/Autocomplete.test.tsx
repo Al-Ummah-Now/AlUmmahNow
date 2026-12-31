@@ -209,6 +209,16 @@ describe('Autocomplete', () => {
       expect(input()).toHaveAttribute('aria-expanded', 'false');
     });
 
+    it('Tab goes to a link or button beside the options, and past it the list closes', () => {
+      render(<><Harness emptyFooter={<a href="#x">More</a>} /><button type="button">After</button></>);
+      act(() => input().focus());
+      fireEvent.keyDown(input(), { key: 'Tab' });
+      expect(screen.getByText('More')).toHaveFocus();
+      expect(input()).toHaveAttribute('aria-expanded', 'true');
+      act(() => screen.getByText('After').focus());
+      expect(input()).toHaveAttribute('aria-expanded', 'false');
+    });
+
     it('the same failure again is announced again', async () => {
       const load = jest.fn().mockRejectedValue(new Error('offline'));
       render(<Harness options={undefined} load={load} errorText={() => 'Why'} />);

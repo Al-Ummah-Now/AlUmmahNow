@@ -71,6 +71,17 @@ for (const lang of LANGS) {
     await link.click();
     await expect(page).toHaveURL(explore);
     await expect(page.getByTestId('header-search-sheet')).toBeHidden();
+
+    // With the keyboard: Tab goes from the empty field into the open list
+    await page.goto(`/${lang}/subscriptions`);
+    await waitForApp(page);
+    await page.getByTestId('header-search-open').click();
+    await expect(page.getByTestId('header-search-input')).toBeFocused();
+    await expect(link).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(link).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(explore);
   });
 }
 
@@ -92,12 +103,47 @@ for (const lang of LANGS) {
         range.selectNodeContents(tab.querySelector('span')!);
         const text = range.getBoundingClientRect();
         const box = tab.getBoundingClientRect();
-        return { text: tab.textContent, inside: text.left >= box.left - 0.5 && text.right <= box.right + 0.5 && box.left >= -0.5 && box.right <= innerWidth + 0.5 && text.bottom <= innerHeight };
+        return { text: tab.textContent, inside: box.width >= 44 && box.height >= 44 && text.left >= box.left - 0.5 && text.right <= box.right + 0.5 && box.left >= -0.5 && box.right <= innerWidth + 0.5 && text.bottom <= innerHeight };
       }));
       expect(labels.filter((label) => !label.inside), `labels outside their button at ${width}px`).toEqual([]);
     }
   });
 }
+
+test('Shorts pressed again on the newest Short adds nothing to go back through', async ({ page }, info) => {
+  await mockApi(page);
+  await page.goto('/en/subscriptions');
+  await waitForApp(page);
+  const shorts = (phone(info.project.name) ? page.locator('nav.tabbar') : page.getByTestId('side-nav')).getByRole('link', { name: 'Shorts' });
+  await shorts.click();
+  await expect(page).toHaveURL(/\/en\/shorts\/short-1$/);
+  await waitForApp(page);
+  const before = await page.evaluate(() => history.length);
+  for (let press = 0; press < 2; press++) {
+    const answer = page.waitForResponse((res) => res.url().includes('/shorts/newest'));
+    await shorts.click();
+    await answer;
+    await expect(page).toHaveURL(/\/en\/shorts\/short-1$/);
+    await expect(shorts.locator('[data-opening]')).toHaveCount(0);
+  }
+  expect(await page.evaluate(() => history.length)).toBe(before);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/en\/subscriptions$/);
+});
+
+test('with a slow API the button is marked at once, and the page of all Shorts opens without waiting for it', async ({ context, page, baseURL }, info) => {
+  await signIn(context, baseURL!, { token: 'slow-shorts' });
+  await mockApi(page);
+  await page.goto('/en/subscriptions');
+  await waitForApp(page);
+  const shorts = (phone(info.project.name) ? page.locator('nav.tabbar') : page.getByTestId('side-nav')).getByRole('link', { name: 'Shorts' });
+  const pressed = Date.now();
+  await shorts.click();
+  await expect(shorts.locator('[data-opening]')).toHaveCount(1, { timeout: 1000 });
+  await expect(page).toHaveURL(/\/en\/shorts$/);
+  await expect(page.locator('main').getByRole('heading', { level: 1, name: 'Shorts' })).toBeVisible();
+  expect(Date.now() - pressed, 'before the API answered').toBeLessThan(5500);
+});
 
 test('when there is no Short to open, it opens the page of all Shorts', async ({ context, page, baseURL }) => {
   await signIn(context, baseURL!, { token: 'no-shorts' });

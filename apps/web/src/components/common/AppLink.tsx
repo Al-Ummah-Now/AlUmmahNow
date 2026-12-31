@@ -45,4 +45,7 @@ const Link = forwardRef<HTMLAnchorElement, LinkProps>(function Link(
   );
 });
 
+/** Whether the link it is drawn in was pressed and its page is on its way */
+export { useLinkStatus } from 'next/link';
+
 export default Link;

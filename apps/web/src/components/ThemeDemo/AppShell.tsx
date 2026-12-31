@@ -4,7 +4,7 @@
 import { useChannelForcedMode } from '@/lib/channel-design/use-channel-mode';
 import { HeaderSearch, openHeaderSearch } from '@/components/Header/HeaderSearch';
 import { Fragment, useEffect, useState, type MouseEvent } from 'react';
-import Link from '@/components/common/AppLink';
+import Link, { useLinkStatus } from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { CalendarDays, ChevronLeft, ChevronRight, CircleUserRound, Clock, Compass, Download, Heart, History, Home, Menu, ShieldCheck, Tv, BookOpen, BookOpenText, Mail, Activity, Info, MoonStar, X, type LucideIcon } from 'lucide-react';
@@ -76,6 +76,11 @@ export function currentTabHref(
     }
   }
   return best?.href;
+}
+
+/** In a link: marks it as current from the press on, while the page it leads to is on its way (system.css) */
+function Opening() {
+  return useLinkStatus().pending ? <i hidden data-opening="" /> : null;
 }
 
 export function AppShell() {
@@ -180,8 +185,10 @@ export function AppShell() {
   // most specific match is the current page. The rail lists History itself, so it is not under "You" there
   const currentRail = currentTabHref(pathname, base, groups.flatMap((g) => g.items).filter((i) => !i.external).map((i) => (i.hub ? { href: i.href } : i)));
   const currentTab = currentTabHref(pathname, base, tabs);
+  // Pressed on a Short it leads to the newest in its place, as every move in the player does: no Back to the same Short
+  const freshLink = { prefetch: false, replace: pathname.startsWith(`${base}/shorts/`) };
   const tab = (it: Item) => (
-    <Link key={it.href} href={it.href} {...(it.fresh && { prefetch: false })} className={it.tabWide ? 'tb tb-wide' : 'tb'} aria-current={it.href === currentTab ? 'page' : undefined}><it.icon aria-hidden="true" /><span>{it.label}</span></Link>
+    <Link key={it.href} href={it.href} {...(it.fresh && freshLink)} className={it.tabWide ? 'tb tb-wide' : 'tb'} aria-current={it.href === currentTab ? 'page' : undefined}><it.icon aria-hidden="true" /><span>{it.label}</span>{it.fresh && <Opening />}</Link>
   );
 
   return (
@@ -230,8 +237,9 @@ export function AppShell() {
                   <it.icon aria-hidden="true" /><span>{it.label}</span>
                 </a>
               ) : (
-                <Link key={it.href} href={it.href} {...(it.fresh && { prefetch: false })} className={it.hub ? 'nv nv-hub' : it.tab && !it.tabWide ? 'nv nv-in-bar' : 'nv'} data-testid={it.hub ? 'nav-you' : it.testId} aria-current={it.href === currentRail ? 'page' : undefined} title={it.label}>
+                <Link key={it.href} href={it.href} {...(it.fresh && freshLink)} className={it.hub ? 'nv nv-hub' : it.tab && !it.tabWide ? 'nv nv-in-bar' : 'nv'} data-testid={it.hub ? 'nav-you' : it.testId} aria-current={it.href === currentRail ? 'page' : undefined} title={it.label}>
                   <it.icon aria-hidden="true" /><span>{it.label}</span>
+                  {it.fresh && <Opening />}
                   {it.hub && (rtl ? <ChevronLeft className="nv-chev" aria-hidden="true" /> : <ChevronRight className="nv-chev" aria-hidden="true" />)}
                 </Link>
               ))}
