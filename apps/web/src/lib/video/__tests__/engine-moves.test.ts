@@ -24,3 +24,11 @@ it.each(['video.cjs.js', 'video.es.js', 'video.js'])('%s: every move of the engi
   expect(moves.filter((line) => line.includes('moveSoon(this.tech_, '))).toHaveLength(6);
   expect(lines.filter((line) => /this\.skipTheGap_\(/.test(line)).map((line) => line.trim())).toEqual(['moveSoon(this.tech_, () => this.skipTheGap_(this.tech_.currentTime()));']);
 });
+
+it.each(['video.cjs.js', 'video.es.js', 'video.js'])('%s: Play at the end leaves the way back to the start to the browser', (file) => {
+  const lines = fs.readFileSync(path.join(dist, file), 'utf8').split('\n').map((line) => line.trim());
+  /** The code after `first`, without comments */
+  const after = (first: string, count: number) => lines.slice(lines.indexOf(first) + 1).filter((line) => !line.startsWith('//')).slice(0, count);
+  expect(after("const isReplay = this.hasClass('vjs-ended');", 2)).toEqual(['if (isReplay) {', "this.resetProgressBar_(isSafariOrIOS && !this.techGet_('seeking'));"]);
+  expect(after('resetProgressBar_(toStart = true) {', 3)).toEqual(['if (toStart) {', 'this.currentTime(0);', '}']);
+});
