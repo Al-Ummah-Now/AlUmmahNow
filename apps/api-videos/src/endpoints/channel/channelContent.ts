@@ -10,7 +10,7 @@ import { AuthenticatedRoute, AppContext } from "../../base";
 import { Channel as BusinessChannel, ResponseError, Video as BusinessVideo } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import { logger } from "../../lib/logger";
-import { transformVideoToView } from "../../lib/transformations";
+import { studioFileName, transformVideoToView } from "../../lib/transformations";
 import { premiereTimes } from "../../lib/live/premieres";
 import { ALL_CONTENT_STATUS, type ChannelContentView, channelContentAttention, channelContentCounts, channelDuplicateGroups, channelContentIds, healChannelContentRows, UPLOADED_WITHIN_DAYS, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
 
@@ -164,6 +164,7 @@ export class ChannelContentList extends AuthenticatedRoute {
 			const premiere = premieres.get(video.id);
 			return {
 				...transformVideoToView(video),
+				...studioFileName(video),
 				isDraft: video.isDraft === true,
 				uploadStatus: video.uploadStatus,
 				studioStatus: status,

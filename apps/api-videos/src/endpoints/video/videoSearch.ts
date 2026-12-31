@@ -1,7 +1,7 @@
 import { isShort } from "@al-ummah/shared-types";
 import { OpenAPIRoute } from "chanfana";
 import { Num, Str } from "../../lib/chanfana-params";
-import { publicVideoFields, uploaderProcessingIssue } from '../../lib/transformations';
+import { publicVideoFields, uploaderFields } from '../../lib/transformations';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { string, z } from "zod";
 import { Video as BusinessVideo, Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
@@ -372,7 +372,7 @@ export class VideoSearch extends OptionalAuthRoute {
 			const channel = video.channelId ? channelMap.get(video.channelId) : undefined;
 			return {
 				...publicVideoFields(video),
-				...uploaderProcessingIssue(video, channel, userId),
+				...uploaderFields(video, channel, userId),
 				...channelNameFields(channel),
 				channelAvatarUrl: channel?.avatarUrl,
 				likesCount: video.likes?.length || 0,

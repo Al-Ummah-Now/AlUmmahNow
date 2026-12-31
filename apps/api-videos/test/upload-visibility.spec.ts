@@ -19,7 +19,7 @@ import { ChannelShortsList } from '../src/endpoints/channel/channelShortsList';
 import { createUploadRecord } from '../src/lib/upload/uploadRecord';
 import { isVideoListedFor, isVideoPubliclyVisible } from '../src/lib/visibility';
 import { isDiscoverable } from '../src/lib/discovery';
-import { publicVideoFields, uploaderProcessingIssue } from '../src/lib/transformations';
+import { publicVideoFields, uploaderFields } from '../src/lib/transformations';
 import { VideoSearch } from '../src/endpoints/video/videoSearch';
 import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
@@ -248,12 +248,12 @@ describe('upload failure reason: owner and uploaders only', () => {
 	] };
 
 	it('helper: owner and members who may upload get the reason; moderators and visitors do not', () => {
-		assert.deepEqual(uploaderProcessingIssue(failed as any, channel, OWNER), { processingIssue: { kind: 'needs_reupload', reason: REASON, at: '2026-11-10T05:00:00.000Z' } });
-		assert.equal(uploaderProcessingIssue(failed as any, channel, EDITOR).processingIssue?.reason, REASON);
-		assert.deepEqual(uploaderProcessingIssue(failed as any, channel, MODERATOR), {});
-		assert.deepEqual(uploaderProcessingIssue(failed as any, channel, 'someone-else'), {});
-		assert.deepEqual(uploaderProcessingIssue(failed as any, channel, null), {});
-		assert.deepEqual(uploaderProcessingIssue(videoFixture({ userId: OWNER }) as any, channel, OWNER), {});
+		assert.deepEqual(uploaderFields(failed as any, channel, OWNER), { processingIssue: { kind: 'needs_reupload', reason: REASON, at: '2026-11-10T05:00:00.000Z' } });
+		assert.equal(uploaderFields(failed as any, channel, EDITOR).processingIssue?.reason, REASON);
+		assert.deepEqual(uploaderFields(failed as any, channel, MODERATOR), {});
+		assert.deepEqual(uploaderFields(failed as any, channel, 'someone-else'), {});
+		assert.deepEqual(uploaderFields(failed as any, channel, null), {});
+		assert.deepEqual(uploaderFields(videoFixture({ userId: OWNER }) as any, channel, OWNER), {});
 	});
 
 	function envWith() {
@@ -306,6 +306,28 @@ describe('upload failure reason: owner and uploaders only', () => {
 			}
 		});
 	}
+
+	it('Studio-only fields go to the people who may upload to the channel, and to nobody else', async () => {
+		const NAMES = ['a file name.mp4', 'e'.repeat(64), 'a'.repeat(64)];
+		const video = videoFixture({ id: 'n1', userId: OWNER, channelId: CHANNEL, uploadStatus: 'ready', duration: 300, isPublic: true, originalFilename: NAMES[0], sourceFile: { name: NAMES[0], size: 10, edgeHash: NAMES[1] }, sourceSha256: NAMES[2] } as never);
+		assert.ok(NAMES.every((name) => !JSON.stringify(publicVideoFields(video as never)).includes(name)));
+		for (const [Route, route, path] of [
+			[VideoFetch, '/api/videos/:id', '/api/videos/n1'],
+			[ChannelVideosList, '/api/channels/:id/videos', `/api/channels/${CHANNEL}/videos?limit=50`],
+			[VideosList, '/api/videos', '/api/videos?limit=50'],
+			[VideoSearch, '/api/videos/search', `/api/videos/search?channelIds=${CHANNEL}&limit=50`],
+		] as const) {
+			for (const [auth, sees] of [[null, false], [{ userId: 'someone-else' }, false], [{ userId: MODERATOR }, false], [{ userId: OWNER }, true], [{ userId: EDITOR }, true]] as const) {
+				const e = envWith();
+				await e.videos.put('n1', JSON.stringify(video));
+				const res = await buildApp((r) => r.get(route, Route as never), auth).request(path, {}, e);
+				const text = await res.text();
+				assert.ok(res.status === 200 && text.includes('"n1"'), path);
+				assert.equal(text.includes(`"originalFilename":"${NAMES[0]}"`), sees, `${path} as ${auth?.userId ?? 'nobody'}`);
+				assert.ok(!text.includes(NAMES[1]) && !text.includes(NAMES[2]) && !text.includes('sourceFile'), `${path}: hashes stay on the server`);
+			}
+		}
+	});
 
 	it('single video (GET /api/videos/:id): owner and uploaders get processingIssue.code audio_only; non-owners do not', async () => {
 		const e = envWith();

@@ -8,7 +8,7 @@ import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Video as BusinessVideo, Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import { VideoView } from "../../lib/model/view";
-import { transformVideoToView, uploaderProcessingIssue } from "../../lib/transformations";
+import { transformVideoToView, uploaderFields } from "../../lib/transformations";
 import R2Repository from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from '../../base';
@@ -228,7 +228,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		const [sources, sourceVideo, , sites] = await reads;
 		const baseView: z.infer<typeof EditableVideoView> = {
 			...transformVideoToView(video, channel),
-			...uploaderProcessingIssue(video, channel, userId),
+			...uploaderFields(video, channel, userId),
 		};
 		const videoView: z.infer<typeof EditableVideoView> = forEdit
 			? Object.assign(baseView, { delivery: { source: 'bunny' as const } })

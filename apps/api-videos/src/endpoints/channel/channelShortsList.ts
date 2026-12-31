@@ -1,6 +1,6 @@
 import { can, channelRoleOf, isShort } from "@al-ummah/shared-types";
 import { Num, Str } from "../../lib/chanfana-params";
-import { publicVideoFields, uploaderProcessingIssue } from '../../lib/transformations';
+import { publicVideoFields, uploaderFields } from '../../lib/transformations';
 import { isVideoPubliclyVisible } from "../../lib/visibility";
 import { string, z } from "zod";
 import { Video as BusinessVideo, Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
@@ -194,7 +194,7 @@ export class ChannelShortsList extends OptionalAuthRoute {
 				const owner = page?.owners?.get(video.id);
 				return {
 					...publicVideoFields(video),
-					...(owner ? {} : uploaderProcessingIssue(video, channel, userId)),
+					...(owner ? {} : uploaderFields(video, channel, userId)),
 					...channelNameFields(owner ?? channel),
 					channelAvatarUrl: (owner ?? channel).avatarUrl || undefined,
 					likesCount: video.likes?.length || 0,

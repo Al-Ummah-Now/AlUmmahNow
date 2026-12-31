@@ -14,7 +14,7 @@ import { originalPartKey } from '@al-ummah/shared-types';
 import { UploadFailedEndpoint } from '../src/endpoints/video/uploadFailed';
 import { UploadResumeEndpoint } from '../src/endpoints/video/uploadResume';
 import { MessageType } from '../src/lib/queue';
-import { uploaderProcessingIssue } from '../src/lib/transformations';
+import { uploaderFields } from '../src/lib/transformations';
 import { NEVER_STARTED_AFTER_MS, markUploadComplete, sweepStalledUploads } from '../src/lib/uploads/lifecycle';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -111,7 +111,7 @@ describe('the browser reports an upload it cannot finish', () => {
 			assert.equal((await report(e as never)('vid', 'The line broke')).status, 200, name);
 			const { processingIssue } = e.videos.read('vid');
 			assert.deepEqual([processingIssue.kind, processingIssue.canContinue], ['needs_reupload', expected], name);
-			const seen = uploaderProcessingIssue(e.videos.read('vid'), { id: 'alice', userId: 'alice' } as never, 'alice').processingIssue;
+			const seen = uploaderFields(e.videos.read('vid'), { id: 'alice', userId: 'alice' } as never, 'alice').processingIssue;
 			assert.equal(seen?.canContinue, expected, `${name}: its creator`);
 		}
 	});
