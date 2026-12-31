@@ -37,7 +37,12 @@ export interface PublicPlayItem {
 	id: string;
 	format: VideoFormat;
 	title: string;
+	/** Title per language (en, ar), when it has any */
+	titleLocalized?: Record<string, string>;
+	views: number;
 	channelName: string;
+	channelNameLocalized?: Record<string, string>;
+	channelAvatarUrl?: string;
 	channelHandle: string | null;
 	/** The channel's id, so a viewer's blocks (wiki AUN-VIEWER-BLOCKS) can leave it out; null without one */
 	channelId: string | null;
@@ -56,6 +61,8 @@ export interface PublicPlayItem {
 /** Fields of a stored video this module reads. */
 export interface PlayVideo extends MediaVideo {
 	title?: string;
+	titleLocalized?: Record<string, string>;
+	views?: number;
 	userId?: string;
 	channelId?: string;
 	isLive?: boolean;
@@ -76,6 +83,7 @@ export interface PlayChannel {
 	id?: string;
 	name?: string;
 	handle?: string;
+	avatarUrl?: string;
 	isDeleted?: boolean;
 	isHidden?: boolean;
 	markedForDeletion?: boolean;
@@ -219,7 +227,10 @@ export async function buildPublicPlay(
 		id,
 		format,
 		title: video.title ?? '',
+		...(video.titleLocalized ? { titleLocalized: video.titleLocalized } : {}),
+		views: positive(video.views) ?? 0,
 		...channelNameFields(channel),
+		...(channel?.avatarUrl ? { channelAvatarUrl: channel.avatarUrl } : {}),
 		channelHandle: channel?.handle ? channel.handle : null,
 		channelId: video.channelId || null,
 		...(hasKidsProtections(video as never) ? { madeForKids: true as const } : {}),

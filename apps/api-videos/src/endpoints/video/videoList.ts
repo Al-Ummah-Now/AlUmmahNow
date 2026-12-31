@@ -139,9 +139,9 @@ export class VideosList extends OptionalAuthRoute {
 		// Keyed by the list's generation: a delete, edit or hide drops every cached variant (lib/videoListCache.ts)
 		// A viewer with no channel, no video and no channel role gets that same page: the list adds only what
 		// its owner or team sees (private and unfinished videos, by the same index rows; why one failed) (#864)
-		const isGeneralFirstPage = !filterChannelId && !cursor && !format && !titleQuery;
+		const isGeneralFirstPage = !filterChannelId && !cursor && !titleQuery;
 		const firstPageCacheUrl = isGeneralFirstPage && !(userId && (await mayManageContent(c.env as never, userId)))
-			? edgeCacheUrl(c.req.url, `videos/v1/first-page/${await videoListGeneration(c.env)}/${limit}/${sort}/${filter}/${category || "_"}`)
+			? edgeCacheUrl(c.req.url, `videos/v1/first-page/${await videoListGeneration(c.env)}/${limit}/${sort}/${filter}/${category || "_"}/${format || "_"}`)
 			: null;
 		if (firstPageCacheUrl) {
 			const cached = await readEdgeCache<PaginationResponse<Record<string, unknown>>>(firstPageCacheUrl);

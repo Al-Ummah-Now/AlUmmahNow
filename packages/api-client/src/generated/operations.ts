@@ -6691,7 +6691,11 @@ export interface Operations {
 				id: string;
 				format: "short" | "video";
 				title: string;
+				titleLocalized?: Record<string, string>;
+				views: number;
 				channelName: string;
+				channelNameLocalized?: Record<string, string>;
+				channelAvatarUrl?: string;
 				channelHandle: string | null;
 				channelId: string | null;
 				madeForKids?: boolean;
@@ -7913,7 +7917,11 @@ export interface Operations {
 			id: string;
 			format: "short" | "video";
 			title: string;
+			titleLocalized?: Record<string, string>;
+			views: number;
 			channelName: string;
+			channelNameLocalized?: Record<string, string>;
+			channelAvatarUrl?: string;
 			channelHandle: string | null;
 			channelId: string | null;
 			madeForKids?: boolean;

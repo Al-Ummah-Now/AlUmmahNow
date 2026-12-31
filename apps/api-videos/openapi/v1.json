@@ -58985,7 +58985,7 @@
           "Videos"
         ],
         "summary": "Public Shorts after a Short",
-        "description": "🌐 **Public**: the next public Shorts, newest first (the order of `GET /api/v1/search?type=video&format=short&sort=date`). Starts after `after`; from the newest when `after` is missing or not a listed Short. Pass `next` back as `after`.",
+        "description": "🌐 **Public**: the next public Shorts, newest first (the order of `GET /api/v1/search?type=video&format=short&sort=date`). Starts after `after`; from the newest when `after` is missing or not a listed Short. Pass `next` back as `after`. Without `after`: the row of Shorts on Home (limit 12; show no row with fewer than 4), so the player continues in the same order.",
         "operationId": "get_ShortsPublicFeed",
         "parameters": [
           {
@@ -59039,7 +59039,28 @@
                           "title": {
                             "type": "string"
                           },
+                          "titleLocalized": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "Title per language (en, ar); a language without one shows `title`"
+                          },
+                          "views": {
+                            "type": "number",
+                            "description": "Views; a card shows none at 0"
+                          },
                           "channelName": {
+                            "type": "string"
+                          },
+                          "channelNameLocalized": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "The channel's name per language"
+                          },
+                          "channelAvatarUrl": {
                             "type": "string"
                           },
                           "channelHandle": {
@@ -59136,6 +59157,7 @@
                           "id",
                           "format",
                           "title",
+                          "views",
                           "channelName",
                           "channelHandle",
                           "channelId",
@@ -87164,7 +87186,28 @@
                     "title": {
                       "type": "string"
                     },
+                    "titleLocalized": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Title per language (en, ar); a language without one shows `title`"
+                    },
+                    "views": {
+                      "type": "number",
+                      "description": "Views; a card shows none at 0"
+                    },
                     "channelName": {
+                      "type": "string"
+                    },
+                    "channelNameLocalized": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "The channel's name per language"
+                    },
+                    "channelAvatarUrl": {
                       "type": "string"
                     },
                     "channelHandle": {
@@ -87261,6 +87304,7 @@
                     "id",
                     "format",
                     "title",
+                    "views",
                     "channelName",
                     "channelHandle",
                     "channelId",
