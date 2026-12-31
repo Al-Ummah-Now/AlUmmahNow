@@ -394,6 +394,7 @@ export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object
   x('admin-api', 'POST', '/api/admin/import/items/:id/transcript', FINISH),
   x('admin-api', 'POST', '/api/admin/import/items/:id/translations', FINISH),
   x('admin-api', 'POST', '/api/admin/import/items/:id/uploaded', FINISH),
+  x('admin-api', 'POST', '/api/admin/import/items/:id/edge-hash', 'notes a hash of an already imported file; uploads stay gated'),
   x('admin-api', 'GET', '/api/sites/:channelId/domains', READ),
   x('admin-api', 'DELETE', '/api/sites/:channelId/domains/:host', REMOVE),
   x('admin-api', 'POST', '/api/sites/:channelId/domains/:host/refresh', 'checking a domain already added'),

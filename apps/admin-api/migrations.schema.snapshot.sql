@@ -70,6 +70,7 @@
 --   apps/admin-api/migrations/0076_review_answers.sql
 --   apps/admin-api/migrations/0077_image_result_resend.sql
 --   apps/admin-api/migrations/0078_animated_pictures.sql
+--   apps/admin-api/migrations/0079_import_items_edge_hash.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
@@ -111,7 +112,7 @@ CREATE TABLE error_refs (ref TEXT PRIMARY KEY, group_id TEXT NOT NULL, event_id 
 CREATE TABLE error_releases (environment TEXT NOT NULL, app TEXT NOT NULL, release TEXT NOT NULL, first_seen TEXT NOT NULL, PRIMARY KEY (environment, app, release));
 CREATE TABLE guest_report_limits (k TEXT PRIMARY KEY, n INTEGER NOT NULL, expires_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE import_batches (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, name TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-CREATE TABLE import_items (id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, channel_id TEXT NOT NULL, sha256 TEXT NOT NULL, file_name TEXT NOT NULL, file_size INTEGER NOT NULL, video_id TEXT, state TEXT NOT NULL DEFAULT 'initiated', error TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, attach_job_id TEXT);
+CREATE TABLE import_items (id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, channel_id TEXT NOT NULL, sha256 TEXT NOT NULL, file_name TEXT NOT NULL, file_size INTEGER NOT NULL, video_id TEXT, state TEXT NOT NULL DEFAULT 'initiated', error TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, attach_job_id TEXT, edge_hash TEXT);
 CREATE TABLE job_attempt (job_id TEXT NOT NULL, seq INTEGER NOT NULL, generation INTEGER NOT NULL, attempt INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT, started_ms INTEGER, finished_ms INTEGER, PRIMARY KEY (job_id, seq)) WITHOUT ROWID;
 CREATE TABLE job_bulk (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, roles TEXT NOT NULL, pipeline TEXT NOT NULL, channel_id TEXT, from_ms INTEGER, cutoff_ms INTEGER NOT NULL, total INTEGER NOT NULL, state TEXT NOT NULL CHECK (state IN ('preview', 'queued', 'running', 'done', 'failed')), cursor TEXT, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE job_command (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, idem_key TEXT NOT NULL, job_id TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('retry', 'cancel')), generation INTEGER NOT NULL, roles TEXT NOT NULL, bulk_id TEXT, state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'rejected', 'failed')), attempts INTEGER NOT NULL DEFAULT 0, reason TEXT, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL) WITHOUT ROWID;
