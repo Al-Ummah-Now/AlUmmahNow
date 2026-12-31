@@ -35,7 +35,10 @@ Cloudflare starts a new instance of the API when no running one is free, after a
 
 ## Tried without a gain
 
-- The website's server reading the API through a service binding, not its public address (QA, December 30, 2026). 60 rounds before and after: Home loads still waiting more than 400 ms after the API was done, 15 of 98 and 18 of 110; reads missing at the 1.2 s limit, 8 and 7 in 120 loads. So those waits do not come from the way between the two. Removed.
+- The website's server reading the API through a service binding, not its public address (QA, December 30, 2026). 60 rounds before and after: Home loads still waiting more than 400 ms after the API was done, 15 of 98 and 18 of 110; reads missing at the 1.2 s limit, 8 and 7 in 120 loads. So those waits do not come from using the public address. Removed.
+- QA's videos API without its place in Dallas (December 30, 2026). 60 rounds each, warm loads of Home, with the place and without: answers more than 300 ms late after the API was done, 20 of 533 and 23 of 548; Home ready to render in 297 and 327 ms (median), 858 and 849 ms (slowest tenth). The API's own time for the five reads was 85 and 184 ms (median), 317 and 526 ms (slowest tenth). So the late answers do not come from the place. It stays.
+
+The late answers do start late between the API and the website: the API was done, and once an answer started, its body was there at once. What holds them is not known.
 
 ## The guard
 
