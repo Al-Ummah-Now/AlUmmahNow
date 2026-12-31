@@ -890,6 +890,9 @@ describe('reporters', () => {
     assert.equal(sent[0].events[0].locale, 'ar');
     for (let i = 0; i < 6; i++) r.report(new Error('Background thing'));
     r.report(new Error('ResizeObserver loop limit exceeded'));
+    // Thrown inside the script the Facebook in-app browser adds to the page
+    r.report(Object.assign(new Error('Java object is gone'), { stack: 'Error: Java object is gone\n    at sendDataToNative (iabjs://navigation_performance_logger_android:1:11722)' }));
+    r.report(Object.assign(new Error('Ours, called from there'), { stack: 'Error: Ours\n    at a (https://videos.test/_next/static/chunks/a.js:1:2)\n    at b (iabjs://x:1:1)' }));
     r.report(new TypeError('Failed to fetch'), { kind: 'fetch' });
     r.flush();
     const all = sent.flatMap((b) => b.events);
@@ -897,6 +900,8 @@ describe('reporters', () => {
     assert.equal(bg.length, 4, '3 in full + 1 folded');
     assert.equal(bg.at(-1)?.count, 3);
     assert.equal(all.some((e) => /ResizeObserver/.test(e.message)), false);
+    assert.equal(all.some((e) => /Java object/.test(e.message)), false);
+    assert.equal(all.some((e) => /^Ours/.test(e.message)), true);
     assert.equal(all.some((e) => e.message === 'Failed to fetch'), false, 'sampled out at 0.25');
     r.needsAction({ key: 'upload:v1', source: 'upload', title: 'Upload finalisation failed', itemUrl: '/videos/v1' });
     r.flush();
