@@ -7,8 +7,10 @@
  *   most videos share (as findSeriesNext does). Numbers compare as integers (lib/series.ts).
  * - `t:<segment>` a title segment shared by other videos (text between separators), numbers removed.
  * - `g:<tag>` a tag.
+ * - the season and episode keys of seasons.ts (D21).
  */
 import { normalizeTitle, parseTitle } from '../series';
+import { episodeKeys } from './seasons';
 
 export interface SuggestKey {
   key: string;
@@ -43,7 +45,7 @@ const EN_CARDINALS: Record<string, number> = Object.fromEntries([
   'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty',
 ].map((w, i) => [w, i + 1]));
 /** A cardinal word is a series number only after one of these ("Part One"), never on its own ("One Ummah"). */
-const EN_SERIES_WORDS = new Set(['part', 'episode', 'ep', 'lesson', 'lecture', 'chapter', 'session', 'day', 'volume', 'vol', 'class', 'juz']);
+const EN_SERIES_WORDS = new Set(['part', 'episode', 'ep', 'lesson', 'lecture', 'chapter', 'session', 'day', 'volume', 'vol', 'class', 'juz', 'season']);
 
 function stripArticle(word: string): string {
   return word.length > 3 && word.startsWith('ال') ? word.slice(2) : word;
@@ -73,12 +75,12 @@ export function numberWordsToDigits(normalized: string): string {
 }
 
 /** The Arabic article is left off every word of a pattern, so «درس ٣» and «الدرس ٤» share one. */
-function patternText(text: string): string {
+export function patternText(text: string): string {
   return text.split(' ').map(stripArticle).join(' ');
 }
 
 const LETTERS = /\p{L}/gu;
-function letterCount(text: string): number {
+export function letterCount(text: string): number {
   return text.match(LETTERS)?.length ?? 0;
 }
 
@@ -148,6 +150,9 @@ export function seriesParts(title: string): { text: string; after: string }[] {
   }
   return out;
 }
+
+/** An opening bracket between two parts gets its closing one after the second. */
+export const CLOSING: Record<string, string> = { '«': '»', '(': ')', '[': ']', '【': '】' };
 
 /** Separators between a title's parts ("Tafsir Al-Kahf | Sheikh X", «شرح الأربعين – الحديث ٣»). Not a bare "-", which joins names. */
 const SEGMENT_SPLIT = /\s[-–—]\s|[|｜│¦:：·•/«»()[\]【】]|\s[–—]|[–—]\s/u;
@@ -248,6 +253,7 @@ export function videoKeys(source: KeySource): SuggestKey[] {
     seriesKeys(title).forEach(add);
     segmentSeriesKeys(title).forEach(add);
     segmentKeys(title).forEach(add);
+    episodeKeys(title).forEach(add);
   }
   for (const tag of new Set((source.tags ?? []).filter((t) => typeof t === 'string'))) {
     const k = tagKey(tag);
@@ -306,5 +312,7 @@ export function titleWithoutNumber(title: string, num: number): string {
     const trimmed = tidy(out.replace(pattern, ''));
     if (trimmed !== out && /\p{L}{2}/u.test(trimmed)) out = trimmed;
   }
-  return out;
+  // So does its abbreviation, with the count of parts: "… ج", "… ج من ٥", "… - P"
+  const short = tidy(out.replace(/(?<=[\s(-])(?:ج|pt?)(?:\s*من(?:\s*[0-9٠-٩۰-۹]+)?)?$/iu, ''));
+  return /\p{L}{2}/u.test(short) ? short : out;
 }

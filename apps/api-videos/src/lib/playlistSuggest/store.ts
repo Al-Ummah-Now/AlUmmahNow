@@ -13,6 +13,7 @@ import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { videoKeys, type SuggestKey } from './keys';
 import type { KeyRow } from './group';
+import { sameNumbering } from './seasons';
 
 export type SuggestVideo = VideoObject & VideoVisibilityFields & {
   abandoned?: unknown;
@@ -281,21 +282,31 @@ export const SUGGEST_SYSTEM_ACTOR = 'playlist-suggest-system';
 /** Candidate keys a regroup reads, and rows in all (bounds one step's work). */
 const GROUP_KEYS_MAX = 200;
 const GROUP_ROWS_MAX = 50_000;
+/**
+ * Season and episode keys (`t:<series> | <subtitle>`, D17; seasons.ts, D21) are read whatever their size:
+ * one video of a season says its series part is shared, and a season too small to suggest says its videos
+ * belong to no other group. They don't count against GROUP_KEYS_MAX: a channel with more subtitles than
+ * that lost some, and the videos behind them fell into a group of the bare series name (2026-12-31).
+ */
+const SEASON_KEY_SQL = "(key LIKE 't:%' AND instr(key, ' | ') > 0) OR instr(key, ' @') > 0 OR instr(key, ' || ') > 0";
 
 export async function readCandidateRows(db: D1Database, channelId: string): Promise<KeyRow[]> {
-  // Season keys (`t:<series> | <subtitle>`, D17) come even below the minimum: one video of a season
-  // is enough to say its series part is shared by several seasons
+  type Row = { key: string; video_id: string; num: number | null; created_at: number };
   const keys = await db.prepare(`
-    SELECT key FROM playlist_suggest_keys WHERE channel_id = ?
-    GROUP BY key HAVING COUNT(*) >= ? OR (key LIKE 't:%' AND instr(key, ' | ') > 0) ORDER BY COUNT(*) DESC, key LIMIT ?
+    SELECT key FROM playlist_suggest_keys WHERE channel_id = ? AND NOT (${SEASON_KEY_SQL})
+    GROUP BY key HAVING COUNT(*) >= ? ORDER BY COUNT(*) DESC, key LIMIT ?
   `).bind(channelId, PLAYLIST_SUGGEST_MIN_MEMBERS, GROUP_KEYS_MAX).all<{ key: string }>();
   const list = (keys.results ?? []).map((r) => r.key);
-  if (!list.length) return [];
-  const rows = await db.prepare(`
-    SELECT key, video_id, num, created_at FROM playlist_suggest_keys
-    WHERE channel_id = ? AND key IN (SELECT value FROM json_each(?)) LIMIT ?
-  `).bind(channelId, JSON.stringify(list), GROUP_ROWS_MAX).all<{ key: string; video_id: string; num: number | null; created_at: number }>();
-  return (rows.results ?? []).map(toKeyRow);
+  const [rows, seasons] = await Promise.all([
+    db.prepare(`
+      SELECT key, video_id, num, created_at FROM playlist_suggest_keys
+      WHERE channel_id = ? AND key IN (SELECT value FROM json_each(?)) LIMIT ?
+    `).bind(channelId, JSON.stringify(list), GROUP_ROWS_MAX).all<Row>(),
+    db.prepare(`
+      SELECT key, video_id, num, created_at FROM playlist_suggest_keys WHERE channel_id = ? AND (${SEASON_KEY_SQL}) LIMIT ?
+    `).bind(channelId, GROUP_ROWS_MAX).all<Row>(),
+  ]);
+  return [...(rows.results ?? []), ...(seasons.results ?? [])].map(toKeyRow);
 }
 
 function toKeyRow(r: { key: string; video_id: string; num: number | null; created_at: number }): KeyRow {
@@ -310,15 +321,15 @@ export async function readRowsForVideos(db: D1Database, channelId: string, video
     WHERE channel_id = ? AND video_id IN (SELECT value FROM json_each(?))
   `).bind(channelId, JSON.stringify(videoIds)).all<{ key: string; video_id: string; num: number | null; created_at: number }>();
   const ownRows = (own.results ?? []).map(toKeyRow);
-  // The keys most of these videos share, at most 8 (series first)
+  // The keys most of these videos share, at most 8: those two or more share, then the rest (series first in each)
   const counts = new Map<string, number>();
   for (const r of ownRows) counts.set(r.key, (counts.get(r.key) ?? 0) + 1);
-  const keys = [...counts].sort((a, b) => Number(b[0].startsWith('s:')) - Number(a[0].startsWith('s:')) || b[1] - a[1]).slice(0, 8).map(([k]) => k);
+  const keys = [...counts].sort((a, b) => Number(b[1] > 1) - Number(a[1] > 1) || Number(b[0].startsWith('s:')) - Number(a[0].startsWith('s:')) || b[1] - a[1]).slice(0, 8).map(([k]) => k);
   if (!keys.length) return { own: ownRows, channel: [] };
   const channel = await db.prepare(`
     SELECT key, video_id, num, created_at FROM playlist_suggest_keys
     WHERE channel_id = ? AND key IN (SELECT value FROM json_each(?)) LIMIT 5000
-  `).bind(channelId, JSON.stringify(keys)).all<{ key: string; video_id: string; num: number | null; created_at: number }>();
+  `).bind(channelId, JSON.stringify([...new Set(keys.flatMap(sameNumbering))])).all<{ key: string; video_id: string; num: number | null; created_at: number }>();
   return { own: ownRows, channel: (channel.results ?? []).map(toKeyRow) };
 }
 
@@ -393,9 +404,9 @@ export async function lastScannedAt(db: D1Database, channelId: string): Promise<
 /**
  * The version of the keys a full scan (backfill) writes. A channel whose last full scan wrote an older
  * one, or that never had one, gets a full scan at its next Studio visit (migration 0167). 2: season keys
- * (D17, D18) and full-scan tracking (D20), 2026-12-15.
+ * (D17, D18) and full-scan tracking (D20), 2026-12-15. 3: numbered seasons and episodes (D21), 2026-12-31.
  */
-export const SUGGEST_KEYS_VERSION = 2;
+export const SUGGEST_KEYS_VERSION = 3;
 
 export interface ScanState {
   lastScannedAt: string;
