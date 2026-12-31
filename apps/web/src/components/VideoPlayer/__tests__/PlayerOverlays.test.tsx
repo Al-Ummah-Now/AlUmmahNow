@@ -106,6 +106,25 @@ describe('EndScreen', () => {
     expect(go).toHaveBeenCalledTimes(1);
   });
 
+  it('waits at its start while something is open over the player, also when that opens at the last moment', () => {
+    let open = true;
+    const go = jest.fn();
+    render(<div className="video-js"><EndScreen upNext={{ title: 'Next', channel: 'C', go }} onReplay={jest.fn()} t={en} dir="ltr" isHeld={() => open} /></div>);
+    elapse(8_000);
+    expect(go).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    open = false;
+    elapse(AUTO_ADVANCE_SECONDS * 1000 - 200);
+    expect(go).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Next video in 3 seconds');
+    open = true;
+    elapse(5_000);
+    expect(go).not.toHaveBeenCalled();
+    open = false;
+    elapse(AUTO_ADVANCE_SECONDS * 1000 + 200);
+    expect(go).toHaveBeenCalledTimes(1);
+  });
+
   it('focuses Play now and announces the countdown once', () => {
     const { seconds } = renderEnd();
     expect(screen.getByTestId('player-play-next')).toHaveFocus();

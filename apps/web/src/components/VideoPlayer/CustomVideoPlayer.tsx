@@ -1476,6 +1476,7 @@ export default function CustomVideoPlayer({
             t={t}
             dir={dir === 'rtl' ? 'rtl' : 'ltr'}
             autoAdvanceSeconds={playerUi.autoplayNext ? AUTO_ADVANCE_SECONDS : 0}
+            isHeld={playerUi.advanceHeld ?? undefined}
           />
         )}
         {salah.pause && !ended && (

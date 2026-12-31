@@ -7,6 +7,7 @@
  * Layout: theme/short-stage.css.
  */
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { FocusScope } from '@radix-ui/react-focus-scope';
 import type { Player } from 'video.js';
 import { useRouter } from 'next/navigation';
 import { ArrowDown, ArrowLeft, ArrowUp, Ban, Captions, Edit, Flag, ListPlus, MoreHorizontal, Search, SlidersHorizontal, VideoOff } from 'lucide-react';
@@ -19,8 +20,9 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 import { useLanguage } from '@/hooks/useLanguage';
 import { openedFromBar, subscribeOpenedFromBar } from '@/lib/shorts/from-bar';
-import { leavePlayer } from '@/lib/shorts/leave';
+import { leavePlayer, notePagesBehind } from '@/lib/shorts/leave';
 import { SETTINGS_TOGGLE_EVENT } from '@/lib/video/components';
+import { updatePlayerUi } from '@/lib/video/player-ui';
 import { useVideoPlayerI18n } from '@/lib/video/i18n';
 import { captionOptions, qualityOptions, type QualityLevelLike, type TextTrackLike } from '@/lib/video/settings-model';
 import type { ShortsMoves } from './useShortsMoves';
@@ -63,9 +65,12 @@ interface ShortStageProps {
 /** A browser that does not know the word refuses the whole selector (Safari before 17) */
 const openSheets = () => (typeof CSS !== 'undefined' && CSS.supports?.('selector(:popover-open)') ? ',[popover]:popover-open' : '');
 
+/** Comments, a menu, a form or a question is open over the player */
+const covered = () => !!document.querySelector(`[role=dialog][data-state=open],[role=alertdialog],[role=menu],[data-testid=save-to-playlist-menu]${openSheets()}`);
+
 /** Keys and swipes that belong to a field, a menu or an open dialog are not moves */
 const taken = (target: EventTarget | null) =>
-  !!document.querySelector(`[role=dialog][data-state=open],[role=alertdialog],[role=menu],[data-testid=save-to-playlist-menu]${openSheets()}`)
+  covered()
   || (target instanceof Element && !!target.closest('input,textarea,select,[contenteditable],[role=slider],.nv-panel'));
 
 export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves, retry, actions, more, commentsOpen, onCommentsOpenChange, about, comments, children }: ShortStageProps) {
@@ -77,6 +82,12 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
   const [saveOpen, setSaveOpen] = useState(false);
   const [has, setHas] = useState({ captions: false, quality: false });
   const Save = isRTL ? SaveToPlaylistRTL : SaveToPlaylist;
+
+  // The next Short does not come while the viewer writes a comment or has a menu open
+  useEffect(() => {
+    updatePlayerUi({ advanceHeld: covered });
+    return () => updatePlayerUi({ advanceHeld: null });
+  }, []);
 
   const { next, previous } = moves;
   useEffect(() => {
@@ -121,6 +132,7 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
   // A sheet or a form belongs to the Short it was opened on
   const shown = useRef(id);
   useEffect(() => {
+    notePagesBehind();
     if (shown.current === id) return;
     shown.current = id;
     onCommentsOpenChange(false);
@@ -182,7 +194,11 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
       <p className="short-note" role="status">
         {moves.keepLooking && <><span className="short-note-wide">{t.rails.shortsKeepLooking}</span><span className="short-note-phone">{t.rails.shortsKeepLookingSwipe}</span></>}
       </p>
-      {canSave && saveOpen && <div className="short-save"><Save videoId={id} open onOpenChange={setSaveOpen} /></div>}
+      {canSave && saveOpen && (
+        <FocusScope className="short-save" loop trapped onUnmountAutoFocus={(e) => { e.preventDefault(); stage.current?.querySelector<HTMLElement>('[data-testid=watch-more-button]')?.focus({ preventScroll: true }); }}>
+          <Save videoId={id} open onOpenChange={setSaveOpen} />
+        </FocusScope>
+      )}
       <Dialog open={commentsOpen} onOpenChange={onCommentsOpenChange}>
         <DialogContent className="short-sheet" data-testid="short-comments" aria-describedby={undefined}
           // Back to the button that opens it, also when a link to the comments did

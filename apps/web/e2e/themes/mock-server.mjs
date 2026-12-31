@@ -251,6 +251,7 @@ function answer(path, params = new URLSearchParams()) {
     if (short) return { ...shapeVideo('shape-tall'), id: short.id, playUrl: `${base}/shapes/${short.id}/master.m3u8`, isShort: true, title: short.title, titleLocalized: short.titleLocalized, channelId: short.channelId, channel: short.channelId, userId: 'u2' };
   }
   if (path === '/api/videos/private-short') return { ...shapeVideo('shape-tall'), id: 'private-short', isShort: true, isPublic: false };
+  if (path === '/api/videos/processing-short') return { ...shapeVideo('shape-tall'), id: 'processing-short', isShort: true, uploadStatus: 'processing', playUrl: undefined, userId: 'u2' };
   if (/^\/api\/videos\/[^/]+$/.test(path)) return { ...VIDEOS[0], id: path.split('/').pop() };
   if (path === '/api/watch-history/settings') return { paused: false };
   if (path === '/api/watch-history') return { entries: HISTORY, total: HISTORY.length, hasMore: false };

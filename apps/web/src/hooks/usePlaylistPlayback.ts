@@ -26,6 +26,7 @@ import {
 } from '@/lib/playlists/playback';
 import { requestAutoplay } from '@/lib/video/autoplay-intent';
 import { navigateOrLoad } from '@/lib/navigation/navigate-or-load';
+import { carryPagesBehind } from '@/lib/shorts/leave';
 import { removeUnwantedChars } from '@/lib/utility';
 import type { UpNext } from '@/lib/video/player-ui';
 import { creditNames } from '@/lib/collaborations/credit';
@@ -104,6 +105,7 @@ export function usePlaylistPlayback(videoId: string, lang: string, options: Play
 
   const play = useCallback((item: QueueItem, opts: { auto?: boolean } = {}) => {
     requestAutoplay(item.id, opts);
+    if (replace) carryPagesBehind();
     // The page keeps its scroll: the mini player takes over when the player is out of view
     navigateOrLoad((href) => (replace ? router.replace : router.push)(href, { scroll: false }), hrefFor(item));
   }, [router, hrefFor, replace]);

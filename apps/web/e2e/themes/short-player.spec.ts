@@ -60,6 +60,9 @@ for (const lang of LANGS) {
       expect(lang === 'ar' ? column.x + column.width <= frame.x : column.x >= frame.x + frame.width, 'the buttons stand beside the video').toBe(true);
       expect(details.y).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
     }
+    // The channel's name stands alone: its subscriber count is not part of a Short
+    await expect(page.getByTestId('watch-subscriber-count')).toHaveCount(1);
+    await expect(page.getByTestId('watch-subscriber-count')).toBeHidden();
     // Nothing off the screen, and nothing over anything else
     const parts = ['.short-actions', '.watch-details', '[data-testid=short-back]'];
     const boxes = await Promise.all(parts.map((part) => box(page, part)));
@@ -256,15 +259,21 @@ test('a list that comes after Back leaves Home alone, and Forward opens the Shor
   await expect(page.getByTestId('home-shorts')).toBeVisible();
 });
 
+/** Playlist PL1: the Shorts 1, 5 and 9; its answer after `ms`, or refused */
+const playlist = (page: Page, origin: string, { ms = 0, status = 200 } = {}) => page.route(/\/api\/playlists\/PL1\/queue/, async (route) => {
+  const ids = [1, 5, 9];
+  const at = ids.indexOf(Number(/short-(\d+)/.exec(route.request().url())?.[1]));
+  const items = ids.map((n, i) => ({ id: `short-${n}`, index: i, position: i, title: `S${n}`, isShort: true, channelId: 'c7' }));
+  await new Promise((done) => { setTimeout(done, ms); });
+  await route.fulfill({
+    status,
+    json: { result: { playlist: { id: 'PL1', kind: 'playlist', title: 'P', isPublic: true }, total: 3, exact: true, position: at < 0 ? null : at, nextPosition: null, offset: 0, items, prevOffset: null, nextOffset: null } },
+    headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' },
+  }).catch(() => undefined);
+});
+
 test('a move inside a playlist stays in the player', async ({ page, baseURL }) => {
-  await page.route(/\/api\/playlists\/PL1\/queue/, (route) => {
-    const position = Number(/short-(\d+)/.exec(route.request().url())?.[1] ?? 1) - 1;
-    const items = [1, 2, 3].map((i) => ({ id: `short-${i}`, index: i - 1, position: i - 1, title: `S${i}`, isShort: true, channelId: 'c7' }));
-    return route.fulfill({
-      json: { result: { playlist: { id: 'PL1', kind: 'playlist', title: 'P', isPublic: true }, total: 3, exact: true, position, nextPosition: null, offset: 0, items, prevOffset: null, nextOffset: null } },
-      headers: { 'access-control-allow-origin': baseURL!, 'access-control-allow-credentials': 'true' },
-    });
-  });
+  await playlist(page, baseURL!);
   await open(page, baseURL!, '/en/shorts/short-1?list=PL1&index=0');
   await ready(page);
   await page.waitForTimeout(1000);
@@ -276,8 +285,8 @@ test('a move inside a playlist stays in the player', async ({ page, baseURL }) =
     look();
   });
   await page.keyboard.press('ArrowDown');
-  await expect(page).toHaveURL(/\/en\/shorts\/short-2\?list=PL1&index=1$/);
-  await expect.poll(() => streams(page)).toContain('/shapes/short-2/');
+  await expect(page).toHaveURL(/\/en\/shorts\/short-5\?list=PL1&index=1$/);
+  await expect.poll(() => streams(page)).toContain('/shapes/short-5/');
   expect(await page.evaluate(() => [(window as unknown as { __normal: boolean }).__normal, !!(document.querySelector('.short-stage video') as HTMLVideoElement & { __kept?: boolean }).__kept])).toEqual([false, true]);
 });
 
@@ -358,4 +367,190 @@ for (const how of ['refused', 'full']) test(`with the browser's storage ${how} i
   await page.getByTestId('short-back').click();
   await expect(page.getByTestId('home-shorts')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('Next pressed before the playlist has answered waits for it', async ({ page, baseURL }) => {
+  await playlist(page, baseURL!, { ms: 4000 });
+  await open(page, baseURL!, '/en/shorts/short-5?list=PL1&index=1');
+  await ready(page);
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(1500);
+  expect(path(page)).toBe('/en/shorts/short-5');
+  await expect(page).toHaveURL(/\/en\/shorts\/short-9\?list=PL1&index=2$/, { timeout: 10_000 });
+});
+
+test('a playlist that cannot be read lets the viewer go on', async ({ page, baseURL }) => {
+  await playlist(page, baseURL!, { ms: 2000, status: 500 });
+  await open(page, baseURL!, '/en/shorts/short-5?list=PL1&index=1');
+  await ready(page);
+  await page.keyboard.press('ArrowDown');
+  await expect(page).toHaveURL(at('en', 'short-6'), { timeout: 10_000 });
+});
+
+test('Back goes Home when the page ahead is another site', async ({ context, page, baseURL }) => {
+  await open(page, baseURL!, '/en');
+  const [tab] = await Promise.all([context.waitForEvent('page'), page.evaluate(() => { window.open('/en/shorts/short-1', '_blank'); })]);
+  await mockApi(tab);
+  await tab.route('https://other.example.test/', (route) => route.fulfill({ contentType: 'text/html', body: 'Other' }));
+  await waitForApp(tab);
+  await ready(tab);
+  await tab.evaluate(() => { const a = document.body.appendChild(document.createElement('a')); a.href = 'https://other.example.test/'; a.click(); });
+  await expect(tab).toHaveURL('https://other.example.test/');
+  await tab.goBack();
+  await ready(tab);
+  await tab.getByTestId('short-back').click();
+  await expect(tab).toHaveURL(/\/en$/, { timeout: 10_000 });
+});
+
+for (const knows of [true, false]) test(`a slow site before the player is waited for, where the browser ${knows ? 'knows' : 'does not know'} its pages`, async ({ page, baseURL }) => {
+  let ms = 0;
+  await page.context().addCookies([consentCookie(baseURL!)]);
+  await mockApi(page);
+  await page.route('https://slow.example.test/', async (route) => {
+    await new Promise((done) => { setTimeout(done, ms); });
+    await route.fulfill({ contentType: 'text/html', headers: { 'cache-control': 'no-store' }, body: `<a href="${baseURL}/en/shorts/short-1">Short</a>` });
+  });
+  if (!knows) await page.addInitScript(() => Object.defineProperty(window, 'navigation', { configurable: true, value: undefined }));
+  await page.goto('https://slow.example.test/');
+  await page.getByRole('link').click();
+  await ready(page);
+  ms = 3500;
+  const seen: string[] = [];
+  page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) seen.push(frame.url()); });
+  await page.getByTestId('short-back').click();
+  await expect(page).toHaveURL('https://slow.example.test/', { timeout: 15_000 });
+  expect(seen).toEqual(['https://slow.example.test/']);
+});
+
+/** To the end of the Short that plays */
+const finish = async (page: Page) => {
+  await page.locator('.short-stage video').first().evaluate((v: HTMLVideoElement) => { v.currentTime = Math.max(0, v.duration - 0.3); return v.play().catch(() => undefined); });
+  await expect(page.getByTestId('player-end-screen')).toBeAttached({ timeout: 20_000 });
+};
+
+test('a Short that ends under the comments, More or Save waits until they close', async ({ context, page, baseURL }) => {
+  test.setTimeout(90_000);
+  await signIn(context, baseURL!, { channel: true });
+  await open(page, baseURL!, '/en/shorts/short-1');
+  await ready(page);
+  await page.getByTestId('video-comments-count').click();
+  const field = page.getByTestId('short-comments').locator('textarea,[contenteditable=true]').first();
+  await field.click();
+  await field.pressSequentially('A comment being written');
+  await finish(page);
+  await page.waitForTimeout(4500);
+  expect(path(page)).toBe('/en/shorts/short-1');
+  await expect(page.getByTestId('short-comments')).toContainText('A comment being written');
+  await expect(page.getByTestId('player-next-ring')).toHaveText('3');
+  // Closed: the countdown starts, from its beginning
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('short-comments')).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  expect(path(page)).toBe('/en/shorts/short-1');
+  await expect(page).toHaveURL(at('en', 'short-2'), { timeout: 6000 });
+
+  for (const what of ['menu', 'save']) {
+    const from = path(page);
+    await ready(page);
+    await page.getByTestId('watch-more-button').click();
+    if (what === 'save') await page.getByTestId('short-more-save').click();
+    await finish(page);
+    await page.waitForTimeout(4000);
+    expect(path(page), what).toBe(from);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => path(page), { message: what, timeout: 8000 }).not.toBe(from);
+  }
+});
+
+test('on its side every button of a phone is on the screen and none is over another', async ({ context, page, baseURL }, info) => {
+  test.skip(!isPhone(info.project.name), 'a phone');
+  await signIn(context, baseURL!, { channel: true });
+  await open(page, baseURL!, '/en/shorts/short-1');
+  await ready(page);
+  for (const lang of LANGS) {
+    await page.goto(`/${lang}/shorts/short-1`);
+    await ready(page);
+    for (const [width, height] of [[844, 390], [844, 340], [800, 304], [667, 331], [640, 360], [568, 320]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(150);
+      const wrong = await page.evaluate(() => {
+        const parts = [...document.querySelectorAll<HTMLElement>('[data-testid=short-back],[data-testid=short-search],.short-actions button,.short-actions a,.short-stage .watch-title,.short-stage .watch-channel,.short-stage .vjs-progress-holder,.short-stage .vjs-play-control')].filter((el) => el.getClientRects().length);
+        const named = parts.map((el) => ({ name: el.dataset.testid ?? el.className, box: el.getBoundingClientRect() }));
+        const stage = document.querySelector('.short-stage')!.getBoundingClientRect();
+        const out: string[] = named.length < 8 ? [`only ${named.length} parts`] : [];
+        for (const [i, a] of named.entries()) {
+          if (a.box.top < 0 || a.box.left < 0 || a.box.right > stage.right + 1 || a.box.bottom > stage.bottom + 1) out.push(`${a.name} off the screen`);
+          for (const b of named.slice(i + 1)) if (a.box.left < b.box.right - 1 && b.box.left < a.box.right - 1 && a.box.top < b.box.bottom - 1 && b.box.top < a.box.bottom - 1) out.push(`${a.name} over ${b.name}`);
+        }
+        return out;
+      });
+      expect.soft(wrong, `${lang} ${width}x${height}`).toEqual([]);
+      if (SHOTS && (width === 844 && height === 390 || width === 568)) await page.screenshot({ path: `${SHOTS}/player-side-${lang}-${width}x${height}-${info.project.name}.png` });
+    }
+  }
+});
+
+test('Save takes the focus, keeps it, and gives it back to More', async ({ context, page, baseURL }) => {
+  await signIn(context, baseURL!, { channel: true });
+  await open(page, baseURL!, '/en/shorts/short-1');
+  await ready(page);
+  await page.getByTestId('watch-more-button').focus();
+  await page.keyboard.press('Enter');
+  await page.getByTestId('short-more-save').focus();
+  await page.keyboard.press('Enter');
+  const save = page.getByTestId('save-to-playlist-menu');
+  await expect(save).toBeVisible();
+  // Safari's Tab passes buttons by, and is on the page itself between the last field and the first; never on what is behind
+  const inside = () => save.evaluate((el) => el.contains(document.activeElement));
+  const behind = () => save.evaluate((el) => document.activeElement !== document.body && !el.contains(document.activeElement));
+  await expect.poll(inside).toBe(true);
+  for (const key of [...Array(14).fill('Tab'), ...Array(3).fill('Shift+Tab')]) {
+    await page.keyboard.press(key);
+    expect(await behind(), key).toBe(false);
+  }
+  await page.keyboard.press('Escape');
+  await expect(save).toHaveCount(0);
+  await expect(page.getByTestId('watch-more-button')).toBeFocused();
+});
+
+test('a Short still being processed says so in the video\'s place', async ({ page, baseURL }) => {
+  for (const lang of LANGS) {
+    await open(page, baseURL!, `/${lang}/shorts/short-1`);
+    await ready(page);
+    const video = await box(page, '.short-stage .custom-video-player');
+    await page.goto(`/${lang}/shorts/processing-short`);
+    const state = page.getByTestId('video-processing-state');
+    await expect(state).toBeVisible();
+    expect(await state.boundingBox()).toEqual(video);
+    // As dark as the video's place, so that Back and Search are seen on it
+    expect(await state.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el.lastElementChild!).backgroundColor])).toEqual(['rgb(0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+    // In the middle, and clear of the title and the buttons, also on a phone on its side
+    const upright = page.viewportSize()!;
+    for (const size of isPhone(test.info().project.name) ? [{ width: 844, height: 390 }, { width: 568, height: 320 }, upright] : [upright]) {
+      await page.setViewportSize(size);
+      const seen = await page.evaluate(() => {
+        const at = (el: Element) => el.getBoundingClientRect();
+        const block = document.querySelector('[data-testid=video-processing-state]')!;
+        const lines = [...block.querySelectorAll('svg,h2,p')].map(at);
+        const [top, bottom, left, right] = [Math.min(...lines.map((b) => b.top)), Math.max(...lines.map((b) => b.bottom)), Math.min(...lines.map((b) => b.left)), Math.max(...lines.map((b) => b.right))];
+        const over = [...document.querySelectorAll('[data-testid=short-back],[data-testid=short-search],.short-actions button,.short-stage .watch-title,.short-stage .watch-channel')]
+          .filter((el) => el.getClientRects().length).filter((el) => { const b = at(el); return b.left < right && left < b.right && b.top < bottom && top < b.bottom; }).map((el) => el.className);
+        return { over, off: Math.abs((top + bottom) / 2 - (at(block).top + at(block).bottom) / 2) };
+      });
+      expect(seen.over, JSON.stringify(size)).toEqual([]);
+      expect(seen.off, JSON.stringify(size)).toBeLessThanOrEqual(2);
+    }
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/player-processing-${lang}-${test.info().project.name}.png` });
+  }
+});
+
+test("after a channel's last Short the address no longer names the channel, and does again on the way back", async ({ page, baseURL }) => {
+  // The channel's last one
+  await open(page, baseURL!, '/en/shorts/short-24?channel=c9');
+  await ready(page);
+  await page.keyboard.press('ArrowDown');
+  await expect(page).toHaveURL(/\/en\/shorts\/short-1$/);
+  await ready(page);
+  await page.keyboard.press('ArrowUp');
+  await expect(page).toHaveURL(/\/en\/shorts\/short-24\?channel=c9$/);
 });

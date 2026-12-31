@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger-client';
 import { navigateOrLoad } from '@/lib/navigation/navigate-or-load';
 import { getApiUrl } from '@/lib/runtime-config';
 import { SHORTS_PAGE_LIMIT } from '@/lib/home/shorts';
+import { carryPagesBehind } from '@/lib/shorts/leave';
 import { ShortsQueue, feedReader, type QueueShort } from '@/lib/shorts/queue';
 import { removeUnwantedChars } from '@/lib/utility';
 import { requestAutoplay } from '@/lib/video/autoplay-intent';
@@ -49,9 +50,14 @@ export function useShortsMoves(id: string, lang: string, enabled: boolean, playb
   const [upcoming, setUpcoming] = useState<{ after: string; item: QueueShort | null | undefined } | null>(null);
   const [looked, setLooked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Next pressed while the playlist has not answered yet
+  const [waiting, setWaiting] = useState<{ id: string; address: string; auto?: boolean } | null>(null);
 
   const list = useCallback(() => {
-    if (!queue.current || queue.current.key !== channel || !queue.current.list.has(id)) {
+    const now = queue.current;
+    // The address names the channel on the channel's own Shorts only: on those after them the list is still this one
+    const same = now?.list.has(id) && now.key === (now.list.inOwnList(id) ? channel : now.key) && (channel === null || channel === now.key);
+    if (!queue.current || !same) {
       queue.current = {
         key: channel,
         list: new ShortsQueue(id, feedReader(getApiUrl()), channel
@@ -72,7 +78,9 @@ export function useShortsMoves(id: string, lang: string, enabled: boolean, playb
     return () => { open.current = null; };
   }, [id]);
 
-  const inPlaylist = playback.active && (playback.queue.status !== 'ready' || playback.canNext);
+  const asking = playback.active && playback.queue.asking;
+  // One that cannot be read leaves the public list
+  const inPlaylist = asking || (playback.active && playback.canNext);
 
   useEffect(() => {
     if (!enabled) return;
@@ -98,11 +106,18 @@ export function useShortsMoves(id: string, lang: string, enabled: boolean, playb
 
   const go = useCallback((to: string, auto = false) => {
     requestAutoplay(to, { auto });
-    const query = channel ? `?channel=${encodeURIComponent(channel)}` : '';
+    carryPagesBehind();
+    // Not on the Shorts after the channel's own: opened again there, the channel's list would start anew
+    const from = queue.current;
+    const query = from?.key && from.list.inOwnList(to) ? `?channel=${encodeURIComponent(from.key)}` : '';
     navigateOrLoad((href) => router.replace(href, { scroll: false }), `/${lang}/shorts/${encodeURIComponent(to)}${query}`);
-  }, [channel, lang, router]);
+  }, [lang, router]);
 
   const next = useCallback((opts?: { auto?: boolean }) => {
+    if (asking) {
+      setWaiting({ id, address: window.location.pathname, auto: opts?.auto });
+      return;
+    }
     if (playback.active && playback.canNext) {
       playback.next();
       return;
@@ -121,7 +136,14 @@ export function useShortsMoves(id: string, lang: string, enabled: boolean, playb
       })
       .catch((error) => logger.warn('[Shorts] the next Short failed', { id, error }))
       .finally(() => setBusy(false));
-  }, [busy, go, hidden, id, list, playback]);
+  }, [asking, busy, go, hidden, id, list, playback]);
+
+  // The playlist has answered: the move asked for meanwhile, unless the viewer has gone elsewhere
+  useEffect(() => {
+    if (!waiting || asking) return;
+    setWaiting(null);
+    if (waiting.id === id && window.location.pathname === waiting.address) next({ auto: waiting.auto });
+  }, [asking, id, next, waiting]);
 
   const at = trail.indexOf(id);
   const before = at > 0 ? trail[at - 1] : null;
@@ -145,7 +167,7 @@ export function useShortsMoves(id: string, lang: string, enabled: boolean, playb
   return {
     canPrevious: (playback.active && playback.canPrevious) || !!before,
     atEnd: !inPlaylist && item === null,
-    busy,
+    busy: busy || waiting?.id === id,
     keepLooking: !inPlaylist && !busy && looked === id,
     previous,
     next,

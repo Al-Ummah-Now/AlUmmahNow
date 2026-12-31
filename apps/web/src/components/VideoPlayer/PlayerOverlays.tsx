@@ -12,7 +12,8 @@
  * pointer is over the card or focus arrives there from anywhere but our own initial focus, and any
  * key or press stops it; Escape and Cancel stop it and leave the screen in place. It is announced
  * once. Focus moves to Play now only when it was on the page body or inside this player, so a viewer
- * typing elsewhere on the page keeps their place.
+ * typing elsewhere on the page keeps their place. While something of the player is open over the video
+ * (`isHeld`: the Shorts player's comments, menus and forms) it does not run, and starts when that closes.
  */
 import { fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
@@ -38,13 +39,16 @@ interface EndScreenProps {
   dir: 'ltr' | 'rtl';
   /** Seconds before advancing; 0 turns auto-advance off */
   autoAdvanceSeconds?: number;
+  /** Asked while the countdown is on: true holds it at its start */
+  isHeld?: () => boolean;
 }
 
-export function EndScreen({ upNext, onReplay, onReplayList, suggestions = [], t, dir, autoAdvanceSeconds = AUTO_ADVANCE_SECONDS }: EndScreenProps) {
+export function EndScreen({ upNext, onReplay, onReplayList, suggestions = [], t, dir, autoAdvanceSeconds = AUTO_ADVANCE_SECONDS, isHeld }: EndScreenProps) {
   const [elapsed, setElapsed] = useState(0);
   const [stopped, setStopped] = useState(autoAdvanceSeconds <= 0);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [held, setHeld] = useState(() => !!isHeld?.());
   const rootRef = useRef<HTMLDivElement>(null);
   const playRef = useRef<HTMLButtonElement>(null);
   const ownFocus = useRef(false);
@@ -83,7 +87,19 @@ export function EndScreen({ upNext, onReplay, onReplayList, suggestions = [], t,
       </div>
     </div>
   ) : null;
-  const ticking = counting && !hovered && !focused;
+  const ticking = counting && !hovered && !focused && !held;
+
+  useEffect(() => {
+    if (!counting || !isHeld) return undefined;
+    const look = () => {
+      const now = isHeld();
+      setHeld(now);
+      if (now) setElapsed(0);
+    };
+    look();
+    const id = window.setInterval(look, 100);
+    return () => window.clearInterval(id);
+  }, [counting, isHeld]);
 
   // Focus Play now, unless the viewer is working somewhere else on the page
   useEffect(() => {
@@ -117,11 +133,17 @@ export function EndScreen({ upNext, onReplay, onReplayList, suggestions = [], t,
   useEffect(() => {
     // Summed 100ms steps land a hair under whole seconds
     if (counting && elapsed >= autoAdvanceSeconds - 1e-6) {
+      // Opened since the last look
+      if (isHeld?.()) {
+        setHeld(true);
+        setElapsed(0);
+        return;
+      }
       setStopped(true);
       // The countdown ran out: the next video is an autoplayed view
       goRef.current?.({ auto: true });
     }
-  }, [counting, elapsed, autoAdvanceSeconds]);
+  }, [counting, elapsed, autoAdvanceSeconds, isHeld]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (MODIFIERS.has(e.key)) return;
@@ -229,7 +251,7 @@ export function EndScreen({ upNext, onReplay, onReplayList, suggestions = [], t,
       {moreRow}
       {/* Announced once, not every second */}
       <p className="vjs-control-text" role="status" aria-live="polite">
-        {counting ? fillTemplate(locale, t.chrome.autoAdvance, { seconds: autoAdvanceSeconds }) : ''}
+        {counting && !held ? fillTemplate(locale, t.chrome.autoAdvance, { seconds: autoAdvanceSeconds }) : ''}
       </p>
     </div>
   );

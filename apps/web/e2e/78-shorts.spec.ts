@@ -55,7 +55,8 @@ const shortPath = (locale: string, id: string) => new RegExp(`/${locale}/shorts/
 async function openShort(page: Page, locale: 'en' | 'ar', id: string) {
   await page.goto(`/${locale}/video/${id}`);
   await expect(page).toHaveURL(shortPath(locale, id));
-  await expect(page.getByTestId('shorts-viewer')).toBeVisible({ timeout: 45000 });
+  // Not its wrapper, which has no height on a phone: the player is fixed over the page there
+  await expect(page.getByTestId('short-stage')).toBeVisible({ timeout: 45000 });
   await expect(page.getByTestId('shorts-nav')).toBeAttached();
 }
 
@@ -159,7 +160,7 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(page).toHaveURL(shortPath(locale, following));
       await page.keyboard.press('ArrowUp');
       await expect(page).toHaveURL(shortPath(locale, first));
-      await expect(page.getByTestId('shorts-viewer')).toBeVisible();
+      await expect(page.getByTestId('short-stage')).toBeVisible();
     });
 
     test(`SHORTS-006 the vertical player box is in the first HTML and the page does not shift on a phone (${locale})`, async ({ browser, page, baseURL }) => {

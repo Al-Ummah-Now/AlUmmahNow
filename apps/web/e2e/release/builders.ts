@@ -458,6 +458,14 @@ export class DataScope {
     return { id, title, channelId, clip };
   }
 
+  /** The uploader's choice between Short and video, which wins over the shape and length */
+  async setFormat(user: WebUser, channelId: string, videoId: string, format: 'short' | 'video' | 'auto'): Promise<void> {
+    await ok(
+      await apiFetch(user, `/api/videos/${videoId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', channelId }, body: JSON.stringify({ format }) }),
+      `PUT /api/videos/:id { format: ${format} }`,
+    );
+  }
+
   /** POST /api/videos/upload/initiate: a new video record (recorded, deleted by cleanup). */
   async initiateVideo(
     user: WebUser,

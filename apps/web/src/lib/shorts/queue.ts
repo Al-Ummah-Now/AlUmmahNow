@@ -27,6 +27,8 @@ export function feedReader(api: string, fetcher: typeof fetch = fetch): ReadPage
 
 export class ShortsQueue {
   private items: QueueShort[] = [];
+  /** The channel's own, and the Short its list was opened at */
+  private readonly own = new Set<string>();
   private cursor: string | undefined;
   private inChannel: boolean;
   private done = false;
@@ -34,7 +36,8 @@ export class ShortsQueue {
 
   constructor(private readonly start: string, private readonly feed: ReadPage, private readonly channel?: ReadPage) {
     this.inChannel = !!channel;
-    if (!channel) {
+    if (channel) this.own.add(start);
+    else {
       this.items = [{ id: start }];
       this.cursor = start;
     }
@@ -42,6 +45,11 @@ export class ShortsQueue {
 
   has(id: string): boolean {
     return id === this.start || this.items.some((item) => item.id === id);
+  }
+
+  /** Whether `id` is one of the channel's list (never without a channel) */
+  inOwnList(id: string): boolean {
+    return this.own.has(id);
   }
 
   /** The Short after `id` as far as the list is read; undefined when there is none yet */
@@ -78,7 +86,10 @@ export class ShortsQueue {
   private async readPage(): Promise<void> {
     if (this.inChannel) {
       const page = await this.channel!(this.cursor);
-      if (page) this.add(page);
+      if (page) {
+        page.data.forEach((item) => this.own.add(item.id));
+        this.add(page);
+      }
       if (!page?.cursor) {
         // The channel's list is over (or cannot be read): the public list from the newest, without repeats
         this.inChannel = false;

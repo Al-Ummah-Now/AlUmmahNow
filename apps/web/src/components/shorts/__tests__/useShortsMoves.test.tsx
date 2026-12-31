@@ -83,9 +83,54 @@ describe('moving between Shorts', () => {
     expect(replace).toHaveBeenLastCalledWith('/en/shorts/c?channel=c7', { scroll: false });
   });
 
+  it('names the channel in the address on its own Shorts only, and keeps the list without repeats', async () => {
+    query = 'channel=c7';
+    mockChannelShorts.mockResolvedValue({ data: [{ id: 'a' }, { id: 'c' }], cursor: '' });
+    feed([{ id: 'c', channelId: 'c7' }, { id: 'n1', channelId: 'c1' }, { id: 'n2', channelId: 'c1' }]);
+    const { result, rerender } = draw('c');
+    await waitFor(() => expect(result.current.nextId).toBe('n1'));
+    await act(async () => result.current.next());
+    expect(replace).toHaveBeenLastCalledWith('/en/shorts/n1', { scroll: false });
+    query = '';
+    rerender({ at: 'n1' });
+    await waitFor(() => expect(result.current.nextId).toBe('n2'));
+    expect(mockChannelShorts).toHaveBeenCalledTimes(1);
+    act(() => result.current.previous());
+    expect(replace).toHaveBeenLastCalledWith('/en/shorts/c?channel=c7', { scroll: false });
+  });
+
+  it.each([
+    ['answers', { canNext: true, queue: { status: 'ready', asking: false } }, 1, 0],
+    ['cannot be read', { canNext: false, queue: { status: 'error', asking: false } }, 0, 1],
+    ['ends here', { canNext: false, queue: { status: 'ready', asking: false } }, 0, 1],
+  ])('Next pressed while the playlist loads waits until it %s', async (_how, answer, inList, inPublic) => {
+    feed([{ id: 'b', channelId: 'c1' }]);
+    const moves = { next: jest.fn(), previous: jest.fn() };
+    const loading = { ...(alone as object), ...moves, active: true, queue: { status: 'loading', asking: true } };
+    const { result, rerender } = renderHook(({ list }) => useShortsMoves('a', 'en', true, list as never), { initialProps: { list: loading as object } });
+    await act(async () => result.current.next());
+    expect(result.current.busy).toBe(true);
+    expect([moves.next.mock.calls.length, replace.mock.calls.length]).toEqual([0, 0]);
+    await act(async () => rerender({ list: { ...loading, ...answer } }));
+    await waitFor(() => expect([moves.next.mock.calls.length, replace.mock.calls.length]).toEqual([inList, inPublic]));
+    expect(result.current.busy).toBe(false);
+  });
+
+  it('Next pressed while the playlist loads does nothing after Back', async () => {
+    window.history.replaceState(null, '', '/en/shorts/a');
+    const next = jest.fn();
+    const loading = { ...(alone as object), next, active: true, queue: { status: 'loading', asking: true } };
+    const { result, rerender } = renderHook(({ list }) => useShortsMoves('a', 'en', true, list as never), { initialProps: { list: loading as object } });
+    await act(async () => result.current.next());
+    window.history.replaceState(null, '', '/en');
+    await act(async () => rerender({ list: { ...loading, canNext: true, queue: { status: 'ready', asking: false } } }));
+    expect(next).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/');
+  });
+
   it("inside a playlist the playlist's own moves come first", async () => {
     feed([]);
-    const list = { ...(alone as object), active: true, canNext: true, canPrevious: true, queue: { status: 'ready' }, nextVideo: { id: 'p2' }, next: jest.fn(), previous: jest.fn() };
+    const list = { ...(alone as object), active: true, canNext: true, canPrevious: true, queue: { status: 'ready', asking: false }, nextVideo: { id: 'p2' }, next: jest.fn(), previous: jest.fn() };
     const { result } = draw('p1', list as never);
     expect(result.current.nextId).toBe('p2');
     act(() => { result.current.next(); result.current.previous(); });
