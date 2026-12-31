@@ -90,7 +90,7 @@ import { lengthLimitApplies, ownerUploadLimits } from '../uploads/owner-limits';
 import { logger } from '../logger';
 import { resolvePlatformCredential, transcodeCeilingOf, type CredentialEnv } from '@al-ummah/shared-types';
 import { effectiveTranscodes } from './transcode-limit';
-import R2Repository from '../r2Repo';
+import R2Repository, { type WriteChain } from '../r2Repo';
 import { unindexed } from '../privacy/footprints';
 import { initialMedia } from './refs';
 import { bunnyRef } from './providers';
@@ -915,6 +915,8 @@ export async function applyJobEvent(
 	let droppedGuid: string | undefined;
 	let touchJob = false;
 	let replaced: { by: string | null } | null = null;
+	// What follows writes the record up to twice more (announced, check queued): from here on, not from a new read each
+	const chain: WriteChain = {};
 	const saved = await repo(env).updateObject(ev.videoId, (video) => {
 		why = undefined;
 		transition = null;
@@ -1021,7 +1023,7 @@ export async function applyJobEvent(
 		return true;
 		// An event applied twice is a no-op (stale, "already ready/failed", the same progress), so a put that
 		// failed transiently is retried here instead of failing the event (production 2026-12-01: R2 10001/10043 → 500)
-	}, { retryTransientWrites: true });
+	}, { retryTransientWrites: true, chain });
 	if (!saved) return { applied: false, why: 'video not found' };
 	const resumeImport = async () => {
 		if (ev.type !== 'ready' || (saved as SoleCopyVideo).uploadStatus !== 'ready') return;
@@ -1045,7 +1047,7 @@ export async function applyJobEvent(
 	const announce = async () => {
 		if (!transition) return;
 		// Same downstream path as Bunny's: uploader notification, subscriber fan-out (lib/notification-events.ts)
-		await announceAndRecordProcessingResult(env as never, { ...(saved as object), id: ev.videoId } as never, transition);
+		await announceAndRecordProcessingResult(env as never, { ...(saved as object), id: ev.videoId } as never, transition, chain);
 	};
 	// Suggested Shorts Phase 2: a ready video that already has subtitles may be analysed now (best-effort)
 	const suggestShorts = async () => {
@@ -1080,7 +1082,7 @@ export async function applyJobEvent(
 		const gated = (saved as { review?: { status?: string; scanQueuedAt?: string } }).review;
 		const reviewMedia = ev.result?.review;
 		if (reviewMedia || (gated?.status === 'checking' && !gated.scanQueuedAt)) {
-			await queueReviewScan(env as never, ev.videoId, { trigger: 'upload', manifestKey: reviewMedia?.manifestKey });
+			await queueReviewScan(env as never, ev.videoId, { trigger: 'upload', manifestKey: reviewMedia?.manifestKey, chain });
 		}
 	}
 	const tooLong = !saved.r2?.previous ? tooLongRefusal(ev) : null;
@@ -1094,7 +1096,7 @@ export async function applyJobEvent(
 	}
 	if (ev.type === 'failed' && ev.final) {
 		const gated = (saved as { review?: { status?: string; scanQueuedAt?: string } }).review;
-		if (gated?.status === 'checking' && !gated.scanQueuedAt) await queueReviewScan(env as never, ev.videoId, { trigger: 'upload' });
+		if (gated?.status === 'checking' && !gated.scanQueuedAt) await queueReviewScan(env as never, ev.videoId, { trigger: 'upload', chain });
 	}
 	if (ev.type === 'failed' && ev.final && creatorsFileFailure(saved as SoleCopyVideo, ev)) {
 		// The file has sound and no picture (video-failure.ts: audio_only, a file cause, step send_with_picture). The uploader's Studio says so
