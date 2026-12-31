@@ -11,7 +11,7 @@ test('routes shared changes to both products and keeps bilingual public notes se
 			{ number: 12, title: 'feat(admin): Search the settings', body: '', files: ['apps/admin-api/migrations/0070_search.sql'] },
 		],
 		deployed: [{ app: 'admin-web', worker: 'admin-live', candidate: 'abc', previous: 'xyz' }],
-		migrations: ['apps/admin-api/migrations/0070_search.sql'],
+		addedFiles: ['apps/admin-api/migrations/0070_search.sql'],
 	});
 	const [site, admin] = notes.products;
 	assert.deepEqual(site.technical.map((entry) => entry.pr), [10, 11]);
@@ -36,9 +36,28 @@ test('prefers the feature note and omits internal and untranslated notes', () =>
 			pull(3, 'chore(web): tests', 'Release note: none'),
 			pull(4, 'feat(web): unfinished note', 'Release note: Browse the library.'),
 		],
-		deployed: [], migrations: [],
+		deployed: [], addedFiles: [],
 	});
 	assert.equal(site.summary.en, 'Save videos for offline viewing.');
 	assert.equal(site.highlights.length, 2);
 	assert.equal(site.technical.length, 4);
+});
+
+test('lists the migrations in every folder a database is migrated from', () => {
+	const { products: [site, admin] } = buildReleaseNotes({
+		tag: 'v2026.12.31.4', previousTag: 'v2026.12.31.3', publishedAt: '2026-12-31T00:00:00Z', pulls: [], deployed: [],
+		addedFiles: [
+			'apps/admin-api/migrations/0079_example.sql',
+			'apps/api-videos/migrations/search/0196_original_edge_hash.sql',
+			'apps/processor/migrations-notifications/0012_example.sql',
+			'apps/api-videos/migrations/search.schema.snapshot.sql',
+			'apps/api-videos/src/index.ts',
+			'scripts/migrations/example.sql',
+		],
+	});
+	assert.deepEqual(admin.migrations, ['apps/admin-api/migrations/0079_example.sql']);
+	assert.deepEqual(site.migrations, [
+		'apps/api-videos/migrations/search/0196_original_edge_hash.sql',
+		'apps/processor/migrations-notifications/0012_example.sql',
+	]);
 });

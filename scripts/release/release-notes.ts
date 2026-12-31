@@ -1,4 +1,5 @@
 import { isArabicReleaseNote, releaseNoteLines } from './release-note-lines.ts';
+import { isMigration } from './migration-guard.ts';
 import type { Released } from './promote.ts';
 
 export type Product = 'site' | 'admin';
@@ -30,7 +31,8 @@ export function buildReleaseNotes(input: {
 	previousTag: string | null;
 	publishedAt: string;
 	pulls: Pull[];
-	migrations: string[];
+	/** Every file the release adds; its migrations are listed */
+	addedFiles: string[];
 	deployed: Released[];
 }) {
 	const products = (['site', 'admin'] as const).map((product) => {
@@ -51,7 +53,7 @@ export function buildReleaseNotes(input: {
 			product, summary: { en: summary.en, ar: summary.ar },
 			highlights: highlights.filter((item, index) => highlights.findIndex((other) => other.en === item.en && other.ar === item.ar) === index),
 			technical,
-			migrations: input.migrations.filter((path) => areas(path).some((entry) => entry.product === product)),
+			migrations: input.addedFiles.filter((path) => isMigration(path) && areas(path).some((entry) => entry.product === product)),
 			deployed: input.deployed.filter((entry) => areas(`apps/${entry.app}/`).some((area) => area.product === product))
 				.map(({ app, worker, candidate }) => ({ app, worker, version: candidate })),
 		};
