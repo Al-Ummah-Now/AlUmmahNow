@@ -20,6 +20,7 @@
  * to R2 scans.
  */
 
+import { late } from '../late';
 import {
   CHANNEL_ACCESS_TABLE,
   OWNERSHIP_TABLE,
@@ -63,7 +64,6 @@ import { syncCommentIndex } from '../admin/commentIndex';
 import { tallyPass } from './videoTallyStore';
 import { isInternalVideoKey, kidsListedSql } from '@al-ummah/shared-types';
 import { kickRepairJob, type RepairJobEnv } from './repairs';
-import { startOwnershipRebuild } from './ownershipRebuild';
 
 /** R2 binding of each kind (live streams share the videos bucket under `livestream:`). */
 const BUCKET_FOR_KIND = Object.fromEntries(Object.entries(OWNERSHIP_SOURCES).map(([kind, source]) => [kind, source.bucket])) as Record<OwnershipKind, string>;
@@ -1431,7 +1431,7 @@ export function scheduleOwnershipHeal(
          ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at WHERE search_meta.updated_at < ?`,
       ).bind(healRequestKey(kind), now, now - OWNERSHIP_HEAL_REQUEST_MS).run() as { meta?: { changes?: number } };
       if (!(Number(took?.meta?.changes) > 0)) return;
-      const { job, existing } = await startOwnershipRebuild(env as never, kind, 'system', { fresh: false });
+      const { job, existing } = await late('startOwnershipRebuild')(env as never, kind, 'system', { fresh: false });
       logger.info('[Ownership] Heal requested', { kind, jobId: job.id, existing });
     } catch (error) {
       logger.warn('[Ownership] Heal request failed', { kind, error: errorText(error) });

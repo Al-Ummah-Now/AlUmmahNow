@@ -7,6 +7,7 @@ import './text-modules';
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { late } from '../src/lib/late';
 import { cityCatalogue, findCityIn } from '../src/lib/prayer/cities';
 
 it('loading the API makes no number, date or name formats', async () => {
@@ -27,6 +28,8 @@ it('loading the API makes no number, date or name formats', async () => {
 		names.forEach((name, i) => { intl[name] = originals[i]; });
 	}
 	assert.deepEqual(made, [], 'Make them when they are used, not while a module loads');
+	// What lower modules take from higher ones (src/lib/late.ts) is there once the API is loaded
+	for (const name of ['adminInternalRouter', 'startOwnershipRebuild', 'reportActionFailed', 'releaseHelpSyncLease'] as const) assert.ok(late(name), name);
 });
 
 it('the city list is whole: every line a city, found by its id', async () => {

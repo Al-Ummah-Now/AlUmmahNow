@@ -1,3 +1,4 @@
+import { provide } from '../lib/late';
 import { bulkTranscribeCursor, bulkTranscribeStart } from '../endpoints/video/bulkTranscribe';
 import { bulkTranscribeRun, findBulkTranscribe, previewBulkTranscribe, retryBulkTranscribe, startBulkTranscribe, type BulkTranscribeEnv } from '../lib/captions/bulk-transcribe';
 import { type AdminCaptionVersion, AUDIO_TRACK_MAX_BYTES, importAudioTrackLanguage, type AudioTrack } from '@al-ummah/shared-types';
@@ -1739,6 +1740,8 @@ app.post('/live/sessions/:id/end', async (c) => {
 	const out = await streamEnd(liveEnv(c) as never, { ...((await readStream(liveEnv(c) as never, session.stream_id)) ?? { id: session.stream_id, title: '', userId: '', status: 'live' }), sessionId: session.id } as LiveStreamRecord, 'admin');
 	return ok(c, { session: out.session });
 });
+
+provide('adminInternalRouter', app);
 
 export default app;
 

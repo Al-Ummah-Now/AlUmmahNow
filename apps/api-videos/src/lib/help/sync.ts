@@ -26,6 +26,7 @@
  * re-checking a superseded copy). The wiki is public input: nothing here sends a token, and everything read from it
  * is checked (sizes, hashes, the format, links and routes) before it is stored or shown.
  */
+import { provide } from '../late';
 import {
 	ADMIN_HELP_LOCALES,
 	adminHelpDistUrl,
@@ -705,3 +706,5 @@ export function flagHelpSyncFailed(env: HelpSyncEnv & ErrorReporterEnv, job: Pic
 		extra: { jobId: job.id },
 	});
 }
+
+provide('releaseHelpSyncLease', releaseHelpSyncLease);
