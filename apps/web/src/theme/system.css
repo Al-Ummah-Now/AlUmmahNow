@@ -487,8 +487,10 @@ main div:has(>[class*="h-32"]:is([class^="bg-gradient-to-br"],[class*=" bg-gradi
 /* Profile cover: rounded, no hard edge */
 main [class*="h-48"]:is([class^="bg-gradient"],[class*=" bg-gradient"]),main [class*="h-40"]:is([class^="bg-gradient"],[class*=" bg-gradient"]){border-radius:var(--r-xl)!important}
 /* Shorts tab: vertical tiles */
-[data-shorts-grid] [class*="grid"]{grid-template-columns:repeat(auto-fill,minmax(170px,200px))!important;justify-content:start;gap:16px}
-[data-shorts-grid] .video-card>:first-child,[data-shorts-grid] .vc-t{aspect-ratio:9/16!important;height:auto!important}
+[data-shorts-grid]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(min-width:640px){[data-shorts-grid]{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:16px}}
+/* A placeholder keeps the title's room: .video-card h3 */
+.video-card-title-room{height:calc(15px * 3.3)}
 [data-shorts-grid] .video-card-wrap{container-type:inline-size;--vc-thumb-h:calc((100cqw - 18px) * 16 / 9)}
 
 /* Layer scale: page < header < popovers < modals < toasts */

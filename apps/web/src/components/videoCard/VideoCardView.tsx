@@ -11,12 +11,12 @@ import { VideoCardMenu } from "@/components/library/VideoCardMenu";
 import { channelLabel } from "@/lib/channel-name";
 import { CardCredit } from "@/components/collaborations/ChannelCredit";
 import { blockNames } from '@/lib/viewer-blocks/store';
-import { VideoMeta } from "@/components/VideoDate";
-import type { MetaLang } from "@/lib/format/videoMeta";
+import { VideoMeta, ViewCount } from "@/components/VideoDate";
+import { hasViews, type MetaLang } from "@/lib/format/videoMeta";
 import { useSuggestions } from "@/components/not-interested/NotInterestedProvider";
 import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
 
-export type VideoCardProps = VideoObject & { imageLoading?: ImageLoading };
+export type VideoCardProps = VideoObject & { imageLoading?: ImageLoading; tall?: boolean };
 
 interface VideoCardViewProps {
     video: VideoObject;
@@ -24,6 +24,8 @@ interface VideoCardViewProps {
     href: string;
     locale: MetaLang;
     dir?: "rtl" | "ltr";
+    /** A Short among its channel's own Shorts: a 9:16 picture, the title and the views (none says whose or when) */
+    tall?: boolean;
 }
 
 /**
@@ -31,7 +33,7 @@ interface VideoCardViewProps {
  * thumbnail + metadata while placing the overflow menu outside the anchor,
  * top-aligned with the info block's first line at the inline end.
  */
-export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoCardViewProps) {
+export function VideoCardView({ video, imageLoading, href, locale, dir, tall = false }: VideoCardViewProps) {
     const title = getLocalizedValue(video.titleLocalized, video.title, locale);
     const cleanTitle = removeUnwantedChars(title);
     // A channel the viewer blocked: its videos are not shown anywhere (wiki AUN-VIEWER-BLOCKS)
@@ -57,7 +59,9 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
                 <VideoThumbnail
                     src={video.thumbnailUrl}
                     alt={title.replace(/⧸/g, ".")}
-                    className="aspect-video"
+                    className={tall ? "aspect-[9/16]" : "aspect-video"}
+                    boxAspect={tall ? 9 / 16 : undefined}
+                    sizes={tall ? "(max-width: 640px) 50vw, 220px" : undefined}
                     videoWidth={video.width}
                     videoHeight={video.height}
                     loading={imageLoading}
@@ -70,9 +74,9 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
                     <h3 dir="auto" className="own-dir text-lg truncate font-[Tahoma]">
                         {keepLastWordsTogether(cleanTitle)}
                     </h3>
-                    <CardCredit video={video} lang={locale} />
+                    {tall ? null : <CardCredit video={video} lang={locale} />}
                     <p className="text-sm">
-                        <VideoMeta video={video} lang={locale} />
+                        {tall ? hasViews(video.views) && <ViewCount count={video.views} lang={locale} /> : <VideoMeta video={video} lang={locale} />}
                     </p>
                 </div>
             </Link>

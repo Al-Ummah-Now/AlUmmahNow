@@ -34,6 +34,8 @@ import { LABEL, MUTED, NOTICE, TEXT } from '../styles';
 import { suggestJobActive, suggestRequest, SuggestApiError, useSuggestJob } from './client';
 import { suggestStrings, type SuggestLocale, type SuggestText } from './strings';
 import { apiErrorMessage } from '@/lib/brand';
+import { FitImage } from '@/components/VideoThumbnail/FitImage';
+import { resolveUrl } from '@/lib/utility';
 
 type Visibility = 'public' | 'unlisted' | 'private';
 
@@ -234,10 +236,9 @@ function SuggestionCard({ locale, channelId, item, busy, onDismiss, onRestore, o
       <div className="flex flex-col gap-3 @md:flex-row @md:items-start">
         <div className="grid w-full flex-none grid-cols-4 gap-1 @md:w-48 @md:grid-cols-2" aria-hidden="true">
           {item.previews.slice(0, 4).map((p) => (
-            <span key={p.id} className="aspect-video overflow-hidden rounded-[var(--r-sm)] bg-[var(--fanous-color-surface-2,var(--fanous-color-divider))]">
+            <span key={p.id} className="relative aspect-video overflow-hidden rounded-[var(--r-sm)] bg-[var(--fanous-color-surface-2,var(--fanous-color-divider))]">
               {p.thumbnailUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.thumbnailUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+                <FitImage src={resolveUrl(p.thumbnailUrl)} alt="" sizes="96px" />
               )}
             </span>
           ))}

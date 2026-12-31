@@ -25,6 +25,12 @@ const shapeVideo = (id) => {
   const [width, height] = SHAPES[id.slice('shape-'.length)] ?? SHAPES.wide;
   return { ...video(2), id, userId: USER, width, height, duration: 6, isShort: false, uploadStatus: 'ready', studioStatus: 'published', playUrl: `${base}/shapes/${id.slice('shape-'.length)}/master.m3u8` };
 };
+// shorts-tab.spec.ts: channel c7's Shorts. The spec draws their pictures; the third has no views
+const SHORTS = Array.from({ length: 10 }, (_, n) => n + 1).map((i) => ({
+  ...video(i), id: `short-${i}`, isShort: true, isLive: false, duration: 40, width: 1080, height: 1920, uploadStatus: 'ready', channelId: 'c7', views: i === 3 ? 0 : 1000 * i + 7,
+  title: i === 1 ? 'A short reminder about patience when a day goes wrong from its first hour to its last' : video(i).title,
+  thumbnailUrl: `https://img.example.test/thumb/short-${i}.svg`,
+}));
 const VIDEOS = Array.from({ length: 12 }, (_, i) => video(i + 1));
 // Watch history across days (today, yesterday, this week, older): the Continue watching grid and the
 // day-grouped history list
@@ -199,6 +205,7 @@ function answer(path, params = new URLSearchParams()) {
   if (path === '/api/me/creator') return { success: true, result: tier() };
   if (path === '/api/notifications/unread-count') return { success: true, result: { unreadCount: 2, unseenCount: 2, menuOpen: 'seen' } };
   if (path === '/api/notifications') return { success: true, result: { items: NOTIFS, nextCursor: null, unreadCount: 2, unseenCount: 2, menuOpen: 'seen' } };
+  if (path === '/api/search' && params.get('q') === 'tall') return { success: true, results: VIDEOS.slice(0, 6).map((v) => ({ type: 'video', id: v.id, score: 1, video: v, channel: { id: 'c1', name: v.channelName } })), cursor: null, total: 6, type: 'all' };
   if (path === '/api/search/suggestions') return { data: [
     { text: 'quran recitation', type: 'query' },
     { text: 'Noor Channel', type: 'channel', id: 'c1', subtitle: '@noor', verified: true, thumbnailUrl: `${base}/thumb/3.svg` },
@@ -296,6 +303,12 @@ createServer(async (req, res) => {
     const rail = (key) => ({ key, rail: key, info: { mode: key, label: key, signalItems: 1, computedAt: '' }, data: VIDEOS.slice(0, 8) });
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });
     return res.end(JSON.stringify({ success: true, data: { rails: ['trending', 'new', 'popular'].map(rail) } }));
+  }
+  // shorts-tab.spec.ts; with `late-shorts`, later than the server waits
+  if (path === '/api/channels/c7/shorts') {
+    if (token === 'late-shorts') await late();
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ data: SHORTS, cursor: '', limit: 24 }));
   }
   if (path === '/api/channels/c7/tabs' && LIVE.has(token)) {
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });

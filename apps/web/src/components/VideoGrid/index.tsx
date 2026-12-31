@@ -17,6 +17,8 @@ interface VideoGridProps {
   };
   /** The grid leads the page: its first thumbnails load at once (leadingImageLoading) */
   leading?: boolean;
+  /** A channel's Shorts: tall cards in the theme's own columns ([data-shorts-grid]), two on a phone; `columns` is not used */
+  tall?: boolean;
 }
 
 export function VideoGrid({
@@ -24,6 +26,7 @@ export function VideoGrid({
   loading = false,
   emptyMessage,
   leading = false,
+  tall = false,
   columns = {
     mobile: 1,
     tablet: 2,
@@ -33,7 +36,7 @@ export function VideoGrid({
   const { t, isRTL } = useLanguage();
 
   // Grid column classes based on breakpoints
-  const gridClasses = [
+  const gridClasses = tall ? '' : [
     'grid',
     'gap-4',
     `grid-cols-${columns.mobile}`,
@@ -43,9 +46,9 @@ export function VideoGrid({
 
   if (loading) {
     return (
-      <div className={gridClasses}>
+      <div className={gridClasses} data-shorts-grid={tall || undefined}>
         {[1, 2, 3, 4, 5, 6].map((i) => (
-          <VideoSkeleton key={i} />
+          tall ? <TallSkeleton key={i} /> : <VideoSkeleton key={i} />
         ))}
       </div>
     );
@@ -75,9 +78,9 @@ export function VideoGrid({
   }
 
   return (
-    <div data-testid="video-grid" className={gridClasses} dir={isRTL ? 'rtl' : 'ltr'}>
+    <div data-testid="video-grid" className={gridClasses} data-shorts-grid={tall || undefined} dir={isRTL ? 'rtl' : 'ltr'}>
       {videos.map((video, index) => (
-        <VideoCard key={video.id} {...video} imageLoading={leadingImageLoading(index, leading)} />
+        <VideoCard key={video.id} {...video} tall={tall} imageLoading={leadingImageLoading(index, leading)} />
       ))}
     </div>
   );
@@ -91,6 +94,22 @@ function VideoSkeleton() {
         <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-3/4" />
         <div className="h-3 bg-gray-200 dark:bg-gray-700 rounded w-1/2" />
         <div className="h-3 bg-gray-200 dark:bg-gray-700 rounded w-2/3" />
+      </div>
+    </div>
+  );
+}
+
+/** A tall card with its text still to come: the card's own frame, so nothing moves when it does */
+function TallSkeleton() {
+  return (
+    <div className="video-card" data-testid="video-skeleton">
+      <div className="sk aspect-[9/16]" />
+      <div className="p-4">
+        <div className="video-card-title-room space-y-2 pt-1">
+          <div className="sk h-3 w-11/12" />
+          <div className="sk h-3 w-3/5" />
+        </div>
+        <div className="flex h-5 items-center"><div className="sk h-2.5 w-2/5" /></div>
       </div>
     </div>
   );

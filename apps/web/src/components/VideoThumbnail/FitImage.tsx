@@ -18,6 +18,8 @@ export interface FitImageProps {
   /** The video's stored size (Bunny's width/height), a hint until the image loads */
   videoWidth?: number | null;
   videoHeight?: number | null;
+  /** The box's width / height until it is measured, when it isn't 16:9 */
+  boxAspect?: number;
   onError?: () => void;
   loading?: ImageLoading;
 }
@@ -29,13 +31,13 @@ export interface FitImageProps {
  * blurred, darkened copy of itself (lib/video/aspect.ts). The box needs
  * `overflow-hidden`.
  */
-export function FitImage({ src, alt, sizes, videoWidth, videoHeight, onError, loading = "lazy" }: FitImageProps) {
+export function FitImage({ src, alt, sizes, videoWidth, videoHeight, boxAspect, onError, loading = "lazy" }: FitImageProps) {
   // Keyed by src: a new image is measured again. (No reset effect: a cached
   // image reports onLoad during commit, before effects would run.)
   const [measured, setMeasured] = useState<{ src: string; image?: number; box?: number } | null>(null);
   const current = measured?.src === src ? measured : null;
 
-  const fit = thumbnailFit(current?.image, aspectOf(videoWidth, videoHeight), current?.box);
+  const fit = thumbnailFit(current?.image, aspectOf(videoWidth, videoHeight), current?.box ?? boxAspect);
   const measure = (img: HTMLImageElement) => {
     // The image fills its box, so its layout size is the box's shape (16:9 card, 9:16 shorts box…)
     const rect = img.getBoundingClientRect();
