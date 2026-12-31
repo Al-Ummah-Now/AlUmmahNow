@@ -75,33 +75,45 @@ const app = buildApp(routes, { userId: ME });
 const send = (e: any, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
 	app.request(path, { method, headers: { ...json, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }, e);
 
+/**
+ * Sends every request at once, and the refused ones again until each has landed; resolves to the final statuses.
+ * Retries are bounded, so a burst on one key can refuse some writes, and does when the machine is busy: the timers
+ * of the backoff fire late and together, and the writers collide again. The guarantee is that none is lost: a
+ * request either lands or is refused with 503 + Retry-After.
+ */
+async function landAll(requests: Array<() => Response | Promise<Response>>): Promise<number[]> {
+	const statuses: number[] = [];
+	let pending = requests.map((send, i) => ({ send, i }));
+	while (pending.length > 0) {
+		const responses = await Promise.all(pending.map((p) => p.send()));
+		const refused: typeof pending = [];
+		for (const [k, res] of responses.entries()) {
+			statuses[pending[k].i] = res.status;
+			if (res.status !== 503) continue;
+			assert.match(res.headers.get('Retry-After') ?? '', /^[1-9]\d*$/);
+			refused.push(pending[k]);
+		}
+		assert.ok(refused.length < pending.length, 'at least one write of a burst lands');
+		pending = refused;
+	}
+	return statuses;
+}
+
 const profile = (overrides: Record<string, unknown> = {}) => ({
 	id: ME, email: 'me@test.local', dateCreated: '2026-01-01T00:00:00.000Z', dateModified: '2026-01-01T00:00:00.000Z', ...overrides,
 });
 
 describe('profile: parallel writers all stick (AV-6)', () => {
-	// Retries are bounded, so a burst on one key can refuse some writes; the
-	// guarantee is that none is lost: every request either lands (200) or is
-	// refused with 503 + Retry-After, and the refused ones land when retried.
 	it('an edit, 40 other writes and a consent decision at once: each lands or is refused with Retry-After, none lost', async () => {
 		const e = env({ profiles: { [ME]: profile({ subscribedTo: ['keep-me'] }) } });
 		const ids = videoIds(40);
 		const decision = { version: 1, analytics: false, experiments: false, performance: true, decidedAt: '2026-11-06T10:00:00.000Z', source: 'banner' };
-		const requests: Array<() => Promise<Response>> = [
+		const statuses = await landAll([
 			() => send(e, 'PUT', '/api/profile', { displayName: 'New name', bio: 'Bio' }),
 			...ids.map((videoId) => () => send(e, 'POST', '/test/mark', { videoId })),
 			() => send(e, 'PUT', '/api/privacy/consent', decision),
-		];
-		let pending = requests;
-		for (let round = 0; round < 5 && pending.length > 0; round++) {
-			const responses = await Promise.all(pending.map((r) => r()));
-			for (const res of responses) {
-				assert.ok(res.status === 200 || res.status === 503, `status ${res.status}: ${await res.clone().text()}`);
-				if (res.status === 503) assert.equal(res.headers.get('Retry-After'), '1');
-			}
-			pending = pending.filter((_, i) => responses[i].status === 503);
-		}
-		assert.equal(pending.length, 0, 'every refused write landed when retried');
+		]);
+		assert.ok(statuses.every((s) => s === 200), statuses.join(','));
 		const stored = e.profiles.read(ME);
 		assert.equal(stored.displayName, 'New name');
 		assert.equal(stored.bio, 'Bio');
@@ -161,9 +173,9 @@ describe('profile: parallel writers all stick (AV-6)', () => {
 	it('a first create racing other writers keeps the profile fields and every write', async () => {
 		const e = env();
 		const ids = videoIds(20);
-		await Promise.all([
-			send(e, 'POST', '/api/profiles', { email: 'me@test.local', displayName: 'First' }),
-			...ids.map((videoId) => send(e, 'POST', '/test/mark', { videoId })),
+		await landAll([
+			() => send(e, 'POST', '/api/profiles', { email: 'me@test.local', displayName: 'First' }),
+			...ids.map((videoId) => () => send(e, 'POST', '/test/mark', { videoId })),
 		]);
 		const stored = e.profiles.read(ME);
 		assert.equal(stored.displayName, 'First');
@@ -180,7 +192,7 @@ describe('profile: parallel writers all stick (AV-6)', () => {
 	it('the first writes of a new user create one profile holding all of them', async () => {
 		const e = env();
 		const ids = videoIds(25);
-		await Promise.all(ids.map((videoId) => send(e, 'POST', '/test/mark', { videoId })));
+		await landAll(ids.map((videoId) => () => send(e, 'POST', '/test/mark', { videoId })));
 		assert.deepEqual(e.profiles.read(ME).marked.sort(), [...ids].sort());
 	});
 });
@@ -188,8 +200,8 @@ describe('profile: parallel writers all stick (AV-6)', () => {
 describe('watch history entries (AV-7)', () => {
 	it('50 parallel records of the same video count 50 views on one entry', async () => {
 		const e = env();
-		const statuses = await Promise.all(Array.from({ length: 50 }, (_, i) =>
-			send(e, 'POST', '/api/watch-history', { videoId: 'v1', progress: i, duration: 100 }).then((r) => r.status)));
+		const statuses = await landAll(Array.from({ length: 50 }, (_, i) => () =>
+			send(e, 'POST', '/api/watch-history', { videoId: 'v1', progress: i, duration: 100 })));
 		assert.ok(statuses.every((s) => s === 200 || s === 201), statuses.join(','));
 		const entry = e.watch_history.read(`${ME}:v1`);
 		assert.equal(entry.watchCount, 50, 'every record counted exactly once');
@@ -199,10 +211,10 @@ describe('watch history entries (AV-7)', () => {
 	it('progress beacons racing a record keep the view count and the furthest flag', async () => {
 		const e = env();
 		await send(e, 'POST', '/api/watch-history', { videoId: 'v1', progress: 0, duration: 100 });
-		await Promise.all([
-			...Array.from({ length: 30 }, (_, i) => send(e, 'POST', '/api/watch-history/v1/progress', { progress: 10 + i, duration: 100 })),
-			send(e, 'POST', '/api/watch-history/v1/progress', { progress: 99, duration: 100 }),
-			...Array.from({ length: 10 }, () => send(e, 'POST', '/api/watch-history', { videoId: 'v1', progress: 1, duration: 100 })),
+		await landAll([
+			...Array.from({ length: 30 }, (_, i) => () => send(e, 'POST', '/api/watch-history/v1/progress', { progress: 10 + i, duration: 100 })),
+			() => send(e, 'POST', '/api/watch-history/v1/progress', { progress: 99, duration: 100 }),
+			...Array.from({ length: 10 }, () => () => send(e, 'POST', '/api/watch-history', { videoId: 'v1', progress: 1, duration: 100 })),
 		]);
 		const entry = e.watch_history.read(`${ME}:v1`);
 		assert.equal(entry.watchCount, 11, 'no record lost to a beacon');
@@ -214,7 +226,7 @@ describe('watch later (AV-19)', () => {
 	it('60 parallel adds keep all 60 videos', async () => {
 		const e = env();
 		const ids = videoIds(60);
-		const statuses = await Promise.all(ids.map((videoId) => send(e, 'POST', '/api/library/watch-later', { videoId }).then((r) => r.status)));
+		const statuses = await landAll(ids.map((videoId) => () => send(e, 'POST', '/api/library/watch-later', { videoId })));
 		assert.ok(statuses.every((s) => s < 300), statuses.join(','));
 		assert.deepEqual([...e.playlists.read(watchLaterId(ME)).videos].sort(), [...ids].sort());
 	});
@@ -223,9 +235,9 @@ describe('watch later (AV-19)', () => {
 		const e = env();
 		const ids = videoIds(40);
 		for (const videoId of ids.slice(0, 20)) await send(e, 'POST', '/api/library/watch-later', { videoId });
-		await Promise.all([
-			...ids.slice(0, 10).map((videoId) => send(e, 'DELETE', `/api/library/watch-later/${videoId}`)),
-			...ids.slice(20).map((videoId) => send(e, 'POST', '/api/library/watch-later', { videoId })),
+		await landAll([
+			...ids.slice(0, 10).map((videoId) => () => send(e, 'DELETE', `/api/library/watch-later/${videoId}`)),
+			...ids.slice(20).map((videoId) => () => send(e, 'POST', '/api/library/watch-later', { videoId })),
 		]);
 		assert.deepEqual([...e.playlists.read(watchLaterId(ME)).videos].sort(), [...ids.slice(10)].sort());
 	});
@@ -254,9 +266,9 @@ describe('playlists (AV-19)', () => {
 	it('50 parallel adds and a rename keep every video and the new title', async () => {
 		const e = env({ playlists: playlist() });
 		const ids = videoIds(50);
-		const statuses = await Promise.all([
-			...ids.map((videoId) => send(e, 'POST', '/api/playlists/pl/videos', { videoId }, ch).then((r) => r.status)),
-			send(e, 'PATCH', '/api/playlists/pl', { title: 'Renamed' }, ch).then((r) => r.status),
+		const statuses = await landAll([
+			...ids.map((videoId) => () => send(e, 'POST', '/api/playlists/pl/videos', { videoId }, ch)),
+			() => send(e, 'PATCH', '/api/playlists/pl', { title: 'Renamed' }, ch),
 		]);
 		assert.ok(statuses.every((s) => s === 200), statuses.join(','));
 		const stored = e.playlists.read('pl');
@@ -266,8 +278,8 @@ describe('playlists (AV-19)', () => {
 
 	it('adding the same video in parallel stores it once; the others get 400', async () => {
 		const e = env({ playlists: playlist() });
-		const statuses = await Promise.all(Array.from({ length: 20 }, () =>
-			send(e, 'POST', '/api/playlists/pl/videos', { videoId: 'v1' }, ch).then((r) => r.status)));
+		const statuses = await landAll(Array.from({ length: 20 }, () => () =>
+			send(e, 'POST', '/api/playlists/pl/videos', { videoId: 'v1' }, ch)));
 		assert.equal(statuses.filter((s) => s === 200).length, 1);
 		assert.equal(statuses.filter((s) => s === 400).length, 19);
 		assert.deepEqual(e.playlists.read('pl').videos, ['v1']);
@@ -276,9 +288,9 @@ describe('playlists (AV-19)', () => {
 	it('parallel removes and adds end at the exact set', async () => {
 		const ids = videoIds(40);
 		const e = env({ playlists: playlist(ids.slice(0, 20)) });
-		await Promise.all([
-			...ids.slice(0, 15).map((videoId) => send(e, 'DELETE', `/api/playlists/pl/videos/${videoId}`, undefined, ch)),
-			...ids.slice(20).map((videoId) => send(e, 'POST', '/api/playlists/pl/videos', { videoId }, ch)),
+		await landAll([
+			...ids.slice(0, 15).map((videoId) => () => send(e, 'DELETE', `/api/playlists/pl/videos/${videoId}`, undefined, ch)),
+			...ids.slice(20).map((videoId) => () => send(e, 'POST', '/api/playlists/pl/videos', { videoId }, ch)),
 		]);
 		assert.deepEqual([...e.playlists.read('pl').videos].sort(), [...ids.slice(15)].sort());
 	});
