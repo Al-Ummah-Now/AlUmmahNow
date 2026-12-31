@@ -724,7 +724,7 @@ test('a channel scanned today with older keys gets its full scan at the next Stu
     assert.equal((await visit())?.status, 'queued');
     await drainJobs(env as never);
     const state = await db.prepare('SELECT full_scan_version AS v FROM playlist_suggest_state').first<{ v: number }>();
-    assert.ok((state?.v ?? 0) >= 3);
+    assert.ok((state?.v ?? 0) >= 4);
     assert.equal(await visit(), null);
   } finally {
     db.db.close();
@@ -966,6 +966,59 @@ test('a channel with more subtitles than one regroup reads keys: the series name
     await groupChannel({ SEARCH_DB: db } as never, 'ch-many');
     const groups = await db.prepare('SELECT title FROM playlist_suggest_groups').all<{ title: string }>();
     assert.deepEqual(groups.results, []);
+  } finally {
+    db.db.close();
+  }
+});
+
+// --- The channel's own name, dangling part labels, dismissals that last (D22, owner 2026-12-31) -------
+
+test('the channel’s own name is no topic, by title or tag, in any language or spelling; series under it stay', () => {
+  const titles: Record<string, string> = Object.fromEntries([1, 2, 3].flatMap((n) => [
+    [`i${n}`, `ألش خانة ｜ إيران ج${n}`], [`t${n}`, `ألش خانة ｜ ${['شرارات', 'سياسة', 'أسئلة'][n - 1]}`],
+  ]));
+  const rows = Object.entries(titles).flatMap(([id, title], i) =>
+    videoKeys({ titles: [title], tags: id[0] === 't' ? ['الش خانه', 'ألشخانة', 'Alshkhanah', 'سياسة عامة'] : [] }).map((k) => row(k.key, id, k.num, i)));
+  assert.ok(buildGroups(rows, 40).some((g) => /خان/.test(g.key) && g.kind === 'topic'));
+  const groups = buildGroups(rows, 40, new Map(), [], ['Alshkhanah', 'ألش خانة']);
+  const names = groups.map((g) => draftTitles(g, { title: titles[g.members[0].videoId], titleEn: null, titleAr: null, tags: ['سياسة عامة'] }).title);
+  assert.deepEqual(names, ['ألش خانة ｜ إيران', 'سياسة عامة']);
+});
+
+test('a part label between two separators leaves the draft with its number', () => {
+  const titles = ['الأول', 'الثاني', 'الثالث'].map((n) => `حلقات النكبة الفلسطينية - الجزء ${n} - محمد إلهامي مع محمد ناصر`);
+  assert.deepEqual(offered(titles), [['series', 'حلقات النكبة الفلسطينية - محمد إلهامي مع محمد ناصر', [1, 2, 3]]]);
+  assert.equal(titleWithoutNumber('الحلقة الحادية عشرة - الطهارة', 11), 'الطهارة');
+});
+
+test('"Not now" follows its videos to a new key; Show again and a group already open are left alone', async () => {
+  const { db, env, channelId, count } = await scannedChannel();
+  try {
+    const state = async () => (await db.prepare('SELECT group_key, state FROM playlist_suggest_decisions ORDER BY group_key').all<{ group_key: string; state: string }>()).results.map((r) => [r.group_key, r.state]);
+    const key = (await db.prepare('SELECT group_key FROM playlist_suggest_groups').first<{ group_key: string }>())!.group_key;
+    // The same videos were once grouped, and dismissed, under another key
+    const asOld = async (dismissed: boolean) => {
+      await db.prepare('DELETE FROM playlist_suggest_decisions').run();
+      await db.prepare("UPDATE playlist_suggest_groups SET id = 'old', group_key = 't:old way'").run();
+      if (dismissed) await db.prepare(`INSERT INTO playlist_suggest_decisions (channel_id, group_key, state, playlist_id, actor_id, decided_at) VALUES (?, 't:old way', 'dismissed', NULL, 'creator', 7)`).bind(channelId).run();
+    };
+    await asOld(true);
+    await groupChannel(env as never, channelId);
+    assert.deepEqual(await state(), [[key, 'dismissed']]);
+    assert.equal(await count("SELECT COUNT(*) AS n FROM playlist_suggest_decisions WHERE actor_id = 'creator' AND decided_at = 7"), 1);
+    // Show again, then another search: it stays shown
+    await db.prepare('DELETE FROM playlist_suggest_decisions').run();
+    await groupChannel(env as never, channelId);
+    assert.deepEqual(await state(), []);
+    // Taken back while the search ran
+    await asOld(true);
+    await groupChannel(env as never, channelId, Date.now(), async () => { await db.prepare('DELETE FROM playlist_suggest_decisions').run(); return true; });
+    assert.deepEqual(await state(), []);
+    // Few of the new group's videos were in it: a different group
+    await asOld(true);
+    await db.prepare("UPDATE playlist_suggest_groups SET member_ids = '[\"v1\",\"x\",\"y\"]'").run();
+    await groupChannel(env as never, channelId);
+    assert.deepEqual(await state(), [['t:old way', 'dismissed']]);
   } finally {
     db.db.close();
   }

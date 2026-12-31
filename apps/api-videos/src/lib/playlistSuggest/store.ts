@@ -404,9 +404,10 @@ export async function lastScannedAt(db: D1Database, channelId: string): Promise<
 /**
  * The version of the keys a full scan (backfill) writes. A channel whose last full scan wrote an older
  * one, or that never had one, gets a full scan at its next Studio visit (migration 0167). 2: season keys
- * (D17, D18) and full-scan tracking (D20), 2026-12-15. 3: numbered seasons and episodes (D21), 2026-12-31.
+ * (D17, D18) and full-scan tracking (D20), 2026-12-15. 3: numbered seasons and episodes (D21), 2026-12-31. 4: the same keys
+ * grouped without the channel's own name (D22), 2026-12-31.
  */
-export const SUGGEST_KEYS_VERSION = 3;
+export const SUGGEST_KEYS_VERSION = 4;
 
 export interface ScanState {
   lastScannedAt: string;

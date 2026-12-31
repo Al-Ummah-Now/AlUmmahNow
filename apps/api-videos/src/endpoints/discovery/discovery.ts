@@ -432,7 +432,7 @@ export class RecommendationsGet extends OptionalAuthRoute {
         });
         winners.push(...await takeListed(backfill, missing, readCard));
       }
-      // A numbered series continues in order (lib/series.ts): its next video leads the shelf,
+      // A numbered series continues in order (lib/playlistSuggest/next.ts): its next video leads the shelf,
       // flagged so every player (web, embed, native) plays it next
       let series: Awaited<ReturnType<typeof seriesNextFromIndex>> = null;
       const searchDb = c.env.SEARCH_DB as SearchDb | undefined;

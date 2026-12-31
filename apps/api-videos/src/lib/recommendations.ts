@@ -21,7 +21,7 @@ import {
 import { DiscoveryVideo, channelsOf, isDiscoverable, loadDiscoverableVideos } from './discovery';
 import { collaborationsOn, withCreditedChannels } from './credits';
 import { logger } from './logger';
-import { findSeriesNext } from './series';
+import { findSeriesNext, hasSeriesNumber } from './playlistSuggest/next';
 import { channelNameFields } from './channelName';
 import { isInternalVideoKey } from '@al-ummah/shared-types';
 
@@ -326,7 +326,7 @@ function seriesTitles(payload: string): string[] {
 }
 
 /**
- * The listed video that continues `videoId`'s numbered series in its channel (lib/series.ts), from
+ * The listed video that continues `videoId`'s numbered series in its channel (lib/playlistSuggest/next.ts), from
  * the search index: the video's own row and its channel's listed rows (idx_search_videos_channel,
  * bounded), with the index row's version. After a video for kids, one that is for kids and not found suitable is
  * not named. Never a bucket scan; null without the index, a channel or a continuation.
@@ -344,7 +344,7 @@ export async function seriesNextFromIndex(db: SearchDb, bucket: R2Bucket, videoI
     channelId = own.channelId ?? null;
     nextToKids = isMadeForKids(own);
   }
-  if (!channelId || titles.length === 0 || !titles.some((t) => /\d|[٠-٩۰-۹]/.test(t))) return null;
+  if (!channelId || titles.length === 0 || !hasSeriesNumber(titles)) return null;
   const result = await db
     .prepare(`SELECT d.id, d.payload, d.source_version, d.kids, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE d.channel_id = ? AND ${LISTED} ORDER BY d.created_at ASC LIMIT ?`)
     .bind(channelId, SERIES_CHANNEL_LIMIT)

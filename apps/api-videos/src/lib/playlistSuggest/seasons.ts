@@ -66,11 +66,20 @@ interface Part {
   episode: { n: number; how: 'label' | 'leading' | 'inline'; before: string } | null;
 }
 
+/** Texts normalized() worked out: a part is read more than once. */
+const READ_MAX = 2000;
+const read = new Map<string, string>();
+
 /** Normalized, with a number set apart from the Arabic word or part label it touches («اليوم١٥٥», «ج٥من٥», "P1"). */
 function normalized(raw: string): string {
-  return numberWordsToDigits(normalizeTitle(raw)
-    .replace(/([\u0621-\u064a])(?=\d)|(\d)(?=[\u0621-\u064a])/gu, '$1$2 ')
-    .replace(/(^| )(p|pt|ep)(?=\d)/g, '$1$2 '));
+  let out = read.get(raw);
+  if (out === undefined) {
+    if (read.size >= READ_MAX) read.clear();
+    read.set(raw, out = numberWordsToDigits(normalizeTitle(raw)
+      .replace(/([\u0621-\u064a])(?=\d)|(\d)(?=[\u0621-\u064a])/gu, '$1$2 ')
+      .replace(/(^| )(p|pt|ep)(?=\d)/g, '$1$2 ')));
+  }
+  return out;
 }
 
 function readPart(raw: string, after: string): Part {

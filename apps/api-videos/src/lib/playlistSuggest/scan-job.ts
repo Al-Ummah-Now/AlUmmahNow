@@ -19,7 +19,7 @@ import { duplicateActorMayWork } from '../duplicates/jobs';
 import { isSystemPlaylist, type WatchLaterPlaylist } from '../library';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
-import { buildGroups, draftTitles } from './group';
+import { buildGroups, draftTitles, type SuggestGroup } from './group';
 import {
   channelSuggestVideoCount, clearSuggestChannel, groupIdFor, SUGGEST_KEYS_VERSION, indexSuggestVideo, readCandidateRows, readMemberships, readPreviews,
   SUGGEST_SYSTEM_ACTOR, type SuggestEnv, type SuggestVideo,
@@ -65,6 +65,8 @@ export async function runPlaylistSuggestScanStep(env: SuggestScanEnv, job: Admin
   const written = await groupChannel(env, channelId, Date.now(), async () => !!(await readDuplicateChannel(env as never, channelId)), {
     // Only a scan that went through the backfill records its keys version (a regroup indexed only new writes)
     fullScan: params.full === true,
+    channelNames: [channel.name, ...Object.values(channel.nameLocalized ?? {}), (channel as { handle?: unknown }).handle]
+      .filter((n): n is string => typeof n === 'string' && n.trim() !== ''),
   });
   if (written === null) {
     await clearSuggestChannel(db, channelId);
@@ -159,14 +161,17 @@ async function playlistsStep(env: SuggestScanEnv, channelId: string, params: Rec
  * delete that lands before the batch leaves no group or state behind, and one after it removes them.
  */
 export async function groupChannel(
-  env: SuggestEnv, channelId: string, now = Date.now(), stillThere?: () => Promise<boolean>, opts: { fullScan?: boolean } = {},
+  env: SuggestEnv, channelId: string, now = Date.now(), stillThere?: () => Promise<boolean>, opts: { fullScan?: boolean; channelNames?: string[] } = {},
 ): Promise<number | null> {
   const db = env.SEARCH_DB;
-  const [rows, count, memberships] = await Promise.all([
+  const [rows, count, memberships, before] = await Promise.all([
     readCandidateRows(db, channelId), channelSuggestVideoCount(db, channelId), readMemberships(db, channelId),
+    db.prepare(`SELECT g.group_key, g.member_ids, d.state FROM playlist_suggest_groups g
+      LEFT JOIN playlist_suggest_decisions d ON d.channel_id = g.channel_id AND d.group_key = g.group_key
+      WHERE g.channel_id = ?`).bind(channelId).all<{ group_key: string; member_ids: string; state: string | null }>(),
   ]);
   const playlistTitles = [...new Set([...memberships.values()].flatMap((ps) => ps.map((p) => p.title)).filter(Boolean))];
-  const groups = buildGroups(rows, count, new Map([...memberships].map(([v, ps]) => [v, ps.map((p) => p.id)])), playlistTitles);
+  const groups = buildGroups(rows, count, new Map([...memberships].map(([v, ps]) => [v, ps.map((p) => p.id)])), playlistTitles, opts.channelNames);
   const firsts = await readPreviews(db, channelId, groups.map((g) => g.members[0].videoId));
   const statements: D1PreparedStatement[] = [];
   const keep: string[] = [];
@@ -190,6 +195,7 @@ export async function groupChannel(
     `).bind(id, channelId, group.key, group.kind, revision, titles.title, titles.titleEn,
       titles.titleAr, members, JSON.stringify(numbers), ids.length, now, channelId, members, ids.length));
   }
+  statements.push(...carryDismissals(db, channelId, before.results ?? [], groups));
   statements.push(db.prepare('DELETE FROM playlist_suggest_groups WHERE channel_id = ? AND id NOT IN (SELECT value FROM json_each(?))')
     .bind(channelId, JSON.stringify(keep)));
   // A regroup keeps the full-scan version it finds (0 on a channel never fully scanned), so the channel's
@@ -203,6 +209,31 @@ export async function groupChannel(
   await db.batch(statements);
   logger.debug('[PlaylistSuggest] Grouped a channel', { channelId, groups: keep.length });
   return keep.length;
+}
+
+/**
+ * "Not now" stays "Not now" (D22): when a dismissed group's key is gone (a new way of grouping, a series
+ * that got its season), its dismissal moves to the new groups most of whose videos it held. A group the
+ * channel already had open keeps its own state, and a dismissal taken back meanwhile does not move.
+ */
+function carryDismissals(
+  db: D1Database, channelId: string, before: readonly { group_key: string; member_ids: string; state: string | null }[], groups: readonly SuggestGroup[],
+): D1PreparedStatement[] {
+  const now = new Set(groups.map((g) => g.key));
+  const had = new Set(before.map((g) => g.group_key));
+  const fresh = groups.filter((g) => !had.has(g.key));
+  return before.filter((g) => g.state === 'dismissed' && !now.has(g.group_key)).flatMap((old) => {
+    const videos = new Set(JSON.parse(old.member_ids) as string[]);
+    const heirs = fresh.filter((g) => g.members.filter((m) => videos.has(m.videoId)).length * 2 > g.members.length);
+    if (!heirs.length) return [];
+    return [
+      ...heirs.map((g) => db.prepare(`INSERT INTO playlist_suggest_decisions (channel_id, group_key, state, playlist_id, actor_id, decided_at)
+        SELECT channel_id, ?, state, playlist_id, actor_id, decided_at FROM playlist_suggest_decisions
+        WHERE channel_id = ? AND group_key = ? AND state = 'dismissed'
+        ON CONFLICT(channel_id, group_key) DO NOTHING`).bind(g.key, channelId, old.group_key)),
+      db.prepare("DELETE FROM playlist_suggest_decisions WHERE channel_id = ? AND group_key = ? AND state = 'dismissed'").bind(channelId, old.group_key),
+    ];
+  });
 }
 
 /** A full scan for one channel: by a creator (Find suggestions) or by the system (a stale visit). */

@@ -7,8 +7,9 @@ import {
   type PlaylistSuggestionKind, type SuggestedVideoReason,
 } from '@al-ummah/shared-types';
 import {
-  CLOSING, numberedPartPattern, playlistNameText, SEASON_JOIN, segmentText, seriesParts, titlePartsWithSeparators, titleWithoutNumber,
+  CLOSING, numberedPartPattern, patternText, playlistNameText, SEASON_JOIN, segmentText, seriesParts, titlePartsWithSeparators, titleWithoutNumber,
 } from './keys';
+import { normalizeTitle } from '../series';
 import {
   episodeDraft, headCounts, headKey, mostlyDistinct, namesSeries, PART_JOIN, playlistEpisodeName, readEpisodeKey, SEASON_MARK, unnumberedSeasonKey, unspaced, type EpisodeKey,
 } from './seasons';
@@ -26,6 +27,16 @@ export interface SuggestGroup {
   kind: PlaylistSuggestionKind;
   /** Ordered (D7) */
   members: { videoId: string; num: number | null }[];
+}
+
+/**
+ * A name as it is compared with a topic or tag (D22): normalized, without spaces, the article, or the
+ * difference between ة and ه («ألش خانة», «الشخانه»); with and without its digits, which topics leave out.
+ */
+function nameForms(name: string): string[] {
+  const fold = (t: string) => t.replace(/ /g, '').replace(/ة/g, 'ه').replace(/^ال/, '');
+  const text = normalizeTitle(name);
+  return [text, patternText(text), patternText(text.replace(/\d+/g, ' ').trim())].map(fold).filter(Boolean);
 }
 
 /** Share of a channel's videos above which a segment or tag is the channel's branding (D5). */
@@ -137,10 +148,15 @@ function seriesByName(list: readonly { c: Candidate; parts: string[] }[], all: r
     const season = seasonOf(c.key);
     if (season) for (const id of c.members.keys()) firstPart.set(id, season.series);
   }
-  const roams = (part: string) => {
+  const roaming = new Map<string, boolean>();
+  const roams = (part: string): boolean => {
+    const known = roaming.get(part);
+    if (known !== undefined) return known;
     const ids = [...topics.get(part)?.keys() ?? []].filter((id) => firstPart.has(id));
     const first = ids.filter((id) => firstPart.get(id) === part).length;
-    return first > 0 && ids.length - first >= PLAYLIST_SUGGEST_MIN_MEMBERS;
+    const result = first > 0 && ids.length - first >= PLAYLIST_SUGGEST_MIN_MEMBERS;
+    roaming.set(part, result);
+    return result;
   };
   const byLast = new Map<string, { c: Candidate; parts: string[] }[]>();
   for (const { c, parts } of list) {
@@ -205,7 +221,7 @@ function withUnnumbered(
  * suggest never lands in another season, nor in a group of the series' or the speaker's name.
  * Returns the candidates left, and per video the names its season and episode keys give it.
  */
-function settleSeasons(all: Candidate[]): { candidates: Candidate[]; namesOf: Map<string, Set<string>> } {
+function settleSeasons(all: Candidate[]): { candidates: Candidate[]; namesOf: Map<string, Set<string>>; seasoned: Set<string> } {
   const read = new Map<Candidate, EpisodeKey>();
   for (const c of all) {
     const key = readEpisodeKey(c.key);
@@ -272,14 +288,68 @@ function settleSeasons(all: Candidate[]): { candidates: Candidate[]; namesOf: Ma
         : [key.type === 'first' ? key.part : key.series];
     for (const id of c.members.keys()) for (const name of names) namesOf.set(id, (namesOf.get(id) ?? new Set()).add(name));
   }
-  return { candidates, namesOf };
+  return { candidates, namesOf, seasoned };
 }
+
+export interface OrderedMember {
+  num: number | null;
+  createdAt: number;
+  after?: number;
+  /** In the series by its name only, with no number to place it */
+  unplaced: boolean;
+}
+
+export interface SettledSeries {
+  members: Map<string, OrderedMember>;
+  /** Set for a season; `season` null is the series' unnumbered one */
+  season: { name: string; season: number | null } | null;
+}
+
+/**
+ * The series a channel's titles make, however small, best reading first: seasons, then series by name or
+ * by title pattern, then by a numbered part. What buildGroups suggests from three videos up, playback
+ * follows from two (next.ts).
+ */
+export function settledSeries(rows: readonly KeyRow[]): SettledSeries[] {
+  const { candidates, seasoned } = settleSeasons(candidatesByKey(rows));
+  const list = candidates.flatMap((c) => {
+    const key = c.key.startsWith('s:') ? readEpisodeKey(c.key) : null;
+    if (!c.key.startsWith('s:') || distinctNumbers(c.members) < 2) {
+      // One episode of a season is still that season
+      if (key?.type !== 'season') return [];
+    }
+    const partOnly = seriesTier(c) === 2;
+    if (partOnly && (c.members.size < PLAYLIST_SUGGEST_MIN_MEMBERS || !mostlyDistinct(numsOf(c)))) return [];
+    if (key?.type === 'season' && !seasoned.has(key.series)) return [];
+    const name = key?.type === 'season' ? key.series : key?.type === 'parts' && key.parts.length === 1 && seasoned.has(key.parts[0]) ? key.parts[0] : null;
+    const members = new Map([...c.members].map(([id, m]) => [id, { ...m, unplaced: m.after === LAST }] as const));
+    return [{ c, series: { members, season: name === null ? null : { name, season: key?.type === 'season' ? key.season : null } } }];
+  });
+  return list.sort((a, b) => Number(!!b.series.season) - Number(!!a.series.season) || bySeries(a.c, b.c)).map(({ series }) => series);
+}
+
+/** A key by a numbered part alone, skipping what stands between (D18), or by a part whose place says little. */
+function isPartKey(c: Candidate): boolean {
+  const key = readEpisodeKey(c.key);
+  return c.key.includes(SEASON_JOIN) || key?.type === 'first' || (key?.type === 'head' && !key.first);
+}
+const isSeason = (c: Candidate) => readEpisodeKey(c.key)?.type === 'season';
+const seriesTier = (c: Candidate) => (isSeason(c) ? 0 : isPartKey(c) ? 2 : 1);
+const bySize = (a: Candidate, b: Candidate) => b.members.size - a.members.size || (a.key < b.key ? -1 : 1);
+/**
+ * Whole-title patterns first: a season's own numbering («… ｜ السيرة النبوية ｜ الحلقة #») before a series
+ * part's numbering that skips the parts between («… ｜ شخصيات وقدوات #», D18). Numbered seasons (D21)
+ * before both; a pattern before an equal group by the parts before its number.
+ */
+const bySeries = (a: Candidate, b: Candidate) => seriesTier(a) - seriesTier(b) || b.members.size - a.members.size ||
+  Number(!!readEpisodeKey(a.key)) - Number(!!readEpisodeKey(b.key)) || bySize(a, b);
 
 /**
  * The channel's suggestions: series first, then topics, largest first; a video joins one at most
  * (D6); a group one playlist already covers is left out (D8).
  * `memberships`: video id → the ids of the channel playlists it is in.
  * `playlistTitles`: the titles of the channel's playlists (D17).
+ * `channelNames`: the channel's names in every language and its handle: no topic of its own (D22).
  *
  * Seasons (D17, owner 2026-12-15): titles «<series> ｜ <subtitle> …» give a season key per video. A
  * series part that two or more seasons share (from the videos or the playlists' titles) is an umbrella:
@@ -293,6 +363,7 @@ export function buildGroups(
   channelVideoCount: number,
   memberships: ReadonlyMap<string, readonly string[]> = new Map(),
   playlistTitles: readonly string[] = [],
+  channelNames: readonly string[] = [],
 ): SuggestGroup[] {
   const found = candidatesByKey(rows);
   // Branding is measured before the seasons take their videos: what is left of a speaker's name is still branding
@@ -338,22 +409,12 @@ export function buildGroups(
   }
 
   const series = all.filter((c) => c.key.startsWith('s:'));
-  const isSeason = (c: Candidate) => readEpisodeKey(c.key)?.type === 'season';
   // A season is never branding, however much of the channel it is
-  const topics = all.filter((c) => !c.key.startsWith('s:') && (isSeason(c) || ((sizes.get(c.key) ?? 0) <= brandingLimit &&
+  const channelOwn = new Set(channelNames.flatMap(nameForms));
+  const topics = all.filter((c) => !c.key.startsWith('s:') && !nameForms(c.key.slice(2)).some((form) => channelOwn.has(form)) && (isSeason(c) || ((sizes.get(c.key) ?? 0) <= brandingLimit &&
     // The branding limit needs a channel big enough to say what is branding
     !(channelVideoCount >= PLAYLIST_SUGGEST_MIN_MEMBERS * 2 && (sizes.get(c.key) ?? 0) > channelVideoCount * BRANDING_SHARE))));
-  const bySize = (a: Candidate, b: Candidate) => b.members.size - a.members.size || (a.key < b.key ? -1 : 1);
-  // Whole-title patterns first: a season's own numbering («… ｜ السيرة النبوية ｜ الحلقة #») before a
-  // series part's numbering that skips the parts between («… ｜ شخصيات وقدوات #», D18)
-  // Numbered seasons (D21) before both; a pattern before an equal group by the parts before its number
-  const partKey = (c: Candidate) => {
-    const key = readEpisodeKey(c.key);
-    return c.key.includes(SEASON_JOIN) || key?.type === 'first' || (key?.type === 'head' && !key.first);
-  };
-  const tier = (c: Candidate) => (isSeason(c) ? 0 : partKey(c) ? 2 : 1);
-  series.sort((a, b) => tier(a) - tier(b) || b.members.size - a.members.size ||
-    Number(!!readEpisodeKey(a.key)) - Number(!!readEpisodeKey(b.key)) || bySize(a, b));
+  series.sort(bySeries);
   topics.sort((a, b) => Number(isSeason(b)) - Number(isSeason(a)) || bySize(a, b));
 
   /** What a group would be called, to match a playlist's title: its topic text, or its members' season. */
@@ -383,7 +444,7 @@ export function buildGroups(
       if (!qualifies(kind, free)) continue;
       // A series part's numbering that repeats numbers mixes seasons that each start at 1 (D18); a re-upload
       // or two repeat one as well (D21)
-      const mixes = partKey(c) || readEpisodeKey(c.key)?.type === 'parts';
+      const mixes = isPartKey(c) || readEpisodeKey(c.key)?.type === 'parts';
       if (kind === 'series' && mixes && !mostlyDistinct([...free.values()].filter((m) => m.after === undefined).map((m) => m.num))) continue;
       const ordered = [...free].sort(([idA, a], [idB, b]) =>
         (kind === 'series' ? (a.after ?? -1) - (b.after ?? -1) || (a.num ?? 0) - (b.num ?? 0) : 0) || a.createdAt - b.createdAt || (idA < idB ? -1 : 1));
