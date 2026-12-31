@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MoreHorizontal, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -75,21 +75,21 @@ export function IconActionBar({ label, moreLabel, actions, children, testId }: P
   const menuOpen = useRef(false);
   const [width, setWidth] = useState(0);
   const [size, setSize] = useState(SIZE);
-  useIsomorphicLayoutEffect(() => {
-    const element = room.current;
-    if (!element) return;
+  const measure = useCallback(() => {
     // An open menu locks the page scroll: a refit for the scrollbar's width would unmount More under it
-    const measure = () => {
-      if (menuOpen.current) return;
-      setWidth(element.clientWidth);
-      setSize(SIZE_REM * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16));
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
+    if (menuOpen.current || !room.current) return;
+    setWidth(room.current.clientWidth);
+    setSize(SIZE_REM * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16));
   }, []);
+  // A selection's count takes room from the icons: fitted before the browser paints. The observer tells a moment later;
+  // until then the icons ran over the count and Clear, and then went from under the finger
+  useIsomorphicLayoutEffect(measure);
+  useIsomorphicLayoutEffect(() => {
+    if (!room.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(room.current);
+    return () => observer.disconnect();
+  }, [measure]);
   // Not measured yet: all of them
   const fit = width ? iconsThatFit(actions.length, width, size) : actions.length;
   const rest = actions.slice(fit);
