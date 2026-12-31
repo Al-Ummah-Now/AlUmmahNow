@@ -15,6 +15,7 @@ import {
   type PublicDownloadPlatform,
   type PublicDownloadsResponse,
 } from '@al-ummah/shared-types';
+import type { AppStoreId, StoreListing } from '@al-ummah/tenancy';
 import { metaSeparator } from '@/lib/i18n/meta-separator';
 import { brandedCopy } from '@/lib/brand';
 
@@ -24,6 +25,8 @@ export interface AppsCopy {
   title: string;
   navLabel: string;
   lead: string;
+  /** When none of the apps is for a desktop computer */
+  leadMobile: string;
   desktopSection: string;
   mobileSection: string;
   desktopInstallers: string;
@@ -46,6 +49,8 @@ export interface AppsCopy {
   platformNames: Record<PublicDownloadPlatform, string>;
   archNames: Record<string, string>;
   kindNames: Record<string, string>;
+  /** Names of the store badges (they replace the picture for a screen reader): the badge's own words */
+  storeBadges: Record<AppStoreId, string>;
   studioTitle: string;
   studioDesktopLine: string;
   studioMobileLine: string;
@@ -57,6 +62,7 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = brandedCopy({
     title: 'Apps',
     navLabel: 'Apps',
     lead: 'Install {brand} on desktop computers and mobile devices.',
+    leadMobile: 'Install {brand} on your phone or tablet.',
     desktopSection: 'Desktop apps',
     mobileSection: 'Mobile apps',
     desktopInstallers: 'On desktop',
@@ -123,6 +129,7 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = brandedCopy({
       tar: 'TAR archive',
       apk: 'APK package',
     },
+    storeBadges: { googlePlay: 'Get it on Google Play', appStore: 'Download on the App Store' },
     studioTitle: '{brand} Studio apps',
     studioDesktopLine: 'Upload videos and manage your channel with the desktop Studio app.',
     studioMobileLine: 'Manage your channel from your phone with the {brand} Studio mobile app.',
@@ -132,6 +139,7 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = brandedCopy({
     title: 'التطبيقات',
     navLabel: 'التطبيقات',
     lead: 'نزّل تطبيقات {brand} على أجهزة الحاسوب والجوّال.',
+    leadMobile: 'نزّل تطبيق {brand} على هاتفك أو جهازك اللوحي.',
     desktopSection: 'تطبيقات سطح المكتب',
     mobileSection: 'تطبيقات الجوّال',
     desktopInstallers: 'على الحاسوب',
@@ -218,6 +226,7 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = brandedCopy({
       tar: 'ملف مضغوط TAR',
       apk: 'حزمة APK',
     },
+    storeBadges: { googlePlay: 'احصل عليه من Google Play', appStore: 'نزّله من App Store' },
     studioTitle: 'تطبيقات استوديو {brand}',
     studioDesktopLine: 'ارفع المرئيات وأدِر قناتك عبر تطبيق استوديو {brand} لسطح المكتب.',
     studioMobileLine: 'أدِر قناتك من هاتفك عبر تطبيق استوديو {brand} للجوّال.',
@@ -233,15 +242,17 @@ export function isMobilePlatform(platform: PublicDownloadPlatform): boolean {
   return (DOWNLOAD_MOBILE_PLATFORMS as readonly string[]).includes(platform);
 }
 
-export function studioTargetAvailability(downloads: PublicDownloadsResponse | null): {
+export function studioTargetAvailability(
+  downloads: PublicDownloadsResponse | null,
+  stores: readonly StoreListing[] = [],
+): {
   desktop: boolean;
   mobile: boolean;
 } {
-  if (!downloads) return { desktop: false, mobile: false };
-  const studioFiles = downloads.files.filter((f) => f.app === 'studio');
+  const studioFiles = downloads?.files.filter((f) => f.app === 'studio') ?? [];
   return {
     desktop: studioFiles.some((f) => isDesktopPlatform(f.platform)),
-    mobile: studioFiles.some((f) => isMobilePlatform(f.platform)),
+    mobile: studioFiles.some((f) => isMobilePlatform(f.platform)) || stores.some((s) => s.app === 'studio'),
   };
 }
 

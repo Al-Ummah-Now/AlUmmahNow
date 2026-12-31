@@ -696,6 +696,12 @@ export interface AppTranslations {
     videosPendingDeletionTitle: string;
     videosPendingDeletionBody: string;
     /** Owner notice for a channel suspended by an admin */
+    lostChannelTitle: string;
+    lostChannelTitleUnnamed: string;
+    lostChannelBody: string;
+    lostAccountTitle: string;
+    lostAccountBody: string;
+    lostIdentityOk: string;
     channelSuspendedTitle: string;
     channelSuspendedBody: string;
     channelSuspendedReason: string;

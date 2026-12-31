@@ -191,16 +191,23 @@ export function deleteSessionCookies(cookies: { delete(name: string): unknown },
 }
 
 export const MAX_ACCOUNTS = 10;
-// Ten grant pointers, ten token payloads, ten metadata cookies, one optional
-// none-active marker and up to four overflow chunks.
-export const MAX_SESSION_COOKIES = 35;
+// Ten grant pointers, ten token payloads, ten metadata cookies, ten choice cookies,
+// one optional none-active marker and up to four overflow chunks.
+export const MAX_SESSION_COOKIES = 45;
 const MAX_SESSION_BYTES = 12 * 3900;
 const GRANT_PREFIX = 'al_ummah_session.g.';
 const NONE_ACTIVE = 'al_ummah_session.none';
 export const LEGACY_RETIRED_COOKIE = 'al_ummah_session.retired';
 const PREFIX = 'al_ummah_session.account.';
 const META_PREFIX = 'al_ummah_session.meta.';
-const DATA_NAME = /^al_ummah_session\.(?:account\.[a-zA-Z0-9_-]{1,64}|meta\.(?:legacy\.[a-zA-Z0-9_%.-]{1,192}|[a-zA-Z0-9_-]{1,64}))(?:\.[1-9]\d?)?$/;
+/**
+ * Who the account acts as (its own profile, or one channel) and when it was made the active account.
+ * Written only when the person chooses, never by a profile, channel list or token load: those read the
+ * session before a slow request and write it after, and put the earlier choice back while it shared
+ * their cookie.
+ */
+const CHOICE_PREFIX = 'al_ummah_session.choice.';
+const DATA_NAME = /^al_ummah_session\.(?:(?:account|choice)\.[a-zA-Z0-9_-]{1,64}|meta\.(?:legacy\.[a-zA-Z0-9_%.-]{1,192}|[a-zA-Z0-9_-]{1,64}))(?:\.[1-9]\d?)?$/;
 const isAccountCookie = (name: string) => name === NONE_ACTIVE || name.startsWith(GRANT_PREFIX) || DATA_NAME.test(name);
 
 export interface CookieJar {
@@ -233,6 +240,15 @@ interface StoredMeta {
   activeChannelId: string | null;
   lastActivity: number;
   activeAt: number;
+  lostChannel?: UserSession['lostChannel'];
+}
+
+interface StoredChoice {
+  userId: string;
+  /** When the account was last made the active one (0: never since this cookie exists) */
+  at: number;
+  /** Absent while the person has not chosen: the account then uses its default channel */
+  choice?: UserSession['choice'];
 }
 
 interface StoredLegacyMeta {
@@ -246,7 +262,7 @@ export function applyCookieChanges(jar: Writer | BareWriter, changes: CookieChan
   for (const [name, value] of changes) {
     if (value === null) jar.delete(name);
     else if (options) {
-      const maxAge = name.startsWith(GRANT_PREFIX) || name.startsWith(META_PREFIX) ? GRANT_MAX_AGE
+      const maxAge = name.startsWith(GRANT_PREFIX) || name.startsWith(META_PREFIX) || name.startsWith(CHOICE_PREFIX) ? GRANT_MAX_AGE
         : name === LEGACY_RETIRED_COOKIE ? LEGACY_RETIRED_MAX_AGE
         : options.maxAge;
       (jar as Writer).set(name, value, { ...options, maxAge });
@@ -322,6 +338,26 @@ function readStoredMeta(jar: Pick<CookieJar, 'get'>, grant: string, expectedUser
   }
 }
 
+function readStoredChoice(jar: Pick<CookieJar, 'get'>, grant: string, expectedUserId: string): StoredChoice | undefined {
+  const raw = readChunked(jar, CHOICE_PREFIX + grant);
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as StoredChoice | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.userId !== expectedUserId) return undefined;
+    const channelId = parsed.choice?.channelId;
+    const choice = parsed.choice && (channelId === null || (typeof channelId === 'string' && channelId)) ? parsed.choice : undefined;
+    return { userId: parsed.userId, at: Number.isFinite(parsed.at) ? parsed.at : 0, ...(choice ? { choice } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** When the account was last made active: a late metadata write cannot lower it. */
+function storedActiveAt(meta: StoredMeta | undefined, choice: StoredChoice | undefined): number {
+  const metaAt = typeof meta?.activeAt === 'number' && Number.isFinite(meta.activeAt) ? meta.activeAt : 0;
+  return Math.max(metaAt, choice?.at ?? 0);
+}
+
 function readLegacyMetaActiveAt(jar: Pick<CookieJar, 'get'>, id: string): number {
   const raw = jar.get(legacyMetaName(id))?.value;
   if (!raw) return 0;
@@ -348,7 +384,14 @@ function readAllGrantEntries(jar: CookieJar): Array<{ id: string; grant: string 
   return entries;
 }
 
-function combineAccount(auth: StoredAuth, meta?: StoredMeta): UserSession {
+function combineAccount(auth: StoredAuth, meta?: StoredMeta, stored?: StoredChoice): UserSession {
+  const choice = stored?.choice;
+  const chosenId = choice ? choice.channelId : meta?.activeChannelId ?? null;
+  // Access to the chosen channel ended (confirmed by the API): the own profile until the person chooses again
+  const activeChannelId = chosenId && meta?.lostChannel?.id === chosenId ? null : chosenId;
+  const channels = Array.isArray(meta?.channels) ? meta.channels : [];
+  // A list written by a load older than the choice may miss the chosen channel
+  const missing = activeChannelId && choice?.channel?.id === activeChannelId && !channels.some(c => c.id === activeChannelId);
   const lastActivity = Math.max(meta?.lastActivity ?? 0, auth.refreshedAt ?? 0);
   return {
     userId: auth.userId,
@@ -359,8 +402,10 @@ function combineAccount(auth: StoredAuth, meta?: StoredMeta): UserSession {
     refreshToken: auth.refreshToken,
     ...(auth.expiresAt !== undefined ? { expiresAt: auth.expiresAt } : {}),
     ...(auth.needsSignIn ? { needsSignIn: true } : {}),
-    channels: Array.isArray(meta?.channels) ? meta.channels : [],
-    activeChannelId: meta?.activeChannelId ?? null,
+    channels: missing ? [choice.channel!, ...channels] : channels,
+    activeChannelId,
+    ...(choice ? { choice } : {}),
+    ...(meta?.lostChannel ? { lostChannel: meta.lostChannel } : {}),
     lastActivity,
   };
 }
@@ -370,9 +415,7 @@ function grantActiveAt(jar: Pick<CookieJar, 'get'>, grant: string, id: string, l
     const base = legacy?.activeUserId === id ? 1 : 0;
     return Math.max(base, readLegacyMetaActiveAt(jar, id));
   }
-  const { meta } = readStoredMeta(jar, grant, id);
-  if (typeof meta?.activeAt === 'number' && Number.isFinite(meta.activeAt)) return meta.activeAt;
-  return 0;
+  return storedActiveAt(readStoredMeta(jar, grant, id).meta, readStoredChoice(jar, grant, id));
 }
 
 function readGrants(jar: CookieJar, legacy?: SessionData): Map<string, string> {
@@ -429,7 +472,7 @@ export function readAllRevocableAccounts(jar: CookieJar): UserSession[] {
     const { auth } = readStoredAuth(jar, grant, id);
     if (auth) {
       const { meta } = readStoredMeta(jar, grant, id);
-      out.push(combineAccount(auth, meta));
+      out.push(combineAccount(auth, meta, readStoredChoice(jar, grant, id)));
     }
   }
   return out;
@@ -485,7 +528,7 @@ export function readSessionValue(jar: CookieJar): string | undefined {
       // duplicate grant for the same user) whose metadata shows it was active
       // must block silent promotion of another account before revocation checks.
       const at = meta && typeof meta.activeAt === 'number' && Number.isFinite(meta.activeAt)
-        ? meta.activeAt
+        ? storedActiveAt(meta, readStoredChoice(jar, grant, id))
         : (authCorrupt || metaCorrupt ? Number.POSITIVE_INFINITY : 0);
       if (at > 0) maxUnusableActiveAt = Math.max(maxUnusableActiveAt, at);
     } else if (metaCorrupt) {
@@ -504,8 +547,9 @@ export function readSessionValue(jar: CookieJar): string | undefined {
     const { auth } = readStoredAuth(jar, grant, id);
     if (!auth) continue;
     const { meta } = readStoredMeta(jar, grant, id);
-    accounts[id] = combineAccount(auth, meta);
-    activeTimes.set(id, typeof meta?.activeAt === 'number' && Number.isFinite(meta.activeAt) ? meta.activeAt : 0);
+    const choice = readStoredChoice(jar, grant, id);
+    accounts[id] = combineAccount(auth, meta, choice);
+    activeTimes.set(id, storedActiveAt(meta, choice));
   }
 
   // Keep indexed sessions distinct from "no session" even when all payloads are
@@ -552,6 +596,7 @@ function sameMetaFields(a: StoredMeta | undefined, b: StoredMeta): boolean {
     && a.avatarUrl === b.avatarUrl
     && a.activeChannelId === b.activeChannelId
     && a.activeAt === b.activeAt
+    && a.lostChannel?.id === b.lostChannel?.id
     && JSON.stringify(a.channels) === JSON.stringify(b.channels);
 }
 
@@ -581,7 +626,7 @@ function preserveGrantCookies(jar: CookieJar, desired: Map<string, string>, id: 
     if (mVal !== undefined) desired.set(mName, mVal);
     return;
   }
-  for (const base of [PREFIX + grant, META_PREFIX + grant]) {
+  for (const base of [PREFIX + grant, META_PREFIX + grant, CHOICE_PREFIX + grant]) {
     const first = jar.get(base)?.value;
     if (first === undefined) continue;
     desired.set(base, first);
@@ -611,6 +656,8 @@ export function sessionCookieChanges(
   const grantById = new Map<string, string>();
   const existingAuthById = new Map<string, StoredAuth | undefined>();
   const existingMetaById = new Map<string, StoredMeta | undefined>();
+  const existingChoiceById = new Map<string, StoredChoice | undefined>();
+  const bumpedIds = new Set<string>();
   const activeTimes = new Map<string, number>();
   let maxExistingAt = existingNoneTs;
 
@@ -628,7 +675,9 @@ export function sessionCookieChanges(
       const { meta } = readStoredMeta(jar, grant, id);
       existingAuthById.set(id, auth);
       existingMetaById.set(id, meta);
-      const at = typeof meta?.activeAt === 'number' && Number.isFinite(meta.activeAt) ? meta.activeAt : 0;
+      const choice = readStoredChoice(jar, grant, id);
+      existingChoiceById.set(id, choice);
+      const at = storedActiveAt(meta, choice);
       activeTimes.set(id, at);
       maxExistingAt = Math.max(maxExistingAt, at);
     } else {
@@ -653,6 +702,7 @@ export function sessionCookieChanges(
       if (signedIn.has(targetActiveId) || currentWinner !== targetActiveId) {
         const bumped = Math.max(Date.now(), maxExistingAt + 1);
         activeTimes.set(targetActiveId, bumped);
+        bumpedIds.add(targetActiveId);
         maxExistingAt = bumped;
       }
     }
@@ -709,6 +759,7 @@ export function sessionCookieChanges(
       activeChannelId: account.activeChannelId,
       lastActivity: account.lastActivity,
       activeAt: activeTimes.get(id) ?? 0,
+      ...(account.lostChannel ? { lostChannel: account.lostChannel } : {}),
     };
     // Compare against prevEffectiveLastActivity (not just prevMeta.lastActivity)
     // so an earlier token rotation on A never makes a later refresh of B emit
@@ -720,6 +771,16 @@ export function sessionCookieChanges(
       : (readChunked(jar, META_PREFIX + grant) ?? JSON.stringify(nextMetaBase));
     splitSessionValue(metaRaw).forEach((chunk, i) =>
       desired.set(META_PREFIX + grant + (i ? '.' + i : ''), chunk));
+
+    // The choice: rewritten only by a request that changed it or made this account active
+    const prevChoice = existingChoiceById.get(id);
+    const choiceChanged = bumpedIds.has(id) || JSON.stringify(prevChoice?.choice) !== JSON.stringify(account.choice);
+    if (choiceChanged || prevChoice) {
+      const nextChoice: StoredChoice = { userId: account.userId, at: activeTimes.get(id) ?? 0, ...(account.choice ? { choice: account.choice } : {}) };
+      const choiceRaw = choiceChanged ? JSON.stringify(nextChoice) : readChunked(jar, CHOICE_PREFIX + grant)!;
+      splitSessionValue(choiceRaw).forEach((chunk, i) =>
+        desired.set(CHOICE_PREFIX + grant + (i ? '.' + i : ''), chunk));
+    }
   }
 
   // Never silently discard an unrevoked overlapping grant for an account that

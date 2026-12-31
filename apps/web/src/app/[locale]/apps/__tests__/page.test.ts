@@ -21,7 +21,8 @@ jest.mock('@/lib/apps/downloads', () => ({
   fetchPublicDownloads: (...args: unknown[]) => mockFetchPublicDownloads(...args),
 }));
 
-import AppsPage from '../page';
+import { renderToStaticMarkup } from 'react-dom/server';
+import AppsPage, { generateMetadata } from '../page';
 
 describe('videos /[locale]/apps server page', () => {
   beforeEach(() => {
@@ -46,6 +47,27 @@ describe('videos /[locale]/apps server page', () => {
     mockFetchPublicDownloads.mockResolvedValueOnce({ updatedAt: null, files: [] });
     await expect(AppsPage({ params: Promise.resolve({ locale: 'ar' }) })).rejects.toThrow('404');
     expect(mockNotFound).toHaveBeenCalledTimes(2);
+  });
+
+  describe('on production, where the viewer is on Google Play', () => {
+    const before = process.env.NEXTJS_ENV;
+    beforeEach(() => { process.env.NEXTJS_ENV = 'production'; });
+    afterEach(() => { process.env.NEXTJS_ENV = before; });
+
+    it('shows the page with the downloads switch off, without asking for files', async () => {
+      mockGetFeatures.mockResolvedValue({ appDownloads: false });
+      const html = renderToStaticMarkup(await AppsPage({ params: Promise.resolve({ locale: 'ar' }) }));
+      expect(html).toContain('id=net.alummahnow.app&amp;hl=ar');
+      expect(html).toContain('"@type":"MobileApplication"');
+      expect(mockFetchPublicDownloads).not.toHaveBeenCalled();
+      expect((await generateMetadata({ params: Promise.resolve({ locale: 'ar' }) })).title).toBe('التطبيقات');
+    });
+
+    it.each(['qa', 'stage'])('%s claims no store', async (env) => {
+      process.env.NEXTJS_ENV = env;
+      mockGetFeatures.mockResolvedValue({ appDownloads: false });
+      await expect(AppsPage({ params: Promise.resolve({ locale: 'en' }) })).rejects.toThrow('404');
+    });
   });
 
   it('detects the visitor OS from User-Agent headers and forwards initialOs', async () => {
@@ -73,9 +95,7 @@ describe('videos /[locale]/apps server page', () => {
       new Headers({ 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }),
     );
 
-    const element = (await AppsPage({
-      params: Promise.resolve({ locale: 'en' }),
-    })) as { props: { initialOs?: string | null } };
-    expect(element.props.initialOs).toBe('macos');
+    const html = renderToStaticMarkup(await AppsPage({ params: Promise.resolve({ locale: 'en' }) }));
+    expect(html).toContain('Download for Mac');
   });
 });

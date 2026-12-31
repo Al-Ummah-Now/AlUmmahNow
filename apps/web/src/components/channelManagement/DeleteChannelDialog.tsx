@@ -100,11 +100,9 @@ export function DeleteChannelDialog({ channel, open, onOpenChange, onDeleted, re
       }
       logger.debug('[DeleteChannelDialog] Channel deleted', { channelId: channel.id, newMainChannelId: result.newMainChannelId });
 
+      // The deleted channel was the one acted as: back to the own profile, never on to another channel
+      if (user?.channel?.id === channel.id) await switchToChannel(null);
       await reloadChannels();
-      if (user?.channel?.id === channel.id) {
-        const next = result.newMainChannelId || otherChannels[0]?.id || null;
-        await switchToChannel(next);
-      }
       await onDeleted?.({ channelId: channel.id, newMainChannelId: result.newMainChannelId });
 
       onOpenChange(false);

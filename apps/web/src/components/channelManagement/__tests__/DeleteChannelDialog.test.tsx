@@ -38,7 +38,7 @@ const mockDelete = deleteOwnedChannel as jest.MockedFunction<typeof deleteOwnedC
 describe('DeleteChannelDialog', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('requires the channel name, sends the chosen new main channel and switches away from the deleted active channel', async () => {
+  it('requires the channel name, sends the chosen new main channel and goes back to the own profile from the deleted active channel', async () => {
     let resolveDelete: (v: { ok: boolean; newMainChannelId: string | null; status: number }) => void = () => undefined;
     mockDelete.mockReturnValue(new Promise((r) => { resolveDelete = r; }));
     const onOpenChange = jest.fn();
@@ -63,7 +63,7 @@ describe('DeleteChannelDialog', () => {
     resolveDelete({ ok: true, newMainChannelId: 'second', status: 200 });
     await waitFor(() => expect(push).toHaveBeenCalledWith('/en/profile?channelDeleted=1'));
     expect(reloadChannels).toHaveBeenCalled();
-    expect(switchToChannel).toHaveBeenCalledWith('second');
+    expect(switchToChannel).toHaveBeenCalledWith(null);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

@@ -44,6 +44,7 @@ import {
   type AuthAccount,
 } from '@/lib/auth/auth-accounts';
 import { PROBE_FLAG, loginRoutePath, probeOutcome, shouldProbe } from '@/lib/auth/silent-sign-in';
+import { lastAuthActive, onActingAsChanged, readActingAs, rememberActingAs, rememberAuthActive } from '@/lib/auth/acting-as';
 import { CHANNEL_ACCESS_CHANGED_EVENT } from '@/lib/notifications/channel-access';
 
 // Types
@@ -85,8 +86,11 @@ interface UserInfo {
   email: string;
   displayName: string;
   avatarUrl?: string;
+  /** The channel acted as; null for the own profile */
   channel: ChannelInfo | null;
   channels: ChannelInfo[];
+  /** The channel acted as until the access to it ended */
+  lostChannel?: { id: string; name: string; nameLocalized?: Record<string, string> };
 }
 
 interface AccountInfo {
@@ -96,6 +100,8 @@ interface AccountInfo {
   avatarUrl?: string;
   isActive: boolean;
   channelsCount: number;
+  /** Its sign-in ended: it cannot be used until the person signs in to it again */
+  needsSignIn?: boolean;
   /** False for an account signed in to the browser (auth server) but not to this site yet. */
   hasLocalSession?: boolean;
 }
@@ -106,8 +112,11 @@ export interface MultiAccountContextValue {
   accounts: AccountInfo[];
   loading: boolean;
   error: string | null;
+  /** The account in use until its sign-in ended elsewhere; another one is in use now */
+  lostAccount?: { name: string } | null;
 
   // Actions
+  dismissLostAccount?: () => void;
   addAccount: () => Promise<void>;
   switchAccount: (userId: string) => Promise<void>;
   removeAccount: (userId: string) => Promise<boolean>;
@@ -183,6 +192,8 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
   const loadInFlightRef = useRef<Promise<void> | null>(null);
   const reloadQueuedRef = useRef<Promise<void> | null>(null);
   const mountedRef = useRef(true);
+  const [lostAccount, setLostAccount] = useState<{ name: string } | null>(null);
+  const dismissLostAccount = useCallback(() => setLostAccount(null), []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -202,6 +213,7 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
   /**
    * Show a session's user: its cookie cache paints first, and a live list
    * already loaded for the same account is kept (no flicker back to the cache).
+   * Only for an answer about the session, never for a failure to read it: the other tabs follow.
    */
   const applySessionUser = useCallback((next: UserInfo | null) => {
     if (!next) {
@@ -209,6 +221,7 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       cookieChannelsRef.current = [];
       userRef.current = null;
       setUser(null);
+      rememberActingAs(null);
       return;
     }
     cookieChannelsRef.current = next.channels;
@@ -216,8 +229,14 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
     const shown = live
       ? { ...next, channels: live, channel: next.channel ? (live.find((c) => c.id === next.channel!.id) ?? next.channel) : null }
       : next;
+    // What the page fetched as another account is not this one's
+    if (userRef.current && userRef.current.id !== next.id) {
+      clearClientAuthToken();
+      invalidateProfile();
+    }
     userRef.current = shown;
     setUser(shown);
+    rememberActingAs({ userId: next.id, channelId: next.channel?.id ?? null, name: next.displayName || next.email });
   }, []);
 
   const liveInFlight = useRef<AbortController | null>(null);
@@ -230,7 +249,8 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
    * Load the live channel list (owned + channels with a role) straight from
    * api-videos. Rewrites the cookie cache only when it no longer matches
    * (a channel created, deleted, renamed, a role granted, changed or revoked),
-   * and moves off an active channel whose role was revoked. A failure keeps
+   * and lets the server settle an active channel the list misses: only a
+   * confirmed loss of access changes who the page acts as. A failure keeps
    * the cached list; it is reported, never shown raw.
    */
   const refreshLiveChannels = useCallback(async (force = false): Promise<void> => {
@@ -247,7 +267,7 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       const channels = live.map(toChannelInfo);
       liveRef.current = { userId: current.id, channels };
       const activeId = userRef.current?.channel?.id ?? null;
-      const activeRevoked = !!activeId && !channels.some((c) => c.id === activeId);
+      const activeMissing = !!activeId && !channels.some((c) => c.id === activeId);
       setUser((u) => {
         if (!u || u.id !== current.id) return u;
         const next = { ...u, channels, channel: u.channel ? (channels.find((c) => c.id === u.channel!.id) ?? u.channel) : null };
@@ -255,17 +275,17 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
         return next;
       });
 
-      const expectedCache = cacheChannels(live.map(toSessionChannel), current.id, activeRevoked ? null : activeId);
+      const expectedCache = cacheChannels(live.map(toSessionChannel), current.id, activeId);
       const cached = cacheChannels(cookieChannelsRef.current.map((c) => toSessionChannel(c as unknown as Channel)), current.id, activeId);
-      if (activeRevoked || !sameChannelList(expectedCache, cached)) {
-        logger.debug('[MultiAccountProvider] Channel list changed; updating the session cache', { activeRevoked, channels: channels.length });
+      if (activeMissing || !sameChannelList(expectedCache, cached)) {
+        logger.debug('[MultiAccountProvider] Channel list changed; updating the session cache', { activeMissing, channels: channels.length });
         const sessionInfo = await refreshSessionChannels();
         if (sessionInfo && mountedRef.current) {
           applySessionUser(sessionInfo.user);
           setAccounts(sessionInfo.accounts);
         }
-        // The page was acting as a channel the account can no longer use
-        if (activeRevoked) router.refresh();
+        // The access to the channel the page acted as has ended
+        if (sessionInfo && activeId && (sessionInfo.user.channel?.id ?? null) !== activeId) router.refresh();
       }
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
@@ -350,8 +370,15 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
             authAccounts: browserAccounts,
             localActiveUserId: sessionInfo.user?.id ?? null,
             localUserIds: sessionInfo.accounts.map((a) => a.userId),
-            alreadyFollowed: (id) => tabStorage.has(followKey(id)),
+            // Only a switch made since this site last looked: an account that was already active there
+            // is not a new choice, and following it in every new tab undid the switch made here
+            alreadyFollowed: (id) => {
+              const seen = lastAuthActive();
+              return seen === undefined ? tabStorage.has(followKey(id)) : seen === id;
+            },
           });
+          const authActive = browserAccounts?.find((a) => a.isActive)?.userId;
+          if (authActive) rememberAuthActive(authActive);
           if (follow.kind !== 'none') {
             tabStorage.set(followKey(follow.userId));
             logger.debug('[MultiAccountProvider] Following the active account of the auth server', { how: follow.kind });
@@ -372,6 +399,11 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
         }
 
         if (sessionInfo) {
+          // The account last shown is gone without a sign-out here: say which one is in use now
+          const before = readActingAs();
+          if (before && before.userId !== sessionInfo.user.id && !sessionInfo.accounts.some((a) => a.userId === before.userId && !a.needsSignIn)) {
+            setLostAccount({ name: before.name });
+          }
           applySessionUser(sessionInfo.user);
           setAccounts(sessionInfo.accounts);
           // The live list replaces the cookie's first-paint cache
@@ -394,8 +426,7 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         if (!mountedRef.current) return;
         logger.error('[MultiAccountProvider] Failed to load session:', err);
-        applySessionUser(null);
-        setAccounts([]);
+        // Not an answer: whoever the page acts as stays (nobody was shown yet on a first load)
         setError(err instanceof Error ? err.message : 'Failed to load session data');
       } finally {
         if (mountedRef.current) {
@@ -429,6 +460,18 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
   }, [refreshLiveChannels]);
 
   loadSessionRef.current = loadSessionData;
+
+  // Another tab switched the account or channel, or signed out: this one shows and sends the same
+  useEffect(() => onActingAsChanged((now) => {
+    const shown = userRef.current;
+    if ((now?.userId ?? null) === (shown?.id ?? null) && (now?.channelId ?? null) === (shown?.channel?.id ?? null)) return;
+    logger.debug('[MultiAccountProvider] The identity changed in another tab; loading the session again');
+    clearClientAuthToken();
+    invalidateProfile();
+    void loadSessionData().then(() => router.refresh());
+    // router is stable from useRouter()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [loadSessionData]);
 
   // Load data on mount
   useEffect(() => {
@@ -502,8 +545,9 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
 
       // The auth server's active account follows, so every other app opens
       // as this account too
-      await switchAuthAccount(getAuthUrl(), userId);
+      if (await switchAuthAccount(getAuthUrl(), userId)) rememberAuthActive(userId);
       tabStorage.set(followKey(userId));
+      setLostAccount(null);
 
       if (switchPlan(accounts, userId) === 'silent-sign-in') {
         // Signed in to the browser but not to this site yet: get its tokens
@@ -573,6 +617,8 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       // Signs that account out of the browser (every app), not only here
       await removeAuthAccount(getAuthUrl(), userId);
       invalidateProfile();
+      // Signed out here on purpose: nothing to report
+      if (readActingAs()?.userId === userId) rememberActingAs(null);
       await loadSessionData();
 
       // Refresh the page to update server components
@@ -766,6 +812,8 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
     accounts,
     loading,
     error,
+    lostAccount,
+    dismissLostAccount,
     addAccount,
     switchAccount,
     removeAccount,

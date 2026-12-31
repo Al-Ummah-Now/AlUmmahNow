@@ -2,7 +2,7 @@
 const mobileApps = {
   area: {
     title: 'Mobile apps',
-    intro: 'What the store releases of the native apps need from this site: universal links and App Links, passkeys in the apps, and app attestation. Empty values publish nothing.',
+    intro: 'What the store releases of the native apps need from this site: universal links and App Links, passkeys in the apps, and app attestation. Empty values publish nothing. The store links on the Apps pages are not set here: they come from the list of published apps in the platform’s code, and show on production only.',
   },
   items: {
     apple: {

@@ -90,7 +90,8 @@ function ChannelSwitcher({ locale, channel, segments, role }: { locale: string; 
 
   const open = async (id: string, ownerId: string, listedRole?: StudioRole | null) => {
     if (!user || id === channel.id) return;
-    await switchToChannel(id);
+    // Studio must not open one channel while the site still acts as another
+    if ((await switchToChannel(id)) === false) return;
     const role = listedRole ?? roleForChannel({ userId: ownerId }, user.id);
     const path = role ? switchedPath(segments, role) : 'dashboard';
     router.push(`/${locale}/studio/${encodeURIComponent(id)}/${path}`);

@@ -15,6 +15,7 @@
  */
 
 import { Str } from "../../lib/chanfana-params";
+import { RecordId } from "../../validation/identifiers";
 import { z } from "zod";
 import {
 	CHANNEL_MEMBER_ROLES,
@@ -156,11 +157,12 @@ export class ChannelAccessList extends AuthenticatedRoute {
 	schema = {
 		tags: ["Channels"],
 		summary: "My channels, with my role on each",
+		request: { query: z.object({ confirm: Str({ description: "A channel to answer for by itself, from its own record: `confirmed.access` is false only when the caller really has no access to it" }).optional() }) },
 		description: "Channels the caller owns, then channels where they hold a channel role (admin, editor, moderator), each once with `role` and its capabilities. Channel roles are separate from site roles: a site admin's powers over other channels are not listed here. Deleted and moderation-hidden channels are left out. Never cached.",
 		responses: {
 			"200": {
 				description: "Accessible channels",
-				content: { "application/json": { schema: z.object({ success: z.boolean(), data: z.array(AccessibleChannelView) }) } },
+				content: { "application/json": { schema: z.object({ success: z.boolean(), data: z.array(AccessibleChannelView), confirmed: z.object({ id: Str(), access: z.boolean() }).optional() }) } },
 			},
 			"401": { description: "Authentication required", content: { "application/json": { schema: ResponseError } } },
 		},
@@ -169,7 +171,16 @@ export class ChannelAccessList extends AuthenticatedRoute {
 	async handle(c: AppContext) {
 		const userId = this.getUserId(c);
 		const data = await listAccessibleChannels(c, userId);
-		return c.json({ success: true, data }, 200, NO_STORE);
+		const confirm = c.req.query('confirm');
+		if (!confirm || !RecordId.safeParse(confirm).success) return c.json({ success: true, data }, 200, NO_STORE);
+		// The list comes from indexes (or a bounded scan) and can miss a channel for a while. Someone acting
+		// as one is moved off it only on this answer, which reads the channel's own record
+		if (!data.some((ch) => ch.id === confirm)) {
+			const channel = await loadLiveChannel(c, confirm);
+			const role = channel && !channel.isHidden ? channelRoleOf(channel, userId) : null;
+			if (channel && role) data.push(toAccessible(channel, role));
+		}
+		return c.json({ success: true, data, confirmed: { id: confirm, access: data.some((ch) => ch.id === confirm) } }, 200, NO_STORE);
 	}
 }
 

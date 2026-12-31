@@ -5,6 +5,8 @@
  * Desktop renders each app as a clean two-column row (title/description on start edge,
  * compact 420px download panel on end edge with "Other platforms" tucked under an inner
  * hairline divider). Phone (< md) preserves the mobile-first single-CTA stacked flow.
+ * An app in a public store (lib/apps/stores.ts) shows the store's badge: the main action for a visitor whose system
+ * that store serves, and under "Mobile apps" for everyone else.
  */
 import { useEffect, useState } from 'react';
 import {
@@ -30,7 +32,10 @@ import {
   unsignedWarningText,
   type AppLocale,
 } from '@/lib/apps/copy';
+import { isStoreFor, type StoreListing } from '@/lib/apps/stores';
+import { MAIN_CONTENT_ID } from '@/components/SkipLinks';
 import { OsIcon } from './OsIcon';
+import { StoreBadge } from './StoreBadge';
 
 type PlatformGroup = { platform: PublicDownloadPlatform; files: PublicDownloadFile[] };
 
@@ -166,9 +171,26 @@ function MoreOptionsDisclosure({
   );
 }
 
+function StoreBadges({ stores, locale, testIdPrefix }: { stores: StoreListing[]; locale: AppLocale; testIdPrefix: string }) {
+  return (
+    <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
+      {stores.map((listing) => (
+        <StoreBadge
+          key={listing.store}
+          listing={listing}
+          locale={locale}
+          testId={`${testIdPrefix}-store-${listing.app}-${listing.store}`}
+        />
+      ))}
+    </div>
+  );
+}
+
 function PrimarySpotlight({
   app,
   group,
+  platform,
+  stores,
   otherGroups,
   locale,
   testIdPrefix,
@@ -178,6 +200,9 @@ function PrimarySpotlight({
 }: {
   app: PublicDownloadApp;
   group: PlatformGroup | null;
+  /** The system the panel is about; null when nothing says which */
+  platform: PublicDownloadPlatform | null;
+  stores: StoreListing[];
   otherGroups: PlatformGroup[];
   locale: AppLocale;
   testIdPrefix: string;
@@ -188,6 +213,9 @@ function PrimarySpotlight({
   const copy = APPS_COPY[locale];
   const primaryFile = group?.files[0] ?? null;
   const unsignedText = primaryFile ? unsignedWarningText(primaryFile, locale) : null;
+  const mainStores = stores.filter((s) => isStoreFor(s, platform));
+  const mobileStores = stores.filter((s) => !isStoreFor(s, platform));
+  const hasMain = mainStores.length > 0 || primaryFile !== null || unavailableOs !== null;
 
   return (
     <div
@@ -198,7 +226,12 @@ function PrimarySpotlight({
         borderColor: 'color-mix(in srgb, var(--aun-glass-edge) 45%, transparent)',
       }}
     >
-      {primaryFile && group ? (
+      {mainStores.length > 0 ? (
+        <>
+          <StoreBadges stores={mainStores} locale={locale} testIdPrefix={testIdPrefix} />
+          {group ? <MoreOptionsDisclosure files={group.files} locale={locale} testIdPrefix={testIdPrefix} /> : null}
+        </>
+      ) : primaryFile && group ? (
         <>
           <div className="flex flex-wrap items-center gap-3">
             <a
@@ -234,9 +267,19 @@ function PrimarySpotlight({
         </p>
       ) : null}
 
+      {mobileStores.length > 0 ? (
+        <div
+          data-testid={`${testIdPrefix}-mobile-stores-${app}`}
+          className={hasMain ? 'mt-3.5 border-t border-border/40 pt-3' : ''}
+        >
+          <p className="text-xs font-medium text-muted-foreground">{copy.mobileSection}</p>
+          <StoreBadges stores={mobileStores} locale={locale} testIdPrefix={testIdPrefix} />
+        </div>
+      ) : null}
+
       {showPlatformTabs && otherGroups.length > 0 && onSelectPlatform ? (
         <div
-          className={`${primaryFile || unavailableOs ? 'mt-3.5 border-t border-border/40 pt-3' : ''} flex flex-wrap items-center gap-1.5`}
+          className={`${hasMain || mobileStores.length > 0 ? 'mt-3.5 border-t border-border/40 pt-3' : ''} flex flex-wrap items-center gap-1.5`}
         >
           <span className="me-1 text-[11px] font-medium text-muted-foreground">
             {copy.otherPlatforms}
@@ -312,10 +355,12 @@ function CompactInstallerList({
 export function AppsDownloadPage({
   locale,
   downloads,
+  stores = [],
   initialOs = null,
 }: {
   locale: AppLocale;
   downloads: PublicDownloadsResponse;
+  stores?: StoreListing[];
   initialOs?: PublicDownloadPlatform | null;
 }) {
   const copy = APPS_COPY[locale];
@@ -334,11 +379,12 @@ export function AppsDownloadPage({
   const appSections = PUBLIC_DOWNLOAD_APPS.map((app) => {
     const appFiles = downloads.files.filter((f) => f.app === app);
     const groups = groupDownloadArtifactsByPlatform(appFiles);
-    return { app, groups };
-  }).filter((entry) => entry.groups.length > 0);
+    return { app, groups, appStores: stores.filter((s) => s.app === app) };
+  }).filter((entry) => entry.groups.length > 0 || entry.appStores.length > 0);
 
   return (
-    <div
+    <main
+      id={MAIN_CONTENT_ID}
       dir={locale === 'ar' ? 'rtl' : 'ltr'}
       data-testid="apps-download-page"
       className="mx-auto flex w-full max-w-[960px] flex-col gap-10 px-4 py-8 sm:px-6 sm:py-12"
@@ -347,7 +393,7 @@ export function AppsDownloadPage({
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
           {copy.title}
         </h1>
-        <p className="mt-2 text-sm sm:text-base text-muted-foreground">{copy.lead}</p>
+        <p className="mt-2 text-sm sm:text-base text-muted-foreground">{downloads.files.some((f) => isDesktopPlatform(f.platform)) ? copy.lead : copy.leadMobile}</p>
         <hr
           aria-hidden="true"
           className="mt-5 h-px w-full border-0"
@@ -357,7 +403,7 @@ export function AppsDownloadPage({
         />
       </header>
 
-      {appSections.map(({ app, groups }, index) => {
+      {appSections.map(({ app, groups, appStores }, index) => {
         const meta = copy.appNames[app];
         const desktopGroups = groups.filter((g) => isDesktopPlatform(g.platform));
         const mobileGroups = groups.filter((g) => isMobilePlatform(g.platform));
@@ -371,19 +417,26 @@ export function AppsDownloadPage({
           : detectedOs !== null
             ? groups.find((g) => g.platform === detectedOs) ?? null
             : desktopGroups[0] ?? groups[0] ?? null;
+        const desktopPlatform = desktopPrimary?.platform ?? detectedOs;
+        // An app with store pages only has nothing to say about other systems
         const desktopUnavailableOs =
-          !desktopPrimary && detectedOs !== null ? detectedOs : null;
+          groups.length > 0 && !desktopPrimary && detectedOs !== null && !appStores.some((s) => isStoreFor(s, detectedOs))
+            ? detectedOs
+            : null;
         const desktopAlternatives = desktopPrimary
           ? groups.filter((g) => g.platform !== desktopPrimary.platform)
           : groups;
 
-        const hasMobile = mobileGroups.length > 0;
+        const hasMobile = mobileGroups.length > 0 || appStores.length > 0;
         const isMobileDetectedOs = detectedOs !== null && isMobilePlatform(detectedOs);
         const mobilePrimary = isMobileDetectedOs
           ? mobileGroups.find((g) => g.platform === detectedOs) ?? null
           : mobileGroups[0] ?? null;
+        const mobilePlatform = mobilePrimary?.platform ?? detectedOs;
         const mobileUnavailableOs =
-          !mobilePrimary && isMobileDetectedOs ? detectedOs : null;
+          groups.length > 0 && !mobilePrimary && isMobileDetectedOs && !appStores.some((s) => isStoreFor(s, detectedOs))
+            ? detectedOs
+            : null;
         const mobileSecondaryGroups = mobilePrimary
           ? [
               ...desktopGroups,
@@ -395,7 +448,7 @@ export function AppsDownloadPage({
         const desktopAnchorId =
           app === 'studio' && desktopGroups.length > 0 ? 'desktop-studio' : undefined;
         const mobileAnchorId =
-          app === 'studio' && mobileGroups.length > 0 ? 'mobile-studio' : undefined;
+          app === 'studio' && hasMobile ? 'mobile-studio' : undefined;
 
         return (
           <section
@@ -425,6 +478,8 @@ export function AppsDownloadPage({
                 <PrimarySpotlight
                   app={app}
                   group={desktopPrimary}
+                  platform={desktopPlatform}
+                  stores={appStores}
                   otherGroups={desktopAlternatives}
                   unavailableOs={desktopUnavailableOs}
                   locale={locale}
@@ -440,11 +495,13 @@ export function AppsDownloadPage({
                 data-testid={`apps-mobile-view-${app}`}
                 className="md:hidden"
               >
-                {mobilePrimary || mobileUnavailableOs ? (
+                {mobilePrimary || mobileUnavailableOs || appStores.length > 0 ? (
                   <>
                     <PrimarySpotlight
                       app={app}
                       group={mobilePrimary}
+                      platform={mobilePlatform}
+                      stores={appStores}
                       otherGroups={[]}
                       unavailableOs={mobileUnavailableOs}
                       locale={locale}
@@ -477,6 +534,6 @@ export function AppsDownloadPage({
           </section>
         );
       })}
-    </div>
+    </main>
   );
 }

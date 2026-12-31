@@ -93,6 +93,30 @@ for (const [name, url] of Object.entries(PLACES)) {
   }
 }
 
+/** The page comes in parts: on a slow line it is drawn before the side column's part is there, and the player was full width until then */
+for (const lang of LANGS) {
+  test(`a video's frame has its width before the side column is there, ${lang}`, async ({ browser, baseURL }, info) => {
+    test.skip(info.project.name.startsWith('phone'), 'The side column is on wide screens only');
+    const { viewport: _own, ...device } = info.project.use;
+    const context = await browser.newContext({ ...device, baseURL, javaScriptEnabled: false });
+    try {
+      await signIn(context, baseURL!, { channel: true, token: 'c1-credits' });
+      const page = await context.newPage();
+      for (const viewport of [...VIEWPORTS.desktop, { width: 1024, height: 768 }, { width: 1920, height: 1080 }]) {
+        await page.setViewportSize(viewport);
+        await page.goto(PLACES.watch(lang, 'wide'), { timeout: 90_000 });
+        const side = page.getByTestId('watch-secondary');
+        await expect(side).toBeVisible();
+        const whole = await page.evaluate(firstFrame, FRAMES);
+        await side.evaluate((el) => el.remove());
+        expect.soft(await page.evaluate(firstFrame, FRAMES), `${viewport.width}x${viewport.height}`).toEqual(whole);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 /**
  * What the frame's shape must not touch: full screen fills the screen, the small floating player and the one pinned on a phone
  * keep their own size while the frame keeps its place in the page, and a phone turned sideways gets the frame it would have started with.
