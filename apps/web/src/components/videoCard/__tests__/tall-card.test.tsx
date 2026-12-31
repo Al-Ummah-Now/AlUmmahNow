@@ -44,6 +44,6 @@ it.each([['en', 'Noor', /One hadith.*27.*Noor$/], ['ar', 'نور', /حديث و�
 
 it('says nothing for a Short without a channel name', () => {
   mockLang = 'en';
-  const { container } = render(<VideoCard {...short} channelName={undefined} channelNameLocalized={undefined} channelId="" tall />);
+  const { container } = render(<VideoCard {...short} channelName="" channelNameLocalized={{}} channelId="" tall />);
   expect(container.querySelector('.sr-only')).toBeNull();
 });
