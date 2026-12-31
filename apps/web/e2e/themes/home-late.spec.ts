@@ -122,7 +122,7 @@ for (const lang of LANGS) {
       await record(page, ['chips', 'hero']);
       await page.goto(`/${lang}`, { timeout: 90_000 });
       await expect(page.getByTestId('home-chips-place')).toBeAttached();
-      await expect(page.getByTestId('home-chip-fiqh')).toBeAttached({ timeout: 30_000 });
+      await expect(page.getByTestId('home-chips')).toBeVisible({ timeout: 30_000 });
       expect(asked).toBe(true);
       await expect(page.getByTestId('hero-thumb')).toBeAttached({ timeout: 20_000 });
       await page.waitForTimeout(300);
