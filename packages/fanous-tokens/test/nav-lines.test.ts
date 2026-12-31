@@ -90,8 +90,8 @@ test('the stylesheet inlines no images and fetches nothing', () => {
   assert.doesNotMatch(css, /url\(|@import|data:/);
   // 32 KB, plus the theme header block (each built-in theme's band, edge, blur and control font),
   // the account-line sans override, the header search (about 5 KB, shared since 2026-11-22), and larger text
-  // on a phone (about 3.5 KB, 2026-12-28)
-  assert.ok(css.length < 48_000, `aun-nav.css is ${css.length} bytes`);
+  // on a phone (about 3.5 KB, 2026-12-28), and the rule that a press is the button's (0.1 KB)
+  assert.ok(css.length < 48_200, `aun-nav.css is ${css.length} bytes`);
 });
 
 // A browser cuts typed text at the input's line and a hint at the first font's line: the hamza of «أضف» was sliced

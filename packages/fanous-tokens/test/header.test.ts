@@ -117,6 +117,10 @@ test('menu button: the videos drawer icon, named, opening the panel popover', ()
   assert.ok(!/class="([^"]*)"/.exec(menuButtonHtml({ lang: 'en', panel: 'p' }))![1].split(' ').includes('aun-menu'));
 });
 
+test('a press on an icon button is the button\'s, also when its icon is drawn anew meanwhile', () => {
+  assert.match(css, /\.aun-icon-btn > \* \{\n  pointer-events: none;\n\}/);
+});
+
 test('sign in: a solid pill', () => {
   assert.equal(signInHtml({ lang: 'en', href: '/login' }), '<a class="aun-signin" href="/login">Sign in</a>');
   assert.equal(signInHtml({ lang: 'ar', href: '/login' }), '<a class="aun-signin" href="/login">تسجيل الدخول</a>');
