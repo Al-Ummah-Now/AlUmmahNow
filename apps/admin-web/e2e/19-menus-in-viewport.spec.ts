@@ -120,6 +120,40 @@ test.describe('a tap before the page is ready', () => {
 });
 
 /**
+ * Below 200px the bell is in the menu, and the menu button gets a dot once the unread count is there: its icon is drawn anew.
+ * A press that began on the old icon and ended on the new one was no click, and the menu stayed closed.
+ */
+test.describe('the unread count arrives while the menu button is held down', () => {
+  test.skip(({ isMobile }) => isMobile, 'viewports are set per test');
+
+  for (const locale of ['en', 'ar'] as const) {
+    test(`HEADER-HELD ${locale}`, async ({ page }) => {
+      let arrive!: () => void;
+      const held = new Promise<void>((resolve) => { arrive = resolve; });
+      let asked = false;
+      await page.route(/\/api\/notifications(\?|$)/, async (route) => {
+        asked = true;
+        await held;
+        await route.fulfill({ json: { ok: true, data: { items: [], unread: 3, nextCursor: null } } }).catch(() => {}); // a later request replaced it
+      });
+      await page.setViewportSize({ width: 195, height: 640 });
+      await setPreferences(page, { locale });
+      await page.goto('/moderation');
+      await expect.poll(() => asked, 'the page asks for the count').toBe(true);
+      const button = page.getByTestId('nav-open');
+      const box = (await button.boundingBox())!;
+      const name = await button.getAttribute('aria-label');
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      arrive();
+      await expect(button, 'the button tells of the unread ones').not.toHaveAttribute('aria-label', name!);
+      await page.mouse.up();
+      await expect(page.getByTestId('header-more')).toBeVisible();
+    });
+  }
+});
+
+/**
  * Larger text (docs/design/NAV.md "Larger text"): the bar's breakpoints are in rem, so a phone with larger text lays out as
  * a narrower one: 320px at 200% is 160px here, 390px at 200% 195px, 320px at 150% 213px, 320px at 130% 246px, 406px at 130% 312px
  * (19.5rem: in English nothing has left the bar yet).

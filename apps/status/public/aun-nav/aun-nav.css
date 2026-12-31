@@ -41,6 +41,10 @@
 .aun-icon-btn {
   padding-inline: 0;
 }
+/* A press is the button's, also when its icon is drawn anew meanwhile (NAV.md) */
+.aun-icon-btn > * {
+  pointer-events: none;
+}
 .aun-acct-btn {
   max-width: 15rem;
   padding-inline: var(--fanous-spacing-xs, 4px) var(--fanous-spacing-sm, 8px);

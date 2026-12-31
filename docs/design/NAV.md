@@ -183,6 +183,9 @@ changes nothing at 100%. Controls leave the bar for the app's menu in this order
 - The menu button, the logo (never below its normal size) and the account button or Sign in always stay (the scholar
   sites are the one exception, below), at full text
   size and at least 40px to touch. Only the padding and gaps inside the bar are in px.
+- While the bell is in the menu, the menu button has a dot for unread notifications, and its icon is drawn anew when the
+  count arrives. The icon inside an `.aun-icon-btn` therefore takes no presses of its own (`pointer-events: none`): one
+  that began on the old icon and ended on the new one was no click.
 - An app opts in with `aun-header-more` on the bar and puts a row for each control its bar has, once, at the top of
   its **one** menu: `moreRowsHtml({ lang, dark, href, searchId })` in `nav/header.js`, or the same markup in React
   (`HeaderMoreRows`, checked against the builder). A row has the control's icon and its words, and shows exactly
