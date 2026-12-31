@@ -18,7 +18,7 @@ const appConfig = {
     'downloads-visibility': {
       label: 'Public download page visibility',
       tip: 'Show or hide each app platform on the public Apps pages.',
-      body: 'Leave mobile hidden until the mobile apps are published, even while desktop is on. Everything stays off until the App downloads switch in Features is on.',
+      body: 'This is about files: an app published in a public store shows its store link whatever is chosen here. No file is offered until the App downloads switch in Features is on.',
     },
   },
 };

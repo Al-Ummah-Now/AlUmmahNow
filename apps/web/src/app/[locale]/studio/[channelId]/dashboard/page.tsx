@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { StudioDashboard } from '@/components/studio/dashboard/StudioDashboard';
 import { studioTargetAvailability } from '@/lib/apps/copy';
+import { pageStoreListings } from '@/lib/apps/stores';
 import { fetchPublicDownloads } from '@/lib/apps/downloads';
 import { getFeatures } from '@/lib/features/server';
 import { getStudioAccess, getStudioFeatures, requireStudioPage } from '@/lib/studio/server';
@@ -18,9 +19,7 @@ export default async function StudioDashboardPage({ params }: { params: Promise<
   const access = await requireStudioPage(channelId, ['dashboard']);
   if (!access) return <StudioNoAccess locale={locale} channelId={channelId} />;
   const siteFeatures = await getFeatures(channelId);
-  const studioTargets = siteFeatures.appDownloads
-    ? studioTargetAvailability(await fetchPublicDownloads())
-    : { desktop: false, mobile: false };
+  const studioTargets = studioTargetAvailability(siteFeatures.appDownloads ? await fetchPublicDownloads() : null, pageStoreListings());
   return (
     <StudioDashboard
       locale={locale}

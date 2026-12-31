@@ -31,6 +31,7 @@ import { islamicTranslations } from '@/lib/brand';
 import { isStudioVideoEditPath } from '@/lib/studio/links';
 import { CREDITS_COPY } from '@/lib/credits/copy';
 import { APPS_COPY } from '@/lib/apps/copy';
+import { pageStoreListings } from '@/lib/apps/stores';
 
 const L = {
   en: { about: 'About', status: 'Status', browse: 'Browse', more: 'More', events: 'Events', history: 'History', watchLater: 'Watch later', liked: 'Liked videos', close: 'Close menu' },
@@ -90,7 +91,7 @@ export function AppShell() {
   // Credits (Quran Foundation's attribution and editions) only while Quran text from QF is shown here
   const { features } = useFeatures();
   const showCredits = features.quranText || features.quranEditions;
-  const showApps = features.appDownloads;
+  const showApps = features.appDownloads || pageStoreListings().length > 0;
   // Signed in, it is in Settings; signed out, this is the way to it (the choices then live on the device)
   const islamic = useIslamic();
   const showIslamic = islamic.available && islamic.signedIn === false;
