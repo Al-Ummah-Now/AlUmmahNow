@@ -7,6 +7,7 @@ import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import { transformVideoToView } from "../../lib/transformations";
 import R2Repository from "../../lib/r2Repo";
 import { apiError } from "../../lib/api-error";
+import { answerMayNameClear } from "../../middleware/blur-guard";
 import { logger } from "../../lib/logger";
 import { applyPlayback, choosePlayback, countFallback, logDecision, parseExclude, parseFallbackReason } from "../../lib/media/playback";
 import { countProviderFailure, reporterKey, reporterNetwork } from "../../lib/media/health";
@@ -136,6 +137,7 @@ export class VideoClearPlayback extends OptionalAuthRoute {
 		const choice = await choosePlayback(c.env as never, video as never, { context: "clear", ...(mayShowClear(blurPlay(video as never)) ? { clear: true as const } : {}) });
 		logDecision(choice.decision);
 		privateAnswer(c);
+		answerMayNameClear(c);
 		const { playUrl, sources, blur } = applyPlayback<{ playUrl?: string; sources?: PlaybackSourceView[]; blur?: BlurView }>({}, choice, video as never);
 		return { id: params.id, ...(playUrl ? { playUrl } : {}), delivery: { source: choice.source }, sources: sources ?? [], ...(blur ? { blur } : {}) };
 	}

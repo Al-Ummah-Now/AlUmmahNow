@@ -1,6 +1,7 @@
 /**
- * Covers while women are blurred (docs/features/blur-women.md §Covers). Off: every answer is byte for byte
- * what it was. On: no answer shows a cover of the clear version, whichever list it came from.
+ * The guard over every answer while women are blurred (docs/features/blur-women.md §The guard). Off: every
+ * answer is byte for byte what it was. On: no answer names a file of the clear version, whichever list it
+ * came from, and a cover is the cover of the version that plays.
  */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +11,7 @@ import { forgetBlurWomen } from '../src/lib/blur-women';
 import { forgetNoVideo, isStandInCover, MAX_RECORD_READS } from '../src/lib/media/blur-guard';
 import { answerMayNameClear, blurGuardMiddleware } from '../src/middleware/blur-guard';
 import { bunnySigningMiddleware, clearOwnerCache } from '../src/middleware/bunny-signing';
+import { sitemapPage } from '../src/lib/sitemap';
 import { MemoryBucket, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -210,6 +212,81 @@ describe('the switch is on', () => {
 		assert.equal(isStandInCover(HOST, video, `https://${HOST}/priv/token/${ID}/${BLURRED.rev}/thumb.jpg`), true);
 		assert.equal(isStandInCover(HOST, video, at(CLEAR, 'choice_2.jpg')), false);
 		assert.equal(isStandInCover(HOST, video, `https://${HOST}/pub/thumbs/${ID}/new.jpg`), false);
+	});
+});
+
+describe('streams and files of the clear version', () => {
+	const signed = (rev: string, file: string) => `https://${HOST}/priv/token.123/${ID}/${rev}/${file}`;
+	/** Every way an answer can name the stream */
+	const streams = (url: string) => ({ id: ID, playUrl: url, sources: [{ provider: 'r2', src: url }], list: [url], other: { any: url } });
+	/** The same after the guard put another stream in it: the player is told what is blurred */
+	const swapped = (url: string, state: 'women' | 'all') => ({ ...streams(url), blur: { state } });
+
+	it('a stream becomes the blurred one, wherever it stands: ours, signed or Bunny\'s', async () => {
+		const { env, answer } = await setup(WOMEN);
+		env.SEARCH_DB.db.prepare("INSERT INTO media_provider_refs (provider, ref, video_id, created_at) VALUES ('bunny', ?, ?, 'x')").run(OTHER, ID);
+		for (const url of [at(CLEAR, 'master.m3u8'), signed(CLEAR, 'master.m3u8'), `https://${BUNNY}/${ID}/playlist.m3u8`, `https://${BUNNY}/${OTHER}/playlist.m3u8`, `https://${BUNNY}/bcdn_token=t&expires=1&token_path=%2F${ID}%2F/${ID}/playlist.m3u8`]) {
+			assert.deepEqual(await answer(streams(url)), swapped(at(BLURRED.rev, 'master.m3u8'), 'women'), url);
+		}
+	});
+
+	it('the blurred stream itself is left as it is, signed or not', async () => {
+		const { answer } = await setup(WOMEN);
+		for (const url of [at(BLURRED.rev, 'master.m3u8'), signed(BLURRED.rev, 'master.m3u8')]) assert.deepEqual(await answer(streams(url)), streams(url));
+	});
+
+	it('a private blurred stream is not handed out by a list: only the playback answers sign one', async () => {
+		const { send } = await setup({ ...WOMEN, blurred: { ...BLURRED, access: 'priv' } }, { indexed: false, more: { isPublic: false } });
+		assert.doesNotMatch((await send(streams(signed(CLEAR, 'master.m3u8')))).text, /media\.qa/);
+	});
+
+	it('the MP4, a sound track, one quality, the original and a download have no blurred twin: they are left out', async () => {
+		const { send } = await setup(WOMEN);
+		for (const url of [at(CLEAR, 'video.mp4'), `pub/${ID}/${CLEAR}/video.mp4`, at(CLEAR, 'a/en/index.m3u8'), at(CLEAR, '720p/index.m3u8'), `https://${BUNNY}/${ID}/original`, `https://${BUNNY}/${ID}/play_720p.mp4`, `https://${HOST}/dl/${ID}/${CLEAR}/name.mp4`]) {
+			const { text } = await send({ id: ID, title: 'x', mp4Path: url, contentUrl: url, files: [url, 'kept'] });
+			assert.deepEqual(JSON.parse(text), { id: ID, title: 'x', files: ['kept'] }, url);
+		}
+	});
+
+	it('an address written into a description is cut out of it', async () => {
+		const { answer } = await setup(WOMEN);
+		const text = (url: string) => `Watch ${url} or https://example.org/pub/a/b/c.mp4 today`;
+		assert.equal((await answer({ id: ID, description: text(at(CLEAR, 'video.mp4')) })).description, text(''));
+		assert.equal((await answer({ id: ID, description: text(at(CLEAR, 'master.m3u8')) })).description, text(at(BLURRED.rev, 'master.m3u8')));
+	});
+
+	it('not checked yet: the stream with the whole picture blurred; no record: none', async () => {
+		const veil = await setup({ of: CLEAR, veil: VEIL });
+		assert.deepEqual(await veil.answer(streams(at(CLEAR, 'master.m3u8'))), swapped(at(VEIL.rev, 'master.m3u8'), 'all'));
+		const none = await setup(undefined);
+		assert.doesNotMatch((await none.send(streams(at(CLEAR, 'master.m3u8')))).text, /media\.qa/);
+	});
+
+	it('no woman: every file of the checked encode stays, Bunny\'s too; one of an older encode does not', async () => {
+		const { answer } = await setup({ of: CLEAR, result: 'none' });
+		for (const url of [at(CLEAR, 'master.m3u8'), at(CLEAR, 'video.mp4'), `https://${BUNNY}/${ID}/playlist.m3u8`]) assert.deepEqual(await answer(streams(url)), streams(url));
+		assert.equal((await answer({ id: ID, contentUrl: at('eeeeeeee55555555', 'video.mp4') })).contentUrl, undefined);
+		assert.equal((await answer({ id: ID, playUrl: at('eeeeeeee55555555', 'master.m3u8') })).playUrl, undefined, 'no clear stream is put in its place');
+		// A page kept from before the check ended goes on playing the whole-picture blur
+		const kept = await setup({ of: CLEAR, veil: VEIL, result: 'none' });
+		assert.deepEqual(await kept.answer(streams(at(VEIL.rev, 'master.m3u8'))), streams(at(VEIL.rev, 'master.m3u8')));
+	});
+
+	it('the answer to the switch on the video names the clear version', async () => {
+		const { answer } = await setup(WOMEN);
+		const body = streams(at(CLEAR, 'master.m3u8'));
+		assert.deepEqual(await answer(body, { editor: true }), body);
+	});
+
+	it('every address of a page of search results from the real index', async () => {
+		const { env, video, send } = await setup(WOMEN, { more: { r2: { status: 'ready', jobId: 'j', rev: CLEAR, access: 'pub', attempts: 1, queuedAt: 'x', result: { rungs: [], mp4: { file: 'video.mp4', bytes: 1 } } } } });
+		const payload = projectVideo(video)!.payload;
+		assert.ok(payload.mp4Path?.includes(CLEAR), 'the index does hold the address');
+		const items = await sitemapPage(env.SEARCH_DB, 'videos', 0, HOST, {});
+		assert.ok(JSON.stringify(items).includes(CLEAR), 'and so would the sitemap');
+		const { text } = await send({ results: [{ type: 'video', id: ID, video: payload }], items });
+		assert.ok(!text.includes(CLEAR), text);
+		assert.ok(text.includes(BLURRED.rev));
 	});
 });
 

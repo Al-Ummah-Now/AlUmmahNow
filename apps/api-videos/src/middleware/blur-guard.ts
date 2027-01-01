@@ -8,14 +8,18 @@ import { bunnyOwnerResolver } from './bunny-signing';
 
 const MAY_NAME_CLEAR = 'blurMayNameClear';
 
-/** This answer is for someone who edits the video: it keeps the stored addresses, which the editor sends back when it saves. */
+/**
+ * This answer may name the clear version: the viewer used the switch on the video, or it is the editor's
+ * answer to someone who edits the video (it also sends the stored addresses back when it saves). Call it
+ * only after that was checked.
+ */
 export function answerMayNameClear(c: Context): void {
 	c.set(MAY_NAME_CLEAR as never, true as never);
 }
 
 /**
- * While women are blurred, no JSON answer shows a cover of the clear version (lib/media/blur-guard.ts).
- * Registered inside bunnySigningMiddleware, so covers are replaced before they are signed, and answers kept
+ * While women are blurred, no JSON answer names a file of the clear version (lib/media/blur-guard.ts).
+ * Registered inside bunnySigningMiddleware, so addresses are replaced before they are signed, and answers kept
  * at the edge hold what was stored. Off: the answer is not read.
  */
 export const blurGuardMiddleware: MiddlewareHandler = async (c, next) => {
@@ -31,7 +35,7 @@ export const blurGuardMiddleware: MiddlewareHandler = async (c, next) => {
 		if (text !== original) c.res = new Response(text, { status: response.status, statusText: response.statusText, headers });
 	} catch (error) {
 		// Never the answer as it was: it may show what must stay blurred
-		logger.error('[BlurGuard] Covers not replaced; the answer is withheld', { error });
+		logger.error('[BlurGuard] Addresses not replaced; the answer is withheld', { error });
 		const withheld = apiError(c, 503, 'service_unavailable', undefined, { 'Retry-After': '30', 'Cache-Control': 'no-store' });
 		withheld.headers.delete('content-length');
 		withheld.headers.delete('etag');

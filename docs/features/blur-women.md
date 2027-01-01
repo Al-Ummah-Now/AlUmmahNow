@@ -12,7 +12,7 @@ while videos are not checked.
 | The record of a video's check and the rule for which version plays | `packages/shared-types/src/blur-women.ts` |
 | The switch and the refusal to turn it on | `feature-registry.ts`, `apps/admin-api/src/lib/feature-preconditions.ts` |
 | What the API gives out: one decision, `choosePlayback` | `apps/api-videos/src/lib/media/playback.ts`, `src/lib/blur-women.ts` |
-| Covers in every answer | `apps/api-videos/src/middleware/blur-guard.ts`, `src/lib/media/blur-guard.ts` |
+| No clear address in any answer | `apps/api-videos/src/middleware/blur-guard.ts`, `src/lib/media/blur-guard.ts` |
 | The clear version, after the viewer used the switch on the video | `POST /api/videos/:id/clear-playback` (`endpoints/video/videoPlayback.ts`) |
 
 Nothing checks a video or makes a blurred version yet. While the switch is off every answer is the same
@@ -51,10 +51,10 @@ Two duties of whoever writes it:
 
 A new answer that names a media file must go through `choosePlayback`, or ask `clearIsHidden` first.
 
-**Still open, and why the switch is locked:** stream and file addresses in lists, search results and the video sitemap carry
-addresses from the clear folder of a public video (`pub/<id>/<rev>/`), and its stream can be worked out from any
-of them. They are closed when the clear version moves to the private folder. The order of the work is in the
-spec, §12.
+**Still open, and why the switch is locked:** the conditions are in the spec, §12. About addresses: none is
+named any more, but a public video's clear files still lie under a fixed address (`pub/<id>/<rev>/`), so
+whoever kept one from before the switch can still use it. That ends when the clear version moves to the
+private folder.
 
 ## Which version plays (`blurPlay`)
 
@@ -75,31 +75,40 @@ it. If that can't be read either: off while the switch is locked (`BLUR_WOMEN_LO
 Each version is a complete set of files in its own folder with a random name. A blurred playlist never
 points into the clear files: their address would be readable in it before the viewer used the switch.
 
-## Covers
+## The guard
 
-A cover's address is stored in many places (the record, lists, the search index, playlists) and shows the
-clear version's folder. No list is changed. While the switch is on, every JSON answer of `/api/*` and
-`/internal/admin/*` passes one guard, which puts the cover of the version that plays in place of each cover:
+A video's addresses are stored in many places (the record, lists, the search index, playlists), and each shows
+the clear version's folder, from which its stream can be worked out. No list is changed. While the switch is
+on, every JSON answer of `/api/*` and `/internal/admin/*` passes one guard (`lib/media/blur-guard.ts`):
 
-| The video | Its cover |
-|---|---|
-| Women blurred | The blurred version's frame |
-| Check waiting, running or failed | The frame with the whole picture blurred |
-| No woman found | The automatic frame, as today |
-| No record of a check, or a lookup failed | No cover |
+| The video | Its cover | Its stream | Any other file (MP4, sound track, original) |
+|---|---|---|---|
+| Women blurred | The blurred version's frame | The blurred stream | Left out |
+| Check waiting, running or failed | The frame with the whole picture blurred | The stream with the whole picture blurred | Left out |
+| No woman found | The automatic frame | As today | As today |
+| No record of a check, or a lookup failed | None | None | Left out |
 
+- It finds our own addresses, signed or not, bare keys such as the index's `mp4Path`, and Bunny's copy, in any
+  field and inside longer texts. So search results and the video sitemap name no clear file either.
+- A **private** blurred stream is given only by the playback answers, which check the viewer and sign it.
+- **Three answers may name the clear version** (`answerMayNameClear`), each after its own check: the switch on
+  the video, `GET /api/videos/:id?for=edit` and Studio's timeline source for those who edit the video. A new
+  one must be added there on purpose.
 - **Pictures a creator uploaded** and imported covers are not checked yet, so the video's own frame is shown
-  instead, also on a video without women. This ends when uploaded pictures are checked (spec §12, step 8).
+  instead, also on a video without women. This ends when uploaded pictures are checked (spec §12, step 8). A
+  stand-in that an app sends back when it saves is no new cover.
 - **Where the decision comes from:** what the playback code decided in the same request, from the video's own record
   (`lib/media/blur-decisions.ts`). A record kept from an earlier request (an expanded playlist, the Shorts list)
   doesn't count: the index can be newer. For other videos the search index (payload `womenBlur`, one query per answer).
   The index can be behind: when it has no note, its write failed and waits for a repair (`index_repairs`), or the address names a version it does not know, the record is read,
   at most 100 per answer. Private videos are not in the index, so theirs are always read.
-- **A blurred address never becomes a clear one.** Only where no woman was found does the video's own frame stand in
+- **No address ever becomes that of a clear stream or file.** Only where no woman was found does the video's own frame stand in
   for a picture nobody checked.
-- The editor's answer (`GET /api/videos/:id?for=edit`, for those who edit the video) keeps the stored address.
-  A stand-in that an app sends back when it saves is no new cover.
+- The play data for the apps and other sites (`GET /api/videos/:id/play`, the public Shorts) gives `null` for a `poster`,
+  `hls` or `mp4` that is left out, as its schema promises: an `mp4` without a `url` would be read as an empty address.
+- A `playUrl` that the guard replaces gets `blur.state` beside it, as the playback answers give it.
+- If the guard itself fails, the answer is withheld (503), never sent as it was.
 - Share pictures (`/thumb`, `/og`), feeds and social posts are made from these answers. Copies already at the
   edge stay up to an hour after the switch is turned on.
-- Not covered yet: pictures of playlists, channels, posts and live streams (step 8), and lists that the admin
-  site reads from the database itself (step 9).
+- Not covered yet: pictures of playlists, channels, posts and live streams (step 8), lists that the admin site
+  reads from the database itself (step 9), and live streams (step 18).

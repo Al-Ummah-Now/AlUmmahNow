@@ -5,8 +5,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { recordDiscoveryWriter } from '@al-ummah/shared-types';
+import { PublicPlayItemSchema } from '../src/endpoints/video/publicPlay';
 import { installColoCache, pagesExpire } from './list-world';
-import { BLURRED, CLEAR, ID, INTERNAL, NO_WOMEN, VEIL, WOMEN, blurWorld, inIndex, media, namesNoClear, useWorker } from './blur-women-world';
+import { BLURRED, BUNNY_HOST, CLEAR, ID, INTERNAL, NO_WOMEN, VEIL, WOMEN, blurWorld, inIndex, media, namesNoClear, useWorker } from './blur-women-world';
 
 useWorker();
 
@@ -121,6 +122,32 @@ describe('the search index is behind the record', () => {
 	}
 });
 
+describe('the play data for the apps and other sites: what is not there is null, as its schema promises', () => {
+	const addresses = ({ poster, mp4, hls }: Record<string, any>) => ({ poster, mp4, hls });
+	// Bunny's copy is the clear version too
+	const mp4 = { url: `https://${BUNNY_HOST}/${ID}/play_360p.mp4`, width: null, height: null };
+	const nothing = { poster: null, mp4: null, hls: null };
+	const clear = { poster: media(CLEAR, 'thumb.jpg'), mp4, hls: media(CLEAR, 'master-a.m3u8') };
+	const blurred = (rev: string) => ({ poster: media(rev, 'thumb.jpg'), mp4: null, hls: media(rev) });
+
+	for (const [name, record, on, given] of [
+		['switched off', WOMEN, false, clear],
+		['no woman', NO_WOMEN, true, clear],
+		['women', WOMEN, true, blurred(BLURRED.rev)],
+		['not checked yet', { of: CLEAR, veil: VEIL }, true, blurred(VEIL.rev)],
+		['no record of a check', undefined, true, nothing],
+	] as const) {
+		it(`one video and the Shorts, ${name}`, async () => {
+			const { call } = await blurWorld(record, { on, more: { duration: 40, width: 1080, height: 1920 } });
+			const one = await call('GET', `/api/videos/${ID}/play`);
+			const shorts = await call('GET', '/api/shorts?limit=5');
+			assert.equal(one.status, 200, one.text);
+			assert.equal(shorts.body.items.length, 1, shorts.text);
+			for (const item of [one.body, shorts.body.items[0]]) assert.deepEqual(addresses(PublicPlayItemSchema.parse(item)), given);
+		});
+	}
+});
+
 describe('a list, for videos whose index or kept record is old', () => {
 	const cover = (rev: string) => media(rev, 'thumb.jpg');
 	const withCache = async (run: (cache: ReturnType<typeof installColoCache>) => Promise<void>) => {
@@ -141,7 +168,7 @@ describe('a list, for videos whose index or kept record is old', () => {
 			assert.equal(status, 200, text);
 			assert.ok(text.includes(ID), text);
 			assert.ok(text.includes(cover(BLURRED.rev)), text);
-			assert.ok(!text.includes(cover(CLEAR)), text);
+			namesNoClear({ text }, 'the search');
 		});
 	}
 
@@ -149,7 +176,7 @@ describe('a list, for videos whose index or kept record is old', () => {
 		const { env, video, call } = await blurWorld(NO_WOMEN);
 		await env.playlists.put('pl', JSON.stringify({ id: 'pl', userId: 'owner', title: 'Series', videos: [ID], isPublic: true, dateCreated: '2026-01-01T00:00:00.000Z', dateModified: '2026-01-01T00:00:00.000Z' }));
 		const ask = async () => (await call('GET', '/api/playlists/pl?includeVideos=true')).body;
-		assert.equal((await ask()).videoItems[0].thumbnailUrl, cover(CLEAR));
+		assert.ok((await ask()).videoItems[0].playUrl.includes(CLEAR));
 		const corrected = { ...video, womenBlur: WOMEN };
 		await env.videos.put(ID, JSON.stringify(corrected));
 		inIndex(env, corrected);
@@ -160,6 +187,9 @@ describe('a list, for videos whose index or kept record is old', () => {
 		assert.equal(reads, 0, 'the playlist was kept');
 		assert.equal(after.videoItems[0].thumbnailUrl, cover(BLURRED.rev));
 		assert.equal(after.cover.thumbnailUrl, cover(BLURRED.rev));
+		assert.equal(after.videoItems[0].playUrl, media(BLURRED.rev));
+		assert.deepEqual(after.videoItems[0].blur, { state: 'women' });
+		namesNoClear({ text: JSON.stringify(after) }, 'the kept playlist');
 	}));
 
 	it('Shorts made from kept records: the index decides too', () => withCache(async (cache) => {
@@ -179,5 +209,36 @@ describe('a list, for videos whose index or kept record is old', () => {
 		const after = await ask();
 		assert.equal(reads, 0, 'the record was kept');
 		assert.equal(after[0].poster, cover(BLURRED.rev));
+		assert.equal(after[0].hls, media(BLURRED.rev));
+		assert.equal(PublicPlayItemSchema.parse(after[0]).mp4, null);
+		namesNoClear({ text: JSON.stringify(after) }, 'the kept Shorts');
 	}));
+});
+
+describe('the switch on the video', () => {
+	it('the clear version is given to the viewer who used it, and the next answer is blurred again', async () => {
+		const { call } = await blurWorld(WOMEN);
+		const clear = await call('POST', `/api/videos/${ID}/clear-playback`);
+		assert.equal(clear.status, 200, clear.text);
+		assert.equal(clear.body.playUrl, media(CLEAR, 'master-a.m3u8'));
+		assert.equal(clear.body.blur, undefined);
+		const next = await call('GET', `/api/videos/${ID}`);
+		assert.equal(next.body.playUrl, media(BLURRED.rev));
+		namesNoClear(next, 'the video');
+	});
+
+	it('a video not checked yet has no clear version to give', async () => {
+		const { call } = await blurWorld({ of: CLEAR, veil: VEIL });
+		const { body, text } = await call('POST', `/api/videos/${ID}/clear-playback`);
+		assert.equal(body.playUrl, media(VEIL.rev));
+		namesNoClear({ text }, 'clear-playback');
+	});
+});
+
+it('the admin’s answer about a video names no clear stream or file', async () => {
+	const { call } = await blurWorld(WOMEN, { more: { videoUrl: media(CLEAR, 'video.mp4') } });
+	const { status, body, text } = await call('GET', `/internal/admin/videos/${ID}`, { headers: INTERNAL });
+	assert.equal(status, 200, text);
+	assert.equal(body.result.playUrl, media(BLURRED.rev));
+	assert.doesNotMatch(text, new RegExp(`/${CLEAR}/`));
 });
