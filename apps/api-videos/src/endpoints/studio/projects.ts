@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { answerMayNameClear } from '../../middleware/blur-guard';
+import { answerMayNameClear, clearOf } from '../../middleware/blur-guard';
 import { can, channelRoleOf, studioEdlSchema, studioExportFileKey, studioOriginalKey, type VideoObject } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
@@ -187,7 +187,7 @@ export class StudioSourceGet extends AuthenticatedRoute {
 			const data = await resolveTimelineSource(c.env.videos, video, params.sourceId);
 			// Who edits the video works on its own clear picture (docs/features/blur-women.md)
 			const playback = await choosePlayback(c.env as unknown as PlaybackEnv, data.video as ProviderVideo, { context: 'studio-timeline', clear: true });
-			answerMayNameClear(c);
+			answerMayNameClear(c, clearOf(data.video as never));
 			return c.json({ success: true, data: { source: data.source, title: data.title, playUrl: playback.sources[0]?.playUrl ?? data.playUrl } });
 		});
 	}

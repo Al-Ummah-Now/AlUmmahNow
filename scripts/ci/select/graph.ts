@@ -218,6 +218,8 @@ export const NODES: NodeDef[] = [
   // Not on the local stack: unit tests and type-check only
   { id: 'scheduler', unit: 'apps/scheduler', globs: ['apps/scheduler/**'] },
   { id: 'media', unit: 'apps/media', globs: ['apps/media/**'] },
+  // The image that checks videos for women; built and tested by its own workflow (blur-check.yml)
+  { id: 'blur-check', unit: 'apps/blur-check', globs: ['apps/blur-check/**'] },
   { id: 'cost-monitor', unit: 'apps/cost-monitor', globs: ['apps/cost-monitor/**'] },
   { id: 'log-service', unit: 'apps/log-service', globs: ['apps/log-service/**'] },
   // Remote MCP server for agents (wiki AUN-AGENTS §3.2); not on the local stack

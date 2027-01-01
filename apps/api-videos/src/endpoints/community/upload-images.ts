@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { can, channelRoleOf, communityFileTooLarge, COMMUNITY_REQUEST_MAX_BYTES, COMMUNITY_UPLOAD_LIMITS, type Channel } from '@al-ummah/shared-types';
 import { apiError } from '../../lib/api-error';
 import { AuthenticatedRoute, AppContext } from '../../base';
-import BunnyStorageClient from '../../lib/bunny/storage';
-import { requireSecret, requireEnvVar } from '../../lib/env-helpers';
+import { requireSecret } from '../../lib/env-helpers';
+import { ownImagePath, putImageFile } from '../../lib/media/imageFiles';
+import { postImageFolder } from '../../lib/community/postMedia';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { validateImageMagicBytes, readFileHeader } from '../../lib/security/magic-bytes';
 import { generateUniqueFilename } from '../../lib/security/filename-sanitize';
@@ -143,8 +144,6 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
 
       // Get Bunny.net credentials
       const key = await requireSecret(c.env.image_storage_key, 'image_storage_key');
-      const zone = requireEnvVar(c.env, 'ZONE');
-      const bunnyClient = new BunnyStorageClient(zone, key);
 
       const uploadedImages: Array<{
         url: string;
@@ -198,7 +197,7 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
           toLowerCase: true,
         });
 
-        const path = `/community-posts/${channelId}/${sanitizedFilename}`;
+        const path = ownImagePath(c.env, `${postImageFolder(channelId)}${sanitizedFilename}`);
 
         logger.debug('[SECURITY] Image file validated and sanitized', {
           userId,
@@ -210,7 +209,7 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
 
         // Upload to Bunny.net
         const stream = file.stream() as ReadableStream;
-        const uploaded = await bunnyClient.putFile(path, stream);
+        const uploaded = await putImageFile(c.env, path, stream, key);
 
         if (!uploaded) {
           return c.json({ error: `Failed to upload image: ${file.name}` }, 500);
@@ -238,7 +237,7 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
         }
 
         // Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
-        answerMayNameClear(c);
+        answerMayNameClear(c, { ownerId: userId });
         await recordImageOwner(c.env, `${imagesOrigin(c.env)}${path}`, { kind: 'post_image', ownerId: userId, channelId });
         uploadedImages.push({
           url: `${imagesOrigin(c.env)}${path}`,

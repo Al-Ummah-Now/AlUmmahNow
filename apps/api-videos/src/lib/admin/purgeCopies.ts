@@ -29,7 +29,7 @@ import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { cancelJob, clearJobWork, CaptionJobHttpError, type CaptionJobsEnv } from '../captions/jobs';
 import { postImageFolder, postMediaUrls } from '../community/postMedia';
-import { deleteImageFiles, fileUnder, imagePathOfUrl, imageStorageConfigured, listImageFolder, type ImageFilesEnv } from '../media/imageFiles';
+import { deleteImageFiles, fileUnder, imagePathInRoot, imagePathOfUrl, imageStorageConfigured, listImageFolder, type ImageFilesEnv } from '../media/imageFiles';
 import { brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
 type Row = Record<string, any>;
@@ -51,7 +51,7 @@ export function ownedVideoImagePaths(videoId: string, record: Row | null | undef
 	const paths = new Set<string>();
 	for (const url of urls) {
 		const path = imagePathOfUrl(url, brand);
-		if (path && fileUnder(path, videoThumbnailFolder(videoId))) paths.add(path);
+		if (path && fileUnder(imagePathInRoot(path), videoThumbnailFolder(videoId))) paths.add(path);
 	}
 	return [...paths];
 }

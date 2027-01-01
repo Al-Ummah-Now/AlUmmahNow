@@ -69,6 +69,7 @@ async function setup(opts: { review?: 'enforce'; tier?: string } = {}) {
 			global_settings: new MemoryBucket(opts.review ? { [VIDEO_REVIEW_SETTINGS_KEY]: { mode: opts.review } } : {}),
 			...(opts.review ? { VIDEO_REVIEW_ALLOWED: 'true' } : {}),
 			MODERATION_QUEUE: { send: async (m: unknown) => void scans.push(m) },
+			ENVIRONMENT: 'production',
 			image_storage_key: { get: async () => 'key' },
 			ZONE: 'zone',
 		},

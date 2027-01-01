@@ -12,12 +12,13 @@
  * shown as its blurred copy, or as it is where no woman was found. Until then a video's own frame stands in for its
  * cover, and a grey picture for any other. So does it for an avatar or banner at another site, which nobody checks.
  */
-import { blurSummary, blurView, INDEX_REPAIRS_TABLE, isMediaVideoId, MEDIA_MASTER, MEDIA_PREVIEW, MEDIA_THUMBNAIL, SEARCH_TABLES, tenantMap, type BlurSummary, type MediaAccess, type WomenBlur } from '@al-ummah/shared-types';
+import { blurSummary, blurView, INDEX_REPAIRS_TABLE, isMediaVideoId, MEDIA_MASTER, MEDIA_PREVIEW, MEDIA_THUMBNAIL, SEARCH_TABLES, tenantMap, type BlurSummary, type MediaAccess, type PictureBlur, type WomenBlur } from '@al-ummah/shared-types';
 import { unsignedBunnyUrl, VIDEO_ID } from '../bunny-signing';
 import { brandOfEnv, isBrandSiteHost } from '@al-ummah/tenancy';
 import { logger } from '../logger';
 import type { BlurDecisions } from './blur-decisions';
-import { greyUrl, picturePath, shownPictures } from './picture-blur';
+import { imagePathInRoot } from './imageFiles';
+import { clearAddress, greyUrl, picturePath, readPictures, shownPictures, uploadedBy } from './picture-blur';
 
 /** Fields that hold a picture of the object's video: the two URL signers' list */
 const COVER_FIELDS = new Set(['thumbnailUrl', 'thumbnail', 'previewUrl', 'poster', 'videoThumbnail']);
@@ -145,8 +146,15 @@ function namedBy(addresses: readonly { ids: string[]; rev?: string }[]): Map<str
 	return named;
 }
 
+/** What an answer may name clear (middleware/blur-guard.ts answerMayNameClear) */
+export interface ClearScope {
+	ids?: readonly string[];
+	ownerId: string | null | undefined;
+}
+
 /** What the caller knows already, and how to find the video behind Bunny's ids. */
 export interface GuardContext {
+	clear?: ClearScope;
 	decisions?: BlurDecisions;
 	resolveOwners?: (guids: string[]) => Promise<ReadonlyMap<string, string>>;
 }
@@ -164,10 +172,12 @@ interface Address {
 	file?: string;
 	/** It stands in a longer text: this part of it */
 	part?: string;
-	/** An uploaded picture: its row's key (picture-blur.ts) */
+	/** An uploaded picture: its row's key, or '' where there can be none (picture-blur.ts picturePath) */
 	upload?: string;
 	/** Nobody checks it: a picture at another site */
 	foreign?: boolean;
+	/** The ids of the object that holds it */
+	of?: string[];
 }
 
 const kindOf = (file: string): Address['kind'] => (IMAGE_FILE.test(file) ? 'picture' : STREAM_FILE.test(file) ? 'stream' : 'file');
@@ -212,8 +222,21 @@ function replacement(address: Address, id: string, known: Known, host: string | 
 	return storedFrame(host, access, id, rev, moving ? MEDIA_PREVIEW : MEDIA_THUMBNAIL);
 }
 
+/** Of these pictures, the ones the scope may name clear, with their rows: in the folder of its video, or uploaded by its owner. */
+async function ownUploads(env: BlurGuardEnv, { ids, ownerId }: ClearScope, paths: string[]): Promise<Map<string, PictureBlur | undefined>> {
+	try {
+		const by = await uploadedBy(env, ownerId, paths);
+		const own = paths.filter((path) => by.has(path) || ids?.some((id) => imagePathInRoot(path).startsWith(`/thumbnails/${id}/`) || path.startsWith(`/pub/thumbs/${id}/`)));
+		const rows = await readPictures(env, own);
+		return new Map(own.map((path) => [path, rows.get(path)]));
+	} catch (error) {
+		logger.warn('[BlurGuard] Not known whose the pictures are; they are shown as to everyone', { error: error instanceof Error ? error.message : String(error) });
+		return new Map();
+	}
+}
+
 /** The JSON answer with no address of a clear version in it. Any other body is returned unchanged. */
-export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisions, resolveOwners }: GuardContext = {}): Promise<string> {
+export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisions, resolveOwners, clear }: GuardContext = {}): Promise<string> {
 	if (!text.trim()) return text;
 	// Not JSON after all: this throws, and the answer is withheld
 	const body = JSON.parse(text) as Json;
@@ -230,7 +253,7 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 		const address = readAddress(holder, field, value, owners, isCoverField, env.MEDIA_PUBLIC_HOST, bunnyHosts);
 		if (address?.rev || address?.bunny) return address;
 		const upload = picturePath(value, brand, env.MEDIA_PUBLIC_HOST);
-		if (upload) return { ...(address ?? { holder, field, ids: [], kind: 'picture' }), upload };
+		if (upload !== null) return { ...(address ?? { holder, field, ids: [], kind: 'picture' }), upload };
 		const host = PICTURE_FIELD.test(field) ? /^(?:https?:)?\/\/([^/?#]+)\//i.exec(value)?.[1] : undefined;
 		return host && !named.includes(host) && !isBrandSiteHost(brand, host) ? { ...(address ?? { holder, field, ids: [], kind: 'picture' }), foreign: true } : address;
 	};
@@ -238,7 +261,7 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 		if (!value) return;
 		const address = readOne(holder, field, value, owners, isCoverField);
 		// An older import names its picture without the scheme, by a title with spaces
-		if (address && (isCoverField || address.upload || !/\s/.test(value)) && !/^https?:\S*\s/.test(value)) addresses.push(address);
+		if (address && (isCoverField || address.upload || !/\s/.test(value)) && !/^https?:\S*\s/.test(value)) addresses.push({ ...address, of: owners });
 		else if (value.includes('http')) {
 			for (const [part] of value.matchAll(IN_TEXT)) {
 				const inside = readOne(holder, '', part, [], false);
@@ -274,12 +297,24 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	for (const address of addresses) if (address.bunny) address.ids = address.ids.map((id) => ownerOf.get(id) ?? id);
 
 	const uploads = [...new Set(addresses.flatMap((a) => a.upload ?? []))];
-	const [known, shown] = await Promise.all([summariesOf(env, namedBy(addresses), decisions), shownPictures(env, uploads)]);
+	const [known, shown, own] = await Promise.all([summariesOf(env, namedBy(addresses), decisions), shownPictures(env, uploads), clear ? ownUploads(env, clear, uploads) : undefined]);
 	const shortened = new Set<Json[]>();
 	for (const address of addresses) {
 		const id = address.ids.find((one) => known.get(one) !== 'no_video') ?? address.ids[0];
 		const checked = address.upload === undefined ? undefined : shown.get(address.upload);
 		if (checked === 'original') continue;
+		if (clear && address.part === undefined) {
+			const named = clear.ids;
+			if (address.upload === undefined && !address.foreign && named && address.ids.some((one) => named.includes(one))) continue;
+			if (address.upload && own!.has(address.upload) && (!named || address.of?.some((one) => named.includes(one)))) {
+				const url = await clearAddress(env, own!.get(address.upload));
+				if (url) {
+					(address.holder as Node)[address.field] = url;
+					changed = true;
+				}
+				continue;
+			}
+		}
 		const ofVideo = id !== undefined && !((address.upload !== undefined || address.foreign) && known.get(id) === 'no_video');
 		const grey = async () => {
 			const url = await greyUrl(env);

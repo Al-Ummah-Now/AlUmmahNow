@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS picture_blur (
   -- What everyone is shown: `pub/pictures/<shown_rev>/picture.<shown_ext>`
   shown_rev TEXT UNIQUE,
   shown_ext TEXT,
+  -- 1: the clear file is kept privately, and the one at its own address is still to remove (also while the switch is off)
+  public_left INTEGER NOT NULL DEFAULT 0 CHECK (public_left IN (0, 1)),
   model TEXT,
   reason TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -21,3 +23,4 @@ CREATE TABLE IF NOT EXISTS picture_blur (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_picture_blur_waiting ON picture_blur (next_at) WHERE state = 'waiting';
 CREATE INDEX IF NOT EXISTS idx_picture_blur_private ON picture_blur (path) WHERE clear = 'private';
+CREATE INDEX IF NOT EXISTS idx_picture_blur_public_left ON picture_blur (next_at) WHERE public_left = 1;

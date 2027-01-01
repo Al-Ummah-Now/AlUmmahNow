@@ -233,6 +233,7 @@ Edited in the repository (vars) or the Secrets Store (secrets), never in the adm
 | `FCM_PROJECT_ID` | secret | processor |  | Brand: its own apps and push keys |
 | `FCM_SERVICE_ACCOUNT` | secret | processor |  | Brand: its own apps and push keys |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | secret | api-videos |  | Brand: its own provider accounts |
+| `IMAGE_FOLDER` | var | api-videos |  | Platform: describes the deployment |
 | `image_storage_key` | secret | api-videos |  | Brand: its own storage and video library |
 | `INTERNAL_API_KEY` | secret, var locally | all 12 |  | Platform: one key between our Workers; the brand travels with the request |
 | `Issuer` | var | admin-api, admin-web, api-videos, web, websocket-server |  | Brand: its own addresses |
