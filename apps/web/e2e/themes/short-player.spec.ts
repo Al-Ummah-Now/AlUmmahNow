@@ -462,6 +462,42 @@ test('a Short that ends under the comments, More or Save waits until they close'
   }
 });
 
+/** A point on the end screen's card with the comments over it: on a phone the shade above the sheet where the card reaches it, else the sheet */
+const cardUnderComments = async (page: Page, phone: boolean) => {
+  const [card, sheet] = [await box(page, '.vjs-fanous-next-card'), await box(page, '[data-testid=short-comments]')];
+  const point = phone ? { x: card.x + 66, y: Math.max(sheet.y - 20, card.y + 40) } : { x: (sheet.x + card.x + card.width) / 2, y: card.y + card.height / 2 };
+  expect(point.x > card.x && point.x < card.x + card.width && point.y > card.y && point.y < card.y + card.height, 'the point is on the card').toBe(true);
+  expect(phone || point.x > sheet.x, 'the sheet covers the point').toBe(true);
+  return point;
+};
+
+for (const then of ['rests', 'moves'] as const) test(`comments closed with the pointer over the card under them: ${then === 'rests' ? 'the next Short comes' : 'moved there, it waits'}`, async ({ page, baseURL, browserName }, info) => {
+  // Where the comments stand beside the video, a narrow window puts them over the card
+  if (!isPhone(info.project.name)) await page.setViewportSize({ width: 700, height: 800 });
+  await open(page, baseURL!, '/en/shorts/short-1');
+  await ready(page);
+  await expect.poll(() => page.locator('.short-stage video').first().evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 }).toBeGreaterThan(0);
+  await page.getByTestId('video-comments-count').click();
+  await expect(page.getByTestId('comments-section')).toBeVisible();
+  await finish(page);
+  const point = await cardUnderComments(page, isPhone(info.project.name));
+  await page.mouse.move(point.x, point.y);
+  // A slow processor: the browser finds the card under the pointer in the same frame that the comments go
+  const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
+  await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 8 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('short-comments')).toHaveCount(0);
+  await expect(page.locator('.vjs-fanous-next-card:hover'), 'the pointer is over the card').toHaveCount(1);
+  await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  if (then === 'moves') {
+    await page.mouse.move(point.x + 4, point.y + 4, { steps: 2 });
+    await page.waitForTimeout(4500);
+    expect(path(page)).toBe('/en/shorts/short-1');
+    await page.mouse.move(2, 2);
+  }
+  await expect(page).toHaveURL(at('en', 'short-2'), { timeout: 6000 });
+});
+
 test('on its side every button of a phone is on the screen and none is over another', async ({ context, page, baseURL }, info) => {
   test.skip(!isPhone(info.project.name), 'a phone');
   await signIn(context, baseURL!, { channel: true });

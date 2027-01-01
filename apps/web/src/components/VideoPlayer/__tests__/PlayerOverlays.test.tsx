@@ -165,6 +165,39 @@ describe('EndScreen', () => {
     expect(seconds()).toBe('2');
   });
 
+  describe('the pointer rests where the card comes from under something that closes', () => {
+    const at = (type: string, x: number, y: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+      fireEvent(document.querySelector('.vjs-fanous-next-card')!, event);
+    };
+    const closed = () => {
+      let open = true;
+      const go = jest.fn();
+      render(<div className="video-js"><EndScreen upNext={{ title: 'Next', channel: 'C', go }} onReplay={jest.fn()} t={en} dir="ltr" isHeld={() => open} /></div>);
+      elapse(500);
+      open = false;
+      // The browser tells of the pointer though it did not move
+      at('pointerover', 80, 200);
+      return go;
+    };
+
+    it('the countdown runs', () => {
+      const go = closed();
+      elapse(AUTO_ADVANCE_SECONDS * 1000 + 200);
+      expect(go).toHaveBeenCalledTimes(1);
+    });
+
+    it('it waits once the pointer moves there, and goes on when it leaves', () => {
+      const go = closed();
+      at('pointermove', 82, 200);
+      elapse(8_000);
+      expect(go).not.toHaveBeenCalled();
+      at('pointerout', 400, 400);
+      elapse(AUTO_ADVANCE_SECONDS * 1000 + 200);
+      expect(go).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('pauses while focus the viewer moved is inside', () => {
     const { seconds } = renderEnd();
     act(() => screen.getByTestId('player-watch-again').focus());
