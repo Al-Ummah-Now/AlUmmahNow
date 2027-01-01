@@ -16,7 +16,7 @@ import { postImageUrls } from '../src/lib/community/postImages';
 import { authorizeSource, normalizeAddress } from '../src/lib/importSources/authorize';
 import { recordTelegramPost, telegramItem } from '../src/lib/importSources/telegram';
 import { insertSource, listItems, readSource, SourceError } from '../src/lib/importSources/store';
-import { resolveSourceUrl } from '../src/lib/importSources/media';
+import { copyImages, resolveSourceUrl } from '../src/lib/importSources/media';
 import { onSourceSyncFailed, queueDueSources, runSourceSync, startSourceSync } from '../src/lib/importSources/job';
 import { codedReason, sourceErrorFromPreview } from '../src/lib/importSources/errors';
 import { PreviewError, retryAfterSeconds } from '../src/lib/link-preview';
@@ -1275,6 +1275,28 @@ describe('RSS import modes (summary_link and full_post)', () => {
 		const [longItem] = parseFeed(longOnly, FEED, 'summary_link');
 		assert.ok(longItem!.text.length <= 600 && longItem!.text.endsWith('…'));
 		assert.equal(longItem!.link?.image, 'https://cdn.example.org/a.png');
+	});
+
+	it('an image copied again after its check is not stored at its public address, and one checked meanwhile is removed once more', async () => {
+		const image = (stub: () => void) => (url: string, init?: RequestInit) => {
+			if (init?.method === 'PUT' && url.startsWith('https://storage.bunnycdn.com/')) stub();
+			return null;
+		};
+		const { env } = harness();
+		const input = { network: 'rss', channelId: 'ch1', ownerId: OWNER, key: 'k', images: [{ url: 'https://cdn.example.org/a.png' }] } as never;
+		let during = () => {};
+		const stub = stubNetwork(image(() => during()));
+		const [first] = await copyImages(env as never, input);
+		const path = new URL(first!.url).pathname;
+		env.SEARCH_DB.db.prepare("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, created_at, updated_at) VALUES (?, 'women', 'private', 'rev1', 'png', 1, 1)").run(path);
+		assert.deepEqual(await copyImages(env as never, input), [first]);
+		assert.equal(stub.stored.length, 1, 'not stored again');
+		const left = () => env.SEARCH_DB.db.prepare('SELECT public_left AS n FROM picture_blur').get()!.n;
+		assert.equal(left(), 0);
+		env.SEARCH_DB.db.exec("UPDATE picture_blur SET state = 'waiting', clear = 'public'");
+		during = () => void env.SEARCH_DB.db.exec("UPDATE picture_blur SET state = 'women', clear = 'private'");
+		await copyImages(env as never, input);
+		assert.deepEqual([stub.stored.length, left()], [2, 1]);
 	});
 
 	it('in full_post mode publishes PostV2 article posts with re-hosted cover and aligned inline images', async () => {

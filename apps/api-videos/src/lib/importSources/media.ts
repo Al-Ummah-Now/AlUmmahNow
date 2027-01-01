@@ -6,6 +6,7 @@
  */
 import { IMPORT_MAX_IMAGE_BYTES, type PostImage } from '@al-ummah/shared-types';
 import { ownImagePath, putImageFile } from '../media/imageFiles';
+import { keptPrivately, markIfPrivate } from '../media/picture-blur';
 import { postImageFolder } from '../community/postMedia';
 import { readLimited, safeFetch, PreviewError, fetchAs } from '../link-preview';
 import { validateImageMagicBytes } from '../security/magic-bytes';
@@ -80,7 +81,11 @@ export async function copyImagesIndexed(env: Record<string, unknown>, input: Cop
 		}
 		const dims = imageSize(bytes);
 		const path = ownImagePath(env, `${postImageFolder(input.channelId)}import-${(await sha256Hex(`${input.key}:${index}`)).slice(0, 32)}.${EXT[type]}`);
-		if (!(await putImageFile(env, path, new Blob([bytes]).stream() as ReadableStream))) throw new Error('The image could not be stored');
+		// Tried again after the picture was checked: its clear file stays private
+		if (!(await keptPrivately(env, path))) {
+			if (!(await putImageFile(env, path, new Blob([bytes]).stream() as ReadableStream))) throw new Error('The image could not be stored');
+			await markIfPrivate(env, path);
+		}
 		const url = `${imagesOrigin(env)}${path}`;
 		// Who uploaded it: the channel's owner (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
 		await recordImageOwner(env as never, url, { kind: 'post_image', ownerId: input.ownerId, channelId: input.channelId });
