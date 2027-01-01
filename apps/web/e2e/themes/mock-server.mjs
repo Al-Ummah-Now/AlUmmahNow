@@ -68,6 +68,8 @@ const LONG_CHANNEL = {
 const DESIGN_CHANNEL = { ...CHANNEL, id: 'c3', handle: 'noor-design' };
 // round-things.spec.ts: a channel page that never has a design
 const PLAIN_CHANNEL = { ...CHANNEL, id: 'c7', handle: 'noor-plain' };
+// channel-steady.spec.ts: someone else's channel, so a member may subscribe to it
+const VISITED_CHANNEL = { ...CHANNEL, id: 'c8', userId: 'u2', handle: 'noor-visited' };
 // The channels' published design (channel-design-render.spec.ts sets it; null: none)
 let DESIGN = null;
 const designSummary = (d) => d && { version: d.version, themeId: d.themeRef ? d.themeRef.split('@')[0] : null, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout ?? null, derivedFor: d.derivedFor, tokens: d.tokens };
@@ -223,9 +225,12 @@ function answer(path, params = new URLSearchParams()) {
   if (path === '/api/channels/c4' || path === `/api/channels/by-handle/${DESIGN_V2_CHANNEL.handle}`) return { ...DESIGN_V2_CHANNEL, design: designSummary(DESIGN_V2) };
   if (path === '/api/channels/c2/design' || path === '/api/channels/c3/design') return { success: true, result: { design: DESIGN, themeCss: null, summary: designSummary(DESIGN) } };
   // The channel page's Home sections: none yet (its empty state, not an error)
-  if (/^\/api\/channels\/c[237]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
+  if (/^\/api\/channels\/c[2378]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
   if (path === '/api/channels/c2' || path === `/api/channels/by-handle/${LONG_CHANNEL.handle}`) return withDesign(LONG_CHANNEL);
   if (path === '/api/channels/c7' || path === `/api/channels/by-handle/${PLAIN_CHANNEL.handle}`) return PLAIN_CHANNEL;
+  if (path === '/api/channels/c8' || path === `/api/channels/by-handle/${VISITED_CHANNEL.handle}`) return VISITED_CHANNEL;
+  if (path === '/api/channels/c8/design') return { success: true, result: { design: null, themeCss: null, summary: null } };
+  if (path === '/api/channels/c8/subscriptions/status') return { success: true, result: { channelId: 'c8', isSubscribed: false, subscriberCount: VISITED_CHANNEL.subscriberCount } };
   if (path === '/api/channels/c7/design') return { success: true, result: { design: null, themeCss: null, summary: null } };
   if (path === '/api/channels/c3' || path === `/api/channels/by-handle/${DESIGN_CHANNEL.handle}`) return withDesign(DESIGN_CHANNEL);
   if (/^\/api\/channels\/c1(\/owner)?$/.test(path)) return CHANNEL;
