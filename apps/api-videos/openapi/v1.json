@@ -12525,15 +12525,14 @@
                                   "state": {
                                     "type": "string",
                                     "enum": [
-                                      "women",
-                                      "all"
+                                      "women"
                                     ]
                                   }
                                 },
                                 "required": [
                                   "state"
                                 ],
-                                "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                                "description": "The women in the picture are blurred: show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. Missing: nothing is blurred, no switch"
                               },
                               "captionSources": {
                                 "type": "array",
@@ -14983,15 +14982,14 @@
                               "state": {
                                 "type": "string",
                                 "enum": [
-                                  "women",
-                                  "all"
+                                  "women"
                                 ]
                               }
                             },
                             "required": [
                               "state"
                             ],
-                            "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                            "description": "The women in the picture are blurred: show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. Missing: nothing is blurred, no switch"
                           },
                           "captionSources": {
                             "type": "array",
@@ -17471,15 +17469,14 @@
                               "state": {
                                 "type": "string",
                                 "enum": [
-                                  "women",
-                                  "all"
+                                  "women"
                                 ]
                               }
                             },
                             "required": [
                               "state"
                             ],
-                            "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                            "description": "The women in the picture are blurred: show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. Missing: nothing is blurred, no switch"
                           },
                           "captionSources": {
                             "type": "array",
@@ -19251,15 +19248,14 @@
                               "state": {
                                 "type": "string",
                                 "enum": [
-                                  "women",
-                                  "all"
+                                  "women"
                                 ]
                               }
                             },
                             "required": [
                               "state"
                             ],
-                            "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                            "description": "The women in the picture are blurred: show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. Missing: nothing is blurred, no switch"
                           },
                           "captionSources": {
                             "type": "array",
@@ -70867,15 +70863,14 @@
                               "state": {
                                 "type": "string",
                                 "enum": [
-                                  "women",
-                                  "all"
+                                  "women"
                                 ]
                               }
                             },
                             "required": [
                               "state"
                             ],
-                            "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                            "description": "The women in the picture are blurred: show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. Missing: nothing is blurred, no switch"
                           },
                           "captionSources": {
                             "type": "array",
@@ -71690,15 +71685,14 @@
                                 "state": {
                                   "type": "string",
                                   "enum": [
-                                    "women",
-                                    "all"
+                                    "women"
                                   ]
                                 }
                               },
                               "required": [
                                 "state"
                               ],
-                              "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                              "description": "The women in the picture are blurred: show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. Missing: nothing is blurred, no switch"
                             },
                             "captionSources": {
                               "type": "array",
@@ -76213,15 +76207,14 @@
                               "state": {
                                 "type": "string",
                                 "enum": [
-                                  "women",
-                                  "all"
+                                  "women"
                                 ]
                               }
                             },
                             "required": [
                               "state"
                             ],
-                            "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                            "description": "The women in the picture are blurred: show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. Missing: nothing is blurred, no switch"
                           },
                           "captionSources": {
                             "type": "array",
@@ -80946,15 +80939,14 @@
                         "state": {
                           "type": "string",
                           "enum": [
-                            "women",
-                            "all"
+                            "women"
                           ]
                         }
                       },
                       "required": [
                         "state"
                       ],
-                      "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                      "description": "The women in the picture are blurred: show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. Missing: nothing is blurred, no switch"
                     },
                     "captionSources": {
                       "type": "array",
@@ -81901,15 +81893,14 @@
                                 "state": {
                                   "type": "string",
                                   "enum": [
-                                    "women",
-                                    "all"
+                                    "women"
                                   ]
                                 }
                               },
                               "required": [
                                 "state"
                               ],
-                              "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                              "description": "The women in the picture are blurred: show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. Missing: nothing is blurred, no switch"
                             },
                             "captionSources": {
                               "type": "array",

@@ -24,6 +24,7 @@ as before.
 `womenBlur` on the stored video, next to `r2`:
 
 - `of`: the clear rendition that was checked. A new encode of the same file keeps the answer and the blurred version.
+- `source`: the content it is about, as in [Corrections](#corrections). Missing: the first file, without a Studio edit.
 - `result`: `women` or `none`; missing while the check has not ended, or failed.
 - `blurred`: the version with the women blurred. It stays when a person decides that there are none, for the way back.
 - `decided`: which decision of a person the answer knows of.
@@ -87,7 +88,7 @@ keeps the amount, and every job of the feature asks it before it starts a contai
 - A job reserves the most it can cost, by the longest time its container may run, and is stopped at that time.
   Every try reserves again. What it really used takes the place of the reservation.
 - Each kind of job stops at its part of the month's total, whoever spent it (`CEILING`): checks of videos at 70%, uploaded
-  pictures at 85%, and the making of blurred versions at 100%.
+  pictures at 85%, and the making of blurred versions (`veil`) at 100%. What can't be paid for any more is shown as it is.
 - Anything unreadable or lost counts as spent, and then nothing starts.
 - `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
 
@@ -122,7 +123,7 @@ on, every JSON answer of `/api/*` and `/internal/admin/*`, an error too, passes 
 | The video | Its cover | Its stream | Any other file (MP4, sound track, original) |
 |---|---|---|---|
 | Has a blurred version | The blurred version's frame | The blurred stream | Left out |
-| The same, but that version can't be given out, or the lookup failed | None | None | Left out |
+| The same, but that version can't be given out, or the lookup failed; a copy at Bunny of which can't be read whose it is | None | None | Left out |
 | Any other | As it is | As it is | As it is |
 
 - It finds our own addresses, signed or not, bare keys such as the index's `mp4Path`, and Bunny's copy, in any
@@ -164,10 +165,10 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
 
 | The row says | Everyone gets |
 |---|---|
-| No row, waiting, failed, or the table can't be read | The picture as it is |
+| No row, waiting, failed, or the table can't be read | The picture as it is: at its own address, or as a public copy when its clear file is private |
 | No woman | The picture: at its own address, or as a public copy when its clear file is private |
 | A woman, the copy is ready | The blurred copy |
-| A woman, no copy: a person blurred it | A plain grey picture |
+| A woman, no copy: a person blurred it. Or a private clear file without a copy | A plain grey picture |
 
 - Grey, not left out: an app that saves a profile would send a missing field back as "no picture". Its address names the row it stands for (`?p=`).
 - A picture without a row that an answer names gets one (`waiting`), so one uploaded before is checked when it is first seen.
@@ -210,8 +211,9 @@ one by one:
   (`finishRemovals`), also while the switch is off; a missing `BUNNY_API_KEY` or Cloudflare token counts as not done. A step that fails keeps no other from being taken.
 - An import that is tried again after the check does not store the clear file at its public address again. While the database is away this can't be told, and the import waits
   only if the switch is on or a picture is known to be private.
-- **Failed** (unreadable, too large, tried too often): it is shown as it is, and its file stays where it is.
-  `POST /internal/blur-pictures/recheck` (`?rev=` for one) makes failed ones wait again. Once a day their number, and that of public files that can't be removed, is one item
+- **Failed** (unreadable, too large, tried too often): it is shown as it is, and its file stays where it is. One whose clear file is private gets a public copy,
+  which goes, from the caches too, when a later check finds a woman. `POST /internal/blur-pictures/recheck` (`?rev=` for one) makes failed ones wait again.
+  Called once, it also mends private ones that failed before such copies were made, and are grey: the next check shows them, whatever it finds. Once a day their number, and that of public files that can't be removed, is one item
   on the admin's Errors page (`reportPictureTrouble`).
 - Nothing waits for the check: until it ends the picture is shown as it is, and the blurred copy takes its place when a woman is found.
 - No answer: that picture is given out again after 15 minutes, four times at most, and the next one gets a new container. Only
@@ -268,6 +270,11 @@ another request came in since. What is under a takedown, or a video in the trash
   when that is undone it is shown again, also one whose check had failed.
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
 - **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet.
+- **What a person decided stays** after a later check of the same content, but a `keep` of a video without an answer decides nothing about it. After a
+  `people` order that blurs somebody, the version made for it is taken, also where the check had found no woman.
+- **A check that brings no version, or that failed,** leaves the blurred version that the same content has; it goes when a check says that there are
+  no women, and with another file or Studio edit.
+- `veiled`, `veiled_at` and `reported_json` in `blur_cases` are not used any more (they were for blurring a whole video after a report).
 - **The check's answer on a video** is saved with `saveVideoCheck`, and with nothing else: `lib/media/video-blur-answer.ts` is the only place that
   writes it, for checks and decisions (a test holds that). A decision about the same content counts more than the check. `decided` in `womenBlur` says which decision the answer knows of, so an older one that lands late is refused. So is a
   late check of the encode before. The undo of the only decision goes back to the check's newest answer.

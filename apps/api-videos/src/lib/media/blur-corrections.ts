@@ -12,7 +12,7 @@
  * between the public and the private folder always finds them in the record. A check's answer comes through here too
  * (saveVideoCheck), so that it never takes the place of what a person decided.
  */
-import { blurPlay, channelRoleOf, editedMediaOf, ERASED_USER_ID, PICTURE_BLUR_TABLE, type PictureBlur, type WomenBlur } from '@al-ummah/shared-types';
+import { blurPlay, channelRoleOf, ERASED_USER_ID, PICTURE_BLUR_TABLE, type PictureBlur, type WomenBlur } from '@al-ummah/shared-types';
 import { blurWomenOn } from '../blur-women';
 import { loadChannelRecord, ownerOfRecord } from '../channelAccess';
 import { isUploadRow, lookupImageOwner } from '../csam/imageOwners';
@@ -21,7 +21,7 @@ import { isPictureUnderTakedown, isUnderTakedown } from '../privacy/erase-target
 import R2Repository from '../r2Repo';
 import { imagePathInRoot } from './imageFiles';
 import { dropCopy, setPictureState, type CaseCopies, type PictureCheckEnv } from './picture-check';
-import { isHeld, writeAnswer, type Result } from './video-blur-answer';
+import { contentOf, isHeld, writeAnswer, type AnsweredVideo, type Result } from './video-blur-answer';
 
 export type CorrectionsEnv = PictureCheckEnv & { channels?: R2Bucket };
 export type Kind = 'picture' | 'video';
@@ -63,7 +63,7 @@ function clockFrom(now: number): () => number {
 	return () => now + (Date.now() - started);
 }
 
-type Video = Parameters<typeof blurPlay>[0] & { id: string; userId?: string; uploadedBy?: string; createdBy?: string; channelId?: string; uploadRound?: number; studioMedia?: NonNullable<Parameters<typeof editedMediaOf>[0]>['studioMedia']; r2?: { rev?: string; previous?: { rev?: string } }; isDeleted?: boolean; csamTakedown?: unknown; womenBlur?: Partial<WomenBlur> };
+type Video = Parameters<typeof blurPlay>[0] & AnsweredVideo & { id: string; userId?: string; uploadedBy?: string; createdBy?: string; channelId?: string };
 interface Case extends CaseCopies {
 	kind: Kind;
 	source: string;
@@ -103,8 +103,6 @@ const videosOf = (env: CorrectionsEnv) => new R2Repository<Video>(env.videos!);
 const readCase = (env: CorrectionsEnv, id: string) => env.SEARCH_DB!.prepare(`SELECT ${COLUMNS} FROM blur_cases WHERE id = ?`).bind(id).first<Case>();
 
 const resultOf = (video: Video): Result => video.womenBlur?.result ?? null;
-/** The content: the uploaded file (a new encode of it keeps its round, uploads/placeholder.ts), and the Studio edit that is played instead */
-const sourceOf = (video: Video): string => [String(video.uploadRound ?? 0), editedMediaOf(video)].filter(Boolean).join(':');
 
 /** `gone`: not there. `held`: a takedown is about it, of which nobody here is told, or it is in the trash: nothing may be done to it. */
 async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Promise<Subject | 'gone' | 'held'> {
@@ -121,7 +119,7 @@ async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 		if (!video || !rev) return 'gone';
 		if (isHeld(video) || (await isUnderTakedown(db, [{ kind: 'video', id: subject }]))) return 'held';
 		const owner = await ownerOfRecord(env as never, video);
-		return { source: sourceOf(video), rev, now: { video: resultOf(video) }, owners: owner ? [owner] : [], involved: await partOf(video), video };
+		return { source: contentOf(video), rev, now: { video: resultOf(video) }, owners: owner ? [owner] : [], involved: await partOf(video), video };
 	}
 	const picture = await db.prepare(`SELECT path, state, clear, clear_rev AS clearRev, ext, shown_rev AS shownRev, shown_ext AS shownExt FROM ${PICTURE_BLUR_TABLE} WHERE path = ?`).bind(subject).first<PictureBlur>();
 	if (!picture) return 'gone';
@@ -312,7 +310,9 @@ function targetOf(one: Case, found: Subject, decision: Decision, people?: People
 	if (decision === 'show') return { video: 'none' };
 	// Where a woman who was missed stands has to be said: a video is never blurred as a whole
 	if (decision === 'blur' || !people || !(people.people.length || people.missed.length)) throw new CorrectionError('nothing_to_correct');
-	return { ...now, people } as Target;
+	// The version made for her is then taken, also where the check had found no woman
+	const some = people.missed.length || people.people.some((one) => !one.show);
+	return { ...now, ...(some ? { video: 'women' } : {}), people } as Target;
 }
 
 /** `version`: what the person saw; somebody else's decision in between refuses this one. */
@@ -418,10 +418,8 @@ async function setVideo(env: CorrectionsEnv, one: Case, result: Result): Promise
 	return end === 'written';
 }
 
-/** What a check's answer becomes in a video somebody decided about. */
-function answerWith(one: Case | null, result: Result): Result {
-	return one?.decisions && one.targetJson ? (JSON.parse(one.targetJson) as { video: Result }).video : result;
-}
+/** What a person decided about a video, which counts more than a check. Null: nobody did, or they left one without an answer as it was. */
+const decidedAnswer = (one: Case | null): Result => (one?.decisions && one.targetJson ? (JSON.parse(one.targetJson) as { video: Result }).video : null);
 
 /**
  * The only way for a check to put its answer on a video: `of` is the encode it looked at, with the version made of it. A
@@ -433,20 +431,21 @@ export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of,
 		const video = await videosOf(env).getObject(videoId);
 		if (!video) return 'other';
 		if (isHeld(video) || (await isUnderTakedown(db, [{ kind: 'video', id: videoId }]))) return 'held';
-		const source = sourceOf(video);
+		const source = contentOf(video);
 		// About other content: it starts again
 		await db.batch(caseStatements(db, 'video', videoId, { source, rev: of }, now).slice(1, 2));
 		const one = await caseOf(db, 'video', videoId);
-		const end = await writeAnswer(env.videos!, videoId, { of, result: answerWith(one, result ?? null), version: one?.version ?? 0, versions, decided: !!one?.decisions });
+		const decided = decidedAnswer(one);
+		const end = await writeAnswer(env.videos!, videoId, { of, result: decided ?? result ?? null, version: one?.version ?? 0, versions, decided: !!decided });
 		if (end === 'other' || end === 'held') return end;
 		if (end === 'older') continue;
 		if (!one) {
 			if (!(await caseOf(db, 'video', videoId))) return 'written';
 			continue;
 		}
-		// The undo of the only decision goes back to the check, and so to its newest answer
+		// The undo of the only decision goes back to the check, and so to its newest answer. One that failed has none
 		const kept = await db.prepare(
-			`UPDATE blur_cases SET of_rev = ?3, undo_json = CASE WHEN of_rev <> ?3 THEN NULL WHEN decisions = 1 THEN json_set(undo_json, '$.video', json_extract(?4, '$.video')) ELSE undo_json END, apply = CASE WHEN apply = 'due' THEN 'done' ELSE apply END, version = version + 1, updated_at = ?5
+			`UPDATE blur_cases SET of_rev = ?3, undo_json = CASE WHEN of_rev <> ?3 THEN NULL WHEN decisions = 1 AND json_extract(?4, '$.video') IS NOT NULL THEN json_set(undo_json, '$.video', json_extract(?4, '$.video')) ELSE undo_json END, apply = CASE WHEN apply = 'due' THEN 'done' ELSE apply END, version = version + 1, updated_at = ?5
 				WHERE id = ?1 AND version = ?2`,
 		).bind(one.id, one.version, of, JSON.stringify({ video: result ?? null }), now).run();
 		// Asked or decided meanwhile: again, with that

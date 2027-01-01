@@ -28,6 +28,8 @@ export interface BlurRendition {
 export interface WomenBlur {
   /** The clear rendition (rev) that was checked */
   of: string;
+  /** The content the answer is about (api-videos video-blur-answer.ts contentOf). Missing: the first file, without a Studio edit */
+  source?: string;
   /** The check's answer, or what a person decided */
   result?: 'women' | 'none';
   /** The version with the women blurred. It stays when a person decides that there are none, for the way back */

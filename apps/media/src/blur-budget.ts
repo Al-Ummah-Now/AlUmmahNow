@@ -25,9 +25,9 @@ export const containerCost = (seconds: number): Micros => Math.ceil(seconds * MI
 /** No job of this feature runs longer; a reservation older than this was lost and stays counted in full. */
 export const BLUR_MAX_SECONDS = 24 * 3600;
 /**
- * How far each kind of job may bring the month's total, in hundredths of the limit. The rest stays for those after it: the
- * pictures people upload (a second or two each), which are grey until they are checked, and last the whole-picture
- * blur, without which a video shows nothing.
+ * How far each kind of job may bring the month's total, in hundredths of the limit, so that one kind leaves something for the
+ * next: checks of videos, then the pictures people upload (a second or two each), then the blurred versions of videos in
+ * which women were found (`veil`). What can't be paid for any more is not blurred: it is shown as it is.
  */
 export const CEILING = { check: 70, picture: 85, veil: 100 } as const;
 /** Tries kept in the month's list; a limit of a few dollars never gets near it. */

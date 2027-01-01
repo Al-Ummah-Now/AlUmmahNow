@@ -32,7 +32,7 @@ export interface PictureBlur {
   clear: 'public' | 'private';
   clearRev: string;
   ext: string;
-  /** The copy everyone is shown: blurred where a woman was found, else the picture itself when its clear file is private */
+  /** The copy everyone is shown: blurred where a woman was found, else the picture itself when its clear file is private and it was checked or its check failed */
   shownRev: string | null;
   shownExt: string | null;
 }
@@ -44,9 +44,10 @@ export const newPictureRev = newMediaRev;
 
 /**
  * What everyone is shown while women are blurred: the picture at its own address, its public copy, or nothing of it. A
- * picture that is not checked, or can't be, is shown as it is. Hidden is only one with a woman, or whose file is private, that has no copy.
+ * picture that is not checked, or can't be, is shown as it is: by a copy when its file is private. Hidden is only one with a
+ * woman, or whose file is private, that has no copy.
  */
 export function pictureShown(p: PictureBlur | undefined): 'original' | 'copy' | 'hidden' {
   if (!p || (p.state !== 'women' && p.clear === 'public')) return 'original';
-  return (p.state === 'women' || p.state === 'none') && p.shownRev && p.shownExt ? 'copy' : 'hidden';
+  return p.shownRev && p.shownExt ? 'copy' : 'hidden';
 }

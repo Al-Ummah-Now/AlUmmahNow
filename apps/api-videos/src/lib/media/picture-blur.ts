@@ -151,7 +151,7 @@ export async function greyUrl(env: PictureEnv): Promise<string | null> {
 /** `hidden`: nothing of it may be shown; what it holds names the picture in the grey one's address (storedPicturesInText) */
 export type Shown = { url: string } | { hidden: string };
 
-/** What everyone gets instead of each picture while the switch is on. Missing: it is shown as it is. The clear file of one with a woman is not at its public address any more, so nothing of it shows while the rows can't be read. */
+/** What everyone gets instead of each picture while the switch is on. Missing: it is shown as it is. So is every picture while the rows can't be read (owner, 2027-01-01), also one with a woman whose clear file is still at its public address (`public_left = 1`); once that file is gone its address shows nothing. */
 export async function shownPictures(env: PictureEnv, paths: readonly string[]): Promise<Map<string, Shown>> {
 	const shown = new Map<string, Shown>();
 	if (!paths.length) return shown;

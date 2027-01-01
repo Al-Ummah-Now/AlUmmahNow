@@ -9,6 +9,7 @@ import { createBlurPicturesInternalRouter } from '../src/endpoints/media/blurPic
 import { forgetBlurWomen } from '../src/lib/blur-women';
 import { deleteImageFile } from '../src/lib/media/imageFiles';
 import { finishRemovals, LEASE_MS, MAX_ATTEMPTS, nextPicture, picturesWaiting, recheckFailed, releasePicture, reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
+import { shownPictures } from '../src/lib/media/picture-blur';
 import { MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -82,7 +83,7 @@ describe('which picture is next', () => {
 		assert.equal(await nextPicture(env, NOW), null);
 	});
 
-	it('tried too often: it fails and stays grey, its file stays where it is, and it can be checked again', async () => {
+	it('tried too often: it fails, its file stays where it is, and it can be checked again', async () => {
 		const { env, row } = await setup();
 		for (let i = 0; i < MAX_ATTEMPTS; i++) assert.ok(await nextPicture(env, NOW + i * LEASE_MS));
 		const late = NOW + MAX_ATTEMPTS * LEASE_MS;
@@ -273,6 +274,37 @@ describe('the answer', () => {
 			if (!step.startsWith('Bunny')) assert.ok(purged.includes(`bunny ${url}*`), step);
 			stored.clear();
 		}
+	});
+
+	it('one in the private folder whose check fails is shown by a public copy, also while it waits again, until a woman is found', async () => {
+		const { env, db, row } = await setup({ clear: 'private' });
+		const shown = async () => (await shownPictures(env, ['/a.jpg'])).get('/a.jpg') as { url?: string; hidden?: string };
+		assert.ok((await shown()).hidden);
+		const fail = () => savePictureResult(env, REV, { result: 'failed', reason: 'x' });
+		await fail();
+		const copy = shownPictureKey(row().shown_rev!, 'jpg');
+		assert.deepEqual([row().state, row().clear, new TextDecoder().decode(env.MEDIA.store.get(copy))], ['failed', 'private', 'clear']);
+		for (const again of [1, 2]) {
+			assert.equal(new URL((await shown()).url!).pathname, `/${copy}`, String(again));
+			assert.equal(await recheckFailed(env), 1);
+			assert.equal(new URL((await shown()).url!).pathname, `/${copy}`, `${again}, waiting`);
+			if (again === 1) await fail();
+		}
+		assert.deepEqual([...env.MEDIA.store.keys()], [copy], 'one copy is enough');
+		const mend = gone('api.cloudflare.com');
+		await assert.rejects(savePictureResult(env, REV, women));
+		assert.equal(row().state, 'waiting');
+		mend();
+		purged = [];
+		assert.equal(await savePictureResult(env, REV, women), true);
+		assert.deepEqual([...env.MEDIA.store.keys()], [shownPictureKey(row().shown_rev!, 'jpg')]);
+		assert.notEqual(shownPictureKey(row().shown_rev!, 'jpg'), copy);
+		assert.ok(purged.some((one) => one.startsWith('file ') && one.endsWith(copy)), 'the clear copy is in no cache');
+		// Its clear file is lost: it fails all the same
+		db.db.exec("UPDATE picture_blur SET state = 'waiting', shown_rev = NULL, shown_ext = NULL");
+		env.MEDIA_PRIVATE.store.clear();
+		assert.equal(await fail(), true);
+		assert.equal(row().state, 'failed');
 	});
 
 	it('the private file is missing: the public one is never removed', async () => {

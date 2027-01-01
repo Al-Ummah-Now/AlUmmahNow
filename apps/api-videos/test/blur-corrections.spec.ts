@@ -431,6 +431,21 @@ describe('a decision about a picture', () => {
 		assert.deepEqual([state, clear], ['none', 'private']);
 		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(shown!, 'jpg'))), 'clear');
 	});
+	it('one that failed in the private folder is shown by its copy, which goes from every cache when a person blurs it', async () => {
+		const { env, db, row, one, decide } = await setup();
+		db.db.exec("UPDATE picture_blur SET state = 'waiting', shown_rev = NULL, shown_ext = NULL");
+		await savePictureResult(env, REV, { result: 'failed', reason: 'x' }, NOW);
+		const copy = shownPictureKey(row().shown!, 'jpg');
+		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(copy)), 'clear');
+		const id = await caseFor(env, 'picture', PICTURE);
+		const shown = await decide(id, 'show');
+		assert.deepEqual([shown.applied, row().state, shownPictureKey(row().shown!, 'jpg')], ['done', 'none', copy], 'it has its copy already');
+		await undoDecision(env, { id, actorId: 'mod', version: shown.version }, NOW + 1);
+		purged = [];
+		await decide(id, 'blur');
+		assert.deepEqual([row().state, row().shown, env.MEDIA.store.has(copy), one().kept_rev], ['women', null, false, null]);
+		assert.ok(purged.some((body) => body.includes(copy)));
+	});
 	it('the undo ends after ten minutes', async () => {
 		const { env, ask, one, decide } = await setup();
 		await ask();
@@ -644,6 +659,63 @@ describe('videos', () => {
 			during(s.env.videos, () => s.decide(id, 'show'));
 			await check(s, 'women', REV);
 			assert.equal(blurPlay(await s.read()).play, 'clear');
+		});
+		it('of a new encode that brings no version leaves the one there is, until it says that there is no woman', async () => {
+			const old = { rev: 'eeeeeeee11111111', access: 'priv' };
+			for (const womenBlur of [{ of: REV, result: 'women', blurred: old }, { of: REV, result: 'women', blurred: old, source: '1' }]) {
+				const s = await withVideo(womenBlur, 'source' in womenBlur ? { uploadRound: 1 } : {});
+				await encoded(s);
+				for (const found of [{ result: 'women' }, {}]) {
+					await saveVideoCheck(s.env, 'v1', { of: NEXT, ...found } as never, NOW);
+					assert.deepEqual((await s.read()).womenBlur, { ...womenBlur, of: NEXT }, JSON.stringify(found));
+					assert.equal(blurPlay(await s.read()).play, 'blurred');
+				}
+				await check(s, 'women');
+				assert.equal((await s.read()).womenBlur.blurred.rev, blurred.rev);
+				await check(s, 'none');
+				assert.equal((await s.read()).womenBlur.blurred, undefined);
+			}
+		});
+		it('of another file or a Studio edit drops the version of the one before, also when it brings none', async () => {
+			for (const other of [{ uploadRound: 1 }, { studioMedia: { active: 'edit1' } }]) {
+				const s = await withVideo({ of: REV, result: 'women', blurred });
+				await s.env.videos.put('v1', JSON.stringify({ ...(await s.read()), ...other, r2: { status: 'ready', rev: NEXT, access: 'priv' } }));
+				await saveVideoCheck(s.env, 'v1', { of: NEXT, result: 'women' }, NOW);
+				assert.equal((await s.read()).womenBlur.blurred, undefined);
+				assert.equal(blurPlay(await s.read()).play, 'clear');
+			}
+		});
+		it('that failed is not what the undo of a decision goes back to', async () => {
+			const s = await withVideo({ of: REV, result: 'women', blurred });
+			const id = await caseFor(s.env, 'video', 'v1');
+			await s.decide(id, 'keep');
+			await saveVideoCheck(s.env, 'v1', { of: REV }, NOW);
+			await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+			assert.equal(blurPlay(await s.read()).play, 'blurred');
+		});
+		it('the version made for a woman the check missed is taken', async () => {
+			for (const people of [{ people: [], missed: [{ atMs: 5, box: [0, 0, 0.5, 0.5] as [number, number, number, number] }] }, { people: [{ n: 1, show: false }], missed: [] }]) {
+				const s = await withVideo();
+				await decideCorrection(s.env, { id: await caseFor(s.env, 'video', 'v1'), actorId: 'mod', decision: 'people', version: 1, people }, NOW);
+				assert.equal(blurPlay(await s.read()).play, 'clear', 'until it is there');
+				await check(s, 'women', REV);
+				assert.equal(blurPlay(await s.read()).play, 'blurred');
+			}
+		});
+		it('counts after a `keep` that came before any answer', async () => {
+			for (const late of [false, true]) {
+				const s = await withVideo({ of: REV });
+				const id = await caseFor(s.env, 'video', 'v1');
+				// The decision is carried out only after the check's answer was written
+				if (late) during(s.env.videos, () => check(s, 'women', REV));
+				assert.equal((await s.decide(id, 'keep')).applied, 'done');
+				if (!late) await check(s, 'women', REV);
+				assert.equal(blurPlay(await s.read()).play, 'blurred', String(late));
+				await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+				assert.equal(blurPlay(await s.read()).play, 'blurred', `${late}, undone`);
+				await check(s, 'none', REV);
+				assert.equal(blurPlay(await s.read()).play, 'clear');
+			}
 		});
 		it('about the encode before does not replace the one about this encode', async () => {
 			const s = await withVideo({ of: REV });

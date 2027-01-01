@@ -149,7 +149,7 @@ export interface ClearScope {
 export interface GuardContext {
 	clear?: ClearScope;
 	decisions?: BlurDecisions;
-	resolveOwners?: (guids: string[]) => Promise<ReadonlyMap<string, string>>;
+	resolveOwners?: (guids: string[], unread: Set<string>) => Promise<ReadonlyMap<string, string>>;
 }
 
 interface Address {
@@ -162,6 +162,8 @@ interface Address {
 	rev?: string;
 	/** A file of Bunny's copy, which is the clear version */
 	bunny?: boolean;
+	/** Whose copy it is could not be read */
+	ownerUnread?: boolean;
 	file?: string;
 	/** It stands in a longer text: this part of it */
 	part?: string;
@@ -293,8 +295,13 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 
 	// A new video's copy at Bunny lies under Bunny's own id (lib/media/refs.ts)
 	const guids = [...new Set(addresses.filter((a) => a.bunny).map((a) => a.ids[a.ids.length - 1]))];
-	const ownerOf: ReadonlyMap<string, string> = guids.length && resolveOwners ? await resolveOwners(guids).catch(() => new Map<string, string>()) : new Map<string, string>();
-	for (const address of addresses) if (address.bunny) address.ids = address.ids.map((id) => ownerOf.get(id) ?? id);
+	const unread = new Set<string>();
+	const ownerOf: ReadonlyMap<string, string> = guids.length && resolveOwners ? await resolveOwners(guids, unread) : new Map<string, string>();
+	for (const address of addresses) {
+		if (!address.bunny) continue;
+		address.ownerUnread = unread.has(address.ids[address.ids.length - 1]!);
+		address.ids = address.ids.map((id) => ownerOf.get(id) ?? id);
+	}
 
 	const uploads = [...new Set(addresses.flatMap((a) => a.upload ?? []))];
 	const [known, shown, own] = await Promise.all([playsOf(env, new Set(addresses.flatMap((a) => a.ids)), decisions), shownPictures(env, uploads), clear ? ownUploads(env, clear, uploads) : undefined]);
@@ -319,7 +326,8 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 			const picture = shown.get(address.upload);
 			if (!picture) continue;
 			next = 'url' in picture ? picture.url : await greyUrl(env).then((url) => url && `${url}?p=${picture.hidden}`);
-		} else if (!address.unreadable) {
+		} else if (address.ownerUnread && address.ids.every((one) => known.get(one) === 'no_video')) next = null;
+		else if (!address.unreadable) {
 			const to = replacement(address, id!, known.get(id!) ?? { play: 'wait' }, env.MEDIA_PUBLIC_HOST);
 			if (to === undefined) continue;
 			next = to;

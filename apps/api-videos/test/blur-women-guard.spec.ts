@@ -139,6 +139,28 @@ describe('the switch is on', () => {
 		assert.equal((await answer({ id: ID, previewUrl: `https://${BUNNY}/${ID}/preview.webp` })).previewUrl, at(BLURRED.rev, 'preview.webp'));
 	});
 
+	it("whose copy at Bunny it is can't be read: its address goes, and only that one", async () => {
+		const { env, answer } = await setup(WOMEN);
+		env.SEARCH_DB.db.prepare("INSERT INTO media_provider_refs (provider, ref, video_id, created_at) VALUES ('bunny', ?, ?, 'x')").run(OTHER, ID);
+		const prepare = env.SEARCH_DB.prepare.bind(env.SEARCH_DB);
+		env.SEARCH_DB.prepare = (sql: string) => {
+			if (sql.includes('media_provider_refs')) throw new Error('away');
+			return prepare(sql);
+		};
+		const at2 = `https://${BUNNY}/${OTHER}/playlist.m3u8`;
+		const kept = `https://${HOST}/pub/thumbs/${ID}/x.jpg`;
+		const body = { id: 'pl1', description: `See ${at2} now`, list: [at2, kept], thumbnailUrl: kept };
+		const text = JSON.stringify(await answer(body));
+		assert.ok(!text.includes(OTHER), text);
+		assert.deepEqual(JSON.parse(text).list, [kept]);
+		// The object says whose it is
+		assert.equal((await answer({ id: ID, thumbnailUrl: `https://${BUNNY}/${OTHER}/thumbnail.jpg` })).thumbnailUrl, at(BLURRED.rev));
+		env.SEARCH_DB.prepare = prepare;
+		env.SEARCH_DB.db.exec('DELETE FROM media_provider_refs');
+		clearOwnerCache();
+		assert.deepEqual(await answer({ list: [at2] }), { list: [at2] }, "read, and no video's: it stays");
+	});
+
 	it('a private video is not in the index: its record is read, and its cover is signed', async () => {
 		const { answer } = await setup({ ...WOMEN, blurred: { ...BLURRED, access: 'priv' } }, { indexed: false, more: { isPublic: false } });
 		const { thumbnailUrl } = await answer({ id: ID, thumbnailUrl: `https://${HOST}/priv/-/${ID}/${CLEAR}/thumb.jpg` });
