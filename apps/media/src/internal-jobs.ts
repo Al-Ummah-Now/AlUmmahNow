@@ -1,5 +1,6 @@
 import { isMediaRev, isMediaVideoId } from '@al-ummah/shared-types';
 import { hasInternalKey, type Env } from './env';
+import { budgetOf } from './blur-budget';
 import { slotsOf } from './slot-state';
 
 /**
@@ -7,6 +8,7 @@ import { slotsOf } from './slot-state';
  * troubleshooting panel, docs/media-delivery/RUNBOOK.md):
  *   GET  /internal/jobs/:videoId            { job (stored), view, startFailure, durableObjectId }
  *   GET  /internal/exports                  { waiting }: the Studio exports that wait for a place, and why
+ *   GET  /internal/blur-budget              what blurring women used of its monthly limit (blur-budget.ts)
  *   POST /internal/jobs/:videoId/cancel     { jobId, rev, access, queuedAt } → { outcome }
  *   POST /internal/jobs/:videoId/retry-now  { jobId } → { outcome }: a scheduled retry runs at once
  */
@@ -33,4 +35,9 @@ export async function handleInternalJob(request: Request, env: Env, videoId: str
 export async function handleWaitingExports(request: Request, env: Env): Promise<Response> {
 	if (!(await hasInternalKey(request, env.INTERNAL_API_KEY))) return new Response('Unauthorized', { status: 401 });
 	return Response.json({ waiting: await slotsOf(env).waitingExports() });
+}
+
+export async function handleBlurBudget(request: Request, env: Env): Promise<Response> {
+	if (!(await hasInternalKey(request, env.INTERNAL_API_KEY))) return new Response('Unauthorized', { status: 401 });
+	return Response.json(await budgetOf(env).blurBudget());
 }

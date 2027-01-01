@@ -59,7 +59,9 @@ used today.
 | Data | Personal data | Legal basis | Retention |
 |---|---|---|---|
 | Processor archive `al-ummah-now-messages/{YYYY-MM-DD}T...` (production: every queue message, one object per queue batch, or its own when it carries a creator's title: views, likes, comments, reports, analytics beacons; QA/stage: client analytics only) | Pseudonyms only (`ps_…`, see below): no raw user id, no free text, no user agent, no email; referrers as host only | Legitimate interest (f): abuse investigation, statistics, replay | **13 months** (enforced daily by the api-videos cron); unlinkable from the person at once on erasure |
-| Aggregated rollups `analytics/rollups/...` | None (counts per video/channel/month) | n/a | Kept |
+| Copies of channel section and tab messages, same bucket: `channel-sections/{YYYY}/{MM}/{DD}/...`, `channel-tabs/{YYYY}/{MM}/{DD}/...` | Pseudonyms only, like the archive above | Legitimate interest (f): statistics | **13 months** (enforced daily) |
+| Channel section and tab events, same bucket: `analytics/sections/{creation,updates,deletions,reorders,views}/...`, `analytics/tabs/{creation,updates,deletions,reorders,popularity,sessions}/...` | No person id: one object per event, with channel, section or tab id, a tab's name and the time | Legitimate interest (f): statistics | **13 months** (enforced daily). Nothing reads them |
+| Aggregated rollups `analytics/rollups/...` | None (counts per video/channel/month) | n/a | Kept: Studio analytics reads them |
 | A/B experiment events, web vitals, player QoS (`/api/analytics/ab-test`, `/api/analytics/performance`) | Pseudonymous ids, user agent, page path | **Consent (a)** | Archive retention (13 months) |
 | Retention buckets and traffic sources (`analytics_daily` counters `retention_start`, `retention`, `traffic`, `external_host`) | None once rolled up: counts and hostnames. The queue message carries a random per-playback id, held only in the archive above | **Consent (a)**: sent only with analytics consent. Without it a view counts as `unknown` | Kept as aggregates; archive retention for the message |
 | Anonymous view count (`/api/analytics/video` "ready" event) | None (video id only) | Legitimate interest (f): public view counters | n/a |
@@ -240,11 +242,31 @@ Known follow-ups:
   `wrangler.qa.jsonc`) that calls `enforceRetention()` (`apps/api-videos/src/lib/privacy/retention.ts`).
   - Watch history: entries whose R2 `uploaded` time (rewritten on every progress update) is
     older than `WATCH_HISTORY_RETENTION_DAYS = 548` are deleted.
-  - Event archive: keys sort chronologically, so the sweep deletes from the oldest key and stops
-    at the first key inside `EVENT_ARCHIVE_RETENTION_DAYS = 395`. Rollups are kept.
-  - Each run is budgeted. Leftovers are handled by the next day's run.
-  - Recommended hardening: also add an R2 lifecycle rule on `al-ummah-now-messages(-qa)` to
-    expire objects after 395 days (`wrangler r2 bucket lifecycle add`), as a backstop to the cron.
+  - Archive bucket: everything in it except the rollups is deleted after
+    `EVENT_ARCHIVE_RETENTION_DAYS = 395`, by the event's time in the key (to the second), not by
+    upload time: an erasure that replaces titles rewrites an old object. A key of an unknown layout
+    is never deleted.
+  - Each part (watch history, and five parts of the archive) has its own share of the run's storage
+    operations, so none can starve another, and an error in one does not stop the others.
+  - Parts whose keys sort by time are read from the oldest and stop at the first key to keep. The
+    others have to be listed in full: a run goes on where the last one stopped and starts over after
+    the end. The position is one object, `ops/retention-sweep.json` in `global_settings`. While a
+    pass is unfinished it holds the last key handled (for watch history `{userId}:{videoId}`), and
+    the next day's run replaces it.
+  - A part that has not been finished for more than 7 days opens the item "Cleanup of expired
+    personal data is behind" on the admin Errors page. The first run with nothing behind closes it.
+  - Optional backstop, not applied: R2 lifecycle rules. They go by time since the last write, delete
+    within about a day of it, and need no listing, but live outside this repository and report nothing here. Use one
+    rule per prefix. **Never add a rule without a prefix to `al-ummah-now-messages`: it would delete
+    the rollups too.**
+    ```bash
+    wrangler r2 bucket lifecycle add <watch-history bucket> expire-548d --expire-days 548
+    wrangler r2 bucket lifecycle add <messages bucket> events-395d 2 --expire-days 395
+    wrangler r2 bucket lifecycle add <messages bucket> sections-395d channel-sections/ --expire-days 395
+    wrangler r2 bucket lifecycle add <messages bucket> tabs-395d channel-tabs/ --expire-days 395
+    wrangler r2 bucket lifecycle add <messages bucket> section-events-395d analytics/sections/ --expire-days 395
+    wrangler r2 bucket lifecycle add <messages bucket> tab-events-395d analytics/tabs/ --expire-days 395
+    ```
 - Browser: `enforceLocalRetention()` runs on every page load (SecurityBootstrap). It removes
   expired encrypted values, legacy tracking keys, unconsented experiment data and stale view
   markers.

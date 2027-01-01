@@ -4,7 +4,7 @@
  * - `POST /api/v1/videos/:id/downloads` — signed-in only, gated by `offlineDownloads`,
  *   per-user atomic rate limit (`offline_download`), returns either the zero-Worker R2
  *   `/pub/<videoId>/<rev>/video.mp4` URL (native apps) or the `/dl/<videoId>/<rev>/<filename>.mp4`
- *   attachment URL (Web Download button).
+ *   attachment URL (Web Download button); a signed `/priv/` URL while the files are private.
  * - `POST /api/v1/downloads/sync` — signed-in only, exempt from `offlineDownloads` so cleanup
  *   always works; returns uniform `available: false, reason: 'unavailable'` for missing, deleted,
  *   hidden, private, unlisted, draft, live, and not-ready videos.
@@ -12,9 +12,13 @@
 import { z } from 'zod';
 import {
 	buildDownloadAttachmentUrl,
+	MEDIA_MP4,
+	mediaFrameUrl,
 	OFFLINE_DOWNLOAD_ERROR_CODES,
 	publicMp4Path,
+	sanitizeDownloadFilename,
 	shownR2,
+	type R2Rendition,
 	type VideoR2State,
 } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
@@ -22,6 +26,8 @@ import { Str } from '../../lib/chanfana-params';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { apiError } from '../../lib/api-error';
 import { blurWomenOn, clearIsHidden, hidesClear } from '../../lib/blur-women';
+import type { MediaEnv } from '../../lib/media/r2-delivery';
+import { getSecret } from '../../lib/env-helpers';
 import { loadVideoRecord, videoReadAccess } from '../../lib/videoReadAccess';
 import { isVideoPubliclyVisible, isVideoRemoved, type VisibilityFields } from '../../lib/visibility';
 import { readDownloadRateLimit, toDownloadRateLimitConfig } from '../../lib/downloads/rate-limit-settings';
@@ -116,6 +122,29 @@ function isPubliclyDownloadableVideo(video: DownloadableVideo): boolean {
 	return true;
 }
 
+/** The MP4 of the version that plays, or null. */
+function readyMp4(video: DownloadableVideo): { rendition: R2Rendition; mp4: NonNullable<NonNullable<R2Rendition['result']>['mp4']> } | null {
+	const rendition = shownR2(video);
+	const mp4 = rendition?.result?.mp4;
+	if (!rendition || !mp4) return null;
+	// A public file by the one rule for its address; a private one by the one name the media Worker gives out
+	return (rendition.access === 'pub' ? publicMp4Path(video) : mp4.file === MEDIA_MP4) ? { rendition, mp4 } : null;
+}
+
+/**
+ * Where a download is fetched. A public video's clear files can be private (docs/features/blur-women.md): then
+ * the address is signed for that one file and ends after some hours, and the caller asks again. Null: no key.
+ */
+async function downloadUrl(env: unknown, host: string, video: DownloadableVideo, rendition: R2Rendition, attachment: boolean): Promise<string | null> {
+	if (rendition.access === 'pub') {
+		return attachment ? buildDownloadAttachmentUrl(host, video.id, rendition.rev, video.title) : `https://${host}/${publicMp4Path(video)}`;
+	}
+	const key = await getSecret((env as MediaEnv).MEDIA_SIGN_KEY, 'MEDIA_SIGN_KEY').catch(() => '');
+	if (!key) return null;
+	const url = await mediaFrameUrl(host, video.id, rendition.rev, key, undefined, MEDIA_MP4);
+	return attachment ? `${url}?download=${encodeURIComponent(sanitizeDownloadFilename(video.title, video.id))}` : url;
+}
+
 export class VideoDownloadCreate extends AuthenticatedRoute {
 	schema = addAuthToSchema(
 		{
@@ -190,13 +219,13 @@ export class VideoDownloadCreate extends AuthenticatedRoute {
 		}
 
 		// The MP4 is the clear version's (docs/features/blur-women.md)
-		const mp4Path = (await clearIsHidden(c.env, video)) ? null : publicMp4Path(video);
+		const ready = (await clearIsHidden(c.env, video)) ? null : readyMp4(video);
 		const host = (c.env as unknown as { MEDIA_PUBLIC_HOST?: string }).MEDIA_PUBLIC_HOST;
-		const rendition = shownR2(video);
-		const mp4 = rendition?.result?.mp4;
-		if (!mp4Path || !host || !rendition || !mp4) {
+		const url = ready && host ? await downloadUrl(c.env, host, video, ready.rendition, disposition === 'attachment') : null;
+		if (!ready || !url) {
 			return apiError(c, 409, OFFLINE_DOWNLOAD_ERROR_CODES.renditionNotReady);
 		}
+		const { rendition, mp4 } = ready;
 
 		const db = c.env.SEARCH_DB;
 		if (!db) {
@@ -255,11 +284,6 @@ export class VideoDownloadCreate extends AuthenticatedRoute {
 				await releaseRateLimit(db, auth.userId, 'offline_download', rl.leaseId);
 			}
 		}
-
-		const url =
-			disposition === 'attachment'
-				? buildDownloadAttachmentUrl(host, video.id, rendition.rev, video.title)
-				: `https://${host}/${mp4Path}`;
 
 		c.header('Cache-Control', 'private, no-store');
 		c.header('Vary', 'Authorization');
@@ -375,7 +399,7 @@ export class DownloadsSync extends AuthenticatedRoute {
 			const batchResults = await Promise.all(
 				batch.map(async (videoId): Promise<{ videoId: string; available: boolean; reason?: 'unavailable' | 'disabled_by_creator' }> => {
 					const video = await loadVideoRecord<DownloadableVideo>(c.env, videoId);
-					if (!video || !isPubliclyDownloadableVideo(video) || !publicMp4Path(video) || hidesClear(blurOn, video)) {
+					if (!video || !isPubliclyDownloadableVideo(video) || !readyMp4(video) || hidesClear(blurOn, video)) {
 						return { videoId, available: false, reason: 'unavailable' };
 					}
 					if (!(await isCreatorDownloadsEnabled(c.env, video, channelDefaultCache))) {

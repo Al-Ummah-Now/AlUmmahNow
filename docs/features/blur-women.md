@@ -51,10 +51,20 @@ Two duties of whoever writes it:
 
 A new answer that names a media file must go through `choosePlayback`, or ask `clearIsHidden` first.
 
-**Still open, and why the switch is locked:** the conditions are in the spec, §12. About addresses: none is
-named any more, but a public video's clear files still lie under a fixed address (`pub/<id>/<rev>/`), so
-whoever kept one from before the switch can still use it. That ends when the clear version moves to the
-private folder.
+**Where the clear files lie** (`desiredAccess`, per encode). Once a video has a record, its clear files are in the
+private folder, `priv/<id>/<rev>/`, and every address to them is signed and ends. Only the encode in which the
+check found no woman goes to the public folder. This goes by the record, not by the switch, so the files are
+private before the switch is turned on; the video plays as before. What follows from it:
+
+- While the switch is on, a video without a record gets one (`{ of: <its encode> }`) when its first encode is
+  queued, so its files are never public before the check.
+- A new encode of a checked video is private until it is checked itself.
+- An older public encode is removed as soon as the record is written, without the usual wait.
+- A download is a signed address for `video.mp4` alone. There is no public MP4 then: search engines and the
+  video sitemap get none.
+
+**Still open, and why the switch is locked:** the conditions are in the spec, §12. A video without a record still
+has its files in the public folder; the check of the library writes the records.
 
 ## Which version plays (`blurPlay`)
 
@@ -74,6 +84,19 @@ it. If that can't be read either: off while the switch is locked (`BLUR_WOMEN_LO
 
 Each version is a complete set of files in its own folder with a random name. A blurred playlist never
 points into the clear files: their address would be readable in it before the viewer used the switch.
+
+## The spending limit
+
+$30 a month for the whole feature, tests and measuring included (owner, 2027-01-01). `apps/media/src/blur-budget.ts`
+keeps the amount, and every job of the feature asks it before it starts a container.
+
+- Each environment has a fixed part (`BLUR_BUDGET_CENTS`): production $23, QA $6, stage $1. A test holds their sum
+  at $30. Brands share their environment's part.
+- A job reserves the most it can cost, by the longest time its container may run, and is stopped at that time.
+  Every try reserves again. What it really used takes the place of the reservation.
+- A fifth is kept for the whole-picture blur: without it a new video would show nothing.
+- Anything unreadable or lost counts as spent, and then nothing starts.
+- `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
 
 ## The guard
 
