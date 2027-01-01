@@ -19,7 +19,7 @@ beforeEach(() => {
 	files.clear();
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = new URL(String(input instanceof Request ? input.url : input));
-		if (!url.hostname.endsWith('storage.bunnycdn.com')) return realFetch(input, init);
+		if (url.hostname !== 'storage.bunnycdn.com') return realFetch(input, init);
 		const path = decodeURIComponent(url.pathname.replace(/^\/zone/, ''));
 		if (init?.method === 'DELETE') return new Response('{}', { status: files.delete(path) ? 200 : 404 });
 		if (init?.method === 'PUT') return files.add(path), new Response('{}', { status: 201 });
