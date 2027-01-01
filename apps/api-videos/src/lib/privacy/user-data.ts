@@ -72,6 +72,8 @@ import { eraseChannelHandleHistory } from './handle-history';
 import { footprintTargets, footprintsComplete, footprintsOf, forgetFootprints } from './footprints';
 import { eraseCaptionMinutes, exportCaptionVersions } from '../captions/minutes';
 import { deleteVersionRows } from '../captions/versions';
+import { correctionsAskedBy, eraseCorrectionsOf } from '../media/blur-corrections';
+import { eraseCase } from '../media/picture-blur';
 import { eraseYoutubeImports } from '../youtube-import/erase';
 import { eraseLiveSessionOwner } from '../live/store';
 import { LIVE_DELETE_BATCH, eraseLiveChat, eraseLiveReminders, exportLiveChat, exportLiveReminders, isMissingTable } from '../live/metadata';
@@ -465,6 +467,8 @@ export interface UserDataExport {
 	liveReminders: Json[];
 	/** Private time-stamped notes on videos (SEARCH_DB video_notes, wiki E21-D9); deleted notes are left out. */
 	videoNotes: Json[];
+	/** What the account said is wrong about the blur of a picture or video (SEARCH_DB blur_requests). */
+	blurRequests: Json[];
 	/** Channel move offers sent to or by the account (SEARCH_DB channel_move_offers, wiki AUN-CHANNEL-CLAIM). */
 	channelMoveOffers: Json[];
 	/** Invitations to credit a channel on a video that the account sent, answered or ended (SEARCH_DB collaboration_events). */
@@ -504,6 +508,7 @@ export const EXPORT_LIST_FIELDS = [
 	'liveChatMessages',
 	'liveReminders',
 	'videoNotes',
+	'blurRequests',
 	'channelMoveOffers',
 	'collaborations',
 	'viewerBlocks',
@@ -967,6 +972,13 @@ export async function collectUserData(
 					out.videoNotes.push({ id: row.id, videoId: row.video_id, startMs: row.start_ms, endMs: row.end_ms ?? null, text: row.body, createdAt: row.created_at, updatedAt: row.updated_at });
 				}
 			}),
+		// What it said about the blur of pictures and videos
+		(ctx) =>
+			atomically(async () => {
+				if (!env.SEARCH_DB) return;
+				ctx.budget.spend();
+				out.blurRequests.push(...(await correctionsAskedBy(env.SEARCH_DB as D1Database, userId)));
+			}),
 		// Channels and people the account blocked for itself, newest first (idx_viewer_blocks_user_created)
 		(ctx) =>
 			atomically(async () => {
@@ -1347,6 +1359,7 @@ export async function eraseUserData(
 			}
 			if (env.SEARCH_DB) await deleteVersionRows(env.SEARCH_DB as D1Database, videoId);
 			if (env.SEARCH_DB) await deleteUploadProgress(env.SEARCH_DB as D1Database, videoId);
+			if (env.SEARCH_DB) await eraseCase(env as never, 'video', videoId);
 			if (env.SEARCH_DB) await deleteStaleItemRows(env.SEARCH_DB as D1Database, videoId, video);
 			// The scheduler entry and upload marker name the user too (lib/videoSideRecords.ts)
 			await deleteVideoSideRecords({ global_settings: env.global_settings, SCHEDULED_VIDEOS: env.SCHEDULED_VIDEOS ?? env['scheduled-videos'] }, videoId, video);
@@ -1838,6 +1851,7 @@ export async function eraseUserData(
 				ctx.budget.spend();
 				const notes = await (db as unknown as D1Database).prepare('DELETE FROM video_notes WHERE user_id = ?').bind(userId).run();
 				bump(summary.deleted, 'videoNotes', Number(notes.meta?.changes ?? 0));
+				bump(summary.deleted, 'blurRequests', await eraseCorrectionsOf(db as unknown as D1Database, userId));
 			}
 			const profiles = asBucket(env.profiles);
 			ctx.budget.spend();

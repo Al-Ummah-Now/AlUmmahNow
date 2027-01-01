@@ -28,7 +28,9 @@ import { collectDeliveryCosts } from './lib/media/costs';
 import { startOriginalsSweep } from './lib/media/originals-sweep-job';
 import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
 import { createBlurPicturesInternalRouter } from './endpoints/media/blurPicturesInternal';
+import { createBlurCorrectionsInternalRouter } from './endpoints/media/blurCorrectionsInternal';
 import { finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
+import { finishCorrections } from './lib/media/blur-corrections';
 import { createReviewInternalRouter } from './endpoints/review/reviewInternal';
 import { createYoutubeImportInternalRouter } from './endpoints/youtube-import/youtubeImportInternal';
 import { accountEventsHandler, createAccountEventsInternalRouter } from './endpoints/account-events/accountEvents';
@@ -605,6 +607,8 @@ app.route('/api/social', socialRouter as never);
 app.route('/internal/media', createMediaInternalRouter() as never);
 // Uploaded pictures while women are blurred: apps/blur-check asks for one and brings the answer
 app.route('/internal/blur-pictures', createBlurPicturesInternalRouter() as never);
+// What the check got wrong: admin-api's list, who looked, and what was decided
+app.route('/internal/blur-corrections', createBlurCorrectionsInternalRouter() as never);
 app.route('/internal/discovery', createDiscoveryInternalRouter() as never);
 // The admin guide's copy of the wiki (wiki AUN-ADMIN-HELP AH-22): admin-api's Help status and "Sync now"
 app.route('/internal/help', createHelpInternalRouter() as never);
@@ -877,6 +881,15 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				.catch((error) => {
 					logger.error('[PictureCheck] Removal of public files failed', { error: error instanceof Error ? error.message : String(error) });
 					reportJobFailure(rawEnv, ctx, 'picture-removals', error);
+				}),
+		);
+		// Every minute: corrections of that check that were decided but not carried out to the end (lib/media/blur-corrections.ts)
+		ctx.waitUntil(
+			finishCorrections(rawEnv as never)
+				.then((r) => (r.done || r.left ? logger.info('[BlurCorrections] Carried out', r) : undefined))
+				.catch((error) => {
+					logger.error('[BlurCorrections] Run failed', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'blur-corrections', error);
 				}),
 		);
 		// Every minute: caption jobs whose message or worker was lost are sent again once, then ended (lib/captions/lost.ts)

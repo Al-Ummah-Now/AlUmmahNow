@@ -10145,8 +10145,13 @@ const ar: Messages = {
       playlist: 'قائمة تشغيل',
       post: 'منشور',
       comment: 'تعليق',
+      blur_correction: 'تصحيح التمويه',
     },
     detailKeys: {
+      pictureHash: 'بصمة الصورة',
+      decision: 'القرار',
+      people: 'الأشخاص في المرئي',
+      unconfirmed: 'لم تتأكد النتيجة',
       reason: 'السبب',
       newOwnerId: 'المالك الجديد',
       previousOwnerId: 'المالك السابق',
@@ -10803,6 +10808,9 @@ const ar: Messages = {
       email_template_restored: 'استُعيد إصدار رسالة البريد',
       email_template_undone: 'تُراجع عن حفظ رسالة البريد',
       email_template_test_sent: 'أُرسلت رسالة تجربة',
+      blur_correction_looked: 'شوهدت الصورة أو المرئي دون تمويه',
+      blur_correction_decided: 'اتُّخذ قرار بشأن التمويه',
+      blur_correction_undone: 'تُراجع عن قرار التمويه',
     },
   },
   emailTemplates: {

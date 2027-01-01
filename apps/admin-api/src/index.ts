@@ -63,6 +63,7 @@ import adminImportRouter from './routers/adminImport.router';
 import platformCredentialsRouter from './routers/platformCredentials.router';
 import notificationSettingsRouter from './routers/notificationSettings.router';
 import downloadRateLimitRouter from './routers/downloadRateLimit.router';
+import blurCorrectionsRouter from './routers/blurCorrections.router';
 import retentionRouter from './routers/retention.router';
 import platformLimitsRouter from './routers/platformLimits.router';
 import alertRecipientsRouter from './routers/alertRecipients.router';
@@ -367,6 +368,8 @@ app.route('/api/platform-credentials', platformCredentialsRouter);
 // Platform notification settings (what opening the notification menu does): settings:manage to change, audited proxy to api-videos
 app.route('/api/notification-settings', notificationSettingsRouter);
 app.route('/api/download-rate-limit', downloadRateLimitRouter);
+// What the check for women got wrong (docs/features/blur-women.md §Corrections): reviewers; audited proxy to api-videos
+app.route('/api/blur-corrections', blurCorrectionsRouter);
 // Retention (#1432): restore window + error retention in R2 global_settings; every admin reads, super admins change (audited)
 app.route('/api/retention', retentionRouter);
 // Rate limits under the deployed bindings and community upload sizes (#1430)

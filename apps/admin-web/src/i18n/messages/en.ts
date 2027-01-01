@@ -10155,8 +10155,13 @@ const en = {
       playlist: 'Playlist',
       post: 'Post',
       comment: 'Comment',
+      blur_correction: 'Blur correction',
     },
     detailKeys: {
+      pictureHash: 'Picture fingerprint',
+      decision: 'Decision',
+      people: 'People in the video',
+      unconfirmed: 'Result not confirmed',
       reason: 'Reason',
       newOwnerId: 'New owner',
       previousOwnerId: 'Previous owner',
@@ -10813,6 +10818,9 @@ const en = {
       email_template_restored: 'Email version restored',
       email_template_undone: 'Email save undone',
       email_template_test_sent: 'Test email sent',
+      blur_correction_looked: 'Clear picture or video looked at',
+      blur_correction_decided: 'Blur decided',
+      blur_correction_undone: 'Blur decision undone',
     },
   },
   emailTemplates: {
