@@ -23,6 +23,7 @@ import {
   I18nConfig,
   applyTranslationOverrides,
   storedOverrides,
+  usableOverrides,
 } from '@al-ummah/shared-types';
 import { brandCopy, brandOfEnv } from '@al-ummah/tenancy';
 
@@ -63,9 +64,9 @@ async function readStored(bucket: R2Bucket, key: string): Promise<Record<string,
   }
 }
 
-/** The static translations with the stored file's admin-edited keys kept. */
+/** The static translations with the stored file's admin-edited keys kept, except a value of another kind than the built-in one. */
 function seedLocale(defaults: TranslationData['translations'], stored: Record<string, unknown> | null) {
-  const overrides = storedOverrides(stored) ?? [];
+  const overrides = usableOverrides(defaults, stored?.translations, storedOverrides(stored) ?? []);
   return { translations: applyTranslationOverrides(defaults, stored?.translations, overrides), overrides };
 }
 

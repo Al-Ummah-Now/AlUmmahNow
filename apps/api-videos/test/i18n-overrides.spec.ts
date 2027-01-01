@@ -183,6 +183,30 @@ describe('POST /api/i18n/sync keeps admin edits (#982)', () => {
 	});
 });
 
+describe('a stored list that became one text', () => {
+	const bad = () => ({ common: { save: 'Keep' }, communityGuidelines: { sections: { respect: { points: 'One,Two' } } } });
+	const key = 'communityGuidelines.sections.respect.points';
+	const builtIn = EN_TRANSLATIONS.communityGuidelines.sections.respect.points;
+
+	for (const overrides of [['common.save', key], undefined]) {
+		it(`is served as the built-in list (${overrides ? 'override list' : 'legacy file'})`, async () => {
+			const bucket = new MemoryBucket({ 'translations/en.json': { version: '1.0.1', locale: 'en', updatedAt: 'x', translations: bad(), overrides } });
+			const { body } = await get(bucket, 'en');
+			assert.deepEqual(body.result.translations.communityGuidelines.sections.respect.points, builtIn);
+			assert.equal(body.result.translations.common.save, 'Keep');
+		});
+	}
+
+	it('is put right by a sync, and no longer counts as an admin edit', async () => {
+		const bucket = new MemoryBucket({ 'translations/en.json': { version: '1.0.1', locale: 'en', updatedAt: 'x', translations: bad(), overrides: ['common.save', key] } });
+		const res = await buildApp(routes, null).request('/api/i18n/sync', { method: 'POST' }, { global_settings: bucket } as any);
+		assert.equal(res.status, 200);
+		const file = bucket.read('translations/en.json');
+		assert.deepEqual(file.translations.communityGuidelines.sections.respect.points, builtIn);
+		assert.deepEqual(file.overrides, ['common.save']);
+	});
+});
+
 describe('override helpers', () => {
 	const defaults = { a: { x: 'repo x', y: 'repo y' }, b: { z: 'repo z' } };
 

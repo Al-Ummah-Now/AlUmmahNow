@@ -35,7 +35,7 @@ import * as overridesModule from '../../packages/shared-types/src/i18n-overrides
 import { brandCopy, brandOf } from '../../packages/tenancy/src/index.ts';
 
 // tsx loads shared-types (no "type": "module") as CommonJS, plain node as ESM
-const { applyTranslationOverrides, differingTranslationPaths, flattenTranslations, storedOverrides } =
+const { applyTranslationOverrides, differingTranslationPaths, flattenTranslations, storedOverrides, usableOverrides } =
 	((overridesModule as { default?: typeof overridesModule }).default ?? overridesModule) as typeof overridesModule;
 
 export type RepairEnv = 'qa' | 'stage' | 'production';
@@ -92,6 +92,8 @@ export function planLocaleRepair(
 	} else {
 		edited = differing.filter((p) => !(history[p] ?? []).includes(JSON.stringify(values[p])));
 	}
+	// A value of another kind than the repo's (text where a list belongs) cannot be shown: it follows the repo
+	edited = usableOverrides(defaults, stored.translations, edited);
 	const editedSet = new Set(edited);
 	const translations = applyTranslationOverrides(defaults, stored.translations, edited);
 	const unchanged = listed !== null && JSON.stringify(translations) === JSON.stringify(stored.translations);

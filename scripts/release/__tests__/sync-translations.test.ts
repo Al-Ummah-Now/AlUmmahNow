@@ -40,6 +40,16 @@ describe('planTranslationSync', () => {
 		assert.deepEqual(storeDrift({ ...stored, en: plan.writes[0].body }, DEFAULTS), []);
 	});
 
+	it('puts a list stored as one text back to the repo list, no longer an admin edit', () => {
+		const defaults = { en: { page: { points: ['One', 'Two'], title: 'T' } }, ar: DEFAULTS.ar };
+		for (const overrides of [['page.points', 'page.title'], undefined]) {
+			const stored = { en: locale('en', { page: { points: 'One,Two', title: 'Mine' } }, overrides), ar: locale('ar', DEFAULTS.ar, []), metadata };
+			const en = JSON.parse(planTranslationSync(stored, defaults, NOW).writes[0].body);
+			assert.deepEqual(en.translations, { page: { points: ['One', 'Two'], title: 'Mine' } });
+			assert.deepEqual(en.overrides, ['page.title']);
+		}
+	});
+
 	it('writes nothing when the store already matches', () => {
 		const stored = { en: locale('en', DEFAULTS.en, []), ar: locale('ar', DEFAULTS.ar, []), metadata };
 		const plan = planTranslationSync(stored, DEFAULTS, NOW);
