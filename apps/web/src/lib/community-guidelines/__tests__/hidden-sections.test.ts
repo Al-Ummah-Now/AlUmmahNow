@@ -34,14 +34,52 @@ describe('the hidden guidelines sections', () => {
     expect(await read()).toEqual([]);
   });
 
-  it('are none when the setting cannot be read, and the next page asks again', async () => {
+  const later = (ms: number) => jest.setSystemTime(Date.now() + ms);
+
+  it('are none when there has never been an answer; asked again after a short pause', async () => {
     answer({ error: 'x' }, 503);
     expect(await read()).toEqual([]);
-    fetchMock.mockRejectedValueOnce(new Error('timed out'));
     expect(await read()).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    later(5001);
     fetchMock.mockResolvedValueOnce(new Response('not json'));
     expect(await read()).toEqual([]);
+    later(5001);
     answer({ hidden: ['creators'] });
+    expect(await read()).toEqual(['creators']);
+  });
+
+  it('stay hidden through an outage, which only one page at a time waits for', async () => {
+    answer({ hidden: ['creators'] });
+    await read();
+    later(30_001);
+    let fail = (_: Error) => {};
+    fetchMock.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const asking = read();
+    expect(await read()).toEqual(['creators']);
+    fail(new Error('timed out'));
+    expect(await asking).toEqual(['creators']);
+    expect(await read()).toEqual(['creators']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 3; i++) {
+      later(5001);
+      answer({ error: 'x' }, 503);
+      expect(await read()).toEqual(['creators']);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    later(5001);
+    answer({ hidden: [] });
+    expect(await read()).toEqual([]);
+  });
+
+  it('keep the answer another first page had when this one fails', async () => {
+    let fail = (_: Error) => {};
+    fetchMock.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    answer({ hidden: ['creators'] });
+    const failing = read();
+    expect(await read()).toEqual(['creators']);
+    fail(new Error('timed out'));
+    expect(await failing).toEqual(['creators']);
     expect(await read()).toEqual(['creators']);
   });
 
