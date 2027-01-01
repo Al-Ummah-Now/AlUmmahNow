@@ -77,7 +77,7 @@ export function ladderFor(src) {
 }
 
 const sharedAudioArgs = ['-map', 'a:0', '-c:a:0', 'aac', '-b:a:0', String(SHARED_AUDIO_BITRATE), '-ac:a:0', '2'];
-const hlsArgs = (out, segments = false) => [
+export const hlsArgs = (out, segments = false) => [
 	'-f', 'hls',
 	'-hls_time', String(SEGMENT_SECONDS),
 	'-hls_playlist_type', 'vod',
