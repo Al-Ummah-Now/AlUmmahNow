@@ -7,41 +7,16 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, fieldClass, primaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
-import { buildNestedUpdate } from '@/lib/translation-update';
+import { buildNestedUpdate, flattenSection } from '@/lib/translation-update';
+import { getTranslations } from '@/lib/api/i18n';
 import { PageSave } from '@/components/settings';
 import { Select } from '@/components/select/Select';
 import { CellValue } from '@/components/list/Cell';
 import { useUrlState } from '@/hooks/useUrlState';
+import { GuidelinesSections } from './GuidelinesSections';
 
 interface TranslationEditorProps {
   availableLocales: string[];
-}
-
-interface FlatEntry {
-  /** Path inside the section, e.g. ["tabs", "home"]. */
-  path: string[];
-  /** Display key, e.g. "tabs.home". */
-  key: string;
-  value: string;
-}
-
-/**
- * Sections can contain nested groups (e.g. channel.tabs.*). Flatten them so
- * every leaf string is editable on its own row; editing a group as a whole
- * would stringify it to "[object Object]" and corrupt the stored data.
- */
-function flattenSection(node: unknown, prefix: string[] = []): FlatEntry[] {
-  if (!node || typeof node !== 'object') return [];
-  const entries: FlatEntry[] = [];
-  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-    const path = [...prefix, k];
-    if (v && typeof v === 'object' && !Array.isArray(v)) {
-      entries.push(...flattenSection(v, path));
-    } else {
-      entries.push({ path, key: path.join('.'), value: v == null ? '' : String(v) });
-    }
-  }
-  return entries;
 }
 
 const SUPPORTED: SupportedLanguage[] = ['en', 'ar'];
@@ -107,7 +82,11 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
     if (!changed.length) return;
     setSaveStatus('saving');
     try {
-      await updateTranslations(buildNestedUpdate(activeSection, changed.map((e) => ({ path: e.path, value: drafts[e.key]! }))), 'merge');
+      // A list is saved whole: its other entries come from the store as it is now, not as it was when the page loaded
+      const latest = changed.some((e) => e.inList) ? (await getTranslations(selectedLocale))?.translations : translations;
+      if (!latest) throw new Error('The current lists could not be read');
+      const changes = changed.map((e) => ({ path: e.path, value: drafts[e.key]! }));
+      await updateTranslations(buildNestedUpdate(activeSection, changes, latest[activeSection as keyof AppTranslations]), 'merge');
       setDrafts({});
       flashStatus('success', 4000);
     } catch (error) {
@@ -151,6 +130,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
 
   return (
     <div data-unsaved-changes={changed.length > 0} data-testid="translation-editor">
+    {activeSection === 'communityGuidelines' && <GuidelinesSections />}
     <div className="bg-surface border border-border rounded-lg overflow-hidden">
       <div className="p-4 border-b border-border flex flex-wrap gap-4 items-end">
         <div className="flex flex-col gap-1">

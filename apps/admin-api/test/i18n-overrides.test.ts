@@ -8,6 +8,8 @@ import { AR_TRANSLATIONS as AR_COPY, applyTranslationOverrides } from '@al-ummah
 import { MemoryR2 } from './r2-fake';
 import { saveTranslations } from '../src/endpoints/i18n/translationsUpdate';
 import { brandOf, brandCopy } from '@al-ummah/tenancy';
+import { Hono } from 'hono';
+import i18nRouter from '../src/routers/i18n.router';
 
 // The repo's text as Al Ummah Now says it
 const AR_TRANSLATIONS = brandCopy(AR_COPY, brandOf(), 'ar');
@@ -45,5 +47,51 @@ describe('saveTranslations: admin edits survive a deploy (#982)', () => {
     bucket.data.set('translations/ar.json', JSON.stringify({ version: '1.0.5', locale: 'ar', updatedAt: NOW, translations: legacy }));
     await saveTranslations(bucket, 'ar', { common: { save: 'احفظ الآن' } } as any, true, NOW, brandOf());
     assert.deepEqual(bucket.read('translations/ar.json').overrides, ['a11y.goToHomePage', 'common.save']);
+  });
+});
+
+describe('PUT /api/i18n/translations/:locale: a value keeps the kind of the built-in text', () => {
+  const put = async (bucket: MemoryR2, body: unknown) => {
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('auth' as never, { userId: 'u_admin', email: 'staff@example.com', roles: ['admin'] } as never);
+      await next();
+    });
+    app.route('/api/i18n', i18nRouter);
+    return app.request(
+      '/api/i18n/translations/ar',
+      { method: 'PUT', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } },
+      { global_settings: bucket } as never,
+    );
+  };
+  const points = (value: unknown) => ({ communityGuidelines: { sections: { respect: { points: value } } } });
+
+  for (const merge of [true, false]) {
+    it(`refuses another kind and writes nothing (merge: ${merge})`, async () => {
+      for (const [translations, path] of [
+        [points('أ,ب'), 'communityGuidelines.sections.respect.points'],
+        [points(['أ', 2]), 'communityGuidelines.sections.respect.points'],
+        [{ common: { save: ['احفظ'] } }, 'common.save'],
+        [{ common: 'احفظ' }, 'common'],
+      ] as const) {
+        const bucket = new MemoryR2();
+        const res = await put(bucket, { translations, merge });
+        assert.equal(res.status, 400, JSON.stringify(translations));
+        const body = (await res.json()) as { code: string; error: string };
+        assert.equal(body.code, 'invalid_request');
+        assert.ok(body.error.includes(`${path} must be`), body.error);
+        assert.equal(bucket.puts, 0);
+      }
+    });
+  }
+
+  it('saves a whole list, over a list stored as one text too', async () => {
+    const bucket = new MemoryR2();
+    bucket.set('translations/ar.json', { version: '1.0.1', locale: 'ar', updatedAt: NOW, translations: points('أ,ب'), overrides: ['communityGuidelines.sections.respect.points'] });
+    const res = await put(bucket, { translations: points(['أ', 'ب', 'ج']) });
+    assert.equal(res.status, 200);
+    const stored = bucket.read('translations/ar.json');
+    assert.deepEqual(stored.translations.communityGuidelines.sections.respect.points, ['أ', 'ب', 'ج']);
+    assert.deepEqual(stored.overrides, ['communityGuidelines.sections.respect.points']);
   });
 });

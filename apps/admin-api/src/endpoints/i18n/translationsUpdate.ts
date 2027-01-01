@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { AdminRoute } from '../../base/AdminRoute';
 import { AppContext } from '../../base/types';
 import { logger } from '../../lib/logger';
+import { apiError } from '../../lib/api-error';
 import {
   TranslationData,
   I18nMetadata,
@@ -21,6 +22,7 @@ import {
   EN_TRANSLATIONS,
   effectiveOverrides,
   nextTranslationOverrides,
+  translationKindProblems,
 } from '@al-ummah/shared-types';
 import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
@@ -167,7 +169,7 @@ export class UpdateTranslationsEndpoint extends AdminRoute {
         },
       },
       '400': {
-        description: 'Invalid locale or request body',
+        description: 'Invalid locale or request body, or a value of another kind than the built-in text (text for a list)',
         content: {
           'application/json': {
             schema: z.object({
@@ -232,6 +234,12 @@ export class UpdateTranslationsEndpoint extends AdminRoute {
           },
           400
         );
+      }
+
+      // Pages read a list as a list: text saved in its place would break them
+      const problems = translationKindProblems(locale === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS, newTranslations);
+      if (problems.length) {
+        return apiError(c, 400, 'invalid_request', { error: `${problems.slice(0, 10).join('; ')}.` });
       }
 
       // Get the global_settings bucket

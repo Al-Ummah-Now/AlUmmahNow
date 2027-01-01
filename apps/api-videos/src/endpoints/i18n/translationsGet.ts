@@ -8,7 +8,8 @@
  * The answer is the repo's static translations with the keys an admin edited
  * (the stored file's `overrides`) taken from the store, so a string changed in
  * the repo is served as soon as this worker deploys (#982). A file without
- * `overrides` (written before #982) is served as stored.
+ * `overrides` (written before #982) is served as stored. Either way a stored
+ * value of another kind than the built-in one (text for a list) is not served.
  */
 
 import { Str, Bool } from '../../lib/chanfana-params';
@@ -22,6 +23,7 @@ import {
   EN_TRANSLATIONS,
   applyTranslationOverrides,
   storedOverrides,
+  withBuiltInKinds,
 } from '@al-ummah/shared-types';
 import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
@@ -225,9 +227,10 @@ export class GetTranslationsEndpoint extends PublicRoute {
       // Parse and return translations
       const translationData: TranslationData = await object.json();
       const overrides = storedOverrides(translationData);
+      const builtIn = staticTranslations(locale as SupportedLanguage, brandOfEnv(c.env));
       const translations = overrides
-        ? applyTranslationOverrides(staticTranslations(locale as SupportedLanguage, brandOfEnv(c.env)), translationData.translations, overrides)
-        : translationData.translations;
+        ? applyTranslationOverrides(builtIn, translationData.translations, overrides)
+        : withBuiltInKinds(builtIn, translationData.translations);
 
       logger.debug(`Fetched translations for locale: ${locale}, version: ${translationData.version}`);
 

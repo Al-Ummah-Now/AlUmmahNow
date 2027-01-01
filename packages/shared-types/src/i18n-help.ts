@@ -77,6 +77,14 @@ export interface HelpSection {
   requires?: 'socialNetworks';
 }
 
+/** Keys of a section or block that hold a code the pages act on, not text a reader sees. */
+const HELP_CODE_KEYS: ReadonlySet<string> = new Set(['id', 'type', 'feature', 'requires', 'network', 'picture', 'clip']);
+
+/** Whether a path inside a Help section list (`0.blocks.1.type`) is a code, not text: a code key, or a table row's feature. */
+export function isHelpCodePath(path: readonly string[]): boolean {
+  return HELP_CODE_KEYS.has(path[path.length - 1] ?? '') || (path[path.length - 3] === 'rows' && path[path.length - 1] === '2');
+}
+
 export interface HelpTopic {
   title: string;
   /** One line on the Help home and in search */

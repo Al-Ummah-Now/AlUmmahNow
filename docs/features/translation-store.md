@@ -24,6 +24,23 @@ need to touch the store.
 
 The helpers are in `packages/shared-types/src/i18n-overrides.ts`.
 
+## Lists
+
+Some texts are lists: the community guidelines' `points`, `studio.youtube.connect.reads`,
+`studio.youtube.files.how`, and the Help topics' `sections` (a list of sections, each with blocks).
+A list is one key in `overrides` and is always stored whole. Pages call `.map` on it, so a stored
+value must keep the kind of the repo value: text for text, and for a list any number of entries that
+look like the repo's entries.
+
+- **Translations page:** each text in a list has its own row (`sections.respect.points.0`). A save
+  reads the store again and sends the whole list with the other entries as they are now. Codes inside
+  Help sections (`id`, `type`, `feature`, …) have no row. Entries can't be added or removed there.
+- **Save:** admin-api answers 400 and names the key when a value is of another kind; nothing is written.
+- **Read:** a stored value of another kind is ignored and the repo value is used (api-videos, the web,
+  with or without an `overrides` list).
+- **Sync** (`POST /api/i18n/sync`, `sync-translations.ts`, `repair-translation-store.ts`): such a value
+  is replaced by the repo value and leaves `overrides`.
+
 A file without `overrides` was written before #982 (a "legacy" file). It is served exactly as
 stored, and its first admin save treats every key that differs from the repo as edited, so
 nothing changes behaviour silently.

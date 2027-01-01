@@ -15,7 +15,7 @@ import { getTranslations as getApiTranslations } from "@/lib/api/i18n";
 import { getTranslations as getStaticTranslations } from "@/lib/i18n/utils";
 import { logger } from "@/lib/logger-client";
 import type { SupportedLanguage } from "@/lib/i18n/types";
-import { applyTranslationOverrides } from "@al-ummah/shared-types";
+import { applyTranslationOverrides, withBuiltInKinds } from "@al-ummah/shared-types";
 import type { AppTranslations as ApiAppTranslations } from "@al-ummah/shared-types";
 // The merged result always starts from the static web translations, so it has
 // the full web shape (a superset of the shared/API type)
@@ -25,7 +25,8 @@ import type { AppTranslations } from "@/lib/i18n/types";
  * Deep merge translations with key-by-key fallback
  *
  * Merges API translations over static translations.
- * If a key exists in API, use it. Otherwise, fall back to static.
+ * If a key exists in API, use it. Otherwise, or when its value is of another
+ * kind than the static one (text for a list), fall back to static.
  *
  * @param staticTrans - Static translations (fallback)
  * @param apiTrans - API translations (primary)
@@ -81,7 +82,7 @@ function deepMergeTranslations(
 
   return mergeObjects(
     staticTrans as unknown as Record<string, unknown>,
-    apiTrans as unknown as Record<string, unknown>
+    withBuiltInKinds(staticTrans, apiTrans) as unknown as Record<string, unknown>
   ) as unknown as AppTranslations;
 }
 

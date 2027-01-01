@@ -453,6 +453,7 @@ export const HELP_REGISTRY = {
     version: card,
     languages: card,
     sections: card,
+    guidelines: card,
   },
   users: {
     profile: card,
