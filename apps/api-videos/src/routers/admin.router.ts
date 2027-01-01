@@ -32,6 +32,7 @@ import { z } from 'zod';
 import { moderateLive } from '../lib/admin/liveModeration';
 import { holdComment, releaseComment } from '../lib/admin/commentModeration';
 import {
+	AD_SPONSOR_KINDS,
 	ADMIN_CHANNEL_SORTS,
 	COLLABORATION_REMOVE_REASON,
 	ADMIN_USER_SORTS,
@@ -59,6 +60,8 @@ import { videoThumbnailFolder } from '../lib/admin/purgeCopies';
 import * as admin from '../lib/admin/service';
 import { ChannelDesignAdminError, designPanel, resetDesign } from '../lib/channel-design/admin';
 import { checkImage, checkThumbnailShapeFor, storeImage } from '../lib/admin/images';
+import { AdImageError, storeAdImage } from '../lib/ads/image';
+import { checkAdLink } from '../lib/ads/link-check';
 import { canCancel, canRetry, cancelJob, cancellableKind, countJobs, getJob, getJobWithLog, lastWatchdogRun, listJobsPage, retryJob, sweepStalledJobs } from '../lib/admin/jobs';
 import { adminJobFailed } from '../lib/admin/jobFailed';
 import { countRetryableFailed, retryFailedProgress, startRetryFailed } from '../lib/admin/retryFailed';
@@ -285,6 +288,7 @@ const body = async (c: Context<Env>) => c.req.json().catch(() => ({}));
 const ok = (c: Context<Env>, result: unknown) => c.json({ success: true, result });
 
 app.onError((error, c) => {
+	if (error instanceof AdImageError) return apiError(c, 400, error.code);
 	if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
 	if (error instanceof TranslateHttpError) return apiError(c, error.status as 400, error.code);
 	if (error instanceof CaptionJobHttpError) return apiError(c, error.status as 400, error.code);
@@ -417,6 +421,10 @@ app.post('/channels/:id/images/:kind', async (c) => {
 	const url = await storeImage(c.env, checkImage(form.photo), kind);
 	return ok(c, await admin.updateChannel(c.env, c.req.param('id'), kind === 'avatar' ? { avatarUrl: url } : { coverUrl: url }));
 });
+// Our own ads (wiki AUN-ADS §4, §9): store a picture, follow a link. admin-api keeps the campaigns
+app.post('/ads/images', async (c) => ok(c, await storeAdImage(c.env, checkImage((await c.req.parseBody()).photo))));
+const AdLinkBody = z.strictObject({ url: z.string().max(2000), website: z.string().max(2000), kind: z.enum(AD_SPONSOR_KINDS) });
+app.post('/ads/link-check', async (c) => ok(c, await checkAdLink(c.env, parse(AdLinkBody, await body(c)))));
 // Channel design (wiki AUN-CHANNEL-DESIGN §14.4): the Design panel and the reset to the platform default
 app.get('/channels/:id/design', async (c) => designAnswer(c, () => designPanel(c.env as never, c.req.param('id'))));
 app.post('/channels/:id/design/reset', async (c) => designAnswer(c, async () => resetDesign(c.env as never, c.req.param('id'), actor(c), ((await body(c)) as { reason?: unknown })?.reason)));

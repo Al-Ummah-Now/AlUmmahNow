@@ -16,6 +16,9 @@ what is on `main`.
 | Types, readers, the pick, dates | `shared-types/src/ads.ts` | here |
 | Which videos may have an ad | `shared-types/src/ads-allowed.ts` | here |
 | What an admin may enter, link rules | `shared-types/src/ads-input.ts` | here |
+| Sponsors, campaigns, pictures, platforms, where ads are off | admin-api `/api/ads` | here |
+| Approval, stop and start | admin-api | A3 |
+| The admin's pages | admin-web | A4 |
 | `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | A5 |
 | Card on the website | web | A6 |
 | Report type `ad` | admin-api, web | A7 |
@@ -57,7 +60,7 @@ query about the person or the page: the answer does not depend on them.
       "paidBy": null,
       "headline": "Clean water for 12 villages this winter",
       "body": "Dalw drills and repairs wells, and publishes what each one cost.",
-      "image": { "url": "https://…/ads/….webp", "alt": "A stone well under a wooden roof" },
+      "image": { "url": "https://…/ads/….jpg", "alt": "A stone well under a wooden roof" },
       "link": { "url": "https://dalw.example/wells", "domain": "dalw.example" },
       "weight": 1,
       "startsAt": "2027-01-05T05:00:00.000Z",
@@ -167,6 +170,27 @@ The language of the page is the language of the ad. The reasons, in this order (
 
 In the moderation queue the report has the type `ad` and the ad's `id`. Until A7 is on `main` the page does not know this
 type: an app with the card must not be released before it.
+
+## The admin's side
+
+admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.router.ts`; what it answers is in
+`shared-types/src/ads-admin.ts`). Tables: search migration 0199.
+
+- **A campaign is a row with versions** (`ad_campaign_revisions`, `ad_creatives`), and a version is never changed: an
+  edit writes a new one, with the sponsor's names as they are then. The approved version keeps showing until the new one
+  is approved. Editing a sponsor changes no ad that is already written. The campaign's own name is only for us, so
+  changing it alone makes no new version.
+- **Two states are not stored:** "waiting for approval" is an open request, "ended" is the dates. While a request is
+  open the campaign can't be edited or deleted: withdraw or refuse the request first.
+- **Two people at once:** an edit names the version (a sponsor: `updatedAt`) it was made from, and is refused with
+  `version_conflict` when that is no longer the newest.
+- **Pictures:** the form crops to 16:9 and writes a JPEG of 1280 × 720; api-videos takes nothing else, cuts out all
+  metadata, and stores it on our image host under `/ads/` by its hash. It is never looked up at the sponsor.
+- **Links** are checked by their address, then followed by api-videos: public https addresses only, three redirects at
+  most, and the last page must be the sponsor's. A site that turns our checker away (401, 403, 429) is accepted with
+  `link.seen: false`, and the admin opens the link by hand.
+- **Off for a video or a channel** (`ad_exclusions`), with a reason.
+- Every change is in the audit log (`content:ad-…`, area "Ads") with the values before and after.
 
 ## Approval
 

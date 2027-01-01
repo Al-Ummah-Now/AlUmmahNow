@@ -80,12 +80,21 @@ export type ContentKind =
   | 'agent-block'
   /** Discovery curation (wiki E07): a pin or exclusion (id = '<video|channel>:<id>'), the home rail order (id 'home'). */
   | 'discovery'
+  /** Our own ads (wiki AUN-ADS): a sponsor or campaign by its id, where ads are off (id '<video|channel>:<id>'), a platform by its name. */
+  | 'ad-sponsor'
+  | 'ad-campaign'
+  | 'ad-exclusion'
+  | 'ad-platform'
   /** The admin guide (wiki AUN-ADMIN-HELP AH-22): "Sync now" from the wiki (id 'sync'). */
   | 'help';
 
 /** Every live streaming audit key starts with this ('content:live-'); the range ends before 'content:live.'. */
 export const LIVE_AUDIT_PREFIX = `content:live-`;
 const LIVE_AUDIT_END = `content:live.`;
+
+/** Every audit key of our own ads starts with this (the ad-* kinds); the range ends before 'content:ad.'. */
+const ADS_AUDIT_PREFIX = 'content:ad-';
+const ADS_AUDIT_END = 'content:ad.';
 
 interface AuditDb {
   prepare(sql: string): {
@@ -170,11 +179,12 @@ export function toAuditEntry(row: LogRow): AdminAuditEntry & { previous: Record<
 
 /**
  * One item's history, the live streaming history (`live: true`: every live-*
- * kind), or (without kind/id) the latest content actions, newest first.
+ * kind), the ads history (`ads: true`), or (without kind/id) the latest content actions, newest first.
  */
-export async function readAudit(db: AuditDb, opts: { kind?: ContentKind; id?: string; live?: boolean; limit: number }) {
-  const statement = opts.live
-    ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(LIVE_AUDIT_PREFIX, LIVE_AUDIT_END, opts.limit)
+export async function readAudit(db: AuditDb, opts: { kind?: ContentKind; id?: string; live?: boolean; ads?: boolean; limit: number }) {
+  const range = opts.live ? [LIVE_AUDIT_PREFIX, LIVE_AUDIT_END] : opts.ads ? [ADS_AUDIT_PREFIX, ADS_AUDIT_END] : null;
+  const statement = range
+    ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(...range, opts.limit)
     : opts.kind && opts.id
     ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(auditKey(opts.kind, opts.id), opts.limit)
     : db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(CONTENT_AUDIT_PREFIX, CONTENT_AUDIT_END, opts.limit);
