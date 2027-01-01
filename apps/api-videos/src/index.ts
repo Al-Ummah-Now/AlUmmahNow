@@ -28,6 +28,7 @@ import { collectDeliveryCosts } from './lib/media/costs';
 import { startOriginalsSweep } from './lib/media/originals-sweep-job';
 import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
 import { createBlurPicturesInternalRouter } from './endpoints/media/blurPicturesInternal';
+import { finishRemovals } from './lib/media/picture-check';
 import { createReviewInternalRouter } from './endpoints/review/reviewInternal';
 import { createYoutubeImportInternalRouter } from './endpoints/youtube-import/youtubeImportInternal';
 import { accountEventsHandler, createAccountEventsInternalRouter } from './endpoints/account-events/accountEvents';
@@ -867,6 +868,16 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				logger.error('[KidsCheck] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'kids-checks', error);
 			}),
+		);
+		// Every minute: pictures whose clear file is kept privately leave their public address, also while the switch is off
+		// (lib/media/picture-check.ts). None: one read of an empty index
+		ctx.waitUntil(
+			finishRemovals(rawEnv as never)
+				.then((r) => (r.removed || r.left ? logger.info('[PictureCheck] Public files removed', r) : undefined))
+				.catch((error) => {
+					logger.error('[PictureCheck] Removal of public files failed', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'picture-removals', error);
+				}),
 		);
 		// Every minute: caption jobs whose message or worker was lost are sent again once, then ended (lib/captions/lost.ts)
 		ctx.waitUntil(

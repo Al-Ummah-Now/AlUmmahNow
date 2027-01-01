@@ -7,6 +7,8 @@ import { Hono } from 'hono';
 import { errorHandler } from '../src/middleware/error-handler';
 import { fromHono } from 'chanfana';
 
+const bytesOf = (value: unknown) => (value instanceof ArrayBuffer ? value.byteLength : new TextEncoder().encode(String(value)).byteLength);
+
 export class MemoryBucket {
 	store = new Map<string, string>();
 	/** Last-write time per key, reported as R2Object.uploaded by list(). */
@@ -47,7 +49,7 @@ export class MemoryBucket {
 	/** Like R2 head(): metadata without the body, null when missing. */
 	async head(key: string) {
 		this.calls++;
-		return this.store.has(key) ? { key, etag: this.etag(key), uploaded: this.uploaded.get(key), customMetadata: this.customMetadata.get(key) } : null;
+		return this.store.has(key) ? { key, size: bytesOf(this.store.get(key)), etag: this.etag(key), uploaded: this.uploaded.get(key), customMetadata: this.customMetadata.get(key) } : null;
 	}
 
 	/**

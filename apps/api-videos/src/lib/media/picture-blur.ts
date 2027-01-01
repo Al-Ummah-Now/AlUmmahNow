@@ -5,10 +5,11 @@
  */
 import {
 	BLUR_WOMEN_LOCKED, clearPictureFile, clearPictureKey, GREY_PICTURE_KEY, mediaFrameUrl, newPictureRev, PICTURE_BLUR_TABLE, PICTURE_EXTS, PICTURES_FOLDER, pictureShown,
-	shownPictureKey, type PictureBlur,
+	shareCardId, shownPictureKey, type PictureBlur,
 } from '@al-ummah/shared-types';
 import { perTenant } from '@al-ummah/shared-types/per-tenant';
 import { isBrandImageHost, isBrandSiteHost, type Brand } from '@al-ummah/tenancy';
+import { videosWebOrigin } from '../brand';
 import { getSecret } from '../env-helpers';
 import { isUploadRow } from '../csam/imageOwners';
 import { logger } from '../logger';
@@ -340,6 +341,18 @@ export async function storedUrls(env: Pick<PictureEnv, 'SEARCH_DB'>, revs: reado
 }
 
 /**
+ * A picture's address whose file is gone: the share cards made from it, and both in Cloudflare's cache, with any query.
+ * Throws when a step fails; 'not_configured' without a token.
+ */
+export async function endAddress(env: PictureEnv, url: string): Promise<'purged' | 'not_configured'> {
+	const cards = env.videos ? await shareCardKeys(env.videos, [url]) : [];
+	if (cards.length) await env.videos!.delete(cards);
+	const urls = [url, `${videosWebOrigin(env)}/og/i/${shareCardId(url)}.jpg`];
+	await purgeCdnOrThrow(env as never, { files: urls });
+	return purgeCdnOrThrow(env as never, { prefixes: urls.map((one) => one.replace(/^https:\/\//, '')) });
+}
+
+/**
  * The end of a picture's private clear file, its copy and its row: the file at its own address is the caller's. The row
  * goes last, so a try that stops is done again. Throws when something may be left.
  */
@@ -354,10 +367,7 @@ export async function erasePicture(env: PictureEnv, stored: string): Promise<voi
 		if (!env.MEDIA) throw new Error('The media bucket is not bound');
 		await env.MEDIA.delete(shownPictureKey(row.shownRev, row.shownExt));
 		if (env.MEDIA_PUBLIC_HOST) {
-			const url = copyUrl(env.MEDIA_PUBLIC_HOST, row);
-			const cards = env.videos ? await shareCardKeys(env.videos, [url]) : [];
-			if (cards.length) await env.videos!.delete(cards);
-			await purgeCdnOrThrow(env as never, { files: [url] });
+			await endAddress(env, copyUrl(env.MEDIA_PUBLIC_HOST, row));
 		}
 	}
 	// A check that ends now finds no row and removes the copy it made. One that ended since the read above: again
