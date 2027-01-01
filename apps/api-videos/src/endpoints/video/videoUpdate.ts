@@ -15,6 +15,8 @@ import { settleTitleReview } from "../../lib/videoTitle";
 import { executionCtxOf } from "../../lib/channelComments";
 import { tellCollaborators } from "../../lib/collaborationNotices";
 import { VideoView } from "../../lib/model/view";
+import { blurWomenOn } from '../../lib/blur-women';
+import { isStandInCover } from '../../lib/media/blur-guard';
 import { pinThumbnailChoice } from '../../lib/media/thumbnail-choices';
 import { studioFileName, transformVideoToView } from "../../lib/transformations";
 import R2Repository from "../../lib/r2Repo";
@@ -158,6 +160,11 @@ export class VideoUpdate extends AuthenticatedRoute {
 				},
 				403
 			);
+		}
+
+		// The cover shown while women are blurred, sent back unchanged (docs/features/blur-women.md)
+		if (videoUpdateInput.thumbnailUrl && (await blurWomenOn(c.env)) && isStandInCover(c.env.MEDIA_PUBLIC_HOST, { ...existingVideo, id } as never, videoUpdateInput.thumbnailUrl)) {
+			delete videoUpdateInput.thumbnailUrl;
 		}
 
 		// Publishing a draft or private video requires accepted Creator Terms when the switch is on

@@ -62,6 +62,7 @@ const PROCESSING_SWEEP_CRON = '*/10 * * * *';
 const LIVE_SWEEP_CRONS = new Set(['* * * * *', '*/5 * * * *']);
 import { fromHono } from "chanfana";
 import { bunnySigningMiddleware } from './middleware/bunny-signing';
+import { blurGuardMiddleware } from './middleware/blur-guard';
 import { Hono } from "hono";
 import { cors } from 'hono/cors'
 import { isAllowedOrigin } from './lib/cors';
@@ -335,10 +336,13 @@ app.use('/api/*', viewerBlockFilter);
 // Sign Bunny Stream URLs in responses for CDN token authentication
 // (no-op unless BUNNY_SIGN_URLS is "true"; see middleware/bunny-signing.ts)
 app.use('/api/*', bunnySigningMiddleware);
+// Women blurred: covers of the version that plays (docs/features/blur-women.md); no-op while the switch is off
+app.use('/api/*', blurGuardMiddleware);
 // The channels credited on each video of an answer (AUN-958); inside the two above, which filter by them and sign their pictures
 app.use('/api/*', creditedChannels);
 // Admin video details carry play/thumbnail URLs for the admin player preview
 app.use('/internal/admin/*', bunnySigningMiddleware);
+app.use('/internal/admin/*', blurGuardMiddleware);
 
 // ==========================================
 // RATE LIMITING

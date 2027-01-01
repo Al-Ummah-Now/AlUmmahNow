@@ -43,6 +43,7 @@ import {
 import { blurWomenOn } from '../blur-women';
 import { getSecret } from '../env-helpers';
 import { logger } from '../logger';
+import { noteBlurDecision } from './blur-decisions';
 import { readHealth } from './health';
 import { allProviders, provider, videoProviderRecords, type ProviderVideo, type ProvidersEnv } from './providers';
 import { publicMp4Url } from './r2-delivery';
@@ -118,8 +119,9 @@ export type PlaybackInputs = Awaited<ReturnType<typeof readPlaybackInputs>>;
  * clear one may play: the feature is off, or the check found no woman. Only our own storage holds
  * blurred versions, so no other provider is offered. Never throws: without an address nothing plays.
  */
-async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { exclude: MediaProviderId[]; context?: string; nowSeconds?: number; inputs?: PlaybackInputs }): Promise<PlaybackChoice | null> {
+async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { exclude: MediaProviderId[]; context?: string; nowSeconds?: number; inputs?: PlaybackInputs; kept?: boolean }): Promise<PlaybackChoice | null> {
 	if (!(opts.inputs ? opts.inputs[2] : await blurWomenOn(env))) return null;
+	if (!opts.kept) noteBlurDecision(video);
 	const play = blurPlay(video);
 	if (play.play === 'clear') return null;
 	const sources: ResolvedSource[] = [];
@@ -161,15 +163,16 @@ async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { e
 /**
  * What plays. With `blurWomen` on it is the blurred version, unless `clear` asks for the other one: the
  * switch on the video (endpoints/video/videoPlayback.ts VideoClearPlayback), and Studio's timeline for
- * those who edit the video (endpoints/studio/projects.ts StudioSourceGet).
+ * those who edit the video (endpoints/studio/projects.ts StudioSourceGet). `kept`: the record was kept from an
+ * earlier request, so the guard asks the index, which may be newer, instead of taking this decision.
  */
 export async function choosePlayback(
 	env: PlaybackEnv,
 	video: ProviderVideo,
-	opts: { exclude?: MediaProviderId | MediaProviderId[]; reason?: PlaybackFallbackReason; context?: string; draw?: () => number; nowSeconds?: number; inputs?: PlaybackInputs; clear?: true } = {},
+	opts: { exclude?: MediaProviderId | MediaProviderId[]; reason?: PlaybackFallbackReason; context?: string; draw?: () => number; nowSeconds?: number; inputs?: PlaybackInputs; clear?: true; kept?: boolean } = {},
 ): Promise<PlaybackChoice> {
 	const exclude = opts.exclude === undefined ? [] : Array.isArray(opts.exclude) ? opts.exclude : [opts.exclude];
-	const blurred = opts.clear ? null : await blurredPlayback(env, video, { exclude, context: opts.context, nowSeconds: opts.nowSeconds, inputs: opts.inputs });
+	const blurred = opts.clear ? null : await blurredPlayback(env, video, { exclude, context: opts.context, nowSeconds: opts.nowSeconds, inputs: opts.inputs, kept: opts.kept });
 	if (blurred) return blurred;
 	const [settings, health] = opts.inputs ?? await readPlaybackInputs(env);
 	const rules = effectiveRules(settings, video.channelId ? settings.channels[video.channelId] : undefined, video.mediaOverride);
@@ -285,13 +288,13 @@ export function applyPlayback<T extends object>(view: T, choice: PlaybackChoice,
 	return view;
 }
 
-/** Choose, log and apply (the read paths). Never throws: on any error the view keeps its stored URLs. */
-export async function withPlayback<T extends object>(env: PlaybackEnv, video: ProviderVideo, view: T, context?: string, inputs?: PlaybackInputs): Promise<T> {
+/** Choose, log and apply (the read paths). `kept`: as in choosePlayback. Never throws: on any error the view keeps its stored URLs. */
+export async function withPlayback<T extends object>(env: PlaybackEnv, video: ProviderVideo, view: T, context?: string, inputs?: PlaybackInputs, kept = false): Promise<T> {
 	// Whatever source plays, a public video with an R2 MP4 names it for search engines
 	const mp4 = env.MEDIA_PUBLIC_HOST ? publicMp4Url(env, video) : null;
 	if (mp4) (view as unknown as PlayableView).contentUrl = mp4;
 	try {
-		const choice = await choosePlayback(env, video, { context, inputs });
+		const choice = await choosePlayback(env, video, { context, inputs, kept });
 		logDecision(choice.decision);
 		return applyPlayback(view, choice, video);
 	} catch (error) {

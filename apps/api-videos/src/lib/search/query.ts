@@ -223,6 +223,7 @@ export function toResultItem(type: SearchEntityType, row: IndexRow): SearchResul
     case 'video': {
       const video = parseJson<Extract<SearchResultItem, { type: 'video' }>['video']>(row.payload);
       if (!video) return null;
+      delete video.womenBlur;
       if (channel) {
         // Every language's name (lib/channelName.ts): pages show the name in their own language
         Object.assign(video, channelNameFields(channel, video.channelName ?? ''));
