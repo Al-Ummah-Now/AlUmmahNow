@@ -8,6 +8,7 @@ QA only, deployed by hand. It checks the uploaded pictures that wait, and measur
 - `container/picture.py`: the same for one uploaded picture, moving ones too, and the blurred copy of it.
 - `container/export.py`: fetches the models at fixed versions while the image is built.
 - `container/measure.py`: what the check costs on a machine, on three openly licensed clips.
+- `encode.mjs`: what the version with only the women blurred costs to make, on the places `measure.py` found in them.
 - `BLUR_YOUNG_GIRLS` in `wrangler.qa.jsonc` is the one setting for when a young girl is shown: `sure` (her face says she
   is under 10) or `cant_tell` (also when it can't be told, unless there is a clear sign of more than 10 years).
 - `src/pictures.ts`: every ten minutes, if the switch is on there and 20 pictures wait or one waited an hour, it reserves

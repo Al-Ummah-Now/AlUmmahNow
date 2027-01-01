@@ -4,7 +4,7 @@
 name: Blur check image
 on:
   pull_request:
-    paths: ['apps/blur-check/**', '.github/workflows/blur-check.yml']
+    paths: ['apps/blur-check/**', 'apps/media/container/women.mjs', '.github/workflows/blur-check.yml']
   workflow_dispatch:
     inputs:
       deploy_qa:
@@ -40,9 +40,17 @@ jobs:
         timeout-minutes: 40
         run: |
           grep -m1 'model name' /proc/cpuinfo
-          docker run --rm --cpus 4 blur-check python measure.py /models /tmp/clips 15 | tee result.json
+          mkdir -m 777 clips
+          docker run --rm --cpus 4 -v "$PWD/clips:/tmp/clips" blur-check python measure.py /models /tmp/clips 15 | tee result.json
           jq -e '.clips | length == 3 and all(.followed > 0)' result.json
           { echo '```json'; jq . result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Measure the encode of the blurred version
+        timeout-minutes: 15
+        run: |
+          docker build -q -t transcoder apps/media/container
+          docker run --rm --network none --cpus 4 -v "$PWD/clips:/clips:ro" -v "$PWD/apps/blur-check/encode.mjs:/encode.mjs:ro" transcoder node /encode.mjs /clips /app | tee encode.json
+          jq -e 'length == 3 and all(.cpu_a_second > 0)' encode.json
+          { echo '```json'; jq . encode.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-qa:
     name: Deploy to QA
