@@ -472,6 +472,23 @@ describe('needs-action sweep', () => {
     assert.deepEqual(statuses, ['resolved', 'open', 'open', 'resolved', 'resolved']);
   });
 
+  it('closes the dead letter of a category suggestion once it was made, or nobody waits for it', async () => {
+    await ingestErrorEvents(db, [1, 2, 3, 4, 5].map((n) => deadLetter(n, '3048: Unknown internal error')), ctx());
+    await search.prepare('CREATE TABLE category_suggestions (subject_id TEXT PRIMARY KEY, status TEXT NOT NULL)').run();
+    for (const [id, status] of [['v1', 'done'], ['v2', 'pending'], ['v3', 'failed']]) await search.prepare('INSERT INTO category_suggestions VALUES (?, ?)').bind(id, status).run();
+    const subjects = ['v1', 'v2', 'v3', 'v-gone', 'draft:u1:k1'];
+    const PROCESSOR = {
+      fetch: async (_url: string, init?: RequestInit) => {
+        const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+        return Response.json({ deadLetters: ids.map((id) => ({ id, source: 'videos', jobId: null, categorySubject: subjects[Number(id.slice(2)) - 1], replayed: false })) });
+      },
+    };
+    assert.equal((await sweepNeedsAction({ REPORTS_DB: db, SEARCH_DB: search, PROCESSOR, INTERNAL_API_KEY: 'k' }, NOW)).deadLetters, 3);
+    const statuses = [];
+    for (const n of [1, 2, 3, 4, 5]) statuses.push((await statusOf(`dlq:q-${n}`)).status);
+    assert.deepEqual(statuses, ['resolved', 'open', 'open', 'resolved', 'dismissed']);
+  });
+
   it('keeps an image result open while the post or picture still waits for it, though the check is over', async () => {
     const at = NOW.toISOString();
     const item = (id: string) => ({ ...deadLetter(1), action: { ...deadLetter(1).action, key: `review-image-result:${id}`, title: 'Image check result not applied' } });

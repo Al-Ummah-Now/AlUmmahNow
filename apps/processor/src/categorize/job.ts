@@ -9,13 +9,16 @@
  * Idempotent: the input hash makes a repeat (queue retry, DLQ replay, backfill
  * re-run) reuse the stored answer, and the video write is a conditional write
  * that only touches `category`/`categorySource`. Fail safe: an AI failure never
- * touches the video. Transient errors are retried with backoff by the queue; the
- * last failure marks the row `failed` (flagged in admin with Retry) and the
- * message goes on to the DLQ (stored + alerted).
+ * touches the video. Errors are retried with backoff by the queue. What then still
+ * fails: an outage of the provider leaves a video's row `pending`, and the hourly sweep
+ * (queue.ts) asks again with growing waits until CATEGORY_MAX_ATTEMPTS; anything else, and
+ * the end of that wait, marks the row `failed` (flagged in admin with Retry) and goes
+ * to the DLQ (stored + alerted). Input the provider refuses fails at once.
  */
 import type { Logger } from '@al-ummah/logger';
 import {
   CATEGORY_DRAFT_BUDGET_SHARE,
+  CATEGORY_MAX_ATTEMPTS,
   CATEGORY_MODEL,
   CATEGORY_TEST_HOOK_MODEL,
   CATEGORIZE_CONFIG_KEY,
@@ -46,6 +49,7 @@ import {
 } from '@al-ummah/shared-types';
 import { runModel, type AiBinding, type AiContext } from '../moderation/ai';
 import { closeKidsCheckItem, repairOrThrow } from '../handlers/search-index';
+import { isRefusedInput } from '../review/provider';
 import { reserveBudget, settleBudget } from '../moderation/budget';
 import { neuronsFor } from '../moderation/pricing';
 import { estimateTokens } from '../moderation/text';
@@ -307,6 +311,7 @@ export async function handleCategorySuggest(
       return { status: 'done', result: 'budget' };
     }
     const systemPrompt = categorySystemPrompt(brandName(brandOfEnv(env), 'en'));
+    let answered = false;
     const ctx: AiContext = { ai: env.AI, db: env.REPORTS_DB, logger, gatewayId: env.AI_GATEWAY_ID || undefined, surface: `category_${subjectType}`, spent: 0, now, feature: CATEGORIZE_FEATURE };
     try {
       const result = await runModel(
@@ -323,18 +328,34 @@ export async function handleCategorySuggest(
         estimateTokens(systemPrompt) + estimateTokens(text),
         (r) => estimateTokens(typeof (r as { response?: unknown })?.response === 'string' ? (r as { response: string }).response : JSON.stringify((r as { response?: unknown })?.response ?? '')),
       );
+      answered = true;
       scores = parseCategoryResponse(result);
       model = CATEGORY_MODEL;
     } catch (error) {
       await settleBudget(env.REPORTS_DB, estimate, ctx.spent, now, CATEGORIZE_FEATURE);
       const message = error instanceof Error ? error.message : String(error);
-      if (!opts.lastAttempt) {
+      const refused = !answered && isRefusedInput(message);
+      if (!refused && !opts.lastAttempt) {
         await recordCategorySuggestionResult(db, subjectId, { status: 'pending', inputHash, error: message, attempt: true, now });
         logger.warn('[Categorize] Model call failed; will retry', { subjectId, error: message });
         return { status: 'retry', error: message };
       }
+      if (!refused && !answered) {
+        if (subjectType === 'draft') {
+          // A form nobody waits at any more: the video made from it asks for its own suggestion
+          await recordCategorySuggestionResult(db, subjectId, { status: 'failed', inputHash, error: message, attempt: true, now });
+          logger.warn('[Categorize] The AI service is down; the form gets no suggestion', { subjectId, error: message });
+          return { status: 'done', result: 'outage' };
+        }
+        const attempts = (row?.attempts ?? 0) + 1;
+        if (attempts < CATEGORY_MAX_ATTEMPTS) {
+          await recordCategorySuggestionResult(db, subjectId, { status: 'pending', inputHash, error: message, attempt: true, now });
+          logger.warn('[Categorize] The AI service is down; the hourly sweep asks again', { subjectId, attempts, error: message });
+          return { status: 'done', result: 'outage' };
+        }
+      }
       await recordCategorySuggestionResult(db, subjectId, { status: 'failed', inputHash, error: message, attempt: true, now });
-      logger.error('[Categorize] Suggestion failed on the last attempt; flagged for admin', { alert: 'category_suggest_failed', subjectId, subjectType, error: message });
+      logger.error('[Categorize] Suggestion failed for good; flagged for admin', { alert: 'category_suggest_failed', subjectId, subjectType, error: message });
       return { status: 'failed', error: message };
     }
     await settleBudget(env.REPORTS_DB, estimate, ctx.spent, now, CATEGORIZE_FEATURE);

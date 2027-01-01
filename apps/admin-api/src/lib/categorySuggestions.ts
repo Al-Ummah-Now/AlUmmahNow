@@ -16,6 +16,7 @@ import {
   CATEGORIZE_CONFIG_KEY,
   CATEGORIZE_VISIBILITY_KEY,
   MessageType,
+  categoryRestSql,
   getCategorySuggestion,
   isVideoCategory,
   markCategorySuggestionPending,
@@ -52,18 +53,16 @@ export type Producer = { send(message: unknown): Promise<unknown>; sendBatch?(me
 export type SuggestionView = 'review' | 'needs_category' | 'flagged' | 'reviewed' | 'all';
 export const SUGGESTION_VIEWS: SuggestionView[] = ['review', 'needs_category', 'flagged', 'reviewed', 'all'];
 
-/** A pending job untouched for this long is shown as flagged (stuck). */
-export const STUCK_PENDING_MS = 60 * 60_000;
 export const MAX_BULK = 100;
 
-/** On the alias `s`; `flagged` binds the time a pending job counts as stuck from. */
+/** On the alias `s`; `flagged` binds the time now: a pending job untouched past its rest (an hour, longer while an outage is waited out) counts as stuck. */
 export const SUGGESTION_VIEW_SQL: Record<SuggestionView, string> = {
   // AI wrote the category (it counts for Explore); nobody has confirmed or changed it yet
   review: "s.status = 'done' AND s.applied = 1 AND s.outcome = 'pending'",
   // AI answered but wrote nothing (low confidence, or the uploader left it empty) and nobody chose one
   needs_category: "s.status = 'done' AND s.applied = 0 AND s.final_category IS NULL",
   // Needs an admin: failed, budget-capped, switched off, or stuck
-  flagged: "(s.status IN ('failed', 'budget', 'disabled') OR (s.status = 'pending' AND s.updated_at < ?))",
+  flagged: `(s.status IN ('failed', 'budget', 'disabled') OR (s.status = 'pending' AND s.updated_at < ? - ${categoryRestSql('s.')}))`,
   reviewed: "s.outcome IN ('accepted', 'changed')",
   all: '1 = 1',
 };
@@ -135,7 +134,7 @@ export async function listSuggestions(
   const view = filters.view && SUGGESTION_VIEWS.includes(filters.view) ? filters.view : 'review';
   const where = ["s.subject_type = 'video'", SUGGESTION_VIEW_SQL[view]];
   const params: unknown[] = [];
-  if (view === 'flagged') params.push(now - STUCK_PENDING_MS);
+  if (view === 'flagged') params.push(now);
   if (filters.category && isVideoCategory(filters.category)) {
     where.push('s.category = ?');
     params.push(filters.category);
@@ -182,7 +181,7 @@ export async function suggestionStats(db: SearchDb, now: number = Date.now(), hi
   const hidden = without('s.subject_id', hide);
   const counts: Record<string, number> = {};
   for (const view of SUGGESTION_VIEWS) {
-    const params = view === 'flagged' ? [now - STUCK_PENDING_MS] : [];
+    const params = view === 'flagged' ? [now] : [];
     const row = await db.prepare(`SELECT COUNT(*) AS n FROM category_suggestions s WHERE s.subject_type = 'video' AND ${SUGGESTION_VIEW_SQL[view]}${hidden.sql}`).bind(...params, ...hidden.params).first<{ n: number }>();
     counts[view] = Number(row?.n ?? 0);
   }

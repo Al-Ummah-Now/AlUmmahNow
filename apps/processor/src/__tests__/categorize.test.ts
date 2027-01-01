@@ -7,6 +7,7 @@
 import { join } from 'path';
 import { createLogger } from '@al-ummah/logger';
 import {
+  CATEGORY_MAX_ATTEMPTS,
   CATEGORY_MODEL,
   CATEGORY_TEST_HOOK_MODEL,
   MessageType,
@@ -380,12 +381,13 @@ describe('category suggestion job', () => {
     expect(ai!.run).not.toHaveBeenCalled();
   });
 
-  it('model failure: retried, then flagged `failed` on the last attempt; the video is untouched', async () => {
-    const { db, env, videos } = setup({ ai: mockAi(new Error('upstream 503')) });
+  it('an unreadable answer is retried, then flagged `failed` on the last attempt; the video is untouched', async () => {
+    const error = 'Category model returned no JSON';
+    const { db, env, videos } = setup({ ai: mockAi({ response: 'no idea' }) });
     await markCategorySuggestionPending(db, { subjectId: 'v1', subjectType: 'video', reason: 'upload', now: NOW });
-    expect(await handleCategorySuggest(videoJob(), env, logger, { lastAttempt: false, now: NOW })).toEqual({ status: 'retry', error: 'upstream 503' });
-    expect(await getCategorySuggestion(db, 'v1')).toMatchObject({ status: 'pending', attempts: 1, last_error: 'upstream 503' });
-    expect(await handleCategorySuggest(videoJob(), env, logger, { lastAttempt: true, now: NOW })).toEqual({ status: 'failed', error: 'upstream 503' });
+    expect(await handleCategorySuggest(videoJob(), env, logger, { lastAttempt: false, now: NOW })).toEqual({ status: 'retry', error });
+    expect(await getCategorySuggestion(db, 'v1')).toMatchObject({ status: 'pending', attempts: 1, last_error: error });
+    expect(await handleCategorySuggest(videoJob(), env, logger, { lastAttempt: true, now: NOW })).toEqual({ status: 'failed', error });
     expect(await getCategorySuggestion(db, 'v1')).toMatchObject({ status: 'failed', attempts: 2 });
     expect(videos.json('v1').category).toBeUndefined();
   });
@@ -426,17 +428,20 @@ describe('queue handling and sweeps', () => {
     retry: jest.fn(),
   });
 
-  it('backs off on retry, hands a final failure to the DLQ, acks the rest', async () => {
+  it('backs off on retry, hands a final failure to the DLQ with its reason, acks the rest', async () => {
     expect([1, 2, 3, 6].map(retryDelaySeconds)).toEqual([30, 60, 120, 600]);
-    const failing = setup({ ai: mockAi(new Error('boom')) });
+    const DLQ = { send: jest.fn(async () => undefined) };
+    const failing = setup({ ai: mockAi({ response: 'no idea' }) });
     await markCategorySuggestionPending(failing.db, { subjectId: 'v1', subjectType: 'video', reason: 'upload', now: NOW });
     const first = message(videoJob(), 2);
     const last = message(videoJob(), 4);
     const invalid = message({ subjectId: '', subjectType: 'video', reason: 'upload' });
-    await processCategorizeMessages([first, last, invalid], failing.env, logger);
+    await processCategorizeMessages([first, last, invalid], { ...failing.env, DLQ }, logger);
     expect(first.retry).toHaveBeenCalledWith({ delaySeconds: 60 });
-    expect(last.retry).toHaveBeenCalledWith();
-    expect(last.ack).not.toHaveBeenCalled();
+    expect(DLQ.send).toHaveBeenCalledTimes(1);
+    expect(DLQ.send).toHaveBeenCalledWith(expect.objectContaining({ type: MessageType.CategorySuggest, payload: videoJob(), failureReason: 'Category model returned no JSON' }));
+    expect(last.ack).toHaveBeenCalled();
+    expect(last.retry).not.toHaveBeenCalled();
     expect(invalid.ack).toHaveBeenCalled();
 
     const ok = setup();
@@ -444,6 +449,93 @@ describe('queue handling and sweeps', () => {
     const good = message(videoJob());
     await processCategorizeMessages([good], ok.env, logger);
     expect(good.ack).toHaveBeenCalled();
+  });
+
+  const OUTAGE = '3048: Unknown internal error';
+  const HOUR = 3600_000;
+  const sent = (queue: { sendBatch: jest.Mock }) => queue.sendBatch.mock.calls.flatMap((call) => call[0].map((m: { body: { payload: unknown } }) => m.body.payload));
+
+  it('an outage of the AI service is waited out: rounds 1, 2, 4 and 8 hours apart, then one item for a person', async () => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      const { db, env } = setup({ ai: mockAi(new Error(OUTAGE)) });
+      const DLQ = { send: jest.fn(async () => undefined) };
+      await markCategorySuggestionPending(db, { subjectId: 'v1', subjectType: 'video', reason: 'upload', now: NOW });
+      const round = async () => {
+        for (let attempt = 1; attempt <= 4; attempt++) await processCategorizeMessages([message(videoJob(), attempt)], { ...env, DLQ }, logger);
+      };
+      await round();
+      const waited: number[] = [];
+      for (let hours = 1, last = 0; hours <= 48; hours++) {
+        jest.setSystemTime(NOW + hours * (HOUR + 1));
+        const queue = { send: jest.fn(), sendBatch: jest.fn() };
+        await sweepCategorySuggestions(db, queue, logger, { budget: false });
+        if (!sent(queue).length) continue;
+        expect(DLQ.send).not.toHaveBeenCalled();
+        waited.push(hours - last);
+        last = hours;
+        await round();
+      }
+      expect(waited).toEqual([1, 2, 4, 8]);
+      expect(DLQ.send).toHaveBeenCalledTimes(1);
+      expect(DLQ.send).toHaveBeenCalledWith(expect.objectContaining({ failureReason: OUTAGE }));
+      expect(await getCategorySuggestion(db, 'v1')).toMatchObject({ status: 'failed', attempts: CATEGORY_MAX_ATTEMPTS });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('the suggestion is made once the service is back', async () => {
+    const ai = mockAi(new Error(OUTAGE));
+    const { db, env, videos } = setup({ ai });
+    await markCategorySuggestionPending(db, { subjectId: 'v1', subjectType: 'video', reason: 'upload', now: NOW });
+    const last = message(videoJob(), 4);
+    await processCategorizeMessages([last], env, logger);
+    expect(last.ack).toHaveBeenCalled();
+    expect(await getCategorySuggestion(db, 'v1')).toMatchObject({ status: 'pending', last_error: OUTAGE });
+    ai.run.mockResolvedValue({ response: '{"top":[{"category":"fiqh","confidence":0.9}]}' });
+    await processCategorizeMessages([message(videoJob('v1', 'retry'))], env, logger);
+    expect(await getCategorySuggestion(db, 'v1')).toMatchObject({ status: 'done', category: 'fiqh', last_error: null });
+    expect(videos.json('v1')).toMatchObject({ category: 'fiqh' });
+  });
+
+  it('input the provider refuses fails at once', async () => {
+    const DLQ = { send: jest.fn(async () => undefined) };
+    const { db, env, ai } = setup({ ai: mockAi(new Error('5006: Error: invalid input')) });
+    await markCategorySuggestionPending(db, { subjectId: 'v1', subjectType: 'video', reason: 'upload', now: NOW });
+    const first = message(videoJob(), 1);
+    await processCategorizeMessages([first], { ...env, DLQ }, logger);
+    expect(ai!.run).toHaveBeenCalledTimes(1);
+    expect(DLQ.send).toHaveBeenCalledTimes(1);
+    expect(first.ack).toHaveBeenCalled();
+    expect(await getCategorySuggestion(db, 'v1')).toMatchObject({ status: 'failed' });
+  });
+
+  it('an upload form is not waited for, and nobody is asked about it', async () => {
+    const DLQ = { send: jest.fn(async () => undefined) };
+    const { db, env } = setup({ ai: mockAi(new Error(OUTAGE)) });
+    const draft = { subjectId: 'draft:u1:k1', subjectType: 'draft' as const, reason: 'draft' as const, text: { title: 'Fiqh of zakat' } };
+    await markCategorySuggestionPending(db, { ...draft, now: NOW });
+    const last = message(draft, 4);
+    await processCategorizeMessages([last], { ...env, DLQ }, logger);
+    expect(last.ack).toHaveBeenCalled();
+    expect(DLQ.send).not.toHaveBeenCalled();
+    expect(await getCategorySuggestion(db, draft.subjectId)).toMatchObject({ status: 'failed' });
+  });
+
+  it('suggestions given up on an internal error before outages were waited out are sent again; real faults are not', async () => {
+    const { db, search } = setup();
+    const failed = async (id: string, error: string, attempts: number) => {
+      await markCategorySuggestionPending(db, { subjectId: id, subjectType: 'video', reason: 'upload', now: NOW - 2 * HOUR });
+      search.raw.prepare("UPDATE category_suggestions SET status = 'failed', last_error = ?, attempts = ? WHERE subject_id = ?").run(error, attempts, id);
+    };
+    await failed('outage', OUTAGE, 4);
+    await failed('fault', 'Category model returned no JSON', 4);
+    await failed('ended', OUTAGE, CATEGORY_MAX_ATTEMPTS);
+    const queue = { send: jest.fn(), sendBatch: jest.fn() };
+    await sweepCategorySuggestions(db, queue, logger, { budget: false, now: NOW });
+    expect(sent(queue)).toEqual([{ subjectId: 'outage', subjectType: 'video', reason: 'retry' }]);
+    expect(await getCategorySuggestion(db, 'outage')).toMatchObject({ status: 'pending', attempts: 4 });
   });
 
   it('hourly sweep re-sends stale pending videos; daily sweep re-sends budget rows and purges old drafts', async () => {

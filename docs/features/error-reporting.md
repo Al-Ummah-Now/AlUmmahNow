@@ -311,7 +311,8 @@ when the cause is fixed or the work later succeeds.
   ready job; dead letters of admin jobs that later succeeded (or were
   cancelled; the job id is the item's, or the processor reads it from the
   stored dead letter, `POST /dlq/describe`), and of failed ones whose own
-  "Admin job failed" item is open; dead letters of a review's check once the
+  "Admin job failed" item is open; dead letters of a category suggestion once the
+  video has one, is gone, or only an upload form had asked; dead letters of a review's check once the
   review has a result or a decision (for example after "Check again"; an
   image's result must have reached the post or picture too, as for the
   "Image check result not applied" items); dead

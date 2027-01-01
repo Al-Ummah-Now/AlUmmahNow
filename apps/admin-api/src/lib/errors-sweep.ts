@@ -104,6 +104,8 @@ export interface DeadLetterFacts {
   jobId: string | null;
   /** The review a dead-lettered check was for */
   reviewId?: string;
+  /** The video or upload form (`draft:…`) a dead-lettered category suggestion was for */
+  categorySubject?: string;
   replayed: boolean;
 }
 
@@ -127,7 +129,8 @@ async function describeDeadLetters(env: SweepEnv, ids: string[]): Promise<Map<st
 
 /**
  * Dead-letter items: an admin job that later succeeded (or was cancelled), one recorded failed whose own item is open
- * (it has the reason and the Retry), a check whose review has a result by now, or a message already replayed.
+ * (it has the reason and the Retry), a check whose review has a result by now, a category suggestion that was made
+ * later (or that nobody waits for), or a message already replayed.
  */
 export async function deadLetterClosures(env: SweepEnv): Promise<Closure[]> {
   const items = await openItems(env.REPORTS_DB, 'dlq:*');
@@ -139,12 +142,27 @@ export async function deadLetterClosures(env: SweepEnv): Promise<Closure[]> {
   const out: Closure[] = [];
   const byJob = new Map<string, OpenItem[]>();
   const byReview = new Map<string, OpenItem[]>();
+  const byCategory = new Map<string, OpenItem[]>();
   for (const it of items) {
     const job = jobOf(it);
-    const review = facts.get(it.item_key.slice('dlq:'.length))?.reviewId;
+    const { reviewId: review, categorySubject: subject } = facts.get(it.item_key.slice('dlq:'.length)) ?? {};
     if (job) byJob.set(job, [...(byJob.get(job) ?? []), it]);
     else if (facts.get(it.item_key.slice('dlq:'.length))?.replayed) out.push({ id: it.id, status: 'resolved', reason: 'The message was replayed' });
     else if (review) byReview.set(review, [...(byReview.get(review) ?? []), it]);
+    else if (subject?.startsWith('draft:')) out.push({ id: it.id, status: 'dismissed', reason: 'An upload form asked; the video made from it asks for itself' });
+    else if (subject) byCategory.set(subject, [...(byCategory.get(subject) ?? []), it]);
+  }
+  const subjects = env.SEARCH_DB ? [...byCategory.keys()] : [];
+  for (let i = 0; i < subjects.length; i += 50) {
+    const part = subjects.slice(i, i + 50);
+    const rows = await env.SEARCH_DB!.prepare(`SELECT subject_id, status FROM category_suggestions WHERE subject_id IN (${placeholders(part.length)})`).bind(...part).all<{ subject_id: string; status: string }>();
+    const statuses = new Map((rows.results ?? []).map((r) => [r.subject_id, r.status]));
+    for (const id of part) {
+      const status = statuses.get(id);
+      // A video deleted for good has no row; `empty`: there is no text to suggest from
+      if (status && status !== 'done' && status !== 'empty') continue;
+      for (const it of byCategory.get(id)!) out.push({ id: it.id, status: 'resolved', reason: status ? 'The category suggestion finished later' : 'The video is gone' });
+    }
   }
   const reviewIds = [...byReview.keys()];
   for (let i = 0; i < reviewIds.length; i += 50) {
