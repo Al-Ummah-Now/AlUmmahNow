@@ -15,6 +15,7 @@
  * index_repairs (./repairs.ts) and the api-videos repair job rewrites it.
  */
 
+import { normalizeSearchText } from './normalize';
 import { NOT_TOMBSTONED, type SearchDb, type SearchStatement } from './store';
 import { recordIndexRepair, type IndexRepairReason } from './repairs';
 import type { SearchEntityType } from './documents';
@@ -172,6 +173,7 @@ export interface OwnershipRow {
   /**
    * Playlists: every name (title, name, translations), NFKC and lower-cased, one per line, so a
    * channel's or a user's playlists are searched by title in the index (migration 0154).
+   * Videos: every title (videoSearchText), for the title search in a channel's videos.
    */
   searchText?: string | null;
 }
@@ -218,6 +220,18 @@ export function playlistSearchText(obj: Raw): string {
   const names = [obj.title, obj.name, ...localized].filter((v): v is string => typeof v === 'string' && !!v.trim()).map(normalizeTitleSearch);
   // '' (not NULL) for an untitled playlist: NULL means "written before search_text" (always a candidate)
   return [...new Set(names)].join('\n');
+}
+
+/**
+ * A video's titles for the title search in a channel (see OwnershipRow.searchText): the title and each translation,
+ * one per line, as normalizeSearchText writes them (Arabic marks, hamzas and case folded, signs as spaces). What is
+ * asked for is written the same way, and found in any part of a title.
+ */
+export function videoSearchText(video: { title?: unknown; titleLocalized?: unknown }): string {
+  const localized = video.titleLocalized && typeof video.titleLocalized === 'object' && !Array.isArray(video.titleLocalized) ? Object.values(video.titleLocalized as Raw) : [];
+  const titles = [video.title, ...localized].filter((v): v is string => typeof v === 'string').map(normalizeSearchText).filter(Boolean);
+  // '' (not NULL) without a title, as playlistSearchText
+  return [...new Set(titles)].join('\n');
 }
 
 /**
@@ -355,6 +369,7 @@ export function projectOwnership(kind: OwnershipKind, id: string, raw: unknown):
     category: text(obj.category),
     language: text(obj.language),
     title: text(obj.title),
+    searchText: videoSearchText(obj),
     handle: null,
     email: null,
     isVerified: false,

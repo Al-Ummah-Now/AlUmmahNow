@@ -12,6 +12,7 @@ import { createJob, type JobEnv } from '../admin/jobs';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { videoKeys, type SuggestKey } from './keys';
+import type { CopySource } from './copies';
 import type { KeyRow } from './group';
 import { sameNumbering } from './seasons';
 
@@ -385,6 +386,30 @@ export async function readPreviews(db: D1Database, channelId: string, videoIds: 
   return out;
 }
 
+/** What tells copies of one video apart from other videos (copies.ts), without the rest of their previews. */
+export async function readCopySources(db: D1Database, channelId: string, videoIds: readonly string[]): Promise<CopySource[]> {
+  const out: CopySource[] = [];
+  for (let i = 0; i < videoIds.length; i += 1000) {
+    const rows = await db.prepare(`
+      SELECT video_id, created_at, json_extract(preview_json, '$.title') AS title, json_extract(preview_json, '$.titleEn') AS title_en,
+        json_extract(preview_json, '$.titleAr') AS title_ar, json_extract(preview_json, '$.durationSeconds') AS duration,
+        json_extract(preview_json, '$.isShort') AS is_short, json_extract(preview_json, '$.visibility') AS visibility,
+        json_extract(preview_json, '$.isDraft') AS is_draft
+      FROM playlist_suggest_videos WHERE channel_id = ? AND video_id IN (SELECT value FROM json_each(?))
+    `).bind(channelId, JSON.stringify(videoIds.slice(i, i + 1000))).all<{
+      video_id: string; created_at: number; title: string | null; title_en: string | null; title_ar: string | null; duration: number | null;
+      is_short: number; visibility: string; is_draft: number;
+    }>();
+    for (const r of rows.results ?? []) {
+      out.push({
+        id: r.video_id, title: r.title ?? '', titleEn: r.title_en, titleAr: r.title_ar, durationSeconds: r.duration,
+        isShort: !!r.is_short, listed: r.visibility === 'public' && !r.is_draft, createdAt: Number(r.created_at) || 0,
+      });
+    }
+  }
+  return out;
+}
+
 export function toMember(id: string, preview: StoredPreview, num: number | null, playlists: PlaylistSuggestionMember['playlists']): PlaylistSuggestionMember {
   return {
     id, title: preview.title, titleEn: preview.titleEn, titleAr: preview.titleAr, thumbnailUrl: preview.thumbnailUrl,
@@ -405,9 +430,10 @@ export async function lastScannedAt(db: D1Database, channelId: string): Promise<
  * The version of the keys a full scan (backfill) writes. A channel whose last full scan wrote an older
  * one, or that never had one, gets a full scan at its next Studio visit (migration 0167). 2: season keys
  * (D17, D18) and full-scan tracking (D20), 2026-12-15. 3: numbered seasons and episodes (D21), 2026-12-31. 4: the same keys
- * grouped without the channel's own name (D22), 2026-12-31.
+ * grouped without the channel's own name (D22), 2026-12-31. 5: the same keys grouped with one copy of a video
+ * uploaded twice, and no two suggestions of one name (D23), 2026-12-31.
  */
-export const SUGGEST_KEYS_VERSION = 4;
+export const SUGGEST_KEYS_VERSION = 5;
 
 export interface ScanState {
   lastScannedAt: string;

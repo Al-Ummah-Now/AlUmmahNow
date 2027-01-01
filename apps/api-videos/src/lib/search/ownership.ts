@@ -585,7 +585,15 @@ export interface ChannelVideoQuery {
   notLive?: boolean;
   /** Only this category. */
   category?: string;
+  /**
+   * Title search (normalizeSearchText form): videos with a title that contains it, and rows written before videos
+   * had a search_text (NULL until the next ownership pass; the caller checks the titles of what it loads).
+   */
+  search?: string | null;
 }
+
+/** ChannelVideoQuery.search: instr, not LIKE, so a sign in the text is never a wildcard. */
+const TITLE_CONTAINS = '(search_text IS NULL OR instr(search_text, ?) > 0)';
 
 /**
  * The index form of lib/visibility.ts isVideoReady: no upload status (older
@@ -616,6 +624,10 @@ function videoListFilters(channelId: string, query: ChannelVideoQuery): { where:
   if (query.category) {
     where.push('category = ?');
     params.push(query.category);
+  }
+  if (query.search) {
+    where.push(TITLE_CONTAINS);
+    params.push(query.search);
   }
   // Public, ready and not waiting for a scheduled publish, unless the viewer may see it
   const PUBLIC = `(is_public = 1 AND ${READY_SQL} AND (schedule_status IS NULL OR schedule_status NOT IN ('scheduled', 'publishing'))${ownKidsListed(query.category)})`;
@@ -684,6 +696,10 @@ export function channelVideoIds(
     if (query.category) {
       where.push('category = ?');
       params.push(query.category);
+    }
+    if (query.search) {
+      where.push(TITLE_CONTAINS);
+      params.push(query.search);
     }
     // Videos still uploading/processing (or failed) are listed only to their
     // owner: the playlist does not exist yet (2026-11-10 incident)
@@ -758,7 +774,7 @@ export function playlistListIds(env: OwnershipEnv, query: PlaylistListQuery): Pr
       params.push(query.ownerId);
     }
     if (query.search) {
-      where.push('(search_text IS NULL OR instr(search_text, ?) > 0)');
+      where.push(TITLE_CONTAINS);
       params.push(query.search);
     }
     if (typeof query.privateFor === 'string') {

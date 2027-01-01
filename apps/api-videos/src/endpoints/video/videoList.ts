@@ -1,4 +1,4 @@
-import { can, mayBeKidsCategory, isShort, CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
+import { can, mayBeKidsCategory, isShort, normalizeSearchText, videoSearchText, CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
 import { Num, Str } from "../../lib/chanfana-params";
 import { publicVideoFields, uploaderFields } from '../../lib/transformations';
 import { string, z } from "zod";
@@ -42,8 +42,13 @@ export function normalizeTitleQuery(q: string | null | undefined): string | null
 	return text ? text : null;
 }
 
-/** Whether the video's title (or one of its translations) contains `query` (normalizeTitleQuery). */
+/**
+ * Whether the video's title (or one of its translations) contains `query` (normalizeTitleQuery): the rule of the
+ * index's search_text (videoSearchText). Text of signs only has no such form and is looked for as it stands.
+ */
 export function titleMatches(video: { title?: string | null; titleLocalized?: unknown }, query: string): boolean {
+	const folded = normalizeSearchText(query);
+	if (folded) return videoSearchText(video).includes(folded);
 	const titles = [video.title, ...Object.values((video.titleLocalized && typeof video.titleLocalized === "object" ? video.titleLocalized : {}) as Record<string, unknown>)];
 	return titles.some((title) => typeof title === "string" && title.normalize("NFKC").toLocaleLowerCase().includes(query));
 }
@@ -65,7 +70,7 @@ export class VideosList extends OptionalAuthRoute {
 				channelId: Str({ description: "Only this channel's videos. Visitors also get the public videos it is credited on (sorted by date or views, without `category`), unless the channel turned that off for its tabs; its team gets its own videos" }).optional().nullable(),
 				category: z.string().regex(CATEGORY_SLUG_PATTERN).optional().describe("Filter by video category (e.g., 'quran_recitation', 'islamic_history')"),
 				format: z.enum(["video", "short"]).optional().describe("Only Shorts (`short`) or everything but Shorts (`video`)"),
-				q: Str({ description: "Only videos whose title contains this text (any language, case-insensitive). A page can come back short with a cursor: keep following it. With a channel: any part of the title, the caller's own videos that are not public included. Without a channel: a search of public videos only (the first 200 matches in list order), at least 2 characters, every word and the last one by its start; rate limited like `/api/videos/search`, 503 `search_unavailable` while the search index cannot answer." }).max(200).optional(),
+				q: Str({ description: "Only videos whose title contains this text (any language, case-insensitive). A page can come back short with a cursor: keep following it. With a channel: any part of the title, whatever its Arabic marks and hamzas, the caller's own videos that are not public included. Without a channel: a search of public videos only (the first 200 matches in list order), at least 2 characters, every word and the last one by its start; rate limited like `/api/videos/search`, 503 `search_unavailable` while the search index cannot answer." }).max(200).optional(),
 			}),
 			headers: z.object({
 				channelId: Str({ description: "Channel ID" }).optional().nullable(),
@@ -296,6 +301,8 @@ export class VideosList extends OptionalAuthRoute {
 				...INDEX_FILTER[(filter || "all") as VideoFilter],
 				...(format === "short" ? { shortsOnly: true } : format === "video" ? { notShort: true } : {}),
 				...(category ? { category } : {}),
+				// Asked of the index, or a match further down a long channel takes page after page of videos to reach
+				...(titleQuery ? { search: normalizeSearchText(titleQuery) } : {}),
 			},
 			load: loadListed,
 			isListed: isOwnListed,

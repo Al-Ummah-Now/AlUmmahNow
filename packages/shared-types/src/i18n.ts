@@ -146,6 +146,7 @@ export interface AppTranslations {
     noResults: string;
     noMatches: string;
     loading: string;
+    searching: string;
     unavailable: string;
     groupVideos: string;
     groupChannels: string;
@@ -2315,6 +2316,8 @@ export interface AppTranslations {
     previousPage: string;
     nextPage: string;
     noMatches: string;
+    /** A search that stopped before it had looked through every video */
+    noMatchesYet: string;
     noChannelVideos: string;
     loadVideosFailed: string;
     loadingVideos: string;

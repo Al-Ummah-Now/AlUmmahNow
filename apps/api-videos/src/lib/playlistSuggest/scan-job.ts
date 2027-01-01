@@ -19,9 +19,10 @@ import { duplicateActorMayWork } from '../duplicates/jobs';
 import { isSystemPlaylist, type WatchLaterPlaylist } from '../library';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
-import { buildGroups, draftTitles, type SuggestGroup } from './group';
+import { findCopies } from './copies';
+import { buildGroups, draftTitles, oneNameEach, type SuggestGroup } from './group';
 import {
-  channelSuggestVideoCount, clearSuggestChannel, groupIdFor, SUGGEST_KEYS_VERSION, indexSuggestVideo, readCandidateRows, readMemberships, readPreviews,
+  channelSuggestVideoCount, clearSuggestChannel, groupIdFor, SUGGEST_KEYS_VERSION, indexSuggestVideo, readCandidateRows, readCopySources, readMemberships, readPreviews,
   SUGGEST_SYSTEM_ACTOR, type SuggestEnv, type SuggestVideo,
 } from './store';
 
@@ -171,18 +172,27 @@ export async function groupChannel(
       WHERE g.channel_id = ?`).bind(channelId).all<{ group_key: string; member_ids: string; state: string | null }>(),
   ]);
   const playlistTitles = [...new Set([...memberships.values()].flatMap((ps) => ps.map((p) => p.title)).filter(Boolean))];
-  const groups = buildGroups(rows, count, new Map([...memberships].map(([v, ps]) => [v, ps.map((p) => p.id)])), playlistTitles, opts.channelNames);
-  const firsts = await readPreviews(db, channelId, groups.map((g) => g.members[0].videoId));
+  // One copy of a video uploaded twice (D23), standing for all of them in the playlists too
+  const copyOf = findCopies(await readCopySources(db, channelId, [...new Set(rows.map((r) => r.videoId))]));
+  const inPlaylists = new Map<string, string[]>();
+  for (const [video, ps] of memberships) {
+    const offered = copyOf.get(video) ?? video;
+    inPlaylists.set(offered, [...new Set([...(inPlaylists.get(offered) ?? []), ...ps.map((p) => p.id)])]);
+  }
+  const built = buildGroups(rows.filter((r) => !copyOf.has(r.videoId)), count - copyOf.size, inPlaylists, playlistTitles, opts.channelNames);
+  const firsts = await readPreviews(db, channelId, built.map((g) => g.members[0].videoId));
+  const named = oneNameEach(built.flatMap((group) => {
+    const first = firsts.get(group.members[0].videoId);
+    return first ? [{ group, titles: draftTitles(group, first) }] : [];
+  }), new Map(rows.map((r) => [r.videoId, r.createdAt])));
+  const groups = named.map(({ group }) => group);
   const statements: D1PreparedStatement[] = [];
   const keep: string[] = [];
-  for (const group of groups) {
-    const first = firsts.get(group.members[0].videoId);
-    if (!first) continue;
+  for (const { group, titles } of named) {
     const id = await groupIdFor(channelId, group.key);
     keep.push(id);
     const ids = group.members.map((m) => m.videoId);
     const revision = hex(await sha256(JSON.stringify(ids))).slice(0, 24);
-    const titles = draftTitles(group, first);
     const numbers = group.kind === 'series' ? group.members.map((m) => m.num) : [];
     const members = JSON.stringify(ids);
     statements.push(db.prepare(`
