@@ -23,18 +23,15 @@ BLUR_FROM = 0.34
 NOBODY = 0.80  # not a person at all
 NEAR = 2.5  # seconds of looks that decide one moment
 GAP = 2.0  # seconds between two blurred moments that are blurred as well
-SAME_SCENE = 0.3  # two looks less alike than this are two scenes (a dissolve; a hard cut is seen between neighbours)
+# Two looks less alike than this start everybody again. It is strict: a dark picture or a moving camera does it too. A
+# gentler rule was counted on 25 clips (wiki page): a fifth fewer looks, as many women, but 90 men blurred instead of 83
+SAME_SCENE = 0.8
 BATCH = 16
 
 
 def overlap(a, b):
     i = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
     return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i + 1e-6)
-
-
-def alike(a, b):
-    """How alike two small grey pictures are, 1 for the same one. Their contrast does not matter, down to plain ones."""
-    return (float((a * b).mean()) + 16) / float(np.sqrt((a.var() + 16) * (b.var() + 16)))
 
 
 def sigmoid(z):
@@ -145,8 +142,8 @@ def check(frames, fps, models):
         nonlocal live, look, looked
         looked = n
         z = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (48, 27), interpolation=cv2.INTER_AREA).astype(np.float32)
-        z -= z.mean()
-        if look is not None and alike(z, look) < SAME_SCENE:
+        z = (z - z.mean()) / (z.std() + 4)
+        if look is not None and float((z * look).mean()) < SAME_SCENE:
             live = []
         look = z
         boxes, sure = models.people(frame)
