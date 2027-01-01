@@ -273,7 +273,6 @@ describe('the switch cannot be read', () => {
 		assert.equal(await blurSwitchReader(false).on(env), true);
 		await writeFeatureSwitch(env, { key: 'blurWomen', enabled: false, expectedVersion: 1, actorId: 'usr_admin1', currentStored: true });
 		assert.equal(await blurSwitchReader(false).on(env), false);
-		await new Promise((done) => setTimeout(done, 5));
 		forgetFeatureSwitches();
 		assert.equal(await blurSwitchReader(false).on(away(env)), false);
 	});
@@ -282,7 +281,6 @@ describe('the switch cannot be read', () => {
 		const { env } = await setup(WOMEN, false);
 		let reads = 0;
 		await blurSwitchReader(true).on({ ...env, global_settings: { get: async () => (reads++, null) } });
-		await new Promise((done) => setTimeout(done, 5));
 		assert.equal(reads, 0);
 	});
 

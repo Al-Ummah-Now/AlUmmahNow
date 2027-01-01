@@ -55,8 +55,8 @@ export function blurSwitchReader(locked: boolean) {
 				state.value = { on };
 				// Written when it changes: never while the feature has not been used, once per isolate while it is on
 				if (on !== (before.on ?? false)) await keepAnswer(e, on);
-				// Not waited for: a later isolate does it again
-				else if (!locked && before.on === undefined) void correctKept(e);
+				// Waited for, once per isolate: a Worker may stop what the answer did not wait for
+				else if (!locked && before.on === undefined) await correctKept(e);
 				return on;
 			} catch (error) {
 				const on = before.on ?? (await keptAnswer(e).catch(() => !locked));
