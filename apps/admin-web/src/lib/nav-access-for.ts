@@ -4,6 +4,7 @@
  */
 import type { NavAccess } from '@/components/shell/nav-model';
 import {
+  canManageAds,
   canManageEmails,
   canManageImports,
   canManageMedia,
@@ -40,5 +41,6 @@ export function navAccessFor(role: string | undefined): NavAccess {
     settings: canManagePlatformSettings(role),
     emails: canManageEmails(role),
     imports: canManageImports(role),
+    ads: canManageAds(role),
   };
 }

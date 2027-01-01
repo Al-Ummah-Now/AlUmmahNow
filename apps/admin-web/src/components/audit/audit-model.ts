@@ -44,6 +44,8 @@ export function itemHref(kind: string, id: string): string | null {
       return `/videos/${e}`;
     case 'playlist':
       return `/playlists/${e}`;
+    case 'ad-campaign':
+      return `/ads/${e}`;
     default:
       return null;
   }

@@ -1,4 +1,5 @@
 import type { Messages } from './en';
+import ads from './ads.ar';
 import help from './help.ar';
 import jobsDash from './jobs-dashboard.ar';
 
@@ -149,6 +150,7 @@ const ar: Messages = {
     csam: 'حالات الاستغلال الجنسي للأطفال',
     aiModeration: 'الإشراف الآلي',
     videoReview: 'مرئيات قيد المراجعة',
+    ads: 'الإعلانات',
     discovery: 'الاستكشاف',
     categories: 'التصنيفات',
     categorySuggestions: 'اقتراحات التصنيف',
@@ -512,6 +514,7 @@ const ar: Messages = {
       failed: 'لم تنجح الترجمة. حاول مرة أخرى.',
     },
   },
+  ads,
   discovery: {
     title: 'الاستكشاف',
     subtitle: 'ما تعرضه الصفحة الرئيسية والرائج والأكثر مشاهدة والاستكشاف، وبأي ترتيب. تُرتَّب القوائم كل ساعة، ويظهر التثبيت والاستبعاد خلال دقائق.',
@@ -2947,6 +2950,7 @@ const ar: Messages = {
     nobody: 'لا أحد يستطيع الموافقة على هذا بعد.',
     approve: 'موافقة',
     approveTitle: 'الموافقة على «{title}»؟',
+    checksTitle: 'تحقّق قبل الموافقة',
     approveBody: 'يصبح التغيير نافذًا بمجرد اكتمال الموافقات. تُسجَّل موافقتك باسمك.',
     approveNote: 'ملاحظة (اختيارية)',
     reject: 'رفض',

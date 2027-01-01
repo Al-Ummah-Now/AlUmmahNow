@@ -41,6 +41,7 @@ import profileEmailsHelp from './help/profile-emails.ar';
 import dashboardHelp from './help/dashboard.ar';
 import webVitalsHelp from './help/web-vitals.ar';
 import siteVisitsHelp from './help/site-visits.ar';
+import adsHelp from './help/ads.ar';
 import discoveryHelp from './help/discovery.ar';
 import mobileAppsHelp from './help/mobile-apps.ar';
 import newsletterHelp from './help/newsletter.ar';
@@ -109,6 +110,7 @@ const help: DeepStringRecord<typeof en> = {
     'web-vitals': webVitalsHelp.area,
     'site-visits': siteVisitsHelp.area,
     discovery: discoveryHelp.area,
+    ads: adsHelp.area,
     'mobile-apps': mobileAppsHelp.area,
     newsletter: newsletterHelp.area,
     social: socialHelp.area,
@@ -759,6 +761,7 @@ const help: DeepStringRecord<typeof en> = {
     'web-vitals': webVitalsHelp.items,
     'site-visits': siteVisitsHelp.items,
     discovery: discoveryHelp.items,
+    ads: adsHelp.items,
     'mobile-apps': mobileAppsHelp.items,
     newsletter: newsletterHelp.items,
     social: socialHelp.items,

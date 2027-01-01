@@ -301,6 +301,7 @@ describe('ads: pictures, where ads are off, history', () => {
     assert.equal(code(await amal('POST', '/ads/exclusions', { type: 'channel', target: 'ch-1', reason: 'again' })), 'already_excluded');
     assert.equal(code(await amal('POST', '/ads/exclusions', { type: 'video', target: 'none', reason: 'x' })), 'target_not_found');
     assert.equal((await amal('GET', '/ads/exclusions')).result.items.length, 1);
+    assert.deepEqual((await amal('GET', '/ads/history')).result.entries[0].target, { kind: 'channel', id: 'ch-1' });
     await amal('DELETE', '/ads/exclusions/channel/ch-1');
     assert.deepEqual((await amal('GET', '/ads/exclusions')).result, { items: [], next: null });
     const log = await t.audit();
@@ -314,5 +315,6 @@ describe('ads: pictures, where ads are off, history', () => {
     assert.deepEqual(await actions(''), ['ads.campaign-create', 'ads.sponsor-create']);
     assert.deepEqual(await actions(`?id=${t.campaign.id}`), ['ads.campaign-create']);
     assert.deepEqual(await actions(`?id=${t.sponsor.id}`), ['ads.sponsor-create']);
+    assert.deepEqual((await t.amal('GET', '/ads/history')).result.names, { [`ad-campaign:${t.campaign.id}`]: t.campaign.name, [`ad-sponsor:${t.sponsor.id}`]: t.sponsor.nameEn });
   });
 });

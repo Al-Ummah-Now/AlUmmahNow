@@ -18,7 +18,7 @@ what is on `main`.
 | What an admin may enter, link rules | `shared-types/src/ads-input.ts` | here |
 | Sponsors, campaigns, pictures, platforms, where ads are off | admin-api `/api/ads` | here |
 | Approval, stop and start | admin-api `/api/ads`, `/api/workflows` | here |
-| The admin's pages | admin-web | A4 |
+| The admin's pages | admin-web `/ads` | here |
 | `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | here |
 | Card on the website | web | here, "Report this ad" with A7 |
 | Report type `ad` | admin-api, web | A7 |

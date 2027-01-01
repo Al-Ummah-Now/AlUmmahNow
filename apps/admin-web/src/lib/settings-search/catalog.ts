@@ -12,6 +12,8 @@
  * Read on the server only (build.ts); the browser gets the finished index when the search first opens.
  */
 import {
+  AD_PLATFORMS,
+  AD_PLATFORM_LABELS,
   ALERT_RECIPIENT_KINDS,
   APP_CONFIG_PLATFORMS,
   CF_METERS,
@@ -561,6 +563,13 @@ export const SETTINGS_CATALOG: readonly SettingSection[] = [
     help: ['discovery.featured.hint'],
     words: 'hero top banner big video أعلى الصفحة كبير',
     settings: FEATURED_SURFACES.map((s) => ({ name: s, label: 'discovery.featured.mode' as MessageKey, of: k(`discovery.featured.surface.${s}`), query: { surface: s }, words: 'featured hero automatic manual pin مميز تلقائي يدوي تثبيت' })),
+  },
+  {
+    place: { route: '/ads/places', anchor: 'ads-platforms', page: 'nav.ads', access: 'settings' },
+    title: 'ads.facts.platforms',
+    help: ['ads.places.platformsHint'],
+    words: 'advertising sponsor إعلان راعٍ',
+    settings: AD_PLATFORMS.map((p) => ({ name: p, label: AD_PLATFORM_LABELS[p], of: 'nav.ads' as MessageKey, words: `ads advertising إعلان ${ON_OFF}` })),
   },
   // Creators
   { section: 'tiers-default', words: 'new users free basic starting مستخدم جديد مجاني أساسي', settings: [] },

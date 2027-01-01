@@ -3,9 +3,11 @@ import Link from '@/components/AppLink';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
+import { CampaignFacts } from '@/components/ads/CampaignFacts';
 import { RequestActions } from '@/components/workflows/RequestActions';
 import { getI18n } from '@/i18n/server';
 import { formatNumber, translateDynamic, type MessageKey } from '@/i18n/translate';
+import { getAdCampaign } from '@/lib/api/ads';
 import { getNames } from '@/lib/api/audit';
 import { approveWorkflowRequest, commentOnWorkflowRequest, getWorkflowRequest, rejectWorkflowRequest, retryWorkflowRequest, withdrawWorkflowRequest } from '@/lib/api/workflows';
 import { logger } from '@/lib/logger';
@@ -47,6 +49,15 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
   for (const [uid, u] of lookups.flatMap((l) => Object.entries(l.users))) names[uid] = u.name ?? (u.found ? t('workflows.someone') : t('workflows.deletedAccount'));
   const nameOf = (uid: string) => (uid === 'system' ? t('workflows.system') : (names[uid] ?? t('workflows.someone')));
 
+  // An ad is approved as people will see it. It can't change while it waits, so the newest version is the one asked about
+  const ad =
+    request.type === 'ads.campaign.approve' && request.status === 'pending'
+      ? await getAdCampaign(request.target.id).catch((error) => {
+          logger.warn('[approvals] The ad could not be read', { id, error: error instanceof Error ? error.message : String(error) });
+          return null;
+        })
+      : null;
+
   const title = locale === 'ar' ? request.title.ar : request.title.en;
   const changed = request.fields.filter(workflowFieldShown);
   const fields = showAll ? request.fields : changed;
@@ -86,6 +97,16 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
         </p>
       </HelpCard>
 
+      {ad && (
+        <HelpCard help="ads.campaign" className={`${cardClass} mb-4`} data-testid="approval-ad">
+          <h2 className="mb-3 text-lg font-semibold text-fg">{t('ads.campaign.whatPeopleSee')}</h2>
+          <CampaignFacts revision={ad.latest} t={t} locale={locale} />
+          <p className="mt-4 text-sm">
+            <Link href="/ads/refused" className={linkClass}>{t('ads.tabs.refused')}</Link>
+          </p>
+        </HelpCard>
+      )}
+
       <HelpCard help="approvals.changes" className={`${cardClass} mb-4`} aria-labelledby="approval-changes">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="approval-changes" className="text-lg font-semibold text-fg">{t('workflows.changes')}</h2>
@@ -117,6 +138,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
             status={request.status}
             can={can}
             // admin-api sets can.retry (#1865) from the retry route's own check
+            approvalChecks={request.approvalChecks}
             canRetry={request.status === 'failed' && (request.can as { retry?: boolean } | undefined)?.retry === true}
             actions={{ approve: approveWorkflowRequest, reject: rejectWorkflowRequest, withdraw: withdrawWorkflowRequest, retry: retryWorkflowRequest, comment: commentOnWorkflowRequest }}
           />
