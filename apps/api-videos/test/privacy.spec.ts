@@ -1,6 +1,6 @@
 /**
- * Story 1.3 AC 2, 3, 5: GDPR export, erasure/anonymisation, consent audit
- * trail and retention enforcement.
+ * Story 1.3 AC 2, 3: GDPR export, erasure/anonymisation and consent audit
+ * trail. Retention: privacy-retention.spec.ts.
  */
 import { describe, it, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,12 +12,6 @@ import { collectUserData, eraseUserData, DELETED_USER_ID, EXPORT_LIST_FIELDS } f
 import { backupKey, backupPointerKey } from '../src/lib/admin/legacy-restore';
 import { createSqliteD1 } from './sqlite-d1';
 import { OperationBudget } from '../src/lib/privacy/scan';
-import {
-	archiveKeyDate,
-	enforceRetention,
-	EVENT_ARCHIVE_RETENTION_DAYS,
-	WATCH_HISTORY_RETENTION_DAYS,
-} from '../src/lib/privacy/retention';
 import { MessageType } from '@al-ummah/shared-types';
 
 const ME = 'user-me';
@@ -463,41 +457,5 @@ describe('privacy endpoints', () => {
 		}
 		assert.equal(profile.privacyConsent.history.length, CONSENT_HISTORY_LIMIT);
 		assert.equal(profile.id, ME);
-	});
-});
-
-describe('retention enforcement', () => {
-	const DAY = 24 * 60 * 60 * 1000;
-	const now = new Date('2026-11-06T03:17:00.000Z');
-
-	it('parses archive key dates', () => {
-		assert.deepEqual(archiveKeyDate('2025-01-31T10-00-00.abc'), new Date(Date.UTC(2025, 0, 31)));
-		assert.equal(archiveKeyDate('analytics/rollups/video/v1/2025-01.json'), null);
-	});
-
-	it('deletes watch history and archived events past their retention periods only', async () => {
-		const watch_history = new MemoryBucket({ 'u:old': {}, 'u:recent': {} });
-		watch_history.uploaded.set('u:old', new Date(now.getTime() - (WATCH_HISTORY_RETENTION_DAYS + 1) * DAY));
-		watch_history.uploaded.set('u:recent', new Date(now.getTime() - 10 * DAY));
-
-		const old = new Date(now.getTime() - (EVENT_ARCHIVE_RETENTION_DAYS + 5) * DAY).toISOString().slice(0, 10);
-		const recent = new Date(now.getTime() - 30 * DAY).toISOString().slice(0, 10);
-		const analytics_rollups = new MemoryBucket({
-			[`${old}T01-00-00.m1`]: { userId: 'u' },
-			[`${old}T02-00-00.m2`]: { userId: 'u' },
-			[`${recent}T01-00-00.m3`]: { userId: 'u' },
-			'analytics/rollups/video/v1/2024-01.json': { views: 10 },
-		});
-
-		const result = await enforceRetention({ watch_history, analytics_rollups }, now, new OperationBudget(100));
-		assert.deepEqual(result, { watchHistoryDeleted: 1, eventsDeleted: 2, complete: true });
-		assert.deepEqual([...watch_history.store.keys()], ['u:recent']);
-		assert.deepEqual([...analytics_rollups.store.keys()].sort(), [`${recent}T01-00-00.m3`, 'analytics/rollups/video/v1/2024-01.json'].sort());
-	});
-
-	it('stops at the budget and reports incomplete', async () => {
-		const watch_history = new MemoryBucket({ a: {} });
-		const result = await enforceRetention({ watch_history }, now, new OperationBudget(0));
-		assert.equal(result.complete, false);
 	});
 });

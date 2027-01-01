@@ -124,7 +124,8 @@ import { registerAllRouters } from './routers';
 import type { AppBindings } from './base';
 import { sweepProfileEmailPointers, sweepProfileEmailReports } from './lib/admin/profile-email-reports';
 import { enforceRetention } from './lib/privacy/retention';
-import { DEFAULT_OPERATION_BUDGET, OperationBudget } from './lib/privacy/scan';
+import { flagRetentionBehind } from './lib/privacy/notices';
+import { OperationBudget } from './lib/privacy/scan';
 import { withSearchSync } from './lib/search/sync';
 import { handleAdminJobBatch, sweepStalledJobs, type JobMessage } from './lib/admin/jobs';
 import { adminJobFailed } from './lib/admin/jobFailed';
@@ -1378,10 +1379,15 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 	);
 	ctx.waitUntil(
 		(async () => {
-			const budget = new OperationBudget(DEFAULT_OPERATION_BUDGET);
 			try {
-				const result = await enforceRetention(env, new Date(), budget);
-				logger.info('[Retention] Retention sweep finished', { ...result, operations: budget.spent });
+				const result = await enforceRetention(env, new Date());
+				logger.info('[Retention] Retention sweep finished', { complete: result.complete, sweeps: result.sweeps });
+				flagRetentionBehind(rawEnv, ctx, result.behind);
+				// A sweep that failed did not stop the others
+				for (const { sweep, error } of result.failures) {
+					logger.error('[Retention] Retention sweep failed', { sweep, error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'retention', error);
+				}
 			} catch (error) {
 				logger.error('[Retention] Retention sweep failed', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'retention', error);
