@@ -1,7 +1,7 @@
 """
 Port 8080. Started with WORK=pictures it checks uploaded pictures: POST /picture with the file, and the answer is 200 with
-the blurred copy and its type in `X-Ext`, 204 where there is no woman, or 422 for a file it can't read. Started without
-it, it runs the measurement. GET /status tells how it stands.
+the blurred copy and its type in `X-Ext`, 204 where there is no woman, or 422 for a file it can't read. With
+WORK=measure it runs the measurement, and with anything else it does nothing. GET /status tells how it stands.
 """
 import json
 import os
@@ -58,11 +58,14 @@ class Server(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    if os.environ.get("WORK") == "pictures":
+    work = os.environ.get("WORK")
+    if work == "pictures":
         from check import Models
 
         models = Models("/models")
         state = {"state": "ready"}
-    else:
+    elif work == "measure":
         threading.Thread(target=measure, daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0", 8080), Server).serve_forever()
+    else:
+        state = {"state": "failed", "error": "no work was named"}
+    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), Server).serve_forever()

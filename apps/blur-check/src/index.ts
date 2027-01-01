@@ -7,7 +7,7 @@
  */
 import { Container } from '@cloudflare/containers';
 import { objectRunsForTenant, tenantObjectEnv, withTenancy } from '@al-ummah/tenancy/worker';
-import { checkPictures, type Answer } from './pictures';
+import { checkPictures, type Answer, type Rest } from './pictures';
 import { begin, tick, TICK_SECONDS, type ContainerAnswer, type Host, type Measurement } from './measure';
 
 /** What the media Worker's object answers about the spending limit (apps/media/src/slots.ts) */
@@ -30,19 +30,25 @@ export interface Env {
 export class BlurCheck extends Container<Env> {
 	override defaultPort = 8080;
 	override sleepAfter = '10m';
+	// Here, not only at the start: a request to a container that ended starts it again with these
+	override enableInternet = false;
+	override envVars: Record<string, string>;
 	/** A run of this object; after a restart of it the container may still be there, and is used again */
 	private busy = false;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx as never, tenantObjectEnv(ctx, env));
+		this.envVars = { WORK: 'pictures', BLUR_YOUNG_GIRLS: env.BLUR_YOUNG_GIRLS };
 	}
 
 	private budget(): Budget {
 		return this.env.TRANSCODE_SLOTS.get(this.env.TRANSCODE_SLOTS.idFromName('blur-budget')) as unknown as Budget;
 	}
 
-	private begun(startOptions: { enableInternet: boolean; envVars?: Record<string, string> }): Promise<void> {
-		return this.startAndWaitForPorts({ startOptions, cancellationOptions: { instanceGetTimeoutMS: 60_000, portReadyTimeoutMS: 180_000, waitInterval: 1_000 } });
+	/** Always a new one: a container that still runs keeps the settings and the work it was started with */
+	private async begun(startOptions?: { enableInternet: boolean; envVars: Record<string, string> }): Promise<void> {
+		if (this.ctx.container?.running) await this.destroy();
+		await this.startAndWaitForPorts({ startOptions, cancellationOptions: { instanceGetTimeoutMS: 60_000, portReadyTimeoutMS: 180_000, waitInterval: 1_000 } });
 	}
 
 	private host(): Host {
@@ -53,8 +59,9 @@ export class BlurCheck extends Container<Env> {
 			reserve: (tryId, seconds) => budget.reserveBlur(tryId, 'check', seconds).catch(() => ({ granted: false, reason: 'unreadable' })),
 			settle: (tryId, seconds) => budget.settleBlur(tryId, seconds),
 			// For the clips
-			start: () => this.begun({ enableInternet: true }),
+			start: () => this.begun({ enableInternet: true, envVars: { WORK: 'measure' } }),
 			ask: async () => {
+				if (!this.ctx.container?.running) return null;
 				const res = await this.containerFetch('http://container/status', { signal: AbortSignal.timeout(20_000) });
 				return res.ok ? ((await res.json()) as ContainerAnswer) : null;
 			},
@@ -85,7 +92,10 @@ export class BlurCheck extends Container<Env> {
 		};
 		try {
 			await checkPictures({
-				waiting: async () => ((await (await api('waiting')).json()) as { result: { waiting: number } }).result.waiting,
+				waiting: async () => ((await (await api('waiting')).json()) as { result: { waiting: number; oldest: number | null } }).result,
+				rest: () => this.ctx.storage.get<Rest>('pictures-rest'),
+				keepRest: async (rest) => void (rest ? await this.ctx.storage.put('pictures-rest', rest) : await this.ctx.storage.delete('pictures-rest')),
+				release: async (rev) => void (await api(`${rev}/release`, { method: 'POST' })),
 				next: async () => {
 					const res = await api('next', { method: 'POST' });
 					return res.status === 204 ? null : { rev: res.headers.get('x-picture')!, bytes: await res.arrayBuffer() };
@@ -96,8 +106,9 @@ export class BlurCheck extends Container<Env> {
 				},
 				reserve: (tryId, seconds) => budget.reserveBlur(tryId, 'picture', seconds).catch(() => ({ granted: false, reason: 'unreadable' })),
 				settle: (tryId, seconds) => budget.settleBlur(tryId, seconds),
-				start: () => this.begun({ enableInternet: false, envVars: { WORK: 'pictures', BLUR_YOUNG_GIRLS: this.env.BLUR_YOUNG_GIRLS } }),
+				start: () => this.begun(),
 				check: async (bytes): Promise<Answer> => {
+					if (!this.ctx.container?.running) throw new Error('The container ended');
 					const res = await this.containerFetch('http://container/picture', { method: 'POST', body: bytes, signal: AbortSignal.timeout(120_000) });
 					if (res.status === 204) return { result: 'none' };
 					if (res.status === 422) return { result: 'failed', reason: (await res.text()).slice(0, 200) || 'unreadable' };

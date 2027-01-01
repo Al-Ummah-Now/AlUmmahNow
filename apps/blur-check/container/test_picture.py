@@ -1,6 +1,13 @@
 """The check of one picture, with stand-in models. Run: python test_picture.py"""
 import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
 import unittest
+import urllib.request
 
 import cv2
 import numpy as np
@@ -120,6 +127,28 @@ class Moving(unittest.TestCase):
 
     def test_no_woman_no_copy(self):
         self.assertIsNone(P.check_picture(self.gif(12), Fake(p=(0.0, 0.0))))
+
+
+class Server(unittest.TestCase):
+    def test_without_named_work_it_does_nothing(self):
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        env = {k: v for k, v in os.environ.items() if k != "WORK"} | {"PORT": str(port)}
+        run = subprocess.Popen([sys.executable, "server.py"], cwd=os.path.dirname(os.path.abspath(__file__)), env=env)
+        try:
+            for _ in range(50):
+                time.sleep(0.1)
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=2) as res:
+                        self.assertEqual(json.load(res), {"state": "failed", "error": "no work was named"})
+                    return
+                except OSError:
+                    continue
+            self.fail("the server did not start")
+        finally:
+            run.kill()
+            run.wait()
 
 
 if __name__ == "__main__":
