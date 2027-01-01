@@ -23,3 +23,10 @@ it('has none when no clear file is private, or the address is none', async () =>
   expect(await setup(null).read('https://images.alummahnow.net/a.png')).toBeNull();
   expect(await setup({ clearRev: 'rev1', ext: 'png' }).read('not an address')).toBeNull();
 });
+
+it('finds the row of an older address with two slashes, and none by a second way to write one', async () => {
+  const t = setup({ clearRev: 'rev1', ext: 'png' });
+  for (const path of ['//old.png', '/50% off.png']) expect(await t.read(`https://images.alummahnow.net${path}`)).not.toBeNull();
+  expect(t.asked).toEqual(['/old.png', '/50%%20off.png']);
+  expect(await t.read('https://images.alummahnow.net/x/%2e%2e%2fa.png')).toBeNull();
+});
