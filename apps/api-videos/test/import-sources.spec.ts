@@ -140,6 +140,7 @@ function harness() {
 		MEDIA_ORIGINALS: new BytesBucket(),
 		TUS_SESSIONS: memoryKv(),
 		queue: new MemoryQueue(),
+		ENVIRONMENT: 'production',
 		image_storage_key: 'storage-key',
 		ZONE: 'zone',
 		'bunny-stream-key': 'key',

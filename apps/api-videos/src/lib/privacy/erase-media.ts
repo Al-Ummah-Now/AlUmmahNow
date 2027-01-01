@@ -487,10 +487,11 @@ async function deleteImages(s: Step, target: { kind: 'video' | 'channel' | 'user
 		await db.prepare(`UPDATE admin_jobs SET params = json_set(params, '$.unfinished', json(?)) WHERE id = ?`).bind(JSON.stringify(s.unfinished), s.jobId).run();
 		for (const path of paths) {
 			calls.spend();
-			if ((await deleteImageFile(env as never, path)) === 'deleted') {
+			const outcome = await deleteImageFile(env as never, path);
+			if (outcome === 'deleted') {
 				done.deleted++;
 				counts.files++;
-			}
+			} else if (outcome === 'not_ours') keepNote(counts, `image ${path}: another environment stored it`);
 		}
 		await purgeImages(env, paths.map((path) => imageUrl(env, path)), counts, calls);
 		calls.spend();

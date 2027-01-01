@@ -10,8 +10,7 @@
  * image's shape against the video first (lib/thumbnail/shape.ts).
  */
 import type { MediaProviderId } from '@al-ummah/shared-types';
-import BunnyStorageClient from '../bunny/storage';
-import { requireEnvVar, requireSecret } from '../env-helpers';
+import { ownImagePath, putImageFile } from '../media/imageFiles';
 import { logger } from '../logger';
 import { readMediaSettings } from '../media/settings';
 import { THUMBNAIL_SIZES, thumbnailProcessor } from './processor';
@@ -56,16 +55,15 @@ export async function storeCustomThumbnail(
 		logger.debug('[Thumbnail] Custom thumbnail stored on R2', { videoId, key });
 		return { thumbnailUrl: url, thumbnailSizes, store };
 	}
-	const path = `/thumbnails/${videoId}/${name}`;
+	const path = ownImagePath(env, `/thumbnails/${videoId}/${name}`);
 	const origin = imagesOrigin(env);
-	const storage = new BunnyStorageClient(requireEnvVar(env as never, 'ZONE'), await requireSecret(env.image_storage_key as never, 'image_storage_key'));
 	const body = new ReadableStream({
 		start(controller) {
 			controller.enqueue(new Uint8Array(image));
 			controller.close();
 		},
 	});
-	if (!(await storage.putFile(path, body))) throw new Error('Bunny image storage refused the thumbnail');
+	if (!(await putImageFile(env, path, body))) throw new Error('Bunny image storage refused the thumbnail');
 	const thumbnailSizes = thumbnailProcessor.generateBunnyUrls(`${origin}${path}`);
 	logger.debug('[Thumbnail] Custom thumbnail stored on Bunny', { videoId, path });
 	return { thumbnailUrl: thumbnailSizes.hd || `${origin}${path}`, thumbnailSizes, store: 'bunny' };

@@ -471,6 +471,8 @@
 		// Native apps cannot show the widget: Viewer iOS/Android, Viewer TV, Viewer desktop, Studio iOS/Android, Studio desktop (Auth oauth_clients)
 		"NATIVE_CLIENT_IDS": "567a2cbc-dab8-4d5c-9437-a9e61c7120f5,111648c6-24e6-4c35-8bcf-f50ab5c0d96d,f97abe68-ef61-41b6-bf08-d86650cc7cb3,6f8073c6-754b-4d63-bf80-0546214e0d62,950e2b3b-6353-4472-affe-7c1f57f4e6a4",
 		"ZONE": "al-ummah-now-images",
+		// Other environments store their images in /env/<name>/ of the zone; production at its top (lib/media/imageFiles.ts)
+		"IMAGE_FOLDER": "",
 		"ClientId": "b1770235-e4b6-42f3-9eb4-3c03ca111b02",
 		"Issuer": "https://auth.alummahnow.net",
 		"Audience": "https://videos.api.alummahnow.net",
@@ -902,6 +904,8 @@
 				// Native apps cannot show the widget: Viewer iOS/Android, Viewer TV, Viewer desktop, Studio iOS/Android, Studio desktop (Auth oauth_clients)
 				"NATIVE_CLIENT_IDS": "567a2cbc-dab8-4d5c-9437-a9e61c7120f5,111648c6-24e6-4c35-8bcf-f50ab5c0d96d,f97abe68-ef61-41b6-bf08-d86650cc7cb3,6f8073c6-754b-4d63-bf80-0546214e0d62,950e2b3b-6353-4472-affe-7c1f57f4e6a4",
 				"ZONE": "al-ummah-now-images",
+				// This environment's own folder in the image zone, /env/<name>/ (lib/media/imageFiles.ts)
+				"IMAGE_FOLDER": "stage",
 				"ClientId": "b1770235-e4b6-42f3-9eb4-3c03ca111b02",
 				"Issuer": "https://auth.stage.alummahnow.net",
 				"Audience": "https://videos.api.stage.alummahnow.net",

@@ -23,8 +23,10 @@ const channelId = `${E2E_ENTITY_PREFIX}purge-ch-${hex}`;
 const videoId = `${E2E_ENTITY_PREFIX}purge-v-${hex}`;
 const postId = `${E2E_ENTITY_PREFIX}purge-p-${hex}`;
 const viewerId = `${E2E_ENTITY_PREFIX}purge-viewer-${hex}`;
-const thumbnails = [`thumbnails/${videoId}/first.jpg`, `thumbnails/${videoId}/second.jpg`];
-const postImage = `community-posts/${channelId}/${hex}.webp`;
+// The stack's own root in the image zone (api-videos lib/media/imageFiles.ts; it names no IMAGE_FOLDER)
+const ROOT = 'env/dev';
+const thumbnails = [`${ROOT}/thumbnails/${videoId}/first.jpg`, `${ROOT}/thumbnails/${videoId}/second.jpg`];
+const postImage = `${ROOT}/community-posts/${channelId}/${hex}.webp`;
 const IMG = 'https://images.alummahnow.net';
 
 const image = (path: string, method: 'GET' | 'PUT' = 'GET') =>

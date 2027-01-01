@@ -15,9 +15,8 @@ import {
 	CHANNEL_DESIGN_IMAGE_ALT_MAX, CHANNEL_DESIGN_IMAGE_MAX_BYTES, CHANNEL_DESIGN_IMAGE_TYPES, CHANNEL_DESIGN_MAX_IMAGES, channelDesignKeys, channelDesignMediaEntry,
 	collectChannelDesignImageIds, type Channel, type ChannelDesignImage, type PublishedChannelDesign,
 } from '@al-ummah/shared-types';
-import BunnyStorageClient from '../bunny/storage';
 import { recordImageOwner } from '../csam/imageOwners';
-import { requireEnvVar, requireSecret } from '../env-helpers';
+import { deleteImageFiles, ownImagePath, putImageFile } from '../media/imageFiles';
 import { imageGate, queueImageScan, type ImageGate, type ImageReviewEnv } from '../review/images';
 import { logger } from '../logger';
 import { readFileHeader, validateImageMagicBytes } from '../security/magic-bytes';
@@ -43,11 +42,10 @@ export interface DesignImageStorage {
 	remove(path: string): Promise<void>;
 }
 
-async function bunnyStorage(env: DesignImagesEnv): Promise<DesignImageStorage> {
-	const key = await requireSecret(env.image_storage_key as never, 'image_storage_key');
-	const client = new BunnyStorageClient(requireEnvVar(env as never, 'ZONE'), key);
-	return { put: (path, data) => client.putFile(path, data), remove: (path) => client.deleteFile(path) };
-}
+const bunnyStorage = (env: DesignImagesEnv): DesignImageStorage => ({
+	put: (path, data) => putImageFile(env, path, data),
+	remove: async (path) => void (await deleteImageFiles(env, [path])),
+});
 
 /** A 400 from the image library (wrong type, too large, too many). */
 export class DesignImageError extends Error {
@@ -144,7 +142,7 @@ export async function uploadDesignImage(
 
 	const [storage, gate] = await Promise.all([opts.storage ?? bunnyStorage(env), opts.gate ?? imageGate(env)]);
 	const id = newImageId();
-	const path = designImagePath(channel.id, id, contentType);
+	const path = ownImagePath(env, designImagePath(channel.id, id, contentType));
 	const url = `${imagesOrigin(env)}${path}`;
 	if (!(await storage.put(path, file.stream()))) throw new Error(`Image storage rejected the upload for ${path}`);
 
@@ -201,7 +199,7 @@ export async function deleteDesignImage(env: DesignImagesEnv, channelId: string,
 	const image = removed as ChannelDesignImage;
 	await syncPublishedMedia(env, channelId, { ...image, status: 'rejected' });
 	try {
-		const storage = opts.storage ?? (await bunnyStorage(env));
+		const storage = opts.storage ?? bunnyStorage(env);
 		await storage.remove(new URL(image.url).pathname);
 	} catch (error) {
 		logger.warn('[ChannelDesign] Image file not deleted', { channelId, imageId, error: error instanceof Error ? error.message : String(error) });

@@ -28,6 +28,7 @@ import { readBunnyRecording } from '../live/providers';
 import { copiedList, readParts, readsOf, recordingFiles, recordingParts, storedRecordings, type CopiedList, type RecordingEnv, type RecordingFormat } from './recordings';
 import { sourceCandidates, type MediaEnv } from '../media/r2-delivery';
 import { imagePathOf } from './imageOwners';
+import { imagePathInRoot } from '../media/imageFiles';
 import { postCopies } from './postCopies';
 import { postMediaUrls } from '../community/postMedia';
 import { imagesOrigin } from '../brand';
@@ -216,7 +217,7 @@ export async function planEvidence(env: EvidenceEnv, keys: EvidenceKeys, caseId:
 		const access = video?.r2?.access === 'priv' ? 'priv' : 'pub';
 		if (rev && !media) files.push({ name: '03-thumbnail.jpg', source: { type: 'r2', bucket: access === 'priv' ? 'MEDIA_PRIVATE' : 'MEDIA', key: `${access}/${r.videoId}/${rev}/${MEDIA_THUMBNAIL}` }, contentType: 'image/jpeg' });
 		const custom = imagePathOf(video?.thumbnailUrl, brandOfEnv(env));
-		if (custom?.startsWith(`/thumbnails/${r.videoId}/`)) files.push({ name: `04-custom-thumbnail.${extOf(custom, 'jpg')}`, source: { type: 'image', path: custom }, contentType: typeOf(extOf(custom, 'jpg')) });
+		if (custom && imagePathInRoot(custom).startsWith(`/thumbnails/${r.videoId}/`)) files.push({ name: `04-custom-thumbnail.${extOf(custom, 'jpg')}`, source: { type: 'image', path: custom }, contentType: typeOf(extOf(custom, 'jpg')) });
 	}
 	if (r.postId && r.channelId) {
 		const stored = await json<{ images?: Array<{ url?: string }> }>(env.community_posts, `posts/${r.channelId}/${r.postId}.json`);
@@ -249,7 +250,7 @@ export async function planEvidence(env: EvidenceEnv, keys: EvidenceKeys, caseId:
 		// Its thumbnail, unless that is the matched file
 		const image = imagePathOf(kept?.thumbnailUrl, brandOfEnv(env));
 		const stored = mediaKeyOf(String(kept?.thumbnailUrl ?? ''));
-		if (image?.startsWith(`/thumbnails/${r.streamId}/`)) files.push({ name: `04-custom-thumbnail.${extOf(image, 'jpg')}`, source: { type: 'image', path: image }, contentType: typeOf(extOf(image, 'jpg')) });
+		if (image && imagePathInRoot(image).startsWith(`/thumbnails/${r.streamId}/`)) files.push({ name: `04-custom-thumbnail.${extOf(image, 'jpg')}`, source: { type: 'image', path: image }, contentType: typeOf(extOf(image, 'jpg')) });
 		else if (stored?.key.startsWith(`pub/thumbs/${r.streamId}/`) && stored.key !== media?.key) files.push({ name: `04-custom-thumbnail.${extOf(stored.key, 'jpg')}`, source: { type: 'r2', ...stored }, contentType: typeOf(extOf(stored.key, 'jpg')) });
 		const sessions = await env.SEARCH_DB?.prepare('SELECT * FROM live_sessions WHERE stream_id = ? ORDER BY created_at LIMIT 100').bind(r.streamId).all();
 		if (sessions?.results?.length) await snapshot('record-live-sessions.json', `live_sessions/${r.streamId}`, sessions.results);

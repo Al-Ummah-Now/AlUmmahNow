@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { can, channelRoleOf, communityFileTooLarge, COMMUNITY_UPLOAD_LIMITS, type Channel } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
-import BunnyStorageClient from '../../lib/bunny/storage';
-import { requireSecret, requireEnvVar } from '../../lib/env-helpers';
+import { requireSecret } from '../../lib/env-helpers';
+import { ownImagePath, putImageFile } from '../../lib/media/imageFiles';
+import { postImageFolder } from '../../lib/community/postMedia';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { validateImageMagicBytes, readFileHeader } from '../../lib/security/magic-bytes';
 import { generateUniqueFilename } from '../../lib/security/filename-sanitize';
@@ -164,8 +165,6 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
 
       // Get Bunny.net credentials
       const key = await requireSecret(c.env.image_storage_key, 'image_storage_key');
-      const zone = requireEnvVar(c.env, 'ZONE');
-      const bunnyClient = new BunnyStorageClient(zone, key);
 
       // SECURITY: Sanitize filename to prevent path traversal attacks
       const sanitizedFilename = generateUniqueFilename(file.name, {
@@ -173,7 +172,7 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
         toLowerCase: true,
       });
 
-      const path = `/community-posts/${channelId}/${sanitizedFilename}`;
+      const path = ownImagePath(c.env, `${postImageFolder(channelId)}${sanitizedFilename}`);
 
       logger.debug('[SECURITY] GIF file validated and sanitized', {
         userId,
@@ -192,7 +191,7 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
       }
 
       // Upload to Bunny.net
-      const uploaded = await bunnyClient.putFile(path, new Blob([bytes]).stream() as ReadableStream);
+      const uploaded = await putImageFile(c.env, path, new Blob([bytes]).stream() as ReadableStream, key);
 
       if (!uploaded) {
         return c.json({ error: 'Failed to upload GIF' }, 500);
