@@ -12,7 +12,7 @@ import { imagesOrigin } from '../brand';
 import { getSecret } from '../env-helpers';
 import { logger } from '../logger';
 import { deleteStoredFile, isOwnImage, purgeBunnyEdge, type ImageFilesEnv } from './imageFiles';
-import { endAddress, everyStep, type PictureEnv } from './picture-blur';
+import { copyUrl, endAddress, everyStep, type PictureEnv } from './picture-blur';
 
 export type PictureCheckEnv = Omit<ImageFilesEnv, 'SEARCH_DB'> & PictureEnv & { BUNNY_API_KEY?: unknown };
 type Row = Pick<PictureBlur, 'path' | 'clear' | 'clearRev' | 'ext' | 'shownRev' | 'shownExt'>;
@@ -178,6 +178,85 @@ export async function savePictureResult(env: PictureCheckEnv, rev: string, found
 	if (!shown && before) await env.MEDIA.delete(before);
 	if (!moves && row.clear === 'public') await env.MEDIA_PRIVATE.delete(clearPictureKey(row));
 	if (moves) await tryRemoval(env, { ...row, attempts: 0 }, now);
+	return true;
+}
+
+/** A case's own copies of its picture (migration 0198) */
+export interface CaseCopies {
+	id: string;
+	keptRev: string | null;
+	keptExt: string | null;
+	dropRev: string | null;
+	dropExt: string | null;
+}
+
+/** A public copy of the clear picture goes, from every cache too. Throws until all of it ended. */
+async function dropCopy(env: PictureCheckEnv, one: CaseCopies): Promise<void> {
+	if (!one.dropRev || !one.dropExt) return;
+	await env.MEDIA!.delete(shownPictureKey(one.dropRev, one.dropExt));
+	if ((await endAddress(env, copyUrl(env.MEDIA_PUBLIC_HOST!, { shownRev: one.dropRev, shownExt: one.dropExt }))) !== 'purged') throw new Error("Cloudflare's cache can't be emptied: no token is set");
+	await env.SEARCH_DB!.prepare('UPDATE blur_cases SET drop_rev = NULL, drop_ext = NULL WHERE id = ?1 AND drop_rev = ?2').bind(one.id, one.dropRev).run();
+}
+
+/**
+ * Brings a picture to what a person decided (blur-corrections.ts): `none` shows it to everyone, `women` blurs it, grey where
+ * there is no blurred copy. Each step can be done again, and a copy is named in the picture's row or in its case before it
+ * is stored, so a deletion finds it. False: the picture is gone. Throws when something is still to do.
+ */
+export async function setPictureState(env: PictureCheckEnv, one: CaseCopies, rev: string, to: 'none' | 'women' | 'failed', now = Date.now()): Promise<boolean> {
+	const db = env.SEARCH_DB!;
+	if (!env.MEDIA || !env.MEDIA_PRIVATE || !env.MEDIA_PUBLIC_HOST) throw new Error('The media buckets are not bound');
+	// A try that stopped halfway, or a copy that was to go
+	await dropCopy(env, one);
+	const row = await db.prepare(`SELECT ${ROW}, state FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ?`).bind(rev).first<Row & Pick<PictureBlur, 'state'>>();
+	if (!row || !isOurs(env, row.path)) return false;
+	if (row.state === to) return true;
+	if (row.state === 'waiting') throw new Error('The picture is being checked');
+	const same = 'clear_rev = ?1 AND state = ?2 AND shown_rev IS ?3';
+
+	if (to === 'none' && row.clear === 'private') {
+		const bytes = await clearFile(env, row);
+		if (!bytes) throw new Error('The private clear file is missing');
+		const copy = { rev: newPictureRev(), ext: row.ext };
+		const named = await db.prepare('UPDATE blur_cases SET drop_rev = ?2, drop_ext = ?3 WHERE id = ?1 AND drop_rev IS NULL').bind(one.id, copy.rev, copy.ext).run();
+		if (!named.meta.changes) throw new Error('The case is gone, or somebody else is at it');
+		await env.MEDIA.put(shownPictureKey(copy.rev, copy.ext), bytes, { httpMetadata: { contentType: TYPES[copy.ext], cacheControl: FOREVER } });
+		const [shown] = await db.batch([
+			db.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET state = 'none', shown_rev = ?4, shown_ext = ?5, model = 'person', reason = NULL, updated_at = ?6 WHERE ${same} AND EXISTS (SELECT 1 FROM blur_cases WHERE id = ?7 AND drop_rev = ?4)`)
+				.bind(rev, row.state, row.shownRev, copy.rev, copy.ext, now, one.id),
+			db.prepare(`UPDATE blur_cases SET drop_rev = NULL, drop_ext = NULL, kept_rev = ?3, kept_ext = ?4 WHERE id = ?1 AND drop_rev = ?2 AND EXISTS (SELECT 1 FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ?5 AND shown_rev = ?2)`)
+				.bind(one.id, copy.rev, row.shownRev, row.shownExt, rev),
+		]);
+		if (shown!.meta.changes) return true;
+		// Deleted or changed meanwhile: nobody else may know of the copy any more
+		await env.MEDIA.delete(shownPictureKey(copy.rev, copy.ext));
+		throw new Error('The picture changed meanwhile');
+	}
+
+	const moves = to === 'women' && row.clear === 'public';
+	const nothing = { rev: null, ext: null };
+	if (moves) {
+		const bytes = await clearFile(env, row);
+		if (!bytes) return false;
+		await env.MEDIA_PRIVATE.put(clearPictureKey(row), bytes, { httpMetadata: { contentType: TYPES[row.ext] ?? 'application/octet-stream' } });
+		if ((await env.MEDIA_PRIVATE.head(clearPictureKey(row)))?.size !== bytes.byteLength) throw new Error('The private clear file was not stored whole');
+	}
+	// The copy of a picture without a woman is the picture itself: it goes, and the blurred one comes back
+	const clearCopy = row.state === 'none' ? { rev: row.shownRev, ext: row.shownExt } : nothing;
+	const kept = to === 'none' ? { rev: row.shownRev, ext: row.shownExt } : nothing;
+	const next = to === 'none' ? nothing : row.state === 'none' ? { rev: one.keptRev, ext: one.keptExt } : { rev: row.shownRev, ext: row.shownExt };
+	const [changed] = await db.batch([
+		db.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET state = ?4, clear = CASE WHEN ?5 = 1 THEN 'private' ELSE clear END, public_left = MAX(public_left, ?5), shown_rev = ?6, shown_ext = ?7, model = 'person', reason = NULL, attempts = 0, next_at = ?8, updated_at = ?8 WHERE ${same} AND EXISTS (SELECT 1 FROM blur_cases WHERE id = ?9)`)
+			.bind(rev, row.state, row.shownRev, to, moves ? 1 : 0, next.rev, next.ext, now, one.id),
+		db.prepare('UPDATE blur_cases SET drop_rev = ?2, drop_ext = ?3, kept_rev = ?4, kept_ext = ?5 WHERE id = ?1 AND changes() > 0').bind(one.id, clearCopy.rev, clearCopy.ext, kept.rev, kept.ext),
+	]);
+	if (!changed!.meta.changes) {
+		// Deleted meanwhile: the private file must not stay behind
+		if (moves && !(await db.prepare(`SELECT 1 AS x FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ? AND (clear = 'private' OR state = 'waiting')`).bind(rev).first())) await env.MEDIA_PRIVATE.delete(clearPictureKey(row));
+		throw new Error('The picture changed meanwhile');
+	}
+	if (moves) await tryRemoval(env, { ...row, attempts: 0 }, now);
+	await dropCopy(env, { ...one, dropRev: clearCopy.rev, dropExt: clearCopy.ext });
 	return true;
 }
 

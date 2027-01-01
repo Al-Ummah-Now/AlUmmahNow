@@ -119,7 +119,7 @@ export async function notePictures(env: PictureEnv, paths: readonly string[], no
 	}
 }
 
-export const copyUrl = (host: string, p: PictureBlur): string => `https://${host}/${shownPictureKey(p.shownRev!, p.shownExt!)}`;
+export const copyUrl = (host: string, p: Pick<PictureBlur, 'shownRev' | 'shownExt'>): string => `https://${host}/${shownPictureKey(p.shownRev!, p.shownExt!)}`;
 
 /** The clear picture, signed for a few hours. */
 export async function clearUrl(env: PictureEnv, p: PictureBlur): Promise<string | null> {
@@ -429,12 +429,33 @@ export async function endAddress(env: PictureEnv, url: string): Promise<'purged'
 	return files === 'purged' && prefixes === 'purged' ? 'purged' : 'not_configured';
 }
 
+/** What people said and decided about a picture or a video, with the copies kept for it. Its row goes last, as it names them. */
+export async function eraseCase(env: PictureEnv, kind: 'picture' | 'video', subject: string): Promise<void> {
+	const one = await env.SEARCH_DB?.prepare('SELECT id, kept_rev AS keptRev, kept_ext AS keptExt, drop_rev AS dropRev, drop_ext AS dropExt FROM blur_cases WHERE kind = ? AND subject = ?').bind(kind, subject).first<Record<'id' | 'keptRev' | 'keptExt' | 'dropRev' | 'dropExt', string | null>>();
+	if (!one) return;
+	for (const [shownRev, shownExt] of [[one.keptRev, one.keptExt], [one.dropRev, one.dropExt]]) {
+		if (!shownRev || !shownExt) continue;
+		if (!env.MEDIA) throw new Error('The media bucket is not bound');
+		await env.MEDIA.delete(shownPictureKey(shownRev, shownExt));
+		if (env.MEDIA_PUBLIC_HOST) await endAddress(env, copyUrl(env.MEDIA_PUBLIC_HOST, { shownRev, shownExt }));
+	}
+	const db = env.SEARCH_DB!;
+	await db.batch([
+		db.prepare('DELETE FROM blur_requests WHERE case_id = ?').bind(one.id),
+		db.prepare('DELETE FROM blur_case_log WHERE case_id = ?').bind(one.id),
+		// A copy named since the read above: again
+		db.prepare('DELETE FROM blur_cases WHERE id = ?1 AND kept_rev IS ?2 AND drop_rev IS ?3').bind(one.id, one.keptRev, one.dropRev),
+	]);
+	if (await db.prepare('SELECT 1 AS x FROM blur_cases WHERE id = ?').bind(one.id).first()) await eraseCase(env, kind, subject);
+}
+
 /**
  * The end of a picture's private clear file, its copy and its row: the file at its own address is the caller's. The row
  * goes last, so a try that stops is done again. Throws when something may be left.
  */
 export async function erasePicture(env: PictureEnv, stored: string): Promise<void> {
 	const path = pictureKey(stored) ?? stored;
+	await eraseCase(env, 'picture', path);
 	const row = (await readPictures(env, [path])).get(path);
 	if (!row) return;
 	// Whatever the row says: a check that stopped halfway may have stored it already

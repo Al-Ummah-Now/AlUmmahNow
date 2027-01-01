@@ -16,7 +16,8 @@
  *   claim `{ userId, channelId, videoId }`, found through the record's `uploadFingerprint`, released
  *   only while it still points at this video.
  *
- * - SEARCH_DB: its machine translations, suggestions and collaborations (lib/collaborationsLifecycle.ts).
+ * - SEARCH_DB: its machine translations, suggestions and collaborations (lib/collaborationsLifecycle.ts), and what was asked
+ *   and decided about its blur (lib/media/blur-corrections.ts).
  *
  * Every delete path calls this: the purge job (lib/admin/service.ts purgeVideo, which the creator's
  * "Delete permanently" and the 30-day cleanup run), the GDPR erase (lib/privacy/user-data.ts) and
@@ -29,6 +30,7 @@ import { releaseClaimFor } from './uploads/initiateOnce';
 import { PLAYLIST_ADD_PREFIX } from './playlistUploadAdds';
 import { deleteVersionRows } from './captions/versions';
 import { purgeItemCollaborationsStatements } from './collaborationsLifecycle';
+import { eraseCase } from './media/picture-blur';
 
 interface ListableBucket {
 	list(options: { prefix: string; cursor?: string; limit?: number }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
@@ -103,6 +105,8 @@ export async function deleteVideoSideRecords(
 		const db = env.SEARCH_DB as SearchDb;
 		await db.batch(purgeItemCollaborationsStatements(db, 'video', videoId));
 		deleted.push(`search_db/collaborations/${videoId}`);
+		await eraseCase(env as never, 'video', videoId);
+		deleted.push(`search_db/blur_cases/${videoId}`);
 		// Every caption version; their texts are in the subtitles folder
 		await deleteVersionRows(search as never, videoId);
 		deleted.push(`search_db/caption_versions/${videoId}`);

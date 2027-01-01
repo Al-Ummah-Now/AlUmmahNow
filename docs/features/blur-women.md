@@ -211,3 +211,35 @@ one by one:
 **Young girls:** `BLUR_YOUNG_GIRLS` in `apps/blur-check/wrangler.qa.jsonc` is the one setting. `sure` (owner, 2027-01-01): a girl
 is shown only when her face says she is under 10. `cant_tell`: also when the age can't be told. In a picture, which has one
 look, `sure` asks for 90% instead of 80%.
+
+## Corrections
+
+When the check was wrong. So far only the server side (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0198): there
+is no address for people's requests and no screen yet.
+
+**Requests** (`requestCorrection`). Each is kept once per person and file, five a day per person for everything together,
+and twenty per file; more are answered as "joined" and change nothing.
+
+| Who | Says | What happens by itself |
+|---|---|---|
+| The picture's owner | There is no woman in it | It joins the list. Not again after somebody decided about this picture |
+| Anybody | A woman is not blurred in this picture | It joins the list |
+| Anybody | There is no woman in this video, or one is not blurred | It joins the list. "Not blurred" also blurs the whole video until somebody decides, if it has its whole-picture blur, and only as long as nobody has ever decided about this file |
+
+Another file of the same picture or video starts again.
+
+**Decisions** are made by reviewers, moderators and admins (`/api/blur-corrections` in admin-api, `/internal/blur-corrections`
+here): `keep` (as it was before anybody asked), `show`, `blur`, and for a video `people`, person by person. Nobody looks at or
+decides about their own, or what they asked for themselves; of two decisions at the same time one is refused (`version`). It can be taken
+back for ten minutes. What is under a takedown is not in the list and can't be opened.
+
+- **Who looked and who decided** is in `blur_case_log`, and in the admin's audit log, before the answer is given. Who asked is not
+  told to the team, only whether it was the owner.
+- **Carrying it out:** the decision is stored first. Each step after it can be done again, and the cron finishes what
+  stopped (`finishCorrections`, after 2 minutes, then 4, up to an hour). `apply` says how far it is.
+- **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A clear copy that has to go is named in the case
+  (`drop_rev`) until it is deleted and out of the network's cache. A picture that a person blurred has no blurred copy and is grey.
+- **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet. Where somebody was missed, the whole
+  video is blurred until then.
+- **Erasing:** a case goes with its picture or video (`eraseCase`), with the copies kept for it. An account's requests go with it and
+  are in its copy of its data; its decisions stay without its name.

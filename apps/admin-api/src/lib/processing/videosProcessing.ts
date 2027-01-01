@@ -15,8 +15,8 @@ export interface ProcessingClientEnv {
 }
 
 export class ProcessingApiError extends Error {
-  /** `problems`: why api-videos refused a settings change (shared-types settingsProblems) */
-  constructor(readonly status: number, message: string, readonly problems?: unknown) {
+  /** `problems`: why api-videos refused a settings change (shared-types settingsProblems). `reason`: its word for programs */
+  constructor(readonly status: number, message: string, readonly problems?: unknown, readonly reason?: string) {
     super(message);
   }
 }
@@ -59,9 +59,9 @@ export async function callVideosInternal<T>(env: ProcessingClientEnv, path: stri
       error: error instanceof Error ? error.message : String(error),
     });
     return null;
-  })) as { success?: boolean; result?: T; error?: string; problems?: unknown } | null;
+  })) as { success?: boolean; result?: T; error?: string; problems?: unknown; reason?: string } | null;
   if (!response.ok || !payload?.success) {
-    throw new ProcessingApiError(response.ok ? 502 : response.status, payload?.error ?? `api-videos answered ${response.status}`, payload?.problems);
+    throw new ProcessingApiError(response.ok ? 502 : response.status, payload?.error ?? `api-videos answered ${response.status}`, payload?.problems, payload?.reason);
   }
   return payload.result as T;
 }
