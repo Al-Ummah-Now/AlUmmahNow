@@ -17,13 +17,13 @@ const TIMES = 6;
 const cpu = () => Number(/usage_usec (\d+)/.exec(readFileSync('/sys/fs/cgroup/cpu.stat', 'utf8'))[1]) / 1e6;
 
 const out = {};
-for (const file of readdirSync(clips).filter((name) => name.endsWith('.json')).sort()) {
+// Read in the size that the best one is made from: with 720p two sizes are made, with 1080p three. The clips are smaller, and enlarged for it
+for (const file of readdirSync(clips).filter((name) => name.endsWith('.json')).sort()) for (const height of [720, 1080]) {
 	const { seconds, tracks } = JSON.parse(readFileSync(join(clips, file), 'utf8'));
 	const name = file.slice(0, -5);
 	const folder = mkdtempSync(join(tmpdir(), 'encode-'));
-	// Like the 720p rung that is read in production
 	const input = join(folder, 'in.mp4');
-	execFileSync('ffmpeg', ['-v', 'error', '-stream_loop', String(TIMES - 1), '-t', String(seconds * TIMES), '-i', join(clips, `${name}.mp4`), '-vf', 'scale=-2:720', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-an', input]);
+	execFileSync('ffmpeg', ['-v', 'error', '-stream_loop', String(TIMES - 1), '-t', String(seconds * TIMES), '-i', join(clips, `${name}.mp4`), '-vf', `scale=-2:${height}`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-an', input]);
 	const [width, height] = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', input], { encoding: 'utf8' }).trim().split(',').map(Number);
 	const source = { width, height };
 	const again = Array.from({ length: TIMES }, (_, i) => tracks.map((k) => ({ ...k, at: k.at.map((t) => t + i * seconds * 1000) }))).flat();
@@ -38,7 +38,7 @@ for (const file of readdirSync(clips).filter((name) => name.endsWith('.json')).s
 	run.stdin.end();
 	const [code] = await closed;
 	if (code) throw new Error(`FFmpeg ended with ${code}`);
-	out[name] = { seconds: Math.round(length), blurred: tracks.filter((k) => k.blur.some(Boolean)).length, wall_a_second: +(Number(process.hrtime.bigint() - from) / 1e9 / length).toFixed(3), cpu_a_second: +((cpu() - used) / length).toFixed(3) };
+	(out[name] ??= {})[`${height}p`] = { seconds: Math.round(length), blurred: tracks.filter((k) => k.blur.some(Boolean)).length, wall_a_second: +(Number(process.hrtime.bigint() - from) / 1e9 / length).toFixed(3), cpu_a_second: +((cpu() - used) / length).toFixed(3) };
 	rmSync(folder, { recursive: true });
 }
 process.stdout.write(`${JSON.stringify(out)}\n`);

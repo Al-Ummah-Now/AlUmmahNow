@@ -101,8 +101,7 @@ keeps the amount, and every job of the feature asks it before it starts a contai
   edge fades over two of its dots, outside of her place.
 - In her place the picture is brought down to 2 dots on its shorter side. With 3 it could be made out that somebody sits there, with 18 hair and shoulders.
 - The sound is copied, never encoded again.
-- **Two sizes, 360p and 720p,** from one decoding. A third one in 1080p would cost about 2.4 times as much (0.91 to 1.39 instead of 0.37 to 0.57 processor
-  seconds for a second of video), and the hours that $30 pays for count more than the sharper picture.
+- **The sizes are those of every video** (360p, 720p and 1080p, never above its own), from one decoding: it is what everybody sees, and slides and text in it have to stay readable on a large screen.
 
 ## Asking the large model less often
 

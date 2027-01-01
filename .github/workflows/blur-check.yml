@@ -49,7 +49,7 @@ jobs:
         run: |
           docker build -q -t transcoder apps/media/container
           docker run --rm --network none --cpus 4 -v "$PWD/clips:/clips:ro" -v "$PWD/apps/blur-check/encode.mjs:/encode.mjs:ro" transcoder node /encode.mjs /clips /app | tee encode.json
-          jq -e 'length == 3 and all(.cpu_a_second > 0)' encode.json
+          jq -e 'length == 3 and all(.[][]; .cpu_a_second > 0)' encode.json
           { echo '```json'; jq . encode.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-qa:
