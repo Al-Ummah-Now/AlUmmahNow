@@ -16,9 +16,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Search, X, Film, Check } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useFeatures } from '@/hooks/useFeatures';
-import { SuggestedVideosRow } from './suggest/SuggestedVideosRow';
+import { SuggestedVideosRow, useSuggestedVideos } from './suggest/SuggestedVideosRow';
+import { suggestTitle } from './suggest/SuggestedPlaylists';
 import { listVideos } from '@/lib/api/videos';
 import { reportError } from '@/lib/errors/reporter';
+import { formatAbsoluteDateTime } from '@/lib/format/videoMeta';
 import type { VideoObject } from '@/interfaces';
 import '@/theme/playlist-tools.css';
 import { counted, fill, formatDuration, formatPosition, localTitle } from './text';
@@ -56,7 +58,13 @@ interface Props {
 const MAX_FILL_FETCHES = 8;
 const SEARCH_DELAY_MS = 300;
 
-type Page = { videos: VideoObject[]; next: string | null };
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/** A title as the eye compares it: separators, spaces and case left out. */
+const sameLook = (title: string) => title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** `of`: the search and filter it was loaded for; its cursor is good for no other. */
+type Page = { videos: VideoObject[]; next: string | null; of: string };
 
 export function toPicked(video: Pick<VideoObject, 'id' | 'title' | 'titleLocalized' | 'thumbnailUrl'> & { isShort?: boolean }): PickedVideo {
   return {
@@ -82,6 +90,19 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
+  const listing = JSON.stringify([channelId, format, debounced]);
+  /** A page is being read (known before the next render): nothing is added to the old one */
+  const reading = useRef(false);
+  // A tick in the list must not move the list: the Suggested row waits until the creator is done there
+  const [inList, setInList] = useState(false);
+  const suggested = useSuggestedVideos({
+    enabled: Boolean(suggestions && features.playlistSuggestions), channelId, playlistId: suggestions?.playlistId, selected, hold: inList,
+  });
+  // A video the Suggested row shows is not listed a second time, except in what someone searched or filtered for
+  const everything = !debounced && format === 'all';
+  const hidden = useMemo(() => (everything && suggested.length ? new Set(suggested.map((i) => i.video.id)) : NO_IDS), [everything, suggested]);
+  const hiddenNow = useRef(hidden);
+  hiddenNow.current = hidden;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), SEARCH_DELAY_MS);
@@ -93,52 +114,76 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
     // Same array when already at the start, so the first page loads once
     setCursors((prev) => (prev.length === 1 && prev[0] === null ? prev : [null]));
     setPageIndex(0);
+    setInList(false);
   }, [debounced, format, channelId]);
 
-  const load = useCallback(async (cursor: string | null) => {
+  /** Loads the page at `cursor`; with `shown`, adds to the videos already on it instead. */
+  const load = useCallback(async (cursor: string | null, shown: VideoObject[] = []) => {
     const id = ++request.current;
-    setLoading(true);
+    const adding = shown.length > 0;
+    if (!adding) { reading.current = true; setLoading(true); }
     setFailed(false);
     try {
-      const videos: VideoObject[] = [];
+      const videos = new Map(shown.map((v) => [v.id, v]));
+      const listed = () => [...videos.keys()].filter((v) => !hiddenNow.current.has(v)).length;
       let next: string | null = cursor;
       // The API filters after reading, so a search page can come back short
-      // with a cursor: keep following it until the page is full or it ends
+      // with a cursor, and suggested videos are not listed again: keep following
+      // it until the page is full or it ends
       for (let fetches = 0; fetches < MAX_FILL_FETCHES; fetches++) {
         const result = await listVideos({
           channelId,
-          limit: pageSize - videos.length,
+          limit: Math.max(1, pageSize - listed()),
           ...(next ? { cursor: next } : {}),
           ...(format !== 'all' ? { format } : {}),
           ...(debounced ? { q: debounced } : {}),
         }, { channelId });
         if (!result) throw new Error('listVideos returned no answer');
-        videos.push(...(result.data || []));
+        // Uploads meanwhile shift the cursor: a video read again is still one row
+        for (const video of result.data || []) videos.set(video.id, video);
         next = (result as { cursor?: string }).cursor || null;
-        if (!next || videos.length >= pageSize) break;
+        if (!next || listed() >= pageSize) break;
       }
       if (id !== request.current) return;
-      setPage({ videos, next });
+      setPage({ videos: [...videos.values()], next, of: listing });
     } catch (error) {
       if (id !== request.current) return;
-      reportError(error, { shown: true, extra: { step: 'playlist-picker-load', channelId, format, searching: Boolean(debounced) } });
+      reportError(error, { shown: !adding, extra: { step: 'playlist-picker-load', channelId, format, searching: Boolean(debounced) } });
+      // The videos it was adding to are still there
+      if (shown.some((v) => !hiddenNow.current.has(v.id))) return;
       setFailed(true);
       setPage(null);
     } finally {
-      if (id === request.current) setLoading(false);
+      if (id === request.current && !adding) { reading.current = false; setLoading(false); }
     }
-  }, [channelId, pageSize, format, debounced]);
+  }, [channelId, pageSize, format, debounced, listing]);
 
   useEffect(() => {
     void load(cursors[pageIndex] ?? null);
   }, [load, cursors, pageIndex]);
 
+  // The videos the Suggested row took out of the page are made up for at its end, so nothing above moves
+  const videos = useMemo(() => (page?.videos ?? []).filter((v) => !hidden.has(v.id)), [page, hidden]);
+  const short = !loading && !!page?.next && page.of === listing && hidden.size > 0 && videos.length < pageSize;
+  useEffect(() => {
+    if (short && page && !reading.current) void load(page.next, page.videos);
+  }, [short, page, load]);
+
+  // Two uploads of one title, here or in the Suggested row, show when each was uploaded
+  const looks = useMemo(() => {
+    const count = new Map<string, number>();
+    const titles = new Map([...suggested.map((i) => [i.video.id, suggestTitle(i.video, lang === 'ar' ? 'ar' : 'en')] as const), ...(page?.videos ?? []).map((v) => [v.id, localTitle(v, lang)] as const)]);
+    for (const title of titles.values()) count.set(sameLook(title), (count.get(sameLook(title)) ?? 0) + 1);
+    return count;
+  }, [page, suggested, lang]);
+
   const selectedIds = useMemo(() => new Set(selected.map((v) => v.id)), [selected]);
-  const selectable = (page?.videos ?? []).filter((v) => !excludeIds?.has(v.id));
+  const selectable = videos.filter((v) => !excludeIds?.has(v.id));
   const allOnPage = selectable.length > 0 && selectable.every((v) => selectedIds.has(v.id));
 
   const toggle = (video: VideoObject) => {
     if (excludeIds?.has(video.id)) return;
+    setInList(suggested.length > 0);
     onChange(selectedIds.has(video.id) ? selected.filter((v) => v.id !== video.id) : [...selected, toPicked(video)]);
   };
 
@@ -156,6 +201,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
   }, [channelId, format, lang, p.shortBadge]);
 
   const toggleAllOnPage = () => {
+    setInList(suggested.length > 0);
     if (allOnPage) {
       const drop = new Set(selectable.map((v) => v.id));
       onChange(selected.filter((v) => !drop.has(v.id)));
@@ -164,6 +210,10 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
     }
   };
 
+  const goTo = (index: number) => {
+    setInList(false);
+    setPageIndex(index);
+  };
   const goNext = () => {
     if (!page?.next) return;
     setCursors((prev) => {
@@ -171,7 +221,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
       copy[pageIndex + 1] = page.next;
       return copy;
     });
-    setPageIndex((i) => i + 1);
+    goTo(pageIndex + 1);
   };
 
   const Prev = isRTL ? ChevronRight : ChevronLeft;
@@ -186,9 +236,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
     <div className="pl-picker @container space-y-3" data-testid="video-picker">
       <p className={`text-sm ${MUTED}`}>{p.pickerHelp}</p>
 
-      {suggestions && features.playlistSuggestions && (
-        <SuggestedVideosRow channelId={channelId} playlistId={suggestions.playlistId} selected={selected} onChange={onChange} idPrefix={idPrefix} />
-      )}
+      <SuggestedVideosRow items={suggested} selected={selected} onChange={(next) => { setInList(false); onChange(next); }} idPrefix={idPrefix} />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         {/* The standard live autocomplete: suggestions as you type (tick one to select it), and the
@@ -261,7 +309,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
           <span>{p.loadVideosFailed}</span>
           <button type="button" className="b b-secondary b-sm" onClick={() => void load(cursors[pageIndex] ?? null)}>{p.tryAgain}</button>
         </div>
-      ) : loading && !page ? (
+      ) : (loading && !page) || (short && videos.length === 0) ? (
         <ul className="grid gap-2 @2xl:grid-cols-2" aria-busy="true" aria-label={p.loadingVideos}>
           {Array.from({ length: 6 }, (_, i) => (
             <li key={i} className="flex items-center gap-3 p-2"><span className="sk h-12 w-20 flex-none" /><span className="sk h-4 flex-1" /></li>
@@ -273,13 +321,20 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
           <p>{debounced || format !== 'all' ? p.noMatches : p.noChannelVideos}</p>
         </div>
       ) : (
-        <ul className={`grid gap-1 @2xl:grid-cols-2 ${loading ? 'opacity-60' : ''}`} aria-busy={loading} data-testid="picker-list">
-          {page?.videos.map((video) => {
+        <ul
+          className={`grid gap-1 @2xl:grid-cols-2 ${loading ? 'opacity-60' : ''}`}
+          aria-busy={loading}
+          onMouseLeave={() => setInList(false)}
+          onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setInList(false); }}
+          data-testid="picker-list"
+        >
+          {videos.map((video) => {
             const title = localTitle(video, lang);
             const inPlaylist = excludeIds?.has(video.id) ?? false;
             const checked = selectedIds.has(video.id);
             const position = checked ? selected.findIndex((v) => v.id === video.id) + 1 : 0;
             const duration = formatDuration(video.duration, lang);
+            const uploaded = (looks.get(sameLook(title)) ?? 0) > 1 ? formatAbsoluteDateTime(video.dateCreated, lang) : '';
             return (
               <li key={video.id}>
                 <label
@@ -310,6 +365,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className={`own-dir line-clamp-2 text-sm font-medium ${TEXT}`} dir="auto" data-testid="picker-video-title"><Highlight text={title} query={debounced} /></span>
+                    {uploaded && <span className={`block text-xs ${MUTED}`} data-testid="picker-video-uploaded">{uploaded}</span>}
                     <span className="mt-1 flex flex-wrap gap-1">
                       {video.isShort && <span className="bdg bdg-ok">{p.shortBadge}</span>}
                       {video.isPublic === false && <span className="bdg pl-bdg-muted">{t.playlist.privateLabel}</span>}
@@ -325,7 +381,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
       )}
 
       <nav className="flex flex-wrap items-center justify-between gap-2" aria-label={p.pagerLabel}>
-        <button type="button" className="b b-secondary b-sm" onClick={() => setPageIndex((i) => Math.max(0, i - 1))} disabled={pageIndex === 0 || loading} data-testid="picker-prev">
+        <button type="button" className="b b-secondary b-sm" onClick={() => goTo(Math.max(0, pageIndex - 1))} disabled={pageIndex === 0 || loading} data-testid="picker-prev">
           <Prev aria-hidden="true" />
           {p.previousPage}
         </button>

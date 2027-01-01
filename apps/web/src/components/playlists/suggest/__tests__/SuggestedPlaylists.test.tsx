@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PlaylistSuggestion, PlaylistSuggestionMember, PlaylistSuggestionSummary, SuggestedVideo } from '@al-ummah/shared-types';
 import { SuggestedPlaylists, SuggestedPlaylistsBanner } from '../SuggestedPlaylists';
-import { SuggestedVideosRow } from '../SuggestedVideosRow';
+import { SuggestedVideosRow, useSuggestedVideos } from '../SuggestedVideosRow';
 import { suggestRequest, SuggestApiError } from '../client';
 import { createManagedPlaylist } from '@/lib/api/playlists';
 import type { PickedVideo } from '../../VideoPicker';
@@ -219,7 +219,8 @@ describe('SuggestedVideosRow', () => {
   ];
   function Harness({ onPick }: { onPick: (v: PickedVideo[]) => void }) {
     const [selected, setSelected] = useState<PickedVideo[]>([]);
-    return <SuggestedVideosRow channelId="ch" playlistId="pl" selected={selected} onChange={(n) => { setSelected(n); onPick(n); }} idPrefix="t" />;
+    const items = useSuggestedVideos({ enabled: true, channelId: 'ch', playlistId: 'pl', selected });
+    return <SuggestedVideosRow items={items} selected={selected} onChange={(n) => { setSelected(n); onPick(n); }} idPrefix="t" />;
   }
 
   it('asks for the playlist, shows why each is suggested and adds or removes one in a tap', async () => {

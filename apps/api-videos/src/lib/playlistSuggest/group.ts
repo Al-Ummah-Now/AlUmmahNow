@@ -3,7 +3,7 @@
  * rows, and the picker's suggested videos. Pure: the scan job and the routes do the reads.
  */
 import {
-  PLAYLIST_SUGGEST_COVERED_SHARE, PLAYLIST_SUGGEST_MAX_MEMBERS, PLAYLIST_SUGGEST_MIN_MEMBERS, suggestionTitlesByScript,
+  PLAYLIST_SUGGEST_COVERED_SHARE, PLAYLIST_SUGGEST_MAX_MEMBERS, PLAYLIST_SUGGEST_MIN_MEMBERS, formatInteger, suggestionTitlesByScript,
   type PlaylistSuggestionKind, type SuggestedVideoReason,
 } from '@al-ummah/shared-types';
 import {
@@ -555,6 +555,46 @@ function rawDraftTitles(group: SuggestGroup, first: TitleSource): { title: strin
   }
   // A segment or a season: the matching part of the first member's title in each language, else the key's text
   return { title: topicPart(first.title, text) ?? text, titleEn: topicPart(first.titleEn, text), titleAr: topicPart(first.titleAr, text) };
+}
+
+type DraftTitles = ReturnType<typeof draftTitles>;
+export interface NamedGroup { group: SuggestGroup; titles: DraftTitles }
+
+/** A drafted name as a reader compares it: spaces, the article and ة/ه don't tell two apart. Its numbers do. */
+const shownName = (name: string) => patternText(normalizeTitle(name)).replace(/ /g, '').replace(/ة/g, 'ه');
+const shownIn = (t: DraftTitles) => ({ en: shownName(t.titleEn ?? t.title), ar: shownName(t.titleAr ?? t.title) });
+
+/** In how many of the two languages they show one name. */
+const sameIn = (a: ReturnType<typeof shownIn>, b: ReturnType<typeof shownIn>) => Number(a.en === b.en) + Number(a.ar === b.ar);
+
+/**
+ * No two suggestions of one name (D23). Groups come series first, largest first. A later one of the same
+ * name is the same series written another way («غزوات النبي ｜ 8. …» and «غزوات النبي ١٥»), or its videos
+ * with no number, and joins the first. When their numbers clash they are two series: the later one's name
+ * gets a number no other suggestion has, «غزوات النبي (٢)».
+ */
+export function oneNameEach(list: readonly NamedGroup[], uploadedAt: ReadonlyMap<string, number> = new Map()): NamedGroup[] {
+  const out: (NamedGroup & { name: ReturnType<typeof shownIn> })[] = [];
+  const names = list.map((item) => shownIn(item.titles));
+  list.forEach((item, i) => {
+    const name = names[i];
+    const same = out.find((o) => sameIn(o.name, name) === 2 && o.group.members.length + item.group.members.length <= PLAYLIST_SUGGEST_MAX_MEMBERS &&
+      mostlyDistinct([...o.group.members, ...item.group.members].map((m) => m.num).filter((n) => n !== null)));
+    if (same) {
+      const members = [...same.group.members, ...item.group.members].sort((a, b) => (a.num === null || b.num === null
+        ? Number(a.num === null) - Number(b.num === null) : a.num - b.num) || (uploadedAt.get(a.videoId) ?? 0) - (uploadedAt.get(b.videoId) ?? 0));
+      same.group = { ...same.group, members };
+      return;
+    }
+    let titles = item.titles;
+    for (let n = 2; out.some((o) => sameIn(shownIn(o.titles), shownIn(titles))) || (n > 2 && names.some((other) => sameIn(other, shownIn(titles)))); n++) {
+      const nth = (text: string, arabic: boolean) => `${text} (${formatInteger(arabic ? 'ar' : 'en', n)})`;
+      const { title, titleEn, titleAr } = item.titles;
+      titles = { title: nth(title, title === titleAr), titleEn: titleEn && nth(titleEn, false), titleAr: titleAr && nth(titleAr, true) };
+    }
+    out.push({ group: item.group, titles, name });
+  });
+  return out.map(({ group, titles }) => ({ group, titles }));
 }
 
 export interface Suggested {

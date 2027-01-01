@@ -18,10 +18,11 @@ import { apiError } from '../../lib/api-error';
 import { readDuplicateChannel } from '../../lib/duplicates/access';
 import { duplicateActorMayWork } from '../../lib/duplicates/jobs';
 import { addAuthToSchema } from '../../lib/openapi-auth';
+import { findCopies, withoutCopies } from '../../lib/playlistSuggest/copies';
 import { rankSuggestedVideos } from '../../lib/playlistSuggest/group';
 import { queueSuggestScan } from '../../lib/playlistSuggest/scan-job';
 import {
-  needsFullScan, readMemberships, scanState, readPreviews, readRowsForVideos, SUGGEST_KEYS_VERSION, SUGGEST_SYSTEM_ACTOR, toMember, withPlaylistNames, type SuggestEnv,
+  needsFullScan, readCopySources, readMemberships, scanState, readPreviews, readRowsForVideos, SUGGEST_KEYS_VERSION, SUGGEST_SYSTEM_ACTOR, toMember, withPlaylistNames, type SuggestEnv,
 } from '../../lib/playlistSuggest/store';
 import R2Repository from '../../lib/r2Repo';
 
@@ -324,11 +325,13 @@ export class PlaylistSuggestionJob extends AuthenticatedRoute {
 
 /** Videos of a playlist the picker reads for its seed (the newest end of a long playlist). */
 const PLAYLIST_SEED_MAX = 200;
+/** Ranked videos looked at for copies before the answer is cut to its limit. */
+const COPY_CANDIDATES = 200;
 
 export class SuggestedVideosList extends AuthenticatedRoute {
   schema = addAuthToSchema({
     tags: TAGS, summary: 'Videos to suggest while choosing videos for a playlist',
-    description: 'From the playlist (`playlistId`) or the videos picked so far (`seed`): the next numbers of its series first, then numbers missing inside it, then related videos of the channel (a shared title part or tag). Videos already in the playlist or the seed are left out.',
+    description: 'From the playlist (`playlistId`) or the videos picked so far (`seed`): the next numbers of its series first, then numbers missing inside it, then related videos of the channel (a shared title part or tag). Videos already in the playlist or the seed are left out, and so are other uploads of the same video (same title and number, about the same length); of several such uploads one is suggested.',
     request: { query: suggestedVideosQuerySchema },
     responses: { 200: response(suggestedVideosSchema), ...errors },
   }, 'required');
@@ -354,7 +357,10 @@ export class SuggestedVideosList extends AuthenticatedRoute {
     const exclude = new Set([...inPlaylist, ...seed]);
     const basis = [...new Set([...inPlaylist.slice(-PLAYLIST_SEED_MAX), ...seed])];
     const { own, channel } = await readRowsForVideos(db, query.channelId, basis);
-    const ranked = rankSuggestedVideos(own, channel, exclude, query.limit);
+    // One copy of a video uploaded twice, and none when the playlist or the picks have one (D23)
+    const candidates = rankSuggestedVideos(own, channel, exclude, COPY_CANDIDATES);
+    const copyOf = findCopies(await readCopySources(db, query.channelId, [...exclude, ...candidates.map((r) => r.videoId)]), exclude);
+    const ranked = withoutCopies(candidates, copyOf, exclude).slice(0, query.limit);
     const ids = ranked.map((r) => r.videoId);
     const [previews, memberships] = await Promise.all([readPreviews(db, query.channelId, ids), readMemberships(db, query.channelId, ids).then((m) => withPlaylistNames(suggestEnv(c), m))]);
     const items = ranked.flatMap((r) => {

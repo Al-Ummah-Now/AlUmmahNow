@@ -48207,7 +48207,7 @@
           "Playlist suggestions"
         ],
         "summary": "Videos to suggest while choosing videos for a playlist",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nFrom the playlist (`playlistId`) or the videos picked so far (`seed`): the next numbers of its series first, then numbers missing inside it, then related videos of the channel (a shared title part or tag). Videos already in the playlist or the seed are left out.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nFrom the playlist (`playlistId`) or the videos picked so far (`seed`): the next numbers of its series first, then numbers missing inside it, then related videos of the channel (a shared title part or tag). Videos already in the playlist or the seed are left out, and so are other uploads of the same video (same title and number, about the same length); of several such uploads one is suggested.",
         "operationId": "get_SuggestedVideosList",
         "parameters": [
           {
