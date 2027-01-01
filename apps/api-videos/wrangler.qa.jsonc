@@ -417,6 +417,8 @@
     // Upload limits enforced (any value but "off"): the numbers come from each user's creator tier, edited in the videos admin (middleware/upload-limits.ts)
     "UPLOAD_RATE_LIMIT": "relaxed",
     "ZONE": "al-ummah-now-images",
+    // This environment's own folder in the image zone, /env/<name>/ (lib/media/imageFiles.ts).
+    "IMAGE_FOLDER": "qa",
     "ClientId": "c1770235-e4b6-42f3-9eb4-3c03ca111b02",
     "Issuer": "https://auth.qa.alummahnow.net",
     "Audience": "https://videos.api.qa.alummahnow.net",

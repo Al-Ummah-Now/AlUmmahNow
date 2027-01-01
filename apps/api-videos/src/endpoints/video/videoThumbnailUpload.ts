@@ -163,7 +163,7 @@ export class VideoThumbnailUpload extends AuthenticatedRoute {
 			});
 
 			// The picture just sent, and nothing else
-			answerMayNameClear(c);
+			answerMayNameClear(c, { ownerId: userId });
 			return c.json({
 				success: true,
 				result: { thumbnailUrl, thumbnailSizes },

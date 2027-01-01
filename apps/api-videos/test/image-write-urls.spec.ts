@@ -152,6 +152,7 @@ it('an app that saves what it was shown while women are blurred changes no pictu
 	const stored = IMAGE + '/stored.jpg?width=100&quality=85';
 	env.profiles.store.set(ME, JSON.stringify({ id: ME, avatarUrl: stored, coverUrl: LEGACY }));
 	const app = new Hono();
+	app.use('*', async (c, next) => (c.set('auth' as never, { userId: ME } as never), next()));
 	app.use('*', blurGuardMiddleware);
 	app.route('/', buildApp((r) => r.patch('/profiles', ProfileUpdate), { userId: ME, email: 'owner@example.test' }) as never);
 	const shown = `https://${MEDIA}/pub/pictures`;

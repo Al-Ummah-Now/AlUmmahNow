@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import { forgetFeatureSwitches, projectVideo, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { forgetBlurWomen } from '../src/lib/blur-women';
 import { forgetNoVideo, isStandInCover, MAX_RECORD_READS } from '../src/lib/media/blur-guard';
-import { answerMayNameClear, blurGuardMiddleware } from '../src/middleware/blur-guard';
+import { answerMayNameClear, blurGuardMiddleware, clearOf } from '../src/middleware/blur-guard';
 import { bunnySigningMiddleware, clearOwnerCache } from '../src/middleware/bunny-signing';
 import { sitemapPage } from '../src/lib/sitemap';
 import { MemoryBucket, videoFixture } from './helpers';
@@ -36,7 +36,7 @@ async function setup(womenBlur: unknown, { on = true, indexed = true, more = {} 
 		r2: { status: 'ready', jobId: 'j', rev: CLEAR, access: more.isPublic === false ? 'priv' : 'pub', attempts: 1, queuedAt: 'x', result: { rungs: [] } },
 		...(womenBlur ? { womenBlur } : {}), ...more,
 	}) as any;
-	const env = { videos: new MemoryBucket({ [ID]: video }), global_settings: new MemoryBucket(), SEARCH_DB: db, MEDIA_PUBLIC_HOST: HOST, MEDIA_SIGN_KEY: 'sign-key', bunny_hostname: BUNNY } as any;
+	const env = { videos: new MemoryBucket({ [ID]: video }), global_settings: new MemoryBucket(), SEARCH_DB: db, MEDIA_PUBLIC_HOST: HOST, MEDIA_SIGN_KEY: 'sign-key', bunny_hostname: BUNNY, ENVIRONMENT: 'production' } as any;
 	if (indexed) {
 		const row = projectVideo(video)!;
 		db.db.prepare('INSERT INTO search_videos (id, visible, payload, source_version, indexed_at) VALUES (?, 1, ?, 1, 1)').run(ID, JSON.stringify(row.payload));
@@ -48,7 +48,7 @@ async function setup(womenBlur: unknown, { on = true, indexed = true, more = {} 
 		app.use('*', bunnySigningMiddleware);
 		app.use('*', blurGuardMiddleware);
 		app.get('/', (c) => {
-			if (opts.editor) answerMayNameClear(c);
+			if (opts.editor) answerMayNameClear(c, clearOf(video as never));
 			return c.json(body as never);
 		});
 		const res = await app.request('/', {}, (opts.env ?? env) as never);
@@ -164,7 +164,7 @@ describe('the switch is on', () => {
 		let reads = 0;
 		const get = env.videos.get.bind(env.videos);
 		env.videos.get = (key: string) => (reads++, get(key));
-		const body = { playlists: [{ id: OTHER, thumbnailUrl: 'https://images.alummahnow.net/playlists/p/x.jpg' }], channel: { id: 'c', avatarUrl: 'https://images.alummahnow.net/a.jpg' } };
+		const body = { playlists: [{ id: OTHER, thumbnailUrl: 'https://images.alummahnow.net/thumbnails/p/x.jpg' }], channel: { id: 'c', avatarUrl: 'https://images.alummahnow.net/a.jpg' } };
 		for (let i = 0; i < 2; i++) {
 			const { playlists, channel } = await answer(body);
 			for (const url of [playlists[0].thumbnailUrl, channel.avatarUrl]) assert.match(url, /\/pub\/pictures\/grey\/picture\.png\?p=\w+$/);
@@ -278,6 +278,9 @@ describe('streams and files of the clear version', () => {
 		const { answer } = await setup(WOMEN);
 		const body = streams(at(CLEAR, 'master.m3u8'));
 		assert.deepEqual(await answer(body, { editor: true }), body);
+		// Only that video's: another one named in the same answer stays guarded
+		const other = at(CLEAR, 'master.m3u8').replace(ID, OTHER);
+		assert.equal((await answer({ ...body, next: { id: OTHER, playUrl: other } }, { editor: true })).next.playUrl, undefined);
 	});
 
 	it('every address of a page of search results from the real index', async () => {

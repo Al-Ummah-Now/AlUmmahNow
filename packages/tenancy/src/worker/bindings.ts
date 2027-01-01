@@ -81,7 +81,7 @@ export const PLATFORM_BINDINGS: Readonly<Record<string, string>> = {
   ...reason('Auth writes it under IDs that are unique across tenants; a prefix would hide its revocations', 'TOKEN_REVOCATIONS'),
   ...reason(
     'describes the deployment, not a brand',
-    'ENVIRONMENT NEXTJS_ENV NODE_ENV LOG_LEVEL NEXT_PUBLIC_LOG_LEVEL CF_WORKER_NAME CF_PREVIEW_DOMAIN CF_DEPLOYMENT_MAPPING APNS_SANDBOX',
+    'ENVIRONMENT IMAGE_FOLDER NEXTJS_ENV NODE_ENV LOG_LEVEL NEXT_PUBLIC_LOG_LEVEL CF_WORKER_NAME CF_PREVIEW_DOMAIN CF_DEPLOYMENT_MAPPING APNS_SANDBOX',
   ),
   ...reason(
     'an operating limit or switch of the code',

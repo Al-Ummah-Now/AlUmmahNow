@@ -1,11 +1,11 @@
 import { imageGate, newImagePatch, queueImageScan } from '../../lib/review/images';
 import { Hono } from "hono";
 import type { AppContext } from "../../base/types";
-import BunnyStorageClient from "../../lib/bunny/storage";
+import { ownImagePath, putImageFile } from "../../lib/media/imageFiles";
 import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
 import { Profile as BusinessProfile } from "../../lib/types";
 import { z } from "zod";
-import { requireSecret, requireEnvVar } from "../../lib/env-helpers";
+import { requireSecret } from "../../lib/env-helpers";
 import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
@@ -50,7 +50,7 @@ const handleAvatarUpdate = async (c: AppContext) => {
 
         // Define the file path
         const photoId = crypto.randomUUID();
-        const path = `/${photoId}_avatar.${file.type.split("/")[1]}`;
+        const path = ownImagePath(c.env, `/${photoId}_avatar.${file.type.split("/")[1]}`);
 
         const avatarUrl = `${imagesOrigin(c.env)}${path}`;
         // The key and the review settings together (VR16): each is a round trip, and the uploader waits for all of them
@@ -58,10 +58,7 @@ const handleAvatarUpdate = async (c: AppContext) => {
             requireSecret(c.env.image_storage_key, 'image_storage_key'),
             imageGate(c.env as never),
         ]);
-        const zone = requireEnvVar(c.env, 'ZONE');
-
-        const bunnyStorageClient = new BunnyStorageClient(zone, key);
-        const uploaded = await bunnyStorageClient.putFile(path, file.stream());
+        const uploaded = await putImageFile(c.env, path, file.stream(), key);
         if (!uploaded) {
             throw new Error(`Image storage rejected the upload for ${path}`);
         }

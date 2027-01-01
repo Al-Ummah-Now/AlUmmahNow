@@ -5,12 +5,14 @@
  *
  * Every call is idempotent: a file or folder that is already gone (404) counts as deleted.
  */
-import { getSecret } from '../env-helpers';
+import { getSecret, requireEnvVar } from '../env-helpers';
 import { forgetImageOwner } from '../csam/imageOwners';
 import { isBrandImageHost, type Brand } from '@al-ummah/tenancy';
+import BunnyStorageClient from '../bunny/storage';
+import { logger } from '../logger';
 import { erasePicture, picturePathsUnder, type PictureEnv } from './picture-blur';
 
-export type ImageFilesEnv = { image_storage_key?: unknown; ZONE?: string; SEARCH_DB?: unknown } & Omit<PictureEnv, 'SEARCH_DB'>;
+export type ImageFilesEnv = { image_storage_key?: unknown; ZONE?: string; SEARCH_DB?: unknown; ENVIRONMENT?: string; IMAGE_FOLDER?: string } & Omit<PictureEnv, 'SEARCH_DB'>;
 
 const STORAGE_HOST = 'https://storage.bunnycdn.com';
 
@@ -23,6 +25,41 @@ async function storageKey(env: ImageFilesEnv): Promise<string> {
 	const key = env.image_storage_key ? await getSecret(env.image_storage_key, 'image_storage_key') : '';
 	if (!key || !env.ZONE) throw new Error('Image storage is not configured');
 	return key;
+}
+
+/**
+ * Every environment stores its images in the one zone, each under its own root: production at the top, any
+ * other in `/env/<name>/` (`IMAGE_FOLDER`; `dev` when it is not set or not a name). The path says whose a file is, never a
+ * record or a row: those can be a copy of another environment's.
+ */
+const ENV_ROOT = '/env/';
+
+function imageRoot(env: object): string {
+	const { ENVIRONMENT, IMAGE_FOLDER } = env as ImageFilesEnv;
+	if (!IMAGE_FOLDER && ENVIRONMENT === 'production') return '';
+	return `${ENV_ROOT}${/^[a-z0-9-]{1,32}$/.test(IMAGE_FOLDER ?? '') ? IMAGE_FOLDER : 'dev'}`;
+}
+
+/** Where this environment stores the file (or folder) it calls `path`. */
+export const ownImagePath = (env: object, path: string): string => `${imageRoot(env)}${path}`;
+
+/** What an environment calls a stored file: its path without the environment's root. Says nothing about whose it is. */
+export const imagePathInRoot = (path: string): string => path.replace(/^\/env\/[a-z0-9-]{1,32}(?=\/)/, '');
+
+/** Only these may be written, moved or deleted here: this environment's own files. Anything unclear is not. */
+export function isOwnImage(env: object, path: string): boolean {
+	const segments = path.split('/');
+	if (!path.startsWith('/') || path.includes('\\') || segments.some((s) => s === '.' || s === '..')) return false;
+	const plain = path.replace(/\/{2,}/g, '/');
+	const root = imageRoot(env);
+	return root ? plain.startsWith(`${root}/`) : !plain.startsWith(ENV_ROOT);
+}
+
+/** Stores one file at a path from `ownImagePath`. False when the storage refused it. `key`: read already, beside other work. */
+export async function putImageFile(env: ImageFilesEnv, path: string, data: ReadableStream, key?: string): Promise<boolean> {
+	if (!isOwnImage(env, path)) throw new Error('The image path is not this environment\'s');
+	const access = key ?? (await storageKey(env));
+	return new BunnyStorageClient(requireEnvVar(env as never, 'ZONE'), access).putFile(path, data);
 }
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
@@ -45,14 +82,18 @@ export function fileUnder(path: string, prefix: string): boolean {
 	return !!rest && !rest.includes('/') && rest !== '.' && rest !== '..' && !rest.includes('\\');
 }
 
-/** One picture: its private clear file and its blurred copy (picture-blur.ts), then the stored file. */
-export async function deleteImageFile(env: ImageFilesEnv, path: string): Promise<'deleted' | 'gone'> {
+/** Deletes one stored file, and what the blur kept of it. A file that is already gone counts as done; another environment's is left ('not_ours'). */
+export async function deleteImageFile(env: ImageFilesEnv, path: string): Promise<'deleted' | 'gone' | 'not_ours'> {
 	await erasePicture(env as PictureEnv, path);
 	return deleteStoredFile(env, path);
 }
 
-/** The stored file alone. One that is already gone counts as done. */
-export async function deleteStoredFile(env: ImageFilesEnv, path: string): Promise<'deleted' | 'gone'> {
+/** The stored file alone: the one place that deletes from the image storage. */
+export async function deleteStoredFile(env: ImageFilesEnv, path: string): Promise<'deleted' | 'gone' | 'not_ours'> {
+	if (!isOwnImage(env, path)) {
+		logger.warn('[ImageFiles] Not deleted: the file is not this environment\'s', { path });
+		return 'not_ours';
+	}
 	const key = await storageKey(env);
 	const res = await fetch(`${STORAGE_HOST}/${env.ZONE}${encodePath(path)}`, { method: 'DELETE', headers: { AccessKey: key } });
 	if (res.status === 404) return 'gone';
@@ -60,9 +101,9 @@ export async function deleteStoredFile(env: ImageFilesEnv, path: string): Promis
 	return 'deleted';
 }
 
-/** The file paths directly in a folder (`/a/b/`), those kept privately too; none when the folder does not exist. */
+/** The stored paths of the files directly in this environment's folder `/a/b/`, those kept privately too; none when the folder does not exist. */
 export async function listImageFolder(env: ImageFilesEnv, folder: string): Promise<string[]> {
-	const dir = folder.endsWith('/') ? folder : `${folder}/`;
+	const dir = ownImagePath(env, folder.endsWith('/') ? folder : `${folder}/`);
 	const key = await storageKey(env);
 	const res = await fetch(`${STORAGE_HOST}/${env.ZONE}${encodePath(dir)}`, { headers: { AccessKey: key, Accept: 'application/json' } });
 	if (!res.ok && res.status !== 404) throw new Error(`Image storage list answered ${res.status}`);

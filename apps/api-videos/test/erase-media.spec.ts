@@ -143,6 +143,7 @@ async function setup() {
 		global_settings: new MemoryBucket(), ADMIN_BACKUPS: new MemoryBucket(),
 		MEDIA, MEDIA_PRIVATE, MEDIA_ORIGINALS, LIVE_MEDIA,
 		MEDIA_PUBLIC_HOST: 'media.test', MEDIA_CDN_API_TOKEN: 'cdn-token',
+		ENVIRONMENT: 'production',
 		image_storage_key: 'storage-key', ZONE: 'zone',
 		'bunny-stream-key': 'test-key', bunny_stream_library_id: '7',
 		INTERNAL_API_KEY: 'k'.repeat(40),

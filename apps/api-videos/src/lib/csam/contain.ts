@@ -48,7 +48,7 @@ import { postCopies } from './postCopies';
 import { postMediaUrls } from '../community/postMedia';
 import { forgetImageOwner, isUploadRow, lookupImageOwner } from './imageOwners';
 import { erasedRecord, erasedTargets, erasureNote, holdComment, holdTargets, releaseComment, releaseHolds, type EraseTarget } from '../privacy/erase-targets';
-import { deleteImageFile, purgeBunnyEdge } from '../media/imageFiles';
+import { deleteImageFile, imagePathInRoot, purgeBunnyEdge } from '../media/imageFiles';
 import { findStoredComment, type StoredComment } from '../comments';
 import { locatePostComment } from '../channelComments/moderation';
 import { indexPostComment } from '../channelComments/index';
@@ -176,7 +176,7 @@ export async function hideNow(env: ContainEnv, caseId: string, matchedUrl: strin
 	}
 	// A channel design image (lib/channel-design/images.ts): its owner row says channel_cover, but no channel
 	// field shows it; the library marks it rejected and the live design drops it
-	if (r.kind === 'channel_image' && r.channelId && r.imagePath?.startsWith(DESIGN_IMAGE_PATH_PREFIX) && env.channel_sections) {
+	if (r.kind === 'channel_image' && r.channelId && r.imagePath && imagePathInRoot(r.imagePath).startsWith(DESIGN_IMAGE_PATH_PREFIX) && env.channel_sections) {
 		hidden = (await rejectDesignImageByPath(env as never, r.channelId, r.imagePath)) || hidden;
 	}
 	if ((r.kind === 'channel_image' || r.kind === 'profile_image') && r.imageField) {
@@ -479,12 +479,12 @@ async function imagePathsOf(env: ContainEnv, r: CsamResolution): Promise<string[
 	if (r.videoId) {
 		const video = await recordOf(env, env.videos, r.videoId, { kind: 'video', id: r.videoId });
 		const path = imagePathOfUrl(video?.thumbnailUrl, brandOfEnv(env));
-		if (path && under(path, `/thumbnails/${r.videoId}/`)) paths.add(path);
+		if (path && under(imagePathInRoot(path), `/thumbnails/${r.videoId}/`)) paths.add(path);
 	}
 	if (r.kind === 'live_stream') {
 		const stream = await recordOf(env, env.videos, streamKey(r.streamId!), { kind: 'video', id: r.streamId! });
 		const path = imagePathOfUrl(stream?.thumbnailUrl, brandOfEnv(env));
-		if (path && under(path, `/thumbnails/${r.streamId}/`)) paths.add(path);
+		if (path && under(imagePathInRoot(path), `/thumbnails/${r.streamId}/`)) paths.add(path);
 	}
 	return [...paths];
 }
@@ -550,8 +550,15 @@ async function purgePublic(env: ContainEnv, p: ContainParams): Promise<ContainPa
 	if (r.videoId) await dropCopiesOfVideo(env, r.videoId, true);
 	const paths = await imagePathsOf(env, r);
 	let deleted = 0;
-	for (const path of paths) if ((await deleteStoredImage(env, path)) === 'deleted') deleted++;
+	let notOurs = 0;
+	for (const path of paths) {
+		const outcome = await deleteStoredImage(env, path);
+		if (outcome === 'deleted') deleted++;
+		if (outcome === 'not_ours') notOurs++;
+	}
 	purge.images = deleted;
+	// Another environment's files stay (lib/media/imageFiles.ts isOwnImage); the case says so
+	if (notOurs) purge.imagesNotOurs = notOurs;
 	if (r.kind === 'live_stream') {
 		await removeStreamThumbnails(env, r.streamId!);
 		if (env.MEDIA_PUBLIC_HOST) await purgeCdnOrThrow(env as never, { prefixes: [`${env.MEDIA_PUBLIC_HOST}/${r2ThumbnailPrefix(r.streamId!)}`] });
