@@ -56,8 +56,8 @@ interface Levels extends ArrayLike<QualityLevelLike> {
 type Tracks<T> = ArrayLike<T> & { addEventListener?(e: string, f: () => void): void; removeEventListener?(e: string, f: () => void): void };
 interface PlayerApi {
   el(): HTMLElement;
-  on(e: string, f: () => void): void;
-  off(e: string, f: () => void): void;
+  on(e: string, f: (event?: { panel?: PanelId }) => void): void;
+  off(e: string, f: (event?: { panel?: PanelId }) => void): void;
   addClass(c: string): void;
   removeClass(c: string): void;
   userActive(v?: boolean): boolean;
@@ -152,12 +152,15 @@ export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, capti
     if (refocus) gear()?.focus();
   }, [gear]);
 
-  // Gear clicks toggle the panel
+  // Gear clicks toggle the panel; `panel` opens it at that page (Captions and Quality in a Short's More)
   useEffect(() => {
-    const toggle = () => setOpen((o) => {
-      if (!o) { setPanel('root'); focusAfterRef.current = 'first'; }
-      return !o;
-    });
+    const toggle = (event?: { panel?: PanelId }) => {
+      const at = event?.panel;
+      setOpen((o) => {
+        if (!o || at) { setPanel(at ?? 'root'); focusAfterRef.current = 'first'; }
+        return at ? true : !o;
+      });
+    };
     p.on(SETTINGS_TOGGLE_EVENT, toggle);
     return () => p.off(SETTINGS_TOGGLE_EVENT, toggle);
   }, [p]);

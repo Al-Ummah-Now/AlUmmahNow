@@ -64,9 +64,9 @@ for (const lang of LANGS) {
     expect(shown.filter((words) => /Noor Channel|قناة نور|shorts/i.test(words))).toEqual([]);
     for (const { width } of await boxes(page, `${CARDS} .sr-only`)) expect(width).toBeLessThanOrEqual(1);
 
-    await expect(cards.first()).toHaveAttribute('href', `/${lang}/shorts/short-1`);
+    await expect(cards.first()).toHaveAttribute('href', `/${lang}/shorts/short-1?channel=c7`);
     await cards.first().click();
-    await expect(page).toHaveURL(new RegExp(`/${lang}/shorts/short-1$`));
+    await expect(page).toHaveURL(new RegExp(`/${lang}/shorts/short-1\\?channel=c7$`));
   });
 }
 

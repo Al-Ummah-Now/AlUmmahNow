@@ -55,6 +55,8 @@ import { navigateOrLoad } from "@/lib/navigation/navigate-or-load";
 import { channelLabel } from '@/lib/channel-name';
 import { creditNames } from '@/lib/collaborations/credit';
 import { WatchMetaDetail, WatchMetaSummary } from '@/components/VideoDate';
+import { ShortStage } from "@/components/shorts/ShortStage";
+import { useShortsMoves } from "@/components/shorts/useShortsMoves";
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 
 /** The list a share link carries: public playlists only, never the viewer's WL / LL (spec 2.4) */
@@ -92,11 +94,13 @@ type VideoState =
 /**
  * `skeleton` is the server's details placeholder (filled in with the video's
  * title and poster when known); without one a plain placeholder is shown.
+ * `short`: the Shorts player (components/shorts/ShortStage.tsx) around the same parts.
  */
-export default function WatchPageContent({ videoId, skeleton }: { videoId: string; skeleton?: React.ReactNode }) {
+export default function WatchPageContent({ videoId, skeleton, short = false }: { videoId: string; skeleton?: React.ReactNode; short?: boolean }) {
   const [state, setState] = useState<VideoState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
   // Started alongside the video details, not after them
-  const { videos: fetchedRelated, status: relatedStatus, retry: retryRelated } = useRelatedVideos(videoId);
+  const { videos: fetchedRelated, status: relatedStatus, retry: retryRelated } = useRelatedVideos(videoId, !short);
   const { user } = useAuth();
   // Blocked channels never come up next nor in the list beside the player (wiki AUN-VIEWER-BLOCKS)
   const { filter: filterBlocked, index: blockIndex, requestBlock } = useViewerBlocks();
@@ -110,7 +114,19 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
   const playerRef = useRef<Player | null>(null);
   const handlePlayerReady = useCallback((player: Player) => {
     playerRef.current = player;
-  }, []);
+    // The Shorts player starts with the focus on play (wiki AUN-FEED-RANKING §10.5), unless the viewer has it elsewhere
+    if (!short) return;
+    const focusPlay = () => {
+      const holder = document.activeElement;
+      // The large play button keeps the focus for a moment after it is gone
+      if ((holder !== document.body && !holder?.classList.contains('vjs-big-play-button')) || player.isDisposed()) return;
+      // The bar's button is there once it has played, the large one until then
+      const buttons = player.el()?.querySelectorAll<HTMLElement>('.vjs-play-control,.vjs-big-play-button') ?? [];
+      [...buttons].find((el) => el.getClientRects().length)?.focus({ preventScroll: true });
+    };
+    focusPlay();
+    player.one('playing', focusPlay);
+  }, [short]);
   const getCurrentTime = useCallback(() => {
     const player = playerRef.current;
     if (!player || player.isDisposed()) return 0;
@@ -142,22 +158,35 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
   routerRef.current = router;
   // Report lives in the action row's "more" menu; its dialog is opened from there or from the player's settings
   const [reportOpen, setReportOpen] = useState(false);
+  // The Shorts player has the comments in a sheet; a link to them (#comments) opens it
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  useEffect(() => {
+    if (!short) return undefined;
+    const open = () => {
+      if (window.location.hash === `#${COMMENTS_ID}`) setCommentsOpen(true);
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+  }, [short]);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   useEffect(() => setDownloadError(null), [videoId]);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const { theatre } = useSyncExternalStore(subscribePlayerUi, getPlayerUi, getPlayerUi);
-  useEffect(() => enableWatchPageFeatures(), []);
+  useEffect(() => enableWatchPageFeatures({ short }), [short]);
   const nextId = next?.id;
   const nextTitle = next?.title;
   const nextChannel = creditNames(next, lang);
   const nextThumbnail = next?.thumbnail;
   // Playlist playback (docs/specs/PLAYLIST-PLAYBACK.md): with a list in the URL, up next is the
   // list's next item and the related video never follows the list
-  const playback = usePlaylistPlayback(videoId, lang);
+  const playback = usePlaylistPlayback(videoId, lang, { replace: short });
+  const moves = useShortsMoves(videoId, lang, short, playback);
+  const shortUpNext = moves.upNext;
   const playlistUpNext = playback.upNext;
   const playlistReplay = playback.replayList;
   // Autoplay: a usable list in the URL, or an in-app advance asked for it (never a plain link, D3)
-  const autoplayIntent = useMemo(() => !!playback.list || hasAutoplayIntent(videoId), [videoId, playback.list]);
+  const autoplayIntent = useMemo(() => short || !!playback.list || hasAutoplayIntent(videoId), [short, videoId, playback.list]);
   // Started by the countdown, not the viewer: counted as an autoplayed view
   const autoplayedView = useMemo(() => isAutoAdvance(videoId), [videoId]);
   // "Autoplay next" follows the signed-in viewer's account across devices
@@ -170,6 +199,10 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
     // video: clear upNext until the new video loads so a previous EndScreen cannot skip it (#1623).
     if (!isCurrentVideo) {
       updatePlayerUi({ upNext: null, replayList: null, suggestions: [] });
+      return;
+    }
+    if (short) {
+      updatePlayerUi({ upNext: shortUpNext, replayList: null, suggestions: [] });
       return;
     }
     if (playback.active) {
@@ -194,7 +227,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
     });
     // suggestionKey stands for the suggestions (a new array each render)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isCurrentVideo, playback.active, playlistUpNext, playlistReplay, nextId, nextTitle, nextChannel, nextThumbnail, lang, suggestionKey]);
+  }, [isCurrentVideo, short, shortUpNext, playback.active, playlistUpNext, playlistReplay, nextId, nextTitle, nextChannel, nextThumbnail, lang, suggestionKey]);
   useEffect(() => {
     updatePlayerUi({
       reportProblem: () => setReportOpen(true),
@@ -202,7 +235,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
   }, []);
   // Preload what plays next: its details (so the swap starts at once) and, in a playlist, its
   // stream manifest (the URL the API chose for it), once this video has played a few seconds
-  const preloadId = playback.active ? playback.nextVideo?.id ?? null : nextId ?? null;
+  const preloadId = short ? moves.nextId : playback.active ? playback.nextVideo?.id ?? null : nextId ?? null;
   const preloadManifest = playback.active ? playback.nextVideo?.playUrl ?? null : null;
   useEffect(() => {
     if (!preloadId) return undefined;
@@ -259,15 +292,22 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
     // screen until the next one's details arrive, then the player swaps its source in place.
     // Only a first load (or after "not found") shows the skeleton.
     setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
-    loadVideo(videoId).then((details) => {
+    // In the Shorts player a lost connection reads as a Short that did not load, with a way to try again
+    loadVideo(videoId).catch((error: unknown) => { if (short) return undefined; throw error; }).then((details) => {
       if (cancelled) return;
+      // A Short only its owner or a signed-in viewer may see: the server, which asks without the account, left it on /video
+      if (details?.isShort && !short) {
+        preloaded.set(videoId, Promise.resolve(details));
+        routerRef.current.replace(`/${lang}/shorts/${encodeURIComponent(videoId)}${window.location.search}${window.location.hash}`);
+        return;
+      }
       if (!details) logger.warn('[WatchPage] Video not found or not viewable', { videoId });
       setState(details ? { status: 'ready', video: details } : { status: 'notFound' });
     });
     return () => {
       cancelled = true;
     };
-  }, [videoId]);
+  }, [videoId, short, lang, attempt]);
 
   const videoDetails = current;
   // The tab title follows the video shown. /video/[id] sets it from the server's metadata too; the
@@ -286,6 +326,9 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
     : isOwnVideo);
   const detailsLocale = isRTL ? 'ar' : lang;
   const detailsChannelName = videoDetails ? playerChannelName(videoDetails, detailsLocale) : '';
+  const blockChannel = () => {
+    if (videoDetails?.channelId) void requestBlock({ kind: 'channel', id: videoDetails.channelId, name: detailsChannelName || channelLabel(videoDetails, lang), names: blockNames(videoDetails.channelName, videoDetails.channelNameLocalized) });
+  };
   const { features: watchFeatures } = useFeatures(videoDetails?.channelId ?? null);
   const canShowDownload =
     Boolean(user) &&
@@ -295,7 +338,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
   // One line of actions at every width: labels drop to icons, then the comment pill goes
   useActionRowFit(actionsRef, [videoDetails?.id, !!user, isOwnVideo, canEditVideo, canShowDownload, lang]);
 
-  if (state.status === 'notFound') {
+  if (state.status === 'notFound' && !short) {
     return (
       <main
         id={MAIN_CONTENT_ID}
@@ -312,6 +355,136 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
           </Link>
         </div>
       </main>
+    );
+  }
+
+  // The page's parts, the same on the watch page and in the Shorts player
+  const title = videoDetails ? getLocalizedValue(videoDetails.titleLocalized, videoDetails.title, lang) : '';
+  const player = videoDetails && (isVideoUnavailable(videoDetails) ? (
+    <>
+      <VideoProcessingState video={videoDetails} isOwner={isOwnVideo} onReady={handleProcessed} />
+      <VideoDetails
+        title={getLocalizedValue(videoDetails.titleLocalized, videoDetails.title, detailsLocale)}
+        channelName={detailsChannelName}
+        channelHref={playerChannelHref(detailsLocale, videoDetails)}
+        options={videoDetails}
+        avatarAlt={isRTL ? (t.a11y?.channelAvatar?.replace('{channel}', removeUnwantedChars(detailsChannelName)) ?? '') : undefined}
+      />
+    </>
+  ) : (
+    <Player
+      options={videoDetails}
+      startTime={startTime}
+      onPlayerReady={handlePlayerReady}
+      autoplayIntent={autoplayIntent}
+      autoplayedView={autoplayedView}
+      offerResume={playback.active}
+    />
+  ));
+  const metrics = videoDetails && (
+    <VideoMetricsDisplay
+      key={videoDetails.id}
+      videoId={videoDetails.id}
+      channelId={videoDetails.channelId || undefined}
+      initialViewCount={parseInt(videoDetails.views?.replace(/[^\d]/g, '') || '0')}
+      initialLikesCount={videoDetails.likesCount || 0}
+      initialCommentsCount={videoDetails.commentsCount || 0}
+      likes={videoDetails.likes}
+      onComments={short ? () => setCommentsOpen(true) : undefined}
+      onMetricsUpdate={(metrics) => {
+        logger.debug('[WatchPage] Video metrics updated', { metrics });
+      }}
+    />
+  );
+  const share = videoDetails && (
+    <ShareDialog
+      videoId={videoDetails.id}
+      title={title}
+      lang={lang === 'ar' ? 'ar' : 'en'}
+      getCurrentTime={getCurrentTime}
+      list={playback.active ? shareListOf(playback.list, playback.queue.items.find((i) => i.position === playback.queue.position)?.index ?? null) : null}
+    />
+  );
+  const download = videoDetails && user && isCurrentVideo && (
+    <DownloadVideoButton
+      key={videoDetails.id}
+      videoId={videoDetails.id}
+      channelId={videoDetails.channelId}
+      allowDownloads={videoDetails.allowDownloads}
+      isPublic={videoDetails.isPublic}
+      isUnlisted={videoDetails.isUnlisted}
+      isLive={videoDetails.isLive}
+      contentUrl={videoDetails.contentUrl}
+      onError={setDownloadError}
+    />
+  );
+  const downloadFailed = isCurrentVideo && downloadError && (
+    <div
+      role="alert"
+      data-testid="watch-download-error"
+      className="watch-download-error mt-2 w-full rounded-lg border border-s-4 border-[var(--fanous-color-error-fill)] bg-[color-mix(in_srgb,var(--fanous-color-error-fill)_14%,var(--fanous-color-surface))] px-4 py-2.5 text-sm text-[var(--fanous-color-error-text)]"
+    >
+      {downloadError}
+    </div>
+  );
+  const report = videoDetails && !isOwnVideo && (
+    <ReportContentButton
+      hideTrigger
+      open={reportOpen}
+      onOpenChange={setReportOpen}
+      contentType="video"
+      contentId={videoDetails.id}
+      contentTitle={title}
+    />
+  );
+  const about = videoDetails && (
+    <>
+      <ShortSourceAttribution source={videoDetails.sourceVideo} />
+      <details className="watch-desc aun-start-text" open={false}>
+        {/* Like the cards (YouTube style): views • relative time; the exact count and what the date
+            is on hover or focus, and in full when expanded */}
+        <WatchMetaSummary video={videoDetails} views={videoDetails.views} lang={lang} describedById="watch-meta-tip" />
+        <WatchMetaDetail video={videoDetails} views={videoDetails.views} lang={lang} />
+        <WatchDescription video={videoDetails} lang={lang} />
+      </details>
+      <WatchSources sources={videoDetails.captionSources} lang={lang} enabled={watchFeatures.playerCredits} />
+    </>
+  );
+  const comments = videoDetails ? (
+    <Comments
+      key={videoDetails.id}
+      videoId={videoDetails.id}
+      videoOwnerId={videoDetails?.userId}
+      videoChannelId={videoDetails?.channelId}
+      user={user}
+    />
+  ) : <CommentsSkeleton />;
+
+  if (short) {
+    return (
+      <ShortStage
+        id={videoId}
+        lang={lang}
+        title={title}
+        player={player}
+        skeleton={skeleton}
+        playerRef={playerRef}
+        moves={moves}
+        retry={state.status === 'notFound' ? () => setAttempt((n) => n + 1) : undefined}
+        actions={<>{metrics}{share}</>}
+        more={{
+          report: !videoDetails || isOwnVideo ? undefined : user ? () => setReportOpen(true) : `/${lang}/report?type=video&id=${encodeURIComponent(videoDetails.id)}`,
+          block: !isOwnVideo && videoDetails?.channelId ? blockChannel : undefined,
+          canSave: !!user,
+          edit: canEditVideo && videoDetails ? `/${lang}/studio/video/${videoDetails.id}/edit` : undefined,
+        }}
+        commentsOpen={commentsOpen}
+        onCommentsOpenChange={setCommentsOpen}
+        about={<>{about}{user && videoDetails && <div className="short-keep"><WatchLaterButton videoId={videoDetails.id} />{download}</div>}{downloadFailed}</>}
+        comments={comments}
+      >
+        {report}
+      </ShortStage>
     );
   }
 
@@ -332,64 +505,15 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
           {videoDetails && (
             <div className="flex flex-col w-full mt-0 items-center">
               <section id={VIDEO_PLAYER_ID} className="w-full" tabIndex={-1}>
-                {isVideoUnavailable(videoDetails) ? (
-                  <>
-                    <VideoProcessingState video={videoDetails} isOwner={isOwnVideo} onReady={handleProcessed} />
-                    <VideoDetails
-                      title={getLocalizedValue(videoDetails.titleLocalized, videoDetails.title, detailsLocale)}
-                      channelName={detailsChannelName}
-                      channelHref={playerChannelHref(detailsLocale, videoDetails)}
-                      options={videoDetails}
-                      avatarAlt={isRTL ? (t.a11y?.channelAvatar?.replace('{channel}', removeUnwantedChars(detailsChannelName)) ?? '') : undefined}
-                    />
-                  </>
-                ) : (
-                  <Player
-                    options={videoDetails}
-                    startTime={startTime}
-                    onPlayerReady={handlePlayerReady}
-                    autoplayIntent={autoplayIntent}
-                    autoplayedView={autoplayedView}
-                    offerResume={playback.active}
-                  />
-                )}
+                {player}
               </section>
 
               <div className="watch-actions" ref={actionsRef} data-testid="watch-actions">
-                <VideoMetricsDisplay
-                  key={videoDetails.id}
-                  videoId={videoDetails.id}
-                  channelId={videoDetails.channelId || undefined}
-                  initialViewCount={parseInt(videoDetails.views?.replace(/[^\d]/g, '') || '0')}
-                  initialLikesCount={videoDetails.likesCount || 0}
-                  initialCommentsCount={videoDetails.commentsCount || 0}
-                  likes={videoDetails.likes}
-                  onMetricsUpdate={(metrics) => {
-                    logger.debug('[WatchPage] Video metrics updated', { metrics });
-                  }}
-                />
-                  <ShareDialog
-                    videoId={videoDetails.id}
-                    title={getLocalizedValue(videoDetails.titleLocalized, videoDetails.title, lang)}
-                    lang={lang === 'ar' ? 'ar' : 'en'}
-                    getCurrentTime={getCurrentTime}
-                    list={playback.active ? shareListOf(playback.list, playback.queue.items.find((i) => i.position === playback.queue.position)?.index ?? null) : null}
-                  />
+                {metrics}
+                {share}
                   {user && <WatchLaterButton videoId={videoDetails.id} />}
                   {user && <SaveToPlaylistControl videoId={videoDetails.id} />}
-                  {user && isCurrentVideo && (
-                    <DownloadVideoButton
-                      key={videoDetails.id}
-                      videoId={videoDetails.id}
-                      channelId={videoDetails.channelId}
-                      allowDownloads={videoDetails.allowDownloads}
-                      isPublic={videoDetails.isPublic}
-                      isUnlisted={videoDetails.isUnlisted}
-                      isLive={videoDetails.isLive}
-                      contentUrl={videoDetails.contentUrl}
-                      onError={setDownloadError}
-                    />
-                  )}
+                  {download}
                   {canEditVideo && (
                     <Link
                       href={`/${lang}/studio/video/${videoDetails.id}/edit`}
@@ -418,7 +542,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
                           label: blockText.blockChannel,
                           icon: <Ban className="h-4 w-4" />,
                           testId: 'watch-more-block-channel',
-                          onSelect: () => void requestBlock({ kind: 'channel', id: videoDetails.channelId!, name: detailsChannelName || channelLabel(videoDetails, lang), names: blockNames(videoDetails.channelName, videoDetails.channelNameLocalized) }),
+                          onSelect: blockChannel,
                         }] : []),
                       ]}
                     >
@@ -426,34 +550,9 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
                     </MenuButton>
                   )}
               </div>
-              {isCurrentVideo && downloadError && (
-                <div
-                  role="alert"
-                  data-testid="watch-download-error"
-                  className="watch-download-error mt-2 w-full rounded-lg border border-s-4 border-[var(--fanous-color-error-fill)] bg-[color-mix(in_srgb,var(--fanous-color-error-fill)_14%,var(--fanous-color-surface))] px-4 py-2.5 text-sm text-[var(--fanous-color-error-text)]"
-                >
-                  {downloadError}
-                </div>
-              )}
-              {!isOwnVideo && (
-                <ReportContentButton
-                  hideTrigger
-                  open={reportOpen}
-                  onOpenChange={setReportOpen}
-                  contentType="video"
-                  contentId={videoDetails.id}
-                  contentTitle={getLocalizedValue(videoDetails.titleLocalized, videoDetails.title, lang)}
-                />
-              )}
-              <ShortSourceAttribution source={videoDetails.sourceVideo} />
-              <details className="watch-desc aun-start-text" open={false}>
-                {/* Like the cards (YouTube style): views • relative time; the exact count and what the date
-                    is on hover or focus, and in full when expanded */}
-                <WatchMetaSummary video={videoDetails} views={videoDetails.views} lang={lang} describedById="watch-meta-tip" />
-                <WatchMetaDetail video={videoDetails} views={videoDetails.views} lang={lang} />
-                <WatchDescription video={videoDetails} lang={lang} />
-              </details>
-              <WatchSources sources={videoDetails.captionSources} lang={lang} enabled={watchFeatures.playerCredits} />
+              {downloadFailed}
+              {report}
+              {about}
             </div>
           )}
 
@@ -462,15 +561,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
 
           <div className="flex flex-col w-full mt-6 gap-6">
             <div id={COMMENTS_ID} tabIndex={-1} className="w-full max-w-4xl mx-auto px-4">
-              {videoDetails ? (
-              <Comments
-                key={videoDetails.id}
-                videoId={videoDetails.id}
-                videoOwnerId={videoDetails?.userId}
-                videoChannelId={videoDetails?.channelId}
-                user={user}
-              />
-              ) : <CommentsSkeleton />}
+              {comments}
             </div>
           </div>
         </div>

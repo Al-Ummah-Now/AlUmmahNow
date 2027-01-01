@@ -48,6 +48,8 @@ export type QueueStatus = 'off' | 'loading' | 'ready' | 'unavailable' | 'error';
 
 export interface PlaylistQueueState {
   status: QueueStatus;
+  /** The API has not answered yet where this video is in the list, and the loaded pages do not know either */
+  asking: boolean;
   summary: QueueSummary | null;
   total: number;
   /** Visible position of the playing video, or null when it is not in the list */
@@ -71,6 +73,8 @@ export function usePlaylistQueue(list: string | null, videoId: string, index: nu
   const [position, setPosition] = useState<number | null>(() => cachedPosition(list, videoId, index));
   const [nextPos, setNextPos] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const asked = `${list}|${videoId}|${index}`;
+  const [answered, setAnswered] = useState<string | null>(null);
   const [, setVersion] = useState(0);
   const listRef = useRef(list);
   listRef.current = list;
@@ -88,6 +92,7 @@ export function usePlaylistQueue(list: string | null, videoId: string, index: nu
     setNextPos(null);
     fetchQueue(list, { video: videoId, index, limit: PAGE }).then((result) => {
       if (cancelled) return;
+      setAnswered(asked);
       if (!result.ok) {
         setStatus(result.status === 404 || result.status === 401 ? 'unavailable' : 'error');
         return;
@@ -100,7 +105,7 @@ export function usePlaylistQueue(list: string | null, videoId: string, index: nu
     return () => {
       cancelled = true;
     };
-  }, [list, videoId, index, attempt]);
+  }, [list, videoId, index, attempt, asked]);
 
   // A list edited in another tab: refresh the window when the viewer comes back
   useEffect(() => {
@@ -136,6 +141,7 @@ export function usePlaylistQueue(list: string | null, videoId: string, index: nu
 
   return {
     status,
+    asking: !!list && position === null && answered !== asked,
     summary: entry?.summary ?? null,
     total: entry?.total ?? 0,
     position,

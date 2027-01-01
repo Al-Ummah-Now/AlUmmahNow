@@ -7,8 +7,8 @@ import { target } from './release/targets';
 
 /**
  * Shorts on their own page (owner decision D-SEO-10, wiki AUN-SEO): a Short's canonical page is
- * /<locale>/shorts/<id>. Opening it at /video/<id> answers 308 to /shorts/<id>; inside a playlist
- * (?list=) it stays on /video; a video that is not a Short at /shorts/<id> answers 308 to /video/<id>.
+ * /<locale>/shorts/<id>. Opening it at /video/<id> answers 308 to /shorts/<id>; the playlist
+ * (?list=) is kept, and the player goes on inside it; a video that is not a Short at /shorts/<id> answers 308 to /video/<id>.
  * On /shorts the player plays, and next/previous work by button, ↓/↑ and a vertical swipe on a phone,
  * in English and Arabic.
  *
@@ -55,8 +55,9 @@ const shortPath = (locale: string, id: string) => new RegExp(`/${locale}/shorts/
 async function openShort(page: Page, locale: 'en' | 'ar', id: string) {
   await page.goto(`/${locale}/video/${id}`);
   await expect(page).toHaveURL(shortPath(locale, id));
-  await expect(page.getByTestId('shorts-viewer')).toBeVisible({ timeout: 45000 });
-  await expect(page.getByTestId('shorts-nav')).toBeVisible();
+  // Not its wrapper, which has no height on a phone: the player is fixed over the page there
+  await expect(page.getByTestId('short-stage')).toBeVisible({ timeout: 45000 });
+  await expect(page.getByTestId('shorts-nav')).toBeAttached();
 }
 
 /** A vertical swipe on the page (dy < 0: up, next; dy > 0: down, previous). */
@@ -103,13 +104,17 @@ for (const locale of ['en', 'ar'] as const) {
       expect(to.searchParams.get('t')).toBe('2');
     });
 
-    test(`SHORTS-002 a Short in a playlist (?list=) stays on /video (${locale})`, async ({ request, page }) => {
+    test(`SHORTS-002 a Short in a playlist opens the Shorts player and goes on inside the list (${locale})`, async ({ request, page }) => {
       const url = `/${locale}/video/${shorts[0].id}?list=${playlistId}&index=0`;
       const res = await request.get(url, { maxRedirects: 0 });
-      expect(res.status()).toBe(200);
+      expect(res.status()).toBe(308);
+      const to = new URL(res.headers().location, target().web);
+      expect([to.pathname, to.searchParams.get('list'), to.searchParams.get('index')]).toEqual([`/${locale}/shorts/${shorts[0].id}`, playlistId, '0']);
       await page.goto(url);
-      await expect(page).toHaveURL(new RegExp(`/${locale}/video/${shorts[0].id}\\?list=${playlistId}`));
-      await expect(page.getByTestId('shorts-viewer')).toHaveCount(0);
+      await expect(page.getByTestId('short-stage')).toBeVisible({ timeout: 45000 });
+      await expect(page.getByTestId('shorts-next')).toBeEnabled();
+      await page.getByTestId('shorts-next').click();
+      await expect(page).toHaveURL(new RegExp(`/${locale}/shorts/${shorts[1].id}\\?list=${playlistId}`));
     });
 
     test(`SHORTS-003 a video that is not a Short at /shorts/ answers 308 to /video/ (${locale})`, async ({ request, page }) => {
@@ -155,18 +160,21 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(page).toHaveURL(shortPath(locale, following));
       await page.keyboard.press('ArrowUp');
       await expect(page).toHaveURL(shortPath(locale, first));
-      await expect(page.getByTestId('shorts-viewer')).toBeVisible();
+      await expect(page.getByTestId('short-stage')).toBeVisible();
     });
 
     test(`SHORTS-006 the vertical player box is in the first HTML and the page does not shift on a phone (${locale})`, async ({ browser, page, baseURL }) => {
       // Without JavaScript: the server's placeholder already has the 9:16 frame
+      let placeholder = 0;
       const noJs = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: { width: 412, height: 823 }, storageState: ANONYMOUS_STATE });
       try {
         const html = await noJs.newPage();
         await html.goto(`/${locale}/shorts/${first}`);
         const box = await html.getByTestId('watch-skeleton-player').boundingBox();
         expect(box, 'the player placeholder is in the server HTML').not.toBeNull();
-        expect(box!.height / box!.width, 'the placeholder is 9:16').toBeCloseTo(16 / 9, 1);
+        // The whole width, from the top down to the tab bar
+        expect([box!.x, box!.y, box!.width].map(Math.round), 'the placeholder fills the screen above the bar').toEqual([0, 0, 412]);
+        placeholder = box!.height;
       } finally {
         await noJs.close();
       }
@@ -188,7 +196,7 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(page.getByTestId('watch-skeleton')).toHaveCount(0);
       await page.waitForTimeout(1500);
       const frame = await page.locator('.custom-video-player').boundingBox();
-      expect(frame!.height / frame!.width, 'the player is the same 9:16 frame').toBeCloseTo(16 / 9, 1);
+      expect(Math.abs(frame!.height - placeholder), 'the player is the same frame').toBeLessThanOrEqual(1);
       const cls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
       expect(cls, 'cumulative layout shift while the Short loads').toBeLessThan(0.1);
     });
@@ -206,26 +214,20 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(page).toHaveURL(shortPath(locale, first));
     });
 
-    test(`SHORTS-007 on a phone the Short fills the width at 9:16, the ↑/↓ buttons sit in it, and it scrolls away instead of pinning over the comments (${locale})`, async ({ page }) => {
+    test(`SHORTS-007 on a phone the Short fills the screen above the tab bar, and the comments open over it (${locale})`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await stubFeed(page);
       await openShort(page, locale, first);
       // Playable or the codec error screen (bundled Chromium): either way the player frame is up
       await waitForPlayer(page);
       const box = (await page.locator('.custom-video-player').first().boundingBox())!;
-      expect(Math.abs(box.width / box.height - 9 / 16), 'a 9:16 box, no side bars').toBeLessThan(0.02);
-      const nav = (await page.getByTestId('shorts-nav').boundingBox())!;
-      const player = (await page.locator('#video-player').boundingBox())!;
-      expect(nav.x >= player.x && nav.x + nav.width <= player.x + player.width, 'buttons inside the player').toBe(true);
-      // Scrolled to the comments: never pinned, never on top of them (#1513)
-      await page.getByTestId('comments-section').scrollIntoViewIfNeeded();
-      await expect(page.locator('.custom-video-player').first()).not.toHaveAttribute('data-pinned', 'true');
-      const overlap = await page.evaluate(() => {
-        const v = document.querySelector('.custom-video-player')!.getBoundingClientRect();
-        const c = document.querySelector('[data-testid=comments-section]')!.getBoundingClientRect();
-        return v.bottom > c.top && c.bottom > v.top && v.bottom > 0;
-      });
-      expect(overlap, 'the player is not over the comments').toBe(false);
+      const bar = (await page.locator('nav.tabbar').boundingBox())!;
+      expect([box.x, box.y, box.width].map(Math.round)).toEqual([0, 0, 390]);
+      expect(Math.abs(box.y + box.height - bar.y), 'down to the bar').toBeLessThanOrEqual(1);
+      await page.getByTestId('video-comments-count').click();
+      await expect(page.getByTestId('short-comments').getByTestId('comments-section')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('short-comments')).toHaveCount(0);
     });
   });
 }

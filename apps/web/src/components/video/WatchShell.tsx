@@ -26,10 +26,10 @@ export function watchIdFromPath(pathname: string | null | undefined, vid?: strin
  * where they are. The [id] page renders the server's skeleton for the first load (SSR) and the
  * [id] layout still sets each video's title and Open Graph tags.
  */
-export function WatchShell({ children }: { children: React.ReactNode }) {
+export function WatchShell({ children, short = false }: { children: React.ReactNode; short?: boolean }) {
   // Both URL forms render the same component in the same place, so moving between a
   // /video/<id> link and a /video?vid= card link keeps the player too
   const videoId = watchIdFromPath(usePathname(), useSearchParams()?.get('vid'));
   if (!videoId) return <>{children}</>;
-  return <WatchPageContent videoId={videoId} skeleton={children} />;
+  return <WatchPageContent videoId={videoId} skeleton={children} short={short} />;
 }

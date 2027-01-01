@@ -19,6 +19,8 @@ interface VideoGridProps {
   leading?: boolean;
   /** A channel's Shorts: tall cards in the theme's own columns ([data-shorts-grid]), two on a phone; `columns` is not used */
   tall?: boolean;
+  /** With `tall`: the channel whose Shorts these are */
+  within?: string;
 }
 
 export function VideoGrid({
@@ -27,6 +29,7 @@ export function VideoGrid({
   emptyMessage,
   leading = false,
   tall = false,
+  within,
   columns = {
     mobile: 1,
     tablet: 2,
@@ -80,7 +83,7 @@ export function VideoGrid({
   return (
     <div data-testid="video-grid" className={gridClasses} data-shorts-grid={tall || undefined} dir={isRTL ? 'rtl' : 'ltr'}>
       {videos.map((video, index) => (
-        <VideoCard key={video.id} {...video} tall={tall} imageLoading={leadingImageLoading(index, leading)} />
+        <VideoCard key={video.id} {...video} tall={tall} within={within} imageLoading={leadingImageLoading(index, leading)} />
       ))}
     </div>
   );

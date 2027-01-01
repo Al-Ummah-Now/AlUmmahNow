@@ -12,7 +12,7 @@
  *   - the URL (history push: Back returns), the document title, the heading and the pane's
  *     highlight follow the video; the next video plays on its own;
  *   - on a phone the player stays pinned to the top across Next (owner: "when I scroll, the
- *     player disappears"), for a 16:9 video and a vertical one.
+ *     player disappears"), for a 16:9 video and a tall one that is not a Short; a Short in a playlist opens in the Shorts player, which stays across Next too.
  */
 import { expect, type Page } from '@playwright/test';
 import { test } from './builders';
@@ -130,6 +130,8 @@ test.describe('Release: seamless next', () => {
       const stamp = Date.now().toString(36);
       const first = await ownData.createVideo(user, channelId, { clip, title: `Pin A ${stamp}` });
       const second = await ownData.createVideo(user, channelId, { clip, title: `Pin B ${stamp}` });
+      // Tall, and a normal video by its uploader's choice
+      if (clip === 'vertical') for (const { id } of [first, second]) await ownData.setFormat(user, channelId, id, 'video');
       const playlistId = await ownData.createPlaylist(user, channelId, { videoIds: [first.id, second.id], isPublic: true });
 
       await page.setViewportSize({ width: 390, height: 844 });
@@ -166,4 +168,31 @@ test.describe('Release: seamless next', () => {
       await expect(frame).not.toHaveAttribute('data-pinned', 'true');
     });
   }
+
+  test('phone: a Short in a playlist opens in the Shorts player, and Next keeps that player', async ({ page, browser, ownData }) => {
+    test.setTimeout(600_000);
+    const creator = await ownData.createCreator(browser, 'seamless-shorts');
+    const user = creator.user;
+    const channelId = creator.channelIds[0];
+    const stamp = Date.now().toString(36);
+    const first = await ownData.createVideo(user, channelId, { clip: 'vertical', title: `Short A ${stamp}` });
+    const second = await ownData.createVideo(user, channelId, { clip: 'vertical', title: `Short B ${stamp}` });
+    const playlistId = await ownData.createPlaylist(user, channelId, { videoIds: [first.id, second.id], isPublic: true });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${target().web}/ar/video/${first.id}?list=${playlistId}&index=0`);
+    await expect(page).toHaveURL(new RegExp(`/ar/shorts/${first.id}\\?list=${playlistId}&index=0`), { timeout: 20_000 });
+    await expect(page.getByTestId('short-stage')).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByTestId('shorts-next')).toBeEnabled({ timeout: 45_000 });
+    await expectPlaying(page, 'the first Short', first.id);
+    // Held, so that its own end does not move on first
+    await page.evaluate((sel) => document.querySelector<HTMLVideoElement>(sel)!.pause(), VIDEO);
+    await watchPlayer(page);
+
+    await page.keyboard.press('ArrowDown');
+    await expect(page).toHaveURL(new RegExp(`/ar/shorts/${second.id}\\?list=${playlistId}&index=1`), { timeout: 20_000 });
+    await expect(page.locator('.short-stage')).toContainText(second.title, { timeout: 20_000 });
+    await expectPlaying(page, 'the next Short', second.id);
+    await expectSamePlayer(page, 'Next in the Shorts player');
+  });
 });

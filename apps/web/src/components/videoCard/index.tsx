@@ -5,7 +5,7 @@ import { VideoCardView, type VideoCardProps } from "./VideoCardView";
 
 export type { VideoCardProps };
 
-const VideoCard: React.FC<VideoCardProps> = ({ imageLoading, tall, ...video }) => {
+const VideoCard: React.FC<VideoCardProps> = ({ imageLoading, tall, within, ...video }) => {
     const { lang } = useLanguage();
 
     return (
@@ -13,7 +13,7 @@ const VideoCard: React.FC<VideoCardProps> = ({ imageLoading, tall, ...video }) =
             video={video}
             imageLoading={imageLoading}
             tall={tall}
-            href={`/${lang}/${tall ? "shorts" : "video"}/${encodeURIComponent(video.id)}`}
+            href={`/${lang}/${tall ? "shorts" : "video"}/${encodeURIComponent(video.id)}${within ? `?channel=${encodeURIComponent(within)}` : ""}`}
             locale={lang}
         />
     );

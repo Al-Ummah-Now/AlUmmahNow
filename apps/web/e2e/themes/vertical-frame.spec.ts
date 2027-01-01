@@ -1,13 +1,10 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext } from '@playwright/test';
 import { LANGS, mockApi, signIn, waitForApp } from './harness';
 
 /**
  * A video's frame has its final shape in the page the server sends, before any script runs: a vertical one was drawn 16:9 high and
  * grew to three times that, pushing what is under it down (#1208). Followed in every frame from the first paint on.
  */
-const FIXTURES = path.join(__dirname, 'fixtures/shapes');
 const FRAMES = '.wsk-player, .custom-video-player, .embed-box';
 const PLACES = {
   watch: (lang: string, shape: string) => `/${lang}/video/shape-${shape}`,
@@ -41,15 +38,8 @@ const record = (first: typeof firstFrame, selector: string) => {
   requestAnimationFrame(next);
 };
 
-/** The mock API's videos point here for their playlist and segments */
-async function answerMedia(page: Page, origin: string) {
-  const headers = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'range' };
-  await page.route(/\/shapes\//, (route) => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    const file = path.join(FIXTURES, new URL(route.request().url()).pathname.replace('/shapes/', ''));
-    return route.fulfill({ headers: { ...headers, 'content-type': file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4' }, body: fs.readFileSync(file) });
-  });
-}
+/** The stream comes from the mock API on plain http, which the page's own policy refuses to Safari's player */
+test.use({ bypassCSP: true });
 
 for (const [name, url] of Object.entries(PLACES)) {
   for (const lang of LANGS) {
@@ -58,7 +48,6 @@ for (const [name, url] of Object.entries(PLACES)) {
       const user = { channel: true, token: 'c1-credits' };
       await signIn(context, baseURL!, user);
       await mockApi(page);
-      await answerMedia(page, baseURL!);
       await page.addInitScript({ content: `(${record})(${firstFrame}, ${JSON.stringify(FRAMES)})` });
 
       const { viewport: _own, ...device } = info.project.use;
@@ -128,7 +117,6 @@ for (const shape of ['tall', 'near']) {
     const at = (what: string) => `${info.project.name} ${shape} ${what}`;
     await signIn(context, baseURL!, { channel: true, token: 'c1-credits' });
     await mockApi(page);
-    await answerMedia(page, baseURL!);
     const frame = page.locator('.custom-video-player').first();
     const player = page.locator('.custom-video-player .video-js').first();
     const size = async (item = frame) => item.evaluate((el) => { const { width, height } = el.getBoundingClientRect(); return [Math.round(width), Math.round(height)]; });

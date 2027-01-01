@@ -30,13 +30,15 @@ const isNonFlightResponse = (error: unknown) => error instanceof Error && error.
  * The related videos of `videoId`, requested when the video changes or the viewer retries. The
  * shelf belongs to the video, so it is not requested again when the auth state settles.
  */
-export function useRelatedVideos(videoId: string): RelatedVideosState {
+export function useRelatedVideos(videoId: string, enabled = true): RelatedVideosState {
   const [videos, setVideos] = useState<VideoInfo[]>([]);
   const [status, setStatus] = useState<RelatedShelfStatus>('loading');
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
+    // The Shorts player has no shelf
+    if (!enabled) return undefined;
     let cancelled = false;
     setVideos([]);
     setStatus('loading');
@@ -72,7 +74,7 @@ export function useRelatedVideos(videoId: string): RelatedVideosState {
       cancelled = true;
     };
     // attempt is the retry trigger
-  }, [videoId, attempt]);
+  }, [videoId, attempt, enabled]);
 
   return { videos, status, retry };
 }

@@ -26,6 +26,7 @@ import {
 } from '@/lib/playlists/playback';
 import { requestAutoplay } from '@/lib/video/autoplay-intent';
 import { navigateOrLoad } from '@/lib/navigation/navigate-or-load';
+import { carryPagesBehind } from '@/lib/shorts/leave';
 import { removeUnwantedChars } from '@/lib/utility';
 import type { UpNext } from '@/lib/video/player-ui';
 import { creditNames } from '@/lib/collaborations/credit';
@@ -65,10 +66,12 @@ function currentUrlWithout(keys: string[], set: Record<string, string> = {}): st
 export interface PlaylistPlaybackOptions {
   /** The URL of an item (the dev player harness plays fixtures on its own route) */
   buildHref?: (videoId: string, list: string, index: number) => string;
+  /** A move takes the page's place in the history (the Shorts player: Back leaves it) */
+  replace?: boolean;
 }
 
 export function usePlaylistPlayback(videoId: string, lang: string, options: PlaylistPlaybackOptions = {}): PlaylistPlayback {
-  const { buildHref } = options;
+  const { buildHref, replace = false } = options;
   const router = useRouter();
   const searchParams = useSearchParams();
   const params = useMemo(() => parseListParams(searchParams), [searchParams]);
@@ -96,21 +99,24 @@ export function usePlaylistPlayback(videoId: string, lang: string, options: Play
   const prevPos = queue.status === 'ready' ? previousPosition(step) : null;
 
   const hrefFor = useCallback(
-    (item: QueueItem) => (buildHref && list ? buildHref(item.id, list, item.index) : watchHref(lang, item.id, { list, index: item.index })),
+    (item: QueueItem) => (buildHref && list ? buildHref(item.id, list, item.index) : watchHref(lang, item.id, { list, index: item.index, isShort: item.isShort })),
     [buildHref, lang, list],
   );
 
   const play = useCallback((item: QueueItem, opts: { auto?: boolean } = {}) => {
     requestAutoplay(item.id, opts);
+    if (replace) carryPagesBehind();
     // The page keeps its scroll: the mini player takes over when the player is out of view
-    navigateOrLoad((href) => router.push(href, { scroll: false }), hrefFor(item));
-  }, [router, hrefFor]);
+    navigateOrLoad((href) => (replace ? router.replace : router.push)(href, { scroll: false }), hrefFor(item));
+  }, [router, hrefFor, replace]);
 
   const { itemAt } = queue;
   const playAt = useCallback(async (pos: number | null) => {
     if (pos === null) return;
+    const address = window.location.pathname;
     const item = await itemAt(pos);
-    if (item) play(item);
+    // Not when the viewer has gone elsewhere while the list was read
+    if (item && window.location.pathname === address) play(item);
   }, [itemAt, play]);
 
   // Corrections replace the entry (no history step, D5): a dead list is dropped, a stale index fixed

@@ -34,8 +34,8 @@ export function parseListParams(params: { get(name: string): string | null } | n
   return { list, index: Number.isInteger(n) && n >= 0 && n <= MAX_INDEX ? n : null };
 }
 
-/** The watch URL of a video, inside a list when one is given. */
-export function watchHref(locale: string, videoId: string, opts: { list?: string | null; index?: number | null; t?: number | null } = {}): string {
+/** The watch URL of a video, inside a list when one is given. `isShort`: straight to the Shorts player, not by way of /video. */
+export function watchHref(locale: string, videoId: string, opts: { list?: string | null; index?: number | null; t?: number | null; isShort?: boolean } = {}): string {
   const q = new URLSearchParams();
   if (opts.list) {
     q.set('list', opts.list);
@@ -43,7 +43,7 @@ export function watchHref(locale: string, videoId: string, opts: { list?: string
   }
   if (opts.t && opts.t >= 1) q.set('t', String(Math.floor(opts.t)));
   const query = q.toString();
-  return `/${locale}/video/${encodeURIComponent(videoId)}${query ? `?${query}` : ''}`;
+  return `/${locale}/${opts.isShort ? 'shorts' : 'video'}/${encodeURIComponent(videoId)}${query ? `?${query}` : ''}`;
 }
 
 /** A shareable URL keeps public lists and drops the viewer's private aliases. */

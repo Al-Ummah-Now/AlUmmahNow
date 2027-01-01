@@ -14,6 +14,7 @@ import { saveLanguagePreference } from '@/lib/i18n/utils';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { UnifiedNavigation } from '@/components/UnifiedNavigation';
 import { ShortsIcon } from '@/components/shorts/ShortsIcon';
+import { setOpenedFromBar } from '@/lib/shorts/from-bar';
 import { UploadAction } from '@/components/Header/UploadAction';
 import { HeaderBrand, HeaderEnvBadge, HeaderLangButton, HeaderMenuButton, HeaderModeButton, HeaderMoreRows, langSwitchHref } from '@/components/Header/HeaderParts';
 import { useBellOut } from '@/components/Header/useBellOut';
@@ -121,6 +122,9 @@ export function AppShell() {
     setOpenPath(pathname);
     setOpen(false);
   }
+  // Anywhere but on a Short, the next one opened has a Back again
+  const onShort = /^\/[^/]+\/shorts\/[^/]+/.test(pathname ?? '');
+  useEffect(() => { if (!onShort) setOpenedFromBar(false); }, [onShort]);
   useEffect(() => { document.documentElement.dataset.rail = open ? 'open' : 'closed'; }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -186,7 +190,13 @@ export function AppShell() {
   const currentRail = currentTabHref(pathname, base, groups.flatMap((g) => g.items).filter((i) => !i.external).map((i) => (i.hub ? { href: i.href } : i)));
   const currentTab = currentTabHref(pathname, base, tabs);
   // Pressed on a Short it leads to the newest in its place, as every move in the player does: no Back to the same Short
-  const freshLink = { prefetch: false, replace: pathname.startsWith(`${base}/shorts/`) };
+  const freshLink = {
+    prefetch: false,
+    replace: pathname.startsWith(`${base}/shorts/`),
+    onClick: (e: MouseEvent<HTMLAnchorElement>) => {
+      if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) setOpenedFromBar(true);
+    },
+  };
   const tab = (it: Item) => (
     <Link key={it.href} href={it.href} {...(it.fresh && freshLink)} className={it.tabWide ? 'tb tb-wide' : 'tb'} aria-current={it.href === currentTab ? 'page' : undefined}><it.icon aria-hidden="true" /><span>{it.label}</span>{it.fresh && <Opening />}</Link>
   );
