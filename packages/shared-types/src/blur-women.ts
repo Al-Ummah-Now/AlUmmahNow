@@ -11,6 +11,13 @@
 import { isMediaRev, shownR2, type MediaAccess } from './media-delivery';
 import { isVideoMediaPublic } from './video-visibility';
 
+/**
+ * The switch cannot be turned on: the admin API refuses it (apps/admin-api/src/lib/feature-preconditions.ts). The
+ * pull request that lifts that refusal sets this to false in the same change (a test there compares the two): a
+ * server that can read neither the switch nor its kept answer must then blur (api-videos lib/blur-women.ts).
+ */
+export const BLUR_WOMEN_LOCKED: boolean = true;
+
 /** A version made for the blur, in the video's own media folder beside the clear one (`<pub|priv>/<videoId>/<rev>/`). */
 export interface BlurRendition {
   rev: string;
@@ -19,7 +26,7 @@ export interface BlurRendition {
 
 /** `womenBlur` on the stored video. Never in an answer: viewers get BlurView. */
 export interface WomenBlur {
-  /** The clear rendition (rev) all of this belongs to. Another file or another encode: nothing here counts. */
+  /** The clear rendition (rev) all of this belongs to. After another file or encode only its blurred versions count. */
   of: string;
   /** The whole picture blurred: what plays until the check ends, and when it fails */
   veil?: BlurRendition;
@@ -28,6 +35,15 @@ export interface WomenBlur {
   /** Only the women blurred (result 'women') */
   blurred?: BlurRendition;
 }
+
+/*
+ * Two duties of whoever writes the record, as `blurPlay` shows nothing rather than guess:
+ *   - what moves `r2` between the public and the private folder moves `veil` and `blurred` with it, in the same
+ *     write (api-videos r2-delivery.ts moveMedia). Else a video made private stops playing, and its public blurred
+ *     files stay reachable at their old address;
+ *   - a new encode is put on the record together with its own `veil`: a video without women has no blurred version
+ *     to go on with.
+ */
 
 /**
  * What a viewer gets:
@@ -55,15 +71,18 @@ function usable(value: unknown, clearRev: string, isPublic: boolean): BlurRendit
 }
 
 /**
- * Which version plays by default. Every doubt is answered with more blur, never with less: an answer
- * about another encode, a missing version or a damaged record never plays the clear one.
+ * Which version plays by default. Every doubt is answered with more blur, never with less: a missing
+ * version or a damaged record never plays the clear one. After a new encode or another file, the blurred
+ * version of the one before goes on playing until the new one has its own; "no woman" said about the one
+ * before does not count, as nobody has looked at the new one: such a video plays only the whole-picture blur, and
+ * nothing without one.
  */
 export function blurPlay(video: BlurVideo): BlurPlay {
   const shown = shownR2(video);
   if (!shown) return { play: 'wait' };
   const blur = video.womenBlur as Partial<WomenBlur> | null | undefined;
-  if (!blur || typeof blur !== 'object' || blur.of !== shown.rev) return { play: 'wait' };
-  if (blur.result === 'none') return { play: 'clear' };
+  if (!blur || typeof blur !== 'object' || typeof blur.of !== 'string' || !isMediaRev(blur.of)) return { play: 'wait' };
+  if (blur.result === 'none' && blur.of === shown.rev) return { play: 'clear' };
   const isPublic = isVideoMediaPublic(video);
   const blurred = blur.result === 'women' ? usable(blur.blurred, shown.rev, isPublic) : null;
   if (blurred) return { play: 'blurred', rendition: blurred };

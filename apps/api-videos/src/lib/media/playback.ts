@@ -159,8 +159,9 @@ async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { e
 }
 
 /**
- * What plays. With `blurWomen` on it is the blurred version, unless `clear` asks for the other one:
- * only the switch on the video does (endpoints/video/videoPlayback.ts VideoClearPlayback).
+ * What plays. With `blurWomen` on it is the blurred version, unless `clear` asks for the other one: the
+ * switch on the video (endpoints/video/videoPlayback.ts VideoClearPlayback), and Studio's timeline for
+ * those who edit the video (endpoints/studio/projects.ts StudioSourceGet).
  */
 export async function choosePlayback(
 	env: PlaybackEnv,

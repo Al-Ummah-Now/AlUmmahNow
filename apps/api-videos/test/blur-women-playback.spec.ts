@@ -9,8 +9,9 @@ import { fromHono } from 'chanfana';
 import { forgetFeatureSwitches, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { VideoClearPlayback, VideoPlayback } from '../src/endpoints/video/videoPlayback';
+import { StudioSourceGet } from '../src/endpoints/studio/projects';
 import { PlaylistFetch } from '../src/endpoints/playlist/playlistFetch';
-import { clearIsHidden, forgetBlurWomen } from '../src/lib/blur-women';
+import { BLUR_WOMEN_KEPT_KEY, blurSwitchReader, clearIsHidden, forgetBlurWomen } from '../src/lib/blur-women';
 import { choosePlayback, withPlayback } from '../src/lib/media/playback';
 import { buildPublicPlay } from '../src/lib/media/public-play';
 import { clearDeliverySettingsCache, writeDeliverySettings } from '../src/lib/media/r2-delivery';
@@ -65,6 +66,7 @@ async function setup(womenBlur: unknown, on = true, more: Record<string, unknown
 	router.get('/api/videos/:id/playback', VideoPlayback);
 	router.post('/api/videos/:id/clear-playback', VideoClearPlayback);
 	router.get('/api/playlists/:id', PlaylistFetch);
+	router.get('/api/studio/projects/:videoId/sources/:sourceId', StudioSourceGet);
 	const call = async (path: string, method = 'GET', userId?: string) => {
 		const res = await app.request(path, { method, headers: userId ? { 'x-test-user': userId } : {} }, env);
 		return { status: res.status, cache: res.headers.get('cache-control'), body: (await res.json()) as Record<string, any> };
@@ -125,7 +127,7 @@ describe('the switch is on', () => {
 	});
 
 	it('a video never prepared: nothing plays, and nothing of it is named', async () => {
-		for (const womenBlur of [undefined, { ...WOMEN, of: 'dddddddd44444444' }]) {
+		for (const womenBlur of [undefined, { of: 'dddddddd44444444', result: 'none' }]) {
 			const { call } = await setup(womenBlur);
 			const { status, body } = await call(`/api/videos/${ID}`);
 			assert.equal(status, 200);
@@ -204,6 +206,91 @@ describe('the switch is on', () => {
 		const bare = await buildPublicPlay(waiting.env, { ...waiting.video, thumbnailUrl: undefined }, null, 1_800_000_000);
 		assert.equal(bare.hls, null);
 		hidesClear(bare, 'public play, never prepared');
+	});
+});
+
+it('Studio’s timeline gets the creator’s own clear picture; someone else gets nothing', async () => {
+	const { env, call } = await setup(WOMEN, true, { channelId: 'ch', duration: 10 });
+	await env.channels.put('ch', JSON.stringify({ id: 'ch', userId: 'owner' }));
+	env.MEDIA_PRIVATE = new MemoryBucket();
+	const path = `/api/studio/projects/${ID}/sources/${ID}`;
+	assert.equal((await call(path, 'GET', 'owner')).body.data?.playUrl, url(CLEAR));
+	const other = await call(path, 'GET', 'someone');
+	assert.ok(other.status >= 400);
+	hidesClear(other.body, 'the timeline source, for someone else');
+});
+
+describe('the switch cannot be read', () => {
+	const away = (env: any) => ({ ...env, SEARCH_DB: { prepare: () => { throw new Error('D1 away'); } } });
+	const newIsolate = () => {
+		forgetFeatureSwitches();
+		forgetBlurWomen();
+	};
+
+	it('never turned on: a new isolate plays videos as today, and nothing was written', async () => {
+		const { env, video } = await setup(WOMEN, false);
+		assert.equal(await clearIsHidden(env, video), false);
+		assert.equal(env.global_settings.store.has(BLUR_WOMEN_KEPT_KEY), false);
+		newIsolate();
+		assert.equal(await clearIsHidden(away(env), video), false);
+	});
+
+	it('turned on: a new isolate blurs', async () => {
+		const { env, video } = await setup(WOMEN);
+		assert.equal(await clearIsHidden(env, video), true);
+		newIsolate();
+		assert.equal(await clearIsHidden(away(env), video), true);
+	});
+
+	it('neither the switch nor the kept answer can be read: as today while nobody can turn it on, blurred once somebody can', async () => {
+		const { env, video } = await setup(WOMEN, false);
+		const bothAway = away({ ...env, global_settings: { get: async () => { throw new Error('R2 away'); } } });
+		assert.equal(await clearIsHidden(bothAway, video), false);
+		assert.equal((await withPlayback(bothAway, video, { playUrl: video.playUrl } as any)).playUrl, url(CLEAR), 'and the video plays');
+		assert.equal(await blurSwitchReader(true).on(bothAway), false);
+		assert.equal(await blurSwitchReader(false).on(bothAway), true);
+	});
+
+	it('an answer given without reading the switch is not kept as the last one read', async (t) => {
+		t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+		const { env } = await setup(WOMEN, false);
+		const reader = blurSwitchReader(false);
+		const noDatabase = away(env);
+		assert.equal(await reader.on({ ...noDatabase, global_settings: { get: async () => { throw new Error('R2 away'); } } }), true);
+		t.mock.timers.tick(30_001);
+		// The kept answer can be read again, the database not yet
+		assert.equal(await reader.on(noDatabase), false);
+		t.mock.timers.tick(30_001);
+		await writeFeatureSwitch(env, { key: 'blurWomen', enabled: true, expectedVersion: 0, actorId: 'usr_admin1', currentStored: false });
+		assert.equal(await reader.on(env), true);
+		t.mock.timers.tick(30_001);
+		// Now it was read: that is what holds
+		assert.equal(await reader.on(away({ ...env, global_settings: new MemoryBucket() })), true);
+	});
+
+	it('turned off while the isolates that saw it on are gone: the first to read "off" corrects the kept answer', async () => {
+		const { env } = await setup(WOMEN);
+		assert.equal(await blurSwitchReader(false).on(env), true);
+		await writeFeatureSwitch(env, { key: 'blurWomen', enabled: false, expectedVersion: 1, actorId: 'usr_admin1', currentStored: true });
+		assert.equal(await blurSwitchReader(false).on(env), false);
+		forgetFeatureSwitches();
+		assert.equal(await blurSwitchReader(false).on(away(env)), false);
+	});
+
+	it('while nobody can turn it on, reading "off" costs no read of the kept answer', async () => {
+		const { env } = await setup(WOMEN, false);
+		let reads = 0;
+		await blurSwitchReader(true).on({ ...env, global_settings: { get: async () => (reads++, null) } });
+		assert.equal(reads, 0);
+	});
+
+	it('turned off again: a new isolate plays videos as before', async () => {
+		const { env, video } = await setup(WOMEN);
+		assert.equal(await clearIsHidden(env, video), true);
+		await writeFeatureSwitch(env, { key: 'blurWomen', enabled: false, expectedVersion: 1, actorId: 'usr_admin1', currentStored: true });
+		assert.equal(await clearIsHidden(env, video), false);
+		newIsolate();
+		assert.equal(await clearIsHidden(away(env), video), false);
 	});
 });
 

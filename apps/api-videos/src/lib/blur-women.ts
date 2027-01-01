@@ -5,37 +5,82 @@
  * the video's own record (shared-types blur-women.ts). What hands out a file of the clear version by
  * another way asks `clearIsHidden` first.
  */
-import { blurPlay, featureGate, SWITCHES_TTL_MS, type SwitchesEnv } from '@al-ummah/shared-types';
+import { BLUR_WOMEN_LOCKED, blurPlay, featureGate, SWITCHES_TTL_MS, type SwitchesEnv } from '@al-ummah/shared-types';
 import { perTenant } from '@al-ummah/shared-types/per-tenant';
 import { logger } from './logger';
 
 /**
- * The last answer this isolate read, for when the switches cannot be read. A new isolate that cannot read
- * them takes the default (off): the feature off everywhere must not stop videos when the database is away.
+ * The last answer any isolate read, outside the database: for a new isolate that cannot read the switch.
+ * Once the feature is on, that doubt must blur. While it has never been on there is no such object, and
+ * the database being away must not stop videos.
  */
-const lastKnown = perTenant(() => ({ on: false, failedAt: 0 }));
+export const BLUR_WOMEN_KEPT_KEY = 'ops/blur-women.json';
+
+type KeptEnv = { global_settings?: R2Bucket };
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+async function keepAnswer(env: KeptEnv, on: boolean): Promise<void> {
+	try {
+		await env.global_settings?.put(BLUR_WOMEN_KEPT_KEY, JSON.stringify({ on }), { httpMetadata: { contentType: 'application/json' } });
+	} catch (error) {
+		logger.warn('[BlurWomen] Could not keep the answer for when the database is away', { on, error: message(error) });
+	}
+}
+
+/** Throws when it cannot be read. No object: the feature was never on. */
+async function keptAnswer(env: KeptEnv): Promise<boolean> {
+	const kept = await env.global_settings?.get(BLUR_WOMEN_KEPT_KEY);
+	return kept ? ((await kept.json()) as { on?: unknown }).on !== false : false;
+}
+
+/** The isolate that saw "on" may be gone when the feature is turned off: whoever reads "off" first corrects the object. */
+async function correctKept(env: KeptEnv): Promise<void> {
+	if (await keptAnswer(env).catch(() => false)) await keepAnswer(env, false);
+}
+
+/**
+ * The reader of the switch. `locked`: nobody can turn the feature on yet, so when neither the database nor
+ * the kept answer can be read it is off, and there is no kept answer to correct. Unlocked, that doubt blurs.
+ */
+export function blurSwitchReader(locked: boolean) {
+	/** `on`: what the database said last, undefined until it has. `away`: the answer while it does not answer, never kept as read. */
+	const state = perTenant<{ on?: boolean; away?: { on: boolean; at: number } }>(() => ({}));
+	return {
+		async on(env: unknown): Promise<boolean> {
+			const e = (env ?? {}) as SwitchesEnv & KeptEnv;
+			const before = state.value;
+			if (before.away && Date.now() - before.away.at < SWITCHES_TTL_MS) return before.away.on;
+			try {
+				const { on } = await featureGate(e, 'blurWomen');
+				state.value = { on };
+				// Written when it changes: never while the feature has not been used, once per isolate while it is on
+				if (on !== (before.on ?? false)) await keepAnswer(e, on);
+				// Waited for, once per isolate: a Worker may stop what the answer did not wait for
+				else if (!locked && before.on === undefined) await correctKept(e);
+				return on;
+			} catch (error) {
+				const on = before.on ?? (await keptAnswer(e).catch(() => !locked));
+				state.value = { ...before, away: { on, at: Date.now() } };
+				logger.warn('[BlurWomen] Switch unreadable; the last known answer applies', { on, read: before.on !== undefined, error: message(error) });
+				return on;
+			}
+		},
+		/** For tests: what a new isolate does */
+		forget(): void {
+			state.value = {};
+		},
+	};
+}
+
+const reader = blurSwitchReader(BLUR_WOMEN_LOCKED);
 
 /**
  * At most 30 s behind the switch (feature-switch-store.ts). Never throws. A failed read is not repeated for
  * 30 s either: while the database is away, each request would wait for it again. A list asks once and hands
  * the answer to each video (media/playback.ts readPlaybackInputs).
  */
-export async function blurWomenOn(env: unknown): Promise<boolean> {
-	const kept = lastKnown.value;
-	if (kept.failedAt && Date.now() - kept.failedAt < SWITCHES_TTL_MS) return kept.on;
-	try {
-		lastKnown.value = { on: (await featureGate((env ?? {}) as SwitchesEnv, 'blurWomen')).on, failedAt: 0 };
-	} catch (error) {
-		lastKnown.value = { on: kept.on, failedAt: Date.now() };
-		logger.warn('[BlurWomen] Switch unreadable; last known value kept', { on: kept.on, error: error instanceof Error ? error.message : String(error) });
-	}
-	return lastKnown.value.on;
-}
-
-/** For tests: what a new isolate does */
-export function forgetBlurWomen(): void {
-	lastKnown.value = { on: false, failedAt: 0 };
-}
+export const blurWomenOn = (env: unknown): Promise<boolean> => reader.on(env);
+export const forgetBlurWomen = (): void => reader.forget();
 
 /** The clear version of this video may not be handed out by itself: a viewer must use the switch on the video first. */
 export const clearIsHidden = async (env: unknown, video: Parameters<typeof blurPlay>[0]): Promise<boolean> => hidesClear(await blurWomenOn(env), video);

@@ -41,9 +41,21 @@ test('a woman was found but her blurred version is not there: the whole picture 
 	assert.deepEqual(blurPlay(video({ of: CLEAR, veil: VEIL, result: 'women' })), { play: 'veil', rendition: VEIL });
 });
 
-test('an answer about another file or encode does not count', () => {
-	for (const result of ['none', 'women']) {
-	  assert.deepEqual(blurPlay(video({ of: 'dddddddd44444444', veil: VEIL, result, blurred: BLURRED })), { play: 'wait' }, result);
+test('a new encode or another file: the blurred version before it goes on playing, and "no woman" about it does not count', () => {
+	const before = { of: 'dddddddd44444444', veil: VEIL, blurred: BLURRED };
+	assert.deepEqual(blurPlay(video({ ...before, result: 'women' })), { play: 'blurred', rendition: BLURRED });
+	assert.deepEqual(blurPlay(video({ ...before, result: 'none' })), { play: 'veil', rendition: VEIL });
+	assert.deepEqual(blurPlay(video({ of: before.of, result: 'none' })), { play: 'wait' });
+	// The record as it was must not name the clear version of now
+	assert.deepEqual(blurPlay(video({ of: before.of, result: 'women', blurred: { rev: CLEAR, access: 'pub' } })), { play: 'wait' });
+});
+
+test('the same video from one encode to the next never stops playing and never plays clear', () => {
+	const womenBlur = { of: CLEAR, veil: VEIL, result: 'women', blurred: BLURRED };
+	const next = 'eeeeeeee55555555';
+	const old = { rev: CLEAR, access: 'pub' };
+	for (const r2 of [{ status: 'queued', rev: next, access: 'pub', previous: old }, { status: 'failed', rev: next, access: 'pub', previous: old }, { status: 'ready', rev: next, access: 'pub' }]) {
+		assert.deepEqual(blurPlay(video(womenBlur, { r2 })), { play: 'blurred', rendition: BLURRED }, r2.status);
 	}
 });
 

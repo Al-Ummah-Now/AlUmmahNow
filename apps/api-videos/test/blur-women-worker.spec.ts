@@ -46,3 +46,14 @@ it('a refused request for the clear version says "not found" and nothing about t
 	assert.equal(body.code, 'not_found');
 	for (const part of [CLEAR, BLURRED.rev, ID, 'Lesson', 'private-name', 'womenBlur', 'owner']) assert.ok(!text.includes(part), `it says ${part}: ${text}`);
 });
+
+it('Studio’s timeline: the creator’s own clear picture for who edits the video, nothing for someone else', async () => {
+	const { call } = await blurWorld(WOMEN);
+	const path = `/api/studio/projects/${ID}/sources/${ID}`;
+	const editor = await call('GET', path, { as: 'owner' });
+	assert.equal(editor.status, 200, editor.text);
+	assert.equal(editor.body.data.playUrl, media(CLEAR, 'master-a.m3u8'));
+	const other = await call('GET', path, { as: 'someone' });
+	assert.ok(other.status >= 400);
+	namesNoClear(other, 'the timeline source');
+});
