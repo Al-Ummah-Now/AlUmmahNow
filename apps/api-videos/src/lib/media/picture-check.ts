@@ -12,7 +12,7 @@ import { imagesOrigin } from '../brand';
 import { logger } from '../logger';
 import { isOwnImage, purgeBunnyEdge, type ImageFilesEnv } from './imageFiles';
 import { copyUrl, endAddress, everyStep, type PictureEnv } from './picture-blur';
-import { deletePictureFile, deleteUnusedCopy, mayGo, publicFile } from './picture-files';
+import { deletePictureFile, deleteUnusedCopy, mayGo, PRIVATE_WAITS_MS, publicFile, waitingPictureFiles } from './picture-files';
 
 export type PictureCheckEnv = Omit<ImageFilesEnv, 'SEARCH_DB'> & PictureEnv & { BUNNY_API_KEY?: unknown };
 type Row = Pick<PictureBlur, 'path' | 'clear' | 'clearRev' | 'ext' | 'shownRev' | 'shownExt'>;
@@ -306,25 +306,31 @@ const STUCK_AFTER = 5;
  * Once a day: one item on the admin's Errors page while pictures have a failed check (they stay grey, and nothing checks
  * them again by itself) or a public file that can't be removed. The first day with none closes it.
  */
-export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionContextLike | undefined): Promise<{ failed: number; stuck: number; undone: number }> {
+export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionContextLike | undefined): Promise<{ failed: number; stuck: number; undone: number; waiting: number }> {
 	const none = { failed: 0, stuck: 0, undone: 0 };
-	if (!env.SEARCH_DB) return none;
+	if (!env.SEARCH_DB) return { ...none, waiting: 0 };
+	const { waiting, since, stopped } = await waitingPictureFiles(env);
+	const day = (time: number) => new Date(time).toISOString().slice(0, 10);
+	const files = [
+		...(waiting && since !== null ? [`Private originals that no picture names: ${waiting}, the first found on ${day(since)}. Each is deleted ${PRIVATE_WAITS_MS / (24 * 3600 * 1000)} days after it was found, the first on ${day(since + PRIVATE_WAITS_MS)}. If the database was restored they can be the last originals: stop the clean-up (POST /internal/blur-pictures/sweep?stop=1) and restore the rows.`] : []),
+		...(stopped ? ['The clean-up of picture files is stopped (POST /internal/blur-pictures/sweep?stop=0 starts it again).'] : []),
+	];
 	const { failed, stuck, undone } = (await env.SEARCH_DB.prepare(
 		`SELECT (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE state = 'failed') AS failed, (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND attempts >= ?1) AS stuck, (SELECT COUNT(*) FROM blur_cases WHERE apply = 'due' AND tries >= ?1) AS undone`,
 	).bind(STUCK_AFTER).first<typeof none>()) ?? none;
-	if (!failed && !stuck && !undone) resolveNeedsAction(env as ErrorReporterEnv, ctx, TROUBLE_KEY);
+	if (!failed && !stuck && !undone && !files.length) resolveNeedsAction(env as ErrorReporterEnv, ctx, TROUBLE_KEY);
 	else {
 		reportNeedsAction('api-videos', env as ErrorReporterEnv, ctx, {
 			key: TROUBLE_KEY,
 			source: 'ops',
 			title: 'Uploaded pictures could not be checked or moved',
-			message: `Checks that failed: ${failed}. These pictures stay grey until they are checked again (POST /internal/blur-pictures/recheck). Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("A public file is still to remove"). Decisions about a blur that could not be carried out: ${undone}. They are tried again every hour ("A decision is still to carry out").`,
+			message: `Checks that failed: ${failed}. These pictures stay grey until they are checked again (POST /internal/blur-pictures/recheck). Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("A public file is still to remove"). Decisions about a blur that could not be carried out: ${undone}. They are tried again every hour ("A decision is still to carry out").${files.map((text) => ` ${text}`).join('')}`,
 			itemType: 'picture_blur',
 			itemId: 'failed',
-			extra: { failed: String(failed), stuck: String(stuck), undone: String(undone) },
+			extra: { failed: String(failed), stuck: String(stuck), undone: String(undone), waiting: String(waiting) },
 		});
 	}
-	return { failed, stuck, undone };
+	return { failed, stuck, undone, waiting };
 }
 
 /** The file at its public address, in every cache of it, and the share cards made from it. Each step is taken whatever becomes of the others; throws unless all of it ended. */

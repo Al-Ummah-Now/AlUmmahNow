@@ -22,6 +22,10 @@ export const BLUR_WOMEN_LOCKED: boolean = true;
 export interface BlurRendition {
   rev: string;
   access: MediaAccess;
+  /** The clear rendition it was made from */
+  of?: string;
+  /** It is being copied to the other folder (api-videos r2-delivery.ts moveMedia), as R2Rendition.moving */
+  moving?: { to: MediaAccess; jobId: string; at: string };
 }
 
 /** `womenBlur` on the stored video. Never in an answer: viewers get BlurView. */
@@ -38,14 +42,11 @@ export interface WomenBlur {
   decided?: number;
 }
 
-/*
- * Two duties of whoever writes the record, as `blurPlay` shows nothing rather than guess:
- *   - what moves `r2` between the public and the private folder moves `veil` and `blurred` with it, in the same
- *     write (api-videos r2-delivery.ts moveMedia). Else a video made private stops playing, and its public blurred
- *     files stay reachable at their old address;
- *   - a new encode is put on the record together with its own `veil`: a video without women has no blurred version
- *     to go on with.
- */
+/** The blurred versions on the record. Like `r2`, they lie in the folder that fits the video's visibility (api-videos r2-delivery.ts moves them). */
+export function blurRenditions(video: { womenBlur?: unknown }): BlurRendition[] {
+  const blur = video.womenBlur as Partial<WomenBlur> | null | undefined;
+  return [blur?.veil, blur?.blurred].filter((r): r is BlurRendition => !!r && typeof r === 'object' && typeof r.rev === 'string' && isMediaRev(r.rev));
+}
 
 /**
  * What a viewer gets:

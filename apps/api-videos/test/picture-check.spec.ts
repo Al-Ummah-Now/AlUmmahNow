@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { clearPictureKey, forgetFeatureSwitches, shareCardFolder, shareCardId, shownPictureKey, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { createBlurPicturesInternalRouter } from '../src/endpoints/media/blurPicturesInternal';
-import { forgetBlurWomen } from '../src/lib/blur-women';
+import { BLUR_WOMEN_KEPT_KEY, forgetBlurWomen } from '../src/lib/blur-women';
 import { deleteImageFile } from '../src/lib/media/imageFiles';
 import { finishRemovals, LEASE_MS, MAX_ATTEMPTS, nextPicture, picturesWaiting, recheckFailed, releasePicture, reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
+import { stopPictureSweep, sweepPictureFiles } from '../src/lib/media/picture-files';
 import { MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -322,8 +323,10 @@ describe('the answer', () => {
 });
 
 describe('an admin is told once a day', () => {
-	const told = async (sql: string) => {
-		const { env, db } = await setup({ on: false });
+	const told = async (sql: string, before?: (env: any) => Promise<unknown>) => {
+		const { env, db } = await setup({ on: !!before });
+		if (before) env.global_settings = new MemoryBucket({ [BLUR_WOMEN_KEPT_KEY]: { on: true } });
+		await before?.(env);
 		db.db.exec(sql);
 		Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.test/internal/errors', INTERNAL_API_KEY: 'test-internal-key-0123456789' });
 		const posts: any[] = [];
@@ -346,6 +349,17 @@ describe('an admin is told once a day', () => {
 		assert.match((await told("UPDATE picture_blur SET state = 'women', clear = 'private', public_left = 1, attempts = 5")).event.message, /failed: 0\..*removed: 1\./);
 		const none = await told("UPDATE picture_blur SET public_left = 1, attempts = 4");
 		assert.deepEqual([none.event, none.resolved], [undefined, [{ key: 'picture-checks-failed' }]]);
+	});
+
+	it('of private originals that wait, since when, and of a clean-up that is stopped', async () => {
+		const wait = async (env: any) => {
+			await env.MEDIA_PRIVATE.put('priv/pictures/dddddddd11111111/clear.png', 'x');
+			await sweepPictureFiles(env, { now: Date.UTC(2030, 0, 2) });
+		};
+		const waits = await told('SELECT 1', wait);
+		assert.match(waits.event.message, /no picture names: 1, the first found on 2030-01-02\. .*the first on 2030-01-09\./);
+		assert.doesNotMatch(waits.event.message, /is stopped/);
+		assert.match((await told('SELECT 1', (env) => stopPictureSweep(env, true))).event.message, /clean-up of picture files is stopped/);
 	});
 });
 

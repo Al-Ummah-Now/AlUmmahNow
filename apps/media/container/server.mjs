@@ -35,6 +35,7 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, SDR_TAGS, toSdrFilters } from './colour.mjs';
+import { veilArgs, veilCoverArgs, veilSource } from './veil.mjs';
 import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, stillsArgs, stillWithFallbacks, STREAM_FILE } from './ladder.mjs';
 import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
@@ -546,7 +547,7 @@ async function fetchRendition(rel, dest) {
 		if (!res.ok) throw new Error(`get ${rel} HTTP ${res.status}`);
 		if (!res.body) return writeFile(dest, Buffer.alloc(0));
 		await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
-	});
+	}, 5, null, { stopOnFatal: true });
 }
 
 /**
@@ -913,6 +914,41 @@ async function runRemux(job) {
 	const bytes = await put(`${job.prefix}/${MP4_FILE}`, join(out, MP4_FILE), 'mp4.internal');
 	await rm(WORK, { recursive: true, force: true });
 	return { file: MP4_FILE, rung: rung.name, width: rung.width, height: rung.height, bytes };
+}
+
+/**
+ * The fully blurred version of a ready rendition (veil.mjs): read from R2, written to a folder of its own there, its
+ * playlists after what they name and the master last. Returns what was written.
+ */
+async function runVeil(job) {
+	const out = join(WORK, 'veil');
+	const from = join(WORK, 'from');
+	await rm(WORK, { recursive: true, force: true });
+	await mkdir(out, { recursive: true });
+	await mkdir(from, { recursive: true });
+	const playlist = join(from, 'master.m3u8');
+	await fetchRendition('master.m3u8', playlist);
+	const text = await readFile(playlist, 'utf8');
+	const source = veilSource(text, hasSharedAudio(text));
+	if (!source) throw Object.assign(new Error('no_rung'), { fatal: true });
+	const folders = [...new Set([source.rung, source.audio].filter(Boolean))];
+	const make = (base) => run('ffmpeg', veilArgs({ from: base, out, source }));
+	const whole = await singleFiles(folders);
+	if (whole) await readingRendition(whole, make);
+	else {
+		for (const folder of folders) await fetchFolder(folder, join(from, folder));
+		await make(from);
+	}
+	await fetchRendition('thumb.jpg', join(from, 'thumb.jpg'));
+	await run('ffmpeg', veilCoverArgs({ input: join(from, 'thumb.jpg'), output: join(out, 'thumb.jpg'), source }));
+	const master = join(out, 'master.m3u8');
+	await writeFile(master, publishedMaster(await readFile(master, 'utf8'), { hasAudio: !!source.audio }));
+	const last = (file) => (file === 'master.m3u8' ? 2 : file.endsWith('.m3u8') ? 1 : 0);
+	const files = (await walk(out)).map((file) => relative(out, file)).sort((a, b) => last(a) - last(b));
+	let bytes = 0;
+	for (const file of files) bytes += await put(`${job.prefix}/${file}`, join(out, file));
+	await rm(WORK, { recursive: true, force: true });
+	return { bytes, objects: files.length };
 }
 
 async function runJob(job) {
@@ -1341,6 +1377,8 @@ async function runTranscode(job, openRemote) {
 	return result;
 }
 
+/** The fully blurred version this container makes or made */
+let veil = null;
 const SAFE_JOB = /^[A-Za-z0-9-]{8,64}$/;
 const SAFE_VIDEO = /^[A-Za-z0-9_-]{1,80}$/;
 const SAFE_TRACK = /^(orig|t[a-z0-9]{6,24})$/;
@@ -1635,6 +1673,28 @@ const server = createServer(async (req, res) => {
 			state.status = 'failed';
 			log('studio export failed', { exportId: job.exportId, error: errorReason(error) });
 		});
+		return;
+	}
+
+	if (req.url === '/veil' && req.method === 'GET') return send(200, veil ? { jobId: veil.jobId, status: veil.status, ...(veil.error ? { error: veil.error, fatal: veil.fatal } : {}) } : { status: 'idle' });
+	if (req.url === '/veil' && req.method === 'POST') {
+		const job = await readJobJson(req);
+		if (!SAFE_JOB.test(job?.jobId || '') || !/^priv\/[A-Za-z0-9_-]+\/[a-z0-9]+$/.test(job.prefix || '')) return send(400, { error: 'bad job' });
+		if (veil?.status === 'running' || (current && ['starting', 'downloading', 'transcoding', 'uploading'].includes(current.status))) return send(409, { error: 'busy' });
+		const state = { jobId: job.jobId, status: 'running' };
+		veil = state;
+		send(202, { status: state.status });
+		const t0 = Date.now();
+		void runVeil(job).then(
+			(made) => {
+				log('veil made', { jobId: job.jobId, ...made, ms: Date.now() - t0 });
+				state.status = 'ready';
+			},
+			(error) => {
+				log('veil failed', { jobId: job.jobId, error: String(error?.message || error) });
+				Object.assign(state, { status: 'failed', error: errorReason(error), fatal: !!error?.fatal });
+			},
+		);
 		return;
 	}
 

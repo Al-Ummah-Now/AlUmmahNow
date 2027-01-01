@@ -175,6 +175,7 @@ describe("admin's buttons, taken by api-videos' own routers", () => {
 		'/internal/media/health/check': {},
 		'/internal/media/retry': { videoId: VIDEO },
 		'/internal/media/mp4/retry': { videoId: VIDEO },
+		'/internal/media/veil/retry': { videoId: VIDEO },
 		'/internal/channel-comments/retry': { job: 'rebuild', channelId: 'ch1' },
 		'/internal/youtube-import/retry': { kind: 'yt-list', importId: 'imp1', phase: 'videos' },
 		'/internal/account-events/retry': { jti: JOB },

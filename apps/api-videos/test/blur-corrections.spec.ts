@@ -876,6 +876,8 @@ const NAME_THE_ANSWER = [
 	'endpoints/playlist/playlistFetch.ts',
 	'lib/media/blur-corrections.ts',
 	'lib/media/blur-guard.ts',
+	// Only the fully blurred version, never the answer
+	'lib/media/blur-veil.ts',
 	'lib/media/providers/types.ts',
 	'lib/media/r2-delivery.ts',
 	'lib/media/video-blur-answer.ts',

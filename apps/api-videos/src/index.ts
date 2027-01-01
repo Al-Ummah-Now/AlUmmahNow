@@ -30,6 +30,7 @@ import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
 import { createBlurPicturesInternalRouter } from './endpoints/media/blurPicturesInternal';
 import { createBlurCorrectionsInternalRouter } from './endpoints/media/blurCorrectionsInternal';
 import { finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
+import { sweepVeils } from './lib/media/blur-veil';
 import { sweepPictureFiles } from './lib/media/picture-files';
 import { finishCorrections } from './lib/media/blur-corrections';
 import { createReviewInternalRouter } from './endpoints/review/reviewInternal';
@@ -1045,6 +1046,16 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				(error) => logger.error('[MediaSweep] Run failed', { error: error instanceof Error ? error.message : String(error) }),
 			),
 		);
+		// Fully blurred versions whose job was lost or failed; nothing while the switch is off (lib/media/blur-veil.ts)
+		ctx.waitUntil(
+			sweepVeils(rawEnv as never, ctx).then(
+				(r) => (r.sent || r.failed ? logger.warn('[Veil] Jobs looked after', r) : undefined),
+				(error) => {
+					logger.error('[Veil] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'blur-veils', error);
+				},
+			),
+		);
 		ctx.waitUntil(
 			sweepPublicRenditionRevocations(rawEnv as never).catch((error) =>
 				logger.error('[MediaSweep] Public rendition revocation sweep failed', { error: String(error) }),
@@ -1389,20 +1400,17 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			}
 		})(),
 	);
-	// Files of uploaded pictures that a stopped check or decision left behind (lib/media/picture-files.ts)
+	// Files of uploaded pictures that a stopped check or decision left behind (lib/media/picture-files.ts). Then what needs a
+	// look is counted for the admin: failed checks, public files that can't be removed, originals that wait (picture-check.ts)
 	ctx.waitUntil(
 		sweepPictureFiles(rawEnv as never).then(
-			(files) => (files ? logger.info('[PictureFiles] Files without a picture removed', { files }) : undefined),
+			({ deleted }) => (deleted ? logger.info('[PictureFiles] Files without a picture removed', { files: deleted }) : undefined),
 			(error) => {
 				logger.error('[PictureFiles] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'picture-files', error);
 			},
-		),
-	);
-	// Pictures whose check failed, or whose public file can't be removed: counted for the admin (lib/media/picture-check.ts)
-	ctx.waitUntil(
-		reportPictureTrouble(rawEnv as never, ctx).then(
-			(r) => (r.failed || r.stuck ? logger.warn('[PictureCheck] Pictures need a look', r) : undefined),
+		).then(() => reportPictureTrouble(rawEnv as never, ctx)).then(
+			(r) => (r.failed || r.stuck || r.waiting ? logger.warn('[PictureCheck] Pictures need a look', r) : undefined),
 			(error) => {
 				logger.error('[PictureCheck] Failed pictures not counted', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'picture-trouble', error);

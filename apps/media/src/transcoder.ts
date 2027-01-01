@@ -11,7 +11,7 @@ import {
  * start to this job's video, prefix and id.
  */
 import { Container, type OutboundHandlerContext } from '@cloudflare/containers';
-import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioProfileJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
+import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioProfileJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts, type VeilJobMessage } from '@al-ummah/shared-types';
 import { parseRange } from './originals';
 import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
@@ -20,7 +20,7 @@ import { brandOfEnv, DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
 import { objectRunsForTenant, runWithTenant, tenantEnv, tenantIdOf, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, lastAttempt, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, notePassState, onFailure, onMessage, onProgressEvent, probedSourceSeconds, savedMore, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject, workKey, workPrefix } from './jobs';
-import { reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
+import { askVeilWork, reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event, reportVeil } from './videos-api';
 import { answerUpload } from './uploads';
 import { abortOpenUploads, answerMultipart, isMultipartRequest, type MultipartTracker, type OpenUpload } from './multipart';
 import { stagedResponse } from './staging';
@@ -31,6 +31,8 @@ import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio
 import { CAPTION_AUDIO_DELIVERY_MS, extractCaptionWindows, type CaptionAudioOutcome } from './caption-audio';
 import { isContainerCapacityError, startContainerWithRetry, type StartContainerRetryOptions } from './container-start';
 import { ContainerTurn } from './container-turn';
+import { budgetOf, reserveBlurSpend } from './blur-budget';
+import { VeilRun } from './veil-run';
 import { helperObject, SplitHelper, SplitRun, type HelperOrder, type SplitAnswer, type SplitCaller } from './split-run';
 import { MAIN } from './split';
 
@@ -370,6 +372,42 @@ export class Transcoder extends Container<Env> {
 		destroy: () => this.destroy(),
 		later: (seconds, callback, token) => this.schedule(seconds, callback, token),
 	});
+
+	/** As `veil:<videoId>`: the fully blurred version of a video (veil-run.ts) */
+	private readonly veil = new VeilRun({
+		storage: this.ctx.storage,
+		now: () => Date.now(),
+		work: (job) => askVeilWork(this.env, job),
+		reserve: (tryId, seconds) => reserveBlurSpend(this.env, tryId, 'veil', seconds),
+		settle: async (tryId, seconds) => void (await budgetOf(this.env).settleBlur(tryId, seconds)),
+		launch: async ({ jobId, source, prefix }) => {
+			await this.setOutboundByHosts<object>({
+				'rendition.internal': { method: 'rendition', params: { prefix: source } },
+				'media.internal': { method: 'media', params: { prefix } },
+			});
+			await this.startContainer('veil', { maxAttempts: 2 });
+			const res = await this.containerFetch('http://container/veil', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jobId, prefix }) });
+			const said = await res.text();
+			if (res.status !== 202) throw new Error(`container refused the work: HTTP ${res.status} ${said.slice(0, 200)}`);
+		},
+		ask: async () => {
+			const res = await this.containerFetch('http://container/veil');
+			return res.ok ? res.json() : null;
+		},
+		running: () => !!this.ctx.container?.running,
+		stop: () => this.destroy(),
+		report: (report) => reportVeil(this.env, report),
+		later: (seconds, jobId) => this.schedule(seconds, 'veilStep', jobId),
+	});
+
+	async makeVeil(job: VeilJobMessage): Promise<void> {
+		await this.veil.take(job);
+	}
+
+	/** schedule() callback */
+	async veilStep(jobId: string): Promise<void> {
+		await this.veil.step(jobId);
+	}
 
 	/** split.internal */
 	async splitAsk(who: SplitCaller, op: string, body: Record<string, unknown>): Promise<SplitAnswer> {

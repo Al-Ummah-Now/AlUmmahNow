@@ -9,6 +9,9 @@
  *   POST /internal/media/retry             { ids: string[] } → transcode again
  *   GET  /internal/media/hdr-check?live=1  the latest HDR check (lib/media/hdr-check.ts), or null; live: figures only
  *   POST /internal/media/hdr-check         { actorId } → starts one (read only); started: false while one runs
+ *   POST /internal/media/veil/work         { videoId, jobId } → what the fully blurred version is made from, or null (lib/media/blur-veil.ts)
+ *   POST /internal/media/veil              VeilReport: it is made, or given up
+ *   POST /internal/media/veil/retry        { videoId }: the Errors page Retry
  *   GET  /internal/media/mp4-missing       the latest "Make missing MP4s" run with its outcomes (lib/media/mp4-missing.ts), or null
  *   POST /internal/media/mp4-missing       { actorId } → starts one; started: false while one runs (safe to press twice)
  *   GET  /internal/media/jobs?status=&ids=&limit=&offset=  recent jobs (media_jobs), or the jobs of these videos
@@ -57,6 +60,7 @@ import { readTroubleshootJobs, type TroubleshootEnv } from '../../lib/media/trou
 import { createJob, getJob, retryJob, type JobEnv } from '../../lib/admin/jobs';
 import { activeThumbnailChoicesJob, applyThumbnailChoicesReport, queueThumbnailChoices, readThumbnailChoicesStatus, startThumbnailChoicesScan } from '../../lib/media/thumbnail-choices-backfill';
 import { readHdrCheck, startHdrCheck } from '../../lib/media/hdr-check';
+import { applyVeilReport, retryVeil, veilWork } from '../../lib/media/blur-veil';
 import { readMp4Missing, startMp4Missing } from '../../lib/media/mp4-missing';
 import { readStartTimes, type StartTimeStats } from '../../lib/media/start-times';
 import { STORAGE_BUSY_RETRY_AFTER_S, TransientStorageError, transcodeCeilingOf } from '@al-ummah/shared-types';
@@ -175,6 +179,11 @@ const Mp4Event = z.object({
 	type: z.enum(['ready', 'failed']), at: At, mp4: Mp4.optional(),
 	error: z.string().max(1000).optional(), containerSeconds: Amount.optional(),
 }).refine((event) => event.type !== 'ready' || !!event.mp4);
+const VeilJob = z.object({ videoId: VideoId, jobId: RecordId });
+const VeilEnd = z.discriminatedUnion('type', [
+	VeilJob.extend({ type: z.literal('ready'), rev: z.string().refine(isMediaRev).optional() }),
+	VeilJob.extend({ type: z.literal('failed'), rev: z.string().refine(isMediaRev).optional(), error: z.string().max(1000), limit: z.boolean().optional() }),
+]);
 const Actor = z.object({ actorId: RecordId });
 const IdInput = z.object({ videoId: VideoId });
 const Retry = z.union([
@@ -278,6 +287,23 @@ export function createMediaInternalRouter() {
 		const body = parsed.data;
 		// Stale or duplicate: not an error for the sender
 		return c.json({ success: true, result: await applyMp4Event(c.env as never, body, c.executionCtx as never) });
+	});
+
+	// The fully blurred version of a video (lib/media/blur-veil.ts)
+	app.post('/veil/work', async (c) => {
+		const parsed = VeilJob.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		return c.json({ success: true, work: await veilWork(c.env as never, parsed.data) });
+	});
+	app.post('/veil', async (c) => {
+		const parsed = VeilEnd.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		return c.json({ success: true, result: await applyVeilReport(c.env as never, parsed.data, c.executionCtx as never) });
+	});
+	app.post('/veil/retry', async (c) => {
+		const parsed = IdInput.strict().safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		return c.json({ success: true, result: await retryVeil(c.env as never, parsed.data.videoId, c.executionCtx as never) });
 	});
 
 	// The Errors page Retry of an MP4 that could not be made (r2-delivery.ts applyMp4Event)

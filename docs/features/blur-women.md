@@ -14,8 +14,9 @@ while videos are not checked.
 | What the API gives out: one decision, `choosePlayback` | `apps/api-videos/src/lib/media/playback.ts`, `src/lib/blur-women.ts` |
 | No clear address in any answer | `apps/api-videos/src/middleware/blur-guard.ts`, `src/lib/media/blur-guard.ts` |
 | The clear version, after the viewer used the switch on the video | `POST /api/videos/:id/clear-playback` (`endpoints/video/videoPlayback.ts`) |
+| The fully blurred version of a new encode | `apps/api-videos/src/lib/media/blur-veil.ts`, `apps/media/src/veil-run.ts`, `apps/media/container/veil.mjs` |
 
-Nothing checks a video or makes a blurred version yet. While the switch is off every answer is the same
+Nothing checks a video or makes the version with only the women blurred yet. While the switch is off every answer is the same
 as before.
 
 ## The record
@@ -28,13 +29,9 @@ as before.
 - `result`: `women` or `none`; missing while the check runs, waits or has failed.
 - `blurred`: the version with only the women blurred.
 
-Two duties of whoever writes it:
-
-- **A change of visibility** that moves `r2` to the other folder moves `veil` and `blurred` too, in the same write.
-  Until that exists a video made private stops playing while the switch is on, and its public blurred files stay
-  reachable at their old address: a condition of the lock.
-- **A new encode** goes on the record together with its own `veil`. A video with women would go on with the
-  blurred version before; one without women has none, and would stop.
+`veil` and `blurred` lie in the folder that fits the video's visibility and are moved like an encode (`moveMedia` in
+`r2-delivery.ts`): made private, a video plays again once the few small files are copied, and the public ones are deleted
+and out of the network's cache. They are deleted with the video, as they lie in its folder.
 
 ## While the switch is on
 
@@ -85,6 +82,27 @@ it. If that can't be read either: off while the switch is locked (`BLUR_WOMEN_LO
 Each version is a complete set of files in its own folder with a random name. A blurred playlist never
 points into the clear files: their address would be readable in it before the viewer used the switch.
 
+## The fully blurred version
+
+What plays of a new video until the check ends. One small size (240 lines), made from the smallest size of the finished
+encode: the picture is brought down to 32 x 18 dots and then made large again, so nobody can be made out. The sound is copied as it is;
+the cover is blurred the same way. About 40 MB for an hour of video.
+
+- **A job of its own, after the encode** (`queueVeil`), so that an upload neither waits for it nor fails with it. It goes through the queue of
+  the transcodes, but is only handed over there: an object of its own, `veil:<videoId>`, makes it in its own container. Between
+  the end of the encode and this version, about a minute, the video shows nothing (`wait`).
+- Nothing is queued, and no cron looks, while the switch is off.
+- **Files** go to `priv/<id>/<its own rev>/` and then, for a public video, to `pub/`. A job that ends after the video was deleted, taken
+  down or encoded anew has its files deleted.
+- **A new encode** keeps the version before until its own is there. That one is deleted a day later, or at once when the video is no
+  longer public. A video that has none yet gets one before the new encode is made, as it would otherwise play nothing.
+- **Failures:** three tries, each with a new reservation and a longest time of 5 minutes and a tenth of the video's length. Then the video is on the admin's
+  Errors page with a Retry, and is tried again by itself once a day, three times. When the month's money is used up there is
+  one item for all videos, and they are tried again every day.
+- **Lost jobs:** each has a note in `global_settings`, `ops/blur-veils/<videoId>.json`, until its version is on the record. After two
+  hours without word it is sent again, twice, then it counts as failed (`sweepVeils`, every ten minutes).
+- Separate sound tracks are not in it: a video with several languages has its first one until it is checked.
+
 ## The spending limit
 
 $30 a month for the whole feature, tests and measuring included (owner, 2027-01-01). `apps/media/src/blur-budget.ts`
@@ -98,6 +116,19 @@ keeps the amount, and every job of the feature asks it before it starts a contai
   pictures at 85%, and the whole-picture blur, without which a new video would show nothing, at 100%.
 - Anything unreadable or lost counts as spent, and then nothing starts.
 - `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
+
+**What the check of a video costs** (measured on QA's standard-4 container, 2027-01-01, on 62 seconds of each of three clips; one
+try, 3,002 seconds, about $0.33). At $0.401 an hour:
+
+| Clip | Hours of work for an hour of video | For an hour of video |
+|---|---|---|
+| A talk show (lead17) | 3.18 | $1.28 |
+| Another talk show (mnl08) | 10.13 | $4.06 |
+| A crowded film (pal76) | 32.53 | $13.05 |
+
+One look takes 0.135 s with the small model (0.097 s as int8) and 0.755 s with the large one (0.564 s). The large one is 59% and 73% of the time
+in the two expensive clips. So production's part of the limit checks about 4 hours of video a month like the second clip (70% of $23 at $4.06). Three sizes of a
+fully blurred version took 10.7 s for 30 s of video; the one small size that is made now takes far less.
 
 ## The guard
 
@@ -210,8 +241,13 @@ one by one:
   otherwise each rely on the other's. So a try that stopped may leave a private original beside a public one until the picture is deleted; while the
   row says `public`, that one is the original. A copy that its own maker could not put to use, and that nothing names any more, goes without that look.
 - **Once a day** `sweepPictureFiles` deletes the files under `priv/pictures/` and `pub/pictures/` that are older than a day and that no row and no case names:
-  what a worker that died left. It never touches the grey picture, does nothing while the switch has never been on, and deletes nothing when the
+  what a worker that died left. A **private original** goes only after seven days in which nothing named it; when it was first found so is kept in
+  `ops/picture-files-waiting.json`, outside the database. Their number, the date of the first and the day it will go are in the daily item on the Errors page.
+  The sweep never touches the grey picture, does nothing while the switch has never been on, and deletes nothing when the
   rows can't be read or more than 100 files have none (then the rows are wrong, for example after the database was restored, and the admin is told).
+- **Before the database is restored to an earlier point, stop the sweep:** `POST /internal/blur-pictures/sweep?stop=1` on api-videos (X-API-Key). Pictures checked after that point
+  have lost their rows, and their private file can be the last original. Start it again with `?stop=0` once their rows are back. While it is
+  stopped the daily item says so. The stop is kept in `global_settings`, which a restore of the database does not change.
 - `test/picture-files.spec.ts` runs checks, decisions, removals and a deletion in random orders with fixed seeds, with and without failing calls. After a
   change to any of them, run more: `PICTURE_SEED=100000 PICTURE_RUNS=10000`.
 - A picture deleted meanwhile leaves nothing behind. A row whose file is gone is deleted before a container starts.

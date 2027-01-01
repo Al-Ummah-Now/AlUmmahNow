@@ -34,7 +34,8 @@ export async function writeAnswer(
 		end = isHeld(video) ? 'held' : !known ? 'other' : (before?.decided ?? 0) > version ? 'older' : 'written';
 		if (end !== 'written') return false;
 		const { result: _result, decided: _decided, ...kept } = before ?? {};
-		const next = { ...(versions ? { of, ...versions } : kept), ...(result ? { result } : {}), ...(version ? { decided: version } : {}) };
+		// The fully blurred version stays until another takes its place: nothing else plays while the next encode is not checked
+		const next = { ...(versions ? { of, ...(before?.veil ? { veil: before.veil } : {}), ...versions } : kept), ...(result ? { result } : {}), ...(version ? { decided: version } : {}) };
 		if (JSON.stringify(next) === JSON.stringify(before)) return false;
 		video.womenBlur = next;
 		return undefined;

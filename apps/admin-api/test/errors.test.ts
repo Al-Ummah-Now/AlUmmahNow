@@ -632,6 +632,14 @@ describe('retry runner', () => {
       assert.equal((await runRetry(env({ VIDEOS: retry }), mp4, '1')).status, status);
     }
 
+    // The fully blurred version of a video (api-videos lib/media/blur-veil.ts)
+    const veil = { kind: 'service', service: 'api-videos', path: '/internal/media/veil/retry', body: { videoId: 'video-id' } } as const;
+    assert.deepEqual(retrySitePermissions(veil), ['media:manage']);
+    for (const [result, status] of [[{ queued: true }, 'resolved'], [{ queued: false, why: 'nothing to make' }, 'resolved'], [{ queued: false, why: 'switched off' }, 'open']] as const) {
+      const retry = { fetch: async () => Response.json({ success: true, result }) } as unknown as Fetcher;
+      assert.equal((await runRetry(env({ VIDEOS: retry }), veil, '1')).status, status);
+    }
+
     const refused = await runRetry(env({ VIDEOS }), { kind: 'service', service: 'api-videos', path: '/internal/admin/videos/delete' }, '1');
     assert.equal(refused.ok, false);
     assert.equal(calls.length, 1);
