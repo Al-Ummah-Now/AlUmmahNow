@@ -21,10 +21,9 @@ export const HOST = 'media.qa.alummahnow.net';
 export const BUNNY_HOST = 'vz-cb79844a-c5d.b-cdn.net';
 export const ID = '912859ed-e618-4d04-8438-874a74a251dd';
 export const CLEAR = 'aaaaaaaa11111111';
-export const VEIL = { rev: 'bbbbbbbb22222222', access: 'pub' };
 export const BLURRED = { rev: 'cccccccc33333333', access: 'pub' };
-export const WOMEN = { of: CLEAR, veil: VEIL, result: 'women', blurred: BLURRED };
-export const NO_WOMEN = { of: CLEAR, veil: VEIL, result: 'none' };
+export const WOMEN = { of: CLEAR, result: 'women', blurred: BLURRED };
+export const NO_WOMEN = { of: CLEAR, result: 'none' };
 const INTERNAL_KEY = 'k'.repeat(40);
 /** admin-api's call */
 export const INTERNAL = { 'X-API-Key': INTERNAL_KEY };

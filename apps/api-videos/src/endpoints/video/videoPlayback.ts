@@ -26,7 +26,7 @@ const PLAYBACK_RESPONSES = {
 					thumbnailUrl: z.string().optional(),
 					delivery: z.object({ source: z.enum(MEDIA_PROVIDER_IDS) }),
 					sources: z.array(z.object({ provider: z.enum(MEDIA_PROVIDER_IDS), src: z.string(), type: z.literal("application/x-mpegURL") })).describe("Remaining sources in the order to try"),
-					blur: z.object({ state: z.enum(["women", "all"]) }).optional().describe("What is blurred in these sources, as on GET /api/videos/:id. Missing: nothing"),
+					blur: z.object({ state: z.enum(["women"]) }).optional().describe("What is blurred in these sources, as on GET /api/videos/:id. Missing: nothing"),
 				}),
 			},
 		},

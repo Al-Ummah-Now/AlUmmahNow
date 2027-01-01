@@ -83514,8 +83514,7 @@
                         "state": {
                           "type": "string",
                           "enum": [
-                            "women",
-                            "all"
+                            "women"
                           ]
                         }
                       },
@@ -87751,8 +87750,7 @@
                         "state": {
                           "type": "string",
                           "enum": [
-                            "women",
-                            "all"
+                            "women"
                           ]
                         }
                       },
@@ -87932,8 +87930,7 @@
                         "state": {
                           "type": "string",
                           "enum": [
-                            "women",
-                            "all"
+                            "women"
                           ]
                         }
                       },

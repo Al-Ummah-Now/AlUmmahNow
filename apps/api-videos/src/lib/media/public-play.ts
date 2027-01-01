@@ -207,7 +207,7 @@ export async function buildPublicPlay(
 	try {
 		const choice = await choosePlayback(env, video, { context: 'public-play', nowSeconds, inputs, kept });
 		logDecision(choice.decision);
-		blurred = !!choice.blur;
+		blurred = !!choice.hidesClear;
 		const first = choice.sources[0];
 		if (first) {
 			source = first.provider;

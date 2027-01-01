@@ -1,9 +1,10 @@
 # Women blurred in videos
 
-Women in videos are blurred for every viewer, and a switch on the video shows them for that video only.
+A video plays as it was uploaded until it is checked. Where the check finds women they are blurred for every viewer, and a
+switch on the video shows them for that video only. Nothing is ever blurred as a whole (owner, 2027-01-01).
 Spec: wiki `epics/AUN-BLUR-WOMEN-blur-women-in-videos.md`. The feature is behind the `blurWomen` switch
 ([feature switches](feature-switches.md)): **off everywhere**, and the admin API refuses to turn it on
-while videos are not checked.
+while no blurred versions are made.
 
 ## What exists now
 
@@ -22,61 +23,52 @@ as before.
 
 `womenBlur` on the stored video, next to `r2`:
 
-- `of`: the clear rendition it belongs to. After a new file or a new encode its blurred versions go on
-  playing until the new one has its own; its "no woman" no longer counts.
-- `veil`: the version with the whole picture blurred, there before the check ends.
-- `result`: `women` or `none`; missing while the check runs, waits or has failed.
-- `blurred`: the version with only the women blurred.
+- `of`: the clear rendition that was checked. A new encode of the same file keeps the answer and the blurred version.
+- `result`: `women` or `none`; missing while the check has not ended, or failed.
+- `blurred`: the version with the women blurred. It stays when a person decides that there are none, for the way back.
+- `decided`: which decision of a person the answer knows of.
 
-Two duties of whoever writes it:
-
-- **A change of visibility** that moves `r2` to the other folder moves `veil` and `blurred` too, in the same write.
-  Until that exists a video made private stops playing while the switch is on, and its public blurred files stay
-  reachable at their old address: a condition of the lock.
-- **A new encode** goes on the record together with its own `veil`. A video with women would go on with the
-  blurred version before; one without women has none, and would stop.
+**A change of visibility** that moves `r2` to the other folder has to move `blurred` too, in the same write. Until that exists a
+video made private stops playing while the switch is on, and its public blurred files stay reachable at their old address: a
+condition of the lock. **Another file** has to take the whole record away with it.
 
 ## While the switch is on
 
-- `GET /api/videos/:id`, playlists, the play queue, the player's fallback, other sites' player and the admin's
-  player get only the blurred version, in `playUrl` and `sources`, so apps already installed are right too.
-- `blur: { state }` says what is blurred: `women` (show the switch) or `all` (the whole picture, no switch).
-  Missing: nothing is blurred.
+- Of a video that has a blurred version, `GET /api/videos/:id`, playlists, the play queue, the player's fallback, other
+  sites' player and the admin's player get only that one, in `playUrl` and `sources`, so apps already installed are right too.
+- `blur: { state: 'women' }` tells the player to show the switch. Missing: nothing is blurred.
 - Only `POST /api/videos/:id/clear-playback` names the clear version. An app calls it when the viewer uses the
   switch, never ahead of time, and does not keep the answer: a replay starts blurred.
-- Bunny holds no blurred version, so it is not offered for a video whose picture is blurred.
+- Bunny holds no blurred version, so it is not offered for such a video.
 - The clear MP4 (downloads, X, other sites' preview) and the separate sound tracks in the clear folder are not
-  given out either, until blurred twins exist.
+  given out for it either, until blurred twins exist.
 - People who may edit the video still get its clear files in the editor (`?for=edit`).
 
 A new answer that names a media file must go through `choosePlayback`, or ask `clearIsHidden` first.
 
-**Where the clear files lie** (`desiredAccess`, per encode). Once a video has a record, its clear files are in the
-private folder, `priv/<id>/<rev>/`, and every address to them is signed and ends. Only the encode in which the
-check found no woman goes to the public folder. This goes by the record, not by the switch, so the files are
-private before the switch is turned on; the video plays as before. What follows from it:
+**Where the clear files lie** (`desiredAccess`). Once a video has a blurred version, all its clear encodes are in the private
+folder, `priv/<id>/<rev>/`, and every address to them is signed and ends. This goes by the record, not by the switch, so the
+files are private before the switch is turned on; the video plays as before. What follows from it:
 
-- While the switch is on, a video without a record gets one (`{ of: <its encode> }`) when its first encode is
-  queued, so its files are never public before the check.
-- A new encode of a checked video is private until it is checked itself.
-- An older public encode is removed as soon as the record is written, without the usual wait.
+- A video that was not checked, or has no women, lies where it always did.
+- The public encodes, older ones too, are moved or removed when the blurred version is recorded, without the usual wait.
 - A download is a signed address for `video.mp4` alone. There is no public MP4 then: search engines and the
   video sitemap get none.
 
-**Still open, and why the switch is locked:** the conditions are in the spec, §12. A video without a record still
-has its files in the public folder; the check of the library writes the records.
+**Still open, and why the switch is locked:** the conditions are in the spec, §12.
 
 ## Which version plays (`blurPlay`)
 
 | The record says | Plays | Switch on the video |
 |---|---|---|
-| No woman found | The clear version | No |
-| A woman found, blurred version ready | The blurred version | Yes |
-| Check waiting, running or failed | The whole picture blurred | No |
-| A blurred version of the encode before | That one | As before |
-| Nothing, or damaged | Nothing | No |
+| Nothing: it waits for its check, for money too | The video as it is | No |
+| The check failed | The video as it is | No |
+| No woman found | The video as it is | No |
+| A woman found, no blurred version yet | The video as it is | No |
+| A woman found, and the blurred version is there | The blurred version, also after a new encode | Yes |
+| The same, but that version can't be given out (damaged, or its files are in the wrong folder) | Nothing | No |
 
-A doubt always gives more blur, never the clear version.
+So a blurred version, once it exists, is the only thing that changes a video, and from then on its clear version never plays by itself.
 
 **When the switch can't be read** (the database is away), a server goes by what it read last. One that has read
 nothing yet asks `ops/blur-women.json` in `global_settings`, where each server that reads a changed answer leaves
@@ -95,7 +87,7 @@ keeps the amount, and every job of the feature asks it before it starts a contai
 - A job reserves the most it can cost, by the longest time its container may run, and is stopped at that time.
   Every try reserves again. What it really used takes the place of the reservation.
 - Each kind of job stops at its part of the month's total, whoever spent it (`CEILING`): checks of videos at 70%, uploaded
-  pictures at 85%, and the whole-picture blur, without which a new video would show nothing, at 100%.
+  pictures at 85%, and the making of blurred versions at 100%.
 - Anything unreadable or lost counts as spent, and then nothing starts.
 - `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
 
@@ -129,10 +121,9 @@ on, every JSON answer of `/api/*` and `/internal/admin/*`, an error too, passes 
 
 | The video | Its cover | Its stream | Any other file (MP4, sound track, original) |
 |---|---|---|---|
-| Women blurred | The blurred version's frame | The blurred stream | Left out |
-| Check waiting, running or failed | The frame with the whole picture blurred | The stream with the whole picture blurred | Left out |
-| No woman found | The automatic frame | As today | As today |
-| No record of a check, or a lookup failed | None | None | Left out |
+| Has a blurred version | The blurred version's frame | The blurred stream | Left out |
+| The same, but that version can't be given out, or the lookup failed | None | None | Left out |
+| Any other | As it is | As it is | As it is |
 
 - It finds our own addresses, signed or not, bare keys such as the index's `mp4Path`, and Bunny's copy, in any
   field and inside longer texts. So search results and the video sitemap name no clear file either.
@@ -143,18 +134,17 @@ on, every JSON answer of `/api/*` and `/internal/admin/*`, an error too, passes 
   added there on purpose. They pass the guard too: clear are only that record's own files and picture fields, and only
   pictures that belong to it or that its owner uploaded. A picture named in a text never is.
 - **Live messages** (chat, comments) go through the same guard before they are sent out (`websocket-notify.ts`).
-- **Uploaded pictures** and imported covers have a check of their own (next section). A cover nobody checked yet gives way
-  to the video's own frame, also on a video without women. A stand-in that an app sends back when it saves is no new cover.
+- **Uploaded pictures** and imported covers have a check of their own (next section), also the cover of a video that has a blurred
+  version. The blurred version's frame that an app sends back when it saves is no new cover.
 - **Where the decision comes from:** what the playback code decided in the same request, from the video's own record
   (`lib/media/blur-decisions.ts`). A record kept from an earlier request (an expanded playlist, the Shorts list)
   doesn't count: the index can be newer. For other videos the search index (payload `womenBlur`, one query per answer).
-  The index can be behind: when it has no note, its write failed and waits for a repair (`index_repairs`), or the address names a version it does not know, the record is read,
-  at most 100 per answer. Private videos are not in the index, so theirs are always read.
+  A video without a note there plays as it is. When its index write failed and waits for a repair (`index_repairs`), the record is
+  read, at most 100 per answer; of the rest no file is named. Private videos are not in the index, so theirs are always read.
 - **An address is read as a browser reads it** (`hostAndPath`, `plainText`), and an address inside another one
   (`https://…/?u=<ours>`) as well: the whole becomes grey unless the inner one may be shown. The work on one address has a limit;
   one that passes it is grey. A test holds a text of 100,000 characters under 50 ms.
-- **No address ever becomes that of a clear stream or file.** Only where no woman was found does the video's own frame stand in
-  for a picture nobody checked.
+- **No address ever becomes that of a clear stream, file or frame.**
 - The play data for the apps and other sites (`GET /api/videos/:id/play`, the public Shorts) gives `null` for a `poster`,
   `hls` or `mp4` that is left out, as its schema promises: an `mp4` without a `url` would be read as an empty address.
 - A `playUrl` that the guard replaces gets `blur.state` beside it, as the playback answers give it.
@@ -174,21 +164,21 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
 
 | The row says | Everyone gets |
 |---|---|
+| No row, waiting, failed, or the table can't be read | The picture as it is |
 | No woman | The picture: at its own address, or as a public copy when its clear file is private |
 | A woman, the copy is ready | The blurred copy |
-| Waiting, failed, no row, or the table can't be read | A video's cover: the video's own frame. Anything else: a plain grey picture |
+| A woman, no copy: a person blurred it | A plain grey picture |
 
-- Grey, not left out: an app that saves a profile would send a missing field back as "no picture". Each grey address names what
-  it stands for: `?p=` the row, or without a row `?n=`, a keyed hash of the address, which does not tell it and is the same wherever the picture stands (`greyNamer`).
+- Grey, not left out: an app that saves a profile would send a missing field back as "no picture". Its address names the row it stands for (`?p=`).
 - A picture without a row that an answer names gets one (`waiting`), so one uploaded before is checked when it is first seen.
-- An avatar or banner at another site is grey: we can't check what may change there. Our own CMS's pictures are trusted.
+- A picture at another site stays as it is: we can't check what may change there.
 - **Private by the row, not by the switch:** once `clear` is `private`, the clear file is only in the private bucket,
   `priv/pictures/<rev>/`. While the switch is off, and for those who edit the video, answers then give a signed address
   that ends. Until the first such picture exists nothing is changed while the switch is off, apart from one
   small query a minute. No answer waits for it: the last one known counts while it is asked again. Only the first of a
   server is given 100 ms, and then the default applies (off while `BLUR_WOMEN_LOCKED`).
 - **One file, one key** (`picturePath`): the forms uploads get. An address on our image host written in any other way (dot segments, encoded
-  ones, empty segments, backslashes) is grey and gets no row. So is an unknown one under `/pub/thumbs/` on the media host.
+  ones, empty segments, backslashes) gets no row. Neither does an unknown one under `/pub/thumbs/` on the media host.
 - **Only this environment's own files** are read for a check, moved or removed. The path says whose a file is
   (`isOwnImage` in `lib/media/imageFiles.ts`), never a row: rows can be a copy of another environment's.
 - **Deleting** a picture, its post, channel or video, or erasing an account, removes the private clear file, the copy
@@ -205,8 +195,8 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
 - **Our own servers** find a private picture through its row: the review of pictures (`apps/processor` `private-picture.ts`),
   the reviewers' page (`POST /internal/review/picture-files`), the shape check of covers, a premiere's cover, and evidence
   for child-safety cases. A report about a copy's address is about the picture it was made from (`lib/csam/resolve.ts`).
-- **Posts to other networks, feeds and webhooks** are no answers. Their words go through the guard (`guardTexts`), and `picturesToSend` gives them the copies of their pictures; a post whose
-  picture waits for its check is tried again later, and one whose check failed goes out without that picture.
+- **Posts to other networks, feeds and webhooks** are no answers. Their words go through the guard (`guardTexts`), and `picturesToSend` gives them the copies of their pictures. No post waits for a
+  check; one with a woman and no copy goes out without that picture.
 
 **The check of a picture** (`lib/media/picture-check.ts`, `apps/blur-check`; QA only so far). Every ten minutes, while the
 switch is on, it is asked what waits. A container starts when 20 pictures wait or one has waited an hour, and checks them
@@ -220,10 +210,10 @@ one by one:
   (`finishRemovals`), also while the switch is off; a missing `BUNNY_API_KEY` or Cloudflare token counts as not done. A step that fails keeps no other from being taken.
 - An import that is tried again after the check does not store the clear file at its public address again. While the database is away this can't be told, and the import waits
   only if the switch is on or a picture is known to be private.
-- **Failed** (unreadable, too large, tried too often): it stays grey and its file stays where it is.
+- **Failed** (unreadable, too large, tried too often): it is shown as it is, and its file stays where it is.
   `POST /internal/blur-pictures/recheck` (`?rev=` for one) makes failed ones wait again. Once a day their number, and that of public files that can't be removed, is one item
   on the admin's Errors page (`reportPictureTrouble`).
-- Between the upload and the check the clear file is at its own address, which only the uploader was told.
+- Nothing waits for the check: until it ends the picture is shown as it is, and the blurred copy takes its place when a woman is found.
 - No answer: that picture is given out again after 15 minutes, four times at most, and the next one gets a new container. Only
   a picture that was looked at has a try counted. After three in a row, or a container that does not start, the run ends, and when it
   checked nothing the next ones wait 30 minutes, then an hour, up to a day.
@@ -255,15 +245,14 @@ person for everything together, and twenty of each kind per file until somebody 
 |---|---|---|
 | The picture's owner | There is no woman in it | It joins the list. Not again after somebody decided about this picture, but once more when it was blurred after somebody else's request, until somebody decides `show` |
 | Anybody | A woman is not blurred in this picture | It joins the list |
-| Anybody | There is no woman in this video, or one is not blurred | It joins the list. "Not blurred" also blurs the whole video until somebody decides, if it has its whole-picture blur, and only as long as nobody has ever decided about this file |
+| Anybody | There is no woman in this video, or one is not blurred | It joins the list |
 
-- On the whole platform requests blur 20 videos a day (`BLURS_A_DAY`). One above that goes to the top of the list and blurs nothing.
 - Another file starts again (`source`: a picture's own, a video's upload round and the Studio edit that is played). A new encode of the same content does not.
 - An owner that was only guessed from a record (`isUploadRow`) is not asked.
 
 **Decisions** are made by reviewers, moderators and admins (`/api/blur-corrections` in admin-api, `/internal/blur-corrections`
-here), also only while the switch is on: `keep` (as it is now; before the first decision, as it was before a request blurred it), `show`, `blur`, and for a
-video `people`, person by person. Who may have to do with the file neither looks nor decides: its owner, also a guessed one, who
+here), also only while the switch is on: `keep` (as it is), `show`, `blur` for a picture, and for a
+video `people`, person by person: a video is never blurred as a whole. Who may have to do with the file neither looks nor decides: its owner, also a guessed one, who
 uploaded it, every member of its channel, and who asked. Of two decisions at the same time one is refused (`version`). It can be taken back for ten minutes, also when
 another request came in since. What is under a takedown, or a video in the trash, is not in the list and can't be opened.
 
@@ -275,13 +264,12 @@ another request came in since. What is under a takedown, or a video in the trash
   decision waits, and is asked again every hour; a clear copy that had to go is still removed. A case is counted as tried before the work, so one that dies at it doesn't block the others.
   What failed five times is in the daily item on the Errors page.
 - **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A clear copy that has to go is named in the case
-  (`drop_rev`) until it is deleted and out of the network's cache. A picture that a person blurred has no blurred copy and is grey.
+  (`drop_rev`) until it is deleted and out of the network's cache. A picture that a person blurred has no blurred copy and is grey;
+  when that is undone it is shown again, also one whose check had failed.
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
-- **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet. Where somebody was missed, the whole
-  video is blurred until then.
+- **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet.
 - **The check's answer on a video** is saved with `saveVideoCheck`, and with nothing else: `lib/media/video-blur-answer.ts` is the only place that
-  writes it, for checks and decisions (a test holds that). A decision about the same content counts more than the check, and a video that a
-  report blurred stays blurred until somebody decides. `decided` in `womenBlur` says which decision the answer knows of, so an older one that lands late is refused. So is a
+  writes it, for checks and decisions (a test holds that). A decision about the same content counts more than the check. `decided` in `womenBlur` says which decision the answer knows of, so an older one that lands late is refused. So is a
   late check of the encode before. The undo of the only decision goes back to the check's newest answer.
 - **Erasing:** a case goes with its picture or video (`eraseCase`), with the copies kept for it. An account's requests go with it and
   are in its copy of its data; in a case that still waits they stay as requests of nobody. Its decisions stay without its name.

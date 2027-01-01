@@ -260,6 +260,7 @@ export function projectVideo(raw: unknown): SearchRow<'video'> | null {
   const duration = num(obj.duration) > 0 ? Math.round(num(obj.duration)) : null;
   const short = isShort(obj as VideoFormatInput);
 
+  const blurred = blurSummary(obj as Parameters<typeof blurSummary>[0]);
   return {
     type: 'video',
     id,
@@ -309,7 +310,7 @@ export function projectVideo(raw: unknown): SearchRow<'video'> | null {
       addedAt: str(obj.dateCreated) ?? str(obj.createdAt),
       hasCaptions: obj.hasSubtitles === true || (Array.isArray(obj.subtitleLanguages) && obj.subtitleLanguages.length > 0) || (Array.isArray(obj.subtitles) && obj.subtitles.length > 0),
       mp4Path: publicMp4Path(obj) ?? undefined,
-      ...(obj.womenBlur ? { womenBlur: blurSummary(obj as Parameters<typeof blurSummary>[0]) } : {}),
+      ...(blurred ? { womenBlur: blurred } : {}),
     },
   };
 }

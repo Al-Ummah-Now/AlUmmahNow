@@ -8,7 +8,7 @@ import {
 	shareCardId, shownPictureKey, type PictureBlur,
 } from '@al-ummah/shared-types';
 import { perTenant } from '@al-ummah/shared-types/per-tenant';
-import { isBrandImageHost, isBrandSiteHost, type Brand } from '@al-ummah/tenancy';
+import { isBrandImageHost, type Brand } from '@al-ummah/tenancy';
 import { blurWomenOn } from '../blur-women';
 import { videosWebOrigin } from '../brand';
 import { getSecret } from '../env-helpers';
@@ -132,7 +132,7 @@ export async function clearUrl(env: PictureEnv, p: PictureBlur): Promise<string 
 const GREY = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAAAAAAeQfPuAAAAD0lEQVR42mNoQAMMg0QAAIXUSAG1CN3UAAAAAElFTkSuQmCC';
 const greyThere = perTenant(() => false);
 
-/** A picture that is not checked is shown as a grey one: a field left out would be saved back as "no picture" by an app. */
+/** Stands for a picture that is hidden: a field left out would be saved back as "no picture" by an app. */
 export async function greyUrl(env: PictureEnv): Promise<string | null> {
 	if (!env.MEDIA_PUBLIC_HOST) return null;
 	if (!greyThere.value && env.MEDIA) {
@@ -148,27 +148,10 @@ export async function greyUrl(env: PictureEnv): Promise<string | null> {
 	return `https://${env.MEDIA_PUBLIC_HOST}/${GREY_PICTURE_KEY}`;
 }
 
-/** What a grey picture's name is made from: the picture's path, or for one that is none of ours the address without its scheme. */
-export const greyIdOf = (stored: string, brand: Brand, mediaHost: string | undefined): string => picturePath(stored, brand, mediaHost) || plainAddress(stored);
-export const plainAddress = (stored: string): string => stored.replace(/^(?:https?:)?\/\//i, '');
+/** `hidden`: nothing of it may be shown; what it holds names the picture in the grey one's address (storedPicturesInText) */
+export type Shown = { url: string } | { hidden: string };
 
-/**
- * Names the grey picture that stands for an address without a row (`?n=`), so that a save finds which one it was. Keyed:
- * the name does not tell the address, and nobody can make the name of an address themselves. It is the same wherever the
- * picture stands. Null without the key.
- */
-export async function greyNamer(env: PictureEnv): Promise<((id: string) => Promise<string>) | null> {
-	const secret = env.MEDIA_SIGN_KEY ? await getSecret(env.MEDIA_SIGN_KEY as never, 'MEDIA_SIGN_KEY').catch(() => '') : '';
-	if (!secret) return null;
-	const text = new TextEncoder();
-	const key = await crypto.subtle.importKey('raw', text.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-	return async (id) => [...new Uint8Array(await crypto.subtle.sign('HMAC', key, text.encode(`grey-picture:${id}`)))].slice(0, 12).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-/** `waits`: nothing of it may be shown yet; `rev` names it in the grey picture's address (storedPicturesInText) */
-export type Shown = { url: string } | 'original' | { waits: string; failed: boolean };
-
-/** What everyone gets of each picture while the switch is on. Missing: nothing is known of it, so nothing is shown. */
+/** What everyone gets instead of each picture while the switch is on. Missing: it is shown as it is. The clear file of one with a woman is not at its public address any more, so nothing of it shows while the rows can't be read. */
 export async function shownPictures(env: PictureEnv, paths: readonly string[]): Promise<Map<string, Shown>> {
 	const shown = new Map<string, Shown>();
 	if (!paths.length) return shown;
@@ -176,34 +159,30 @@ export async function shownPictures(env: PictureEnv, paths: readonly string[]): 
 	try {
 		rows = await readPictures(env, paths);
 	} catch (error) {
-		logger.warn('[PictureBlur] Rows not read; the pictures are grey', { pictures: paths.length, error: message(error) });
+		logger.warn('[PictureBlur] Rows not read; the pictures are shown as they are', { pictures: paths.length, error: message(error) });
 		return shown;
 	}
 	const fill = (found: Map<string, PictureBlur>) => {
 		for (const [path, row] of found) {
 			const what = pictureShown(row);
-			if (what === 'original') shown.set(path, what);
-			else if (what === 'copy' && env.MEDIA_PUBLIC_HOST) shown.set(path, { url: copyUrl(env.MEDIA_PUBLIC_HOST, row) });
-			else shown.set(path, { waits: row.clearRev, failed: row.state === 'failed' });
+			if (what === 'original') continue;
+			if (what === 'copy' && env.MEDIA_PUBLIC_HOST) shown.set(path, { url: copyUrl(env.MEDIA_PUBLIC_HOST, row) });
+			else shown.set(path, { hidden: row.clearRev });
 		}
 	};
 	fill(rows);
 	const unknown = paths.filter((path) => !rows.has(path));
-	if (unknown.length) {
-		await notePictures(env, unknown);
-		// Read, not taken from what was written: another answer may have been first
-		fill(await readPictures(env, unknown).catch(() => new Map()));
-	}
+	if (unknown.length) await notePictures(env, unknown);
 	return shown;
 }
 
 /**
  * The pictures of something that leaves the site by another way than an answer (a social post, a feed, a webhook): the
- * address to send, `waits` until its check ends, or null for one that may not be sent. The switch is off: as stored,
- * but for a picture whose clear file is private, which goes out as its copy.
+ * address to send, or null for one that may not be sent. The switch is off: as stored, but for a picture whose clear
+ * file is private, which goes out as its copy.
  */
-export async function picturesToSend(env: PictureEnv, urls: readonly string[], on: boolean, brand: Brand): Promise<Map<string, string | 'waits' | null>> {
-	const out = new Map<string, string | 'waits' | null>(urls.map((url) => [url, url]));
+export async function picturesToSend(env: PictureEnv, urls: readonly string[], on: boolean, brand: Brand): Promise<Map<string, string | null>> {
+	const out = new Map<string, string | null>(urls.map((url) => [url, url]));
 	if (!urls.length || (!on && !(await somePrivate(env)))) return out;
 	const paths = new Map(urls.map((url) => [url, picturePath(url, brand, env.MEDIA_PUBLIC_HOST)]));
 	const ours = [...new Set([...paths.values()].filter((path): path is string => !!path))];
@@ -212,11 +191,7 @@ export async function picturesToSend(env: PictureEnv, urls: readonly string[], o
 	for (const [url, path] of paths) {
 		if (on) {
 			const what = path ? shown.get(path) : undefined;
-			if (what === 'original') continue;
-			// Our own site's pictures are trusted (drawn cards, the CMS); nobody checks one at another site
-			if (path === null && isBrandSiteHost(brand, hostAndPath(url)?.host ?? '')) continue;
-			if (!what) out.set(url, path ? 'waits' : null);
-			else out.set(url, 'url' in what ? what.url : what.failed ? null : 'waits');
+			if (what) out.set(url, 'url' in what ? what.url : null);
 			continue;
 		}
 		const row = path ? rows.get(path) : undefined;

@@ -7920,7 +7920,7 @@ export interface Operations {
 				type: "application/x-mpegURL";
 			})[];
 			blur?: {
-				state: "women" | "all";
+				state: "women";
 			};
 		};
 	};
@@ -12861,7 +12861,7 @@ export interface Operations {
 				type: "application/x-mpegURL";
 			})[];
 			blur?: {
-				state: "women" | "all";
+				state: "women";
 			};
 		};
 	};
@@ -13069,7 +13069,7 @@ export interface Operations {
 				type: "application/x-mpegURL";
 			})[];
 			blur?: {
-				state: "women" | "all";
+				state: "women";
 			};
 		};
 	};

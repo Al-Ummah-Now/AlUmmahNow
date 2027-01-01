@@ -516,12 +516,12 @@ describe('re-encoding a published rendition', () => {
 
 describe('access follows visibility', () => {
 	it('private, draft, hidden, deleted and scheduled videos are never in the public bucket', () => {
-		assert.equal(desiredAccess({}, 'rev'), 'pub');
-		assert.equal(desiredAccess({ isPublic: false }, 'rev'), 'priv');
-		assert.equal(desiredAccess({ isDraft: true }, 'rev'), 'priv');
-		assert.equal(desiredAccess({ isHidden: true }, 'rev'), 'priv');
-		assert.equal(desiredAccess({ isDeleted: true }, 'rev'), 'priv');
-		assert.equal(desiredAccess({ scheduledPublishStatus: 'scheduled' }, 'rev'), 'priv');
+		assert.equal(desiredAccess({}), 'pub');
+		assert.equal(desiredAccess({ isPublic: false }), 'priv');
+		assert.equal(desiredAccess({ isDraft: true }), 'priv');
+		assert.equal(desiredAccess({ isHidden: true }), 'priv');
+		assert.equal(desiredAccess({ isDeleted: true }), 'priv');
+		assert.equal(desiredAccess({ scheduledPublishStatus: 'scheduled' }), 'priv');
 	});
 
 	it('moves a ready public rendition to the private bucket and switches the record', async () => {
@@ -543,22 +543,20 @@ describe('access follows visibility', () => {
 
 	describe('the clear files of a video that was checked for women', () => {
 		const rev = 'abcdefgh12345678';
+		const women = { of: rev, result: 'women', blurred: { rev: 'theblurred123456', access: 'pub' } };
 		const ready = (access: string, over = {}) => ({ status: 'ready', jobId: 'j', rev, access, attempts: 1, queuedAt: 'x', result: RESULT, ...over });
 
-		it('are public only for the encode in which no woman was found; a doubt is private', () => {
-			const none = { of: rev, result: 'none' as const };
-			assert.equal(desiredAccess({ womenBlur: none }, rev), 'pub');
-			assert.equal(desiredAccess({ womenBlur: none }, 'anewencode123456'), 'priv', 'an encode nobody checked');
-			assert.equal(desiredAccess({ womenBlur: none, isPublic: false }, rev), 'priv', 'a private video stays private');
-			for (const womenBlur of [{ of: rev }, { of: rev, result: 'women' }, { result: 'none' }, {}, 'x', 0, false, []]) {
-				assert.equal(desiredAccess({ womenBlur }, rev), 'priv', JSON.stringify(womenBlur));
+		it('are private beside a blurred version, and nothing else about the check changes where they lie', () => {
+			assert.equal(desiredAccess({ womenBlur: women }), 'priv');
+			for (const womenBlur of [undefined, null, {}, 'x', 0, [], { of: rev }, { of: rev, result: 'none' }, { of: rev, result: 'women' }, { ...women, result: 'none' }]) {
+				assert.equal(desiredAccess({ womenBlur }), 'pub', JSON.stringify(womenBlur));
+				assert.equal(desiredAccess({ womenBlur, isPublic: false }), 'priv', 'a private video stays private');
 			}
-			for (const womenBlur of [undefined, null]) assert.equal(desiredAccess({ womenBlur }, rev), 'pub', 'no record: as always');
 		});
 
-		it('leave the public folder when the record is written, and come back when it says no woman', async () => {
+		it('leave the public folder when the blurred version is there, and come back when it says no woman', async () => {
 			const files = ['master.m3u8', 'thumb.jpg', 'preview.webp', 'video.mp4', '360p/seg_00000.m4s', 'a/orig/index.m3u8'];
-			const { env, raw, videos } = setup({ uploadStatus: 'ready', r2: ready('pub'), womenBlur: { of: rev, result: 'women' } });
+			const { env, raw, videos } = setup({ uploadStatus: 'ready', r2: ready('pub'), womenBlur: women });
 			for (const file of files) raw.MEDIA.store.set(`pub/${ID}/${rev}/${file}`, 'x');
 			await onVideoWritten(env, videos.read(ID));
 			assert.equal(await moveMedia(env, raw.PROCESSING_CHECK_QUEUE.messages[0] as MediaMoveMessage), 'moved');
@@ -567,32 +565,30 @@ describe('access follows visibility', () => {
 			assert.match((await r2Urls(env, videos.read(ID)))!.playUrl, /\/priv\/\d{10}\./, 'and the video plays by a signed address');
 			assert.equal(publicMp4Path(videos.read(ID)), null);
 
-			await videos.put(ID, JSON.stringify({ ...videos.read(ID), womenBlur: { of: rev, result: 'none' } }));
+			await videos.put(ID, JSON.stringify({ ...videos.read(ID), womenBlur: { ...women, result: 'none' } }));
 			await onVideoWritten(env, videos.read(ID));
 			assert.equal(await moveMedia(env, raw.PROCESSING_CHECK_QUEUE.messages[1] as MediaMoveMessage), 'moved');
 			assert.equal(raw.MEDIA.store.size, files.length);
 			assert.equal(raw.MEDIA_PRIVATE.store.size, 0);
 		});
 
-		it('of two encodes, the unchecked one goes and the checked one stays', async () => {
+		it('of two encodes both go', async () => {
 			const old = 'oldchecked123456';
-			const { env, raw, videos } = setup({
-				uploadStatus: 'ready', womenBlur: { of: old, result: 'none' },
-				r2: ready('pub', { previous: { rev: old, access: 'pub', result: RESULT, readyAt: 'x' } }),
-			});
+			const { env, raw, videos } = setup({ uploadStatus: 'ready', womenBlur: women, r2: ready('pub', { previous: { rev: old, access: 'pub', result: RESULT, readyAt: 'x' } }) });
+			for (const one of [rev, old]) raw.MEDIA.store.set(`pub/${ID}/${one}/master.m3u8`, one);
 			assert.equal(accessDrift(videos.read(ID)), 'priv');
-			raw.MEDIA.store.set(`pub/${ID}/${rev}/master.m3u8`, 'new');
-			raw.MEDIA.store.set(`pub/${ID}/${old}/master.m3u8`, 'old');
 			await queueMediaMove(env, ID, 'priv');
-			assert.equal(await moveMedia(env, raw.PROCESSING_CHECK_QUEUE.messages[0] as MediaMoveMessage), 'moved');
-			assert.deepEqual([...raw.MEDIA.store.keys()], [`pub/${ID}/${old}/master.m3u8`]);
+			for (let i = 0; i < 5 && raw.PROCESSING_CHECK_QUEUE.messages.length; i++) {
+				await handleMediaRenditionBatch({ messages: raw.PROCESSING_CHECK_QUEUE.messages.splice(0).map((body) => ({ body, attempts: 1, ack() {}, retry() {} })) }, env);
+			}
+			assert.deepEqual([...raw.MEDIA.store.keys()], []);
 			assert.equal(accessDrift(videos.read(ID)), null);
 		});
 
-		it('a replaced public encode that was never cleared is revoked at once, not after the grace period', async () => {
+		it('a replaced public encode is revoked at once, not after the grace period', async () => {
 			const old = 'oldencode1234567';
 			const { env, raw, videos } = setup({
-				uploadStatus: 'ready', womenBlur: { of: rev, result: 'women' },
+				uploadStatus: 'ready', womenBlur: women,
 				r2: ready('priv', { retired: [{ rev: old, access: 'pub', deleteAfter: Date.now() + 86_400_000 }] }),
 			});
 			raw.MEDIA.store.set(`pub/${ID}/${old}/master.m3u8`, 'old');
@@ -601,27 +597,17 @@ describe('access follows visibility', () => {
 			assert.deepEqual([...raw.MEDIA.store.keys()], []);
 		});
 
-		it('a re-encode of a checked video starts private', async () => {
-			const { env, raw, videos } = setup({ uploadStatus: 'ready', r2: ready('pub'), womenBlur: { of: rev, result: 'none' } });
-			await enqueueTranscode(env, ID, 'retry', { force: true });
-			assert.equal((raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage).access, 'priv');
-			assert.deepEqual(videos.read(ID).womenBlur, { of: rev, result: 'none' });
-		});
-
-		it('a new upload starts private with a waiting record while the feature is on, and as today while it is off', async () => {
-			for (const on of [true, false]) {
-				forgetFeatureSwitches();
-				forgetBlurWomen();
-				const { env, raw, videos } = setup();
-				const sql = new SqliteD1();
-				sql.db.prepare("INSERT OR REPLACE INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('blurWomen', ?, 1, 'admin', 'now')").run(on ? 1 : 0);
-				await enqueueTranscode({ ...env, SEARCH_DB: sql } as never, ID, 'upload');
-				const job = raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage;
-				assert.equal(job.access, on ? 'priv' : 'pub');
-				assert.deepEqual(videos.read(ID).womenBlur, on ? { of: job.rev } : undefined);
+		it('a re-encode starts private only beside a blurred version; a new upload is as without the feature', async () => {
+			for (const [womenBlur, access] of [[women, 'priv'], [{ of: rev, result: 'none' }, 'pub']] as const) {
+				const { env, raw, videos } = setup({ uploadStatus: 'ready', r2: ready('pub'), womenBlur });
+				await enqueueTranscode(env, ID, 'retry', { force: true });
+				assert.equal((raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage).access, access);
+				assert.deepEqual(videos.read(ID).womenBlur, womenBlur);
 			}
-			forgetFeatureSwitches();
-			forgetBlurWomen();
+			const fresh = setup();
+			await enqueueTranscode(fresh.env, ID, 'upload');
+			assert.equal((fresh.raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage).access, 'pub');
+			assert.equal(fresh.videos.read(ID).womenBlur, undefined);
 		});
 	});
 

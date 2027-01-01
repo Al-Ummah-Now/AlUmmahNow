@@ -1,10 +1,10 @@
 /**
  * Women blurred in videos, with a switch on the video (wiki AUN-BLUR-WOMEN; docs/features/blur-women.md).
  *
- * A video is checked once. When it shows a woman, a second version is made with her blurred, and that
- * is what every viewer gets; the clear version is given out only after the viewer uses the switch on
- * the video. Until the check ends the whole picture is blurred (`veil`). This module is the one rule
- * for which version may play; it reads only the video's own record, so no playback waits on a second read.
+ * A video plays as it was uploaded until it was checked (owner, 2027-01-01). When the check finds a woman, a second version
+ * is made with her blurred. From then on every viewer gets that one, and the clear version is given out only after the
+ * viewer uses the switch on the video. This module is the one rule for which version may play; it reads only the video's
+ * own record, so no playback waits on a second read.
  *
  * Nothing here applies while the `blurWomen` switch is off (feature-registry.ts).
  */
@@ -24,108 +24,72 @@ export interface BlurRendition {
   access: MediaAccess;
 }
 
-/** `womenBlur` on the stored video. Never in an answer: viewers get BlurView. */
+/** `womenBlur` on the stored video, from its check on. Never in an answer: viewers get BlurView. */
 export interface WomenBlur {
-  /** The clear rendition (rev) all of this belongs to. After another file or encode only its blurred versions count. */
+  /** The clear rendition (rev) that was checked */
   of: string;
-  /** The whole picture blurred: what plays until the check ends, and when it fails */
-  veil?: BlurRendition;
-  /** The check's answer; missing while it runs, waits or has failed */
+  /** The check's answer, or what a person decided */
   result?: 'women' | 'none';
-  /** Only the women blurred (result 'women') */
+  /** The version with the women blurred. It stays when a person decides that there are none, for the way back */
   blurred?: BlurRendition;
   /** Which decision of a person the answer knows of: one that knows less never replaces it (api-videos video-blur-answer.ts) */
   decided?: number;
 }
 
-/*
- * Two duties of whoever writes the record, as `blurPlay` shows nothing rather than guess:
- *   - what moves `r2` between the public and the private folder moves `veil` and `blurred` with it, in the same
- *     write (api-videos r2-delivery.ts moveMedia). Else a video made private stops playing, and its public blurred
- *     files stay reachable at their old address;
- *   - a new encode is put on the record together with its own `veil`: a video without women has no blurred version
- *     to go on with.
- */
-
 /**
  * What a viewer gets:
- *   clear    the check found no woman: as if the feature did not exist, no switch
- *   blurred  only women blurred; the switch on the video asks for the clear version
- *   veil     the whole picture blurred, the check has not ended; no switch
- *   wait     not even the veil is there: nothing may play yet
+ *   clear    the video as it was uploaded: not checked, no woman found, or her blurred version is not made yet. No switch
+ *   blurred  the women blurred; the switch on the video asks for the clear version
+ *   wait     it has a blurred version that can't be given out now, as while its files are moved: nothing plays
  */
-export type BlurPlay = { play: 'clear' } | { play: 'blurred' | 'veil'; rendition: BlurRendition } | { play: 'wait' };
+export type BlurPlay = { play: 'clear' } | { play: 'blurred'; rendition: BlurRendition } | { play: 'wait' };
 
 /** The `blur` field of a video answer. Missing: nothing is blurred, and the player has no switch. */
 export interface BlurView {
-  /** `women`: show the switch. `all`: the whole picture is blurred until the check ends, no switch. */
-  state: 'women' | 'all';
+  /** `women`: show the switch */
+  state: 'women';
 }
 
 type BlurVideo = Parameters<typeof shownR2>[0] & { id?: unknown; womenBlur?: unknown };
 
-/** A version that may be served: a real folder name, never the clear version's own, and never a public one for a video that is not public. */
-function usable(value: unknown, clearRev: string, isPublic: boolean): BlurRendition | null {
-  const r = value as Partial<BlurRendition> | null | undefined;
-  if (!r || typeof r !== 'object' || typeof r.rev !== 'string' || !isMediaRev(r.rev) || r.rev === clearRev) return null;
-  if (r.access !== 'priv' && !(r.access === 'pub' && isPublic)) return null;
-  return { rev: r.rev, access: r.access };
-}
+const hasBlurred = (video: { womenBlur?: unknown }): boolean => {
+  const blur = video.womenBlur as Partial<WomenBlur> | null | undefined;
+  return blur?.result === 'women' && !!blur.blurred;
+};
 
 /**
- * Which version plays by default. Every doubt is answered with more blur, never with less: a missing
- * version or a damaged record never plays the clear one. After a new encode or another file, the blurred
- * version of the one before goes on playing until the new one has its own; "no woman" said about the one
- * before does not count, as nobody has looked at the new one: such a video plays only the whole-picture blur, and
- * nothing without one.
+ * Which version plays by default. Only a blurred version that exists changes anything; then the clear one is never given out by
+ * itself, whatever is wrong with the blurred one. After a new encode of the same file the blurred version goes on playing.
  */
 export function blurPlay(video: BlurVideo): BlurPlay {
-  const shown = shownR2(video);
-  if (!shown) return { play: 'wait' };
-  const blur = video.womenBlur as Partial<WomenBlur> | null | undefined;
-  if (!blur || typeof blur !== 'object' || typeof blur.of !== 'string' || !isMediaRev(blur.of)) return { play: 'wait' };
-  if (blur.result === 'none' && blur.of === shown.rev) return { play: 'clear' };
-  const isPublic = isVideoMediaPublic(video);
-  const blurred = blur.result === 'women' ? usable(blur.blurred, shown.rev, isPublic) : null;
-  if (blurred) return { play: 'blurred', rendition: blurred };
-  const veil = usable(blur.veil, shown.rev, isPublic);
-  return veil ? { play: 'veil', rendition: veil } : { play: 'wait' };
+  if (!hasBlurred(video)) return { play: 'clear' };
+  const r = (video.womenBlur as WomenBlur).blurred as Partial<BlurRendition>;
+  // A real folder name, never the clear version's own, and never a public one of a video that is not public
+  const usable = typeof r.rev === 'string' && isMediaRev(r.rev) && r.rev !== shownR2(video)?.rev && (r.access === 'priv' || (r.access === 'pub' && isVideoMediaPublic(video)));
+  return usable ? { play: 'blurred', rendition: { rev: r.rev!, access: r.access! } } : { play: 'wait' };
 }
 
 /**
- * May the files of this clear version lie in the public folder, where an address never ends? Once a video has a
- * record of a check, only the version in which the check found no woman. A new encode nobody has looked at yet is
- * not that one. It goes by the record alone, not by the switch: the files have to be private before the switch is
- * turned on, and a video without a record is as it always was.
+ * May the video's clear files lie in the public folder, where an address never ends? Not beside a blurred version. It goes
+ * by the record alone, not by the switch: the files have to be private before the switch is turned on.
  */
-export function clearMayBePublic(video: { womenBlur?: unknown }, rev: string): boolean {
-  if (video.womenBlur === undefined || video.womenBlur === null) return true;
-  const blur = video.womenBlur as Partial<WomenBlur>;
-  return blur.result === 'none' && blur.of === rev;
-}
+export const clearMayBePublic = (video: { womenBlur?: unknown }): boolean => !hasBlurred(video);
 
 /** The switch is offered, and its request answered, only where a version with the women blurred exists. */
 export const mayShowClear = (play: BlurPlay): boolean => play.play === 'blurred';
 
-/** What the player is told; undefined where nothing is blurred. */
-export function blurView(play: BlurPlay): BlurView | undefined {
-  if (play.play === 'clear') return undefined;
-  return { state: play.play === 'blurred' ? 'women' : 'all' };
-}
+/** What the player is told; undefined where there is no switch to show. */
+export const blurView = (play: BlurPlay): BlurView | undefined => (play.play === 'blurred' ? { state: 'women' } : undefined);
 
 /**
- * The decision of `blurPlay` beside the clear version it is about, small enough for the search index (payload
- * `womenBlur`): a list shows many videos and must not read each one's record. Missing in the index: the
- * video has no record of a check yet, which is read as `wait`.
+ * The decision of `blurPlay`, small enough for the search index (payload `womenBlur`): a list shows many videos and must not
+ * read each one's record. Missing in the index: the clear version plays.
  */
 export interface BlurSummary {
-  /** The clear rendition, and the folder it is in */
-  of: string;
-  access: MediaAccess;
   play: BlurPlay;
 }
 
 export function blurSummary(video: BlurVideo): BlurSummary | undefined {
-  const shown = video.womenBlur ? shownR2(video) : undefined;
-  return shown ? { of: shown.rev, access: shown.access, play: blurPlay(video) } : undefined;
+  const play = blurPlay(video);
+  return play.play === 'clear' ? undefined : { play };
 }

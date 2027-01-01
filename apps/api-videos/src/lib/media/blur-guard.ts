@@ -1,31 +1,25 @@
 /**
- * No answer names the clear version while women are blurred (docs/features/blur-women.md §The guard). A
+ * No answer names the clear version of a video that has a blurred one (docs/features/blur-women.md §The guard). A
  * video's addresses are stored in many places (the record, lists, the search index, playlists), and each of
  * them shows the clear version's folder, from which its stream can be worked out. So no list is changed:
- * every JSON answer passes here once. A cover or a stream of a video whose clear version may not be shown
- * becomes the one of the version that plays; any other file of it is left out.
+ * every JSON answer passes here once. A cover or a stream of such a video becomes the blurred version's; any other file
+ * of it is left out. A video without a blurred version stays as it is. Where it can't be told, the address is left out.
  *
- * Every doubt removes the address, never shows it: no record of a check, a file from another encode, a
- * lookup that failed.
- *
- * An uploaded picture (a cover, an avatar, a banner, a picture of a post) has its own check (picture-blur.ts): it is
- * shown as its blurred copy, or as it is where no woman was found. Until then a video's own frame stands in for its
- * cover, and a grey picture for any other. So does it for an avatar or banner at another site, which nobody checks.
+ * An uploaded picture (a cover, an avatar, a banner, a picture of a post) has its own check (picture-blur.ts): with a woman
+ * it is shown as its blurred copy, any other as it is.
  */
-import { blurSummary, blurView, INDEX_REPAIRS_TABLE, isMediaVideoId, MEDIA_MASTER, MEDIA_PREVIEW, MEDIA_THUMBNAIL, SEARCH_TABLES, tenantMap, type BlurSummary, type MediaAccess, type PictureBlur, type WomenBlur } from '@al-ummah/shared-types';
+import { blurPlay, blurView, INDEX_REPAIRS_TABLE, isMediaVideoId, MEDIA_MASTER, MEDIA_PREVIEW, MEDIA_THUMBNAIL, SEARCH_TABLES, tenantMap, type BlurPlay, type BlurSummary, type MediaAccess, type PictureBlur } from '@al-ummah/shared-types';
 import { unsignedBunnyUrl, VIDEO_ID } from '../bunny-signing';
-import { brandOfEnv, isBrandImageHost, isBrandSiteHost } from '@al-ummah/tenancy';
+import { brandOfEnv, isBrandImageHost } from '@al-ummah/tenancy';
 import { blurWomenOn } from '../blur-women';
 import { logger } from '../logger';
 import type { BlurDecisions } from './blur-decisions';
 import { imagePathInRoot } from './imageFiles';
-import { addressesIn, clearAddress, greyIdOf, greyNamer, greyUrl, hostAndPath, picturePath, plainAddress, plainText, readPictures, shownPictures, uploadedBy } from './picture-blur';
+import { addressesIn, clearAddress, greyUrl, hostAndPath, picturePath, plainText, readPictures, shownPictures, uploadedBy } from './picture-blur';
 
 /** Fields that hold a picture of the object's video: the two URL signers' list */
 const COVER_FIELDS = new Set(['thumbnailUrl', 'thumbnail', 'previewUrl', 'poster', 'videoThumbnail']);
 const COVER_MAP_FIELD = 'thumbnailSizes';
-/** Fields that hold a picture of a person, a channel or a playlist */
-const PICTURE_FIELD = /(?:avatar|banner|cover|photo|picture|thumbnail)(?:Url)?$/i;
 /** Frames to choose a cover from: videoFetch gives them only to those who edit the video */
 const EDITOR_FIELDS = new Set(['thumbnailChoices']);
 const IMAGE_FILE = /\.(?:jpe?g|png|webp|gif|avif)(?:[?#]|$)/i;
@@ -33,8 +27,6 @@ const IMAGE_FILE = /\.(?:jpe?g|png|webp|gif|avif)(?:[?#]|$)/i;
 const STREAM_FILE = /^[^/]+\.m3u8$/i;
 /** `<pub|dl|priv/token>/<videoId>/<rev>/<file>` on the media host, or its bare key (the index's `mp4Path`) */
 const MEDIA_FILE = /^(?:https?:\/\/([^/?#]+)\/)?(?:pub|dl|priv\/[^/?#]+)\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})\/([^?#]+)/;
-/** An uploaded cover (lib/thumbnail/store.ts): `pub/thumbs/<videoId>/` on the media host, `thumbnails/<videoId>/` on the image host */
-const UPLOADED_COVER = /^https?:\/\/[^/?#]+\/(?:pub\/thumbs|thumbnails)\/([A-Za-z0-9_-]{1,64})\//;
 const BUNNY_FILE = new RegExp(`^https://([^/?#]+)/(${VIDEO_ID})/([^?#]+)`);
 
 /** A host inside an address, with its slash. Each character is read once: a longer one is never begun in its middle */
@@ -82,19 +74,8 @@ export interface BlurGuardEnv {
 	BUNNY_LEGACY_HOSTNAME?: string;
 }
 
-/**
- * What is known of an id: the version to show, `wait` (show nothing), or that it is no video's id.
- * `blurredRevs`: the video's blurred folders, when its record was read and the clear version plays. An answer
- * kept from before the check ended still names one, and there is nothing to hide in it.
- */
-type Known = (BlurSummary & { blurredRevs?: string[] }) | 'wait' | 'no_video';
-
-function fromRecord(record: Parameters<typeof blurSummary>[0]): Known {
-	const summary = blurSummary(record);
-	if (summary?.play.play !== 'clear') return summary ?? 'wait';
-	const { veil, blurred } = record.womenBlur as Partial<WomenBlur>;
-	return { ...summary, blurredRevs: [veil?.rev, blurred?.rev].filter((rev): rev is string => !!rev && rev !== summary.of) };
-}
+/** What plays of an id's video (`wait`: also when that can't be read), or that it is no video's id. */
+type Known = BlurPlay | 'no_video';
 
 /** Records read per answer for what the index does not have (private videos in Studio); the rest names no file */
 export const MAX_RECORD_READS = 100;
@@ -104,18 +85,14 @@ const NO_VIDEO_TTL_MS = 5 * 60 * 1000;
 const NO_VIDEO_MAX = 5000;
 const noVideo = tenantMap<string, number>();
 
-/** Does the index speak of the version this address names? One it does not know is newer or older than the index. */
-const speaksOf = (known: BlurSummary, rev: string): boolean => rev === known.of || ('rendition' in known.play && known.play.rendition.rev === rev);
-
 /**
- * `named`: each id with the versions its addresses name. First what this answer's own playback decided, then the
- * index (one query), then the records: of videos the index does not have, has no note about, or whose note is
- * about other versions than the address names, or whose index write failed and waits for its repair.
+ * First what this answer's own playback decided, then the index (one query), then the records: of videos the index does
+ * not have, or whose index write failed and waits for its repair.
  */
-async function summariesOf(env: BlurGuardEnv, named: ReadonlyMap<string, ReadonlySet<string>>, decisions?: BlurDecisions): Promise<Map<string, Known>> {
+async function playsOf(env: BlurGuardEnv, ids: ReadonlySet<string>, decisions?: BlurDecisions): Promise<Map<string, Known>> {
 	const known = new Map<string, Known>();
 	const now = Date.now();
-	let missing = [...named.keys()].filter((id) => {
+	let missing = [...ids].filter((id) => {
 		const decided = decisions?.get(id);
 		if (decided) {
 			known.set(id, decided);
@@ -133,8 +110,8 @@ async function summariesOf(env: BlurGuardEnv, named: ReadonlyMap<string, Readonl
 					AND NOT EXISTS (SELECT 1 FROM ${INDEX_REPAIRS_TABLE} r WHERE r.entity = 'video' AND r.id = ${SEARCH_TABLES.video.base}.id)`,
 			).bind(JSON.stringify(missing)).all<{ id: string; blur: string | null }>();
 			for (const row of results ?? []) {
-				const noted = row.blur ? (JSON.parse(row.blur) as BlurSummary) : null;
-				if (noted && [...(named.get(row.id) ?? [])].every((rev) => speaksOf(noted, rev))) known.set(row.id, noted);
+				const play = row.blur ? (JSON.parse(row.blur) as BlurSummary).play : ({ play: 'clear' } as const);
+				if (play.play === 'clear' || play.play === 'blurred') known.set(row.id, play);
 			}
 			missing = missing.filter((id) => !known.has(id));
 		} catch (error) {
@@ -143,12 +120,12 @@ async function summariesOf(env: BlurGuardEnv, named: ReadonlyMap<string, Readonl
 	}
 	for (let i = 0; i < missing.length; i += READS_AT_ONCE) {
 		await Promise.all(missing.slice(i, i + READS_AT_ONCE).map(async (id, k) => {
-			known.set(id, 'wait');
+			known.set(id, { play: 'wait' });
 			if (i + k >= MAX_RECORD_READS || !env.videos) return;
 			try {
 				const record = await env.videos.get(id);
 				if (record) {
-					known.set(id, fromRecord((await record.json()) as Parameters<typeof blurSummary>[0]));
+					known.set(id, blurPlay((await record.json()) as Parameters<typeof blurPlay>[0]));
 					return;
 				}
 				known.set(id, 'no_video');
@@ -160,19 +137,6 @@ async function summariesOf(env: BlurGuardEnv, named: ReadonlyMap<string, Readonl
 		}));
 	}
 	return known;
-}
-
-/** Each id with the versions the addresses name that may be its own. */
-function namedBy(addresses: readonly { ids: string[]; rev?: string }[]): Map<string, Set<string>> {
-	const named = new Map<string, Set<string>>();
-	for (const { ids, rev } of addresses) {
-		for (const id of ids) {
-			const revs = named.get(id) ?? new Set();
-			if (rev) revs.add(rev);
-			named.set(id, revs);
-		}
-	}
-	return named;
 }
 
 /** What an answer may name clear (middleware/blur-guard.ts answerMayNameClear) */
@@ -203,10 +167,10 @@ interface Address {
 	part?: string;
 	/** Where that part begins */
 	index?: number;
-	/** An uploaded picture: its row's key, or '' where there can be none (picture-blur.ts picturePath) */
+	/** An uploaded picture: its row's key (picture-blur.ts picturePath) */
 	upload?: string;
-	/** Nobody checks it: a picture at another site */
-	foreign?: boolean;
+	/** It can't be read */
+	unreadable?: boolean;
 	/** The ids of the object that holds it */
 	of?: string[];
 	/** It stands inside another address (`part`), which goes as a whole unless this one may be shown */
@@ -221,12 +185,8 @@ function readAddress(holder: Holder, field: string, stored: string, owners: stri
 	const url = unsignedBunnyUrl(isCoverField && !/^https?:\/\//.test(stored) ? `https://${stored.replace(/^\/\//, '')}` : stored);
 	const own = MEDIA_FILE.exec(url);
 	if (own && own[2] !== 'thumbs' && (!own[1] || own[1] === mediaHost)) return { holder, field, ids: [own[2]], kind: kindOf(own[4]), rev: own[3], file: own[4] };
-	const uploaded = UPLOADED_COVER.exec(url);
-	if (uploaded) return { holder, field, ids: [uploaded[1]], kind: 'picture' };
 	const bunny = BUNNY_FILE.exec(url);
-	if (bunny && bunnyHosts.includes(bunny[1])) return { holder, field, ids: [...owners, bunny[2]], kind: kindOf(bunny[3]), bunny: true, file: bunny[3] };
-	// An imported cover names no video; only the object that holds it tells whose it is
-	return isCoverField && owners.length ? { holder, field, ids: owners, kind: 'picture' } : null;
+	return bunny && bunnyHosts.includes(bunny[1]) ? { holder, field, ids: [...owners, bunny[2]], kind: kindOf(bunny[3]), bunny: true, file: bunny[3] } : null;
 }
 
 /** The address of a rendition's picture as records store it: a private one is signed after this (lib/media/frame-signing.ts). */
@@ -235,23 +195,16 @@ const storedFrame = (host: string, access: MediaAccess, id: string, rev: string,
 
 /** The address to give instead: undefined keeps it, null removes it. */
 function replacement(address: Address, id: string, known: Known, host: string | undefined): string | null | undefined {
-	if (known === 'no_video') return address.rev || address.bunny ? null : undefined;
-	if (known === 'wait' || known.play.play === 'wait') return null;
-	const { play } = known;
-	if (play.play === 'clear') {
-		if (address.bunny || address.rev === known.of || (address.rev && known.blurredRevs?.includes(address.rev))) return undefined;
-		// No stream or file is ever replaced by a clear one. No woman is in this version, so its own frame may
-		// stand in for a picture nobody checked
-		return address.kind === 'picture' && host ? storedFrame(host, known.access, id, known.of, MEDIA_THUMBNAIL) : null;
-	}
-	const { rev, access } = play.rendition;
+	if (known === 'no_video' || known.play === 'clear') return undefined;
+	if (known.play === 'wait') return null;
+	const { rev, access } = known.rendition;
 	if (address.rev === rev) return undefined;
 	if (!host) return null;
 	// A private stream is signed only by the playback answers, after their own check of the viewer
 	if (address.kind === 'stream') return access === 'pub' ? `https://${host}/pub/${id}/${rev}/${MEDIA_MASTER}` : null;
 	if (address.kind === 'file') return null;
 	// The moving preview is made with the women blurred; the signer knows only still pictures of a private folder
-	const moving = play.play === 'blurred' && access === 'pub' && address.file?.endsWith(MEDIA_PREVIEW);
+	const moving = access === 'pub' && address.file?.endsWith(MEDIA_PREVIEW);
 	return storedFrame(host, access, id, rev, moving ? MEDIA_PREVIEW : MEDIA_THUMBNAIL);
 }
 
@@ -281,14 +234,12 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	let changed = false;
 
 	const brand = brandOfEnv(env);
-	/** The address, as an uploaded picture or one at another site if it is one. */
+	/** A file of a video, or an uploaded picture. */
 	const readOne = (holder: Holder, field: string, value: string, owners: string[], isCoverField: boolean): Address | null => {
 		const address = readAddress(holder, field, asWritten(value, named), owners, isCoverField, env.MEDIA_PUBLIC_HOST, bunnyHosts);
-		if (address?.rev || address?.bunny) return address;
+		if (address) return address;
 		const upload = picturePath(value, brand, env.MEDIA_PUBLIC_HOST);
-		if (upload !== null) return { ...(address ?? { holder, field, ids: [], kind: 'picture' }), upload };
-		const host = PICTURE_FIELD.test(field) && /^(?:https?:)?\/\//i.test(value) ? (hostAndPath(value)?.host ?? 'unreadable') : undefined;
-		return host && !named.includes(host) && !isBrandSiteHost(brand, host) ? { ...(address ?? { holder, field, ids: [], kind: 'picture' }), foreign: true } : address;
+		return upload ? { holder, field, ids: [], kind: 'picture', upload } : null;
 	};
 	const ours = new Map<string, boolean>();
 	const isOurs = (host: string): boolean => {
@@ -298,7 +249,7 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	};
 	const readInner = (holder: Holder, field: string, part: string, index = 0): void => {
 		const inner = innerAddresses(part, isOurs);
-		if (!inner) addresses.push({ holder, field, ids: [], kind: 'picture', upload: '', part, index, inner: true });
+		if (!inner) addresses.push({ holder, field, ids: [], kind: 'picture', unreadable: true, part, index, inner: true });
 		for (const one of inner ?? []) {
 			const inside = readOne(holder, '', one, [], false);
 			if (inside) addresses.push({ ...inside, field, part, index, inner: true });
@@ -346,25 +297,14 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	for (const address of addresses) if (address.bunny) address.ids = address.ids.map((id) => ownerOf.get(id) ?? id);
 
 	const uploads = [...new Set(addresses.flatMap((a) => a.upload ?? []))];
-	const [known, shown, own] = await Promise.all([summariesOf(env, namedBy(addresses), decisions), shownPictures(env, uploads), clear ? ownUploads(env, clear, uploads) : undefined]);
+	const [known, shown, own] = await Promise.all([playsOf(env, new Set(addresses.flatMap((a) => a.ids)), decisions), shownPictures(env, uploads), clear ? ownUploads(env, clear, uploads) : undefined]);
 	const shortened = new Set<Json[]>();
 	const texts = new Map<Holder, Map<string, { was: string; parts: Map<number, { part: string; to: string }> }>>();
-	let naming: ReturnType<typeof greyNamer> | undefined;
-	/** Each names its picture, so that an app that saves it sends back which one it was (picture-writes.ts) */
-	const grey = async (address: Address, waits?: string): Promise<string | null> => {
-		const url = await greyUrl(env);
-		if (!url || waits) return url && `${url}?p=${waits}`;
-		const stored = address.part ?? ((address.holder as Node)[address.field] as string);
-		const name = await (await (naming ??= greyNamer(env)))?.(address.inner ? plainAddress(stored) : greyIdOf(stored, brand, env.MEDIA_PUBLIC_HOST));
-		return name ? `${url}?n=${name}` : url;
-	};
 	for (const address of addresses) {
 		const id = address.ids.find((one) => known.get(one) !== 'no_video') ?? address.ids[0];
-		const checked = address.upload === undefined ? undefined : shown.get(address.upload);
-		if (checked === 'original') continue;
 		if (clear && address.part === undefined) {
 			const named = clear.ids;
-			if (address.upload === undefined && !address.foreign && named && address.ids.some((one) => named.includes(one))) continue;
+			if (address.upload === undefined && named && address.ids.some((one) => named.includes(one))) continue;
 			if (address.upload && own!.has(address.upload) && (!named || address.of?.some((one) => named.includes(one)))) {
 				const url = await clearAddress(env, own!.get(address.upload));
 				if (url) {
@@ -374,11 +314,18 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 				continue;
 			}
 		}
-		const ofVideo = id !== undefined && !((address.upload !== undefined || address.foreign) && known.get(id) === 'no_video');
-		let next = checked && 'url' in checked ? checked.url : ofVideo ? replacement(address, id, known.get(id) ?? 'wait', env.MEDIA_PUBLIC_HOST) : undefined;
-		if (next === undefined && ofVideo) continue;
-		if (address.inner) next = await grey(address);
-		else next ??= ofVideo ? null : await grey(address, checked && 'waits' in checked ? checked.waits : undefined);
+		let next: string | null;
+		if (address.upload) {
+			const picture = shown.get(address.upload);
+			if (!picture) continue;
+			next = 'url' in picture ? picture.url : await greyUrl(env).then((url) => url && `${url}?p=${picture.hidden}`);
+		} else if (!address.unreadable) {
+			const to = replacement(address, id!, known.get(id!) ?? { play: 'wait' }, env.MEDIA_PUBLIC_HOST);
+			if (to === undefined) continue;
+			next = to;
+		} else next = null;
+		// What stands around it may make a request of it
+		if (address.inner) next = await greyUrl(env);
 		changed = true;
 		const holder = address.holder as Node;
 		if (address.part !== undefined) {
@@ -393,7 +340,7 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 			holder[address.field] = next;
 			// The player is told what is blurred, as by the playback answers
 			const one = id === undefined ? undefined : known.get(id);
-			const view = address.field === 'playUrl' && one && typeof one === 'object' ? blurView(one.play) : undefined;
+			const view = address.field === 'playUrl' && one && one !== 'no_video' ? blurView(one) : undefined;
 			if (view) holder.blur = { ...view };
 		}
 		else if (Array.isArray(address.holder)) {
@@ -433,10 +380,10 @@ export async function guardTexts<T extends object>(env: BlurGuardEnv, texts: T):
  * Is this the cover viewers are shown instead of the stored one? An app that saves a video sends back the
  * address it was given: that is no new cover, and must not replace the creator's.
  */
-export function isStandInCover(host: string | undefined, video: Parameters<typeof blurSummary>[0], url: string): boolean {
-	const known = blurSummary(video);
+export function isStandInCover(host: string | undefined, video: Parameters<typeof blurPlay>[0], url: string): boolean {
+	const known = blurPlay(video);
 	const named = MEDIA_FILE.exec(url);
-	if (!known || !named || named[2] !== video.id) return false;
+	if (!named || named[2] !== video.id) return false;
 	const shown = replacement({ holder: {}, field: '', ids: [], kind: 'picture' }, named[2], known, host);
 	return !!shown && MEDIA_FILE.exec(shown)?.slice(3).join('/') === named.slice(3).join('/');
 }
