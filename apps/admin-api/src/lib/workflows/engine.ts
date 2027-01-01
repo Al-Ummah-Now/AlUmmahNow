@@ -424,7 +424,7 @@ function needVersion(row: RequestRow, version: unknown): void {
   if (version !== undefined && version !== row.version) throw new WorkflowError(409, 'version_conflict', { version: row.version });
 }
 
-export async function approveRequest(ctx: WorkflowCtx, actor: WorkflowActor, id: string, input: { version?: number; note?: unknown }): Promise<WorkflowRequestView> {
+export async function approveRequest(ctx: WorkflowCtx, actor: WorkflowActor, id: string, input: { version?: number; note?: unknown; checks?: unknown }): Promise<WorkflowRequestView> {
   const row = await loadRow(ctx, id);
   if (row.status !== 'pending') throw new WorkflowError(409, 'request_closed', { status: row.status });
   needVersion(row, input.version);
@@ -438,6 +438,9 @@ export async function approveRequest(ctx: WorkflowCtx, actor: WorkflowActor, id:
     await markStale(ctx, row);
     throw new WorkflowError(409, 'request_stale');
   }
+  const ticked = Array.isArray(input.checks) ? input.checks : [];
+  const missing = (executorFor(row.action_type).approvalChecks ?? []).filter((c) => !ticked.includes(c.key)).map((c) => c.key);
+  if (missing.length) throw new WorkflowError(400, 'checks_missing', { checks: missing });
 
   const now = ctx.now();
   const at = now.toISOString();
@@ -659,6 +662,8 @@ export async function getRequestView(ctx: WorkflowCtx, id: string, viewer?: Work
     appliedAt: row.applied_at,
     steps: steps.map((s) => ({ seq: s.seq, actor: s.actor, kind: s.kind, note: s.note, stepUp: s.step_up === 1, at: s.at })),
   };
+  const checks = executors.get(row.action_type)?.approvalChecks;
+  if (checks?.length) view.approvalChecks = [...checks];
   if (viewer) {
     const blocks = row.status === 'pending' ? await blocksFor(ctx, row, steps, viewer) : [];
     const open = row.status === 'pending';
