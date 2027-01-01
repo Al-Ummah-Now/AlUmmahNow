@@ -8,18 +8,20 @@
  * halfway is finished by the cron (finishCorrections). One at a time carries a case out (`claim`), and goes on with what
  * was decided meanwhile, so the last decision is the one that stays.
  *
- * In a video only the check's answer (`womenBlur.result`) is changed, never its versions: whoever moves those between the
- * public and the private folder always finds them in the record.
+ * In a video a decision changes only the check's answer (`womenBlur.result`), never its versions: whoever moves those
+ * between the public and the private folder always finds them in the record. A check's answer comes through here too
+ * (saveVideoCheck), so that it never takes the place of what a person decided.
  */
-import { blurPlay, channelRoleOf, ERASED_USER_ID, PICTURE_BLUR_TABLE, type PictureBlur, type WomenBlur } from '@al-ummah/shared-types';
+import { blurPlay, channelRoleOf, editedMediaOf, ERASED_USER_ID, PICTURE_BLUR_TABLE, type PictureBlur, type WomenBlur } from '@al-ummah/shared-types';
 import { blurWomenOn } from '../blur-women';
 import { loadChannelRecord, ownerOfRecord } from '../channelAccess';
 import { isUploadRow, lookupImageOwner } from '../csam/imageOwners';
 import { logger } from '../logger';
-import { isUnderTakedown } from '../privacy/erase-targets';
+import { isPictureUnderTakedown, isUnderTakedown } from '../privacy/erase-targets';
 import R2Repository from '../r2Repo';
 import { imagePathInRoot } from './imageFiles';
 import { dropCopy, setPictureState, type CaseCopies, type PictureCheckEnv } from './picture-check';
+import { isHeld, writeAnswer, type Result } from './video-blur-answer';
 
 export type CorrectionsEnv = PictureCheckEnv & { channels?: R2Bucket };
 export type Kind = 'picture' | 'video';
@@ -35,7 +37,7 @@ export interface People {
 
 /** What one person may ask for in a day, for all pictures and videos together */
 export const REQUESTS_A_DAY = 5;
-/** Requests of each kind kept for one file, so that the one never takes the other's places. More say nothing new, and bring nothing back into the list */
+/** Requests of each kind kept for one file until somebody decides, and again after that, so that the one never takes the other's places. More say nothing new, and bring nothing back into the list */
 export const REQUESTS_A_FILE = 20;
 /** Videos that reports may blur as a whole in a day, by themselves, on the whole platform. More wait at the top of the list */
 export const BLURS_A_DAY = 20;
@@ -45,6 +47,7 @@ const MINUTE_MS = 60 * 1000;
 /** As long as one may take to carry a case out, and as long as the cron leaves a new decision to who made it */
 const LEASE_MS = 2 * MINUTE_MS;
 const FIRST_IN_LIST = 1e15;
+const HOUR_MS = 60 * MINUTE_MS;
 const AT_ONCE = 10;
 export const PAGE = 30;
 
@@ -55,12 +58,18 @@ export class CorrectionError extends Error {
 	}
 }
 
-type Video = Parameters<typeof blurPlay>[0] & { id: string; userId?: string; uploadedBy?: string; createdBy?: string; channelId?: string; uploadRound?: number; isDeleted?: boolean; csamTakedown?: unknown; womenBlur?: Partial<WomenBlur> };
+/** A takedown, the trash or the switch forbids it for now: no fault, so it is not counted as one */
+class NotNow extends Error {}
+/** Time goes on from `now` while the work is done: a claim counts from when it is made */
+function clockFrom(now: number): () => number {
+	const started = Date.now();
+	return () => now + (Date.now() - started);
+}
+
+type Video = Parameters<typeof blurPlay>[0] & { id: string; userId?: string; uploadedBy?: string; createdBy?: string; channelId?: string; uploadRound?: number; studioMedia?: NonNullable<Parameters<typeof editedMediaOf>[0]>['studioMedia']; r2?: { rev?: string; previous?: { rev?: string } }; isDeleted?: boolean; csamTakedown?: unknown; womenBlur?: Partial<WomenBlur> };
 interface Case extends CaseCopies {
 	kind: Kind;
-	subject: string;
 	source: string;
-	ofRev: string;
 	status: 'idle' | 'open' | 'decided';
 	waitingSince: number | null;
 	decision: Decision | null;
@@ -78,7 +87,7 @@ interface Case extends CaseCopies {
 	version: number;
 }
 /** A video: the check's answer as it is to be; null is none, which blurs the whole picture */
-type Target = { picture: 'none' | 'women' | 'failed' } | { video: WomenBlur['result'] | null; people?: People };
+type Target = { picture: 'none' | 'women' | 'failed' } | { video: Result; people?: People };
 /** What the file is now, and who it belongs to */
 interface Subject {
 	source: string;
@@ -98,10 +107,11 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 const videosOf = (env: CorrectionsEnv) => new R2Repository<Video>(env.videos!);
 const readCase = (env: CorrectionsEnv, id: string) => env.SEARCH_DB!.prepare(`SELECT ${COLUMNS} FROM blur_cases WHERE id = ?`).bind(id).first<Case>();
 
-const resultOf = (video: Video): WomenBlur['result'] | null => video.womenBlur?.result ?? null;
+const resultOf = (video: Video): Result => video.womenBlur?.result ?? null;
 /** Without the check's answer, does its whole-picture blur play? */
 const canVeil = (video: Video): boolean => blurPlay({ ...video, womenBlur: { ...video.womenBlur, result: undefined } }).play === 'veil';
-const isHeld = (video: Video): boolean => !!video.isDeleted || !!video.csamTakedown;
+/** The content: the uploaded file (a new encode of it keeps its round, uploads/placeholder.ts), and the Studio edit that is played instead */
+const sourceOf = (video: Video): string => [String(video.uploadRound ?? 0), editedMediaOf(video)].filter(Boolean).join(':');
 
 /** `gone`: not there. `held`: a takedown is about it, of which nobody here is told, or it is in the trash: nothing may be done to it. */
 async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Promise<Subject | 'gone' | 'held'> {
@@ -118,8 +128,7 @@ async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 		if (!video || !rev) return 'gone';
 		if (isHeld(video) || (await isUnderTakedown(db, [{ kind: 'video', id: subject }]))) return 'held';
 		const owner = await ownerOfRecord(env as never, video);
-		// A new encode of the same file keeps its round (uploads/placeholder.ts)
-		return { source: String(video.uploadRound ?? 0), rev, now: { video: resultOf(video) }, owners: owner ? [owner] : [], involved: await partOf(video), video };
+		return { source: sourceOf(video), rev, now: { video: resultOf(video) }, owners: owner ? [owner] : [], involved: await partOf(video), video };
 	}
 	const picture = await db.prepare(`SELECT path, state, clear, clear_rev AS clearRev, ext, shown_rev AS shownRev, shown_ext AS shownExt FROM ${PICTURE_BLUR_TABLE} WHERE path = ?`).bind(subject).first<PictureBlur>();
 	if (!picture) return 'gone';
@@ -130,9 +139,11 @@ async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 		...(by?.channelId ? [{ kind: 'channel' as const, id: by.channelId }] : []),
 		...(folder ? [{ kind: 'video' as const, id: folder }] : []),
 	];
-	if (targets.length && (await isUnderTakedown(db, targets))) return 'held';
+	if ((targets.length && (await isUnderTakedown(db, targets))) || (await isPictureUnderTakedown(db, subject))) return 'held';
+	const ofVideo = folder && env.videos ? await videosOf(env).getObject(folder) : null;
+	if (ofVideo && isHeld(ofVideo)) return 'held';
 	const channel = by?.channelId ? await loadChannelRecord(env as never, by.channelId) : null;
-	const partOfVideo = await partOf(folder && env.videos ? await videosOf(env).getObject(folder) : null);
+	const partOfVideo = await partOf(ofVideo);
 	// A row that was guessed from a record proves nobody's (isUploadRow)
 	const uploader = by?.ownerId && isUploadRow(by.createdAt) ? by.ownerId : null;
 	return {
@@ -151,9 +162,10 @@ async function readSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 
 /**
  * The case of this file, made when there is none. One that was about another file starts again. After a new encode of the
- * same file what was asked and decided stays, but for what named the version before.
+ * same file what was asked and decided stays, but for what named the version before; a report that nobody has decided about
+ * may blur the new one again.
  */
-function caseStatements(db: D1Database, kind: Kind, subject: string, { source, rev }: Subject, now: number, askedBy: string | null = null): D1PreparedStatement[] {
+function caseStatements(db: D1Database, kind: Kind, subject: string, { source, rev }: Pick<Subject, 'source' | 'rev'>, now: number, askedBy: string | null = null): D1PreparedStatement[] {
 	return [
 		db.prepare(
 			`INSERT INTO blur_cases (id, kind, subject, source, of_rev, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6
@@ -164,7 +176,7 @@ function caseStatements(db: D1Database, kind: Kind, subject: string, { source, r
 				target_json = NULL, apply = 'none', tries = 0, next_at = 0, version = version + 1, updated_at = ?5 WHERE kind = ?1 AND subject = ?2 AND source <> ?3`,
 		).bind(kind, subject, source, rev, now),
 		db.prepare(
-			`UPDATE blur_cases SET of_rev = ?3, reported_json = NULL, undo_json = NULL, target_json = NULL, apply = CASE WHEN apply = 'none' THEN 'none' ELSE 'moot' END, version = version + 1, updated_at = ?4
+			`UPDATE blur_cases SET of_rev = ?3, veiled = CASE WHEN decisions = 0 THEN 0 ELSE veiled END, reported_json = NULL, undo_json = NULL, apply = CASE WHEN apply = 'none' THEN 'none' ELSE 'moot' END, version = version + 1, updated_at = ?4
 				WHERE kind = ?1 AND subject = ?2 AND of_rev <> ?3`,
 		).bind(kind, subject, rev, now),
 	];
@@ -205,7 +217,7 @@ export async function requestCorrection(env: CorrectionsEnv, { kind, subject, us
 			`INSERT INTO blur_requests (id, case_id, source, user_id, want, owner, round, created_at)
 				SELECT ?1, c.id, c.source, ?4, ?5, ?6, ?7, ?8 FROM blur_cases c WHERE c.kind = ?2 AND c.subject = ?3 AND c.source = ?9
 					AND (SELECT COUNT(*) FROM blur_requests WHERE user_id = ?4 AND created_at > ?10) < ${REQUESTS_A_DAY}
-					AND (SELECT COUNT(*) FROM blur_requests WHERE case_id = c.id AND source = ?9 AND want = ?5) < ${REQUESTS_A_FILE}
+					AND (SELECT COUNT(*) FROM blur_requests WHERE case_id = c.id AND source = ?9 AND want = ?5 AND created_at > COALESCE(c.decided_at, 0)) < ${REQUESTS_A_FILE}
 				ON CONFLICT DO NOTHING`,
 		).bind(id, kind, subject, userId, want, owner ? 1 : 0, decided && owner && want === 'show' ? 1 : 0, now, found.source, now - DAY_MS),
 		db.prepare(
@@ -342,9 +354,9 @@ export async function decideCorrection(env: CorrectionsEnv, { id, actorId, decis
 	const [written] = await db.batch([
 		db.prepare(
 			`UPDATE blur_cases SET status = 'decided', waiting_since = NULL, rank = NULL, decision = ?3, decided_by = ?4, decided_at = ?5, decided_version = version + 1, decisions = decisions + 1, undo_json = ?6, target_json = ?7, apply = 'due', tries = 0, next_at = ?8,
-				appeal = (?3 = 'blur' AND EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source AND r.want = 'blur' AND r.owner = 0)), version = version + 1, updated_at = ?5
+				appeal = CASE ?3 WHEN 'show' THEN 0 WHEN 'blur' THEN (appeal OR EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source AND r.want = 'blur' AND r.owner = 0)) ELSE appeal END, version = version + 1, updated_at = ?5
 				WHERE id = ?1 AND version = ?2`,
-		).bind(id, version, decision, actorId, now, JSON.stringify(stateOf(one, found)), JSON.stringify(target), now + LEASE_MS),
+		).bind(id, version, decision, actorId, now, JSON.stringify({ ...stateOf(one, found), appeal: one.appeal }), JSON.stringify(target), now + LEASE_MS),
 		logOf(env, id, decision, actorId, now, version + 1, people && { people: people.people.length, missed: people.missed.length }),
 	]);
 	if (!written!.meta.changes) throw new CorrectionError('changed');
@@ -361,7 +373,7 @@ export async function undoDecision(env: CorrectionsEnv, { id, actorId, version }
 	const db = env.SEARCH_DB!;
 	const [written] = await db.batch([
 		db.prepare(
-			`UPDATE blur_cases SET status = CASE WHEN EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source) THEN 'open' ELSE 'idle' END, waiting_since = COALESCE(waiting_since, ?3), rank = COALESCE(rank, ?3), decision = NULL, decided_by = NULL, decided_at = NULL, decided_version = NULL, appeal = 0,
+			`UPDATE blur_cases SET status = CASE WHEN (veiled = 1 AND decisions = 1) OR EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source) THEN 'open' ELSE 'idle' END, waiting_since = COALESCE(waiting_since, ?3), rank = COALESCE(rank, ?3), decision = NULL, decided_by = NULL, decided_at = NULL, decided_version = NULL, appeal = COALESCE(json_extract(undo_json, '$.appeal'), 0),
 				decisions = decisions - 1, target_json = undo_json, undo_json = NULL, apply = 'due', tries = 0, next_at = ?4, version = version + 1, updated_at = ?3 WHERE id = ?1 AND version = ?2 AND undo_json IS NOT NULL`,
 		).bind(id, one.version, now, now + LEASE_MS),
 		logOf(env, id, 'undone', actorId, now, one.version + 1),
@@ -379,28 +391,33 @@ const logOf = (env: CorrectionsEnv, id: string, action: Decision | 'undone', act
  * Whoever holds the claim does it alone. What was decided meanwhile is carried out after it, by the same one: `due` is the
  * answer to who decided it.
  */
-async function applyCase(env: CorrectionsEnv, id: string, now: number): Promise<Case['apply']> {
+async function applyCase(env: CorrectionsEnv, id: string, start: number): Promise<Case['apply']> {
 	const db = env.SEARCH_DB!;
+	const clock = clockFrom(start);
 	for (let round = 0; round < 5; round++) {
+		const now = clock();
 		const token = crypto.randomUUID();
-		await db.prepare("UPDATE blur_cases SET claim = ?2, claim_until = ?3 WHERE id = ?1 AND apply = 'due' AND (claim IS NULL OR claim_until <= ?4)").bind(id, token, now + LEASE_MS, now).run();
+		// Counted before the work: one that dies at it does not stay the first in the queue for ever
+		await db.prepare(`UPDATE blur_cases SET claim = ?2, claim_until = ?3, tries = tries + 1, next_at = ?4 + MIN(60, 1 << MIN(tries + 1, 6)) * ${MINUTE_MS} WHERE id = ?1 AND apply = 'due' AND (claim IS NULL OR claim_until <= ?4)`).bind(id, token, now + LEASE_MS, now).run();
 		const one = await readCase(env, id);
 		if (!one) return 'moot';
 		if (one.claim !== token || !one.targetJson) return one.apply;
 		let end: Case['apply'] = 'due';
+		let waits = false;
 		try {
 			end = await carryOut(env, one, JSON.parse(one.targetJson) as Target, now);
 		} catch (error) {
-			logger.warn('[BlurCorrections] A decision is still to carry out', { id, tries: one.tries + 1, error: message(error) });
+			waits = error instanceof NotNow;
+			if (!waits) logger.warn('[BlurCorrections] A decision is still to carry out', { id, tries: one.tries, error: message(error) });
 		}
 		const mine = 'id = ?1 AND claim = ?2';
 		const [ended, released] = await db.batch([
 			end === 'due'
-				? db.prepare(`UPDATE blur_cases SET claim = NULL, tries = tries + 1, next_at = ?4 WHERE ${mine} AND version = ?3`).bind(id, token, one.version, now + Math.min(60, 2 ** (one.tries + 1)) * MINUTE_MS)
+				? db.prepare(`UPDATE blur_cases SET claim = NULL, tries = CASE WHEN ?4 THEN 0 ELSE tries END, next_at = CASE WHEN ?4 THEN ?5 ELSE next_at END WHERE ${mine} AND version = ?3`).bind(id, token, one.version, waits ? 1 : 0, clock() + HOUR_MS)
 				: db.prepare(`UPDATE blur_cases SET claim = NULL, tries = 0, apply = ?4 WHERE ${mine} AND version = ?3`).bind(id, token, one.version, end),
 			db.prepare(`UPDATE blur_cases SET claim = NULL WHERE ${mine}`).bind(id, token),
 			// It took longer than its claim, and another one was at work: what this one wrote last may be the older decision
-			db.prepare("UPDATE blur_cases SET apply = 'due', next_at = ?3 WHERE id = ?1 AND claim IS NOT ?2 AND changes() = 0 AND apply IN ('done', 'waits') AND version <> ?4").bind(id, token, now, one.version),
+			db.prepare("UPDATE blur_cases SET apply = 'due', next_at = ?3 WHERE id = ?1 AND claim IS NOT ?2 AND changes() = 0 AND apply IN ('done', 'waits') AND version <> ?4").bind(id, token, clock(), one.version),
 		]);
 		if (ended!.meta.changes) return end;
 		if (!released!.meta.changes) return 'due';
@@ -412,11 +429,10 @@ async function applyCase(env: CorrectionsEnv, id: string, now: number): Promise<
 async function carryOut(env: CorrectionsEnv, one: Case, target: Target, now: number): Promise<Case['apply']> {
 	const found = await findSubject(env, one.kind, one.subject);
 	if (found === 'gone') return 'moot';
-	if (found === 'held') throw new Error('Held: nothing may be changed now');
-	if (!(await blurWomenOn(env))) {
-		// Nothing is changed while the switch is off, but a clear copy that had to go still goes
-		await dropCopy(env, one);
-		throw new Error('The switch is off');
+	if (found === 'held' || !(await blurWomenOn(env))) {
+		// Nothing else is changed now, but a clear copy that had to go still goes
+		if (one.kind === 'picture') await dropCopy(env, one);
+		throw new NotNow();
 	}
 	if ('picture' in target) return (await setPictureState(env, one, one.ofRev, target.picture, now)) ? 'done' : 'moot';
 	if (!(await setVideo(env, one, target.video))) return 'moot';
@@ -424,27 +440,58 @@ async function carryOut(env: CorrectionsEnv, one: Case, target: Target, now: num
 }
 
 /** The record's write moves the files and the index after it (r2-delivery.ts onVideoWritten). False: the video is gone or has another file. */
-async function setVideo(env: CorrectionsEnv, one: Case, result: WomenBlur['result'] | null): Promise<boolean> {
-	let same = false;
-	let held = false;
-	await videosOf(env).updateObject(one.subject, (video) => {
-		same = video.womenBlur?.of === one.ofRev;
-		held = isHeld(video);
-		if (!same || held || resultOf(video) === result) return false;
-		const { result: _before, ...versions } = video.womenBlur!;
-		video.womenBlur = { ...versions, ...(result ? { result } : {}) };
-		return undefined;
-	});
-	if (held) throw new Error('Held: nothing may be changed now');
-	return same;
+async function setVideo(env: CorrectionsEnv, one: Case, result: Result): Promise<boolean> {
+	const end = await writeAnswer(env.videos!, one.subject, { of: one.ofRev, result, version: one.version });
+	if (end === 'held') throw new NotNow();
+	if (end === 'older') throw new Error('A newer decision is there already');
+	return end === 'written';
+}
+
+/** What a check's answer becomes in a video somebody asked or decided about. A decision counts more, and so does a report until somebody decides. */
+function answerWith(one: Case | null, result: Result): Result {
+	if (one?.decisions) return one.targetJson ? (JSON.parse(one.targetJson) as { video: Result }).video : null;
+	return one?.veiled ? null : result;
+}
+
+/**
+ * The only way for a check to put its answer on a video: `of` is the encode it looked at, with the versions made of it. A
+ * decision about the same content stays, and a whole video that a report blurred stays blurred until somebody decides; then
+ * `keep` goes back to this answer. `other`: the video is gone or has another encode by now. `held`: nothing may be changed now.
+ */
+export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of, result, ...versions }: Pick<WomenBlur, 'of' | 'result' | 'veil' | 'blurred'>, now = Date.now()): Promise<'written' | 'other' | 'held'> {
+	const db = env.SEARCH_DB!;
+	for (let round = 0; round < 5; round++) {
+		const video = await videosOf(env).getObject(videoId);
+		if (!video) return 'other';
+		if (isHeld(video) || (await isUnderTakedown(db, [{ kind: 'video', id: videoId }]))) return 'held';
+		const source = sourceOf(video);
+		// About other content: it starts again
+		await db.batch(caseStatements(db, 'video', videoId, { source, rev: of }, now).slice(1, 2));
+		const one = await caseOf(db, 'video', videoId);
+		const end = await writeAnswer(env.videos!, videoId, { of, result: answerWith(one, result ?? null), version: one?.version ?? 0, versions });
+		if (end === 'other' || end === 'held') return end;
+		if (end === 'older') continue;
+		if (!one) {
+			if (!(await caseOf(db, 'video', videoId))) return 'written';
+			continue;
+		}
+		const kept = await db.prepare(
+			`UPDATE blur_cases SET of_rev = ?3, reported_json = CASE WHEN veiled = 1 THEN ?4 END, undo_json = CASE WHEN of_rev = ?3 THEN undo_json END, apply = CASE WHEN apply = 'due' THEN 'done' ELSE apply END, version = version + 1, updated_at = ?5
+				WHERE id = ?1 AND version = ?2`,
+		).bind(one.id, one.version, of, JSON.stringify({ video: result ?? null }), now).run();
+		// Asked or decided meanwhile: again, with that
+		if (kept.meta.changes) return 'written';
+	}
+	throw new Error('The video is being decided about: try again');
 }
 
 /** Every minute: decisions that were not carried out to the end. None: one read of an empty index. */
 export async function finishCorrections(env: CorrectionsEnv, now = Date.now()): Promise<{ done: number; left: number }> {
 	const out = { done: 0, left: 0 };
 	if (!env.SEARCH_DB) return out;
+	const clock = clockFrom(now);
 	const { results } = await env.SEARCH_DB.prepare(`SELECT id FROM blur_cases WHERE apply = 'due' AND next_at <= ? ORDER BY next_at LIMIT ${AT_ONCE}`).bind(now).all<{ id: string }>();
-	for (const { id } of results ?? []) out[(await applyCase(env, id, now)) === 'due' ? 'left' : 'done']++;
+	for (const { id } of results ?? []) out[(await applyCase(env, id, clock())) === 'due' ? 'left' : 'done']++;
 	return out;
 }
 
