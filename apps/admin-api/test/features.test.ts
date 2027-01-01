@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
-import { FEATURE_KEYS, forgetFeatureSwitches, type FeatureStateReport } from '@al-ummah/shared-types';
+import { BLUR_WOMEN_LOCKED, FEATURE_KEYS, forgetFeatureSwitches, type FeatureStateReport } from '@al-ummah/shared-types';
 import { createFeaturesRouter } from '../src/routers/features.router';
 import { errorEnvelope } from '../src/middleware/error-envelope';
 import { publicFeatures } from '../src/lib/public-features';
@@ -333,6 +333,8 @@ describe('blurWomen precondition (docs/features/blur-women.md)', () => {
     assert.equal(body.reasonKey, 'videos_not_checked');
     assert.equal((await t.item('blurWomen')).enabled, false);
     for (const ENVIRONMENT of ['dev', 'qa', 'stage', 'production']) assert.equal((await checkCanTurnOn({ ENVIRONMENT } as never, 'blurWomen')).ok, false, ENVIRONMENT);
+    // Lifting the refusal changes what a server does when it can't read the switch: both in one pull request
+    assert.equal(BLUR_WOMEN_LOCKED, true);
   });
 });
 

@@ -11,7 +11,7 @@ import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { VideoClearPlayback, VideoPlayback } from '../src/endpoints/video/videoPlayback';
 import { StudioSourceGet } from '../src/endpoints/studio/projects';
 import { PlaylistFetch } from '../src/endpoints/playlist/playlistFetch';
-import { BLUR_WOMEN_KEPT_KEY, clearIsHidden, forgetBlurWomen } from '../src/lib/blur-women';
+import { BLUR_WOMEN_KEPT_KEY, blurSwitchReader, clearIsHidden, forgetBlurWomen } from '../src/lib/blur-women';
 import { choosePlayback, withPlayback } from '../src/lib/media/playback';
 import { buildPublicPlay } from '../src/lib/media/public-play';
 import { clearDeliverySettingsCache, writeDeliverySettings } from '../src/lib/media/r2-delivery';
@@ -235,13 +235,55 @@ describe('the switch cannot be read', () => {
 		assert.equal(await clearIsHidden(away(env), video), false);
 	});
 
-	it('turned on: a new isolate blurs, and so does one whose kept answer is unreadable too', async () => {
+	it('turned on: a new isolate blurs', async () => {
 		const { env, video } = await setup(WOMEN);
 		assert.equal(await clearIsHidden(env, video), true);
 		newIsolate();
 		assert.equal(await clearIsHidden(away(env), video), true);
-		newIsolate();
-		assert.equal(await clearIsHidden(away({ ...env, global_settings: { get: async () => { throw new Error('R2 away'); } } }), video), true);
+	});
+
+	it('neither the switch nor the kept answer can be read: as today while nobody can turn it on, blurred once somebody can', async () => {
+		const { env, video } = await setup(WOMEN, false);
+		const bothAway = away({ ...env, global_settings: { get: async () => { throw new Error('R2 away'); } } });
+		assert.equal(await clearIsHidden(bothAway, video), false);
+		assert.equal((await withPlayback(bothAway, video, { playUrl: video.playUrl } as any)).playUrl, url(CLEAR), 'and the video plays');
+		assert.equal(await blurSwitchReader(true).on(bothAway), false);
+		assert.equal(await blurSwitchReader(false).on(bothAway), true);
+	});
+
+	it('an answer given without reading the switch is not kept as the last one read', async (t) => {
+		t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+		const { env } = await setup(WOMEN, false);
+		const reader = blurSwitchReader(false);
+		const noDatabase = away(env);
+		assert.equal(await reader.on({ ...noDatabase, global_settings: { get: async () => { throw new Error('R2 away'); } } }), true);
+		t.mock.timers.tick(30_001);
+		// The kept answer can be read again, the database not yet
+		assert.equal(await reader.on(noDatabase), false);
+		t.mock.timers.tick(30_001);
+		await writeFeatureSwitch(env, { key: 'blurWomen', enabled: true, expectedVersion: 0, actorId: 'usr_admin1', currentStored: false });
+		assert.equal(await reader.on(env), true);
+		t.mock.timers.tick(30_001);
+		// Now it was read: that is what holds
+		assert.equal(await reader.on(away({ ...env, global_settings: new MemoryBucket() })), true);
+	});
+
+	it('turned off while the isolates that saw it on are gone: the first to read "off" corrects the kept answer', async () => {
+		const { env } = await setup(WOMEN);
+		assert.equal(await blurSwitchReader(false).on(env), true);
+		await writeFeatureSwitch(env, { key: 'blurWomen', enabled: false, expectedVersion: 1, actorId: 'usr_admin1', currentStored: true });
+		assert.equal(await blurSwitchReader(false).on(env), false);
+		await new Promise((done) => setTimeout(done, 5));
+		forgetFeatureSwitches();
+		assert.equal(await blurSwitchReader(false).on(away(env)), false);
+	});
+
+	it('while nobody can turn it on, reading "off" costs no read of the kept answer', async () => {
+		const { env } = await setup(WOMEN, false);
+		let reads = 0;
+		await blurSwitchReader(true).on({ ...env, global_settings: { get: async () => (reads++, null) } });
+		await new Promise((done) => setTimeout(done, 5));
+		assert.equal(reads, 0);
 	});
 
 	it('turned off again: a new isolate plays videos as before', async () => {

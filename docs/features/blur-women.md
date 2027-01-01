@@ -27,6 +27,14 @@ as before.
 - `result`: `women` or `none`; missing while the check runs, waits or has failed.
 - `blurred`: the version with only the women blurred.
 
+Two duties of whoever writes it:
+
+- **A change of visibility** that moves `r2` to the other folder moves `veil` and `blurred` too, in the same write.
+  Until that exists a video made private stops playing while the switch is on, and its public blurred files stay
+  reachable at their old address: a condition of the lock.
+- **A new encode** goes on the record together with its own `veil`. A video with women would go on with the
+  blurred version before; one without women has none, and would stop.
+
 ## While the switch is on
 
 - `GET /api/videos/:id`, playlists, the play queue, the player's fallback, other sites' player and the admin's
@@ -58,6 +66,10 @@ spec, §12.
 | Nothing, or damaged | Nothing | No |
 
 A doubt always gives more blur, never the clear version.
+
+**When the switch can't be read** (the database is away), a server goes by what it read last. One that has read
+nothing yet asks `ops/blur-women.json` in `global_settings`, where each server that reads a changed answer leaves
+it. If that can't be read either: off while the switch is locked (`BLUR_WOMEN_LOCKED`), blurred once it is not.
 
 Each version is a complete set of files in its own folder with a random name. A blurred playlist never
 points into the clear files: their address would be readable in it before the viewer used the switch.
