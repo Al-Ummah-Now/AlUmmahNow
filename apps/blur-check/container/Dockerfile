@@ -12,6 +12,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY --from=models /models /models
-COPY check.py measure.py test_check.py steps.npz LICENCES.md ./
+COPY check.py measure.py server.py test_check.py steps.npz LICENCES.md ./
 USER nobody
-CMD ["python", "test_check.py"]
+EXPOSE 8080
+CMD ["python", "server.py"]
