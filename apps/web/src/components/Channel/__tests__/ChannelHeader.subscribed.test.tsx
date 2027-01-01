@@ -8,6 +8,7 @@ import { ChannelHeader } from '../ChannelHeader';
 let session: { user: unknown; loading: boolean };
 jest.mock('@/hooks/useMultiAccount', () => ({ useMultiAccount: () => session }));
 jest.mock('next/image', () => ({ __esModule: true, default: ({ alt }: { alt: string }) => <span data-alt={alt} /> }));
+jest.mock('../ChannelOwnerActions', () => ({ ChannelOwnerActions: ({ role }: { role: string }) => <span data-testid="actions">{role}</span> }));
 jest.mock('@/components/share/ShareLinkButton', () => ({ ShareLinkButton: () => null }));
 jest.mock('@/components/moderation/ReportContentButton', () => ({ __esModule: true, default: () => null }));
 
@@ -46,4 +47,22 @@ it('keeps nothing for a visitor, nor for a member whose session has ended', () =
   draw(member, true);
   expect(button()).toHaveTextContent(/^Subscribe$/);
   expect(screen.queryByTestId('channel-bell-space')).toBeNull();
+});
+
+it('shows someone who helps run the channel their buttons at once, and until their own list has come', () => {
+  const drawHelper = () => <AuthContextProvider user={member}><ChannelHeader channel={channel} locale="en" initialRole="admin" /></AuthContextProvider>;
+  const { rerender } = render(drawHelper());
+  const expectHelper = () => {
+    expect(screen.getByTestId('actions')).toHaveTextContent('admin');
+    expect(screen.queryByTestId('channel-subscribe-button')).toBeNull();
+  };
+  expectHelper();
+  session = { user: { id: 'u-1', channels: [] }, loading: false };
+  rerender(drawHelper());
+  expectHelper();
+  // Another account was chosen
+  session = { user: { id: 'u-3', channels: [] }, loading: false };
+  rerender(drawHelper());
+  expect(screen.queryByTestId('actions')).toBeNull();
+  expect(button()).toBeInTheDocument();
 });
