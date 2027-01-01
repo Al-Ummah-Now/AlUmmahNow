@@ -1,0 +1,81 @@
+/**
+ * Women blurred in videos, with a switch on the video (wiki AUN-BLUR-WOMEN; docs/features/blur-women.md).
+ *
+ * A video is checked once. When it shows a woman, a second version is made with her blurred, and that
+ * is what every viewer gets; the clear version is given out only after the viewer uses the switch on
+ * the video. Until the check ends the whole picture is blurred (`veil`). This module is the one rule
+ * for which version may play; it reads only the video's own record, so no playback waits on a second read.
+ *
+ * Nothing here applies while the `blurWomen` switch is off (feature-registry.ts).
+ */
+import { isMediaRev, shownR2, type MediaAccess } from './media-delivery';
+import { isVideoMediaPublic } from './video-visibility';
+
+/** A version made for the blur, in the video's own media folder beside the clear one (`<pub|priv>/<videoId>/<rev>/`). */
+export interface BlurRendition {
+  rev: string;
+  access: MediaAccess;
+}
+
+/** `womenBlur` on the stored video. Never in an answer: viewers get BlurView. */
+export interface WomenBlur {
+  /** The clear rendition (rev) all of this belongs to. Another file or another encode: nothing here counts. */
+  of: string;
+  /** The whole picture blurred: what plays until the check ends, and when it fails */
+  veil?: BlurRendition;
+  /** The check's answer; missing while it runs, waits or has failed */
+  result?: 'women' | 'none';
+  /** Only the women blurred (result 'women') */
+  blurred?: BlurRendition;
+}
+
+/**
+ * What a viewer gets:
+ *   clear    the check found no woman: as if the feature did not exist, no switch
+ *   blurred  only women blurred; the switch on the video asks for the clear version
+ *   veil     the whole picture blurred, the check has not ended; no switch
+ *   wait     not even the veil is there: nothing may play yet
+ */
+export type BlurPlay = { play: 'clear' } | { play: 'blurred' | 'veil'; rendition: BlurRendition } | { play: 'wait' };
+
+/** The `blur` field of a video answer. Missing: nothing is blurred, and the player has no switch. */
+export interface BlurView {
+  /** `women`: show the switch. `all`: the whole picture is blurred until the check ends, no switch. */
+  state: 'women' | 'all';
+}
+
+type BlurVideo = Parameters<typeof shownR2>[0] & { womenBlur?: unknown };
+
+/** A version that may be served: a real folder name, never the clear version's own, and never a public one for a video that is not public. */
+function usable(value: unknown, clearRev: string, isPublic: boolean): BlurRendition | null {
+  const r = value as Partial<BlurRendition> | null | undefined;
+  if (!r || typeof r !== 'object' || typeof r.rev !== 'string' || !isMediaRev(r.rev) || r.rev === clearRev) return null;
+  if (r.access !== 'priv' && !(r.access === 'pub' && isPublic)) return null;
+  return { rev: r.rev, access: r.access };
+}
+
+/**
+ * Which version plays by default. Every doubt is answered with more blur, never with less: an answer
+ * about another encode, a missing version or a damaged record never plays the clear one.
+ */
+export function blurPlay(video: BlurVideo): BlurPlay {
+  const shown = shownR2(video);
+  if (!shown) return { play: 'wait' };
+  const blur = video.womenBlur as Partial<WomenBlur> | null | undefined;
+  if (!blur || typeof blur !== 'object' || blur.of !== shown.rev) return { play: 'wait' };
+  if (blur.result === 'none') return { play: 'clear' };
+  const isPublic = isVideoMediaPublic(video);
+  const blurred = blur.result === 'women' ? usable(blur.blurred, shown.rev, isPublic) : null;
+  if (blurred) return { play: 'blurred', rendition: blurred };
+  const veil = usable(blur.veil, shown.rev, isPublic);
+  return veil ? { play: 'veil', rendition: veil } : { play: 'wait' };
+}
+
+/** The switch is offered, and its request answered, only where a version with the women blurred exists. */
+export const mayShowClear = (play: BlurPlay): boolean => play.play === 'blurred';
+
+/** What the player is told; undefined where nothing is blurred. */
+export function blurView(play: BlurPlay): BlurView | undefined {
+  if (play.play === 'clear') return undefined;
+  return { state: play.play === 'blurred' ? 'women' : 'all' };
+}

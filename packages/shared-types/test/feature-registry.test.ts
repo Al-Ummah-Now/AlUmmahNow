@@ -78,7 +78,7 @@ test('every /api/me/features key is switched or listed as automatic', () => {
   assert.equal(new Set(all).size, all.length, 'a /api/me/features key belongs to one switch at most');
 });
 
-test('defaults keep today’s behaviour (the live app features, creator terms gate, Shorts from videos and their suggestions, duplicate detection, caption download, creator support, offline/listen, event calendar, quiet hours, E21, app update notices, channel moves, agent access and the live jobs dashboard start off)', () => {
+test('defaults keep today’s behaviour (the live app features, creator terms gate, Shorts from videos and their suggestions, duplicate detection, caption download, creator support, offline/listen, event calendar, quiet hours, E21, app update notices, channel moves, agent access, the live jobs dashboard and the blur of women start off)', () => {
   const off = r.FEATURE_KEYS.filter((k) => !r.DEFAULT_FEATURE_SWITCHES[k]);
   assert.deepEqual(off, [
     'creatorTerms',
@@ -114,13 +114,14 @@ test('defaults keep today’s behaviour (the live app features, creator terms ga
     'agentAccess',
     'jobsDashboard',
     'jobsDashboardActions',
+    'blurWomen',
   ]);
 });
 
 test('super-admin-only switches are the ones the specs name', () => {
   assert.deepEqual(
     r.FEATURE_REGISTRY.filter((d) => d.toggle === 'superAdmin').map((d) => d.key),
-    ['upload', 'createChannel', 'creatorTerms', 'live', 'liveChat', 'livePremieres', 'liveReminders', 'liveEvents', 'viewerCaptionDownload', 'creatorSupport', 'charityDonations', 'supportDormantTransfer', 'playerCredits', 'recitationTools', 'ageRules', 'accountEvents', 'agentAccess', 'jobsDashboardActions'],
+    ['upload', 'createChannel', 'creatorTerms', 'live', 'liveChat', 'livePremieres', 'liveReminders', 'liveEvents', 'viewerCaptionDownload', 'creatorSupport', 'charityDonations', 'supportDormantTransfer', 'playerCredits', 'recitationTools', 'ageRules', 'accountEvents', 'agentAccess', 'jobsDashboardActions', 'blurWomen'],
   );
 });
 

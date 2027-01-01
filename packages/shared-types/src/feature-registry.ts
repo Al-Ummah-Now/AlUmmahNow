@@ -180,6 +180,7 @@ export const FEATURE_KEYS = [
   'agentAccess',
   'jobsDashboard',
   'jobsDashboardActions',
+  'blurWomen',
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
@@ -1123,6 +1124,23 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     requires: ['jobsDashboard'],
     userFeatureKeys: [],
     settingsHref: '/operations/jobs#jobs-action-settings',
+    offline: 'lastKnownElseHidden',
+  },
+  // Women blurred in videos (wiki AUN-BLUR-WOMEN, docs/features/blur-women.md)
+  {
+    key: 'blurWomen',
+    group: 'watching',
+    name: { en: 'Blur women in videos', ar: 'تمويه النساء في المرئيات' },
+    line: { en: 'Blur women in videos, with a switch on the video to show them', ar: 'تمويه النساء في المرئيات، مع زر على المرئي لإظهارهن' },
+    help: {
+      en: 'Videos play as they were uploaded, and the player has no switch for it. Blurred versions already made are kept.',
+      ar: 'تُعرض المرئيات كما رُفعت، ولا يظهر الزر في المشغّل. تبقى النسخ المموّهة المُعدّة من قبل محفوظة.',
+    },
+    default: false,
+    toggle: 'superAdmin',
+    confirm: 'both',
+    requires: [],
+    userFeatureKeys: [],
     offline: 'lastKnownElseHidden',
   },
 ] satisfies FeatureDefinition[]);

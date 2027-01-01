@@ -32,8 +32,21 @@ const ageRules: FeaturePrecondition = async (env) => {
   return failed ? { ok: false, reason: failed.reason, reasonKey: failed.reasonKey } : { ok: true };
 };
 
+/**
+ * Women blurred in videos (docs/features/blur-women.md): with it on, a video that was not checked plays
+ * nothing, and nothing checks videos yet. Refused until the check and the blurred versions exist.
+ */
+const blurWomen: FeaturePrecondition = async () => ({
+  ok: false,
+  reason: {
+    en: 'This isn’t ready yet. Videos haven’t been checked, so turning it on would stop them from playing.',
+    ar: 'هذه الميزة غير جاهزة بعد. لم تُفحص المرئيات، فتشغيلها الآن يوقف عرضها.',
+  },
+  reasonKey: 'videos_not_checked',
+});
+
 /** Checks by switch. */
-export const FEATURE_PRECONDITIONS: Partial<Record<FeatureKey, FeaturePrecondition>> = { creatorSupport, ageRules };
+export const FEATURE_PRECONDITIONS: Partial<Record<FeatureKey, FeaturePrecondition>> = { creatorSupport, ageRules, blurWomen };
 
 export const PRECONDITION_UNREADABLE: FeatureText = {
   en: 'We couldn’t check whether this can be turned on. Try again in a moment.',
