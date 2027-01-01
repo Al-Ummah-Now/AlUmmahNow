@@ -36,6 +36,10 @@ export interface UseChannelSubscriptionOptions {
   enabled: boolean;
   /** Initial subscriber count shown until the API responds */
   initialSubscriberCount?: number;
+  /** What the server read for this viewer, shown until the API responds */
+  initialSubscribed?: boolean;
+  /** Who is looking */
+  viewerId?: string;
 }
 
 export interface UseChannelSubscriptionReturn {
@@ -46,6 +50,9 @@ export interface UseChannelSubscriptionReturn {
   error: string | null;
   toggle: () => Promise<boolean>;
 }
+
+/** What a viewer chose on this page load: newer than `initialSubscribed` on a page the router kept */
+const chosen = new Map<string, boolean>();
 
 /**
  * Subscription status + subscribe/unsubscribe for a channel, calling
@@ -59,8 +66,10 @@ export function useChannelSubscription({
   channelId,
   enabled,
   initialSubscriberCount,
+  initialSubscribed = false,
+  viewerId,
 }: UseChannelSubscriptionOptions): UseChannelSubscriptionReturn {
-  const [isSubscribed, setIsSubscribed] = useState(false);
+  const [isSubscribed, setIsSubscribed] = useState(() => chosen.get(`${viewerId}:${channelId}`) ?? initialSubscribed);
   const [subscriberCount, setSubscriberCount] = useState<number | undefined>(initialSubscriberCount);
   const [isChecking, setIsChecking] = useState(enabled);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -122,7 +131,9 @@ export function useChannelSubscription({
         setError(data.error || 'request');
         return false;
       }
-      setIsSubscribed(data.result?.isSubscribed ?? !isSubscribed);
+      const now = data.result?.isSubscribed ?? !isSubscribed;
+      setIsSubscribed(now);
+      if (viewerId) chosen.set(`${viewerId}:${channelId}`, now);
       if (data.result) setSubscriberCount(data.result.subscriberCount);
       subscriptionsChanged(method === 'DELETE' ? channelId : undefined);
       return true;
@@ -133,7 +144,7 @@ export function useChannelSubscription({
     } finally {
       setIsUpdating(false);
     }
-  }, [channelId, isSubscribed]);
+  }, [channelId, isSubscribed, viewerId]);
 
   return { isSubscribed, subscriberCount, isChecking, isUpdating, error, toggle };
 }

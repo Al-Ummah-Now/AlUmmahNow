@@ -230,7 +230,6 @@ function answer(path, params = new URLSearchParams()) {
   if (path === '/api/channels/c7' || path === `/api/channels/by-handle/${PLAIN_CHANNEL.handle}`) return PLAIN_CHANNEL;
   if (path === '/api/channels/c8' || path === `/api/channels/by-handle/${VISITED_CHANNEL.handle}`) return VISITED_CHANNEL;
   if (path === '/api/channels/c8/design') return { success: true, result: { design: null, themeCss: null, summary: null } };
-  if (path === '/api/channels/c8/subscriptions/status') return { success: true, result: { channelId: 'c8', isSubscribed: false, subscriberCount: VISITED_CHANNEL.subscriberCount } };
   if (path === '/api/channels/c7/design') return { success: true, result: { design: null, themeCss: null, summary: null } };
   if (path === '/api/channels/c3' || path === `/api/channels/by-handle/${DESIGN_CHANNEL.handle}`) return withDesign(DESIGN_CHANNEL);
   if (/^\/api\/channels\/c1(\/owner)?$/.test(path)) return CHANNEL;
@@ -321,6 +320,12 @@ createServer(async (req, res) => {
     const title = token === 'hero-ar' ? 'شرح الأربعين النووية مع أسئلة الحاضرين وأجوبتها' : 'An explanation of the Forty Hadith with questions and answers';
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });
     return res.end(JSON.stringify({ success: true, data: { ...VIDEOS[1], title }, metadata: { source: 'pin' } }));
+  }
+  // channel-steady.spec.ts: whether the member subscribes, in time for the server or later than it waits
+  if (path === '/api/channels/c8/subscriptions/status') {
+    if (token.startsWith('late-')) await late();
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, result: { channelId: 'c8', isSubscribed: token.endsWith('subscriber'), subscriberCount: VISITED_CHANNEL.subscriberCount } }));
   }
   if (path === '/api/live-streams' && LIVE.has(token)) {
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });

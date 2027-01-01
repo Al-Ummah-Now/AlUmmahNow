@@ -18,6 +18,18 @@ const ICONS: Record<ChannelBellLevel, React.ComponentType<{ className?: string }
   none: BellOff,
 };
 
+const BUTTON =
+  'rounded-lg bg-gray-200 p-1.5 text-gray-900 shadow-md hover:bg-gray-300 dark:bg-gray-700 dark:text-white dark:hover:bg-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand';
+
+/** The bell's place, empty: the bell then comes without moving what is beside it. */
+export function ChannelBellSpace() {
+  return (
+    <span className="invisible inline-flex items-center" aria-hidden="true" data-testid="channel-bell-space">
+      <span className={BUTTON}><Bell className="h-4 w-4" /></span>
+    </span>
+  );
+}
+
 /**
  * Per-channel notification bell (Story 29.10): all / highlights / none.
  * Rendered next to the Subscribe button while subscribed.
@@ -62,7 +74,7 @@ export function ChannelBellMenu({ channelId }: ChannelBellMenuProps) {
       <MenuButton
         label={`${texts.label}: ${texts[bell]}`}
         testId="channel-bell-button"
-        buttonClassName="rounded-lg bg-gray-200 p-1.5 text-gray-900 shadow-md hover:bg-gray-300 dark:bg-gray-700 dark:text-white dark:hover:bg-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        buttonClassName={BUTTON}
         items={levels.map((level) => {
           const LevelIcon = ICONS[level];
           return {

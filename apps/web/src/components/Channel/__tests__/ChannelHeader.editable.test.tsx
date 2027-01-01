@@ -24,7 +24,7 @@ jest.mock('@/hooks/useChannelSubscription', () => ({
     return { isSubscribed: false, subscriberCount: 1200, isChecking: false, isUpdating: false, error: null, toggle: jest.fn() };
   },
 }));
-jest.mock('@/components/notifications/ChannelBellMenu', () => ({ ChannelBellMenu: () => null }));
+jest.mock('@/components/notifications/ChannelBellMenu', () => ({ ChannelBellMenu: () => null, ChannelBellSpace: () => null }));
 jest.mock('@/components/Channel/ChannelOwnerActions', () => ({ ChannelOwnerActions: () => <div data-testid="channel-owner-actions" /> }));
 jest.mock('@/components/share/ShareLinkButton', () => ({ ShareLinkButton: () => <div data-testid="channel-share" /> }));
 jest.mock('@/components/moderation/ReportContentButton', () => ({ __esModule: true, default: () => <div data-testid="report-button" /> }));

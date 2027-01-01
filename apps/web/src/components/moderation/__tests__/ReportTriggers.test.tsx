@@ -31,7 +31,7 @@ jest.mock('@/hooks/useChannelSubscription', () => ({
   useChannelSubscription: () => ({ isSubscribed: false, subscriberCount: 0, isChecking: false, isUpdating: false, error: null, toggle: jest.fn() }),
 }));
 jest.mock('@/hooks/useHumanCheck', () => ({ useHumanCheck: () => ({ ensureHuman: async () => ({ ok: true, token: null }) }) }));
-jest.mock('@/components/notifications/ChannelBellMenu', () => ({ ChannelBellMenu: () => null }));
+jest.mock('@/components/notifications/ChannelBellMenu', () => ({ ChannelBellMenu: () => null, ChannelBellSpace: () => null }));
 jest.mock('@/components/Channel/ChannelOwnerActions', () => ({ ChannelOwnerActions: () => null }));
 jest.mock('@/components/share/ShareLinkButton', () => ({ ShareLinkButton: () => null }));
 jest.mock('@/components/Community/PostEngagement', () => ({ __esModule: true, default: () => null }));

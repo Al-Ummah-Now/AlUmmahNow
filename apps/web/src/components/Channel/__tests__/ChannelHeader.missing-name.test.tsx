@@ -13,7 +13,7 @@ jest.mock('@/hooks/useMultiAccount', () => ({ useMultiAccount: () => ({ user: nu
 jest.mock('@/hooks/useChannelSubscription', () => ({
   useChannelSubscription: () => ({ isSubscribed: false, subscriberCount: 0, isChecking: false, isUpdating: false, error: null, toggle: jest.fn() }),
 }));
-jest.mock('@/components/notifications/ChannelBellMenu', () => ({ ChannelBellMenu: () => null }));
+jest.mock('@/components/notifications/ChannelBellMenu', () => ({ ChannelBellMenu: () => null, ChannelBellSpace: () => null }));
 jest.mock('@/components/Channel/ChannelOwnerActions', () => ({ ChannelOwnerActions: () => null }));
 jest.mock('@/components/share/ShareLinkButton', () => ({ ShareLinkButton: () => null }));
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));

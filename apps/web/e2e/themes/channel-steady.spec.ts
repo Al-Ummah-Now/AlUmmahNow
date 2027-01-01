@@ -5,12 +5,14 @@ import { LANGS, mockApi, signIn, waitForApp } from './harness';
 /** A channel page: its name, tabs and all under them stay where they are while the page learns who is looking. */
 const NAME = '[data-testid=channel-header-name]';
 const WIDTHS = [320, 360, 412];
+/** Who is looking, by their token in mock-server.mjs; `late-`: the server draws the page before it knows whether they subscribe */
+const WHO = { 'a visitor': null, 'a member': 'member', 'a subscriber': 'subscriber', 'a member, answered late': 'late-member', 'a subscriber, answered late': 'late-subscriber' };
 
 for (const lang of LANGS) {
-  for (const who of ['a visitor', 'a member'] as const) {
+  for (const [who, token] of Object.entries(WHO)) {
     test(`${lang}: the name and the tabs of a channel stay in their place for ${who}`, async ({ context, page, baseURL }, info) => {
       test.skip(!info.project.name.startsWith('phone'), 'the name has little room on phones only');
-      if (who === 'a member') await signIn(context, baseURL!);
+      if (token) await signIn(context, baseURL!, { token });
       else await context.addCookies([consentCookie(baseURL!)]);
       await mockApi(page);
       // Slow enough for the time before the page knows who is looking to be drawn
@@ -37,6 +39,8 @@ for (const lang of LANGS) {
         await expect(page.getByTestId('channel-subscribe-button')).toBeDisabled();
         await waitForApp(page);
         await expect(page.getByTestId('channel-subscribe-button')).toBeEnabled();
+        await expect(page.getByTestId('channel-subscribe-button')).toHaveAttribute('aria-pressed', String(!!token?.endsWith('subscriber')));
+        await expect(page.getByTestId('channel-bell-button')).toHaveCount(token?.endsWith('subscriber') ? 1 : 0);
         await page.waitForTimeout(500);
         const seen = await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
         expect.soft(seen, `${width}px, from the first paint on`).toHaveLength(1);

@@ -5,6 +5,9 @@ import { ChannelViewerProvider } from '@/components/Channel/ChannelViewerContext
 import { BlockedChannelGate } from '@/components/viewer-blocks/BlockedChannelGate';
 import { channelOwnName } from '@/lib/channel-name';
 import { getTranslations } from '@/lib/i18n';
+import { getChannelSubscriptionStatus } from '@/lib/api/channels';
+import { getCurrentUserId } from '@/lib/channel-utils';
+import { withinBudget } from '@/lib/ssr/first-data';
 import { scholarSlugForChannel } from '@/lib/scholars/lookup';
 import { deriveWwwUrl, scholarPageUrl } from '@/lib/scholars/sites';
 
@@ -15,6 +18,16 @@ interface ChannelPageShellProps {
   children: React.ReactNode;
 }
 
+/** How long the page waits to learn whether the member subscribes */
+const SUBSCRIPTION_BUDGET_MS = 500;
+
+/** Undefined for a visitor, and when the API was late or did not say */
+const memberSubscribes = (channelId: string) =>
+  withinBudget(
+    async () => ((await getCurrentUserId()) ? (await getChannelSubscriptionStatus(channelId))?.result?.isSubscribed : undefined),
+    SUBSCRIPTION_BUDGET_MS,
+  );
+
 /**
  * Channel page chrome shared by /[locale]/channels/[id] and the @handle route
  * (/[locale]/@{handle}, served by /[locale]/c/[handle]): header (banner,
@@ -23,13 +36,16 @@ interface ChannelPageShellProps {
 export async function ChannelPageShell({ channel, locale, isOwner, children }: ChannelPageShellProps) {
   // A scholar's channel links to their page on www (articles + videos, AlUmmahNowCMS docs/SCHOLARS.md)
   const www = deriveWwwUrl(process.env.OPENAUTH_ISSUER || process.env.Issuer, process.env.WWW_URL);
-  const scholarSlug = www ? await scholarSlugForChannel(channel.id) : null;
+  const [scholarSlug, subscribed] = await Promise.all([
+    www ? scholarSlugForChannel(channel.id) : null,
+    isOwner ? undefined : memberSubscribes(channel.id),
+  ]);
   const t = getTranslations(locale as 'en' | 'ar');
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
       {/* Channel Header (banner, avatar, name, subscribe / owner actions) */}
-      <ChannelHeader channel={channel} locale={locale} isOwner={isOwner} />
+      <ChannelHeader channel={channel} locale={locale} isOwner={isOwner} initialSubscribed={subscribed} />
       {scholarSlug ? (
         <div className="container mx-auto px-4 pt-3">
           <a

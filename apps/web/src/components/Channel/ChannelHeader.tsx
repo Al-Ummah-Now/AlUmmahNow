@@ -10,7 +10,7 @@
  * (when allowed for this role) and description into in-place editors.
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { ExternalLink, ImagePlus, Loader2 } from 'lucide-react';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
@@ -24,7 +24,7 @@ import { logger } from '@/lib/logger-client';
 import { getTranslations } from '@/lib/i18n';
 import { getTextDirection } from '@/lib/i18n/utils';
 import Link from '@/components/common/AppLink';
-import { ChannelBellMenu } from '@/components/notifications/ChannelBellMenu';
+import { ChannelBellMenu, ChannelBellSpace } from '@/components/notifications/ChannelBellMenu';
 import { ChannelOwnerActions } from '@/components/Channel/ChannelOwnerActions';
 import { ShareLinkButton } from '@/components/share/ShareLinkButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
@@ -87,6 +87,8 @@ interface ChannelHeaderProps {
   channel: Channel;
   locale: string;
   isOwner?: boolean;
+  /** Whether the member subscribes, as the server read it; undefined when it does not know */
+  initialSubscribed?: boolean;
   /** Viewer's channel role when opened in settings/management */
   role?: ChannelRole;
   /** Settings pages: no subscribe button, share/report, or owner actions */
@@ -102,6 +104,7 @@ export function ChannelHeader({
   channel,
   locale,
   isOwner = false,
+  initialSubscribed,
   role,
   settings = false,
   editing,
@@ -143,7 +146,7 @@ export function ChannelHeader({
   const blocked = useViewerBlocks().isChannelBlocked(channel.id);
 
   const {
-    isSubscribed,
+    isSubscribed: subscribed,
     subscriberCount,
     isChecking: checkingSubscription,
     isUpdating: isLoading,
@@ -153,7 +156,12 @@ export function ChannelHeader({
     channelId: channel.id,
     enabled: !!user && !owner && !settings && !editing && !blocked,
     initialSubscriberCount: channel.subscribersCount,
+    initialSubscribed,
+    viewerId: (user ?? pageUser)?.id,
   });
+  const isSubscribed = subscribed && !!(user || (authLoading && pageUser));
+  // A member the server could not answer for: Subscribe and the bell keep their widest place, so a late answer moves nothing
+  const [widest] = useState(!!pageUser && initialSubscribed === undefined);
 
   // A subscribed channel's page was opened: its videos are no longer "new" in the member's lists
   const visitorId = isSubscribed && !checkingSubscription ? user?.id : undefined;
@@ -314,7 +322,7 @@ export function ChannelHeader({
               {/* Subscribe Button (+ per-channel bell) — visitors only, and never on a channel they blocked */}
               {!owner && !manageRole && !settings && !editing && !blocked && (
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  {user && isSubscribed && !isLoading && <ChannelBellMenu channelId={channel.id} />}
+                  {user && isSubscribed && !isLoading ? <ChannelBellMenu channelId={channel.id} /> : (isSubscribed || widest) && <ChannelBellSpace />}
                   <button
                     onClick={handleSubscribe}
                     data-testid="channel-subscribe-button"
@@ -329,7 +337,10 @@ export function ChannelHeader({
                   >
                     {/* The label keeps its width under the spinner: a wider "Loading" put the channel's name on a second line for a moment */}
                     <span className="relative inline-flex items-center justify-center">
-                      <span className={cn(busy && 'opacity-0')}>{isSubscribed ? t.channel.subscribed : t.channel.subscribe}</span>
+                      <span className="grid">
+                        <span className={cn('[grid-area:1/1]', busy && 'opacity-0')}>{isSubscribed ? t.channel.subscribed : t.channel.subscribe}</span>
+                        {widest && <span className="invisible [grid-area:1/1]" aria-hidden="true">{isSubscribed ? t.channel.subscribe : t.channel.subscribed}</span>}
+                      </span>
                       {busy && <Loader2 className="absolute h-4 w-4 animate-spin" aria-hidden="true" />}
                     </span>
                   </button>
