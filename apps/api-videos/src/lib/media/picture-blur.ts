@@ -9,6 +9,7 @@ import {
 } from '@al-ummah/shared-types';
 import { perTenant } from '@al-ummah/shared-types/per-tenant';
 import { isBrandImageHost, isBrandSiteHost, type Brand } from '@al-ummah/tenancy';
+import { blurWomenOn } from '../blur-women';
 import { videosWebOrigin } from '../brand';
 import { getSecret } from '../env-helpers';
 import { isUploadRow } from '../csam/imageOwners';
@@ -29,23 +30,56 @@ export interface PictureEnv {
 const COLUMNS = 'path, state, clear, clear_rev AS clearRev, ext, shown_rev AS shownRev, shown_ext AS shownExt';
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const UPLOADED_TO_R2 = /^\/pub\/thumbs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.[a-z]+$/;
-const PICTURE_ADDRESS = /^(?:https?:)?(?:\/\/)?([a-z0-9.-]+)(\/[^?#]+)/i;
+/** A cover on R2, whatever follows the end of its file name */
+const UPLOADED_TO_R2 = /^\/pub\/thumbs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.[a-z]+(?![A-Za-z0-9])/;
+const ADDRESS = /^\s*(?:https?:)?[/\\]*([^/\\?#\s]+)([/\\][^?#]*)/i;
+/** Ways to write a path that a browser reads as another one */
+const DETOUR = /\\|\/\/|\/\.{1,2}(?:\/|$)/;
 /** Where uploads go, under an environment's root; older avatars and imported covers lie at the root itself */
 const UPLOADED = /^\/(?:(?:thumbnails|community-posts|channel-design)\/[A-Za-z0-9_-]+\/)?[^/]+$/;
 
+/** An address' host as a browser reads it (no port, sign-in part or capitals) and its path as it is written. Null: no address. */
+export function hostAndPath(address: string): { host: string; path: string } | null {
+	const match = ADDRESS.exec(address);
+	if (!match) return null;
+	let host = match[1]!;
+	if (!/^[a-z0-9.-]+$/i.test(host)) {
+		try {
+			host = new URL(`https://${host}/`).hostname;
+		} catch {
+			return null;
+		}
+	}
+	return { host: host.toLowerCase().replace(/\.$/, ''), path: match[2]! };
+}
+
+/** An address encoded more often than this is not read, and not shown */
+const MAX_ENCODED = 8;
+
+/** With its encoded ASCII characters decoded until none is left, which is enough to find an address. Null: too often encoded. */
+export function plainText(text: string): string | null {
+	for (let i = 0; i <= MAX_ENCODED; i++) {
+		if (!/%[2-7][0-9a-f]/i.test(text)) return text;
+		text = text.replace(/%([2-7][0-9a-f])/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+	}
+	return null;
+}
+
 /**
  * The row key of an uploaded picture's address, as in `image_owners`: any size of it, signed or not, with or without
- * the scheme (older imports). Null: not a picture of ours. '': on our image host, but no address an upload gets; no row
- * is ever its, so it is not shown.
+ * the scheme (older imports). Null: not a picture of ours. '': where our pictures are, but no address an upload gets; no
+ * row is ever its, so it is not shown.
  */
 export function picturePath(url: string, brand: Brand, mediaHost: string | undefined): string | null {
-	const match = PICTURE_ADDRESS.exec(url);
-	if (!match) return null;
-	const host = match[1]!.toLowerCase();
-	if (host === mediaHost) return UPLOADED_TO_R2.test(match[2]!) ? match[2]! : null;
-	if (!isBrandImageHost(brand, host)) return null;
-	let path = match[2]!;
+	const address = url.includes('/') ? hostAndPath(url) : null;
+	if (!address) return null;
+	let { path } = address;
+	if (address.host === mediaHost) {
+		const plain = plainText(path);
+		if (plain === null || DETOUR.test(plain)) return '';
+		return UPLOADED_TO_R2.exec(plain)?.[0] ?? (/^\/pub\/thumbs(?:\/|$)/i.test(plain) ? '' : null);
+	}
+	if (!isBrandImageHost(brand, address.host)) return null;
 	try {
 		path = decodeURIComponent(path);
 	} catch {
@@ -119,7 +153,8 @@ export const plainAddress = (stored: string): string => stored.replace(/^(?:http
 
 /**
  * Names the grey picture that stands for an address without a row (`?n=`), so that a save finds which one it was. Keyed:
- * from the name nobody can tell the address, nor try a guess. Null without the key.
+ * the name does not tell the address, and nobody can make the name of an address themselves. It is the same wherever the
+ * picture stands. Null without the key.
  */
 export async function greyNamer(env: PictureEnv): Promise<((id: string) => Promise<string>) | null> {
 	const secret = env.MEDIA_SIGN_KEY ? await getSecret(env.MEDIA_SIGN_KEY as never, 'MEDIA_SIGN_KEY').catch(() => '') : '';
@@ -178,7 +213,7 @@ export async function picturesToSend(env: PictureEnv, urls: readonly string[], o
 			const what = path ? shown.get(path) : undefined;
 			if (what === 'original') continue;
 			// Our own site's pictures are trusted (drawn cards, the CMS); nobody checks one at another site
-			if (!path && isBrandSiteHost(brand, PICTURE_ADDRESS.exec(url)?.[1]?.toLowerCase() ?? '')) continue;
+			if (path === null && isBrandSiteHost(brand, hostAndPath(url)?.host ?? '')) continue;
 			if (!what) out.set(url, path ? 'waits' : null);
 			else out.set(url, 'url' in what ? what.url : what.failed ? null : 'waits');
 			continue;
@@ -271,12 +306,24 @@ export function forgetPictures(): void {
 	greyThere.value = false;
 }
 
-/** Addresses inside a longer text */
-export const IN_TEXT = /https?:\/\/[^\s"'<>()]+/g;
+const IN_TEXT = /https?:\/\/[^\s"'<>()]+/gi;
+const PUNCTUATION = '.,;:!?*|]}…،؛؟';
+
+/** The addresses inside a longer text, each with its place; the punctuation after one is the text's. */
+export function* addressesIn(text: string): Generator<{ part: string; index: number }> {
+	for (const match of text.matchAll(IN_TEXT)) {
+		let end = match[0].length;
+		while (PUNCTUATION.includes(match[0][end - 1]!)) end--;
+		yield { part: match[0].slice(0, end), index: match.index };
+	}
+}
+
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 interface Named {
 	holder: { [key: string]: Json };
 	field: string;
+	/** The fields and list places that lead to it */
+	place: string[];
 	path: string;
 	/** It stands in a longer text: this part of it */
 	part?: string;
@@ -285,22 +332,23 @@ interface Named {
 /** Every uploaded picture that a record or an answer names. */
 export function picturesNamed(body: Json, env: Pick<PictureEnv, 'MEDIA_PUBLIC_HOST'>, brand: Brand): Named[] {
 	const found: Named[] = [];
-	const walk = (node: Json): void => {
+	const walk = (node: Json, above: string[]): void => {
 		if (!node || typeof node !== 'object') return;
 		const holder = node as { [key: string]: Json };
 		for (const [field, value] of Object.entries(node)) {
-			if (typeof value !== 'string') walk(value as Json);
+			const place = [...above, field];
+			if (typeof value !== 'string') walk(value as Json, place);
 			else {
-				const whole = /^(?:https?:)?\/\/\S+$|^[^/\s]+\//.test(value) ? picturePath(value, brand, env.MEDIA_PUBLIC_HOST) : null;
-				if (whole) found.push({ holder, field, path: whole });
-				else for (const [part] of value.matchAll(IN_TEXT)) {
+				const whole = /^(?:https?:)?\/\/\S+$|^[^/\s]+\//i.test(value) ? picturePath(value, brand, env.MEDIA_PUBLIC_HOST) : null;
+				if (whole) found.push({ holder, field, place, path: whole });
+				else for (const { part } of addressesIn(value)) {
 					const path = picturePath(part, brand, env.MEDIA_PUBLIC_HOST);
-					if (path) found.push({ holder, field, path, part });
+					if (path) found.push({ holder, field, place, path, part });
 				}
 			}
 		}
 	};
-	walk(body);
+	walk(body, []);
 	return found;
 }
 
@@ -405,11 +453,22 @@ export async function erasePicture(env: PictureEnv, stored: string): Promise<voi
 }
 
 /** Is the clear file of the picture at this path kept privately? Then it must not be stored at its public address again. */
-export const keptPrivately = async (env: PictureEnv, path: string): Promise<boolean> => !!(await privateKeyOf(env, path));
+export const keptPrivately = async (env: PictureEnv, path: string): Promise<boolean> => !!(await unlessNone(env, () => privateKeyOf(env, path)));
+
+/** The database is away: no reason to stop while no picture can be private, which is so until the switch has been on. */
+async function unlessNone<T>(env: PictureEnv, ask: () => Promise<T>): Promise<T | undefined> {
+	try {
+		return await ask();
+	} catch (error) {
+		if ((await blurWomenOn(env)) || (await somePrivate(env))) throw error;
+		logger.warn('[PictureBlur] Not known whether the picture is private; none is while the feature has not been on', { error: message(error) });
+		return undefined;
+	}
+}
 
 /** A file was just stored at this path. Where its check ended meanwhile, it is marked to remove once more (picture-check.ts finishRemovals). */
 export async function markIfPrivate(env: PictureEnv, path: string): Promise<void> {
-	await env.SEARCH_DB?.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET public_left = 1, attempts = 0, next_at = 0 WHERE path = ?1 AND clear = 'private'`).bind(pictureKey(path) ?? path).run();
+	await unlessNone(env, async () => env.SEARCH_DB?.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET public_left = 1, attempts = 0, next_at = 0 WHERE path = ?1 AND clear = 'private'`).bind(pictureKey(path) ?? path).run());
 }
 
 /** The pictures of one folder (`/a/b/`) that have a row: a private one is in no list of the image storage. */

@@ -12,6 +12,7 @@ import { SOCIAL_LANGUAGES, metaSeparator, type SocialEvent, type SocialFeedKind,
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
 import { LIVE_NOW, PAST, channelLiveStreams, type ChannelStreamsEnv } from '../live/channelStreams';
+import { guardTexts } from '../media/blur-guard';
 import { channelCardUrls, loadSocialContent, webOrigin, type SocialContent, type SocialContentEnv } from './content';
 
 export const FEED_ITEMS = 30;
@@ -95,7 +96,7 @@ export async function feedItems(env: FeedEnv, channelId: string, kind: SocialFee
 	return {
 		channel: first ?? {
 			id: channelId,
-			name: { en: names.en || name, ar: names.ar || name },
+			name: await guardTexts(env as never, { en: names.en || name, ar: names.ar || name }),
 			...(handle ? { handle } : {}),
 			url: handle ? `${origin}/en/@${handle}` : `${origin}/en/channels/${encodeURIComponent(channelId)}`,
 		},

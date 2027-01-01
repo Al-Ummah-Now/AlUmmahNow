@@ -103,7 +103,7 @@ keeps the amount, and every job of the feature asks it before it starts a contai
 
 A video's addresses are stored in many places (the record, lists, the search index, playlists), and each shows
 the clear version's folder, from which its stream can be worked out. No list is changed. While the switch is
-on, every JSON answer of `/api/*` and `/internal/admin/*` passes one guard (`lib/media/blur-guard.ts`):
+on, every JSON answer of `/api/*` and `/internal/admin/*`, an error too, passes one guard (`lib/media/blur-guard.ts`):
 
 | The video | Its cover | Its stream | Any other file (MP4, sound track, original) |
 |---|---|---|---|
@@ -128,8 +128,9 @@ on, every JSON answer of `/api/*` and `/internal/admin/*` passes one guard (`lib
   doesn't count: the index can be newer. For other videos the search index (payload `womenBlur`, one query per answer).
   The index can be behind: when it has no note, its write failed and waits for a repair (`index_repairs`), or the address names a version it does not know, the record is read,
   at most 100 per answer. Private videos are not in the index, so theirs are always read.
-- **An address inside another one** (`https://…/?u=<ours>`), encoded ones too, is read as well: the whole becomes grey unless the
-  inner one may be shown.
+- **An address is read as a browser reads it** (`hostAndPath`, `plainText`), and an address inside another one
+  (`https://…/?u=<ours>`) as well: the whole becomes grey unless the inner one may be shown. The work on one address has a limit;
+  one that passes it is grey. A test holds a text of 100,000 characters under 50 ms.
 - **No address ever becomes that of a clear stream or file.** Only where no woman was found does the video's own frame stand in
   for a picture nobody checked.
 - The play data for the apps and other sites (`GET /api/videos/:id/play`, the public Shorts) gives `null` for a `poster`,
@@ -156,7 +157,7 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
 | Waiting, failed, no row, or the table can't be read | A video's cover: the video's own frame. Anything else: a plain grey picture |
 
 - Grey, not left out: an app that saves a profile would send a missing field back as "no picture". Each grey address names what
-  it stands for: `?p=` the row, or without a row `?n=`, a keyed hash of the address, from which nobody can tell it (`greyNamer`).
+  it stands for: `?p=` the row, or without a row `?n=`, a keyed hash of the address, which does not tell it and is the same wherever the picture stands (`greyNamer`).
 - A picture without a row that an answer names gets one (`waiting`), so one uploaded before is checked when it is first seen.
 - An avatar or banner at another site is grey: we can't check what may change there. Our own CMS's pictures are trusted.
 - **Private by the row, not by the switch:** once `clear` is `private`, the clear file is only in the private bucket,
@@ -165,7 +166,7 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
   small query a minute. No answer waits for it: the last one known counts while it is asked again. Only the first of a
   server is given 100 ms, and then the default applies (off while `BLUR_WOMEN_LOCKED`).
 - **One file, one key** (`picturePath`): the forms uploads get. An address on our image host written in any other way (dot segments, encoded
-  ones, empty segments, backslashes) is grey and gets no row.
+  ones, empty segments, backslashes) is grey and gets no row. So is an unknown one under `/pub/thumbs/` on the media host.
 - **Only this environment's own files** are read for a check, moved or removed. The path says whose a file is
   (`isOwnImage` in `lib/media/imageFiles.ts`), never a row: rows can be a copy of another environment's.
 - **Deleting** a picture, its post, channel or video, or erasing an account, removes the private clear file, the copy
@@ -175,12 +176,14 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
   address in it becomes the stored address again (`storedPicturesInText`); a grey one carries `?p=<clear_rev>` for this.
   It is put back only where the writer uploaded the picture, or the request edits a record that holds it. Those requests are
   listed (`EDITS` in `picture-writes.ts`); a comment, a message, a new post and anything not listed take the writer's uploads
-  only. Any other address refuses the save (409), so a save never stores a copy in place of the picture, nor a wrong one. **A new
+  only. Another person's picture goes back only into a picture field, or into a text field that held it already (`fieldKind`).
+  A post's edit that waits for a review counts as the post, a bulk edit has each video's own record, and a translation is asked with
+  the text as it was shown. Any other address refuses the save (409), so a save never stores a copy in place of the picture, nor a wrong one. **A new
   endpoint that edits a record with pictures needs its line there.**
 - **Our own servers** find a private picture through its row: the review of pictures (`apps/processor` `private-picture.ts`),
   the reviewers' page (`POST /internal/review/picture-files`), the shape check of covers, a premiere's cover, and evidence
   for child-safety cases. A report about a copy's address is about the picture it was made from (`lib/csam/resolve.ts`).
-- **Posts to other networks, feeds and webhooks** do not pass the guard. `picturesToSend` gives them the copy; a post whose
+- **Posts to other networks, feeds and webhooks** are no answers. Their words go through the guard (`guardTexts`), and `picturesToSend` gives them the copies of their pictures; a post whose
   picture waits for its check is tried again later, and one whose check failed goes out without that picture.
 
 **The check of a picture** (`lib/media/picture-check.ts`, `apps/blur-check`; QA only so far). Every ten minutes, while the
@@ -193,7 +196,8 @@ one by one:
   for, and the row says so, with `public_left = 1`. Only then the file at its public address is removed, with its caches (Bunny and
   Cloudflare, any query) and the share cards made from it. What is left of that is done by api-videos' cron
   (`finishRemovals`), also while the switch is off; a missing `BUNNY_API_KEY` or Cloudflare token counts as not done. A step that fails keeps no other from being taken.
-- An import that is tried again after the check does not store the clear file at its public address again.
+- An import that is tried again after the check does not store the clear file at its public address again. While the database is away this can't be told, and the import waits
+  only if the switch is on or a picture is known to be private.
 - **Failed** (unreadable, too large, tried too often): it stays grey and its file stays where it is.
   `POST /internal/blur-pictures/recheck` (`?rev=` for one) makes failed ones wait again. Once a day their number, and that of public files that can't be removed, is one item
   on the admin's Errors page (`reportPictureTrouble`).
