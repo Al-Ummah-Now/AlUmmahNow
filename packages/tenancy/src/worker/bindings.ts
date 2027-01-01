@@ -67,7 +67,7 @@ export const PLATFORM_BINDINGS: Readonly<Record<string, string>> = {
   ...reason("the platform's own cost records (spec 3.6)", 'COSTS_DB COST_JOBS_QUEUE COLLECT_ENVS CF_MOVED_FROM COST_CREDENTIALS_KEY'),
   ...reason("the status page covers the whole platform (spec 3.6)", 'STATUS_DB STATUS_NOTIFY_QUEUE STATUS_PAGE_URL ALERT_EMAIL_FROM'),
   ...reason('the operator keeps child-safety evidence in one place by law (spec 3.6)', 'CSAM_EVIDENCE CSAM_EVIDENCE_KEY'),
-  ...reason('encoding capacity is shared (spec 3.6)', 'TRANSCODE_SLOTS MEDIA_TRANSCODE_CEILING TRANSCODER_INSTANCE'),
+  ...reason('encoding capacity is shared (spec 3.6)', 'TRANSCODE_SLOTS MEDIA_TRANSCODE_CEILING TRANSCODER_INSTANCE BLUR_BUDGET_CENTS'),
   ...reason(
     'releases are one for all tenants (spec 3.6)',
     'SOURCEMAPS CF_VERSION_METADATA UPDATE_ROOT_KEYS NEXT_DEPLOYMENT_ID NEXT_PUBLIC_BUILD_COMMIT NEXT_PUBLIC_BUILD_VERSION NEXT_PUBLIC_RELEASE',

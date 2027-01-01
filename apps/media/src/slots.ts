@@ -2,6 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { acquireHelpers, acquireSlot, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotLine, type SlotState, waitingExports } from './slot-state';
 import type { ExportWait, TranscodeRange } from '@al-ummah/shared-types';
+import { blurLimit, emptyBudget, reserveBlur, settleBlur, viewBudget, type BlurBudget, type BlurBudgetView, type BlurJobKind, type BlurReservation } from './blur-budget';
 import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { errorText, log, type Env } from './env';
 
@@ -63,6 +64,26 @@ export class TranscodeSlots extends DurableObject<Env> {
 	async snapshot(): Promise<{ inUse: number; waiting: number; allowed: number }> {
 		const state = pruneSlots(await this.load(), Date.now());
 		return { inUse: Object.keys(state.leases).length, waiting: Object.keys(state.waiters).length, allowed: state.allowed };
+	}
+
+	// The spending limit of blurring women (blur-budget.ts), in the object named 'blur-budget'
+
+	private async budget(): Promise<BlurBudget> {
+		return (await this.ctx.storage.get<BlurBudget>('blur-budget')) ?? emptyBudget(Date.now());
+	}
+
+	async reserveBlur(tryId: string, kind: BlurJobKind, seconds: number): Promise<BlurReservation> {
+		const { state, answer } = reserveBlur(await this.budget(), blurLimit(this.env.BLUR_BUDGET_CENTS), tryId, kind, seconds, Date.now());
+		await this.ctx.storage.put('blur-budget', state);
+		return answer;
+	}
+
+	async settleBlur(tryId: string, seconds: number): Promise<void> {
+		await this.ctx.storage.put('blur-budget', settleBlur(await this.budget(), tryId, seconds, Date.now()));
+	}
+
+	async blurBudget(): Promise<BlurBudgetView> {
+		return viewBudget(await this.budget(), blurLimit(this.env.BLUR_BUDGET_CENTS), Date.now());
 	}
 }
 

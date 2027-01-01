@@ -84,7 +84,8 @@
 	// The deployed version: the release self-test runs a few real starts per version, not per call
 	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	// MEDIA_TRANSCODE_CEILING: max_instances above (the admin's setting can't go higher)
-	"vars": { "TRANSCODER_INSTANCE": "standard-4", "LOG_LEVEL": "warn", "MEDIA_TRANSCODE_CEILING": "3371" },
+	// BLUR_BUDGET_CENTS: this environment's part of the $30 a month for blurring women; all parts together may not pass 3000 (src/blur-budget.ts)
+	"vars": { "TRANSCODER_INSTANCE": "standard-4", "LOG_LEVEL": "warn", "MEDIA_TRANSCODE_CEILING": "3371", "BLUR_BUDGET_CENTS": "2300" },
 
 	"env": {
 		"stage": {
@@ -145,7 +146,7 @@
 			],
 			// The deployed version: the release self-test runs a few real starts per version, not per call
 			"version_metadata": { "binding": "CF_VERSION_METADATA" },
-			"vars": { "TRANSCODER_INSTANCE": "standard-4", "LOG_LEVEL": "warn", "MEDIA_TRANSCODE_CEILING": "2" }
+			"vars": { "TRANSCODER_INSTANCE": "standard-4", "LOG_LEVEL": "warn", "MEDIA_TRANSCODE_CEILING": "2", "BLUR_BUDGET_CENTS": "100" }
 		}
 	}
 }

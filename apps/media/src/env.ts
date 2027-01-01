@@ -31,6 +31,8 @@ export interface Env {
 	INTERNAL_API_KEY: SecretBinding | string;
 	/** Instance type in wrangler config, recorded with each job for cost */
 	TRANSCODER_INSTANCE?: string;
+	/** This environment's part of the $30 a month for blurring women, in cents (blur-budget.ts) */
+	BLUR_BUDGET_CENTS?: string;
 	LOG_LEVEL?: string;
 	/** Deployed Worker version: limits the release self-test to a few real starts per deploy */
 	CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
