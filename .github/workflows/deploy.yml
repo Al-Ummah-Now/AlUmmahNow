@@ -80,6 +80,39 @@ jobs:
           pnpm check:brand-names
         timeout-minutes: 2
 
+      # Two packages at a time (turbo.json sets "concurrency": "12", so every package's test ran at once):
+      # web's jest, admin-web's, the API's and the rest together on four vCPUs made a 0.4 s test file take
+      # 20 s here and tests that need 50 ms hit jest's 5 s (#2016, #1993; LiveChat.test.tsx 20 to 22 s in
+      # passing runs). Measured on this job: 12 at once 144 to 257 s, 2 at once 167 s, 1 at a time 261 s
+      - name: Run tests (all packages except media)
+        # apps/media has its own job (media-tests): its 7 to 8 minutes of encodes took one of the two places here, and with
+        # every test passing the step took 14 minutes on main and was stopped at its 16-minute limit twice (#3070)
+        run: pnpm exec turbo run test --concurrency=2 --filter='!@al-ummah/media'
+        timeout-minutes: 16
+
+  # apps/media encodes real videos with FFmpeg: beside the other packages' tests, not among them
+  media-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 5
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       # apps/media tests real FFmpeg colour output and the server’s downloaded/ranged job completion.
       - name: Install ffmpeg for the media tests
         uses: ./.github/actions/apt-install
@@ -87,13 +120,8 @@ jobs:
           packages: ffmpeg
           no-install-recommends: 'true'
 
-      # Two packages at a time (turbo.json sets "concurrency": "12", so every package's test ran at once):
-      # web's jest, admin-web's, the API's and the rest together on four vCPUs made a 0.4 s test file take
-      # 20 s here and tests that need 50 ms hit jest's 5 s (#2016, #1993; LiveChat.test.tsx 20 to 22 s in
-      # passing runs). Measured on this job: 12 at once 144 to 257 s, 2 at once 167 s, 1 at a time 261 s
-      - name: Run tests (all packages)
-        # 9 to 10 minutes on 2026-12-24, with every test passing: the 10-minute limit stopped a finished run (#2740)
-        run: pnpm exec turbo run test --concurrency=2
+      - name: Run the media tests
+        run: pnpm exec turbo run test --filter=@al-ummah/media
         timeout-minutes: 16
 
       # The same colour test with the ffmpeg production runs: in the container image itself
@@ -709,7 +737,7 @@ jobs:
 
   # Deploy QA (every push to main)
   deploy-qa:
-    needs: [test, release-checks, build-web, build-admin-web, validate-api, api-unit-tests, validate-processor, validate-websocket, validate-admin-api]
+    needs: [test, media-tests, release-checks, build-web, build-admin-web, validate-api, api-unit-tests, validate-processor, validate-websocket, validate-admin-api]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -1064,7 +1092,7 @@ jobs:
 
   # Deploy to Production (main branch only)
   deploy-production:
-    needs: [build-web, build-admin-web, validate-api, api-unit-tests, validate-processor, validate-websocket, validate-admin-api]
+    needs: [media-tests, build-web, build-admin-web, validate-api, api-unit-tests, validate-processor, validate-websocket, validate-admin-api]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Manual only until the release workflow (docs/release-pipeline/PLAN.md, phase 7)
