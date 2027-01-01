@@ -5,6 +5,7 @@
  * own auto-post sent never imported back, and an imported post never announced back to its account.
  * Network calls are stubbed.
  */
+import { forgetPictures, somePrivate } from '../src/lib/media/picture-blur';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
@@ -1297,6 +1298,23 @@ describe('RSS import modes (summary_link and full_post)', () => {
 		during = () => void env.SEARCH_DB.db.exec("UPDATE picture_blur SET state = 'women', clear = 'private'");
 		await copyImages(env as never, input);
 		assert.deepEqual([stub.stored.length, left()], [2, 1]);
+	});
+
+	it('an image is copied while the search database is away, unless a picture may be private', async () => {
+		const input = { network: 'rss', channelId: 'ch1', ownerId: OWNER, key: 'k', images: [{ url: 'https://cdn.example.org/a.png' }] } as never;
+		const stub = stubNetwork(() => null);
+		const { env } = harness();
+		const db = env.SEARCH_DB;
+		forgetPictures();
+		(env as { SEARCH_DB: unknown }).SEARCH_DB = { prepare: () => { throw new Error('D1 is away'); } };
+		assert.equal((await copyImages(env as never, input)).length, 1);
+		assert.equal(stub.stored.length, 1);
+		// The switch was on once: a picture is private
+		db.db.exec("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, created_at, updated_at) VALUES ('/a.png', 'women', 'private', 'rev1', 'png', 1, 1)");
+		forgetPictures();
+		await somePrivate({ SEARCH_DB: db } as never);
+		await assert.rejects(copyImages(env as never, input), /away/);
+		forgetPictures();
 	});
 
 	it('in full_post mode publishes PostV2 article posts with re-hosted cover and aligned inline images', async () => {

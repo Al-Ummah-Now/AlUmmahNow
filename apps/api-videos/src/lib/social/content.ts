@@ -29,6 +29,7 @@ import { logger } from '../logger';
 import { videosWebOrigin } from '../brand';
 import { blurWomenOn } from '../blur-women';
 import { picturesToSend } from '../media/picture-blur';
+import { guardTexts } from '../media/blur-guard';
 import { brandOfEnv, shortLinkOriginFor } from '@al-ummah/tenancy';
 import { hydrateDesignedCard } from '../cards/publish';
 
@@ -157,6 +158,22 @@ function links(env: SocialContentEnv, canonical: (lang: SocialLanguage) => strin
 
 /** The content of an event, or null when it is no longer public (deleted, private, hidden, channel gone). */
 export async function loadSocialContent(env: SocialContentEnv, channelId: string, event: SocialEvent, entityId: string, opts: { playable?: boolean } = {}): Promise<SocialContent | null> {
+	const content = await readContent(env, channelId, event, entityId, opts);
+	if (!content) return null;
+	// Its pictures were chosen for other sites already (picturesToSend)
+	const { title, text, images, channel } = content;
+	const guarded = await guardTexts(env as never, { title, text, name: channel.name, alts: Object.fromEntries((images ?? []).map(({ alt }, i) => [`n${i}`, alt])) });
+	const words = (names?: Partial<Record<SocialLanguage, string>>): Record<SocialLanguage, string> => ({ en: names?.en ?? '', ar: names?.ar ?? '' });
+	return {
+		...content,
+		title: words(guarded.title),
+		...(text === undefined ? {} : { text: guarded.text ?? '' }),
+		channel: { ...channel, name: words(guarded.name) },
+		...(images ? { images: images.map((image, i) => ({ ...image, alt: guarded.alts[`n${i}`] ?? null })) } : {}),
+	};
+}
+
+async function readContent(env: SocialContentEnv, channelId: string, event: SocialEvent, entityId: string, opts: { playable?: boolean }): Promise<SocialContent | null> {
 	const channel = await readChannel(env, channelId);
 	if (!channel) return null;
 	const origin = webOrigin(env);

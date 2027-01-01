@@ -69,12 +69,13 @@ export const blurGuardMiddleware: MiddlewareHandler = async (c, next) => {
 	}
 	const decisions = await collectBlurDecisions(next);
 	const response = c.res;
-	if (!response.ok || !(response.headers.get('content-type') || '').includes('application/json')) return;
+	// An error names what was sent, so it is read too
+	if (!(response.headers.get('content-type') || '').includes('application/json')) return;
 	const headers = new Headers(response.headers);
 	headers.delete('content-length');
 	if (!(await blurWomenOn(c.env))) {
 		try {
-			if (!(await pictures)) return;
+			if (!response.ok || !(await pictures)) return;
 			const original = await response.clone().text();
 			const text = await clearPicturesInText(original, c.env, brandOfEnv(c.env));
 			if (text !== original) c.res = new Response(text, { status: response.status, statusText: response.statusText, headers });

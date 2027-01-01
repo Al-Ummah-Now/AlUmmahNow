@@ -14,11 +14,12 @@
  */
 import { blurSummary, blurView, INDEX_REPAIRS_TABLE, isMediaVideoId, MEDIA_MASTER, MEDIA_PREVIEW, MEDIA_THUMBNAIL, SEARCH_TABLES, tenantMap, type BlurSummary, type MediaAccess, type PictureBlur, type WomenBlur } from '@al-ummah/shared-types';
 import { unsignedBunnyUrl, VIDEO_ID } from '../bunny-signing';
-import { brandOfEnv, isBrandSiteHost } from '@al-ummah/tenancy';
+import { brandOfEnv, isBrandImageHost, isBrandSiteHost } from '@al-ummah/tenancy';
+import { blurWomenOn } from '../blur-women';
 import { logger } from '../logger';
 import type { BlurDecisions } from './blur-decisions';
 import { imagePathInRoot } from './imageFiles';
-import { clearAddress, greyIdOf, greyNamer, greyUrl, IN_TEXT, picturePath, plainAddress, readPictures, shownPictures, uploadedBy } from './picture-blur';
+import { addressesIn, clearAddress, greyIdOf, greyNamer, greyUrl, hostAndPath, picturePath, plainAddress, plainText, readPictures, shownPictures, uploadedBy } from './picture-blur';
 
 /** Fields that hold a picture of the object's video: the two URL signers' list */
 const COVER_FIELDS = new Set(['thumbnailUrl', 'thumbnail', 'previewUrl', 'poster', 'videoThumbnail']);
@@ -36,23 +37,35 @@ const MEDIA_FILE = /^(?:https?:\/\/([^/?#]+)\/)?(?:pub|dl|priv\/[^/?#]+)\/([A-Za
 const UPLOADED_COVER = /^https?:\/\/[^/?#]+\/(?:pub\/thumbs|thumbnails)\/([A-Za-z0-9_-]{1,64})\//;
 const BUNNY_FILE = new RegExp(`^https://([^/?#]+)/(${VIDEO_ID})/([^?#]+)`);
 
-/** Where another address may begin inside one, with its slashes as they are or encoded, more than once too */
-const INNER = /(?<=(?:\/|%(?:25)*2F){2})(?=([a-z0-9.-]+\.[a-z]+(?:\/|%(?:25)*2F)[^\s&#]*))/gi;
+/** A host inside an address, with its slash. Each character is read once: a longer one is never begun in its middle */
+const INNER_HOST = /(?<![a-z0-9.-])[a-z0-9.-]+(?=(?::\d*)?[/\\])/gi;
+/** An address with more of ours inside it is not read, and not shown */
+const MAX_INNER = 10;
 
-/** The addresses inside an address, decoded. */
-function innerAddresses(address: string): string[] {
-	const start = /^(?:https?:)?\/\//i.exec(address)?.[0].length ?? 0;
-	return [...address.matchAll(INNER)].filter((m) => m.index > start).map(([, inner]) => {
-		let plain = inner!;
-		for (let i = 0; i < 5 && plain.includes('%'); i++) {
-			try {
-				plain = decodeURIComponent(plain);
-			} catch {
-				break;
-			}
-		}
-		return `https://${plain}`;
-	});
+/** The addresses of ours inside an address, decoded, with the scheme or without. Null: too many, or too often encoded. */
+function innerAddresses(address: string, isOurs: (host: string) => boolean): string[] | null {
+	const plain = plainText(address);
+	if (plain === null) return null;
+	const start = /^\s*(?:https?:)?[/\\]*[^/\\?#]*/i.exec(plain)![0].length;
+	const inner: string[] = [];
+	for (const { 0: host, index } of plain.matchAll(INNER_HOST)) {
+		if (index < start || !isOurs(host.toLowerCase().replace(/\.$/, ''))) continue;
+		if (inner.length === MAX_INNER) return null;
+		const end = plain.slice(index).search(/[\s&#]/);
+		inner.push(`https://${end < 0 ? plain.slice(index) : plain.slice(index, index + end)}`);
+	}
+	return inner;
+}
+
+/** An address of ours in the one form that the patterns here know, for however a browser would also read it. Any other stays. */
+function asWritten(value: string, hosts: readonly string[]): string {
+	if (!/^\s*(?:https?:|[/\\]{2})/i.test(value)) return value;
+	const address = hostAndPath(value);
+	if (!address || !hosts.includes(address.host)) return value;
+	const rest = value.search(/[?#]/);
+	// Bunny's token stands before the path, with slashes of its own
+	const path = address.path.replace(/^\/bcdn_token=[^/]*(?=\/)/, '');
+	return `https://${address.host}${plainText(path) ?? path}${rest < 0 ? '' : value.slice(rest)}`;
 }
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -188,6 +201,8 @@ interface Address {
 	file?: string;
 	/** It stands in a longer text: this part of it */
 	part?: string;
+	/** Where that part begins */
+	index?: number;
 	/** An uploaded picture: its row's key, or '' where there can be none (picture-blur.ts picturePath) */
 	upload?: string;
 	/** Nobody checks it: a picture at another site */
@@ -268,33 +283,39 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	const brand = brandOfEnv(env);
 	/** The address, as an uploaded picture or one at another site if it is one. */
 	const readOne = (holder: Holder, field: string, value: string, owners: string[], isCoverField: boolean): Address | null => {
-		const address = readAddress(holder, field, value, owners, isCoverField, env.MEDIA_PUBLIC_HOST, bunnyHosts);
+		const address = readAddress(holder, field, asWritten(value, named), owners, isCoverField, env.MEDIA_PUBLIC_HOST, bunnyHosts);
 		if (address?.rev || address?.bunny) return address;
 		const upload = picturePath(value, brand, env.MEDIA_PUBLIC_HOST);
 		if (upload !== null) return { ...(address ?? { holder, field, ids: [], kind: 'picture' }), upload };
-		const host = PICTURE_FIELD.test(field) ? /^(?:https?:)?\/\/([^/?#]+)\//i.exec(value)?.[1] : undefined;
+		const host = PICTURE_FIELD.test(field) && /^(?:https?:)?\/\//i.test(value) ? (hostAndPath(value)?.host ?? 'unreadable') : undefined;
 		return host && !named.includes(host) && !isBrandSiteHost(brand, host) ? { ...(address ?? { holder, field, ids: [], kind: 'picture' }), foreign: true } : address;
 	};
-	const readInner = (holder: Holder, field: string, part: string): void => {
-		for (const one of innerAddresses(part)) {
+	const ours = new Map<string, boolean>();
+	const isOurs = (host: string): boolean => {
+		let is = ours.get(host);
+		if (is === undefined) ours.set(host, (is = named.includes(host) || isBrandImageHost(brand, host)));
+		return is;
+	};
+	const readInner = (holder: Holder, field: string, part: string, index = 0): void => {
+		const inner = innerAddresses(part, isOurs);
+		if (!inner) addresses.push({ holder, field, ids: [], kind: 'picture', upload: '', part, index, inner: true });
+		for (const one of inner ?? []) {
 			const inside = readOne(holder, '', one, [], false);
-			if (inside) addresses.push({ ...inside, field, part, inner: true });
+			if (inside) addresses.push({ ...inside, field, part, index, inner: true });
 		}
 	};
 	const read = (holder: Holder, field: string, value: string, owners: string[], isCoverField: boolean): void => {
 		if (!value) return;
 		const address = readOne(holder, field, value, owners, isCoverField);
 		// An older import names its picture without the scheme, by a title with spaces
-		if (address && (isCoverField || address.upload || !/\s/.test(value)) && !/^https?:\S*\s/.test(value)) {
+		if (address && (isCoverField || address.upload || !/\s/.test(value)) && !/^https?:\S*\s/i.test(value)) {
 			addresses.push({ ...address, of: owners });
 			readInner(holder, field, value);
 		}
-		else if (value.includes('http')) {
-			for (const [part] of value.matchAll(IN_TEXT)) {
-				const inside = readOne(holder, '', part, [], false);
-				if (inside) addresses.push({ ...inside, field, part });
-				readInner(holder, field, part);
-			}
+		else for (const { part, index } of addressesIn(value)) {
+			const inside = readOne(holder, '', part, [], false);
+			if (inside) addresses.push({ ...inside, field, part, index });
+			readInner(holder, field, part, index);
 		}
 	};
 	const walk = (node: Json, owners: string[] = [], inMap = false): void => {
@@ -327,6 +348,7 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	const uploads = [...new Set(addresses.flatMap((a) => a.upload ?? []))];
 	const [known, shown, own] = await Promise.all([summariesOf(env, namedBy(addresses), decisions), shownPictures(env, uploads), clear ? ownUploads(env, clear, uploads) : undefined]);
 	const shortened = new Set<Json[]>();
+	const texts = new Map<Holder, Map<string, { was: string; parts: Map<number, { part: string; to: string }> }>>();
 	let naming: ReturnType<typeof greyNamer> | undefined;
 	/** Each names its picture, so that an app that saves it sends back which one it was (picture-writes.ts) */
 	const grey = async (address: Address, waits?: string): Promise<string | null> => {
@@ -359,7 +381,14 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 		else next ??= ofVideo ? null : await grey(address, checked && 'waits' in checked ? checked.waits : undefined);
 		changed = true;
 		const holder = address.holder as Node;
-		if (address.part !== undefined) holder[address.field] = (holder[address.field] as string).replace(address.part, () => next ?? '');
+		if (address.part !== undefined) {
+			const fields = texts.get(address.holder) ?? new Map();
+			texts.set(address.holder, fields);
+			const text = fields.get(address.field) ?? { was: holder[address.field] as string, parts: new Map() };
+			fields.set(address.field, text);
+			// One address, and another inside it: the first answer stands
+			if (!text.parts.has(address.index!)) text.parts.set(address.index!, { part: address.part, to: next ?? '' });
+		}
 		else if (next !== null) {
 			holder[address.field] = next;
 			// The player is told what is blurred, as by the playback answers
@@ -372,6 +401,19 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 			shortened.add(address.holder);
 		} else delete holder[address.field];
 	}
+	for (const [holder, fields] of texts) {
+		for (const [field, { was, parts }] of fields) {
+			// The whole value was an address, and went
+			if ((holder as Node)[field] !== was) continue;
+			let end = 0;
+			const pieces: string[] = [];
+			for (const [index, { part, to }] of [...parts].sort(([a], [b]) => a - b)) {
+				pieces.push(was.slice(end, index), to);
+				end = index + part.length;
+			}
+			(holder as Node)[field] = pieces.join('') + was.slice(end);
+		}
+	}
 	// It promises null for what is not there. Apps read an `mp4` without its `url` as a file with an empty address
 	for (const item of playItems) {
 		item.poster ??= null;
@@ -380,6 +422,11 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	}
 	for (const list of shortened) list.splice(0, list.length, ...list.filter((item) => item !== null));
 	return changed ? JSON.stringify(body) : text;
+}
+
+/** Texts that leave the site by another way than an answer (a feed, a webhook, a social post), read like one while the switch is on. */
+export async function guardTexts<T extends object>(env: BlurGuardEnv, texts: T): Promise<T> {
+	return (await blurWomenOn(env)) ? (JSON.parse(await guardAnswerText(JSON.stringify(texts), env)) as T) : texts;
 }
 
 /**
