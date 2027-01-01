@@ -11,6 +11,7 @@ import {
   CAPTION_BUDGET_DAILY_SHARE_DEFAULT,
   checkCaptionSetting,
   dailyAllowanceUsd,
+  defaultCaptionSettings,
   type CaptionBudgetSpec,
   type CaptionSettingPath,
   type D1Database,
@@ -97,6 +98,15 @@ export async function liveBudget(
   return share === null
     ? { capNeurons: monthly / USD_PER_NEURON, period: 'month', dailyUsd, monthlyUsd: monthly, dailyShare: null }
     : { capNeurons: dailyUsd / USD_PER_NEURON, period: 'day', dailyUsd, monthlyUsd: monthly, dailyShare: share };
+}
+
+/**
+ * The caption budget where no job's payload is at hand (the admin's notice, waking the waiting jobs): what an
+ * admin never saved is the environment's default, as api-videos reads it, never a budget of zero.
+ */
+export function liveCaptionBudget(env: { SEARCH_DB?: D1Database; ENVIRONMENT?: string }, now: number, logger?: WarnLogger): Promise<LiveBudget> {
+  const d = defaultCaptionSettings(env.ENVIRONMENT === undefined ? {} : { ENVIRONMENT: env.ENVIRONMENT });
+  return liveBudget(env, 'captions', { dailyBudgetUsd: dailyAllowanceUsd(d.monthlyBudgetUsd, d.budgetDailyShare), budget: { monthlyBudgetUsd: d.monthlyBudgetUsd, dailyShare: d.budgetDailyShare } }, now, logger);
 }
 
 /** The refusal wording: when the budget comes back. */

@@ -38,7 +38,7 @@ import {
 } from '@al-ummah/shared-types';
 import { isBudgetSpent } from '../moderation/budget';
 import { captionBudgetCap, captionQueueLevelSql, isReserveLimited } from './budget-order';
-import { liveBudget } from './budget-settings';
+import { liveCaptionBudget } from './budget-settings';
 
 /** Jobs woken per round at most: a budget for a few jobs never floods the queue with hundreds */
 export const CAPTION_RESUME_PAGE = 20;
@@ -139,7 +139,7 @@ export interface CaptionResumeOutcome {
 /** One round: wakes up to CAPTION_RESUME_PAGE sleeping jobs in priority order while their budget lasts. */
 export async function resumeWaitingCaptionJobs(env: CaptionResumeEnv, logger: Pick<Logger, 'warn' | 'info'>, now = Date.now()): Promise<CaptionResumeOutcome> {
   if (!env.SEARCH_DB || !env.REVIEW_MEDIA || !env.MESSAGE_QUEUE) throw new Error('SEARCH_DB, REVIEW_MEDIA or MESSAGE_QUEUE not bound');
-  const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: 0 }, now, logger);
+  const budget = await liveCaptionBudget(env, now, logger);
   const spent = async (limited: boolean) => isBudgetSpent(env.REPORTS_DB, captionBudgetCap(budget.capNeurons, limited), now, CAPTIONS_FEATURE, budget.period);
   const count = await env.SEARCH_DB.prepare("SELECT COUNT(*) AS n FROM caption_jobs WHERE status = 'waiting_budget'").first<{ n: number }>();
   const total = Number(count?.n ?? 0);
