@@ -90,6 +90,7 @@ import { clearMediaSettingsCache, readLegacyDeliverySettings, readMediaSettings,
 import { bunnyLibraryForVideo, type BunnyLibrariesEnv, type LibraryHints } from '../bunny/libraries';
 import { lengthLimitApplies, ownerUploadLimits } from '../uploads/owner-limits';
 import { blurWomenOn } from '../blur-women';
+import { erasePicturesUnder, type PictureEnv } from './picture-blur';
 import { logger } from '../logger';
 import { resolvePlatformCredential, transcodeCeilingOf, type CredentialEnv } from '@al-ummah/shared-types';
 import { effectiveTranscodes } from './transcode-limit';
@@ -1539,6 +1540,7 @@ export async function purgeVideoMedia(env: MediaEnv, videoId: string): Promise<n
 		const thumbs = await listKeys(env.MEDIA, r2ThumbnailPrefix(videoId));
 		await deleteKeys(env.MEDIA, thumbs);
 		n += thumbs.length;
+		await erasePicturesUnder(env as PictureEnv, `/${r2ThumbnailPrefix(videoId)}`);
 	}
 	if (env.MEDIA_PRIVATE) {
 		const edits = await listKeys(env.MEDIA_PRIVATE, `studio-edits/${videoId}/`);

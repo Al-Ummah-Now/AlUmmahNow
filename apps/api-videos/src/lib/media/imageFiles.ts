@@ -8,8 +8,9 @@
 import { getSecret } from '../env-helpers';
 import { forgetImageOwner } from '../csam/imageOwners';
 import { isBrandImageHost, type Brand } from '@al-ummah/tenancy';
+import { erasePicture, picturePathsUnder, type PictureEnv } from './picture-blur';
 
-export type ImageFilesEnv = { image_storage_key?: unknown; ZONE?: string; SEARCH_DB?: unknown };
+export type ImageFilesEnv = { image_storage_key?: unknown; ZONE?: string; SEARCH_DB?: unknown } & Omit<PictureEnv, 'SEARCH_DB'>;
 
 const STORAGE_HOST = 'https://storage.bunnycdn.com';
 
@@ -44,8 +45,14 @@ export function fileUnder(path: string, prefix: string): boolean {
 	return !!rest && !rest.includes('/') && rest !== '.' && rest !== '..' && !rest.includes('\\');
 }
 
-/** Deletes one stored file. A file that is already gone counts as done. */
+/** One picture: its private clear file and its blurred copy (picture-blur.ts), then the stored file. */
 export async function deleteImageFile(env: ImageFilesEnv, path: string): Promise<'deleted' | 'gone'> {
+	await erasePicture(env as PictureEnv, path);
+	return deleteStoredFile(env, path);
+}
+
+/** The stored file alone. One that is already gone counts as done. */
+export async function deleteStoredFile(env: ImageFilesEnv, path: string): Promise<'deleted' | 'gone'> {
 	const key = await storageKey(env);
 	const res = await fetch(`${STORAGE_HOST}/${env.ZONE}${encodePath(path)}`, { method: 'DELETE', headers: { AccessKey: key } });
 	if (res.status === 404) return 'gone';
@@ -53,18 +60,17 @@ export async function deleteImageFile(env: ImageFilesEnv, path: string): Promise
 	return 'deleted';
 }
 
-/** The file paths directly in a folder (`/a/b/`); none when the folder does not exist. */
+/** The file paths directly in a folder (`/a/b/`), those kept privately too; none when the folder does not exist. */
 export async function listImageFolder(env: ImageFilesEnv, folder: string): Promise<string[]> {
 	const dir = folder.endsWith('/') ? folder : `${folder}/`;
 	const key = await storageKey(env);
 	const res = await fetch(`${STORAGE_HOST}/${env.ZONE}${encodePath(dir)}`, { headers: { AccessKey: key, Accept: 'application/json' } });
-	if (res.status === 404) return [];
-	if (!res.ok) throw new Error(`Image storage list answered ${res.status}`);
-	const items = (await res.json().catch(() => [])) as Array<{ ObjectName?: string; IsDirectory?: boolean }>;
-	return (Array.isArray(items) ? items : [])
+	if (!res.ok && res.status !== 404) throw new Error(`Image storage list answered ${res.status}`);
+	const items = res.ok ? ((await res.json().catch(() => [])) as Array<{ ObjectName?: string; IsDirectory?: boolean }>) : [];
+	const stored = (Array.isArray(items) ? items : [])
 		.filter((item) => item && !item.IsDirectory && typeof item.ObjectName === 'string' && item.ObjectName)
-		.map((item) => `${dir}${item.ObjectName}`)
-		.filter((path) => fileUnder(path, dir));
+		.map((item) => `${dir}${item.ObjectName}`);
+	return [...new Set([...stored, ...(await picturePathsUnder(env as PictureEnv, dir))])].filter((path) => fileUnder(path, dir));
 }
 
 /**

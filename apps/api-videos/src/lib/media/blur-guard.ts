@@ -6,17 +6,24 @@
  * becomes the one of the version that plays; any other file of it is left out.
  *
  * Every doubt removes the address, never shows it: no record of a check, a file from another encode, a
- * lookup that failed. A picture the creator uploaded is not checked yet, so the video's own frame stands in
- * for it, also on a video without women.
+ * lookup that failed.
+ *
+ * An uploaded picture (a cover, an avatar, a banner, a picture of a post) has its own check (picture-blur.ts): it is
+ * shown as its blurred copy, or as it is where no woman was found. Until then a video's own frame stands in for its
+ * cover, and a grey picture for any other. So does it for an avatar or banner at another site, which nobody checks.
  */
 import { blurSummary, blurView, INDEX_REPAIRS_TABLE, isMediaVideoId, MEDIA_MASTER, MEDIA_PREVIEW, MEDIA_THUMBNAIL, SEARCH_TABLES, tenantMap, type BlurSummary, type MediaAccess, type WomenBlur } from '@al-ummah/shared-types';
 import { unsignedBunnyUrl, VIDEO_ID } from '../bunny-signing';
+import { brandOfEnv, isBrandSiteHost } from '@al-ummah/tenancy';
 import { logger } from '../logger';
 import type { BlurDecisions } from './blur-decisions';
+import { greyUrl, picturePath, shownPictures } from './picture-blur';
 
 /** Fields that hold a picture of the object's video: the two URL signers' list */
 const COVER_FIELDS = new Set(['thumbnailUrl', 'thumbnail', 'previewUrl', 'poster', 'videoThumbnail']);
 const COVER_MAP_FIELD = 'thumbnailSizes';
+/** Fields that hold a picture of a person, a channel or a playlist */
+const PICTURE_FIELD = /(?:avatar|banner|cover|photo|picture|thumbnail)(?:Url)?$/i;
 /** Frames to choose a cover from: videoFetch gives them only to those who edit the video */
 const EDITOR_FIELDS = new Set(['thumbnailChoices']);
 const IMAGE_FILE = /\.(?:jpe?g|png|webp|gif|avif)(?:[?#]|$)/i;
@@ -39,6 +46,7 @@ type Holder = Node | Json[];
 export interface BlurGuardEnv {
 	videos?: R2Bucket;
 	SEARCH_DB?: D1Database;
+	MEDIA?: R2Bucket;
 	MEDIA_PUBLIC_HOST?: string;
 	bunny_hostname?: string;
 	BUNNY_LEGACY_HOSTNAME?: string;
@@ -156,6 +164,10 @@ interface Address {
 	file?: string;
 	/** It stands in a longer text: this part of it */
 	part?: string;
+	/** An uploaded picture: its row's key (picture-blur.ts) */
+	upload?: string;
+	/** Nobody checks it: a picture at another site */
+	foreign?: boolean;
 }
 
 const kindOf = (file: string): Address['kind'] => (IMAGE_FILE.test(file) ? 'picture' : STREAM_FILE.test(file) ? 'stream' : 'file');
@@ -212,14 +224,25 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	const playItems: Node[] = [];
 	let changed = false;
 
+	const brand = brandOfEnv(env);
+	/** The address, as an uploaded picture or one at another site if it is one. */
+	const readOne = (holder: Holder, field: string, value: string, owners: string[], isCoverField: boolean): Address | null => {
+		const address = readAddress(holder, field, value, owners, isCoverField, env.MEDIA_PUBLIC_HOST, bunnyHosts);
+		if (address?.rev || address?.bunny) return address;
+		const upload = picturePath(value, brand, env.MEDIA_PUBLIC_HOST);
+		if (upload) return { ...(address ?? { holder, field, ids: [], kind: 'picture' }), upload };
+		const host = PICTURE_FIELD.test(field) ? /^(?:https?:)?\/\/([^/?#]+)\//i.exec(value)?.[1] : undefined;
+		return host && !named.includes(host) && !isBrandSiteHost(brand, host) ? { ...(address ?? { holder, field, ids: [], kind: 'picture' }), foreign: true } : address;
+	};
 	const read = (holder: Holder, field: string, value: string, owners: string[], isCoverField: boolean): void => {
 		if (!value) return;
-		const address = readAddress(holder, field, value, owners, isCoverField, env.MEDIA_PUBLIC_HOST, bunnyHosts);
-		if (address && (isCoverField || !/\s/.test(value))) addresses.push(address);
-		else if (named.some((host) => value.includes(host))) {
+		const address = readOne(holder, field, value, owners, isCoverField);
+		// An older import names its picture without the scheme, by a title with spaces
+		if (address && (isCoverField || address.upload || !/\s/.test(value)) && !/^https?:\S*\s/.test(value)) addresses.push(address);
+		else if (value.includes('http')) {
 			for (const [part] of value.matchAll(IN_TEXT)) {
-				const inside = readAddress(holder, field, part, [], false, env.MEDIA_PUBLIC_HOST, bunnyHosts);
-				if (inside) addresses.push({ ...inside, part });
+				const inside = readOne(holder, '', part, [], false);
+				if (inside) addresses.push({ ...inside, field, part });
 			}
 		}
 	};
@@ -250,11 +273,15 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	const ownerOf: ReadonlyMap<string, string> = guids.length && resolveOwners ? await resolveOwners(guids).catch(() => new Map<string, string>()) : new Map<string, string>();
 	for (const address of addresses) if (address.bunny) address.ids = address.ids.map((id) => ownerOf.get(id) ?? id);
 
-	const known = await summariesOf(env, namedBy(addresses), decisions);
+	const uploads = [...new Set(addresses.flatMap((a) => a.upload ?? []))];
+	const [known, shown] = await Promise.all([summariesOf(env, namedBy(addresses), decisions), shownPictures(env, uploads)]);
 	const shortened = new Set<Json[]>();
 	for (const address of addresses) {
-		const id = address.ids.find((one) => known.get(one) !== 'no_video') ?? address.ids[0]!;
-		const next = replacement(address, id, known.get(id) ?? 'wait', env.MEDIA_PUBLIC_HOST);
+		const id = address.ids.find((one) => known.get(one) !== 'no_video') ?? address.ids[0];
+		const checked = address.upload === undefined ? undefined : shown.get(address.upload);
+		if (checked === 'original') continue;
+		const ofVideo = id !== undefined && !((address.upload !== undefined || address.foreign) && known.get(id) === 'no_video');
+		const next = checked?.url ?? (ofVideo ? replacement(address, id, known.get(id) ?? 'wait', env.MEDIA_PUBLIC_HOST) : await greyUrl(env));
 		if (next === undefined) continue;
 		changed = true;
 		const holder = address.holder as Node;
@@ -262,7 +289,7 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 		else if (next !== null) {
 			holder[address.field] = next;
 			// The player is told what is blurred, as by the playback answers
-			const one = known.get(id);
+			const one = id === undefined ? undefined : known.get(id);
 			const view = address.field === 'playUrl' && one && typeof one === 'object' ? blurView(one.play) : undefined;
 			if (view) holder.blur = { ...view };
 		}

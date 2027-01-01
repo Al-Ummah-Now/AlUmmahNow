@@ -117,9 +117,8 @@ on, every JSON answer of `/api/*` and `/internal/admin/*` passes one guard (`lib
 - **Three answers may name the clear version** (`answerMayNameClear`), each after its own check: the switch on
   the video, `GET /api/videos/:id?for=edit` and Studio's timeline source for those who edit the video. A new
   one must be added there on purpose.
-- **Pictures a creator uploaded** and imported covers are not checked yet, so the video's own frame is shown
-  instead, also on a video without women. This ends when uploaded pictures are checked (spec §12, step 8). A
-  stand-in that an app sends back when it saves is no new cover.
+- **Uploaded pictures** and imported covers have a check of their own (next section). A cover nobody checked yet gives way
+  to the video's own frame, also on a video without women. A stand-in that an app sends back when it saves is no new cover.
 - **Where the decision comes from:** what the playback code decided in the same request, from the video's own record
   (`lib/media/blur-decisions.ts`). A record kept from an earlier request (an expanded playlist, the Shorts list)
   doesn't count: the index can be newer. For other videos the search index (payload `womenBlur`, one query per answer).
@@ -133,5 +132,30 @@ on, every JSON answer of `/api/*` and `/internal/admin/*` passes one guard (`lib
 - If the guard itself fails, the answer is withheld (503), never sent as it was.
 - Share pictures (`/thumb`, `/og`), feeds and social posts are made from these answers. Copies already at the
   edge stay up to an hour after the switch is turned on.
-- Not covered yet: pictures of playlists, channels, posts and live streams (step 8), lists that the admin site
-  reads from the database itself (step 9), and live streams (step 18).
+- Not covered yet: lists that the admin site reads from the database itself (step 9), and live streams (step 18).
+
+## Uploaded pictures
+
+Covers of videos, playlists and live streams, avatars, banners, and the pictures of posts. There is no switch on a
+picture: where a woman is found, everyone gets the blurred copy.
+
+Each picture has one row in SEARCH_DB `picture_blur`, under its path as in `image_owners`. Records, lists and the index
+keep the address it was uploaded to; the guard replaces it in each answer (`lib/media/picture-blur.ts`, one query per
+answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.ts`:
+
+| The row says | Everyone gets |
+|---|---|
+| No woman | The picture: at its own address, or as a public copy when its clear file is private |
+| A woman, the copy is ready | The blurred copy |
+| Waiting, failed, no row, or the table can't be read | A video's cover: the video's own frame. Anything else: a plain grey picture |
+
+- Grey, not left out: an app that saves a profile would send a missing field back as "no picture".
+- A picture without a row that an answer names gets one (`waiting`), so one uploaded before is checked when it is first seen.
+- An avatar or banner at another site is grey: we can't check what may change there. Our own CMS's pictures are trusted.
+- **Private by the row, not by the switch:** once `clear` is `private`, the clear file is only in the private bucket,
+  `priv/pictures/<rev>/`. While the switch is off, and for those who edit the video, answers then give a signed address
+  that ends. Until the first such picture exists nothing is read or changed while the switch is off, apart from one
+  small query a minute.
+- **Deleting** a picture, its post, channel or video, or erasing an account, removes the private clear file, the copy
+  (from the network's cache too) and the row. All of it goes through `deleteImageFile`, `listImageFolder` and
+  `erasePicturesUnder`. The row goes last, so a try that stops is done again.
