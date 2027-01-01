@@ -222,13 +222,15 @@ export interface DeadLetterFacts {
   jobId: string | null;
   /** The review a dead-lettered check was for (payload.reviewId): the item closes once that has a result */
   reviewId?: string;
+  /** The video (or upload form) a dead-lettered category suggestion was for: the item closes once that has one */
+  categorySubject?: string;
   replayed: boolean;
 }
 
 const REVIEW_SCANS: ReadonlyArray<number | null> = [MessageType.VideoReviewScan, MessageType.ImageReviewScan];
 
 /** An id in a stored message's payload; a truncated body is searched for it. */
-export function payloadId(bodyJson: string, field: 'jobId' | 'reviewId'): string | null {
+export function payloadId(bodyJson: string, field: 'jobId' | 'reviewId' | 'subjectId'): string | null {
   try {
     const id = (JSON.parse(bodyJson) as { payload?: Record<string, unknown> } | null)?.payload?.[field];
     return typeof id === 'string' ? id : null;
@@ -240,7 +242,7 @@ export function payloadId(bodyJson: string, field: 'jobId' | 'reviewId'): string
 /**
  * What the admin-api needs-action sweep needs to close an item by itself (#2198): the admin job of an
  * AdminJob dead letter (it closes once that job succeeds), the review of a dead-lettered check (it closes
- * once that review has a result) and whether a message was replayed. Ids no longer stored (expired) are left out.
+ * once that review has a result), the subject of a category suggestion and whether a message was replayed. Ids no longer stored (expired) are left out.
  */
 export async function describeDeadLetters(db: D1Database, ids: string[]): Promise<DeadLetterFacts[]> {
   if (!ids.length) return [];
@@ -251,6 +253,7 @@ export async function describeDeadLetters(db: D1Database, ids: string[]): Promis
   return (rows.results ?? []).map((row) => {
     const jobId = row.source === 'admin-jobs' ? payloadId(row.body_json, 'jobId') : null;
     const reviewId = REVIEW_SCANS.includes(row.message_type) ? payloadId(row.body_json, 'reviewId') : null;
-    return { id: row.id, source: row.source, jobId, ...(reviewId ? { reviewId } : {}), replayed: row.replayed_at !== null && row.replayed_at !== undefined };
+    const categorySubject = row.message_type === MessageType.CategorySuggest ? payloadId(row.body_json, 'subjectId') : null;
+    return { id: row.id, source: row.source, jobId, ...(reviewId ? { reviewId } : {}), ...(categorySubject ? { categorySubject } : {}), replayed: row.replayed_at !== null && row.replayed_at !== undefined };
   });
 }

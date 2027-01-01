@@ -255,6 +255,7 @@ describe('processor worker DLQ wiring', () => {
     const scan = toDeadLetterRecord({ queueMessageId: 'q-r', dlq: 'al-ummah-now-dlq-qa', attempts: 1, body: { id: 'd-2', type: MessageType.VideoReviewScan, payload: { videoId: 'v1', reviewId: 'rev_1' } } }, 1);
     await storeDeadLetter(db, scan);
     await storeDeadLetter(db, { ...scan, id: 'q-cut', body_json: scan.body_json.slice(0, -2), body_truncated: 1 });
+    await storeDeadLetter(db, toDeadLetterRecord({ queueMessageId: 'q-c', dlq: 'al-ummah-now-dlq-qa', attempts: 1, body: { id: 'd-3', type: MessageType.CategorySuggest, payload: { subjectId: 'v1', subjectType: 'video', reason: 'upload' } } }, 1));
     await worker.queue({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('q-1', videoMessage()), job] } as never, e);
     const call = (body: unknown, key = 'secret') =>
       handleDeadLetterRequest(new Request('https://p/dlq/describe', { method: 'POST', headers: { 'X-API-Key': key }, body: JSON.stringify(body) }), new URL('https://p/dlq/describe'), e, logger);
@@ -262,7 +263,7 @@ describe('processor worker DLQ wiring', () => {
     expect((await call({})).status).toBe(400);
     expect((await call({ ids: Array.from({ length: 101 }, (_, i) => `q-${i}`) })).status).toBe(400);
     await replayDeadLetter(db, e.MESSAGE_QUEUE, 'q-1');
-    const res = await call({ ids: ['q-1', 'q-j', 'q-r', 'q-cut', 'q-gone'] });
+    const res = await call({ ids: ['q-1', 'q-j', 'q-r', 'q-cut', 'q-c', 'q-gone'] });
     expect(res.status).toBe(200);
     const { deadLetters } = (await res.json()) as { deadLetters: unknown[] };
     expect(deadLetters).toEqual(
@@ -271,9 +272,10 @@ describe('processor worker DLQ wiring', () => {
         { id: 'q-j', source: 'admin-jobs', jobId: 'job_abc', replayed: false },
         { id: 'q-r', source: 'videos', jobId: null, reviewId: 'rev_1', replayed: false },
         { id: 'q-cut', source: 'videos', jobId: null, reviewId: 'rev_1', replayed: false },
+        { id: 'q-c', source: 'videos', jobId: null, categorySubject: 'v1', replayed: false },
       ])
     );
-    expect(deadLetters).toHaveLength(4);
+    expect(deadLetters).toHaveLength(5);
   });
 
   it('purges dead letters past retention on the daily cron', async () => {

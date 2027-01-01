@@ -68,6 +68,8 @@ export interface ModerationProvider {
 
 /** Workers AI "3021: rate limiting: inference request per min rate reached", or an HTTP 429. */
 export const isRateLimitMessage = (message: string) => /\b3021\b|rate limit|too many requests|\b429\b/i.test(message);
+/** The provider refused the input itself: asking again gives the same. Anything else it throws (capacity, internal errors, timeouts) may pass. */
+export const isRefusedInput = (message: string) => !isRateLimitMessage(message) && /invalid|too large|unsupported|400/i.test(message);
 
 // ---------------------------------------------------------------------------
 // Loud guard
@@ -212,7 +214,7 @@ export class WorkersAiModerationProvider implements ModerationProvider {
       if (SCHEMA_NOT_MET.test(message)) throw new UnreadableAnswer(`${model}: no answer in the form asked for`, true);
       // Capacity and timeouts are retried by the queue; a refused input is not
       const rateLimited = isRateLimitMessage(message);
-      const retryable = rateLimited || !/invalid|too large|unsupported|400/i.test(message);
+      const retryable = !isRefusedInput(message);
       throw new ProviderError(`${model}: ${message}`, retryable, rateLimited);
     }
   }

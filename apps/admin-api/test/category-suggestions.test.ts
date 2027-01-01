@@ -115,6 +115,15 @@ describe('category suggestion review', () => {
     assert.ok((await listSuggestions(db, videos, { view: 'flagged' }, NOW)).items.some((i) => i.videoId === 'v-none'));
   });
 
+  it('a suggestion that waits out an outage is not stuck before it was due again', async () => {
+    const { db, videos } = await setup();
+    await markCategorySuggestionPending(db, { subjectId: 'v-none', subjectType: 'video', reason: 'upload', now: NOW });
+    for (let n = 0; n < 12; n++) await recordCategorySuggestionResult(db, 'v-none', { status: 'pending', error: '3048: Unknown internal error', attempt: true, now: NOW });
+    const flaggedAt = async (hours: number) => (await listSuggestions(db, videos, { view: 'flagged' }, NOW + hours * 3600_000 + 1)).items.some((i) => i.videoId === 'v-none');
+    assert.equal(await flaggedAt(3), false);
+    assert.equal(await flaggedAt(4), true);
+  });
+
   it('accept keeps the AI category as the admin\'s, records the outcome and audits; an owner\'s later change wins', async () => {
     const { db, reports, videos } = await setup();
     const results = await applyAdminCategory({ db, reports, videos }, ['v-ai', 'v-owner', 'v-none'], { kind: 'accept' }, 'admin-1', NOW);

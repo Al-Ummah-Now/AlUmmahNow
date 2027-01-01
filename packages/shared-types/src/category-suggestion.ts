@@ -33,6 +33,15 @@ export const CATEGORY_LANGUAGES = ['ar', 'en'] as const;
 export const CATEGORY_DRAFT_BUDGET_SHARE = 0.5;
 /** Suggestions for upload-form drafts are deleted after this long. */
 export const CATEGORY_DRAFT_TTL_MS = 7 * 86_400_000;
+/**
+ * A provider outage is waited out: after a message's tries (4, over minutes) the hourly sweep sends a
+ * video's suggestion again, one hour after the first round and twice as long after each further one
+ * (1, 2, 4, 8 h). After this many failed attempts (5 rounds, 15 to 20 hours) it is given up and flagged.
+ */
+export const CATEGORY_ROUND_ATTEMPTS = 4;
+export const CATEGORY_MAX_ATTEMPTS = 5 * CATEGORY_ROUND_ATTEMPTS;
+/** SQL: how long (ms) a pending row rests before it is sent again. `alias` e.g. `s.`; a row that never failed waits an hour. */
+export const categoryRestSql = (alias = ''): string => `(3600000 << MAX(0, MIN(${alias}attempts, ${CATEGORY_MAX_ATTEMPTS}) / ${CATEGORY_ROUND_ATTEMPTS} - 1))`;
 /** Model id stored for suggestions made by the QA/stage test hook. */
 export const CATEGORY_TEST_HOOK_MODEL = 'test-hook';
 
