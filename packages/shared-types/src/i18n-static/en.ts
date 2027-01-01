@@ -23,6 +23,7 @@ import { SIGN_IN_BANNER_EN } from '../i18n-signin-banner';
 import { VIEWER_BLOCKS_EN } from '../i18n-viewer-blocks';
 import { HOME_FEED_EN } from '../i18n-home-feed';
 import { RAILS_EN } from '../i18n-rails';
+import { OPEN_IN_APP_EN } from '../i18n-open-in-app';
 import { CAPTIONS_EN } from '../i18n-captions';
 import { AUDIO_TRACKS_EN } from '../i18n-audio-tracks';
 import { BILLING_EN } from '../i18n-billing';
@@ -156,6 +157,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
   viewerBlocks: VIEWER_BLOCKS_EN,
   homeFeed: HOME_FEED_EN,
   rails: RAILS_EN,
+  openInApp: OPEN_IN_APP_EN,
   captions: CAPTIONS_EN,
   audioTracks: AUDIO_TRACKS_EN,
   billing: BILLING_EN,

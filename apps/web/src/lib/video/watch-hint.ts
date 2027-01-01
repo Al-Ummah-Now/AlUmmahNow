@@ -20,6 +20,7 @@ export async function loadWatchHint(id: string | undefined, locale: string): Pro
     if (!video) return undefined;
     const description = getLocalizedValue(video.descriptionLocalized, video.description ?? '', locale)?.trim();
     return {
+      id: video.id,
       title: video.titleLocalized?.[locale] || video.title,
       channelName: creditNames(video, locale),
       // Several channels: the names open a list there, not one page

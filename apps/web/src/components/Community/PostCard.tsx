@@ -36,6 +36,8 @@ interface PostCardProps {
   userId?: string;
   /** Open with the comments shown (the post's own page) */
   initialShowComments?: boolean;
+  /** Under the post, above its comments (the post's own page) */
+  below?: React.ReactNode;
   /** The label of the time link that opens the post's own page */
   openPostLabel?: string;
   /** The viewer owns the post's channel and acts as it: Edit and Delete (Story 29.4) */
@@ -61,6 +63,7 @@ export default function PostCard({
   channelId,
   userId,
   initialShowComments = false,
+  below,
   openPostLabel,
   canManage = false,
   onDeleted,
@@ -209,6 +212,8 @@ export default function PostCard({
         channelId={channelId}
         userId={userId}
       />
+
+      {below}
 
       {/* Comments Section - Smooth expand/collapse animation */}
       <div

@@ -9,13 +9,14 @@
  * §5.4) counts down, then plays its video at everyone's moment, then as any video.
  */
 import { dateTimeFormat, numberFormat } from '@al-ummah/shared-types';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from '@/components/common/AppLink';
 import { Eye } from 'lucide-react';
 import type { Player } from 'video.js';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { OpenInAppBar } from '@/components/open-in-app/OpenInAppBar';
 import { useLanguage } from '@/hooks/useLanguage';
 import { WatchCredit } from '@/components/collaborations/WatchCredit';
 import { creditChannels } from '@/lib/collaborations/credit';
@@ -62,7 +63,8 @@ export function watchMode(timed: TimedState | null): 'live' | 'recording' | 'soo
   return 'soon';
 }
 
-export function LiveWatch({ streamId }: { streamId: string }) {
+/** `inApp`: the server found the stream public, so "Open in app" is offered from the first paint. */
+export function LiveWatch({ streamId, inApp = false }: { streamId: string; inApp?: boolean }) {
   const { t, lang, isRTL } = useLanguage();
   const text = t.liveWatch;
   const [view, setView] = useState<View>('loading');
@@ -70,6 +72,8 @@ export function LiveWatch({ streamId }: { streamId: string }) {
   const [channel, setChannel] = useState<LiveChannelView | null>(null);
   const [timed, setTimed] = useState<TimedState | null>(null);
   const [player, setPlayer] = useState<{ player: Player | null; attachedAt: number | null }>({ player: null, attachedAt: null });
+  const playerRef = useRef<Player | null>(null);
+  playerRef.current = player.player;
   const [due, setDue] = useState(false);
   const [gone, setGone] = useState(false);
   const found = watchMode(timed);
@@ -138,10 +142,12 @@ export function LiveWatch({ streamId }: { streamId: string }) {
   const timeFormat = dateTimeFormat(lang === 'ar' ? 'ar' : 'en', { dateStyle: 'medium', timeStyle: 'short' });
   const fmt = (iso?: string | null) => (iso && Number.isFinite(Date.parse(iso)) ? timeFormat.format(new Date(iso)) : '');
 
+  const openInApp = inApp && <OpenInAppBar target={{ kind: 'live', id: streamId }} player={playerRef} place="player" />;
   if (view === 'loading') {
     return (
       <div className="mx-auto max-w-5xl p-4" aria-busy="true" data-testid="live-watch-loading">
         <Skeleton className="aspect-video w-full" />
+        {openInApp}
         <Skeleton className="mt-4 h-6 w-2/3" />
       </div>
     );
@@ -203,6 +209,7 @@ export function LiveWatch({ streamId }: { streamId: string }) {
           {mode === 'cancelled' && <p className="text-lg font-semibold text-foreground">{premiere ? text.premiereCancelled : text.cancelled}</p>}
         </div>
       )}
+      {openInApp}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {mode === 'live' && <Badge variant="destructive" className="text-[var(--fanous-c-button-destructive-text)]" data-testid="live-watch-badge">{text.live}</Badge>}

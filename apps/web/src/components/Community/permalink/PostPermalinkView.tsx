@@ -9,6 +9,7 @@ import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useProfile } from '@/hooks/useProfile';
 import { userDisplayName } from '@/lib/display-name';
 import PostCard from '../PostCard';
+import { OpenInAppBar } from '@/components/open-in-app/OpenInAppBar';
 import { BlockedChannelGate } from '@/components/viewer-blocks/BlockedChannelGate';
 import { usePathname, useRouter } from 'next/navigation';
 
@@ -18,6 +19,8 @@ interface PostPermalinkViewProps {
   /** The channel's page (its @handle URL when it has one) */
   channelHref: string;
   channelName: string;
+  /** Anyone may read it: "Open in app" is offered under it */
+  inApp?: boolean;
 }
 
 /**
@@ -25,7 +28,7 @@ interface PostPermalinkViewProps {
  * page heading, and the post with its comments open. The post is read on the server, so the HTML
  * carries its text; likes, votes and comments act as the signed-in viewer, as on the Community tab.
  */
-export default function PostPermalinkView({ post, locale, channelHref, channelName }: PostPermalinkViewProps) {
+export default function PostPermalinkView({ post, locale, channelHref, channelName, inApp = false }: PostPermalinkViewProps) {
   const { t, lang, isRTL } = useLanguage();
   const { user } = useAuth();
   const { profile } = useProfile(user ?? null);
@@ -65,6 +68,7 @@ export default function PostPermalinkView({ post, locale, channelHref, channelNa
         userAvatar={activeChannel ? activeChannel.avatarUrl : profile?.avatarUrl}
         userDisplayName={activeChannel ? activeName || undefined : userDisplayName(profile, lang, user?.email) || undefined}
         initialShowComments
+        below={inApp && <OpenInAppBar target={{ kind: 'post', id: post.id }} place="post" />}
         openPostLabel={t.community.openPost}
         canManage={canManage}
         // Deleted: back to the channel's posts (this page no longer exists); Undo comes back here
