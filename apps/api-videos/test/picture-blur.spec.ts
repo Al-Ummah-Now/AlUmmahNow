@@ -167,7 +167,9 @@ describe('the switch is off, or the answer is the editor’s own', () => {
 		it(`a clear file that is private gets a signed address (${on ? 'editor, on' : 'off'})`, async () => {
 			const { answer } = await setup([row('/a.jpg', { clearRev: 'clearone', state: 'women', shownRev: 'x', shownExt: 'jpg' }), row('/b.jpg', { state: 'none', shownRev: 'asitis', shownExt: 'jpg' })], { on });
 			const out = await answer(body, on);
-			const signed = new RegExp(`^https://${HOST}/priv/([^/]+)/pictures/clearone/clear.jpg$`).exec(out.avatarUrl);
+			const { host, pathname } = new URL(out.avatarUrl);
+			const signed = /^\/priv\/([^/]+)\/pictures\/clearone\/clear\.jpg$/.exec(pathname);
+			assert.equal(host, HOST);
 			assert.ok(signed && (await verifyMediaFileToken('sign-key', signed[1], 'pictures', 'clearone', 'clear.jpg')), out.avatarUrl);
 			assert.equal(out.text, `see ${out.avatarUrl} now`);
 			assert.equal(out.coverUrl, copy('asitis'));
