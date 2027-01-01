@@ -79,6 +79,7 @@ export async function discoveryVisibilityEpochs(settings: MarkerBucket): Promise
 }
 
 interface VideoBucket {
+  get?(key: string): Promise<{ etag: string; text(): Promise<string> } | null>;
   put(key: string, value: unknown, options?: unknown): Promise<unknown>;
   delete(keys: string | string[]): Promise<void>;
 }
@@ -90,6 +91,34 @@ function publicWrite(id: string, value: unknown): boolean {
     const video: VideoVisibilityFields | null = JSON.parse(value);
     return video?.id === id && isVideoPubliclyVisible(video);
   } catch { return false; }
+}
+
+/**
+ * The condition under which writing `id` takes nothing from the public: that it replaces the very record read here, one
+ * that was not public, or nothing at all. Such a write needs no marks. Null when that is not known.
+ *
+ * Why this is safe: only a public body is ever kept (snapshot, cards, lists), and a body stops being public only by a
+ * marked write or a delete, which is always marked. So whatever was kept of an earlier public body is covered by the
+ * mark of the write that ended it, which still stands if that write is under way or died. (Except a write that hangs for
+ * longer than INTENT_MAX_AGE_MS and dies right after it lands: the repair has removed its mark by then.) A publish between the read
+ * and the write changes the etag: the write is refused, and the marked one follows. An etag names a body, so the same
+ * etag again is the same non-public body.
+ */
+async function nothingPublicReplaced(videos: VideoBucket, id: string, asked: unknown): Promise<{ etagMatches: string } | { etagDoesNotMatch: string } | null> {
+  const { etagMatches, etagDoesNotMatch } = (asked ?? {}) as { etagMatches?: unknown; etagDoesNotMatch?: unknown };
+  if (asked) {
+    if (Object.keys(asked).length !== 1) return null;
+    if (etagDoesNotMatch === '*') return { etagDoesNotMatch };
+    if (typeof etagMatches !== 'string') return null;
+  }
+  if (!videos.get) return null;
+  try {
+    const current = await videos.get(id);
+    if (!current) return asked ? null : { etagDoesNotMatch: '*' };
+    if (!current.etag || (asked && etagMatches !== current.etag)) return null;
+    const video: VideoVisibilityFields | null = JSON.parse(await current.text());
+    return video && typeof video === 'object' && !isVideoPubliclyVisible(video) ? { etagMatches: current.etag } : null;
+  } catch { return null; }
 }
 
 const videoKey = (key: string) => !!key && !key.includes('/') && !isInternalVideoKey(key);
@@ -143,8 +172,13 @@ async function withdraw<T>(settings: MarkerBucket, ids: string[], write: () => P
 /**
  * api-videos (including review, processing and erasure) and admin-api (direct moderation)
  * share this write barrier. Publishing needs no invalidation: only a successfully checked
- * public body can seed a positive cache. Scheduler only publishes; counter/category writers
- * preserve the visibility fields with conditional puts.
+ * public body can seed a positive cache. Scheduler only publishes; counter, category and comment-hold
+ * writers preserve the visibility fields with conditional puts. A writer that withdraws must come through here:
+ * a later write of a record that is no longer public leaves no mark for it (nothingPublicReplaced).
+ *
+ * Both Workers judge a record by their own version's rule, and one may keep as public what the other takes for never
+ * shown, and then replaces without a mark. So a change of the rule, in either direction, needs both on the same version:
+ * release them together and roll them back together, never one alone.
  */
 export function withDiscoveryVisibilityWrites<E>(env: E): E {
   if (!env || typeof env !== 'object') return env;
@@ -152,9 +186,18 @@ export function withDiscoveryVisibilityWrites<E>(env: E): E {
   if (!videos || !settings) return env;
   const wrapped = new Proxy(videos, {
     get(target, prop) {
-      if (prop === 'put') return (id: string, value: unknown, options?: unknown) => {
+      if (prop === 'put') return async (id: string, value: unknown, options?: { onlyIf?: unknown }) => {
         const write = () => target.put(id, value, options);
-        return videoKey(id) && !publicWrite(id, value) ? withdraw(settings, [id], write) : write();
+        if (!videoKey(id) || publicWrite(id, value)) return write();
+        // An upload is written many times before it is public. Each used to end every kept card of its shard (2027-01-01).
+        // Opaque bodies can be sent once only, so they are not tried.
+        const onlyIf = typeof value === 'string' ? await nothingPublicReplaced(target, id, options?.onlyIf) : null;
+        if (onlyIf) {
+          const written = await target.put(id, value, { ...options, onlyIf });
+          // Refused: the caller's own condition failed, or someone wrote since it was read here
+          if (written !== null || options?.onlyIf) return written;
+        }
+        return withdraw(settings, [id], write);
       };
       if (prop === 'delete') return (keys: string | string[]) =>
         withdraw(settings, [...new Set(Array.isArray(keys) ? keys : [keys])].filter(videoKey), () => target.delete(keys));

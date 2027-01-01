@@ -30,6 +30,7 @@ Which video guests get is kept for at most 60 seconds, per surface, language and
 
 - **Checked on every request.** A kept video is used only with the visibility mark and the index version it was kept with (the rule of `lib/videoCards.ts`). A write that makes a video private, deleted, hidden, held, scheduled or processing moves the mark before it reaches the bucket; an edit, an age limit or a new rendition is a new version. If the marks can't be read, or the index waits for a repair of that video, the record is read.
 - **A new writer of video records** must go through the same wrappers (`withDiscoveryVisibilityWrites`, and the index sync), or what it changes shows up to an hour late.
+- **What moves a mark.** A write that leaves a video not public, unless what it replaces was not public either: then nothing of it can have been kept, and the write goes through only over that very record (`nothingPublicReplaced` in `packages/shared-types/src/discovery-visibility.ts`). Until 2027-01-01 each step of an upload moved one of the 256 marks, so an import emptied everything that was kept. A delete always moves it.
 - **For everyone alike.** Comments, file names and the reason of a failed upload are never kept. A signed-in viewer with a role on the video's channel gets the record itself.
 - **Channels and uploaders are read each time**, so a suspended channel's Shorts are gone at once. They are asked for beside the videos, by the channel the index names.
 - **No spare reads.** The Shorts list takes more rows from the index than it shows, and reads a spare one only when a video drops out.
@@ -46,6 +47,21 @@ Cost: one list call on the settings bucket for the marks for each answer that is
 | Home's rows | 838 ms, 3, 4 | 601 ms, 3, 4 | 598 ms, 3, 4 |
 
 `test/list-reads.spec.ts` has a case for each way a video can stop being public. Add one there for a new rule.
+
+## Home's snapshot and the marks
+
+The snapshot carries the mark of each video it lists; a video whose mark has moved is read. Two things moved many at once (production 2027-01-01, 07:26 to 07:46 UTC: 107 reads for one answer): an import, see above, and a release, which starts new marks for everything. After a release the first request still reads the videos, and then writes the new marks into the snapshot, so nobody else does. Before, each location read them again every minute until the next build, up to 30 minutes.
+
+In the 2 to 3 minutes around a release, until the new version has reported and two minutes have passed, no mark is trusted and every request reads. That stays: an old isolate may still be writing by the old rule.
+
+| Home, 12 in a row, 80 videos checked | Before | After |
+|---|---|---|
+| Import running, first visit | 3326 ms, 44 video reads | 598 ms, 0 |
+| Import running, next visit | 4447 ms, 61 | 595 ms, 0 |
+| After a release, first visit | 5448 ms, 80 | 5459 ms, 80 |
+| After a release, next visit | 5435 ms, 80 | 597 ms, 0 |
+
+Measured with `scripts/measure-list-reads.ts`. `test/visibility-marks.spec.ts` holds the rule: overlapping writers that die at any step, and after each storage call nothing kept may stand for a video that is not public. Each of admin-api and api-videos judges a video by its own version's rule, so a change of what counts as public, in either direction, needs both on the same version: release them together, and never roll back one alone. While the two differ for a moment in a normal release, no mark is trusted.
 
 ## The start of an instance
 
