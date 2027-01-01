@@ -9,6 +9,7 @@ import { generateUniqueFilename } from '../../lib/security/filename-sanitize';
 import { logger } from '../../lib/logger';
 import { getChannelObject } from './post-comment-helpers';
 import { apiError } from '../../lib/api-error';
+import { answerMayNameClear } from '../../middleware/blur-guard';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { gifInfo } from '../../lib/media/gif-info';
 import { communityUploadLimitsNow } from '../../lib/platform/limits';
@@ -201,6 +202,7 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
       const { width, height, duration } = info;
 
       // Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
+      answerMayNameClear(c);
       await recordImageOwner(c.env, `${imagesOrigin(c.env)}${path}`, { kind: 'post_image', ownerId: userId, channelId });
       return c.json({
         success: true,

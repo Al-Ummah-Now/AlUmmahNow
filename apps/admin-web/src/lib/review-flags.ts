@@ -43,10 +43,11 @@ export function sureness(score: number): 'very' | 'fairly' | 'unsure' | 'weak' {
 
 /**
  * Where a finding's picture is read from: a stored one through this site, a published one only from `hosts` (our own
- * picture and media hosts). Anything else is never requested: null.
+ * picture and media hosts). Anything else is never requested: null. `files`: where a private one is loaded from.
  */
-export function flagPicture(reviewId: string, key: string | null, hosts: readonly string[]): string | null {
-  if (!key) return null;
+export function flagPicture(reviewId: string, stored: string | null, hosts: readonly string[], files?: Readonly<Record<string, string>>): string | null {
+  if (!stored) return null;
+  const key = files?.[stored] ?? stored;
   if (key.startsWith('review/')) return `/api/review-media/${encodeURIComponent(reviewId)}?${new URLSearchParams({ key })}`;
   const url = URL.canParse(key) ? new URL(key) : null;
   return url && url.protocol === 'https:' && !url.port && !url.username && hosts.includes(url.hostname) ? url.href : null;

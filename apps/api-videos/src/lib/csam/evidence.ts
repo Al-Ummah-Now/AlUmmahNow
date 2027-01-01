@@ -27,6 +27,7 @@ import { streamKey } from '../live/streams';
 import { readBunnyRecording } from '../live/providers';
 import { copiedList, readParts, readsOf, recordingFiles, recordingParts, storedRecordings, type CopiedList, type RecordingEnv, type RecordingFormat } from './recordings';
 import { sourceCandidates, type MediaEnv } from '../media/r2-delivery';
+import { privateKeyOf } from '../media/picture-blur';
 import { imagePathOf } from './imageOwners';
 import { postCopies } from './postCopies';
 import { postMediaUrls } from '../community/postMedia';
@@ -288,10 +289,17 @@ async function rangedHttp(url: string, headers: Record<string, string>): Promise
 	};
 }
 
+/** An uploaded picture that is no longer at its address: its clear file is private (lib/media/picture-blur.ts) */
+async function openPrivatePicture(env: EvidenceEnv, path: string, state: CopyState): Promise<Ranged> {
+	const key = await privateKeyOf(env, path);
+	return key ? openSource(env, { type: 'r2', bucket: 'MEDIA_PRIVATE', key }, state) : null;
+}
+
 async function openSource(env: EvidenceEnv, source: EvidenceSource, state: CopyState): Promise<Ranged> {
 	if (source.type === 'r2') {
 		const bucket = env[source.bucket];
 		const head = await bucket?.head(source.key);
+		if (!head && source.bucket === 'MEDIA') return openPrivatePicture(env, `/${source.key}`, state);
 		if (!bucket || !head) return null;
 		return {
 			size: head.size,
@@ -340,7 +348,7 @@ async function openSource(env: EvidenceEnv, source: EvidenceSource, state: CopyS
 		// Straight from the storage zone: the public host may be blocked by Cloudflare by now
 		const key = env.image_storage_key ? await getSecret(env.image_storage_key, 'image_storage_key') : '';
 		if (!key || !env.ZONE) return null;
-		return rangedHttp(`https://storage.bunnycdn.com/${env.ZONE}${source.path.split('/').map(encodeURIComponent).join('/')}`, { AccessKey: key });
+		return (await rangedHttp(`https://storage.bunnycdn.com/${env.ZONE}${source.path.split('/').map(encodeURIComponent).join('/')}`, { AccessKey: key })) ?? openPrivatePicture(env, source.path, state);
 	}
 	if (source.type === 'live') {
 		const parts = await recordingParts(env as RecordingEnv, source.sessionId, source.rendition, source.format);

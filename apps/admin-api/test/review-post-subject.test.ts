@@ -6,7 +6,7 @@ import { sqliteD1 } from './d1-sqlite';
 
 const POST = { id: 'p1', channelId: 'ch1', ownerId: 'u1', title: 'Cards', text: 'After', pictures: ['https://images.alummahnow.net/a.jpg'], edit: true, currentStatus: 'in_review' };
 
-function setup(answer: () => Response) {
+function setup(answer: () => Response, files = () => new Response('{}', { status: 404 })) {
   const db = sqliteD1();
   const asked: string[] = [];
   const row = { id: 'r1', subject_type: 'post', subject_id: 'ch1/p1', channel_id: 'ch1', owner_id: 'u1', status: 'in_review', mode: 'enforce', timing: 'pre', created_at: 'x', updated_at: 'x' };
@@ -14,6 +14,7 @@ function setup(answer: () => Response) {
   const VIDEOS = {
     fetch: async (url: RequestInfo) => {
       const { pathname, search } = new URL(String(url));
+      if (pathname === '/internal/review/picture-files') return files();
       if (!pathname.startsWith('/internal/review/post/')) return Response.json({ success: true, result: { items: [], users: [] } });
       asked.push(pathname + search);
       return answer();
@@ -35,4 +36,11 @@ it('the page still opens when the post is gone or cannot be read', async () => {
     assert.equal(subject, null);
     assert.equal(review.id, 'r1');
   }
+});
+
+it('where to load a picture whose clear file is private; an older api-videos has none', async () => {
+  const signed = { [POST.pictures[0]!]: 'https://media.alummahnow.net/priv/t/pictures/r/clear.jpg' };
+  const post = () => Response.json({ success: true, result: POST });
+  assert.deepEqual((await setup(post, () => Response.json({ success: true, result: { files: signed } })).read()).pictureFiles, signed);
+  assert.deepEqual((await setup(post).read()).pictureFiles, {});
 });

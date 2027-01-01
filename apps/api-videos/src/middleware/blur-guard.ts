@@ -4,10 +4,12 @@ import { blurWomenOn } from '../lib/blur-women';
 import { logger } from '../lib/logger';
 import { collectBlurDecisions } from '../lib/media/blur-decisions';
 import { guardAnswerText, type BlurGuardEnv } from '../lib/media/blur-guard';
-import { clearPicturesInText, somePrivate } from '../lib/media/picture-blur';
+import { clearPicturesInText, somePrivate, storedPicturesInText } from '../lib/media/picture-blur';
+import { imagesOrigin } from '../lib/brand';
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { bunnyOwnerResolver } from './bunny-signing';
 
+const WRITES = new Set(['POST', 'PUT', 'PATCH']);
 const MAY_NAME_CLEAR = 'blurMayNameClear';
 
 /**
@@ -28,6 +30,12 @@ export function answerMayNameClear(c: Context): void {
 export const blurGuardMiddleware: MiddlewareHandler = async (c, next) => {
 	// Once a minute, beside the answer's own reads: nobody waits for it. Never throws
 	const pictures = somePrivate(c.env);
+	// An app that saves sends back the addresses it was shown: the stored ones take their place
+	if (WRITES.has(c.req.method) && (c.req.header('content-type') || '').includes('json') && ((await blurWomenOn(c.env)) || (await pictures))) {
+		const sent = await c.req.raw.text();
+		const body = await storedPicturesInText(sent, c.env, imagesOrigin(c.env));
+		c.req.raw = new Request(c.req.raw.url, { method: c.req.method, headers: c.req.raw.headers, body, signal: c.req.raw.signal });
+	}
 	const decisions = await collectBlurDecisions(next);
 	const response = c.res;
 	if (!response.ok || !(response.headers.get('content-type') || '').includes('application/json')) return;

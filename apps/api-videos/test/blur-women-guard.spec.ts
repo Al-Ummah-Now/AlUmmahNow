@@ -165,8 +165,10 @@ describe('the switch is on', () => {
 		const get = env.videos.get.bind(env.videos);
 		env.videos.get = (key: string) => (reads++, get(key));
 		const body = { playlists: [{ id: OTHER, thumbnailUrl: 'https://images.alummahnow.net/playlists/p/x.jpg' }], channel: { id: 'c', avatarUrl: 'https://images.alummahnow.net/a.jpg' } };
-		const grey = `https://${HOST}/pub/pictures/grey/picture.png`;
-		for (let i = 0; i < 2; i++) assert.deepEqual(await answer(body), { playlists: [{ id: OTHER, thumbnailUrl: grey }], channel: { id: 'c', avatarUrl: grey } });
+		for (let i = 0; i < 2; i++) {
+			const { playlists, channel } = await answer(body);
+			for (const url of [playlists[0].thumbnailUrl, channel.avatarUrl]) assert.match(url, /\/pub\/pictures\/grey\/picture\.png\?p=\w+$/);
+		}
 		assert.equal(reads, 1);
 	});
 

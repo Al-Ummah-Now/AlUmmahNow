@@ -281,7 +281,11 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 		const checked = address.upload === undefined ? undefined : shown.get(address.upload);
 		if (checked === 'original') continue;
 		const ofVideo = id !== undefined && !((address.upload !== undefined || address.foreign) && known.get(id) === 'no_video');
-		const next = checked?.url ?? (ofVideo ? replacement(address, id, known.get(id) ?? 'wait', env.MEDIA_PUBLIC_HOST) : await greyUrl(env));
+		const grey = async () => {
+			const url = await greyUrl(env);
+			return url && checked && 'waits' in checked ? `${url}?p=${checked.waits}` : url;
+		};
+		const next = checked && 'url' in checked ? checked.url : (ofVideo ? replacement(address, id, known.get(id) ?? 'wait', env.MEDIA_PUBLIC_HOST) : await grey());
 		if (next === undefined) continue;
 		changed = true;
 		const holder = address.holder as Node;

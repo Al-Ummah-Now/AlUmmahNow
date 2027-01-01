@@ -8,13 +8,15 @@ import {
 	shownPictureKey, tenantMap, type PictureBlur,
 } from '@al-ummah/shared-types';
 import { perTenant } from '@al-ummah/shared-types/per-tenant';
-import { isBrandImageHost, type Brand } from '@al-ummah/tenancy';
+import { isBrandImageHost, isBrandSiteHost, type Brand } from '@al-ummah/tenancy';
 import { getSecret } from '../env-helpers';
 import { logger } from '../logger';
 import { purgeCdnOrThrow } from './r2-delivery';
+import { shareCardKeys } from './share-cards';
 
 export interface PictureEnv {
 	SEARCH_DB?: D1Database;
+	videos?: R2Bucket;
 	MEDIA?: R2Bucket;
 	MEDIA_PRIVATE?: R2Bucket;
 	MEDIA_PUBLIC_HOST?: string;
@@ -102,9 +104,12 @@ export async function greyUrl(env: PictureEnv): Promise<string | null> {
 	return `https://${env.MEDIA_PUBLIC_HOST}/${GREY_PICTURE_KEY}`;
 }
 
-/** The address everyone gets for each picture while the switch is on. Missing: nothing of it may be shown. */
-export async function shownPictures(env: PictureEnv, paths: readonly string[]): Promise<Map<string, { url: string } | 'original'>> {
-	const shown = new Map<string, { url: string } | 'original'>();
+/** `waits`: nothing of it may be shown yet; `rev` names it in the grey picture's address (storedPicturesInText) */
+export type Shown = { url: string } | 'original' | { waits: string; failed: boolean };
+
+/** What everyone gets of each picture while the switch is on. Missing: nothing is known of it, so nothing is shown. */
+export async function shownPictures(env: PictureEnv, paths: readonly string[]): Promise<Map<string, Shown>> {
+	const shown = new Map<string, Shown>();
 	if (!paths.length) return shown;
 	let rows: Map<string, PictureBlur>;
 	try {
@@ -113,13 +118,75 @@ export async function shownPictures(env: PictureEnv, paths: readonly string[]): 
 		logger.warn('[PictureBlur] Rows not read; the pictures are grey', { pictures: paths.length, error: message(error) });
 		return shown;
 	}
-	for (const [path, row] of rows) {
-		const what = pictureShown(row);
-		if (what === 'original') shown.set(path, what);
-		else if (what === 'copy' && env.MEDIA_PUBLIC_HOST) shown.set(path, { url: copyUrl(env.MEDIA_PUBLIC_HOST, row) });
+	const fill = (found: Map<string, PictureBlur>) => {
+		for (const [path, row] of found) {
+			const what = pictureShown(row);
+			if (what === 'original') shown.set(path, what);
+			else if (what === 'copy' && env.MEDIA_PUBLIC_HOST) shown.set(path, { url: copyUrl(env.MEDIA_PUBLIC_HOST, row) });
+			else shown.set(path, { waits: row.clearRev, failed: row.state === 'failed' });
+		}
+	};
+	fill(rows);
+	const unknown = paths.filter((path) => !rows.has(path));
+	if (unknown.length) {
+		await notePictures(env, unknown);
+		// Read, not taken from what was written: another answer may have been first
+		fill(await readPictures(env, unknown).catch(() => new Map()));
 	}
-	await notePictures(env, paths.filter((path) => !rows.has(path)));
 	return shown;
+}
+
+/**
+ * The pictures of something that leaves the site by another way than an answer (a social post, a feed, a webhook): the
+ * address to send, `waits` until its check ends, or null for one that may not be sent. The switch is off: as stored,
+ * but for a picture whose clear file is private, which goes out as its copy.
+ */
+export async function picturesToSend(env: PictureEnv, urls: readonly string[], on: boolean, brand: Brand): Promise<Map<string, string | 'waits' | null>> {
+	const out = new Map<string, string | 'waits' | null>(urls.map((url) => [url, url]));
+	if (!urls.length || (!on && !(await somePrivate(env)))) return out;
+	const paths = new Map(urls.map((url) => [url, picturePath(url, brand, env.MEDIA_PUBLIC_HOST)]));
+	const ours = [...new Set([...paths.values()].filter((path): path is string => !!path))];
+	const shown = on ? await shownPictures(env, ours) : new Map<string, Shown>();
+	const rows = on ? new Map<string, PictureBlur>() : await readPictures(env, ours);
+	for (const [url, path] of paths) {
+		if (on) {
+			const what = path ? shown.get(path) : undefined;
+			if (what === 'original') continue;
+			// Our own site's pictures are trusted (drawn cards, the CMS); nobody checks one at another site
+			if (!path && isBrandSiteHost(brand, PICTURE_ADDRESS.exec(url)?.[1]?.toLowerCase() ?? '')) continue;
+			if (!what) out.set(url, path ? 'waits' : null);
+			else out.set(url, 'url' in what ? what.url : what.failed ? null : 'waits');
+			continue;
+		}
+		const row = path ? rows.get(path) : undefined;
+		if (row?.clear === 'private') out.set(url, row.shownRev && row.shownExt && env.MEDIA_PUBLIC_HOST ? copyUrl(env.MEDIA_PUBLIC_HOST, row) : await clearUrl(env, row));
+	}
+	return out;
+}
+
+/** Of these addresses, the ones whose clear file is private, each with the signed one that our own servers and reviewers can load. */
+export async function privateFiles(env: PictureEnv, urls: readonly string[], brand: Brand): Promise<Record<string, string>> {
+	if (!(await somePrivate(env))) return {};
+	const paths = new Map(urls.flatMap((url) => {
+		const path = picturePath(url, brand, env.MEDIA_PUBLIC_HOST);
+		return path ? [[url, path] as const] : [];
+	}));
+	const rows = await readPictures(env, [...new Set(paths.values())]);
+	const files: Record<string, string> = {};
+	for (const [url, path] of paths) {
+		const row = rows.get(path);
+		const signed = row?.clear === 'private' ? await clearUrl(env, row) : null;
+		if (signed) files[url] = signed;
+	}
+	return files;
+}
+
+export const loadableUrl = async (env: PictureEnv, url: string, brand: Brand): Promise<string> => (await privateFiles(env, [url], brand))[url] ?? url;
+
+/** The key of a picture's clear file in the private bucket, when it is there. */
+export async function privateKeyOf(env: Pick<PictureEnv, 'SEARCH_DB'>, path: string): Promise<string | null> {
+	const row = (await readPictures(env, [path])).get(path);
+	return row?.clear === 'private' ? clearPictureKey(row) : null;
 }
 
 const PRIVATE_TTL_MS = 60 * 1000;
@@ -187,6 +254,58 @@ export async function clearPicturesInText(text: string, env: PictureEnv, brand: 
 	return changed ? JSON.stringify(body) : text;
 }
 
+/** The stored address of each picture, by the folder name of its clear file or of its copy. */
+export async function storedUrls(env: Pick<PictureEnv, 'SEARCH_DB'>, revs: readonly string[], mediaHost: string, origin: string): Promise<Map<string, string>> {
+	const { results } = await env.SEARCH_DB!.prepare(
+		`SELECT path, clear_rev AS clearRev, shown_rev AS shownRev FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev IN (SELECT value FROM json_each(?1)) OR shown_rev IN (SELECT value FROM json_each(?1))`,
+	).bind(JSON.stringify([...new Set(revs)])).all<{ path: string; clearRev: string; shownRev: string | null }>();
+	const stored = new Map<string, string>();
+	for (const { path, clearRev, shownRev } of results ?? []) {
+		const url = path.startsWith('/pub/') ? `https://${mediaHost}${path}` : `${origin}${path.split('/').map(encodeURIComponent).join('/')}`;
+		for (const rev of [clearRev, shownRev]) if (rev) stored.set(rev, url);
+	}
+	return stored;
+}
+
+/** What answers show in place of a stored address, each naming the picture's row */
+const SHOWN_ADDRESS = /^https?:\/\/([^/?#]+)\/(?:pub\/pictures\/([A-Za-z0-9_-]+)\/picture\.[a-z]+(?:\?p=([A-Za-z0-9_-]+))?|priv\/[^/?#]+\/pictures\/([A-Za-z0-9_-]+)\/clear\.[a-z]+)$/;
+
+/**
+ * What an app saves, with each picture's stored address in place of the one it was shown: an app that saves a profile, a
+ * playlist or a post sends back every address it was given. One that belongs to no picture is left out, which changes nothing.
+ */
+export async function storedPicturesInText(text: string, env: PictureEnv, origin: string): Promise<string> {
+	// Some apps write "/" as "\/"
+	if (!env.MEDIA_PUBLIC_HOST || !/\/pictures\\?\//.test(text)) return text;
+	let body: Json;
+	try {
+		body = JSON.parse(text) as Json;
+	} catch {
+		// The endpoint refuses it in its own words
+		return text;
+	}
+	const found: { holder: { [key: string]: Json }; field: string; rev: string; part: string }[] = [];
+	const walk = (node: Json): void => {
+		if (!node || typeof node !== 'object') return;
+		for (const [field, value] of Object.entries(node)) {
+			if (typeof value !== 'string') walk(value as Json);
+			else for (const [part] of value.matchAll(IN_TEXT)) {
+				const [, host, shown, waiting, clear] = SHOWN_ADDRESS.exec(part) ?? [];
+				if (host === env.MEDIA_PUBLIC_HOST) found.push({ holder: node as { [key: string]: Json }, field, rev: clear ?? waiting ?? shown!, part });
+			}
+		}
+	};
+	walk(body);
+	if (!found.length) return text;
+	const stored = await storedUrls(env, found.map((f) => f.rev), env.MEDIA_PUBLIC_HOST, origin);
+	for (const { holder, field, rev, part } of found) {
+		const url = stored.get(rev);
+		if (url) holder[field] = (holder[field] as string).replace(part, () => url);
+		else if (holder[field] === part && !Array.isArray(holder)) delete holder[field];
+	}
+	return JSON.stringify(body);
+}
+
 /**
  * The end of a picture's private clear file, its copy and its row: the file at its own address is the caller's. The row
  * goes last, so a try that stops is done again. Throws when something may be left.
@@ -201,7 +320,12 @@ export async function erasePicture(env: PictureEnv, path: string): Promise<void>
 	if (row.shownRev && row.shownExt) {
 		if (!env.MEDIA) throw new Error('The media bucket is not bound');
 		await env.MEDIA.delete(shownPictureKey(row.shownRev, row.shownExt));
-		if (env.MEDIA_PUBLIC_HOST) await purgeCdnOrThrow(env as never, { files: [copyUrl(env.MEDIA_PUBLIC_HOST, row)] });
+		if (env.MEDIA_PUBLIC_HOST) {
+			const url = copyUrl(env.MEDIA_PUBLIC_HOST, row);
+			const cards = env.videos ? await shareCardKeys(env.videos, [url]) : [];
+			if (cards.length) await env.videos!.delete(cards);
+			await purgeCdnOrThrow(env as never, { files: [url] });
+		}
 	}
 	// A check that ends now finds no row and removes the copy it made. One that ended since the read above: again
 	const gone = await env.SEARCH_DB!.prepare(`DELETE FROM ${PICTURE_BLUR_TABLE} WHERE path = ?1 AND clear = ?2 AND shown_rev IS ?3`).bind(path, row.clear, row.shownRev).run();

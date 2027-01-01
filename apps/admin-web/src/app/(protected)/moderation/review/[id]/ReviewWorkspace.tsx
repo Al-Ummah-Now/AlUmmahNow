@@ -245,6 +245,7 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
             sensitive={!!review.nsfw}
             findings={findings}
             pictureHosts={pictureHosts}
+            pictureFiles={detail.pictureFiles}
             revealed={revealed}
             onReveal={(url, number) => void revealAfterAudit(`picture@${number}`, () => setRevealed((s) => new Set(s).add(url)))}
           />

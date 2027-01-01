@@ -41,6 +41,7 @@ import { bunnyHosts, bunnyLibraries, bunnyLibraryForVideo, type BunnyLibrariesEn
 import Queue from '../queue';
 import { bunnyRef } from '../media/providers';
 import { signMediaFramesInText } from '../media/frame-signing';
+import { loadableUrl } from '../media/picture-blur';
 import { getSecret } from '../env-helpers';
 import { MessageType } from '@al-ummah/shared-types';
 import { absoluteImageUrl, aspectMismatch, checkThumbnailShape, imageSize, isBunnyFrameOf, isLetterboxedArt, isR2FrameOf, isR2ThumbnailOf, isOnHost, isOwnImageHost, resolveVideoSize, type Size } from './shape';
@@ -144,6 +145,9 @@ export async function fetchableUrl(env: ThumbnailRepairEnv, videoId: string, url
 		if (!key) return url;
 		return (JSON.parse(await signMediaFramesInText(JSON.stringify({ id: videoId, thumbnailUrl: url }), env.MEDIA_PUBLIC_HOST, key)) as { thumbnailUrl: string }).thumbnailUrl;
 	}
+	// An uploaded picture whose clear file is private (lib/media/picture-blur.ts)
+	const loadable = await loadableUrl(env as never, url, brandOfEnv(env));
+	if (loadable !== url) return loadable;
 	if (env.BUNNY_SIGN_URLS !== 'true' || url.includes('token=') || !bunnyId) return url;
 	// Only a configured library's own host is signed, with that library's key
 	// (exact hostname, never a look-alike URL; lib/bunny/libraries.ts)

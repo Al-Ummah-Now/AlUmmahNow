@@ -33,6 +33,7 @@ interface Props {
   /** Today's thumbnail: shown for a check that did not keep the one it looked at */
   poster: string | null;
   pictureHosts: readonly string[];
+  pictureFiles?: Readonly<Record<string, string>>;
   shown: boolean;
   onReveal: () => void;
   /** Absent where nothing plays */
@@ -43,7 +44,7 @@ interface Props {
   answer?: AnswerProps | undefined;
 }
 
-export function FlagCard({ flag, reviewId, held, poster, pictureHosts, shown, onReveal, onPlay, written = null, answer }: Props) {
+export function FlagCard({ flag, reviewId, held, poster, pictureHosts, pictureFiles, shown, onReveal, onPlay, written = null, answer }: Props) {
   const { t, locale } = useLanguage();
   const [gone, setGone] = useState(false);
   // A picture that failed before the page was ready tells nobody later
@@ -55,7 +56,7 @@ export function FlagCard({ flag, reviewId, held, poster, pictureHosts, shown, on
   const words = flag.quran_ref ? null : flagWords(flag);
   const field = flag.source === 'metadata' ? writtenField(flag.field) : null;
   const pictured = PICTURE_SOURCES.has(flag.source);
-  const checked = pictured ? flagPicture(reviewId, flag.media_key, pictureHosts) : null;
+  const checked = pictured ? flagPicture(reviewId, flag.media_key, pictureHosts, pictureFiles) : null;
   const now = pictured && !checked && flag.source === 'thumbnail' ? poster : null;
   const picture = gone ? null : checked ?? now;
   const judged = isCheckJudgement(flag);

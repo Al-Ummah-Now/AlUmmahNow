@@ -169,7 +169,7 @@ export async function composePost(
 	}
 	// A community post's images (its cards, its photos) go along as images, in order (wiki AUN-SOCIAL, cards to social)
 	if (delivery.event === 'post' && content.imagesPending) {
-		throw new NetworkError('card_images_pending: the card pictures for the current Quran text are still being drawn', 'retry', 60);
+		throw new NetworkError('card_images_pending: pictures of the post are still being drawn or checked', 'retry', 60);
 	}
 	const images = delivery.event === 'post' && !video ? (content.images ?? []) : [];
 	const hasUrl = /https?:\/\//.test(text);
