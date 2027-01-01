@@ -475,8 +475,9 @@ export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of,
 			if (!(await caseOf(db, 'video', videoId))) return 'written';
 			continue;
 		}
+		// The undo of the only decision goes back to the check, and so to its newest answer; where a report blurred the video, to that
 		const kept = await db.prepare(
-			`UPDATE blur_cases SET of_rev = ?3, reported_json = CASE WHEN veiled = 1 THEN ?4 END, undo_json = CASE WHEN of_rev = ?3 THEN undo_json END, apply = CASE WHEN apply = 'due' THEN 'done' ELSE apply END, version = version + 1, updated_at = ?5
+			`UPDATE blur_cases SET of_rev = ?3, reported_json = CASE WHEN veiled = 1 THEN ?4 END, undo_json = CASE WHEN of_rev <> ?3 THEN NULL WHEN decisions = 1 AND veiled = 0 THEN json_set(undo_json, '$.video', json_extract(?4, '$.video')) ELSE undo_json END, apply = CASE WHEN apply = 'due' THEN 'done' ELSE apply END, version = version + 1, updated_at = ?5
 				WHERE id = ?1 AND version = ?2`,
 		).bind(one.id, one.version, of, JSON.stringify({ video: result ?? null }), now).run();
 		// Asked or decided meanwhile: again, with that

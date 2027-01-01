@@ -205,9 +205,15 @@ one by one:
 - No answer: that picture is given out again after 15 minutes, four times at most, and the next one gets a new container. Only
   a picture that was looked at has a try counted. After three in a row, or a container that does not start, the run ends, and when it
   checked nothing the next ones wait 30 minutes, then an hour, up to a day.
-- **No file goes without another original** (`lib/media/picture-files.ts`, the only place that deletes a picture's files; a test holds that). The public one,
+- **No file goes without another original** (`lib/media/picture-files.ts`, the only place that deletes a picture's files; two tests hold that). The public one,
   and any copy, goes only when an original was just seen; the private one only with the picture itself, as two at work at the same time could
-  otherwise each rely on the other's. So a try that stopped may leave a private original beside a public one until the picture is deleted.
+  otherwise each rely on the other's. So a try that stopped may leave a private original beside a public one until the picture is deleted; while the
+  row says `public`, that one is the original. A copy that its own maker could not put to use, and that nothing names any more, goes without that look.
+- **Once a day** `sweepPictureFiles` deletes the files under `priv/pictures/` and `pub/pictures/` that are older than a day and that no row and no case names:
+  what a worker that died left. It never touches the grey picture, does nothing while the switch has never been on, and deletes nothing when the
+  rows can't be read or more than 100 files have none (then the rows are wrong, for example after the database was restored, and the admin is told).
+- `test/picture-files.spec.ts` runs checks, decisions, removals and a deletion in random orders with fixed seeds, with and without failing calls. After a
+  change to any of them, run more: `PICTURE_SEED=100000 PICTURE_RUNS=10000`.
 - A picture deleted meanwhile leaves nothing behind. A row whose file is gone is deleted before a container starts.
 - GIF and WebP files that move are checked like a video and stay moving.
 
@@ -253,6 +259,7 @@ another request came in since. What is under a takedown, or a video in the trash
   video is blurred until then.
 - **The check's answer on a video** is saved with `saveVideoCheck`, and with nothing else: `lib/media/video-blur-answer.ts` is the only place that
   writes it, for checks and decisions (a test holds that). A decision about the same content counts more than the check, and a video that a
-  report blurred stays blurred until somebody decides. `decided` in `womenBlur` says which decision the answer knows of, so an older one that lands late is refused.
+  report blurred stays blurred until somebody decides. `decided` in `womenBlur` says which decision the answer knows of, so an older one that lands late is refused. So is a
+  late check of the encode before. The undo of the only decision goes back to the check's newest answer.
 - **Erasing:** a case goes with its picture or video (`eraseCase`), with the copies kept for it. An account's requests go with it and
   are in its copy of its data; in a case that still waits they stay as requests of nobody. Its decisions stay without its name.

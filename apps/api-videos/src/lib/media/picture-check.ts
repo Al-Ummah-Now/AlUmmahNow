@@ -12,7 +12,7 @@ import { imagesOrigin } from '../brand';
 import { logger } from '../logger';
 import { isOwnImage, purgeBunnyEdge, type ImageFilesEnv } from './imageFiles';
 import { copyUrl, endAddress, everyStep, type PictureEnv } from './picture-blur';
-import { deletePictureFile, publicFile } from './picture-files';
+import { deletePictureFile, deleteUnusedCopy, mayGo, publicFile } from './picture-files';
 
 export type PictureCheckEnv = Omit<ImageFilesEnv, 'SEARCH_DB'> & PictureEnv & { BUNNY_API_KEY?: unknown };
 type Row = Pick<PictureBlur, 'path' | 'clear' | 'clearRev' | 'ext' | 'shownRev' | 'shownExt'>;
@@ -44,11 +44,11 @@ const publicUrl = (env: PictureCheckEnv, path: string): string =>
 
 /** The clear file, wherever it is. Null: it is nowhere. */
 async function clearFile(env: PictureCheckEnv, row: Row): Promise<ArrayBuffer | null> {
-	// Looked for here first whatever the row says: a result that stopped halfway has stored it already
+	// At its own address it may have been replaced since a try that stopped halfway kept one privately
+	const original = row.clear === 'public' ? await publicFile(env, row.path) : null;
+	if (original) return original.bytes();
 	const kept = await env.MEDIA_PRIVATE?.get(clearPictureKey(row));
-	if (kept) return kept.arrayBuffer();
-	if (row.clear === 'private') return null;
-	return (await (await publicFile(env, row.path))?.bytes()) ?? null;
+	return (await kept?.arrayBuffer()) ?? null;
 }
 
 /** The next picture to check, for this caller alone until LEASE_MS are over. Null: none waits. */
@@ -151,25 +151,42 @@ export async function savePictureResult(env: PictureCheckEnv, rev: string, found
 	}
 	if (moves) {
 		await env.MEDIA_PRIVATE.put(clearPictureKey(row), clear!, { httpMetadata: { contentType: TYPES[row.ext] ?? 'application/octet-stream' } });
-		if ((await env.MEDIA_PRIVATE.head(clearPictureKey(row)))?.size !== clear!.byteLength) throw new Error('The private clear file was not stored whole');
+		if ((await env.MEDIA_PRIVATE.head(clearPictureKey(row)))?.size !== clear!.byteLength) {
+			// Or the picture was deleted meanwhile, and this copy after its row was read
+			if (shown) await deleteUnusedCopy(env, row, shown);
+			throw new Error('The private clear file was not stored whole');
+		}
 	}
-	const after = shown ?? (before && !(await deletePictureFile(env, row, before)) ? before : null);
+	// Without a new copy the earlier one stays named and stored until this result has won: another one may be showing it
 	const saved = await db.prepare(
 		`UPDATE ${PICTURE_BLUR_TABLE} SET state = ?2, clear = ?3, public_left = MAX(public_left, ?4), shown_rev = ?5, shown_ext = ?6, model = ?7, reason = ?8, attempts = 0, next_at = ?9, updated_at = ?9
 			WHERE clear_rev = ?1 AND state = 'waiting' AND shown_rev IS ?10`,
 	).bind(
-		rev, found.result, moves ? 'private' : row.clear, moves ? 1 : 0, after?.rev ?? null, after?.ext ?? null,
+		rev, found.result, moves ? 'private' : row.clear, moves ? 1 : 0, (shown ?? before)?.rev ?? null, (shown ?? before)?.ext ?? null,
 		'model' in found ? (found.model ?? null) : null, 'reason' in found ? found.reason.slice(0, 200) : null, now, shown?.rev ?? row.shownRev,
 	).run();
 	if (!saved.meta.changes) {
-		if (shown) await deletePictureFile(env, row, shown);
+		if (shown) await deleteUnusedCopy(env, row, shown);
 		// Stays unless the picture was deleted: another result may need it, now or in a moment
 		await deletePictureFile(env, row, 'private');
 		return false;
 	}
 	logger.info('[PictureCheck] Picture checked', { rev, result: found.result, ...('reason' in found ? { reason: found.reason } : {}) });
+	if (!shown && before) await dropEarlierCopy(env, row, before, found.result);
 	if (moves) await tryRemoval(env, { ...row, attempts: 0 }, now);
 	return true;
+}
+
+/** Its name goes first, so that nobody takes it up while the file goes. Never throws: what stays has no name, and is swept (sweepPictureFiles). */
+async function dropEarlierCopy(env: PictureCheckEnv, row: Row, copy: { rev: string; ext: string }, state: PictureResult['result']): Promise<void> {
+	try {
+		// It may be the last original: then it keeps its name
+		if (!(await mayGo(env, row, copy))) return;
+		const unnamed = await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET shown_rev = NULL, shown_ext = NULL WHERE clear_rev = ?1 AND shown_rev = ?2 AND state = ?3`).bind(row.clearRev, copy.rev, state).run();
+		if (unnamed.meta.changes) await deleteUnusedCopy(env, row, copy);
+	} catch (error) {
+		logger.warn('[PictureCheck] An earlier copy is still to remove', { rev: row.clearRev, error: error instanceof Error ? error.message : String(error) });
+	}
 }
 
 /** A case's own copies of its picture (migration 0198) */
@@ -226,8 +243,8 @@ export async function setPictureState(env: PictureCheckEnv, one: CaseCopies, rev
 				.bind(one.id, copy.rev, row.shownRev, row.shownExt, rev),
 		]);
 		if (shown!.meta.changes) return true;
-		// Deleted or changed meanwhile: nobody else may know of the copy any more
-		if (await deletePictureFile(env, row, copy)) await db.prepare('UPDATE blur_cases SET drop_rev = NULL, drop_ext = NULL WHERE id = ?1 AND drop_rev = ?2').bind(one.id, copy.rev).run();
+		// Deleted or changed meanwhile: nobody else may know of the copy any more. If the case does, its next try begins with that
+		await deleteUnusedCopy(env, row, copy);
 		throw new Error('The picture changed meanwhile');
 	}
 

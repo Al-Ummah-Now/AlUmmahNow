@@ -28,7 +28,9 @@ export async function writeAnswer(
 	let end = 'other' as 'written' | 'other' | 'held' | 'older';
 	await new R2Repository<AnsweredVideo>(videos).updateObject(videoId, (video) => {
 		const before = video.womenBlur;
-		const known = versions ? [video.r2?.rev, video.r2?.previous?.rev].includes(of) : before?.of === of;
+		const rev = video.r2?.rev;
+		// A late check of the encode before is worth nothing once the record is about this one
+		const known = versions ? of === rev || (of === video.r2?.previous?.rev && before?.of !== rev) : before?.of === of;
 		end = isHeld(video) ? 'held' : !known ? 'other' : (before?.decided ?? 0) > version ? 'older' : 'written';
 		if (end !== 'written') return false;
 		const { result: _result, decided: _decided, ...kept } = before ?? {};

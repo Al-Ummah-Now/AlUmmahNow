@@ -678,6 +678,38 @@ describe('videos', () => {
 			await check(s, 'none', REV);
 			assert.equal(blurPlay(await s.read()).play, 'veil');
 		});
+		it('about the encode before does not replace the one about this encode', async () => {
+			const s = await withVideo({ of: REV, veil });
+			await s.env.videos.put('v1', JSON.stringify({ ...(await s.read()), r2: { status: 'ready', rev: NEXT, access: 'priv', previous: { rev: REV } } }));
+			assert.equal(await check(s, 'women', REV), 'written', 'until there is one');
+			assert.equal(await check(s, 'none'), 'written');
+			assert.equal(await check(s, 'women', REV), 'other');
+			assert.deepEqual((await s.read()).womenBlur, { of: NEXT, veil, result: 'none' });
+		});
+		it('since the only decision is what its undo goes back to', async () => {
+			for (const [later, plays] of [['women', 'blurred'], ['none', 'clear']] as const) {
+				const s = await withVideo({ of: REV, veil, blurred, result: later === 'women' ? 'none' : 'women' });
+				const id = await caseFor(s.env, 'video', 'v1');
+				await s.decide(id, 'keep');
+				await check(s, later, REV);
+				await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+				assert.equal(blurPlay(await s.read()).play, plays);
+			}
+			// The undo of a second decision goes back to the first one, and after a report to the blurred video
+			const second = await withVideo({ of: REV, veil, blurred, result: 'women' });
+			const id = await caseFor(second.env, 'video', 'v1');
+			await second.decide(id, 'blur');
+			await second.decide(id, 'show');
+			await check(second, 'none', REV);
+			await undoDecision(second.env, { id, actorId: 'mod', version: second.one().version }, NOW + 1);
+			assert.equal(blurPlay(await second.read()).play, 'veil');
+			const reported = await withVideo({ of: REV, veil, blurred, result: 'women' });
+			await reported.report('a');
+			await reported.decide(reported.one().id, 'show');
+			await check(reported, 'none', REV);
+			await undoDecision(reported.env, { id: reported.one().id, actorId: 'mod', version: reported.one().version }, NOW + 1);
+			assert.equal(blurPlay(await reported.read()).play, 'veil');
+		});
 		it('of other content starts again', async () => {
 			const s = await withVideo({ of: REV, veil, result: 'women', blurred });
 			await s.decide(await caseFor(s.env, 'video', 'v1'), 'show');
@@ -814,18 +846,55 @@ describe('the internal routes', () => {
 	});
 });
 
+/** Name the media buckets and delete something */
+const MAY_DELETE_MEDIA = [
+	'endpoints/captions/captionDrafts.ts',
+	'endpoints/studio/brandKit.ts',
+	'lib/audio-tracks/service.ts',
+	'lib/captions/jobs.ts',
+	'lib/csam/contain.ts',
+	'lib/csam/evidence.ts',
+	'lib/live/edge.ts',
+	'lib/live/finalize.ts',
+	'lib/live/thumbnail.ts',
+	'lib/media/backfill/removal.ts',
+	'lib/media/blur-guard.ts',
+	'lib/media/picture-blur.ts',
+	'lib/media/picture-files.ts',
+	'lib/media/prebuilt.ts',
+	'lib/media/prebuiltUploads.ts',
+	'lib/media/r2-delivery.ts',
+	'lib/model/view.ts',
+	'lib/privacy/erase-media.ts',
+	'lib/privacy/user-data.ts',
+	'lib/review/recheck.ts',
+	'lib/search/sync.ts',
+	'lib/studio/shorts.ts',
+	'routers/admin.router.ts',
+];
+const NAME_THE_ANSWER = [
+	'endpoints/playlist/playlistFetch.ts',
+	'lib/media/blur-corrections.ts',
+	'lib/media/blur-guard.ts',
+	'lib/media/providers/types.ts',
+	'lib/media/r2-delivery.ts',
+	'lib/media/video-blur-answer.ts',
+	'lib/search/query.ts',
+	'lib/transformations.ts',
+];
+/**
+ * These read the source for a word, not for a way of writing. A file that is not in the list may be fine: look whether it
+ * deletes a file of an uploaded picture, or writes what the check found in a video. If it does neither, add it.
+ */
 describe('one place for each', () => {
 	const files = (readdirSync('src', { recursive: true }) as string[]).filter((name) => name.endsWith('.ts')).map((name) => ({ name, text: readFileSync(`src/${name}`, 'utf8') }));
+	const withAll = (...words: RegExp[]) => files.filter(({ text }) => words.every((word) => word.test(text))).map(({ name }) => name).sort();
 	it("only picture-files.ts deletes a picture's file", () => {
-		const own = files.filter(({ text }) => /clearPictureKey|shownPictureKey|PICTURE_BLUR_TABLE|picture-blur'/.test(text));
-		assert.ok(own.length > 3);
-		const others = own.filter(({ text }) => /\bMEDIA(_PRIVATE)?[!?]?\.delete\(/.test(text)).map(({ name }) => name);
-		assert.deepEqual(others.filter((name) => !['lib/media/picture-files.ts'].includes(name) && /picture|blur|clearPictureKey|shownPictureKey/.test(name)), []);
-		assert.deepEqual(files.filter(({ text }) => /\bdeleteStoredFile\(/.test(text)).map(({ name }) => name).sort(), ['lib/media/imageFiles.ts', 'lib/media/picture-files.ts', 'lib/privacy/erase-media.ts'], 'the others delete the picture itself, with its row');
-		assert.deepEqual(files.filter(({ text }) => /erasing: true/.test(text)).map(({ name }) => name), ['lib/media/picture-blur.ts']);
+		assert.deepEqual(withAll(/\bMEDIA(_PRIVATE)?\b/, /\bdelete\b/), MAY_DELETE_MEDIA);
+		assert.deepEqual(withAll(/\bdeleteStoredFile\b/), ['lib/media/imageFiles.ts', 'lib/media/picture-files.ts', 'lib/privacy/erase-media.ts'], 'the others delete the picture itself, with its row');
+		assert.deepEqual(withAll(/\berasing\b/, /\bdeletePictureFile\b/), ['lib/media/picture-blur.ts', 'lib/media/picture-files.ts'], 'nobody else passes the look for an original');
 	});
 	it("only video-blur-answer.ts writes a video's answer", () => {
-		const writes = files.flatMap(({ name, text }) => [...text.matchAll(/\bwomenBlur\s*(?:\?\?)?=(?![=>])[^;]*/g)].map(([found]) => `${name}: ${found}`));
-		assert.deepEqual(writes.sort(), ['lib/media/r2-delivery.ts: womenBlur ??= { of: rev }', 'lib/media/video-blur-answer.ts: womenBlur = next']);
+		assert.deepEqual(withAll(/\bwomenBlur\b/), NAME_THE_ANSWER);
 	});
 });
