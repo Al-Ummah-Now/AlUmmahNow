@@ -44,6 +44,7 @@ import { passageOfText } from './words';
 import { LOOK_TOKENS } from '../text-check/judge';
 import { shapeIn } from '../text-check/reply';
 import { plainText } from '../text-check/rules';
+import { privatePicture } from './private-picture';
 import { channelName, writtenResult } from './written';
 import { alertRecipients, finishReviewRow, getReviewRow, imageResultSettled, openAppealRow, recordOnly, settleImageResult, startReviewRow } from './store';
 
@@ -521,7 +522,7 @@ export async function handleImageReviewScan(
       const minors = [...before.minors];
       const provider = providerFor(env, { ...asVideo, metadataText: `${p.text ?? ''} ${p.images.join(' ')}` });
       for (const url of images) {
-        const picture = provider.kind === 'fixture' ? { image: { contentType: 'image/jpeg', base64: url.includes('nsfw') ? 'HIT' : 'clean' }, bytes: new TextEncoder().encode(url.endsWith('.gif') ? `GIF89a ${url}` : url) } : await fetchPicture(opts.fetchImpl ?? fetch, url, brandOfEnv(env), undefined, true);
+        const picture = provider.kind === 'fixture' ? { image: { contentType: 'image/jpeg', base64: url.includes('nsfw') ? 'HIT' : 'clean' }, bytes: new TextEncoder().encode(url.endsWith('.gif') ? `GIF89a ${url}` : url) } : (await fetchPicture(opts.fetchImpl ?? fetch, url, brandOfEnv(env), undefined, true)) ?? (await privatePicture(env, url));
         if (!picture) throw new ProviderError('Image could not be read from the delivery service', false);
         if (isAnimated(picture.bytes)) {
           // The models see one picture, not what moves: a person looks at it, once for the same file

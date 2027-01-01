@@ -110,6 +110,8 @@ export interface ReviewDetailView {
   /** `playUrl`/`posterUrl`: a live stream's recording (VR9), signed by api-videos. `pictures`: a post's; `edit`: its version that waits, not the one people see */
   subject: { id: string; title: string; description: string; tags: string[]; channelId?: string; ownerId?: string; duration?: number; currentStatus: string | null; playUrl?: string | null; posterUrl?: string | null; trackId?: string; track?: { language: string; label: string; kind: string }; pictures?: string[]; edit?: boolean } | null;
   manifestKey: string | null;
+  /** Where to load each picture whose clear file is private; absent from an older admin-api */
+  pictureFiles?: Record<string, string>;
 }
 
 export interface ReviewStatsView {

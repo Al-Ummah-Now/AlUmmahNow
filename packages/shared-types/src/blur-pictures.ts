@@ -14,6 +14,17 @@ export const GREY_PICTURE_KEY = `pub/${PICTURES_FOLDER}/grey/picture.png`;
 /** What the check can read, and so what may be kept as a clear file. */
 export const PICTURE_EXTS = ['jpg', 'jpeg', 'png', 'webp', 'gif'] as const;
 
+/**
+ * A row's key from a stored path: one key for one file. Older addresses have two slashes after the host, which is the
+ * same file. Any other way to write a second address of it (dot segments, encoded ones too, empty segments,
+ * backslashes) has no key.
+ */
+export function pictureKey(path: string): string | null {
+  const key = path.replace(/^\/+/, '/');
+  if (key.includes('\\') || key.slice(1).split('/').some((part) => !part || /^(?:\.|%2e){1,2}$/i.test(part))) return null;
+  return key;
+}
+
 export interface PictureBlur {
   path: string;
   /** `failed`: tried too often, or unreadable */

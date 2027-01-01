@@ -18,7 +18,7 @@ import { logger } from '../logger';
 import { NonVideoRepository } from '../r2Repo';
 import { fetchableUrl, type ThumbnailRepairEnv } from '../thumbnail/repair';
 import { absoluteImageUrl, isOwnImageHost, type Size } from '../thumbnail/shape';
-import { erasePicture, erasePicturesUnder, type PictureEnv } from '../media/picture-blur';
+import { erasePicture, erasePicturesUnder, privateKeyOf, type PictureEnv } from '../media/picture-blur';
 import { r2ThumbnailPrefix, storeCustomThumbnail } from '../thumbnail/store';
 import { detectMimeType } from '../thumbnail/validator';
 
@@ -62,13 +62,20 @@ function mediaObject(env: Env, url: string): { bucket: R2Bucket | undefined; key
 	return access === 'priv' ? { bucket: env.MEDIA_PRIVATE, key: ['priv', ...rest.slice(1)].join('/') } : null;
 }
 
+/** An uploaded picture that is no longer at its address, because its clear file is private */
+async function privateObject(env: Env, path: string): Promise<R2ObjectBody | null> {
+	const key = await privateKeyOf(env as never, path);
+	return key ? ((await env.MEDIA_PRIVATE?.get(key)) ?? null) : null;
+}
+
 async function videoThumbnailBytes(env: Env, video: VideoLike, url: string): Promise<ArrayBuffer | null> {
 	const stored = mediaObject(env, url);
 	if (stored) {
 		// The binding reads every video's files, so only this video's own folders are read
 		const own = [...mediaVideoPrefixes(video.id), r2ThumbnailPrefix(video.id)];
 		if (!own.some((prefix) => stored.key.startsWith(prefix))) return null;
-		return (await (await stored.bucket?.get(stored.key))?.arrayBuffer()) ?? null;
+		const object = (await stored.bucket?.get(stored.key)) ?? (await privateObject(env, `/${stored.key}`));
+		return (await object?.arrayBuffer()) ?? null;
 	}
 	// A record can name any address: only our own image hosts are asked
 	if (!isOwnImageHost(url, await bunnyHosts(env as BunnyLibrariesEnv), brandOfEnv(env))) return null;

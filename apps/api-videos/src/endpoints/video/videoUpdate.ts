@@ -16,6 +16,7 @@ import { executionCtxOf } from "../../lib/channelComments";
 import { tellCollaborators } from "../../lib/collaborationNotices";
 import { VideoView } from "../../lib/model/view";
 import { blurWomenOn } from '../../lib/blur-women';
+import { sameUpload } from '../../lib/image-write-urls';
 import { isStandInCover } from '../../lib/media/blur-guard';
 import { pinThumbnailChoice } from '../../lib/media/thumbnail-choices';
 import { studioFileName, transformVideoToView } from "../../lib/transformations";
@@ -164,6 +165,10 @@ export class VideoUpdate extends AuthenticatedRoute {
 
 		// The cover shown while women are blurred, sent back unchanged (docs/features/blur-women.md)
 		if (videoUpdateInput.thumbnailUrl && (await blurWomenOn(c.env)) && isStandInCover(c.env.MEDIA_PUBLIC_HOST, { ...existingVideo, id } as never, videoUpdateInput.thumbnailUrl)) {
+			delete videoUpdateInput.thumbnailUrl;
+		}
+		// So is an uploaded one, in whatever size it was shown
+		if (videoUpdateInput.thumbnailUrl && existingVideo.thumbnailUrl && sameUpload(videoUpdateInput.thumbnailUrl, existingVideo.thumbnailUrl, c.env)) {
 			delete videoUpdateInput.thumbnailUrl;
 		}
 

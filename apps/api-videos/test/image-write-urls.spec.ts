@@ -7,6 +7,11 @@ import { PlaylistUpdate } from '../src/endpoints/playlist/playlistUpdate';
 import { ProfileCreate } from '../src/endpoints/profile/profileCreate';
 import { ProfileUpdate } from '../src/endpoints/profile/profileUpdate';
 import { recordImageOwner } from '../src/lib/csam/imageOwners';
+import { Hono } from 'hono';
+import { forgetFeatureSwitches, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { forgetBlurWomen } from '../src/lib/blur-women';
+import { forgetPictures } from '../src/lib/media/picture-blur';
+import { blurGuardMiddleware } from '../src/middleware/blur-guard';
 import { MemoryBucket, MemoryQueue, buildApp } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -132,4 +137,29 @@ it('checks the uploading account even when a channel editor acts for the owner',
 	assert.equal((await send('/channels/old', 'PATCH', { avatarUrl: ownerUpload })).status, 400);
 	assert.equal((await send('/channels/old', 'PATCH', { avatarUrl: UPLOAD })).status, 200);
 	assert.equal(env.channels.read('old').avatarUrl, UPLOAD);
+});
+
+it('an app that saves what it was shown while women are blurred changes no picture, and may use one of its uploads', async () => {
+	forgetFeatureSwitches();
+	forgetBlurWomen();
+	forgetPictures();
+	const { db, env, upload } = setup();
+	await upload(UPLOAD);
+	db.db.prepare("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, shown_rev, shown_ext, created_at, updated_at) VALUES ('/mine.jpg', 'women', 'private', 'clearone', 'jpg', 'blurredone', 'jpg', 1, 1), ('/stored.jpg', 'waiting', 'public', 'cleartwo', 'jpg', NULL, NULL, 1, 1)").run();
+	const full = { ...env, global_settings: new MemoryBucket() };
+	await writeFeatureSwitch(full as never, { key: 'blurWomen', enabled: true, expectedVersion: 0, actorId: 'usr_admin1', currentStored: false });
+	forgetFeatureSwitches();
+	const stored = IMAGE + '/stored.jpg?width=100&quality=85';
+	env.profiles.store.set(ME, JSON.stringify({ id: ME, avatarUrl: stored, coverUrl: LEGACY }));
+	const app = new Hono();
+	app.use('*', async (c, next) => (c.set('auth' as never, { userId: ME } as never), next()));
+	app.use('*', blurGuardMiddleware);
+	app.route('/', buildApp((r) => r.put('/api/profile', ProfileUpdate), { userId: ME, email: 'owner@example.test' }) as never);
+	const shown = `https://${MEDIA}/pub/pictures`;
+	const body = JSON.stringify({ avatarUrl: `${shown}/grey/picture.png?p=cleartwo`, coverUrl: `${shown}/blurredone/picture.jpg` });
+	const response = await app.request('/api/profile', { method: 'PUT', headers: { 'content-type': 'application/json', 'content-length': String(body.length) }, body }, full);
+	assert.equal(response.status, 200, await response.clone().text());
+	const saved = env.profiles.read(ME);
+	assert.deepEqual([saved.avatarUrl, saved.coverUrl], [stored, UPLOAD]);
+	assert.ok(!(await response.text()).includes('/mine.jpg'));
 });

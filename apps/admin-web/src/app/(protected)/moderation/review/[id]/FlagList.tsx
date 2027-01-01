@@ -131,6 +131,7 @@ export function FlagList({ detail, decisive, poster, pictureHosts, revealed, onR
               held={decisive.has(f.id) ? t(review.status === 'shadow' && !(review.subject_type === 'post' && review.mode !== 'shadow') ? 'review.flags.wouldHold' : 'review.flags.held') : null}
               poster={poster}
               pictureHosts={pictureHosts}
+              pictureFiles={detail.pictureFiles}
               shown={revealed.has(f.media_key ?? f.id)}
               onReveal={() => onReveal(f)}
               onPlay={onPlay}

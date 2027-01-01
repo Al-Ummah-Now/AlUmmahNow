@@ -17,7 +17,11 @@
  */
 
 import { ACCESS_CHANGED_EVENT, lineParams } from '@al-ummah/shared-types';
+import { brandOfEnv } from '@al-ummah/tenancy';
+import { blurWomenOn } from './blur-women';
 import { logger } from './logger';
+import { guardAnswerText } from './media/blur-guard';
+import { clearPicturesInText, somePrivate } from './media/picture-blur';
 import { categoryOf, enqueueNotification, isCategoryEnabled, isNotificationKey, NotificationsEnv } from './notifications';
 
 type ApiKeyBinding = string | { get: () => Promise<string> } | { text: () => Promise<string> } | undefined;
@@ -77,6 +81,12 @@ export async function sendWebSocketNotification(
   }
 }
 
+/** The pictures and videos in it as every answer names them (middleware/blur-guard.ts): who gets it is not known here. */
+async function asAnswered(env: object, data: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (await blurWomenOn(env)) return JSON.parse(await guardAnswerText(JSON.stringify(data), env));
+  return (await somePrivate(env)) ? JSON.parse(await clearPicturesInText(JSON.stringify(data), env, brandOfEnv(env))) : data;
+}
+
 export async function broadcast(
   env: RealtimeEnv,
   channel: string,
@@ -89,11 +99,18 @@ export async function broadcast(
     logger.warn('[realtime] INTERNAL_API_KEY not configured, skipping broadcast', { channel, type });
     return false;
   }
+  let shown: Record<string, unknown>;
+  try {
+    shown = await asAnswered(env, data);
+  } catch (error) {
+    logger.error('[realtime] Addresses not replaced; the message is not sent', { channel, type, error });
+    return false;
+  }
   return sendWebSocketNotification(
     env.WEBSOCKET_URL,
     apiKey,
     channel,
-    buildRealtimeMessage(channel, type, data),
+    buildRealtimeMessage(channel, type, shown),
     env.COMMS?.fetch.bind(env.COMMS),
   );
 }

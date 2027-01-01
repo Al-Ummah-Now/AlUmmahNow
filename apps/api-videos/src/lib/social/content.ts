@@ -27,7 +27,9 @@ import { readStream, type StreamsEnv } from '../live/streams';
 import { loadPublicPlay, type PublicPlayEnv } from '../media/public-play';
 import { logger } from '../logger';
 import { videosWebOrigin } from '../brand';
-import { shortLinkOriginFor } from '@al-ummah/tenancy';
+import { blurWomenOn } from '../blur-women';
+import { picturesToSend } from '../media/picture-blur';
+import { brandOfEnv, shortLinkOriginFor } from '@al-ummah/tenancy';
 import { hydrateDesignedCard } from '../cards/publish';
 
 export interface SocialContentEnv {
@@ -83,7 +85,7 @@ export interface SocialContent {
 	video?: { url: string; durationSeconds: number; width: number | null; height: number | null };
 	/** A community post's images, in order: its cards (a cards post) or its photos (an image post) */
 	images?: SocialImage[];
-	/** A Quran card whose images for the current Quran copy are still being drawn: try again shortly */
+	/** A Quran card whose images for the current Quran copy are still being drawn, or a picture that waits for its check: try again shortly */
 	imagesPending?: boolean;
 	durationSeconds?: number;
 	publishedAt?: string;
@@ -212,16 +214,26 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 		post = await hydrateDesignedCard(env as never, post);
 		imagesPending = !post.slides?.length;
 	}
+	// What other sites get of a picture while women are blurred (docs/features/blur-women.md §Uploaded pictures)
+	const own = post as { article?: { title?: string; coverUrl?: string | null }; gif?: { url?: string } };
+	const named = [...postImages(post).map((i) => i.url), post.images?.[0]?.url, own.article?.coverUrl, own.gif?.url].filter((u): u is string => !!u);
+	const sent = await picturesToSend(env as never, [...new Set(named)], await blurWomenOn(env), brandOfEnv(env));
+	const shown = (url: string | null | undefined): string | undefined => {
+		const to = url ? sent.get(url) : null;
+		return to && to !== 'waits' ? to : undefined;
+	};
+	// A post goes out without its picture never because of a check that is still going on
+	imagesPending ||= [...sent.values()].includes('waits');
 	const text = (post.content ?? '').trim() || (post as { article?: { title?: string } }).article?.title || '';
-	const images = postImages(post);
-	const thumbnailUrl = post.images?.[0]?.url || images[0]?.url;
+	const images = postImages(post).flatMap((i) => (shown(i.url) ? [{ ...i, url: shown(i.url)! }] : []));
+	const thumbnailUrl = shown(post.images?.[0]?.url) || images[0]?.url;
 	// A post that shares a video shows that video's cover, like its page's link preview; an article its cover
 	const sharedVideo = post.videoId ? encodeURIComponent(post.videoId) : null;
-	const articleCover = (post as { article?: { coverUrl?: string | null } }).article?.coverUrl;
+	const articleCover = shown(own.article?.coverUrl);
 	const picture = thumbnailUrl || (articleCover && /^https:\/\//.test(articleCover) ? articleCover : undefined);
 	const coverUrls = picture ? [picture] : sharedVideo ? [`${origin}/thumb/${sharedVideo}.jpg`, `${origin}/og/v/${sharedVideo}.jpg`] : [];
 	// The post page's og:image (apps/web lib/seo/post.ts postCardUrl): its picture, else its video, else its channel
-	const pagePicture = [post.images?.[0]?.url, articleCover, (post as { gif?: { url?: string } }).gif?.url].find((u): u is string => typeof u === 'string' && /^https:\/\//.test(u));
+	const pagePicture = [shown(post.images?.[0]?.url), articleCover, shown(own.gif?.url)].find((u): u is string => typeof u === 'string' && /^https:\/\//.test(u));
 	const shareCardUrl: Record<SocialLanguage, string> = pagePicture
 		? { en: `${origin}/og/i/${shareCardId(pagePicture)}.jpg`, ar: `${origin}/og/i/${shareCardId(pagePicture)}.jpg` }
 		: sharedVideo

@@ -10,6 +10,7 @@ import { validateImageMagicBytes, readFileHeader } from '../../lib/security/magi
 import { generateUniqueFilename } from '../../lib/security/filename-sanitize';
 import { logger } from '../../lib/logger';
 import { getChannelObject } from './post-comment-helpers';
+import { answerMayNameClear } from '../../middleware/blur-guard';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { communityUploadLimitsNow } from '../../lib/platform/limits';
 import { imagesOrigin } from '../../lib/brand';
@@ -236,6 +237,7 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
         }
 
         // Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
+        answerMayNameClear(c, { ownerId: userId });
         await recordImageOwner(c.env, `${imagesOrigin(c.env)}${path}`, { kind: 'post_image', ownerId: userId, channelId });
         uploadedImages.push({
           url: `${imagesOrigin(c.env)}${path}`,

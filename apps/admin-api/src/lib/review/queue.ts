@@ -378,7 +378,29 @@ export async function openReview(db: D1Database, reviewer: Reviewer, id: string)
   return row;
 }
 
+/** The review's page. `pictureFiles`: where to load each picture whose clear file is private (women blurred in pictures). */
 export async function getReview(env: ReviewEnv, reviewer: Reviewer, id: string) {
+  const detail = await readReview(env, reviewer, id);
+  const pictures = detail.subject && 'pictures' in detail.subject ? (detail.subject.pictures ?? []) : [];
+  const urls = [...new Set([...pictures, ...detail.findings.map((f) => f.media_key)])].filter((url): url is string => !!url && url.startsWith('https://'));
+  return { ...detail, pictureFiles: urls.length ? await pictureFiles(env, urls) : {} };
+}
+
+/** An older api-videos has no such answer, and then no private pictures either. */
+async function pictureFiles(env: ReviewEnv, urls: string[]): Promise<Record<string, string>> {
+  try {
+    const res = await env.VIDEOS?.fetch('https://videos.internal/internal/review/picture-files', {
+      method: 'POST', headers: { 'X-API-Key': await secret(env.INTERNAL_API_KEY), 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: urls.slice(0, 1000) }),
+    });
+    if (res?.ok) return ((await res.json()) as { result?: { files?: Record<string, string> } }).result?.files ?? {};
+    if (res && res.status !== 404) logger.warn('[Review] Private pictures not signed; they do not load on the page', { status: res.status });
+  } catch (error) {
+    logger.warn('[Review] Private pictures not signed; they do not load on the page', { error: error instanceof Error ? error.message : String(error) });
+  }
+  return {};
+}
+
+async function readReview(env: ReviewEnv, reviewer: Reviewer, id: string) {
   const row = await openReview(env.REPORTS_DB, reviewer, id);
   const [found, answered, past] = await Promise.all([
     readFindings(env.REPORTS_DB, row.id),

@@ -8,7 +8,7 @@
  * the erasure wrote down, while its media is still there (lib/privacy/erase-targets.ts): without an uploader.
  */
 import { withWaitingEdit } from '../review/post-edits';
-import { parseCsamUrl, type CsamResolution, type CsamUrlTarget } from '@al-ummah/shared-types';
+import { parseCsamUrl, PICTURES_FOLDER, toCsamUrl, unwrapImageUrl, type CsamResolution, type CsamUrlTarget } from '@al-ummah/shared-types';
 import { resolveHandle, resolveHandleHistory } from '../channelHandles';
 import { locatePostComment } from '../channelComments/moderation';
 import { postChannelId } from '../community-posts';
@@ -17,6 +17,8 @@ import { readHost } from '../sites/store';
 import { streamKey } from '../live/streams';
 import { postMediaUrls } from '../community/postMedia';
 import { brandOfEnv } from '@al-ummah/tenancy';
+import { storedUrls } from '../media/picture-blur';
+import { imagesOrigin } from '../brand';
 import { lookupImageOwner } from './imageOwners';
 import { erasedRecord } from '../privacy/erase-targets';
 import { isInternalVideoKey } from '@al-ummah/shared-types';
@@ -149,8 +151,17 @@ async function siteResolution(env: ResolveEnv, target: Extract<CsamUrlTarget, { 
 	return found;
 }
 
+async function pictureTarget(env: ResolveEnv, input: string): Promise<CsamUrlTarget | null> {
+	const url = unwrapImageUrl(toCsamUrl(input)!);
+	const rev = new RegExp(`/${PICTURES_FOLDER}/([A-Za-z0-9_-]+)/`).exec(url.pathname)?.[1];
+	const stored = rev && env.SEARCH_DB ? (await storedUrls(env, [rev], url.hostname, imagesOrigin(env))).get(rev) : undefined;
+	return stored ? parseCsamUrl(stored) : null;
+}
+
 export async function resolveCsamUrl(env: ResolveEnv, input: string): Promise<ResolveOutcome> {
-	const target = parseCsamUrl(input);
+	let target = parseCsamUrl(input);
+	// A copy of an uploaded picture, or its private clear file (lib/media/picture-blur.ts): the picture it was made from
+	if (target?.kind === 'video' && target.videoId === PICTURES_FOLDER) target = (await pictureTarget(env, input)) ?? target;
 	if (!target) return { ok: false, reason: 'not_ours' };
 	switch (target.kind) {
 		case 'video':

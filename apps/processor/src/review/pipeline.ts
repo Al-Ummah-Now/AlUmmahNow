@@ -92,11 +92,11 @@ function toBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-interface Picture {
+export interface Picture {
   image: ReviewImage;
   bytes: Uint8Array;
 }
-const pictureOf = (contentType: string, buffer: ArrayBuffer): Picture => ({ image: { contentType, base64: toBase64(buffer) }, bytes: new Uint8Array(buffer) });
+export const pictureOf = (contentType: string, buffer: ArrayBuffer): Picture => ({ image: { contentType, base64: toBase64(buffer) }, bytes: new Uint8Array(buffer) });
 
 async function readPicture(media: ReviewMediaBucket | undefined, key: string): Promise<Picture | null> {
   const object = await media?.get(key);

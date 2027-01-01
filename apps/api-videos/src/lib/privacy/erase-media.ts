@@ -147,8 +147,8 @@ class OutOfCalls extends Error {}
 
 /** Calls one image file takes: the file, its edge copy, its share of the checks. */
 const FILE_CALLS = 3;
-/** And what the blur kept of it, where it kept something (picture-blur.ts erasePicture). */
-const PICTURE_CALLS = 5;
+/** And what the blur kept of it, where it kept something, with the share cards made from its copy (picture-blur.ts erasePicture). */
+const PICTURE_CALLS = 12;
 
 // ---------------------------------------------------------------------------
 // Writing down what to erase (before the record goes)

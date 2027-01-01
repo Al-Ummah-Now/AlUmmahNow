@@ -114,9 +114,10 @@ on, every JSON answer of `/api/*` and `/internal/admin/*` passes one guard (`lib
 - It finds our own addresses, signed or not, bare keys such as the index's `mp4Path`, and Bunny's copy, in any
   field and inside longer texts. So search results and the video sitemap name no clear file either.
 - A **private** blurred stream is given only by the playback answers, which check the viewer and sign it.
-- **Three answers may name the clear version** (`answerMayNameClear`), each after its own check: the switch on
-  the video, `GET /api/videos/:id?for=edit` and Studio's timeline source for those who edit the video. A new
-  one must be added there on purpose.
+- **Few answers may name the clear version** (`answerMayNameClear`), each after its own check: the switch on
+  the video, `GET /api/videos/:id?for=edit` and Studio's timeline source for those who edit the video, and the
+  answer to an upload of a cover or of a post's pictures, which names only what was just sent. A new one must be
+  added there on purpose.
 - **Uploaded pictures** and imported covers have a check of their own (next section). A cover nobody checked yet gives way
   to the video's own frame, also on a video without women. A stand-in that an app sends back when it saves is no new cover.
 - **Where the decision comes from:** what the playback code decided in the same request, from the video's own record
@@ -159,3 +160,11 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
 - **Deleting** a picture, its post, channel or video, or erasing an account, removes the private clear file, the copy
   (from the network's cache too) and the row. All of it goes through `deleteImageFile`, `listImageFolder` and
   `erasePicturesUnder`. The row goes last, so a try that stops is done again.
+- **Saving:** an app sends back the addresses it was shown. Before an endpoint reads a JSON body, each copy, grey or signed
+  address in it becomes the stored address again (`storedPicturesInText`); a grey one carries `?p=<clear_rev>` for this.
+  One that belongs to no picture is left out of the body. So a save never stores a blurred copy in place of the picture.
+- **Our own servers** find a private picture through its row: the review of pictures (`apps/processor` `private-picture.ts`),
+  the reviewers' page (`POST /internal/review/picture-files`), the shape check of covers, a premiere's cover, and evidence
+  for child-safety cases. A report about a copy's address is about the picture it was made from (`lib/csam/resolve.ts`).
+- **Posts to other networks, feeds and webhooks** do not pass the guard. `picturesToSend` gives them the copy; a post whose
+  picture waits for its check is tried again later, and one whose check failed goes out without that picture.

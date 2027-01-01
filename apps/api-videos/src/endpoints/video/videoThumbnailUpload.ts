@@ -9,6 +9,7 @@
  * to it first; anything else is refused with 422 `thumbnail_shape`.
  */
 
+import { answerMayNameClear } from '../../middleware/blur-guard';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { canOnVideo } from "../../lib/channelAccess";
 import { Str } from "../../lib/chanfana-params";
@@ -161,6 +162,8 @@ export class VideoThumbnailUpload extends AuthenticatedRoute {
 				warnings: validation.warnings,
 			});
 
+			// The picture just sent, and nothing else
+			answerMayNameClear(c, { ownerId: userId });
 			return c.json({
 				success: true,
 				result: { thumbnailUrl, thumbnailSizes },

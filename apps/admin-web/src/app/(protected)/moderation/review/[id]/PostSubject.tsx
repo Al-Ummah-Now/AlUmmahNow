@@ -22,11 +22,12 @@ interface Props {
   sensitive: boolean;
   findings: readonly ReviewFindingView[];
   pictureHosts: readonly string[];
+  pictureFiles?: Readonly<Record<string, string>>;
   revealed: ReadonlySet<string>;
   onReveal: (url: string, number: number) => void;
 }
 
-export function PostSubject({ reviewId, title, subject, sensitive, findings, pictureHosts, revealed, onReveal }: Props) {
+export function PostSubject({ reviewId, title, subject, sensitive, findings, pictureHosts, pictureFiles, revealed, onReveal }: Props) {
   const { t, locale } = useLanguage();
   const pictures = subject?.pictures ?? [];
   return (
@@ -44,7 +45,7 @@ export function PostSubject({ reviewId, title, subject, sensitive, findings, pic
       {pictures.length > 0 && (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="review-post-pictures">
           {pictures.map((url, i) => {
-            const src = flagPicture(reviewId, url, pictureHosts);
+            const src = flagPicture(reviewId, url, pictureHosts, pictureFiles);
             const name = t('review.post.picture', { number: formatNumber(locale, i + 1) });
             const found = findings.filter((f) => f.media_key === url);
             const blurred = (sensitive || found.some((f) => BLURRED.has(f.category))) && !revealed.has(url);

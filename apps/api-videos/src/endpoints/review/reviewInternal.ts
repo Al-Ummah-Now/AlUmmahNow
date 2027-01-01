@@ -4,6 +4,7 @@
  * - POST /internal/review/:videoId/outcome   the processor's automated result (ReviewOutcomeRequest)
  * - POST /internal/review/:videoId/decision  a person's decision through admin-api (ReviewDecisionRequest)
  * - GET  /internal/review/:videoId/thumbnail the video's thumbnail as it can be fetched now, or that it is not made yet
+ * - POST /internal/review/picture-files     where reviewers can load pictures whose clear file is private (lib/media/picture-blur.ts)
  * - POST /internal/review/:videoId/scan      check again (admin-api; lib/review/recheck.ts), also under livestream/:id and
  *   audio-track/:videoId/:trackId. 409 for a review a person decided or whose check is still going
  * - GET  /internal/review/livestream/:id  the recording for the admin review page (signed playlist)
@@ -24,6 +25,8 @@ import { applyImageResult, postReviewSubject } from '../../lib/review/images';
 import { applyDesignImageResult } from '../../lib/channel-design/images';
 import { applyReviewDecision, applyReviewOutcome, type ReviewApplyEnv } from '../../lib/review/apply';
 import { reviewThumbnail } from '../../lib/kidsPictures';
+import { privateFiles } from '../../lib/media/picture-blur';
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { apiError } from '../../lib/api-error';
 import { recheckReview, type RecheckSubject } from '../../lib/review/recheck';
 import { applyAudioTrackDecision, applyAudioTrackOutcome, audioTrackReviewSubject } from '../../lib/review/audio-track';
@@ -53,6 +56,7 @@ const ImageResult = z.object({
 });
 const Recheck = z.object({ reviewId: RecordId, finished: z.boolean().optional(), textOnly: z.boolean().optional(), older: z.boolean().optional() });
 const RECHECK_REFUSED = { 404: 'not_found', 409: 'conflict', 503: 'busy' } as const;
+const PictureFiles = z.object({ urls: z.array(z.string().max(2048)).max(1000) });
 const LiveMedia = z.object({ reviewId: RecordId, manifestKey: z.string().max(512).optional(), error: z.string().max(500).optional() });
 
 export function createReviewInternalRouter() {
@@ -192,6 +196,12 @@ export function createReviewInternalRouter() {
 		const result = await applyLiveReviewDecision(c.env as unknown as LiveReviewEnv, c.req.param('id'), body);
 		if ('why' in result) return c.json({ success: false, error: result.why }, result.status);
 		return c.json({ success: true, result: { review: result.review } });
+	});
+
+	app.post('/picture-files', async (c) => {
+		const parsed = PictureFiles.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'invalid_request');
+		return c.json({ success: true, result: { files: await privateFiles(c.env as never, parsed.data.urls, brandOfEnv(c.env)) } });
 	});
 
 	app.post('/livestream/:id/scan', (c) => scan(c, { kind: 'livestream', id: c.req.param('id') }));

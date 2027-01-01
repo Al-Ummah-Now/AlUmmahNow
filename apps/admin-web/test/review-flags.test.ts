@@ -36,6 +36,9 @@ describe('a picture', () => {
   });
   it('is never asked from another address', () => {
     assert.equal(flagPicture('r', 'https://images.site.example/a.jpg', hosts), 'https://images.site.example/a.jpg');
+    const files = { 'https://images.site.example/a.jpg': 'https://images.site.example/signed.jpg', 'https://images.site.example/b.jpg': 'https://elsewhere.example/b.jpg' };
+    assert.equal(flagPicture('r', 'https://images.site.example/a.jpg', hosts, files), files['https://images.site.example/a.jpg']);
+    assert.equal(flagPicture('r', 'https://images.site.example/b.jpg', hosts, files), null);
     for (const key of ['https://elsewhere.example/a.jpg', 'http://images.site.example/a.jpg', 'https://images.site.example:8443/a.jpg', 'https://me@images.site.example/a.jpg', '//images.site.example/a.jpg', 'javascript:alert(1)', 'data:image/png;base64,AA', 'x.jpg', '', null])
       assert.equal(flagPicture('r', key, hosts), null, String(key));
   });
