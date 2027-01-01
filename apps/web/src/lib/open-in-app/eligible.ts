@@ -26,9 +26,9 @@ export function isAndroidPhone(userAgent: string | null | undefined): boolean {
   return /\bAndroid\b/.test(ua) && /\bMobile\b/.test(ua) && !NOT_A_PHONE.test(ua) && !isCrawlerUserAgent(ua.replace(TELEGRAM_BROWSER, ''));
 }
 
-export function openInAppFor(userAgent: string | null | undefined, cookie: string | undefined): OpenInApp | null {
+export function openInAppFor(userAgent: string | null | undefined, cookie: string | undefined, listings = pageStoreListings()): OpenInApp | null {
   if (cookie === OPEN_IN_APP_CLOSED || !isAndroidPhone(userAgent)) return null;
-  const listing = pageStoreListings().find(({ app, store }) => app === 'viewer' && store === 'googlePlay');
+  const listing = listings.find(({ app, store }) => app === 'viewer' && store === 'googlePlay');
   const brand = pageBrand();
   const packageName = brand.apps.android?.viewer;
   const webHost = brand.domains.production.web;

@@ -370,6 +370,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/themes/tag-offers-steady.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the tag suggestions keep their place, docs/features/25-tag-suggestions.md)' },
   'apps/web/e2e/themes/live-page-steady.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs (streams that start or end move nothing on the live page)' },
   'apps/web/e2e/themes/store-links.spec.ts': { placement: 'local', reason: 'local: next start as production and as an unnamed environment + mock-server.mjs (the Apps page offers the store the app is published in, on production only)' },
+  'apps/web/e2e/themes/open-in-app-test-page.spec.ts': { placement: 'local', reason: 'local: next start as production and as an unnamed environment + mock-server.mjs (the QA page to try the "Open in app" bar on a real phone)' },
   'apps/web/e2e/themes/open-in-app.spec.ts': { placement: 'local', reason: 'local: next start as production and as an unnamed environment + mock-server.mjs (the "Open in app" bar for Android phones)' },
   'apps/web/e2e/themes/steady-taps.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs (a live stream that starts or ends moves nothing on Home or in search)' },
   'apps/web/e2e/themes/home-shorts.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the row of Shorts on Home and the page with all of them)' },
