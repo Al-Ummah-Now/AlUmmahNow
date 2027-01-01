@@ -52,6 +52,7 @@ export const WORKFLOW_ACTION_TYPES = [
   'channels.claim.approve',
   'credentials.create',
   'credentials.rotate',
+  'ads.campaign.approve',
 ] as const;
 export type WorkflowActionType = (typeof WORKFLOW_ACTION_TYPES)[number];
 
@@ -250,6 +251,16 @@ export const WORKFLOW_ACTIONS: Readonly<Record<WorkflowActionType, WorkflowActio
     scoped: false,
     floor: OPEN_FLOOR,
     defaultRule: rule({ approvalsNeeded: 0, approvers: SUPER_ADMINS, stepUp: 'propose_and_approve' }),
+  }),
+  'ads.campaign.approve': def({
+    type: 'ads.campaign.approve',
+    // What is shown, not money: payment happens outside (wiki AUN-ADS §6)
+    domain: 'platform',
+    label: { en: 'Approve an ad', ar: 'الموافقة على إعلان' },
+    scoped: false,
+    // Never without a second person
+    floor: { minApprovals: 1, money: false, minStepUp: 'none' },
+    defaultRule: rule({ approvalsNeeded: 1, approvers: [{ kind: 'role', role: 'admin' }] }),
   }),
 });
 

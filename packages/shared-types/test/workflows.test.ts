@@ -59,8 +59,8 @@ test('MEM-D24 raises the payout-batch floor through minApprovals', () => {
   assert.deepEqual(res.ok ? [] : res.problems, ['below_floor_approvals']);
 });
 
-test('rule changes and the finance list always need a second person', () => {
-  for (const type of ['workflows.rule.set', 'support.financeList.add', 'support.techStaff.unmark'] as const) {
+test('rule changes, the finance list and ads always need a second person', () => {
+  for (const type of ['workflows.rule.set', 'support.financeList.add', 'support.techStaff.unmark', 'ads.campaign.approve'] as const) {
     const r = clone(w.WORKFLOW_ACTIONS[type].defaultRule);
     r.approvalsNeeded = 0;
     assert.equal(w.validateWorkflowRule(type, r).ok, false, type);
