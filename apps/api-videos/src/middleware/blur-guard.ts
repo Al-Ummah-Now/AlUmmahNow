@@ -48,7 +48,8 @@ export const blurGuardMiddleware: MiddlewareHandler = async (c, next) => {
 		const stored = await storedPicturesInText(text, c.env, imagesOrigin(c.env), {
 			userId: (c.get('auth' as never) as { userId?: string } | undefined)?.userId,
 			trusted: c.req.path.startsWith('/internal/'),
-			ids: [...c.req.path.split('/'), c.req.header('channelid') ?? ''].filter(Boolean),
+			method: c.req.method,
+			path: c.req.path,
 		}).catch((error) => {
 			logger.error('[BlurGuard] Sent addresses not read; the save is refused', { error });
 			return null;

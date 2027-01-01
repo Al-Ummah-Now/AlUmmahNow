@@ -3,36 +3,87 @@
  * pictures): it sends back the addresses it was given, and the stored ones take their place.
  */
 import { brandOfEnv } from '@al-ummah/tenancy';
-import { picturePath, picturesNamed, storedUrls, uploadedBy, type Json, type PictureEnv } from './picture-blur';
+import { channelDesignKeys } from '@al-ummah/shared-types';
+import { greyIdOf, greyNamer, IN_TEXT, picturePath, picturesNamed, plainAddress, storedUrls, uploadedBy, type Json, type PictureEnv } from './picture-blur';
 
 type Node = { [key: string]: Json };
 
-/** What answers show in place of a stored address, each naming the picture's row. What follows it in a text is not its. */
-const SHOWN = /(https?:)?\/\/([^/?#\s"'<>()]+)\/(?:pub\/pictures\/([A-Za-z0-9_-]+)\/picture\.[a-z]+(?:\?p=([A-Za-z0-9_-]+))?|priv\/[^/?#\s]+\/pictures\/([A-Za-z0-9_-]+)\/clear\.[a-z]+)/g;
+/** What answers show in place of a stored address, each naming the picture's row (`?n=`: the address itself). What follows it in a text is not its. */
+const SHOWN = /(https?:)?\/\/([^/?#\s"'<>()]+)\/(?:pub\/pictures\/([A-Za-z0-9_-]+)\/picture\.[a-z]+(?:\?(p|n)=([A-Za-z0-9_-]+))?|priv\/[^/?#\s]+\/pictures\/([A-Za-z0-9_-]+)\/clear\.[a-z]+)/g;
 
 export interface Writer {
 	userId?: string;
 	/** Our own servers, which checked who asks: any picture */
 	trusted: boolean;
-	/** The parts of the request's address, and its channel: they name the record that is saved */
-	ids: string[];
+	method: string;
+	path: string;
 }
 
-type RecordsEnv = PictureEnv & Partial<Record<'channels' | 'profiles' | 'playlists' | 'community_posts' | 'channel_sections' | 'channel_tabs', R2Bucket>>;
+type Bucket = 'videos' | 'channels' | 'profiles' | 'playlists' | 'community_posts' | 'channel_sections' | 'channel_tabs';
+type RecordsEnv = PictureEnv & Partial<Record<Bucket, R2Bucket>>;
 
-/** The records this request may be about. Whether the person may change them is the endpoint's to say, after this. */
-async function recordsOf(env: RecordsEnv, { userId, ids }: Writer): Promise<Node[]> {
-	const keys = ids.filter((id) => /^[A-Za-z0-9_-]{3,64}$/.test(id) && id !== 'api').slice(-6);
-	const reads: [R2Bucket | undefined, string][] = [
-		...(userId ? [[env.profiles, userId] as [R2Bucket | undefined, string]] : []),
-		...keys.flatMap((id): [R2Bucket | undefined, string][] => [[env.videos, id], [env.videos, `livestream:${id}`], [env.channels, id], [env.playlists, id], [env.channel_sections, `design/${id}/images.json`]]),
-		...keys.flatMap((channel) => keys.filter((id) => id !== channel).flatMap((id): [R2Bucket | undefined, string][] => [[env.community_posts, `posts/${channel}/${id}.json`], [env.channel_sections, `${channel}/${id}`], [env.channel_tabs, `${channel}/${id}`]])),
-	];
-	const records = await Promise.all(reads.map(async ([bucket, key]) => (await (await bucket?.get(key))?.json<Json>().catch(() => null)) ?? null));
+const ID = '([A-Za-z0-9_-]{1,64})';
+/**
+ * The requests that edit a record in which pictures are kept, and where it is. Only its own pictures are put back besides
+ * the writer's uploads, so a request that makes something new (a comment, a message, a post), or that is not here, has none.
+ */
+const EDITS: [RegExp, (userId: string, ...ids: string[]) => [Bucket, string][]][] = [
+	[/^\/api\/profile(?:\/public)?$/, (userId) => [['profiles', userId]]],
+	[new RegExp(`^/api/videos/${ID}$`), (_, id) => [['videos', id!]]],
+	[new RegExp(`^/api/live-streams/${ID}$`), (_, id) => [['videos', `livestream:${id}`]]],
+	[new RegExp(`^/api/playlists/${ID}$`), (_, id) => [['playlists', id!]]],
+	[new RegExp(`^/api/channels/${ID}$`), (_, id) => [['channels', id!]]],
+	[new RegExp(`^/api/channels/${ID}/tabs$`), (_, id) => [['channel_tabs', `channel-tabs/${id}`]]],
+	[new RegExp(`^/api/channels/${ID}/sections/${ID}$`), (_, id, section) => [['channel_sections', `${id}/${section}`]]],
+	[new RegExp(`^/api/channels/${ID}/design/draft$`), (_, id) => [['channel_sections', channelDesignKeys.draft(id!)], ['channel_sections', channelDesignKeys.images(id!)]]],
+	[new RegExp(`^/api/community/channels/${ID}/posts/${ID}$`), (_, id, post) => [['community_posts', `posts/${id}/${post}.json`]]],
+];
+
+/** The record this request edits. Whether the person may change it is the endpoint's to say, after this. */
+async function editedRecords(env: RecordsEnv, { userId, trusted, method, path }: Writer): Promise<Node[]> {
+	let places: [Bucket, string][] = [];
+	if (trusted) {
+		// Ours name the record in their address, in more ways; whose it is was checked before
+		const ids = path.split('/').filter((id) => /^[A-Za-z0-9_-]{3,64}$/.test(id)).slice(-4);
+		places = ids.flatMap((id): [Bucket, string][] => [['videos', id], ['videos', `livestream:${id}`], ['channels', id], ['profiles', id], ['playlists', id], ...ids.map((post): [Bucket, string] => ['community_posts', `posts/${id}/${post}.json`])]);
+	} else if (method === 'PUT' || method === 'PATCH') {
+		for (const [route, where] of EDITS) {
+			const match = route.exec(path.replace(/\/$/, ''));
+			if (match && userId) places = where(userId, ...match.slice(1));
+		}
+	}
+	const records = await Promise.all(places.map(async ([bucket, key]) => (await (await env[bucket]?.get(key))?.json<Json>().catch(() => null)) ?? null));
 	return records.filter((record): record is Node => !!record && typeof record === 'object');
 }
 
-const at = (record: Json, place: readonly string[]): Json | undefined => place.reduce<Json | undefined>((node, key) => (node && typeof node === 'object' ? (node as Node)[key] : undefined), record);
+const at = (record: Json, place: readonly string[]): Json | undefined => place.reduce<Json | undefined>((node, key) => (node && typeof node === 'object' && !Array.isArray(node) ? (node as Node)[key] : undefined), record);
+
+/** Of these names of grey pictures, the addresses in the records that they stand for. */
+async function addressesNamed(env: RecordsEnv, records: Node[], names: ReadonlySet<string>): Promise<Map<string, string>> {
+	const found = new Map<string, string>();
+	const nameOf = names.size ? await greyNamer(env) : null;
+	if (!nameOf) return found;
+	const brand = brandOfEnv(env);
+	const tried = new Set<string>();
+	const look = async (stored: string): Promise<void> => {
+		for (const id of [greyIdOf(stored, brand, env.MEDIA_PUBLIC_HOST), plainAddress(stored)]) {
+			if (tried.has(id)) continue;
+			tried.add(id);
+			const name = await nameOf(id);
+			if (names.has(name)) found.set(name, stored);
+		}
+	};
+	const walk = async (node: Json): Promise<void> => {
+		if (found.size === names.size) return;
+		if (typeof node === 'string') {
+			if (!node.includes('/')) return;
+			if (!/\s/.test(node) || picturePath(node, brand, env.MEDIA_PUBLIC_HOST)) await look(node);
+			for (const [part] of node.matchAll(IN_TEXT)) await look(part);
+		} else if (node && typeof node === 'object') for (const value of Object.values(node)) await walk(value as Json);
+	};
+	for (const record of records) await walk(record);
+	return found;
+}
 
 /**
  * The body to save, or null to refuse it: an address that can't be told, or a picture that is neither in the record that
@@ -48,41 +99,41 @@ export async function storedPicturesInText(text: string, env: RecordsEnv, origin
 		// The endpoint refuses it in its own words
 		return text;
 	}
-	const found: { holder: Node; field: string; rev: string; part: string; place: string[] }[] = [];
-	const walk = (node: Json, place: string[]): void => {
+	const found: { holder: Node; field: string; rev: string; named?: string; part: string; place: string[]; listed: boolean }[] = [];
+	const walk = (node: Json, place: string[], inList: boolean): void => {
 		if (!node || typeof node !== 'object') return;
+		const listed = inList || Array.isArray(node);
 		for (const [field, value] of Object.entries(node)) {
-			if (typeof value !== 'string') walk(value as Json, [...place, field]);
-			else for (const [part, , host, shown, waiting, clear] of value.matchAll(SHOWN)) {
-				if (host === env.MEDIA_PUBLIC_HOST) found.push({ holder: node as Node, field, rev: clear ?? waiting ?? shown!, part, place: [...place, field] });
+			if (typeof value !== 'string') walk(value as Json, [...place, field], listed);
+			else for (const [part, , host, shown, by, name, clear] of value.matchAll(SHOWN)) {
+				if (host === env.MEDIA_PUBLIC_HOST) found.push({ holder: node as Node, field, rev: clear ?? (by === 'p' ? name! : shown!), named: by === 'n' ? name : undefined, part, place: [...place, field], listed });
 			}
 		}
 	};
-	walk(body, []);
+	walk(body, [], false);
 	if (!found.length) return text;
 
 	const brand = brandOfEnv(env);
 	const stored = await storedUrls(env, found.map((f) => f.rev), env.MEDIA_PUBLIC_HOST, origin);
 	const pathOf = (url: string) => picturePath(url, brand, env.MEDIA_PUBLIC_HOST) ?? '';
 	const mine = writer.trusted ? null : await uploadedBy(env, writer.userId, [...stored.values()].map(pathOf));
-	let records: Node[] | undefined;
-	let held: Set<string> | undefined;
-	for (const { holder, field, rev, part, place } of found) {
-		const url = stored.get(rev);
-		if (!url || (mine && !mine.has(pathOf(url)))) {
-			records ??= await recordsOf(env, writer);
-			held ??= new Set(records.flatMap((record) => picturesNamed(record, env, brand).map((named) => named.path)));
+	const isMine = (url: string) => !mine || mine.has(pathOf(url));
+	let records: Node[] = [];
+	if (found.some(({ rev, named }) => named || !stored.has(rev) || !isMine(stored.get(rev)!))) records = await editedRecords(env, writer);
+	const held = new Set(records.flatMap((record) => picturesNamed(record, env, brand).map((one) => one.path)));
+	const byName = await addressesNamed(env, records, new Set(found.flatMap((f) => f.named ?? [])));
+	for (const { holder, field, rev, named, part, place, listed } of found) {
+		let url = named ? byName.get(named) : stored.get(rev);
+		if (!named && url && !isMine(url) && !held.has(pathOf(url))) return null;
+		// A grey picture without a name (the key was away): only what stands at the very same place, and no list keeps its places
+		if (!named && !url && !listed && !writer.trusted && holder[field] === part) {
+			const before = records.map((record) => at(record, place)).find((value) => typeof value === 'string' && /^(?:https?:)?\/\/\S+$|^[^/\s]+\.[a-z]+\//i.test(value));
+			url = before as string | undefined;
 		}
-		if (url) {
-			if (mine && !mine.has(pathOf(url)) && !held!.has(pathOf(url))) return null;
-			// The scheme goes with it; a rest that followed stays
-			holder[field] = (holder[field] as string).replace(part, () => url);
-			continue;
-		}
-		// The grey picture of one nobody checks (at another site), or whose row could not be read: what the record has there
-		const before = holder[field] === part ? records!.map((record) => at(record, place)).find((value) => typeof value === 'string' && value) : undefined;
-		if (!before) return null;
-		holder[field] = before;
+		if (!url) return null;
+		// The scheme goes with it; a rest that followed stays
+		const to = url;
+		holder[field] = (holder[field] as string).replace(part, () => to);
 	}
 	return JSON.stringify(body);
 }
