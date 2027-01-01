@@ -154,10 +154,10 @@ it('an app that saves what it was shown while women are blurred changes no pictu
 	const app = new Hono();
 	app.use('*', async (c, next) => (c.set('auth' as never, { userId: ME } as never), next()));
 	app.use('*', blurGuardMiddleware);
-	app.route('/', buildApp((r) => r.patch('/profiles', ProfileUpdate), { userId: ME, email: 'owner@example.test' }) as never);
+	app.route('/', buildApp((r) => r.put('/api/profile', ProfileUpdate), { userId: ME, email: 'owner@example.test' }) as never);
 	const shown = `https://${MEDIA}/pub/pictures`;
 	const body = JSON.stringify({ avatarUrl: `${shown}/grey/picture.png?p=cleartwo`, coverUrl: `${shown}/blurredone/picture.jpg` });
-	const response = await app.request('/profiles', { method: 'PATCH', headers: { 'content-type': 'application/json', 'content-length': String(body.length) }, body }, full);
+	const response = await app.request('/api/profile', { method: 'PUT', headers: { 'content-type': 'application/json', 'content-length': String(body.length) }, body }, full);
 	assert.equal(response.status, 200, await response.clone().text());
 	const saved = env.profiles.read(ME);
 	assert.deepEqual([saved.avatarUrl, saved.coverUrl], [stored, UPLOAD]);

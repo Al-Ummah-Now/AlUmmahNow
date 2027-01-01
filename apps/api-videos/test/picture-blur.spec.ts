@@ -435,6 +435,7 @@ describe('an app saves what it was shown', () => {
 		for (const [at, bucket, key] of [
 			['/api/videos/mine1', 'videos', 'mine1'], ['/api/playlists/list1', 'playlists', 'list1'], ['/api/community/channels/ch1/posts/post1', 'community_posts', 'posts/ch1/post1.json'], ['/api/live-streams/s1', 'videos', 'livestream:s1'],
 			['/api/channels/ch1', 'channels', 'ch1'], ['/api/channels/ch1/tabs', 'channel_tabs', 'channel-tabs/ch1'], ['/api/channels/ch1/sections/s1', 'channel_sections', 'ch1/s1'], ['/api/channels/ch1/design/draft', 'channel_sections', 'design/ch1/images.json'],
+			['/api/sites/channel/ch1', 'channel_sections', 'site/ch1/settings.json'], ['/api/sites/channel/ch1/pages/p1', 'channel_sections', 'site/ch1/pages/p1.json'],
 		] as const) {
 			assert.deepEqual(JSON.parse(await save(body, { at, ...holds(bucket, key) })), { thumbnailUrl: url, description: url }, at);
 			assert.equal(await save(body, { at, method: 'POST', ...holds(bucket, key) }), 'refused 409', at);

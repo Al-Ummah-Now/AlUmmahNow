@@ -16,10 +16,16 @@ import {
 	type FeatureApp,
 } from '@al-ummah/shared-types';
 import worker, { listServedRoutes } from '../src/index';
+import { EDITS } from '../src/lib/media/picture-writes';
 
 const APP: FeatureApp = 'api-videos';
 const served = () => listServedRoutes().filter((r) => r.method !== 'ALL' && r.method !== 'OPTIONS');
 const id = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
+
+it('every request that may put back a picture its record holds (picture-writes.ts EDITS) is one this worker serves', () => {
+	const routes = served().map((r) => ({ method: r.method, path: r.path.replace(/:\w+/g, 'id1') }));
+	for (const [address, , by] of EDITS) assert.ok(routes.some((r) => (by ? r.method === by : r.method === 'PUT' || r.method === 'PATCH') && address.test(r.path)), String(address));
+});
 
 describe('feature route map (api-videos)', () => {
 	it('every route in a feature area is mapped or exempt with a reason', () => {
