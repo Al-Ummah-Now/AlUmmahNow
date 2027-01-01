@@ -48,7 +48,7 @@ jest.mock('@/components/common/AppLink', () => ({
   __esModule: true,
   default: ({ children, href, ...rest }: { children: React.ReactNode; href: string }) => <a href={href} {...rest}>{children}</a>,
 }));
-jest.mock('@/components/notifications/ChannelBellMenu', () => ({ ChannelBellMenu: () => null }));
+jest.mock('@/components/notifications/ChannelBellMenu', () => ({ ChannelBellMenu: () => null, ChannelBellSpace: () => null }));
 jest.mock('@/components/Channel/ChannelOwnerActions', () => ({ ChannelOwnerActions: () => null }));
 jest.mock('@/components/share/ShareLinkButton', () => ({ ShareLinkButton: () => null }));
 jest.mock('@/components/moderation/ReportContentButton', () => ({ __esModule: true, default: () => null }));

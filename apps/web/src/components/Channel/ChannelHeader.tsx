@@ -10,11 +10,12 @@
  * (when allowed for this role) and description into in-place editors.
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
-import { ExternalLink, ImagePlus } from 'lucide-react';
+import { ExternalLink, ImagePlus, Loader2 } from 'lucide-react';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { type Channel, type ChannelRole } from '@al-ummah/shared-types';
+import { useOptionalAuth } from '@/components/AuthProvider/authContext';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useChannelSubscription } from '@/hooks/useChannelSubscription';
 import { visitChannel } from '@/lib/subscriptions/visits';
@@ -23,7 +24,7 @@ import { logger } from '@/lib/logger-client';
 import { getTranslations } from '@/lib/i18n';
 import { getTextDirection } from '@/lib/i18n/utils';
 import Link from '@/components/common/AppLink';
-import { ChannelBellMenu } from '@/components/notifications/ChannelBellMenu';
+import { ChannelBellMenu, ChannelBellSpace } from '@/components/notifications/ChannelBellMenu';
 import { ChannelOwnerActions } from '@/components/Channel/ChannelOwnerActions';
 import { ShareLinkButton } from '@/components/share/ShareLinkButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
@@ -86,6 +87,8 @@ interface ChannelHeaderProps {
   channel: Channel;
   locale: string;
   isOwner?: boolean;
+  /** Whether the member subscribes, as the server read it; undefined when it does not know */
+  initialSubscribed?: boolean;
   /** Viewer's channel role when opened in settings/management */
   role?: ChannelRole;
   /** Settings pages: no subscribe button, share/report, or owner actions */
@@ -101,6 +104,7 @@ export function ChannelHeader({
   channel,
   locale,
   isOwner = false,
+  initialSubscribed,
   role,
   settings = false,
   editing,
@@ -110,6 +114,8 @@ export function ChannelHeader({
   const NameHeading = headingLevel;
   // While the session loads `user` is still null: treat that as "checking", not anonymous
   const { user, loading: authLoading } = useMultiAccount();
+  // Whom the server drew the page for
+  const { user: pageUser } = useOptionalAuth();
   // Server-side ownership plus a client fallback (e.g. right after switching accounts)
   const owner = isOwner || (!!user && user.id === channel.userId);
   const manageRole: ChannelRole | undefined =
@@ -140,7 +146,7 @@ export function ChannelHeader({
   const blocked = useViewerBlocks().isChannelBlocked(channel.id);
 
   const {
-    isSubscribed,
+    isSubscribed: subscribed,
     subscriberCount,
     isChecking: checkingSubscription,
     isUpdating: isLoading,
@@ -150,7 +156,12 @@ export function ChannelHeader({
     channelId: channel.id,
     enabled: !!user && !owner && !settings && !editing && !blocked,
     initialSubscriberCount: channel.subscribersCount,
+    initialSubscribed,
+    viewerId: (user ?? pageUser)?.id,
   });
+  const isSubscribed = subscribed && !!(user || (authLoading && pageUser));
+  // A member the server could not answer for: Subscribe and the bell keep their widest place, so a late answer moves nothing
+  const [widest] = useState(!!pageUser && initialSubscribed === undefined);
 
   // A subscribed channel's page was opened: its videos are no longer "new" in the member's lists
   const visitorId = isSubscribed && !checkingSubscription ? user?.id : undefined;
@@ -158,6 +169,7 @@ export function ChannelHeader({
     if (visitorId) void visitChannel(visitorId, channel.id);
   }, [visitorId, channel.id]);
 
+  const busy = authLoading || isLoading || checkingSubscription;
   const handleSubscribe = async () => {
     if (!user) {
       logger.warn('[ChannelHeader] Subscribe clicked but user not logged in');
@@ -310,33 +322,27 @@ export function ChannelHeader({
               {/* Subscribe Button (+ per-channel bell) — visitors only, and never on a channel they blocked */}
               {!owner && !manageRole && !settings && !editing && !blocked && (
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  {user && isSubscribed && !isLoading && <ChannelBellMenu channelId={channel.id} />}
+                  {user && isSubscribed && !isLoading ? <ChannelBellMenu channelId={channel.id} /> : (isSubscribed || widest) && <ChannelBellSpace />}
                   <button
                     onClick={handleSubscribe}
                     data-testid="channel-subscribe-button"
                     aria-pressed={isSubscribed}
-                    disabled={authLoading || isLoading || checkingSubscription}
+                    disabled={busy}
+                    aria-busy={busy}
                     className={cn(
                       'b px-4 py-1.5 text-sm font-semibold flex-shrink-0',
                       isSubscribed ? 'b-secondary' : 'b-primary',
-                      (authLoading || isLoading || checkingSubscription) && 'opacity-50 cursor-not-allowed'
+                      busy && 'opacity-50 cursor-not-allowed'
                     )}
                   >
-                    {authLoading || isLoading || checkingSubscription ? (
-                      <span className="flex items-center gap-2">
-                        <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                          <path
-                            className="opacity-75"
-                            fill="currentColor"
-                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                          ></path>
-                        </svg>
-                        {t.common.loading}
+                    {/* The label keeps its width under the spinner: a wider "Loading" put the channel's name on a second line for a moment */}
+                    <span className="relative inline-flex items-center justify-center">
+                      <span className="grid">
+                        <span className={cn('[grid-area:1/1]', busy && 'opacity-0')}>{isSubscribed ? t.channel.subscribed : t.channel.subscribe}</span>
+                        {widest && <span className="invisible [grid-area:1/1]" aria-hidden="true">{isSubscribed ? t.channel.subscribe : t.channel.subscribed}</span>}
                       </span>
-                    ) : (
-                      <>{isSubscribed ? t.channel.subscribed : t.channel.subscribe}</>
-                    )}
+                      {busy && <Loader2 className="absolute h-4 w-4 animate-spin" aria-hidden="true" />}
+                    </span>
                   </button>
                 </div>
               )}
@@ -411,11 +417,18 @@ export function ChannelHeader({
                   className="px-3 py-1"
                   testId="channel-share"
                 />
-                {user && !owner && (
-                  <ReportContentButton contentType="channel" contentId={channel.id} contentTitle={displayName} />
+                {/* Until the session is known, Report and Block hold their places unseen: a second row of buttons moved the page */}
+                {(user || (authLoading && pageUser)) && !owner && (
+                  <span className={cn('inline-flex', authLoading && 'invisible')}>
+                    <ReportContentButton contentType="channel" contentId={channel.id} contentTitle={displayName} />
+                  </span>
                 )}
                 {/* Signed out too (kept on this device); never on a channel the viewer helps run */}
-                {!owner && !manageRole && !authLoading && !blocked && <BlockChannelButton channelId={channel.id} name={displayName} names={blockNames(channel.name, channel.nameLocalized)} label={viewerBlocksTranslations(locale).blockChannel} />}
+                {!owner && !manageRole && !blocked && (
+                  <span className={cn('inline-flex', authLoading && 'invisible')}>
+                    <BlockChannelButton channelId={channel.id} name={displayName} names={blockNames(channel.name, channel.nameLocalized)} label={viewerBlocksTranslations(locale).blockChannel} />
+                  </span>
+                )}
               </div>
             )}
 
