@@ -194,6 +194,8 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('admin-api', 'GET', '/api/ops/jobs/:id/attempts', 'jobsDashboard'),
   r('admin-api', 'GET', '/api/ops/jobs/:id/attempts/:seq/events', 'jobsDashboard'),
   r('admin-api', 'GET', '/api/ops/jobs/:id/export', 'jobsDashboard'),
+  // Women blurred (docs/features/blur-women.md): the clear version, after the viewer used the switch on the video
+  closed(r('api-videos', 'POST', '/api/videos/:id/clear-playback', 'blurWomen')),
   // Channel moves by owners (wiki AUN-CHANNEL-CLAIM §5)
   r('api-videos', 'GET', '/api/channels/:id/move-receivers', 'channelMove'),
   r('api-videos', 'GET', '/api/channels/:id/move-offers', 'channelMove'),
@@ -431,7 +433,6 @@ export const FEATURE_KEYS_WITHOUT_ROUTES: Readonly<Partial<Record<FeatureKey, st
   videoCategories: 'the Home, Explore, suggestions and category list routes stay open and leave the categories out (api-videos viewer-categories.ts)',
   qibla: 'the device works out the direction from the chosen city; that city and the choice come from routes mapped to prayerTimes, which answer while any Islamic feature is on',
   ageRules: 'the content flag and made-for-kids handlers read it (E20-B1); E20-B4 adds requireMinimumAge and maps its routes here',
-  blurWomen: 'no route of its own yet: the playback answers will read it (docs/features/blur-women.md)',
   parentsGuide: 'the Help topic page of apps/web reads GET /api/me/features and is a 404 while off (E20-S1)',
   appUpdates: 'GET /api/v1/app-config stays public while off and answers update.enabled false with no notice (wiki AUN-APP-UPDATES §4.1); it also serves flags and config',
 });

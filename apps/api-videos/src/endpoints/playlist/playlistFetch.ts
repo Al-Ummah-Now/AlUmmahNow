@@ -84,6 +84,7 @@ function playbackFields(video: VideoType): ExpandedEntry['items'][number]['video
         bunnyRemoved: v.bunnyRemoved,
         audioTracks: v.audioTracks,
         audioPackage: v.audioPackage,
+        womenBlur: v.womenBlur,
     } satisfies ProviderVideo & Record<keyof ProviderVideo, unknown>;
 }
 
@@ -176,7 +177,7 @@ export class PlaylistFetch extends OptionalAuthRoute {
         // EXPANDED_PLAYLIST_TTL_SECONDS old (the video list cache's window).
         // Its items' playUrls are signed for this request
         if (includeVideos) privateAnswer(c);
-        const cacheUrl = !userId && includeVideos ? edgeCacheUrl(c.req.url, `playlist-expanded-v4/${encodeURIComponent(id)}`) : null;
+        const cacheUrl = !userId && includeVideos ? edgeCacheUrl(c.req.url, `playlist-expanded-v5/${encodeURIComponent(id)}`) : null;
         const version = String(playlist.dateModified ?? playlist.dateCreated ?? '');
         if (cacheUrl) {
             const hit = await readEdgeCache<ExpandedEntry>(cacheUrl);

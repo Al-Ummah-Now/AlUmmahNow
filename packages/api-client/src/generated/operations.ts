@@ -409,6 +409,7 @@ export const OPERATIONS = {
 	post_VideoBulkSchedule: { method: "POST", path: "/api/v1/videos/bulk-schedule" },
 	post_VideoBulkUndo: { method: "POST", path: "/api/v1/videos/bulk/undo" },
 	post_VideoBulkUpdate: { method: "POST", path: "/api/v1/videos/bulk-update" },
+	post_VideoClearPlayback: { method: "POST", path: "/api/v1/videos/{id}/clear-playback" },
 	post_VideoCreate: { method: "POST", path: "/api/v1/videos" },
 	post_VideoDownloadCreate: { method: "POST", path: "/api/v1/videos/{id}/downloads" },
 	post_VideoPlaybackReport: { method: "POST", path: "/api/v1/videos/{id}/playback" },
@@ -2589,6 +2590,9 @@ export interface Operations {
 						src: string;
 						type: "application/x-mpegURL";
 					})[];
+					blur?: {
+						state: "women" | "all";
+					};
 					captionSources?: "quranFoundation"[];
 					delivery?: {
 						source: "bunny" | "r2";
@@ -2875,6 +2879,9 @@ export interface Operations {
 					src: string;
 					type: "application/x-mpegURL";
 				})[];
+				blur?: {
+					state: "women" | "all";
+				};
 				captionSources?: "quranFoundation"[];
 				delivery?: {
 					source: "bunny" | "r2";
@@ -3301,6 +3308,9 @@ export interface Operations {
 					src: string;
 					type: "application/x-mpegURL";
 				})[];
+				blur?: {
+					state: "women" | "all";
+				};
 				captionSources?: "quranFoundation"[];
 				delivery?: {
 					source: "bunny" | "r2";
@@ -3541,6 +3551,9 @@ export interface Operations {
 					src: string;
 					type: "application/x-mpegURL";
 				})[];
+				blur?: {
+					state: "women" | "all";
+				};
 				captionSources?: "quranFoundation"[];
 				delivery?: {
 					source: "bunny" | "r2";
@@ -7764,6 +7777,9 @@ export interface Operations {
 				src: string;
 				type: "application/x-mpegURL";
 			})[];
+			blur?: {
+				state: "women" | "all";
+			};
 			captionSources?: "quranFoundation"[];
 			delivery?: {
 				source: "bunny" | "r2";
@@ -7903,6 +7919,9 @@ export interface Operations {
 				src: string;
 				type: "application/x-mpegURL";
 			})[];
+			blur?: {
+				state: "women" | "all";
+			};
 		};
 	};
 	/** GET /api/v1/videos/{id}/play — Play URLs of a public video */
@@ -8071,6 +8090,9 @@ export interface Operations {
 					src: string;
 					type: "application/x-mpegURL";
 				})[];
+				blur?: {
+					state: "women" | "all";
+				};
 				captionSources?: "quranFoundation"[];
 				delivery?: {
 					source: "bunny" | "r2";
@@ -8295,6 +8317,9 @@ export interface Operations {
 					src: string;
 					type: "application/x-mpegURL";
 				})[];
+				blur?: {
+					state: "women" | "all";
+				};
 				captionSources?: "quranFoundation"[];
 				delivery?: {
 					source: "bunny" | "r2";
@@ -12815,6 +12840,31 @@ export interface Operations {
 			};
 		};
 	};
+	/** POST /api/v1/videos/{id}/clear-playback — Play a video without the blur, after the viewer used the switch on it */
+	post_VideoClearPlayback: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			id: string;
+			playUrl?: string;
+			thumbnailUrl?: string;
+			delivery: {
+				source: "bunny" | "r2";
+			};
+			sources: ({
+				provider: "bunny" | "r2";
+				src: string;
+				type: "application/x-mpegURL";
+			})[];
+			blur?: {
+				state: "women" | "all";
+			};
+		};
+	};
 	/** POST /api/v1/videos — Create a new Video */
 	post_VideoCreate: {
 		path: never;
@@ -12859,6 +12909,9 @@ export interface Operations {
 						src: string;
 						type: "application/x-mpegURL";
 					})[];
+					blur?: {
+						state: "women" | "all";
+					};
 					captionSources?: "quranFoundation"[];
 					delivery?: {
 						source: "bunny" | "r2";
@@ -13015,6 +13068,9 @@ export interface Operations {
 				src: string;
 				type: "application/x-mpegURL";
 			})[];
+			blur?: {
+				state: "women" | "all";
+			};
 		};
 	};
 	/** POST /api/v1/videos/{id}/premiere — Schedule a premiere */
@@ -14857,6 +14913,9 @@ export interface Operations {
 						src: string;
 						type: "application/x-mpegURL";
 					})[];
+					blur?: {
+						state: "women" | "all";
+					};
 					captionSources?: "quranFoundation"[];
 					delivery?: {
 						source: "bunny" | "r2";

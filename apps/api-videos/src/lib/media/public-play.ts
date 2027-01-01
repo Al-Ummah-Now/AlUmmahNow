@@ -201,9 +201,12 @@ export async function buildPublicPlay(
 
 	// The adaptive stream: the provider rules decide, as on the watch page (lib/media/playback.ts)
 	let source: MediaProviderId | null = null;
+	// Blurred (docs/features/blur-women.md): only the blurred stream goes out, never a file of the clear version
+	let blurred = false;
 	try {
 		const choice = await choosePlayback(env, video, { context: 'public-play', nowSeconds, inputs });
 		logDecision(choice.decision);
+		blurred = !!choice.blur;
 		const first = choice.sources[0];
 		if (first) {
 			source = first.provider;
@@ -218,11 +221,11 @@ export async function buildPublicPlay(
 		logger.warn('[PublicPlay] Delivery choice failed; serving Bunny', { videoId: video.id, error: error instanceof Error ? error.message : String(error) });
 	}
 	const onBunny = !!bunnyId;
-	if (!source && onBunny) hls = await bunny.file('playlist.m3u8');
+	if (!source && onBunny && !blurred) hls = await bunny.file('playlist.m3u8');
 	if (!poster && ownThumbnail) poster = await bunny.image(ownThumbnail);
 
 	// Preview MP4: Bunny's MP4 fallback when Bunny holds the video, else R2's public MP4
-	const mp4Url = onBunny ? await bunny.file(`play_${pickPreviewMp4(video.availableResolutions)}.mp4`) : publicMp4Url(env, video);
+	const mp4Url = blurred ? null : onBunny ? await bunny.file(`play_${pickPreviewMp4(video.availableResolutions)}.mp4`) : publicMp4Url(env, video);
 	const id = video.id;
 	const format = classifyVideoFormat(video).format;
 	return {

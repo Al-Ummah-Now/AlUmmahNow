@@ -27,6 +27,7 @@ import { AuthenticatedRoute, type AppContext } from '../../base';
 import { Str } from '../../lib/chanfana-params';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { apiError } from '../../lib/api-error';
+import { clearIsHidden } from '../../lib/blur-women';
 import { loadVideoRecord, videoReadAccess } from '../../lib/videoReadAccess';
 import { choosePlayback, logDecision } from '../../lib/media/playback';
 import { readMediaSettings } from '../../lib/media/settings';
@@ -121,7 +122,8 @@ export class VideoAudio extends AuthenticatedRoute {
 		}
 
 		const r2 = video.r2;
-		if (selected && r2?.status === 'ready' && r2.rev && host && (await readMediaSettings(c.env)).providers.r2.enabled) {
+		// The package lies in the clear version's folder, and its address names it (docs/features/blur-women.md)
+		if (selected && r2?.status === 'ready' && r2.rev && host && !(await clearIsHidden(c.env, video)) && (await readMediaSettings(c.env)).providers.r2.enabled) {
 			const sign = r2.access === 'priv' ? { key: await getSecret(c.env.MEDIA_SIGN_KEY, 'MEDIA_SIGN_KEY') } : undefined;
 			if (r2.access === 'pub' || sign?.key) {
 				const url = await mediaPlayUrl(host, r2.access, video.id, r2.rev, `a/${selected.id}/index.m3u8`, sign);

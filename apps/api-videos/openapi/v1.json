@@ -12519,6 +12519,22 @@
                                 },
                                 "description": "Every playable source in the order to try: play the first, move to the next when one fails (docs/media-delivery/PROVIDERS.md)"
                               },
+                              "blur": {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "women",
+                                      "all"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                              },
                               "captionSources": {
                                 "type": "array",
                                 "items": {
@@ -14960,6 +14976,22 @@
                               ]
                             },
                             "description": "Every playable source in the order to try: play the first, move to the next when one fails (docs/media-delivery/PROVIDERS.md)"
+                          },
+                          "blur": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "women",
+                                  "all"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "state"
+                            ],
+                            "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
                           },
                           "captionSources": {
                             "type": "array",
@@ -17433,6 +17465,22 @@
                             },
                             "description": "Every playable source in the order to try: play the first, move to the next when one fails (docs/media-delivery/PROVIDERS.md)"
                           },
+                          "blur": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "women",
+                                  "all"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "state"
+                            ],
+                            "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                          },
                           "captionSources": {
                             "type": "array",
                             "items": {
@@ -19196,6 +19244,22 @@
                               ]
                             },
                             "description": "Every playable source in the order to try: play the first, move to the next when one fails (docs/media-delivery/PROVIDERS.md)"
+                          },
+                          "blur": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "women",
+                                  "all"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "state"
+                            ],
+                            "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
                           },
                           "captionSources": {
                             "type": "array",
@@ -70797,6 +70861,22 @@
                             },
                             "description": "Every playable source in the order to try: play the first, move to the next when one fails (docs/media-delivery/PROVIDERS.md)"
                           },
+                          "blur": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "women",
+                                  "all"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "state"
+                            ],
+                            "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                          },
                           "captionSources": {
                             "type": "array",
                             "items": {
@@ -71603,6 +71683,22 @@
                                 ]
                               },
                               "description": "Every playable source in the order to try: play the first, move to the next when one fails (docs/media-delivery/PROVIDERS.md)"
+                            },
+                            "blur": {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "women",
+                                    "all"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
                             },
                             "captionSources": {
                               "type": "array",
@@ -76110,6 +76206,22 @@
                               ]
                             },
                             "description": "Every playable source in the order to try: play the first, move to the next when one fails (docs/media-delivery/PROVIDERS.md)"
+                          },
+                          "blur": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "women",
+                                  "all"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "state"
+                            ],
+                            "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
                           },
                           "captionSources": {
                             "type": "array",
@@ -80828,6 +80940,22 @@
                       },
                       "description": "Every playable source in the order to try: play the first, move to the next when one fails (docs/media-delivery/PROVIDERS.md)"
                     },
+                    "blur": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "women",
+                            "all"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
+                    },
                     "captionSources": {
                       "type": "array",
                       "items": {
@@ -81766,6 +81894,22 @@
                                 ]
                               },
                               "description": "Every playable source in the order to try: play the first, move to the next when one fails (docs/media-delivery/PROVIDERS.md)"
+                            },
+                            "blur": {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "women",
+                                    "all"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "description": "Something in the picture is blurred. `women`: only the women; show the switch, and ask POST /api/videos/{id}/clear-playback when the viewer uses it. `all`: the whole picture, until the video has been checked; no switch. Missing: nothing is blurred, no switch"
                             },
                             "captionSources": {
                               "type": "array",
@@ -83256,6 +83400,142 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/videos/{id}/clear-playback": {
+      "post": {
+        "tags": [
+          "Videos"
+        ],
+        "summary": "Play a video without the blur, after the viewer used the switch on it",
+        "description": "🔓 **Authentication Optional**: call it only when the viewer turns the blur off on this video (`blur.state` is `women`), never ahead of time. Do not keep the answer: a replay starts blurred.",
+        "operationId": "post_VideoClearPlayback",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Video id"
+            },
+            "required": true,
+            "description": "Video id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The URL to play",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "playUrl": {
+                      "type": "string"
+                    },
+                    "thumbnailUrl": {
+                      "type": "string"
+                    },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "bunny",
+                            "r2"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "source"
+                      ]
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "bunny",
+                              "r2"
+                            ]
+                          },
+                          "src": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "application/x-mpegURL"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "src",
+                          "type"
+                        ]
+                      },
+                      "description": "Remaining sources in the order to try"
+                    },
+                    "blur": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "women",
+                            "all"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "description": "What is blurred in these sources, as on GET /api/videos/:id. Missing: nothing"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "delivery",
+                    "sources"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Video not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -87464,6 +87744,22 @@
                         ]
                       },
                       "description": "Remaining sources in the order to try"
+                    },
+                    "blur": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "women",
+                            "all"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "description": "What is blurred in these sources, as on GET /api/videos/:id. Missing: nothing"
                     }
                   },
                   "required": [
@@ -87629,6 +87925,22 @@
                         ]
                       },
                       "description": "Remaining sources in the order to try"
+                    },
+                    "blur": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "women",
+                            "all"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "description": "What is blurred in these sources, as on GET /api/videos/:id. Missing: nothing"
                     }
                   },
                   "required": [

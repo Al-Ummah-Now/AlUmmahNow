@@ -16,7 +16,14 @@
  * Decisions are info (stage and QA; production runs at warn), fallbacks are warn (always kept).
  */
 import {
+	MEDIA_MASTER,
+	MEDIA_THUMBNAIL,
 	audioPackageMaster,
+	blurPlay,
+	blurView,
+	mediaFrameUrl,
+	mediaPlayUrl,
+	mediaTokenExpiry,
 	effectiveRules,
 	isMediaProviderId,
 	isPlaybackFallbackReason,
@@ -24,6 +31,8 @@ import {
 	playBucket,
 	unhealthyProviders,
 	MEDIA_PROVIDER_IDS,
+	type BlurPlay,
+	type BlurView,
 	type MediaProviderId,
 	type PlaybackFallbackReason,
 	type PlaybackSource,
@@ -31,13 +40,15 @@ import {
 	type PlaybackStrategy,
 	type PlanReason,
 } from '@al-ummah/shared-types';
+import { blurWomenOn } from '../blur-women';
+import { getSecret } from '../env-helpers';
 import { logger } from '../logger';
 import { readHealth } from './health';
 import { allProviders, provider, videoProviderRecords, type ProviderVideo, type ProvidersEnv } from './providers';
 import { publicMp4Url } from './r2-delivery';
 import { readMediaSettings } from './settings';
 
-export type DecisionReason = PlanReason | 'url_failed' | `excluded:${PlaybackFallbackReason}`;
+export type DecisionReason = PlanReason | 'url_failed' | `excluded:${PlaybackFallbackReason}` | `blur:${BlurPlay['play']}`;
 
 export interface PlaybackDecision {
 	videoId: string;
@@ -70,6 +81,8 @@ export interface PlaybackChoice {
 	source: PlaybackSource;
 	sources: ResolvedSource[];
 	decision: PlaybackDecision;
+	/** Something in the picture is blurred (docs/features/blur-women.md): no clear address may go out beside it */
+	blur?: BlurView;
 }
 
 /** 0..99 drawn per request (assign = view). Statistics only, but never Math.random. */
@@ -93,25 +106,76 @@ export function parseExclude(value: string | string[] | undefined | null): Media
 
 /**
  * What every choice needs besides the video: one read each, at once (kept per isolate). Never throws.
- * A list reads them here once and hands them to each video: until the first answer is kept, every video
+ * The third is the `blurWomen` switch. A list reads them here once and hands them to each video: until the first answer is kept, every video
  * that asks for itself is another pair of R2 reads.
  */
-export const readPlaybackInputs = (env: PlaybackEnv) => Promise.all([readMediaSettings(env), readHealth(env)]);
+export const readPlaybackInputs = (env: PlaybackEnv) => Promise.all([readMediaSettings(env), readHealth(env), blurWomenOn(env)]);
 
 export type PlaybackInputs = Awaited<ReturnType<typeof readPlaybackInputs>>;
 
+/**
+ * The blurred version of a video as its only source (docs/features/blur-women.md), or null when the
+ * clear one may play: the feature is off, or the check found no woman. Only our own storage holds
+ * blurred versions, so no other provider is offered. Never throws: without an address nothing plays.
+ */
+async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { exclude: MediaProviderId[]; context?: string; nowSeconds?: number; inputs?: PlaybackInputs }): Promise<PlaybackChoice | null> {
+	if (!(opts.inputs ? opts.inputs[2] : await blurWomenOn(env))) return null;
+	const play = blurPlay(video);
+	if (play.play === 'clear') return null;
+	const sources: ResolvedSource[] = [];
+	const host = env.MEDIA_PUBLIC_HOST;
+	if ('rendition' in play && host && !opts.exclude.includes('r2')) {
+		const { rev, access } = play.rendition;
+		try {
+			const key = access === 'priv' ? await getSecret(env.MEDIA_SIGN_KEY, 'MEDIA_SIGN_KEY') : undefined;
+			const expires = opts.nowSeconds === undefined ? undefined : mediaTokenExpiry(opts.nowSeconds);
+			sources.push({
+				provider: 'r2',
+				playUrl: await mediaPlayUrl(host, access, video.id, rev, MEDIA_MASTER, key ? { key, expires } : undefined),
+				thumbnailUrl: key ? await mediaFrameUrl(host, video.id, rev, key, expires) : await mediaPlayUrl(host, access, video.id, rev, MEDIA_THUMBNAIL),
+			});
+		} catch (error) {
+			logger.warn('[Media] Could not build the blurred playback URL; nothing plays', { videoId: video.id, error: error instanceof Error ? error.message : String(error) });
+		}
+	}
+	return {
+		source: 'r2',
+		sources,
+		blur: blurView(play),
+		decision: {
+			videoId: video.id,
+			strategy: 'priority',
+			order: ['r2'],
+			ready: 'rendition' in play ? ['r2'] : [],
+			unhealthy: [],
+			...(opts.exclude.length ? { excluded: opts.exclude } : {}),
+			bucket: 0,
+			sources: sources.map((s) => s.provider),
+			chosen: sources[0]?.provider ?? null,
+			reason: `blur:${play.play}`,
+			...(opts.context ? { context: opts.context } : {}),
+		},
+	};
+}
+
+/**
+ * What plays. With `blurWomen` on it is the blurred version, unless `clear` asks for the other one:
+ * only the switch on the video does (endpoints/video/videoPlayback.ts VideoClearPlayback).
+ */
 export async function choosePlayback(
 	env: PlaybackEnv,
 	video: ProviderVideo,
-	opts: { exclude?: MediaProviderId | MediaProviderId[]; reason?: PlaybackFallbackReason; context?: string; draw?: () => number; nowSeconds?: number; inputs?: PlaybackInputs } = {},
+	opts: { exclude?: MediaProviderId | MediaProviderId[]; reason?: PlaybackFallbackReason; context?: string; draw?: () => number; nowSeconds?: number; inputs?: PlaybackInputs; clear?: true } = {},
 ): Promise<PlaybackChoice> {
+	const exclude = opts.exclude === undefined ? [] : Array.isArray(opts.exclude) ? opts.exclude : [opts.exclude];
+	const blurred = opts.clear ? null : await blurredPlayback(env, video, { exclude, context: opts.context, nowSeconds: opts.nowSeconds, inputs: opts.inputs });
+	if (blurred) return blurred;
 	const [settings, health] = opts.inputs ?? await readPlaybackInputs(env);
 	const rules = effectiveRules(settings, video.channelId ? settings.channels[video.channelId] : undefined, video.mediaOverride);
 	const records = videoProviderRecords(video);
 	const ready = records.filter((r) => r.status === 'ready').map((r) => r.provider);
 	const enabled = MEDIA_PROVIDER_IDS.filter((p) => settings.providers[p].enabled);
 	const unhealthy = unhealthyProviders(health, settings.health);
-	const exclude = opts.exclude === undefined ? [] : Array.isArray(opts.exclude) ? opts.exclude : [opts.exclude];
 	const bucket = playBucket(rules, video.id, opts.draw ?? drawBucket);
 	// Extra audio tracks play only from R2's demuxed package (wiki AUN-MULTI-AUDIO MA4): R2 goes first
 	// whatever the split, Bunny (original audio only) stays the fallback; a disabled R2 is still skipped
@@ -175,6 +239,8 @@ interface PlayableView {
 	thumbnailSizes?: Record<string, string>;
 	delivery?: { source?: PlaybackSource };
 	sources?: PlaybackSourceView[];
+	blur?: BlurView;
+	videoUrl?: string;
 }
 
 /**
@@ -198,6 +264,19 @@ export function applyPlayback<T extends object>(view: T, choice: PlaybackChoice,
 			v.thumbnailUrl = first.thumbnailUrl;
 			// Size variants of another provider's frame would show a different image
 			delete v.thumbnailSizes;
+		}
+	}
+	if (choice.blur) {
+		v.blur = choice.blur;
+		// The stored addresses are the clear version's
+		delete v.contentUrl;
+		delete v.videoUrl;
+		if (!first) {
+			delete v.playUrl;
+			if (replaceableThumbnail(video ?? (view as unknown as ProviderVideo), v.thumbnailUrl)) {
+				delete v.thumbnailUrl;
+				delete v.thumbnailSizes;
+			}
 		}
 	}
 	v.sources = choice.sources.map((s) => ({ provider: s.provider, src: s.playUrl, type: 'application/x-mpegURL' as const }));

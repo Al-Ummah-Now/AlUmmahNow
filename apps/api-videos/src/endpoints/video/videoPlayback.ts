@@ -1,11 +1,12 @@
 import { privateAnswer } from '../../lib/private-answer';
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { MEDIA_PROVIDER_IDS, PLAYBACK_FALLBACK_REASONS } from "@al-ummah/shared-types";
+import { MEDIA_PROVIDER_IDS, PLAYBACK_FALLBACK_REASONS, blurPlay, mayShowClear, type BlurView, type PlaybackSourceView } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import { transformVideoToView } from "../../lib/transformations";
 import R2Repository from "../../lib/r2Repo";
+import { apiError } from "../../lib/api-error";
 import { logger } from "../../lib/logger";
 import { applyPlayback, choosePlayback, countFallback, logDecision, parseExclude, parseFallbackReason } from "../../lib/media/playback";
 import { countProviderFailure, reporterKey, reporterNetwork } from "../../lib/media/health";
@@ -24,6 +25,7 @@ const PLAYBACK_RESPONSES = {
 					thumbnailUrl: z.string().optional(),
 					delivery: z.object({ source: z.enum(MEDIA_PROVIDER_IDS) }),
 					sources: z.array(z.object({ provider: z.enum(MEDIA_PROVIDER_IDS), src: z.string(), type: z.literal("application/x-mpegURL") })).describe("Remaining sources in the order to try"),
+					blur: z.object({ state: z.enum(["women", "all"]) }).optional().describe("What is blurred in these sources, as on GET /api/videos/:id. Missing: nothing"),
 				}),
 			},
 		},
@@ -109,6 +111,36 @@ export class VideoPlaybackReport extends OptionalAuthRoute {
 	}
 }
 
+/**
+ * POST /api/videos/:id/clear-playback: the viewer used the switch on a video whose women are blurred
+ * (docs/features/blur-women.md). The one place that gives out the clear version's address. It is asked
+ * for one video at a time and nothing is kept about it: the next time the video starts blurred again.
+ * POST, so that no crawler, link preview or prefetch gets there. A video that has no such switch (not
+ * checked yet, or no woman in it) answers with what plays anyway.
+ */
+export class VideoClearPlayback extends OptionalAuthRoute {
+	schema = {
+		tags: ["Videos"],
+		summary: "Play a video without the blur, after the viewer used the switch on it",
+		description:
+			"🔓 **Authentication Optional**: call it only when the viewer turns the blur off on this video (`blur.state` is `women`), never ahead of time. " +
+			"Do not keep the answer: a replay starts blurred.",
+		request: { params: z.object({ id: Str({ description: "Video id" }) }) },
+		responses: PLAYBACK_RESPONSES,
+	};
+
+	async handle(c: AppContext) {
+		const { params } = await this.getValidatedData<typeof this.schema>();
+		const video = await new R2Repository<z.infer<typeof BusinessVideo>>(c.env.videos).getObject(params.id);
+		if (!(await videoReadAccess(c.env, video, this.getUserId(c)))) return apiError(c, 404, "not_found");
+		const choice = await choosePlayback(c.env as never, video as never, { context: "clear", ...(mayShowClear(blurPlay(video as never)) ? { clear: true as const } : {}) });
+		logDecision(choice.decision);
+		privateAnswer(c);
+		const { playUrl, sources, blur } = applyPlayback<{ playUrl?: string; sources?: PlaybackSourceView[]; blur?: BlurView }>({}, choice, video as never);
+		return { id: params.id, ...(playUrl ? { playUrl } : {}), delivery: { source: choice.source }, sources: sources ?? [], ...(blur ? { blur } : {}) };
+	}
+}
+
 async function playbackFallback(c: AppContext, userId: string | undefined | null, input: { id: string; exclude: string; reason?: string; status?: number; capture?: unknown }) {
 		const { id } = input;
 		const reason = parseFallbackReason(input.reason);
@@ -178,6 +210,7 @@ async function playbackFallback(c: AppContext, userId: string | undefined | null
 		const view = applyPlayback(transformVideoToView(video), choice, video as never);
 		privateAnswer(c);
 		// Nothing left to try: no playUrl (the player shows its error)
-		if (!choice.sources.length) return { id: view.id, delivery: { source: choice.source }, sources: [] };
-		return { id: view.id, playUrl: view.playUrl, thumbnailUrl: view.thumbnailUrl, delivery: { source: choice.source }, sources: view.sources };
+		const blur = choice.blur ? { blur: choice.blur } : {};
+		if (!choice.sources.length) return { id: view.id, delivery: { source: choice.source }, sources: [], ...blur };
+		return { id: view.id, playUrl: view.playUrl, thumbnailUrl: view.thumbnailUrl, delivery: { source: choice.source }, sources: view.sources, ...blur };
 }
