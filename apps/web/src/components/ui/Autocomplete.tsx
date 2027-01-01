@@ -32,7 +32,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { fitToViewport } from '../../../../../packages/fanous-tokens/nav/menu-fit.js';
 import { createPortal } from 'react-dom';
-import { Check } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
 import { rankSuggestions, splitHighlight, fillTemplate } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { logger } from '@/lib/logger-client';
@@ -123,6 +123,11 @@ export interface AutocompleteProps {
   hideNoMatches?: boolean;
   /** Instead of 'No matches for “…”' */
   noMatchesText?: string;
+  /**
+   * Say that a lookup (`load`) is running, from the first letter of it to its answer. Meanwhile only those
+   * options of the last answer stay that match the new text. Without it the last answer stays as it is.
+   */
+  showLoading?: boolean;
   /** overlay: popup under the input; inline: the list sits in the page flow (pickers inside dialogs) */
   mode?: 'overlay' | 'inline';
   /** Accessible name when there is no <label for> */
@@ -196,7 +201,7 @@ export function Autocomplete(props: AutocompleteProps) {
   const {
     value, onValueChange, onSelect, onSubmit, options, load, loadKey, loadInitial, emptyOptions, emptyHeader, emptyFooter,
     emptyText, errorText, groups, decorate, queryOf, debounceMs = DEFAULT_DEBOUNCE_MS, maxOptions = 12, keepOpenOnSelect, onRemove,
-    hideNoMatches, noMatchesText, mode = 'overlay', label, listLabel, inputId, inputClassName, className, popupClassName,
+    hideNoMatches, noMatchesText, showLoading, mode = 'overlay', label, listLabel, inputId, inputClassName, className, popupClassName,
     testId, popupTestId, optionTestId, removeTestId, inputRef, inputProps, children, renderTrailing, popupHost, popupBelow,
   } = props;
   const minChars = props.minChars ?? (load ? 2 : 1);
@@ -315,6 +320,9 @@ export function Autocomplete(props: AutocompleteProps) {
     };
   }, [query, minChars, debounceMs, loadKey, retries]);
 
+  /** The text has no answer yet: known in the render it is typed in, before the lookup starts */
+  const lookingUp = !!load && query.length >= minChars && (loading || remote?.query !== query);
+
   const ordered = useMemo(() => {
     let list: AutocompleteOption[];
     if (!query) {
@@ -327,7 +335,10 @@ export function Autocomplete(props: AutocompleteProps) {
       const known = new Set((options ?? []).map((o) => o.id));
       const candidates = [...(options ?? []), ...initial.options.filter((o) => !known.has(o.id))];
       const local = candidates.length ? rankSuggestions(candidates, query, (o) => o.label, { alternates: (o) => [o.subtitle, ...(o.keywords ?? [])] }) : [];
-      const fetched = load && query.length >= minChars ? remote?.options ?? [] : [];
+      const answered = load && query.length >= minChars ? remote?.options ?? [] : [];
+      const fetched = showLoading && remote?.query !== query
+        ? rankSuggestions(answered, query, (o) => o.label, { alternates: (o) => o.keywords ?? [] })
+        : answered;
       const seen = new Set(local.map((o) => o.id));
       list = [...local, ...fetched.filter((o) => !seen.has(o.id))].slice(0, maxOptions);
     }
@@ -335,17 +346,18 @@ export function Autocomplete(props: AutocompleteProps) {
     if (!groups?.length) return list;
     const known = new Set(groups.map((g) => g.key));
     return [...groups.flatMap((g) => list.filter((o) => o.group === g.key)), ...list.filter((o) => !o.group || !known.has(o.group))];
-  }, [query, emptyOptions, load, minChars, remote, options, maxOptions, groups, decorate, initial.options]);
+  }, [query, emptyOptions, load, minChars, remote, options, maxOptions, groups, decorate, initial.options, showLoading]);
 
   const initialLoading = hasInitial && !query && (initial.status === 'idle' || initial.status === 'loading');
   const initialFailed = hasInitial && !query && initial.status === 'error';
-  const settled = (!load || !query || !loading) && !initialLoading;
+  const settled = !lookingUp && !initialLoading;
+  const searching = !!showLoading && lookingUp;
   const lookupFailed = !!errorText && !!load && !!query && query.length >= minChars && settled && remote?.query === query ? remote.failed : undefined;
   const failure = initialFailed ? { error: initial.error } : lookupFailed;
   const failureText = failure ? errorText?.(failure.error) ?? a.loadFailed : '';
   const showNoMatches = !!query && query.length >= minChars && settled && ordered.length === 0 && !hideNoMatches && !lookupFailed;
   const showEmptyChrome = !query && (!!emptyHeader || !!emptyFooter || (!!emptyText && ordered.length === 0 && !initialLoading && !initialFailed));
-  const expanded = (inline || open) && (ordered.length > 0 || showNoMatches || showEmptyChrome || initialLoading || !!failure);
+  const expanded = (inline || open) && (ordered.length > 0 || showNoMatches || showEmptyChrome || initialLoading || searching || !!failure);
   // A dropdown never runs past the screen (docs/design/NAV.md): fit it when it opens
   useLayoutEffect(() => {
     if (expanded && !inline) fitToViewport(popupRef.current);
@@ -367,8 +379,12 @@ export function Autocomplete(props: AutocompleteProps) {
   useEffect(() => {
     if (!expanded || !settled || failureText) return;
     const count = ordered.length;
-    setStatus(count === 0 ? (query ? a.noResults : '') : count === 1 ? a.oneResult : fillTemplate(lang, a.resultsCount, { count }));
-  }, [expanded, settled, ordered.length, query, a, failureText]);
+    setStatus(count === 0 ? (query ? noMatchesText ?? a.noResults : '') : count === 1 ? a.oneResult : fillTemplate(lang, a.resultsCount, { count }));
+  }, [expanded, settled, ordered.length, query, a, failureText, noMatchesText, lang]);
+
+  useEffect(() => {
+    if (searching && expanded) setStatus(a.searching);
+  }, [searching, expanded, a]);
 
   // Emptied while a retry runs, so the same failure again is announced again
   useEffect(() => {
@@ -519,7 +535,7 @@ export function Autocomplete(props: AutocompleteProps) {
       id={listId}
       role="listbox"
       aria-label={listLabel ?? label}
-      aria-busy={(initialLoading || (!query && initial.status === 'more')) || undefined}
+      aria-busy={(initialLoading || searching || (!query && initial.status === 'more')) || undefined}
       className={`max-h-80 overflow-y-auto py-1${moreBelow ? ' [mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]' : ''}`}
       data-more-below={moreBelow || undefined}
       onScroll={(event) => {
@@ -617,6 +633,12 @@ export function Autocomplete(props: AutocompleteProps) {
             </div>
           ))}
         </div>
+      )}
+      {searching && (
+        <p className="flex items-center gap-2 px-4 py-3 text-sm text-[var(--fanous-color-text-secondary)]" data-testid="autocomplete-loading">
+          <Loader2 className="h-4 w-4 flex-none animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          {a.searching}
+        </p>
       )}
       {list}
       {!query && initial.status === 'more' && (
