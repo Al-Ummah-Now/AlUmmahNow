@@ -104,6 +104,8 @@ on, every JSON answer of `/api/*` and `/internal/admin/*` passes one guard (`lib
   at most 100 per answer. Private videos are not in the index, so theirs are always read.
 - **No address ever becomes that of a clear stream or file.** Only where no woman was found does the video's own frame stand in
   for a picture nobody checked.
+- The play data for the apps and other sites (`GET /api/videos/:id/play`, the public Shorts) gives `null` for a `poster`,
+  `hls` or `mp4` that is left out, as its schema promises: an `mp4` without a `url` would be read as an empty address.
 - A `playUrl` that the guard replaces gets `blur.state` beside it, as the playback answers give it.
 - If the guard itself fails, the answer is withheld (503), never sent as it was.
 - Share pictures (`/thumb`, `/og`), feeds and social posts are made from these answers. Copies already at the

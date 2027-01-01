@@ -208,6 +208,8 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	const bunnyHosts = [env.bunny_hostname, env.BUNNY_LEGACY_HOSTNAME].filter((host): host is string => !!host);
 	const named = [env.MEDIA_PUBLIC_HOST, ...bunnyHosts].filter((host): host is string => !!host);
 	const addresses: Address[] = [];
+	/** What other sites and the apps play from (endpoints/video/publicPlay.ts): told by its three fields, which are always there */
+	const playItems: Node[] = [];
 	let changed = false;
 
 	const read = (holder: Holder, field: string, value: string, owners: string[], isCoverField: boolean): void => {
@@ -228,6 +230,7 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 		}
 		if (!node || typeof node !== 'object') return;
 		if (!inMap) owners = [node.videoId, node.id].filter((id): id is string => typeof id === 'string' && isMediaVideoId(id));
+		if ('mp4' in node && 'hls' in node && 'poster' in node) playItems.push(node);
 		// Index-only (search/documents.ts)
 		if ('womenBlur' in node) {
 			delete node.womenBlur;
@@ -267,6 +270,12 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 			holder[address.field] = null;
 			shortened.add(address.holder);
 		} else delete holder[address.field];
+	}
+	// It promises null for what is not there. Apps read an `mp4` without its `url` as a file with an empty address
+	for (const item of playItems) {
+		item.poster ??= null;
+		item.hls ??= null;
+		if (!(item.mp4 as Node | null)?.url) item.mp4 = null;
 	}
 	for (const list of shortened) list.splice(0, list.length, ...list.filter((item) => item !== null));
 	return changed ? JSON.stringify(body) : text;
