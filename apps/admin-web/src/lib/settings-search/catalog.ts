@@ -15,6 +15,9 @@ import {
   ALERT_RECIPIENT_KINDS,
   APP_CONFIG_PLATFORMS,
   CF_METERS,
+  COMMUNITY_GUIDELINES_AR,
+  COMMUNITY_GUIDELINES_EN,
+  COMMUNITY_GUIDELINES_SECTIONS,
   COST_ALERT_KINDS,
   COST_RATE_KEYS,
   EDGE_RATE_LIMIT_NAMES,
@@ -288,6 +291,17 @@ export const SETTINGS_CATALOG: readonly SettingSection[] = [
     help: ['captionSettings.quranHint'],
     words: 'mushaf translation meaning ayah ترجمة معاني آيات مصحف',
     settings: [{ name: 'add', label: { en: 'Add a Quran edition for a language', ar: 'إضافة ترجمة للقرآن بلغة' }, help: ['captionSettings.quranHint'], words: 'mushaf translation meaning choose ترجمة معاني اختيار', access: 'settings' }],
+  },
+  {
+    place: { route: '/translations', anchor: 'guidelines-sections', query: { section: 'communityGuidelines' }, page: 'nav.translations', access: 'super_admin' },
+    title: 'translations.guidelines.title',
+    help: ['translations.guidelines.intro'],
+    words: `rules policy hide show ${ON_OFF} قواعد سياسة إخفاء إظهار`,
+    settings: COMMUNITY_GUIDELINES_SECTIONS.map((name) => ({
+      name,
+      label: { en: COMMUNITY_GUIDELINES_EN.sections[name].heading, ar: COMMUNITY_GUIDELINES_AR.sections[name].heading },
+      words: `hide show ${ON_OFF} إخفاء إظهار`,
+    })),
   },
   { section: 'translations-languages', words: 'locale interface site language add english arabic لغة الواجهة إضافة لغة', settings: [] },
   // Costs

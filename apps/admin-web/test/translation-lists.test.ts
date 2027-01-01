@@ -25,6 +25,10 @@ stubModule('../../src/lib/api/i18n', {
   },
 });
 
+stubModule('../../src/lib/api/guidelinesSections', {
+  getGuidelinesSections: async () => ({ ok: true, data: { hidden: [], canEdit: true } }),
+});
+
 let dom: JSDOM;
 let page: Awaited<ReturnType<typeof mount>> | null = null;
 let client: QueryClient | null = null;

@@ -20,6 +20,11 @@ const translations = {
       tip: 'How many sections the texts are grouped into.',
       body: 'Pick a section below to see and edit its texts. Sections follow the parts of the platform, such as the header, videos or channels.',
     },
+    guidelines: {
+      label: 'Guidelines sections',
+      tip: 'Which sections of the Community Guidelines page visitors see.',
+      body: 'Each switch is one section, for English and Arabic together. Off removes the section from the page and keeps its text, and on brings it back. Only super admins can change them, and every change is in the audit log.',
+    },
   },
 };
 

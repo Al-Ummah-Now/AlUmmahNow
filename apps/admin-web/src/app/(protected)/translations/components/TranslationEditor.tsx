@@ -13,6 +13,7 @@ import { PageSave } from '@/components/settings';
 import { Select } from '@/components/select/Select';
 import { CellValue } from '@/components/list/Cell';
 import { useUrlState } from '@/hooks/useUrlState';
+import { GuidelinesSections } from './GuidelinesSections';
 
 interface TranslationEditorProps {
   availableLocales: string[];
@@ -129,6 +130,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
 
   return (
     <div data-unsaved-changes={changed.length > 0} data-testid="translation-editor">
+    {activeSection === 'communityGuidelines' && <GuidelinesSections />}
     <div className="bg-surface border border-border rounded-lg overflow-hidden">
       <div className="p-4 border-b border-border flex flex-wrap gap-4 items-end">
         <div className="flex flex-col gap-1">

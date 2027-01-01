@@ -25,6 +25,7 @@ import { logger } from './lib/logger';
 import { loadTenantRetention } from './lib/tenant-retention';
 import { registerAllRouters } from './routers';
 import { publicSiteThemeRoute } from './lib/siteSettings';
+import { publicGuidelinesSectionsRoute } from './lib/guidelinesSections';
 import { mobileAppsEnvironment, readMobileApps } from './lib/mobileApps';
 import { appleAppSiteAssociation, assetLinks, shortLinksAppleAppSiteAssociation, shortLinksAssetLinks } from '@al-ummah/shared-types';
 import themesRouter, { publicThemes } from './routers/themes.router';
@@ -224,6 +225,9 @@ app.use('/api/*', loggingMiddleware);
 
 // The site theme is public and read by the web apps on every page, so it is short-lived at the edge
 app.get('/public/site-theme', (c) => publicSiteThemeRoute(c as never));
+
+// The community guidelines sections an admin hid, for the videos site's page
+app.get('/public/community-guidelines', (c) => publicGuidelinesSectionsRoute(c as never));
 
 // The brand's saved name, pictures and legal pages, for the web apps' pages (tenancy saved.ts)
 app.get('/public/brand', (c) => publicBrandSettingsRoute(c as never));

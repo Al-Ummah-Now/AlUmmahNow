@@ -82,6 +82,7 @@ Giving each brand its own bucket and its own KV prefix would split these in two.
 | Setting | Where it lives | Who edits it | Code default | Scope |
 |---|---|---|---|---|
 | Site theme | REPORTS_DB `site_settings` `site.theme`, `theme_packages` | /site-theme | `fawanees` | Brand |
+| Hidden sections of the community guidelines | REPORTS_DB `site_settings` `community-guidelines:<section>` | /translations?section=communityGuidelines (super admins) | all shown | Brand |
 | Home page rows | SEARCH_DB `discovery_home_rails`, `discovery_rails`, `_pins`, `_exclusions` | /discovery | rows in the registry of home rails | Brand |
 | Featured videos | SEARCH_DB `featured_settings`, `_pins`, `_never` | /discovery | none | Brand |
 | Islamic seasons | SEARCH_DB `islamic_seasons`; R2 `explore/seasonal.json` (Explore, edited as a file) | admin API | seeded by migration | Brand |

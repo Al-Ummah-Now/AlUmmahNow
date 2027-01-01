@@ -13,19 +13,10 @@ import React from 'react';
 import '@al-ummah/shared-types/page-blocks.css';
 import { useLanguage } from '@/hooks/useLanguage';
 import { MAIN_CONTENT_ID } from '@/components/SkipLinks';
-import type { CommunityGuidelinesTranslations } from '@al-ummah/shared-types';
+import { COMMUNITY_GUIDELINES_SECTIONS, type CommunityGuidelinesSection } from '@al-ummah/shared-types';
 
-const SECTION_ORDER: Array<keyof CommunityGuidelinesTranslations['sections']> = [
-  'respect',
-  'knowledge',
-  'prohibited',
-  'comments',
-  'creators',
-  'enforcement',
-  'reporting',
-];
-
-export function CommunityGuidelinesPage() {
+/** `hidden`: the sections an admin switched off, for both languages (app/[locale]/community-guidelines/page.tsx). */
+export function CommunityGuidelinesPage({ hidden = [] }: { hidden?: readonly CommunityGuidelinesSection[] }) {
   const { t, isRTL } = useLanguage();
   const g = t.communityGuidelines;
   const dir = isRTL ? 'rtl' : 'ltr';
@@ -43,7 +34,7 @@ export function CommunityGuidelinesPage() {
           </div>
         </header>
 
-        {SECTION_ORDER.map((key) => {
+        {COMMUNITY_GUIDELINES_SECTIONS.filter((key) => !hidden.includes(key)).map((key) => {
           const section = g.sections[key];
           return (
             <section

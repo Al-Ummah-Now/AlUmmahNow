@@ -27,6 +27,18 @@ export interface CommunityGuidelinesTranslations {
   };
 }
 
+/** The page's sections, in the order it shows them. */
+export const COMMUNITY_GUIDELINES_SECTIONS = ['respect', 'knowledge', 'prohibited', 'comments', 'creators', 'enforcement', 'reporting'] as const satisfies readonly (keyof CommunityGuidelinesTranslations['sections'])[];
+export type CommunityGuidelinesSection = (typeof COMMUNITY_GUIDELINES_SECTIONS)[number];
+
+/**
+ * The hidden sections in a stored or fetched value, in page order. Anything that is not a list of
+ * known sections hides nothing: the page shows a section unless it is surely hidden.
+ */
+export function hiddenGuidelinesSections(value: unknown): CommunityGuidelinesSection[] {
+  return Array.isArray(value) ? COMMUNITY_GUIDELINES_SECTIONS.filter((key) => value.includes(key)) : [];
+}
+
 export const COMMUNITY_GUIDELINES_EN: CommunityGuidelinesTranslations = {
   navLabel: 'Community guidelines',
   title: 'Community guidelines',
