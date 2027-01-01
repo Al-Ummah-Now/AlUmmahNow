@@ -12,7 +12,7 @@ const LEGACY_HOST = 'vz-old.b-cdn.net';
 export const copyOf = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
 const secret = (value: string) => ({ get: async () => value });
 
-export async function libraryEnv(size: { videos: number; channels: number }) {
+export async function libraryEnv(size: { videos: number; channels: number; shorts?: boolean }) {
 	const search = new SqliteD1();
 	const buckets = { videos: new MemoryBucket(), channels: new MemoryBucket() };
 	const env: Record<string, any> = {
@@ -35,7 +35,7 @@ export async function libraryEnv(size: { videos: number; channels: number }) {
 		const at = new Date(now - (i + 1) * 3_600_000).toISOString();
 		await indexed.videos.put(`v${i}`, JSON.stringify(videoFixture({
 			id: `v${i}`, title: `Lesson ${i}`, channelId: `c${i % size.channels}`, userId: `owner${i % size.channels}`, uploadStatus: 'ready',
-			duration: 300, width: 1920, height: 1080, views: (i * 37) % 991, dateCreated: at, dateModified: at, publishedAt: at, language: i % 3 ? 'ar' : 'en',
+			...(size.shorts ? { duration: 30, width: 1080, height: 1920 } : { duration: 300, width: 1920, height: 1080 }), views: (i * 37) % 991, dateCreated: at, dateModified: at, publishedAt: at, language: i % 3 ? 'ar' : 'en',
 			playUrl: `https://${BUNNY_HOST}/${copyOf(i)}/playlist.m3u8`, thumbnailUrl: `https://${BUNNY_HOST}/${copyOf(i)}/thumbnail.jpg`,
 			subtitles: [{ language: 'ar', label: 'Arabic', url: 'x', isDefault: true, status: 'published' }],
 		})));

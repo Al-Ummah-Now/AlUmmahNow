@@ -131,7 +131,7 @@ export class ShortsPublicFeed extends PublicRoute {
 			type Page = Awaited<ReturnType<typeof publicShortsAfter>>;
 			let page = cacheUrl ? await readEdgeCache<Page>(cacheUrl) : null;
 			if (!page) {
-				page = await publicShortsAfter(c.env as unknown as PublicPlayEnv, query.after || null, limit);
+				page = await publicShortsAfter(c.env as unknown as PublicPlayEnv, query.after || null, limit, undefined, { requestUrl: c.req.url, waitUntil: waitUntilOf(c as never) });
 				if (cacheUrl) writeEdgeCache(cacheUrl, page, NEWEST_SHORTS_TTL_SECONDS, waitUntilOf(c as never));
 			}
 			return c.json(page, 200, { "Cache-Control": publicPlayCacheControl(page.items) });

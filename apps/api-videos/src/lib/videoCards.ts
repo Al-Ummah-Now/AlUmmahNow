@@ -23,12 +23,44 @@ import R2Repository from './r2Repo';
  */
 export const VIDEO_CARD_TTL_SECONDS = 6 * 60 * 60;
 
-interface StoredCard {
-  card: VideoCard;
-  /** R2 `uploaded` time of the object the card was built from */
+/** What is kept of a video, under `field`, with what decides whether it may be used. */
+type Stored<F extends string, T> = { [K in F]: T } & {
+  /** R2 `uploaded` time of the object it was built from */
   version: number;
   /** The video's visibility epoch, read before that object */
   epoch: string;
+};
+
+export interface KeptVideoOptions {
+  bucket: R2Bucket;
+  requestUrl: string;
+  /** Read in this request (lib/ranking/homeCache.ts readVisibilityEpochs) */
+  epochs: Promise<(id: string) => string | null>;
+  waitUntil: ((promise: Promise<unknown>) => void) | null;
+}
+
+/**
+ * Reads what a list shows of one video: what was kept of it, when that may still be used (see above), else its record.
+ * `build` makes what is kept from a record, null for one that not everyone may see: that is never kept.
+ * Throws when the record cannot be read.
+ */
+export function keptVideoReader<R extends object, F extends string, T>(
+  options: KeptVideoOptions & { name: string; field: F; ttlSeconds: number; logLevel?: 'warn'; build: (record: R) => T | null },
+): (video: { id: string; indexVersion?: number }) => Promise<{ kept: T } | { record: R | null }> {
+  const repo = new R2Repository<R>(options.bucket);
+  return async ({ id, indexVersion }) => {
+    const epoch = (await options.epochs)(id);
+    const url = epoch === null ? null : edgeCacheUrl(options.requestUrl, `${options.name}/${encodeURIComponent(id)}`);
+    if (url && indexVersion) {
+      const stored = await readEdgeCache<Stored<F, T>>(url);
+      if (stored && stored.epoch === epoch && stored.version >= indexVersion) return { kept: stored[options.field] };
+    }
+    let version: number | undefined;
+    const record = await repo.getObject(id, { ...(options.logLevel ? { logLevel: options.logLevel } : {}), onRead: (object) => { version = r2Version(object); } });
+    const built = url && version && record ? options.build(record) : null;
+    if (url && built) writeEdgeCache(url, { [options.field]: built, version, epoch }, options.ttlSeconds, options.waitUntil);
+    return { record };
+  };
 }
 
 export type VideoCardReader = (video: Pick<DiscoveryVideo, 'id' | 'indexVersion'>) => Promise<VideoCard | null>;
@@ -37,26 +69,12 @@ export type VideoCardReader = (video: Pick<DiscoveryVideo, 'id' | 'indexVersion'
  * Reads the card of a video that is listed now, or null (gone, not public, unreadable). `epochs` must be
  * read in this request; give a video's `indexVersion` for its kept card to be used.
  */
-export function videoCardReader(options: {
-  bucket: R2Bucket;
-  requestUrl: string;
-  epochs: Promise<(id: string) => string | null>;
-  waitUntil: ((promise: Promise<unknown>) => void) | null;
-}): VideoCardReader {
-  const repo = new R2Repository<DiscoveryVideo>(options.bucket);
-  return async ({ id, indexVersion }) => {
-    const epoch = (await options.epochs)(id);
-    const url = epoch === null ? null : edgeCacheUrl(options.requestUrl, `video-card/v1/${encodeURIComponent(id)}`);
-    if (url && indexVersion) {
-      const kept = await readEdgeCache<StoredCard>(url);
-      if (kept && kept.epoch === epoch && kept.version >= indexVersion) return kept.card;
-    }
-    let version: number | undefined;
+export function videoCardReader(options: KeptVideoOptions): VideoCardReader {
+  const build = (video: DiscoveryVideo) => (isDiscoverable(video) ? videoCard(video) : null);
+  const read = keptVideoReader({ ...options, name: 'video-card/v1', field: 'card', ttlSeconds: VIDEO_CARD_TTL_SECONDS, logLevel: 'warn', build });
+  return async (video) => {
     // An unreadable video is left out; the repository logs it
-    const video = await repo.getObject(id, { logLevel: 'warn', onRead: (object) => { version = r2Version(object); } }).catch(() => null);
-    if (!isDiscoverable(video)) return null;
-    const card = videoCard(video);
-    if (url && version) writeEdgeCache(url, { card, version, epoch } satisfies Partial<StoredCard>, VIDEO_CARD_TTL_SECONDS, options.waitUntil);
-    return card;
+    const found = await read(video).catch(() => ({ record: null }));
+    return 'kept' in found ? found.kept : found.record && build(found.record);
   };
 }

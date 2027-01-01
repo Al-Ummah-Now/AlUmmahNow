@@ -19,7 +19,8 @@ import { FIRST_PAGE_TTL_SECONDS, videoListGeneration } from "../../lib/videoList
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
 import { channelNameFields } from '../../lib/channelName';
 import { publicCommentsCount } from '../../lib/comments';
-import { loadChannelRecord, ownsRecord, requestChannels } from '../../lib/channelAccess';
+import { listedVideoReader, type ListedRow } from '../../lib/listedVideos';
+import { loadChannelRecord, ownsRecord, requestChannels, roleOnRecord } from '../../lib/channelAccess';
 import { showsCredits } from '../../lib/credits';
 
 type VideoSort = "date" | "views" | "title" | "likes";
@@ -145,8 +146,11 @@ export class VideosList extends OptionalAuthRoute {
 		// A viewer with no channel, no video and no channel role gets that same page: the list adds only what
 		// its owner or team sees (private and unfinished videos, by the same index rows; why one failed) (#864)
 		const isGeneralFirstPage = !filterChannelId && !cursor && !titleQuery;
-		const firstPageCacheUrl = isGeneralFirstPage && !(userId && (await mayManageContent(c.env as never, userId)))
-			? edgeCacheUrl(c.req.url, `videos/v1/first-page/${await videoListGeneration(c.env)}/${limit}/${sort}/${filter}/${category || "_"}/${format || "_"}`)
+		const [manages, generation] = isGeneralFirstPage
+			? await Promise.all([!!userId && mayManageContent(c.env as never, userId), videoListGeneration(c.env)])
+			: [false, ""];
+		const firstPageCacheUrl = isGeneralFirstPage && !manages
+			? edgeCacheUrl(c.req.url, `videos/v1/first-page/${generation}/${limit}/${sort}/${filter}/${category || "_"}/${format || "_"}`)
 			: null;
 		if (firstPageCacheUrl) {
 			const cached = await readEdgeCache<PaginationResponse<Record<string, unknown>>>(firstPageCacheUrl);
@@ -157,6 +161,10 @@ export class VideosList extends OptionalAuthRoute {
 		const bucket = c.env.videos;
 		type VideoType = z.infer<typeof BusinessVideo>;
 		const repository = new R2Repository<VideoType>(bucket);
+		// Made first: it asks for the visibility marks, which then come beside the reads below. A title search reads its records itself
+		const readListed = searchesTitles ? null : listedVideoReader<VideoType>({ env: c.env as never, requestUrl: c.req.url, waitUntil: waitUntilOf(c as never) });
+		const commentsCounts = new WeakMap<VideoType, number>();
+		const sortsInMemory = !INDEX_SORT[sort as VideoSort];
 		
 		// Whose private videos this caller sees: their own, or, while acting as the
 		// filtered channel with a role allowing it (channelIdMiddleware resolved
@@ -217,8 +225,16 @@ export class VideosList extends OptionalAuthRoute {
 
 		// One listing rule (lib/visibility.ts): public + ready for everyone; the owner (or a channel
 		// member acting with video.view_private) also sees private and processing videos
-		const loadListed = async (key: string): Promise<VideoType | null> => {
-			const video = await repository.getObject(key);
+		const loadListed = async (key: string, row?: ListedRow): Promise<VideoType | null> => {
+			// Its card names the channel: read beside the video (once per request), not after the slowest of them
+			if (row?.channelId && !sortsInMemory) void loadChannelRecord(channelsNow, row.channelId).catch(() => null);
+			// A sort in memory loads many more than it shows: asking each one's channel for the viewer's role would cost more than it saves
+			const read = await readListed?.(key, sortsInMemory && userId ? undefined : row);
+			if (!read) return null;
+			// The people of its channel see more of it than is kept for everyone (lib/listedVideos.ts)
+			const whole = read.kept && !!userId && (await roleOnRecord(channelsNow, read.video, userId).catch(() => "unread")) !== null;
+			const video = whole ? await repository.getObject(key) : read.video;
+			if (video && !whole) commentsCounts.set(video, read.commentsCount);
 			if (!video || !isVisible(video)) return null;
 			if (isVideoListedFor(video, false)) return video;
 			return isVideoListedFor(video, await isTheirs(video)) ? video : null;
@@ -371,7 +387,7 @@ export class VideosList extends OptionalAuthRoute {
 				likesCount: video.likes?.length || 0,
 				dislikesCount: PUBLIC_DISLIKES_COUNT,
 				isShort: isShort(video),
-				commentsCount: publicCommentsCount(video.comments),
+				commentsCount: commentsCounts.get(video) ?? publicCommentsCount(video.comments),
 			};
 		};
 
