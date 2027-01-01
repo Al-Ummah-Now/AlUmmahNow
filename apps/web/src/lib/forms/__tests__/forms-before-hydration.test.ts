@@ -30,6 +30,7 @@ const GO_BY_THEMSELVES = [
   'admin-web/src/components/list/FiltersBar.tsx',
   'admin-web/src/components/list/ListForm.tsx',
   'admin-web/src/components/sites/SitesView.tsx',
+  'web/src/app/[locale]/dev/open-in-app/page.tsx',
   'web/src/components/AuthErrorPage/index.tsx',
   'web/src/components/UnifiedNavigation/index.tsx',
   'web/src/components/common/SignInPrompt.tsx',
