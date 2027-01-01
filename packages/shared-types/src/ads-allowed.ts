@@ -7,8 +7,12 @@ import { mayBeKidsCategory } from './kids-categories';
 import { VIDEO_CATEGORIES } from './upload-defaults';
 import { isVideoPubliclyVisible, type VideoVisibilityFields } from './video-visibility';
 
-/** Never an ad beside these: recitation of the Quran, children's videos and news. */
-export const AD_NEVER_CATEGORIES: readonly string[] = Object.freeze(['quran_recitation', 'islamic_kids', 'islamic_news']);
+/**
+ * Never an ad beside these (owner: none with the Quran or worship): recitation, tafsir (the Quran is recited in it) and the
+ * khutbah (a part of the prayer); nor beside children's videos and news. Ramadan and Hajj may have ads: a recorded prayer
+ * there is turned off by itself (`ad_exclusions`).
+ */
+export const AD_NEVER_CATEGORIES: readonly string[] = Object.freeze(['quran_recitation', 'quran_tafsir', 'khutbah', 'islamic_kids', 'islamic_news']);
 
 /**
  * The categories that may have an ad. A list of what is allowed, so a category an admin adds later (another one for

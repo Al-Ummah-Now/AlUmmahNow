@@ -119,7 +119,8 @@ not age-restricted, not live, not a Short, not turned off by an admin (the video
 waiting for a decision. A fact that is missing means `false`. Do not work it out on the device.
 
 The categories are a list of what is allowed (`AD_CATEGORIES`), so a category an admin adds has no ads until it is
-added to the code.
+added to the code. Never: recitation of the Quran, tafsir, khutbahs, children's videos and news (`AD_NEVER_CATEGORIES`).
+Ramadan and Hajj may have ads; a recorded prayer in them is turned off for that video in the admin.
 
 ## The card
 
