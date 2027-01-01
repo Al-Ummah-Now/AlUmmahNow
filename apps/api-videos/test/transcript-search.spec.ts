@@ -128,6 +128,31 @@ describe('transcript search', () => {
 		assert.equal((db.db.prepare('SELECT COUNT(*) AS n FROM search_transcripts_fts').get() as { n: number }).n, 0);
 	});
 
+	it('writes nothing again for a file that says what is indexed already, and still ignores an older message', async () => {
+		const db = new SqliteD1();
+		await seed(db);
+		const track = { videoId: 'v-pub', language: 'en' };
+		const said = vtt(['00:00:01.000', '00:00:02.000', 'same wording'], ['00:01:00.000', '00:01:02.000', 'and more of it']);
+		await syncTranscriptTrack(db, { ...track, version: 10 }, said);
+		const rows = () => db.db.prepare('SELECT rowid, start_ms, text FROM search_transcripts ORDER BY rowid').all();
+		const before = rows();
+		const written = () => (db.db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+		const start = written();
+		assert.equal(await syncTranscriptTrack(db, { ...track, version: 20 }, said), 'unchanged');
+		assert.equal(written() - start, 1, 'only the version');
+		assert.deepEqual(rows(), before);
+		assert.equal(await syncTranscriptTrack(db, { ...track, version: 20 }, said), 'unchanged');
+		assert.equal(written() - start, 1);
+
+		assert.equal(await syncTranscriptTrack(db, { ...track, version: 15 }, vtt(['00:00:01.000', '00:00:02.000', 'stale wording'])), 'stale');
+		// The same words at another time, and a passage whose search text is missing, are written
+		assert.equal(await syncTranscriptTrack(db, { ...track, version: 30 }, vtt(['00:00:05.000', '00:00:06.000', 'same wording'], ['00:01:00.000', '00:01:02.000', 'and more of it'])), 'indexed');
+		assert.equal((await searchIndex(db, { q: 'same wording' }, { now: NOW })).transcripts?.[0]?.startMs, 5000);
+		db.db.exec('DELETE FROM search_transcripts_fts');
+		assert.equal(await syncTranscriptTrack(db, { ...track, version: 30 }, vtt(['00:00:05.000', '00:00:06.000', 'same wording'], ['00:01:00.000', '00:01:02.000', 'and more of it'])), 'indexed');
+		assert.equal((await searchIndex(db, { q: 'same wording' }, { now: NOW })).transcripts?.length, 1);
+	});
+
 	it('removes every passage of a deleted video with its search row', async () => {
 		const db = new SqliteD1();
 		await seed(db);
