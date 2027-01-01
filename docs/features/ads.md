@@ -1,0 +1,174 @@
+# Our own ads
+
+Quiet cards on Home and the video page, placed by our team in the videos admin. No ad network, no advertising SDK,
+no advertising ID. Spec: wiki `epics/AUN-ADS-direct-ads-and-sponsorships.md`.
+
+The feature is behind the `ads` switch ([feature switches](feature-switches.md)): **off everywhere by default**, and
+admin-api refuses to turn it on in production until the Android and Apple apps with the card are out (owner,
+2027-01-01: the website and the phone apps start together).
+
+This page is the contract for the website and the apps. The types, readers and labels are in
+`packages/shared-types/src/ads.ts`; a client in another language copies the rules below. The **Status** column says
+what is on `main`.
+
+| Piece | Where | Status |
+|---|---|---|
+| Types, readers, the pick, dates | `shared-types/src/ads.ts` | here |
+| Which videos may have an ad | `shared-types/src/ads-allowed.ts` | here |
+| What an admin may enter, link rules | `shared-types/src/ads-input.ts` | here |
+| `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | A5 |
+| Card on the website | web | A6 |
+| Report type `ad` | admin-api, web | A7 |
+| `POST /api/ads/count`, totals, report | api-videos, admin | A8 |
+
+## What a client does
+
+1. Read `GET /api/me/features`. Go on only when `features.ads` is `true`. Missing, unreadable or `false` means no ads.
+   It is `false` for paying members, so a client never sends the plan, and never decides this itself.
+2. On the video page, go on only when the video's `adsAllowed` is `true`. Missing means no.
+3. Ask `GET /api/ads` after the page's own content. It fails, is slow or is empty: no card, and no message to the person.
+4. Pick one ad on the device (below). One per page opening, and the same one until the page is left.
+5. Show the card, count `shown` once, and `opened` once if the sponsor's link is pressed.
+
+Never ask from any other screen: Shorts, search, channels, playlists, comments, live, prayer times, Qibla, the Quran
+reader, settings, sign-in, support, Studio, notifications, widgets. Never offline, and never beside a downloaded video.
+
+## `GET /api/ads`
+
+Public, no account. `https://videos.api.alummahnow.net/api/v1/ads?surface=home&platform=ios&lang=en`
+
+| Query | Values |
+|---|---|
+| `surface` | `home`, `watch` |
+| `platform` | `web`, `android`, `ios` (iPhone and iPad), `macos`, `desktop` (Windows and Linux), `tv` |
+| `lang` | `en`, `ar`: the language of the interface, not of the video |
+
+A missing or unknown value is a 400. Send **no** `Authorization`, cookie, `channelId`, video id or other header or
+query about the person or the page: the answer does not depend on them.
+
+```json
+{
+  "success": true,
+  "version": 1,
+  "ads": [
+    {
+      "id": "adc_0f3c5a7e9b1d4f6082a4c6e8f0b2d4f6",
+      "sponsor": { "name": "Dalw Water Trust", "kind": "sponsor" },
+      "paidBy": null,
+      "headline": "Clean water for 12 villages this winter",
+      "body": "Dalw drills and repairs wells, and publishes what each one cost.",
+      "image": { "url": "https://…/ads/….webp", "alt": "A stone well under a wooden roof" },
+      "link": { "url": "https://dalw.example/wells", "domain": "dalw.example" },
+      "weight": 1,
+      "startsAt": "2027-01-05T05:00:00.000Z",
+      "endsAt": "2027-02-05T05:00:00.000Z"
+    }
+  ]
+}
+```
+
+| Field | Notes |
+|---|---|
+| `id` | One language of one approved version of an ad. Hide, count and report use it. A changed ad has a new id |
+| `sponsor.kind` | `sponsor`, or `own` for our own apps. Both carry the label "Ad" |
+| `paidBy` | Who paid, only when that is not the sponsor. Shown in About this ad |
+| `body`, `paidBy` | `null` when there is none |
+| `image.url` | Complete and on our own domain: load it as it is. 16:9 |
+| `link.domain` | What the link says: "Open dalw.example". Left to right in Arabic too |
+| `weight` | 1, 2 or 3 |
+| `endsAt` | The first moment it no longer shows |
+
+- At most 10 ads. Texts are in `lang`: an ad without texts in that language is not in the answer.
+- **Off is an empty list with 200**, never an error: the switch, the platform, or no live campaign.
+- **A field you do not know in an ad: leave that ad out.** The server adds a field inside an ad only when clients that
+  do not know it must not show that ad. Fields you do not know beside `ads` are ignored.
+- Another `version`: no ads.
+
+### Caching
+
+`Cache-Control: public, max-age=30`. The server's own copy is kept 30 seconds too, and is keyed by the state of the
+switch, so turning ads off or stopping a campaign reaches every new request within about a minute. A page or screen that
+is already open keeps its card.
+
+Keep the answer in memory only. Never show an ad from an answer older than 5 minutes: ask again, or show none.
+
+### The pick
+
+From the ads that are not hidden on this device and where `startsAt <= now < endsAt`, one at random by weight
+(`pickAd`): an ad with weight 3 comes three times as often as one with weight 1. None left: no card. Do not count
+how often someone saw an ad and do not remember which one was shown.
+
+## The switch, and the platforms
+
+Three things must be true for a platform to get ads:
+
+1. the `ads` switch on the Features page;
+2. the platform is turned on in the admin's Ads page (all off at the start);
+3. the campaign names the platform.
+
+The client sees only the result: `features.ads` for the first, an empty list for the other two. `desktop` and `tv` are
+valid and always empty until their stores have answered (spec §2, §15).
+
+## `adsAllowed` on a video
+
+A boolean on `GET /api/v1/videos/:id`. True only for a public video in a category that may have ads, that is not for children,
+not age-restricted, not live, not a Short, not turned off by an admin (the video or its channel), and not reported and
+waiting for a decision. A fact that is missing means `false`. Do not work it out on the device.
+
+The categories are a list of what is allowed (`AD_CATEGORIES`), so a category an admin adds has no ads until it is
+added to the code.
+
+## The card
+
+- First the chip "Ad" («إعلان») and the sponsor's name, then headline, line and link. The picture has the `alt` text.
+- Only the link opens the sponsor's page, in the system browser; on the website in a new tab with
+  `rel="sponsored noopener noreferrer"`. Open `link.url` exactly as it came: nothing is added to it.
+- A labelled region: "Ad from {sponsor}". It never takes focus by itself, and has no motion, sound or countdown.
+- ⋮ menu: About this ad, Report this ad, Hide this ad.
+- **About this ad** says who it is from, who paid (`paidBy`), why it is shown (everyone using this platform in this
+  language sees it from `startsAt` to the day before `endsAt`, in US Eastern days), and what is not used: the account,
+  what you watch, where you are.
+- **Hide this ad** keeps the `id` on the device. It is never sent. Keep the newest 200.
+
+## Counting: `POST /api/ads/count`
+
+`https://videos.api.alummahnow.net/api/v1/ads/count`, body as JSON with `Content-Type: text/plain` (the website's
+`sendBeacon`) or `application/json`:
+
+```json
+{ "creative": "adc_0f3c5a7e9b1d4f6082a4c6e8f0b2d4f6", "surface": "home", "platform": "ios", "language": "en", "event": "shown" }
+```
+
+| `event` | When | How often |
+|---|---|---|
+| `shown` | At least half of the card was visible for one second without a break, in an active tab or app | Once per page opening |
+| `opened` | The sponsor's link was pressed | Once per page opening |
+
+- Exactly these five fields. A message with any other field is dropped whole.
+- No `Authorization` and no cookie. Nothing about the person, the device or the video.
+- The answer is always 204. Send it once and forget it: no retry, no queue for later, nothing offline.
+- Open the link at once; never wait for the message.
+
+## Report this ad
+
+Everyone, with or without an account, opens the website's report page, as for videos:
+
+`https://videos.alummahnow.net/{en|ar}/report?type=ad&id={ad id}&surface={home|watch}`
+
+The language of the page is the language of the ad. The reasons, in this order (`AD_REPORT_REASONS`):
+
+| Value | English | Arabic |
+|---|---|---|
+| `unsuitable` | Not modest, or not suitable for teenagers | غير محتشم أو لا يناسب المراهقين |
+| `against_teachings` | Against Islamic teachings | مخالف لتعاليم الإسلام |
+| `misleading` | Misleading or a scam | مضلِّل أو احتيالي |
+| `bad_link` | The link is broken or unsafe | الرابط معطّل أو غير آمن |
+| `other` | Something else (a note is needed) | سبب آخر |
+
+In the moderation queue the report has the type `ad` and the ad's `id`. Until A7 is on `main` the page does not know this
+type: an app with the card must not be released before it.
+
+## Approval
+
+`ads.campaign.approve` in the [approval workflows](../../apps/admin-api/src/lib/workflows/types.ts): at least one
+other admin, whatever the rules page says. Permissions `ads:read` and `ads:manage` (admins and super admins).

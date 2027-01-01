@@ -434,6 +434,7 @@ export const FEATURE_KEYS_WITHOUT_ROUTES: Readonly<Partial<Record<FeatureKey, st
   qibla: 'the device works out the direction from the chosen city; that city and the choice come from routes mapped to prayerTimes, which answer while any Islamic feature is on',
   ageRules: 'the content flag and made-for-kids handlers read it (E20-B1); E20-B4 adds requireMinimumAge and maps its routes here',
   parentsGuide: 'the Help topic page of apps/web reads GET /api/me/features and is a 404 while off (E20-S1)',
+  ads: 'GET /api/ads stays public and answers an empty list while it is off, so installed apps need no error handling (docs/features/ads.md)',
   appUpdates: 'GET /api/v1/app-config stays public while off and answers update.enabled false with no notice (wiki AUN-APP-UPDATES §4.1); it also serves flags and config',
 });
 
