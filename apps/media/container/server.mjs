@@ -35,7 +35,7 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, SDR_TAGS, toSdrFilters } from './colour.mjs';
-import { masks, maskSize, ORIGINAL_TRACK, WOMEN_AUDIO_MASTER, womenArgs, womenAudioMaster, womenSizes, womenSource } from './women.mjs';
+import { masks, maskSize, ORIGINAL_TRACK, WOMEN_AUDIO_MASTER, womenArgs, womenAudioMaster, womenSource } from './women.mjs';
 import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, stillsArgs, stillWithFallbacks, STREAM_FILE } from './ladder.mjs';
 import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
@@ -963,7 +963,7 @@ async function runWomen(job) {
 		for (const folder of folders) await fetchFolder(folder, join(from, folder));
 		await make(from);
 	}
-	const stills = stillsArgs({ input: join(out, womenSizes(source).at(-1).name, STREAM_FILE), out, durationSeconds: job.durationSeconds });
+	const stills = stillsArgs({ input: join(out, ladderFor(source).at(-1).name, STREAM_FILE), out, durationSeconds: job.durationSeconds });
 	await stillWithFallbacks({ run, log, timeoutMs: STILL_TIMEOUT_MS }, stills.thumb, stills.thumbFallbacks);
 	await stillWithFallbacks({ run, log, timeoutMs: STILL_TIMEOUT_MS }, stills.thumbSmall, stills.thumbSmallFallbacks);
 	await run('ffmpeg', stills.preview).catch((error) => log('preview skipped', { error: String(error.message) }));

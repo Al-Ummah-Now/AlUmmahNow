@@ -30,6 +30,7 @@ import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
 import { createBlurPicturesInternalRouter } from './endpoints/media/blurPicturesInternal';
 import { createBlurCorrectionsInternalRouter } from './endpoints/media/blurCorrectionsInternal';
 import { finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
+import { sweepVersions } from './lib/media/video-blur-make';
 import { sweepPictureFiles } from './lib/media/picture-files';
 import { finishCopies } from './lib/media/picture-state';
 import { finishCorrections, finishGreyPictures } from './lib/media/blur-corrections';
@@ -1056,6 +1057,15 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			sweepMediaJobs(rawEnv as never, Date.now(), ctx).then(
 				() => undefined,
 				(error) => logger.error('[MediaSweep] Run failed', { error: error instanceof Error ? error.message : String(error) }),
+			),
+		);
+		ctx.waitUntil(
+			sweepVersions(rawEnv as never).then(
+				(r) => (r.sent || r.failed ? logger.warn('[BlurWomen] Jobs looked after', r) : undefined),
+				(error) => {
+					logger.error('[BlurWomen] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'blur-versions', error);
+				},
 			),
 		);
 		ctx.waitUntil(

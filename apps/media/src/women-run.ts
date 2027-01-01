@@ -31,8 +31,8 @@ const MAX_TELLS = 90;
 /** A chain whose next step is this late is dead: the same job sent again begins a new one */
 const DEAD_MS = 10 * 60 * 1000;
 
-/** The longest a try may take. Measured: an hour of video takes one to two minutes on a standard-4. */
-export const womenMaxSeconds = (durationSeconds: number): number => Math.min(6 * 3600, 300 + Math.ceil(durationSeconds / 10));
+/** The longest a try may take. Measured, with reading and writing left out: a minute of video takes up to about half a minute on four processors. */
+export const womenMaxSeconds = (durationSeconds: number): number => Math.min(12 * 3600, 300 + Math.ceil(durationSeconds));
 
 interface Order {
 	videoId: string;

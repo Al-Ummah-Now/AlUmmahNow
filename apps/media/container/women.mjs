@@ -1,6 +1,6 @@
 // The version of a video with only the women blurred (docs/features/blur-women.md §The blurred version). The check says where
 // each woman is and when; a small grey picture, ten a second, tells FFmpeg which places show the blurred picture.
-import { AUDIO_GROUP, AUDIO_RENDITION, GOP_SECONDS, hlsArgs, masterVariants } from './ladder.mjs';
+import { AUDIO_GROUP, AUDIO_RENDITION, GOP_SECONDS, hlsArgs, ladderFor, masterVariants, RUNGS } from './ladder.mjs';
 import { packageMaster } from './audio.mjs';
 import { SDR_END } from './colour.mjs';
 
@@ -16,8 +16,6 @@ const FADE = 2;
 const LOOK_MS = 200;
 /** What is left of the picture where she is: 2 dots on its shorter side. With 3 it could still be made out that somebody sits there, with 18 hair and shoulders */
 const DOTS = 2;
-/** Sizes: small screens and slow networks, and the one most play */
-export const SIZES = [{ name: '360p', short: 360, maxrate: 800_000 }, { name: '720p', short: 720, maxrate: 2_800_000 }];
 
 /** Its master that names the separate sound tracks (shared-types BLUR_AUDIO_MASTER), and the id of the video's own sound among them */
 export const WOMEN_AUDIO_MASTER = 'master_a1.m3u8';
@@ -29,23 +27,13 @@ export function womenSource(master, shared) {
 		const [width, height] = String(attrs.RESOLUTION || '').split('x').map(Number);
 		return { rung, width, height, sound: /mp4a\./.test(attrs.CODECS || '') };
 	}).filter((r) => r.width > 0 && r.height > 0).sort((a, b) => a.width * a.height - b.width * b.height);
-	const one = rungs.find((r) => Math.min(r.width, r.height) >= SIZES[SIZES.length - 1].short) ?? rungs[rungs.length - 1];
+	const one = rungs.find((r) => Math.min(r.width, r.height) >= RUNGS[RUNGS.length - 1].short) ?? rungs[rungs.length - 1];
 	return one ? { ...one, audio: shared ? AUDIO_RENDITION : one.sound ? one.rung : null } : null;
 }
 
 /** The master beside `master` that also names the separate sound tracks (`a/<id>/`). The video's own sound is the one it has already. */
 export function womenAudioMaster(master, tracks) {
 	return packageMaster({ variants: masterVariants(master), tracks, shared: true }).replace(`URI="a/${ORIGINAL_TRACK}/index.m3u8"`, `URI="${AUDIO_RENDITION}/index.m3u8"`);
-}
-
-const even = (n) => Math.max(2, Math.round(n / 2) * 2);
-const scaled = ({ width, height }, by) => ({ width: even(width * by), height: even(height * by) });
-
-/** The sizes of a video of this shape, the smallest first: never above its own. */
-export function womenSizes(source) {
-	const short = Math.min(source.width, source.height);
-	const fit = SIZES.filter((s) => s.short <= short + 8);
-	return (fit.length ? fit : [SIZES[0]]).map((s) => ({ name: s.name, maxrate: s.maxrate, ...scaled(source, Math.min(1, s.short / short)) }));
 }
 
 /** The size of a mask for a picture of this shape. */
@@ -118,11 +106,11 @@ const blurOf = (size, dots = dotsOf(size)) => `scale=${dots.width}:${dots.height
 export const womenFilter = (v, m, size, out) => `[${v}]scale=${size.width}:${size.height}:flags=bicubic,format=yuv420p,split[clear][b];[b]${blurOf(size)}[soft];[${m}]boxblur=${FADE}:1,scale=${size.width}:${size.height}:flags=bilinear,format=gray[mask];[soft][mask]alphamerge[over];[clear][over]overlay=eof_action=repeat:format=yuv420[${out}]`;
 
 /**
- * FFmpeg's arguments; the masks go to its standard input. `input`: the rung to blur, `audio`: where the sound is, copied.
+ * FFmpeg's arguments; the masks go to its standard input. Its sizes are the ones of every video (ladder.mjs), so that text in it stays readable on a large screen. `input`: the rung to blur, `audio`: where the sound is, copied.
  * @param {{ input: string, audio?: string, out: string, source: { width: number, height: number } }} o
  */
 export function womenArgs({ input, audio, out, source }) {
-	const sizes = womenSizes(source);
+	const sizes = ladderFor(source);
 	const top = sizes[sizes.length - 1];
 	const mask = maskSize(source);
 	const read = (from) => ['-allowed_extensions', 'ALL', '-i', from];
@@ -136,7 +124,7 @@ export function womenArgs({ input, audio, out, source }) {
 			`[done]split=${sizes.length}${sizes.map((_, i) => `[s${i}]`).join('')}`,
 			...sizes.map((s, i) => `[s${i}]scale=${s.width}:${s.height}:flags=bicubic,format=yuv420p,${SDR_END}[v${i}]`),
 		].join(';'),
-		...sizes.flatMap((s, i) => ['-map', `[v${i}]`, `-c:v:${i}`, 'libx264', `-profile:v:${i}`, s.short >= 720 ? 'high' : 'main', `-crf:v:${i}`, '23', `-maxrate:v:${i}`, String(s.maxrate), `-bufsize:v:${i}`, String(s.maxrate * 2)]),
+		...sizes.flatMap((s, i) => ['-map', `[v${i}]`, `-c:v:${i}`, 'libx264', `-profile:v:${i}`, Math.min(s.width, s.height) >= 720 ? 'high' : 'main', `-crf:v:${i}`, '23', `-maxrate:v:${i}`, String(s.maxrate), `-bufsize:v:${i}`, String(s.maxrate * 2)]),
 		...(audio ? ['-map', `${apart ? 2 : 0}:a:0`, '-c:a', 'copy'] : []),
 		'-preset', 'veryfast', '-sc_threshold', '0', '-force_key_frames', `expr:gte(t,n_forced*${GOP_SECONDS})`,
 		...hlsArgs(out),

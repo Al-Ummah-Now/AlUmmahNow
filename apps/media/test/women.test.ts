@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { maskSize, masks, MASKS_A_SECOND, stretches, womenArgs, womenSizes } from '../container/women.mjs';
+import { maskSize, masks, MASKS_A_SECOND, stretches, womenArgs } from '../container/women.mjs';
 
 const source = { width: 1280, height: 720 };
 const size = maskSize(source);
@@ -36,16 +36,6 @@ describe('where it blurs', () => {
 		assert.ok(list.every((m) => m.length === size.width * size.height));
 		assert.ok(list[5]!.every((v) => v === 255) && list[6]!.every((v) => v === 255));
 		assert.equal(list[8]!.some(Boolean), false);
-	});
-});
-
-describe('the sizes', () => {
-	it('360p and 720p, in the shape of the video and never above its own', () => {
-		const names = (width: number, height: number) => womenSizes({ width, height }).map((s: { name: string; width: number; height: number }) => `${s.name} ${s.width}x${s.height}`);
-		assert.deepEqual(names(1920, 1080), ['360p 640x360', '720p 1280x720']);
-		assert.deepEqual(names(1080, 1920), ['360p 360x640', '720p 720x1280']);
-		assert.deepEqual(names(854, 480), ['360p 640x360']);
-		assert.deepEqual(names(320, 240), ['360p 320x240']);
 	});
 });
 

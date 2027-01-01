@@ -9,6 +9,8 @@
  *   POST /internal/media/retry             { ids: string[] } → transcode again
  *   GET  /internal/media/hdr-check?live=1  the latest HDR check (lib/media/hdr-check.ts), or null; live: figures only
  *   POST /internal/media/hdr-check         { actorId } → starts one (read only); started: false while one runs
+ *   POST /internal/media/women/work        { videoId, jobId } → what the blurred version is made from, or null (lib/media/video-blur-make.ts)
+ *   POST /internal/media/women             WomenReport: it is made, or given up
  *   GET  /internal/media/mp4-missing       the latest "Make missing MP4s" run with its outcomes (lib/media/mp4-missing.ts), or null
  *   POST /internal/media/mp4-missing       { actorId } → starts one; started: false while one runs (safe to press twice)
  *   GET  /internal/media/jobs?status=&ids=&limit=&offset=  recent jobs (media_jobs), or the jobs of these videos
@@ -57,6 +59,7 @@ import { readTroubleshootJobs, type TroubleshootEnv } from '../../lib/media/trou
 import { createJob, getJob, retryJob, type JobEnv } from '../../lib/admin/jobs';
 import { activeThumbnailChoicesJob, applyThumbnailChoicesReport, queueThumbnailChoices, readThumbnailChoicesStatus, startThumbnailChoicesScan } from '../../lib/media/thumbnail-choices-backfill';
 import { readHdrCheck, startHdrCheck } from '../../lib/media/hdr-check';
+import { applyVersionReport, versionWork } from '../../lib/media/video-blur-make';
 import { readMp4Missing, startMp4Missing } from '../../lib/media/mp4-missing';
 import { readStartTimes, type StartTimeStats } from '../../lib/media/start-times';
 import { STORAGE_BUSY_RETRY_AFTER_S, TransientStorageError, transcodeCeilingOf } from '@al-ummah/shared-types';
@@ -175,6 +178,11 @@ const Mp4Event = z.object({
 	type: z.enum(['ready', 'failed']), at: At, mp4: Mp4.optional(),
 	error: z.string().max(1000).optional(), containerSeconds: Amount.optional(),
 }).refine((event) => event.type !== 'ready' || !!event.mp4);
+const WomenJob = z.object({ videoId: VideoId, jobId: RecordId });
+const WomenEnd = z.discriminatedUnion('type', [
+	WomenJob.extend({ type: z.literal('ready'), rev: z.string().refine(isMediaRev).optional(), audio: z.literal(true).optional() }),
+	WomenJob.extend({ type: z.literal('failed'), rev: z.string().refine(isMediaRev).optional(), error: z.string().max(1000), limit: z.boolean().optional() }),
+]);
 const Actor = z.object({ actorId: RecordId });
 const IdInput = z.object({ videoId: VideoId });
 const Retry = z.union([
@@ -270,6 +278,18 @@ export function createMediaInternalRouter() {
 			if (!(error instanceof TransientStorageError)) throw error;
 			return apiError(c, 503, 'busy', undefined, { 'Retry-After': String(STORAGE_BUSY_RETRY_AFTER_S), 'X-Error-Expected': 'busy' });
 		}
+	});
+
+	// The version of a video with only the women blurred (lib/media/video-blur-make.ts)
+	app.post('/women/work', async (c) => {
+		const parsed = WomenJob.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		return c.json({ success: true, work: await versionWork(c.env as never, parsed.data) });
+	});
+	app.post('/women', async (c) => {
+		const parsed = WomenEnd.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		return c.json({ success: true, result: await applyVersionReport(c.env as never, parsed.data) });
 	});
 
 	app.post('/mp4', async (c) => {

@@ -1543,7 +1543,7 @@ export async function forgetVideoMedia(env: MediaEnv, videoId: string): Promise<
 	await closeOriginal(env as never, videoId);
 	const db = (env as { SEARCH_DB?: D1Database }).SEARCH_DB;
 	if (!db) return;
-	await db.batch(['media_r2_verified', 'media_bunny_removals', 'media_backfill_items', 'studio_reprocess_attempts'].map((table) => db.prepare(`DELETE FROM ${table} WHERE video_id = ?1`).bind(videoId)));
+	await db.batch(['media_r2_verified', 'media_bunny_removals', 'media_backfill_items', 'studio_reprocess_attempts', 'video_blur'].map((table) => db.prepare(`DELETE FROM ${table} WHERE video_id = ?1`).bind(videoId)));
 }
 
 /** Every rendition of a video, both buckets, purged from the CDN; the original stays. Idempotent. */
