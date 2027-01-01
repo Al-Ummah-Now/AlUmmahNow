@@ -3,7 +3,7 @@
  * only ever go through the registry (./index.ts), so adding a provider means writing an adapter
  * and adding its id to MEDIA_PROVIDER_IDS, never editing call sites.
  */
-import type { MediaOverride, MediaProviderId, StoredProviderRef, VideoMediaProviders, VideoProviderRecord, VideoR2State, VideoVisibilityFields, AudioTrack } from '@al-ummah/shared-types';
+import type { MediaOverride, MediaProviderId, StoredProviderRef, VideoMediaProviders, VideoProviderRecord, VideoR2State, VideoVisibilityFields, AudioTrack, WomenBlur } from '@al-ummah/shared-types';
 import type { MediaEnv } from '../r2-delivery';
 
 /** The fields of a video record the adapters read. */
@@ -30,7 +30,7 @@ export interface ProviderVideo extends VideoVisibilityFields {
 	/** Set when the video was removed from its Bunny library after its R2 copy was verified: Bunny holds no copy */
 	bunnyRemoved?: { at: string; libraryId: number; guid: string };
 	/** The check for women and the blurred versions (shared-types blur-women.ts); missing: nothing plays while `blurWomen` is on */
-	womenBlur?: unknown;
+	womenBlur?: WomenBlur;
 	/** Multiple audio tracks (wiki AUN-MULTI-AUDIO): a ready package makes R2 play first */
 	audioTracks?: AudioTrack[];
 	audioPackage?: import('@al-ummah/shared-types').AudioPackageState;

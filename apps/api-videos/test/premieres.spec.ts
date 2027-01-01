@@ -214,7 +214,7 @@ describe('closed until the start', () => {
 		// Even if something made it public meanwhile
 		const held = { ...(await t.video()), isPublic: true };
 		for (const rule of [isVideoOpenToAnyone, isVideoPubliclyVisible, isVideoMediaPublic]) assert.equal(rule(held as never), false, rule.name);
-		assert.equal(desiredAccess(held as never), 'priv');
+		assert.equal(desiredAccess(held as never, 'rev'), 'priv');
 		for (const path of ['videos/v1', 'videos/v1/chapters']) {
 			for (const user of [null, 'stranger']) assert.equal((await t.call(user, 'GET', path)).status, 404, `${path} ${user}`);
 		}
@@ -263,7 +263,7 @@ describe('start and end', () => {
 		const v = await t.video();
 		assert.deepEqual([v.premiereHold, v.isPublic, v.isDraft, v.publishedAt], [undefined, true, false, new Date(start + 1000).toISOString()]);
 		assert.ok(isVideoPubliclyVisible(v as never));
-		assert.equal(desiredAccess(v as never), 'pub');
+		assert.equal(desiredAccess(v as never, 'rev'), 'pub');
 		assert.equal(t.db.db.prepare("SELECT COUNT(*) AS n FROM search_videos WHERE id = 'v1'").get()!.n, 1);
 		assert.equal(t.db.db.prepare('SELECT status FROM live_stream_metadata').get()!.status, 'live');
 		assert.deepEqual(t.fanouts(), [['live_started', s.id]]);

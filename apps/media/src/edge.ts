@@ -100,20 +100,27 @@ export async function handlePrivate(request: Request, env: Env, ctx: ExecutionCo
 
 	const objectKey = `priv/${parsed.videoId}/${parsed.rev}/${parsed.rest}`;
 	const cacheKey = new Request(tenantCacheKey(`https://${url.host}/__media/${objectKey}`), { method: 'GET', headers: request.headers.get('range') ? { range: request.headers.get('range')! } : {} });
+	// A download of a public video whose clear files are private (docs/features/blur-women.md): the same file, saved under a name
+	const name = parsed.rest === MEDIA_MP4 ? parseDownloadPath(`/dl/${parsed.videoId}/${parsed.rev}/${encodeURIComponent(url.searchParams.get('download') ?? '')}`)?.filename : undefined;
+	const answer = (res: Response, cache: 'HIT' | 'MISS') => {
+		const out = withHeaders(res, cache, request.method);
+		if (name) out.headers.set('content-disposition', buildContentDispositionAttachment(name, parsed.videoId));
+		return out;
+	};
 	const hit = await cacheStore.match(cacheKey);
-	if (hit) return withHeaders(hit, 'HIT', request.method);
+	if (hit) return answer(hit, 'HIT');
 
 	const range = request.headers.get('range');
 	if (range) {
 		const obj = await env.MEDIA_PRIVATE.get(objectKey, { range: request.headers });
 		if (!obj) return text(404, 'Not found');
-		return withHeaders(objectResponse(obj, parsed.rest, true), 'MISS', request.method);
+		return answer(objectResponse(obj, parsed.rest, true), 'MISS');
 	}
 	const obj = await env.MEDIA_PRIVATE.get(objectKey);
 	if (!obj) return text(404, 'Not found');
 	const response = objectResponse(obj, parsed.rest, false);
 	if (obj.size <= MAX_CACHEABLE) ctx.waitUntil(cacheStore.put(new Request(cacheKey.url), response.clone()));
-	return withHeaders(response, 'MISS', request.method);
+	return answer(response, 'MISS');
 }
 
 /**

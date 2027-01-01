@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
-import { writeFeatureSwitch } from '@al-ummah/shared-types';
+import { verifyMediaFileToken, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { SqliteD1 } from './search-sqlite-d1';
 import { MemoryBucket } from './helpers';
 import { errorEnvelope } from '../src/middleware/error-envelope';
@@ -260,6 +260,30 @@ describe('E14-S3a: POST /api/videos/:id/downloads & POST /api/downloads/sync', (
 			assert.equal(sync.status, 200);
 			assert.deepEqual(await sync.json(), { results: [{ videoId: VID_PUB, available: true }] });
 		}
+	});
+
+	it('a public video whose clear files are private: the address is signed for that one file, and sync keeps the copy', async () => {
+		const { env } = await seedEnv();
+		await writeFeatureSwitch(env as never, { key: 'offlineDownloads', enabled: true, expectedVersion: 0, actorId: 'admin-1', currentStored: false });
+		await env.videos.put(VID_PUB, JSON.stringify({
+			id: VID_PUB, title: 'درس 1', isPublic: true, uploadStatus: 'ready', userId: 'creator-1', channelId: 'ch-open', r2: makeReadyR2('priv'), womenBlur: { of: REV },
+		}));
+		const app = buildTestApp(() => ({ userId: 'viewer-1' }));
+		const headers = { 'Content-Type': 'application/json' };
+		const call = (disposition: string, bindings: object) => app.request(`/api/videos/${VID_PUB}/downloads`, { method: 'POST', headers, body: JSON.stringify({ disposition }) }, bindings);
+		const signed = { ...env, MEDIA_SIGN_KEY: 'sign-key' };
+		for (const disposition of ['inline', 'attachment']) {
+			const res = await call(disposition, signed);
+			assert.equal(res.status, 200);
+			const url = new URL(((await res.json()) as { media: { url: string } }).media.url);
+			const token = /^\/priv\/([^/]+)\/(.+)$/.exec(url.pathname)!;
+			assert.equal(token[2], `${VID_PUB}/${REV}/video.mp4`);
+			assert.equal(await verifyMediaFileToken('sign-key', token[1], VID_PUB, REV, 'video.mp4'), true);
+			assert.equal(url.searchParams.get('download'), disposition === 'inline' ? null : 'درس 1.mp4');
+		}
+		const sync = await app.request('/api/downloads/sync', { method: 'POST', headers, body: JSON.stringify({ videoIds: [VID_PUB] }) }, signed);
+		assert.deepEqual(await sync.json(), { results: [{ videoId: VID_PUB, available: true }] });
+		assert.equal((await call('inline', env)).status, 409, 'without the key there is no address to give');
 	});
 
 	it('returns zero-Worker /pub/ URL for native apps, sanitized /dl/ URL for Web attachment, and enforces 429 rate limit', async () => {
