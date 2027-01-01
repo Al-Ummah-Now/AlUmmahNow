@@ -227,7 +227,7 @@ describe('a copy', () => {
 			let purges = 0;
 			const { fetch } = globalThis;
 			globalThis.fetch = (async (input: string, init?: RequestInit) => {
-				if (input.includes('api.cloudflare.com') && (init?.body as string).includes(COPY)) purges++;
+				if (new URL(input).hostname === 'api.cloudflare.com' && (init?.body as string).includes(COPY)) purges++;
 				return fetch(input, init);
 			}) as typeof globalThis.fetch;
 			await erasePicture(s.env, PICTURE);
