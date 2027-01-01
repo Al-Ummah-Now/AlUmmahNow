@@ -24,6 +24,7 @@ import {
 	countedAudioTracks,
 	defaultAudioTrackLabel,
 	isAudibleTrack,
+	blurRenditions,
 	isAudioMasterFile,
 	isAudioTrackId,
 	normalizeAudioTrackLanguage,
@@ -91,7 +92,7 @@ export class AudioTrackError extends Error {
 	}
 }
 
-type Video = VideoObject & { r2?: VideoR2State; audioTracks?: AudioTrack[]; audioPackage?: AudioPackageState };
+type Video = VideoObject & { r2?: VideoR2State; audioTracks?: AudioTrack[]; audioPackage?: AudioPackageState; womenBlur?: unknown };
 
 const repo = (env: Pick<AudioTracksEnv, 'videos'>) => new R2Repository<Video>(env.videos);
 const tracksOf = (v: Video): AudioTrack[] => (Array.isArray(v.audioTracks) ? (v.audioTracks as AudioTrack[]) : []);
@@ -611,11 +612,14 @@ export async function withdrawPackagedTrack(env: AudioTracksEnv, videoId: string
 	if (!isAudioTrackId(trackId) || trackId === ORIGINAL_AUDIO_TRACK_ID) return;
 	try {
 		const video = await repo(env).getObject(videoId);
-		const pkg = video?.audioPackage;
-		if (!pkg?.trackIds?.includes(trackId)) return;
-		const bucket = bucketFor(env, pkg.access);
-		if (!bucket) return;
-		await deletePrefix(bucket, `${pkg.access}/${videoId}/${pkg.rev}/a/${trackId}/`);
+		if (!video) return;
+		const pkg = video.audioPackage;
+		// The blurred versions have copies of their own
+		const holders = [...(pkg?.trackIds?.includes(trackId) ? [pkg] : []), ...blurRenditions(video).filter((r) => r.audio?.trackIds?.includes(trackId))];
+		for (const { access, rev } of holders) {
+			const bucket = bucketFor(env, access);
+			if (bucket) await deletePrefix(bucket, `${access}/${videoId}/${rev}/a/${trackId}/`);
+		}
 	} catch (error) {
 		logger.warn('[AudioTracks] Could not withdraw a packaged track', { videoId, trackId, error: errorText(error) });
 	}

@@ -22,8 +22,10 @@ import {
 	sanitizeStartup,
 	type PrebuiltRejection,
 	type PrebuiltUploadState,
+	blurRenditions,
 	clearMayBePublic,
 	isVideoMediaPublic,
+	type BlurRendition,
 	type WomenBlur,
 	isMediaRev,
 	isMediaVideoId,
@@ -276,11 +278,18 @@ export async function writeDeliverySettings(env: Pick<MediaEnv, 'global_settings
 // ---------------------------------------------------------------------------
 
 /**
- * The folder the video's encodes belong in. Beside a blurred version they are private, also of a public
+ * The folder one version (`rev`) of the video belongs in. Beside a blurred version the encodes are private, also of a public
  * video (docs/features/blur-women.md): they are then given out by signed addresses, which end.
  */
-export function desiredAccess(video: VideoVisibilityFields & { womenBlur?: unknown }): MediaAccess {
-	return isVideoMediaPublic(video) && clearMayBePublic(video) ? 'pub' : 'priv';
+export function desiredAccess(video: VideoVisibilityFields & { womenBlur?: unknown; r2?: Pick<VideoR2State, 'rev' | 'previous' | 'retired'> }, rev: string): MediaAccess {
+	return isVideoMediaPublic(video) && (isBlurred(video, rev) || clearMayBePublic(video)) ? 'pub' : 'priv';
+}
+
+/** One of the video's blurred versions, also one that was replaced. Never an encode, whatever the record says. */
+function isBlurred(video: Parameters<typeof desiredAccess>[0], rev: string): boolean {
+	const { r2 } = video;
+	if (rev === r2?.rev || rev === r2?.previous?.rev) return false;
+	return blurRenditions(video).some((r) => r.rev === rev) || !!r2?.retired?.some((r) => r.blurred && r.rev === rev);
 }
 
 function completedRenditions(r2: VideoR2State | undefined): R2Rendition[] {
@@ -290,8 +299,11 @@ function completedRenditions(r2: VideoR2State | undefined): R2Rendition[] {
 	return renditions;
 }
 
-function renditionToMove(video: MediaVideo, to: MediaAccess): R2Rendition | undefined {
-	return completedRenditions(video.r2).find((r) => r.access !== to && desiredAccess(video) === to &&
+/** What lies in the folder of the video's visibility and moves with it: the encodes and their blurred versions. */
+const movable = (video: MediaVideo): (R2Rendition | BlurRendition)[] => [...completedRenditions(video.r2), ...blurRenditions(video)];
+
+function renditionToMove(video: MediaVideo, to: MediaAccess): R2Rendition | BlurRendition | undefined {
+	return movable(video).find((r) => r.access !== to && desiredAccess(video, r.rev) === to &&
 		!(r.moving?.to === to && Date.now() - Date.parse(r.moving.at) < 30 * 60 * 1000));
 }
 
@@ -305,13 +317,32 @@ export function accessDrift(video: MediaVideo | null | undefined): MediaAccess |
 /** The cutover and the start of the grace period are part of the same record write. */
 function retirePrevious(video: MediaVideo): RetiredR2Rendition | undefined {
 	const r2 = video.r2;
-	if (!r2?.previous || r2.status !== 'ready' || r2.access !== desiredAccess(video)) return undefined;
+	if (!r2?.previous || r2.status !== 'ready' || r2.access !== desiredAccess(video, r2.rev)) return undefined;
 	const { rev, access } = r2.previous;
 	delete r2.previous;
 	if (rev === r2.rev) return undefined;
 	const retired = { rev, access, deleteAfter: Date.now() + (MEDIA_MAX_EDGE_TTL_SECONDS + 3600) * 1000 };
 	(r2.retired ??= []).push(retired);
 	return retired;
+}
+
+/** The new encode is of another file than the one before: it came again after it was refused, or is of another length. A file the creator replaced and an edit in Studio are told by their job. */
+function otherFile(video: MediaVideo, result: TranscodeResult): boolean {
+	if ((video as SoleCopyVideo).media?.providers.bunny?.error === SOURCE_CHANGED) return true;
+	const before = video.r2?.previous?.result?.durationSeconds;
+	return !!before && !!result.durationSeconds && Math.abs(before - result.durationSeconds) > 1;
+}
+
+/** Another file plays from now on: the check's answer and the blurred version are of the one before. The new one plays as it is until it is checked. */
+function dropBlurred(video: MediaVideo): void {
+	retireBlurred(video, video.womenBlur?.blurred);
+	delete video.womenBlur;
+}
+
+/** A blurred version that the record does not name any more goes after its time, as a replaced encode does. */
+export function retireBlurred(video: { r2?: Pick<VideoR2State, 'retired'> }, version: BlurRendition | undefined): void {
+	if (!version || !video.r2) return;
+	(video.r2.retired ??= []).push({ rev: version.rev, access: version.access, deleteAfter: Date.now() + (MEDIA_MAX_EDGE_TTL_SECONDS + 3600) * 1000, blurred: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -474,7 +505,7 @@ export async function enqueueTranscode(
 				videoId,
 				jobId: crypto.randomUUID(),
 				rev,
-				access: desiredAccess(video),
+				access: desiredAccess(video, rev),
 				queuedAt: now.toISOString(),
 				reason,
 				...(review ? { review } : {}),
@@ -984,6 +1015,7 @@ export async function applyJobEvent(
 				if (source?.height) edited.height = source.height;
 				edited.availableResolutions = ev.result.rungs.map((rung) => rung.name);
 			}
+			if (replaced || otherFile(video, ev.result)) dropBlurred(video);
 			retired = retirePrevious(video);
 			refreshR2Frame(video as SoleCopyVideo, env.MEDIA_PUBLIC_HOST);
 			// R2 is the video's playable copy (docs/media-delivery/PROVIDERS.md §R2 only): it makes the
@@ -1080,6 +1112,7 @@ export async function applyJobEvent(
 		// The old revision stays available to clients holding URLs from before cutover.
 		if (droppedGuid) await enqueueBunnyDelete(env.PROCESSING_CHECK_QUEUE, droppedGuid, 'source-changed-replaced');
 		if (retired) await queueRetiredRendition(env, saved, retired);
+		for (const r of saved.r2?.retired ?? []) if (r.blurred) await queueRetiredRendition(env, saved, r);
 		// Visibility changed while it transcoded: move it now
 		const drift = accessDrift(saved);
 		if (drift) await queueMediaMove(env, ev.videoId, drift);
@@ -1403,7 +1436,7 @@ async function deleteKeys(bucket: R2Bucket, keys: string[]): Promise<void> {
 	for (let i = 0; i < keys.length; i += 1000) await bucket.delete(keys.slice(i, i + 1000));
 }
 
-async function deleteRendition(env: MediaEnv, videoId: string, access: MediaAccess, rev: string): Promise<number> {
+export async function deleteRendition(env: MediaEnv, videoId: string, access: MediaAccess, rev: string): Promise<number> {
 	const bucket = bucketOf(env, access);
 	if (!bucket) throw new Error('media bucket is not bound');
 	const keys = await listKeys(bucket, `${access}/${videoId}/${rev}/`);
@@ -1418,7 +1451,7 @@ const PUBLIC_REVOCATION_PREFIX = 'ops/media/public-revocations/';
 const PUBLIC_REVOCATION_CURSOR = 'ops/media/public-revocation-cursor';
 
 async function queueRetiredRendition(env: MediaEnv, video: MediaVideo, rendition: RetiredR2Rendition, now = Date.now()): Promise<void> {
-	const revoke = rendition.access === 'pub' && desiredAccess(video) === 'priv';
+	const revoke = rendition.access === 'pub' && desiredAccess(video, rendition.rev) === 'priv';
 	const delay = revoke ? 0 : Math.ceil((rendition.deleteAfter - now) / 1000);
 	const message: MediaRetireMessage = { kind: MEDIA_RETIRE_KIND, videoId: video.id, rev: rendition.rev };
 	try {
@@ -1442,14 +1475,14 @@ async function queueRetiredRendition(env: MediaEnv, video: MediaVideo, rendition
 }
 
 function isActiveRevision(video: MediaVideo, rev: string): boolean {
-	return video.r2?.rev === rev || video.r2?.previous?.rev === rev;
+	return video.r2?.rev === rev || video.r2?.previous?.rev === rev || blurRenditions(video).some((r) => r.rev === rev);
 }
 
 async function retireRendition(env: MediaEnv, msg: MediaRetireMessage, now: number): Promise<void> {
 	const video = await repo(env).getObject(msg.videoId);
 	const retired = video?.r2?.retired?.find((r) => r.rev === msg.rev);
 	if (!video || !retired || isActiveRevision(video, msg.rev)) return;
-	const revoke = retired.access === 'pub' && desiredAccess(video) === 'priv';
+	const revoke = retired.access === 'pub' && desiredAccess(video, retired.rev) === 'priv';
 	if (!revoke && now < retired.deleteAfter) {
 		await queueRetiredRendition(env, video, retired, now);
 		return;
@@ -1460,7 +1493,7 @@ async function retireRendition(env: MediaEnv, msg: MediaRetireMessage, now: numb
 /** An immediate revocation can outlive the video record. A restored video keeps its normal grace period. */
 async function revokeRetiredPublicRendition(env: MediaEnv, msg: MediaRetireMessage): Promise<void> {
 	const video = await repo(env).getObject(msg.videoId);
-	if (video && (desiredAccess(video) === 'pub' || isActiveRevision(video, msg.rev))) return;
+	if (video && (desiredAccess(video, msg.rev) === 'pub' || isActiveRevision(video, msg.rev))) return;
 	await removeRetiredRendition(env, msg, 'pub');
 }
 
@@ -1659,7 +1692,7 @@ export async function queueMediaMove(env: MediaEnv, videoId: string, to: MediaAc
 		await env.PROCESSING_CHECK_QUEUE.send(message);
 	} catch (error) {
 		await repo(env).updateObject(videoId, (video) => {
-			const rendition = completedRenditions(video.r2).find((r) => r.moving?.jobId === moveId);
+			const rendition = movable(video).find((r) => r.moving?.jobId === moveId);
 			if (!rendition) return false;
 			delete rendition.moving;
 			return true;
@@ -1673,18 +1706,18 @@ export async function queueMediaMove(env: MediaEnv, videoId: string, to: MediaAc
 export async function moveMedia(env: MediaEnv, msg: MediaMoveMessage): Promise<'moved' | 'stale' | 'nothing'> {
 	const video = await repo(env).getObject(msg.videoId);
 	if (!video?.r2) return 'nothing';
-	const rendition = completedRenditions(video.r2).find((r) => r.moving?.jobId === msg.moveId);
+	const rendition = movable(video).find((r) => r.moving?.jobId === msg.moveId);
 	if (!rendition) {
 		// Redelivery after the record switched: finish any cleanup that failed after the write.
-		if (msg.rev && msg.from && msg.from !== msg.to && desiredAccess(video) === msg.to &&
-			[...completedRenditions(video.r2), ...(video.r2.retired ?? [])].some((r) => r.rev === msg.rev && r.access === msg.to)) {
+		if (msg.rev && msg.from && msg.from !== msg.to && desiredAccess(video, msg.rev) === msg.to &&
+			[...movable(video), ...(video.r2.retired ?? [])].some((r) => r.rev === msg.rev && r.access === msg.to)) {
 			await deleteRendition(env, msg.videoId, msg.from, msg.rev);
 		}
 		await Promise.all((video.r2.retired ?? []).map((r) => queueRetiredRendition(env, video, r)));
 		await reconcileRenditions(env, video);
 		return 'stale';
 	}
-	if (desiredAccess(video) !== msg.to || rendition.access === msg.to) return 'stale';
+	if (desiredAccess(video, rendition.rev) !== msg.to || rendition.access === msg.to) return 'stale';
 	const { access: from, rev } = rendition;
 	const src = bucketOf(env, from);
 	const dst = bucketOf(env, msg.to);
@@ -1703,8 +1736,8 @@ export async function moveMedia(env: MediaEnv, msg: MediaMoveMessage): Promise<'
 	const saved = await repo(env).updateObject(msg.videoId, (fresh) => {
 		switched = false;
 		retired = undefined;
-		const target = completedRenditions(fresh.r2).find((r) => r.rev === rev && r.moving?.jobId === msg.moveId);
-		if (!target || desiredAccess(fresh) !== msg.to) return false;
+		const target = movable(fresh).find((r) => r.rev === rev && r.moving?.jobId === msg.moveId);
+		if (!target || desiredAccess(fresh, rev) !== msg.to) return false;
 		target.access = msg.to;
 		delete target.moving;
 		const pkg = fresh.audioPackage;
@@ -1717,8 +1750,8 @@ export async function moveMedia(env: MediaEnv, msg: MediaMoveMessage): Promise<'
 	});
 	if (!switched) {
 		// A duplicate or newer move may still need the destination we just wrote.
-		const destinationClaimed = completedRenditions(saved?.r2).some((r) =>
-			r.rev === rev && (r.access === msg.to || r.moving?.to === msg.to && !!saved && desiredAccess(saved) === msg.to));
+		const destinationClaimed = !!saved && movable(saved).some((r) =>
+			r.rev === rev && (r.access === msg.to || r.moving?.to === msg.to && desiredAccess(saved, rev) === msg.to));
 		if (!destinationClaimed && !saved?.r2?.retired?.some((r) => r.rev === rev && r.access === msg.to)) {
 			await deleteRendition(env, msg.videoId, msg.to, rev);
 		}
@@ -1726,7 +1759,7 @@ export async function moveMedia(env: MediaEnv, msg: MediaMoveMessage): Promise<'
 	}
 	// A subsequent visibility edit may need the source again.
 	const fresh = await repo(env).getObject(msg.videoId);
-	if (!fresh || desiredAccess(fresh) === msg.to || !completedRenditions(fresh.r2).some((r) => r.rev === rev)) {
+	if (!fresh || desiredAccess(fresh, rev) === msg.to || !movable(fresh).some((r) => r.rev === rev)) {
 		await deleteRendition(env, msg.videoId, from, rev);
 	}
 	if (saved) {
@@ -1871,9 +1904,15 @@ export async function sweepMedia(env: MediaEnv, jobs: SweepCandidate[], now = Da
 	return { requeued, moved, failed };
 }
 
+/** After a write that put a blurred version on the record: moves it where it belongs, and deletes the one before after its time. */
+export async function followUpRenditions(env: MediaEnv, video: MediaVideo): Promise<void> {
+	await Promise.all((video.r2?.retired ?? []).map((r) => queueRetiredRendition(env, video, r)));
+	await reconcileRenditions(env, video);
+}
+
 async function reconcileRenditions(env: MediaEnv, video: MediaVideo): Promise<void> {
 	const to = accessDrift(video);
-	const revocations = (video.r2?.retired ?? []).filter((r) => r.access === 'pub' && desiredAccess(video) === 'priv');
+	const revocations = (video.r2?.retired ?? []).filter((r) => r.access === 'pub' && desiredAccess(video, r.rev) === 'priv');
 	// Keep the write hook alive until revocation finishes, even if the move could not be queued.
 	const results = await Promise.allSettled([
 		to ? queueMediaMove(env, video.id, to) : undefined,

@@ -21,6 +21,7 @@ import { isPictureUnderTakedown, isUnderTakedown } from '../privacy/erase-target
 import R2Repository from '../r2Repo';
 import { imagePathInRoot } from './imageFiles';
 import { setPictureState, type PictureCase, type PictureCheckEnv } from './picture-check';
+import { followUpRenditions } from './r2-delivery';
 import { contentOf, isHeld, writeAnswer, type AnsweredVideo, type Result } from './video-blur-answer';
 
 export type CorrectionsEnv = PictureCheckEnv & { channels?: R2Bucket };
@@ -436,6 +437,8 @@ export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of,
 		const decided = decidedAnswer(one);
 		const end = await writeAnswer(env.videos!, videoId, { of, result: decided ?? result ?? null, version: one?.version ?? 0, versions, decided: !!decided });
 		if (end === 'other' || end === 'held') return end;
+		// The files of a version that was replaced go after their time
+		if (end === 'written' && versions) await videosOf(env).getObject(videoId).then((video) => video && followUpRenditions(env as never, video as never));
 		if (end === 'older') continue;
 		if (!one) {
 			if (!(await caseOf(db, 'video', videoId))) return 'written';

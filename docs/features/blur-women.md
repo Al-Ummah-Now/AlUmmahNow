@@ -92,6 +92,19 @@ keeps the amount, and every job of the feature asks it before it starts a contai
 - Anything unreadable or lost counts as spent, and then nothing starts.
 - `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
 
+## The files of the blurred version
+
+`lib/media/r2-delivery.ts` looks after them as it does after an encode.
+
+- They lie in the folder that fits the video: the public one of a public video, else the private one. The clear version beside a blurred one is
+  always private, also of a public video; its addresses are signed and end.
+- After a new encode of the same file the blurred version goes on playing. With **another file** (a Studio edit, a replaced file, one sent again after it was
+  refused, or one whose length differs by more than a second) the answer and the version leave the record in the moment the new file plays, which
+  plays as it is until it is checked.
+- A version that the record does not name any more is deleted after its time, like a replaced encode, as somebody may be watching it.
+- Separate sound tracks are copied into it, and its own master (`master_a1.m3u8`) names them. When one of them may not be heard any more, `master.m3u8`
+  plays, with the video's own sound. Only the tracks that it has are offered.
+
 ## Asking the large model less often
 
 The check (`apps/blur-check/container/check.py`) asks the small model about each person about twice a second, and the large one where

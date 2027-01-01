@@ -1064,6 +1064,7 @@ const MAY_DELETE_MEDIA = [
 ];
 const NAME_THE_ANSWER = [
 	'endpoints/playlist/playlistFetch.ts',
+	'lib/audio-tracks/service.ts',
 	'lib/media/blur-corrections.ts',
 	'lib/media/blur-guard.ts',
 	'lib/media/providers/types.ts',
