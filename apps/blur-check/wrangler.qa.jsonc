@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The check of videos for women (wiki AUN-BLUR-WOMEN), QA only. For now it measures its own cost once per MEASURE_ID.
+  // Its container time counts against the feature's monthly limit, which the media Worker keeps (apps/media/src/blur-budget.ts)
+  "name": "al-ummah-now-blur-check-qa",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
+  // Only the numbers of the last measurement are answered here
+  "routes": [{ "pattern": "media.qa.alummahnow.net/priv/_blur-measure", "zone_name": "alummahnow.net" }],
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "containers": [
+    {
+      "class_name": "BlurCheck",
+      "image": "./container/Dockerfile",
+      "image_build_context": "./container",
+      "instance_type": "standard-4",
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "BLUR_CHECK", "class_name": "BlurCheck" },
+      // The object that keeps the spending limit
+      { "name": "TRANSCODE_SLOTS", "class_name": "TranscodeSlots", "script_name": "al-ummah-now-media-qa" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BlurCheck"] }],
+  // A new value measures once more; empty: nothing starts
+  "vars": { "BLUR_MEASURE_ID": "2027-01-a" }
+}

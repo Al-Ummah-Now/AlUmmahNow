@@ -8,6 +8,9 @@ const ROOT = resolve(import.meta.dirname, '../../..');
 /** Strips // line comments (not inside strings: the QA configs keep URLs in strings, not after //). */
 const jsonc = (text: string) => JSON.parse(text.replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1'));
 
+/** Deployed by hand from their own workflow, when what they bind has long been on QA: app → that workflow. */
+const BY_HAND: Record<string, string> = { 'blur-check': 'blur-check.yml' };
+
 describe('QA deploy order (deploy.yml deploy-qa)', () => {
 	it('deploys every Durable Object host before the Workers that bind its classes', () => {
 		const apps = readdirSync(join(ROOT, 'apps')).filter((app) => existsSync(join(ROOT, 'apps', app, 'wrangler.qa.jsonc')));
@@ -23,6 +26,10 @@ describe('QA deploy order (deploy.yml deploy-qa)', () => {
 				if (!binding.script_name || binding.script_name === config.name) continue;
 				const host = appOf.get(binding.script_name);
 				assert.ok(host, `${app} binds ${binding.class_name} in ${binding.script_name}, which no app's wrangler.qa.jsonc names`);
+				if (BY_HAND[app]) {
+					assert.match(readFileSync(join(ROOT, '.github/workflows', BY_HAND[app]), 'utf8'), new RegExp(`cd apps/${app}\\n\\s*pnpm wrangler deploy`), `${BY_HAND[app]} deploys ${app}`);
+					continue;
+				}
 				assert.ok(position(host) >= 0 && position(app) >= 0, `deploy-qa deploys both ${host} and ${app}`);
 				assert.ok(position(host) < position(app), `deploy-qa deploys ${host} (hosts ${binding.class_name}) before ${app}`);
 				pairs.push(`${host} -> ${app}`);
