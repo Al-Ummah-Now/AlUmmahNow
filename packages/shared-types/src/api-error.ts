@@ -341,6 +341,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   prayer_provider_unavailable: { action: 'retry', en: 'Prayer times aren’t available right now. Please try again shortly.', ar: 'مواقيت الصلاة غير متاحة الآن. يُرجى المحاولة بعد قليل.' },
   busy: { action: 'retry', en: 'This is busy for a moment. Please try again shortly.', ar: 'هذا مشغول لحظيًا. يُرجى المحاولة بعد قليل.' },
   service_unavailable: { action: 'retry', en: 'This is unavailable for a moment. Please try again shortly.', ar: 'هذا غير متاح لحظيًا. يُرجى المحاولة بعد قليل.' },
+  image_service_unavailable: { action: 'retry', en: 'Pictures can’t be checked right now. Please try again in a few minutes. If it keeps happening with this picture, choose another one.', ar: 'تعذّر فحص الصور الآن. يُرجى المحاولة بعد بضع دقائق. إن تكرر ذلك مع هذه الصورة فاختر صورة أخرى.' },
   storage_unavailable: { action: 'retry', en: 'This is unavailable for a moment. Please try again shortly.', ar: 'هذا غير متاح لحظيًا. يُرجى المحاولة بعد قليل.' },
   index_unavailable: { action: 'retry', en: 'This is unavailable for a moment. Please try again shortly.', ar: 'هذا غير متاح لحظيًا. يُرجى المحاولة بعد قليل.' },
   search_unavailable: { action: 'retry', en: 'Search is unavailable for a moment. Please try again shortly.', ar: 'البحث غير متاح لحظيًا. يُرجى المحاولة بعد قليل.' },

@@ -64,9 +64,11 @@ export async function putImageFile(env: ImageFilesEnv, path: string, data: Reada
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
-/** Whether the file is stored. Throws when the storage could not say. */
+const EXISTS_TIMEOUT_MS = 10_000;
+
+/** Whether the file is stored. Throws when the storage could not say, or not in time. */
 export async function imageFileExists(env: ImageFilesEnv, path: string): Promise<boolean> {
-	const res = await fetch(`${STORAGE_HOST}/${env.ZONE}${encodePath(path)}`, { headers: { AccessKey: await storageKey(env) } });
+	const res = await fetch(`${STORAGE_HOST}/${env.ZONE}${encodePath(path)}`, { headers: { AccessKey: await storageKey(env) }, signal: AbortSignal.timeout(EXISTS_TIMEOUT_MS) });
 	await res.body?.cancel().catch(() => undefined);
 	if (res.ok) return true;
 	if (res.status === 404) return false;

@@ -403,17 +403,23 @@ app.put('/campaigns/:id', async (c) => {
 app.delete('/campaigns/:id', async (c) => {
   const row = await campaignOr404(c);
   if (!row.deleted_at) {
+    const conflict = () => new HttpError(409, 'version_conflict', 'Someone else changed this campaign');
+    // The page the admin has open may be older than someone else's edit
+    if (row.updated_at !== c.req.query('updatedAt')) throw conflict();
     const view = await campaignView(c, row);
     if (view.requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
     await audited(c, { kind: 'ad-campaign', id: row.id, action: 'ads.campaign-delete', previous: { name: row.name } }, async () => {
-      const at = new Date().toISOString();
+      const now = new Date().toISOString();
+      const at = after(row.updated_at);
       // Stopping says why, so a campaign that shows or will show is stopped first
       const done = await db(c)
-        .prepare(`UPDATE ad_campaigns SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND NOT (status = 'approved' AND ends_at > ?) AND NOT ${WAITING_SQL}`)
-        .bind(at, actorOf(c), at, row.id, at)
+        .prepare(`UPDATE ad_campaigns SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND updated_at = ? AND deleted_at IS NULL AND NOT (status = 'approved' AND ends_at > ?) AND NOT ${WAITING_SQL}`)
+        .bind(at, actorOf(c), at, row.id, row.updated_at, now)
         .run();
       if (changedRows(done)) return;
-      if ((await campaignView(c, await campaignOr404(c))).requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
+      const current = await campaignOr404(c);
+      if (current.updated_at !== row.updated_at) throw conflict();
+      if ((await campaignView(c, current)).requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
       throw new HttpError(409, 'stop_first', 'Stop the campaign first');
     });
   }
