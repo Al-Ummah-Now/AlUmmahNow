@@ -99,6 +99,10 @@ export const PERMISSIONS = {
   'features:manage': ADMIN_ROLE_IDS,
   /** Admin Tools: add, change and remove a channel's social import sources and their sync schedule. */
   'import_sources:manage': ['super_admin'],
+  /** Ads (wiki AUN-ADS): see sponsors, campaigns, results and history. */
+  'ads:read': ADMIN_ROLE_IDS,
+  /** Ads: create, edit, send for approval, stop, and approve another person's. */
+  'ads:manage': ADMIN_ROLE_IDS,
 } as const satisfies Record<string, readonly string[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

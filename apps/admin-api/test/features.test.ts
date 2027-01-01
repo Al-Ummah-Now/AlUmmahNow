@@ -348,3 +348,14 @@ describe('ageRules precondition (wiki E20 §5.2)', () => {
     }
   });
 });
+
+describe('ads precondition (docs/features/ads.md)', () => {
+  it('can be turned on outside production only, and a missing environment counts as production', async () => {
+    const { checkCanTurnOn } = await import('../src/lib/feature-preconditions');
+    for (const ENVIRONMENT of ['development', 'qa', 'stage']) assert.equal((await checkCanTurnOn({ ENVIRONMENT } as never, 'ads')).ok, true, ENVIRONMENT);
+    for (const ENVIRONMENT of ['production', '', undefined]) {
+      const r = await checkCanTurnOn({ ENVIRONMENT } as never, 'ads');
+      assert.ok(r.ok === false && r.reasonKey === 'ads_apps_not_ready' && r.reason.en && r.reason.ar, String(ENVIRONMENT));
+    }
+  });
+});
