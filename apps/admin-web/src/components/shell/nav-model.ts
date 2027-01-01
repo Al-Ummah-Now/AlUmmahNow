@@ -36,6 +36,8 @@ export interface NavAccess {
   ops: boolean;
   /** billing:read (Payments: providers, prices, tax, subscriptions); admins and super admins */
   billing?: boolean;
+  /** ads:read (our own ads): admins and super admins */
+  ads?: boolean;
   /** A content or senior reviewer with no admin role (VR7): only the review queue is shown */
   reviewOnly?: boolean;
   /** settings:manage (Remote config for the apps): admins and super admins */
@@ -115,6 +117,8 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/category-suggestions', label: 'nav.categorySuggestions', icon: 'tag', group: 'content' },
   // Discovery (wiki E07): ranked lists, home rail order, pins and exclusions; every admin reads, discovery:manage changes
   { href: '/discovery', label: 'nav.discovery', icon: 'spark', group: 'content' },
+  // Our own ads (wiki AUN-ADS): campaigns, sponsors, where ads show, what we refuse; ads:read
+  { href: '/ads', label: 'nav.ads', icon: 'flag', group: 'content', requires: (a) => a.ads === true },
   { href: '/translations', label: 'nav.translations', icon: 'globe', group: 'content' },
   // Captions & translation (AUN-CAPTIONS): budgets, models, DeepL, inline fair use, viewer titles, Quran editions; creators:manage changes
   { href: '/captions-settings', label: 'nav.captionSettings', icon: 'sliders', group: 'content' },
@@ -274,6 +278,13 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'channels', href: '/discovery/channels', label: 'subPages.discovery.channels' },
     { id: 'exclusions', href: '/discovery/exclusions', label: 'subPages.discovery.exclusions' },
     { id: 'history', href: '/discovery/history', label: 'subPages.discovery.history' },
+  ],
+  '/ads': [
+    { id: 'campaigns', href: '/ads', label: 'ads.tabs.campaigns' },
+    { id: 'sponsors', href: '/ads/sponsors', label: 'ads.tabs.sponsors' },
+    { id: 'places', href: '/ads/places', label: 'ads.tabs.places' },
+    { id: 'refused', href: '/ads/refused', label: 'ads.tabs.refused' },
+    { id: 'history', href: '/ads/history', label: 'ads.tabs.history' },
   ],
   // Live streaming: the settings on one tab, the lists on their own
   '/live-streaming': [

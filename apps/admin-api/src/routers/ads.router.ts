@@ -20,7 +20,7 @@
  *   GET    /exclusions?cursor&limit    videos and channels without ads
  *   POST   /exclusions                 { type, target, reason } (target: id, link or @handle)
  *   DELETE /exclusions/:type/:id
- *   GET    /history?id&limit           the latest changes, or those of one sponsor or campaign
+ *   GET    /history?id&limit           the latest changes, or those of one sponsor or campaign, and the names of what they are about
  *
  * ads:read reads, ads:manage changes. Every change is audited first (content:ad-<kind>:<id>) and the audit row is dropped
  * when the change fails. Nothing here makes an ad visible: that is an approval.
@@ -76,6 +76,7 @@ import { hasPermission, type Permission } from '../lib/roles';
 import type { D1Database } from '../lib/types';
 import { pageLimit } from '../middleware/page-limit';
 import { AD_APPROVAL_TYPE } from '../lib/workflows/ad-actions';
+import { describeKey } from '../lib/audit/feed';
 import { proposeChange, WorkflowError } from '../lib/workflows/engine';
 import { stepUpAnswer } from '../middleware/passkeys';
 import { HttpError, namesOf, resolveTarget } from './discovery.router';
@@ -547,11 +548,30 @@ app.delete('/exclusions/:type/:id', async (c) => {
   return ok(c, { type, id });
 });
 
+/** The names of the sponsors and campaigns a history is about, by `<kind>:<id>`; deleted ones too. */
+async function historyNames(d: D1Database, targets: readonly { kind: string; id: string }[]): Promise<Record<string, string>> {
+  const names: Record<string, string> = {};
+  for (const [kind, sql] of [
+    ['ad-campaign', 'SELECT id, name FROM ad_campaigns WHERE id IN'],
+    ['ad-sponsor', 'SELECT id, name_en AS name FROM ad_sponsors WHERE id IN'],
+  ] as const) {
+    // At most 100, the history's own limit
+    const ids = [...new Set(targets.filter((t) => t.kind === kind).map((t) => t.id))];
+    if (!ids.length) continue;
+    const { results = [] } = await d.prepare(`${sql} (${ids.map(() => '?').join(', ')})`).bind(...ids).all<{ id: string; name: string }>();
+    for (const r of results) names[`${kind}:${r.id}`] = r.name;
+  }
+  return names;
+}
+
 app.get('/history', async (c) => {
   const limit = pageLimit(c.req.query('limit'), 25);
   const id = c.req.query('id');
   const kind = id?.startsWith('ads_') ? 'ad-sponsor' : 'ad-campaign';
-  return ok(c, { entries: await readAudit(c.env.REPORTS_DB, id ? { kind, id, limit } : { ads: true, limit }) });
+  const rows = await readAudit(c.env.REPORTS_DB, id ? { kind, id, limit } : { ads: true, limit });
+  // As on the Audit page: a video or channel without ads is that video or channel, which the reader names itself
+  const entries = rows.map((e) => ({ ...e, target: describeKey(e.key).target }));
+  return ok(c, { entries, names: await historyNames(db(c), entries.flatMap((e) => e.target ?? [])) });
 });
 
 export default app;
