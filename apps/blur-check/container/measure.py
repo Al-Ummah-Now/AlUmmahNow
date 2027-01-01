@@ -2,8 +2,9 @@
 What the check costs on this machine: the real check on the clips beside it, the encode of the blurred version,
 and the reduced models' times. Prints one line of JSON, numbers only.
 
-usage: measure.py <models> <clips> [seconds of each clip]
+usage: measure.py <models> <clips> [seconds of each clip]     (an empty or missing folder is filled first)
 """
+import http.client
 import itertools
 import json
 import os
@@ -12,6 +13,7 @@ import resource
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +21,43 @@ import onnxruntime as ort
 
 from check import Models, check, pictures
 
+# Openly licensed (two talk shows, CC BY-SA 3.0 and CC0; a crowded film, CC0), listed in the wiki page: name, file,
+# start, and the bytes that hold its index and the pictures we cut: a few MB each instead of 650 MB in all
+CLIPS = [
+    ("lead17", "Leading_Change_4.17/Leading_Change_4.17.HD.mp4", 200, (0, 2_500_000), (21_800_000, 29_800_000)),
+    ("mnl08", "MNLBuildBridges03-03-08.mpg/MNLBuildBridges03-03-08.mp4", 1800, (0, 5_000_000), (178_100_000, 186_100_000)),
+    ("pal76", "gov.archives.arc.643907/gov.archives.arc.643907.mp4", 1030, (0, 1_700_000), (101_700_000, 110_400_000)),
+]
+SECONDS = 62  # cut from each
+
 CPU = lambda: sum(resource.getrusage(w).ru_utime + resource.getrusage(w).ru_stime for w in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN))
+
+
+def part(file, start, end):
+    ask = urllib.request.Request(f"https://archive.org/download/{file}", headers={"Range": f"bytes={start}-{end - 1}"})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(ask, timeout=60) as r:
+                data = r.read() if r.status == 206 else b""
+            if len(data) == end - start:
+                return data
+        except (OSError, http.client.HTTPException):
+            pass
+        time.sleep(5 * 2**attempt)
+    raise SystemExit(f"could not fetch {file}")
+
+
+def fetch(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, file, start, *parts in CLIPS:
+        source = folder / f"{name}.src"
+        with open(source, "wb") as f:  # the rest of the file stays a hole
+            for a, b in parts:
+                f.seek(a)
+                f.write(part(file, a, b))
+        size = ["-vf", "scale='min(854,iw)':-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]
+        subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-ss", str(start), "-i", str(source), "-t", str(SECONDS), "-an", *size, str(folder / f"{name}.mp4")], check=True)
+        source.unlink()
 
 
 def encode(clip, seconds):
@@ -45,6 +83,8 @@ def one_look(folder, name):
 
 
 def main(models, clips, limit):
+    if not list(clips.glob("*.mp4")):
+        fetch(clips)
     started = time.perf_counter()
     m = Models(models)
     out = {"cpus": os.cpu_count(), "machine": platform.machine(), "load": round(time.perf_counter() - started, 1), "clips": {}}
