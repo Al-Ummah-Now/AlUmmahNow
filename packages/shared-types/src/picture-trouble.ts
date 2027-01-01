@@ -10,6 +10,8 @@ export interface PictureTrouble {
 	stuck: number;
 	/** Decisions of the team that could not be carried out after several tries */
 	undone: number;
+	/** Pictures that a person blurred and no blurred copy was made of: everybody sees a grey one */
+	grey: number;
 	/** Private originals that no row names, and when the first of them was found */
 	waiting: number;
 	since: number | null;
@@ -20,7 +22,7 @@ export interface PictureTrouble {
 }
 
 /** What the admin app needs of it. `deleted`: the day the first goes; null while the clean-up is stopped. */
-export interface PictureTroubleRead extends Pick<PictureTrouble, 'failed' | 'stuck' | 'undone' | 'stopped'> {
+export interface PictureTroubleRead extends Pick<PictureTrouble, 'failed' | 'stuck' | 'undone' | 'grey' | 'stopped'> {
 	waiting: { count: number; found: string; deleted: string | null } | null;
 }
 
@@ -29,11 +31,12 @@ const day = (time: number) => new Date(time).toISOString().slice(0, 10);
 const STOPPED = 'The clean-up of picture files is stopped.';
 
 /** Null: there is nothing to say. */
-export function pictureTrouble({ failed, stuck, undone, waiting, since, stopped, deletedAfterMs }: PictureTrouble): { title: string; message: string } | null {
+export function pictureTrouble({ failed, stuck, undone, grey, waiting, since, stopped, deletedAfterMs }: PictureTrouble): { title: string; message: string } | null {
 	const parts: string[] = [];
 	if (failed) parts.push(`Checks that failed: ${failed}. These pictures are shown as they are until they are checked again.`);
 	if (stuck) parts.push(`Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("still to remove").`);
 	if (undone) parts.push(`Decisions about a blur that could not be carried out: ${undone}. They are tried again every hour ("A decision is still to carry out").`);
+	if (grey) parts.push(`Pictures that a person blurred and that are shown grey, as no blurred copy could be made: ${grey}.`);
 	if (waiting && since !== null) {
 		parts.push(`Private originals that no record names: ${waiting}, the first found on ${day(since)}.`);
 		if (!stopped) parts.push(`Each is deleted ${deletedAfterMs / DAY_MS} days after it was found, the first on ${day(since + deletedAfterMs)}.`);
@@ -42,7 +45,7 @@ export function pictureTrouble({ failed, stuck, undone, waiting, since, stopped,
 	}
 	if (stopped) parts.push(`${STOPPED} Ask the technical team to start it again once the rows are restored.`);
 	if (!parts.length) return null;
-	return { title: failed || stuck || undone ? 'Uploaded pictures could not be checked or moved' : 'Uploaded pictures need a look', message: parts.join(' ') };
+	return { title: failed || stuck || undone || grey ? 'Uploaded pictures could not be checked or moved' : 'Uploaded pictures need a look', message: parts.join(' ') };
 }
 
 /** The same from the stored text. Null: it is another one. */
@@ -51,8 +54,9 @@ export function readPictureTrouble(message: string): PictureTroubleRead | null {
 	const failed = count('Checks that failed');
 	const stuck = count('Public files that could not be removed');
 	const undone = count('Decisions about a blur that could not be carried out');
+	const grey = count('shown grey, as no blurred copy could be made');
 	const found = /Private originals that no (?:record|picture) names: (\d+), the first found on ([\d-]+)\./.exec(message);
 	const stopped = message.includes(STOPPED);
-	if (!failed && !stuck && !undone && !found && !stopped) return null;
-	return { failed, stuck, undone, stopped, waiting: found ? { count: Number(found[1]), found: found[2]!, deleted: /, the first on ([\d-]+)\./.exec(message)?.[1] ?? null } : null };
+	if (!failed && !stuck && !undone && !grey && !found && !stopped) return null;
+	return { failed, stuck, undone, grey, stopped, waiting: found ? { count: Number(found[1]), found: found[2]!, deleted: /, the first on ([\d-]+)\./.exec(message)?.[1] ?? null } : null };
 }

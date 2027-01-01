@@ -214,14 +214,15 @@ one by one:
 - **A woman found:** the clear file is stored in the private bucket and looked
   for, the copy is stored, and the row says so, with `public_left = 1`. Only then the file at its public address is removed, with its caches (Bunny and
   Cloudflare, any query) and the share cards made from it. What is left of that is done by api-videos' cron
-  (`finishRemovals`), also while the switch is off; a missing `BUNNY_API_KEY` or Cloudflare token counts as not done. A step that fails keeps no other from being taken.
+  (`finishRemovals`), also while the switch is off; a missing `BUNNY_API_KEY` or Cloudflare token counts as not done. Its tries have their own columns (`public_tries`, `public_next_at`), so they use up none of the check's. A step that fails keeps no other from being taken.
 - An import that is tried again after the check does not store the clear file at its public address again. While the database is away this can't be told, and the import waits
   only if the switch is on or a picture is known to be private.
 - **Failed** (unreadable, too large, tried too often): it is shown as it is, and its file stays where it is. One whose clear file is private gets a public copy,
   which goes, from the caches too, when a later check finds a woman. `POST /internal/blur-pictures/recheck` (`?rev=` for one) makes failed ones wait again.
-  Called once, it also mends private ones that failed before such copies were made, and are grey: the next check shows them, whatever it finds. Once a day their number, and that of public files that can't be removed, is one item
+  Called once, it also mends private ones that failed before such copies were made, and are grey: the next check shows them, whatever it finds. Once a day their number, that of public files that can't be removed, and that of pictures still grey after a person's blur, is one item
   on the admin's Errors page (`reportPictureTrouble`).
-- Nothing waits for the check: until it ends the picture is shown as it is, and the blurred copy takes its place when a woman is found.
+- Nothing waits for the check: until it ends the picture is shown as it is, and the blurred copy takes its place when a woman is found. Only on QA, pictures that were waiting with a private
+  original from before this rule have no public copy and are grey until their check ends. Production has none.
 - No answer: that picture is given out again after 15 minutes, four times at most, and the next one gets a new container. Only
   a picture that was looked at has a try counted. After three in a row, or a container that does not start, the run ends, and when it
   checked nothing the next ones wait 30 minutes, then an hour, up to a day.
@@ -232,7 +233,7 @@ one by one:
 - **Once a day** `sweepPictureFiles` deletes the files under `priv/pictures/` and `pub/pictures/` that are older than a day and that no row names:
   what a worker that died left. A **private original** goes only after seven days in which nothing named it; when it was first found so is kept in
   `ops/picture-files-waiting.json`, outside the database. Their number, the date of the first and the day it will go are in the daily item on the Errors page.
-  Right before the first deletion the rows are read again, and before each one whether it was stopped. Of originals that wait and were not listed it looks for 100 a run.
+  Right before the first deletion the rows are read again, and before each one whether it was stopped, or stopped and started again since the run began: then this run deletes nothing more and writes none of its dates. Of originals that wait and were not listed it looks for 100 a run.
   The sweep never touches the grey picture, does nothing while the switch has never been on, and deletes nothing when the
   rows can't be read or more than 100 files, or 10 public ones, have none (then the rows are wrong, for example after the database was restored, and the admin is told).
   While more than 10 private originals wait, no public copy goes either.
@@ -279,9 +280,11 @@ another request came in since. What is under a takedown, or a video in the trash
   decision waits, and is asked again every hour. A case is counted as tried before the work, so one that dies at it doesn't block the others.
   What failed five times is in the daily item on the Errors page.
 - **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A picture that a person blurred is blurred as a whole, as nobody said where she
-  stands: a copy of 8 dots (`picture-tiny.ts`, Cloudflare's Images binding), made in the same moment. It is grey until then, or when that fails, takes longer than 10 seconds or the picture is over 30 MB.
-  **That binding is outside the $30 counter**, so only a person's decision may use it, never anything that runs by itself (a test holds that).
+  stands: a copy of 8 dots (`picture-tiny.ts`, Cloudflare's Images binding), made in the same moment. It is grey until then, or when that fails, takes longer than 10 seconds or the picture is over 20 MB (all that the binding takes).
+  The cron tries again after 2 minutes, then 4, five times in all, while the switch is on (`blurGreyPictures`). What is still grey is in the daily item on the Errors page.
+  **That binding is outside the $30 counter**, so only a person's decision may use it, with those few tries, never anything that runs by itself (a test holds that).
   When it is undone the picture is shown again, also one whose check had failed, which can then be checked again.
+- **A failed picture that was checked again since** stays as that check left it: a `keep` or an undo that would have left it `failed` then changes nothing.
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
 - **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet.
 - **What a person decided stays** after a later check of the same content, but a `keep` of a video without an answer decides nothing about it. After a

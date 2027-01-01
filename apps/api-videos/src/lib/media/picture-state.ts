@@ -50,8 +50,11 @@ async function storeCopy(env: PictureStateEnv, row: PictureRow, kind: Kind, ext:
 	return copy;
 }
 
-const usedCopy = (env: PictureStateEnv, row: PictureRow, kind: Kind) =>
-	env.SEARCH_DB!.prepare("SELECT rev, ext FROM picture_copies WHERE clear_rev = ?1 AND kind = ?2 AND state = 'used' ORDER BY created_at DESC LIMIT 1").bind(row.clearRev, kind).first<Copy>();
+/** The one there is, if its file is: after a rollback the code before this table may have deleted it. */
+async function usedCopy(env: PictureStateEnv, row: PictureRow, kind: Kind): Promise<Copy | null> {
+	const copy = await env.SEARCH_DB!.prepare("SELECT rev, ext FROM picture_copies WHERE clear_rev = ?1 AND kind = ?2 AND state = 'used' ORDER BY created_at DESC LIMIT 1").bind(row.clearRev, kind).first<Copy>();
+	return copy && (await env.MEDIA!.head(shownPictureKey(copy.rev, copy.ext))) ? copy : null;
+}
 
 export interface PictureChange {
 	to: 'none' | 'women' | 'failed';
@@ -93,7 +96,8 @@ export async function changePicture(env: PictureStateEnv, row: PictureRow, { to,
 	}
 	const [changed] = await db.batch([
 		db.prepare(
-			`UPDATE ${PICTURE_BLUR_TABLE} SET state = ?4, clear = CASE WHEN ?5 = 1 THEN 'private' ELSE clear END, public_left = MAX(public_left, ?5), shown_rev = ?6, shown_ext = ?7, model = ?8, reason = ?9, attempts = 0, next_at = ?10, updated_at = ?10
+			`UPDATE ${PICTURE_BLUR_TABLE} SET state = ?4, clear = CASE WHEN ?5 = 1 THEN 'private' ELSE clear END, public_left = MAX(public_left, ?5), shown_rev = ?6, shown_ext = ?7, model = ?8, reason = ?9, attempts = 0, next_at = ?10, updated_at = ?10,
+					public_tries = CASE WHEN ?5 = 1 THEN 0 ELSE public_tries END, public_next_at = CASE WHEN ?5 = 1 THEN ?10 ELSE public_next_at END
 				WHERE clear_rev = ?1 AND state = ?2 AND shown_rev IS ?3 AND (?6 IS NULL OR EXISTS (SELECT 1 FROM picture_copies WHERE rev = ?6 AND state <> 'going'))
 					AND (?11 IS NULL OR EXISTS (SELECT 1 FROM blur_cases WHERE id = ?11 AND version = ?12 AND claim = ?13))`,
 		).bind(row.clearRev, row.state, row.shownRev, to, moves ? 1 : 0, copy?.rev ?? null, copy?.ext ?? null, model, reason?.slice(0, 200) ?? null, now, by?.id ?? null, by?.version ?? null, by?.claim ?? null),
@@ -102,6 +106,14 @@ export async function changePicture(env: PictureStateEnv, row: PictureRow, { to,
 			`UPDATE picture_copies SET next_at = 0, state = CASE WHEN rev = ?2 OR (?3 <> 'women' AND kind = 'blurred') THEN 'used' ELSE 'going' END
 				WHERE clear_rev = ?1 AND (state = 'used' OR rev = ?2) AND changes() > 0`,
 		).bind(row.clearRev, copy?.rev ?? null, to),
+		// An answer of the check: what was to leave the picture as one whose check failed, or to make it that again, leaves it as it is now
+		...(row.state === 'waiting' && to !== 'failed'
+			? [db.prepare(
+				`UPDATE blur_cases SET undo_json = CASE json_extract(undo_json, '$.picture') WHEN 'failed' THEN json_set(undo_json, '$.picture', ?2) ELSE undo_json END,
+					target_json = CASE json_extract(target_json, '$.picture') WHEN 'failed' THEN json_set(target_json, '$.picture', ?2) ELSE target_json END, version = version + 1, updated_at = ?3
+					WHERE kind = 'picture' AND of_rev = ?1 AND 'failed' IN (json_extract(undo_json, '$.picture'), json_extract(target_json, '$.picture')) AND EXISTS (SELECT 1 FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ?1 AND state = ?2)`,
+			).bind(row.clearRev, to, now)]
+			: []),
 	]);
 	const done = !!changed!.meta.changes;
 	if (!done) {
@@ -122,15 +134,15 @@ export async function finishCopies(env: PictureStateEnv, now = Date.now(), clear
 	if (!db) return out;
 	try {
 		const { results } = await db.prepare(
-			`SELECT c.rev, c.ext, c.clear_rev AS clearRev, c.state, c.tries, c.next_at AS nextAt, COALESCE(p.path, '') AS path FROM picture_copies c LEFT JOIN ${PICTURE_BLUR_TABLE} p ON p.clear_rev = c.clear_rev
+			`SELECT c.rev, c.ext, c.clear_rev AS clearRev, c.state, c.tries, c.next_at AS nextAt, COALESCE(p.path, '') AS path, COALESCE(p.ext, c.ext) AS clearExt FROM picture_copies c LEFT JOIN ${PICTURE_BLUR_TABLE} p ON p.clear_rev = c.clear_rev
 				WHERE c.state IN ('new', 'going') AND c.next_at <= ?1 AND (?2 IS NULL OR c.clear_rev = ?2) ORDER BY c.next_at LIMIT ${COPIES_A_RUN}`,
-		).bind(now, clearRev).all<Copy & { clearRev: string; state: string; tries: number; nextAt: number; path: string }>();
+		).bind(now, clearRev).all<Copy & { clearRev: string; state: string; tries: number; nextAt: number; path: string; clearExt: string }>();
 		for (const copy of results ?? []) {
 			// From here on nobody takes it up
 			const mine = await db.prepare("UPDATE picture_copies SET state = 'going', tries = tries + 1, next_at = ?4 WHERE rev = ?1 AND state = ?2 AND next_at = ?3").bind(copy.rev, copy.state, copy.nextAt, now + waitAfter(copy.tries + 1)).run();
 			if (!mine.meta.changes) continue;
 			try {
-				if (!(await deletePictureFile(env, copy, copy))) throw new Error('No original of the picture was found: its copy stays');
+				if (!(await deletePictureFile(env, { path: copy.path, clearRev: copy.clearRev, ext: copy.clearExt }, copy))) throw new Error('No original of the picture was found: its copy stays');
 				if ((await endAddress(env, copyUrl(env.MEDIA_PUBLIC_HOST!, { shownRev: copy.rev, shownExt: copy.ext }))) !== 'purged') throw new Error("Cloudflare's cache can't be emptied: no token is set");
 				await db.prepare("DELETE FROM picture_copies WHERE rev = ?1 AND state = 'going'").bind(copy.rev).run();
 				out.removed++;

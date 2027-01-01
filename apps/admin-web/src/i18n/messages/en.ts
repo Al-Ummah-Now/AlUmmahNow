@@ -5966,6 +5966,7 @@ const en = {
       picturesFailed: 'Checks that failed: {failed}. These pictures are shown as they are until they are checked again.',
       picturesStuck: 'Public files that could not be removed: {stuck}. They are tried again at least once a day.',
       picturesUndone: 'Decisions about a blur that could not be carried out: {undone}. They are tried again every hour.',
+      picturesGrey: 'Pictures that a person blurred and that are shown grey, as no blurred copy could be made: {grey}.',
       picturesWaiting: 'Private originals that no record names: {waiting}, the first found on {found}. Each is deleted a week after it was found, the first on {deleted}. If the database was restored they can be the last originals. Ask the technical team to stop the clean-up if the database was restored.',
       picturesWaitingStopped: 'Private originals that no record names: {waiting}, the first found on {found}. If the database was restored they can be the last originals.',
       picturesStopped: 'The clean-up of picture files is stopped. Ask the technical team to start it again once the rows are restored.',

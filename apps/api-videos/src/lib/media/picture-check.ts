@@ -23,6 +23,10 @@ type Row = PictureRow;
 export const LEASE_MS = 15 * 60 * 1000;
 export const MAX_ATTEMPTS = 4;
 export const MAX_PICTURE_BYTES = 30 * 1024 * 1024;
+/** The Images binding takes no more than 20 MB */
+const MAX_TINY_BYTES = 20_000_000;
+/** So often the small copy of a picture that a person blurred is tried, over about an hour */
+export const GREY_TRIES = 5;
 /** Public files still to remove that one run takes on */
 const REMOVALS_A_RUN = 20;
 
@@ -108,7 +112,7 @@ export async function savePictureResult(env: PictureCheckEnv, rev: string, found
 	if (end === 'no_file') await dropWaiting(env, row);
 	if (end !== 'done') return false;
 	logger.info('[PictureCheck] Picture checked', { rev, result: found.result, ...('reason' in found ? { reason: found.reason } : {}) });
-	if (found.result === 'women' && row.clear === 'public') await tryRemoval(env, { ...row, attempts: 0 }, now);
+	if (found.result === 'women' && row.clear === 'public') await tryRemoval(env, { ...row, tries: 0, nextAt: now }, now);
 	return true;
 }
 
@@ -125,51 +129,72 @@ export interface PictureCase {
  * step can be done again. False: the picture is gone. Throws when something is still to do.
  */
 export async function setPictureState(env: PictureCheckEnv, by: PictureCase, rev: string, to: 'none' | 'women' | 'failed', now = Date.now()): Promise<boolean> {
-	const read = () => env.SEARCH_DB!.prepare(`SELECT ${ROW} FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ?`).bind(rev).first<Row>();
+	const read = () => env.SEARCH_DB!.prepare(`SELECT ${ROW}, attempts FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ?`).bind(rev).first<Row & { attempts: number }>();
 	const row = await read();
 	if (!row || !isOurs(env, row.path)) return false;
+	// It is shown as one whose check failed, until this one ends
+	if (row.state === 'waiting' && to === 'failed') return true;
 	if (row.state === 'waiting') throw new Error('The picture is being checked');
 	if (row.state !== to) {
 		const end = await changePicture(env, row, { to, model: 'person', by }, now);
 		if (end === 'no_file') return false;
 		if (end === 'changed') throw new Error('The picture changed meanwhile');
-		if (to === 'women' && row.clear === 'public') await tryRemoval(env, { ...row, attempts: 0 }, now);
+		if (to === 'women' && row.clear === 'public') await tryRemoval(env, { ...row, tries: 0, nextAt: now }, now);
 	}
 	if (to === 'women') await blurWhole(env, await read(), now);
 	return true;
 }
 
-/** Never throws: what fails leaves the picture grey, which the decision allows. */
-async function blurWhole(env: PictureCheckEnv, row: Row | null, now: number): Promise<void> {
-	if (row?.state !== 'women' || row.shownRev) return;
+/** Never throws: what fails leaves the picture grey, which the decision allows, until the next try (blurGreyPictures). */
+async function blurWhole(env: PictureCheckEnv, row: (Row & { attempts: number }) | null, now: number): Promise<boolean> {
+	if (row?.state !== 'women' || row.shownRev) return false;
 	try {
+		// Counted before the work, and for this caller alone
+		const mine = await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET attempts = attempts + 1, next_at = ?3 WHERE clear_rev = ?1 AND state = 'women' AND shown_rev IS NULL AND attempts = ?2`).bind(row.clearRev, row.attempts, now + waitAfter(row.attempts + 1)).run();
+		if (!mine.meta.changes) return false;
 		const clear = await clearFile(env, row);
-		if (clear && clear.byteLength > MAX_PICTURE_BYTES) throw new Error('The picture is too large');
+		if (clear && clear.byteLength > MAX_TINY_BYTES) throw new Error('The picture is too large');
 		const bytes = clear && (await tinyPicture(env, clear));
-		if (bytes) await changePicture(env, row, { to: 'women', blurred: { bytes, ext: 'jpg' }, model: 'person' }, now);
+		return !!bytes && (await changePicture(env, row, { to: 'women', blurred: { bytes, ext: 'jpg' }, model: 'person' }, now)) === 'done';
 	} catch (error) {
-		logger.warn('[PictureCheck] No blurred copy of a picture a person blurred; it stays grey', { rev: row.clearRev, error: error instanceof Error ? error.message : String(error) });
+		logger.warn('[PictureCheck] No blurred copy of a picture a person blurred; it stays grey', { rev: row.clearRev, tries: row.attempts + 1, error: error instanceof Error ? error.message : String(error) });
+		return false;
 	}
+}
+
+/** Every minute while the switch is on: the small copy that could not be made when a person blurred a picture. None: one read of an empty index. */
+export async function blurGreyPictures(env: PictureCheckEnv, now = Date.now()): Promise<{ made: number; left: number }> {
+	const done = { made: 0, left: 0 };
+	if (!env.SEARCH_DB || !(await blurWomenOn(env))) return done;
+	const { results } = await env.SEARCH_DB.prepare(
+		`SELECT ${ROW}, attempts FROM ${PICTURE_BLUR_TABLE} INDEXED BY idx_picture_blur_grey WHERE state = 'women' AND shown_rev IS NULL AND next_at <= ?1 AND attempts < ${GREY_TRIES} AND model = 'person' ORDER BY next_at LIMIT 5`,
+	).bind(now).all<Row & { attempts: number }>();
+	for (const row of results ?? []) if (isOurs(env, row.path)) done[(await blurWhole(env, row, now)) ? 'made' : 'left']++;
+	return done;
 }
 
 /** The public files that are still to remove, also while the switch is off. Returns how many ended and how many wait on. */
 export async function finishRemovals(env: PictureCheckEnv, now = Date.now()): Promise<{ removed: number; left: number }> {
 	const done = { removed: 0, left: 0 };
 	if (!env.SEARCH_DB) return done;
-	const { results } = await env.SEARCH_DB.prepare(`SELECT ${ROW}, attempts FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND next_at <= ? ORDER BY next_at LIMIT ${REMOVALS_A_RUN}`).bind(now).all<Row & { attempts: number }>();
+	const { results } = await env.SEARCH_DB.prepare(`SELECT ${ROW}, public_tries AS tries, public_next_at AS nextAt FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND public_next_at <= ? ORDER BY public_next_at LIMIT ${REMOVALS_A_RUN}`).bind(now).all<Removal>();
 	for (const row of results ?? []) done[(await tryRemoval(env, row, now)) ? 'removed' : 'left']++;
 	return done;
 }
 
+type Removal = Row & { tries: number; nextAt: number };
 /** Never throws: what fails stays marked, and is tried again after 2 minutes, then 4, up to a day. */
-async function tryRemoval(env: PictureCheckEnv, row: Row & { attempts: number }, now: number): Promise<boolean> {
+async function tryRemoval(env: PictureCheckEnv, row: Removal, now: number): Promise<boolean> {
+	const next = now + waitAfter(row.tries + 1);
 	try {
+		// Counted before the work. Another one at it, or a file that was stored again since (markIfPrivate), has another time
+		const mine = await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET public_tries = public_tries + 1, public_next_at = ?3 WHERE clear_rev = ?1 AND public_left = 1 AND public_next_at = ?2`).bind(row.clearRev, row.nextAt, next).run();
+		if (!mine.meta.changes) return false;
 		await removePublicFile(env, row);
-		await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET public_left = 0, attempts = 0 WHERE clear_rev = ?`).bind(row.clearRev).run();
+		await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET public_left = 0, public_tries = 0 WHERE clear_rev = ?1 AND public_next_at = ?2`).bind(row.clearRev, next).run();
 		return true;
 	} catch (error) {
-		logger.warn('[PictureCheck] A public file is still to remove', { rev: row.clearRev, tries: row.attempts + 1, error: error instanceof Error ? error.message : String(error) });
-		await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET attempts = attempts + 1, next_at = ?2 WHERE clear_rev = ?1 AND public_left = 1`).bind(row.clearRev, now + waitAfter(row.attempts + 1)).run().catch(() => undefined);
+		logger.warn('[PictureCheck] A public file is still to remove', { rev: row.clearRev, tries: row.tries + 1, error: error instanceof Error ? error.message : String(error) });
 		return false;
 	}
 }
@@ -180,16 +205,17 @@ const STUCK_AFTER = 5;
 
 /**
  * Once a day: one item on the admin's Errors page while pictures have a failed check (they are shown as they are, and nothing checks
- * them again by itself) or a public file that can't be removed. The first day with none closes it.
+ * them again by itself), a public file that can't be removed, or no blurred copy after a person's decision (they are grey). The first day with none closes it.
  */
-export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionContextLike | undefined): Promise<{ failed: number; stuck: number; undone: number; waiting: number }> {
-	const none = { failed: 0, stuck: 0, undone: 0 };
+export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionContextLike | undefined): Promise<{ failed: number; stuck: number; undone: number; grey: number; waiting: number }> {
+	const none = { failed: 0, stuck: 0, undone: 0, grey: 0 };
 	if (!env.SEARCH_DB) return { ...none, waiting: 0 };
 	const { waiting, since, stopped } = await waitingPictureFiles(env);
-	const { failed, stuck, undone } = (await env.SEARCH_DB.prepare(
-		`SELECT (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE state = 'failed') AS failed, (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND attempts >= ?1) + (SELECT COUNT(*) FROM picture_copies WHERE state = 'going' AND tries >= ?1) AS stuck, (SELECT COUNT(*) FROM blur_cases WHERE apply = 'due' AND tries >= ?1) AS undone`,
+	const { failed, stuck, undone, grey } = (await env.SEARCH_DB.prepare(
+		`SELECT (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE state = 'failed') AS failed, (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND public_tries >= ?1) + (SELECT COUNT(*) FROM picture_copies WHERE state = 'going' AND tries >= ?1) AS stuck, (SELECT COUNT(*) FROM blur_cases WHERE apply = 'due' AND tries >= ?1) AS undone,
+			(SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE state = 'women' AND shown_rev IS NULL) AS grey`,
 	).bind(STUCK_AFTER).first<typeof none>()) ?? none;
-	const said = pictureTrouble({ failed, stuck, undone, waiting, since, deletedAfterMs: PRIVATE_WAITS_MS, stopped });
+	const said = pictureTrouble({ failed, stuck, undone, grey, waiting, since, deletedAfterMs: PRIVATE_WAITS_MS, stopped });
 	if (!said) resolveNeedsAction(env as ErrorReporterEnv, ctx, TROUBLE_KEY);
 	else {
 		reportNeedsAction('api-videos', env as ErrorReporterEnv, ctx, {
@@ -198,10 +224,10 @@ export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionC
 			...said,
 			itemType: 'picture_blur',
 			itemId: 'failed',
-			extra: { failed: String(failed), stuck: String(stuck), undone: String(undone), waiting: String(waiting) },
+			extra: { failed: String(failed), stuck: String(stuck), undone: String(undone), grey: String(grey), waiting: String(waiting) },
 		});
 	}
-	return { failed, stuck, undone, waiting };
+	return { failed, stuck, undone, grey, waiting };
 }
 
 /** The file at its public address, in every cache of it, and the share cards made from it. Each step is taken whatever becomes of the others; throws unless all of it ended. */

@@ -125,11 +125,12 @@ export function needsActionReason(t: Translator, locale: Locale, item: { source:
 function picturesReason(t: Translator, raw: string): string | null {
   const told = readPictureTrouble(raw);
   if (!told) return null;
-  const { failed, stuck, undone, waiting, stopped } = told;
+  const { failed, stuck, undone, grey, waiting, stopped } = told;
   return [
     ...(failed ? [t('needsActionCopy.reasons.picturesFailed', { failed })] : []),
     ...(stuck ? [t('needsActionCopy.reasons.picturesStuck', { stuck })] : []),
     ...(undone ? [t('needsActionCopy.reasons.picturesUndone', { undone })] : []),
+    ...(grey ? [t('needsActionCopy.reasons.picturesGrey', { grey })] : []),
     ...(waiting?.deleted ? [t('needsActionCopy.reasons.picturesWaiting', { waiting: waiting.count, found: waiting.found, deleted: waiting.deleted })] : []),
     ...(waiting && !waiting.deleted ? [t('needsActionCopy.reasons.picturesWaitingStopped', { waiting: waiting.count, found: waiting.found })] : []),
     ...(stopped ? [t('needsActionCopy.reasons.picturesStopped')] : []),

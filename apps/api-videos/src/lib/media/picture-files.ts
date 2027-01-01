@@ -105,10 +105,11 @@ export interface PictureSweep {
 }
 
 /** Throws when it can't be read: the week would begin again, or files go that should wait. */
-async function readWaiting(env: SweepEnv): Promise<Waiting> {
+async function readWaiting(env: SweepEnv): Promise<{ waiting: Waiting; etag?: string }> {
 	const kept = await env.global_settings!.get(WAITING_KEY);
-	return kept ? (await kept.json<Waiting>()) : {};
+	return kept ? { waiting: await kept.json<Waiting>(), etag: kept.etag } : { waiting: {} };
 }
+const JSON_TYPE = { httpMetadata: { contentType: 'application/json' } };
 const summary = (waiting: Waiting, deleted: number, stopped: boolean): PictureSweep => {
 	const times = Object.values(waiting);
 	return { deleted, waiting: times.length, since: times.length ? times.reduce((a, b) => Math.min(a, b)) : null, stopped };
@@ -117,7 +118,7 @@ const summary = (waiting: Waiting, deleted: number, stopped: boolean): PictureSw
 /** To be stopped before a database is restored, and started again once its rows are right: then the week of each original begins again. */
 export async function stopPictureSweep(env: SweepEnv, stop: boolean, now = Date.now()): Promise<void> {
 	if (!env.global_settings) throw new Error('global_settings is not bound');
-	if (stop) await env.global_settings.put(STOPPED_KEY, JSON.stringify({ at: new Date(now).toISOString() }), { httpMetadata: { contentType: 'application/json' } });
+	if (stop) await env.global_settings.put(STOPPED_KEY, JSON.stringify({ at: new Date(now).toISOString() }), JSON_TYPE);
 	else {
 		await env.global_settings.delete(WAITING_KEY);
 		await env.global_settings.delete(STOPPED_KEY);
@@ -132,15 +133,19 @@ export async function stopPictureSweep(env: SweepEnv, stop: boolean, now = Date.
  */
 export async function sweepPictureFiles(env: SweepEnv, { now = Date.now(), pages = SWEEP_PAGES, pageSize = 1000, from = newPictureRev() } = {}): Promise<PictureSweep> {
 	if (!env.SEARCH_DB || !(await env.global_settings?.head(BLUR_WOMEN_KEPT_KEY))) return summary({}, 0, false);
-	const waiting = await readWaiting(env);
-	const stopped = async () => !!(await env.global_settings!.head(STOPPED_KEY));
-	if (await stopped()) return summary(waiting, 0, true);
+	const settings = env.global_settings!;
+	const { waiting, etag } = await readWaiting(env);
+	if (await settings.head(STOPPED_KEY)) return summary(waiting, 0, true);
+	// A start since then took the dates away (stopPictureSweep): this run writes none back, and deletes nothing by them
+	let mine = etag ?? (await settings.put(WAITING_KEY, '{}', { ...JSON_TYPE, onlyIf: { etagDoesNotMatch: '*' } }))?.etag;
 	let before = JSON.stringify(waiting);
 	const keep = async () => {
 		const text = JSON.stringify(waiting);
-		if (text !== before) await env.global_settings!.put(WAITING_KEY, text, { httpMetadata: { contentType: 'application/json' } });
+		if (text === before || !mine) return;
+		mine = (await settings.put(WAITING_KEY, text, { ...JSON_TYPE, onlyIf: { etagMatches: mine } }))?.etag;
 		before = text;
 	};
+	const stopped = async () => !!(await settings.head(STOPPED_KEY)) || !mine || (await settings.head(WAITING_KEY))?.etag !== mine;
 	const left: { bucket: keyof typeof SWEPT; key: string; rev: string }[] = [];
 	const seen = new Set<string>();
 	for (const [bucket, prefix] of [['MEDIA_PRIVATE', `priv/${PICTURES_FOLDER}/`], ['MEDIA', `pub/${PICTURES_FOLDER}/`]] as const) {
@@ -186,7 +191,7 @@ export async function sweepPictureFiles(env: SweepEnv, { now = Date.now(), pages
 		if (bucket === 'MEDIA' && doubt) continue;
 		if (await stopped()) {
 			await keep();
-			return summary(waiting, deleted, true);
+			return { ...(await waitingPictureFiles(env)), deleted };
 		}
 		await env[bucket]!.delete(key);
 		delete waiting[key];
@@ -201,11 +206,11 @@ export async function sweepPictureFiles(env: SweepEnv, { now = Date.now(), pages
 		if (!(await env.MEDIA_PRIVATE?.head(key))) delete waiting[key];
 	}
 	await keep();
-	return summary(waiting, deleted, false);
+	return mine ? summary(waiting, deleted, false) : { ...(await waitingPictureFiles(env)), deleted };
 }
 
 /** What waits, as the last run left it: for the daily item on the Errors page. */
 export async function waitingPictureFiles(env: SweepEnv): Promise<PictureSweep> {
 	if (!env.global_settings || !(await env.global_settings.head(BLUR_WOMEN_KEPT_KEY))) return summary({}, 0, false);
-	return summary(await readWaiting(env), 0, !!(await env.global_settings.head(STOPPED_KEY)));
+	return summary((await readWaiting(env)).waiting, 0, !!(await env.global_settings.head(STOPPED_KEY)));
 }

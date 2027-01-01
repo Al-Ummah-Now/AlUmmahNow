@@ -14,7 +14,7 @@ import {
 } from '../src/lib/media/blur-corrections';
 import { erasePicture, storedUrls } from '../src/lib/media/picture-blur';
 import { finishCopies } from '../src/lib/media/picture-state';
-import { MAX_PICTURE_BYTES, recheckFailed, reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
+import { blurGreyPictures, GREY_TRIES, recheckFailed, reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
 import { eraseRunUserData } from '../src/lib/privacy/run-user-erase';
 import { OperationBudget } from '../src/lib/privacy/scan';
 import { collectUserData, eraseUserData } from '../src/lib/privacy/user-data';
@@ -473,7 +473,8 @@ describe('a decision about a picture', () => {
 			assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), 'clear');
 		}
 		// Too large, or too slow: nobody waits for it
-		for (const [binding, size] of [[{ info: async () => ({ width: 8, height: 5 }), input: () => ({ transform: () => ({ output: async () => ({ image: () => new Response('tiny').body }) }) }) }, MAX_PICTURE_BYTES + 1], [{ ...images(8), input: () => ({ transform: () => ({ output: () => new Promise(() => undefined) }) }) }, 5]] as const) {
+		// The binding takes 20 MB
+		for (const [binding, size] of [[{ info: async () => ({ width: 8, height: 5 }), input: () => ({ transform: () => ({ output: async () => ({ image: () => new Response('tiny').body }) }) }) }, 20_000_001], [{ ...images(8), input: () => ({ transform: () => ({ output: () => new Promise(() => undefined) }) }) }, 5]] as const) {
 			const { env, row, decide } = await setup('none');
 			env.IMAGES = binding;
 			stored.set(`/zone${PICTURE}`, 'x'.repeat(size));
@@ -521,6 +522,79 @@ describe('a decision about a picture', () => {
 			assert.equal(s.row().state, 'failed', clear);
 			assert.equal(await recheckFailed(s.env), 1);
 		}
+	});
+	it('a picture that was checked again since stays as the check left it: `keep`, its undo, and the undo of another decision', async () => {
+		const women = { result: 'women' as const, bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' };
+		const shownNow = (s: Awaited<ReturnType<typeof setup>>) => [s.row().state, new TextDecoder().decode(s.env.MEDIA.store.get(shownPictureKey(s.row().shown!, 'jpg')))];
+		const checkAgain = async (s: Awaited<ReturnType<typeof setup>>) => {
+			assert.equal(await recheckFailed(s.env), 1);
+			assert.equal(await savePictureResult(s.env, REV, women, NOW), true);
+		};
+		// Undone after the check, or while it is looked at
+		for (const early of [false, true]) {
+			const s = await setup('failed');
+			const { version } = await s.decide(await caseFor(s.env, 'picture', PICTURE), 'keep');
+			if (!early) await checkAgain(s);
+			else assert.equal(await recheckFailed(s.env), 1);
+			assert.equal((await undoDecision(s.env, { id: s.one().id, actorId: 'mod', version }, NOW + 1)).applied, 'done');
+			if (early) assert.equal(await savePictureResult(s.env, REV, women, NOW), true);
+			await finishCorrections(s.env, NOW + DAY);
+			assert.deepEqual(shownNow(s), ['women', 'blurred'], `early: ${early}`);
+		}
+		// Carried out only after it
+		for (const [decision, after] of [['keep', 'women'], ['show', 'none']] as const) {
+			const s = await setup('failed');
+			const id = await caseFor(s.env, 'picture', PICTURE);
+			const { batch } = s.env.SEARCH_DB;
+			let stored = false;
+			// The worker dies once the decision is stored
+			s.env.SEARCH_DB.batch = async function (all: unknown[]) { if (stored) throw new Error('dead'); const done = await batch.call(this, all); stored = true; return done; };
+			const { prepare } = s.env.SEARCH_DB;
+			s.env.SEARCH_DB.prepare = function (sql: string) { if (stored) throw new Error('dead'); return prepare.call(this, sql); };
+			await s.decide(id, decision).catch(() => undefined);
+			Object.assign(s.env.SEARCH_DB, { batch, prepare });
+			assert.equal(s.one().apply, 'due');
+			await checkAgain(s);
+			await finishCorrections(s.env, NOW + DAY);
+			assert.deepEqual([s.one().apply, s.row().state], ['done', after], decision);
+			if (decision === 'keep') assert.deepEqual(shownNow(s), ['women', 'blurred']);
+			await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+			assert.deepEqual(shownNow(s), ['women', 'blurred'], `${decision}, undone`);
+		}
+	});
+	it('one that stayed grey is tried again a few times by the cron, while the switch is on', async () => {
+		const tiny = { info: async () => ({ width: 8, height: 5 }), input: () => ({ transform: () => ({ output: async () => ({ image: () => new Response('tiny').body }) }) }) };
+		let calls = 0;
+		const broken = { input: () => { calls++; throw new Error('away'); } };
+		const { env, db, row, decide } = await setup('none');
+		env.IMAGES = broken;
+		await decide(await caseFor(env, 'picture', PICTURE), 'blur');
+		assert.deepEqual([calls, row().shown], [1, null]);
+		assert.deepEqual(await blurGreyPictures(env, NOW), { made: 0, left: 0 }, 'not at once');
+		await setSwitch(env, false, 1);
+		await blurGreyPictures(env, NOW + DAY);
+		assert.equal(calls, 1, 'nothing while it is off');
+		await setSwitch(env, true, 2);
+		for (let i = 1; i < 20; i++) await blurGreyPictures(env, NOW + i * DAY);
+		assert.equal(calls, GREY_TRIES);
+		db.db.exec('UPDATE picture_blur SET attempts = 1');
+		let asks = 0;
+		env.IMAGES = { ...tiny, input: () => (asks++, tiny.input()) };
+		// Two at the same time: one asks for it
+		const both = await Promise.all([blurGreyPictures(env, NOW + 30 * DAY), blurGreyPictures(env, NOW + 30 * DAY)]);
+		assert.deepEqual([both[0].made + both[1].made, asks], [1, 1]);
+		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), 'tiny');
+		// Never one that no person decided about
+		db.db.exec("UPDATE picture_blur SET shown_rev = NULL, shown_ext = NULL, model = 'a check', attempts = 0, next_at = 0");
+		env.IMAGES = broken;
+		await blurGreyPictures(env, NOW + 40 * DAY);
+		assert.equal(calls, GREY_TRIES);
+		const asked: string[] = [];
+		const { prepare } = env.SEARCH_DB;
+		env.SEARCH_DB.prepare = function (sql: string) { asked.push(sql); return prepare.call(this, sql); };
+		await blurGreyPictures(env, NOW);
+		const plan = (db.db.prepare(`EXPLAIN QUERY PLAN ${asked.find((sql) => sql.includes("'person'"))}`).all(NOW) as { detail: string }[]).map((r) => r.detail).join();
+		assert.match(plan, /idx_picture_blur_grey/);
 	});
 	it('a blurred copy of a check that could not write its end is never shown as the clear one', async () => {
 		const { env, db, row, decide } = await setup();
@@ -1014,8 +1088,11 @@ describe('one place for each', () => {
 		assert.deepEqual(withAll(/\btinyPicture\b|picture-tiny|\.IMAGES\b/), ['lib/media/picture-check.ts', 'lib/media/picture-tiny.ts']);
 		assert.deepEqual(withAll(/\bsetPictureState\b/), ['lib/media/blur-corrections.ts', 'lib/media/picture-check.ts']);
 		const check = files.find(({ name }) => name === 'lib/media/picture-check.ts')!.text;
-		const decision = check.slice(check.indexOf('export async function setPictureState'), check.indexOf('async function blurWhole'));
-		assert.equal(check.split('blurWhole(').length, 3, 'its definition, and one call');
+		const part = (from: string, to: string) => check.slice(check.indexOf(from), check.indexOf(to));
+		const decision = part('export async function setPictureState', 'async function blurWhole');
+		const again = part('export async function blurGreyPictures', 'export async function finishRemovals');
+		assert.equal(check.split('blurWhole(').length, 4, 'its definition, and two calls');
+		assert.ok(again.includes('await blurWhole(') && again.includes("model = 'person'") && again.includes('attempts < ${GREY_TRIES}'), 'and a few more tries of the same one');
 		assert.ok(decision.includes('await blurWhole('), 'in what carries out a decision');
 		assert.equal(check.split('tinyPicture(').length, 2);
 	});

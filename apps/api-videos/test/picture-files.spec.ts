@@ -20,7 +20,8 @@ const DAY = 24 * 3600 * 1000;
 const HOUR = 3600 * 1000;
 const REV = 'aaaaaaaa11111111';
 const PICTURE = '/a.jpg';
-const PRIVATE = clearPictureKey({ clearRev: REV, ext: 'jpg' });
+const privateKey = (ext: string) => clearPictureKey({ clearRev: REV, ext });
+const PRIVATE = privateKey('jpg');
 const realFetch = globalThis.fetch;
 afterEach(() => {
 	globalThis.fetch = realFetch;
@@ -71,7 +72,7 @@ class Turns {
 /** What one run leaves for the next: making a database takes longer than a run */
 type Kept = { db: SqliteD1; global_settings: MemoryBucket };
 
-async function setup(turns: Turns, private_: boolean, kept?: Kept) {
+async function setup(turns: Turns, private_: boolean, kept?: Kept, ext = 'jpg') {
 	const stored = new Map<string, string>();
 	globalThis.fetch = ((input: string, init?: RequestInit) => turns.take(() => {
 		const { pathname, hostname } = new URL(input);
@@ -98,8 +99,8 @@ async function setup(turns: Turns, private_: boolean, kept?: Kept) {
 		SEARCH_DB: { prepare: (sql: string) => statement(db.prepare(sql)), batch: (all: object[]) => turns.take(() => db.batch(all.map((one) => real.get(one)))) },
 		MEDIA_PUBLIC_HOST: 'media.qa.alummahnow.net', image_storage_key: 'key', ZONE: 'zone', BUNNY_API_KEY: 'key', MEDIA_CDN_API_TOKEN: 'token', ENVIRONMENT: 'production',
 	} as any;
-	db.db.prepare("INSERT INTO picture_blur (path, clear, clear_rev, ext, created_at, updated_at) VALUES (?, ?, ?, 'jpg', 1, 1)").run(PICTURE, private_ ? 'private' : 'public', REV);
-	if (private_) await env.MEDIA_PRIVATE.put(PRIVATE, 'clear');
+	db.db.prepare("INSERT INTO picture_blur (path, clear, clear_rev, ext, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)").run(PICTURE, private_ ? 'private' : 'public', REV, ext);
+	if (private_) await env.MEDIA_PRIVATE.put(privateKey(ext), 'clear');
 	else stored.set(`/zone${PICTURE}`, 'clear');
 	if (!kept?.global_settings.store.size) {
 		forgetFeatureSwitches();
@@ -108,9 +109,9 @@ async function setup(turns: Turns, private_: boolean, kept?: Kept) {
 		forgetFeatureSwitches();
 		await blurWomenOn(env);
 	}
-	const row = () => db.db.prepare('SELECT state, clear, shown_rev AS shown FROM picture_blur').get() as { state: string; clear: string; shown: string | null } | undefined;
-	const copies = () => db.db.prepare('SELECT rev, kind, state FROM picture_copies').all().map((one) => ({ ...one })) as { rev: string; kind: string; state: string }[];
-	const names = () => new Set([row()?.shown, ...copies().map(({ rev }) => rev)].map((rev) => rev && shownPictureKey(rev, 'jpg')));
+	const row = () => db.db.prepare('SELECT state, clear, shown_rev AS shown, shown_ext AS shownExt FROM picture_blur').get() as { state: string; clear: string; shown: string | null; shownExt: string | null } | undefined;
+	const copies = () => db.db.prepare('SELECT rev, ext, kind, state FROM picture_copies').all().map((one) => ({ ...one })) as { rev: string; ext: string; kind: string; state: string }[];
+	const names = () => new Set([row()?.shown && shownPictureKey(row()!.shown!, row()!.shownExt!), ...copies().map(({ rev, ext }) => shownPictureKey(rev, ext))]);
 	const copy = (rev: string, kind: 'clear' | 'blurred', state = 'used', at = 1) => db.db.prepare("INSERT INTO picture_copies (rev, clear_rev, ext, kind, state, created_at) VALUES (?, ?, 'jpg', ?, ?, ?)").run(rev, REV, kind, state, at);
 	return { env, db, stored, row, names, copies, copy };
 }
@@ -126,7 +127,9 @@ describe('whatever the order', () => {
 			for (const seed of SEEDS) {
 				const random = numbers(seed);
 				const turns = new Turns(random, faults);
-				const s = await setup(turns, random() < 0.3, kept);
+				// The blurred copy is a JPEG whatever the picture is
+				const ext = seed % 2 ? 'png' : 'jpg';
+				const s = await setup(turns, random() < 0.3, kept, ext);
 				const { env } = s;
 				const any = <T>(...of: T[]): T => of[Math.floor(random() * of.length)]!;
 				const women: PictureResult = { result: 'women', bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' };
@@ -167,12 +170,12 @@ describe('whatever the order', () => {
 					continue;
 				}
 				assert.ok(row, which);
-				assert.ok(row.clear === 'private' ? env.MEDIA_PRIVATE.store.has(PRIVATE) : s.stored.has(`/zone${PICTURE}`), `${which}: the original is where the row says`);
+				assert.ok(row.clear === 'private' ? env.MEDIA_PRIVATE.store.has(privateKey(ext)) : s.stored.has(`/zone${PICTURE}`), `${which}: the original is where the row says`);
 				// One row for each public copy, and it says what the picture shows
 				const copies = s.copies();
 				const shown = copies.find(({ rev }) => rev === row.shown);
 				assert.deepEqual(copies.filter(({ state }) => state !== 'used'), [], `${which}: every copy that had to go went`);
-				assert.deepEqual(files().sort(), copies.map(({ rev }) => shownPictureKey(rev, 'jpg')).sort(), `${which}: every copy is there`);
+				assert.deepEqual(files().sort(), copies.map((copy) => shownPictureKey(copy.rev, copy.ext)).sort(), `${which}: every copy is there`);
 				if (row.shown) assert.equal(shown?.kind, row.state === 'women' ? 'blurred' : 'clear', `${which}: what is shown`);
 				if (row.clear === 'private' && ['none', 'failed'].includes(row.state)) assert.ok(row.shown, `${which}: it is shown by its copy`);
 			}
@@ -201,6 +204,29 @@ describe('the original', () => {
 });
 
 describe('a copy', () => {
+	it('that was replaced goes whatever type the original has, and the admin is not told', async () => {
+		for (const ext of ['png', 'webp', 'gif']) {
+			const s = await setup(new Turns(Math.random, 0), true, undefined, ext);
+			s.db.db.prepare("UPDATE picture_blur SET state = 'women', shown_rev = ?, shown_ext = 'jpg'").run(COPY);
+			s.copy(COPY, 'blurred', 'going');
+			await s.env.MEDIA.put(KEY, 'blurred');
+			assert.deepEqual(await finishCopies(s.env, NOW), { removed: 1, left: 0 }, ext);
+			assert.deepEqual([s.copies(), s.env.MEDIA.store.size], [[], 0]);
+		}
+	});
+	it('whose file the code of before deleted after a rollback is not named again', async () => {
+		for (const kind of ['clear', 'blurred'] as const) {
+			const s = await setup(new Turns(Math.random, 0), true, undefined, 'png');
+			s.db.db.prepare(`UPDATE picture_blur SET state = '${kind === 'clear' ? 'women' : 'none'}'`).run();
+			s.copy(COPY, kind);
+			const id = await caseFor(s.env, 'picture', PICTURE, NOW);
+			await decideCorrection(s.env, { id, actorId: 'mod', decision: kind === 'clear' ? 'show' : 'blur', version: (s.db.db.prepare('SELECT version FROM blur_cases').get() as { version: number }).version }, NOW);
+			const { shown, shownExt } = s.row()!;
+			assert.notEqual(shown, COPY, kind);
+			assert.deepEqual([...s.env.MEDIA.store.keys()], [shownPictureKey(shown!, shownExt!)], kind);
+			assert.deepEqual(s.copies().map(({ rev, state }) => [rev, state]), [[shown, 'used']], kind);
+		}
+	});
 	const COPY = '1111111111111111';
 	const KEY = shownPictureKey(COPY, 'jpg');
 	/** Runs `meanwhile` once, after the first call of this kind */
@@ -260,7 +286,8 @@ describe('the migration', () => {
 		const add = db.prepare("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, shown_rev, shown_ext, created_at, updated_at) VALUES (?1, ?2, 'private', ?3, 'png', ?4, 'jpg', 1, 1)");
 		for (const [i, [state, rev]] of ([['women', revs.blurred], ['failed', revs.clear], ['waiting', revs.either], ['none', null]] as const).entries()) add.run(`/${i}.png`, state, `aaaaaaaa0000000${i}`, rev);
 		db.prepare("INSERT INTO blur_cases (id, kind, subject, source, of_rev, kept_rev, kept_ext, drop_rev, drop_ext, created_at, updated_at) VALUES ('c', 'picture', '/3.png', 'x', 'aaaaaaaa00000003', ?, 'jpg', ?, 'png', 1, 1)").run(revs.kept, revs.drop);
-		const sql = readFileSync('migrations/search/0200_picture_copies.sql', 'utf8');
+		// The new columns are there already
+		const sql = readFileSync('migrations/search/0200_picture_copies.sql', 'utf8').replace(/^ALTER TABLE .*$/gm, '');
 		db.exec(sql);
 		const read = () => db.prepare('SELECT rev, clear_rev, ext, kind, state FROM picture_copies ORDER BY rev').all().map((one) => Object.values(one));
 		const all = [
@@ -318,6 +345,31 @@ describe('the daily sweep', () => {
 		assert.ok(s.env.MEDIA_PRIVATE.store.has(lost));
 		assert.deepEqual(await sweepPictureFiles(s.env, day(46)), { deleted: 1, waiting: 0, since: null, stopped: false });
 		assert.equal(s.env.MEDIA_PRIVATE.store.has(lost), false);
+	});
+
+	it('a stop and a start during a run: it writes no old date back, and deletes nothing by them', async () => {
+		const DATES = 'ops/picture-files-waiting.json';
+		// While the files are listed, and right before the first deletion
+		for (const when of ['list', 'head'] as const) {
+			const s = await withLost();
+			await sweepPictureFiles(s.env, { now: old.now });
+			// Another one is found by the run, so it has something to write
+			s.add('MEDIA_PRIVATE', clearPictureKey({ clearRev: 'eeeeeeee11111111', ext: 'png' }));
+			const [lost, settings] = [clearPictureKey({ clearRev: LOST, ext: 'png' }), s.env.global_settings];
+			const bucket = when === 'list' ? s.env.MEDIA_PRIVATE : s.env.SEARCH_DB;
+			const call = when === 'list' ? 'list' : 'prepare';
+			const real = bucket[call];
+			let n = 0;
+			// The rows are read again before the first deletion: for the second time
+			const restart = () => void (++n === (when === 'list' ? 1 : 2) && (settings.store.delete(DATES), settings.store.delete('ops/picture-sweep-stopped.json')));
+			bucket[call] = (...args: unknown[]) => { restart(); return real.apply(bucket, args); };
+			const later = old.now + 8 * DAY;
+			const run = await sweepPictureFiles(s.env, { now: later });
+			bucket[call] = real;
+			assert.ok(n >= (when === 'list' ? 1 : 2), when);
+			assert.deepEqual([run.deleted, run.waiting, s.env.MEDIA_PRIVATE.store.has(lost), settings.store.has(DATES)], [0, 0, true, false], when);
+			assert.equal((await sweepPictureFiles(s.env, { now: later + DAY })).since, later + DAY, `${when}: its week begins again`);
+		}
 	});
 
 	it('does nothing while it is stopped, and says so', async () => {

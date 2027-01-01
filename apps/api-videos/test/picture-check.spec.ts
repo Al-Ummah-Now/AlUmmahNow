@@ -10,7 +10,7 @@ import { BLUR_WOMEN_KEPT_KEY, forgetBlurWomen } from '../src/lib/blur-women';
 import { deleteImageFile } from '../src/lib/media/imageFiles';
 import { finishRemovals, LEASE_MS, MAX_ATTEMPTS, nextPicture, picturesWaiting, recheckFailed, releasePicture, reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
 import { finishCopies } from '../src/lib/media/picture-state';
-import { shownPictures } from '../src/lib/media/picture-blur';
+import { markIfPrivate, shownPictures } from '../src/lib/media/picture-blur';
 import { stopPictureSweep, sweepPictureFiles } from '../src/lib/media/picture-files';
 import { MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -333,6 +333,42 @@ describe('the answer', () => {
 		assert.equal(copies(env).length, 1);
 	});
 
+	it('a removal that fails takes no try of the check, and the check none of it', async () => {
+		const { env, db, left, clearKey } = await setup({ clear: 'private' });
+		stored.set('/zone/a.jpg', 'clear');
+		db.db.exec('UPDATE picture_blur SET public_left = 1');
+		const mend = gone('storage.bunnycdn.com');
+		for (let i = 1; i < 8; i++) await finishRemovals(env, NOW + i * 2 * 24 * 3600_000);
+		const tries = () => ({ ...db.db.prepare('SELECT attempts, next_at, public_tries FROM picture_blur').get() });
+		assert.deepEqual(tries(), { attempts: 0, next_at: 0, public_tries: 7 });
+		assert.equal((await nextPicture(env, NOW))?.rev, REV, 'it is still looked at');
+		assert.equal(tries().public_tries, 7);
+		mend();
+		assert.equal(await savePictureResult(env, REV, women, NOW), true);
+		assert.deepEqual([left(), tries().public_tries], [1, 7], 'its answer leaves them');
+		assert.deepEqual(await finishRemovals(env, NOW + 30 * 24 * 3600_000), { removed: 1, left: 0 });
+		assert.deepEqual([left(), stored.size, env.MEDIA_PRIVATE.store.has(clearKey)], [0, 0, true]);
+	});
+
+	it('a file that is stored at the public address during the removal is removed too', async () => {
+		const { env, db, left } = await setup({ clear: 'private' });
+		db.db.exec("UPDATE picture_blur SET state = 'women', public_left = 1");
+		const { fetch } = globalThis;
+		globalThis.fetch = (async (input: string, init?: RequestInit) => {
+			const answer = await fetch(input, init);
+			if (init?.method === 'DELETE') {
+				globalThis.fetch = fetch;
+				stored.set('/zone/a.jpg', 'clear');
+				await markIfPrivate(env, '/a.jpg');
+			}
+			return answer;
+		}) as typeof globalThis.fetch;
+		await finishRemovals(env, NOW);
+		assert.deepEqual([left(), stored.size], [1, 1]);
+		await finishRemovals(env, NOW);
+		assert.deepEqual([left(), stored.size], [0, 0]);
+	});
+
 	it('the private file is missing: the public one is never removed', async () => {
 		const { env, db, left } = await setup();
 		db.db.exec("UPDATE picture_blur SET state = 'women', clear = 'private', public_left = 1");
@@ -400,12 +436,18 @@ describe('an admin is told once a day', () => {
 		return { event: posts.find((p) => p.events)?.events[0], resolved: posts.find((p) => p.resolved)?.resolved };
 	};
 
+	it('of pictures that stay grey after a person blurred them', async () => {
+		const grey = await told("UPDATE picture_blur SET state = 'women', clear = 'private', model = 'person'");
+		assert.match(grey.event.message, /^Pictures that a person blurred [^:]*: 1\.$/);
+		assert.match(grey.event.action.title, /could not be checked or moved/);
+	});
+
 	it('of failed checks and of public files that stay, and no more when there are none', async () => {
 		const failed = await told("UPDATE picture_blur SET state = 'failed'");
 		assert.equal(failed.event.action.key, 'picture-checks-failed');
 		assert.match(failed.event.message, /^Checks that failed: 1\. [^:]*$/);
-		assert.match((await told("UPDATE picture_blur SET state = 'women', clear = 'private', public_left = 1, attempts = 5")).event.message, /^Public files that could not be removed: 1\./);
-		const none = await told("UPDATE picture_blur SET public_left = 1, attempts = 4");
+		assert.match((await told("UPDATE picture_blur SET state = 'women', clear = 'private', shown_rev = '1111111111111111', public_left = 1, public_tries = 5")).event.message, /^Public files that could not be removed: 1\./);
+		const none = await told("UPDATE picture_blur SET public_left = 1, public_tries = 4, attempts = 9");
 		assert.deepEqual([none.event, none.resolved], [undefined, [{ key: 'picture-checks-failed' }]]);
 	});
 

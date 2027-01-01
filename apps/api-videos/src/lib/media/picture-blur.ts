@@ -466,7 +466,7 @@ async function unlessNone<T>(env: PictureEnv, ask: () => Promise<T>): Promise<T 
 
 /** A file was just stored at this path. Where its check ended meanwhile, it is marked to remove once more (picture-check.ts finishRemovals). */
 export async function markIfPrivate(env: PictureEnv, path: string): Promise<void> {
-	await unlessNone(env, async () => env.SEARCH_DB?.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET public_left = 1, attempts = 0, next_at = 0 WHERE path = ?1 AND clear = 'private'`).bind(pictureKey(path) ?? path).run());
+	await unlessNone(env, async () => env.SEARCH_DB?.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET public_left = 1, public_tries = 0, public_next_at = 0 WHERE path = ?1 AND clear = 'private'`).bind(pictureKey(path) ?? path).run());
 }
 
 /** The pictures of one folder (`/a/b/`) that have a row: a private one is in no list of the image storage. */

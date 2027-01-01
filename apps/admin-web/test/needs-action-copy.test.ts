@@ -121,7 +121,7 @@ describe('Blurring women', () => {
   const read = (locale: 'en' | 'ar', reason: string, source = 'processing') => needsActionReason(t[locale], locale, { source, title: 'x', reason }).text;
 
   it('the daily item of the pictures keeps its numbers, dates and what to do, and says nothing of what is zero', () => {
-    const none = { failed: 0, stuck: 0, undone: 0, waiting: 0, since: null, stopped: false, deletedAfterMs: 7 * 24 * 3600 * 1000 };
+    const none = { failed: 0, stuck: 0, undone: 0, grey: 0, waiting: 0, since: null, stopped: false, deletedAfterMs: 7 * 24 * 3600 * 1000 };
     const found = { waiting: 5, since: Date.parse('2030-01-02T10:00:00Z') };
     // The server's own text, so that a change there shows here
     const say = (some: Partial<Parameters<typeof pictureTrouble>[0]>, locale: 'en' | 'ar') => {
@@ -129,8 +129,8 @@ describe('Blurring women', () => {
       return { title: needsActionTitle(t[locale], locale, said.title), text: read(locale, said.message, 'ops') };
     };
     assert.equal(pictureTrouble(none), null);
-    const all = say({ failed: 2, stuck: 3, undone: 4, ...found }, 'en');
-    assert.match(all.text, /^Checks that failed: 2\. .*removed: 3\. .*carried out: 4\. .*names: 5, .*2030-01-02.*2030-01-09.*Ask the technical team to stop/);
+    const all = say({ failed: 2, stuck: 3, undone: 4, grey: 6, ...found }, 'en');
+    assert.match(all.text, /^Checks that failed: 2\. .*removed: 3\. .*carried out: 4\. .*could be made: 6\. .*names: 5, .*2030-01-02.*2030-01-09.*Ask the technical team to stop/);
     assert.equal(all.title, en.needsActionCopy.titles.picturesNotChecked);
     for (const locale of ['en', 'ar'] as const) {
       const words = { en, ar }[locale].needsActionCopy;
@@ -145,6 +145,7 @@ describe('Blurring women', () => {
       assert.equal(say({ stopped: true }, locale).text, words.reasons.picturesStopped);
       assert.equal(say({ stuck: 3 }, locale).text, words.reasons.picturesStuck.replace('{stuck}', n(3)));
       assert.equal(say({ stuck: 3 }, locale).title, words.titles.picturesNotChecked);
+      assert.deepEqual(say({ grey: 3 }, locale), { title: words.titles.picturesNotChecked, text: words.reasons.picturesGrey.replace('{grey}', n(3)) });
     }
   });
 });

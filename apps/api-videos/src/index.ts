@@ -29,7 +29,7 @@ import { startOriginalsSweep } from './lib/media/originals-sweep-job';
 import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
 import { createBlurPicturesInternalRouter } from './endpoints/media/blurPicturesInternal';
 import { createBlurCorrectionsInternalRouter } from './endpoints/media/blurCorrectionsInternal';
-import { finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
+import { blurGreyPictures, finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
 import { sweepPictureFiles } from './lib/media/picture-files';
 import { finishCopies } from './lib/media/picture-state';
 import { finishCorrections } from './lib/media/blur-corrections';
@@ -887,6 +887,16 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		);
 		// Every minute: public copies of pictures that were replaced or given up (lib/media/picture-state.ts). It never throws
 		ctx.waitUntil(finishCopies(rawEnv as never).then((r) => (r.removed || r.left ? logger.info('[PictureState] Copies removed', r) : undefined)));
+		// Every minute: pictures that a person blurred and that are still grey (lib/media/picture-check.ts)
+		ctx.waitUntil(
+			blurGreyPictures(rawEnv as never).then(
+				(r) => (r.made || r.left ? logger.info('[PictureCheck] Grey pictures', r) : undefined),
+				(error) => {
+					logger.error('[PictureCheck] Grey pictures not read', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'picture-grey', error);
+				},
+			),
+		);
 		// Every minute: corrections of that check that were decided but not carried out to the end (lib/media/blur-corrections.ts)
 		ctx.waitUntil(
 			finishCorrections(rawEnv as never)
@@ -1402,7 +1412,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				reportJobFailure(rawEnv, ctx, 'picture-files', error);
 			},
 		).then(() => reportPictureTrouble(rawEnv as never, ctx)).then(
-			(r) => (r.failed || r.stuck || r.waiting ? logger.warn('[PictureCheck] Pictures need a look', r) : undefined),
+			(r) => (r.failed || r.stuck || r.grey || r.waiting ? logger.warn('[PictureCheck] Pictures need a look', r) : undefined),
 			(error) => {
 				logger.error('[PictureCheck] Failed pictures not counted', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'picture-trouble', error);
