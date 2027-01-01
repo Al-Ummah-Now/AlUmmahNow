@@ -5823,6 +5823,7 @@ const en = {
   needsActionCopy: {
     titles: {
       picturesNotChecked: 'Uploaded pictures could not be checked or moved',
+      picturesNeedLook: 'Uploaded pictures need a look',
       playbackFailed: 'Viewers could not play this video',
       retryAllDidNotFinish: 'Retry all did not finish',
       csamUploaderNotFrozen: 'CSAM case: uploader not frozen',
@@ -5962,8 +5963,11 @@ const en = {
       account_storage_pct: 'D1 storage on the account',
     },
     reasons: {
-      pictures: 'Checks that failed: {failed}. These pictures are shown as they are until they are checked again. Public files that could not be removed: {stuck}. They are tried again at least once a day. Decisions about a blur that could not be carried out: {undone}. They are tried again every hour.',
-      picturesWaiting: 'Private originals that no picture names: {waiting}, the first found on {found}. Each is deleted a week after it was found, the first on {deleted}. If the database was restored they can be the last originals. Ask the technical team to stop the clean-up if the database was restored.',
+      picturesFailed: 'Checks that failed: {failed}. These pictures are shown as they are until they are checked again.',
+      picturesStuck: 'Public files that could not be removed: {stuck}. They are tried again at least once a day.',
+      picturesUndone: 'Decisions about a blur that could not be carried out: {undone}. They are tried again every hour.',
+      picturesWaiting: 'Private originals that no record names: {waiting}, the first found on {found}. Each is deleted a week after it was found, the first on {deleted}. If the database was restored they can be the last originals. Ask the technical team to stop the clean-up if the database was restored.',
+      picturesWaitingStopped: 'Private originals that no record names: {waiting}, the first found on {found}. If the database was restored they can be the last originals.',
       picturesStopped: 'The clean-up of picture files is stopped. Ask the technical team to start it again once the rows are restored.',
       audio: 'The sound could not be read.',
       noSpeech: 'No speech was found.',

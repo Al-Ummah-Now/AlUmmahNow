@@ -9,6 +9,7 @@
  * it is shown as its blurred copy, any other as it is.
  */
 import { blurPlay, blurView, INDEX_REPAIRS_TABLE, isMediaVideoId, MEDIA_MASTER, MEDIA_PREVIEW, MEDIA_THUMBNAIL, SEARCH_TABLES, tenantMap, type BlurPlay, type BlurSummary, type MediaAccess, type PictureBlur } from '@al-ummah/shared-types';
+import { bunnyOwnerResolver } from '../../middleware/bunny-signing';
 import { unsignedBunnyUrl, VIDEO_ID } from '../bunny-signing';
 import { brandOfEnv, isBrandImageHost } from '@al-ummah/tenancy';
 import { blurWomenOn } from '../blur-women';
@@ -145,11 +146,10 @@ export interface ClearScope {
 	ownerId: string | null | undefined;
 }
 
-/** What the caller knows already, and how to find the video behind Bunny's ids. */
+/** What the caller knows already. */
 export interface GuardContext {
 	clear?: ClearScope;
 	decisions?: BlurDecisions;
-	resolveOwners?: (guids: string[], unread: Set<string>) => Promise<ReadonlyMap<string, string>>;
 }
 
 interface Address {
@@ -162,8 +162,6 @@ interface Address {
 	rev?: string;
 	/** A file of Bunny's copy, which is the clear version */
 	bunny?: boolean;
-	/** Whose copy it is could not be read */
-	ownerUnread?: boolean;
 	file?: string;
 	/** It stands in a longer text: this part of it */
 	part?: string;
@@ -224,7 +222,7 @@ async function ownUploads(env: BlurGuardEnv, { ids, ownerId }: ClearScope, paths
 }
 
 /** The JSON answer with no address of a clear version in it. Any other body is returned unchanged. */
-export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisions, resolveOwners, clear }: GuardContext = {}): Promise<string> {
+export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisions, clear }: GuardContext = {}): Promise<string> {
 	if (!text.trim()) return text;
 	// Not JSON after all: this throws, and the answer is withheld
 	const body = JSON.parse(text) as Json;
@@ -295,13 +293,8 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 
 	// A new video's copy at Bunny lies under Bunny's own id (lib/media/refs.ts)
 	const guids = [...new Set(addresses.filter((a) => a.bunny).map((a) => a.ids[a.ids.length - 1]))];
-	const unread = new Set<string>();
-	const ownerOf: ReadonlyMap<string, string> = guids.length && resolveOwners ? await resolveOwners(guids, unread) : new Map<string, string>();
-	for (const address of addresses) {
-		if (!address.bunny) continue;
-		address.ownerUnread = unread.has(address.ids[address.ids.length - 1]!);
-		address.ids = address.ids.map((id) => ownerOf.get(id) ?? id);
-	}
+	const ownerOf = guids.length ? await bunnyOwnerResolver(env)?.(guids) : undefined;
+	for (const address of addresses) if (address.bunny) address.ids = address.ids.map((id) => ownerOf?.get(id) ?? id);
 
 	const uploads = [...new Set(addresses.flatMap((a) => a.upload ?? []))];
 	const [known, shown, own] = await Promise.all([playsOf(env, new Set(addresses.flatMap((a) => a.ids)), decisions), shownPictures(env, uploads), clear ? ownUploads(env, clear, uploads) : undefined]);
@@ -326,7 +319,8 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 			const picture = shown.get(address.upload);
 			if (!picture) continue;
 			next = 'url' in picture ? picture.url : await greyUrl(env).then((url) => url && `${url}?p=${picture.hidden}`);
-		} else if (address.ownerUnread && address.ids.every((one) => known.get(one) === 'no_video')) next = null;
+		// A copy of no video we know, or whose owner could not be read: it may be the clear one of a video that is blurred
+		} else if (address.bunny && address.ids.every((one) => known.get(one) === 'no_video')) next = null;
 		else if (!address.unreadable) {
 			const to = replacement(address, id!, known.get(id!) ?? { play: 'wait' }, env.MEDIA_PUBLIC_HOST);
 			if (to === undefined) continue;

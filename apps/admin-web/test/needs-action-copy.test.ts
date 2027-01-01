@@ -1,7 +1,7 @@
 /** Needs action words in the reader's language (#2198): titles, reasons and Retry results. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowanceAlertMessage, allowanceAlertTitle, CF_METER_NAMES, formatPercent, type AllowanceAlertFacts } from '@al-ummah/shared-types';
+import { allowanceAlertMessage, allowanceAlertTitle, CF_METER_NAMES, formatPercent, pictureTrouble, type AllowanceAlertFacts } from '@al-ummah/shared-types';
 import { createTranslator } from '../src/i18n/translate';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -120,14 +120,31 @@ describe('Retry results', () => {
 describe('Blurring women', () => {
   const read = (locale: 'en' | 'ar', reason: string, source = 'processing') => needsActionReason(t[locale], locale, { source, title: 'x', reason }).text;
 
-  it('the daily item of the pictures keeps its numbers, dates and what to do', () => {
-    const raw = 'Checks that failed: 2. These pictures are shown as they are until they are checked again. Public files that could not be removed: 3. They are tried again at least once a day; the log says why ("A public file is still to remove"). Decisions about a blur that could not be carried out: 4. They are tried again every hour ("A decision is still to carry out").';
-    const waiting = ' Private originals that no picture names: 5, the first found on 2030-01-02. Each is deleted 7 days after it was found, the first on 2030-01-09. If the database was restored they can be the last originals. Ask the technical team to stop the clean-up if the database was restored.';
-    assert.match(read('en', raw, 'ops'), /^Checks that failed: 2\. .*removed: 3\. .*carried out: 4\./);
-    assert.doesNotMatch(read('en', raw, 'ops'), /originals|stopped/);
+  it('the daily item of the pictures keeps its numbers, dates and what to do, and says nothing of what is zero', () => {
+    const none = { failed: 0, stuck: 0, undone: 0, waiting: 0, since: null, stopped: false, deletedAfterMs: 7 * 24 * 3600 * 1000 };
+    const found = { waiting: 5, since: Date.parse('2030-01-02T10:00:00Z') };
+    // The server's own text, so that a change there shows here
+    const say = (some: Partial<Parameters<typeof pictureTrouble>[0]>, locale: 'en' | 'ar') => {
+      const said = pictureTrouble({ ...none, ...some })!;
+      return { title: needsActionTitle(t[locale], locale, said.title), text: read(locale, said.message, 'ops') };
+    };
+    assert.equal(pictureTrouble(none), null);
+    const all = say({ failed: 2, stuck: 3, undone: 4, ...found }, 'en');
+    assert.match(all.text, /^Checks that failed: 2\. .*removed: 3\. .*carried out: 4\. .*names: 5, .*2030-01-02.*2030-01-09.*Ask the technical team to stop/);
+    assert.equal(all.title, en.needsActionCopy.titles.picturesNotChecked);
     for (const locale of ['en', 'ar'] as const) {
-      const text = read(locale, raw + waiting + ' The clean-up of picture files is stopped. Ask the technical team to start it again once the rows are restored.', 'ops');
-      for (const part of ['2030-01-02', '2030-01-09', locale === 'en' ? 'Ask the technical team to stop' : 'اطلب من الفريق التقني إيقاف', locale === 'en' ? 'is stopped' : 'متوقف']) assert.ok(text.includes(part), part);
+      const words = { en, ar }[locale].needsActionCopy;
+      const n = (count: number) => t[locale]('needsActionCopy.reasons.picturesStuck', { stuck: count }).match(/[\d٠-٩]+/)![0];
+      const waits = say(found, locale);
+      assert.equal(waits.title, words.titles.picturesNeedLook);
+      assert.equal(waits.text, words.reasons.picturesWaiting.replace('{waiting}', n(5)).replace('{found}', '2030-01-02').replace('{deleted}', '2030-01-09'));
+      // Stopped: nothing is deleted, so no day is named
+      const stopped = say({ ...found, stopped: true }, locale);
+      assert.equal(stopped.title, words.titles.picturesNeedLook);
+      assert.ok(stopped.text.includes('2030-01-02') && !stopped.text.includes('2030-01-09') && stopped.text.endsWith(words.reasons.picturesStopped), stopped.text);
+      assert.equal(say({ stopped: true }, locale).text, words.reasons.picturesStopped);
+      assert.equal(say({ stuck: 3 }, locale).text, words.reasons.picturesStuck.replace('{stuck}', n(3)));
+      assert.equal(say({ stuck: 3 }, locale).title, words.titles.picturesNotChecked);
     }
   });
 });

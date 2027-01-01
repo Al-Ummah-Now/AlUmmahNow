@@ -6,7 +6,7 @@
  * transcode ones through lib/media/transcode-reason, as on the Delivery page), and the stored text
  * stays behind Details. Only an unknown title is shown as it was stored.
  */
-import { formatPercent, parseAllowanceAlertMessage, parseAllowanceAlertTitle, STATUS_COMPONENTS, transcodeErrorReason } from '@al-ummah/shared-types';
+import { formatPercent, parseAllowanceAlertMessage, parseAllowanceAlertTitle, readPictureTrouble, STATUS_COMPONENTS, transcodeErrorReason } from '@al-ummah/shared-types';
 import { dictionaries } from '@/i18n/dictionaries';
 import type { Locale } from '@/i18n/config';
 import type { MessageKey, Messages, Translator } from '@/i18n/translate';
@@ -121,15 +121,18 @@ export function needsActionReason(t: Translator, locale: Locale, item: { source:
   return { text: t(`needsActionCopy.reasons.source.${source}` as MessageKey), raw };
 }
 
-/** What api-videos says once a day about blurring women in uploaded pictures (lib/media/picture-check.ts): whole sentences, which say what to do. */
+/** What api-videos says once a day about blurring women in uploaded pictures (shared-types picture-trouble.ts): whole sentences, which say what to do. */
 function picturesReason(t: Translator, raw: string): string | null {
-  const pictures = raw.match(/^Checks that failed: (\d+)\..* could not be removed: (\d+)\..* could not be carried out: (\d+)\./);
-  if (!pictures) return null;
-  const waiting = raw.match(/no picture names: (\d+), the first found on ([\d-]+)\. .*the first on ([\d-]+)\./);
+  const told = readPictureTrouble(raw);
+  if (!told) return null;
+  const { failed, stuck, undone, waiting, stopped } = told;
   return [
-    t('needsActionCopy.reasons.pictures', { failed: Number(pictures[1]), stuck: Number(pictures[2]), undone: Number(pictures[3]) }),
-    ...(waiting ? [t('needsActionCopy.reasons.picturesWaiting', { waiting: Number(waiting[1]), found: waiting[2]!, deleted: waiting[3]! })] : []),
-    ...(raw.includes('The clean-up of picture files is stopped') ? [t('needsActionCopy.reasons.picturesStopped')] : []),
+    ...(failed ? [t('needsActionCopy.reasons.picturesFailed', { failed })] : []),
+    ...(stuck ? [t('needsActionCopy.reasons.picturesStuck', { stuck })] : []),
+    ...(undone ? [t('needsActionCopy.reasons.picturesUndone', { undone })] : []),
+    ...(waiting?.deleted ? [t('needsActionCopy.reasons.picturesWaiting', { waiting: waiting.count, found: waiting.found, deleted: waiting.deleted })] : []),
+    ...(waiting && !waiting.deleted ? [t('needsActionCopy.reasons.picturesWaitingStopped', { waiting: waiting.count, found: waiting.found })] : []),
+    ...(stopped ? [t('needsActionCopy.reasons.picturesStopped')] : []),
   ].join(' ');
 }
 

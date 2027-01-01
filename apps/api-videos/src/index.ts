@@ -31,6 +31,7 @@ import { createBlurPicturesInternalRouter } from './endpoints/media/blurPictures
 import { createBlurCorrectionsInternalRouter } from './endpoints/media/blurCorrectionsInternal';
 import { finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
 import { sweepPictureFiles } from './lib/media/picture-files';
+import { finishCopies } from './lib/media/picture-state';
 import { finishCorrections } from './lib/media/blur-corrections';
 import { createReviewInternalRouter } from './endpoints/review/reviewInternal';
 import { createYoutubeImportInternalRouter } from './endpoints/youtube-import/youtubeImportInternal';
@@ -884,6 +885,8 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 					reportJobFailure(rawEnv, ctx, 'picture-removals', error);
 				}),
 		);
+		// Every minute: public copies of pictures that were replaced or given up (lib/media/picture-state.ts). It never throws
+		ctx.waitUntil(finishCopies(rawEnv as never).then((r) => (r.removed || r.left ? logger.info('[PictureState] Copies removed', r) : undefined)));
 		// Every minute: corrections of that check that were decided but not carried out to the end (lib/media/blur-corrections.ts)
 		ctx.waitUntil(
 			finishCorrections(rawEnv as never)

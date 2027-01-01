@@ -191,6 +191,7 @@ export * from './video-reactions';
 export * from './media-delivery';
 export * from './blur-women';
 export * from './blur-pictures';
+export * from './picture-trouble';
 export * from './encode-ladder';
 export * from './hdr-check';
 export * from './mp4-missing';

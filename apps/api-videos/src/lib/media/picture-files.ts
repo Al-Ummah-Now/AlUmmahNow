@@ -5,7 +5,7 @@
  * not alike: the public one may go once the private one is there, but the private one only with its picture. If each could go
  * because of the other, two at work at the same time could take both.
  *
- * A file that no row and no case names is nobody's: what a stopped try left. Once a day those are removed (sweepPictureFiles).
+ * A file that no row names is nobody's: what a stopped try left. Once a day those are removed (sweepPictureFiles).
  */
 import { clearPictureKey, newPictureRev, PICTURE_BLUR_TABLE, PICTURES_FOLDER, shownPictureKey, type PictureBlur } from '@al-ummah/shared-types';
 import { BLUR_WOMEN_KEPT_KEY } from '../blur-women';
@@ -46,23 +46,14 @@ export async function mayGo(env: PictureFilesEnv, picture: PictureIn, file: Pict
 	return !!original;
 }
 
-/** Of these folder names, the ones that a picture or a case still has. */
+/** Of these folder names, the ones that a picture or a copy still has. */
 async function namedOf(db: D1Database, revs: readonly string[]): Promise<Set<string>> {
 	const among = '(SELECT value FROM json_each(?1))';
 	const { results } = await db.prepare(
 		`SELECT clear_rev AS rev FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev IN ${among} UNION SELECT shown_rev FROM ${PICTURE_BLUR_TABLE} WHERE shown_rev IN ${among}
-			UNION SELECT kept_rev FROM blur_cases WHERE kept_rev IN ${among} UNION SELECT drop_rev FROM blur_cases WHERE drop_rev IN ${among}`,
+			UNION SELECT rev FROM picture_copies WHERE rev IN ${among}`,
 	).bind(JSON.stringify(revs)).all<{ rev: string }>();
 	return new Set(results.map(({ rev }) => rev));
-}
-
-/**
- * Deletes the copy that the caller just stored and could not put to use. Once nothing names it, nobody else will, so it
- * goes without a look for an original, which may be on its way out with the picture. While its row or case still names it,
- * it stays: whoever works on that next sees to it.
- */
-export async function deleteUnusedCopy(env: PictureFilesEnv, picture: PictureIn, copy: { rev: string; ext: string }): Promise<void> {
-	if (!(await namedOf(env.SEARCH_DB!, [copy.rev])).size) await deletePictureFile(env, picture, copy, { erasing: true });
 }
 
 /**
@@ -98,6 +89,8 @@ export const PUBLIC_FEW = 10;
 const SWEPT = { MEDIA_PRIVATE: /^priv\/pictures\/([0-9a-f]{16})\/clear\.[a-z]+$/, MEDIA: /^pub\/pictures\/([0-9a-f]{16})\/picture\.[a-z]+$/ } as const;
 /** When each waiting private original was first found without a row: key → time. Outside the database, so that a restore leaves it */
 const WAITING_KEY = 'ops/picture-files-waiting.json';
+/** Originals that wait and were not listed, looked up in one run */
+const HEADS_A_RUN = 100;
 /** While this object is there the sweep does nothing (POST /internal/blur-pictures/sweep) */
 const STOPPED_KEY = 'ops/picture-sweep-stopped.json';
 
@@ -121,15 +114,18 @@ const summary = (waiting: Waiting, deleted: number, stopped: boolean): PictureSw
 	return { deleted, waiting: times.length, since: times.length ? times.reduce((a, b) => Math.min(a, b)) : null, stopped };
 };
 
-/** To be stopped before a database is restored, and started again once its rows are right. */
+/** To be stopped before a database is restored, and started again once its rows are right: then the week of each original begins again. */
 export async function stopPictureSweep(env: SweepEnv, stop: boolean, now = Date.now()): Promise<void> {
 	if (!env.global_settings) throw new Error('global_settings is not bound');
 	if (stop) await env.global_settings.put(STOPPED_KEY, JSON.stringify({ at: new Date(now).toISOString() }), { httpMetadata: { contentType: 'application/json' } });
-	else await env.global_settings.delete(STOPPED_KEY);
+	else {
+		await env.global_settings.delete(WAITING_KEY);
+		await env.global_settings.delete(STOPPED_KEY);
+	}
 }
 
 /**
- * Once a day: deletes the files of uploaded pictures that no row and no case names, private originals only after a week in which
+ * Once a day: deletes the files of uploaded pictures that no row names, private originals only after a week in which
  * they had none. None while the switch has never been on, or while it is stopped.
  * A run lists so many pages of each folder from a random place on, so that all of a large one has its turn. Throws, and
  * has deleted nothing, when the rows can't be read or too many files are without one.
@@ -137,12 +133,16 @@ export async function stopPictureSweep(env: SweepEnv, stop: boolean, now = Date.
 export async function sweepPictureFiles(env: SweepEnv, { now = Date.now(), pages = SWEEP_PAGES, pageSize = 1000, from = newPictureRev() } = {}): Promise<PictureSweep> {
 	if (!env.SEARCH_DB || !(await env.global_settings?.head(BLUR_WOMEN_KEPT_KEY))) return summary({}, 0, false);
 	const waiting = await readWaiting(env);
-	if (await env.global_settings!.head(STOPPED_KEY)) return summary(waiting, 0, true);
-	const before = JSON.stringify(waiting);
+	const stopped = async () => !!(await env.global_settings!.head(STOPPED_KEY));
+	if (await stopped()) return summary(waiting, 0, true);
+	let before = JSON.stringify(waiting);
 	const keep = async () => {
-		if (JSON.stringify(waiting) !== before) await env.global_settings!.put(WAITING_KEY, JSON.stringify(waiting), { httpMetadata: { contentType: 'application/json' } });
+		const text = JSON.stringify(waiting);
+		if (text !== before) await env.global_settings!.put(WAITING_KEY, text, { httpMetadata: { contentType: 'application/json' } });
+		before = text;
 	};
-	const left: { bucket: keyof typeof SWEPT; key: string }[] = [];
+	const left: { bucket: keyof typeof SWEPT; key: string; rev: string }[] = [];
+	const seen = new Set<string>();
 	for (const [bucket, prefix] of [['MEDIA_PRIVATE', `priv/${PICTURES_FOLDER}/`], ['MEDIA', `pub/${PICTURES_FOLDER}/`]] as const) {
 		const start = prefix + from;
 		let cursor: string | undefined;
@@ -157,9 +157,10 @@ export async function sweepPictureFiles(env: SweepEnv, { now = Date.now(), pages
 			const named = old.length ? await namedOf(env.SEARCH_DB, old.map(({ rev }) => rev)) : new Set<string>();
 			for (const { key, rev } of old) {
 				if (bucket === 'MEDIA_PRIVATE') {
+					seen.add(key);
 					if (named.has(rev)) delete waiting[key];
-					else if (now - (waiting[key] ??= now) >= PRIVATE_WAITS_MS) left.push({ bucket, key });
-				} else if (!named.has(rev)) left.push({ bucket, key });
+					else if (now - (waiting[key] ??= now) >= PRIVATE_WAITS_MS) left.push({ bucket, key, rev });
+				} else if (!named.has(rev)) left.push({ bucket, key, rev });
 			}
 			const open = left.filter((f) => f.bucket === 'MEDIA').length;
 			if (left.length > SWEEP_MAX || open > PUBLIC_FEW) {
@@ -172,16 +173,33 @@ export async function sweepPictureFiles(env: SweepEnv, { now = Date.now(), pages
 			again ||= !cursor;
 		}
 	}
+	await keep();
 	let deleted = 0;
 	const doubt = Object.keys(waiting).length > PUBLIC_FEW;
-	for (const { bucket, key } of left) {
+	// The listing took its time: rows may be back since
+	const named = left.length ? await namedOf(env.SEARCH_DB, left.map(({ rev }) => rev)) : new Set<string>();
+	for (const { bucket, key, rev } of left) {
+		if (named.has(rev)) {
+			delete waiting[key];
+			continue;
+		}
 		if (bucket === 'MEDIA' && doubt) continue;
+		if (await stopped()) {
+			await keep();
+			return summary(waiting, deleted, true);
+		}
 		await env[bucket]!.delete(key);
 		delete waiting[key];
 		deleted++;
 	}
-	// Deleted another way meanwhile (the picture was erased): nothing waits there
-	for (const key of Object.keys(waiting)) if (waiting[key] !== now && !(await env.MEDIA_PRIVATE?.head(key))) delete waiting[key];
+	await keep();
+	// Not listed: deleted another way meanwhile (the picture was erased), or in a part of the folder that had no turn. From
+	// the same random place on, so that each has its turn
+	const unseen = Object.keys(waiting).filter((key) => !seen.has(key)).sort();
+	const first = unseen.findIndex((key) => key > `priv/${PICTURES_FOLDER}/${from}`);
+	for (const key of (first > 0 ? [...unseen.slice(first), ...unseen.slice(0, first)] : unseen).slice(0, HEADS_A_RUN)) {
+		if (!(await env.MEDIA_PRIVATE?.head(key))) delete waiting[key];
+	}
 	await keep();
 	return summary(waiting, deleted, false);
 }
