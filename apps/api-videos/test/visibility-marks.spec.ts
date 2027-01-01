@@ -19,10 +19,10 @@ const NOT_PUBLIC: Record<string, Json> = {
 };
 const body = (change: Json = {}) => JSON.stringify({ ...PUBLIC, ...change });
 
-/** Etags as R2 makes them: the hash of the body, so the same body again has the same etag. */
+/** Etags follow the body, as in R2: the same body again has the same etag. */
 class HashedBucket extends MemoryBucket {
 	etag(key: string): string {
-		return createHash('md5').update(this.store.get(key) ?? '').digest('hex');
+		return createHash('sha256').update(this.store.get(key) ?? '').digest('hex');
 	}
 }
 
