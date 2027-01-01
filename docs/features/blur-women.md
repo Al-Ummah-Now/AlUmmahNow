@@ -274,6 +274,7 @@ another request came in since. What is under a takedown, or a video in the trash
 - **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A clear copy that has to go is named in the case
   (`drop_rev`) until it is deleted and out of the network's cache. A picture that a person blurred is blurred as a whole, as nobody said where she
   stands: a copy of 8 dots (`picture-tiny.ts`, Cloudflare's Images binding), made in the same moment. It is grey until then, or when that fails.
+  **That binding is outside the $30 counter**, so only a person's decision may use it, never anything that runs by itself (a test holds that).
   When it is undone the picture is shown again, also one whose check had failed.
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
 - **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet.

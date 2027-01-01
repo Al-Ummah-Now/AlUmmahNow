@@ -939,6 +939,15 @@ describe('one place for each', () => {
 		assert.deepEqual(withAll(/\bdeleteStoredFile\b/), ['lib/media/imageFiles.ts', 'lib/media/picture-files.ts', 'lib/privacy/erase-media.ts'], 'the others delete the picture itself, with its row');
 		assert.deepEqual(withAll(/\berasing\b/, /\bdeletePictureFile\b/), ['lib/media/picture-blur.ts', 'lib/media/picture-files.ts'], 'nobody else passes the look for an original');
 	});
+	it("Cloudflare's Images, which no limit here counts, are used only for a person's decision", () => {
+		assert.deepEqual(withAll(/\btinyPicture\b|picture-tiny|\.IMAGES\b/), ['lib/media/picture-check.ts', 'lib/media/picture-tiny.ts']);
+		assert.deepEqual(withAll(/\bsetPictureState\b/), ['lib/media/blur-corrections.ts', 'lib/media/picture-check.ts']);
+		const check = files.find(({ name }) => name === 'lib/media/picture-check.ts')!.text;
+		const decision = check.slice(check.indexOf('export async function setPictureState'), check.indexOf('async function blurWhole'));
+		assert.equal(check.split('blurWhole(').length, 3, 'its definition, and one call');
+		assert.ok(decision.includes('await blurWhole('), 'in what carries out a decision');
+		assert.equal(check.split('tinyPicture(').length, 2);
+	});
 	it("only video-blur-answer.ts writes a video's answer", () => {
 		assert.deepEqual(withAll(/\bwomenBlur\b/), NAME_THE_ANSWER);
 	});
