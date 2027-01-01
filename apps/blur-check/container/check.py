@@ -29,6 +29,11 @@ GAP = 2.0  # seconds between two blurred moments that are blurred as well
 # Two looks less alike than this start everybody again. It is strict: a dark picture or a moving camera does it too. A
 # gentler rule was counted on 25 clips (wiki page): a fifth fewer looks, as many women, but 90 men blurred instead of 83
 SAME_SCENE = 0.8
+# The large model's answer about somebody is used again for so many seconds, where the small model sees the same person at
+# the same place. Counted on 39 clips (docs/features/blur-women.md): a quarter less time, one woman of 534 more missed
+SAME_ANSWER = 1.2
+ALIKE = 0.95  # how alike two looks of the small model are, at least, to be the same person
+SAME_PLACE = 0.3  # how much the two places overlap, at least
 BATCH = 16
 
 # Girls up to about 10 may be shown. This one setting says when (owner, 2027-01-01): "sure" shows her only when her face
@@ -66,6 +71,37 @@ def body(frame, box):
     p[y : y + c.shape[0], x : x + c.shape[1]] = c
     p = cv2.resize(p, (224, 224), interpolation=cv2.INTER_AREA if m > 224 else cv2.INTER_CUBIC)
     return cv2.cvtColor(p, cv2.COLOR_BGR2RGB)
+
+
+class Earlier:
+    """
+    The looks of the last moments, so that the large model is not asked about the same person again and again. An answer is
+    only taken from the look that is the most alike of everybody's, and only if that one was at this place. So two people who
+    change places don't get each other's answer: the most alike look of each is then at the other place, and the large model is asked.
+    """
+
+    def __init__(self, fps):
+        self.far = SAME_ANSWER * fps
+        self.looks = []  # (picture, place, vector, the large model's answer or None, the picture it was given at)
+        self.now, self.boxes = [], []
+
+    def at(self, n, boxes):
+        """The next looks are at these places of picture `n`."""
+        self.looks = [x for x in self.now + self.looks if x[0] >= n - self.far]  # the newest first: it wins a tie
+        self.n, self.boxes, self.now = n, boxes, []
+
+    def answer(self, i, e):
+        """The large model's answer for person `i`, and when it was given, or None."""
+        if not self.looks:
+            return None
+        like = np.array([x[2] for x in self.looks]) @ e
+        _, box, _, p, given = self.looks[int(like.argmax())]
+        if like.max() < ALIKE or p is None or given < self.n - self.far or overlap(box, self.boxes[i]) < SAME_PLACE:
+            return None
+        return p, given
+
+    def keep(self, i, e, p=None, given=None):
+        self.now.append((self.n, self.boxes[i], e, p, self.n if given is None else given))
 
 
 class Models:
@@ -114,8 +150,11 @@ class Models:
         p = np.exp(z - z.max(1, keepdims=True))
         return p / p.sum(1, keepdims=True)
 
-    def women(self, pictures):
-        """For each picture: how likely a woman or girl, how likely nobody, and by how much it looks more like a girl than a woman."""
+    def women(self, pictures, earlier=None):
+        """
+        For each picture: how likely a woman or girl, how likely nobody, and by how much it looks more like a girl than a woman.
+        `earlier`: the looks before these, in a video.
+        """
         t = self.steps
         e = self._vectors("small", self.small, pictures)
         w = self._words(e, "w")
@@ -123,8 +162,16 @@ class Models:
         p = sigmoid(0.5 * (e @ t["small"] + t["small_b"]) + 0.5 * logit(words))
         ask = np.flatnonzero((p >= UNSURE[0]) & (p <= UNSURE[1]))
         p = np.where(p < UNSURE[0], 0.0, np.where(p > UNSURE[1], 1.0, p))
-        if len(ask):
-            p[ask] = sigmoid(self._vectors("large", self.large, [pictures[i] for i in ask]) @ t["large"] + t["large_b"])
+        known = {i: a for i in ask if (a := earlier.answer(i, e[i]))} if earlier else {}
+        for i, (answer, _) in known.items():
+            p[i] = answer
+        new = [i for i in ask if i not in known]
+        if new:
+            p[new] = sigmoid(self._vectors("large", self.large, [pictures[i] for i in new]) @ t["large"] + t["large_b"])
+        if earlier:
+            unsure = {*ask.tolist()}
+            for i in range(len(pictures)):
+                earlier.keep(i, e[i], *(known.get(i) or ((p[i],) if i in unsure else ())))
         g = self._words(e, "g")
         return p, g[:, 4], g[:, 2] - g[:, 0]
 
@@ -184,6 +231,7 @@ def check(frames, fps, models, young=YOUNG):
     tracks, live = [], []
     before = look = last = None
     cut_at, looked = 0, -1
+    earlier = Earlier(fps)
 
     def see(n, frame):
         nonlocal live, look, looked
@@ -210,7 +258,8 @@ def check(frames, fps, models, young=YOUNG):
         live = [k for k in live if n - k["n"][-1] <= fps]
         ask = [k for k in live if k["n"][-1] == n and (not k["at"] or n - k["at"][-1] >= ASK_EVERY * fps)]
         if ask:
-            looks = list(zip(*models.women([body(frame, k["box"][-1]) for k in ask])))
+            earlier.at(n, [k["box"][-1] for k in ask])
+            looks = list(zip(*models.women([body(frame, k["box"][-1]) for k in ask], earlier)))
             for k, (p, nobody, girl) in zip(ask, looks):
                 k["at"].append(n)
                 k["p"].append(float(p))
@@ -233,7 +282,7 @@ def check(frames, fps, models, young=YOUNG):
         if cut:
             if looked != n - 1:
                 see(n - 1, last)
-            live, cut_at = [], n
+            live, cut_at, earlier = [], n, Earlier(fps)
         if cut or (n - cut_at) % step == 0:
             see(n, frame)
         before, last = small, frame

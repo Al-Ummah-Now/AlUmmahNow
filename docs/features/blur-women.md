@@ -99,6 +99,28 @@ keeps the amount, and every job of the feature asks it before it starts a contai
 - Anything unreadable or lost counts as spent, and then nothing starts.
 - `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
 
+## Asking the large model less often
+
+The check (`apps/blur-check/container/check.py`) asks the small model about each person about twice a second, and the large one where
+the small one is unsure. The large one took 59% and 73% of the time in two expensive clips. Its answer is now used again
+for the same person for up to 1.2 seconds (`SAME_ANSWER`), from the earlier look that is the most alike of everybody's in the last
+1.2 seconds, if that one is alike enough (`ALIKE`, 0.95) and was at this place (`SAME_PLACE`). Two people who change places are
+each most like their own look at the other place, so both are asked again. Nothing is used again over a cut.
+
+Counted on 2027-01-01 from stored answers, on people labelled by eye. The time is calculated from the number of looks and QA's times for each; the
+finder's part is estimated and the age check is left out.
+
+| | Women and girls missed | Men blurred by mistake | Time |
+|---|---|---|---|
+| 25 clips, before | 62 of 362 | 83 of 657 | 100% |
+| 25 clips, now | 62 of 362 | 77 of 657 | 77% |
+| 14 final clips, before | 63 of 172 | 21 of 219 | 100% |
+| 14 final clips, now | **64** of 172 | 21 of 219 | 77% |
+
+So one more woman was missed on the final clips, in an old film. These clips were not used to choose the rule, but had been counted before.
+Tried and not taken: leaving out both models where somebody was at the place a moment ago (58% of the time, but 67 missed on the final clips), and
+the int8 form of the models (the large one blurred 218 men instead of 83; both missed 152 women and girls instead of 62).
+
 ## The guard
 
 A video's addresses are stored in many places (the record, lists, the search index, playlists), and each shows

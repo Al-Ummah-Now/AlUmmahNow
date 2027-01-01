@@ -20,7 +20,7 @@ class Fake:
         b = np.array([[x, 10, x + 40, 90]], float) if self.there else np.zeros((0, 4))
         return b, np.array([self.sure] * len(b))
 
-    def women(self, pictures):
+    def women(self, pictures, earlier=None):
         out = [self.p(self.asked + i) for i in range(len(pictures))]
         self.asked += len(pictures)
         return np.array(out), np.full(len(pictures), self.nobody), np.full(len(pictures), self.girl)
@@ -32,6 +32,85 @@ class Fake:
 def scene(seconds, seed=0, contrast=1.0):
     f = np.random.default_rng(seed).integers(0, 255, (6, 12, 3), np.uint8).repeat(20, 0).repeat(20, 1)
     return [(f * contrast).astype(np.uint8)] * int(seconds * 25)
+
+
+def person(*numbers):
+    v = np.array(numbers, float)
+    return v / np.linalg.norm(v)
+
+
+class Large(c.Models):
+    """The real use of both models, with stand-ins for their answers: the small one is unsure of everybody, the large one knows."""
+
+    WOMAN, MAN = person(1, 0, 0.1), person(0, 1, 0.1)
+
+    def __init__(self):
+        words = {f"{k}_{w}": np.zeros((1, 3)) for k in "wg" for w in ("woman", "man", "girl", "boy", "none")}
+        self.steps = dict(words, scale=1.0, small=np.zeros(3), small_b=0.0, large=np.array([9.0, -9.0, 0]), large_b=0.0)
+        self.small, self.large, self.asked = "small", "large", []
+
+    def _vectors(self, what, model, pictures):
+        if what == "large":
+            self.asked += [tuple(p) for p in pictures]
+        return np.array(pictures, float)
+
+
+LEFT, RIGHT = np.array([0, 0, 40, 90.0]), np.array([60, 0, 100, 90.0])
+
+
+class SameAnswer(unittest.TestCase):
+    def setUp(self):
+        self.m, self.e = Large(), c.Earlier(25)
+
+    def look(self, n, *there):
+        """Who is where in picture `n`: gives the answers, and how many the large model gave."""
+        before = len(self.m.asked)
+        self.e.at(n, [box for _, box in there])
+        p = self.m.women([who for who, _ in there], self.e)[0]
+        return [round(float(x)) for x in p], len(self.m.asked) - before
+
+    def test_the_same_person_at_the_same_place_is_asked_once_in_a_while(self):
+        w = (self.m.WOMAN, LEFT)
+        self.assertEqual([self.look(n, w)[1] for n in (0, 15, 30, 45, 60)], [1, 0, 0, 1, 0], "an answer is never used for longer than 1.2 s")
+
+    def test_two_people_who_change_places_do_not_get_each_others_answer(self):
+        # They differ little, so that each is alike enough to the other: only the most alike look tells them apart
+        a, b = person(1, 0.9, 0), person(0.9, 1, 0)
+        self.assertGreater(a @ b, c.ALIKE)
+        self.assertEqual(self.look(0, (a, LEFT), (b, RIGHT)), ([1, 0], 2))
+        self.assertEqual(self.look(15, (a, RIGHT), (b, LEFT)), ([1, 0], 2), "both are asked again")
+        self.assertEqual(self.look(30, (a, RIGHT), (b, LEFT)), ([1, 0], 0), "and then known at their new places")
+
+    def test_somebody_else_at_the_place_is_asked(self):
+        self.look(0, (self.m.WOMAN, LEFT))
+        self.assertEqual(self.look(15, (self.m.MAN, LEFT)), ([0], 1))
+
+    def test_the_same_looks_at_another_place_are_asked(self):
+        self.look(0, (self.m.WOMAN, LEFT))
+        self.assertEqual(self.look(15, (self.m.WOMAN, RIGHT))[1], 1)
+
+    def test_an_answer_of_the_small_model_is_not_passed_on(self):
+        self.e.at(0, [LEFT])
+        self.e.keep(0, self.m.WOMAN)
+        self.assertEqual(self.look(15, (self.m.WOMAN, LEFT))[1], 1)
+
+    def test_nothing_is_passed_on_over_a_cut(self):
+        seen = []
+
+        class Look(Fake):
+            def women(self, pictures, earlier=None):
+                seen.append((earlier.n, len(earlier.looks)))
+                for i in range(len(pictures)):
+                    earlier.keep(i, np.ones(1), 1.0)
+                return super().women(pictures)
+
+        c.check(scene(2, 1) + scene(2, 2), 25, Look())
+        looks = dict(seen)
+        self.assertEqual(looks[50], 0, "the first look after the cut")
+        self.assertGreater(looks[15], 0)
+
+    def test_a_single_picture_needs_no_earlier_looks(self):
+        self.assertEqual(round(float(self.m.women([self.m.WOMAN])[0][0])), 1)
 
 
 class Check(unittest.TestCase):

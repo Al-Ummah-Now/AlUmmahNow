@@ -31,7 +31,7 @@ class Fake:
             return np.zeros((0, 4)), np.zeros(0)
         return np.array([BOX, (200, 40, 260, 190)], float), np.array([0.9, 0.9])
 
-    def women(self, pictures):
+    def women(self, pictures, earlier=None):
         n = len(pictures)
         return np.array(self.p[:n]), np.full(n, self.nobody), np.full(n, self.girl)
 

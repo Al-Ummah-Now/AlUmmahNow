@@ -4,6 +4,7 @@ The check for women, for blurring them (wiki `epics/AUN-BLUR-WOMEN-blur-women-in
 QA only, deployed by hand. It checks the uploaded pictures that wait, and measures what the check of videos costs.
 
 - `container/check.py`: the check. Its rules and limits are the ones that were counted in the wiki page.
+  The large model's answer is used again for the same person for 1.2 seconds; the counts are in `docs/features/blur-women.md`.
 - `container/picture.py`: the same for one uploaded picture, moving ones too, and the blurred copy of it.
 - `container/export.py`: fetches the models at fixed versions while the image is built.
 - `container/measure.py`: what the check costs on a machine, on three openly licensed clips.
