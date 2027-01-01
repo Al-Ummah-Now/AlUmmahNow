@@ -9,6 +9,7 @@ import { logger } from '@/lib/logger-client';
 import { keepDocumentTitle } from '@/lib/seo/document-title';
 import VideoPlayer from "@/components/VideoPagePlayer/index";
 import VideoPlayerRTL from "@/components/VideoPagePlayer/rtl/index";
+import { useWatchAd, WatchAd } from "@/components/ads/AdSlot";
 import RelatedVideosSection from "@/components/related/index";
 import RelatedVideosSectionRTL from "@/components/related/rtl/index";
 import { MAIN_CONTENT_ID, VIDEO_PLAYER_ID, COMMENTS_ID } from "@/components/SkipLinks";
@@ -311,6 +312,8 @@ export default function WatchPageContent({ videoId, skeleton, short = false }: {
   }, [videoId, short, lang, attempt]);
 
   const videoDetails = current;
+  // Never beside a Short; beside which videos the server decides (docs/features/ads.md)
+  const pageAd = useWatchAd(short ? null : videoDetails);
   // The tab title follows the video shown. /video/[id] sets it from the server's metadata too; the
   // legacy /video?vid= route has none, and either way it must not lag behind a seamless next.
   const shownTitle = videoDetails && isCurrentVideo ? getLocalizedValue(videoDetails.titleLocalized, videoDetails.title, lang) : null;
@@ -563,6 +566,7 @@ export default function WatchPageContent({ videoId, skeleton, short = false }: {
 
           {/* Below lg the playlist pane sits under the player, above the comments */}
           <div className="w-full mt-4 empty:hidden">{renderPane('below')}</div>
+          {videoDetails && !(wide && hasSide) && <WatchAd page={pageAd} videoId={videoDetails.id} />}
 
           <div className="flex flex-col w-full mt-6 gap-6">
             <div id={COMMENTS_ID} tabIndex={-1} className="w-full max-w-4xl mx-auto px-4">
@@ -577,6 +581,7 @@ export default function WatchPageContent({ videoId, skeleton, short = false }: {
         {hasSide && (
           <div className={`hidden lg:block min-w-0 ${theatre ? 'lg:w-full' : 'lg:flex-none lg:w-[clamp(300px,30%,402px)]'} pt-4`} data-testid="watch-secondary">
             {sidePane}
+            {videoDetails && wide && <WatchAd page={pageAd} videoId={videoDetails.id} side={!theatre} early={relatedStatus === 'loading'} />}
             {renderRelated("t_")}
           </div>
         )}

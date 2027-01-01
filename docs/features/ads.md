@@ -20,7 +20,7 @@ what is on `main`.
 | Approval, stop and start | admin-api | A3 |
 | The admin's pages | admin-web | A4 |
 | `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | here |
-| Card on the website | web | A6 |
+| Card on the website | web | here, "Report this ad" with A7 |
 | Report type `ad` | admin-api, web | A7 |
 | `POST /api/ads/count`, totals, report | api-videos, admin | A8 |
 
@@ -140,6 +140,18 @@ Ramadan and Hajj may have ads; a recorded prayer in them is turned off for that 
   language sees it from `startsAt` to the day before `endsAt`, in US Eastern days), and what is not used: the account,
   what you watch, where you are.
 - **Hide this ad** keeps the `id` on the device. It is never sent. Keep the newest 200.
+- The card never moves what the person is looking at. On the website's Home it comes only while its place is out of view
+  (`useSteady`). On the video page its place is there, empty, from the moment the video's details arrive; if no ad comes, the
+  space closes once it is out of view. If `features.ads` arrives later than the details, the card waits as on Home.
+- On the website the styles inside the card do not have "ad" in their names: some filter lists hide names like
+  `ad-label`, and a card must never stand without its label. A filter that hides the whole card is fine.
+
+### The website inside one of our apps
+
+No ads there: that app would contain ads its store answers don't name. **An app adds `?inapp=1` to every address of ours
+that it opens in itself** (web view, Custom Tab, Safari view). The tab remembers it until it is closed
+(`apps/web/src/lib/ads/inside-app.ts`). A page an Android app of ours opened is also known by the referrer
+`android-app://<the app's package>`. An address that leaves for the person's own browser does not get the parameter.
 
 ## Counting: `POST /api/ads/count`
 

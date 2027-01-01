@@ -1,0 +1,59 @@
+/* Our own ads (components/ads/AdCard.tsx, wiki AUN-ADS §3): the surface and edge of the other cards, and no motion.
+   The words come first in the page, so the label is read first; the picture stands before them. */
+.ad-card{position:relative;display:grid;grid-template-columns:clamp(200px,26%,300px) minmax(0,1fr);gap:18px;align-items:center;padding:10px;
+  border-radius:var(--aun-radius-card,16px);border:1px solid var(--aun-glass-edge,var(--fanous-color-divider));
+  background:var(--aun-glass-lite-surface,var(--fanous-color-surface))}
+.hc-picture{order:-1;display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:var(--r-lg,12px);background:var(--fanous-color-surface-raised)}
+/* On the video page the place is there before its ad (AdCardPlace): both are as tall as the longest headline needs */
+.ad-card[data-watch]{--tall:188px;min-height:var(--tall)}
+html[lang=ar] .ad-card[data-watch]{--tall:204px}
+.ad-card[data-empty]{visibility:hidden}
+.hc-body{display:grid;gap:4px;min-width:0;padding-inline-end:48px}
+.hc-top{display:flex;align-items:center;gap:8px;min-width:0;margin:0;font-size:13px;line-height:1.5}
+.hc-label{flex:none;padding:1px 8px;border:1px solid var(--fanous-color-text-secondary);border-radius:6px;font-size:12px;font-weight:700;line-height:18px;color:var(--fanous-color-text-primary)}
+.hc-who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--fanous-color-text-primary)}
+.hc-title{margin:0;font-size:17px;font-weight:700;line-height:1.4;overflow-wrap:anywhere;color:var(--fanous-color-text-primary)}
+.hc-line{margin:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere;color:var(--fanous-color-text-secondary)}
+.hc-link{justify-self:start;display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:44px;font-size:14px;font-weight:600;overflow-wrap:anywhere;color:var(--fanous-color-link)}
+.hc-link:hover{text-decoration:underline}
+.hc-link:focus-visible{outline:2px solid var(--fanous-color-focus-ring);outline-offset:2px;border-radius:4px}
+.hc-link svg{flex:none;width:16px;height:16px}
+[dir=rtl] .hc-link svg{transform:scaleX(-1)}
+.hc-menu{position:absolute;inset-block-start:4px;inset-inline-end:4px}
+html[lang=ar] .hc-title{line-height:1.65}
+html[lang=ar] .hc-line{line-height:1.75}
+
+/* The video page's side column */
+.ad-card[data-side]{grid-template-columns:clamp(104px,38%,150px) minmax(0,1fr);gap:10px;align-items:start}
+.ad-card[data-side] .hc-body{gap:2px;padding-inline-end:36px}
+.ad-card[data-side] .hc-title{font-size:14px}
+.ad-card[data-side] .hc-line{display:none}
+.ad-card[data-side] .hc-link{font-size:13px}
+.ad-card[data-side][data-watch]{--tall:150px}
+html[lang=ar] .ad-card[data-side][data-watch]{--tall:160px}
+@media(max-width:1199px){
+  .ad-card[data-side][data-watch]{--tall:190px}
+  html[lang=ar] .ad-card[data-side][data-watch]{--tall:190px}
+}
+
+@media(max-width:639px){
+  .ad-card:not([data-side]){grid-template-columns:116px minmax(0,1fr);gap:12px;align-items:start}
+  .ad-card:not([data-side]) .hc-picture{aspect-ratio:1}
+  .ad-card:not([data-side]) .hc-body{padding-inline-end:0}
+  .ad-card:not([data-side]) :is(.hc-top,.hc-title){padding-inline-end:34px}
+  .ad-card:not([data-side]) .hc-title{font-size:15px}
+  .ad-card:not([data-side]) .hc-line{font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .ad-card[data-watch]:not([data-side]){--tall:180px}
+  html[lang=ar] .ad-card[data-watch]:not([data-side]){--tall:195px}
+  /* A headline of three or four lines takes the room of the line under it */
+  .ad-card[data-watch][data-long]:not([data-side]) .hc-line{display:none}
+}
+@media(max-width:399px){
+  .ad-card:not([data-side]){grid-template-columns:84px minmax(0,1fr)}
+}
+
+/* About this ad */
+.hc-about{margin:0}
+.hc-about dt{font-size:13px;color:var(--fanous-color-text-secondary)}
+.hc-about dd{margin:0 0 12px;font-size:15px;line-height:1.6;color:var(--fanous-color-text-primary)}
+html[lang=ar] .hc-about dd{line-height:1.8}
