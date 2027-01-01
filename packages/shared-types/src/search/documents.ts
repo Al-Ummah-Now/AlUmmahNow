@@ -18,6 +18,7 @@ import { isShort, type VideoFormatInput } from '../video-format';
 import { isAgeRestricted, isMarkedForKids, type ContentFlagFields } from '../content-flags';
 import { buildIndexText, detectTextLanguage } from './normalize';
 import { publicMp4Path } from '../media-delivery';
+import { blurSummary, type BlurSummary } from '../blur-women';
 
 export type SearchEntityType = 'video' | 'channel' | 'playlist' | 'post';
 
@@ -63,6 +64,8 @@ export interface SearchVideoPayload {
   hasCaptions?: boolean;
   /** R2 key of the public MP4 (`pub/<id>/<rev>/video.mp4`, media-delivery publicMp4Path) for the video sitemap's content_loc */
   mp4Path?: string;
+  /** Index-only: which version of the video may be shown while women are blurred (blur-women.ts); removed from API responses */
+  womenBlur?: BlurSummary;
 }
 
 export interface SearchChannelPayload {
@@ -306,6 +309,7 @@ export function projectVideo(raw: unknown): SearchRow<'video'> | null {
       addedAt: str(obj.dateCreated) ?? str(obj.createdAt),
       hasCaptions: obj.hasSubtitles === true || (Array.isArray(obj.subtitleLanguages) && obj.subtitleLanguages.length > 0) || (Array.isArray(obj.subtitles) && obj.subtitles.length > 0),
       mp4Path: publicMp4Path(obj) ?? undefined,
+      ...(obj.womenBlur ? { womenBlur: blurSummary(obj as Parameters<typeof blurSummary>[0]) } : {}),
     },
   };
 }

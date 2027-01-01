@@ -4,7 +4,9 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLURRED, CLEAR, ID, NO_WOMEN, WOMEN, blurWorld, media, namesNoClear, useWorker } from './blur-women-world';
+import { recordDiscoveryWriter } from '@al-ummah/shared-types';
+import { installColoCache, pagesExpire } from './list-world';
+import { BLURRED, CLEAR, ID, INTERNAL, NO_WOMEN, VEIL, WOMEN, blurWorld, inIndex, media, namesNoClear, useWorker } from './blur-women-world';
 
 useWorker();
 
@@ -56,4 +58,126 @@ it('Studio’s timeline: the creator’s own clear picture for who edits the vid
 	const other = await call('GET', path, { as: 'someone' });
 	assert.ok(other.status >= 400);
 	namesNoClear(other, 'the timeline source');
+});
+
+describe('covers', () => {
+	const UPLOADED = `https://images.alummahnow.net/thumbnails/${ID}/mine.jpg`;
+	const custom = { thumbnailUrl: UPLOADED, thumbnailType: 'custom' };
+	const cover = (rev: string) => media(rev, 'thumb.jpg');
+
+	it('the site’s answers: the blurred version’s frame instead of a picture nobody checked', async () => {
+		const ask = async (on: boolean) => (await (await blurWorld(WOMEN, { on, more: custom })).call('GET', `/api/videos/${ID}`)).body.thumbnailUrl;
+		assert.equal(await ask(false), UPLOADED);
+		assert.equal(await ask(true), cover(BLURRED.rev));
+	});
+
+	it('the admin’s answers too', async () => {
+		const ask = async (on: boolean) => (await (await blurWorld(WOMEN, { on })).call('GET', `/internal/admin/videos/${ID}`, { headers: INTERNAL })).body.result.thumbnailUrl;
+		assert.equal(await ask(false), cover(CLEAR));
+		assert.equal(await ask(true), cover(BLURRED.rev));
+	});
+
+	it('the editor’s answer keeps the stored cover for who edits the video, and for nobody else', async () => {
+		const { call } = await blurWorld(WOMEN, { more: custom });
+		assert.equal((await call('GET', `/api/videos/${ID}?for=edit`, { as: 'owner' })).body.thumbnailUrl, UPLOADED);
+		for (const as of ['someone', undefined]) {
+			const other = await call('GET', `/api/videos/${ID}?for=edit`, { as });
+			assert.equal(other.body.thumbnailUrl, cover(BLURRED.rev));
+			namesNoClear(other, `for=edit, ${as ?? 'signed out'}`);
+		}
+	});
+
+	it('an app that saves the video sends back the cover it was shown: the creator’s own stays', async () => {
+		const { env, call } = await blurWorld(WOMEN, { more: custom });
+		const save = await call('PUT', `/api/videos/${ID}`, { as: 'owner', body: { title: 'New title', thumbnailUrl: cover(BLURRED.rev) } });
+		assert.equal(save.status, 200, save.text);
+		const stored = env.videos.read(ID);
+		assert.deepEqual([stored.title, stored.thumbnailUrl], ['New title', UPLOADED]);
+		// A cover that is not the stand-in is not taken for one: it is checked like any new cover
+		const other = await call('PUT', `/api/videos/${ID}`, { as: 'owner', body: { title: 'Third', thumbnailUrl: 'https://elsewhere.test/x.jpg' } });
+		assert.equal(other.status, 422, other.text);
+	});
+});
+
+describe('the search index is behind the record', () => {
+	for (const [name, record, indexed, plays] of [
+		['women, the index still says "no woman"', WOMEN, NO_WOMEN, BLURRED.rev],
+		['women, the index has no note yet', WOMEN, null, BLURRED.rev],
+		['women, the index still says "not checked"', WOMEN, { of: CLEAR, veil: VEIL }, BLURRED.rev],
+		['no woman, the index has no note yet', NO_WOMEN, null, CLEAR],
+		['no woman, the index still says "women"', NO_WOMEN, WOMEN, CLEAR],
+	] as const) {
+		it(`${name}: the video plays what its record says`, async () => {
+			const { call } = await blurWorld(record, { indexed });
+			const { status, body, text } = await call('GET', `/api/videos/${ID}`);
+			assert.equal(status, 200, text);
+			const other = plays === CLEAR ? BLURRED.rev : CLEAR;
+			assert.ok(body.playUrl.includes(plays), text);
+			assert.equal(body.sources[0]?.src, body.playUrl, text);
+			assert.equal(body.thumbnailUrl, media(plays, 'thumb.jpg'));
+			assert.deepEqual(body.blur, plays === CLEAR ? undefined : { state: 'women' });
+			assert.ok(!text.includes(other), text);
+		});
+	}
+});
+
+describe('a list, for videos whose index or kept record is old', () => {
+	const cover = (rev: string) => media(rev, 'thumb.jpg');
+	const withCache = async (run: (cache: ReturnType<typeof installColoCache>) => Promise<void>) => {
+		const before = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+		try {
+			await run(installColoCache());
+		} finally {
+			if (before) Object.defineProperty(globalThis, 'caches', before);
+			else Reflect.deleteProperty(globalThis, 'caches');
+		}
+	};
+
+	for (const [name, more] of [['the automatic cover', {}], ['an uploaded cover', { thumbnailUrl: `https://images.alummahnow.net/thumbnails/${ID}/mine.jpg`, thumbnailType: 'custom' }]] as const) {
+		it(`search, ${name}: an index that still says "no woman" and waits for its repair is not believed`, async () => {
+			const { env, call } = await blurWorld(WOMEN, { indexed: NO_WOMEN, more });
+			env.SEARCH_DB.db.prepare("INSERT INTO index_repairs (entity, id, r2_key, reason, created_at, updated_at) VALUES ('video', ?, ?, 'write', 1, 1)").run(ID, ID);
+			const { status, text } = await call('GET', '/api/search?type=video');
+			assert.equal(status, 200, text);
+			assert.ok(text.includes(ID), text);
+			assert.ok(text.includes(cover(BLURRED.rev)), text);
+			assert.ok(!text.includes(cover(CLEAR)), text);
+		});
+	}
+
+	it('a playlist kept from before the correction: the newer index decides', () => withCache(async () => {
+		const { env, video, call } = await blurWorld(NO_WOMEN);
+		await env.playlists.put('pl', JSON.stringify({ id: 'pl', userId: 'owner', title: 'Series', videos: [ID], isPublic: true, dateCreated: '2026-01-01T00:00:00.000Z', dateModified: '2026-01-01T00:00:00.000Z' }));
+		const ask = async () => (await call('GET', '/api/playlists/pl?includeVideos=true')).body;
+		assert.equal((await ask()).videoItems[0].thumbnailUrl, cover(CLEAR));
+		const corrected = { ...video, womenBlur: WOMEN };
+		await env.videos.put(ID, JSON.stringify(corrected));
+		inIndex(env, corrected);
+		let reads = 0;
+		const get = env.videos.get.bind(env.videos);
+		env.videos.get = (key: string) => (reads++, get(key));
+		const after = await ask();
+		assert.equal(reads, 0, 'the playlist was kept');
+		assert.equal(after.videoItems[0].thumbnailUrl, cover(BLURRED.rev));
+		assert.equal(after.cover.thumbnailUrl, cover(BLURRED.rev));
+	}));
+
+	it('Shorts made from kept records: the index decides too', () => withCache(async (cache) => {
+		const { env, video, call } = await blurWorld(NO_WOMEN, { more: { duration: 40, width: 1080, height: 1920 } });
+		// Records are kept once both writers of visibility marks have been at work for a while
+		for (const writer of ['admin-api', 'api-videos'] as const) {
+			await recordDiscoveryWriter(env.global_settings, writer);
+			env.global_settings.uploaded.set(`discovery/visibility/v1/ready/${writer}`, new Date(Date.now() - 120_001));
+		}
+		const ask = async () => (await call('GET', '/api/shorts?limit=5')).body.items;
+		assert.equal((await ask())[0].poster, cover(CLEAR));
+		pagesExpire(cache);
+		inIndex(env, { ...video, womenBlur: WOMEN });
+		let reads = 0;
+		const get = env.videos.get.bind(env.videos);
+		env.videos.get = (key: string) => (reads++, get(key));
+		const after = await ask();
+		assert.equal(reads, 0, 'the record was kept');
+		assert.equal(after[0].poster, cover(BLURRED.rev));
+	}));
 });

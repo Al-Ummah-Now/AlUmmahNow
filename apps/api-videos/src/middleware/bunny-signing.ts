@@ -18,7 +18,7 @@ const OWNER_CACHE_MAX = 5000;
 const MISS_TTL_MS = 5 * 60 * 1000;
 const ownerCache = tenantMap<string, { id: string | null; at: number }>();
 
-function ownerResolver(env: { SEARCH_DB?: D1Database }): ((guids: string[]) => Promise<ReadonlyMap<string, string>>) | undefined {
+export function bunnyOwnerResolver(env: { SEARCH_DB?: D1Database }): ((guids: string[]) => Promise<ReadonlyMap<string, string>>) | undefined {
 	if (!env.SEARCH_DB) return undefined;
 	return async (guids) => {
 		const owners = new Map<string, string>();
@@ -55,7 +55,7 @@ export async function readCopyOwnersAhead(env: unknown, video: { id?: string; pl
 			const guid = url && namesBunnyHost(e, url) ? new RegExp(`^https://[^/]+/(${VIDEO_ID})/`).exec(unsignedBunnyUrl(url))?.[1] : undefined;
 			return guid && guid !== video.id ? [guid] : [];
 		});
-		if (guids.length) await ownerResolver(e)?.([...new Set(guids)]);
+		if (guids.length) await bunnyOwnerResolver(e)?.([...new Set(guids)]);
 	} catch (error) {
 		logger.warn('[bunnySigning] Copy owners not looked up ahead', { videoId: video.id, error: error instanceof Error ? error.message : String(error) });
 	}
@@ -96,7 +96,7 @@ export const bunnySigningMiddleware: MiddlewareHandler = async (c, next) => {
 		// Legacy scheme-less image URLs become loadable https:// URLs (lib/image-urls.ts), with or without signing
 		let text = absoluteImageUrlsInText(original, brandOfEnv(env));
 		const libraries = sign && namesBunnyHost(env, text) ? (await (ahead ?? signingLibraries(env))).filter((l) => l.host) : [];
-		const resolveOwners = ownerResolver(env);
+		const resolveOwners = bunnyOwnerResolver(env);
 		for (const library of libraries) {
 			if (!library.tokenKey) {
 				if (library.primary) logger.warn('[bunnySigning] BUNNY_SIGN_URLS is on but the token key is missing', { libraryId: library.libraryId });

@@ -60,7 +60,7 @@ export interface BlurView {
   state: 'women' | 'all';
 }
 
-type BlurVideo = Parameters<typeof shownR2>[0] & { womenBlur?: unknown };
+type BlurVideo = Parameters<typeof shownR2>[0] & { id?: unknown; womenBlur?: unknown };
 
 /** A version that may be served: a real folder name, never the clear version's own, and never a public one for a video that is not public. */
 function usable(value: unknown, clearRev: string, isPublic: boolean): BlurRendition | null {
@@ -97,4 +97,21 @@ export const mayShowClear = (play: BlurPlay): boolean => play.play === 'blurred'
 export function blurView(play: BlurPlay): BlurView | undefined {
   if (play.play === 'clear') return undefined;
   return { state: play.play === 'blurred' ? 'women' : 'all' };
+}
+
+/**
+ * The decision of `blurPlay` beside the clear version it is about, small enough for the search index (payload
+ * `womenBlur`): a list shows many videos and must not read each one's record. Missing in the index: the
+ * video has no record of a check yet, which is read as `wait`.
+ */
+export interface BlurSummary {
+  /** The clear rendition, and the folder it is in */
+  of: string;
+  access: MediaAccess;
+  play: BlurPlay;
+}
+
+export function blurSummary(video: BlurVideo): BlurSummary | undefined {
+  const shown = video.womenBlur ? shownR2(video) : undefined;
+  return shown ? { of: shown.rev, access: shown.access, play: blurPlay(video) } : undefined;
 }

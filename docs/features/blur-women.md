@@ -12,6 +12,7 @@ while videos are not checked.
 | The record of a video's check and the rule for which version plays | `packages/shared-types/src/blur-women.ts` |
 | The switch and the refusal to turn it on | `feature-registry.ts`, `apps/admin-api/src/lib/feature-preconditions.ts` |
 | What the API gives out: one decision, `choosePlayback` | `apps/api-videos/src/lib/media/playback.ts`, `src/lib/blur-women.ts` |
+| Covers in every answer | `apps/api-videos/src/middleware/blur-guard.ts`, `src/lib/media/blur-guard.ts` |
 | The clear version, after the viewer used the switch on the video | `POST /api/videos/:id/clear-playback` (`endpoints/video/videoPlayback.ts`) |
 
 Nothing checks a video or makes a blurred version yet. While the switch is off every answer is the same
@@ -50,7 +51,7 @@ Two duties of whoever writes it:
 
 A new answer that names a media file must go through `choosePlayback`, or ask `clearIsHidden` first.
 
-**Still open, and why the switch is locked:** lists, search results, cover pictures and the video sitemap carry
+**Still open, and why the switch is locked:** stream and file addresses in lists, search results and the video sitemap carry
 addresses from the clear folder of a public video (`pub/<id>/<rev>/`), and its stream can be worked out from any
 of them. They are closed when the clear version moves to the private folder. The order of the work is in the
 spec, §12.
@@ -73,3 +74,32 @@ it. If that can't be read either: off while the switch is locked (`BLUR_WOMEN_LO
 
 Each version is a complete set of files in its own folder with a random name. A blurred playlist never
 points into the clear files: their address would be readable in it before the viewer used the switch.
+
+## Covers
+
+A cover's address is stored in many places (the record, lists, the search index, playlists) and shows the
+clear version's folder. No list is changed. While the switch is on, every JSON answer of `/api/*` and
+`/internal/admin/*` passes one guard, which puts the cover of the version that plays in place of each cover:
+
+| The video | Its cover |
+|---|---|
+| Women blurred | The blurred version's frame |
+| Check waiting, running or failed | The frame with the whole picture blurred |
+| No woman found | The automatic frame, as today |
+| No record of a check, or a lookup failed | No cover |
+
+- **Pictures a creator uploaded** and imported covers are not checked yet, so the video's own frame is shown
+  instead, also on a video without women. This ends when uploaded pictures are checked (spec §12, step 8).
+- **Where the decision comes from:** what the playback code decided in the same request, from the video's own record
+  (`lib/media/blur-decisions.ts`). A record kept from an earlier request (an expanded playlist, the Shorts list)
+  doesn't count: the index can be newer. For other videos the search index (payload `womenBlur`, one query per answer).
+  The index can be behind: when it has no note, its write failed and waits for a repair (`index_repairs`), or the address names a version it does not know, the record is read,
+  at most 100 per answer. Private videos are not in the index, so theirs are always read.
+- **A blurred address never becomes a clear one.** Only where no woman was found does the video's own frame stand in
+  for a picture nobody checked.
+- The editor's answer (`GET /api/videos/:id?for=edit`, for those who edit the video) keeps the stored address.
+  A stand-in that an app sends back when it saves is no new cover.
+- Share pictures (`/thumb`, `/og`), feeds and social posts are made from these answers. Copies already at the
+  edge stay up to an hour after the switch is turned on.
+- Not covered yet: pictures of playlists, channels, posts and live streams (step 8), and lists that the admin
+  site reads from the database itself (step 9).

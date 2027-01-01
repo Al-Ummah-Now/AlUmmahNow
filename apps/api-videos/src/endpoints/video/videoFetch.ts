@@ -1,5 +1,6 @@
 import { can, channelRoleOf, featureGate, publishedSubtitleTracks, SITE_LOCALES, STUDIO_VIDEO_STATUSES, VIDEO_FAILURE_REASONS, studioTranscodeState, studioVideoStatus, type SiteLocale, type SubtitleTrack } from '@al-ummah/shared-types';
 import { clearIsHidden } from '../../lib/blur-women';
+import { answerMayNameClear } from '../../middleware/blur-guard';
 import { publishedCaptionSources } from '../../lib/captions/sources';
 import { selectedThumbnailChoice, thumbnailChoicesFor } from '../../lib/media/thumbnail-choices';
 import { privateAnswer } from '../../lib/private-answer';
@@ -234,6 +235,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		const mayEdit = !!userId && (channel ? can(channelRoleOf(channel, userId), 'video.edit') : video.userId === userId);
 		// Blurred (docs/features/blur-women.md): `for=edit` names the clear version's files only for those who edit the video
 		const clearHidden = !mayEdit && (await clearIsHidden(c.env, video as never));
+		if (forEdit && mayEdit) answerMayNameClear(c);
 		const videoView: z.infer<typeof EditableVideoView> = forEdit && !clearHidden
 			? Object.assign(baseView, { delivery: { source: 'bunny' as const } })
 			: await withPlayback(c.env as never, video as never, baseView, 'video', playbackInputs);

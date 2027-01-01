@@ -1,0 +1,220 @@
+/**
+ * Covers while women are blurred (docs/features/blur-women.md §Covers). Off: every answer is byte for byte
+ * what it was. On: no answer shows a cover of the clear version, whichever list it came from.
+ */
+import { beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { Hono } from 'hono';
+import { forgetFeatureSwitches, projectVideo, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { forgetBlurWomen } from '../src/lib/blur-women';
+import { forgetNoVideo, isStandInCover, MAX_RECORD_READS } from '../src/lib/media/blur-guard';
+import { answerMayNameClear, blurGuardMiddleware } from '../src/middleware/blur-guard';
+import { bunnySigningMiddleware, clearOwnerCache } from '../src/middleware/bunny-signing';
+import { MemoryBucket, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
+
+const HOST = 'media.qa.alummahnow.net';
+const BUNNY = 'vz-cb79844a-c5d.b-cdn.net';
+const ID = '912859ed-e618-4d04-8438-874a74a251dd';
+const OTHER = 'a12859ed-e618-4d04-8438-874a74a251dd';
+const CLEAR = 'aaaaaaaa11111111';
+const VEIL = { rev: 'bbbbbbbb22222222', access: 'pub' };
+const BLURRED = { rev: 'cccccccc33333333', access: 'pub' };
+const WOMEN = { of: CLEAR, veil: VEIL, result: 'women', blurred: BLURRED };
+const at = (rev: string, file = 'thumb.jpg', id = ID) => `https://${HOST}/pub/${id}/${rev}/${file}`;
+
+async function setup(womenBlur: unknown, { on = true, indexed = true, more = {} }: { on?: boolean; indexed?: boolean; more?: Record<string, unknown> } = {}) {
+	forgetFeatureSwitches();
+	forgetNoVideo();
+	forgetBlurWomen();
+	clearOwnerCache();
+	const db = new SqliteD1();
+	const video = videoFixture({
+		id: ID, isPublic: true, uploadStatus: 'ready', thumbnailUrl: at(CLEAR),
+		r2: { status: 'ready', jobId: 'j', rev: CLEAR, access: more.isPublic === false ? 'priv' : 'pub', attempts: 1, queuedAt: 'x', result: { rungs: [] } },
+		...(womenBlur ? { womenBlur } : {}), ...more,
+	}) as any;
+	const env = { videos: new MemoryBucket({ [ID]: video }), global_settings: new MemoryBucket(), SEARCH_DB: db, MEDIA_PUBLIC_HOST: HOST, MEDIA_SIGN_KEY: 'sign-key', bunny_hostname: BUNNY } as any;
+	if (indexed) {
+		const row = projectVideo(video)!;
+		db.db.prepare('INSERT INTO search_videos (id, visible, payload, source_version, indexed_at) VALUES (?, 1, ?, 1, 1)').run(ID, JSON.stringify(row.payload));
+	}
+	if (on) await writeFeatureSwitch(env, { key: 'blurWomen', enabled: true, expectedVersion: 0, actorId: 'usr_admin1', currentStored: false });
+	forgetFeatureSwitches();
+	const send = async (body: unknown, opts: { editor?: boolean; env?: unknown } = {}) => {
+		const app = new Hono();
+		app.use('*', bunnySigningMiddleware);
+		app.use('*', blurGuardMiddleware);
+		app.get('/', (c) => {
+			if (opts.editor) answerMayNameClear(c);
+			return c.json(body as never);
+		});
+		const res = await app.request('/', {}, (opts.env ?? env) as never);
+		return { status: res.status, text: await res.text() };
+	};
+	const answer = async (body: unknown, opts?: Parameters<typeof send>[1]) => JSON.parse((await send(body, opts)).text) as any;
+	return { env, video, send, answer };
+}
+
+beforeEach(() => forgetFeatureSwitches());
+
+/** One cover in every shape answers use. */
+const everywhere = (url: string) => ({
+	items: [{ id: ID, title: 'x', thumbnailUrl: url, thumbnailSizes: { hd: url, sd: url } }, { type: 'video', id: ID, video: { id: ID, thumbnailUrl: url } }],
+	history: [{ id: 'row-1', videoId: ID, videoThumbnail: url }],
+	playlist: { id: OTHER, name: 'p', cover: { videoId: ID, thumbnailUrl: url } },
+	player: { poster: url, image: url },
+});
+
+describe('the switch is off', () => {
+	it('an answer is not changed by a byte, and no record or index is read', async () => {
+		const { env, send } = await setup(WOMEN, { on: false });
+		let reads = 0;
+		const get = env.videos.get.bind(env.videos);
+		env.videos.get = (key: string) => (reads++, get(key));
+		const body = everywhere(at(CLEAR));
+		assert.equal((await send(body)).text, JSON.stringify(body));
+		assert.equal(reads, 0);
+	});
+});
+
+describe('the switch is on', () => {
+	it('women blurred: every cover is the blurred version\'s, in every kind of list', async () => {
+		const { answer } = await setup(WOMEN);
+		assert.deepEqual(await answer(everywhere(at(CLEAR))), everywhere(at(BLURRED.rev)));
+	});
+
+	it('not checked yet: the cover with the whole picture blurred', async () => {
+		const { answer } = await setup({ of: CLEAR, veil: VEIL });
+		assert.deepEqual(await answer(everywhere(at(CLEAR))), everywhere(at(VEIL.rev)));
+	});
+
+	it('no woman: the automatic cover stays as it is', async () => {
+		const { answer } = await setup({ of: CLEAR, result: 'none' });
+		const body = everywhere(at(CLEAR));
+		assert.deepEqual(await answer(body), body);
+	});
+
+	for (const [name, blur] of [['no record', undefined], ['"no woman" said about another encode', { of: 'dddddddd44444444', result: 'none' }], ['a damaged record', { of: CLEAR, result: 'women', blurred: 'x' }]] as const) {
+		it(`${name}: no cover at all`, async () => {
+			const { send } = await setup(blur);
+			const { text } = await send(everywhere(at(CLEAR)));
+			assert.doesNotMatch(text, /media\.qa/);
+		});
+	}
+
+	it('a new encode whose own blurred version is not there yet: the cover of the one before', async () => {
+		const { answer } = await setup({ ...WOMEN, of: 'dddddddd44444444' });
+		assert.deepEqual(await answer(everywhere(at(CLEAR))), everywhere(at(BLURRED.rev)));
+	});
+
+	it('a cover from an older encode is not shown, also when no woman is in the new one', async () => {
+		const { answer } = await setup({ of: CLEAR, result: 'none' });
+		assert.equal((await answer({ id: ID, thumbnailUrl: at('eeeeeeee55555555') })).thumbnailUrl, at(CLEAR));
+	});
+
+	it('the index is behind: an address of a version it does not know, or no note in it, is settled by the record', async () => {
+		const behind = async (record: unknown, indexed: unknown, url: string) => {
+			const { env, video, answer } = await setup(indexed);
+			await env.videos.put(ID, JSON.stringify({ ...video, womenBlur: record }));
+			let reads = 0;
+			const get = env.videos.get.bind(env.videos);
+			env.videos.get = (key: string) => (reads++, get(key));
+			return [(await answer({ id: ID, thumbnailUrl: url })).thumbnailUrl, reads];
+		};
+		const none = { of: CLEAR, veil: VEIL, result: 'none' };
+		assert.deepEqual(await behind(WOMEN, none, at(BLURRED.rev)), [at(BLURRED.rev), 1], 'the blurred cover never becomes the clear one');
+		assert.deepEqual(await behind(WOMEN, undefined, at(CLEAR)), [at(BLURRED.rev), 1]);
+		assert.deepEqual(await behind(none, undefined, at(CLEAR)), [at(CLEAR), 1]);
+		// A page kept from before the check ended names the whole-picture blur: nothing to hide
+		assert.deepEqual(await behind(none, none, at(VEIL.rev)), [at(VEIL.rev), 1]);
+		assert.deepEqual(await behind(WOMEN, WOMEN, at(CLEAR)), [at(BLURRED.rev), 0], 'the index knows the version: no read');
+	});
+
+	it('a picture the creator uploaded, or an imported one, gives way to the video\'s own frame: nobody checked it', async () => {
+		for (const [blur, rev] of [[WOMEN, BLURRED.rev], [{ of: CLEAR, result: 'none' }, CLEAR]] as const) {
+			const { answer } = await setup(blur);
+			for (const url of [`https://${HOST}/pub/thumbs/${ID}/x.jpg`, `https://images.alummahnow.net/thumbnails/${ID}/x.jpg`, 'https://images.alummahnow.net/old.jpg', 'images.alummahnow.net/قديم جدا.jpg']) {
+				assert.equal((await answer({ id: ID, thumbnailUrl: url })).thumbnailUrl, at(rev), url);
+			}
+		}
+	});
+
+	it('Bunny\'s frame is replaced too, also under Bunny\'s own id', async () => {
+		const { env, answer } = await setup(WOMEN);
+		env.SEARCH_DB.db.prepare("INSERT INTO media_provider_refs (provider, ref, video_id, created_at) VALUES ('bunny', ?, ?, 'x')").run(OTHER, ID);
+		for (const guid of [ID, OTHER]) {
+			assert.equal((await answer({ id: ID, thumbnailUrl: `https://${BUNNY}/${guid}/thumbnail.jpg` })).thumbnailUrl, at(BLURRED.rev), guid);
+			assert.equal((await answer({ picture: `https://${BUNNY}/${guid}/thumbnail.jpg?token=t&expires=1` })).picture, at(BLURRED.rev), guid);
+		}
+		assert.equal((await answer({ id: ID, previewUrl: `https://${BUNNY}/${ID}/preview.webp` })).previewUrl, at(BLURRED.rev, 'preview.webp'));
+	});
+
+	it('a private video is not in the index: its record is read, and its cover is signed', async () => {
+		const { answer } = await setup({ ...WOMEN, blurred: { ...BLURRED, access: 'priv' } }, { indexed: false, more: { isPublic: false } });
+		const { thumbnailUrl } = await answer({ id: ID, thumbnailUrl: `https://${HOST}/priv/-/${ID}/${CLEAR}/thumb.jpg` });
+		assert.equal(new URL(thumbnailUrl).host, HOST);
+		assert.match(new URL(thumbnailUrl).pathname, new RegExp(`^/priv/[^/-][^/]*/${ID}/${BLURRED.rev}/thumb\\.jpg$`));
+	});
+
+	it('pictures of playlists, channels and posts are left alone, and their ids are read once', async () => {
+		const { env, answer } = await setup(WOMEN);
+		let reads = 0;
+		const get = env.videos.get.bind(env.videos);
+		env.videos.get = (key: string) => (reads++, get(key));
+		const body = { playlists: [{ id: OTHER, thumbnailUrl: 'https://images.alummahnow.net/playlists/p/x.jpg' }], channel: { id: 'c', avatarUrl: 'https://images.alummahnow.net/a.jpg' } };
+		assert.deepEqual(await answer(body), body);
+		assert.deepEqual(await answer(body), body);
+		assert.equal(reads, 1);
+	});
+
+	it('index and records both away: no cover rather than a clear one', async () => {
+		const { env, send } = await setup(WOMEN);
+		const away = { ...env, SEARCH_DB: { prepare: (sql: string) => { if (sql.includes('search_videos')) throw new Error('D1 away'); return env.SEARCH_DB.prepare(sql); } }, videos: { get: async () => { throw new Error('R2 away'); } } };
+		const { status, text } = await send(everywhere(at(CLEAR)), { env: away });
+		assert.equal(status, 200);
+		assert.doesNotMatch(text, /media\.qa/);
+	});
+
+	it('an answer that cannot be checked is withheld, and nobody keeps that', async () => {
+		const { env } = await setup(WOMEN);
+		const app = new Hono();
+		app.use('*', blurGuardMiddleware);
+		app.get('/', (c) => c.body(`{"thumbnailUrl":"${at(CLEAR)}"`, 200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', ETag: '"a"', 'X-Kept': 'yes' }));
+		const res = await app.request('/', {}, env);
+		const text = await res.text();
+		assert.equal(res.status, 503);
+		assert.equal(text.includes(CLEAR), false);
+		assert.deepEqual(['cache-control', 'etag', 'x-kept'].map((name) => res.headers.get(name)), ['no-store', null, 'yes']);
+	});
+
+	it(`reads at most ${MAX_RECORD_READS} records for one answer; the rest shows no cover`, async () => {
+		const { env, answer } = await setup(WOMEN);
+		let reads = 0;
+		env.videos.get = async () => (reads++, null);
+		const ids = Array.from({ length: MAX_RECORD_READS + 20 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+		const out = await answer(ids.map((id) => ({ id, thumbnailUrl: at(CLEAR, 'thumb.jpg', id) })));
+		assert.equal(reads, MAX_RECORD_READS);
+		assert.ok(out.every((v: any) => !v.thumbnailUrl));
+	});
+
+	it('the index\'s own note about the blur never goes out', async () => {
+		const { answer } = await setup(WOMEN);
+		assert.deepEqual(await answer({ list: [{ id: ID, title: 'x', womenBlur: WOMEN }] }), { list: [{ id: ID, title: 'x' }] });
+	});
+
+	it('someone who edits the video gets the stored address, and a stand-in sent back is no new cover', async () => {
+		const { answer, video } = await setup(WOMEN);
+		assert.equal((await answer({ id: ID, thumbnailUrl: at(CLEAR) }, { editor: true })).thumbnailUrl, at(CLEAR));
+		assert.equal(isStandInCover(HOST, video, at(BLURRED.rev)), true);
+		assert.equal(isStandInCover(HOST, video, `https://${HOST}/priv/token/${ID}/${BLURRED.rev}/thumb.jpg`), true);
+		assert.equal(isStandInCover(HOST, video, at(CLEAR, 'choice_2.jpg')), false);
+		assert.equal(isStandInCover(HOST, video, `https://${HOST}/pub/thumbs/${ID}/new.jpg`), false);
+	});
+});
+
+it('the index carries the decision only for a video that has a record of a check', () => {
+	const base = videoFixture({ id: ID, title: 'x', isPublic: true, r2: { status: 'ready', rev: CLEAR, access: 'pub' } });
+	assert.ok(!('womenBlur' in projectVideo(base)!.payload));
+	assert.deepEqual(projectVideo({ ...base, womenBlur: WOMEN })!.payload.womenBlur, { of: CLEAR, access: 'pub', play: { play: 'blurred', rendition: BLURRED } });
+});

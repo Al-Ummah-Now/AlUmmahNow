@@ -5,9 +5,10 @@
 import { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
-import { FEATURE_KEYS, forgetFeatureSwitches, projectVideo } from '@al-ummah/shared-types';
+import { FEATURE_KEYS, forgetFeatureSwitches, projectVideo, syncOwnership, syncSearchDocument } from '@al-ummah/shared-types';
 import worker from '../src/index';
 import { forgetBlurWomen } from '../src/lib/blur-women';
+import { forgetNoVideo } from '../src/lib/media/blur-guard';
 import { clearHealthCache } from '../src/lib/media/health';
 import { clearMediaSettingsCache } from '../src/lib/media/settings';
 import { __resetClientForTests } from '../src/lib/openauth-client';
@@ -24,7 +25,9 @@ export const VEIL = { rev: 'bbbbbbbb22222222', access: 'pub' };
 export const BLURRED = { rev: 'cccccccc33333333', access: 'pub' };
 export const WOMEN = { of: CLEAR, veil: VEIL, result: 'women', blurred: BLURRED };
 export const NO_WOMEN = { of: CLEAR, veil: VEIL, result: 'none' };
-export const INTERNAL_KEY = 'k'.repeat(40);
+const INTERNAL_KEY = 'k'.repeat(40);
+/** admin-api's call */
+export const INTERNAL = { 'X-API-Key': INTERNAL_KEY };
 export const media = (rev: string, file = 'master.m3u8') => `https://${HOST}/pub/${ID}/${rev}/${file}`;
 const AUDIO = { rev: CLEAR, access: 'pub', master: 'master-a.m3u8', trackIds: ['orig', 'trackar01'], status: 'ready' };
 
@@ -68,6 +71,7 @@ export interface WorldOptions {
 export async function blurWorld(womenBlur: unknown, { on = true, more = {}, indexed = womenBlur }: WorldOptions = {}) {
 	forgetFeatureSwitches();
 	forgetBlurWomen();
+	forgetNoVideo();
 	clearMediaSettingsCache();
 	clearHealthCache();
 	const sql = new SqliteD1();
@@ -81,9 +85,6 @@ export async function blurWorld(womenBlur: unknown, { on = true, more = {}, inde
 		audioPackage: AUDIO,
 		...(womenBlur ? { womenBlur } : {}), ...more,
 	}) as Record<string, any>;
-	const row = projectVideo({ ...video, womenBlur: indexed ?? undefined } as never);
-	// Private videos are not in the index
-	if (row) sql.db.prepare('INSERT INTO search_videos (id, visible, payload, source_version, indexed_at) VALUES (?, 1, ?, 1, 1)').run(ID, JSON.stringify(row.payload));
 	const env = {
 		videos: new MemoryBucket({ [ID]: video }),
 		channels: new MemoryBucket({ ch: { id: 'ch', userId: 'owner', name: 'Channel', members: [], subscriptions: [], dateCreated: '2026-01-01T00:00:00Z', dateModified: '2026-01-01T00:00:00Z' } }),
@@ -91,6 +92,10 @@ export async function blurWorld(womenBlur: unknown, { on = true, more = {}, inde
 		global_settings: new MemoryBucket(), SEARCH_DB: sql, queue: new MemoryQueue(),
 		MEDIA_PUBLIC_HOST: HOST, MEDIA_SIGN_KEY: 'sign-key', bunny_hostname: BUNNY_HOST, Issuer: ISSUER, ClientId: 'client-1', ENVIRONMENT: 'qa', INTERNAL_API_KEY: INTERNAL_KEY, CORS_ORIGINS: '', LOG_LEVEL: 'error',
 	} as Record<string, any>;
+	const version = env.videos.uploaded.get(ID).getTime();
+	const asIndexed = { ...video, womenBlur: indexed ?? undefined };
+	await syncSearchDocument(sql as never, 'video', ID, asIndexed, { version });
+	await syncOwnership(sql as never, 'video', ID, asIndexed, Date.now(), version);
 	const pending: Promise<unknown>[] = [];
 	const call = async (method: string, path: string, { as, body, headers = {} }: { as?: string; body?: unknown; headers?: Record<string, string> } = {}) => {
 		const res = await worker.fetch(
@@ -107,6 +112,11 @@ export async function blurWorld(womenBlur: unknown, { on = true, more = {}, inde
 		return { status: res.status, text, body: (text.startsWith('{') ? JSON.parse(text) : null) as Record<string, any> };
 	};
 	return { env, video, call };
+}
+
+/** The index now says what `video` says, under the version it had. */
+export function inIndex(env: Record<string, any>, video: Record<string, any>): void {
+	env.SEARCH_DB.db.prepare('UPDATE search_videos SET payload = ? WHERE id = ?').run(JSON.stringify(projectVideo(video as never)!.payload), ID);
 }
 
 /** The answer names no file of the clear version. */

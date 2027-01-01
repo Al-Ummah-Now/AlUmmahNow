@@ -180,7 +180,7 @@ async function bunnySigner(library: SigningLibrary, videoId: string, expires: nu
 
 /**
  * The play item of a video already known to be publicly playable. Never throws on a
- * delivery problem: a URL that cannot be built is null.
+ * delivery problem: a URL that cannot be built is null. `kept`: as in choosePlayback.
  */
 export async function buildPublicPlay(
 	env: PublicPlayEnv,
@@ -188,6 +188,7 @@ export async function buildPublicPlay(
 	channel: PlayChannel | null,
 	nowSeconds: number = Math.floor(Date.now() / 1000),
 	inputs?: PlaybackInputs,
+	kept = false,
 ): Promise<PublicPlayItem> {
 	const expires = tokenExpiry(nowSeconds);
 	const library = await signingLibraryForVideo(env, video);
@@ -204,7 +205,7 @@ export async function buildPublicPlay(
 	// Blurred (docs/features/blur-women.md): only the blurred stream goes out, never a file of the clear version
 	let blurred = false;
 	try {
-		const choice = await choosePlayback(env, video, { context: 'public-play', nowSeconds, inputs });
+		const choice = await choosePlayback(env, video, { context: 'public-play', nowSeconds, inputs, kept });
 		logDecision(choice.decision);
 		blurred = !!choice.blur;
 		const first = choice.sources[0];
@@ -408,12 +409,19 @@ export async function publicShortsAfter(
 	const inputs = readPlaybackInputs(env);
 	const listed: ListedVideoReader<PlayVideo> | null = reuse ? listedVideoReader<PlayVideo>({ env, ...reuse }) : null;
 
+	const keptIds = new Set<string>();
+	const readListed = async (id: string, row: ListedRow) => {
+		const found = await listed!(id, row);
+		if (found?.kept) keptIds.add(id);
+		return found?.video ?? null;
+	};
+
 	/** One candidate; its channel and uploader are read beside it, by what the index says of them */
 	const load = (row: ShortRow) => {
 		void lookups.channel(row.channel_id ?? undefined);
 		void lookups.isE2eUser(row.owner_id ?? undefined);
 		const known: ListedRow = { version: Number(row.version) || 0, views: Number(row.views) || 0, channelId: row.channel_id ?? null };
-		return loadPlayable(env, lookups, row.id, { requireShort: true, ...(listed ? { read: async (id: string) => (await listed(id, known))?.video ?? null } : {}) });
+		return loadPlayable(env, lookups, row.id, { requireShort: true, ...(listed ? { read: (id: string) => readListed(id, known) } : {}) });
 	};
 
 	const found: { video: PlayVideo; channel: PlayChannel | null }[] = [];
@@ -444,6 +452,6 @@ export async function publicShortsAfter(
 	}
 
 	const playback = found.length ? await inputs : undefined;
-	const items = await Promise.all(found.map((f) => buildPublicPlay(env, f.video, f.channel, nowSeconds, playback)));
+	const items = await Promise.all(found.map((f) => buildPublicPlay(env, f.video, f.channel, nowSeconds, playback, keptIds.has(f.video.id))));
 	return { items, next: more && items.length ? items[items.length - 1]!.id : null };
 }

@@ -88,12 +88,13 @@ function playbackFields(video: VideoType): ExpandedEntry['items'][number]['video
     } satisfies ProviderVideo & Record<keyof ProviderVideo, unknown>;
 }
 
-async function finishExpanded(env: never, entry: ExpandedEntry): Promise<PlaylistBody> {
+/** `kept`: the entry is from an earlier request, so its videos may have changed since */
+async function finishExpanded(env: never, entry: ExpandedEntry, kept: boolean): Promise<PlaylistBody> {
     const body: PlaylistBody = { ...entry.body };
     const inputs = entry.items.length ? await readPlaybackInputs(env) : undefined;
     // After the cache, so the site's comment switch applies at once
     const views = await withEffectiveComments(env, entry.items.map(({ view }) => view));
-    body.videoItems = await Promise.all(entry.items.map(({ video }, i) => withPlayback(env, video, { ...views[i] }, 'playlist', inputs)));
+    body.videoItems = await Promise.all(entry.items.map(({ video }, i) => withPlayback(env, video, { ...views[i] }, 'playlist', inputs, kept)));
     const first = entry.hasOwnThumbnail ? undefined : body.videoItems.find((video) => video.thumbnailUrl);
     if (first?.thumbnailUrl) body.cover = { videoId: first.id, thumbnailUrl: first.thumbnailUrl };
     return body;
@@ -181,7 +182,7 @@ export class PlaylistFetch extends OptionalAuthRoute {
         const version = String(playlist.dateModified ?? playlist.dateCreated ?? '');
         if (cacheUrl) {
             const hit = await readEdgeCache<ExpandedEntry>(cacheUrl);
-            if (hit && hit.version === version) return finishExpanded(c.env as never, hit);
+            if (hit && hit.version === version) return finishExpanded(c.env as never, hit, true);
         }
 
         const response: PlaylistBody = toPlaylistResponse(playlist);
@@ -242,7 +243,7 @@ export class PlaylistFetch extends OptionalAuthRoute {
             logger.debug("[PlaylistFetch] Expanded playlist videos", { playlistId: id, requested: ids.length, returned: entry.items.length });
             // Stored before playback, so each later request still makes its own choice and signs its own URLs
             if (cacheUrl) writeEdgeCache(cacheUrl, entry, EXPANDED_PLAYLIST_TTL_SECONDS, waitUntilOf(c as never));
-            return finishExpanded(c.env as never, entry);
+            return finishExpanded(c.env as never, entry, false);
         }
 
         const videoCache: VideoReadCache = new Map([...ordered.videos].map(([vid, video]) => [vid, Promise.resolve(video)]));
