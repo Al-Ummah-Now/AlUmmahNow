@@ -3,7 +3,7 @@
  * pictures): it sends back the addresses it was given, and the stored ones take their place.
  */
 import { brandOfEnv } from '@al-ummah/tenancy';
-import { channelDesignKeys } from '@al-ummah/shared-types';
+import { channelDesignKeys, sitePageKey, siteSettingsKey } from '@al-ummah/shared-types';
 import { greyIdOf, greyNamer, IN_TEXT, picturePath, picturesNamed, plainAddress, storedUrls, uploadedBy, type Json, type PictureEnv } from './picture-blur';
 
 type Node = { [key: string]: Json };
@@ -27,7 +27,7 @@ const ID = '([A-Za-z0-9_-]{1,64})';
  * The requests that edit a record in which pictures are kept, and where it is. Only its own pictures are put back besides
  * the writer's uploads, so a request that makes something new (a comment, a message, a post), or that is not here, has none.
  */
-const EDITS: [RegExp, (userId: string, ...ids: string[]) => [Bucket, string][]][] = [
+export const EDITS: [RegExp, (userId: string, ...ids: string[]) => [Bucket, string][], method?: 'POST'][] = [
 	[/^\/api\/profile(?:\/public)?$/, (userId) => [['profiles', userId]]],
 	[new RegExp(`^/api/videos/${ID}$`), (_, id) => [['videos', id!]]],
 	[new RegExp(`^/api/live-streams/${ID}$`), (_, id) => [['videos', `livestream:${id}`]]],
@@ -36,6 +36,9 @@ const EDITS: [RegExp, (userId: string, ...ids: string[]) => [Bucket, string][]][
 	[new RegExp(`^/api/channels/${ID}/tabs$`), (_, id) => [['channel_tabs', `channel-tabs/${id}`]]],
 	[new RegExp(`^/api/channels/${ID}/sections/${ID}$`), (_, id, section) => [['channel_sections', `${id}/${section}`]]],
 	[new RegExp(`^/api/channels/${ID}/design/draft$`), (_, id) => [['channel_sections', channelDesignKeys.draft(id!)], ['channel_sections', channelDesignKeys.images(id!)]]],
+	[new RegExp(`^/api/sites/channel/${ID}$`), (_, id) => [['channel_sections', siteSettingsKey(id!)]]],
+	[new RegExp(`^/api/sites/channel/${ID}/preview$`), (_, id) => [['channel_sections', siteSettingsKey(id!)]], 'POST'],
+	[new RegExp(`^/api/sites/channel/${ID}/pages/${ID}$`), (_, id, page) => [['channel_sections', sitePageKey(id!, page!)]]],
 	[new RegExp(`^/api/community/channels/${ID}/posts/${ID}$`), (_, id, post) => [['community_posts', `posts/${id}/${post}.json`]]],
 ];
 
@@ -46,9 +49,9 @@ async function editedRecords(env: RecordsEnv, { userId, trusted, method, path }:
 		// Ours name the record in their address, in more ways; whose it is was checked before
 		const ids = path.split('/').filter((id) => /^[A-Za-z0-9_-]{3,64}$/.test(id)).slice(-4);
 		places = ids.flatMap((id): [Bucket, string][] => [['videos', id], ['videos', `livestream:${id}`], ['channels', id], ['profiles', id], ['playlists', id], ...ids.map((post): [Bucket, string] => ['community_posts', `posts/${id}/${post}.json`])]);
-	} else if (method === 'PUT' || method === 'PATCH') {
-		for (const [route, where] of EDITS) {
-			const match = route.exec(path.replace(/\/$/, ''));
+	} else {
+		for (const [route, where, by] of EDITS) {
+			const match = (by ? method === by : method === 'PUT' || method === 'PATCH') && route.exec(path.replace(/\/$/, ''));
 			if (match && userId) places = where(userId, ...match.slice(1));
 		}
 	}
