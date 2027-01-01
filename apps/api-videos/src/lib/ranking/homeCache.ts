@@ -131,7 +131,7 @@ export interface HomeCacheEnv {
 }
 
 // tenant-safe: kept by bucket, and each tenant has its own
-let snapshotMemByBucket = new WeakMap<object, { snapshot: HomeSnapshot; readAt: number }>();
+let snapshotMemByBucket = new WeakMap<object, { snapshot: HomeSnapshot; readAt: number; etag?: string }>();
 // A cancelled request may never run its finally block.
 const BUILD_LEASE_MS = 15_000;
 const buildingByOrigin = tenantMap<string, { until: number }>();
@@ -715,10 +715,10 @@ export async function buildAndStoreHomeSnapshot(env: HomeCacheEnv, now = Date.no
 	snapshot.generatedAt = now;
 	if (hasPersistableRails(snapshot)) {
 		try {
-			await env.global_settings.put(HOME_SNAPSHOT_KEY, JSON.stringify(snapshot), {
+			const written = await env.global_settings.put(HOME_SNAPSHOT_KEY, JSON.stringify(snapshot), {
 				httpMetadata: { contentType: 'application/json' },
 			});
-			snapshotMemByBucket.set(env.global_settings, { snapshot, readAt: now });
+			snapshotMemByBucket.set(env.global_settings, { snapshot, readAt: now, etag: written?.etag });
 		} catch (error) {
 			logger.warn('[Discovery] Failed to write home snapshot', { error: error instanceof Error ? error.message : String(error) });
 		}
@@ -739,11 +739,38 @@ async function readSharedSnapshot(bucket: R2Bucket, now = Date.now()): Promise<H
 		if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.rails) || !Array.isArray(parsed.order)) return null;
 		const latest = snapshotMemByBucket.get(bucket);
 		if (latest && latest !== mem && latest.snapshot.generatedAt > parsed.generatedAt) return latest.snapshot;
-		snapshotMemByBucket.set(bucket, { snapshot: parsed, readAt: Date.now() });
+		snapshotMemByBucket.set(bucket, { snapshot: parsed, readAt: Date.now(), etag: obj.etag });
 		return parsed;
 	} catch (error) {
 		logger.warn('[Discovery] Failed to read home snapshot from R2', { error: error instanceof Error ? error.message : String(error) });
 		return null;
+	}
+}
+
+/** Fewer than this are read again by each location until the next build: a withdrawal touches one or two, a release all. */
+const MIN_RESTAMP = 4;
+
+/**
+ * Writes the marks under which this request found the snapshot's videos public into the stored snapshot, so the next
+ * requests read none of them. Each mark was read before its video, as in a build. Without this, a release (new marks
+ * for everything) made each location read every video again each minute until the next build, up to half an hour.
+ * Only over the very snapshot that was read: a newer one is left alone. What it lists and its age stay as they are.
+ */
+async function restampSnapshot(bucket: R2Bucket, snapshot: HomeSnapshot, confirmed: Map<string, string>): Promise<void> {
+	const held = snapshotMemByBucket.get(bucket);
+	if (confirmed.size < MIN_RESTAMP || held?.snapshot !== snapshot || !held.etag) return;
+	const stamped: HomeSnapshot = { ...snapshot, visibilityEpochs: { ...snapshot.visibilityEpochs, ...Object.fromEntries(confirmed) } };
+	try {
+		const written = await bucket.put(HOME_SNAPSHOT_KEY, JSON.stringify(stamped), {
+			httpMetadata: { contentType: 'application/json' },
+			onlyIf: { etagMatches: held.etag },
+		});
+		if (snapshotMemByBucket.get(bucket) !== held) return;
+		if (written) snapshotMemByBucket.set(bucket, { snapshot: stamped, readAt: held.readAt, etag: written.etag });
+		// Another build or stamp was first: the next request reads that one
+		else snapshotMemByBucket.delete(bucket);
+	} catch (error) {
+		logger.warn('[Discovery] Could not stamp the home snapshot', { error: error instanceof Error ? error.message : String(error) });
 	}
 }
 
@@ -768,8 +795,8 @@ async function trySnapshotBuild(env: HomeCacheEnv, requestUrl: string, waitUntil
 				.put(HOME_SNAPSHOT_KEY, JSON.stringify(built.snapshot), {
 					httpMetadata: { contentType: 'application/json' },
 				})
-				.then(() => {
-					if (env.global_settings) snapshotMemByBucket.set(env.global_settings, { snapshot: built.snapshot!, readAt: Date.now() });
+				.then((written) => {
+					if (env.global_settings) snapshotMemByBucket.set(env.global_settings, { snapshot: built.snapshot!, readAt: Date.now(), etag: written?.etag });
 				})
 				.catch((error) => {
 					logger.warn('[Discovery] Failed to write home snapshot', { error: error instanceof Error ? error.message : String(error) });
@@ -862,6 +889,8 @@ export async function revalidateSnapshotForRequest(
 	waitUntil: WaitUntil,
 	/** The visibility marks as read in this request, when the caller asked for them beside the snapshot */
 	marks?: Promise<(id: string) => string | null>,
+	/** Filled with the mark of each video whose record was read, or checked by its etag, and is public */
+	confirmed?: Map<string, string>,
 ): Promise<{ body: HomeApiResponse; r2Failed: boolean }> {
 	// No canonical visibility check is possible without the videos bucket.
 	if (!env.videos) {
@@ -908,7 +937,9 @@ export async function revalidateSnapshotForRequest(
 			} else if (visible === true && stamp !== null && snapshot.visibilityEpochs?.[id] === stamp) {
 				resolved.set(id, true);
 			} else {
-				resolved.set(id, isVideoPubliclyVisible(await readVideo(id, stamp)));
+				const isPublic = isVideoPubliclyVisible(await readVideo(id, stamp));
+				resolved.set(id, isPublic);
+				if (isPublic && stamp !== null) confirmed?.set(id, stamp);
 			}
 		});
 	};
@@ -1136,8 +1167,15 @@ export async function serveDiscoveryHome(
 		if (snapshot) {
 			const age = now - snapshot.generatedAt;
 			if (age < HOME_SNAPSHOT_MAX_AGE_MS) {
-				const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil, marks);
+				const confirmed = new Map<string, string>();
+				const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil, marks, confirmed);
 				const isStale = age >= HOME_SNAPSHOT_TTL_MS;
+				// A stale one is built again below, marks included
+				if (!isStale) {
+					const stamping = restampSnapshot(env.global_settings, snapshot, confirmed);
+					if (waitUntil) waitUntil(stamping);
+					else await stamping;
+				}
 				if (isStale && !(await checkD1Backoff(requestUrl, now))) {
 					const refresh = trySnapshotBuild(env, requestUrl, waitUntil).catch((error) => {
 						logger.warn('[Discovery] Background snapshot refresh failed', { error: error instanceof Error ? error.message : String(error) });

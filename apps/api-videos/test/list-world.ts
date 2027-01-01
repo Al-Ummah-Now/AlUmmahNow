@@ -2,6 +2,7 @@
  * A catalogue as production's slow requests found it (2027-01-01): Shorts and videos of five channels by two people,
  * in R2 and in both indexes, with the Worker's own wiring of writes. `get` counts what a request waits for, `time` how long.
  */
+import { createHash } from 'node:crypto';
 import { forgetFeatureSwitches, ownershipCompleteKey, readSwitchRows, recordDiscoveryWriter, syncOwnership, syncSearchDocument, withDiscoveryVisibilityWrites } from '@al-ummah/shared-types';
 import { DiscoveryHome } from '../src/endpoints/discovery/home';
 import { ShortsPublicFeed } from '../src/endpoints/video/publicPlay';
@@ -118,7 +119,7 @@ export function newIsolate(): void {
 	forgetBlurWomen();
 }
 
-export async function listWorld(options: { shorts?: number; videos?: number; change?: Record<string, Json>; rails?: boolean } = {}) {
+export async function listWorld(options: { shorts?: number; videos?: number; change?: Record<string, Json>; rails?: boolean | number } = {}) {
 	const ids = [
 		...Array.from({ length: options.shorts ?? 40 }, (_, i) => `s${String(i).padStart(2, '0')}`),
 		...Array.from({ length: options.videos ?? 40 }, (_, i) => `v${String(i).padStart(2, '0')}`),
@@ -163,8 +164,9 @@ export async function listWorld(options: { shorts?: number; videos?: number; cha
 		const rail = db.db.prepare("INSERT INTO discovery_rails (rail, scope, mode, label, items, signal_items, hash, computed_at) VALUES (?, ?, ?, ?, ?, ?, 'h', ?)");
 		const item = db.db.prepare('INSERT INTO discovery_rail_items (rail, scope, position, video_id, reason, score) VALUES (?, ?, ?, ?, ?, ?)');
 		for (const [n, name] of ['featured', 'trending:week', 'new', 'popular'].entries()) {
-			rail.run(name, '', 'ranked', ['featured', 'trending', 'new_this_week', 'popular'][n], 10, 10, now);
-			for (let i = 0; i < 10; i++) item.run(name, '', i + 1, `v${String(n * 10 + i).padStart(2, '0')}`, 'ranked', 1);
+			const size = options.rails === true ? 10 : options.rails;
+			rail.run(name, '', 'ranked', ['featured', 'trending', 'new_this_week', 'popular'][n], size, size, now);
+			for (let i = 0; i < size; i++) item.run(name, '', i + 1, `v${String(n * size + i).padStart(2, '0')}`, 'ranked', 1);
 		}
 		await buildAndStoreHomeSnapshot(env as never);
 	}
@@ -216,6 +218,25 @@ export async function listWorld(options: { shorts?: number; videos?: number; cha
 			const took = performance.now() - at;
 			await settle();
 			return Math.round(took);
+		},
+		/** What an import does to the bucket meanwhile: `count` new videos, each created, then written again for each rendition before it is published */
+		async importVideos(count: number, from = 0, renditions = 3) {
+			for (let i = from; i < from + count; i++) {
+				// Spread over the marks as real ids are, the same on every run
+				const id = createHash('sha256').update(`import ${i}`).digest('hex').slice(0, 32);
+				const body = (step: number) => JSON.stringify(record('v99', { id, uploadStatus: 'processing', isPublic: false, progress: step }));
+				await env.videos.put(id, body(0), { onlyIf: { etagDoesNotMatch: '*' } });
+				for (let step = 1; step <= renditions; step++) await env.videos.put(id, body(step), { onlyIf: { etagMatches: videos.etag(id) } });
+			}
+			await settle();
+		},
+		/** What a release does: new marks (scripts/release/promote.ts), then the new version's own, two minutes old */
+		async release(version: string) {
+			for (const writer of ['admin-api', 'api-videos'] as const) {
+				await settings.put(`${VISIBILITY}target/${writer}`, JSON.stringify({ version }));
+				await recordDiscoveryWriter(settings as never, writer, version);
+				settings.uploaded.set(`${VISIBILITY}ready/${writer}`, new Date(Date.now() - 120_001));
+			}
 		},
 		/** A write as the Worker makes it */
 		async write(id: string, change: Json) {
