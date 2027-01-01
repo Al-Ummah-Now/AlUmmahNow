@@ -164,7 +164,7 @@ interface Address {
 	file?: string;
 	/** It stands in a longer text: this part of it */
 	part?: string;
-	/** An uploaded picture: its row's key (picture-blur.ts) */
+	/** An uploaded picture: its row's key, or '' where there can be none (picture-blur.ts picturePath) */
 	upload?: string;
 	/** Nobody checks it: a picture at another site */
 	foreign?: boolean;
@@ -230,7 +230,7 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 		const address = readAddress(holder, field, value, owners, isCoverField, env.MEDIA_PUBLIC_HOST, bunnyHosts);
 		if (address?.rev || address?.bunny) return address;
 		const upload = picturePath(value, brand, env.MEDIA_PUBLIC_HOST);
-		if (upload) return { ...(address ?? { holder, field, ids: [], kind: 'picture' }), upload };
+		if (upload !== null) return { ...(address ?? { holder, field, ids: [], kind: 'picture' }), upload };
 		const host = PICTURE_FIELD.test(field) ? /^(?:https?:)?\/\/([^/?#]+)\//i.exec(value)?.[1] : undefined;
 		return host && !named.includes(host) && !isBrandSiteHost(brand, host) ? { ...(address ?? { holder, field, ids: [], kind: 'picture' }), foreign: true } : address;
 	};

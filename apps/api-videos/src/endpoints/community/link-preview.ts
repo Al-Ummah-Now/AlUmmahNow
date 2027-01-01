@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { Channel, PostMedia } from '@al-ummah/shared-types';
 import { can, channelRoleOf } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
-import BunnyStorageClient from '../../lib/bunny/storage';
-import { requireSecret, requireEnvVar } from '../../lib/env-helpers';
+import { ownImagePath, putImageFile } from '../../lib/media/imageFiles';
+import { postImageFolder } from '../../lib/community/postMedia';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { validateImageMagicBytes } from '../../lib/security/magic-bytes';
 import { IMAGE_MAX_BYTES, PreviewError, fetchPreview, readLimited, safeFetch, fetchAs } from '../../lib/link-preview';
@@ -77,11 +77,9 @@ async function copyImage(c: AppContext, imageUrl: string, channelId: string, use
     const check = validateImageMagicBytes(bytes);
     const type = check.detectedMimeType ?? '';
     if (!check.isValid || !EXT[type]) return null;
-    const key = await requireSecret(c.env.image_storage_key, 'image_storage_key');
-    const zone = requireEnvVar(c.env, 'ZONE');
-    const path = `/community-posts/${channelId}/link-${crypto.randomUUID()}.${EXT[type]}`;
+    const path = ownImagePath(c.env, `${postImageFolder(channelId)}link-${crypto.randomUUID()}.${EXT[type]}`);
     const body = new Blob([bytes]).stream() as ReadableStream;
-    if (!(await new BunnyStorageClient(zone, key).putFile(path, body))) return null;
+    if (!(await putImageFile(c.env, path, body))) return null;
     await recordImageOwner(c.env, `${imagesOrigin(c.env)}${path}`, { kind: 'post_image', ownerId: userId, channelId });
     return { url: `${imagesOrigin(c.env)}${path}`, alt: null, width: null, height: null };
   } catch (error) {

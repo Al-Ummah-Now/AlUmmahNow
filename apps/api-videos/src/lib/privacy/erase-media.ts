@@ -511,10 +511,11 @@ async function deleteImages(s: Step, target: { kind: 'video' | 'channel' | 'user
 				await erasePicture(env as never, path);
 			}
 			calls.spend();
-			if ((await deleteStoredFile(env as never, path)) === 'deleted') {
+			const outcome = await deleteStoredFile(env as never, path);
+			if (outcome === 'deleted') {
 				done.deleted++;
 				counts.files++;
-			}
+			} else if (outcome === 'not_ours') keepNote(counts, `image ${path}: another environment stored it`);
 		}
 		await purgeImages(env, paths.map((path) => imageUrl(env, path)), counts, calls);
 		calls.spend();

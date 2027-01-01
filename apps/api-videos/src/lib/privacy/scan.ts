@@ -15,7 +15,7 @@ export interface BucketLike {
 	get(key: string): Promise<{ etag?: string; json<T = unknown>(): Promise<T> } | null>;
 	put(key: string, value: string, options?: unknown): Promise<unknown>;
 	delete(keys: string | string[]): Promise<void>;
-	list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{
+	list(options?: { prefix?: string; cursor?: string; limit?: number; startAfter?: string }): Promise<{
 		objects: Array<{ key: string; uploaded?: Date }>;
 		truncated: boolean;
 		cursor?: string;

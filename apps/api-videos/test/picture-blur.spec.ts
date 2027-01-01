@@ -10,7 +10,8 @@ import { clearPictureKey, forgetFeatureSwitches, pictureShown, shownPictureKey, 
 import { forgetBlurWomen } from '../src/lib/blur-women';
 import { deleteImageFile, listImageFolder } from '../src/lib/media/imageFiles';
 import { forgetNoVideo } from '../src/lib/media/blur-guard';
-import { erasePicture, forgetPictures, picturePath } from '../src/lib/media/picture-blur';
+import { erasePicture, FIRST_READ_MS, forgetPictures, picturePath, somePrivate } from '../src/lib/media/picture-blur';
+import { deleteDesignImage } from '../src/lib/channel-design/images';
 import { removeStreamThumbnails } from '../src/lib/live/thumbnail';
 import { answerMayNameClear, blurGuardMiddleware } from '../src/middleware/blur-guard';
 import { bunnySigningMiddleware } from '../src/middleware/bunny-signing';
@@ -38,7 +39,7 @@ async function setup(rows: PictureBlur[] = [], { on = true }: { on?: boolean } =
 		if (r.clear === 'private') MEDIA_PRIVATE.store.set(clearPictureKey(r), 'clear');
 		if (r.shownRev) MEDIA.store.set(shownPictureKey(r.shownRev, r.shownExt!), 'shown');
 	}
-	const env = { videos: new MemoryBucket(), global_settings: new MemoryBucket(), SEARCH_DB: db, MEDIA, MEDIA_PRIVATE, MEDIA_PUBLIC_HOST: HOST, MEDIA_SIGN_KEY: 'sign-key', image_storage_key: 'key', ZONE: 'zone' } as any;
+	const env = { videos: new MemoryBucket(), global_settings: new MemoryBucket(), SEARCH_DB: db, MEDIA, MEDIA_PRIVATE, MEDIA_PUBLIC_HOST: HOST, MEDIA_SIGN_KEY: 'sign-key', ENVIRONMENT: 'production', image_storage_key: 'key', ZONE: 'zone' } as any;
 	if (on) await writeFeatureSwitch(env, { key: 'blurWomen', enabled: true, expectedVersion: 0, actorId: 'usr_admin1', currentStored: false });
 	forgetFeatureSwitches();
 	const send = async (body: unknown, editor = false) => {
@@ -75,6 +76,30 @@ describe('which picture is shown', () => {
 		assert.equal(at(`${IMAGES}/${encodeURIComponent('درس أول')}.jpg`), '/درس أول.jpg');
 		assert.equal(at(`https://${HOST}/pub/thumbs/${ID}/x.jpg`), `/pub/thumbs/${ID}/x.jpg`);
 		for (const url of [`https://${HOST}/pub/${ID}/aaaa/thumb.jpg`, 'https://images.example.org/a.jpg', 'x', '', copy('abcd')]) assert.equal(at(url), null, url);
+	});
+});
+
+describe('one file has one key', () => {
+	const at = (path: string) => picturePath(`${IMAGES}${path}`, brandOf('default'), HOST);
+
+	it('an older address with two slashes is the same file', () => {
+		assert.equal(at('//a_avatar.jpg'), '/a_avatar.jpg');
+		assert.equal(at('/env/qa/thumbnails/v/a.jpg'), '/env/qa/thumbnails/v/a.jpg');
+	});
+
+	it('any other way to write a second address of it has none', () => {
+		for (const path of ['/x/%2e%2e/avatars/v.jpg', '/x/../v.jpg', '/x/%2E/v.jpg', '/thumbnails/%252e%252e/v.jpg', '/%2e%2e%2fv.jpg', '/%2e%2e%5cv.jpg', '/thumbnails//v.jpg', '/thumbnails/v/a%5cb.jpg', '/thumbnails/v\\a.jpg', '/some/folder/a.jpg', '/thumbnails/a.jpg/']) assert.equal(at(path), '', path);
+	});
+
+	it('such an address is grey and gets no row, and neither does a file of another environment', async () => {
+		const { answer, db, env } = await setup([row('/v.jpg', { state: 'none', clear: 'public' })]);
+		assert.equal((await answer({ avatarUrl: `${IMAGES}/x/%2e%2e/v.jpg`, text: `see ${IMAGES}/x/%2e%2e/v.jpg` })).avatarUrl, GREY);
+		const rows = () => db.db.prepare('SELECT path FROM picture_blur ORDER BY path').all().map((r) => r.path);
+		assert.deepEqual(rows(), ['/v.jpg']);
+		Object.assign(env, { ENVIRONMENT: undefined, IMAGE_FOLDER: 'qa' });
+		assert.equal((await answer({ avatarUrl: `${IMAGES}/theirs_avatar.jpg` })).avatarUrl, GREY);
+		await answer({ avatarUrl: `${IMAGES}/env/qa/own_avatar.jpg`, coverUrl: `https://${HOST}/pub/thumbs/v1/a.jpg` });
+		assert.deepEqual(rows(), ['/env/qa/own_avatar.jpg', '/pub/thumbs/v1/a.jpg', '/v.jpg']);
 	});
 });
 
@@ -163,6 +188,52 @@ describe('the switch is off, or the answer is the editor’s own', () => {
 		assert.equal(asked.length, 1);
 	});
 
+	it('no answer waits for the question, and answers on their way together ask it once', async () => {
+		const { send, env } = await setup([], { on: false });
+		let asked = 0;
+		let slow = 0;
+		const prepare = env.SEARCH_DB.prepare.bind(env.SEARCH_DB);
+		env.SEARCH_DB.prepare = (sql: string) => {
+			if (!sql.includes('picture_blur')) return prepare(sql);
+			asked++;
+			return { first: () => new Promise((done) => setTimeout(done, slow, null)) };
+		};
+		const time = async () => {
+			const from = performance.now();
+			assert.deepEqual(await Promise.all([1, 2, 3].map(() => send(body))), [1, 2, 3].map(() => JSON.stringify(body)));
+			return performance.now() - from;
+		};
+		await send({});
+		forgetPictures();
+		asked = 0;
+		slow = 1500;
+		const first = await time();
+		assert.ok(first < FIRST_READ_MS + 400, `${first} ms`);
+		assert.equal(asked, 1);
+		// Known, and older than a minute: the last answer applies at once
+		await new Promise((done) => setTimeout(done, 1500));
+		const now = Date.now;
+		try {
+			Date.now = () => now() + 61_000;
+			const later = await time();
+			assert.ok(later < FIRST_READ_MS, `${later} ms`);
+			assert.equal(asked, 2);
+		} finally {
+			Date.now = now;
+		}
+	});
+
+	it('the question has no answer: nothing is private while the feature is locked', async () => {
+		const { send, env } = await setup([row('/a.jpg')], { on: false });
+		const prepare = env.SEARCH_DB.prepare.bind(env.SEARCH_DB);
+		env.SEARCH_DB.prepare = (sql: string) => {
+			if (sql.includes('picture_blur')) throw new Error('away');
+			return prepare(sql);
+		};
+		assert.equal(await send(body), JSON.stringify(body));
+		assert.equal(await somePrivate(env), false);
+	});
+
 	for (const on of [false, true]) {
 		it(`a clear file that is private gets a signed address (${on ? 'editor, on' : 'off'})`, async () => {
 			const { answer } = await setup([row('/a.jpg', { clearRev: 'clearone', state: 'women', shownRev: 'x', shownExt: 'jpg' }), row('/b.jpg', { state: 'none', shownRev: 'asitis', shownExt: 'jpg' })], { on });
@@ -201,6 +272,22 @@ describe('a picture is deleted', () => {
 		await deleteImageFile(env, '/a.jpg');
 		assert.deepEqual(left(), [0, 0, 0]);
 		assert.deepEqual(deleted, ['/zone/a.jpg']);
+	});
+
+	it('a private file that the row does not know of yet goes too, and any form of the path finds the row', async () => {
+		const { env, left } = await setup([row('/a_avatar.jpg', { clear: 'public' })]);
+		env.MEDIA_PRIVATE.store.set(clearPictureKey(row('/a_avatar.jpg')), 'clear');
+		await deleteImageFile(env, '//a_avatar.jpg');
+		assert.deepEqual(left(), [0, 0, 0]);
+	});
+
+	it('an image of a channel design leaves nothing behind either', async () => {
+		const path = '/channel-design/ch/img_a.jpg';
+		const { env, left } = await setup([row(path, { state: 'women', shownRev: 'x', shownExt: 'jpg' })]);
+		env.channel_sections = new MemoryBucket({ 'design/ch/images.json': [{ id: 'img_a', url: `${IMAGES}${path}`, alt: '', contentType: 'image/jpeg', bytes: 1, status: 'approved' }] });
+		await deleteDesignImage(env, 'ch', 'img_a');
+		assert.deepEqual(left(), [0, 0, 0]);
+		assert.deepEqual(deleted, [`/zone${path}`]);
 	});
 
 	it('a folder names the private ones too, and no other folder’s', async () => {

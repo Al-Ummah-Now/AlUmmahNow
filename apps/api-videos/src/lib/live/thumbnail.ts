@@ -11,7 +11,7 @@ import { LIVE_METADATA_TABLE, mediaVideoPrefixes } from '@al-ummah/shared-types'
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { bunnyHosts, type BunnyLibrariesEnv } from '../bunny/libraries';
 import { videoThumbnailFolder } from '../admin/purgeCopies';
-import { deleteImageFiles, fileUnder, imagePathOfUrl, imageStorageConfigured, listImageFolder, purgeBunnyEdge, type ImageFilesEnv } from '../media/imageFiles';
+import { deleteImageFiles, fileUnder, imagePathInRoot, imagePathOfUrl, imageStorageConfigured, listImageFolder, purgeBunnyEdge, type ImageFilesEnv } from '../media/imageFiles';
 import { bunnyRef } from '../media/providers';
 import { purgeCdn, purgeCdnOrThrow } from '../media/r2-delivery';
 import { logger } from '../logger';
@@ -96,7 +96,7 @@ export async function copyVideoThumbnail(env: object, streamId: string, video: V
 /** The stored file a thumbnail is, when it is in the stream's own folder; a record can name any address. */
 function storedFile(env: Env, streamId: string, url: string | undefined): { key: string } | { path: string } | null {
 	const path = imagePathOfUrl(url, brandOfEnv(env as never));
-	if (path) return fileUnder(path, videoThumbnailFolder(streamId)) ? { path } : null;
+	if (path) return fileUnder(imagePathInRoot(path), videoThumbnailFolder(streamId)) ? { path } : null;
 	if (!url || !env.MEDIA_PUBLIC_HOST) return null;
 	const key = url.startsWith(`https://${env.MEDIA_PUBLIC_HOST}/`) ? url.slice(`https://${env.MEDIA_PUBLIC_HOST}/`.length) : '';
 	return fileUnder(key, r2ThumbnailPrefix(streamId)) ? { key } : null;

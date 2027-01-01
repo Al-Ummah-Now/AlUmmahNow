@@ -3,7 +3,6 @@
  * Handles storing thumbnails in R2 or Bunny.net Storage
  */
 
-import BunnyStorageClient from '../bunny/storage';
 import { THUMBNAIL_SIZES, sizeQuery, thumbnailSizeUrls } from './processor';
 
 export interface ThumbnailStorageResult {
@@ -52,62 +51,11 @@ export class ThumbnailStorage {
   }
 
   /**
-   * Store thumbnail in Bunny.net Storage
-   * Uses Bunny.net's native storage with Image Optimizer
-   */
-  async storeInBunny(
-    videoId: string,
-    imageBuffer: ArrayBuffer,
-    storageZone: string,
-    storageKey: string,
-    cdnBaseUrl: string
-  ): Promise<ThumbnailStorageResult> {
-    const client = new BunnyStorageClient(storageZone, storageKey);
-    const path = `thumbnails/${videoId}/custom.jpg`;
-
-    // Convert ArrayBuffer to ReadableStream
-    const stream = new ReadableStream({
-      start(controller) {
-        controller.enqueue(new Uint8Array(imageBuffer));
-        controller.close();
-      }
-    });
-
-    // Upload to Bunny.net Storage
-    await client.putFile(path, stream);
-
-    // Generate CDN URL
-    const baseUrl = `${cdnBaseUrl}/${path}`;
-
-    // Size variants by width only: the image keeps its own aspect ratio
-    const thumbnailSizes = thumbnailSizeUrls(baseUrl);
-
-    return {
-      url: baseUrl,
-      cdnUrl: thumbnailSizes.hd,
-      thumbnailSizes,
-    };
-  }
-
-  /**
    * Delete thumbnail from R2
    */
   async deleteFromR2(videoId: string, bucket: R2Bucket): Promise<void> {
     const key = `thumbnails/${videoId}/original.jpg`;
     await bucket.delete(key);
-  }
-
-  /**
-   * Delete thumbnail from Bunny.net Storage
-   */
-  async deleteFromBunny(
-    videoId: string,
-    storageZone: string,
-    storageKey: string
-  ): Promise<void> {
-    const client = new BunnyStorageClient(storageZone, storageKey);
-    const path = `thumbnails/${videoId}/custom.jpg`;
-    await client.deleteFile(path);
   }
 
   /**

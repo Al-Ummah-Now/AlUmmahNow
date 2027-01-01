@@ -4,7 +4,7 @@ import { blurWomenOn } from '../lib/blur-women';
 import { logger } from '../lib/logger';
 import { collectBlurDecisions } from '../lib/media/blur-decisions';
 import { guardAnswerText, type BlurGuardEnv } from '../lib/media/blur-guard';
-import { clearPicturesInText, somePrivate } from '../lib/media/picture-blur';
+import { clearPicturesInText, somePrivateKnown } from '../lib/media/picture-blur';
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { bunnyOwnerResolver } from './bunny-signing';
 
@@ -26,8 +26,14 @@ export function answerMayNameClear(c: Context): void {
  * already (lib/media/picture-blur.ts): that one gets a signed address.
  */
 export const blurGuardMiddleware: MiddlewareHandler = async (c, next) => {
-	// Once a minute, beside the answer's own reads: nobody waits for it. Never throws
-	const pictures = somePrivate(c.env);
+	// Read once a minute, beside the answers: none waits for it, but an isolate's first ones, for a moment. Never throws
+	const pictures = somePrivateKnown(c.env, (work) => {
+		try {
+			c.executionCtx.waitUntil(work);
+		} catch {
+			// No execution context (tests): it runs all the same
+		}
+	});
 	const decisions = await collectBlurDecisions(next);
 	const response = c.res;
 	if (!response.ok || !(response.headers.get('content-type') || '').includes('application/json')) return;
