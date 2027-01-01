@@ -21,7 +21,8 @@ as before.
 
 `womenBlur` on the stored video, next to `r2`:
 
-- `of`: the clear rendition it belongs to. After a new file or a new encode it no longer counts.
+- `of`: the clear rendition it belongs to. After a new file or a new encode its blurred versions go on
+  playing until the new one has its own; its "no woman" no longer counts.
 - `veil`: the version with the whole picture blurred, there before the check ends.
 - `result`: `women` or `none`; missing while the check runs, waits or has failed.
 - `blurred`: the version with only the women blurred.
@@ -53,7 +54,8 @@ spec, §12.
 | No woman found | The clear version | No |
 | A woman found, blurred version ready | The blurred version | Yes |
 | Check waiting, running or failed | The whole picture blurred | No |
-| Nothing, damaged, or about another encode | Nothing | No |
+| A blurred version of the encode before | That one | As before |
+| Nothing, or damaged | Nothing | No |
 
 A doubt always gives more blur, never the clear version.
 

@@ -19,7 +19,7 @@ export interface BlurRendition {
 
 /** `womenBlur` on the stored video. Never in an answer: viewers get BlurView. */
 export interface WomenBlur {
-  /** The clear rendition (rev) all of this belongs to. Another file or another encode: nothing here counts. */
+  /** The clear rendition (rev) all of this belongs to. After another file or encode only its blurred versions count. */
   of: string;
   /** The whole picture blurred: what plays until the check ends, and when it fails */
   veil?: BlurRendition;
@@ -55,15 +55,17 @@ function usable(value: unknown, clearRev: string, isPublic: boolean): BlurRendit
 }
 
 /**
- * Which version plays by default. Every doubt is answered with more blur, never with less: an answer
- * about another encode, a missing version or a damaged record never plays the clear one.
+ * Which version plays by default. Every doubt is answered with more blur, never with less: a missing
+ * version or a damaged record never plays the clear one. After a new encode or another file, the blurred
+ * version of the one before goes on playing until the new one has its own; "no woman" said about the one
+ * before does not count, as nobody has looked at the new one.
  */
 export function blurPlay(video: BlurVideo): BlurPlay {
   const shown = shownR2(video);
   if (!shown) return { play: 'wait' };
   const blur = video.womenBlur as Partial<WomenBlur> | null | undefined;
-  if (!blur || typeof blur !== 'object' || blur.of !== shown.rev) return { play: 'wait' };
-  if (blur.result === 'none') return { play: 'clear' };
+  if (!blur || typeof blur !== 'object' || typeof blur.of !== 'string' || !isMediaRev(blur.of)) return { play: 'wait' };
+  if (blur.result === 'none' && blur.of === shown.rev) return { play: 'clear' };
   const isPublic = isVideoMediaPublic(video);
   const blurred = blur.result === 'women' ? usable(blur.blurred, shown.rev, isPublic) : null;
   if (blurred) return { play: 'blurred', rendition: blurred };

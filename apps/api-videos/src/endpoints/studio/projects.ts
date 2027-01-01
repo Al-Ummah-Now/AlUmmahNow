@@ -184,7 +184,8 @@ export class StudioSourceGet extends AuthenticatedRoute {
 		const { params } = await this.getValidatedData<typeof this.schema>();
 		return withProject(c, params.videoId, this.getUserId(c), async (_bucket, video) => {
 			const data = await resolveTimelineSource(c.env.videos, video, params.sourceId);
-			const playback = await choosePlayback(c.env as unknown as PlaybackEnv, data.video as ProviderVideo, { context: 'studio-timeline' });
+			// Who edits the video works on its own clear picture (docs/features/blur-women.md)
+			const playback = await choosePlayback(c.env as unknown as PlaybackEnv, data.video as ProviderVideo, { context: 'studio-timeline', clear: true });
 			return c.json({ success: true, data: { source: data.source, title: data.title, playUrl: playback.sources[0]?.playUrl ?? data.playUrl } });
 		});
 	}
