@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // The check of videos for women (wiki AUN-BLUR-WOMEN), QA only. For now it measures its own cost once per MEASURE_ID.
+  // The check for women (wiki AUN-BLUR-WOMEN), QA only: uploaded pictures that wait, while the switch is on there, and once
+  // per BLUR_MEASURE_ID what the check of videos costs.
   // Its container time counts against the feature's monthly limit, which the media Worker keeps (apps/media/src/blur-budget.ts)
   "name": "al-ummah-now-blur-check-qa",
   "main": "src/index.ts",
@@ -18,7 +19,8 @@
       "image": "./container/Dockerfile",
       "image_build_context": "./container",
       "instance_type": "standard-4",
-      "max_instances": 1
+      // One for the pictures, one for the measurement
+      "max_instances": 2
     }
   ],
   "durable_objects": {
@@ -30,5 +32,11 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BlurCheck"] }],
   // A new value measures once more; empty: nothing starts
-  "vars": { "BLUR_MEASURE_ID": "2027-01-a" }
+  "vars": {
+    "BLUR_MEASURE_ID": "2027-01-a",
+    // When a young girl is shown: "sure" (her face says she is under 10) or "cant_tell" (also when it can't be told)
+    "BLUR_YOUNG_GIRLS": "sure"
+  },
+  "services": [{ "binding": "VIDEOS", "service": "videos-qa" }],
+  "secrets_store_secrets": [{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-qa" }]
 }

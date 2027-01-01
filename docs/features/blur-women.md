@@ -94,7 +94,8 @@ keeps the amount, and every job of the feature asks it before it starts a contai
   at $30. Brands share their environment's part.
 - A job reserves the most it can cost, by the longest time its container may run, and is stopped at that time.
   Every try reserves again. What it really used takes the place of the reservation.
-- A fifth is kept for the whole-picture blur: without it a new video would show nothing.
+- Each kind of job stops at its part of the month's total, whoever spent it (`CEILING`): checks of videos at 70%, uploaded
+  pictures at 85%, and the whole-picture blur, without which a new video would show nothing, at 100%.
 - Anything unreadable or lost counts as spent, and then nothing starts.
 - `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
 
@@ -117,7 +118,9 @@ on, every JSON answer of `/api/*` and `/internal/admin/*` passes one guard (`lib
 - **Few answers may name the clear version** (`answerMayNameClear`), each after its own check: the switch on
   the video, `GET /api/videos/:id?for=edit` and Studio's timeline source for those who edit the video, and the
   answer to an upload of a cover or of a post's pictures, which names only what was just sent. A new one must be
-  added there on purpose.
+  added there on purpose. They pass the guard too: clear are only that record's own files and picture fields, and only
+  pictures that belong to it or that its owner uploaded. A picture named in a text never is.
+- **Live messages** (chat, comments) go through the same guard before they are sent out (`websocket-notify.ts`).
 - **Uploaded pictures** and imported covers have a check of their own (next section). A cover nobody checked yet gives way
   to the video's own frame, also on a video without women. A stand-in that an app sends back when it saves is no new cover.
 - **Where the decision comes from:** what the playback code decided in the same request, from the video's own record
@@ -125,6 +128,8 @@ on, every JSON answer of `/api/*` and `/internal/admin/*` passes one guard (`lib
   doesn't count: the index can be newer. For other videos the search index (payload `womenBlur`, one query per answer).
   The index can be behind: when it has no note, its write failed and waits for a repair (`index_repairs`), or the address names a version it does not know, the record is read,
   at most 100 per answer. Private videos are not in the index, so theirs are always read.
+- **An address inside another one** (`https://…/?u=<ours>`), encoded ones too, is read as well: the whole becomes grey unless the
+  inner one may be shown.
 - **No address ever becomes that of a clear stream or file.** Only where no woman was found does the video's own frame stand in
   for a picture nobody checked.
 - The play data for the apps and other sites (`GET /api/videos/:id/play`, the public Shorts) gives `null` for a `poster`,
@@ -150,21 +155,55 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
 | A woman, the copy is ready | The blurred copy |
 | Waiting, failed, no row, or the table can't be read | A video's cover: the video's own frame. Anything else: a plain grey picture |
 
-- Grey, not left out: an app that saves a profile would send a missing field back as "no picture".
+- Grey, not left out: an app that saves a profile would send a missing field back as "no picture". Each grey address names what
+  it stands for: `?p=` the row, or without a row `?n=`, a keyed hash of the address, from which nobody can tell it (`greyNamer`).
 - A picture without a row that an answer names gets one (`waiting`), so one uploaded before is checked when it is first seen.
 - An avatar or banner at another site is grey: we can't check what may change there. Our own CMS's pictures are trusted.
 - **Private by the row, not by the switch:** once `clear` is `private`, the clear file is only in the private bucket,
   `priv/pictures/<rev>/`. While the switch is off, and for those who edit the video, answers then give a signed address
-  that ends. Until the first such picture exists nothing is read or changed while the switch is off, apart from one
-  small query a minute.
+  that ends. Until the first such picture exists nothing is changed while the switch is off, apart from one
+  small query a minute. No answer waits for it: the last one known counts while it is asked again. Only the first of a
+  server is given 100 ms, and then the default applies (off while `BLUR_WOMEN_LOCKED`).
+- **One file, one key** (`picturePath`): the forms uploads get. An address on our image host written in any other way (dot segments, encoded
+  ones, empty segments, backslashes) is grey and gets no row.
+- **Only this environment's own files** are read for a check, moved or removed. The path says whose a file is
+  (`isOwnImage` in `lib/media/imageFiles.ts`), never a row: rows can be a copy of another environment's.
 - **Deleting** a picture, its post, channel or video, or erasing an account, removes the private clear file, the copy
   (from the network's cache too) and the row. All of it goes through `deleteImageFile`, `listImageFolder` and
-  `erasePicturesUnder`. The row goes last, so a try that stops is done again.
+  `erasePicturesUnder`. The row goes last, so a try that stops is done again. The private file's key is tried whatever the row says.
 - **Saving:** an app sends back the addresses it was shown. Before an endpoint reads a JSON body, each copy, grey or signed
   address in it becomes the stored address again (`storedPicturesInText`); a grey one carries `?p=<clear_rev>` for this.
-  One that belongs to no picture is left out of the body. So a save never stores a blurred copy in place of the picture.
+  It is put back only where the writer uploaded the picture, or the request edits a record that holds it. Those requests are
+  listed (`EDITS` in `picture-writes.ts`); a comment, a message, a new post and anything not listed take the writer's uploads
+  only. Any other address refuses the save (409), so a save never stores a copy in place of the picture, nor a wrong one. **A new
+  endpoint that edits a record with pictures needs its line there.**
 - **Our own servers** find a private picture through its row: the review of pictures (`apps/processor` `private-picture.ts`),
   the reviewers' page (`POST /internal/review/picture-files`), the shape check of covers, a premiere's cover, and evidence
   for child-safety cases. A report about a copy's address is about the picture it was made from (`lib/csam/resolve.ts`).
 - **Posts to other networks, feeds and webhooks** do not pass the guard. `picturesToSend` gives them the copy; a post whose
   picture waits for its check is tried again later, and one whose check failed goes out without that picture.
+
+**The check of a picture** (`lib/media/picture-check.ts`, `apps/blur-check`; QA only so far). Every ten minutes, while the
+switch is on, it is asked what waits. A container starts when 20 pictures wait or one has waited an hour, and checks them
+one by one:
+
+- It gets each file from api-videos and gives back `none`, `women` with the blurred copy, or `failed`. It has no internet
+  and no key to any storage, and keeps nothing.
+- **A woman found:** the copy is named in the row and stored, the clear file is stored in the private bucket and looked
+  for, and the row says so, with `public_left = 1`. Only then the file at its public address is removed, with its caches (Bunny and
+  Cloudflare, any query) and the share cards made from it. What is left of that is done by api-videos' cron
+  (`finishRemovals`), also while the switch is off; a missing `BUNNY_API_KEY` or Cloudflare token counts as not done. A step that fails keeps no other from being taken.
+- An import that is tried again after the check does not store the clear file at its public address again.
+- **Failed** (unreadable, too large, tried too often): it stays grey and its file stays where it is.
+  `POST /internal/blur-pictures/recheck` (`?rev=` for one) makes failed ones wait again. Once a day their number, and that of public files that can't be removed, is one item
+  on the admin's Errors page (`reportPictureTrouble`).
+- Between the upload and the check the clear file is at its own address, which only the uploader was told.
+- No answer: that picture is given out again after 15 minutes, four times at most, and the next one gets a new container. Only
+  a picture that was looked at has a try counted. After three in a row, or a container that does not start, the run ends, and when it
+  checked nothing the next ones wait 30 minutes, then an hour, up to a day.
+- A picture deleted meanwhile leaves nothing behind. A row whose file is gone is deleted before a container starts.
+- GIF and WebP files that move are checked like a video and stay moving.
+
+**Young girls:** `BLUR_YOUNG_GIRLS` in `apps/blur-check/wrangler.qa.jsonc` is the one setting. `sure` (owner, 2027-01-01): a girl
+is shown only when her face says she is under 10. `cant_tell`: also when the age can't be told. In a picture, which has one
+look, `sure` asks for 90% instead of 80%.

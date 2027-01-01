@@ -5,10 +5,11 @@
  */
 import {
 	BLUR_WOMEN_LOCKED, clearPictureFile, clearPictureKey, GREY_PICTURE_KEY, mediaFrameUrl, newPictureRev, PICTURE_BLUR_TABLE, PICTURE_EXTS, PICTURES_FOLDER, pictureKey, pictureShown,
-	shownPictureKey, type PictureBlur,
+	shareCardId, shownPictureKey, type PictureBlur,
 } from '@al-ummah/shared-types';
 import { perTenant } from '@al-ummah/shared-types/per-tenant';
 import { isBrandImageHost, isBrandSiteHost, type Brand } from '@al-ummah/tenancy';
+import { videosWebOrigin } from '../brand';
 import { getSecret } from '../env-helpers';
 import { isUploadRow } from '../csam/imageOwners';
 import { logger } from '../logger';
@@ -347,6 +348,39 @@ export async function storedUrls(env: Pick<PictureEnv, 'SEARCH_DB'>, revs: reado
 	return stored;
 }
 
+/** Takes every step, in order, whatever becomes of the others; then throws if one failed, naming each. */
+export async function everyStep<T extends unknown[]>(...steps: { [K in keyof T]: () => Promise<T[K]> }): Promise<T> {
+	const done: unknown[] = [];
+	const failed: string[] = [];
+	for (const step of steps) {
+		try {
+			done.push(await step());
+		} catch (error) {
+			done.push(undefined);
+			failed.push(message(error));
+		}
+	}
+	if (failed.length) throw new Error(failed.join('; '));
+	return done as T;
+}
+
+/**
+ * A picture's address whose file is gone: the share cards made from it, and both in Cloudflare's cache, with any query.
+ * Throws when a step fails; 'not_configured' without a token.
+ */
+export async function endAddress(env: PictureEnv, url: string): Promise<'purged' | 'not_configured'> {
+	const urls = [url, `${videosWebOrigin(env)}/og/i/${shareCardId(url)}.jpg`];
+	const [, files, prefixes] = await everyStep(
+		async () => {
+			const cards = env.videos ? await shareCardKeys(env.videos, [url]) : [];
+			if (cards.length) await env.videos!.delete(cards);
+		},
+		() => purgeCdnOrThrow(env as never, { files: urls }),
+		() => purgeCdnOrThrow(env as never, { prefixes: urls.map((one) => one.replace(/^https:\/\//, '')) }),
+	);
+	return files === 'purged' && prefixes === 'purged' ? 'purged' : 'not_configured';
+}
+
 /**
  * The end of a picture's private clear file, its copy and its row: the file at its own address is the caller's. The row
  * goes last, so a try that stops is done again. Throws when something may be left.
@@ -362,15 +396,20 @@ export async function erasePicture(env: PictureEnv, stored: string): Promise<voi
 		if (!env.MEDIA) throw new Error('The media bucket is not bound');
 		await env.MEDIA.delete(shownPictureKey(row.shownRev, row.shownExt));
 		if (env.MEDIA_PUBLIC_HOST) {
-			const url = copyUrl(env.MEDIA_PUBLIC_HOST, row);
-			const cards = env.videos ? await shareCardKeys(env.videos, [url]) : [];
-			if (cards.length) await env.videos!.delete(cards);
-			await purgeCdnOrThrow(env as never, { files: [url] });
+			await endAddress(env, copyUrl(env.MEDIA_PUBLIC_HOST, row));
 		}
 	}
 	// A check that ends now finds no row and removes the copy it made. One that ended since the read above: again
 	const gone = await env.SEARCH_DB!.prepare(`DELETE FROM ${PICTURE_BLUR_TABLE} WHERE path = ?1 AND clear = ?2 AND shown_rev IS ?3`).bind(path, row.clear, row.shownRev).run();
 	if (!gone.meta.changes) await erasePicture(env, path);
+}
+
+/** Is the clear file of the picture at this path kept privately? Then it must not be stored at its public address again. */
+export const keptPrivately = async (env: PictureEnv, path: string): Promise<boolean> => !!(await privateKeyOf(env, path));
+
+/** A file was just stored at this path. Where its check ended meanwhile, it is marked to remove once more (picture-check.ts finishRemovals). */
+export async function markIfPrivate(env: PictureEnv, path: string): Promise<void> {
+	await env.SEARCH_DB?.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET public_left = 1, attempts = 0, next_at = 0 WHERE path = ?1 AND clear = 'private'`).bind(pictureKey(path) ?? path).run();
 }
 
 /** The pictures of one folder (`/a/b/`) that have a row: a private one is in no list of the image storage. */

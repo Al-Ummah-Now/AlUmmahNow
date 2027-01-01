@@ -1,11 +1,19 @@
-"""Runs the measurement when it starts and tells how it stands: GET /status on port 8080."""
+"""
+Port 8080. Started with WORK=pictures it checks uploaded pictures: POST /picture with the file, and the answer is 200 with
+the blurred copy and its type in `X-Ext`, 204 where there is no woman, or 422 for a file it can't read. With
+WORK=measure it runs the measurement, and with anything else it does nothing. GET /status tells how it stands.
+"""
 import json
+import os
 import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+MAX_BYTES = 30 * 1024 * 1024
 state = {"state": "running"}
+one_at_a_time = threading.Lock()
+models = None
 
 
 def measure():
@@ -17,19 +25,47 @@ def measure():
         state = {"state": "failed", "error": "no result"}
 
 
-class Status(BaseHTTPRequestHandler):
-    def do_GET(self):
-        body = json.dumps(state).encode()
-        self.send_response(200)
-        self.send_header("content-type", "application/json")
+class Server(BaseHTTPRequestHandler):
+    def answer(self, status, body=b"", **headers):
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name.replace("_", "-"), value)
         self.send_header("content-length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_GET(self):
+        self.answer(200, json.dumps(state).encode(), content_type="application/json")
+
+    def do_POST(self):
+        size = int(self.headers.get("content-length") or 0)
+        if self.path != "/picture" or models is None or not 0 < size <= MAX_BYTES:
+            return self.answer(400)
+        from picture import Unreadable, check_picture
+
+        data = self.rfile.read(size)
+        try:
+            with one_at_a_time:
+                copy = check_picture(data, models)
+        except Unreadable as e:
+            return self.answer(422, str(e).encode())
+        if copy is None:
+            return self.answer(204)
+        self.answer(200, copy[0], x_ext=copy[1], content_type="application/octet-stream")
 
     def log_message(self, *_):
         pass
 
 
 if __name__ == "__main__":
-    threading.Thread(target=measure, daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0", 8080), Status).serve_forever()
+    work = os.environ.get("WORK")
+    if work == "pictures":
+        from check import Models
+
+        models = Models("/models")
+        state = {"state": "ready"}
+    elif work == "measure":
+        threading.Thread(target=measure, daemon=True).start()
+    else:
+        state = {"state": "failed", "error": "no work was named"}
+    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), Server).serve_forever()

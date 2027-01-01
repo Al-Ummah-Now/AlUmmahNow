@@ -24,7 +24,7 @@ export async function privatePicture(env: Env, url: string): Promise<Picture | n
   const key = pictureKey(path);
   if (!key) return null;
   const row = await db
-    .prepare(`SELECT clear_rev AS clearRev, ext FROM ${PICTURE_BLUR_TABLE} WHERE path = ? AND clear = 'private'`)
+    .prepare(`SELECT clear_rev AS clearRev, ext FROM ${PICTURE_BLUR_TABLE} WHERE path = ?`)
     .bind(key)
     .first<Pick<PictureBlur, 'clearRev' | 'ext'>>();
   const file = row && (await env.REVIEW_MEDIA.get(clearPictureKey(row)));

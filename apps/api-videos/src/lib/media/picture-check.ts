@@ -1,0 +1,257 @@
+/**
+ * The check of uploaded pictures for women (docs/features/blur-women.md §Uploaded pictures): which one is next, and what
+ * becomes of its files when the answer comes. The looking is done by apps/blur-check, which holds no key to any storage.
+ *
+ * A picture with a woman leaves its public address for good: its clear file goes to the private bucket, and everyone gets
+ * the blurred copy. One whose check failed stays where it is and is shown grey.
+ */
+import { clearPictureKey, newPictureRev, PICTURE_BLUR_TABLE, PICTURE_EXTS, reportNeedsAction, resolveNeedsAction, shownPictureKey, type ErrorReporterEnv, type ExecutionContextLike, type PictureBlur } from '@al-ummah/shared-types';
+import { brandOfEnv } from '@al-ummah/tenancy';
+import { blurWomenOn } from '../blur-women';
+import { imagesOrigin } from '../brand';
+import { getSecret } from '../env-helpers';
+import { logger } from '../logger';
+import { deleteStoredFile, isOwnImage, purgeBunnyEdge, type ImageFilesEnv } from './imageFiles';
+import { endAddress, everyStep, type PictureEnv } from './picture-blur';
+
+export type PictureCheckEnv = Omit<ImageFilesEnv, 'SEARCH_DB'> & PictureEnv & { BUNNY_API_KEY?: unknown };
+type Row = Pick<PictureBlur, 'path' | 'clear' | 'clearRev' | 'ext' | 'shownRev' | 'shownExt'>;
+
+/** Nobody else gets the picture for so long; a check that was lost is done again after it */
+export const LEASE_MS = 15 * 60 * 1000;
+export const MAX_ATTEMPTS = 4;
+export const MAX_PICTURE_BYTES = 30 * 1024 * 1024;
+const MINUTE_MS = 60 * 1000;
+/** Public files still to remove that one run takes on */
+const REMOVALS_A_RUN = 20;
+
+const TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
+const FOREVER = 'public, max-age=31536000, immutable';
+const ROW = 'path, clear, clear_rev AS clearRev, ext, shown_rev AS shownRev, shown_ext AS shownExt';
+
+/** A row can be a copy of another environment's; the file's path says whose it is (imageFiles.ts). `/pub/` is our own bucket. */
+const isOurs = (env: PictureCheckEnv, path: string): boolean => path.startsWith('/pub/thumbs/') || isOwnImage(env, path);
+
+/** How many wait, and since when the first. None while the switch is off: nothing is spent for a feature nobody uses. */
+export async function picturesWaiting(env: PictureCheckEnv, now = Date.now()): Promise<{ waiting: number; oldest: number | null }> {
+	if (!env.SEARCH_DB || !(await blurWomenOn(env))) return { waiting: 0, oldest: null };
+	const row = await env.SEARCH_DB.prepare(`SELECT COUNT(*) AS waiting, MIN(created_at) AS oldest FROM ${PICTURE_BLUR_TABLE} WHERE state = 'waiting' AND next_at <= ?`).bind(now).first<{ waiting: number; oldest: number | null }>();
+	return row ?? { waiting: 0, oldest: null };
+}
+
+const publicUrl = (env: PictureCheckEnv, path: string): string =>
+	path.startsWith('/pub/') ? `https://${env.MEDIA_PUBLIC_HOST}${path}` : `${imagesOrigin(env)}${path.split('/').map(encodeURIComponent).join('/')}`;
+
+/** The clear file, wherever it is. Null: it is nowhere. */
+async function clearFile(env: PictureCheckEnv, row: Row): Promise<ArrayBuffer | null> {
+	// Looked for here first whatever the row says: a result that stopped halfway has stored it already
+	const kept = await env.MEDIA_PRIVATE?.get(clearPictureKey(row));
+	if (kept) return kept.arrayBuffer();
+	if (row.clear === 'private') return null;
+	if (row.path.startsWith('/pub/')) return (await (await env.MEDIA?.get(row.path.slice(1)))?.arrayBuffer()) ?? null;
+	const key = env.image_storage_key ? await getSecret(env.image_storage_key as never, 'image_storage_key') : '';
+	if (!key || !env.ZONE) throw new Error('Image storage is not configured');
+	// From the storage itself: the public address may answer from a cache
+	const res = await fetch(`https://storage.bunnycdn.com/${env.ZONE}${row.path.split('/').map(encodeURIComponent).join('/')}`, { headers: { AccessKey: key } });
+	if (res.status === 404) return null;
+	if (!res.ok) throw new Error(`Image storage answered ${res.status}`);
+	return res.arrayBuffer();
+}
+
+/** The next picture to check, for this caller alone until LEASE_MS are over. Null: none waits. */
+export async function nextPicture(env: PictureCheckEnv, now = Date.now()): Promise<{ rev: string; bytes: ArrayBuffer } | null> {
+	while ((await picturesWaiting(env, now)).waiting) {
+		const row = await env.SEARCH_DB!.prepare(
+			`UPDATE ${PICTURE_BLUR_TABLE} SET attempts = attempts + 1, next_at = ?2, updated_at = ?1
+				WHERE path = (SELECT path FROM ${PICTURE_BLUR_TABLE} WHERE state = 'waiting' AND next_at <= ?1 ORDER BY next_at, created_at LIMIT 1) AND state = 'waiting' AND next_at <= ?1
+				RETURNING ${ROW}, attempts`,
+		).bind(now, now + LEASE_MS).first<Row & { attempts: number }>();
+		if (!row) return null;
+		if (!isOurs(env, row.path)) {
+			await dropWaiting(env, row);
+			continue;
+		}
+		if (row.attempts > MAX_ATTEMPTS) {
+			await savePictureResult(env, row.clearRev, { result: 'failed', reason: 'tried too often' }, now);
+			continue;
+		}
+		let bytes: ArrayBuffer | null;
+		try {
+			bytes = await clearFile(env, row);
+		} catch (error) {
+			// Not a try of this picture: nobody looked at it
+			await countNoTry(env, row.clearRev, now + LEASE_MS);
+			throw error;
+		}
+		if (bytes && bytes.byteLength <= MAX_PICTURE_BYTES) return { rev: row.clearRev, bytes };
+		// Deleted, and an old record still names it: its row doesn't stay either
+		if (!bytes && row.clear === 'public') await dropWaiting(env, row);
+		else await savePictureResult(env, row.clearRev, { result: 'failed', reason: bytes ? 'too large' : 'no file' }, now);
+	}
+	return null;
+}
+
+async function dropWaiting(env: PictureCheckEnv, row: Row): Promise<void> {
+	await env.SEARCH_DB!.prepare(`DELETE FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ? AND state = 'waiting'`).bind(row.clearRev).run();
+}
+
+async function countNoTry(env: PictureCheckEnv, rev: string, nextAt: number): Promise<boolean> {
+	const back = await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET attempts = MAX(0, attempts - 1), next_at = ?2 WHERE clear_rev = ?1 AND state = 'waiting'`).bind(rev, nextAt).run();
+	return !!back.meta.changes;
+}
+
+/** Given out, but never looked at (the container did not start): that was no try of the picture. */
+export const releasePicture = (env: PictureCheckEnv, rev: string, now = Date.now()): Promise<boolean> => countNoTry(env, rev, now);
+
+/** Checks those again whose check failed: one, or all. Returns how many wait now. */
+export async function recheckFailed(env: PictureCheckEnv, rev?: string, now = Date.now()): Promise<number> {
+	const again = await env.SEARCH_DB!.prepare(
+		`UPDATE ${PICTURE_BLUR_TABLE} SET state = 'waiting', reason = NULL, attempts = 0, next_at = 0, updated_at = ?1 WHERE state = 'failed' AND (?2 IS NULL OR clear_rev = ?2)`,
+	).bind(now, rev ?? null).run();
+	return again.meta.changes ?? 0;
+}
+
+export type PictureResult = { result: 'none'; model?: string } | { result: 'women'; bytes: ArrayBuffer; ext: string; model?: string } | { result: 'failed'; reason: string };
+
+/**
+ * What the check found. False: the picture was deleted or checked meanwhile, and nothing of this result is left.
+ *
+ * At every moment the clear file is where the row says, so a step that fails loses nothing: the copy is named in the row
+ * (still `waiting`, so nobody gets it) and stored, the private clear file is stored and looked for, the row says what was
+ * found, and only then the public file is removed (`removePublicFile`), now or by `finishRemovals`.
+ */
+export async function savePictureResult(env: PictureCheckEnv, rev: string, found: PictureResult, now = Date.now()): Promise<boolean> {
+	const db = env.SEARCH_DB!;
+	const row = await db.prepare(`SELECT ${ROW} FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ? AND state = 'waiting'`).bind(rev).first<Row>();
+	if (!row || !isOurs(env, row.path)) return false;
+	if (found.result === 'women' && !(PICTURE_EXTS as readonly string[]).includes(found.ext)) throw new Error(`No picture type: ${found.ext}`);
+	if (!env.MEDIA || !env.MEDIA_PRIVATE || !env.MEDIA_PUBLIC_HOST) throw new Error('The media buckets are not bound');
+
+	const moves = found.result === 'women' && row.clear === 'public';
+	const clear = moves || (found.result === 'none' && row.clear === 'private') ? await clearFile(env, row) : null;
+	if (moves && !clear) {
+		await dropWaiting(env, row);
+		return false;
+	}
+	// Where no woman is, the copy is the picture itself
+	const copy = found.result === 'women' ? { bytes: found.bytes, ext: found.ext } : found.result === 'none' && clear ? { bytes: clear, ext: row.ext } : null;
+	if (found.result === 'none' && row.clear === 'private' && !clear) throw new Error('The private clear file is missing');
+
+	const before = row.shownRev && row.shownExt ? shownPictureKey(row.shownRev, row.shownExt) : null;
+	let shown: { rev: string; ext: string } | null = null;
+	if (copy) {
+		shown = { rev: newPictureRev(), ext: copy.ext };
+		const name = (to: typeof shown, from: string | null) =>
+			db.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET shown_rev = ?2, shown_ext = ?3 WHERE clear_rev = ?1 AND state = 'waiting' AND shown_rev IS ?4`).bind(rev, to?.rev ?? null, to?.ext ?? null, from).run();
+		if (!(await name(shown, row.shownRev)).meta.changes) return false;
+		if (before) {
+			try {
+				await env.MEDIA.delete(before);
+			} catch (error) {
+				// Named again, so that the next try or a deletion finds it
+				await name({ rev: row.shownRev!, ext: row.shownExt! }, shown.rev);
+				throw error;
+			}
+		}
+		await env.MEDIA.put(shownPictureKey(shown.rev, shown.ext), copy.bytes, { httpMetadata: { contentType: TYPES[shown.ext], cacheControl: FOREVER } });
+	}
+	if (moves) {
+		await env.MEDIA_PRIVATE.put(clearPictureKey(row), clear!, { httpMetadata: { contentType: TYPES[row.ext] ?? 'application/octet-stream' } });
+		if ((await env.MEDIA_PRIVATE.head(clearPictureKey(row)))?.size !== clear!.byteLength) throw new Error('The private clear file was not stored whole');
+	}
+	const saved = await db.prepare(
+		`UPDATE ${PICTURE_BLUR_TABLE} SET state = ?2, clear = ?3, public_left = MAX(public_left, ?4), shown_rev = ?5, shown_ext = ?6, model = ?7, reason = ?8, attempts = 0, next_at = ?9, updated_at = ?9
+			WHERE clear_rev = ?1 AND state = 'waiting' AND shown_rev IS ?10`,
+	).bind(
+		rev, found.result, moves ? 'private' : row.clear, moves ? 1 : 0, shown?.rev ?? null, shown?.ext ?? null,
+		'model' in found ? (found.model ?? null) : null, 'reason' in found ? found.reason.slice(0, 200) : null, now, shown?.rev ?? row.shownRev,
+	).run();
+	if (!saved.meta.changes) {
+		if (shown) await env.MEDIA.delete(shownPictureKey(shown.rev, shown.ext));
+		// Another result may need the private file, or a try that still runs; a deleted picture has no row
+		const needed = await db.prepare(`SELECT 1 AS x FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ? AND (clear = 'private' OR state = 'waiting')`).bind(rev).first();
+		if (!needed) await env.MEDIA_PRIVATE.delete(clearPictureKey(row));
+		return false;
+	}
+	logger.info('[PictureCheck] Picture checked', { rev, result: found.result, ...('reason' in found ? { reason: found.reason } : {}) });
+	// Of an earlier try that stopped halfway
+	if (!shown && before) await env.MEDIA.delete(before);
+	if (!moves && row.clear === 'public') await env.MEDIA_PRIVATE.delete(clearPictureKey(row));
+	if (moves) await tryRemoval(env, { ...row, attempts: 0 }, now);
+	return true;
+}
+
+/** The public files that are still to remove, also while the switch is off. Returns how many ended and how many wait on. */
+export async function finishRemovals(env: PictureCheckEnv, now = Date.now()): Promise<{ removed: number; left: number }> {
+	const done = { removed: 0, left: 0 };
+	if (!env.SEARCH_DB) return done;
+	const { results } = await env.SEARCH_DB.prepare(`SELECT ${ROW}, attempts FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND next_at <= ? ORDER BY next_at LIMIT ${REMOVALS_A_RUN}`).bind(now).all<Row & { attempts: number }>();
+	for (const row of results ?? []) done[(await tryRemoval(env, row, now)) ? 'removed' : 'left']++;
+	return done;
+}
+
+/** Never throws: what fails stays marked, and is tried again after 2 minutes, then 4, up to a day. */
+async function tryRemoval(env: PictureCheckEnv, row: Row & { attempts: number }, now: number): Promise<boolean> {
+	try {
+		await removePublicFile(env, row);
+		await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET public_left = 0, attempts = 0 WHERE clear_rev = ?`).bind(row.clearRev).run();
+		return true;
+	} catch (error) {
+		logger.warn('[PictureCheck] A public file is still to remove', { rev: row.clearRev, tries: row.attempts + 1, error: error instanceof Error ? error.message : String(error) });
+		const wait = Math.min(24 * 60, 2 ** Math.min(row.attempts + 1, 11)) * MINUTE_MS;
+		await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET attempts = attempts + 1, next_at = ?2 WHERE clear_rev = ?1 AND public_left = 1`).bind(row.clearRev, now + wait).run().catch(() => undefined);
+		return false;
+	}
+}
+
+const TROUBLE_KEY = 'picture-checks-failed';
+/** So many failed tries of a removal, over about an hour, are no passing trouble */
+const STUCK_AFTER = 5;
+
+/**
+ * Once a day: one item on the admin's Errors page while pictures have a failed check (they stay grey, and nothing checks
+ * them again by itself) or a public file that can't be removed. The first day with none closes it.
+ */
+export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionContextLike | undefined): Promise<{ failed: number; stuck: number }> {
+	const none = { failed: 0, stuck: 0 };
+	if (!env.SEARCH_DB) return none;
+	const { failed, stuck } = (await env.SEARCH_DB.prepare(
+		`SELECT (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE state = 'failed') AS failed, (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND attempts >= ?) AS stuck`,
+	).bind(STUCK_AFTER).first<typeof none>()) ?? none;
+	if (!failed && !stuck) resolveNeedsAction(env as ErrorReporterEnv, ctx, TROUBLE_KEY);
+	else {
+		reportNeedsAction('api-videos', env as ErrorReporterEnv, ctx, {
+			key: TROUBLE_KEY,
+			source: 'ops',
+			title: 'Uploaded pictures could not be checked or moved',
+			message: `Checks that failed: ${failed}. These pictures stay grey until they are checked again (POST /internal/blur-pictures/recheck). Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("A public file is still to remove").`,
+			itemType: 'picture_blur',
+			itemId: 'failed',
+			extra: { failed: String(failed), stuck: String(stuck) },
+		});
+	}
+	return { failed, stuck };
+}
+
+/** The file at its public address, in every cache of it, and the share cards made from it. Each step is taken whatever becomes of the others; throws unless all of it ended. */
+async function removePublicFile(env: PictureCheckEnv, row: Row): Promise<void> {
+	if (!isOurs(env, row.path)) throw new Error('The file is not this environment\'s');
+	if (!(await env.MEDIA_PRIVATE?.head(clearPictureKey(row)))) throw new Error('The private clear file is missing; the public one stays');
+	const url = publicUrl(env, row.path);
+	const ownBucket = row.path.startsWith('/pub/');
+	await everyStep(
+		async () => {
+			if (ownBucket) await env.MEDIA!.delete(row.path.slice(1));
+			else if ((await deleteStoredFile(env as never, row.path)) === 'not_ours') throw new Error('The file is not this environment\'s');
+		},
+		async () => {
+			if (ownBucket) return;
+			// Its sizes too: they are the same address with a query
+			const edge = await purgeBunnyEdge(env, [url, `${url}*`]);
+			if (edge !== 'purged') throw new Error(edge === 'failed' ? "Bunny's cache was not emptied" : "Bunny's cache can't be emptied: BUNNY_API_KEY is not set");
+		},
+		async () => {
+			if ((await endAddress(env, url)) !== 'purged') throw new Error("Cloudflare's cache can't be emptied: no token is set");
+		},
+	);
+}

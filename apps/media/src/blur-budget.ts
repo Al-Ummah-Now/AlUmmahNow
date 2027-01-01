@@ -24,12 +24,16 @@ export const containerCost = (seconds: number): Micros => Math.ceil(seconds * MI
 
 /** No job of this feature runs longer; a reservation older than this was lost and stays counted in full. */
 export const BLUR_MAX_SECONDS = 24 * 3600;
-/** The whole-picture blur must be there when the checks have used the rest: a video shows nothing without it. */
-export const VEIL_PART = 0.2;
+/**
+ * How far each kind of job may bring the month's total, in hundredths of the limit. The rest stays for those after it: the
+ * pictures people upload (a second or two each), which are grey until they are checked, and last the whole-picture
+ * blur, without which a video shows nothing.
+ */
+export const CEILING = { check: 70, picture: 85, veil: 100 } as const;
 /** Tries kept in the month's list; a limit of a few dollars never gets near it. */
 const MAX_OPEN = 500;
 
-export type BlurJobKind = 'check' | 'veil';
+export type BlurJobKind = keyof typeof CEILING;
 export type BlurRefusal = 'limit' | 'unreadable' | 'bad_request' | 'already_reserved';
 export type BlurReservation = { granted: true; seconds: number } | { granted: false; reason: BlurRefusal };
 
@@ -69,10 +73,10 @@ export function reserveBlur(before: BlurBudget, limit: Micros | null, tryId: str
 	const state = currentBudget(before, now);
 	const refuse = (reason: BlurRefusal) => ({ state, answer: { granted: false, reason } as const });
 	if (limit === null) return refuse('unreadable');
-	if (!tryId || !validSeconds(seconds) || (kind !== 'check' && kind !== 'veil')) return refuse('bad_request');
+	if (!tryId || !validSeconds(seconds) || !Object.hasOwn(CEILING, kind)) return refuse('bad_request');
 	if (state.open[tryId]) return refuse('already_reserved');
 	const amount = containerCost(seconds);
-	const allowed = kind === 'veil' ? limit : Math.floor(limit * (1 - VEIL_PART));
+	const allowed = Math.floor((limit * CEILING[kind]) / 100);
 	if (state.spent + reserved(state) + amount > allowed || Object.keys(state.open).length >= MAX_OPEN) {
 		state.reachedAt ??= now;
 		return refuse('limit');
