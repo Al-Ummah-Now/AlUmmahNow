@@ -3,6 +3,7 @@ import { ChannelHeader } from '@/components/Channel/ChannelHeader';
 import { ChannelTabBar } from '@/components/ChannelTabs';
 import { ChannelViewerProvider } from '@/components/Channel/ChannelViewerContext';
 import { BlockedChannelGate } from '@/components/viewer-blocks/BlockedChannelGate';
+import { OpenInAppBar } from '@/components/open-in-app/OpenInAppBar';
 import { channelOwnName } from '@/lib/channel-name';
 import { getTranslations } from '@/lib/i18n';
 import { getChannelSubscriptionStatus } from '@/lib/api/channels';
@@ -63,6 +64,8 @@ export async function ChannelPageShell({ channel, locale, isOwner, children }: C
 
       {/* A channel the viewer blocked shows "You blocked this channel" instead (wiki AUN-VIEWER-BLOCKS) */}
       <BlockedChannelGate channelId={channel.id} name={channelOwnName(channel, locale) || channel.name || ''}>
+        {/* The app opens a channel by its @handle only */}
+        {channel.handle && <OpenInAppBar target={{ kind: 'channel', handle: channel.handle }} place="channel" />}
         {/* Channel Tabs - Query param-based with database config */}
         <ChannelTabBar channelId={channel.id} isOwner={isOwner} />
 

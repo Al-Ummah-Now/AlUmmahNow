@@ -18,6 +18,7 @@ import { MenuButton, type MenuButtonItem } from '@/components/common/MenuButton'
 import { openHeaderSearch } from '@/components/Header/HeaderSearch';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
+import { OpenInAppBar } from '@/components/open-in-app/OpenInAppBar';
 import { useLanguage } from '@/hooks/useLanguage';
 import { openedFromBar, subscribeOpenedFromBar } from '@/lib/shorts/from-bar';
 import { leavePlayer, notePagesBehind } from '@/lib/shorts/leave';
@@ -48,6 +49,8 @@ interface ShortStageProps {
   /** The server's placeholder, until the player is there */
   skeleton?: React.ReactNode;
   playerRef: React.RefObject<Player | null>;
+  /** Anyone with the address can watch it: "Open in app" is offered under the player */
+  inApp?: boolean;
   moves: ShortsMoves;
   /** This Short did not load: reads it again. Moving on and Back work all the same */
   retry?: () => void;
@@ -73,7 +76,7 @@ const taken = (target: EventTarget | null) =>
   covered()
   || (target instanceof Element && !!target.closest('input,textarea,select,[contenteditable],[role=slider],.nv-panel'));
 
-export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves, retry, actions, more, commentsOpen, onCommentsOpenChange, about, comments, children }: ShortStageProps) {
+export function ShortStage({ id, lang, title, player, skeleton, playerRef, inApp = false, moves, retry, actions, more, commentsOpen, onCommentsOpenChange, about, comments, children }: ShortStageProps) {
   const { t, isRTL } = useLanguage();
   const blockText = useViewerBlocksText();
   const { t: playerText } = useVideoPlayerI18n(lang === 'ar' ? 'ar' : 'en');
@@ -162,6 +165,7 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
   ];
 
   return (
+    <>
     <main ref={stage} id={MAIN_CONTENT_ID} className="short-stage" dir={isRTL ? 'rtl' : 'ltr'} data-testid="short-stage">
       {retry ? (
         <div className="short-missing" role="alert" data-testid="short-missing">
@@ -212,5 +216,7 @@ export function ShortStage({ id, lang, title, player, skeleton, playerRef, moves
       </Dialog>
       {children}
     </main>
+    {inApp && !retry && <OpenInAppBar target={{ kind: 'short', id }} player={playerRef} place="short" />}
+    </>
   );
 }

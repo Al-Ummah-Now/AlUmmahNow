@@ -26,6 +26,7 @@ import { useAuth } from '@/components/AuthProvider/authContext';
 import { logger } from '@/lib/logger-client';
 import { removeUnwantedChars } from '@/lib/utility';
 import { PlaylistCover } from '@/components/PlaylistCover';
+import { OpenInAppBar } from '@/components/open-in-app/OpenInAppBar';
 import VideoThumbnail, { THUMBNAIL_16_9 } from '@/components/VideoThumbnail';
 import {
   getPlaylistById,
@@ -200,6 +201,8 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
 
   const title = playlistName(playlist, lang);
   const playAllHref = getPlayAllHref(lang, videos, playlist.id, playlist.videos);
+  // A private or system list opens for its owner only: nothing to share, nor to open in the app
+  const forAnyone = (playlist.isPublic !== false || (playlist as { isUnlisted?: boolean }).isUnlisted === true) && !(playlist as { systemType?: unknown }).systemType && !playlist.id.startsWith('watch-later-');
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8" dir={isRTL ? 'rtl' : 'ltr'}>
@@ -262,7 +265,7 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                 <PlaylistDuplicates type="personal" id={playlist.id} locale={lang === 'ar' ? 'ar' : 'en'} onComplete={load} />
               )}
               {/* Share: the short link (alummahnow.link/l/<id>), public or Unlisted (link-only); a private or system list has nothing to share */}
-              {(playlist.isPublic !== false || (playlist as { isUnlisted?: boolean }).isUnlisted === true) && !(playlist as { systemType?: unknown }).systemType && !playlist.id.startsWith('watch-later-') && (
+              {forAnyone && (
                 <ShareLinkButton
                   target={{ kind: 'playlist', id: playlist.id }}
                   fallbackPath={`/${lang}/playlist/${encodeURIComponent(playlist.id)}`}
@@ -277,6 +280,7 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
 
         {/* Ordered videos */}
         <section className="flex-1 min-w-0">
+          {forAnyone && <OpenInAppBar target={{ kind: 'playlist', id: playlist.id }} place="list" />}
           {actionError && (
             <div role="alert" className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 text-sm">
               {actionError}

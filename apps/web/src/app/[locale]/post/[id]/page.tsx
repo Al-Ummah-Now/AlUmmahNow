@@ -87,7 +87,7 @@ export default async function PostPage({ params }: PostPageProps) {
   return (
     <main className="flex-1 min-h-screen bg-[var(--fanous-color-background)]">
       {ld ? <JsonLd data={ld} /> : null}
-      <PostPermalinkView post={post} locale={lang} channelHref={channelUrl} channelName={postChannelName(post, lang)} />
+      <PostPermalinkView post={post} locale={lang} channelHref={channelUrl} channelName={postChannelName(post, lang)} inApp={isIndexablePost(post)} />
     </main>
   );
 }

@@ -10,6 +10,7 @@ import type { SignInBannerTranslations } from './i18n-signin-banner';
 import type { ViewerBlocksTranslations } from './i18n-viewer-blocks';
 import type { HomeFeedTranslations } from './i18n-home-feed';
 import type { RailTranslations } from './i18n-rails';
+import type { OpenInAppTranslations } from './i18n-open-in-app';
 import type { CaptionsTranslations } from './i18n-captions';
 import type { AudioTracksTranslations } from './i18n-audio-tracks';
 import type { BillingTranslations } from './i18n-billing';
@@ -336,6 +337,8 @@ export interface AppTranslations {
   homeFeed: HomeFeedTranslations;
   /** Ranked rail headings: home, Explore, sections (wiki E07 Discovery ranking) */
   rails: RailTranslations;
+  /** The "Open in app" bar for Android phones (wiki AUN-APP-UPDATES §14.2) */
+  openInApp: OpenInAppTranslations;
   /** Caption drafts in Studio: list, editor, Quran review (AUN-CAPTIONS) */
   captions: CaptionsTranslations;
   /** Studio's Audio tracks panel (AUN-MULTI-AUDIO) */

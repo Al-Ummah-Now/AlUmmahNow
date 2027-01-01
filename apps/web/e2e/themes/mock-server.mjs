@@ -7,6 +7,8 @@ const port = Number(process.env.MOCK_API_PORT || 3158);
 const base = `http://127.0.0.1:${port}`;
 // Only the sweep's own dev server may call it (never a reflected origin)
 const siteOrigin = process.env.THEMES_ORIGIN || 'http://localhost:3157';
+/** The same build served as production (open-in-app.spec.ts) */
+const productionOrigin = process.env.THEMES_PRODUCTION_ORIGIN || 'http://localhost:3159';
 const USER = 'theme-sweep-user';
 const now = Date.now();
 const iso = (h) => new Date(now - h * 3600_000).toISOString();
@@ -97,6 +99,13 @@ const DUPLICATE_ROWS = [
   { ...STUDIO_ROWS[0], id: 'dup1', attention: ['duplicate'], duplicateGroupId: 'g1' },
   { ...STUDIO_ROWS[1], id: 'dup2', attention: ['placeholder_title', 'duplicate'], duplicateGroupId: 'g1' },
 ];
+// open-in-app.spec.ts: a public stream to come, a post and a playlist, each open to everyone
+const APP_STREAM = { id: 'app-live', title: 'Questions and answers after the Friday prayer', channelId: 'c1', status: 'scheduled', kind: 'live', scheduledStartTime: '2030-01-04T12:00:00.000Z', dateCreated: iso(5) };
+const APP_POST = {
+  id: 'app-post', channelId: 'c1', userId: 'u2', type: 'text', content: 'The next lesson is on Friday after Maghrib.', likes: 3, comments: 0, shares: 0, views: 40, createdAt: iso(5),
+  pinned: false, status: 'published', visibility: 'public', commentsEnabled: true, channelName: 'Noor Channel', channelNameLocalized: { ar: 'قناة نور' },
+};
+const APP_LIST = { id: 'app-list', userId: 'u2', channelId: 'c1', channelName: 'Noor Channel', title: 'Patience, from the start', name: 'Patience, from the start', titleLocalized: { ar: 'الصبر من البداية' }, isPublic: true, dateCreated: iso(50), videoCount: 4, videoIds: ['v1', 'v2', 'v4', 'v5'] };
 const COMMENTS = [
   { text: 'JazakAllahu khayran, a very clear video.', author: { displayName: 'Viewer One', avatarUrl: `${base}/thumb/9.svg` }, h: 3, edited: false },
   { text: 'بارك الله فيكم، درس نافع', author: { displayName: 'مشاهد', avatarUrl: `${base}/thumb/10.svg` }, h: 30, edited: true },
@@ -264,6 +273,11 @@ function answer(path, params = new URLSearchParams()) {
   if (path === '/api/videos/private-short') return { ...shapeVideo('shape-tall'), id: 'private-short', isShort: true, isPublic: false };
   if (path === '/api/videos/processing-short') return { ...shapeVideo('shape-tall'), id: 'processing-short', isShort: true, uploadStatus: 'processing', playUrl: undefined, userId: 'u2' };
   if (/^\/api\/videos\/[^/]+$/.test(path)) return { ...VIDEOS[0], id: path.split('/').pop() };
+  if (path === '/api/live-streams/app-live') return { success: true, result: { stream: APP_STREAM } };
+  if (path === '/api/live-streams/app-live/state') return { success: true, result: { streamId: APP_STREAM.id, sessionId: null, status: 'scheduled', sessionStatus: null, kind: 'live', receiving: false, playbackUrl: null, vodUrl: null, startedAt: null, endedAt: null, bitrateKbps: null, scheduledStartTime: APP_STREAM.scheduledStartTime, provider: null, qoe: { sampleRate: 0 } } };
+  if (path === '/api/community/posts/app-post' || path === '/api/community/channels/c1/posts/app-post') return APP_POST;
+  if (/^\/api\/community\/.*posts\/app-post\/comments$/.test(path)) return { success: true, comments: [], nextCursor: null, total: 0 };
+  if (path === '/api/playlists/app-list') return { ...APP_LIST, videoItems: VIDEOS.filter((v) => APP_LIST.videoIds.includes(v.id)) };
   if (path === '/api/watch-history/settings') return { paused: false };
   if (path === '/api/watch-history') return { entries: HISTORY, total: HISTORY.length, hasMore: false };
   if (path === '/api/explore') return { success: true, seasonal: [], categories: [], newChannels: [CHANNEL] };
@@ -282,7 +296,7 @@ const late = () => new Promise((done) => { setTimeout(done, 1800); });
 
 createServer(async (req, res) => {
   const { pathname: path, searchParams } = new URL(req.url, base);
-  const cors = { 'access-control-allow-origin': siteOrigin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization, content-type, x-channel-id, channelid, range', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', vary: 'Origin' };
+  const cors = { 'access-control-allow-origin': req.headers.origin === productionOrigin ? productionOrigin : siteOrigin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization, content-type, x-channel-id, channelid, range', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', vary: 'Origin' };
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
   if (path.startsWith('/thumb/')) { res.writeHead(200, { ...cors, 'content-type': 'image/svg+xml' }); return res.end(thumb(parseInt(path.slice(7), 10) || 1)); }
   // The stream of a shape (fixtures/shapes), in parts as Safari's own player asks for it: a spec cannot answer that one

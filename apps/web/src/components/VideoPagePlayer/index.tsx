@@ -26,9 +26,11 @@ interface WatchPlayerProps {
   autoplayedView?: boolean;
   /** Inside a playlist: start at 0 and offer the saved position instead of jumping to it */
   offerResume?: boolean;
+  /** Directly under the player, above the title */
+  below?: React.ReactNode;
 }
 
-const VideoPlayer: React.FC<WatchPlayerProps> = ({ options, startTime, onPlayerReady, autoplayIntent, autoplayedView, offerResume }) => {
+const VideoPlayer: React.FC<WatchPlayerProps> = ({ options, startTime, onPlayerReady, autoplayIntent, autoplayedView, offerResume, below }) => {
   const { user } = useAuth();
   const { lang, t } = useLanguage();
   const locale = lang;
@@ -107,6 +109,7 @@ const VideoPlayer: React.FC<WatchPlayerProps> = ({ options, startTime, onPlayerR
           onListenViewChange={setIsListenView}
         />
       </div>
+      {below}
       <VideoDetails title={title} channelName={channelName} channelHref={channelHref} options={options} />
     </>
   );

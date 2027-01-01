@@ -1,4 +1,5 @@
 import { ChapterNavPlaceholder } from '@/components/VideoPagePlayer/ChapterNav';
+import { OpenInAppBar } from '@/components/open-in-app/OpenInAppBar';
 import { thumbSrcSet } from '@/lib/embed/share-image';
 
 /** The player is the page's width below lg, about 70% of it beside the related column */
@@ -6,6 +7,7 @@ const POSTER_SIZES = '(min-width: 1024px) 70vw, 100vw';
 
 /** What the server already knows about the video when the page starts. */
 export interface WatchHint {
+  id?: string;
   title?: string;
   channelName?: string;
   /** The channel page (its @handle URL when it has one): the name links there before the player loads */
@@ -71,6 +73,8 @@ export function WatchDetailsSkeleton({ hint, short = false }: { hint?: WatchHint
         </div>
         {hint?.chapters && <ChapterNavPlaceholder />}
       </div>
+      {/* A Short's is under the whole player (components/shorts/ShortStage.tsx) */}
+      {hint?.id && !short && <OpenInAppBar target={{ kind: 'video', id: hint.id }} place="player" />}
       <div className="wsk-details watch-details">
         {hint?.title
           ? <h1 className="wsk-title watch-title">{hint.title}</h1>

@@ -56,5 +56,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function LiveWatchPage({ params }: Props) {
   const { id } = await params;
   if (!isValidContentId(id)) notFound();
-  return <LiveWatch streamId={id} />;
+  // The metadata already asked for it (per-request cache)
+  return <LiveWatch streamId={id} inApp={(await loadPublicLiveStream(id)) !== null} />;
 }

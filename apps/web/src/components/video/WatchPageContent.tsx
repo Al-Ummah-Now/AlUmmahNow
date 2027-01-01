@@ -56,6 +56,7 @@ import { channelLabel } from '@/lib/channel-name';
 import { creditNames } from '@/lib/collaborations/credit';
 import { WatchMetaDetail, WatchMetaSummary } from '@/components/VideoDate';
 import { ShortStage } from "@/components/shorts/ShortStage";
+import { OpenInAppBar } from "@/components/open-in-app/OpenInAppBar";
 import { useShortsMoves } from "@/components/shorts/useShortsMoves";
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 
@@ -360,6 +361,8 @@ export default function WatchPageContent({ videoId, skeleton, short = false }: {
 
   // The page's parts, the same on the watch page and in the Shorts player
   const title = videoDetails ? getLocalizedValue(videoDetails.titleLocalized, videoDetails.title, lang) : '';
+  // "Open in app" only for what anyone with the address can watch
+  const inApp = !!videoDetails && !isVideoUnavailable(videoDetails) && (videoDetails.isPublic !== false || videoDetails.isUnlisted === true);
   const player = videoDetails && (isVideoUnavailable(videoDetails) ? (
     <>
       <VideoProcessingState video={videoDetails} isOwner={isOwnVideo} onReady={handleProcessed} />
@@ -379,6 +382,7 @@ export default function WatchPageContent({ videoId, skeleton, short = false }: {
       autoplayIntent={autoplayIntent}
       autoplayedView={autoplayedView}
       offerResume={playback.active}
+      below={inApp && !short && <OpenInAppBar target={{ kind: 'video', id: videoDetails.id }} player={playerRef} place="player" />}
     />
   ));
   const metrics = videoDetails && (
@@ -469,6 +473,7 @@ export default function WatchPageContent({ videoId, skeleton, short = false }: {
         player={player}
         skeleton={skeleton}
         playerRef={playerRef}
+        inApp={videoDetails ? inApp : state.status !== 'notFound'}
         moves={moves}
         retry={state.status === 'notFound' ? () => setAttempt((n) => n + 1) : undefined}
         actions={<>{metrics}{share}</>}

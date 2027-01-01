@@ -72,6 +72,10 @@ import { originFromHost } from '@/lib/embed/request-origin';
 import { siteMetadata } from '@/lib/seo/site-metadata';
 import { PAGE_PATH_HEADER, pageAddress } from '@/lib/seo/page-address';
 import { brandScript, pageBrand } from '@/lib/brand';
+import { OpenInAppProvider } from '@/components/open-in-app/OpenInAppProvider';
+import { openInAppFor } from '@/lib/open-in-app/eligible';
+import { OPEN_IN_APP_COOKIE } from '@/lib/open-in-app/cookie';
+import { fromAppScript } from '@/lib/open-in-app/from-app-script';
 
 /** Worker version id and environment for client error reports (admin Errors page). */
 async function errorReportingContext(): Promise<{ workerVersion?: string; environment?: string }> {
@@ -224,6 +228,8 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
   const viewerBlocks = await initialViewerBlocks(user?.id ?? null);
   // A first visit (no valid choice stored) gets the consent bar in the server HTML, not after hydration (#1205)
   const consentPending = parseConsent((await cookies()).get(CONSENT_COOKIE)?.value) === null;
+  // The "Open in app" bar is decided here, from the request, so it is in the first HTML or never (wiki AUN-APP-UPDATES §14.2)
+  const openInApp = openInAppFor(requestHeaders.get('user-agent'), (await cookies()).get(OPEN_IN_APP_COOKIE)?.value);
   // Lantern street: one of the theme's tile variants at random per request, in the server HTML so it
   // never swaps after paint (the aun_street_variant cookie pins it for visual tests)
   const streetVariant = pickStreetVariant(requestHeaders.get('cookie'));
@@ -255,6 +261,8 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
             inline SVG (lucide), fonts are self-hosted (theme/font-faces.css) */}
         <ThemePackageStyle css={themeCss} nonce={nonce} />
         <RuntimeConfigScript nonce={nonce} />
+        {/* A tab our own app opened shows no "Open in app" bar (lib/open-in-app/from-app-script.ts) */}
+        {openInApp && <script nonce={nonce} dangerouslySetInnerHTML={{ __html: fromAppScript(openInApp.packageName) }} />}
         {/* Text typed before hydration is kept (#1462, lib/forms/keep-typed-before-hydration.ts) */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: TYPED_RECORDER_SCRIPT }} />
         {/* A form sent that early never puts it in the address (lib/forms/submit-before-hydration.ts) */}
@@ -307,7 +315,7 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
                           <WriteFreezeBanner apiUrl={serverRuntimeConfig().API_URL} locale={locale} />
                           {/* Skip-link target for pages without <main id="main-content"> (PAGE_CONTENT_ID in SkipLinks; a literal because this is a server component) */}
                           <div id="page-content" className="flex flex-1 flex-col">
-                            {children}
+                            <OpenInAppProvider app={openInApp}>{children}</OpenInAppProvider>
                           </div>
 
                           {/* Translate buttons beside English/Arabic fields (signed in only) */}

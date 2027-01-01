@@ -1,0 +1,45 @@
+/*
+  The "Open in app" bar (components/open-in-app/OpenInAppBar.tsx; wiki AUN-APP-UPDATES §14.2). In the page, under the player
+  or the page's header: it covers nothing. Sizes in rem, so larger text makes it taller and wraps its buttons.
+*/
+.oia{width:100%}
+.oia-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-height:58px;padding:6px;padding-inline-start:12px;border:1px solid var(--fanous-color-divider);border-radius:var(--r-lg,14px);background:var(--fanous-color-surface);color:var(--fanous-color-text-primary)}
+.oia-app{display:flex;flex:1 1 7.5rem;align-items:center;gap:10px;min-width:0}
+.oia-app img{flex:none;width:36px;height:36px;border-radius:9px}
+.oia-name{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;font-size:.875rem;line-height:1.3}
+.oia-name strong{font-weight:600}
+.oia-name span{font-size:.8125rem;color:var(--fanous-color-text-secondary)}
+/* On a row of its own first; then, in the widest fonts and the largest text, the button's words wrap. Close keeps its size */
+.oia-actions{display:flex;flex:0 1 auto;align-items:center;gap:2px;min-width:0;max-width:100%;margin-inline-start:auto}
+.oia-actions .b:not(#_){min-height:44px;padding-inline:16px;font-size:.875rem;line-height:1.3;text-align:center;text-decoration:none;min-width:0;height:auto;white-space:normal;overflow-wrap:anywhere}
+.oia-close{display:grid;flex:none;place-items:center;width:44px;height:44px;border-radius:50%;color:var(--fanous-color-text-secondary);cursor:pointer}
+.oia-close svg{width:18px;height:18px}
+.oia-close:focus-visible,.oia-missed a:focus-visible{outline:2px solid var(--fanous-color-primary);outline-offset:2px}
+/* Empty, it takes no place and is still there for screen readers to announce from */
+.oia-missed{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;font-size:.875rem;line-height:1.4}
+.oia-missed:empty{position:absolute;width:1px;height:1px;overflow:hidden}
+.oia-missed a{display:inline-flex;align-items:center;min-height:44px;color:var(--fanous-color-link);font-weight:600;text-decoration:underline}
+.oia[data-place=player]{margin-block-start:12px}
+.oia[data-place=channel]{padding:0 16px 12px}
+.oia[data-place=list]{margin-block-end:16px}
+.oia[data-place=post]{padding:12px 16px}
+html[data-theme=fawanees] #video-player .oia,html[data-theme=fawanees] .watch-skeleton .oia{padding-inline:14px}
+/* No room for the name beside the button: screen readers still have it */
+@media(max-width:359px){.oia-app{flex:none}.oia-name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
+
+/* The installed site, and a tab our own app opened (lib/open-in-app/from-app-script.ts) */
+@media(display-mode:standalone),(display-mode:minimal-ui){.oia{display:none}}
+html[data-from-app] .oia{display:none}
+
+/* A Short: a row of its own between the player and the tab bar, so the player ends above it */
+.oia[data-place=short] .oia-bar{border-width:1px 0 0;border-radius:0}
+/* The server does not know this Short (private, or gone) */
+.shorts-viewer:has([data-testid=watch-skeleton] [aria-busy=true]) .oia{display:none}
+@media(max-width:639px),(max-width:1023px) and (max-height:499px){
+  .shorts-viewer:has(.oia){position:fixed;z-index:43;inset:0 0 var(--tabbar-space,0px);display:flex;flex-direction:column}
+  .shorts-viewer:has(.oia) .short-stage{position:relative;inset:auto;flex:1;min-height:0}
+  /* The privacy message stands there until it is answered */
+  body:has([data-testid=consent-banner]) .oia[data-place=short]{display:none}
+}
+/* On its side a phone has no height to give away */
+@media(max-width:1023px) and (max-height:499px){.oia[data-place=short]{display:none}}

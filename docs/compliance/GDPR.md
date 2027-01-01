@@ -138,6 +138,7 @@ All keys are listed in `apps/web/src/lib/privacy/local-data.ts` (`LOCAL_DATA_INV
 | Key | Class | Purpose | Retention | Protection |
 |---|---|---|---|---|
 | `aun_consent` cookie | Strictly necessary | Records the consent choice (`v1.a?.e?.p?.<ts>`) | 6 months, then the banner asks again | First-party, SameSite=Lax, Secure on https |
+| `aun_open_in_app` cookie | Preference | The visitor closed the "Open in app" bar on an Android phone; its only value is `closed` | 90 days | First-party, SameSite=Lax, Secure on https |
 | `aun.enc.watchProgress` | Personal | Resume playback for signed-out viewers | 90 days, max 50 videos, no user id | **AES-GCM-256 encrypted** |
 | `aun:not-interested:v1`, mirrored in the `aun_ni` cookie | Personal | Videos a signed-out viewer asked not to be suggested; the server renders pages without them | Until sign-in (merged into the account) or cleared, max 50 videos | Minimised: video ids only. The cookie is first-party, SameSite=Lax, Secure on https, 1 year |
 | `video_views_tracked` | Personal | Avoid double-counting a view | 30 minutes (pruned on every load) | Minimised: video ids and timestamps only |

@@ -26,9 +26,11 @@ interface WatchPlayerProps {
   autoplayedView?: boolean;
   /** Inside a playlist: start at 0 and offer the saved position instead of jumping to it */
   offerResume?: boolean;
+  /** Directly under the player, above the title */
+  below?: React.ReactNode;
 }
 
-const VideoPlayerRTL: React.FC<WatchPlayerProps> = ({ options, startTime, onPlayerReady, autoplayIntent, autoplayedView, offerResume }) => {
+const VideoPlayerRTL: React.FC<WatchPlayerProps> = ({ options, startTime, onPlayerReady, autoplayIntent, autoplayedView, offerResume, below }) => {
   const { user } = useAuth();
   const { t } = useLanguage();
 
@@ -104,6 +106,7 @@ const VideoPlayerRTL: React.FC<WatchPlayerProps> = ({ options, startTime, onPlay
           onListenViewChange={setIsListenView}
         />
       </div>
+      {below}
       <VideoDetails title={title} channelName={channelName} channelHref={playerChannelHref('ar', options)} options={options} avatarAlt={t.a11y.channelAvatar.replace('{channel}', removeUnwantedChars(channelName))} />
     </>
   );
