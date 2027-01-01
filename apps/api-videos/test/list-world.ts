@@ -2,10 +2,11 @@
  * A catalogue as production's slow requests found it (2027-01-01): Shorts and videos of five channels by two people,
  * in R2 and in both indexes, with the Worker's own wiring of writes. `get` counts what a request waits for, `time` how long.
  */
-import { forgetFeatureSwitches, ownershipCompleteKey, recordDiscoveryWriter, syncOwnership, syncSearchDocument, withDiscoveryVisibilityWrites } from '@al-ummah/shared-types';
+import { forgetFeatureSwitches, ownershipCompleteKey, readSwitchRows, recordDiscoveryWriter, syncOwnership, syncSearchDocument, withDiscoveryVisibilityWrites } from '@al-ummah/shared-types';
 import { DiscoveryHome } from '../src/endpoints/discovery/home';
 import { ShortsPublicFeed } from '../src/endpoints/video/publicPlay';
 import { VideosList } from '../src/endpoints/video/videoList';
+import { forgetBlurWomen } from '../src/lib/blur-women';
 import { clearHealthCache } from '../src/lib/media/health';
 import { clearMediaSettingsCache } from '../src/lib/media/settings';
 import { buildAndStoreHomeSnapshot, resetHomeCacheForTests } from '../src/lib/ranking/homeCache';
@@ -114,6 +115,7 @@ export function newIsolate(): void {
 	clearHealthCache();
 	resetHomeCacheForTests();
 	forgetFeatureSwitches();
+	forgetBlurWomen();
 }
 
 export async function listWorld(options: { shorts?: number; videos?: number; change?: Record<string, Json>; rails?: boolean } = {}) {
@@ -199,6 +201,8 @@ export async function listWorld(options: { shorts?: number; videos?: number; cha
 			newIsolate();
 			const trips = new RoundTrips();
 			const held = trips.env(env);
+			// The Worker has read the feature switches before a route runs (src/index.ts); this app leaves that part out
+			await trips.count(() => readSwitchRows(held));
 			const { result, rounds, steps } = await trips.count(() => ask(held, path, as));
 			await settle();
 			return { body: result, rounds, reads: steps.flat(), steps };
