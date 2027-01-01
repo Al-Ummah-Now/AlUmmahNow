@@ -15,6 +15,7 @@ import { enqueueFanout, NotificationsEnv } from './notifications';
 import { isVideoPubliclyVisible } from './visibility';
 import { channelNameParams, type NamedChannel } from './channelName';
 import { autoTranscribe } from './captions/auto';
+import { holdNotice } from './media/blur-notice';
 
 interface PublishableVideo {
 	id: string;
@@ -67,9 +68,14 @@ export async function channelNameParamsOf(env: EventsEnv, channelId: string): Pr
 	}
 }
 
-/** Tell subscribers about a newly published video (no-op unless announceable). */
+/** Tell subscribers about a newly published video (no-op unless announceable). While women are blurred it waits for a picture (media/blur-notice.ts). */
 export async function announceNewVideo(env: EventsEnv, video: PublishableVideo): Promise<boolean> {
 	if (!isAnnounceable(video)) return false;
+	return (await holdNotice(env as never, video.id)) || tellSubscribers(env, video);
+}
+
+/** Tells them now: only for an announceable video. */
+export async function tellSubscribers(env: EventsEnv, video: PublishableVideo): Promise<boolean> {
 	const channelId = video.channelId as string;
 	return enqueueFanout(env, newVideoFanout({ ...video, channelId }, await channelNameParamsOf(env, channelId)));
 }

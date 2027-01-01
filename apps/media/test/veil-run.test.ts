@@ -1,9 +1,9 @@
 /** The fully blurred version as its Durable Object makes it: what starts, what stops, what it may cost, and what is told. */
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { isVeilJobMessage, veilWorkOf } from '@al-ummah/shared-types';
+import { isVeilJobMessage, veilWorkOf, type VeilWork } from '@al-ummah/shared-types';
 import { NO_INSTANCE, transcoderHost } from './fixtures/container-host';
-import { VeilRun, VEIL_TRIES, veilMaxSeconds, type VeilAnswer, type VeilHost } from '../src/veil-run';
+import { MARGIN_SECONDS, VeilRun, VEIL_TRIES, veilMaxSeconds, type VeilAnswer, type VeilHost } from '../src/veil-run';
 
 const VIDEO = '00000000-0000-4000-8000-000000000001';
 const job = (jobId = 'veil-job-1') => ({ kind: 'blur_veil', videoId: VIDEO, jobId }) as const;
@@ -12,33 +12,40 @@ const WORK = { rev: 'bbbbbbbbbbbbbbbb', source: { rev: 'aaaaaaaaaaaaaaaa', acces
 function world() {
 	const kv = new Map<string, unknown>();
 	const w = {
-		kv, log: [] as string[], plans: [] as { at: number; jobId: string }[], now: 1_000_000,
-		work: WORK as typeof WORK | null, answer: null as VeilAnswer | null, up: false,
+		kv, log: [] as string[], plans: [] as { at: number; token: string }[], reports: [] as unknown[], now: 1_000_000,
+		work: WORK as VeilWork | null, during: null as null | ((what: string) => Promise<void> | void), answer: null as VeilAnswer | null, up: false,
 		fail: {} as Partial<Record<'work' | 'launch' | 'report' | 'stop', string>>,
 		grant: { granted: true, seconds: 1 } as Awaited<ReturnType<VeilHost['reserve']>>,
 	};
-	const may = (what: keyof typeof w.fail) => { if (w.fail[what]) throw new Error(w.fail[what]); };
+	const may = async (what: keyof typeof w.fail) => { await w.during?.(what); if (w.fail[what]) throw new Error(w.fail[what]); };
 	const run = new VeilRun({
 		storage: { get: async (k: string) => structuredClone(kv.get(k)), put: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => kv.delete(k) } as never,
 		now: () => w.now,
-		work: async () => { may('work'); return w.work; },
+		work: async () => { await may('work'); return w.work; },
 		reserve: async (tryId, seconds) => { w.log.push(`reserve ${tryId} ${seconds}`); return w.grant; },
 		settle: async (tryId, seconds) => void w.log.push(`settle ${tryId} ${seconds}`),
-		launch: async ({ source, prefix }) => { w.log.push(`launch ${source} ${prefix}`); may('launch'); w.up = true; w.answer = { jobId: (kv.get('veil') as { jobId: string }).jobId, status: 'running' }; },
+		launch: async ({ jobId, source, prefix }) => { w.log.push(`launch ${source} ${prefix}`); await may('launch'); w.up = true; w.answer = { jobId, status: 'running' }; },
 		ask: async () => w.answer,
 		running: () => w.up,
-		stop: async () => { may('stop'); w.up = false; w.log.push('stop'); },
-		report: async (r) => { may('report'); w.log.push(`report ${r.jobId} ${r.type}${r.type === 'failed' ? `: ${r.error}${r.limit ? ' (limit)' : ''}` : ''}`); },
-		later: async (seconds, jobId) => void w.plans.push({ at: w.now + seconds * 1000, jobId }),
+		stop: async () => { await may('stop'); w.up = false; w.log.push('stop'); },
+		report: async (r) => { await may('report'); w.reports.push(r); w.log.push(`report ${r.jobId} ${r.type}${r.type === 'failed' ? `: ${r.error}${r.limit ? ' (limit)' : ''}` : ''}`); },
+		later: async (seconds, token) => void w.plans.push({ at: w.now + seconds * 1000, token }),
 	});
 	/** The next planned step, at its time */
 	const next = async () => {
 		const plan = w.plans.sort((a, b) => a.at - b.at).shift();
 		assert.ok(plan, 'a step is planned');
 		w.now = Math.max(w.now, plan.at);
-		await run.step(plan.jobId);
+		await run.step(plan.token);
 	};
-	return { w, run, next };
+	/** Every step that is due in the next so many seconds */
+	const pass = async (seconds: number) => {
+		const end = w.now + seconds * 1000;
+		while (w.plans.some((p) => p.at <= end)) await next();
+		w.now = end;
+	};
+	const count = (what: string) => w.log.filter((l) => l.startsWith(what)).length;
+	return { w, run, next, pass, count };
 }
 
 describe('the job of the fully blurred version', () => {
@@ -46,10 +53,10 @@ describe('the job of the fully blurred version', () => {
 	afterEach(() => mock.restoreAll());
 
 	it('reserves, makes it, stops the container, pays what was used and tells', async () => {
-		const { w, run, next } = world();
+		const { w, run, next, pass } = world();
 		await run.take(job());
-		await next();
-		assert.deepEqual(w.log, [`reserve veil:veil-job-1:1 ${veilMaxSeconds(600)}`, `launch priv/${VIDEO}/aaaaaaaaaaaaaaaa priv/${VIDEO}/bbbbbbbbbbbbbbbb`]);
+		await pass(0);
+		assert.deepEqual(w.log, [`reserve veil:veil-job-1:1 ${veilMaxSeconds(600) + MARGIN_SECONDS}`, `launch priv/${VIDEO}/aaaaaaaaaaaaaaaa priv/${VIDEO}/bbbbbbbbbbbbbbbb`]);
 		await next();
 		w.answer = { jobId: 'veil-job-1', status: 'ready' };
 		await next();
@@ -60,18 +67,19 @@ describe('the job of the fully blurred version', () => {
 	});
 
 	it('does nothing when nobody wants it any more', async () => {
-		const { w, run, next } = world();
+		const { w, run, pass } = world();
 		w.work = null;
 		await run.take(job());
-		await next();
+		await pass(0);
 		assert.deepEqual([w.log, w.kv.size], [[], 0]);
 	});
 
 	it('tries a failure again under a new reservation, and says so after the last', async () => {
-		const { w, run, next } = world();
+		const { w, run, next, pass } = world();
 		await run.take(job());
+		await pass(0);
 		for (let i = 1; i <= VEIL_TRIES; i++) {
-			await next();
+			if (!w.up) await next();
 			w.answer = { jobId: 'veil-job-1', status: 'failed', error: 'ffmpeg exited with 1' };
 			await next();
 		}
@@ -82,9 +90,9 @@ describe('the job of the fully blurred version', () => {
 	});
 
 	it('does not try again what can never work', async () => {
-		const { w, run, next } = world();
+		const { w, run, next, pass } = world();
 		await run.take(job());
-		await next();
+		await pass(0);
 		w.answer = { jobId: 'veil-job-1', status: 'failed', error: 'no_rung', fatal: true };
 		await next();
 		assert.equal(w.log.at(-1), 'report veil-job-1 failed: no_rung');
@@ -94,43 +102,48 @@ describe('the job of the fully blurred version', () => {
 		const full = world();
 		full.w.grant = { granted: false, reason: 'limit' };
 		await full.run.take(job());
-		await full.next();
+		await full.pass(0);
 		assert.deepEqual(full.w.log.slice(1), ["report veil-job-1 failed: the month's spending limit is reached (limit)"]);
 		const unread = world();
 		unread.w.grant = { granted: false, reason: 'unreadable' };
 		await unread.run.take(job());
-		await unread.next();
+		await unread.pass(0);
 		unread.w.grant = { granted: true, seconds: 1 };
 		await unread.next();
 		assert.equal(unread.w.up, true);
 	});
 
 	it('never runs longer than it reserved', async () => {
-		const { w, run, next } = world();
+		const { w, run, next, pass } = world();
 		await run.take(job());
-		await next();
+		await pass(0);
 		const began = w.now;
 		while (w.up) await next();
 		assert.ok(w.now - began <= (veilMaxSeconds(600) + 20) * 1000);
 		assert.match(w.log.find((l) => l.startsWith('settle'))!, /^settle veil:veil-job-1:1 \d+$/);
 	});
 
-	it('counts a start without a container as no try, and pays nothing worth naming', async () => {
-		const { w, run, next } = world();
+	it('counts a start without a container as no try, and has one look planned however often it waits', async () => {
+		const { w, run, pass, count } = world();
 		w.fail.launch = NO_INSTANCE;
 		await run.take(job());
-		for (let i = 0; i < VEIL_TRIES + 2; i++) { w.plans = w.plans.slice(-1); await next(); }
-		assert.equal(w.log.some((l) => l.startsWith('report')), false);
+		await pass(0);
+		for (let i = 2; i <= VEIL_TRIES + 5; i++) {
+			await pass(120);
+			assert.equal(count('launch'), i, 'one start each two minutes');
+		}
+		assert.equal(count('report'), 0);
 		delete w.fail.launch;
-		w.plans = w.plans.slice(-1);
-		await next();
+		await pass(120);
 		assert.equal(w.up, true);
+		// The looks of the starts before are over: the one that runs is not looked at more often for them
+		assert.ok(w.plans.length <= 2, `${w.plans.length} planned`);
 	});
 
 	it('keeps how it ended until api-videos took it, and does not make it again', async () => {
-		const { w, run, next } = world();
+		const { w, run, next, pass } = world();
 		await run.take(job());
-		await next();
+		await pass(0);
 		w.answer = { jobId: 'veil-job-1', status: 'ready' };
 		w.fail.report = 'HTTP 500';
 		await next();
@@ -142,9 +155,9 @@ describe('the job of the fully blurred version', () => {
 	});
 
 	it('a container that can not be stopped is looked at again, not forgotten', async () => {
-		const { w, run, next } = world();
+		const { w, run, next, pass } = world();
 		await run.take(job());
-		await next();
+		await pass(0);
 		w.answer = { jobId: 'veil-job-1', status: 'ready' };
 		w.fail.stop = 'reset';
 		await next();
@@ -154,25 +167,154 @@ describe('the job of the fully blurred version', () => {
 		assert.equal(w.log.at(-1), 'report veil-job-1 ready');
 	});
 
-	it('a newer job takes the place of the one that runs', async () => {
-		const { w, run, next } = world();
+	it('a newer job takes the place of the one that runs, which is paid once and told with its folder', async () => {
+		const { w, run, pass, count } = world();
 		await run.take(job());
-		await next();
+		await pass(0);
 		await run.take(job('veil-job-2'));
-		assert.equal(w.up, false);
-		while (!w.up) await next();
+		await pass(0);
+		assert.deepEqual(w.reports, [{ videoId: VIDEO, jobId: 'veil-job-1', rev: WORK.rev, type: 'failed', error: 'a newer job took its place' }]);
+		assert.deepEqual([w.up, count('settle veil:veil-job-1:1'), count('launch')], [true, 1, 2]);
 		w.answer = { jobId: 'veil-job-2', status: 'ready' };
-		while (w.up) await next();
-		assert.deepEqual(w.log.filter((l) => l.startsWith('report')), ['report veil-job-2 ready']);
+		await pass(60);
+		assert.deepEqual(w.log.filter((l) => l.startsWith('report')).slice(1), ['report veil-job-2 ready']);
+		assert.deepEqual([w.kv.size, w.plans.length, count('settle')], [0, 0, 2]);
 	});
 
-	it('the same job sent twice is made once', async () => {
-		const { w, run, next } = world();
+	it('a newer job that comes in the middle of a step, or while the one before is told, is made too', async () => {
+		for (const when of ['work', 'launch', 'stop', 'report']) {
+			const { w, run, pass, count } = world();
+			await run.take(job());
+			w.during = async (what) => {
+				if (what !== when) return;
+				w.during = null;
+				await run.take(job('veil-job-2'));
+			};
+			await pass(0);
+			w.answer = w.answer && { ...w.answer, status: 'ready' };
+			await pass(20);
+			for (let i = 0; i < 5; i++) { w.answer = w.answer && { ...w.answer, status: 'ready' }; await pass(20); }
+			assert.equal(w.log.at(-1), 'report veil-job-2 ready', when);
+			assert.equal(count('settle'), count('launch'), `${when}: each start is paid once`);
+			assert.equal(w.kv.size, 0, when);
+		}
+	});
+
+	it('a newer job nobody wants leaves the one that runs alone', async () => {
+		const { w, run, pass, count } = world();
 		await run.take(job());
-		await next();
+		await pass(0);
+		w.work = null;
+		await run.take(job('veil-job-2'));
+		await pass(0);
+		assert.deepEqual([w.up, count('stop')], [true, 0]);
+		w.answer = { jobId: 'veil-job-1', status: 'ready' };
+		await pass(20);
+		assert.equal(w.log.at(-1), 'report veil-job-1 ready');
+	});
+
+	it('takes up a newer job later when api-videos is away', async () => {
+		const { w, run, pass } = world();
+		w.fail.work = 'HTTP 503';
 		await run.take(job());
-		await next();
-		assert.equal(w.log.filter((l) => l.startsWith('launch')).length, 1);
+		await pass(0);
+		assert.equal(w.up, false);
+		delete w.fail.work;
+		await pass(120);
+		assert.equal(w.up, true);
+	});
+
+	it('the same job sent twice is made once, and does not shorten the wait after a failure', async () => {
+		const { w, run, pass, count } = world();
+		await run.take(job());
+		await pass(0);
+		await run.take(job());
+		await pass(0);
+		assert.equal(count('launch'), 1);
+		w.answer = { jobId: 'veil-job-1', status: 'failed', error: 'x' };
+		await pass(20);
+		assert.equal(w.up, false);
+		await run.take(job());
+		await pass(290);
+		assert.equal(count('launch'), 1);
+		await pass(20);
+		assert.equal(count('launch'), 2);
+	});
+
+	it('the same job sent again brings back a chain that was lost', async () => {
+		const { w, run, pass, count } = world();
+		await run.take(job());
+		await pass(0);
+		w.plans.length = 0;
+		await pass(60);
+		await run.take(job());
+		assert.equal(w.plans.length, 0, 'not while its step may still come');
+		await pass(600);
+		await run.take(job());
+		w.answer = { jobId: 'veil-job-1', status: 'ready' };
+		await pass(0);
+		assert.deepEqual([w.log.at(-1), count('launch')], ['report veil-job-1 ready', 1]);
+	});
+
+	it('does not take the answer of another job for its own', async () => {
+		const { w, run, pass, count } = world();
+		await run.take(job());
+		await pass(0);
+		for (const status of ['ready', 'failed']) {
+			w.answer = { jobId: 'veil-job-0', status, fatal: true };
+			await pass(20);
+			assert.deepEqual([w.up, count('report')], [true, 0], status);
+		}
+	});
+
+	it('gives a try up after two minutes without an answer, not after one missed look', async () => {
+		const { w, run, pass } = world();
+		await run.take(job());
+		await pass(0);
+		w.answer = null;
+		await pass(100);
+		assert.equal(w.up, true);
+		w.answer = { jobId: 'veil-job-1', status: 'running' };
+		await pass(20);
+		w.answer = null;
+		await pass(100);
+		assert.equal(w.up, true, 'an answer begins the count anew');
+		await pass(20);
+		assert.equal(w.up, false);
+		assert.equal((w.kv.get('veil') as { tries: number }).tries, 1);
+	});
+
+	it('sees at the next look that its container stopped', async () => {
+		const { w, run, pass, count } = world();
+		await run.take(job());
+		await pass(0);
+		w.up = false;
+		await pass(20);
+		assert.equal(count('settle veil:veil-job-1:1 20'), 1);
+		await pass(300);
+		assert.equal(count('launch'), 2);
+	});
+
+	it('tells the folder of an earlier try when nobody wants the next one', async () => {
+		const { w, run, pass } = world();
+		await run.take(job());
+		await pass(0);
+		w.answer = { jobId: 'veil-job-1', status: 'failed', error: 'x' };
+		await pass(20);
+		w.work = null;
+		await pass(300);
+		assert.deepEqual(w.reports, [{ videoId: VIDEO, jobId: 'veil-job-1', rev: WORK.rev, type: 'failed', error: 'not wanted any more' }]);
+		assert.equal(w.kv.size, 0);
+	});
+
+	it('stops telling when nobody takes it for hours: the sweep of api-videos begins again', async () => {
+		const { w, run, pass, count } = world();
+		await run.take(job());
+		await pass(0);
+		w.answer = { jobId: 'veil-job-1', status: 'ready' };
+		w.fail.report = 'HTTP 400';
+		await pass(4 * 3600);
+		assert.deepEqual([w.kv.size, w.plans.length, count('launch')], [0, 0, 1]);
 	});
 });
 
@@ -181,12 +323,13 @@ it('the real object makes it: only the named folders, the limit asked first, its
 	const reports: { path: string; body: unknown }[] = [];
 	const spent: unknown[] = [];
 	let status = 'running';
+	const tracks = [{ id: 'orig', language: 'ar', label: 'Arabic', kind: 'original', isDefault: true }, { id: 'trk12345', language: 'en', label: 'English', kind: 'dub', isDefault: false }];
 	const host = await transcoderHost(
 		{ capacity: true, answer: async (req) => {
 			const path = new URL(req.url).pathname;
 			if (path !== '/veil') return Response.json({});
 			if (req.method === 'POST') { asked.push({ path, body: await req.json() }); return Response.json({ status }, { status: 202 }); }
-			return Response.json({ jobId: 'veil-job-1', status });
+			return Response.json({ jobId: 'veil-job-1', status, audio: true });
 		} },
 		`veil:${VIDEO}`,
 		{
@@ -196,7 +339,7 @@ it('the real object makes it: only the named folders, the limit asked first, its
 			}) },
 			VIDEOS: { fetch: async (req: Request) => {
 				const path = new URL(req.url).pathname;
-				if (path.endsWith('/work')) return Response.json({ success: true, work: WORK });
+				if (path.endsWith('/work')) return Response.json({ success: true, work: { ...WORK, audio: { of: 'master_a7.m3u8', tracks } } });
 				reports.push({ path, body: await req.json() });
 				return Response.json({ success: true });
 			} },
@@ -204,14 +347,15 @@ it('the real object makes it: only the named folders, the limit asked first, its
 	);
 	await host.object.makeVeil(job());
 	await host.runNext('veilStep');
-	assert.deepEqual(asked, [{ path: '/veil', body: { jobId: 'veil-job-1', prefix: `priv/${VIDEO}/bbbbbbbbbbbbbbbb` } }]);
+	await host.runNext('veilStep');
+	assert.deepEqual(asked, [{ path: '/veil', body: { jobId: 'veil-job-1', prefix: `priv/${VIDEO}/bbbbbbbbbbbbbbbb`, tracks } }]);
 	assert.equal(host.container.running, true);
 	host.reset();
 	status = 'ready';
 	await host.runNext('veilStep');
-	assert.deepEqual(reports, [{ path: '/internal/media/veil', body: { videoId: VIDEO, jobId: 'veil-job-1', rev: WORK.rev, type: 'ready' } }]);
+	assert.deepEqual(reports, [{ path: '/internal/media/veil', body: { videoId: VIDEO, jobId: 'veil-job-1', rev: WORK.rev, type: 'ready', audio: true } }]);
 	assert.equal(host.container.running, false);
-	assert.deepEqual(spent, [['blur-budget', 'reserve', 'veil:veil-job-1:1', 'veil', veilMaxSeconds(600)], ['blur-budget', 'settle', 'veil:veil-job-1:1']]);
+	assert.deepEqual(spent, [['blur-budget', 'reserve', 'veil:veil-job-1:1', 'veil', veilMaxSeconds(600) + MARGIN_SECONDS], ['blur-budget', 'settle', 'veil:veil-job-1:1']]);
 });
 
 it('reads only whole messages', () => {

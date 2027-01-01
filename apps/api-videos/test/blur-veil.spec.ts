@@ -1,10 +1,12 @@
 /** The fully blurred version of a video: when it is asked for, where its files lie, and that none is left behind or lost. */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { blurPlay, forgetFeatureSwitches, isVeilJobMessage, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { blurPlay, blurredAudio, forgetFeatureSwitches, isVeilJobMessage, MessageType, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
 import { applyVeilReport, queueVeil, retryVeil, sweepVeils, VEIL_AGAIN_MS, VEIL_LOST_MS, veilWork } from '../src/lib/media/blur-veil';
-import { applyJobEvent, desiredAccess, enqueueTranscode, isMediaMoveMessage, moveMedia, onVideoWritten, purgeVideoRenditions } from '../src/lib/media/r2-delivery';
+import { choosePlayback, withPlayback } from '../src/lib/media/playback';
+import { applyJobEvent, desiredAccess, enqueueTranscode, handleMediaRenditionBatch, isMediaMoveMessage, isMediaRenditionMessage, moveMedia, onVideoWritten, purgeVideoRenditions } from '../src/lib/media/r2-delivery';
+import { SOURCE_CHANGED } from '../src/lib/media/source-changed';
 import { writeAnswer } from '../src/lib/media/video-blur-answer';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -25,7 +27,7 @@ async function setup(video: Record<string, unknown>, { on = true } = {}) {
 	const record = { id: ID, userId: 'u', channelId: 'c', title: 't', visibility: 'public', isPublic: true, uploadStatus: 'ready', media: { providers: { r2: { status: 'ready' } } }, ...video };
 	const env = {
 		videos: new MemoryBucket({ [ID]: record }), global_settings: new MemoryBucket(), MEDIA: new MemoryBucket(), MEDIA_PRIVATE: new MemoryBucket(),
-		TRANSCODE_QUEUE: new MemoryQueue(), PROCESSING_CHECK_QUEUE: new MemoryQueue(), SEARCH_DB: new SqliteD1() as never, MEDIA_PUBLIC_HOST: 'media.qa.alummahnow.net',
+		TRANSCODE_QUEUE: new MemoryQueue(), PROCESSING_CHECK_QUEUE: new MemoryQueue(), queue: new MemoryQueue(), channels: new MemoryBucket({ c: { id: 'c', name: 'Channel' } }), SEARCH_DB: new SqliteD1() as never, MEDIA_PUBLIC_HOST: 'media.qa.alummahnow.net',
 	} as any;
 	// As R2 gives it: with a body
 	for (const bucket of [env.MEDIA, env.MEDIA_PRIVATE]) {
@@ -267,5 +269,236 @@ describe('the fully blurred version', () => {
 		assert.deepEqual(s.jobs().map((j) => j.jobId), [first, first, first], 'the same job: one that still runs is not doubled');
 		assert.deepEqual(await sweep(), { sent: 0, failed: 1 });
 		assert.ok(s.note().failed);
+	});
+});
+
+const encoded = (over: Record<string, unknown> = {}) => ({ type: 'ready', videoId: ID, jobId: 'encode-job-1', at: '2027-01-01T00:02:00.000Z', attempt: 1, result: { ...RESULT, ...over } }) as never;
+/** Another encode is made while the one before plays, with its blurred versions */
+const again = (more: Record<string, unknown> = {}) => ({
+	r2: { ...ready(NEXT), status: 'transcoding', result: undefined, readyAt: undefined, previous: { rev: CLEAR, access: 'pub', result: RESULT } },
+	womenBlur: { of: CLEAR, result: 'women', veil: { rev: VEIL, access: 'pub', of: CLEAR }, blurred: { rev: 'cccccccc11111111', access: 'pub' } }, ...more,
+});
+
+describe('the blurred versions of the encode before', () => {
+	it('go on playing after the same file was encoded again', async () => {
+		const s = await setup(again());
+		assert.equal((await applyJobEvent(s.env, undefined, encoded({ durationSeconds: 60.4 }))).applied, true);
+		const now = await s.get();
+		assert.notEqual(blurPlay(now).play, 'wait');
+		assert.equal(now.womenBlur.veil.rev, VEIL);
+	});
+
+	it('play no more when another file took its place: an edit in Studio, one sent again, or one of another length', async () => {
+		const changes: [string, Record<string, unknown>, Record<string, unknown>?][] = [
+			['edited', { studioMedia: { pending: { jobId: 'encode-job-1', choice: { id: 'p' } } } }],
+			['sent again', { media: { providers: { r2: { status: 'processing' }, bunny: { status: 'failed', error: SOURCE_CHANGED, ref: 'guid', libraryId: '1' } } } }],
+			['another length', {}, { durationSeconds: 48 }],
+		];
+		for (const [what, more, result] of changes) {
+			const s = await setup(again(more));
+			assert.equal((await applyJobEvent(s.env, undefined, encoded(result))).applied, true, what);
+			const now = await s.get();
+			assert.equal(blurPlay(now).play, 'wait', what);
+			assert.deepEqual([now.womenBlur.veil, now.womenBlur.blurred], [undefined, undefined], what);
+			assert.deepEqual(now.r2.retired.filter((r: any) => r.blurred).map((r: any) => r.rev).sort(), [VEIL, 'cccccccc11111111'], `${what}: their files go`);
+			const gone = s.env.PROCESSING_CHECK_QUEUE.messages.filter((m: any) => m.kind === 'media-retire').map((m: any) => m.rev);
+			for (const rev of [VEIL, 'cccccccc11111111']) assert.ok(gone.includes(rev), what);
+			assert.equal(s.jobs().length, 1, `${what}: its own is asked for`);
+		}
+	});
+});
+
+describe('the separate sound tracks of the fully blurred version', () => {
+	const track = (id: string, over = {}) => ({ id, language: id === 'orig' ? 'ar' : 'en', label: id, kind: id === 'orig' ? 'original' : 'dub', isDefault: id === 'orig', status: 'ready', ...over });
+	const withTracks = (master = 'master_a1.m3u8', more = {}) => ({
+		...unchecked, audioTracks: [track('orig'), track('trk12345')], audioPackage: { status: 'ready', rev: CLEAR, access: 'priv', master, trackIds: ['orig', 'trk12345'] }, ...more,
+	});
+
+	it('are made with it, and played from its own master', async () => {
+		const s = await setup(withTracks());
+		await queueVeil(s.env, ID);
+		const work = await veilWork(s.env, s.jobs()[0]!);
+		assert.deepEqual([work?.audio?.of, work?.audio?.tracks.map((t) => t.id)], ['master_a1.m3u8', ['orig', 'trk12345']]);
+		const report = await s.make();
+		assert.equal((await applyVeilReport(s.env, { ...report, type: 'ready', audio: true })).applied, true);
+		await s.settle();
+		const now = await s.get();
+		assert.deepEqual(blurredAudio(now, report.rev)?.tracks.map((t) => t.id), ['orig', 'trk12345']);
+		const choice = await choosePlayback(s.env, now);
+		assert.match(choice.sources[0]!.playUrl, new RegExp(`/${report.rev}/master_a1\\.m3u8$`));
+		assert.deepEqual(choice.audioTracks?.map((t) => t.id), ['orig', 'trk12345']);
+		assert.equal(s.jobs().length, 1, 'nothing is missing any more');
+		// One that may not be heard any more: the master without them plays, and nothing offers them
+		now.audioTracks[1].review = { status: 'rejected' };
+		const without = await choosePlayback(s.env, now);
+		assert.match(without.sources[0]!.playUrl, /\/master\.m3u8$/);
+		const view: any = await withPlayback(s.env, now, { audioTracks: [{ id: 'orig' }, { id: 'trk12345' }] } as never);
+		assert.match(view.playUrl, /\/master\.m3u8$/);
+		assert.equal(view.audioTracks, undefined);
+	});
+
+	it('that come later are added by a new one, while the one without them plays', async () => {
+		const s = await setup(unchecked);
+		await queueVeil(s.env, ID);
+		const first = await s.make();
+		// They come while it is made
+		await s.edit((v) => Object.assign(v, withTracks(), { womenBlur: v.womenBlur, r2: { ...v.r2, access: 'priv' }, visibility: 'private', isPublic: false }));
+		assert.equal((await queueVeil(s.env, ID)).why, 'already queued');
+		await applyVeilReport(s.env, { ...first, type: 'ready' });
+		assert.equal(s.jobs().length, 2);
+		assert.equal(blurPlay(await s.get()).play, 'veil');
+		await applyVeilReport(s.env, { ...(await s.make()), type: 'ready', audio: true });
+		const { womenBlur, r2 } = await s.get();
+		assert.deepEqual(womenBlur.veil.audio, { of: 'master_a1.m3u8', trackIds: ['orig', 'trk12345'] });
+		assert.deepEqual(r2.retired.map((r: any) => r.rev), [first.rev]);
+		assert.equal(s.jobs().length, 2);
+	});
+
+	it('that could not be added are not asked for again and again, and failing at them is no failure of the picture', async () => {
+		const s = await setup(withTracks());
+		await queueVeil(s.env, ID);
+		await applyVeilReport(s.env, { ...(await s.make()), type: 'ready' });
+		assert.equal(blurredAudio(await s.get(), (await s.get()).womenBlur.veil.rev), null);
+		assert.equal(s.jobs().length, 1);
+		const posts: string[] = [];
+		Object.assign(s.env, { ERRORS_INGEST_URL: 'https://errors.test/internal/errors', INTERNAL_API_KEY: 'test-internal-key-0123456789' });
+		const real = globalThis.fetch;
+		globalThis.fetch = (async (_url: string, init: RequestInit) => (posts.push(String(init.body)), new Response('{}'))) as typeof fetch;
+		try {
+			await s.edit((v) => { v.audioPackage.master = 'master_a2.m3u8'; v.visibility = 'private'; v.isPublic = false; v.r2.access = v.audioPackage.access = 'priv'; });
+			assert.equal((await queueVeil(s.env, ID)).queued, true);
+			const work: Promise<unknown>[] = [];
+			await applyVeilReport(s.env, { ...(await s.make()), type: 'failed', error: 'x' }, { waitUntil: (p: Promise<unknown>) => void work.push(p) } as never);
+			await Promise.all(work);
+			assert.deepEqual(posts, []);
+			assert.equal(blurPlay(await s.get()).play, 'veil');
+		} finally {
+			globalThis.fetch = real;
+		}
+	});
+
+	it('that were taken away while it was made are in no file of it', async () => {
+		const s = await setup(withTracks());
+		await queueVeil(s.env, ID);
+		const report = await s.make();
+		await s.env.videos.put(ID, JSON.stringify({ ...(await s.get()), audioTracks: [track('orig')] }));
+		assert.equal((await applyVeilReport(s.env, { ...report, type: 'ready', audio: true })).applied, false);
+		assert.deepEqual(s.folders(), []);
+		assert.equal(s.jobs().length, 2);
+		assert.equal((await veilWork(s.env, s.jobs()[1]!))?.audio, undefined);
+	});
+});
+
+describe('a job that is not wanted any more', () => {
+	it('is told nothing to do, and says nothing to anybody when it gives up', async () => {
+		const s = await setup(unchecked);
+		await queueVeil(s.env, ID);
+		const report = await s.make();
+		await writeFeatureSwitch(s.env, { key: 'blurWomen', enabled: false, expectedVersion: 1, actorId: 'usr_admin1', currentStored: true });
+		forgetFeatureSwitches();
+		forgetBlurWomen();
+		assert.equal(await veilWork(s.env, s.jobs()[0]!), null, 'switched off');
+		assert.equal((await applyVeilReport(s.env, { ...report, type: 'failed', error: 'not wanted any more' })).why, 'not wanted any more');
+		assert.deepEqual(s.folders(), []);
+		assert.ok(s.note() && !s.note().failed, 'kept for when it is on again');
+	});
+
+	it('because another encode took its place, leaves no file and no note', async () => {
+		const s = await setup(unchecked);
+		await queueVeil(s.env, ID);
+		const report = await s.make();
+		await s.env.videos.put(ID, JSON.stringify({ ...(await s.get()), r2: ready(NEXT) }));
+		assert.equal(await veilWork(s.env, s.jobs()[0]!), null);
+		assert.equal((await applyVeilReport(s.env, { ...report, type: 'ready' })).applied, false);
+		assert.deepEqual([s.folders(), (await s.get()).womenBlur.veil], [[], undefined]);
+		// The new encode has its own job
+		assert.deepEqual([s.jobs().length, s.note().of], [2, NEXT]);
+		await applyVeilReport(s.env, { ...(await s.make()), type: 'ready' });
+		assert.equal((await s.get()).womenBlur.veil.of, NEXT);
+	});
+});
+
+describe('the files of a blurred version that is replaced', () => {
+	it('go without the one that plays', async () => {
+		const s = await setup({ ...unchecked, womenBlur: { of: CLEAR, veil: { rev: VEIL, access: 'priv', of: 'aaaaaaaa00000000' } }, visibility: 'private', isPublic: false });
+		await s.env.MEDIA_PRIVATE.put(`priv/${ID}/${VEIL}/master.m3u8`, 'old');
+		await queueVeil(s.env, ID);
+		const report = await s.make();
+		await applyVeilReport(s.env, { ...report, type: 'ready' });
+		const retire = s.env.PROCESSING_CHECK_QUEUE.messages.filter((m: any) => m.kind === 'media-retire');
+		// Nor when a damaged record lists the one that plays among the old ones
+		const now = await s.get();
+		now.r2.retired.push({ rev: report.rev, access: 'priv', deleteAfter: 1, blurred: true });
+		await s.env.videos.put(ID, JSON.stringify(now));
+		const body = [...retire, { ...retire[0], rev: report.rev }];
+		await handleMediaRenditionBatch({ messages: body.map((b) => ({ body: b, attempts: 1, ack() {}, retry() {} })) }, s.env, Date.now() + 365 * 86_400_000);
+		assert.deepEqual(s.folders(), [`priv/${ID}/${report.rev}`]);
+	});
+});
+
+describe('the notice of a new video', () => {
+	const fanouts = (s: Awaited<ReturnType<typeof setup>>) => s.env.queue.messages.filter((m: any) => m.type === MessageType.NotificationFanout);
+	const waiting = (s: Awaited<ReturnType<typeof setup>>) => s.env.PROCESSING_CHECK_QUEUE.messages.filter((m: any) => m.kind === 'blur-notice');
+	const published = async (on = true) => {
+		const s = await setup({ uploadStatus: 'processing', r2: { ...ready(), status: 'transcoding', result: undefined, readyAt: undefined }, womenBlur: { of: CLEAR } }, { on });
+		const delays: unknown[] = [];
+		const send = s.env.PROCESSING_CHECK_QUEUE.send.bind(s.env.PROCESSING_CHECK_QUEUE);
+		s.env.PROCESSING_CHECK_QUEUE.send = async (m: any, o: any) => { if (m.kind === 'blur-notice') delays.push(o?.delaySeconds); return send(m); };
+		await applyJobEvent(s.env, undefined, encoded());
+		/** Ten minutes later */
+		const late = async () => {
+			const said: string[] = [];
+			await handleMediaRenditionBatch({ messages: waiting(s).slice(0, 1).map((body: any) => ({ body, attempts: 1, ack: () => void said.push('ack'), retry: () => void said.push('retry') })) }, s.env);
+			return said;
+		};
+		return { ...s, delays, late };
+	};
+
+	it('goes out when there is a picture, and once', async () => {
+		const s = await published();
+		assert.deepEqual([fanouts(s as never).length, s.delays], [0, [600]]);
+		assert.equal(isMediaRenditionMessage(waiting(s as never)[0]), true);
+		await applyVeilReport(s.env, { ...(await s.make()), type: 'ready' });
+		assert.equal(fanouts(s as never).length, 1);
+		assert.deepEqual(await s.late(), ['ack']);
+		assert.equal(fanouts(s as never).length, 1);
+	});
+
+	it('goes out after ten minutes at the latest', async () => {
+		const s = await published();
+		await s.late();
+		assert.equal(fanouts(s as never).length, 1);
+		await applyVeilReport(s.env, { ...(await s.make()), type: 'ready' });
+		assert.equal(fanouts(s as never).length, 1);
+	});
+
+	it('does not wait while the switch is off, when there is a picture, or when it can not be kept', async () => {
+		assert.equal(fanouts((await published(false)) as never).length, 1);
+		const s = await setup({ uploadStatus: 'processing', r2: { ...ready(), status: 'transcoding', result: undefined }, womenBlur: { of: CLEAR } });
+		const put = s.env.global_settings.put.bind(s.env.global_settings);
+		s.env.global_settings.put = async (key: string, ...rest: unknown[]) => { if (key.includes('notices')) throw new Error('away'); return put(key, ...rest); };
+		await applyJobEvent(s.env, undefined, encoded());
+		assert.equal(fanouts(s).length, 1);
+	});
+
+	it('of a video made private meanwhile does not go out, and one that could not be sent is tried again', async () => {
+		const hidden = await published();
+		await hidden.env.videos.put(ID, JSON.stringify({ ...(await hidden.get()), visibility: 'private', isPublic: false }));
+		assert.deepEqual(await hidden.late(), ['ack']);
+		assert.equal(fanouts(hidden as never).length, 0);
+		const s = await published();
+		const { queue } = s.env;
+		s.env.queue = undefined;
+		assert.deepEqual(await s.late(), ['retry']);
+		s.env.queue = queue;
+		assert.deepEqual(await s.late(), ['ack']);
+		assert.equal(fanouts(s as never).length, 1);
+	});
+
+	it('of a video that came out long ago does not go out when its fully blurred version is made', async () => {
+		const s = await setup(unchecked);
+		await queueVeil(s.env, ID);
+		await applyVeilReport(s.env, { ...(await s.make()), type: 'ready' });
+		assert.equal(fanouts(s).length, 0);
 	});
 });

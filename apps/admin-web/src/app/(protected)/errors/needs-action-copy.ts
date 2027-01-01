@@ -108,6 +108,8 @@ export function needsActionReason(t: Translator, locale: Locale, item: { source:
     const facts = { used: usage({ key: allowance.meter }, allowance.used, t, f), included: usage({ key: allowance.meter }, allowance.included, t, f), day: f.day(allowance.period) };
     return { text: allowance.projectedCost === null ? t('needsActionCopy.reasons.allowanceEarly', facts) : t('needsActionCopy.reasons.allowance', { ...facts, cost: f.usd(allowance.projectedCost) }), raw };
   }
+  const blur = blurReason(t, raw);
+  if (blur) return { text: blur, raw };
   const transcode = item.source === 'processing' || /transcode|re-encode|Video processing failed/i.test(item.title);
   if (transcode) {
     const code = transcodeErrorReason(raw);
@@ -117,6 +119,20 @@ export function needsActionReason(t: Translator, locale: Locale, item: { source:
   if (shape) return { text: t(`needsActionCopy.reasons.${shape.key}` as MessageKey, shape.params), raw };
   const source = (SOURCES as readonly string[]).includes(item.source) ? item.source : 'other';
   return { text: t(`needsActionCopy.reasons.source.${source}` as MessageKey), raw };
+}
+
+/** What api-videos says about blurring women (lib/media/blur-veil.ts, picture-check.ts): whole sentences, which say what to do. */
+function blurReason(t: Translator, raw: string): string | null {
+  if (raw.startsWith('Viewers see no picture for this video')) return t('needsActionCopy.reasons.blurVeil');
+  if (raw.startsWith('New videos show no picture until')) return t('needsActionCopy.reasons.blurMoney');
+  const pictures = raw.match(/^Checks that failed: (\d+)\..* could not be removed: (\d+)\..* could not be carried out: (\d+)\./);
+  if (!pictures) return null;
+  const waiting = raw.match(/no picture names: (\d+), the first found on ([\d-]+)\. .*the first on ([\d-]+)\./);
+  return [
+    t('needsActionCopy.reasons.pictures', { failed: Number(pictures[1]), stuck: Number(pictures[2]), undone: Number(pictures[3]) }),
+    ...(waiting ? [t('needsActionCopy.reasons.picturesWaiting', { waiting: Number(waiting[1]), found: waiting[2]!, deleted: waiting[3]! })] : []),
+    ...(raw.includes('The clean-up of picture files is stopped') ? [t('needsActionCopy.reasons.picturesStopped')] : []),
+  ].join(' ');
 }
 
 function reasonShape(raw: string): { key: string; params?: Record<string, number> } | null {
@@ -142,13 +158,13 @@ type ResultClass =
 export function retryResultClass(result: string): ResultClass {
   const r = result.trim();
   if (r === 'Queued by Retry all') return 'queuedRetryAll';
-  if (/^(Queued again|Transcode queued|Queued \d+ again)/.test(r)) return 'queued';
+  if (/^(Queued again|Transcode queued|Blurred version queued|Queued \d+ again)/.test(r)) return 'queued';
   if (/^Could not queue/.test(r)) return 'couldNotQueue';
   if (/^Retry all did not finish/.test(r)) return 'retryAllDidNotFinish';
   if (/^Retry did not finish/.test(r)) return 'retryDidNotFinish';
   if (/^Skipped by Retry all: child safety/.test(r)) return 'skippedChildSafety';
   if (/^Skipped by Retry all:|^Nothing you may retry|only for an admin|needs a permission/.test(r)) return 'skippedPermission';
-  if (/^Nothing left to retry|no longer failed/.test(r)) return 'nothingToRetry';
+  if (/^Nothing left to retry|no longer failed|^No blurred version is missing now/.test(r)) return 'nothingToRetry';
   if (/: not found$|not found$/.test(r)) return 'notFound';
   if (/^Nothing (left )?to (re)?(send|deliver)/.test(r)) return 'nothingToSend';
   if (/no longer exists|was deleted|already purged|was restored|confirmed or removed/.test(r)) return 'gone';

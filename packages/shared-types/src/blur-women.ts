@@ -24,9 +24,17 @@ export interface BlurRendition {
   access: MediaAccess;
   /** The clear rendition it was made from */
   of?: string;
+  /**
+   * The separate sound tracks it was made with: `of` names the clear version's master that had them (audioPackage.master).
+   * Without `trackIds` they could not be added. Its own master with them is BLUR_AUDIO_MASTER
+   */
+  audio?: { of: string; trackIds?: string[] };
   /** It is being copied to the other folder (api-videos r2-delivery.ts moveMedia), as R2Rendition.moving */
   moving?: { to: MediaAccess; jobId: string; at: string };
 }
+
+/** The master of a blurred version that names its separate sound tracks; `master.m3u8` beside it has the video's own sound alone. */
+export const BLUR_AUDIO_MASTER = 'master_a1.m3u8';
 
 /** `womenBlur` on the stored video. Never in an answer: viewers get BlurView. */
 export interface WomenBlur {
@@ -75,8 +83,9 @@ function usable(value: unknown, clearRev: string, isPublic: boolean): BlurRendit
 
 /**
  * Which version plays by default. Every doubt is answered with more blur, never with less: a missing
- * version or a damaged record never plays the clear one. After a new encode or another file, the blurred
- * version of the one before goes on playing until the new one has its own; "no woman" said about the one
+ * version or a damaged record never plays the clear one. After a new encode of the same file, the blurred
+ * version of the one before goes on playing until the new one has its own (after another file or an edit api-videos takes it
+ * off the record, and nothing plays until then); "no woman" said about the one
  * before does not count, as nobody has looked at the new one: such a video plays only the whole-picture blur, and
  * nothing without one.
  */

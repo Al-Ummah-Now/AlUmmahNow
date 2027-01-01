@@ -8,11 +8,14 @@
  * puts them on the record moves them to the public one (r2-delivery.ts), or deletes them.
  */
 import {
+	audibleTracksOf,
 	blurRenditions,
 	isMediaRev,
 	isMediaVideoId,
 	MEDIA_MAX_EDGE_TTL_SECONDS,
 	newMediaRev,
+	ORIGINAL_AUDIO_TRACK_ID,
+	packagedAudioTracks,
 	reportNeedsAction,
 	resolveNeedsAction,
 	scrubMediaText,
@@ -26,6 +29,7 @@ import {
 import { blurWomenOn } from '../blur-women';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
+import { releaseNotice } from './blur-notice';
 import { deleteRendition, followUpRenditions, type MediaEnv, type MediaVideo } from './r2-delivery';
 
 export type VeilEnv = MediaEnv & ErrorReporterEnv;
@@ -59,6 +63,8 @@ interface Note {
 	failed?: { at: number; limit?: boolean };
 	/** Tries after a failure that nobody asked for */
 	again?: number;
+	/** The clear version's master whose separate sound tracks it is made with, and their ids */
+	audio?: { of: string; trackIds: string[] };
 }
 
 const repo = (env: VeilEnv) => new R2Repository<VeilVideo>(env.videos);
@@ -73,12 +79,18 @@ const dropNote = (env: VeilEnv, videoId: string) => env.global_settings!.delete(
 /** The newest encode that is finished: while another is made, the one before */
 const finished = ({ r2 }: VeilVideo) => (r2?.status === 'ready' ? r2 : r2?.previous);
 
-/** The finished encode that has no fully blurred version of its own yet. Null: nothing is to be made. */
-export function veilMissing(video: VeilVideo | null): { of: string; source: VeilWork['source']; durationSeconds: number } | null {
+/** The finished encode that has no fully blurred version of its own yet, or one without the separate sound tracks it has now. Null: nothing is to be made. */
+export function veilMissing(video: VeilVideo | null): ({ of: string } & Omit<VeilWork, 'rev'>) | null {
 	if (!video?.womenBlur || video.isDeleted || video.csamTakedown) return null;
 	const now = finished(video);
-	if (!now?.result || video.womenBlur.veil?.of === now.rev) return null;
-	return { of: now.rev, source: { rev: now.rev, access: now.access }, durationSeconds: now.result.durationSeconds || 0 };
+	if (!now?.result) return null;
+	const { veil } = video.womenBlur;
+	const pkg = video.audioPackage;
+	const tracks = pkg?.rev === now.rev ? packagedAudioTracks(video) : [];
+	// The original alone is the sound it has anyway
+	const audio = pkg?.master && tracks.some((t) => t.id !== ORIGINAL_AUDIO_TRACK_ID) ? { of: pkg.master, tracks: tracks as NonNullable<VeilWork['audio']>['tracks'] } : undefined;
+	if (veil?.of === now.rev && (!audio || veil.audio?.of === audio.of)) return null;
+	return { of: now.rev, source: { rev: now.rev, access: now.access }, durationSeconds: now.result.durationSeconds || 0, ...(audio ? { audio } : {}) };
 }
 
 const send = (env: VeilEnv, videoId: string, jobId: string) => env.TRANSCODE_QUEUE!.send({ kind: 'blur_veil', videoId, jobId } satisfies VeilJobMessage);
@@ -90,6 +102,7 @@ export async function queueVeil(env: VeilEnv, videoId: string, { force = false, 
 	const missing = veilMissing(await repo(env).getObject(videoId));
 	if (!missing) return { queued: false, why: 'nothing to make' };
 	const before = await readNote(env, videoId);
+	// Also when other sound tracks came meanwhile: a picture first, and they are asked for when it is there
 	if (!force && before?.of === missing.of) return { queued: false, why: 'already queued' };
 	// Of a job that is no longer waited for. What it still writes goes when it tells that it is done
 	if (before) await deleteRendition(env, videoId, 'priv', before.rev);
@@ -116,7 +129,11 @@ export async function veilWork(env: VeilEnv, { videoId, jobId }: { videoId: stri
 	const note = await readNote(env, videoId);
 	if (note?.jobId !== jobId || !(await blurWomenOn(env))) return null;
 	const missing = veilMissing(await repo(env).getObject(videoId));
-	return missing?.of === note.of ? { rev: note.rev, source: missing.source, durationSeconds: missing.durationSeconds } : null;
+	if (missing?.of !== note.of) return null;
+	const { source, durationSeconds, audio } = missing;
+	const { audio: _before, ...rest } = note;
+	await writeNote(env, videoId, { ...rest, ...(audio ? { audio: { of: audio.of, trackIds: audio.tracks.map((t) => t.id) } } : {}) });
+	return { rev: note.rev, source, durationSeconds, ...(audio ? { audio } : {}) };
 }
 
 function reportFailure(env: VeilEnv, ctx: ExecutionContextLike | undefined, videoId: string, error: string): void {
@@ -124,7 +141,7 @@ function reportFailure(env: VeilEnv, ctx: ExecutionContextLike | undefined, vide
 		key: needsActionKey(videoId),
 		source: 'processing',
 		title: 'The fully blurred version of a video could not be made',
-		message: 'Until women in this video are checked, viewers see no picture. It is tried again once a day, three times.',
+		message: 'Viewers see no picture for this video until it is made. It is tried again once a day, three times.',
 		error,
 		itemType: 'video',
 		itemId: videoId,
@@ -144,10 +161,21 @@ export async function applyVeilReport(env: VeilEnv, report: VeilReport, ctx?: Ex
 		return { applied: false, why: 'stale job' };
 	}
 	if (report.type === 'failed') {
+		const video = await repo(env).getObject(videoId);
+		const missing = veilMissing(video);
+		const wanted = missing?.of === note.of;
+		if (!wanted || !(await blurWomenOn(env))) {
+			await deleteRendition(env, videoId, 'priv', note.rev);
+			// While the switch is off the note stays: the sweep asks again when it is on
+			if (!wanted) await dropNote(env, videoId);
+			return { applied: false, why: 'not wanted any more' };
+		}
 		const error = scrubMediaText(report.error, 300);
 		logger.warn('[Veil] The fully blurred version was not made', { videoId, jobId: note.jobId, error, limit: !!report.limit });
 		await deleteRendition(env, videoId, 'priv', note.rev);
 		await writeNote(env, videoId, { ...note, failed: { at: now, ...(report.limit ? { limit: true } : {}) } });
+		// Only its sound tracks are missing: there is a picture
+		if (video?.womenBlur?.veil?.of === note.of) return { applied: false, why: 'failed' };
 		if (report.limit) {
 			reportNeedsAction('api-videos', env, ctx, {
 				key: LIMIT_KEY,
@@ -174,17 +202,26 @@ export async function applyVeilReport(env: VeilEnv, report: VeilReport, ctx?: Ex
 			why = 'not wanted any more';
 			return false;
 		}
+		// It has the sound of one that was taken away meanwhile
+		if (report.audio && note.audio?.trackIds.some((id) => !audibleTracksOf(video as never, [id]).length)) {
+			why = 'its sound tracks changed';
+			return false;
+		}
 		const before = video.womenBlur.veil;
 		if (before) {
 			replaced = { rev: before.rev, access: before.access, deleteAfter: now + (MEDIA_MAX_EDGE_TTL_SECONDS + 3600) * 1000, blurred: true };
 			(r2.retired ??= []).push(replaced);
 		}
-		video.womenBlur = { ...video.womenBlur, veil: { rev: note.rev, access: 'priv', of: note.of } };
+		// Without ids: they could not be added, and are not asked for again until there are others
+		const audio = note.audio && { of: note.audio.of, ...(report.audio ? { trackIds: note.audio.trackIds } : {}) };
+		video.womenBlur = { ...video.womenBlur, veil: { rev: note.rev, access: 'priv', of: note.of, ...(audio ? { audio } : {}) } };
 		return true;
 	}, { retryTransientWrites: true });
-	if (!saved || why === 'not wanted any more') {
+	if (!saved || (why && why !== 'already there')) {
 		await deleteRendition(env, videoId, 'priv', note.rev);
 		await dropNote(env, videoId);
+		// Made anew where something is still missing
+		if (saved) await queueVeilAfter(env, videoId, ctx);
 		return { applied: false, why: why ?? 'video not found' };
 	}
 	// To the public folder when the video is public, and the one before goes after its time
@@ -192,6 +229,10 @@ export async function applyVeilReport(env: VeilEnv, report: VeilReport, ctx?: Ex
 	await dropNote(env, videoId);
 	resolveNeedsAction(env, ctx, needsActionKey(videoId));
 	resolveNeedsAction(env, ctx, LIMIT_KEY);
+	// Its subscribers waited for a picture. What fails here comes by its own message
+	await releaseNotice(env as never, videoId).catch((error) => logger.warn('[Veil] Subscribers not told yet', { videoId, error: String(error) }));
+	// Sound tracks may have come while it was made
+	await queueVeilAfter(env, videoId, ctx);
 	return why ? { applied: false, why } : { applied: true };
 }
 

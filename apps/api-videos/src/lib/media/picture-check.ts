@@ -312,8 +312,8 @@ export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionC
 	const { waiting, since, stopped } = await waitingPictureFiles(env);
 	const day = (time: number) => new Date(time).toISOString().slice(0, 10);
 	const files = [
-		...(waiting && since !== null ? [`Private originals that no picture names: ${waiting}, the first found on ${day(since)}. Each is deleted ${PRIVATE_WAITS_MS / (24 * 3600 * 1000)} days after it was found, the first on ${day(since + PRIVATE_WAITS_MS)}. If the database was restored they can be the last originals: stop the clean-up (POST /internal/blur-pictures/sweep?stop=1) and restore the rows.`] : []),
-		...(stopped ? ['The clean-up of picture files is stopped (POST /internal/blur-pictures/sweep?stop=0 starts it again).'] : []),
+		...(waiting && since !== null ? [`Private originals that no picture names: ${waiting}, the first found on ${day(since)}. Each is deleted ${PRIVATE_WAITS_MS / (24 * 3600 * 1000)} days after it was found, the first on ${day(since + PRIVATE_WAITS_MS)}. If the database was restored they can be the last originals. Ask the technical team to stop the clean-up if the database was restored.`] : []),
+		...(stopped ? ['The clean-up of picture files is stopped. Ask the technical team to start it again once the rows are restored.'] : []),
 	];
 	const { failed, stuck, undone } = (await env.SEARCH_DB.prepare(
 		`SELECT (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE state = 'failed') AS failed, (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND attempts >= ?1) AS stuck, (SELECT COUNT(*) FROM blur_cases WHERE apply = 'due' AND tries >= ?1) AS undone`,
@@ -324,7 +324,7 @@ export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionC
 			key: TROUBLE_KEY,
 			source: 'ops',
 			title: 'Uploaded pictures could not be checked or moved',
-			message: `Checks that failed: ${failed}. These pictures stay grey until they are checked again (POST /internal/blur-pictures/recheck). Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("A public file is still to remove"). Decisions about a blur that could not be carried out: ${undone}. They are tried again every hour ("A decision is still to carry out").${files.map((text) => ` ${text}`).join('')}`,
+			message: `Checks that failed: ${failed}. These pictures stay grey until they are checked again. Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("A public file is still to remove"). Decisions about a blur that could not be carried out: ${undone}. They are tried again every hour ("A decision is still to carry out").${files.map((text) => ` ${text}`).join('')}`,
 			itemType: 'picture_blur',
 			itemId: 'failed',
 			extra: { failed: String(failed), stuck: String(stuck), undone: String(undone), waiting: String(waiting) },

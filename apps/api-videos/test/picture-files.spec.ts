@@ -9,7 +9,7 @@ import { BLUR_WOMEN_KEPT_KEY, blurWomenOn, forgetBlurWomen } from '../src/lib/bl
 import { caseFor, decideCorrection, finishCorrections, undoDecision } from '../src/lib/media/blur-corrections';
 import { erasePicture } from '../src/lib/media/picture-blur';
 import { finishRemovals, nextPicture, savePictureResult, type PictureResult } from '../src/lib/media/picture-check';
-import { stopPictureSweep, SWEEP_MAX, sweepPictureFiles, waitingPictureFiles } from '../src/lib/media/picture-files';
+import { PUBLIC_FEW, stopPictureSweep, SWEEP_MAX, sweepPictureFiles, waitingPictureFiles } from '../src/lib/media/picture-files';
 import { MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -312,6 +312,22 @@ describe('the daily sweep', () => {
 		for (let i = 0; i < SWEEP_MAX + 1; i++) s.add('MEDIA', shownPictureKey(i.toString(16).padStart(16, '0'), 'jpg'));
 		await assert.rejects(sweepPictureFiles(s.env, old), /none was deleted/);
 		assert.equal((await waitingPictureFiles(s.env)).waiting, 1);
+	});
+
+	it('takes no public copy when more than a few of them, or of the private originals, are without a row', async () => {
+		const s = await withLost();
+		// One is there already
+		for (let i = 1; i < PUBLIC_FEW; i++) s.add('MEDIA', shownPictureKey(i.toString(16).padStart(16, '0'), 'jpg'));
+		s.add('MEDIA', shownPictureKey('f'.repeat(16), 'jpg'));
+		const all = s.keys();
+		await assert.rejects(sweepPictureFiles(s.env, old), /More than 10 public files .* none was deleted/);
+		assert.deepEqual(s.keys(), all);
+		s.env.MEDIA.store.delete(shownPictureKey('f'.repeat(16), 'jpg'));
+		// One waits already
+		for (let i = 1; i <= PUBLIC_FEW; i++) s.add('MEDIA_PRIVATE', clearPictureKey({ clearRev: `a${i.toString(16).padStart(15, '0')}`, ext: 'jpg' }));
+		const { deleted, waiting } = await sweepPictureFiles(s.env, old);
+		assert.deepEqual([deleted, waiting], [0, PUBLIC_FEW + 1]);
+		assert.equal(s.keys().length, all.length - 1 + PUBLIC_FEW);
 	});
 
 	it('takes nothing while the rows can not be read, while the switch has never been on, or when too many are without one', async () => {

@@ -553,6 +553,8 @@ describe('review of a track (MA8)', () => {
 		const master = t.read().audioPackage!.master!;
 		assert.equal(audioPackageMaster(t.read() as never), master);
 		for (const id of [en.id, ur.id]) t.env.MEDIA.store.set(`pub/v1/r1/a/${id}/seg_00000.m4s`, 'x');
+		t.env.videos.store.set('v1', JSON.stringify({ ...t.read(), womenBlur: { of: 'r1', veil: { rev: 'bbbbbbbb11111111', access: 'pub', of: 'r1', audio: { of: master, trackIds: ['orig', en.id] } } } }));
+		for (const id of [en.id, 'other123']) t.env.MEDIA.store.set(`pub/v1/bbbbbbbb11111111/a/${id}/stream.mp4`, 'x');
 		await applyAudioTrackDecision(t.asEnv as never, 'v1', en.id, { reviewId: enReview, decision: 'undo', reviewerId: 'rev-1', decidedAt: new Date().toISOString() } as never);
 		await applyAudioTrackDecision(t.asEnv as never, 'v1', en.id, { reviewId: enReview, decision: 'reject', reasonCode: 'hate', reviewerId: 'rev-1', decidedAt: new Date().toISOString() } as never);
 		const v = t.read();
@@ -560,6 +562,7 @@ describe('review of a track (MA8)', () => {
 		assert.equal(audioPackageMaster(v as never), null, 'but it is no longer handed out');
 		assert.deepEqual(audibleAudioTracks(v as never), []);
 		assert.equal(t.env.MEDIA.store.has(`pub/v1/r1/a/${en.id}/seg_00000.m4s`), false, 'the rejected track’s files are gone');
+		assert.deepEqual([...t.env.MEDIA.store.keys()].filter((k) => k.startsWith('pub/v1/bbbbbbbb11111111/')), ['pub/v1/bbbbbbbb11111111/a/other123/stream.mp4'], 'also those in the blurred version');
 		assert.equal(t.env.MEDIA.store.has(`pub/v1/r1/a/${ur.id}/seg_00000.m4s`), true);
 		// The rebuild without it plays again
 		await packaged(t);

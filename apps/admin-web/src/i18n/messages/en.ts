@@ -5822,6 +5822,9 @@ const en = {
   /** Needs action words (#2198): each `titles` English value is the stored title itself (needs-action-copy.ts). */
   needsActionCopy: {
     titles: {
+      blurVeilFailed: 'The fully blurred version of a video could not be made',
+      blurMoneySpent: 'This month’s money for blurring women is used up',
+      picturesNotChecked: 'Uploaded pictures could not be checked or moved',
       playbackFailed: 'Viewers could not play this video',
       retryAllDidNotFinish: 'Retry all did not finish',
       csamUploaderNotFrozen: 'CSAM case: uploader not frozen',
@@ -5961,6 +5964,11 @@ const en = {
       account_storage_pct: 'D1 storage on the account',
     },
     reasons: {
+      blurVeil: 'Viewers see no picture for this video until it is made. It is tried again once a day, three times.',
+      blurMoney: 'New videos show no picture until their fully blurred version is made. They are tried again once a day.',
+      pictures: 'Checks that failed: {failed}. These pictures stay grey until they are checked again. Public files that could not be removed: {stuck}. They are tried again at least once a day. Decisions about a blur that could not be carried out: {undone}. They are tried again every hour.',
+      picturesWaiting: 'Private originals that no picture names: {waiting}, the first found on {found}. Each is deleted a week after it was found, the first on {deleted}. If the database was restored they can be the last originals. Ask the technical team to stop the clean-up if the database was restored.',
+      picturesStopped: 'The clean-up of picture files is stopped. Ask the technical team to start it again once the rows are restored.',
       audio: 'The sound could not be read.',
       noSpeech: 'No speech was found.',
       transcription: 'Speech to text failed.',

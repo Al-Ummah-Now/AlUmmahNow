@@ -92,6 +92,8 @@ export const PRIVATE_WAITS_MS = 7 * 24 * 3600 * 1000;
 const SWEEP_PAGES = 10;
 /** Leftovers are rare. More than this in one run says that the rows are wrong (a restored database), not the files */
 export const SWEEP_MAX = 100;
+/** Public copies go after a day, so for them more than a few are enough to doubt the rows, also more than a few originals that wait */
+export const PUBLIC_FEW = 10;
 /** Only what this feature stores; the grey picture has another name */
 const SWEPT = { MEDIA_PRIVATE: /^priv\/pictures\/([0-9a-f]{16})\/clear\.[a-z]+$/, MEDIA: /^pub\/pictures\/([0-9a-f]{16})\/picture\.[a-z]+$/ } as const;
 /** When each waiting private original was first found without a row: key → time. Outside the database, so that a restore leaves it */
@@ -159,22 +161,29 @@ export async function sweepPictureFiles(env: SweepEnv, { now = Date.now(), pages
 					else if (now - (waiting[key] ??= now) >= PRIVATE_WAITS_MS) left.push({ bucket, key });
 				} else if (!named.has(rev)) left.push({ bucket, key });
 			}
-			if (left.length > SWEEP_MAX) await keep();
-			if (left.length > SWEEP_MAX) throw new Error(`More than ${SWEEP_MAX} files of uploaded pictures have no row: none was deleted`);
+			const open = left.filter((f) => f.bucket === 'MEDIA').length;
+			if (left.length > SWEEP_MAX || open > PUBLIC_FEW) {
+				await keep();
+				throw new Error(`More than ${open > PUBLIC_FEW ? `${PUBLIC_FEW} public` : SWEEP_MAX} files of uploaded pictures have no row: none was deleted`);
+			}
 			cursor = listed.truncated ? listed.cursor : undefined;
 			// Round to where it began: all of the folder was seen
 			if (again && (!cursor || (listed.objects.at(-1)?.key ?? '') > start)) break;
 			again ||= !cursor;
 		}
 	}
+	let deleted = 0;
+	const doubt = Object.keys(waiting).length > PUBLIC_FEW;
 	for (const { bucket, key } of left) {
+		if (bucket === 'MEDIA' && doubt) continue;
 		await env[bucket]!.delete(key);
 		delete waiting[key];
+		deleted++;
 	}
 	// Deleted another way meanwhile (the picture was erased): nothing waits there
 	for (const key of Object.keys(waiting)) if (waiting[key] !== now && !(await env.MEDIA_PRIVATE?.head(key))) delete waiting[key];
 	await keep();
-	return summary(waiting, left.length, false);
+	return summary(waiting, deleted, false);
 }
 
 /** What waits, as the last run left it: for the daily item on the Errors page. */

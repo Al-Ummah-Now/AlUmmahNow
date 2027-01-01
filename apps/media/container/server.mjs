@@ -35,7 +35,7 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, SDR_TAGS, toSdrFilters } from './colour.mjs';
-import { veilArgs, veilCoverArgs, veilSource } from './veil.mjs';
+import { ORIGINAL_TRACK, VEIL_AUDIO_MASTER, veilArgs, veilAudioMaster, veilCoverArgs, veilSource } from './veil.mjs';
 import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, stillsArgs, stillWithFallbacks, STREAM_FILE } from './ladder.mjs';
 import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
@@ -918,7 +918,8 @@ async function runRemux(job) {
 
 /**
  * The fully blurred version of a ready rendition (veil.mjs): read from R2, written to a folder of its own there, its
- * playlists after what they name and the master last. Returns what was written.
+ * playlists after what they name and the masters last. Separate sound tracks (`job.tracks`) are copied beside it; without
+ * them it is still better than no picture, so what goes wrong with them fails nothing. Returns what was written.
  */
 async function runVeil(job) {
 	const out = join(WORK, 'veil');
@@ -942,13 +943,28 @@ async function runVeil(job) {
 	await fetchRendition('thumb.jpg', join(from, 'thumb.jpg'));
 	await run('ffmpeg', veilCoverArgs({ input: join(from, 'thumb.jpg'), output: join(out, 'thumb.jpg'), source }));
 	const master = join(out, 'master.m3u8');
-	await writeFile(master, publishedMaster(await readFile(master, 'utf8'), { hasAudio: !!source.audio }));
-	const last = (file) => (file === 'master.m3u8' ? 2 : file.endsWith('.m3u8') ? 1 : 0);
+	const published = publishedMaster(await readFile(master, 'utf8'), { hasAudio: !!source.audio });
+	await writeFile(master, published);
+	// A silent video has no track of its own to offer
+	const tracks = (job.tracks ?? []).filter((t) => t.id !== ORIGINAL_TRACK || source.audio);
+	let audio = false;
+	if (tracks.length) {
+		try {
+			for (const { id } of tracks) if (id !== ORIGINAL_TRACK) await fetchFolder(`a/${id}`, join(out, 'a', id));
+			await writeFile(join(out, VEIL_AUDIO_MASTER), veilAudioMaster(published, tracks));
+			audio = true;
+		} catch (error) {
+			log('veil without its separate sound tracks', { jobId: job.jobId, error: String(error?.message || error) });
+			await rm(join(out, 'a'), { recursive: true, force: true });
+			await rm(join(out, VEIL_AUDIO_MASTER), { force: true });
+		}
+	}
+	const last = (file) => (!file.includes('/') && file.endsWith('.m3u8') ? 2 : file.endsWith('.m3u8') ? 1 : 0);
 	const files = (await walk(out)).map((file) => relative(out, file)).sort((a, b) => last(a) - last(b));
 	let bytes = 0;
 	for (const file of files) bytes += await put(`${job.prefix}/${file}`, join(out, file));
 	await rm(WORK, { recursive: true, force: true });
-	return { bytes, objects: files.length };
+	return { bytes, objects: files.length, audio };
 }
 
 async function runJob(job) {
@@ -1593,7 +1609,8 @@ const transcoding = () => !!current && ['starting', 'downloading', 'transcoding'
 async function drain() {
 	if (draining) return;
 	draining = true;
-	const working = () => transcoding() || !!current?.reporting || answering > 0 || studioExport?.status === 'running';
+	// The fully blurred version: also until the Worker heard how it ended, as it asks for that
+	const working = () => transcoding() || !!current?.reporting || answering > 0 || studioExport?.status === 'running' || (!!veil && !veil.heard);
 	if (working()) log('stopping: finishing the work in hand', { status: current?.status });
 	const until = Date.now() + DRAIN_LIMIT_MS;
 	while (working() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 250));
@@ -1676,10 +1693,15 @@ const server = createServer(async (req, res) => {
 		return;
 	}
 
-	if (req.url === '/veil' && req.method === 'GET') return send(200, veil ? { jobId: veil.jobId, status: veil.status, ...(veil.error ? { error: veil.error, fatal: veil.fatal } : {}) } : { status: 'idle' });
+	if (req.url === '/veil' && req.method === 'GET') {
+		if (!veil) return send(200, { status: 'idle' });
+		if (veil.status !== 'running') veil.heard = true;
+		return send(200, { jobId: veil.jobId, status: veil.status, ...(veil.audio ? { audio: true } : {}), ...(veil.error ? { error: veil.error, fatal: veil.fatal } : {}) });
+	}
 	if (req.url === '/veil' && req.method === 'POST') {
 		const job = await readJobJson(req);
 		if (!SAFE_JOB.test(job?.jobId || '') || !/^priv\/[A-Za-z0-9_-]+\/[a-z0-9]+$/.test(job.prefix || '')) return send(400, { error: 'bad job' });
+		if (job.tracks !== undefined && !(Array.isArray(job.tracks) && job.tracks.every((t) => SAFE_TRACK.test(t?.id || '')))) return send(400, { error: 'bad tracks' });
 		if (veil?.status === 'running' || (current && ['starting', 'downloading', 'transcoding', 'uploading'].includes(current.status))) return send(409, { error: 'busy' });
 		const state = { jobId: job.jobId, status: 'running' };
 		veil = state;
@@ -1688,11 +1710,13 @@ const server = createServer(async (req, res) => {
 		void runVeil(job).then(
 			(made) => {
 				log('veil made', { jobId: job.jobId, ...made, ms: Date.now() - t0 });
-				state.status = 'ready';
+				Object.assign(state, { status: 'ready', audio: made.audio });
 			},
 			(error) => {
 				log('veil failed', { jobId: job.jobId, error: String(error?.message || error) });
-				Object.assign(state, { status: 'failed', error: errorReason(error), fatal: !!error?.fatal });
+				// A file that is gone: the encode may just have moved to the other folder, and the next try asks where it is
+				const gone = String(error?.message || '').startsWith('rendition_missing');
+				Object.assign(state, { status: 'failed', error: errorReason(error), fatal: !!error?.fatal && !gone });
 			},
 		);
 		return;

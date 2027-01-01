@@ -180,10 +180,10 @@ export class Transcoder extends Container<Env> {
 		 * PUT http://media.internal/<key> → R2, only under this job's prefix. A file above one PUT goes in
 		 * parts (?uploads, ?uploadId=…&partNumber=n, ?uploadId=…: multipart.ts), each recorded with the job.
 		 */
-		async media(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; videoId?: string }>): Promise<Response> {
+		async media(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; videoId?: string; tracks?: boolean }>): Promise<Response> {
 			const url = new URL(req.url);
 			const key = decodeURIComponent(url.pathname.slice(1));
-			if (!keyAllowed(ctx.params.prefix, key)) return new Response('key outside the job', { status: 403 });
+			if (!keyAllowed(ctx.params.prefix, key) && !(ctx.params.tracks && packageKeyAllowed(ctx.params.prefix, key))) return new Response('key outside the job', { status: 403 });
 			if (isMultipartRequest(url)) return answerMultipart(bucketFor(env, key), key, req, multipartTracker(env, ctx.params.videoId));
 			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			return answerUpload(bucketFor(env, key), key, req);
@@ -225,10 +225,10 @@ export class Transcoder extends Container<Env> {
 		 * transcode has uploaded so far.
 		 * A Range header reads only that part (a segment of a single-file rendition) and answers 206.
 		 */
-		async rendition(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
+		async rendition(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; tracks?: boolean }>): Promise<Response> {
 			if (req.method !== 'GET') return new Response('method', { status: 405 });
 			const key = `${ctx.params.prefix}/${decodeURIComponent(new URL(req.url).pathname.slice(1))}`;
-			if (!keyAllowed(ctx.params.prefix, key)) return new Response('key outside the job', { status: 403 });
+			if (!keyAllowed(ctx.params.prefix, key) && !(ctx.params.tracks && packageKeyAllowed(ctx.params.prefix, key))) return new Response('key outside the job', { status: 403 });
 			return renditionObject(bucketFor(env, key), key, req.headers.get('range'));
 		},
 		/** GET http://staging.internal/<rendition>/<file> → the creator's pre-encoded rendition files (D11; read only, this job's staging prefix) */
@@ -380,13 +380,13 @@ export class Transcoder extends Container<Env> {
 		work: (job) => askVeilWork(this.env, job),
 		reserve: (tryId, seconds) => reserveBlurSpend(this.env, tryId, 'veil', seconds),
 		settle: async (tryId, seconds) => void (await budgetOf(this.env).settleBlur(tryId, seconds)),
-		launch: async ({ jobId, source, prefix }) => {
+		launch: async ({ jobId, source, prefix, tracks }) => {
 			await this.setOutboundByHosts<object>({
-				'rendition.internal': { method: 'rendition', params: { prefix: source } },
-				'media.internal': { method: 'media', params: { prefix } },
+				'rendition.internal': { method: 'rendition', params: { prefix: source, ...(tracks ? { tracks: true } : {}) } },
+				'media.internal': { method: 'media', params: { prefix, ...(tracks ? { tracks: true } : {}) } },
 			});
 			await this.startContainer('veil', { maxAttempts: 2 });
-			const res = await this.containerFetch('http://container/veil', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jobId, prefix }) });
+			const res = await this.containerFetch('http://container/veil', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jobId, prefix, ...(tracks ? { tracks } : {}) }) });
 			const said = await res.text();
 			if (res.status !== 202) throw new Error(`container refused the work: HTTP ${res.status} ${said.slice(0, 200)}`);
 		},
@@ -397,7 +397,7 @@ export class Transcoder extends Container<Env> {
 		running: () => !!this.ctx.container?.running,
 		stop: () => this.destroy(),
 		report: (report) => reportVeil(this.env, report),
-		later: (seconds, jobId) => this.schedule(seconds, 'veilStep', jobId),
+		later: (seconds, token) => this.schedule(seconds, 'veilStep', token),
 	});
 
 	async makeVeil(job: VeilJobMessage): Promise<void> {
@@ -405,8 +405,8 @@ export class Transcoder extends Container<Env> {
 	}
 
 	/** schedule() callback */
-	async veilStep(jobId: string): Promise<void> {
-		await this.veil.step(jobId);
+	async veilStep(token: string): Promise<void> {
+		await this.veil.step(token);
 	}
 
 	/** split.internal */

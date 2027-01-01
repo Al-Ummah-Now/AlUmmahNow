@@ -92,6 +92,7 @@ import { clearMediaSettingsCache, readLegacyDeliverySettings, readMediaSettings,
 import { bunnyLibraryForVideo, type BunnyLibrariesEnv, type LibraryHints } from '../bunny/libraries';
 import { lengthLimitApplies, ownerUploadLimits } from '../uploads/owner-limits';
 import { blurWomenOn } from '../blur-women';
+import { isNoticeMessage, releaseNotice } from './blur-notice';
 import { queueVeilAfter } from './blur-veil';
 import { erasePicturesUnder, type PictureEnv } from './picture-blur';
 import { logger } from '../logger';
@@ -248,8 +249,9 @@ function isMediaRetireMessage(body: unknown): body is MediaRetireMessage {
 	return b?.kind === MEDIA_RETIRE_KIND && typeof b.videoId === 'string' && isMediaVideoId(b.videoId) && typeof b.rev === 'string' && isMediaRev(b.rev);
 }
 
-export function isMediaRenditionMessage(body: unknown): body is MediaMoveMessage | MediaRetireMessage {
-	return isMediaMoveMessage(body) || isMediaRetireMessage(body);
+/** What handleMediaRenditionBatch takes */
+export function isMediaRenditionMessage(body: unknown): boolean {
+	return isMediaMoveMessage(body) || isMediaRetireMessage(body) || isNoticeMessage(body);
 }
 
 export { SETTINGS_KEY } from './settings';
@@ -326,6 +328,23 @@ function retirePrevious(video: MediaVideo): RetiredR2Rendition | undefined {
 	const retired = { rev, access, deleteAfter: Date.now() + (MEDIA_MAX_EDGE_TTL_SECONDS + 3600) * 1000 };
 	(r2.retired ??= []).push(retired);
 	return retired;
+}
+
+/** The new encode is of another file than the one before: it came again after it was refused, or is of another length. An edit in Studio is told by its job. */
+function otherFile(video: MediaVideo, result: TranscodeResult): boolean {
+	if ((video as SoleCopyVideo).media?.providers.bunny?.error === SOURCE_CHANGED) return true;
+	const before = video.r2?.previous?.result?.durationSeconds;
+	return !!before && !!result.durationSeconds && Math.abs(before - result.durationSeconds) > 1;
+}
+
+/** Another file plays from now on: what was blurred of the one before shows, and says, what may have been cut out. Nothing plays until the new one has its own. */
+function dropBlurred(video: MediaVideo): RetiredR2Rendition[] {
+	const gone = blurRenditions(video).map(({ rev, access }) => ({ rev, access, deleteAfter: Date.now() + (MEDIA_MAX_EDGE_TTL_SECONDS + 3600) * 1000, blurred: true as const }));
+	if (!gone.length) return [];
+	(video.r2!.retired ??= []).push(...gone);
+	const { veil: _veil, blurred: _blurred, ...rest } = video.womenBlur!;
+	video.womenBlur = rest;
+	return gone;
 }
 
 // ---------------------------------------------------------------------------
@@ -538,8 +557,9 @@ export async function enqueueTranscode(
 			}
 			message = job;
 			replacing = !!previous;
-			// One in which no woman was found would play nothing from the switch-over until the new encode has its own
-			veilFirst = blurOn && replacing && !video.womenBlur?.veil;
+			// One in which no woman was found would play nothing from the switch-over until the new encode has its own. Of an
+			// edited one it would be taken off the record again (dropBlurred)
+			veilFirst = blurOn && replacing && !video.womenBlur?.veil && !video.studioMedia?.pending;
 			return true;
 		});
 		if (!message) return { queued: false, why: why ?? 'video not found' };
@@ -946,6 +966,7 @@ export async function applyJobEvent(
 	let droppedGuid: string | undefined;
 	let touchJob = false;
 	let replaced: { by: string | null } | null = null;
+	let unblurred: RetiredR2Rendition[] = [];
 	// What follows writes the record up to twice more (announced, check queued): from here on, not from a new read each
 	const chain: WriteChain = {};
 	const saved = await repo(env).updateObject(ev.videoId, (video) => {
@@ -955,6 +976,7 @@ export async function applyJobEvent(
 		droppedGuid = undefined;
 		touchJob = false;
 		replaced = null;
+		unblurred = [];
 		const r2 = video.r2;
 		if (!r2 || r2.jobId !== ev.jobId) {
 			why = 'stale job';
@@ -1005,6 +1027,7 @@ export async function applyJobEvent(
 				if (source?.height) edited.height = source.height;
 				edited.availableResolutions = ev.result.rungs.map((rung) => rung.name);
 			}
+			if (replaced || otherFile(video, ev.result)) unblurred = dropBlurred(video);
 			retired = retirePrevious(video);
 			refreshR2Frame(video as SoleCopyVideo, env.MEDIA_PUBLIC_HOST);
 			// R2 is the video's playable copy (docs/media-delivery/PROVIDERS.md §R2 only): it makes the
@@ -1104,6 +1127,7 @@ export async function applyJobEvent(
 		// The old revision stays available to clients holding URLs from before cutover.
 		if (droppedGuid) await enqueueBunnyDelete(env.PROCESSING_CHECK_QUEUE, droppedGuid, 'source-changed-replaced');
 		if (retired) await queueRetiredRendition(env, saved, retired);
+		for (const r of unblurred) await queueRetiredRendition(env, saved, r);
 		// Visibility changed while it transcoded: move it now
 		const drift = accessDrift(saved);
 		if (drift) await queueMediaMove(env, ev.videoId, drift);
@@ -1773,6 +1797,7 @@ export async function handleMediaRenditionBatch(
 		try {
 			if (isMediaMoveMessage(msg.body)) await moveMedia(env, msg.body);
 			else if (isMediaRetireMessage(msg.body)) await retireRendition(env, msg.body, now);
+			else if (isNoticeMessage(msg.body)) await releaseNotice(env as never, msg.body.videoId);
 			msg.ack();
 		} catch (error) {
 			logger.warn('[Media] Rendition maintenance failed; retrying', { error: error instanceof Error ? error.message : String(error) });

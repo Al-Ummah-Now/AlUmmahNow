@@ -181,7 +181,7 @@ const Mp4Event = z.object({
 }).refine((event) => event.type !== 'ready' || !!event.mp4);
 const VeilJob = z.object({ videoId: VideoId, jobId: RecordId });
 const VeilEnd = z.discriminatedUnion('type', [
-	VeilJob.extend({ type: z.literal('ready'), rev: z.string().refine(isMediaRev).optional() }),
+	VeilJob.extend({ type: z.literal('ready'), rev: z.string().refine(isMediaRev).optional(), audio: z.literal(true).optional() }),
 	VeilJob.extend({ type: z.literal('failed'), rev: z.string().refine(isMediaRev).optional(), error: z.string().max(1000), limit: z.boolean().optional() }),
 ]);
 const Actor = z.object({ actorId: RecordId });

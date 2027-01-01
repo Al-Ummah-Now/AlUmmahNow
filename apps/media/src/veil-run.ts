@@ -3,11 +3,12 @@
  * own, `veil:<videoId>`. The queue only hands it the job: an upload that waits in the queue never waits for this
  * work, and a transcode of the same video goes on beside it.
  *
- * Every step is one scheduled callback that reads what is stored, so a reset of the object at any point loses nothing. Each try
- * reserves the most it can cost before its container starts, and is stopped at that time (blur-budget.ts). How it
+ * Every step is one scheduled callback that reads what is stored, so a reset of the object at any point loses nothing. There is one
+ * chain of them: each plan has a number, and a callback with an older one than the last does nothing. A newer job waits
+ * in a place of its own until the next step takes it up, so that no step under way writes over it. Each try reserves the most it can cost before its container starts, and is stopped at that time (blur-budget.ts). How it
  * ended is stored before it is told, and told until api-videos took it.
  */
-import { mediaPrefix, type VeilJobMessage, type VeilReport, type VeilWork } from '@al-ummah/shared-types';
+import { mediaPrefix, type AudioPackageTrack, type VeilJobMessage, type VeilReport, type VeilWork } from '@al-ummah/shared-types';
 import type { BlurReservation } from './blur-budget';
 import { foundNoContainer, isContainerCapacityError } from './container-start';
 import { errorText, log } from './env';
@@ -16,11 +17,19 @@ export const VEIL_TRIES = 3;
 const WATCH_SECONDS = 20;
 /** Looks without an answer before the try is given up */
 const MAX_SILENT = 6;
+/** The longest a look waits for an answer */
+const ASK_SECONDS = 15;
+/** A try is seen to be over at the next look, and stopping takes a moment: reserved as well */
+export const MARGIN_SECONDS = 60;
 /** Starts that found no container, the spending limit unreadable or api-videos away: no try of the work */
 const WAIT_SECONDS = 120;
 /** About three hours of them; the daily sweep of api-videos begins again after that */
 const MAX_WAITS = 90;
 const RETRY_SECONDS = [300, 1800];
+/** How often api-videos is told the end before it is left to its sweep: about three hours */
+const MAX_TELLS = 90;
+/** A chain whose next step is this late is dead: the same job sent again begins a new one */
+const DEAD_MS = 10 * 60 * 1000;
 
 /** The longest a try may take. Measured: an hour of video takes one to two minutes on a standard-4. */
 export const veilMaxSeconds = (durationSeconds: number): number => Math.min(6 * 3600, 300 + Math.ceil(durationSeconds / 10));
@@ -32,13 +41,17 @@ interface Order {
 	waits: number;
 	/** Every start reserves under a new name */
 	starts: number;
+	/** The number of the last plan, and when its step is due */
+	plan: number;
+	due: number;
+	tells?: number;
 	/** The folder it writes to */
 	rev?: string;
 	running?: { tryId: string; startedAt: number; until: number; silent: number };
 	report?: VeilReport;
 }
 
-export type VeilAnswer = { jobId?: string; status: string; error?: string; fatal?: boolean };
+export type VeilAnswer = { jobId?: string; status: string; audio?: boolean; error?: string; fatal?: boolean };
 
 /** What VeilRun needs of its object (Transcoder). */
 export interface VeilHost {
@@ -49,44 +62,93 @@ export interface VeilHost {
 	reserve(tryId: string, seconds: number): Promise<BlurReservation>;
 	settle(tryId: string, seconds: number): Promise<void>;
 	/** Starts the container with what this job may read and write, and gives it the work */
-	launch(order: { jobId: string; source: string; prefix: string }): Promise<void>;
+	launch(order: { jobId: string; source: string; prefix: string; tracks?: AudioPackageTrack[] }): Promise<void>;
 	/** Null: no answer */
 	ask(): Promise<VeilAnswer | null>;
 	running(): boolean;
 	stop(): Promise<void>;
 	report(report: VeilReport): Promise<void>;
-	/** Calls step(jobId) after so many seconds */
-	later(seconds: number, jobId: string): Promise<unknown>;
+	/** Calls step(token) after so many seconds */
+	later(seconds: number, token: string): Promise<unknown>;
 }
+
+/** The step that only takes up a newer job */
+const TAKE = 'take';
 
 export class VeilRun {
 	constructor(private readonly host: VeilHost) {}
 
+	/** Steps one after the other, also when the object gets two at once */
+	private last: Promise<unknown> = Promise.resolve();
+
 	private order = () => this.host.storage.get<Order>('veil');
 	private save = (order: Order) => this.host.storage.put('veil', order);
 
-	/** From the queue. The same job again only makes sure that it goes on. */
+	/** Plans the one next step, and keeps the order with it. Planned first: a plan nobody kept is still newer than the one that was. */
+	private async plan(order: Order, seconds: number): Promise<Order> {
+		const next = { ...order, plan: order.plan + 1, due: this.host.now() + seconds * 1000 };
+		await this.host.later(seconds, `${next.jobId}:${next.plan}`);
+		await this.save(next);
+		return next;
+	}
+
+	/** From the queue. Never waits for a step. The same job again only makes sure that it goes on. */
 	async take(job: VeilJobMessage): Promise<void> {
 		const before = await this.order();
-		if (before?.jobId !== job.jobId) {
-			if (before?.running) await this.close(before);
-			await this.save({ videoId: job.videoId, jobId: job.jobId, tries: 0, waits: 0, starts: 0 });
-		}
-		await this.host.later(0, job.jobId);
+		if (before?.jobId === job.jobId && this.host.now() < before.due + DEAD_MS) return;
+		await this.host.storage.put('veil-next', { videoId: job.videoId, jobId: job.jobId });
+		await this.host.later(0, TAKE);
 	}
 
 	/** The scheduled callback. Whatever goes wrong here, there is a next one while the job is not over. */
-	async step(jobId: string): Promise<void> {
+	step(token: string): Promise<void> {
+		const mine = this.last.then(() => this.one(token));
+		this.last = mine.catch(() => undefined);
+		return mine;
+	}
+
+	private async one(token: string): Promise<void> {
+		const next = await this.host.storage.get<{ videoId: string; jobId: string }>('veil-next');
+		if (next) {
+			try {
+				if (await this.takeUp(next)) return;
+			} catch (error) {
+				log.warn('[Veil] A newer job could not be taken up; again in a while', { ...next, error: errorText(error) });
+				await this.host.later(WAIT_SECONDS, TAKE);
+			}
+		}
+		if (token === TAKE) return;
 		const order = await this.order();
-		if (order?.jobId !== jobId) return;
+		const at = token.lastIndexOf(':');
+		if (!order || token.slice(0, at) !== order.jobId || Number(token.slice(at + 1)) < order.plan) return;
 		try {
 			if (order.report) await this.tell(order);
 			else if (order.running) await this.watch(order);
 			else await this.begin(order);
 		} catch (error) {
-			log.warn('[Veil] Step failed; again in a while', { videoId: order.videoId, jobId, error: errorText(error) });
-			await this.host.later(WAIT_SECONDS, jobId);
+			log.warn('[Veil] Step failed; again in a while', { videoId: order.videoId, jobId: order.jobId, error: errorText(error) });
+			// As it is stored now: the step may have come some way
+			const now = await this.order();
+			if (now?.jobId === order.jobId) await this.plan(now, WAIT_SECONDS);
 		}
+	}
+
+	/** The newer job takes the place of the one before, which is stopped, paid and told, so that its files go. False: nobody wants the newer one. */
+	private async takeUp(next: { videoId: string; jobId: string }): Promise<boolean> {
+		const before = await this.order();
+		// Not asked for again: what runs is made as it was asked for
+		const again = before?.jobId === next.jobId;
+		const wanted = again || !!(await this.host.work({ kind: 'blur_veil', ...next }));
+		if (wanted) {
+			if (before && !again) {
+				if (before.running) await this.close(before);
+				if (before.report || before.rev) await this.host.report(before.report ?? { videoId: before.videoId, jobId: before.jobId, rev: before.rev, type: 'failed', error: 'a newer job took its place' });
+			}
+			await this.plan(again ? before : { ...next, tries: 0, waits: 0, starts: 0, plan: 0, due: 0 }, 0);
+		}
+		// Another may have come while this one was taken up: it has a step of its own
+		if ((await this.host.storage.get<{ jobId: string }>('veil-next'))?.jobId === next.jobId) await this.host.storage.delete('veil-next');
+		return wanted;
 	}
 
 	private async begin(order: Order): Promise<void> {
@@ -97,82 +159,96 @@ export class VeilRun {
 		} catch (error) {
 			return this.wait(order, errorText(error));
 		}
-		if (!work) return void await this.host.storage.delete('veil');
+		if (!work) {
+			// What an earlier try wrote goes when it is told
+			if (order.rev) return this.over(order, { type: 'failed', error: 'not wanted any more' });
+			return void await this.host.storage.delete('veil');
+		}
 		const seconds = veilMaxSeconds(work.durationSeconds);
 		const starts = order.starts + 1;
 		const tryId = `veil:${jobId}:${starts}`;
-		const asked = await this.host.reserve(tryId, seconds);
+		const asked = await this.host.reserve(tryId, seconds + MARGIN_SECONDS);
 		if (!asked.granted) {
 			if (asked.reason !== 'limit') return this.wait({ ...order, starts }, `no reservation: ${asked.reason}`);
 			return this.over(order, { type: 'failed', error: "the month's spending limit is reached", limit: true });
 		}
 		const startedAt = this.host.now();
-		const next: Order = { ...order, starts, rev: work.rev, running: { tryId, startedAt, until: startedAt + seconds * 1000, silent: 0 } };
 		// Kept, and the next look planned, before the start: a container nobody remembers would run without an end
-		await this.save(next);
-		await this.host.later(WATCH_SECONDS, jobId);
+		const next = await this.plan({ ...order, starts, rev: work.rev, running: { tryId, startedAt, until: startedAt + seconds * 1000, silent: 0 } }, WATCH_SECONDS);
 		try {
-			await this.host.launch({ jobId, source: mediaPrefix(work.source.access, videoId, work.source.rev), prefix: mediaPrefix('priv', videoId, work.rev) });
+			await this.host.launch({ jobId, source: mediaPrefix(work.source.access, videoId, work.source.rev), prefix: mediaPrefix('priv', videoId, work.rev), ...(work.audio ? { tracks: work.audio.tracks } : {}) });
 		} catch (error) {
 			const text = errorText(error);
-			await this.close(next);
-			if (isContainerCapacityError(error) || foundNoContainer(text)) return this.wait({ ...next, running: undefined }, text);
-			return this.failed(next, text, false);
+			const ended = await this.close(next);
+			if (isContainerCapacityError(error) || foundNoContainer(text)) return this.wait(ended, text);
+			return this.failed(ended, text, false);
+		}
+	}
+
+	/** Null: no answer in time */
+	private async ask(): Promise<VeilAnswer | null> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			return await Promise.race([this.host.ask(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ASK_SECONDS * 1000); })]);
+		} catch {
+			return null;
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 
 	private async watch(order: Order): Promise<void> {
 		const running = order.running!;
-		const answer = this.host.running() ? await this.host.ask().catch(() => null) : null;
+		const answer = this.host.running() ? await this.ask() : null;
 		const mine = answer?.jobId === order.jobId ? answer : null;
-		if (mine?.status === 'ready') {
-			await this.close(order);
-			return this.over(order, { type: 'ready' });
-		}
+		if (mine?.status === 'ready') return this.over(await this.close(order), { type: 'ready', ...(mine.audio ? { audio: true as const } : {}) });
 		const silent = mine ? 0 : running.silent + 1;
 		const problem = mine?.status === 'failed' ? mine.error || 'failed'
 			: this.host.now() >= running.until ? 'it took too long'
 				: !this.host.running() ? 'its container stopped'
 					: silent >= MAX_SILENT ? 'no answer from its container' : null;
-		if (problem) {
-			await this.close(order);
-			return this.failed(order, problem, !!mine?.fatal);
-		}
-		await this.save({ ...order, running: { ...running, silent } });
-		await this.host.later(WATCH_SECONDS, order.jobId);
+		if (problem) return this.failed(await this.close(order), problem, !!mine?.fatal);
+		await this.plan({ ...order, running: { ...running, silent } }, WATCH_SECONDS);
 	}
 
 	/** Ends the try's container, and its reservation becomes what it used. Throws when it can't be stopped: it is then still running. */
-	private async close({ running, videoId }: Order): Promise<void> {
+	private async close({ running, ...order }: Order): Promise<Order> {
 		await this.host.stop();
-		// Not settled: the whole reservation stays counted
-		await this.host.settle(running!.tryId, Math.ceil((this.host.now() - running!.startedAt) / 1000)).catch((error: unknown) => log.warn('[Veil] A try was not settled; its whole reservation counts', { videoId, error: errorText(error) }));
+		// Kept first, so that it is paid once. Not settled: the whole reservation stays counted
+		await this.save(order);
+		await this.host.settle(running!.tryId, Math.ceil((this.host.now() - running!.startedAt) / 1000)).catch((error: unknown) => log.warn('[Veil] A try was not settled; its whole reservation counts', { videoId: order.videoId, error: errorText(error) }));
+		return order;
 	}
 
 	private async wait(order: Order, why: string): Promise<void> {
 		const waits = order.waits + 1;
 		if (waits > MAX_WAITS) return this.over(order, { type: 'failed', error: why.slice(0, 300) });
-		await this.save({ ...order, waits });
-		await this.host.later(WAIT_SECONDS, order.jobId);
+		await this.plan({ ...order, waits }, WAIT_SECONDS);
 	}
 
 	private async failed(order: Order, error: string, fatal: boolean): Promise<void> {
 		const tries = order.tries + 1;
 		log.warn('[Veil] A try failed', { videoId: order.videoId, jobId: order.jobId, tries, error: error.slice(0, 300) });
 		if (fatal || tries >= VEIL_TRIES) return this.over(order, { type: 'failed', error: error.slice(0, 300) });
-		await this.save({ ...order, tries, running: undefined });
-		await this.host.later(RETRY_SECONDS[tries - 1]!, order.jobId);
+		await this.plan({ ...order, tries }, RETRY_SECONDS[tries - 1]!);
 	}
 
-	private async over(order: Order, how: { type: 'ready' } | { type: 'failed'; error: string; limit?: boolean }): Promise<void> {
-		const next: Order = { ...order, running: undefined, report: { videoId: order.videoId, jobId: order.jobId, ...(order.rev ? { rev: order.rev } : {}), ...how } };
+	private async over(order: Order, how: { type: 'ready'; audio?: true } | { type: 'failed'; error: string; limit?: boolean }): Promise<void> {
+		const next: Order = { ...order, report: { videoId: order.videoId, jobId: order.jobId, ...(order.rev ? { rev: order.rev } : {}), ...how } };
 		await this.save(next);
 		await this.tell(next);
 	}
 
 	private async tell(order: Order): Promise<void> {
-		await this.host.report(order.report!);
-		// Another job may have come while it was told
-		if ((await this.order())?.jobId === order.jobId) await this.host.storage.delete('veil');
+		try {
+			await this.host.report(order.report!);
+		} catch (error) {
+			const tells = (order.tells ?? 0) + 1;
+			log.warn('[Veil] How it ended was not taken', { videoId: order.videoId, jobId: order.jobId, tells, error: errorText(error) });
+			// The sweep of api-videos asks for it anew
+			if (tells >= MAX_TELLS) return void await this.host.storage.delete('veil');
+			return void await this.plan({ ...order, tells }, WAIT_SECONDS);
+		}
+		await this.host.storage.delete('veil');
 	}
 }

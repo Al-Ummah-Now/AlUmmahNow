@@ -116,3 +116,31 @@ describe('Retry results', () => {
     for (const text of Object.values(ar.needsActionCopy.results)) assert.ok(!/[A-Za-z]/.test(text), text);
   });
 });
+
+describe('Blurring women', () => {
+  const read = (locale: 'en' | 'ar', reason: string, source = 'processing') => needsActionReason(t[locale], locale, { source, title: 'x', reason }).text;
+
+  it('a version that could not be made and the money say what viewers see, not "Video processing failed"', () => {
+    for (const reason of ['Viewers see no picture for this video until it is made. It is tried again once a day, three times.', 'New videos show no picture until their fully blurred version is made. They are tried again once a day.']) {
+      assert.equal(read('en', reason), reason);
+      assert.match(read('ar', reason), /تُعاد المحاولة مرة كل يوم/);
+    }
+  });
+
+  it('the daily item of the pictures keeps its numbers, dates and what to do', () => {
+    const raw = 'Checks that failed: 2. These pictures stay grey until they are checked again. Public files that could not be removed: 3. They are tried again at least once a day; the log says why ("A public file is still to remove"). Decisions about a blur that could not be carried out: 4. They are tried again every hour ("A decision is still to carry out").';
+    const waiting = ' Private originals that no picture names: 5, the first found on 2030-01-02. Each is deleted 7 days after it was found, the first on 2030-01-09. If the database was restored they can be the last originals. Ask the technical team to stop the clean-up if the database was restored.';
+    assert.match(read('en', raw, 'ops'), /^Checks that failed: 2\. .*removed: 3\. .*carried out: 4\./);
+    assert.doesNotMatch(read('en', raw, 'ops'), /originals|stopped/);
+    for (const locale of ['en', 'ar'] as const) {
+      const text = read(locale, raw + waiting + ' The clean-up of picture files is stopped. Ask the technical team to start it again once the rows are restored.', 'ops');
+      for (const part of ['2030-01-02', '2030-01-09', locale === 'en' ? 'Ask the technical team to stop' : 'اطلب من الفريق التقني إيقاف', locale === 'en' ? 'is stopped' : 'متوقف']) assert.ok(text.includes(part), part);
+    }
+  });
+
+  it("the Retry's answers", () => {
+    assert.equal(retryResultClass('Blurred version queued'), 'queued');
+    assert.equal(retryResultClass('No blurred version is missing now'), 'nothingToRetry');
+    assert.equal(retryResultClass('Could not queue the blurred version'), 'couldNotQueue');
+  });
+});

@@ -20,6 +20,7 @@ import {
 	MEDIA_THUMBNAIL,
 	audioPackageMaster,
 	blurPlay,
+	blurredAudio,
 	blurView,
 	mediaFrameUrl,
 	mediaPlayUrl,
@@ -31,6 +32,7 @@ import {
 	playBucket,
 	unhealthyProviders,
 	MEDIA_PROVIDER_IDS,
+	type AudioTrackView,
 	type BlurPlay,
 	type BlurView,
 	type MediaProviderId,
@@ -84,6 +86,8 @@ export interface PlaybackChoice {
 	decision: PlaybackDecision;
 	/** Something in the picture is blurred (docs/features/blur-women.md): no clear address may go out beside it */
 	blur?: BlurView;
+	/** With `blur`: the sound tracks that version has to choose from */
+	audioTracks?: AudioTrackView[];
 }
 
 /** 0..99 drawn per request (assign = view). Statistics only, but never Math.random. */
@@ -125,6 +129,7 @@ async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { e
 	const play = blurPlay(video);
 	if (play.play === 'clear') return null;
 	const sources: ResolvedSource[] = [];
+	const audio = 'rendition' in play ? blurredAudio(video as never, play.rendition.rev) : null;
 	const host = env.MEDIA_PUBLIC_HOST;
 	if ('rendition' in play && host && !opts.exclude.includes('r2')) {
 		const { rev, access } = play.rendition;
@@ -133,7 +138,7 @@ async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { e
 			const expires = opts.nowSeconds === undefined ? undefined : mediaTokenExpiry(opts.nowSeconds);
 			sources.push({
 				provider: 'r2',
-				playUrl: await mediaPlayUrl(host, access, video.id, rev, MEDIA_MASTER, key ? { key, expires } : undefined),
+				playUrl: await mediaPlayUrl(host, access, video.id, rev, audio?.master ?? MEDIA_MASTER, key ? { key, expires } : undefined),
 				thumbnailUrl: key ? await mediaFrameUrl(host, video.id, rev, key, expires) : await mediaPlayUrl(host, access, video.id, rev, MEDIA_THUMBNAIL),
 			});
 		} catch (error) {
@@ -144,6 +149,7 @@ async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { e
 		source: 'r2',
 		sources,
 		blur: blurView(play),
+		...(audio && audio.tracks.length > 1 ? { audioTracks: audio.tracks } : {}),
 		decision: {
 			videoId: video.id,
 			strategy: 'priority',
@@ -244,6 +250,7 @@ interface PlayableView {
 	delivery?: { source?: PlaybackSource };
 	sources?: PlaybackSourceView[];
 	blur?: BlurView;
+	audioTracks?: AudioTrackView[];
 	videoUrl?: string;
 }
 
@@ -272,6 +279,9 @@ export function applyPlayback<T extends object>(view: T, choice: PlaybackChoice,
 	}
 	if (choice.blur) {
 		v.blur = choice.blur;
+		// The view has the clear version's
+		if (choice.audioTracks) v.audioTracks = choice.audioTracks;
+		else delete v.audioTracks;
 		// The stored addresses are the clear version's
 		delete v.contentUrl;
 		delete v.videoUrl;

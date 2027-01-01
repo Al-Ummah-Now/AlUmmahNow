@@ -23,9 +23,10 @@ as before.
 
 `womenBlur` on the stored video, next to `r2`:
 
-- `of`: the clear rendition it belongs to. After a new file or a new encode its blurred versions go on
-  playing until the new one has its own; its "no woman" no longer counts.
-- `veil`: the version with the whole picture blurred, there before the check ends.
+- `of`: the clear rendition it belongs to. After a new encode of the same file its blurred versions go on
+  playing until the new one has its own; its "no woman" no longer counts. After another file they are taken off.
+- `veil`: the version with the whole picture blurred, there before the check ends. `of` names its encode, `audio` the
+  separate sound tracks it has.
 - `result`: `women` or `none`; missing while the check runs, waits or has failed.
 - `blurred`: the version with only the women blurred.
 
@@ -70,7 +71,7 @@ has its files in the public folder; the check of the library writes the records.
 | No woman found | The clear version | No |
 | A woman found, blurred version ready | The blurred version | Yes |
 | Check waiting, running or failed | The whole picture blurred | No |
-| A blurred version of the encode before | That one | As before |
+| A blurred version of the encode before, of the same file | That one | As before |
 | Nothing, or damaged | Nothing | No |
 
 A doubt always gives more blur, never the clear version.
@@ -85,8 +86,11 @@ points into the clear files: their address would be readable in it before the vi
 ## The fully blurred version
 
 What plays of a new video until the check ends. One small size (240 lines), made from the smallest size of the finished
-encode: the picture is brought down to 32 x 18 dots and then made large again, so nobody can be made out. The sound is copied as it is;
+encode: the picture is brought down to 4 x 2 dots and then made large again, so only moving colours are left. The sound is copied as it is;
 the cover is blurred the same way. About 40 MB for an hour of video.
+
+**Why 4 x 2 dots:** tried on close-ups of women in nine free clips, with 18, 9, 6, 5, 4, 3 and 2 dots on the short side. With 18, hair colour,
+the outline and a bare shoulder could be made out; with 4 and 3 still that somebody sits there; with 2 no outline is left.
 
 - **A job of its own, after the encode** (`queueVeil`), so that an upload neither waits for it nor fails with it. It goes through the queue of
   the transcodes, but is only handed over there: an object of its own, `veil:<videoId>`, makes it in its own container. Between
@@ -94,14 +98,21 @@ the cover is blurred the same way. About 40 MB for an hour of video.
 - Nothing is queued, and no cron looks, while the switch is off.
 - **Files** go to `priv/<id>/<its own rev>/` and then, for a public video, to `pub/`. A job that ends after the video was deleted, taken
   down or encoded anew has its files deleted.
-- **A new encode** keeps the version before until its own is there. That one is deleted a day later, or at once when the video is no
+- **Another file** (replaced or edited in Studio, sent again after it was refused, or an encode more than a second longer or shorter): the blurred versions of the one
+  before are taken off the record when it is ready, and nothing plays until the new one has its own. They would show, and say, what was cut out.
+- **A new encode of the same file** keeps the version before until its own is there. That one is deleted a day later, or at once when the video is no
   longer public. A video that has none yet gets one before the new encode is made, as it would otherwise play nothing.
+- **One step at a time** (`veil-run.ts`): each video has one chain of steps, and a step of an older plan does nothing. A newer job waits in a place of its own until the
+  next step takes it up; the one before is then stopped, paid once, and told, so that its files go. The same job sent twice changes nothing.
 - **Failures:** three tries, each with a new reservation and a longest time of 5 minutes and a tenth of the video's length. Then the video is on the admin's
   Errors page with a Retry, and is tried again by itself once a day, three times. When the month's money is used up there is
-  one item for all videos, and they are tried again every day.
+  one item for all videos, and they are tried again every day. A reservation has a minute on top, as a try is seen to be over only at the next look.
 - **Lost jobs:** each has a note in `global_settings`, `ops/blur-veils/<videoId>.json`, until its version is on the record. After two
   hours without word it is sent again, twice, then it counts as failed (`sweepVeils`, every ten minutes).
-- Separate sound tracks are not in it: a video with several languages has its first one until it is checked.
+- **Separate sound tracks** are copied into it and named by a second master, `master_a1.m3u8`. Tracks that come later are added by a new version while the
+  one without them plays; when they can't be added it is made without them. One that is taken away is deleted here too, and `master.m3u8` plays.
+- **Subscribers** are told about a new video when this version is there, or after 10 minutes at the latest (`blur-notice.ts`), so that the notice does
+  not lead to a video without a picture. What waits is in `ops/blur-notices/<videoId>.json`.
 
 ## The spending limit
 
@@ -244,7 +255,8 @@ one by one:
   what a worker that died left. A **private original** goes only after seven days in which nothing named it; when it was first found so is kept in
   `ops/picture-files-waiting.json`, outside the database. Their number, the date of the first and the day it will go are in the daily item on the Errors page.
   The sweep never touches the grey picture, does nothing while the switch has never been on, and deletes nothing when the
-  rows can't be read or more than 100 files have none (then the rows are wrong, for example after the database was restored, and the admin is told).
+  rows can't be read or more than 100 files, or 10 public ones, have none (then the rows are wrong, for example after the database was restored, and the admin is told).
+  While more than 10 private originals wait, no public copy goes either.
 - **Before the database is restored to an earlier point, stop the sweep:** `POST /internal/blur-pictures/sweep?stop=1` on api-videos (X-API-Key). Pictures checked after that point
   have lost their rows, and their private file can be the last original. Start it again with `?stop=0` once their rows are back. While it is
   stopped the daily item says so. The stop is kept in `global_settings`, which a restore of the database does not change.
