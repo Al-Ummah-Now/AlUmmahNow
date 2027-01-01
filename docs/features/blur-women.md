@@ -306,7 +306,7 @@ another request came in since. What is under a takedown, or a video in the trash
   What failed five times is in the daily item on the Errors page.
 - **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A picture that a person blurred is blurred as a whole, as nobody said where she
   stands: a copy of 8 dots (`picture-tiny.ts`, Cloudflare's Images binding), made in the same moment. It is grey until then, or when that fails, takes longer than 10 seconds or the picture is over 20 MB (all that the binding takes).
-  The cron tries again after 2 minutes, then 4, five times in all, while the switch is on (`blurGreyPictures`). What is still grey is in the daily item on the Errors page.
+  The cron tries again after 2 minutes, then 4, five times in all, while the switch is on (`finishGreyPictures`), but not one under a takedown. What is still grey is in the daily item on the Errors page.
   **That binding is outside the $30 counter**, so only a person's decision may use it, with those few tries, never anything that runs by itself (a test holds that).
   When it is undone the picture is shown again, also one whose check had failed, which can then be checked again.
 - **A failed picture that was checked again since** stays as that check left it: a `keep` or an undo that would have left it `failed` then changes nothing.

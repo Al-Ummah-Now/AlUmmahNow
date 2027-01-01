@@ -9,12 +9,12 @@ import { blurPlay, clearPictureKey, forgetFeatureSwitches, shownPictureKey, writ
 import { forgetBlurWomen } from '../src/lib/blur-women';
 import { createBlurCorrectionsInternalRouter } from '../src/endpoints/media/blurCorrectionsInternal';
 import {
-	caseFor, correctionsAskedBy, decideCorrection, eraseCorrectionsOf, finishCorrections, listCorrections, readCorrection, recordLook, REQUESTS_A_DAY, REQUESTS_A_FILE, requestCorrection, saveVideoCheck, UNDO_MS, undoDecision,
+	caseFor, correctionsAskedBy, decideCorrection, eraseCorrectionsOf, finishCorrections, finishGreyPictures, listCorrections, readCorrection, recordLook, REQUESTS_A_DAY, REQUESTS_A_FILE, requestCorrection, saveVideoCheck, UNDO_MS, undoDecision,
 	type Decision,
 } from '../src/lib/media/blur-corrections';
 import { erasePicture, storedUrls } from '../src/lib/media/picture-blur';
 import { finishCopies } from '../src/lib/media/picture-state';
-import { blurGreyPictures, GREY_TRIES, recheckFailed, reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
+import { GREY_TRIES, recheckFailed, reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
 import { eraseRunUserData } from '../src/lib/privacy/run-user-erase';
 import { OperationBudget } from '../src/lib/privacy/scan';
 import { collectUserData, eraseUserData } from '../src/lib/privacy/user-data';
@@ -570,31 +570,57 @@ describe('a decision about a picture', () => {
 		env.IMAGES = broken;
 		await decide(await caseFor(env, 'picture', PICTURE), 'blur');
 		assert.deepEqual([calls, row().shown], [1, null]);
-		assert.deepEqual(await blurGreyPictures(env, NOW), { made: 0, left: 0 }, 'not at once');
+		assert.deepEqual(await finishGreyPictures(env, NOW), { made: 0, left: 0 }, 'not at once');
 		await setSwitch(env, false, 1);
-		await blurGreyPictures(env, NOW + DAY);
+		await finishGreyPictures(env, NOW + DAY);
 		assert.equal(calls, 1, 'nothing while it is off');
 		await setSwitch(env, true, 2);
-		for (let i = 1; i < 20; i++) await blurGreyPictures(env, NOW + i * DAY);
+		for (let i = 1; i < 20; i++) await finishGreyPictures(env, NOW + i * DAY);
 		assert.equal(calls, GREY_TRIES);
 		db.db.exec('UPDATE picture_blur SET attempts = 1');
 		let asks = 0;
 		env.IMAGES = { ...tiny, input: () => (asks++, tiny.input()) };
 		// Two at the same time: one asks for it
-		const both = await Promise.all([blurGreyPictures(env, NOW + 30 * DAY), blurGreyPictures(env, NOW + 30 * DAY)]);
+		const both = await Promise.all([finishGreyPictures(env, NOW + 30 * DAY), finishGreyPictures(env, NOW + 30 * DAY)]);
 		assert.deepEqual([both[0].made + both[1].made, asks], [1, 1]);
 		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), 'tiny');
 		// Never one that no person decided about
 		db.db.exec("UPDATE picture_blur SET shown_rev = NULL, shown_ext = NULL, model = 'a check', attempts = 0, next_at = 0");
 		env.IMAGES = broken;
-		await blurGreyPictures(env, NOW + 40 * DAY);
+		await finishGreyPictures(env, NOW + 40 * DAY);
 		assert.equal(calls, GREY_TRIES);
 		const asked: string[] = [];
 		const { prepare } = env.SEARCH_DB;
 		env.SEARCH_DB.prepare = function (sql: string) { asked.push(sql); return prepare.call(this, sql); };
-		await blurGreyPictures(env, NOW);
+		await finishGreyPictures(env, NOW);
 		const plan = (db.db.prepare(`EXPLAIN QUERY PLAN ${asked.find((sql) => sql.includes("'person'"))}`).all(NOW) as { detail: string }[]).map((r) => r.detail).join();
 		assert.match(plan, /idx_picture_blur_grey/);
+	});
+	it('a check that ends while somebody decides: the decision is refused, as they saw another picture', async () => {
+		const s = await setup('failed');
+		const id = await caseFor(s.env, 'picture', PICTURE);
+		const { batch } = s.env.SEARCH_DB;
+		s.env.SEARCH_DB.batch = async function (all: unknown[]) {
+			s.env.SEARCH_DB.batch = batch;
+			assert.equal(await recheckFailed(s.env), 1);
+			assert.equal(await savePictureResult(s.env, REV, { result: 'women', bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' }, NOW), true);
+			return batch.call(this, all);
+		};
+		await assert.rejects(s.decide(id, 'keep'), refused('changed'));
+		assert.deepEqual([s.row().state, s.one().undo_json, s.one().target_json], ['women', null, null]);
+	});
+	it('a grey one under a takedown is left alone, takes no try and no place from another one', async () => {
+		const { env, db, decide, takedown } = await setup('none');
+		let calls = 0;
+		env.IMAGES = { input: () => { calls++; throw new Error('away'); } };
+		await decide(await caseFor(env, 'picture', PICTURE), 'blur');
+		takedown('user', OWNER);
+		assert.deepEqual(await finishGreyPictures(env, NOW + DAY), { made: 0, left: 0 });
+		const { attempts, next_at } = db.db.prepare('SELECT attempts, next_at FROM picture_blur').get() as { attempts: number; next_at: number };
+		assert.deepEqual([calls, attempts, next_at > NOW + DAY], [1, 1, true]);
+		db.db.exec("DELETE FROM admin_jobs");
+		await finishGreyPictures(env, NOW + 2 * DAY);
+		assert.equal(calls, 2);
 	});
 	it('a blurred copy of a check that could not write its end is never shown as the clear one', async () => {
 		const { env, db, row, decide } = await setup();
