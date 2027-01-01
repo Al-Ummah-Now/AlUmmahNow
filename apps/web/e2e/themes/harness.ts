@@ -10,16 +10,19 @@ export type Mode = (typeof MODES)[number];
 export const USER_ID = 'theme-sweep-user';
 
 /** A local signed-in session (SessionManager reads the cookie as is; nothing is verified or sent anywhere). */
-export async function signIn(context: BrowserContext, baseURL: string, opts: { channel?: boolean; token?: string } = {}) {
+export async function signIn(context: BrowserContext, baseURL: string, opts: { channel?: boolean; token?: string; helps?: string[] } = {}) {
   // `token` picks the mock API's fixture (CHANNEL_FIXTURES). With `channel`, the account owns the mock API's channel c1 (Studio pages)
-  const channels = opts.channel ? [{ id: 'c1', name: 'Noor Channel', handle: 'noor', isMain: true, userId: USER_ID }] : [];
+  // `helps`: channels of someone else that the account is an admin of
+  const channels: Record<string, unknown>[] = (opts.helps ?? []).map((id) => ({ id, name: id, isMain: false, userId: 'u2', role: 'admin' }));
+  if (opts.channel) channels.unshift({ id: 'c1', name: 'Noor Channel', handle: 'noor', isMain: true, userId: USER_ID });
+  const active = opts.channel ? 'c1' : null;
   const session = {
     activeUserId: USER_ID,
-    activeChannelId: channels[0]?.id ?? null,
+    activeChannelId: active,
     accounts: {
       [USER_ID]: {
         userId: USER_ID, email: 'sweep@example.test', displayName: 'Theme Sweep',
-        accessToken: opts.token ?? 'local-sweep-token', refreshToken: '', channels, activeChannelId: channels[0]?.id ?? null, lastActivity: Date.now(),
+        accessToken: opts.token ?? 'local-sweep-token', refreshToken: '', channels, activeChannelId: active, lastActivity: Date.now(),
       },
     },
   };

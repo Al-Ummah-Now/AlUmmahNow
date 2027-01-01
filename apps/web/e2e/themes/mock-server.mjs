@@ -70,6 +70,9 @@ const DESIGN_CHANNEL = { ...CHANNEL, id: 'c3', handle: 'noor-design' };
 const PLAIN_CHANNEL = { ...CHANNEL, id: 'c7', handle: 'noor-plain' };
 // channel-steady.spec.ts: someone else's channel, so a member may subscribe to it
 const VISITED_CHANNEL = { ...CHANNEL, id: 'c8', userId: 'u2', handle: 'noor-visited' };
+// channel-name-words.spec.ts: names that need room, each as someone else's channel and (`-mine`) as the account's own. The id is the handle
+const NAMES = { plain: ['Noor Channel', 'قناة نور'], words: ['Understanding Classical Islamic Jurisprudence', 'الاستراتيجيات الفقهية والمصطلحات الإسلامية'], word: ['Internationalization', 'الاستراتيجياتوالمصطلحات'] };
+const namedChannel = (id, name, mine) => ({ ...CHANNEL, id, handle: id, userId: mine ? USER : 'u2', name: NAMES[name][0], nameLocalized: { ar: NAMES[name][1] } });
 // The channels' published design (channel-design-render.spec.ts sets it; null: none)
 let DESIGN = null;
 const designSummary = (d) => d && { version: d.version, themeId: d.themeRef ? d.themeRef.split('@')[0] : null, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout ?? null, derivedFor: d.derivedFor, tokens: d.tokens };
@@ -154,6 +157,8 @@ export const CHANNEL_FIXTURES = {
     profile: { displayNameLocalized: { ar: 'سارة نور' }, displayName: 'Sara Noor' },
     owned: [{ id: 'c6', userId: USER, name: 'Hadith Circle', nameLocalized: { ar: 'حلقة الحديث' }, handle: 'hadith', subscribersCount: 0, videosCount: 3 }],
   },
+  // Helps run the channels of channel-name-words.spec.ts and channel-steady.spec.ts, and owns none
+  'name-manager': { channels: [ch('c8', 'u2', 'Noor Channel', 'قناة نور', 'admin'), ...['plain', 'words', 'word'].map((n) => ch(`name-${n}`, 'u2', n, n, 'admin'))], creator: tier() },
   // A viewer: no channel, no creator tier (no uploads, no channels)
   'nav-viewer': {
     channels: [],
@@ -228,6 +233,8 @@ function answer(path, params = new URLSearchParams()) {
   if (/^\/api\/channels\/c[2378]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
   if (path === '/api/channels/c2' || path === `/api/channels/by-handle/${LONG_CHANNEL.handle}`) return withDesign(LONG_CHANNEL);
   if (path === '/api/channels/c7' || path === `/api/channels/by-handle/${PLAIN_CHANNEL.handle}`) return PLAIN_CHANNEL;
+  const named = path.match(/^\/api\/channels\/(?:by-handle\/)?(name-(plain|words|word)(-mine)?)(\/design|\/sections|\/sections\/populated)?$/);
+  if (named) return named[4] === '/design' ? { success: true, result: { design: null, themeCss: null, summary: null } } : named[4] ? { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } } : namedChannel(named[1], named[2], named[3]);
   if (path === '/api/channels/c8' || path === `/api/channels/by-handle/${VISITED_CHANNEL.handle}`) return VISITED_CHANNEL;
   if (path === '/api/channels/c8/design') return { success: true, result: { design: null, themeCss: null, summary: null } };
   if (path === '/api/channels/c7/design') return { success: true, result: { design: null, themeCss: null, summary: null } };
@@ -322,10 +329,11 @@ createServer(async (req, res) => {
     return res.end(JSON.stringify({ success: true, data: { ...VIDEOS[1], title }, metadata: { source: 'pin' } }));
   }
   // channel-steady.spec.ts: whether the member subscribes, in time for the server or later than it waits
-  if (path === '/api/channels/c8/subscriptions/status') {
+  const statusOf = path.match(/^\/api\/channels\/(c8|name-[a-z-]+)\/subscriptions\/status$/)?.[1];
+  if (statusOf) {
     if (token.startsWith('late-')) await late();
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, result: { channelId: 'c8', isSubscribed: token.endsWith('subscriber'), subscriberCount: VISITED_CHANNEL.subscriberCount } }));
+    return res.end(JSON.stringify({ success: true, result: { channelId: statusOf, isSubscribed: token.endsWith('subscriber'), subscriberCount: VISITED_CHANNEL.subscriberCount } }));
   }
   if (path === '/api/live-streams' && LIVE.has(token)) {
     res.writeHead(200, { ...cors, 'content-type': 'application/json' });

@@ -89,6 +89,8 @@ interface ChannelHeaderProps {
   isOwner?: boolean;
   /** Whether the member subscribes, as the server read it; undefined when it does not know */
   initialSubscribed?: boolean;
+  /** The member's role on the channel, as the server read it */
+  initialRole?: ChannelRole;
   /** Viewer's channel role when opened in settings/management */
   role?: ChannelRole;
   /** Settings pages: no subscribe button, share/report, or owner actions */
@@ -105,6 +107,7 @@ export function ChannelHeader({
   locale,
   isOwner = false,
   initialSubscribed,
+  initialRole,
   role,
   settings = false,
   editing,
@@ -118,13 +121,17 @@ export function ChannelHeader({
   const { user: pageUser } = useOptionalAuth();
   // Server-side ownership plus a client fallback (e.g. right after switching accounts)
   const owner = isOwner || (!!user && user.id === channel.userId);
+  // The role the server read holds while the same member's own list is on its way
+  const firstRole = pageUser && (authLoading || user?.id === pageUser.id) ? initialRole : undefined;
   const manageRole: ChannelRole | undefined =
-    role ?? (owner ? 'owner' : user?.channels?.find((c) => c.id === channel.id)?.role);
+    role ?? (owner ? 'owner' : user?.channels?.find((c) => c.id === channel.id)?.role ?? firstRole);
 
   const t = getTranslations(locale as 'en' | 'ar');
   const dir = getTextDirection(locale) === 'rtl' ? 'rtl' : 'ltr';
   const isRTL = dir === 'rtl';
   const editMode = !!editing?.active;
+  // The public page; Studio's header has its own rows
+  const wholeWords = !settings && !editing;
 
   const ownName = channelOwnName(channel, locale);
   const handleLabel = formatHandle(channel.handle);
@@ -242,7 +249,9 @@ export function ChannelHeader({
 
       {/* Channel Info */}
       <div className="container mx-auto px-4 py-6">
-        <div className="flex gap-4 sm:gap-6 items-start">
+        {/* Each part goes under the one before it only when the name's longest word has no room beside it: a word breaks only where it is wider than the page.
+            Not the class `flex-wrap`: the themes colour all inside one here (the row of numbers) */}
+        <div className={cn('flex gap-4 sm:gap-6 items-start', wholeWords && '[flex-wrap:wrap]')}>
           {/* Channel Avatar: fixed square, never squeezed by long names (#300) */}
           <EditableImage
             kind="avatar"
@@ -284,16 +293,17 @@ export function ChannelHeader({
           </EditableImage>
 
           {/* Channel Details */}
-          <div className={cn('flex-1 min-w-0', isRTL && 'text-right')}>
+          <div className={cn(wholeWords ? 'min-w-[min(100%,10rem)] flex-[1_1_min-content] [&>:not(:first-child)]:w-0 [&>:not(:first-child)]:min-w-full' : 'min-w-0 flex-1', isRTL && 'text-right')}>
             <div
               className={cn(
                 'flex gap-2 sm:gap-3 mb-2',
                 settings && !editing
                   ? 'flex-col sm:flex-row sm:items-start sm:justify-between'
-                  : 'items-start justify-between'
+                  : 'items-start justify-between',
+                wholeWords && '[flex-wrap:wrap]'
               )}
             >
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className={cn('flex items-center gap-2 min-w-0', wholeWords ? 'flex-[1_1_min-content] [flex-wrap:wrap]' : 'flex-1')}>
                 {editing ? (
                   <InlineEditField
                     as={headingLevel}
@@ -312,7 +322,7 @@ export function ChannelHeader({
                   />
                 ) : (
                   // A long name wraps in balanced lines, never cut off: Subscribe keeps its size beside it
-                  <NameHeading data-testid="channel-header-name" className={cn('min-w-0 text-2xl md:text-3xl font-bold text-foreground', settings ? 'break-words sm:truncate' : 'break-words [text-wrap:balance]')}>
+                  <NameHeading data-testid="channel-header-name" className={cn('min-w-0 text-2xl md:text-3xl font-bold text-foreground', settings ? 'break-words sm:truncate' : 'flex-[1_1_min-content] max-w-max break-words [text-wrap:balance]')}>
                     {titleIsHandle ? <span dir="ltr">{displayName}</span> : displayName}
                   </NameHeading>
                 )}
@@ -321,7 +331,7 @@ export function ChannelHeader({
 
               {/* Subscribe Button (+ per-channel bell) — visitors only, and never on a channel they blocked */}
               {!owner && !manageRole && !settings && !editing && !blocked && (
-                <div className="flex items-center gap-2 flex-shrink-0">
+                <div className="flex max-w-full [flex-wrap:wrap] items-center gap-2">
                   {user && isSubscribed && !isLoading ? <ChannelBellMenu channelId={channel.id} /> : (isSubscribed || widest) && <ChannelBellSpace />}
                   <button
                     onClick={handleSubscribe}
