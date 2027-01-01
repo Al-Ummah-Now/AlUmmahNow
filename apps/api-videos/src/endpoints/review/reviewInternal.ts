@@ -200,7 +200,7 @@ export function createReviewInternalRouter() {
 
 	app.post('/picture-files', async (c) => {
 		const parsed = PictureFiles.safeParse(await c.req.json().catch(() => null));
-		if (!parsed.success) return c.json({ success: false, error: 'Invalid picture addresses' }, 400);
+		if (!parsed.success) return apiError(c, 400, 'invalid_request');
 		return c.json({ success: true, result: { files: await privateFiles(c.env as never, parsed.data.urls, brandOfEnv(c.env)) } });
 	});
 
