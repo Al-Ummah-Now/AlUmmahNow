@@ -29,7 +29,7 @@ const ID = '912859ed-e618-4d04-8438-874a74a251dd';
 const row = (path: string, more: Partial<PictureBlur> = {}): PictureBlur => ({ path, state: 'waiting', clear: 'private', clearRev: `c${path.replace(/[^a-z]/g, '')}`, ext: 'jpg', shownRev: null, shownExt: null, ...more });
 const waits = (path: string) => `${GREY}?p=${row(path).clearRev}`;
 /** A grey picture that names an address without a row */
-const isNamed = (url: string) => new RegExp(`^${GREY.replaceAll('.', '\\.')}\\?n=[0-9a-f]{24}$`).test(url);
+const isNamed = (url: string) => url.startsWith(`${GREY}?n=`) && /^[0-9a-f]{24}$/.test(url.slice(GREY.length + 3));
 const copy = (rev: string) => `https://${HOST}/pub/pictures/${rev}/picture.jpg`;
 
 async function setup(rows: PictureBlur[] = [], { on = true }: { on?: boolean } = {}) {
