@@ -61,7 +61,7 @@ In the 2 to 3 minutes around a release, until the new version has reported and t
 | After a release, first visit | 5448 ms, 80 | 5459 ms, 80 |
 | After a release, next visit | 5435 ms, 80 | 597 ms, 0 |
 
-Measured with `scripts/measure-list-reads.ts`. `test/visibility-marks.spec.ts` holds the rule: overlapping writers that die at any step, and after each storage call nothing kept may stand for a video that is not public. A rule that makes more videos public must be released in admin-api before api-videos, as the release does.
+Measured with `scripts/measure-list-reads.ts`. `test/visibility-marks.spec.ts` holds the rule: overlapping writers that die at any step, and after each storage call nothing kept may stand for a video that is not public. Each of admin-api and api-videos judges a video by its own version's rule, so a change of what counts as public, in either direction, needs both on the same version: release them together, and never roll back one alone. While the two differ for a moment in a normal release, no mark is trusted.
 
 ## The start of an instance
 

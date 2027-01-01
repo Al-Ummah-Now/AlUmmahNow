@@ -889,7 +889,7 @@ export async function revalidateSnapshotForRequest(
 	waitUntil: WaitUntil,
 	/** The visibility marks as read in this request, when the caller asked for them beside the snapshot */
 	marks?: Promise<(id: string) => string | null>,
-	/** Filled with the mark of each video whose record was read, or checked by its etag, and is public */
+	/** Filled with the mark of each video whose record was read, or checked by its etag, and is public, when the snapshot has another */
 	confirmed?: Map<string, string>,
 ): Promise<{ body: HomeApiResponse; r2Failed: boolean }> {
 	// No canonical visibility check is possible without the videos bucket.
@@ -939,7 +939,8 @@ export async function revalidateSnapshotForRequest(
 			} else {
 				const isPublic = isVideoPubliclyVisible(await readVideo(id, stamp));
 				resolved.set(id, isPublic);
-				if (isPublic && stamp !== null) confirmed?.set(id, stamp);
+				// Videos are also read while the index can't answer or is behind: nothing to write then
+				if (isPublic && stamp !== null && snapshot.visibilityEpochs?.[id] !== stamp) confirmed?.set(id, stamp);
 			}
 		});
 	};

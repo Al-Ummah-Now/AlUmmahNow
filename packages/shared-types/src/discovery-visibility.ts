@@ -99,7 +99,8 @@ function publicWrite(id: string, value: unknown): boolean {
  *
  * Why this is safe: only a public body is ever kept (snapshot, cards, lists), and a body stops being public only by a
  * marked write or a delete, which is always marked. So whatever was kept of an earlier public body is covered by the
- * mark of the write that ended it, which still stands if that write is under way or died. A publish between the read
+ * mark of the write that ended it, which still stands if that write is under way or died. (Except a write that hangs for
+ * longer than INTENT_MAX_AGE_MS and dies right after it lands: the repair has removed its mark by then.) A publish between the read
  * and the write changes the etag: the write is refused, and the marked one follows. An etag names a body, so the same
  * etag again is the same non-public body.
  */
@@ -175,8 +176,9 @@ async function withdraw<T>(settings: MarkerBucket, ids: string[], write: () => P
  * writers preserve the visibility fields with conditional puts. A writer that withdraws must come through here:
  * a later write of a record that is no longer public leaves no mark for it (nothingPublicReplaced).
  *
- * Both Workers judge a record by their own release's rule. A rule that makes more records public must therefore be
- * released in admin-api first, or together: an older admin-api would take such a record for one never shown.
+ * Both Workers judge a record by their own version's rule, and one may keep as public what the other takes for never
+ * shown, and then replaces without a mark. So a change of the rule, in either direction, needs both on the same version:
+ * release them together and roll them back together, never one alone.
  */
 export function withDiscoveryVisibilityWrites<E>(env: E): E {
   if (!env || typeof env !== 'object') return env;

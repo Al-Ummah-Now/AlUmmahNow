@@ -106,6 +106,49 @@ describe('marks of a write', () => {
 		}
 	});
 
+	it('a new video published between the look and the write is marked', async () => {
+		const w = await world();
+		const kept = await w.mark();
+		const get = w.raw.get.bind(w.raw);
+		w.raw.get = async (key: string) => {
+			const found = await get(key);
+			if (!found) await w.raw.put('v', body());
+			return found;
+		};
+		assert.ok(await w.videos.put('v', body({ isHidden: true })));
+		assert.notEqual(await w.mark(), kept);
+	});
+
+	it('a write on an old etag is refused, also over a record that is not public', async () => {
+		const w = await world(body({ isPublic: false, title: 'first' }));
+		const old = w.raw.etag('v');
+		await w.raw.put('v', body({ isPublic: false, title: 'second' }));
+		assert.equal(await w.videos.put('v', body({ isPublic: false, title: 'third' }), { onlyIf: { etagMatches: old } }), null);
+		assert.equal(w.raw.store.get('v'), body({ isPublic: false, title: 'second' }));
+	});
+
+	it('a delete of several videos marks each of them', async () => {
+		const w = await world();
+		const keys = ['v', 'a1', 'zz9'];
+		const marks = async () => keys.map(await discoveryVisibilityEpochs(w.settings as never));
+		const before = await marks();
+		await w.videos.delete(keys);
+		for (const [i, mark] of (await marks()).entries()) assert.notEqual(mark, before[i], keys[i]);
+	});
+
+	it("an unmarked write keeps its writer's options, and its errors reach the writer", async () => {
+		const w = await world(body({ isPublic: false }));
+		const options = { httpMetadata: { contentType: 'application/json' }, customMetadata: { a: 'b' } };
+		const put = w.raw.put.bind(w.raw);
+		const given: unknown[] = [];
+		w.raw.put = async (key: string, value: string, asked?: object) => { given.push(asked); return put(key, value, asked); };
+		const etag = w.raw.etag('v');
+		await w.videos.put('v', body({ isPublic: false, title: 'edited' }), options);
+		assert.deepEqual(given, [{ ...options, onlyIf: { etagMatches: etag } }]);
+		w.raw.put = async () => { throw new Error('10001'); };
+		await assert.rejects(w.videos.put('v', body({ isPublic: false })), /10001/);
+	});
+
 	it('anything it cannot judge is marked', async () => {
 		const unknown: Record<string, (w: Awaited<ReturnType<typeof world>>) => Promise<unknown>> = {
 			'not JSON': (w) => w.raw.put('v', '{').then(() => w.videos.put('v', body({ isPublic: false }))),
@@ -320,6 +363,79 @@ describe("Home's snapshot", () => {
 		const next = await world.get(HOME);
 		assert.ok(!ids(next.body).includes(gone));
 		assert.ok(videoReads(next.reads) < 5, `only its own shard is read: ${videoReads(next.reads)}`);
+	});
+
+	const snapshotOf = (world: Json) => world.settings.read(HOME_SNAPSHOT_KEY) as Json;
+	/** How many times the snapshot is written from here on */
+	const countWrites = (world: Json) => {
+		const count = { writes: 0 };
+		const put = world.settings.put.bind(world.settings);
+		world.settings.put = async (key: string, ...rest: unknown[]) => { if (key === HOME_SNAPSHOT_KEY) count.writes++; return put(key, ...rest); };
+		return count;
+	};
+
+	it('a video withdrawn between its read and the stamp keeps the mark that was read before it', async () => {
+		const world = await catalogue();
+		await world.release('next');
+		const get = world.videos.get.bind(world.videos);
+		let withdrawn = false;
+		world.videos.get = async (key: string) => {
+			const found = await get(key);
+			if (key === 'v00' && !withdrawn) {
+				withdrawn = true;
+				await world.lostIndex.put('v00', JSON.stringify({ ...world.videos.read('v00'), isHidden: true }));
+			}
+			return found;
+		};
+		await world.get(HOME);
+		assert.ok(withdrawn);
+		cache = installColoCache();
+		assert.ok(!ids((await world.get(HOME)).body).includes('v00'));
+	});
+
+	it('stamps only videos it found public, and keeps the age', async () => {
+		const world = await catalogue();
+		const old = snapshotOf(world);
+		await world.release('next');
+		// The index still lists the first; the second can't be read; the last is beyond what this request checks
+		await world.lostIndex.put('v00', JSON.stringify({ ...world.videos.read('v00'), isHidden: true }));
+		const get = world.videos.get.bind(world.videos);
+		world.videos.get = async (key: string) => { if (key === 'v01') throw new Error('unreadable'); return get(key); };
+		await world.get(HOME);
+		const stamped = snapshotOf(world);
+		for (const id of ['v00', 'v01', 'v29']) assert.equal(stamped.visibilityEpochs[id], old.visibilityEpochs[id], id);
+		assert.notEqual(stamped.visibilityEpochs.v02, old.visibilityEpochs.v02);
+		assert.equal(stamped.generatedAt, old.generatedAt);
+		cache = installColoCache();
+		assert.ok(!ids((await world.get(HOME)).body).includes('v00'));
+	});
+
+	it('is written once after a release, and not at all while no mark is trusted, the index is away or behind', async () => {
+		const visits = async (world: Json) => {
+			const count = countWrites(world);
+			for (let i = 0; i < 3; i++) {
+				cache = installColoCache();
+				assert.ok(videoReads((await world.get(HOME)).reads) >= (i ? 0 : 5), 'the first visit reads videos');
+			}
+			return count.writes;
+		};
+		const released = await catalogue();
+		await released.release('next');
+		assert.equal(await visits(released), 1);
+
+		const draining = await catalogue();
+		await draining.release('next');
+		draining.settings.uploaded.set(`${MARKS}ready/api-videos`, new Date());
+		assert.equal(await visits(draining), 0);
+
+		const away = await catalogue();
+		const prepare = away.db.prepare.bind(away.db);
+		(away.db as Json).prepare = (sql: string) => { if (sql.includes('FROM search_videos v')) throw new Error('D1 is away'); return prepare(sql); };
+		assert.equal(await visits(away), 0);
+
+		const behind = await catalogue();
+		behind.db.db.exec("UPDATE search_videos SET source_version = source_version - 1 WHERE id IN ('v00', 'v01', 'v02', 'v03', 'v04')");
+		assert.equal(await visits(behind), 0);
 	});
 
 	it('leaves a newer snapshot alone, and does not write for one withdrawal', async () => {
