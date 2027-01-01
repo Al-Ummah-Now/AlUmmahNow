@@ -29,6 +29,7 @@ import { allProviders, bunnyRef } from './providers';
 import { publicMp4Url } from './r2-delivery';
 import type { MediaEnv, MediaVideo } from './r2-delivery';
 import { channelNameFields } from '../channelName';
+import { listedVideoReader, type ListedRow, type ListedVideoReader } from '../listedVideos';
 import { brandHostSet, brandOfEnv } from '@al-ummah/tenancy';
 import { videosWebOrigin } from '../brand';
 
@@ -97,6 +98,7 @@ export type PublicPlayEnv = MediaEnv &
 		channels: R2Bucket;
 		profiles?: R2Bucket;
 		SEARCH_DB?: D1Database;
+		global_settings?: R2Bucket;
 		CORS_ORIGINS?: string;
 	};
 
@@ -283,15 +285,16 @@ export class PlayLookups {
 
 /**
  * The stored video and its channel when the video may be served publicly, else null.
- * `requireShort` keeps only Shorts (the Shorts feed).
+ * `requireShort` keeps only Shorts (the Shorts feed); `read` gives the stored video (R2 without it).
  */
 export async function loadPlayable(
 	env: PublicPlayEnv,
 	lookups: PlayLookups,
 	id: string,
-	opts: { requireShort?: boolean } = {},
+	opts: { requireShort?: boolean; read?: (id: string) => Promise<PlayVideo | null> } = {},
 ): Promise<{ video: PlayVideo; channel: PlayChannel | null } | null> {
-	const video = await new R2Repository<PlayVideo>(env.videos).getObject(id).catch(() => null);
+	const read = opts.read ?? ((key: string) => new R2Repository<PlayVideo>(env.videos).getObject(key));
+	const video = await read(id).catch(() => null);
 	if (!isPubliclyPlayable(video) || video.id !== id) return null;
 	if (opts.requireShort && !isShort(video)) return null;
 	const [channel, e2e] = await Promise.all([lookups.channel(video.channelId), lookups.isE2eUser(video.userId)]);
@@ -313,11 +316,18 @@ export const SHORTS_DEFAULT_LIMIT = 10;
 export const SHORTS_MAX_LIMIT = 20;
 /** Index pages read per request at most (rows the R2 check drops are replaced from the next page). */
 const SHORTS_MAX_PAGES = 4;
+/** Fewest candidates read at once, so that a page short of one is not filled one by one. */
+const MIN_SHORTS_READ = 4;
 
 interface ShortRow {
 	id: string;
 	created_at: number | null;
 	rowid: number;
+	channel_id?: string | null;
+	owner_id?: string | null;
+	views?: number | null;
+	/** The record's version both indexes were written from; 0 when they disagree with the list or wait for a repair */
+	version?: number | null;
 }
 
 /**
@@ -328,15 +338,33 @@ interface ShortRow {
 const SHORTS_FROM = `FROM search_videos d LEFT JOIN search_channels c ON c.id = d.channel_id
 	WHERE d.visible = 1 AND (c.id IS NULL OR c.visible = 1) AND d.is_short = 1 AND d.is_live = 0`;
 
-/** Where `after` sits in the order, or null when it is not a listed Short. */
-async function anchorOf(db: D1Database, after: string): Promise<ShortRow | null> {
-	return db.prepare(`SELECT d.id AS id, d.created_at AS created_at, d.rowid AS rowid ${SHORTS_FROM} AND d.id = ?`).bind(after).first<ShortRow>();
+/** A page's rows, with what its videos can be read by (ListedRow) and the uploader: one primary key lookup each. */
+const SHORTS_PAGE = `SELECT d.id AS id, d.created_at AS created_at, d.rowid AS rowid, d.channel_id AS channel_id, d.views AS views,
+	(SELECT o.owner_id FROM content_ownership o WHERE o.kind = 'video' AND o.id = d.id) AS owner_id,
+	CASE WHEN EXISTS (SELECT 1 FROM index_repairs r WHERE r.entity = 'video' AND r.id = d.id) THEN 0
+		ELSE COALESCE((SELECT MAX(o.source_version, d.source_version) FROM content_ownership o
+			WHERE o.kind = 'video' AND o.id = d.id AND o.is_public = 1 AND o.is_hidden = 0 AND o.is_deleted = 0), 0) END AS version ${SHORTS_FROM}`;
+const SHORTS_ORDER = 'ORDER BY d.created_at DESC, d.rowid DESC LIMIT ?';
+
+/**
+ * Where `after` sits in the order (null when it is not a listed Short) and the page after it, in one round trip. The page is asked by the anchor's own date; what that cannot
+ * answer (not listed, no date, or only undated rows follow) is asked again with the anchor known.
+ */
+async function firstRowsAfter(db: D1Database, after: string, take: number): Promise<{ anchor: ShortRow | null; rows: ShortRow[] }> {
+	const at = '(SELECT created_at FROM search_videos WHERE id = ?1)';
+	const [found, page] = await db.batch<ShortRow>([
+		db.prepare(`SELECT d.id AS id, d.created_at AS created_at, d.rowid AS rowid ${SHORTS_FROM} AND d.id = ?`).bind(after),
+		db.prepare(`${SHORTS_PAGE} AND d.created_at <= ${at} AND (d.created_at < ${at} OR d.rowid < (SELECT rowid FROM search_videos WHERE id = ?1)) ORDER BY d.created_at DESC, d.rowid DESC LIMIT ?2`).bind(after, take),
+	]);
+	const anchor = found?.results?.[0] ?? null;
+	const rows = page?.results ?? [];
+	return { anchor, rows: anchor?.created_at != null && rows.length === take ? rows : await shortRowsAfter(db, anchor, take) };
 }
 
 /** One page of Short ids strictly after `anchor` in the feed order (pure SQL; tested on SQLite). */
 export async function shortRowsAfter(db: D1Database, anchor: ShortRow | null, take: number): Promise<ShortRow[]> {
-	const select = `SELECT d.id AS id, d.created_at AS created_at, d.rowid AS rowid ${SHORTS_FROM}`;
-	const order = 'ORDER BY d.created_at DESC, d.rowid DESC LIMIT ?';
+	const select = SHORTS_PAGE;
+	const order = SHORTS_ORDER;
 	let stmt: D1PreparedStatement;
 	if (!anchor) {
 		stmt = db.prepare(`${select} ${order}`).bind(take);
@@ -357,33 +385,52 @@ export class ShortsUnavailableError extends Error {}
 /**
  * The next `limit` public Shorts after `after` (from the newest when `after` is
  * missing or not a listed Short). Each candidate is re-checked against its stored
- * record (the index can lag a visibility change by a moment). `next` is the id to
- * pass as `after` for the following page, null at the end.
+ * record (the index can lag a visibility change by a moment), or against what was kept of
+ * it with `reuse` (lib/listedVideos.ts). Only as many are read as are missing. `next` is
+ * the id to pass as `after` for the following page, null at the end.
  */
 export async function publicShortsAfter(
 	env: PublicPlayEnv,
 	after: string | null | undefined,
 	limit: number,
 	nowSeconds?: number,
+	reuse?: { requestUrl: string; waitUntil: ((promise: Promise<unknown>) => void) | null },
 ): Promise<{ items: PublicPlayItem[]; next: string | null }> {
 	const db = env.SEARCH_DB;
 	if (!db) throw new ShortsUnavailableError('SEARCH_DB is not bound');
 	const take = Math.min(Math.max(Math.floor(limit) || SHORTS_DEFAULT_LIMIT, 1), SHORTS_MAX_LIMIT);
 	const lookups = new PlayLookups(env);
-	let anchor = after ? await anchorOf(db, after) : null;
-	if (after && !anchor) logger.debug('[PublicPlay] Shorts cursor not listed; starting from the newest', { after });
+	const pageSize = Math.min(take * 2 + 5, 50);
+	// Read beside the index: neither needs the other
+	const inputs = readPlaybackInputs(env);
+	const listed: ListedVideoReader<PlayVideo> | null = reuse ? listedVideoReader<PlayVideo>({ env, ...reuse }) : null;
+
+	/** One candidate; its channel and uploader are read beside it, by what the index says of them */
+	const load = (row: ShortRow) => {
+		void lookups.channel(row.channel_id ?? undefined);
+		void lookups.isE2eUser(row.owner_id ?? undefined);
+		const known: ListedRow = { version: Number(row.version) || 0, views: Number(row.views) || 0, channelId: row.channel_id ?? null };
+		return loadPlayable(env, lookups, row.id, { requireShort: true, ...(listed ? { read: async (id: string) => (await listed(id, known))?.video ?? null } : {}) });
+	};
 
 	const found: { video: PlayVideo; channel: PlayChannel | null }[] = [];
 	let more = false;
-	const pageSize = Math.min(take * 2 + 5, 50);
+	let anchor: ShortRow | null = null;
 	for (let page = 0; page < SHORTS_MAX_PAGES && found.length < take; page++) {
-		const rows = await shortRowsAfter(db, anchor, pageSize);
-		const checked = await Promise.all(rows.map((r) => loadPlayable(env, lookups, r.id, { requireShort: true })));
+		let rows: ShortRow[];
+		if (page === 0 && after) {
+			({ anchor, rows } = await firstRowsAfter(db, after, pageSize));
+			if (!anchor) logger.debug('[PublicPlay] Shorts cursor not listed; starting from the newest', { after });
+		} else rows = await shortRowsAfter(db, anchor, pageSize);
 		let used = 0;
-		for (const item of checked) {
-			used++;
-			if (item) found.push(item);
-			if (found.length === take) break;
+		while (used < rows.length && found.length < take) {
+			// The spare rows are for candidates that drop out, which is rare
+			const batch = rows.slice(used, used + Math.max(take - found.length, MIN_SHORTS_READ));
+			for (const item of await Promise.all(batch.map(load))) {
+				used++;
+				if (item) found.push(item);
+				if (found.length === take) break;
+			}
 		}
 		more = used < rows.length || rows.length === pageSize;
 		if (!rows.length || rows.length < pageSize) {
@@ -393,7 +440,7 @@ export async function publicShortsAfter(
 		anchor = rows[used - 1]!;
 	}
 
-	const inputs = found.length ? await readPlaybackInputs(env) : undefined;
-	const items = await Promise.all(found.map((f) => buildPublicPlay(env, f.video, f.channel, nowSeconds, inputs)));
+	const playback = found.length ? await inputs : undefined;
+	const items = await Promise.all(found.map((f) => buildPublicPlay(env, f.video, f.channel, nowSeconds, playback)));
 	return { items, next: more && items.length ? items[items.length - 1]!.id : null };
 }

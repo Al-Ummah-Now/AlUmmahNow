@@ -860,6 +860,8 @@ export async function revalidateSnapshotForRequest(
 	limit: number,
 	requestUrl: string | null,
 	waitUntil: WaitUntil,
+	/** The visibility marks as read in this request, when the caller asked for them beside the snapshot */
+	marks?: Promise<(id: string) => string | null>,
 ): Promise<{ body: HomeApiResponse; r2Failed: boolean }> {
 	// No canonical visibility check is possible without the videos bucket.
 	if (!env.videos) {
@@ -890,7 +892,7 @@ export async function revalidateSnapshotForRequest(
 	});
 	const db = env.SEARCH_DB as HomeDb | undefined;
 	const [epoch, indexed] = await Promise.all([
-		env.global_settings ? readVisibilityEpochs(env.global_settings) : () => null,
+		marks ?? (env.global_settings ? readVisibilityEpochs(env.global_settings) : () => null),
 		db && ids.length && !(requestUrl && await checkD1Backoff(requestUrl))
 			? indexedVisibility(db, ids, requestUrl, waitUntil)
 			: { known: new Map<string, boolean>(), kids: new Set<string>() },
@@ -1128,11 +1130,13 @@ export async function serveDiscoveryHome(
 
 	// L2: Shared R2 precomputed snapshot (used in production/stage/qa when global_settings is bound)
 	if (env.global_settings) {
+		// Read beside the snapshot: every snapshot that is served is checked against the marks of this request
+		const marks = readVisibilityEpochs(env.global_settings);
 		const snapshot = await readSharedSnapshot(env.global_settings, now);
 		if (snapshot) {
 			const age = now - snapshot.generatedAt;
 			if (age < HOME_SNAPSHOT_MAX_AGE_MS) {
-				const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil);
+				const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil, marks);
 				const isStale = age >= HOME_SNAPSHOT_TTL_MS;
 				if (isStale && !(await checkD1Backoff(requestUrl, now))) {
 					const refresh = trySnapshotBuild(env, requestUrl, waitUntil).catch((error) => {
@@ -1170,7 +1174,7 @@ export async function serveDiscoveryHome(
 						r2Failed: built.r2Failed,
 					};
 				}
-				const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil);
+				const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil, marks);
 				return {
 					body,
 					cacheControl: 'no-store',
@@ -1179,7 +1183,7 @@ export async function serveDiscoveryHome(
 				};
 			}
 
-			const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil);
+			const { body, r2Failed } = await revalidateSnapshotForRequest(env, forViewers(snapshot), language, limit, requestUrl, waitUntil, marks);
 			return { body, cacheControl: 'no-store', d1Failed: true, r2Failed };
 		}
 	}

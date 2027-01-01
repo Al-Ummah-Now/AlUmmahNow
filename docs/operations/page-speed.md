@@ -24,6 +24,29 @@ Which video guests get is kept for at most 60 seconds, per surface, language and
 
 `test/featured-kept.spec.ts` has a case for each way a video can disappear. Add one there for a new rule.
 
+## The lists of Shorts and videos
+
+`GET /api/shorts` and `GET /api/videos` need the whole record of each video they show, one bucket object each. Order and pages come from the index on every request; the records of public videos are kept at the edge for an hour (`lib/listedVideos.ts`, shared by both lists and by every viewer).
+
+- **Checked on every request.** A kept video is used only with the visibility mark and the index version it was kept with (the rule of `lib/videoCards.ts`). A write that makes a video private, deleted, hidden, held, scheduled or processing moves the mark before it reaches the bucket; an edit, an age limit or a new rendition is a new version. If the marks can't be read, or the index waits for a repair of that video, the record is read.
+- **A new writer of video records** must go through the same wrappers (`withDiscoveryVisibilityWrites`, and the index sync), or what it changes shows up to an hour late.
+- **For everyone alike.** Comments, file names and the reason of a failed upload are never kept. A signed-in viewer with a role on the video's channel gets the record itself.
+- **Channels and uploaders are read each time**, so a suspended channel's Shorts are gone at once. They are asked for beside the videos, by the channel the index names.
+- **No spare reads.** The Shorts list takes more rows from the index than it shows, and reads a spare one only when a video drops out.
+
+Cost: one list call on the settings bucket for the marks for each answer that is not itself kept (a list call costs about as much as 12 reads), against 12 to 29 reads saved. No new table, column or binding.
+
+`scripts/measure-list-reads.ts` (in `apps/api-videos`) shows waits, reads and time with production's delays, 150 to 550 ms for a bucket read, six at once:
+
+| Page | Before | First visit | Next visit |
+|---|---|---|---|
+| Shorts, 12 | 2864 ms, 4 waits, 39 calls | 1595 ms, 2, 23 | 801 ms, 2, 11 |
+| Shorts after one | 2947 ms, 5, 40 | 1593 ms, 2, 23 | 801 ms, 2, 11 |
+| Videos, 12 | 1508 ms, 3, 19 | 1268 ms, 2, 20 | 641 ms, 2, 8 |
+| Home's rows | 838 ms, 3, 4 | 601 ms, 3, 4 | 598 ms, 3, 4 |
+
+`test/list-reads.spec.ts` has a case for each way a video can stop being public. Add one there for a new rule.
+
 ## The start of an instance
 
 Cloudflare starts a new instance of the API when no running one is free, after a release, and after a quiet time. The first requests wait for it, and no log says so: the API's own time begins after the start. On QA those answers came 480 to 600 ms late (December 30, 2026). A start downloads the Worker, parses **all** of its code, and runs the top level of every module.

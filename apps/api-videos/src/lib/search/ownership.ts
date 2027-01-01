@@ -58,6 +58,7 @@ import {
   OWNERSHIP_SOURCES,
   ALL_OWNERSHIP_KINDS,
 } from '@al-ummah/shared-types';
+import type { ListedRow } from '../listedVideos';
 import { logger } from '../logger';
 import { IndexUnavailableError } from './index-unavailable';
 import { syncCommentIndex } from '../admin/commentIndex';
@@ -242,7 +243,16 @@ export interface KeysetPage {
   hasMore: boolean;
   /** The index waits for a repair: some rows may be stale or missing */
   incomplete?: true;
+  /** Videos: what each row says beside its id (lib/listedVideos.ts) */
+  rows?: ListedRows;
 }
+
+/** The index row of each listed video, by id. */
+export type ListedRows = Map<string, ListedRow>;
+
+const LISTED_COLUMNS = 'source_version, views, channel_id';
+type ListedColumns = { source_version?: unknown; views?: unknown; channel_id?: unknown };
+const listedRow = (row: ListedColumns): ListedRow => ({ version: Number(row.source_version) || 0, views: Number(row.views) || 0, channelId: typeof row.channel_id === 'string' && row.channel_id ? row.channel_id : null });
 
 export interface KeysetPageQuery {
   kind: OwnershipKind;
@@ -295,7 +305,7 @@ export async function keysetPage(db: SearchDb, q: KeysetPageQuery): Promise<Keys
   const { columns, direction } = SORT_COLUMNS[q.sort];
   const where = [`kind = ?`, ...q.where];
   const params: unknown[] = [q.kind, ...q.params];
-  const select = columns.map((c, i) => `${c} AS k${i}`).join(', ');
+  const select = [...columns.map((c, i) => `${c} AS k${i}`), ...(q.kind === 'video' ? [LISTED_COLUMNS] : [])].join(', ');
   const orderBy = columns.map(c => `${c} ${direction}`).join(', ');
   let rowsAll: Array<Record<string, number | string>>;
   if (q.after && q.after.sort === q.sort) {
@@ -321,6 +331,7 @@ export async function keysetPage(db: SearchDb, q: KeysetPageQuery): Promise<Keys
     positions,
     last: positions[positions.length - 1] ?? null,
     hasMore: rowsAll.length > q.limit,
+    ...(q.kind === 'video' ? { rows: new Map(rows.map(row => [String(row[`k${columns.length - 1}`]), listedRow(row)])) } : {}),
   };
 }
 
@@ -443,14 +454,17 @@ export async function mayManageContent(env: OwnershipEnv, userId: string): Promi
   const db = dbOf(env);
   if (!db) return true;
   try {
+    const [row, ...complete] = await Promise.all([
+      db.prepare(
+        `SELECT EXISTS (SELECT 1 FROM ${OWNERSHIP_TABLE} WHERE kind = 'channel' AND owner_id = ?1)
+             OR EXISTS (SELECT 1 FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND owner_id = ?1)
+             OR EXISTS (SELECT 1 FROM ${CHANNEL_ACCESS_TABLE} WHERE user_id = ?1) AS manages`,
+      ).bind(userId).first<{ manages: number }>(),
+      isOwnershipComplete(db, 'channel'),
+      isOwnershipComplete(db, 'video'),
+    ]);
     // An index still being filled may not have their channel yet
-    const complete = await Promise.all([isOwnershipComplete(db, 'channel'), isOwnershipComplete(db, 'video')]);
     if (complete.includes(false)) return true;
-    const row = await db.prepare(
-      `SELECT EXISTS (SELECT 1 FROM ${OWNERSHIP_TABLE} WHERE kind = 'channel' AND owner_id = ?1)
-           OR EXISTS (SELECT 1 FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND owner_id = ?1)
-           OR EXISTS (SELECT 1 FROM ${CHANNEL_ACCESS_TABLE} WHERE user_id = ?1) AS manages`,
-    ).bind(userId).first<{ manages: number }>();
     return Number(row?.manages ?? 1) !== 0;
   } catch (error) {
     logger.warn('[Ownership] Index query failed', { error: errorText(error) });
@@ -671,10 +685,14 @@ export function channelVideoIds(
   env: OwnershipEnv,
   channelId: string | null,
   query: ChannelVideoQuery,
-): Promise<{ ids: string[]; hasMore: boolean; incomplete?: true } | null> {
+): Promise<{ ids: string[]; hasMore: boolean; incomplete?: true; rows: ListedRows } | null> {
   if (!(query.limit >= 1) || !((query.offset ?? 0) >= 0)) {
     return Promise.reject(new Error(`channelVideoIds: invalid page (limit ${query.limit}, offset ${query.offset})`));
   }
+  const pageOf = (results: ({ id: string } & ListedColumns)[] | undefined) => {
+    const page = (results ?? []).slice(0, query.limit);
+    return { ids: page.map(r => r.id), hasMore: (results ?? []).length > query.limit, rows: new Map(page.map(r => [r.id, listedRow(r)])) };
+  };
   return videoListRead(env, query, async db => {
     const order = CHANNEL_VIDEO_ORDER[query.sort] ?? CHANNEL_VIDEO_ORDER.latest;
     const where = [`kind = 'video'`, 'is_deleted = 0', 'is_hidden = 0'];
@@ -710,7 +728,7 @@ export function channelVideoIds(
       const base = where.join(' AND ');
       const end = query.limit + 1 + (query.offset ?? 0);
       // The caller's by index: for an order by date the planner would walk every row in date order instead
-      const arm = (condition: string, index = '') => `SELECT * FROM (SELECT id, created_at, views FROM ${OWNERSHIP_TABLE}${index && ` INDEXED BY ${index}`} WHERE ${base} AND ${condition} ORDER BY ${order} LIMIT ?)`;
+      const arm = (condition: string, index = '') => `SELECT * FROM (SELECT id, created_at, ${LISTED_COLUMNS} FROM ${OWNERSHIP_TABLE}${index && ` INDEXED BY ${index}`} WHERE ${base} AND ${condition} ORDER BY ${order} LIMIT ?)`;
       const arms = [
         arm(`${OWN_CHANNELS} AND NOT ${PUBLIC}`, 'idx_content_ownership_channel'),
         arm(`owner_id = ? AND ${NO_CHANNEL} AND NOT ${PUBLIC}`, 'idx_content_ownership_owner'),
@@ -722,10 +740,9 @@ export function channelVideoIds(
         binds.unshift(...params, end);
       }
       const { results } = await db.prepare(
-        `SELECT id FROM (${arms.join(' UNION ALL ')}) ORDER BY ${order} LIMIT ? OFFSET ?`,
-      ).bind(...binds, query.limit + 1, query.offset ?? 0).all<{ id: string }>();
-      const ids = (results ?? []).map(r => r.id);
-      return { ids: ids.slice(0, query.limit), hasMore: ids.length > query.limit };
+        `SELECT id, ${LISTED_COLUMNS} FROM (${arms.join(' UNION ALL ')}) ORDER BY ${order} LIMIT ? OFFSET ?`,
+      ).bind(...binds, query.limit + 1, query.offset ?? 0).all<{ id: string } & ListedColumns>();
+      return pageOf(results);
     }
     if (typeof query.privateFor === 'string') {
       where.push(`(${PUBLIC} OR ${THEIRS_ON_CHANNEL})`);
@@ -734,10 +751,9 @@ export function channelVideoIds(
       where.push(PUBLIC);
     }
     const { results } = await db.prepare(
-      `SELECT id FROM ${OWNERSHIP_TABLE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
-    ).bind(...params, query.limit + 1, query.offset ?? 0).all<{ id: string }>();
-    const ids = (results ?? []).map(r => r.id);
-    return { ids: ids.slice(0, query.limit), hasMore: ids.length > query.limit };
+      `SELECT id, ${LISTED_COLUMNS} FROM ${OWNERSHIP_TABLE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    ).bind(...params, query.limit + 1, query.offset ?? 0).all<{ id: string } & ListedColumns>();
+    return pageOf(results);
   });
 }
 

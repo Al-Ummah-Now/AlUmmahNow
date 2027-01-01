@@ -28,7 +28,8 @@ const LIMITS: { path: string; cold: number; warm: number; full: (body: any) => b
 	{ path: '/api/sites/by-channel/c0', cold: 3, warm: 1, full: (b) => JSON.stringify(b).includes('c0.sites.test') },
 	{ path: '/api/discovery/featured?surface=home&language=en', cold: 5, warm: 2, full: (b) => b.data.channelName === `Channel ${Number(b.data.id.slice(1)) % 6}` && b.data.playUrl.includes('bcdn_token=') && !('channelSite' in b.data) },
 	{ path: '/api/discovery/home?limit=12&language=en', cold: 7, warm: 4, full: (b) => b.data.rails.length > 0 },
-	{ path: '/api/videos', cold: 6, warm: 4, full: (b) => b.data.length > 0 && !b.data.some((v: object) => 'channelSite' in v) },
+	{ path: '/api/shorts?limit=12', cold: 5, warm: 3, full: (b) => b.items.length > 0 && b.items.every((v: any) => v.channelName.startsWith('Channel ')) },
+	{ path: '/api/videos', cold: 5, warm: 3, full: (b) => b.data.length > 0 && !b.data.some((v: object) => 'channelSite' in v) },
 ];
 
 describe('waits for storage per request', { concurrency: 3 }, () => {

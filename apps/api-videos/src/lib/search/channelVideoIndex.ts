@@ -17,6 +17,7 @@
  */
 
 import { creditedVideoArms, type CreditFormat, type SearchChannelPayload, type SearchDb } from '@al-ummah/shared-types';
+import type { ListedRow } from '../listedVideos';
 import { logger } from '../logger';
 import { isOwnersRecord, mergeCredits, readCredits, type CreditOwners } from './creditedPage';
 import { IndexUnavailableError } from './index-unavailable';
@@ -31,6 +32,7 @@ import {
 	scheduleOwnershipHeal,
 	videoListIds,
 	type KeysetPosition,
+	type ListedRows,
 } from './ownership';
 
 export const INDEX_CURSOR_PREFIX = 'idx:';
@@ -75,8 +77,8 @@ export interface ChannelVideoIndexOptions<T> {
 	limit: number;
 	/** Index filter; `sort` is the SQL order (ignored when `compare` is set). */
 	query: Omit<ChannelVideoQuery, 'offset' | 'limit' | 'sort' | 'after'> & { sort?: ChannelVideoSort };
-	/** Loads one video object by id. */
-	load: (id: string) => Promise<T | null>;
+	/** Loads one video object by id. `row`: what the index says of it now; none while the index waits for a repair, or for a credit. */
+	load: (id: string, row?: ListedRow) => Promise<T | null>;
 	/** Re-applied to loaded objects (also covers filters the index has no column for). */
 	isListed: (video: T | null) => video is T;
 	/** Also the videos the channel is credited on (creditedPage.ts), by SQL order only; `isListed`: what anyone may see on this tab. */
@@ -122,10 +124,11 @@ export async function channelVideosFromIndex<T>(
 	if (offset === null || (!after && cursor?.startsWith(KEYSET_CURSOR_PREFIX))) return env?.SEARCH_DB ? { videos: [], cursor: '', examined: 0 } : null;
 	let incomplete = false;
 
-	const loadListed = async (ids: string[]): Promise<T[]> => {
+	const rowsOf = (page: { rows?: ListedRows; incomplete?: true }): ListedRows | undefined => (page.incomplete ? undefined : page.rows);
+	const loadListed = async (ids: string[], rows: ListedRows | undefined): Promise<T[]> => {
 		const listed: T[] = [];
 		for (let i = 0; i < ids.length; i += LOAD_CONCURRENCY) {
-			const loaded = await Promise.all(ids.slice(i, i + LOAD_CONCURRENCY).map(id => load(id).catch(() => null)));
+			const loaded = await Promise.all(ids.slice(i, i + LOAD_CONCURRENCY).map(id => load(id, rows?.get(id)).catch(() => null)));
 			listed.push(...loaded.filter(isListed));
 		}
 		return listed;
@@ -166,12 +169,13 @@ export async function channelVideosFromIndex<T>(
 				: await ownAndCredited(channelId, position, position ? 0 : next, pageSize);
 			if (!ids) return null;
 			incomplete ||= !!ids.incomplete;
+			const rows = rowsOf(ids);
 			let consumed = 0;
 			while (consumed < ids.ids.length && videos.length < limit) {
 				const batch = ids.ids.slice(consumed, consumed + Math.min(LOAD_CONCURRENCY, Math.max(limit - videos.length, 4)));
 				const credited = (ids as { owners?: CreditOwners }).owners;
 				// A credit whose owner is not shown needs no read
-				const loaded = await Promise.all(batch.map(id => (credited?.get(id) === null ? null : load(id).catch(() => null))));
+				const loaded = await Promise.all(batch.map(id => (credited?.get(id) === null ? null : load(id, rows?.get(id)).catch(() => null))));
 				read += batch.length;
 				for (const [i, video] of loaded.entries()) {
 					consumed++;
@@ -205,7 +209,7 @@ export async function channelVideosFromIndex<T>(
 		if (ids.hasMore) {
 			logger.warn('[ChannelVideoIndex] In-memory sort truncated', { channelId, max: MAX_IN_MEMORY_SORT });
 		}
-		const videos = (await loadListed(ids.ids)).sort(compare);
+		const videos = (await loadListed(ids.ids, rowsOf(ids))).sort(compare);
 		const end = offset + limit;
 		return { videos: videos.slice(offset, end), cursor: videos.length > end ? `${INDEX_CURSOR_PREFIX}${end}` : '', examined: ids.ids.length };
 	};
