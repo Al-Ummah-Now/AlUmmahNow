@@ -32,7 +32,9 @@ jobs:
         run: docker build -q -t blur-check apps/blur-check/container
         timeout-minutes: 20
       - name: Rules
-        run: docker run --rm --network none blur-check python test_check.py
+        run: |
+          docker run --rm --network none blur-check python test_check.py
+          docker run --rm --network none blur-check python test_picture.py
       # Short: a crowd takes up to 40 times its own length on the slower of GitHub's machines
       - name: Measure
         timeout-minutes: 40

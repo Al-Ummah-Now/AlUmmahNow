@@ -7,7 +7,7 @@ const T = Date.parse('2027-01-10T12:00:00Z');
 const HOUR = 3600;
 const $ = (dollars: number) => dollars * 1e6;
 const left = (b: BlurBudget, now = T) => { const v = viewBudget(b, $(5), now); return v.spent + v.reserved; };
-const ask = (b: BlurBudget, id: string, seconds = HOUR, now = T, kind: 'check' | 'veil' = 'check', limit: number | null = $(5)) => reserveBlur(b, limit, id, kind, seconds, now);
+const ask = (b: BlurBudget, id: string, seconds = HOUR, now = T, kind: 'check' | 'veil' | 'picture' = 'check', limit: number | null = $(5)) => reserveBlur(b, limit, id, kind, seconds, now);
 
 describe('the spending limit', () => {
 	it('an hour of a full container is about 40 cents', () => assert.equal(containerCost(HOUR), 401_040));
@@ -28,6 +28,7 @@ describe('the spending limit', () => {
 		const again = ask(b, 'next', HOUR);
 		assert.equal(again.answer.granted, true);
 		assert.equal(ask(again.state, 'veil', HOUR, T, 'veil').answer.granted, true, 'the whole-picture blur can use the rest');
+		assert.equal(ask(again.state, 'pictures', HOUR, T, 'picture').answer.granted, true, 'and so can the pictures people upload');
 	});
 
 	it('counts every try: a retry reserves again, and the same reservation is never given twice', () => {

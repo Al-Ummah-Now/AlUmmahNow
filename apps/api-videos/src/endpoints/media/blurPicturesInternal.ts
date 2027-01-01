@@ -1,0 +1,39 @@
+/**
+ * Internal (X-API-Key): the check of uploaded pictures for women, for apps/blur-check (lib/media/picture-check.ts).
+ *
+ *   GET  /internal/blur-pictures/waiting      how many wait, so that no container starts for nothing
+ *   POST /internal/blur-pictures/next         one picture, its name in `X-Picture`; 204 when none waits
+ *   POST /internal/blur-pictures/:rev/result  ?result=none | women&ext=jpg (the blurred copy in the body) | failed&reason=
+ */
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { PICTURE_EXTS } from '@al-ummah/shared-types';
+import { apiError } from '../../lib/api-error';
+import { nextPicture, picturesWaiting, savePictureResult, type PictureCheckEnv } from '../../lib/media/picture-check';
+
+const Rev = z.string().regex(/^[a-z0-9]{8,64}$/);
+const model = z.string().max(60).optional();
+const Result = z.discriminatedUnion('result', [
+	z.object({ result: z.literal('none'), model }),
+	z.object({ result: z.literal('women'), ext: z.enum(PICTURE_EXTS), model }),
+	z.object({ result: z.literal('failed'), reason: z.string().min(1).max(200) }),
+]);
+
+export function createBlurPicturesInternalRouter() {
+	const app = new Hono<{ Bindings: PictureCheckEnv }>();
+	app.get('/waiting', async (c) => c.json({ success: true, result: { waiting: await picturesWaiting(c.env) } }));
+	app.post('/next', async (c) => {
+		const next = await nextPicture(c.env);
+		return next ? c.body(next.bytes, 200, { 'content-type': 'application/octet-stream', 'x-picture': next.rev, 'cache-control': 'no-store' }) : c.body(null, 204);
+	});
+	app.post('/:rev/result', async (c) => {
+		const rev = Rev.safeParse(c.req.param('rev'));
+		const found = Result.safeParse(c.req.query());
+		if (!rev.success || !found.success) return apiError(c, 400, 'invalid_request');
+		const bytes = found.data.result === 'women' ? await c.req.arrayBuffer() : null;
+		if (bytes && !bytes.byteLength) return apiError(c, 400, 'invalid_request');
+		const saved = await savePictureResult(c.env, rev.data, bytes ? { ...(found.data as Extract<typeof found.data, { result: 'women' }>), bytes } : (found.data as never));
+		return c.json({ success: true, result: { saved } });
+	});
+	return app;
+}

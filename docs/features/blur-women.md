@@ -94,7 +94,8 @@ keeps the amount, and every job of the feature asks it before it starts a contai
   at $30. Brands share their environment's part.
 - A job reserves the most it can cost, by the longest time its container may run, and is stopped at that time.
   Every try reserves again. What it really used takes the place of the reservation.
-- A fifth is kept for the whole-picture blur: without it a new video would show nothing.
+- A fifth is kept for the whole-picture blur, without which a new video would show nothing, and for uploaded pictures
+  (a second or two each).
 - Anything unreadable or lost counts as spent, and then nothing starts.
 - `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
 
@@ -168,3 +169,19 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
   for child-safety cases. A report about a copy's address is about the picture it was made from (`lib/csam/resolve.ts`).
 - **Posts to other networks, feeds and webhooks** do not pass the guard. `picturesToSend` gives them the copy; a post whose
   picture waits for its check is tried again later, and one whose check failed goes out without that picture.
+
+**The check of a picture** (`lib/media/picture-check.ts`, `apps/blur-check`; QA only so far). Every ten minutes, while the
+switch is on and pictures wait, a container checks them one by one:
+
+- It gets each file from api-videos and gives back `none`, `women` with the blurred copy, or `failed`. It has no internet
+  and no key to any storage, and keeps nothing.
+- **A woman found:** the copy is stored, the clear file moves to the private bucket, and the file at its public address ends,
+  in the caches and in the share cards made from it. The same when the picture can't be read: it stays grey.
+- Between the upload and the check the clear file is at its own address, which only the uploader was told.
+- A file that is not in our storage is never deleted; it stays grey.
+- No answer: given out again after 15 minutes, four times at most. A picture deleted meanwhile leaves nothing behind.
+- GIF and WebP files that move are checked like a video and stay moving.
+
+**Young girls:** `BLUR_YOUNG_GIRLS` in `apps/blur-check/wrangler.qa.jsonc` is the one setting. `sure` (owner, 2027-01-01): a girl
+is shown only when her face says she is under 10. `cant_tell`: also when the age can't be told. In a picture, which has one
+look, `sure` asks for 90% instead of 80%.

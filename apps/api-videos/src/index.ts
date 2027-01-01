@@ -27,6 +27,7 @@ import { flushIndexNow } from './lib/indexnow';
 import { collectDeliveryCosts } from './lib/media/costs';
 import { startOriginalsSweep } from './lib/media/originals-sweep-job';
 import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
+import { createBlurPicturesInternalRouter } from './endpoints/media/blurPicturesInternal';
 import { createReviewInternalRouter } from './endpoints/review/reviewInternal';
 import { createYoutubeImportInternalRouter } from './endpoints/youtube-import/youtubeImportInternal';
 import { accountEventsHandler, createAccountEventsInternalRouter } from './endpoints/account-events/accountEvents';
@@ -601,6 +602,8 @@ app.route('/internal/social', socialInternalRouter as never);
 app.route('/api/social', socialRouter as never);
 // R2 delivery beside Bunny (epic #687): apps/media's callbacks, admin retry / jobs / settings
 app.route('/internal/media', createMediaInternalRouter() as never);
+// Uploaded pictures while women are blurred: apps/blur-check asks for one and brings the answer
+app.route('/internal/blur-pictures', createBlurPicturesInternalRouter() as never);
 app.route('/internal/discovery', createDiscoveryInternalRouter() as never);
 // The admin guide's copy of the wiki (wiki AUN-ADMIN-HELP AH-22): admin-api's Help status and "Sync now"
 app.route('/internal/help', createHelpInternalRouter() as never);

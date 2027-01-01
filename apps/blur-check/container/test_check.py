@@ -10,7 +10,8 @@ import check as c
 class Fake:
     """One person who walks to the right; `p` says what the look at each asked picture answers."""
 
-    def __init__(self, p=lambda i: 1.0, nobody=0.0, sure=0.9, people=True):
+    def __init__(self, p=lambda i: 1.0, nobody=0.0, sure=0.9, people=True, age=None, girl=-1.0):
+        self.age, self.girl = age, girl
         self.p, self.nobody, self.sure, self.there, self.asked, self.seen = p, nobody, sure, people, 0, 0
 
     def people(self, frame):
@@ -22,7 +23,10 @@ class Fake:
     def women(self, pictures):
         out = [self.p(self.asked + i) for i in range(len(pictures))]
         self.asked += len(pictures)
-        return np.array(out), np.full(len(pictures), self.nobody)
+        return np.array(out), np.full(len(pictures), self.nobody), np.full(len(pictures), self.girl)
+
+    def under_ten(self, frame, boxes, asked):
+        return [self.age] * len(asked)
 
 
 def scene(seconds, seed=0, contrast=1.0):
@@ -43,6 +47,19 @@ class Check(unittest.TestCase):
         self.assertFalse(c.check(scene(3), 25, Fake(lambda i: 0.0))[0]["blur"].any())
         self.assertFalse(c.check(scene(3), 25, Fake(nobody=0.9))[0]["blur"].any())
 
+    def test_a_young_girl_by_the_one_setting(self):
+        on = lambda seconds, young, **how: c.check(scene(seconds), 25, Fake(**how), young)[0]["blur"].any()
+        self.assertEqual(c.YOUNG, "sure")
+        self.assertFalse(on(3, "sure", age=0.85))
+        self.assertTrue(on(0.4, "sure", age=0.85), "one look at her face says nothing")
+        for how in (dict(age=0.7, girl=1.0), dict(girl=1.0)):
+            self.assertTrue(on(3, "sure", **how), how)
+            self.assertFalse(on(3, "cant_tell", **how), how)
+        for how in (dict(age=0.3, girl=1.0), dict(girl=-0.1)):
+            self.assertTrue(on(3, "cant_tell", **how), how)
+        with self.assertRaises(ValueError):
+            on(1, "perhaps")
+
     def test_a_cut_starts_again(self):
         t = c.check(scene(2, 1) + scene(2, 2), 25, Fake())
         self.assertEqual([(k["n"][0], k["n"][-1]) for k in t], [(0, 49), (50, 99)], "the pictures on both sides of the cut are looked at")
@@ -55,7 +72,7 @@ class Check(unittest.TestCase):
 
     def test_one_doubtful_look_does_not_open_a_gap(self):
         # Sure at both ends, not in between: gaps up to two seconds stay blurred
-        k = dict(n=list(range(0, 500, 5)), at=list(range(0, 500, 10)), nobody=[0.0])
+        k = dict(n=list(range(0, 500, 5)), at=list(range(0, 500, 10)), nobody=[0.0], young=[])
         k["p"] = [0.0 if 150 <= a < 230 else 1.0 for a in k["at"]]
         self.assertTrue(c.blurred(k, 25).all())
         with mock.patch.object(c, "GAP", 0):

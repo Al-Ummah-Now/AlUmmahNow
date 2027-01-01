@@ -6,6 +6,7 @@ asked only where the small one is unsure. A doubt blurs.
 Runs on the processor alone, on four threads like the container has. No picture, face or vector is kept: the
 result says where and when to blur, and nothing about who it is.
 """
+import os
 import time
 from pathlib import Path
 
@@ -29,6 +30,15 @@ GAP = 2.0  # seconds between two blurred moments that are blurred as well
 # gentler rule was counted on 25 clips (wiki page): a fifth fewer looks, as many women, but 90 men blurred instead of 83
 SAME_SCENE = 0.8
 BATCH = 16
+
+# Girls up to about 10 may be shown. This one setting says when (owner, 2027-01-01): "sure" shows her only when her face
+# says so; "cant_tell" also shows whoever looks more like a girl than a woman and has no clear sign of more than 10 years.
+# Counted on 25 clips: "sure" showed 2 of 27 young girls and no woman; "cant_tell" 16 of 27, and 14 of 280 women
+YOUNG_RULES = ("sure", "cant_tell")
+YOUNG = os.environ.get("BLUR_YOUNG_GIRLS", "sure")
+YOUNG_LOOKS = 2  # so many looks at the face, or nothing is said about the age
+YOUNG_SURE = 0.80  # the mean chance, over those looks, that she is under 10
+FACE = 24  # pixels; a smaller face tells no age
 
 
 def overlap(a, b):
@@ -64,9 +74,11 @@ class Models:
         o.intra_op_num_threads, o.inter_op_num_threads = threads, 1
         load = lambda name: ort.InferenceSession(str(Path(folder) / f"{name}.onnx"), o, providers=["CPUExecutionProvider"])
         self.finder, self.small, self.large = load("finder"), load("small"), load("large")
+        self.age = load("age")
+        self.faces = cv2.FaceDetectorYN.create(str(Path(folder) / "faces.onnx"), "", (320, 320), 0.6, 0.3, 50)
         self.steps = {k: v for k, v in np.load(steps).items()}
-        self.time = {"find": 0.0, "small": 0.0, "large": 0.0}
-        self.count = {"find": 0, "small": 0, "large": 0}
+        self.time = {"find": 0.0, "small": 0.0, "large": 0.0, "age": 0.0}
+        self.count = {"find": 0, "small": 0, "large": 0, "age": 0}
 
     def _run(self, what, model, x, n):
         t = time.perf_counter()
@@ -103,7 +115,7 @@ class Models:
         return p / p.sum(1, keepdims=True)
 
     def women(self, pictures):
-        """For each picture: how likely a woman or girl, and how likely nobody."""
+        """For each picture: how likely a woman or girl, how likely nobody, and by how much it looks more like a girl than a woman."""
         t = self.steps
         e = self._vectors("small", self.small, pictures)
         w = self._words(e, "w")
@@ -113,10 +125,36 @@ class Models:
         p = np.where(p < UNSURE[0], 0.0, np.where(p > UNSURE[1], 1.0, p))
         if len(ask):
             p[ask] = sigmoid(self._vectors("large", self.large, [pictures[i] for i in ask]) @ t["large"] + t["large_b"])
-        return p, self._words(e, "g")[:, 4]
+        g = self._words(e, "g")
+        return p, g[:, 4], g[:, 2] - g[:, 0]
+
+    def under_ten(self, frame, boxes, asked):
+        """How likely each asked person is under 10 years old, by the face. None: no face to see. `boxes`: everybody, so that a face goes to its own person."""
+        h, w = frame.shape[:2]
+        # Faces are found as well in a smaller picture, and a very large one takes long
+        scale = min(1, 1280 / max(h, w))
+        small = cv2.resize(frame, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA) if scale < 1 else frame
+        self.faces.setInputSize((small.shape[1], small.shape[0]))
+        found = self.faces.detect(small)[1]
+        whose, pictures = [], []
+        for x, y, fw, fh in [] if found is None else found[:, :4] / scale:
+            cx, cy = x + fw / 2, y + fh / 2
+            near = [(abs(cy - b[1]) + abs(cx - (b[0] + b[2]) / 2), i) for i, b in enumerate(boxes) if b[0] < cx < b[2] and b[1] < cy < b[1] + (b[3] - b[1]) / 2]
+            if min(fw, fh) < FACE or not near or min(near)[1] not in asked:
+                continue
+            m = max(fw, fh) * 0.75
+            c = frame[int(max(0, cy - m)) : int(cy + m) + 1, int(max(0, cx - m)) : int(cx + m) + 1]
+            pictures.append(cv2.cvtColor(cv2.resize(c, (224, 224), interpolation=cv2.INTER_AREA if 2 * m > 224 else cv2.INTER_CUBIC), cv2.COLOR_BGR2RGB))
+            whose.append(min(near)[1])
+        young = dict.fromkeys(asked)
+        if pictures:
+            p = self._vectors("age", self.age, pictures)
+            p = np.exp(p - p.max(1, keepdims=True))
+            young.update(zip(whose, (p[:, :2].sum(1) / p.sum(1)).tolist()))
+        return [young[i] for i in asked]
 
 
-def blurred(track, fps):
+def blurred(track, fps, young=YOUNG):
     """The moments of a followed person that are blurred."""
     if np.mean(track["nobody"]) > NOBODY:
         return np.zeros(len(track["n"]), bool)
@@ -125,7 +163,12 @@ def blurred(track, fps):
     near = (far <= NEAR * fps).astype(float)
     none = near.sum(1) == 0
     near[none] = far[none] == far[none].min(1, keepdims=True)
+    age = np.mean(track["young"]) if len(track["young"]) >= YOUNG_LOOKS else None
+    if age is not None and age >= YOUNG_SURE:
+        return np.zeros(len(n), bool)
     on = (near @ np.array(track["p"])) / near.sum(1) > BLUR_FROM
+    if young == "cant_tell" and (age is None or age > 0.5):
+        on &= (near @ np.array(track["girl"])) <= 0
     hits = np.flatnonzero(on)
     for a, b in zip(hits, hits[1:]):
         if (n[b] - n[a]) / fps <= GAP:
@@ -133,8 +176,10 @@ def blurred(track, fps):
     return on
 
 
-def check(frames, fps, models):
+def check(frames, fps, models, young=YOUNG):
     """`frames`: the video's pictures in order (BGR). Gives every followed person's places, and which are blurred."""
+    if young not in YOUNG_RULES:
+        raise ValueError("unknown rule for young girls")
     step = max(1, round(fps / LOOKS_A_SECOND))
     tracks, live = [], []
     before = look = last = None
@@ -159,16 +204,24 @@ def check(frames, fps, models):
                     used.add(j)
         for j in range(len(boxes)):
             if j not in used and sure[j] > START:
-                k = dict(n=[n], box=[boxes[j]], at=[], p=[], nobody=[])
+                k = dict(n=[n], box=[boxes[j]], at=[], p=[], nobody=[], girl=[], young=[])
                 tracks.append(k)
                 live.append(k)
         live = [k for k in live if n - k["n"][-1] <= fps]
         ask = [k for k in live if k["n"][-1] == n and (not k["at"] or n - k["at"][-1] >= ASK_EVERY * fps)]
         if ask:
-            for k, p, nobody in zip(ask, *models.women([body(frame, k["box"][-1]) for k in ask])):
+            looks = list(zip(*models.women([body(frame, k["box"][-1]) for k in ask])))
+            for k, (p, nobody, girl) in zip(ask, looks):
                 k["at"].append(n)
                 k["p"].append(float(p))
                 k["nobody"].append(float(nobody))
+                k["girl"].append(float(girl))
+            # The age is asked only of those who would be blurred
+            women = [i for i, look in enumerate(looks) if look[0] > BLUR_FROM]
+            if women:
+                for i, age in zip(women, models.under_ten(frame, [k["box"][-1] for k in ask], women)):
+                    if age is not None:
+                        ask[i]["young"].append(age)
 
     n = -1
     for n, frame in enumerate(frames):
@@ -187,7 +240,7 @@ def check(frames, fps, models):
     if n >= 0 and looked != n:
         see(n, last)
     for k in tracks:
-        k["blur"] = blurred(k, fps)
+        k["blur"] = blurred(k, fps, young)
     return tracks
 
 

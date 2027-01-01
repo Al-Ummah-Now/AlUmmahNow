@@ -1,14 +1,18 @@
-"""Build stage: the published models, at fixed versions, as ONNX files. All three are Apache-2.0."""
+"""Build stage: the published models, at fixed versions, as ONNX files. Their licences are in LICENCES.md."""
+import shutil
 import sys
 from pathlib import Path
 
 import torch
 from onnxruntime.quantization import QuantType, quantize_dynamic
-from transformers import DFineForObjectDetection, SiglipVisionModel
+from huggingface_hub import hf_hub_download
+from transformers import DFineForObjectDetection, SiglipVisionModel, ViTForImageClassification
 
 FINDER = ("ustc-community/dfine-medium-obj365", "f0fa3695138f3886d0da3f8dd17697e2ee8fc00f")
 SMALL = ("google/siglip2-base-patch16-224", "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2")
 LARGE = ("google/siglip2-so400m-patch14-224", "78e403963a4f6a3640d07803284752326fdf4edf")
+AGE = ("dima806/fairface_age_image_detection", "4e02ab8057ea7fd74b1670940995c5dfda3e6ec0")
+FACES = ("opencv/face_detection_yunet", "3cc26e7f1014a5ee5d74a42acee58bafc9d0a310")
 
 torch.set_grad_enabled(False)
 
@@ -39,6 +43,17 @@ class Look(torch.nn.Module):
         return e / e.norm(dim=-1, keepdim=True)
 
 
+class Age(torch.nn.Module):
+    """A face's age: 0-2, 3-9, then by tens."""
+
+    def __init__(self):
+        super().__init__()
+        self.m = ViTForImageClassification.from_pretrained(AGE[0], revision=AGE[1], attn_implementation="eager").eval()
+
+    def forward(self, x):
+        return self.m(pixel_values=x).logits
+
+
 def main(out: Path):
     out.mkdir(parents=True, exist_ok=True)
     torch.onnx.export(Finder(), (torch.zeros(1, 3, 640, 640),), str(out / "finder.onnx"), input_names=["x"], output_names=["score", "box"], opset_version=17, dynamo=False)
@@ -47,6 +62,8 @@ def main(out: Path):
         torch.onnx.export(Look(model), (torch.zeros(2, 3, 224, 224),), f, input_names=["x"], output_names=["e"], dynamic_axes={"x": {0: "n"}, "e": {0: "n"}}, opset_version=17, dynamo=False)
         # The reduced form is only timed (measure.py), to know what it would save
         quantize_dynamic(f, str(out / f"{name}_int8.onnx"), weight_type=QuantType.QUInt8, op_types_to_quantize=["MatMul"])
+    torch.onnx.export(Age(), (torch.zeros(2, 3, 224, 224),), str(out / "age.onnx"), input_names=["x"], output_names=["e"], dynamic_axes={"x": {0: "n"}, "e": {0: "n"}}, opset_version=17, dynamo=False)
+    shutil.copy(hf_hub_download(FACES[0], "face_detection_yunet_2023mar.onnx", revision=FACES[1]), out / "faces.onnx")
 
 
 if __name__ == "__main__":

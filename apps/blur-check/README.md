@@ -1,15 +1,21 @@
 # blur-check
 
-The check of a video for women, for blurring them (wiki `epics/AUN-BLUR-WOMEN-blur-women-in-videos.md`;
-`docs/features/blur-women.md`). QA only, deployed by hand. For now it only measures its own cost.
+The check for women, for blurring them (wiki `epics/AUN-BLUR-WOMEN-blur-women-in-videos.md`; `docs/features/blur-women.md`).
+QA only, deployed by hand. It checks the uploaded pictures that wait, and measures what the check of videos costs.
 
 - `container/check.py`: the check. Its rules and limits are the ones that were counted in the wiki page.
+- `container/picture.py`: the same for one uploaded picture, moving ones too, and the blurred copy of it.
 - `container/export.py`: fetches the models at fixed versions while the image is built.
 - `container/measure.py`: what the check costs on a machine, on three openly licensed clips.
-- `src/`: the Worker. Every ten minutes it looks whether `BLUR_MEASURE_ID` was measured; if not, it reserves the
+- `BLUR_YOUNG_GIRLS` in `wrangler.qa.jsonc` is the one setting for when a young girl is shown: `sure` (her face says she
+  is under 10) or `cant_tell` (also when it can't be told, unless there is a clear sign of more than 10 years).
+- `src/pictures.ts`: every ten minutes, if the switch is on there and pictures wait, it reserves from the spending limit,
+  starts the container without internet, and checks them one by one until none waits, for eight minutes at most. The files
+  come from api-videos and the answers go back there (`/internal/blur-pictures`).
+- `src/measure.ts`: every ten minutes it looks whether `BLUR_MEASURE_ID` was measured; if not, it reserves the
   most a try can cost from the feature's spending limit, runs the container, and stops it at that time at the latest.
   Two tries at most. The numbers are at `https://media.qa.alummahnow.net/priv/_blur-measure`.
 - `.github/workflows/blur-check.yml`: builds the image, tests and measures it on GitHub's machine (free); by hand on
   main, with **deploy_qa**, it also puts it on QA.
 
-When a measurement is done, set `BLUR_MEASURE_ID` to `""` and deploy, and nothing starts any more.
+When a measurement is done, set `BLUR_MEASURE_ID` to `""` and deploy, and no measurement starts any more.

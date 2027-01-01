@@ -24,12 +24,15 @@ export const containerCost = (seconds: number): Micros => Math.ceil(seconds * MI
 
 /** No job of this feature runs longer; a reservation older than this was lost and stays counted in full. */
 export const BLUR_MAX_SECONDS = 24 * 3600;
-/** The whole-picture blur must be there when the checks have used the rest: a video shows nothing without it. */
+/**
+ * Kept for what nothing can stand in for when the checks of videos have used the rest: the whole-picture blur, without
+ * which a video shows nothing, and the pictures people upload (a second or two each), which stay grey until they are checked.
+ */
 export const VEIL_PART = 0.2;
 /** Tries kept in the month's list; a limit of a few dollars never gets near it. */
 const MAX_OPEN = 500;
 
-export type BlurJobKind = 'check' | 'veil';
+export type BlurJobKind = 'check' | 'veil' | 'picture';
 export type BlurRefusal = 'limit' | 'unreadable' | 'bad_request' | 'already_reserved';
 export type BlurReservation = { granted: true; seconds: number } | { granted: false; reason: BlurRefusal };
 
@@ -69,10 +72,10 @@ export function reserveBlur(before: BlurBudget, limit: Micros | null, tryId: str
 	const state = currentBudget(before, now);
 	const refuse = (reason: BlurRefusal) => ({ state, answer: { granted: false, reason } as const });
 	if (limit === null) return refuse('unreadable');
-	if (!tryId || !validSeconds(seconds) || (kind !== 'check' && kind !== 'veil')) return refuse('bad_request');
+	if (!tryId || !validSeconds(seconds) || !['check', 'veil', 'picture'].includes(kind)) return refuse('bad_request');
 	if (state.open[tryId]) return refuse('already_reserved');
 	const amount = containerCost(seconds);
-	const allowed = kind === 'veil' ? limit : Math.floor(limit * (1 - VEIL_PART));
+	const allowed = kind === 'check' ? Math.floor(limit * (1 - VEIL_PART)) : limit;
 	if (state.spent + reserved(state) + amount > allowed || Object.keys(state.open).length >= MAX_OPEN) {
 		state.reachedAt ??= now;
 		return refuse('limit');

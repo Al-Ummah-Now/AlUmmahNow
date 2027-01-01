@@ -41,7 +41,7 @@ export class MemoryBucket {
 		const raw = this.store.get(key);
 		if (raw === undefined) return null;
 		const customMetadata = this.customMetadata.get(key);
-		return { key, etag: this.etag(key), uploaded: this.uploaded.get(key), json: async () => JSON.parse(raw), text: async () => raw, ...(customMetadata ? { customMetadata } : {}) };
+		return { key, etag: this.etag(key), uploaded: this.uploaded.get(key), json: async () => JSON.parse(raw), text: async () => raw, arrayBuffer: async () => new Response(raw).arrayBuffer(), ...(customMetadata ? { customMetadata } : {}) };
 	}
 
 	/** Like R2 head(): metadata without the body, null when missing. */
