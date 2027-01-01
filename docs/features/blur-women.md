@@ -45,7 +45,7 @@ A new answer that names a media file must go through `choosePlayback`, or ask `c
 **Still open, and why the switch is locked:** lists, search results, cover pictures and the video sitemap carry
 addresses from the clear folder of a public video (`pub/<id>/<rev>/`), and its stream can be worked out from any
 of them. They are closed when the clear version moves to the private folder. The order of the work is in the
-spec, §14.
+spec, §12.
 
 ## Which version plays (`blurPlay`)
 
