@@ -33,14 +33,14 @@ const ageRules: FeaturePrecondition = async (env) => {
 };
 
 /**
- * Women blurred in videos (docs/features/blur-women.md): with it on, a video that was not checked plays
- * nothing, and nothing checks videos yet. Refused until the check and the blurred versions exist.
+ * Women blurred in videos (docs/features/blur-women.md): nothing checks videos or makes
+ * blurred versions yet. Refused until both exist.
  */
 const blurWomen: FeaturePrecondition = async () => ({
   ok: false,
   reason: {
-    en: 'This isn’t ready yet. Videos haven’t been checked, so turning it on would stop them from playing.',
-    ar: 'هذه الميزة غير جاهزة بعد. لم تُفحص المرئيات، فتشغيلها الآن يوقف عرضها.',
+    en: 'This isn’t ready yet. No blurred versions are made, so turning it on would change nothing.',
+    ar: 'هذه الميزة غير جاهزة بعد. لا تُعدّ نسخ مموّهة حتى الآن، فلن يغيّر تشغيلها شيئًا.',
   },
   reasonKey: 'videos_not_checked',
 });

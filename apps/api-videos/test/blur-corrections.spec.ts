@@ -9,7 +9,7 @@ import { blurPlay, clearPictureKey, forgetFeatureSwitches, shownPictureKey, writ
 import { forgetBlurWomen } from '../src/lib/blur-women';
 import { createBlurCorrectionsInternalRouter } from '../src/endpoints/media/blurCorrectionsInternal';
 import {
-	BLURS_A_DAY, caseFor, correctionsAskedBy, decideCorrection, eraseCorrectionsOf, finishCorrections, listCorrections, readCorrection, recordLook, REQUESTS_A_DAY, REQUESTS_A_FILE, requestCorrection, saveVideoCheck, UNDO_MS, undoDecision,
+	caseFor, correctionsAskedBy, decideCorrection, eraseCorrectionsOf, finishCorrections, listCorrections, readCorrection, recordLook, REQUESTS_A_DAY, REQUESTS_A_FILE, requestCorrection, saveVideoCheck, UNDO_MS, undoDecision,
 	type Decision,
 } from '../src/lib/media/blur-corrections';
 import { erasePicture, storedUrls } from '../src/lib/media/picture-blur';
@@ -100,8 +100,8 @@ describe('who may ask, and how often', () => {
 	it("only the owner says that there is no woman in a picture; anybody says that one is not blurred", async () => {
 		const { ask } = await setup();
 		await assert.rejects(ask('usr_other'), refused('not_owner'));
-		assert.deepEqual(await ask(), { result: 'stored', blurred: false });
-		assert.deepEqual(await ask(), { result: 'joined', blurred: false });
+		assert.deepEqual(await ask(), { result: 'stored' });
+		assert.deepEqual(await ask(), { result: 'joined' });
 		await assert.rejects(ask('usr_other', 'blur'), refused('nothing_to_correct'));
 		const shown = await setup('none');
 		assert.equal((await shown.ask('usr_other', 'blur')).result, 'stored');
@@ -156,11 +156,11 @@ describe('who may ask, and how often', () => {
 	it('one picture keeps so many until somebody decides; the next one after that is heard again', async () => {
 		const { ask, count, one, decide } = await setup('none');
 		for (let i = 0; i < REQUESTS_A_FILE; i++) await ask(`usr_${i}`, 'blur');
-		assert.deepEqual(await ask('usr_more', 'blur'), { result: 'joined', blurred: false });
+		assert.deepEqual(await ask('usr_more', 'blur'), { result: 'joined' });
 		await decide(one().id, 'keep');
-		assert.deepEqual(await ask('usr_0', 'blur', NOW + 1), { result: 'joined', blurred: false });
+		assert.deepEqual(await ask('usr_0', 'blur', NOW + 1), { result: 'joined' });
 		assert.equal(one().status, 'decided');
-		assert.deepEqual(await ask('usr_more', 'blur', NOW + 1), { result: 'stored', blurred: false });
+		assert.deepEqual(await ask('usr_more', 'blur', NOW + 1), { result: 'stored' });
 		assert.equal(count('blur_requests'), REQUESTS_A_FILE + 1);
 		assert.equal(one().status, 'open');
 	});
@@ -422,6 +422,30 @@ describe('a decision about a picture', () => {
 		assert.match(plan, /idx_blur_cases_kept.*idx_blur_cases_drop/);
 		assert.equal((await storedUrls(env, [COPY], env.MEDIA_PUBLIC_HOST, 'https://images.test')).get(COPY), `https://images.test${PICTURE}`);
 	});
+	it('a picture whose check failed is shown again when its blur is undone, not left grey', async () => {
+		const { env, row, one, decide } = await setup('failed');
+		const { version } = await decide(await caseFor(env, 'picture', PICTURE), 'blur');
+		assert.deepEqual(row(), { state: 'women', clear: 'private', shown: null });
+		assert.equal((await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW + 1)).applied, 'done');
+		const { state, clear, shown } = row();
+		assert.deepEqual([state, clear], ['none', 'private']);
+		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(shown!, 'jpg'))), 'clear');
+	});
+	it('one that failed in the private folder is shown by its copy, which goes from every cache when a person blurs it', async () => {
+		const { env, db, row, one, decide } = await setup();
+		db.db.exec("UPDATE picture_blur SET state = 'waiting', shown_rev = NULL, shown_ext = NULL");
+		await savePictureResult(env, REV, { result: 'failed', reason: 'x' }, NOW);
+		const copy = shownPictureKey(row().shown!, 'jpg');
+		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(copy)), 'clear');
+		const id = await caseFor(env, 'picture', PICTURE);
+		const shown = await decide(id, 'show');
+		assert.deepEqual([shown.applied, row().state, shownPictureKey(row().shown!, 'jpg')], ['done', 'none', copy], 'it has its copy already');
+		await undoDecision(env, { id, actorId: 'mod', version: shown.version }, NOW + 1);
+		purged = [];
+		await decide(id, 'blur');
+		assert.deepEqual([row().state, row().shown, env.MEDIA.store.has(copy), one().kept_rev], ['women', null, false, null]);
+		assert.ok(purged.some((body) => body.includes(copy)));
+	});
 	it('the undo ends after ten minutes', async () => {
 		const { env, ask, one, decide } = await setup();
 		await ask();
@@ -461,9 +485,8 @@ describe('a decision about a picture', () => {
 });
 
 describe('videos', () => {
-	const veil = { rev: 'eeeeeeee11111111', access: 'priv' };
 	const blurred = { rev: 'ffffffff11111111', access: 'priv' };
-	async function withVideo(womenBlur: object = { of: REV, veil, result: 'none' }, more: object = {}) {
+	async function withVideo(womenBlur: object = { of: REV, result: 'none' }, more: object = {}) {
 		const s = await setup();
 		const video = videoFixture({ id: 'v1', userId: OWNER, uploadStatus: 'ready', isPublic: true, r2: { status: 'ready', rev: REV, access: 'priv' }, womenBlur, ...more }) as any;
 		await s.env.videos.put('v1', JSON.stringify(video));
@@ -472,40 +495,33 @@ describe('videos', () => {
 		return { ...s, video, read, report };
 	}
 	it('a decision is written to the record; people one by one wait for a new version', async () => {
-		const { env, read, decide, one } = await withVideo();
+		const { env, read, decide, one } = await withVideo({ of: REV, result: 'women', blurred });
 		const id = await caseFor(env, 'video', 'v1');
-		assert.equal((await decide(id, 'blur')).applied, 'done');
-		assert.equal((await read()).womenBlur.result, undefined);
-		assert.notEqual(blurPlay(await read()).play, 'clear');
-		await decide(id, 'show');
+		assert.equal((await decide(id, 'show')).applied, 'done');
 		assert.equal((await read()).womenBlur.result, 'none');
+		assert.equal(blurPlay(await read()).play, 'clear');
+		await assert.rejects(decide(id, 'blur'), refused('nothing_to_correct'), 'a video is never blurred as a whole');
 		const people = { people: [{ n: 1, show: true }], missed: [{ atMs: 5, box: [0, 0, 0.5, 0.5] as [number, number, number, number] }] };
 		assert.equal((await decideCorrection(env, { id, actorId: 'mod', decision: 'people', version: one().version, people }, NOW)).applied, 'waits');
 		assert.deepEqual(JSON.parse(one().target_json).people, people);
 	});
-	it('a woman who was missed: the first report blurs the whole video until somebody decides, and `keep` takes that back', async () => {
-		const { env, report, read, decide, one } = await withVideo({ of: REV, veil, result: 'women', blurred });
-		assert.equal(blurPlay(await read()).play, 'blurred');
-		assert.deepEqual(await report('a'), { result: 'stored', blurred: true });
-		assert.equal(blurPlay(await read()).play, 'veil');
-		await assert.rejects(report('b'), refused('nothing_to_correct'));
-		await decide(one().id, 'keep');
-		assert.equal(blurPlay(await read()).play, 'blurred');
-		assert.deepEqual(await report('b'), { result: 'stored', blurred: false });
-		assert.equal(blurPlay(await read()).play, 'blurred');
-		assert.equal((await listCorrections(env, 'open')).items.length, 1);
+	it('a report joins the list and changes nothing by itself, before a decision and after it', async () => {
+		for (const womenBlur of [{ of: REV, result: 'women', blurred }, { of: REV, result: 'none' }]) {
+			const { env, report, read, decide, one } = await withVideo(womenBlur);
+			assert.deepEqual(await report('a'), { result: 'stored' });
+			assert.deepEqual((await read()).womenBlur, womenBlur);
+			assert.equal((await listCorrections(env, 'open')).items.length, 1);
+			await decide(one().id, 'keep');
+			assert.equal((await read()).womenBlur.result, womenBlur.result);
+			const before = JSON.stringify((await read()).womenBlur);
+			assert.deepEqual(await report('b'), { result: 'stored' });
+			assert.equal(JSON.stringify((await read()).womenBlur), before);
+			assert.equal((await listCorrections(env, 'open')).items.length, 1);
+		}
 	});
-	it('without a whole-picture blur a report takes nothing off the air', async () => {
-		const { report, read } = await withVideo({ of: REV, result: 'none' });
-		assert.deepEqual(await report('a'), { result: 'stored', blurred: false });
-		assert.equal(blurPlay(await read()).play, 'clear');
-	});
-	it('after a decision a report only joins the list', async () => {
-		const { env, report, read, decide } = await withVideo();
-		await decide(await caseFor(env, 'video', 'v1'), 'show');
-		const before = JSON.stringify((await read()).womenBlur);
-		for (const user of ['a', 'b', 'c']) assert.deepEqual(await report(user), { result: 'stored', blurred: false });
-		assert.equal(JSON.stringify((await read()).womenBlur), before);
+	it('a video nobody checked can\'t be corrected', async () => {
+		const { report } = await withVideo({ of: REV });
+		await assert.rejects(report('a'), refused('nothing_to_correct'));
 	});
 	it('a new file starts again, and a decision about the old one changes nothing', async () => {
 		const { env, video, decide, one, read } = await withVideo();
@@ -517,65 +533,41 @@ describe('videos', () => {
 		assert.equal((await read()).womenBlur.result, undefined);
 	});
 	it('a new encode of the same file keeps what was asked and decided', async () => {
-		const { env, video, decide, one, report, read } = await withVideo({ of: REV, veil, result: 'women', blurred });
+		const { env, video, decide, one, report, read } = await withVideo({ of: REV, result: 'women', blurred });
 		await report('a');
 		await decide(one().id, 'keep');
-		const next = { of: 'bbbbbbbb22222222', veil, result: 'women', blurred };
+		const next = { of: 'bbbbbbbb22222222', result: 'women', blurred };
 		await env.videos.put('v1', JSON.stringify({ ...video, r2: { ...video.r2, rev: next.of }, womenBlur: next }));
-		assert.deepEqual(await report('a'), { result: 'joined', blurred: false });
-		assert.deepEqual(await report('b'), { result: 'stored', blurred: false });
+		assert.deepEqual(await report('a'), { result: 'joined' });
+		assert.deepEqual(await report('b'), { result: 'stored' });
 		assert.equal(blurPlay(await read()).play, 'blurred');
 		assert.deepEqual([one().of_rev, one().decisions, one().decision, one().apply], [next.of, 1, 'keep', 'moot']);
-		assert.ok((await decide(one().id, 'blur')).applied === 'done', 'and it can be decided about');
+		assert.ok((await decide(one().id, 'show')).applied === 'done', 'and it can be decided about');
 	});
-	it('a report that is carried out while somebody decides does not win', async () => {
-		const { env, one, decide, report, read } = await withVideo({ of: REV, veil, result: 'none' });
-		during(env.videos, () => decide(one().id, 'show'));
+	it('`keep` leaves a newer answer of the check', async () => {
+		const { env, report, read, decide, one } = await withVideo();
 		await report('a');
-		assert.equal(blurPlay(await read()).play, 'clear');
-		assert.deepEqual([one().apply, one().claim], ['done', null]);
-	});
-	it("`keep` after somebody confirmed the blur leaves it, and a newer answer of the check is not overwritten", async () => {
-		const confirmed = await withVideo({ of: REV, veil, result: 'none' });
-		await confirmed.report('a');
-		await confirmed.decide(confirmed.one().id, 'blur');
-		await confirmed.decide(confirmed.one().id, 'keep');
-		assert.equal(blurPlay(await confirmed.read()).play, 'veil');
-
-		const newer = await withVideo({ of: REV, veil, result: 'none' });
-		await newer.report('a');
-		await newer.env.videos.put('v1', JSON.stringify({ ...(await newer.read()), womenBlur: { of: REV, veil, result: 'women', blurred } }));
-		await newer.decide(newer.one().id, 'keep');
-		assert.equal(blurPlay(await newer.read()).play, 'blurred');
+		await env.videos.put('v1', JSON.stringify({ ...(await read()), womenBlur: { of: REV, result: 'women', blurred } }));
+		await decide(one().id, 'keep');
+		assert.equal(blurPlay(await read()).play, 'blurred');
 	});
 	it('a decision and its undo never bring back an older place of the versions', async () => {
-		const { env, one, decide, read } = await withVideo({ of: REV, veil, result: 'women', blurred });
+		const { env, one, decide, read } = await withVideo({ of: REV, result: 'women', blurred });
 		const { version } = await decide(await caseFor(env, 'video', 'v1'), 'show');
 		const now = await read();
 		const { decided, ...saved } = now.womenBlur;
-		assert.deepEqual(saved, { of: REV, veil, blurred, result: 'none' });
+		assert.deepEqual(saved, { of: REV, blurred, result: 'none' });
 		assert.equal(decided, version);
 		now.womenBlur.blurred.access = 'pub';
 		await env.videos.put('v1', JSON.stringify(now));
 		await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW);
-		assert.deepEqual((await read()).womenBlur, { of: REV, veil, blurred: { ...blurred, access: 'pub' }, result: 'women', decided: version + 1 });
+		assert.deepEqual((await read()).womenBlur, { of: REV, blurred: { ...blurred, access: 'pub' }, result: 'women', decided: version + 1 });
 	});
 	it('twenty who say there is no woman take no place of one who says she is not blurred', async () => {
-		const { env, report, count } = await withVideo({ of: REV, veil, result: 'women', blurred });
+		const { env, report, count } = await withVideo({ of: REV, result: 'women', blurred });
 		for (let i = 0; i < REQUESTS_A_FILE + 1; i++) await requestCorrection(env, { kind: 'video', subject: 'v1', userId: `x${i}`, want: 'show' }, NOW);
 		assert.equal(count('blur_requests'), REQUESTS_A_FILE);
-		assert.deepEqual(await report('real'), { result: 'stored', blurred: true });
-	});
-	it('reports blur so many videos a day; the next ones go to the top of the list', async () => {
-		const { env, db, report, read } = await withVideo({ of: REV, veil, result: 'women', blurred });
-		await requestCorrection(env, { kind: 'picture', subject: PICTURE, userId: OWNER, want: 'show' }, NOW - DAY);
-		const insert = db.db.prepare("INSERT INTO blur_cases (id, kind, subject, source, of_rev, veiled_at, created_at, updated_at) VALUES (?, 'video', ?, '0', 'x', ?, 1, 1)");
-		for (let i = 0; i < BLURS_A_DAY; i++) insert.run(`c${i}`, `other${i}`, NOW - 5);
-		assert.deepEqual(await report('a'), { result: 'stored', blurred: false });
-		assert.equal(blurPlay(await read()).play, 'blurred');
-		const { items } = await listCorrections(env, 'open');
-		assert.deepEqual(items.map((i) => [i.kind, i.first]), [['video', true], ['picture', false]]);
-		assert.deepEqual(await report('b', NOW + DAY), { result: 'stored', blurred: true }, 'and the next day it is blurred again');
+		assert.deepEqual(await report('real'), { result: 'stored' });
 	});
 	it('nobody of the channel decides, nor who uploaded it; only the owner counts as owner', async () => {
 		const { env, db, decide } = await withVideo(undefined, { uploadedBy: 'usr_helper' });
@@ -590,7 +582,7 @@ describe('videos', () => {
 	});
 	it('a deleted video, and one under a takedown, are not touched, also by what was decided before', async () => {
 		for (const mark of [{ isDeleted: true }, { csamTakedown: { jobId: 'j' } }]) {
-			const { env, one, read, decide } = await withVideo({ of: REV, veil, result: 'women', blurred });
+			const { env, one, read, decide } = await withVideo({ of: REV, result: 'women', blurred });
 			const id = await caseFor(env, 'video', 'v1');
 			during(env.videos, async () => { throw new Error('away'); });
 			assert.equal((await decide(id, 'show')).applied, 'due');
@@ -601,7 +593,7 @@ describe('videos', () => {
 		}
 	});
 	it('a new file put on while a decision is carried out is left alone', async () => {
-		const { env, decide, one, read } = await withVideo({ of: REV, veil, result: 'women', blurred });
+		const { env, decide, one, read } = await withVideo({ of: REV, result: 'women', blurred });
 		const id = await caseFor(env, 'video', 'v1');
 		const put = env.videos.put.bind(env.videos);
 		during(env.videos, async () => put('v1', JSON.stringify({ ...(await read()), womenBlur: { of: 'bbbbbbbb22222222' } })));
@@ -610,11 +602,11 @@ describe('videos', () => {
 		assert.equal(one().apply, 'moot');
 	});
 	it('an older decision that lands late does not replace a newer one, also before the newer one has ended', async () => {
-		const { env, one, decide, read } = await withVideo({ of: REV, veil, result: 'women', blurred });
+		const { env, one, decide, read } = await withVideo({ of: REV, result: 'women', blurred });
 		const id = await caseFor(env, 'video', 'v1');
 		let seen = '';
 		during(env.videos, async () => {
-			await decide(id, 'blur', NOW, 'mod2');
+			await undoDecision(env, { id, actorId: 'mod2', version: one().version }, NOW);
 			// Another worker takes over after the claim ran out, writes, and is still not done when the first one goes on
 			const { batch } = env.SEARCH_DB;
 			env.SEARCH_DB.batch = async () => { throw new Error('not ended yet'); };
@@ -623,36 +615,36 @@ describe('videos', () => {
 			seen = blurPlay(await read()).play;
 		});
 		await decide(id, 'show');
-		assert.equal(seen, 'veil');
-		assert.equal(blurPlay(await read()).play, 'veil');
+		assert.equal(seen, 'blurred');
+		assert.equal(blurPlay(await read()).play, 'blurred');
 		await finishCorrections(env, NOW + 60 * 60_000);
-		assert.deepEqual([one().apply, blurPlay(await read()).play], ['done', 'veil']);
+		assert.deepEqual([one().apply, blurPlay(await read()).play], ['done', 'blurred']);
 	});
 	it('a Studio edit is other content: what was decided about the one before does not count', async () => {
-		const { env, decide, read, report, one } = await withVideo({ of: REV, veil, result: 'women', blurred });
+		const { env, decide, read, report, one } = await withVideo({ of: REV, result: 'women', blurred });
 		await report('a');
 		await decide(one().id, 'show');
-		await env.videos.put('v1', JSON.stringify({ ...(await read()), studioMedia: { active: 'edit1' }, womenBlur: { of: REV, veil, result: 'women', blurred } }));
-		assert.deepEqual(await report('a'), { result: 'stored', blurred: true });
+		await env.videos.put('v1', JSON.stringify({ ...(await read()), studioMedia: { active: 'edit1' }, womenBlur: { of: REV, result: 'women', blurred } }));
+		assert.deepEqual(await report('a'), { result: 'stored' });
 		assert.deepEqual([one().source, one().decisions], ['0:edit1', 0]);
 	});
 	describe("a check's answer", () => {
 		const NEXT = 'bbbbbbbb22222222';
 		const encoded = async (s: Awaited<ReturnType<typeof withVideo>>) => s.env.videos.put('v1', JSON.stringify({ ...(await s.read()), r2: { status: 'ready', rev: NEXT, access: 'priv' } }));
-		const check = (s: Awaited<ReturnType<typeof withVideo>>, result: 'women' | 'none', of = NEXT) => saveVideoCheck(s.env, 'v1', { of, result, veil, ...(result === 'women' ? { blurred } : {}) } as never, NOW);
+		const check = (s: Awaited<ReturnType<typeof withVideo>>, result: 'women' | 'none', of = NEXT) => saveVideoCheck(s.env, 'v1', { of, result, ...(result === 'women' ? { blurred } : {}) } as never, NOW);
 		it('is written as it is where nobody asked, and only for an encode the video has', async () => {
 			const s = await withVideo();
 			assert.equal(await check(s, 'women'), 'other');
 			await encoded(s);
 			assert.equal(await check(s, 'women'), 'written');
-			assert.deepEqual((await s.read()).womenBlur, { of: NEXT, veil, blurred, result: 'women' });
+			assert.deepEqual((await s.read()).womenBlur, { of: NEXT, blurred, result: 'women' });
 			assert.equal(s.count('blur_cases'), 0);
 			await s.env.videos.put('v1', JSON.stringify({ ...(await s.read()), isDeleted: true }));
 			assert.equal(await check(s, 'none'), 'held');
 		});
 		it('never replaces what a person decided about the same content', async () => {
-			for (const [decision, answer, plays] of [['show', 'women', 'clear'], ['blur', 'none', 'veil'], ['keep', 'none', 'veil']] as const) {
-				const s = await withVideo({ of: REV, veil, result: 'women', blurred });
+			for (const [decision, answer, plays] of [['show', 'women', 'clear'], ['keep', 'none', 'blurred']] as const) {
+				const s = await withVideo({ of: REV, result: 'women', blurred });
 				await s.decide(await caseFor(s.env, 'video', 'v1'), decision);
 				await encoded(s);
 				await check(s, answer);
@@ -661,78 +653,104 @@ describe('videos', () => {
 				assert.equal(blurPlay(await s.read()).play, plays, `${decision}, checked again`);
 			}
 		});
-		it('does not unblur what a report blurred; `keep` then goes back to this answer', async () => {
-			const s = await withVideo({ of: REV, veil, result: 'women', blurred });
-			await s.report('a');
-			await encoded(s);
-			await check(s, 'none');
-			assert.equal(blurPlay(await s.read()).play, 'veil');
-			assert.deepEqual([s.one().veiled, s.one().status, s.one().of_rev], [1, 'open', NEXT]);
-			await s.decide(s.one().id, 'keep');
+		it('a decision while it is being written wins', async () => {
+			const s = await withVideo({ of: REV, result: 'women', blurred });
+			const id = await caseFor(s.env, 'video', 'v1');
+			during(s.env.videos, () => s.decide(id, 'show'));
+			await check(s, 'women', REV);
 			assert.equal(blurPlay(await s.read()).play, 'clear');
 		});
-		it('a decision while it is being written wins', async () => {
-			const s = await withVideo({ of: REV, veil, result: 'women', blurred });
+		it('of a new encode that brings no version leaves the one there is, until it says that there is no woman', async () => {
+			const old = { rev: 'eeeeeeee11111111', access: 'priv' };
+			for (const womenBlur of [{ of: REV, result: 'women', blurred: old }, { of: REV, result: 'women', blurred: old, source: '1' }]) {
+				const s = await withVideo(womenBlur, 'source' in womenBlur ? { uploadRound: 1 } : {});
+				await encoded(s);
+				for (const found of [{ result: 'women' }, {}]) {
+					await saveVideoCheck(s.env, 'v1', { of: NEXT, ...found } as never, NOW);
+					assert.deepEqual((await s.read()).womenBlur, { ...womenBlur, of: NEXT }, JSON.stringify(found));
+					assert.equal(blurPlay(await s.read()).play, 'blurred');
+				}
+				await check(s, 'women');
+				assert.equal((await s.read()).womenBlur.blurred.rev, blurred.rev);
+				await check(s, 'none');
+				assert.equal((await s.read()).womenBlur.blurred, undefined);
+			}
+		});
+		it('of another file or a Studio edit drops the version of the one before, also when it brings none', async () => {
+			for (const other of [{ uploadRound: 1 }, { studioMedia: { active: 'edit1' } }]) {
+				const s = await withVideo({ of: REV, result: 'women', blurred });
+				await s.env.videos.put('v1', JSON.stringify({ ...(await s.read()), ...other, r2: { status: 'ready', rev: NEXT, access: 'priv' } }));
+				await saveVideoCheck(s.env, 'v1', { of: NEXT, result: 'women' }, NOW);
+				assert.equal((await s.read()).womenBlur.blurred, undefined);
+				assert.equal(blurPlay(await s.read()).play, 'clear');
+			}
+		});
+		it('that failed is not what the undo of a decision goes back to', async () => {
+			const s = await withVideo({ of: REV, result: 'women', blurred });
 			const id = await caseFor(s.env, 'video', 'v1');
-			during(s.env.videos, () => s.decide(id, 'blur'));
-			await check(s, 'none', REV);
-			assert.equal(blurPlay(await s.read()).play, 'veil');
+			await s.decide(id, 'keep');
+			await saveVideoCheck(s.env, 'v1', { of: REV }, NOW);
+			await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+			assert.equal(blurPlay(await s.read()).play, 'blurred');
+		});
+		it('the version made for a woman the check missed is taken', async () => {
+			for (const people of [{ people: [], missed: [{ atMs: 5, box: [0, 0, 0.5, 0.5] as [number, number, number, number] }] }, { people: [{ n: 1, show: false }], missed: [] }]) {
+				const s = await withVideo();
+				await decideCorrection(s.env, { id: await caseFor(s.env, 'video', 'v1'), actorId: 'mod', decision: 'people', version: 1, people }, NOW);
+				assert.equal(blurPlay(await s.read()).play, 'clear', 'until it is there');
+				await check(s, 'women', REV);
+				assert.equal(blurPlay(await s.read()).play, 'blurred');
+			}
+		});
+		it('counts after a `keep` that came before any answer', async () => {
+			for (const late of [false, true]) {
+				const s = await withVideo({ of: REV });
+				const id = await caseFor(s.env, 'video', 'v1');
+				// The decision is carried out only after the check's answer was written
+				if (late) during(s.env.videos, () => check(s, 'women', REV));
+				assert.equal((await s.decide(id, 'keep')).applied, 'done');
+				if (!late) await check(s, 'women', REV);
+				assert.equal(blurPlay(await s.read()).play, 'blurred', String(late));
+				await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+				assert.equal(blurPlay(await s.read()).play, 'blurred', `${late}, undone`);
+				await check(s, 'none', REV);
+				assert.equal(blurPlay(await s.read()).play, 'clear');
+			}
 		});
 		it('about the encode before does not replace the one about this encode', async () => {
-			const s = await withVideo({ of: REV, veil });
+			const s = await withVideo({ of: REV });
 			await s.env.videos.put('v1', JSON.stringify({ ...(await s.read()), r2: { status: 'ready', rev: NEXT, access: 'priv', previous: { rev: REV } } }));
 			assert.equal(await check(s, 'women', REV), 'written', 'until there is one');
 			assert.equal(await check(s, 'none'), 'written');
 			assert.equal(await check(s, 'women', REV), 'other');
-			assert.deepEqual((await s.read()).womenBlur, { of: NEXT, veil, result: 'none' });
+			assert.deepEqual((await s.read()).womenBlur, { of: NEXT, result: 'none' });
 		});
 		it('since the only decision is what its undo goes back to', async () => {
 			for (const [later, plays] of [['women', 'blurred'], ['none', 'clear']] as const) {
-				const s = await withVideo({ of: REV, veil, blurred, result: later === 'women' ? 'none' : 'women' });
+				const s = await withVideo({ of: REV, blurred, result: later === 'women' ? 'none' : 'women' });
 				const id = await caseFor(s.env, 'video', 'v1');
 				await s.decide(id, 'keep');
 				await check(s, later, REV);
 				await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
 				assert.equal(blurPlay(await s.read()).play, plays);
 			}
-			// The undo of a second decision goes back to the first one, and after a report to the blurred video
-			const second = await withVideo({ of: REV, veil, blurred, result: 'women' });
+			// The undo of a second decision goes back to the first one
+			const second = await withVideo({ of: REV, blurred, result: 'women' });
 			const id = await caseFor(second.env, 'video', 'v1');
-			await second.decide(id, 'blur');
 			await second.decide(id, 'show');
-			await check(second, 'none', REV);
+			await second.decide(id, 'keep');
+			await check(second, 'women', REV);
 			await undoDecision(second.env, { id, actorId: 'mod', version: second.one().version }, NOW + 1);
-			assert.equal(blurPlay(await second.read()).play, 'veil');
-			const reported = await withVideo({ of: REV, veil, blurred, result: 'women' });
-			await reported.report('a');
-			await reported.decide(reported.one().id, 'show');
-			await check(reported, 'none', REV);
-			await undoDecision(reported.env, { id: reported.one().id, actorId: 'mod', version: reported.one().version }, NOW + 1);
-			assert.equal(blurPlay(await reported.read()).play, 'veil');
+			assert.equal(blurPlay(await second.read()).play, 'clear');
 		});
 		it('of other content starts again', async () => {
-			const s = await withVideo({ of: REV, veil, result: 'women', blurred });
+			const s = await withVideo({ of: REV, result: 'women', blurred });
 			await s.decide(await caseFor(s.env, 'video', 'v1'), 'show');
 			await s.env.videos.put('v1', JSON.stringify({ ...(await s.read()), studioMedia: { active: 'edit1' } }));
 			await encoded(s);
 			await check(s, 'women');
 			assert.equal(blurPlay(await s.read()).play, 'blurred');
 		});
-	});
-	it('a new encode that came without all this can be reported and blurred again while nobody has decided', async () => {
-		const { env, video, report, read } = await withVideo({ of: REV, veil, result: 'women', blurred });
-		await report('a');
-		await env.videos.put('v1', JSON.stringify({ ...video, r2: { ...video.r2, rev: 'bbbbbbbb22222222' }, womenBlur: { of: 'bbbbbbbb22222222', veil, result: 'none' } }));
-		assert.deepEqual(await report('b'), { result: 'stored', blurred: true });
-		assert.equal(blurPlay(await read()).play, 'veil');
-	});
-	it('the undo after the only one who reported it was erased leaves the blurred video in the list', async () => {
-		const { env, db, report, decide, one } = await withVideo({ of: REV, veil, result: 'women', blurred });
-		await report('a');
-		const { version } = await decide(one().id, 'show');
-		await eraseCorrectionsOf(db as never, 'a');
-		await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW);
-		assert.deepEqual((await listCorrections(env, 'open')).items.map((i) => i.blurredUntilDecided), [true]);
 	});
 	it('a deleted video takes its case along', async () => {
 		const { env, report, count } = await withVideo();
@@ -763,14 +781,14 @@ describe('erasing', () => {
 		assert.equal(one().decided_by, 'deleted-user');
 		assert.deepEqual((await readCorrection(env, one().id)).log.map((l) => [l.action, l.actorId]), [['looked', 'deleted-user'], ['keep', 'deleted-user']]);
 	});
-	it('a request of an erased account stays in an open case as one of nobody, and the video blurred', async () => {
+	it('a request of an erased account stays in an open case as one of nobody', async () => {
 		const { env, db } = await setup();
-		const video = videoFixture({ id: 'v1', userId: OWNER, uploadStatus: 'ready', isPublic: true, r2: { status: 'ready', rev: REV, access: 'priv' }, womenBlur: { of: REV, veil: { rev: 'eeeeeeee11111111', access: 'priv' }, result: 'none' } });
+		const video = videoFixture({ id: 'v1', userId: OWNER, uploadStatus: 'ready', isPublic: true, r2: { status: 'ready', rev: REV, access: 'priv' }, womenBlur: { of: REV, result: 'none' } });
 		await env.videos.put('v1', JSON.stringify(video));
 		for (const userId of ['usr_x']) await requestCorrection(env, { kind: 'video', subject: 'v1', userId, want: 'blur' }, NOW);
 		await eraseCorrectionsOf(db as never, 'usr_x');
 		const [item] = (await listCorrections(env, 'open')).items;
-		assert.deepEqual([item!.blur, item!.blurredUntilDecided], [1, true]);
+		assert.equal(item!.blur, 1);
 		assert.equal(JSON.stringify(db.db.prepare('SELECT * FROM blur_requests').all()).includes('usr_x'), false);
 	});
 	it('both ways an account is erased take its requests and the cases of its videos, and its copy of its data has the requests', async () => {

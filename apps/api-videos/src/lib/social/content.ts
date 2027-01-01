@@ -86,7 +86,7 @@ export interface SocialContent {
 	video?: { url: string; durationSeconds: number; width: number | null; height: number | null };
 	/** A community post's images, in order: its cards (a cards post) or its photos (an image post) */
 	images?: SocialImage[];
-	/** A Quran card whose images for the current Quran copy are still being drawn, or a picture that waits for its check: try again shortly */
+	/** A Quran card whose images for the current Quran copy are still being drawn: try again shortly */
 	imagesPending?: boolean;
 	durationSeconds?: number;
 	publishedAt?: string;
@@ -235,12 +235,7 @@ async function readContent(env: SocialContentEnv, channelId: string, event: Soci
 	const own = post as { article?: { title?: string; coverUrl?: string | null }; gif?: { url?: string } };
 	const named = [...postImages(post).map((i) => i.url), post.images?.[0]?.url, own.article?.coverUrl, own.gif?.url].filter((u): u is string => !!u);
 	const sent = await picturesToSend(env as never, [...new Set(named)], await blurWomenOn(env), brandOfEnv(env));
-	const shown = (url: string | null | undefined): string | undefined => {
-		const to = url ? sent.get(url) : null;
-		return to && to !== 'waits' ? to : undefined;
-	};
-	// A post goes out without its picture never because of a check that is still going on
-	imagesPending ||= [...sent.values()].includes('waits');
+	const shown = (url: string | null | undefined): string | undefined => (url && sent.get(url)) || undefined;
 	const text = (post.content ?? '').trim() || (post as { article?: { title?: string } }).article?.title || '';
 	const images = postImages(post).flatMap((i) => (shown(i.url) ? [{ ...i, url: shown(i.url)! }] : []));
 	const thumbnailUrl = shown(post.images?.[0]?.url) || images[0]?.url;

@@ -82,8 +82,10 @@ export interface PlaybackChoice {
 	source: PlaybackSource;
 	sources: ResolvedSource[];
 	decision: PlaybackDecision;
-	/** Something in the picture is blurred (docs/features/blur-women.md): no clear address may go out beside it */
+	/** What the player is told is blurred (docs/features/blur-women.md) */
 	blur?: BlurView;
+	/** The video has a blurred version: no clear address may go out beside this, also when nothing plays */
+	hidesClear?: true;
 }
 
 /** 0..99 drawn per request (assign = view). Statistics only, but never Math.random. */
@@ -116,7 +118,7 @@ export type PlaybackInputs = Awaited<ReturnType<typeof readPlaybackInputs>>;
 
 /**
  * The blurred version of a video as its only source (docs/features/blur-women.md), or null when the
- * clear one may play: the feature is off, or the check found no woman. Only our own storage holds
+ * clear one plays: the feature is off, or there is none. Only our own storage holds
  * blurred versions, so no other provider is offered. Never throws: without an address nothing plays.
  */
 async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { exclude: MediaProviderId[]; context?: string; nowSeconds?: number; inputs?: PlaybackInputs; kept?: boolean }): Promise<PlaybackChoice | null> {
@@ -144,6 +146,7 @@ async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { e
 		source: 'r2',
 		sources,
 		blur: blurView(play),
+		hidesClear: true,
 		decision: {
 			videoId: video.id,
 			strategy: 'priority',
@@ -270,8 +273,8 @@ export function applyPlayback<T extends object>(view: T, choice: PlaybackChoice,
 			delete v.thumbnailSizes;
 		}
 	}
-	if (choice.blur) {
-		v.blur = choice.blur;
+	if (choice.blur) v.blur = choice.blur;
+	if (choice.hidesClear) {
 		// The stored addresses are the clear version's
 		delete v.contentUrl;
 		delete v.videoUrl;

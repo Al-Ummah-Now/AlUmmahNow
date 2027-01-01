@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { recordDiscoveryWriter } from '@al-ummah/shared-types';
 import { PublicPlayItemSchema } from '../src/endpoints/video/publicPlay';
 import { installColoCache, pagesExpire } from './list-world';
-import { BLURRED, BUNNY_HOST, CLEAR, ID, INTERNAL, NO_WOMEN, VEIL, WOMEN, blurWorld, inIndex, media, namesNoClear, useWorker } from './blur-women-world';
+import { BLURRED, BUNNY_HOST, CLEAR, ID, INTERNAL, NO_WOMEN, WOMEN, blurWorld, inIndex, media, namesNoClear, useWorker } from './blur-women-world';
 
 useWorker();
 
@@ -66,10 +66,10 @@ describe('covers', () => {
 	const custom = { thumbnailUrl: UPLOADED, thumbnailType: 'custom' };
 	const cover = (rev: string) => media(rev, 'thumb.jpg');
 
-	it('the site’s answers: the blurred version’s frame instead of a picture nobody checked', async () => {
-		const ask = async (on: boolean) => (await (await blurWorld(WOMEN, { on, more: custom })).call('GET', `/api/videos/${ID}`)).body.thumbnailUrl;
-		assert.equal(await ask(false), UPLOADED);
-		assert.equal(await ask(true), cover(BLURRED.rev));
+	it('the site’s answers: the automatic cover is the blurred version’s, an uploaded one stays until its own check', async () => {
+		const ask = async (on: boolean, more = {}) => (await (await blurWorld(WOMEN, { on, more })).call('GET', `/api/videos/${ID}`)).body.thumbnailUrl;
+		assert.deepEqual([await ask(false), await ask(true)], [cover(CLEAR), cover(BLURRED.rev)]);
+		assert.deepEqual([await ask(false, custom), await ask(true, custom)], [UPLOADED, UPLOADED]);
 	});
 
 	it('the admin’s answers too', async () => {
@@ -79,8 +79,8 @@ describe('covers', () => {
 	});
 
 	it('the editor’s answer keeps the stored cover for who edits the video, and for nobody else', async () => {
-		const { call } = await blurWorld(WOMEN, { more: custom });
-		assert.equal((await call('GET', `/api/videos/${ID}?for=edit`, { as: 'owner' })).body.thumbnailUrl, UPLOADED);
+		const { call } = await blurWorld(WOMEN);
+		assert.equal((await call('GET', `/api/videos/${ID}?for=edit`, { as: 'owner' })).body.thumbnailUrl, cover(CLEAR));
 		for (const as of ['someone', undefined]) {
 			const other = await call('GET', `/api/videos/${ID}?for=edit`, { as });
 			assert.equal(other.body.thumbnailUrl, cover(BLURRED.rev));
@@ -104,7 +104,6 @@ describe('the search index is behind the record', () => {
 	for (const [name, record, indexed, plays] of [
 		['women, the index still says "no woman"', WOMEN, NO_WOMEN, BLURRED.rev],
 		['women, the index has no note yet', WOMEN, null, BLURRED.rev],
-		['women, the index still says "not checked"', WOMEN, { of: CLEAR, veil: VEIL }, BLURRED.rev],
 		['no woman, the index has no note yet', NO_WOMEN, null, CLEAR],
 		['no woman, the index still says "women"', NO_WOMEN, WOMEN, CLEAR],
 	] as const) {
@@ -134,8 +133,9 @@ describe('the play data for the apps and other sites: what is not there is null,
 		['switched off', WOMEN, false, clear],
 		['no woman', NO_WOMEN, true, clear],
 		['women', WOMEN, true, blurred(BLURRED.rev)],
-		['not checked yet', { of: CLEAR, veil: VEIL }, true, blurred(VEIL.rev)],
-		['no record of a check', undefined, true, nothing],
+		['not checked', undefined, true, clear],
+		['a woman, and no blurred version yet', { of: CLEAR, result: 'women' }, true, clear],
+		['a blurred version that can’t be given out', { ...WOMEN, blurred: 'x' }, true, nothing],
 	] as const) {
 		it(`one video and the Shorts, ${name}`, async () => {
 			const { call } = await blurWorld(record, { on, more: { duration: 40, width: 1080, height: 1920 } });
@@ -167,7 +167,7 @@ describe('a list, for videos whose index or kept record is old', () => {
 			const { status, text } = await call('GET', '/api/search?type=video');
 			assert.equal(status, 200, text);
 			assert.ok(text.includes(ID), text);
-			assert.ok(text.includes(cover(BLURRED.rev)), text);
+			assert.ok(text.includes(name === 'the automatic cover' ? cover(BLURRED.rev) : more.thumbnailUrl!), text);
 			namesNoClear({ text }, 'the search');
 		});
 	}
@@ -227,12 +227,6 @@ describe('the switch on the video', () => {
 		namesNoClear(next, 'the video');
 	});
 
-	it('a video not checked yet has no clear version to give', async () => {
-		const { call } = await blurWorld({ of: CLEAR, veil: VEIL });
-		const { body, text } = await call('POST', `/api/videos/${ID}/clear-playback`);
-		assert.equal(body.playUrl, media(VEIL.rev));
-		namesNoClear({ text }, 'clear-playback');
-	});
 });
 
 it('the admin’s answer about a video names no clear stream or file', async () => {

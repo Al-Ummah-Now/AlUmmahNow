@@ -18,9 +18,10 @@ const OWNER_CACHE_MAX = 5000;
 const MISS_TTL_MS = 5 * 60 * 1000;
 const ownerCache = tenantMap<string, { id: string | null; at: number }>();
 
-export function bunnyOwnerResolver(env: { SEARCH_DB?: D1Database }): ((guids: string[]) => Promise<ReadonlyMap<string, string>>) | undefined {
+/** `unread` gets those whose owner could not be read: without an entry an id that is not answered is no copy of a video. */
+export function bunnyOwnerResolver(env: { SEARCH_DB?: D1Database }): ((guids: string[], unread?: Set<string>) => Promise<ReadonlyMap<string, string>>) | undefined {
 	if (!env.SEARCH_DB) return undefined;
-	return async (guids) => {
+	return async (guids, unread) => {
 		const owners = new Map<string, string>();
 		const asked: string[] = [];
 		for (const guid of guids) {
@@ -31,7 +32,10 @@ export function bunnyOwnerResolver(env: { SEARCH_DB?: D1Database }): ((guids: st
 		if (!asked.length) return owners;
 		// A lookup that fails keeps nothing: only the owners known already are answered
 		const found = await videoIdsForRefs(env, 'bunny', asked).catch(() => null);
-		if (!found) return owners;
+		if (!found) {
+			for (const guid of asked) unread?.add(guid);
+			return owners;
+		}
 		for (const guid of asked) {
 			const id = found.get(guid);
 			if (ownerCache.size >= OWNER_CACHE_MAX) ownerCache.delete(ownerCache.keys().next().value!);

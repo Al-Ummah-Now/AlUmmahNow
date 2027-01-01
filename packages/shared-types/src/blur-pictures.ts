@@ -9,7 +9,7 @@ import { newMediaRev } from './media-delivery';
 export const PICTURE_BLUR_TABLE = 'picture_blur';
 /** Takes the place of a video's id in the media folders, so the media Worker serves and signs a picture like a frame. */
 export const PICTURES_FOLDER = 'pictures';
-/** A plain grey picture, shown while a picture is not checked. */
+/** A plain grey picture, shown for one with a woman that has no blurred copy. */
 export const GREY_PICTURE_KEY = `pub/${PICTURES_FOLDER}/grey/picture.png`;
 /** What the check can read, and so what may be kept as a clear file. */
 export const PICTURE_EXTS = ['jpg', 'jpeg', 'png', 'webp', 'gif'] as const;
@@ -32,7 +32,7 @@ export interface PictureBlur {
   clear: 'public' | 'private';
   clearRev: string;
   ext: string;
-  /** The copy everyone is shown: blurred where a woman was found, else the picture itself when its clear file is private */
+  /** The copy everyone is shown: blurred where a woman was found, else the picture itself when its clear file is private and it was checked or its check failed */
   shownRev: string | null;
   shownExt: string | null;
 }
@@ -43,11 +43,11 @@ export const shownPictureKey = (rev: string, ext: string): string => `pub/${PICT
 export const newPictureRev = newMediaRev;
 
 /**
- * What everyone is shown while women are blurred: the picture at its own address, its public copy, or nothing of it.
- * Every doubt hides it.
+ * What everyone is shown while women are blurred: the picture at its own address, its public copy, or nothing of it. A
+ * picture that is not checked, or can't be, is shown as it is: by a copy when its file is private. Hidden is only one with a
+ * woman, or whose file is private, that has no copy.
  */
 export function pictureShown(p: PictureBlur | undefined): 'original' | 'copy' | 'hidden' {
-  if (p?.state !== 'none' && p?.state !== 'women') return 'hidden';
-  if (p.state === 'none' && p.clear === 'public') return 'original';
+  if (!p || (p.state !== 'women' && p.clear === 'public')) return 'original';
   return p.shownRev && p.shownExt ? 'copy' : 'hidden';
 }
