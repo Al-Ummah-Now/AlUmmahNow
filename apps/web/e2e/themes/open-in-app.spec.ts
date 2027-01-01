@@ -145,14 +145,27 @@ for (const lang of LANGS) {
         expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.failureSummary}`), `${theme} ${mode}`).toEqual([]);
       }
     }
-    await page.setViewportSize({ width: 360, height: 740 });
-    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    const fits = await page.locator(`${BAR} .oia-bar`).evaluate((bar) => {
-      const b = bar.getBoundingClientRect();
-      return [...bar.querySelectorAll('a,button,.oia-name')].every((el) => { const r = el.getBoundingClientRect(); return r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.bottom <= b.bottom + 0.5; });
-    });
-    expect(fits, 'inside the bar at 200%').toBe(true);
-    if (SHOTS) await page.locator(BAR).screenshot({ path: `${SHOTS}/large-text-${lang}.png` });
+    // Phones have fonts of their own, wider than this computer's: nothing leaves the bar with wider letters either
+    // (30% larger ones: spacing them out does nothing to Arabic)
+    await page.addStyleTag({ content: '.wide-font .oia-bar :is(strong,span,a,p){font-size:1.14rem!important}' });
+    for (const wide of [false, true]) {
+      for (const size of ['100%', '200%']) {
+        for (const width of [320, 360, 412]) {
+          await page.setViewportSize({ width, height: 740 });
+          await page.evaluate(([w, s]) => { document.documentElement.classList.toggle('wide-font', w === 'wide'); document.documentElement.style.fontSize = s; }, [wide ? 'wide' : '', size] as const);
+          const outside = await page.locator(`${BAR} .oia-bar`).evaluate((bar) => {
+            const b = bar.getBoundingClientRect();
+            return [...bar.querySelectorAll<HTMLElement>('a,button,.oia-name,.oia-app,.oia-missed')].filter((el) => {
+              if (getComputedStyle(el).position === 'absolute') return false; // the name, for screen readers only
+              const r = el.getBoundingClientRect();
+              return r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.bottom > b.bottom + 0.5 || el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline';
+            }).map((el) => `${el.dataset.testid ?? el.className} ${Math.round(el.getBoundingClientRect().left - b.left)}..${Math.round(el.getBoundingClientRect().right - b.left)} of ${Math.round(b.width)}`);
+          });
+          expect.soft(outside, `outside the bar: ${width}px, text at ${size}${wide ? ', a wide font' : ''}`).toEqual([]);
+          if (SHOTS && size === '200%') await page.locator(BAR).screenshot({ path: `${SHOTS}/large-text-${lang}-${width}${wide ? '-wide' : ''}.png` });
+        }
+      }
+    }
   });
 
   test(`${lang}: the privacy message and the bar are never in each other's way`, async ({ page }) => {
