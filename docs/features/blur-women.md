@@ -92,6 +92,18 @@ keeps the amount, and every job of the feature asks it before it starts a contai
 - Anything unreadable or lost counts as spent, and then nothing starts.
 - `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
 
+## Making the blurred version
+
+`apps/media/container/women.mjs` tells FFmpeg what to do. Nothing calls it yet.
+
+- The check says where each woman is, five times a second. Her whole place is blurred from one look before she is first seen to one
+  after the last, all of her way between two looks, with a margin of 8% of her longer side. A small grey picture, ten a second, carries that; its
+  edge fades over two of its dots, outside of her place.
+- In her place the picture is brought down to 2 dots on its shorter side. With 3 it could be made out that somebody sits there, with 18 hair and shoulders.
+- The sound is copied, never encoded again.
+- **Two sizes, 360p and 720p,** from one decoding. A third one in 1080p would cost about 2.4 times as much (0.91 to 1.39 instead of 0.37 to 0.57 processor
+  seconds for a second of video), and the hours that $30 pays for count more than the sharper picture.
+
 ## Asking the large model less often
 
 The check (`apps/blur-check/container/check.py`) asks the small model about each person about twice a second, and the large one where
