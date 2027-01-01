@@ -18,7 +18,7 @@ import { brandOfEnv, isBrandSiteHost } from '@al-ummah/tenancy';
 import { logger } from '../logger';
 import type { BlurDecisions } from './blur-decisions';
 import { imagePathInRoot } from './imageFiles';
-import { clearAddress, greyUrl, picturePath, readPictures, shownPictures, uploadedBy } from './picture-blur';
+import { clearAddress, greyIdOf, greyNamer, greyUrl, IN_TEXT, picturePath, plainAddress, readPictures, shownPictures, uploadedBy } from './picture-blur';
 
 /** Fields that hold a picture of the object's video: the two URL signers' list */
 const COVER_FIELDS = new Set(['thumbnailUrl', 'thumbnail', 'previewUrl', 'poster', 'videoThumbnail']);
@@ -36,8 +36,24 @@ const MEDIA_FILE = /^(?:https?:\/\/([^/?#]+)\/)?(?:pub|dl|priv\/[^/?#]+)\/([A-Za
 const UPLOADED_COVER = /^https?:\/\/[^/?#]+\/(?:pub\/thumbs|thumbnails)\/([A-Za-z0-9_-]{1,64})\//;
 const BUNNY_FILE = new RegExp(`^https://([^/?#]+)/(${VIDEO_ID})/([^?#]+)`);
 
-/** Addresses inside a longer text */
-const IN_TEXT = /https?:\/\/[^\s"'<>()]+/g;
+/** Where another address may begin inside one, with its slashes as they are or encoded, more than once too */
+const INNER = /(?<=(?:\/|%(?:25)*2F){2})(?=([a-z0-9.-]+\.[a-z]+(?:\/|%(?:25)*2F)[^\s&#]*))/gi;
+
+/** The addresses inside an address, decoded. */
+function innerAddresses(address: string): string[] {
+	const start = /^(?:https?:)?\/\//i.exec(address)?.[0].length ?? 0;
+	return [...address.matchAll(INNER)].filter((m) => m.index > start).map(([, inner]) => {
+		let plain = inner!;
+		for (let i = 0; i < 5 && plain.includes('%'); i++) {
+			try {
+				plain = decodeURIComponent(plain);
+			} catch {
+				break;
+			}
+		}
+		return `https://${plain}`;
+	});
+}
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Node = { [key: string]: Json };
@@ -178,6 +194,8 @@ interface Address {
 	foreign?: boolean;
 	/** The ids of the object that holds it */
 	of?: string[];
+	/** It stands inside another address (`part`), which goes as a whole unless this one may be shown */
+	inner?: boolean;
 }
 
 const kindOf = (file: string): Address['kind'] => (IMAGE_FILE.test(file) ? 'picture' : STREAM_FILE.test(file) ? 'stream' : 'file');
@@ -257,15 +275,25 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 		const host = PICTURE_FIELD.test(field) ? /^(?:https?:)?\/\/([^/?#]+)\//i.exec(value)?.[1] : undefined;
 		return host && !named.includes(host) && !isBrandSiteHost(brand, host) ? { ...(address ?? { holder, field, ids: [], kind: 'picture' }), foreign: true } : address;
 	};
+	const readInner = (holder: Holder, field: string, part: string): void => {
+		for (const one of innerAddresses(part)) {
+			const inside = readOne(holder, '', one, [], false);
+			if (inside) addresses.push({ ...inside, field, part, inner: true });
+		}
+	};
 	const read = (holder: Holder, field: string, value: string, owners: string[], isCoverField: boolean): void => {
 		if (!value) return;
 		const address = readOne(holder, field, value, owners, isCoverField);
 		// An older import names its picture without the scheme, by a title with spaces
-		if (address && (isCoverField || address.upload || !/\s/.test(value)) && !/^https?:\S*\s/.test(value)) addresses.push({ ...address, of: owners });
+		if (address && (isCoverField || address.upload || !/\s/.test(value)) && !/^https?:\S*\s/.test(value)) {
+			addresses.push({ ...address, of: owners });
+			readInner(holder, field, value);
+		}
 		else if (value.includes('http')) {
 			for (const [part] of value.matchAll(IN_TEXT)) {
 				const inside = readOne(holder, '', part, [], false);
 				if (inside) addresses.push({ ...inside, field, part });
+				readInner(holder, field, part);
 			}
 		}
 	};
@@ -299,6 +327,15 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 	const uploads = [...new Set(addresses.flatMap((a) => a.upload ?? []))];
 	const [known, shown, own] = await Promise.all([summariesOf(env, namedBy(addresses), decisions), shownPictures(env, uploads), clear ? ownUploads(env, clear, uploads) : undefined]);
 	const shortened = new Set<Json[]>();
+	let naming: ReturnType<typeof greyNamer> | undefined;
+	/** Each names its picture, so that an app that saves it sends back which one it was (picture-writes.ts) */
+	const grey = async (address: Address, waits?: string): Promise<string | null> => {
+		const url = await greyUrl(env);
+		if (!url || waits) return url && `${url}?p=${waits}`;
+		const stored = address.part ?? ((address.holder as Node)[address.field] as string);
+		const name = await (await (naming ??= greyNamer(env)))?.(address.inner ? plainAddress(stored) : greyIdOf(stored, brand, env.MEDIA_PUBLIC_HOST));
+		return name ? `${url}?n=${name}` : url;
+	};
 	for (const address of addresses) {
 		const id = address.ids.find((one) => known.get(one) !== 'no_video') ?? address.ids[0];
 		const checked = address.upload === undefined ? undefined : shown.get(address.upload);
@@ -316,12 +353,10 @@ export async function guardAnswerText(text: string, env: BlurGuardEnv, { decisio
 			}
 		}
 		const ofVideo = id !== undefined && !((address.upload !== undefined || address.foreign) && known.get(id) === 'no_video');
-		const grey = async () => {
-			const url = await greyUrl(env);
-			return url && checked && 'waits' in checked ? `${url}?p=${checked.waits}` : url;
-		};
-		const next = checked && 'url' in checked ? checked.url : (ofVideo ? replacement(address, id, known.get(id) ?? 'wait', env.MEDIA_PUBLIC_HOST) : await grey());
-		if (next === undefined) continue;
+		let next = checked && 'url' in checked ? checked.url : ofVideo ? replacement(address, id, known.get(id) ?? 'wait', env.MEDIA_PUBLIC_HOST) : undefined;
+		if (next === undefined && ofVideo) continue;
+		if (address.inner) next = await grey(address);
+		else next ??= ofVideo ? null : await grey(address, checked && 'waits' in checked ? checked.waits : undefined);
 		changed = true;
 		const holder = address.holder as Node;
 		if (address.part !== undefined) holder[address.field] = (holder[address.field] as string).replace(address.part, () => next ?? '');

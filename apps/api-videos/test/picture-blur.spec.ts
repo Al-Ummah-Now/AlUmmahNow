@@ -14,7 +14,7 @@ import { forgetNoVideo } from '../src/lib/media/blur-guard';
 import { sameUpload } from '../src/lib/image-write-urls';
 import { resolveCsamUrl } from '../src/lib/csam/resolve';
 import { deleteDesignImage } from '../src/lib/channel-design/images';
-import { clearUrl, erasePicture, FIRST_READ_MS, forgetPictures, loadableUrl, picturePath, picturesToSend, privateFiles, somePrivate } from '../src/lib/media/picture-blur';
+import { clearUrl, erasePicture, FIRST_READ_MS, forgetPictures, loadableUrl, picturePath, picturesToSend, privateFiles, privateKeyOf, somePrivate } from '../src/lib/media/picture-blur';
 import { removeStreamThumbnails } from '../src/lib/live/thumbnail';
 import { answerMayNameClear, blurGuardMiddleware, clearOf } from '../src/middleware/blur-guard';
 import { broadcast } from '../src/lib/websocket-notify';
@@ -28,6 +28,8 @@ const GREY = `https://${HOST}/pub/pictures/grey/picture.png`;
 const ID = '912859ed-e618-4d04-8438-874a74a251dd';
 const row = (path: string, more: Partial<PictureBlur> = {}): PictureBlur => ({ path, state: 'waiting', clear: 'private', clearRev: `c${path.replace(/[^a-z]/g, '')}`, ext: 'jpg', shownRev: null, shownExt: null, ...more });
 const waits = (path: string) => `${GREY}?p=${row(path).clearRev}`;
+/** A grey picture that names an address without a row */
+const isNamed = (url: string) => new RegExp(`^${GREY.replaceAll('.', '\\.')}\\?n=[0-9a-f]{24}$`).test(url);
 const copy = (rev: string) => `https://${HOST}/pub/pictures/${rev}/picture.jpg`;
 
 async function setup(rows: PictureBlur[] = [], { on = true }: { on?: boolean } = {}) {
@@ -99,11 +101,11 @@ describe('one file has one key', () => {
 
 	it('such an address is grey and gets no row, and neither does a file of another environment', async () => {
 		const { answer, db, env } = await setup([row('/v.jpg', { state: 'none', clear: 'public' })]);
-		assert.equal((await answer({ avatarUrl: `${IMAGES}/x/%2e%2e/v.jpg`, text: `see ${IMAGES}/x/%2e%2e/v.jpg` })).avatarUrl, GREY);
+		assert.ok(isNamed((await answer({ avatarUrl: `${IMAGES}/x/%2e%2e/v.jpg`, text: `see ${IMAGES}/x/%2e%2e/v.jpg` })).avatarUrl));
 		const rows = () => db.db.prepare('SELECT path FROM picture_blur ORDER BY path').all().map((r) => r.path);
 		assert.deepEqual(rows(), ['/v.jpg']);
 		Object.assign(env, { ENVIRONMENT: undefined, IMAGE_FOLDER: 'qa' });
-		assert.equal((await answer({ avatarUrl: `${IMAGES}/theirs_avatar.jpg` })).avatarUrl, GREY);
+		assert.ok(isNamed((await answer({ avatarUrl: `${IMAGES}/theirs_avatar.jpg` })).avatarUrl));
 		await answer({ avatarUrl: `${IMAGES}/env/qa/own_avatar.jpg`, coverUrl: `https://${HOST}/pub/thumbs/v1/a.jpg` });
 		assert.deepEqual(rows(), ['/env/qa/own_avatar.jpg', '/pub/thumbs/v1/a.jpg', '/v.jpg']);
 	});
@@ -148,7 +150,7 @@ describe('the switch is on', () => {
 	it('the cover of a playlist is checked like an avatar; a picture at another site is grey', async () => {
 		const { answer } = await setup(rows);
 		const out = await answer({ playlist: { id: 'pl', thumbnailUrl: `${IMAGES}/new_avatar.jpg` }, other: { id: 'pl', thumbnailUrl: `${IMAGES}/woman_avatar.jpg` }, user: { avatarUrl: 'https://pictures.example.org/me.jpg' }, site: { avatarUrl: 'https://cms.alummahnow.net/media/x.jpg' }, link: { url: 'https://example.org/page' } });
-		assert.deepEqual([out.playlist.thumbnailUrl, out.other.thumbnailUrl, out.user.avatarUrl], [waits('/new_avatar.jpg'), copy('blurredone'), GREY]);
+		assert.deepEqual([out.playlist.thumbnailUrl, out.other.thumbnailUrl, isNamed(out.user.avatarUrl)], [waits('/new_avatar.jpg'), copy('blurredone'), true]);
 		assert.deepEqual([out.site.avatarUrl, out.link.url], ['https://cms.alummahnow.net/media/x.jpg', 'https://example.org/page']);
 	});
 
@@ -176,7 +178,20 @@ describe('the switch is on', () => {
 			return prepare(sql);
 		};
 		const out = await answer({ avatarUrl: `${IMAGES}/man_avatar.jpg` });
-		assert.equal(out.avatarUrl, GREY);
+		assert.ok(isNamed(out.avatarUrl));
+	});
+
+	it('an address inside another one is read too, as it is or encoded: only a checked picture stays in it', async () => {
+		const { answer } = await setup(rows);
+		const secret = `${IMAGES}/new_avatar.jpg`;
+		const twice = encodeURIComponent(encodeURIComponent(secret));
+		const around = (inner: string) => [`https://a.example/?u=${inner}`, `https://a.example/${inner}`, `${IMAGES}/man_avatar.jpg?u=${inner}`, `https://a.example/#x=1&u=${inner}&y=2`];
+		for (const url of [secret, `${IMAGES}/woman_avatar.jpg`, encodeURIComponent(secret), twice, secret.replace('https:', ''), `https://${HOST}/pub/${ID}/aaaaaaaa11111111/master.m3u8`].flatMap(around)) {
+			const out = await answer({ text: `see ${url} now`, link: url, list: [url] });
+			assert.ok(isNamed(out.link) && isNamed(out.list[0]), `${url} ${JSON.stringify(out)}`);
+			assert.equal(out.text, `see ${out.link} now`, url);
+		}
+		for (const url of [...around(`${IMAGES}/man_avatar.jpg`), ...around('https://b.example/x.jpg')]) assert.deepEqual(await answer({ text: `see ${url}`, link: url }), { text: `see ${url}`, link: url });
 	});
 });
 
@@ -298,6 +313,14 @@ describe('the editor’s own answer', () => {
 		assert.ok(await isSigned(out.images[0].url, 'uploaded'));
 		assert.equal(out.images[1].url, copy('z'));
 	});
+
+	it('a picture named in a text is never clear, their own neither', async () => {
+		const { answer } = await setupOwned();
+		for (const clear of [scope, { ownerId: 'owner' }]) {
+			const out = await answer({ id: ID, text: `see ${IMAGES}/up.jpg`, images: [{ caption: `${IMAGES}/up.jpg and more` }] }, clear);
+			assert.deepEqual([out.text, out.images[0].caption], [`see ${copy('y')}`, `${copy('y')} and more`]);
+		}
+	});
 });
 
 describe('messages to open pages', () => {
@@ -360,20 +383,78 @@ describe('an app saves what it was shown', () => {
 		}
 	});
 
-	it('the grey picture of an address nobody checks is what the record has there', async () => {
-		const avatarUrl = 'https://pictures.example.org/me.jpg';
-		assert.deepEqual(JSON.parse(await save(JSON.stringify({ avatarUrl: GREY, name: 'x' }), { prepare: (env) => env.profiles.store.set('u1', JSON.stringify({ avatarUrl })) })), { avatarUrl, name: 'x' });
+	/** What an app is shown of a record */
+	const shown = async (record: unknown, deploy = {}) => {
+		const { answer, env } = await setup(rows);
+		Object.assign(env, deploy);
+		return answer(record);
+	};
+	const stored = (bucket: string, key: string, record: unknown, deploy = {}) => (env: any) => void (env[bucket].store.set(key, JSON.stringify(record)), Object.assign(env, deploy));
+
+	it('a grey picture without a row names its address: each is put back, wherever it was moved', async () => {
+		const [one, two] = ['https://pictures.example.org/1.jpg', 'https://pictures.example.org/2.jpg'];
+		const record = { avatarUrl: one, slides: [{ photo: one }, { photo: two }], about: `see ${IMAGES}/x/%2e%2e/v.jpg.` };
+		const sent = await shown(record);
+		assert.ok(isNamed(sent.avatarUrl) && isNamed(sent.slides[1].photo) && sent.avatarUrl !== sent.slides[1].photo);
+		const prepare = stored('profiles', 'u1', record);
+		assert.deepEqual(JSON.parse(await save(JSON.stringify(sent), { prepare })), record);
+		assert.deepEqual(JSON.parse(await save(JSON.stringify({ slides: [sent.slides[1]] }), { prepare })), { slides: [{ photo: two }] });
+		assert.equal(await save(JSON.stringify(sent)), 'refused 409', 'a record that does not hold them');
 	});
 
-	it("another person's picture is put back only where the saved record has it already", async () => {
+	it('a picture from before, which gets no row: an article that holds it can be saved', async () => {
+		const deploy = { ENVIRONMENT: undefined, IMAGE_FOLDER: 'qa' };
+		const post = { article: { title: 'x', body: `a ![p](${IMAGES}/community-posts/ch1/old.jpg) b` } };
+		const sent = await shown(post, deploy);
+		assert.match(sent.article.body, /^a !\[p\]\(.*\/grey\/picture\.png\?n=.*\) b$/);
+		const at = '/api/community/channels/ch1/posts/post1';
+		const edited = (await save(JSON.stringify({ article: { title: 'new', body: `more ${sent.article.body}` } }), { at, prepare: stored('community_posts', 'posts/ch1/post1.json', post, deploy) }));
+		assert.deepEqual(JSON.parse(edited), { article: { title: 'new', body: `more ${post.article.body}` } });
+	});
+
+	it("never takes another record's picture: the channel's own is put back, not the one in the owner's profile", async () => {
+		const [mine, channels] = ['https://pictures.example.org/me.jpg', 'https://pictures.example.org/channel.jpg'];
+		const both = (deploy: object) => (env: any) => (stored('profiles', 'u1', { avatarUrl: mine })(env), stored('channels', 'ch1', { avatarUrl: channels }, deploy)(env));
+		const { avatarUrl } = await shown({ avatarUrl: channels });
+		assert.deepEqual(JSON.parse(await save(JSON.stringify({ avatarUrl }), { method: 'PUT', at: '/api/channels/ch1', prepare: both({}) })), { avatarUrl: channels });
+		assert.deepEqual(JSON.parse(await save(JSON.stringify({ avatarUrl: GREY }), { method: 'PUT', at: '/api/channels/ch1', prepare: both({ MEDIA_SIGN_KEY: '' }) })), { avatarUrl: channels });
+		assert.equal(await save(JSON.stringify({ avatarUrl: GREY }), { method: 'PUT', at: '/api/channels/ch2', prepare: both({}) }), 'refused 409');
+	});
+
+	it('a grey picture without a name in a list is refused', async () => {
+		const record = { slides: [{ photo: 'https://pictures.example.org/1.jpg' }, { photo: 'https://pictures.example.org/2.jpg' }], list: ['https://pictures.example.org/1.jpg'] };
+		for (const body of [{ slides: [{ photo: GREY }] }, { list: [GREY] }]) assert.equal(await save(JSON.stringify(body), { prepare: stored('profiles', 'u1', record) }), 'refused 409');
+	});
+
+	it("another person's picture is put back only where the edited record has it already", async () => {
 		const body = JSON.stringify({ thumbnailUrl: copy('blurredone'), description: `${copy('blurredone')}` });
 		const url = `${IMAGES}/woman_avatar.jpg`;
 		assert.equal(await save(body, { userId: 'u2', at: '/api/videos/mine1' }), 'refused 409');
-		const holds = (bucket: string, key: string) => ({ userId: 'u2', prepare: (env: any) => env[bucket].store.set(key, JSON.stringify({ text: `see ${url}` })) });
+		const holds = (bucket: string, key: string) => ({ userId: 'u2', prepare: stored(bucket, key, { text: `see ${url}` }) });
 		assert.equal(await save(body, { at: '/api/videos/mine1', ...holds('videos', 'other1') }), 'refused 409');
-		for (const [at, bucket, key] of [['/api/videos/mine1', 'videos', 'mine1'], ['/api/playlists/list1', 'playlists', 'list1'], ['/api/community/channels/ch1/posts/post1', 'community_posts', 'posts/ch1/post1.json']] as const) {
+		for (const [at, bucket, key] of [
+			['/api/videos/mine1', 'videos', 'mine1'], ['/api/playlists/list1', 'playlists', 'list1'], ['/api/community/channels/ch1/posts/post1', 'community_posts', 'posts/ch1/post1.json'], ['/api/live-streams/s1', 'videos', 'livestream:s1'],
+			['/api/channels/ch1', 'channels', 'ch1'], ['/api/channels/ch1/tabs', 'channel_tabs', 'channel-tabs/ch1'], ['/api/channels/ch1/sections/s1', 'channel_sections', 'ch1/s1'], ['/api/channels/ch1/design/draft', 'channel_sections', 'design/ch1/images.json'],
+		] as const) {
 			assert.deepEqual(JSON.parse(await save(body, { at, ...holds(bucket, key) })), { thumbnailUrl: url, description: url }, at);
+			assert.equal(await save(body, { at, method: 'POST', ...holds(bucket, key) }), 'refused 409', at);
 		}
+	});
+
+	it('something new takes only what its writer uploaded, whatever the page it is on shows', async () => {
+		const held = { avatarUrl: `${IMAGES}/new_avatar.jpg`, comments: [{ avatarUrl: `${IMAGES}/woman_avatar.jpg` }] };
+		const prepare = (env: any) => {
+			for (const key of ['v1', 'livestream:v1']) stored('videos', key, held)(env);
+			stored('channels', 'ch1', held)(env);
+			stored('profiles', 'u2', held)(env);
+			stored('community_posts', 'posts/ch1/post1.json', held)(env);
+		};
+		for (const text of [`https://a.example/?u=${GREY}?p=cleartwo`, `${GREY}?p=cleartwo`, copy('blurredone')]) {
+			for (const [method, at] of [['POST', '/api/videos/v1/comments'], ['PUT', '/api/videos/v1/comments/c1'], ['POST', '/api/live-streams/v1/chat'], ['POST', '/api/community/channels/ch1/posts'], ['POST', '/api/community/channels/ch1/posts/post1/comments'], ['PUT', '/api/community/channels/ch1/posts/post1/comments/c1'], ['POST', '/api/playlists']] as const) {
+				assert.equal(await save(JSON.stringify({ text }), { userId: 'u2', method, at, prepare }), 'refused 409', `${method} ${at}`);
+			}
+		}
+		assert.deepEqual(JSON.parse(await save(JSON.stringify({ text: copy('blurredone') }), { method: 'POST', at: '/api/videos/v1/comments' })), { text: `${IMAGES}/woman_avatar.jpg` });
 	});
 
 	it('anything else passes as it was sent', async () => {
@@ -469,6 +550,12 @@ describe('a picture is deleted', () => {
 		env.videos.store.set(`share-cards/v3/${await shareCardFolder('i', shareCardId(copy('x')))}one.jpg`, 'card').set(other, 'card');
 		await erasePicture(env, '/a.jpg');
 		assert.deepEqual([...env.videos.store.keys()], [other]);
+	});
+
+	it('evidence finds it by an older address with two slashes', async () => {
+		const { env } = await setup([row('/old_avatar.jpg', { clearRev: 'oldone' })]);
+		for (const path of ['/old_avatar.jpg', '//old_avatar.jpg']) assert.equal(await privateKeyOf(env, path), clearPictureKey({ clearRev: 'oldone', ext: 'jpg' }));
+		assert.equal(await privateKeyOf(env, '/x/../old_avatar.jpg'), null);
 	});
 
 	it('a private file that the row does not know of yet goes too, and any form of the path finds the row', async () => {

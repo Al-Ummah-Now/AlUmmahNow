@@ -4,7 +4,7 @@
  * picture's files.
  */
 import {
-	BLUR_WOMEN_LOCKED, clearPictureFile, clearPictureKey, GREY_PICTURE_KEY, mediaFrameUrl, newPictureRev, PICTURE_BLUR_TABLE, PICTURE_EXTS, PICTURES_FOLDER, pictureShown,
+	BLUR_WOMEN_LOCKED, clearPictureFile, clearPictureKey, GREY_PICTURE_KEY, mediaFrameUrl, newPictureRev, PICTURE_BLUR_TABLE, PICTURE_EXTS, PICTURES_FOLDER, pictureKey, pictureShown,
 	shareCardId, shownPictureKey, type PictureBlur,
 } from '@al-ummah/shared-types';
 import { perTenant } from '@al-ummah/shared-types/per-tenant';
@@ -33,16 +33,6 @@ const UPLOADED_TO_R2 = /^\/pub\/thumbs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.[a-z]+$/
 const PICTURE_ADDRESS = /^(?:https?:)?(?:\/\/)?([a-z0-9.-]+)(\/[^?#]+)/i;
 /** Where uploads go, under an environment's root; older avatars and imported covers lie at the root itself */
 const UPLOADED = /^\/(?:(?:thumbnails|community-posts|channel-design)\/[A-Za-z0-9_-]+\/)?[^/]+$/;
-
-/**
- * One key for one file: older addresses have two slashes after the host, which is the same file. Any other way to write
- * a second address of it (dot segments, encoded ones too, empty segments, backslashes) has no key.
- */
-function pictureKey(path: string): string | null {
-	const key = path.replace(/^\/+/, '/');
-	if (key.includes('\\') || key.slice(1).split('/').some((part) => !part || /^(?:\.|%2e){1,2}$/i.test(part))) return null;
-	return key;
-}
 
 /**
  * The row key of an uploaded picture's address, as in `image_owners`: any size of it, signed or not, with or without
@@ -121,6 +111,22 @@ export async function greyUrl(env: PictureEnv): Promise<string | null> {
 		}
 	}
 	return `https://${env.MEDIA_PUBLIC_HOST}/${GREY_PICTURE_KEY}`;
+}
+
+/** What a grey picture's name is made from: the picture's path, or for one that is none of ours the address without its scheme. */
+export const greyIdOf = (stored: string, brand: Brand, mediaHost: string | undefined): string => picturePath(stored, brand, mediaHost) || plainAddress(stored);
+export const plainAddress = (stored: string): string => stored.replace(/^(?:https?:)?\/\//i, '');
+
+/**
+ * Names the grey picture that stands for an address without a row (`?n=`), so that a save finds which one it was. Keyed:
+ * from the name nobody can tell the address, nor try a guess. Null without the key.
+ */
+export async function greyNamer(env: PictureEnv): Promise<((id: string) => Promise<string>) | null> {
+	const secret = env.MEDIA_SIGN_KEY ? await getSecret(env.MEDIA_SIGN_KEY as never, 'MEDIA_SIGN_KEY').catch(() => '') : '';
+	if (!secret) return null;
+	const text = new TextEncoder();
+	const key = await crypto.subtle.importKey('raw', text.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+	return async (id) => [...new Uint8Array(await crypto.subtle.sign('HMAC', key, text.encode(`grey-picture:${id}`)))].slice(0, 12).map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** `waits`: nothing of it may be shown yet; `rev` names it in the grey picture's address (storedPicturesInText) */
@@ -204,7 +210,8 @@ export const loadableUrl = async (env: PictureEnv, url: string, brand: Brand): P
 
 /** The key of a picture's clear file in the private bucket, when it is there. */
 export async function privateKeyOf(env: Pick<PictureEnv, 'SEARCH_DB'>, path: string): Promise<string | null> {
-	const row = (await readPictures(env, [path])).get(path);
+	const key = pictureKey(path);
+	const row = key ? (await readPictures(env, [key])).get(key) : undefined;
 	return row?.clear === 'private' ? clearPictureKey(row) : null;
 }
 
@@ -264,7 +271,8 @@ export function forgetPictures(): void {
 	greyThere.value = false;
 }
 
-const IN_TEXT = /https?:\/\/[^\s"'<>()]+/g;
+/** Addresses inside a longer text */
+export const IN_TEXT = /https?:\/\/[^\s"'<>()]+/g;
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 interface Named {
 	holder: { [key: string]: Json };
