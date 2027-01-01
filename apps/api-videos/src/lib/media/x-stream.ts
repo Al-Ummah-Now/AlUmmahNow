@@ -27,6 +27,7 @@ import { mp4JobFor } from './mp4-backfill';
 import { claimMp4Remux, MP4_CLAIM_WINDOW_MS, sendClaimedMp4Job } from './mp4-missing';
 import { bunnyRef } from './providers';
 import { loadPlayable, PlayLookups, type PlayVideo, type PublicPlayEnv } from './public-play';
+import { clearIsHidden } from '../blur-women';
 import { publicMp4Url } from './r2-delivery';
 
 /** Bunny writes MP4 fallbacks up to 720p: X's player gets the sharpest, then smaller ones. */
@@ -53,6 +54,8 @@ export function pickXStreamMp4(availableResolutions: readonly string[] | string 
 
 /** Where a publicly playable video's stream is now (no I/O but the Bunny library lookup). */
 export async function resolveXStream(env: PublicPlayEnv, video: PlayVideo, nowSeconds = Math.floor(Date.now() / 1000)): Promise<XStreamTarget> {
+	// The MP4 is the clear version's (docs/features/blur-women.md)
+	if (await clearIsHidden(env, video)) return { kind: 'none', remux: false };
 	const r2 = publicMp4Url(env, video);
 	if (r2) return { kind: 'r2', url: r2 };
 	// A ready R2 rendition without its MP4: the remux-only job makes it (also while Bunny answers meanwhile)

@@ -21,6 +21,7 @@ import { AuthenticatedRoute, type AppContext } from '../../base';
 import { Str } from '../../lib/chanfana-params';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { apiError } from '../../lib/api-error';
+import { clearIsHidden } from '../../lib/blur-women';
 import { loadVideoRecord, videoReadAccess } from '../../lib/videoReadAccess';
 import { isVideoPubliclyVisible, isVideoRemoved, type VisibilityFields } from '../../lib/visibility';
 import { readDownloadRateLimit, toDownloadRateLimitConfig } from '../../lib/downloads/rate-limit-settings';
@@ -188,7 +189,8 @@ export class VideoDownloadCreate extends AuthenticatedRoute {
 			return apiError(c, 403, OFFLINE_DOWNLOAD_ERROR_CODES.disabled);
 		}
 
-		const mp4Path = publicMp4Path(video);
+		// The MP4 is the clear version's (docs/features/blur-women.md)
+		const mp4Path = (await clearIsHidden(c.env, video)) ? null : publicMp4Path(video);
 		const host = (c.env as unknown as { MEDIA_PUBLIC_HOST?: string }).MEDIA_PUBLIC_HOST;
 		const rendition = shownR2(video);
 		const mp4 = rendition?.result?.mp4;
@@ -372,7 +374,7 @@ export class DownloadsSync extends AuthenticatedRoute {
 			const batchResults = await Promise.all(
 				batch.map(async (videoId): Promise<{ videoId: string; available: boolean; reason?: 'unavailable' | 'disabled_by_creator' }> => {
 					const video = await loadVideoRecord<DownloadableVideo>(c.env, videoId);
-					if (!video || !isPubliclyDownloadableVideo(video) || !publicMp4Path(video)) {
+					if (!video || !isPubliclyDownloadableVideo(video) || !publicMp4Path(video) || (await clearIsHidden(c.env, video))) {
 						return { videoId, available: false, reason: 'unavailable' };
 					}
 					if (!(await isCreatorDownloadsEnabled(c.env, video, channelDefaultCache))) {

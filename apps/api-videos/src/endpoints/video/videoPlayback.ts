@@ -1,7 +1,7 @@
 import { privateAnswer } from '../../lib/private-answer';
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { MEDIA_PROVIDER_IDS, PLAYBACK_FALLBACK_REASONS } from "@al-ummah/shared-types";
+import { MEDIA_PROVIDER_IDS, PLAYBACK_FALLBACK_REASONS, blurPlay, mayShowClear, type PlaybackSourceView } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import { transformVideoToView } from "../../lib/transformations";
@@ -106,6 +106,36 @@ export class VideoPlaybackReport extends OptionalAuthRoute {
 		// The whole capture is at most a few KB; anything bigger is dropped, the report still counts
 		const capture = body.capture && JSON.stringify(body.capture).length <= 16_384 ? body.capture : undefined;
 		return playbackFallback(c, this.getUserId(c), { id: request.params.id, exclude: body.exclude, reason: body.reason, status: body.status ?? undefined, capture });
+	}
+}
+
+/**
+ * POST /api/videos/:id/clear-playback: the viewer used the switch on a video whose women are blurred
+ * (docs/features/blur-women.md). The one place that gives out the clear version's address. It is asked
+ * for one video at a time and nothing is kept about it: the next time the video starts blurred again.
+ * POST, so that no crawler, link preview or prefetch gets there. A video that has no such switch (not
+ * checked yet, or no woman in it) answers with what plays anyway.
+ */
+export class VideoClearPlayback extends OptionalAuthRoute {
+	schema = {
+		tags: ["Videos"],
+		summary: "Play a video without the blur, after the viewer used the switch on it",
+		description:
+			"🔓 **Authentication Optional**: call it only when the viewer turns the blur off on this video (`blur.state` is `women`), never ahead of time. " +
+			"Do not keep the answer: a replay starts blurred.",
+		request: { params: z.object({ id: Str({ description: "Video id" }) }) },
+		responses: PLAYBACK_RESPONSES,
+	};
+
+	async handle(c: AppContext) {
+		const { params } = await this.getValidatedData<typeof this.schema>();
+		const video = await new R2Repository<z.infer<typeof BusinessVideo>>(c.env.videos).getObject(params.id);
+		if (!(await videoReadAccess(c.env, video, this.getUserId(c)))) return c.json({ success: false, error: "Object not found" }, 404);
+		const choice = await choosePlayback(c.env as never, video as never, { context: "clear", ...(mayShowClear(blurPlay(video as never)) ? { clear: true as const } : {}) });
+		logDecision(choice.decision);
+		privateAnswer(c);
+		const { playUrl, sources } = applyPlayback<{ playUrl?: string; sources?: PlaybackSourceView[] }>({}, choice, video as never);
+		return { id: params.id, ...(playUrl ? { playUrl } : {}), delivery: { source: choice.source }, sources: sources ?? [] };
 	}
 }
 

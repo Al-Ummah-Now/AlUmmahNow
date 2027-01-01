@@ -1,4 +1,5 @@
 import { can, channelRoleOf, featureGate, publishedSubtitleTracks, SITE_LOCALES, STUDIO_VIDEO_STATUSES, VIDEO_FAILURE_REASONS, studioTranscodeState, studioVideoStatus, type SiteLocale, type SubtitleTrack } from '@al-ummah/shared-types';
+import { clearIsHidden } from '../../lib/blur-women';
 import { publishedCaptionSources } from '../../lib/captions/sources';
 import { selectedThumbnailChoice, thumbnailChoicesFor } from '../../lib/media/thumbnail-choices';
 import { privateAnswer } from '../../lib/private-answer';
@@ -230,11 +231,14 @@ export class VideoFetch extends OptionalAuthRoute {
 			...transformVideoToView(video, channel),
 			...uploaderFields(video, channel, userId),
 		};
-		const videoView: z.infer<typeof EditableVideoView> = forEdit
+		const mayEdit = !!userId && (channel ? can(channelRoleOf(channel, userId), 'video.edit') : video.userId === userId);
+		// Blurred (docs/features/blur-women.md): `for=edit` names the clear version's files only for those who edit the video
+		const clearHidden = !mayEdit && (await clearIsHidden(c.env, video as never));
+		const videoView: z.infer<typeof EditableVideoView> = forEdit && !clearHidden
 			? Object.assign(baseView, { delivery: { source: 'bunny' as const } })
 			: await withPlayback(c.env as never, video as never, baseView, 'video', playbackInputs);
 
-		videoView.thumbnailChoices = await thumbnailChoicesFor(c.env as never, video as never).catch((error) => {
+		videoView.thumbnailChoices = clearHidden ? [] : await thumbnailChoicesFor(c.env as never, video as never).catch((error) => {
 			logger.warn('[VideoFetch] Could not load thumbnail choices', { videoId: id, error });
 			return [];
 		});
@@ -263,7 +267,6 @@ export class VideoFetch extends OptionalAuthRoute {
 		if (!forEdit) videoView.allowDownloads = video.allowDownloads ?? channel?.defaultAllowDownloads ?? !channelReadFailed;
 
 		// What applies to a viewer; those who edit the video get its own setting, which their app may send back
-		const mayEdit = !!userId && (channel ? can(channelRoleOf(channel, userId), 'video.edit') : video.userId === userId);
 		if (!forEdit && !mayEdit) videoView.commentSettings = (await withEffectiveComments(c.env, [videoView]))[0].commentSettings;
 
 		// The watch page shows no comments or composer on a video made for kids (wiki E20 §5.5); the editor keeps the stored choice

@@ -1,0 +1,197 @@
+/**
+ * What the API gives out while women are blurred (docs/features/blur-women.md). Off: every answer is
+ * what it was. On: no answer names the clear version until the viewer uses the switch on the video.
+ */
+import { beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { Hono } from 'hono';
+import { fromHono } from 'chanfana';
+import { forgetFeatureSwitches, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { VideoFetch } from '../src/endpoints/video/videoFetch';
+import { VideoClearPlayback, VideoPlayback } from '../src/endpoints/video/videoPlayback';
+import { clearIsHidden } from '../src/lib/blur-women';
+import { choosePlayback, withPlayback } from '../src/lib/media/playback';
+import { buildPublicPlay } from '../src/lib/media/public-play';
+import { clearDeliverySettingsCache, writeDeliverySettings } from '../src/lib/media/r2-delivery';
+import { clearHealthCache } from '../src/lib/media/health';
+import { resolveXStream } from '../src/lib/media/x-stream';
+import { errorHandler } from '../src/middleware/error-handler';
+import { MemoryBucket, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
+
+const ID = '912859ed-e618-4d04-8438-874a74a251dd';
+const HOST = 'media.qa.alummahnow.net';
+const BUNNY_HOST = 'vz-cb79844a-c5d.b-cdn.net';
+const CLEAR = 'aaaaaaaa11111111';
+const VEIL = { rev: 'bbbbbbbb22222222', access: 'pub' };
+const BLURRED = { rev: 'cccccccc33333333', access: 'pub' };
+const url = (rev: string, file = 'master.m3u8') => `https://${HOST}/pub/${ID}/${rev}/${file}`;
+const R2 = { status: 'ready', jobId: 'j', rev: CLEAR, access: 'pub', attempts: 1, queuedAt: 'x', result: { rungs: [], mp4: { file: 'video.mp4', bytes: 1 }, thumbnailChoices: ['choice-1.jpg'] } };
+const WOMEN = { of: CLEAR, veil: VEIL, result: 'women', blurred: BLURRED };
+
+async function setup(womenBlur: unknown, on = true, more: Record<string, unknown> = {}) {
+	clearDeliverySettingsCache();
+	clearHealthCache();
+	forgetFeatureSwitches();
+	const db = new SqliteD1();
+	const video = videoFixture({
+		id: ID, userId: 'owner', uploadStatus: 'ready', isPublic: true,
+		playUrl: `https://${BUNNY_HOST}/${ID}/playlist.m3u8`, videoUrl: `https://${BUNNY_HOST}/${ID}/original`, thumbnailUrl: url(CLEAR, 'thumb.jpg'),
+		r2: R2, ...(womenBlur === undefined ? {} : { womenBlur }), ...more,
+	}) as any;
+	const env = {
+		videos: new MemoryBucket({ [ID]: video }), channels: new MemoryBucket(), global_settings: new MemoryBucket(),
+		MEDIA_SIGN_KEY: 'sign-key', MEDIA_PUBLIC_HOST: HOST, bunny_hostname: BUNNY_HOST, SEARCH_DB: db,
+		PROCESSING_CHECK_QUEUE: { send: async () => undefined },
+	} as any;
+	await writeDeliverySettings(env, { mode: 'r2' }, 'admin-1');
+	if (on) await writeFeatureSwitch(env, { key: 'blurWomen', enabled: true, expectedVersion: 0, actorId: 'usr_admin1', currentStored: false });
+	forgetFeatureSwitches();
+	const app = new Hono();
+	app.onError(errorHandler);
+	app.use('*', (_c, next) => next());
+	const router = fromHono(app);
+	router.get('/api/videos/:id', VideoFetch);
+	router.get('/api/videos/:id/playback', VideoPlayback);
+	router.post('/api/videos/:id/clear-playback', VideoClearPlayback);
+	const call = async (path: string, method = 'GET') => {
+		const res = await app.request(path, { method }, env);
+		return { status: res.status, cache: res.headers.get('cache-control'), body: (await res.json()) as Record<string, any> };
+	};
+	return { env, video, call };
+}
+
+/** Nothing in an answer names a file of the clear version, here or at Bunny. */
+function hidesClear(body: unknown, what = '') {
+	const text = JSON.stringify(body);
+	assert.ok(!text.includes(CLEAR), `${what} names the clear version: ${text}`);
+	assert.ok(!text.includes(BUNNY_HOST), `${what} names Bunny's copy: ${text}`);
+	assert.ok(!text.includes('womenBlur'), `${what} carries the stored record`);
+}
+
+beforeEach(() => forgetFeatureSwitches());
+
+describe('the switch is off', () => {
+	it('every answer is the same with and without a blur record on the video', async () => {
+		const plain = await setup(undefined, false);
+		const marked = await setup(WOMEN, false);
+		for (const path of [`/api/videos/${ID}`, `/api/videos/${ID}?for=edit`, `/api/videos/${ID}/playback?exclude=bunny`]) {
+			const a = await plain.call(path);
+			const b = await marked.call(path);
+			assert.equal(b.status, 200, path);
+			assert.deepEqual(b, a, path);
+			assert.ok(!('blur' in b.body), path);
+		}
+		assert.equal((await marked.call(`/api/videos/${ID}`)).body.playUrl, url(CLEAR));
+		const now = 1_800_000_000;
+		assert.deepEqual(await buildPublicPlay(marked.env, marked.video, null, now), await buildPublicPlay(plain.env, plain.video, null, now));
+		assert.deepEqual(await resolveXStream(marked.env, marked.video, now), await resolveXStream(plain.env, plain.video, now));
+		assert.equal(await clearIsHidden(marked.env, marked.video), false);
+	});
+});
+
+describe('the switch is on', () => {
+	it('a video with a woman: only the blurred version is named, and the player is told to show the switch', async () => {
+		const { call } = await setup(WOMEN);
+		const { status, body } = await call(`/api/videos/${ID}`);
+		assert.equal(status, 200);
+		assert.equal(body.playUrl, url(BLURRED.rev));
+		assert.deepEqual(body.sources, [{ provider: 'r2', src: url(BLURRED.rev), type: 'application/x-mpegURL' }]);
+		assert.equal(body.thumbnailUrl, url(BLURRED.rev, 'thumb.jpg'));
+		assert.deepEqual(body.blur, { state: 'women' });
+		hidesClear(body, 'the video');
+	});
+
+	it('a video not checked yet, or whose check failed: the whole picture is blurred, no switch', async () => {
+		const { call } = await setup({ of: CLEAR, veil: VEIL });
+		const { body } = await call(`/api/videos/${ID}`);
+		assert.equal(body.playUrl, url(VEIL.rev));
+		assert.deepEqual(body.blur, { state: 'all' });
+		hidesClear(body, 'the video');
+	});
+
+	it('a video never prepared: nothing plays, and nothing of it is named', async () => {
+		for (const womenBlur of [undefined, { ...WOMEN, of: 'dddddddd44444444' }]) {
+			const { call } = await setup(womenBlur);
+			const { status, body } = await call(`/api/videos/${ID}`);
+			assert.equal(status, 200);
+			assert.ok(!('playUrl' in body));
+			assert.deepEqual(body.sources, []);
+			assert.deepEqual(body.blur, { state: 'all' });
+			hidesClear(body, 'the video');
+		}
+	});
+
+	it('a video without women: as without the feature', async () => {
+		const off = await setup(undefined, false);
+		const on = await setup({ of: CLEAR, veil: VEIL, result: 'none' });
+		assert.deepEqual((await on.call(`/api/videos/${ID}`)).body, (await off.call(`/api/videos/${ID}`)).body);
+	});
+
+	it('the editor’s answer names the clear files to those who edit the video, not to anyone who asks for it', async () => {
+		const { call } = await setup(WOMEN);
+		const { body } = await call(`/api/videos/${ID}?for=edit`);
+		assert.equal(body.playUrl, url(BLURRED.rev));
+		hidesClear(body, 'for=edit');
+	});
+
+	it('a player whose source failed is not sent to the clear one', async () => {
+		const { call } = await setup(WOMEN);
+		const other = await call(`/api/videos/${ID}/playback?exclude=bunny`);
+		assert.equal(other.body.playUrl, url(BLURRED.rev));
+		hidesClear(other.body, 'fallback');
+		const none = await call(`/api/videos/${ID}/playback?exclude=r2`);
+		assert.equal(none.status, 200);
+		assert.deepEqual(none.body.sources, []);
+		hidesClear(none.body, 'fallback without r2');
+	});
+
+	it('a private video’s blurred version is signed for its own folder; without the key nothing plays', async () => {
+		const own = { ...BLURRED, access: 'priv' };
+		const priv = { isPublic: false, r2: { ...R2, access: 'priv' } };
+		const { env, video } = await setup({ of: CLEAR, result: 'women', blurred: own }, true, priv);
+		const { sources } = await choosePlayback(env, video);
+		assert.match(sources[0]!.playUrl, new RegExp(`^https://${HOST}/priv/[^/]+/${ID}/${BLURRED.rev}/master\\.m3u8$`));
+		env.MEDIA_SIGN_KEY = undefined;
+		const view = await withPlayback(env, video, { playUrl: video.playUrl, videoUrl: video.videoUrl } as any);
+		assert.deepEqual(view, { blur: { state: 'women' }, sources: [], delivery: { source: 'r2' } });
+	});
+
+	it('other sites’ player and X get no file of the clear version', async () => {
+		const { env, video } = await setup(WOMEN);
+		const item = await buildPublicPlay(env, video, null, 1_800_000_000);
+		assert.equal(item.hls, url(BLURRED.rev));
+		assert.equal(item.mp4, null);
+		hidesClear(item, 'public play');
+		assert.deepEqual(await resolveXStream(env, video), { kind: 'none', remux: false });
+		const waiting = await setup(undefined);
+		const bare = await buildPublicPlay(waiting.env, { ...waiting.video, thumbnailUrl: undefined }, null, 1_800_000_000);
+		assert.equal(bare.hls, null);
+		hidesClear(bare, 'public play, never prepared');
+	});
+});
+
+describe('the viewer uses the switch on the video', () => {
+	it('the clear version is given, never to be cached', async () => {
+		const { call } = await setup(WOMEN);
+		const { status, cache, body } = await call(`/api/videos/${ID}/clear-playback`, 'POST');
+		assert.equal(status, 200);
+		assert.equal(cache, 'private, no-store');
+		assert.equal(body.playUrl, url(CLEAR));
+		assert.ok(!('blur' in body));
+		// Nothing is kept: the next start is blurred again
+		assert.equal((await call(`/api/videos/${ID}`)).body.playUrl, url(BLURRED.rev));
+	});
+
+	it('before the check has ended the answer is still the blurred picture', async () => {
+		const { call } = await setup({ of: CLEAR, veil: VEIL });
+		const { body } = await call(`/api/videos/${ID}/clear-playback`, 'POST');
+		assert.equal(body.playUrl, url(VEIL.rev));
+		hidesClear(body, 'clear-playback');
+	});
+
+	it('a private video stays private', async () => {
+		const { call } = await setup(WOMEN, true, { isPublic: false });
+		assert.equal((await call(`/api/videos/${ID}/clear-playback`, 'POST')).status, 404);
+	});
+});

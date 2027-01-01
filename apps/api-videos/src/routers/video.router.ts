@@ -4,7 +4,7 @@ import { BulkTranslate } from '../endpoints/video/bulkTranslate';
 import { CaptionTitleApply, CaptionTitleDismiss, CaptionTitleStatus, CaptionTitleSuggest } from '../endpoints/translate/titleSuggestion';
 import { AudioTrackComplete, AudioTrackCreate, AudioTrackDelete, AudioTrackRetry, AudioTrackUpdate, AudioTracksDetect, AudioTracksList } from '../endpoints/audio/audioTracks';
 import { VideoQoe } from "../endpoints/video/videoQoe";
-import { VideoPlayback, VideoPlaybackReport } from "../endpoints/video/videoPlayback";
+import { VideoClearPlayback, VideoPlayback, VideoPlaybackReport } from "../endpoints/video/videoPlayback";
 import { VideoAudio } from "../endpoints/video/videoAudio";
 import { VideoDownloadCreate } from "../endpoints/downloads/downloads";
 import { VideoPublicPlay } from "../endpoints/video/publicPlay";
@@ -359,6 +359,8 @@ videoRouter.post('/:id/qoe', VideoQoe);
 videoRouter.get('/:id/playback', VideoPlayback);
 // The same report with the failed request and the CDN's answer (the web's player; lib/media/playback-failures.ts)
 videoRouter.post('/:id/playback', VideoPlaybackReport);
+// The clear version, after the viewer used the switch on the video (docs/features/blur-women.md)
+videoRouter.post('/:id/clear-playback', VideoClearPlayback);
 // Listen mode audio-first HLS playback (Epic 14, E14-S3b)
 videoRouter.get('/:id/audio', VideoAudio);
 // Offline & Web plain progressive R2 MP4 download URL (Epic 14, E14-S3a)

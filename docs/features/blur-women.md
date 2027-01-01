@@ -12,7 +12,11 @@ while videos are not checked.
 | The record of a video's check and the rule for which version plays | `packages/shared-types/src/blur-women.ts` |
 | The switch and the refusal to turn it on | `feature-registry.ts`, `apps/admin-api/src/lib/feature-preconditions.ts` |
 
-Nothing checks a video or makes a blurred version yet, and no answer to a viewer reads any of this.
+| What the API gives out: one decision, `choosePlayback` | `apps/api-videos/src/lib/media/playback.ts`, `src/lib/blur-women.ts` |
+| The clear version, after the viewer used the switch on the video | `POST /api/videos/:id/clear-playback` (`endpoints/video/videoPlayback.ts`) |
+
+Nothing checks a video or makes a blurred version yet. While the switch is off every answer is the same
+as before.
 
 ## The record
 
@@ -22,6 +26,26 @@ Nothing checks a video or makes a blurred version yet, and no answer to a viewer
 - `veil`: the version with the whole picture blurred, there before the check ends.
 - `result`: `women` or `none`; missing while the check runs, waits or has failed.
 - `blurred`: the version with only the women blurred.
+
+## While the switch is on
+
+- `GET /api/videos/:id`, playlists, the play queue, the player's fallback, other sites' player and the admin's
+  player get only the blurred version, in `playUrl` and `sources`, so apps already installed are right too.
+- `blur: { state }` says what is blurred: `women` (show the switch) or `all` (the whole picture, no switch).
+  Missing: nothing is blurred.
+- Only `POST /api/videos/:id/clear-playback` names the clear version. An app calls it when the viewer uses the
+  switch, never ahead of time, and does not keep the answer: a replay starts blurred.
+- Bunny holds no blurred version, so it is not offered for a video whose picture is blurred.
+- The clear MP4 (downloads, X, other sites' preview) and the separate sound tracks in the clear folder are not
+  given out either, until blurred twins exist.
+- People who may edit the video still get its clear files in the editor (`?for=edit`).
+
+A new answer that names a media file must go through `choosePlayback`, or ask `clearIsHidden` first.
+
+**Still open, and why the switch is locked:** lists, search results, cover pictures and the video sitemap carry
+addresses from the clear folder of a public video (`pub/<id>/<rev>/`), and its stream can be worked out from any
+of them. They are closed when the clear version moves to the private folder. The order of the work is in the
+spec, §14.
 
 ## Which version plays (`blurPlay`)
 
