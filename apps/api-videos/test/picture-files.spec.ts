@@ -1,0 +1,300 @@
+/**
+ * The files of uploaded pictures (docs/features/blur-women.md §Uploaded pictures): whatever the order in which checks,
+ * decisions and a deletion meet, no original is lost and nothing stays that no row names; and the daily sweep of leftovers.
+ */
+import { afterEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { clearPictureKey, forgetFeatureSwitches, GREY_PICTURE_KEY, shownPictureKey, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { BLUR_WOMEN_KEPT_KEY, blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
+import { caseFor, decideCorrection, finishCorrections, undoDecision } from '../src/lib/media/blur-corrections';
+import { erasePicture } from '../src/lib/media/picture-blur';
+import { finishRemovals, nextPicture, savePictureResult, type PictureResult } from '../src/lib/media/picture-check';
+import { SWEEP_MAX, sweepPictureFiles } from '../src/lib/media/picture-files';
+import { MemoryBucket } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
+
+const NOW = 1_800_000_000_000;
+const DAY = 24 * 3600 * 1000;
+const HOUR = 3600 * 1000;
+const REV = 'aaaaaaaa11111111';
+const PICTURE = '/a.jpg';
+const PRIVATE = clearPictureKey({ clearRev: REV, ext: 'jpg' });
+const realFetch = globalThis.fetch;
+afterEach(() => {
+	globalThis.fetch = realFetch;
+});
+
+/** Numbers from 0 to 1, the same ones for the same seed (mulberry32) */
+function numbers(seed: number) {
+	return () => {
+		seed = (seed + 0x6d2b79f5) | 0;
+		let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+	};
+}
+
+/** While `on`, every call to a store waits until it is drawn. `faults`: how many of them fail instead. */
+class Turns {
+	on = false;
+	waiting: (() => void)[] = [];
+	constructor(readonly random: () => number, readonly faults: number) {}
+	async take<T>(work: () => T | Promise<T>): Promise<T> {
+		if (!this.on) return work();
+		await new Promise<void>((go) => this.waiting.push(go));
+		if (this.random() < this.faults) throw new Error('away');
+		return work();
+	}
+	async run(jobs: (() => Promise<unknown>)[]): Promise<void> {
+		this.on = true;
+		let open = jobs.length;
+		for (const job of jobs) void job().catch(() => undefined).finally(() => open--);
+		while (open) {
+			await new Promise((next) => setImmediate(next));
+			if (this.waiting.length) this.waiting.splice(Math.floor(this.random() * this.waiting.length), 1)[0]!();
+		}
+		this.on = false;
+	}
+	/** The same object with its named calls taking turns */
+	store<T extends object>(target: T, calls: string[]): T {
+		return new Proxy(target, {
+			get: (of, name) => {
+				const value = Reflect.get(of, name, of);
+				return typeof value !== 'function' ? value : calls.includes(name as string) ? (...args: unknown[]) => this.take(() => value.apply(of, args)) : value.bind(of);
+			},
+		});
+	}
+}
+
+/** What one run leaves for the next: making a database takes longer than a run */
+type Kept = { db: SqliteD1; global_settings: MemoryBucket };
+
+async function setup(turns: Turns, private_: boolean, kept?: Kept) {
+	const stored = new Map<string, string>();
+	globalThis.fetch = ((input: string, init?: RequestInit) => turns.take(() => {
+		const { pathname, hostname } = new URL(input);
+		if (hostname === 'api.bunny.net') return new Response(null);
+		if (hostname === 'api.cloudflare.com') return Response.json({ success: true });
+		if (init?.method === 'DELETE') return new Response(null, { status: stored.delete(pathname) ? 200 : 404 });
+		const file = stored.get(pathname);
+		return file === undefined ? new Response(null, { status: 404 }) : new Response(file);
+	})) as typeof fetch;
+	const db = kept?.db ?? new SqliteD1();
+	if (kept) for (const table of ['picture_blur', 'blur_requests', 'blur_case_log', 'blur_cases']) db.db.exec(`DELETE FROM ${table}`);
+	// Statements take their turn; a batch is one
+	const real = new WeakMap<object, any>();
+	const statement = (one: any): any => {
+		const own = { bind: (...values: unknown[]) => statement(one.bind(...values)), first: () => turns.take(() => one.first()), all: () => turns.take(() => one.all()), run: () => turns.take(() => one.run()) };
+		real.set(own, one);
+		return own;
+	};
+	const calls = ['get', 'put', 'head', 'delete', 'list'];
+	const env = {
+		videos: turns.store(new MemoryBucket(), calls), channels: new MemoryBucket(), global_settings: kept?.global_settings ?? new MemoryBucket(), MEDIA: turns.store(new MemoryBucket(), calls), MEDIA_PRIVATE: turns.store(new MemoryBucket(), calls),
+		SEARCH_DB: { prepare: (sql: string) => statement(db.prepare(sql)), batch: (all: object[]) => turns.take(() => db.batch(all.map((one) => real.get(one)))) },
+		MEDIA_PUBLIC_HOST: 'media.qa.alummahnow.net', image_storage_key: 'key', ZONE: 'zone', BUNNY_API_KEY: 'key', MEDIA_CDN_API_TOKEN: 'token', ENVIRONMENT: 'production',
+	} as any;
+	db.db.prepare("INSERT INTO picture_blur (path, clear, clear_rev, ext, created_at, updated_at) VALUES (?, ?, ?, 'jpg', 1, 1)").run(PICTURE, private_ ? 'private' : 'public', REV);
+	if (private_) await env.MEDIA_PRIVATE.put(PRIVATE, 'clear');
+	else stored.set(`/zone${PICTURE}`, 'clear');
+	if (!kept?.global_settings.store.size) {
+		forgetFeatureSwitches();
+		forgetBlurWomen();
+		await writeFeatureSwitch(env, { key: 'blurWomen', enabled: true, expectedVersion: 0, actorId: 'usr_admin1', currentStored: false });
+		forgetFeatureSwitches();
+		await blurWomenOn(env);
+	}
+	const row = () => db.db.prepare('SELECT state, clear, shown_rev AS shown FROM picture_blur').get() as { state: string; clear: string; shown: string | null } | undefined;
+	const names = () => new Set((db.db.prepare('SELECT shown_rev AS rev FROM picture_blur UNION SELECT kept_rev FROM blur_cases UNION SELECT drop_rev FROM blur_cases').all() as { rev: string | null }[]).map(({ rev }) => rev && shownPictureKey(rev, 'jpg')));
+	return { env, db, stored, row, names };
+}
+
+describe('whatever the order', () => {
+	// PICTURE_SEED and PICTURE_RUNS: after a change here, run some ten thousand others once
+	const { PICTURE_SEED: first, PICTURE_RUNS: runs } = process.env;
+	/** The last ones found something while this was written */
+	const SEEDS = first ? Array.from({ length: Number(runs ?? 500) }, (_, i) => Number(first) + i) : [...Array.from({ length: 800 }, (_, i) => i + 1), 1402, 1565, 2154, 3689, 20259, 24205, 40030, 60652];
+	for (const [name, faults] of [['nothing fails', 0], ['some calls fail', 0.06]] as const) {
+		it(`no original is lost and nothing is left without a name: ${name}`, async () => {
+			const kept = { db: new SqliteD1(), global_settings: new MemoryBucket() };
+			for (const seed of SEEDS) {
+				const random = numbers(seed);
+				const turns = new Turns(random, faults);
+				const s = await setup(turns, random() < 0.3, kept);
+				const { env } = s;
+				const any = <T>(...of: T[]): T => of[Math.floor(random() * of.length)]!;
+				const women: PictureResult = { result: 'women', bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' };
+				const check = (): PictureResult => any<PictureResult>(women, { result: 'none' }, { result: 'failed', reason: 'x' });
+				const checks = () => Array.from({ length: 2 }, () => { const found = check(); return () => savePictureResult(env, REV, found, NOW); });
+				// Half the runs begin with a picture that was checked, and decide about it
+				const decides = random() < 0.5;
+				if (decides) await savePictureResult(env, REV, random() < 0.7 ? women : check(), NOW);
+				const jobs: (() => Promise<unknown>)[] = decides ? [] : checks();
+				if (decides) {
+					const id = await caseFor(env, 'picture', PICTURE, NOW);
+					const version = () => (s.db.db.prepare('SELECT version FROM blur_cases').get() as { version: number } | undefined)?.version ?? 0;
+					const decide = (n: number) => decideCorrection(env, { id, actorId: `mod${n}`, decision: any('show', s.row()?.state === 'women' ? 'show' : 'blur', 'blur'), version: version() }, NOW + n);
+					if (random() < 0.5) await decide(0);
+					// Later than any claim, so they overlap with one that is still at work
+					const others = [() => undoDecision(env, { id, actorId: 'mod', version: version() }, NOW + 2), () => finishCorrections(env, NOW + HOUR), () => finishCorrections(env, NOW + 2 * HOUR)];
+					jobs.push(() => decide(1), ...others.filter(() => random() < 0.5));
+				}
+				jobs.push(() => finishRemovals(env, NOW + HOUR));
+				const erases = random() < 0.5;
+				if (erases) jobs.push(() => erasePicture(env, PICTURE));
+				await turns.run(jobs);
+
+				const which = `seed ${seed}`;
+				const files = () => [...env.MEDIA.store.keys()] as string[];
+				if (erases) await erasePicture(env, PICTURE);
+				else for (let i = 1; i < 4; i++) await finishCorrections(env, NOW + i * 10 * HOUR);
+				// Without a fault the sweep has nothing to do
+				if (!faults) assert.deepEqual(files().filter((key) => !s.names().has(key)), [], `${which}: left without a name`);
+				await sweepPictureFiles(env, { now: Date.now() + 2 * DAY });
+				assert.deepEqual(files().filter((key) => !s.names().has(key)), [], `${which}: left after the sweep`);
+				const row = s.row();
+				if (erases) {
+					assert.deepEqual([row, files(), env.MEDIA_PRIVATE.store.size], [undefined, [], 0], which);
+					continue;
+				}
+				assert.ok(row, which);
+				assert.ok(row.clear === 'private' ? env.MEDIA_PRIVATE.store.has(PRIVATE) : s.stored.has(`/zone${PICTURE}`), `${which}: the original is where the row says`);
+				if (row.shown && (row.state === 'women' || row.clear === 'private') && row.state !== 'waiting' && row.state !== 'failed') {
+					assert.equal(env.MEDIA.store.get(shownPictureKey(row.shown, 'jpg')) === undefined, false, `${which}: the copy that is shown is there`);
+				}
+			}
+		});
+	}
+});
+
+describe('the original', () => {
+	it('is the file at its own address while the row says so, not one that a stopped try kept', async () => {
+		const women = { result: 'women' as const, bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' };
+		const s = await setup(new Turns(Math.random, 0), false);
+		await s.env.MEDIA_PRIVATE.put(PRIVATE, 'of before');
+		assert.equal(new TextDecoder().decode((await nextPicture(s.env, NOW))?.bytes), 'clear');
+		await savePictureResult(s.env, REV, women, NOW);
+		assert.deepEqual([s.row()?.clear, s.stored.size, new TextDecoder().decode(s.env.MEDIA_PRIVATE.store.get(PRIVATE) as never)], ['private', 0, 'clear']);
+	});
+	it('a copy that may be the last one keeps its name', async () => {
+		const s = await setup(new Turns(Math.random, 0), true);
+		s.db.db.prepare("UPDATE picture_blur SET shown_rev = ?, shown_ext = 'jpg'").run('1111111111111111');
+		await s.env.MEDIA.put(shownPictureKey('1111111111111111', 'jpg'), 'clear');
+		s.env.MEDIA_PRIVATE.store.clear();
+		await savePictureResult(s.env, REV, { result: 'failed', reason: 'x' }, NOW);
+		assert.deepEqual([s.row()?.state, s.row()?.shown, s.env.MEDIA.store.size], ['failed', '1111111111111111', 1]);
+	});
+});
+
+describe('a copy', () => {
+	const COPY = '1111111111111111';
+	const KEY = shownPictureKey(COPY, 'jpg');
+	/** Runs `meanwhile` once, after the first call of this kind */
+	const after = (bucket: any, call: 'put' | 'delete', meanwhile: (key: string) => unknown) => {
+		const real = bucket.store;
+		const first = call === 'put' ? real.set.bind(real) : real.delete.bind(real);
+		real[call === 'put' ? 'set' : 'delete'] = (...args: unknown[]) => {
+			delete real[call === 'put' ? 'set' : 'delete'];
+			const done = first(...args);
+			meanwhile(args[0] as string);
+			return done;
+		};
+	};
+	it('that lost, but that somebody has taken up, stays', async () => {
+		const s = await setup(new Turns(Math.random, 0), true);
+		after(s.env.MEDIA, 'put', () => s.db.db.prepare("UPDATE picture_blur SET state = 'women'").run());
+		assert.equal(await savePictureResult(s.env, REV, { result: 'none' }, NOW), false);
+		assert.ok(s.env.MEDIA.store.has(shownPictureKey(s.row()!.shown!, 'jpg')));
+	});
+	it('of a deleted picture goes too when another one that lost took the private file away', async () => {
+		const s = await setup(new Turns(Math.random, 0), false);
+		after(s.env.MEDIA, 'put', () => s.db.db.prepare('DELETE FROM picture_blur').run());
+		after(s.env.MEDIA_PRIVATE, 'put', (key) => s.env.MEDIA_PRIVATE.store.delete(key));
+		await assert.rejects(savePictureResult(s.env, REV, { result: 'women', bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' }, NOW), /stored whole/);
+		assert.deepEqual([...s.env.MEDIA.store.keys()], []);
+	});
+	it('that lands while its picture or case is deleted goes too, and out of the cache when it was shown', async () => {
+		const ofCase = await setup(new Turns(Math.random, 0), true);
+		ofCase.db.db.prepare("INSERT INTO blur_cases (id, kind, subject, source, of_rev, drop_rev, drop_ext, created_at, updated_at) VALUES ('c', 'picture', ?, 'x', 'x', ?, 'jpg', 1, 1)").run(PICTURE, COPY);
+		const ofRow = await setup(new Turns(Math.random, 0), true);
+		ofRow.db.db.prepare("UPDATE picture_blur SET shown_rev = ?, shown_ext = 'jpg'").run(COPY);
+		for (const s of [ofCase, ofRow]) {
+			await s.env.MEDIA.put(KEY, 'clear');
+			after(s.env.MEDIA, 'delete', (key) => {
+				s.env.MEDIA.store.set(key, 'clear');
+				if (s === ofRow) s.db.db.prepare("UPDATE picture_blur SET state = 'none'").run();
+			});
+			let purges = 0;
+			const { fetch } = globalThis;
+			globalThis.fetch = (async (input: string, init?: RequestInit) => {
+				if (new URL(input).hostname === 'api.cloudflare.com' && (init?.body as string).includes(COPY)) purges++;
+				return fetch(input, init);
+			}) as typeof globalThis.fetch;
+			await erasePicture(s.env, PICTURE);
+			globalThis.fetch = fetch;
+			assert.deepEqual([...s.env.MEDIA.store.keys()], []);
+			assert.equal(purges, s === ofRow ? 4 : 2);
+		}
+	});
+});
+
+describe('the daily sweep', () => {
+	const old = { now: Date.now() + 2 * DAY };
+	const LOST = 'dddddddd11111111';
+	async function withLost() {
+		const s = await setup(new Turns(Math.random, 0), true);
+		s.env.MEDIA_PRIVATE.store.set(clearPictureKey({ clearRev: LOST, ext: 'png' }), 'clear');
+		s.env.MEDIA.store.set(shownPictureKey(LOST, 'jpg'), 'blurred');
+		for (const bucket of [s.env.MEDIA, s.env.MEDIA_PRIVATE]) for (const key of bucket.store.keys()) bucket.uploaded.set(key, new Date());
+		const add = (bucket: 'MEDIA' | 'MEDIA_PRIVATE', key: string) => { s.env[bucket].store.set(key, 'x'); s.env[bucket].uploaded.set(key, new Date()); };
+		return { ...s, add, keys: () => [...s.env.MEDIA.store.keys(), ...s.env.MEDIA_PRIVATE.store.keys()].sort() };
+	}
+
+	it('takes what has no name for a day, and nothing else', async () => {
+		const s = await withLost();
+		const names = { shown: '1111111111111111', kept: '2222222222222222', drop: '3333333333333333' };
+		s.db.db.prepare('UPDATE picture_blur SET shown_rev = ?').run(names.shown);
+		s.db.db.prepare("INSERT INTO blur_cases (id, kind, subject, source, of_rev, kept_rev, kept_ext, drop_rev, drop_ext, created_at, updated_at) VALUES ('c', 'picture', ?, 'x', 'x', ?, 'jpg', ?, 'jpg', 1, 1)").run(PICTURE, names.kept, names.drop);
+		for (const rev of Object.values(names)) s.add('MEDIA', shownPictureKey(rev, 'jpg'));
+		for (const key of [GREY_PICTURE_KEY, `pub/v1/${LOST}/picture.jpg`, `pub/pictures/${LOST}/other.jpg`, `pub/thumbs/v1/${LOST}.jpg`]) s.add('MEDIA', key);
+		const all = s.keys();
+		assert.equal(await sweepPictureFiles(s.env), 0, 'too young');
+		assert.deepEqual(s.keys(), all);
+		assert.equal(await sweepPictureFiles(s.env, old), 2);
+		assert.deepEqual(s.keys(), all.filter((key) => key !== shownPictureKey(LOST, 'jpg') && key !== clearPictureKey({ clearRev: LOST, ext: 'png' })));
+	});
+
+	it('takes nothing while the rows can not be read, while the switch has never been on, or when too many are without one', async () => {
+		const s = await withLost();
+		const { SEARCH_DB, global_settings } = s.env;
+		const all = s.keys();
+		s.env.SEARCH_DB = { prepare: () => { throw new Error('away'); } };
+		await assert.rejects(sweepPictureFiles(s.env, old), /away/);
+		s.env.SEARCH_DB = undefined;
+		assert.equal(await sweepPictureFiles(s.env, old), 0);
+		s.env.SEARCH_DB = SEARCH_DB;
+		assert.ok(global_settings.store.has(BLUR_WOMEN_KEPT_KEY));
+		s.env.global_settings = new MemoryBucket();
+		assert.equal(await sweepPictureFiles(s.env, old), 0);
+		s.env.global_settings = global_settings;
+		assert.deepEqual(s.keys(), all);
+		for (let i = 0; i < SWEEP_MAX; i++) s.add('MEDIA', shownPictureKey(i.toString(16).padStart(16, '0'), 'jpg'));
+		await assert.rejects(sweepPictureFiles(s.env, old), /none was deleted/);
+		assert.equal(s.keys().length, all.length + SWEEP_MAX);
+	});
+
+	it('goes round a large folder from any place, a few pages a run', async () => {
+		const many = Array.from({ length: 9 }, (_, i) => `${i + 1}`.repeat(16));
+		for (const from of ['0000000000000000', '5555555555555555', 'ffffffffffffffff']) {
+			const s = await withLost();
+			for (const rev of many) s.add('MEDIA', shownPictureKey(rev, 'jpg'));
+			assert.equal(await sweepPictureFiles(s.env, { ...old, from, pageSize: 2, pages: 20 }), 11, from);
+		}
+		const s = await withLost();
+		for (const rev of many) s.add('MEDIA', shownPictureKey(rev, 'jpg'));
+		const lists = s.env.MEDIA.calls;
+		assert.equal(await sweepPictureFiles(s.env, { ...old, from: '5555555555555555', pageSize: 2, pages: 1 }), 3);
+		assert.deepEqual([5, 6].map((n) => s.env.MEDIA.store.has(shownPictureKey(`${n}`.repeat(16), 'jpg'))), [false, false]);
+		assert.equal(s.env.MEDIA.calls - lists, 3, 'one list, two deletions');
+	});
+});

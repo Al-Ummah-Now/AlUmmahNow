@@ -738,8 +738,7 @@ describe('a picture is deleted', () => {
 		const { env, db, left } = await setup([row('/a.jpg')]);
 		const del = env.MEDIA_PRIVATE.delete.bind(env.MEDIA_PRIVATE);
 		env.MEDIA_PRIVATE.delete = async (key: string) => {
-			db.db.prepare("UPDATE picture_blur SET state = 'women', shown_rev = 'late', shown_ext = 'jpg' WHERE shown_rev IS NULL").run();
-			env.MEDIA.store.set(shownPictureKey('late', 'jpg'), 'shown');
+			db.db.prepare("UPDATE picture_blur SET state = 'women', shown_rev = 'late', shown_ext = 'jpg' WHERE shown_rev IS NULL").run().changes && env.MEDIA.store.set(shownPictureKey('late', 'jpg'), 'shown');
 			return del(key);
 		};
 		await erasePicture(env, '/a.jpg');

@@ -173,6 +173,11 @@ export async function isUnderTakedown(db: D1Database, targets: readonly EraseTar
 	return !!(await db.prepare(`SELECT 1 AS n FROM json_each(?) t WHERE ${OPEN_CASE(kind, id)} OR ${HELD(kind, id)} LIMIT 1`).bind(pairs(targets)).first());
 }
 
+/** Whether an open case is about the picture at this path: one that nobody knows the uploader of is found only so. */
+export async function isPictureUnderTakedown(db: D1Database, path: string): Promise<boolean> {
+	return !!(await db.prepare("SELECT 1 AS n FROM admin_jobs WHERE kind = 'csam.contain' AND status <> 'succeeded' AND json_extract(params, '$.resolution.imagePath') = ? LIMIT 1").bind(path).first());
+}
+
 /** Which of these accounts are under a takedown of their profile images. */
 export async function uploadersUnderTakedown(db: D1Database, uploaders: readonly string[]): Promise<Set<string>> {
 	if (!uploaders.length) return new Set();

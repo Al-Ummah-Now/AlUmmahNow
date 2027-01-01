@@ -9,10 +9,10 @@ import { clearPictureKey, newPictureRev, PICTURE_BLUR_TABLE, PICTURE_EXTS, repor
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { blurWomenOn } from '../blur-women';
 import { imagesOrigin } from '../brand';
-import { getSecret } from '../env-helpers';
 import { logger } from '../logger';
-import { deleteStoredFile, isOwnImage, purgeBunnyEdge, type ImageFilesEnv } from './imageFiles';
+import { isOwnImage, purgeBunnyEdge, type ImageFilesEnv } from './imageFiles';
 import { copyUrl, endAddress, everyStep, type PictureEnv } from './picture-blur';
+import { deletePictureFile, deleteUnusedCopy, mayGo, publicFile } from './picture-files';
 
 export type PictureCheckEnv = Omit<ImageFilesEnv, 'SEARCH_DB'> & PictureEnv & { BUNNY_API_KEY?: unknown };
 type Row = Pick<PictureBlur, 'path' | 'clear' | 'clearRev' | 'ext' | 'shownRev' | 'shownExt'>;
@@ -44,18 +44,11 @@ const publicUrl = (env: PictureCheckEnv, path: string): string =>
 
 /** The clear file, wherever it is. Null: it is nowhere. */
 async function clearFile(env: PictureCheckEnv, row: Row): Promise<ArrayBuffer | null> {
-	// Looked for here first whatever the row says: a result that stopped halfway has stored it already
+	// At its own address it may have been replaced since a try that stopped halfway kept one privately
+	const original = row.clear === 'public' ? await publicFile(env, row.path) : null;
+	if (original) return original.bytes();
 	const kept = await env.MEDIA_PRIVATE?.get(clearPictureKey(row));
-	if (kept) return kept.arrayBuffer();
-	if (row.clear === 'private') return null;
-	if (row.path.startsWith('/pub/')) return (await (await env.MEDIA?.get(row.path.slice(1)))?.arrayBuffer()) ?? null;
-	const key = env.image_storage_key ? await getSecret(env.image_storage_key as never, 'image_storage_key') : '';
-	if (!key || !env.ZONE) throw new Error('Image storage is not configured');
-	// From the storage itself: the public address may answer from a cache
-	const res = await fetch(`https://storage.bunnycdn.com/${env.ZONE}${row.path.split('/').map(encodeURIComponent).join('/')}`, { headers: { AccessKey: key } });
-	if (res.status === 404) return null;
-	if (!res.ok) throw new Error(`Image storage answered ${res.status}`);
-	return res.arrayBuffer();
+	return (await kept?.arrayBuffer()) ?? null;
 }
 
 /** The next picture to check, for this caller alone until LEASE_MS are over. Null: none waits. */
@@ -137,7 +130,8 @@ export async function savePictureResult(env: PictureCheckEnv, rev: string, found
 	const copy = found.result === 'women' ? { bytes: found.bytes, ext: found.ext } : found.result === 'none' && clear ? { bytes: clear, ext: row.ext } : null;
 	if (found.result === 'none' && row.clear === 'private' && !clear) throw new Error('The private clear file is missing');
 
-	const before = row.shownRev && row.shownExt ? shownPictureKey(row.shownRev, row.shownExt) : null;
+	// Of an earlier try that stopped halfway
+	const before = row.shownRev && row.shownExt ? { rev: row.shownRev, ext: row.shownExt } : null;
 	let shown: { rev: string; ext: string } | null = null;
 	if (copy) {
 		shown = { rev: newPictureRev(), ext: copy.ext };
@@ -146,10 +140,10 @@ export async function savePictureResult(env: PictureCheckEnv, rev: string, found
 		if (!(await name(shown, row.shownRev)).meta.changes) return false;
 		if (before) {
 			try {
-				await env.MEDIA.delete(before);
+				if (!(await deletePictureFile(env, row, before))) throw new Error('No original of the picture was found: its copy stays');
 			} catch (error) {
 				// Named again, so that the next try or a deletion finds it
-				await name({ rev: row.shownRev!, ext: row.shownExt! }, shown.rev);
+				await name(before, shown.rev);
 				throw error;
 			}
 		}
@@ -157,33 +151,50 @@ export async function savePictureResult(env: PictureCheckEnv, rev: string, found
 	}
 	if (moves) {
 		await env.MEDIA_PRIVATE.put(clearPictureKey(row), clear!, { httpMetadata: { contentType: TYPES[row.ext] ?? 'application/octet-stream' } });
-		if ((await env.MEDIA_PRIVATE.head(clearPictureKey(row)))?.size !== clear!.byteLength) throw new Error('The private clear file was not stored whole');
+		if ((await env.MEDIA_PRIVATE.head(clearPictureKey(row)))?.size !== clear!.byteLength) {
+			// Or the picture was deleted meanwhile, and this copy after its row was read
+			if (shown) await deleteUnusedCopy(env, row, shown);
+			throw new Error('The private clear file was not stored whole');
+		}
 	}
+	// Without a new copy the earlier one stays named and stored until this result has won: another one may be showing it
 	const saved = await db.prepare(
 		`UPDATE ${PICTURE_BLUR_TABLE} SET state = ?2, clear = ?3, public_left = MAX(public_left, ?4), shown_rev = ?5, shown_ext = ?6, model = ?7, reason = ?8, attempts = 0, next_at = ?9, updated_at = ?9
 			WHERE clear_rev = ?1 AND state = 'waiting' AND shown_rev IS ?10`,
 	).bind(
-		rev, found.result, moves ? 'private' : row.clear, moves ? 1 : 0, shown?.rev ?? null, shown?.ext ?? null,
+		rev, found.result, moves ? 'private' : row.clear, moves ? 1 : 0, (shown ?? before)?.rev ?? null, (shown ?? before)?.ext ?? null,
 		'model' in found ? (found.model ?? null) : null, 'reason' in found ? found.reason.slice(0, 200) : null, now, shown?.rev ?? row.shownRev,
 	).run();
 	if (!saved.meta.changes) {
-		if (shown) await env.MEDIA.delete(shownPictureKey(shown.rev, shown.ext));
-		// Another result may need the private file, or a try that still runs; a deleted picture has no row
-		const needed = await db.prepare(`SELECT 1 AS x FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ? AND (clear = 'private' OR state = 'waiting')`).bind(rev).first();
-		if (!needed) await env.MEDIA_PRIVATE.delete(clearPictureKey(row));
+		if (shown) await deleteUnusedCopy(env, row, shown);
+		// Stays unless the picture was deleted: another result may need it, now or in a moment
+		await deletePictureFile(env, row, 'private');
 		return false;
 	}
 	logger.info('[PictureCheck] Picture checked', { rev, result: found.result, ...('reason' in found ? { reason: found.reason } : {}) });
-	// Of an earlier try that stopped halfway
-	if (!shown && before) await env.MEDIA.delete(before);
-	if (!moves && row.clear === 'public') await env.MEDIA_PRIVATE.delete(clearPictureKey(row));
+	if (!shown && before) await dropEarlierCopy(env, row, before, found.result);
 	if (moves) await tryRemoval(env, { ...row, attempts: 0 }, now);
 	return true;
+}
+
+/** Its name goes first, so that nobody takes it up while the file goes. Never throws: what stays has no name, and is swept (sweepPictureFiles). */
+async function dropEarlierCopy(env: PictureCheckEnv, row: Row, copy: { rev: string; ext: string }, state: PictureResult['result']): Promise<void> {
+	try {
+		// It may be the last original: then it keeps its name
+		if (!(await mayGo(env, row, copy))) return;
+		const unnamed = await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET shown_rev = NULL, shown_ext = NULL WHERE clear_rev = ?1 AND shown_rev = ?2 AND state = ?3`).bind(row.clearRev, copy.rev, state).run();
+		if (unnamed.meta.changes) await deleteUnusedCopy(env, row, copy);
+	} catch (error) {
+		logger.warn('[PictureCheck] An earlier copy is still to remove', { rev: row.clearRev, error: error instanceof Error ? error.message : String(error) });
+	}
 }
 
 /** A case's own copies of its picture (migration 0198) */
 export interface CaseCopies {
 	id: string;
+	/** The picture's path, and its clear_rev */
+	subject: string;
+	ofRev: string;
 	keptRev: string | null;
 	keptExt: string | null;
 	dropRev: string | null;
@@ -194,9 +205,10 @@ export interface CaseCopies {
 }
 
 /** A public copy of the clear picture goes, from every cache too. Throws until all of it ended. */
-export async function dropCopy(env: PictureCheckEnv, one: Pick<CaseCopies, 'id' | 'dropRev' | 'dropExt'>): Promise<void> {
+export async function dropCopy(env: PictureCheckEnv, one: Pick<CaseCopies, 'id' | 'subject' | 'ofRev' | 'dropRev' | 'dropExt'>): Promise<void> {
 	if (!one.dropRev || !one.dropExt) return;
-	await env.MEDIA!.delete(shownPictureKey(one.dropRev, one.dropExt));
+	// It is the picture itself, so it has the same type
+	if (!(await deletePictureFile(env, { path: one.subject, clearRev: one.ofRev, ext: one.dropExt }, { rev: one.dropRev, ext: one.dropExt }))) throw new Error('No original of the picture was found: its public copy stays');
 	if ((await endAddress(env, copyUrl(env.MEDIA_PUBLIC_HOST!, { shownRev: one.dropRev, shownExt: one.dropExt }))) !== 'purged') throw new Error("Cloudflare's cache can't be emptied: no token is set");
 	await env.SEARCH_DB!.prepare('UPDATE blur_cases SET drop_rev = NULL, drop_ext = NULL WHERE id = ?1 AND drop_rev = ?2').bind(one.id, one.dropRev).run();
 }
@@ -231,9 +243,8 @@ export async function setPictureState(env: PictureCheckEnv, one: CaseCopies, rev
 				.bind(one.id, copy.rev, row.shownRev, row.shownExt, rev),
 		]);
 		if (shown!.meta.changes) return true;
-		// Deleted or changed meanwhile: nobody else may know of the copy any more
-		await env.MEDIA.delete(shownPictureKey(copy.rev, copy.ext));
-		await db.prepare('UPDATE blur_cases SET drop_rev = NULL, drop_ext = NULL WHERE id = ?1 AND drop_rev = ?2').bind(one.id, copy.rev).run();
+		// Deleted or changed meanwhile: nobody else may know of the copy any more. If the case does, its next try begins with that
+		await deleteUnusedCopy(env, row, copy);
 		throw new Error('The picture changed meanwhile');
 	}
 
@@ -255,8 +266,8 @@ export async function setPictureState(env: PictureCheckEnv, one: CaseCopies, rev
 		db.prepare('UPDATE blur_cases SET drop_rev = ?2, drop_ext = ?3, kept_rev = ?4, kept_ext = ?5 WHERE id = ?1 AND changes() > 0').bind(one.id, clearCopy.rev, clearCopy.ext, kept.rev, kept.ext),
 	]);
 	if (!changed!.meta.changes) {
-		// Deleted meanwhile: the private file must not stay behind
-		if (moves && !(await db.prepare(`SELECT 1 AS x FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ? AND (clear = 'private' OR state = 'waiting')`).bind(rev).first())) await env.MEDIA_PRIVATE.delete(clearPictureKey(row));
+		// Only if the picture was deleted meanwhile: another one may be at the same decision, and need it
+		if (moves) await deletePictureFile(env, row, 'private');
 		throw new Error('The picture changed meanwhile');
 	}
 	if (moves) await tryRemoval(env, { ...row, attempts: 0 }, now);
@@ -295,37 +306,35 @@ const STUCK_AFTER = 5;
  * Once a day: one item on the admin's Errors page while pictures have a failed check (they stay grey, and nothing checks
  * them again by itself) or a public file that can't be removed. The first day with none closes it.
  */
-export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionContextLike | undefined): Promise<{ failed: number; stuck: number }> {
-	const none = { failed: 0, stuck: 0 };
+export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionContextLike | undefined): Promise<{ failed: number; stuck: number; undone: number }> {
+	const none = { failed: 0, stuck: 0, undone: 0 };
 	if (!env.SEARCH_DB) return none;
-	const { failed, stuck } = (await env.SEARCH_DB.prepare(
-		`SELECT (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE state = 'failed') AS failed, (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND attempts >= ?) AS stuck`,
+	const { failed, stuck, undone } = (await env.SEARCH_DB.prepare(
+		`SELECT (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE state = 'failed') AS failed, (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND attempts >= ?1) AS stuck, (SELECT COUNT(*) FROM blur_cases WHERE apply = 'due' AND tries >= ?1) AS undone`,
 	).bind(STUCK_AFTER).first<typeof none>()) ?? none;
-	if (!failed && !stuck) resolveNeedsAction(env as ErrorReporterEnv, ctx, TROUBLE_KEY);
+	if (!failed && !stuck && !undone) resolveNeedsAction(env as ErrorReporterEnv, ctx, TROUBLE_KEY);
 	else {
 		reportNeedsAction('api-videos', env as ErrorReporterEnv, ctx, {
 			key: TROUBLE_KEY,
 			source: 'ops',
 			title: 'Uploaded pictures could not be checked or moved',
-			message: `Checks that failed: ${failed}. These pictures stay grey until they are checked again (POST /internal/blur-pictures/recheck). Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("A public file is still to remove").`,
+			message: `Checks that failed: ${failed}. These pictures stay grey until they are checked again (POST /internal/blur-pictures/recheck). Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("A public file is still to remove"). Decisions about a blur that could not be carried out: ${undone}. They are tried again every hour ("A decision is still to carry out").`,
 			itemType: 'picture_blur',
 			itemId: 'failed',
-			extra: { failed: String(failed), stuck: String(stuck) },
+			extra: { failed: String(failed), stuck: String(stuck), undone: String(undone) },
 		});
 	}
-	return { failed, stuck };
+	return { failed, stuck, undone };
 }
 
 /** The file at its public address, in every cache of it, and the share cards made from it. Each step is taken whatever becomes of the others; throws unless all of it ended. */
 async function removePublicFile(env: PictureCheckEnv, row: Row): Promise<void> {
 	if (!isOurs(env, row.path)) throw new Error('The file is not this environment\'s');
-	if (!(await env.MEDIA_PRIVATE?.head(clearPictureKey(row)))) throw new Error('The private clear file is missing; the public one stays');
 	const url = publicUrl(env, row.path);
 	const ownBucket = row.path.startsWith('/pub/');
 	await everyStep(
 		async () => {
-			if (ownBucket) await env.MEDIA!.delete(row.path.slice(1));
-			else if ((await deleteStoredFile(env as never, row.path)) === 'not_ours') throw new Error('The file is not this environment\'s');
+			if (!(await deletePictureFile(env, row, 'public'))) throw new Error('The private clear file is missing; the public one stays');
 		},
 		async () => {
 			if (ownBucket) return;

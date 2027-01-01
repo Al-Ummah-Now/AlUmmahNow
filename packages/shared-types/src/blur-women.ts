@@ -34,6 +34,8 @@ export interface WomenBlur {
   result?: 'women' | 'none';
   /** Only the women blurred (result 'women') */
   blurred?: BlurRendition;
+  /** Which decision of a person the answer knows of: one that knows less never replaces it (api-videos video-blur-answer.ts) */
+  decided?: number;
 }
 
 /*

@@ -15,6 +15,7 @@ import { getSecret } from '../env-helpers';
 import { isUploadRow } from '../csam/imageOwners';
 import { logger } from '../logger';
 import { imagePathInRoot, isOwnImage } from './imageFiles';
+import { deletePictureFile } from './picture-files';
 import { purgeCdnOrThrow } from './r2-delivery';
 import { shareCardKeys } from './share-cards';
 
@@ -390,9 +391,10 @@ export async function storedUrls(env: Pick<PictureEnv, 'SEARCH_DB'>, revs: reado
 	).bind(JSON.stringify([...new Set(revs)])).all<{ path: string; clearRev: string; shownRev: string | null }>();
 	const known = new Set((results ?? []).flatMap((row) => [row.clearRev, row.shownRev]));
 	const others = [...new Set(revs)].filter((rev) => !known.has(rev));
-	// The copy of a picture that somebody decided about: an app or a report may still hold its address
+	// The copy of a picture that somebody decided about: an app or a report may still hold its address. Only pictures have
+	// these; asked with `kind`, the database would read every case
 	const copies = others.length
-		? (await env.SEARCH_DB!.prepare("SELECT subject AS path, kept_rev AS clearRev, drop_rev AS shownRev FROM blur_cases WHERE kind = 'picture' AND (kept_rev IN (SELECT value FROM json_each(?1)) OR drop_rev IN (SELECT value FROM json_each(?1)))").bind(JSON.stringify(others)).all<{ path: string; clearRev: string | null; shownRev: string | null }>()).results ?? []
+		? (await env.SEARCH_DB!.prepare("SELECT subject AS path, kept_rev AS clearRev, drop_rev AS shownRev FROM blur_cases WHERE kept_rev IN (SELECT value FROM json_each(?1)) OR drop_rev IN (SELECT value FROM json_each(?1))").bind(JSON.stringify(others)).all<{ path: string; clearRev: string | null; shownRev: string | null }>()).results ?? []
 		: [];
 	const stored = new Map<string, string>();
 	for (const { path, clearRev, shownRev } of [...(results ?? []), ...copies]) {
@@ -437,13 +439,13 @@ export async function endAddress(env: PictureEnv, url: string): Promise<'purged'
 
 /** What people said and decided about a picture or a video, with the copies kept for it. Its row goes last, as it names them. */
 export async function eraseCase(env: PictureEnv, kind: 'picture' | 'video', subject: string): Promise<void> {
-	const one = await env.SEARCH_DB?.prepare('SELECT id, kept_rev AS keptRev, kept_ext AS keptExt, drop_rev AS dropRev, drop_ext AS dropExt FROM blur_cases WHERE kind = ? AND subject = ?').bind(kind, subject).first<Record<'id' | 'keptRev' | 'keptExt' | 'dropRev' | 'dropExt', string | null>>();
+	const one = await env.SEARCH_DB?.prepare('SELECT id, of_rev AS ofRev, kept_rev AS keptRev, kept_ext AS keptExt, drop_rev AS dropRev, drop_ext AS dropExt FROM blur_cases WHERE kind = ? AND subject = ?').bind(kind, subject).first<Record<'id' | 'ofRev' | 'keptRev' | 'keptExt' | 'dropRev' | 'dropExt', string | null>>();
 	if (!one) return;
-	for (const [shownRev, shownExt] of [[one.keptRev, one.keptExt], [one.dropRev, one.dropExt]]) {
-		if (!shownRev || !shownExt) continue;
-		if (!env.MEDIA) throw new Error('The media bucket is not bound');
-		await env.MEDIA.delete(shownPictureKey(shownRev, shownExt));
-		if (env.MEDIA_PUBLIC_HOST) await endAddress(env, copyUrl(env.MEDIA_PUBLIC_HOST, { shownRev, shownExt }));
+	const copies = [[one.keptRev, one.keptExt], [one.dropRev, one.dropExt]].flatMap(([rev, ext]) => (rev && ext ? [{ rev, ext }] : []));
+	const deleteCopy = (copy: (typeof copies)[number]) => deletePictureFile(env, { path: subject, clearRev: one.ofRev!, ext: copy.ext }, copy, { erasing: true });
+	for (const copy of copies) {
+		await deleteCopy(copy);
+		if (env.MEDIA_PUBLIC_HOST) await endAddress(env, copyUrl(env.MEDIA_PUBLIC_HOST, { shownRev: copy.rev, shownExt: copy.ext }));
 	}
 	const db = env.SEARCH_DB!;
 	await db.batch([
@@ -452,7 +454,9 @@ export async function eraseCase(env: PictureEnv, kind: 'picture' | 'video', subj
 		// A copy named since the read above: again
 		db.prepare('DELETE FROM blur_cases WHERE id = ?1 AND kept_rev IS ?2 AND drop_rev IS ?3').bind(one.id, one.keptRev, one.dropRev),
 	]);
-	if (await db.prepare('SELECT 1 AS x FROM blur_cases WHERE id = ?').bind(one.id).first()) await eraseCase(env, kind, subject);
+	if (await db.prepare('SELECT 1 AS x FROM blur_cases WHERE id = ?').bind(one.id).first()) return eraseCase(env, kind, subject);
+	// Whoever stored one between the two steps above found it named and left it
+	for (const copy of copies) await deleteCopy(copy);
 }
 
 /**
@@ -465,18 +469,20 @@ export async function erasePicture(env: PictureEnv, stored: string): Promise<voi
 	const row = (await readPictures(env, [path])).get(path);
 	if (!row) return;
 	// Whatever the row says: a check that stopped halfway may have stored it already
-	if (env.MEDIA_PRIVATE) await env.MEDIA_PRIVATE.delete(clearPictureKey(row));
+	if (env.MEDIA_PRIVATE) await deletePictureFile(env, row, 'private', { erasing: true });
 	else if (row.clear === 'private') throw new Error('The private media bucket is not bound');
 	if (row.shownRev && row.shownExt) {
-		if (!env.MEDIA) throw new Error('The media bucket is not bound');
-		await env.MEDIA.delete(shownPictureKey(row.shownRev, row.shownExt));
+		await deletePictureFile(env, row, { rev: row.shownRev, ext: row.shownExt }, { erasing: true });
 		if (env.MEDIA_PUBLIC_HOST) {
 			await endAddress(env, copyUrl(env.MEDIA_PUBLIC_HOST, row));
 		}
 	}
-	// A check that ends now finds no row and removes the copy it made. One that ended since the read above: again
-	const gone = await env.SEARCH_DB!.prepare(`DELETE FROM ${PICTURE_BLUR_TABLE} WHERE path = ?1 AND clear = ?2 AND shown_rev IS ?3`).bind(path, row.clear, row.shownRev).run();
-	if (!gone.meta.changes) await erasePicture(env, path);
+	// A check that ends now finds no row and removes the copy it made. One that ended since the read above, also with the copy it had named before: again
+	const gone = await env.SEARCH_DB!.prepare(`DELETE FROM ${PICTURE_BLUR_TABLE} WHERE path = ?1 AND clear = ?2 AND shown_rev IS ?3 AND state = ?4`).bind(path, row.clear, row.shownRev, row.state).run();
+	if (!gone.meta.changes) return erasePicture(env, path);
+	// Whoever stored one between the two steps above saw the row and left it
+	if (env.MEDIA_PRIVATE) await deletePictureFile(env, row, 'private');
+	if (row.shownRev && row.shownExt) await deletePictureFile(env, row, { rev: row.shownRev, ext: row.shownExt }, { erasing: true });
 }
 
 /** Is the clear file of the picture at this path kept privately? Then it must not be stored at its public address again. */

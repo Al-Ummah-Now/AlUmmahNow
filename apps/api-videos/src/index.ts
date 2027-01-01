@@ -30,6 +30,7 @@ import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
 import { createBlurPicturesInternalRouter } from './endpoints/media/blurPicturesInternal';
 import { createBlurCorrectionsInternalRouter } from './endpoints/media/blurCorrectionsInternal';
 import { finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
+import { sweepPictureFiles } from './lib/media/picture-files';
 import { finishCorrections } from './lib/media/blur-corrections';
 import { createReviewInternalRouter } from './endpoints/review/reviewInternal';
 import { createYoutubeImportInternalRouter } from './endpoints/youtube-import/youtubeImportInternal';
@@ -1387,6 +1388,16 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				reportJobFailure(rawEnv, ctx, 'live-chat-retention', error);
 			}
 		})(),
+	);
+	// Files of uploaded pictures that a stopped check or decision left behind (lib/media/picture-files.ts)
+	ctx.waitUntil(
+		sweepPictureFiles(rawEnv as never).then(
+			(files) => (files ? logger.info('[PictureFiles] Files without a picture removed', { files }) : undefined),
+			(error) => {
+				logger.error('[PictureFiles] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
+				reportJobFailure(rawEnv, ctx, 'picture-files', error);
+			},
+		),
 	);
 	// Pictures whose check failed, or whose public file can't be removed: counted for the admin (lib/media/picture-check.ts)
 	ctx.waitUntil(

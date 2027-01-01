@@ -205,6 +205,15 @@ one by one:
 - No answer: that picture is given out again after 15 minutes, four times at most, and the next one gets a new container. Only
   a picture that was looked at has a try counted. After three in a row, or a container that does not start, the run ends, and when it
   checked nothing the next ones wait 30 minutes, then an hour, up to a day.
+- **No file goes without another original** (`lib/media/picture-files.ts`, the only place that deletes a picture's files; two tests hold that). The public one,
+  and any copy, goes only when an original was just seen; the private one only with the picture itself, as two at work at the same time could
+  otherwise each rely on the other's. So a try that stopped may leave a private original beside a public one until the picture is deleted; while the
+  row says `public`, that one is the original. A copy that its own maker could not put to use, and that nothing names any more, goes without that look.
+- **Once a day** `sweepPictureFiles` deletes the files under `priv/pictures/` and `pub/pictures/` that are older than a day and that no row and no case names:
+  what a worker that died left. It never touches the grey picture, does nothing while the switch has never been on, and deletes nothing when the
+  rows can't be read or more than 100 files have none (then the rows are wrong, for example after the database was restored, and the admin is told).
+- `test/picture-files.spec.ts` runs checks, decisions, removals and a deletion in random orders with fixed seeds, with and without failing calls. After a
+  change to any of them, run more: `PICTURE_SEED=100000 PICTURE_RUNS=10000`.
 - A picture deleted meanwhile leaves nothing behind. A row whose file is gone is deleted before a container starts.
 - GIF and WebP files that move are checked like a video and stay moving.
 
@@ -218,16 +227,16 @@ When the check was wrong. So far only the server side (`lib/media/blur-correctio
 is no address for people's requests and no screen yet.
 
 **Requests** (`requestCorrection`), only while the switch is on. Each is kept once per person and file, five a day per
-person for everything together, and twenty of each kind per file; more are answered as "joined" and change nothing.
+person for everything together, and twenty of each kind per file until somebody decides, then again as many; more are answered as "joined" and change nothing.
 
 | Who | Says | What happens by itself |
 |---|---|---|
-| The picture's owner | There is no woman in it | It joins the list. Not again after somebody decided about this picture, but once more when it was blurred after somebody else's request |
+| The picture's owner | There is no woman in it | It joins the list. Not again after somebody decided about this picture, but once more when it was blurred after somebody else's request, until somebody decides `show` |
 | Anybody | A woman is not blurred in this picture | It joins the list |
 | Anybody | There is no woman in this video, or one is not blurred | It joins the list. "Not blurred" also blurs the whole video until somebody decides, if it has its whole-picture blur, and only as long as nobody has ever decided about this file |
 
 - On the whole platform requests blur 20 videos a day (`BLURS_A_DAY`). One above that goes to the top of the list and blurs nothing.
-- Another file starts again (`source`: a picture's own, a video's upload round). A new encode of the same file does not.
+- Another file starts again (`source`: a picture's own, a video's upload round and the Studio edit that is played). A new encode of the same content does not.
 - An owner that was only guessed from a record (`isUploadRow`) is not asked.
 
 **Decisions** are made by reviewers, moderators and admins (`/api/blur-corrections` in admin-api, `/internal/blur-corrections`
@@ -241,12 +250,16 @@ another request came in since. What is under a takedown, or a video in the trash
 - **Carrying it out:** the decision is stored first. Each step after it can be done again, and the cron finishes what
   stopped (`finishCorrections`, after 2 minutes, then 4, up to an hour). One at a time does it (`claim`, 2 minutes), and then does what was decided
   meanwhile; nothing is written once the case's `version` or `claim` changed. Takedown, trash and switch are asked again right before. While one of them forbids it the
-  decision waits; with the switch off a clear copy that had to go is still removed.
+  decision waits, and is asked again every hour; a clear copy that had to go is still removed. A case is counted as tried before the work, so one that dies at it doesn't block the others.
+  What failed five times is in the daily item on the Errors page.
 - **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A clear copy that has to go is named in the case
   (`drop_rev`) until it is deleted and out of the network's cache. A picture that a person blurred has no blurred copy and is grey.
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
 - **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet. Where somebody was missed, the whole
   video is blurred until then.
-- **For whoever writes the check's answer on a video:** ask its case first. A decision about the same file counts more than a new check.
+- **The check's answer on a video** is saved with `saveVideoCheck`, and with nothing else: `lib/media/video-blur-answer.ts` is the only place that
+  writes it, for checks and decisions (a test holds that). A decision about the same content counts more than the check, and a video that a
+  report blurred stays blurred until somebody decides. `decided` in `womenBlur` says which decision the answer knows of, so an older one that lands late is refused. So is a
+  late check of the encode before. The undo of the only decision goes back to the check's newest answer.
 - **Erasing:** a case goes with its picture or video (`eraseCase`), with the copies kept for it. An account's requests go with it and
   are in its copy of its data; in a case that still waits they stay as requests of nobody. Its decisions stay without its name.

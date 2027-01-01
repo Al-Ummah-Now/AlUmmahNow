@@ -290,13 +290,15 @@ describe('the answer', () => {
 		assert.deepEqual([stored.size, purged], [1, []]);
 	});
 
-	it('a try that stopped halfway, then no woman: nothing of that try is left', async () => {
+	it('a try that stopped halfway, then no woman: of that try only the private original stays, until the picture is deleted', async () => {
 		const { env, row } = await setup();
 		const mend = steps['the row is written']!(env);
 		await assert.rejects(savePictureResult(env, REV, women), /away/);
 		mend();
 		assert.equal(await savePictureResult(env, REV, { result: 'none' }), true);
-		assert.deepEqual([row().state, row().clear, row().shown_rev, stored.size, env.MEDIA.store.size, env.MEDIA_PRIVATE.store.size], ['none', 'public', null, 1, 0, 0]);
+		assert.deepEqual([row().state, row().clear, row().shown_rev, stored.size, env.MEDIA.store.size, env.MEDIA_PRIVATE.store.size], ['none', 'public', null, 1, 0, 1]);
+		await deleteImageFile(env, '/a.jpg');
+		assert.deepEqual([stored.size, env.MEDIA_PRIVATE.store.size], [0, 0]);
 	});
 
 	it('deleted while it was looked at: nothing of it is left', async () => {
