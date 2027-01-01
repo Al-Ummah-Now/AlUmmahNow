@@ -127,11 +127,12 @@ export function removeVideoTranscriptStatements(db: SearchDb, videoId: string): 
   return deleteTrackStatements(db, videoId);
 }
 
-export type TranscriptSyncResult = 'indexed' | 'removed' | 'stale';
+export type TranscriptSyncResult = 'indexed' | 'unchanged' | 'removed' | 'stale';
 
 /**
  * Replace one track's passages (vtt null: the track was deleted). A message older than what is
- * indexed for that track changes nothing.
+ * indexed for that track changes nothing. Neither does a file that says what is indexed already: it is
+ * written again when older captions become versions, and announced again when a file beside it is removed.
  */
 export async function syncTranscriptTrack(
   db: SearchDb,
@@ -145,14 +146,26 @@ export async function syncTranscriptTrack(
     .first<{ v: number | null }>();
   if (current?.v != null && Number(current.v) > version) return 'stale';
 
-  const passages = vtt ? transcriptPassages(vtt) : [];
+  const passages = (vtt ? transcriptPassages(vtt) : []).map((p) => ({ ...p, body: normalizeSearchText(p.text) })).filter((p) => p.body);
+  if (passages.length && current?.v != null) {
+    // A row read costs a thousandth of a row written, and replacing a passage writes about seven
+    const { results } = await db
+      .prepare(`SELECT t.rowid AS id, t.start_ms, t.text, f.body FROM ${TRANSCRIPT_TABLE} t LEFT JOIN ${TRANSCRIPT_FTS_TABLE} f ON f.rowid = t.rowid WHERE t.video_id = ? AND t.language = ? ORDER BY t.rowid`)
+      .bind(videoId, language)
+      .all<{ id: number; start_ms: number; text: string; body: string | null }>();
+    const held = results ?? [];
+    if (held.length === passages.length && passages.every((p, i) => held[i]!.start_ms === p.startMs && held[i]!.text === p.text && held[i]!.body === p.body)) {
+      // One row carries the version, so a message older than this one still changes nothing
+      if (Number(current.v) < version) await db.prepare(`UPDATE ${TRANSCRIPT_TABLE} SET source_version = ? WHERE rowid = ?`).bind(version, held[0]!.id).run();
+      return 'unchanged';
+    }
+  }
+
   const statements: SearchStatement[] = deleteTrackStatements(db, videoId, language);
   for (const p of passages) {
-    const body = normalizeSearchText(p.text);
-    if (!body) continue;
     statements.push(
       db.prepare(`INSERT INTO ${TRANSCRIPT_TABLE} (video_id, language, start_ms, text, source_version) VALUES (?, ?, ?, ?, ?)`).bind(videoId, language, p.startMs, p.text, version),
-      db.prepare(`INSERT INTO ${TRANSCRIPT_FTS_TABLE} (rowid, body) VALUES (last_insert_rowid(), ?)`).bind(body),
+      db.prepare(`INSERT INTO ${TRANSCRIPT_FTS_TABLE} (rowid, body) VALUES (last_insert_rowid(), ?)`).bind(p.body),
     );
   }
   for (let i = 0; i < statements.length; i += BATCH_STATEMENTS) {
