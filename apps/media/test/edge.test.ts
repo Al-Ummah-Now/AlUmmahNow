@@ -105,6 +105,29 @@ describe('/priv/ edge', () => {
 		assert.equal(second.headers.get('x-media-cache'), 'HIT');
 		assert.equal(s.priv.reads.length, 1);
 	});
+	it('a signed video.mp4 is saved under the name asked for; the cached file itself carries none', async () => {
+		const s = setup({ [`priv/${VID}/${REV}/video.mp4`]: 'mp4', [`priv/${VID}/${REV}/master.m3u8`]: '#EXTM3U' });
+		const get = async (url: string, headers = {}) => handlePrivate(new Request(url, { headers }), s.env, s.ctx, s.cache as unknown as Cache);
+		const file = await mediaFrameUrl(HOST, VID, REV, 'k', undefined, 'video.mp4');
+		const named = `${file}?download=${encodeURIComponent('درس 1.mp4')}`;
+		const expected = `attachment; filename="${VID}.mp4"; filename*=UTF-8''${encodeURIComponent('درس 1.mp4')}`;
+		assert.equal((await get(named)).headers.get('content-disposition'), expected);
+		await Promise.all(s.waits);
+		const hit = await get(named);
+		assert.equal(hit.headers.get('x-media-cache'), 'HIT');
+		assert.equal(hit.headers.get('content-disposition'), expected);
+		assert.equal((await get(named, { range: 'bytes=0-1' })).headers.get('content-disposition'), expected);
+		assert.equal((await get(file)).headers.get('content-disposition'), null);
+		// A name cannot add a header or a path, and only the MP4 takes one
+		const odd = (await get(`${file}?download=${encodeURIComponent('a"\r\nX-Evil: 1.mp4')}`)).headers;
+		assert.equal(odd.get('x-evil'), null);
+		assert.ok(!/[\r\n]/.test(odd.get('content-disposition')!));
+		assert.equal((await get(`${file}?download=${encodeURIComponent('../../x')}`)).headers.get('content-disposition')?.includes('..'), false);
+		const playlist = await mediaPlayUrl(HOST, 'priv', VID, REV, 'master.m3u8', { key: 'k' });
+		assert.equal((await get(`${playlist}?download=x.mp4`)).headers.get('content-disposition'), null);
+		assert.equal((await get(named.replace('video.mp4', 'master.m3u8'))).status, 403, 'the address opens that one file only');
+	});
+
 	it('refuses a bad or missing token and a path outside the video', async () => {
 		const s = setup({ [`priv/${VID}/${REV}/master.m3u8`]: '#EXTM3U' });
 		const bad = await handlePrivate(new Request(`https://${HOST}/priv/1999999999.${'A'.repeat(32)}/${VID}/${REV}/master.m3u8`), s.env, s.ctx, s.cache as unknown as Cache);

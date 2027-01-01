@@ -90,6 +90,18 @@ export function blurPlay(video: BlurVideo): BlurPlay {
   return veil ? { play: 'veil', rendition: veil } : { play: 'wait' };
 }
 
+/**
+ * May the files of this clear version lie in the public folder, where an address never ends? Once a video has a
+ * record of a check, only the version in which the check found no woman. A new encode nobody has looked at yet is
+ * not that one. It goes by the record alone, not by the switch: the files have to be private before the switch is
+ * turned on, and a video without a record is as it always was.
+ */
+export function clearMayBePublic(video: { womenBlur?: unknown }, rev: string): boolean {
+  if (video.womenBlur === undefined || video.womenBlur === null) return true;
+  const blur = video.womenBlur as Partial<WomenBlur>;
+  return blur.result === 'none' && blur.of === rev;
+}
+
 /** The switch is offered, and its request answered, only where a version with the women blurred exists. */
 export const mayShowClear = (play: BlurPlay): boolean => play.play === 'blurred';
 

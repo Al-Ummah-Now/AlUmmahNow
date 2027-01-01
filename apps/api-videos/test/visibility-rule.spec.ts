@@ -71,7 +71,7 @@ describe('every surface follows the shared rule (#1241)', () => {
 			assert.equal(isAnnounceable(v), state.listed, 'subscriber notifications');
 			assert.equal(isPublishedState(v), state.listed, 'publishedAt');
 			// Public R2 prefix
-			assert.equal(desiredAccess(v), state.mediaPublic ? 'pub' : 'priv', 'R2 access');
+			assert.equal(desiredAccess(v, 'rev'), state.mediaPublic ? 'pub' : 'priv', 'R2 access');
 		});
 	}
 
