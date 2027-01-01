@@ -5,14 +5,14 @@
  * A picture with a woman leaves its public address for good: its clear file goes to the private bucket, and everyone gets
  * the blurred copy. One whose check failed stays where it is and is shown grey.
  */
-import { clearPictureKey, newPictureRev, PICTURE_BLUR_TABLE, PICTURE_EXTS, shownPictureKey, type PictureBlur } from '@al-ummah/shared-types';
+import { clearPictureKey, newPictureRev, PICTURE_BLUR_TABLE, PICTURE_EXTS, reportNeedsAction, resolveNeedsAction, shownPictureKey, type ErrorReporterEnv, type ExecutionContextLike, type PictureBlur } from '@al-ummah/shared-types';
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { blurWomenOn } from '../blur-women';
 import { imagesOrigin } from '../brand';
 import { getSecret } from '../env-helpers';
 import { logger } from '../logger';
 import { deleteStoredFile, isOwnImage, purgeBunnyEdge, type ImageFilesEnv } from './imageFiles';
-import { endAddress, type PictureEnv } from './picture-blur';
+import { endAddress, everyStep, type PictureEnv } from './picture-blur';
 
 export type PictureCheckEnv = Omit<ImageFilesEnv, 'SEARCH_DB'> & PictureEnv & { BUNNY_API_KEY?: unknown };
 type Row = Pick<PictureBlur, 'path' | 'clear' | 'clearRev' | 'ext' | 'shownRev' | 'shownExt'>;
@@ -204,17 +204,54 @@ async function tryRemoval(env: PictureCheckEnv, row: Row & { attempts: number },
 	}
 }
 
-/** The file at its public address, in every cache of it, and the share cards made from it. Throws unless all of it ended. */
+const TROUBLE_KEY = 'picture-checks-failed';
+/** So many failed tries of a removal, over about an hour, are no passing trouble */
+const STUCK_AFTER = 5;
+
+/**
+ * Once a day: one item on the admin's Errors page while pictures have a failed check (they stay grey, and nothing checks
+ * them again by itself) or a public file that can't be removed. The first day with none closes it.
+ */
+export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionContextLike | undefined): Promise<{ failed: number; stuck: number }> {
+	const none = { failed: 0, stuck: 0 };
+	if (!env.SEARCH_DB) return none;
+	const { failed, stuck } = (await env.SEARCH_DB.prepare(
+		`SELECT (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE state = 'failed') AS failed, (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND attempts >= ?) AS stuck`,
+	).bind(STUCK_AFTER).first<typeof none>()) ?? none;
+	if (!failed && !stuck) resolveNeedsAction(env as ErrorReporterEnv, ctx, TROUBLE_KEY);
+	else {
+		reportNeedsAction('api-videos', env as ErrorReporterEnv, ctx, {
+			key: TROUBLE_KEY,
+			source: 'ops',
+			title: 'Uploaded pictures could not be checked or moved',
+			message: `Checks that failed: ${failed}. These pictures stay grey until they are checked again (POST /internal/blur-pictures/recheck). Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("A public file is still to remove").`,
+			itemType: 'picture_blur',
+			itemId: 'failed',
+			extra: { failed: String(failed), stuck: String(stuck) },
+		});
+	}
+	return { failed, stuck };
+}
+
+/** The file at its public address, in every cache of it, and the share cards made from it. Each step is taken whatever becomes of the others; throws unless all of it ended. */
 async function removePublicFile(env: PictureCheckEnv, row: Row): Promise<void> {
 	if (!isOurs(env, row.path)) throw new Error('The file is not this environment\'s');
 	if (!(await env.MEDIA_PRIVATE?.head(clearPictureKey(row)))) throw new Error('The private clear file is missing; the public one stays');
 	const url = publicUrl(env, row.path);
-	if (row.path.startsWith('/pub/')) await env.MEDIA!.delete(row.path.slice(1));
-	else {
-		if ((await deleteStoredFile(env as never, row.path)) === 'not_ours') throw new Error('The file is not this environment\'s');
-		// Its sizes too: they are the same address with a query
-		const edge = await purgeBunnyEdge(env, [url, `${url}*`]);
-		if (edge !== 'purged') throw new Error(edge === 'failed' ? "Bunny's cache was not emptied" : "Bunny's cache can't be emptied: BUNNY_API_KEY is not set");
-	}
-	if ((await endAddress(env, url)) !== 'purged') throw new Error("Cloudflare's cache can't be emptied: no token is set");
+	const ownBucket = row.path.startsWith('/pub/');
+	await everyStep(
+		async () => {
+			if (ownBucket) await env.MEDIA!.delete(row.path.slice(1));
+			else if ((await deleteStoredFile(env as never, row.path)) === 'not_ours') throw new Error('The file is not this environment\'s');
+		},
+		async () => {
+			if (ownBucket) return;
+			// Its sizes too: they are the same address with a query
+			const edge = await purgeBunnyEdge(env, [url, `${url}*`]);
+			if (edge !== 'purged') throw new Error(edge === 'failed' ? "Bunny's cache was not emptied" : "Bunny's cache can't be emptied: BUNNY_API_KEY is not set");
+		},
+		async () => {
+			if ((await endAddress(env, url)) !== 'purged') throw new Error("Cloudflare's cache can't be emptied: no token is set");
+		},
+	);
 }

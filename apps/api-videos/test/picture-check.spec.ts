@@ -8,7 +8,7 @@ import { clearPictureKey, forgetFeatureSwitches, shareCardFolder, shareCardId, s
 import { createBlurPicturesInternalRouter } from '../src/endpoints/media/blurPicturesInternal';
 import { forgetBlurWomen } from '../src/lib/blur-women';
 import { deleteImageFile } from '../src/lib/media/imageFiles';
-import { finishRemovals, LEASE_MS, MAX_ATTEMPTS, nextPicture, picturesWaiting, recheckFailed, releasePicture, savePictureResult } from '../src/lib/media/picture-check';
+import { finishRemovals, LEASE_MS, MAX_ATTEMPTS, nextPicture, picturesWaiting, recheckFailed, releasePicture, reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
 import { MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -257,6 +257,24 @@ describe('the answer', () => {
 		});
 	}
 
+	it('a step of the removal that fails keeps no other from being taken', async () => {
+		const url = 'https://images.alummahnow.net/a.jpg';
+		for (const step of ['the public file is removed', "Bunny's cache is emptied", "Bunny's key is missing", 'the share cards are looked for']) {
+			const { env, left } = await setup();
+			env.videos.store.set(`share-cards/v3/${await shareCardFolder('i', shareCardId(url))}x.jpg`, 'card');
+			purged = [];
+			const mend = removalSteps[step]!(env);
+			await savePictureResult(env, REV, women, NOW);
+			mend();
+			assert.equal(left(), 1, step);
+			assert.ok(purged.includes(`file ${url}`) && purged.includes('prefix images.alummahnow.net/a.jpg'), step);
+			if (step !== 'the share cards are looked for') assert.equal(env.videos.store.size, 0, step);
+			if (step !== 'the public file is removed') assert.equal(stored.size, 0, step);
+			if (!step.startsWith('Bunny')) assert.ok(purged.includes(`bunny ${url}*`), step);
+			stored.clear();
+		}
+	});
+
 	it('the private file is missing: the public one is never removed', async () => {
 		const { env, db, left } = await setup();
 		db.db.exec("UPDATE picture_blur SET state = 'women', clear = 'private', public_left = 1");
@@ -298,6 +316,34 @@ describe('the answer', () => {
 		const before = row();
 		assert.equal(await savePictureResult(env, REV, { result: 'none' }), false);
 		assert.deepEqual([row(), env.MEDIA.store.size, env.MEDIA_PRIVATE.store.size], [before, 1, 1]);
+	});
+});
+
+describe('an admin is told once a day', () => {
+	const told = async (sql: string) => {
+		const { env, db } = await setup({ on: false });
+		db.db.exec(sql);
+		Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.test/internal/errors', INTERNAL_API_KEY: 'test-internal-key-0123456789' });
+		const posts: any[] = [];
+		const real = globalThis.fetch;
+		globalThis.fetch = (async (_url: string, init: RequestInit) => (posts.push(JSON.parse(String(init.body))), new Response('{}'))) as typeof fetch;
+		const work: Promise<unknown>[] = [];
+		try {
+			await reportPictureTrouble(env, { waitUntil: (p: Promise<unknown>) => void work.push(p) } as never);
+			await Promise.all(work);
+		} finally {
+			globalThis.fetch = real;
+		}
+		return { event: posts.find((p) => p.events)?.events[0], resolved: posts.find((p) => p.resolved)?.resolved };
+	};
+
+	it('of failed checks and of public files that stay, and no more when there are none', async () => {
+		const failed = await told("UPDATE picture_blur SET state = 'failed'");
+		assert.equal(failed.event.action.key, 'picture-checks-failed');
+		assert.match(failed.event.message, /failed: 1\..*removed: 0\./);
+		assert.match((await told("UPDATE picture_blur SET state = 'women', clear = 'private', public_left = 1, attempts = 5")).event.message, /failed: 0\..*removed: 1\./);
+		const none = await told("UPDATE picture_blur SET public_left = 1, attempts = 4");
+		assert.deepEqual([none.event, none.resolved], [undefined, [{ key: 'picture-checks-failed' }]]);
 	});
 });
 

@@ -28,7 +28,7 @@ import { collectDeliveryCosts } from './lib/media/costs';
 import { startOriginalsSweep } from './lib/media/originals-sweep-job';
 import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
 import { createBlurPicturesInternalRouter } from './endpoints/media/blurPicturesInternal';
-import { finishRemovals } from './lib/media/picture-check';
+import { finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
 import { createReviewInternalRouter } from './endpoints/review/reviewInternal';
 import { createYoutubeImportInternalRouter } from './endpoints/youtube-import/youtubeImportInternal';
 import { accountEventsHandler, createAccountEventsInternalRouter } from './endpoints/account-events/accountEvents';
@@ -1374,6 +1374,16 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				reportJobFailure(rawEnv, ctx, 'live-chat-retention', error);
 			}
 		})(),
+	);
+	// Pictures whose check failed, or whose public file can't be removed: counted for the admin (lib/media/picture-check.ts)
+	ctx.waitUntil(
+		reportPictureTrouble(rawEnv as never, ctx).then(
+			(r) => (r.failed || r.stuck ? logger.warn('[PictureCheck] Pictures need a look', r) : undefined),
+			(error) => {
+				logger.error('[PictureCheck] Failed pictures not counted', { error: error instanceof Error ? error.message : String(error) });
+				reportJobFailure(rawEnv, ctx, 'picture-trouble', error);
+			},
+		),
 	);
 	// Profile email reports older than 30 days (lib/admin/profile-email-reports.ts), on a budget of their own
 	ctx.waitUntil(
