@@ -61,6 +61,7 @@ export const OPERATIONS = {
 	delete_VideoScheduleDelete: { method: "DELETE", path: "/api/v1/videos/{id}/schedule" },
 	delete_ViewerBlockRemove: { method: "DELETE", path: "/api/v1/blocked-channels/{kind}/{id}" },
 	delete_WatchLaterRemove: { method: "DELETE", path: "/api/v1/library/watch-later/{videoId}" },
+	get_AdsGet: { method: "GET", path: "/api/v1/ads" },
 	get_AnalyticsChannelGet: { method: "GET", path: "/api/v1/analytics/channels/{channelId}" },
 	get_AnalyticsGet: { method: "GET", path: "/api/v1/analytics" },
 	get_AnalyticsMetricsGet: { method: "GET", path: "/api/v1/analytics/metrics" },
@@ -1316,6 +1317,42 @@ export interface Operations {
 		};
 		body: never;
 		response: undefined;
+	};
+	/** GET /api/v1/ads — The ads showing now (anonymous) */
+	get_AdsGet: {
+		path: never;
+		query: {
+			surface: "home" | "watch";
+			platform: "web" | "android" | "ios" | "macos" | "desktop" | "tv";
+			lang: "en" | "ar";
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			version: 1;
+			ads: ({
+				id: string;
+				sponsor: {
+					name: string;
+					kind: "sponsor" | "own";
+				};
+				paidBy: string | null;
+				headline: string;
+				body: string | null;
+				image: {
+					url: string;
+					alt: string;
+				};
+				link: {
+					url: string;
+					domain: string;
+				};
+				weight: number;
+				startsAt: string;
+				endsAt: string;
+			})[];
+		};
 	};
 	/** GET /api/v1/analytics/channels/{channelId} — Channel analytics */
 	get_AnalyticsChannelGet: {
@@ -7893,6 +7930,7 @@ export interface Operations {
 				primaryKind: "subdomain" | "custom";
 				locales: ("en" | "ar")[];
 			}) | null;
+			adsAllowed?: boolean;
 		};
 	};
 	/** GET /api/v1/videos/{id}/playback — Playback sources without the failed ones */

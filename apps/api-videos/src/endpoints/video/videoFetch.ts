@@ -24,6 +24,8 @@ import { readCopyOwnersAhead } from '../../middleware/bunny-signing';
 import { siteCanonicalIndex, siteLinkIn } from '../../lib/sites/canonical';
 import { readCreditsAhead } from '../../lib/credits';
 import { commentApprovalRequired } from '../../lib/platform/limits';
+import { videoAdsAllowed } from '../../lib/ads/video';
+import { waitUntilOf } from '../../lib/search/ownership';
 import { servedTracks } from '../../lib/subtitles/tracks';
 
 const EditableVideoView = VideoView.extend({
@@ -39,6 +41,7 @@ const EditableVideoView = VideoView.extend({
         primaryKind: z.enum(['subdomain', 'custom']),
         locales: z.array(z.enum(SITE_LOCALES as [SiteLocale, ...SiteLocale[]])),
     }).nullable().optional().describe("The channel's live scholar site, as GET /api/sites/by-channel/:channelId answers; null when it has none. Left out when it could not be read: ask that path then"),
+    adsAllowed: z.boolean().optional().describe("Whether an ad may be beside this video (docs/features/ads.md). Missing means no"),
 });
 
 export class VideoFetch extends OptionalAuthRoute {
@@ -188,6 +191,7 @@ export class VideoFetch extends OptionalAuthRoute {
 					return undefined;
 				})
 				: undefined,
+			forEdit ? undefined : videoAdsAllowed(c.env as never, { ...video, id } as never, { requestUrl: c.req.url, waitUntil: waitUntilOf(c) }),
 		]);
 		reads.catch(() => undefined); // answered below, once the channel is read
 
@@ -227,7 +231,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		// Transform to view model for response with channel data
 		// R2 beside Bunny (epic #687): the API picks the source; playUrl/thumbnailUrl are that source's
 		// and delivery.source labels it (lib/media/playback.ts). Players never choose.
-		const [sources, sourceVideo, , sites] = await reads;
+		const [sources, sourceVideo, , sites, adsAllowed] = await reads;
 		const baseView: z.infer<typeof EditableVideoView> = {
 			...transformVideoToView(video, channel),
 			...uploaderFields(video, channel, userId),
@@ -274,6 +278,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		// The watch page shows no comments or composer on a video made for kids (wiki E20 §5.5); the editor keeps the stored choice
 		if (!forEdit && (await kidsRulesApply(c.env, video))) Object.assign(videoView, { commentSettings: 'off' as const, comments: [], commentsCount: 0 });
 
+		if (adsAllowed !== undefined) videoView.adsAllowed = adsAllowed;
 		if (sourceVideo) videoView.sourceVideo = sourceVideo;
 		if (sites && video.channelId && !channelReadFailed) videoView.channelSite = siteLinkIn(sites, video.channelId, channel);
 
