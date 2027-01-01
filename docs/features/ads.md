@@ -208,7 +208,10 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 - **Pictures:** the form crops to 16:9 and writes a JPEG of 1280 × 720; api-videos takes nothing else, decodes it
   and writes it again (the Images binding, one transformation for each upload), cuts out all metadata, and stores it on
   our image host under `/ads/` by its hash. A campaign takes only a picture this environment stored. It is never looked
-  up at the sponsor.
+  up at the sponsor. `invalid_image` and `image_size` are the picture's fault; anything else that fails, or takes longer
+  than 15 seconds, is `image_service_unavailable`.
+- **Editing and deleting** a campaign need the `updatedAt` the page was opened with (`PUT` in the body,
+  `DELETE /api/ads/campaigns/:id?updatedAt=…`). When someone else changed it since: 409 `version_conflict`.
 - **Links** are checked by their address, then followed by api-videos: public https addresses only, three redirects at
   most, and the last page must be the sponsor's. A site that turns our checker away (401, 403, 429) is accepted with
   `link.seen: false`, and the admin opens the link by hand. `dns_failed` (the name could not be looked up) says nothing

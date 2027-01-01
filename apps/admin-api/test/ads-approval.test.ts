@@ -88,7 +88,8 @@ describe('ads: approval', () => {
     const t = await withCampaign();
     const id = await proposed(t);
     assert.equal(code(await edit(t, t.bilal, { weight: 2 })), 'change_pending');
-    assert.equal(code(await t.bilal('DELETE', `/ads/campaigns/${t.campaign.id}`)), 'change_pending');
+    const { updatedAt } = (await t.bilal('GET', `/ads/campaigns/${t.campaign.id}`)).result.campaign;
+    assert.equal(code(await t.bilal('DELETE', `/ads/campaigns/${t.campaign.id}?updatedAt=${updatedAt}`)), 'change_pending');
     assert.equal(code(await propose(t, t.bilal)), 'change_pending');
     await t.bilal('POST', `/workflows/requests/${id}/reject`, { reason: 'The Arabic line is not clear' });
     assert.equal((await campaign(t)).state, 'draft');

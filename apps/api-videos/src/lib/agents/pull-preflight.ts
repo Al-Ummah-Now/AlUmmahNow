@@ -76,13 +76,16 @@ export function isPrivateAddress(address: string): boolean {
 	if (!g) return true;
 	// An IPv4 address in IPv6 form, however it is written
 	if (g.slice(0, 5).every((v) => v === 0) && g[5] === 0xffff) return isPrivateAddress([g[6]! >> 8, g[6]! & 0xff, g[7]! >> 8, g[7]! & 0xff].join('.'));
-	// Only 2000::/3 is given out for the public internet; in it, 6to4 and Teredo carry an IPv4 address, and 2001:db8 is for documents
-	return (g[0]! & 0xe000) !== 0x2000 || g[0] === 0x2002 || (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8));
+	// Only 2000::/3 is given out for the public internet; in it, 6to4 and Teredo carry an IPv4 address, and 2001:db8 and 3fff::/20 are for documents
+	return (g[0]! & 0xe000) !== 0x2000 || g[0] === 0x2002 || (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8)) || (g[0] === 0x3fff && g[1]! < 0x1000);
 }
 
-/** A and AAAA answers through DNS over HTTPS (JSON). */
-export async function resolveOverHttps(host: string, f: typeof fetch = fetch, signal?: AbortSignal): Promise<string[]> {
-	const answers = await Promise.all(
+/**
+ * A and AAAA answers through DNS over HTTPS (JSON). Throws when a lookup failed; with `onePart`, only when no lookup gave
+ * an address: some name servers answer A and fail on AAAA.
+ */
+export async function resolveOverHttps(host: string, f: typeof fetch = fetch, signal?: AbortSignal, { onePart = false } = {}): Promise<string[]> {
+	const lookups = await Promise.allSettled(
 		['A', 'AAAA'].map(async (type) => {
 			const res = await f(`${DOH}?name=${encodeURIComponent(host)}&type=${type}`, { headers: { accept: 'application/dns-json' }, signal });
 			if (!res.ok) throw new Error(`DNS answered ${res.status}`);
@@ -91,7 +94,10 @@ export async function resolveOverHttps(host: string, f: typeof fetch = fetch, si
 			return (body.Answer ?? []).filter((r) => r.type === 1 || r.type === 28).map((r) => r.data);
 		}),
 	);
-	return answers.flat();
+	const addresses = lookups.flatMap((lookup) => (lookup.status === 'fulfilled' ? lookup.value : []));
+	const failed = lookups.find((lookup) => lookup.status === 'rejected');
+	if (failed && !(onePart && addresses.length)) throw failed.reason;
+	return addresses;
 }
 
 /** The checks on one URL of the chain: HTTPS, public by name and by address. */
