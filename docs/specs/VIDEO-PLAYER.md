@@ -199,7 +199,9 @@ channel (13px, muted) sits 4px below it, and the buttons meet the thumbnail's bo
 **Behaviour.**
 - The countdown is 8 seconds. It starts when the video ends, counts only while the tab is visible, and
   plays the next video at zero.
-- It pauses while the pointer is on the card, or while focus the viewer moved is inside.
+- It pauses while the pointer is on the card, or while focus the viewer moved is inside. Where something
+  was open over the card (a Short's comments or menus), a pointer that only rested there does not pause
+  it: it pauses once the pointer moves over the card.
 - Any key or press stops it. Escape and Cancel stop it and leave the screen in place. Watch again stops
   it and replays from the start.
 - Focus moves to Play now when it was on the page body or inside the player; a viewer working

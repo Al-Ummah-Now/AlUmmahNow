@@ -14,6 +14,7 @@
  * once. Focus moves to Play now only when it was on the page body or inside this player, so a viewer
  * typing elsewhere on the page keeps their place. While something of the player is open over the video
  * (`isHeld`: the Shorts player's comments, menus and forms) it does not run, and starts when that closes.
+ * The card may then come out under a pointer that only rested there: from then on it pauses once the pointer moves over it.
  */
 import { fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
@@ -49,6 +50,8 @@ export function EndScreen({ upNext, onReplay, onReplayList, suggestions = [], t,
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [held, setHeld] = useState(() => !!isHeld?.());
+  /** Something was open over the card: the pointer arriving on it does not say that the viewer put it there */
+  const wasHeld = useRef(held);
   const rootRef = useRef<HTMLDivElement>(null);
   const playRef = useRef<HTMLButtonElement>(null);
   const ownFocus = useRef(false);
@@ -94,7 +97,10 @@ export function EndScreen({ upNext, onReplay, onReplayList, suggestions = [], t,
     const look = () => {
       const now = isHeld();
       setHeld(now);
-      if (now) setElapsed(0);
+      if (now) {
+        wasHeld.current = true;
+        setElapsed(0);
+      }
     };
     look();
     const id = window.setInterval(look, 100);
@@ -135,6 +141,7 @@ export function EndScreen({ upNext, onReplay, onReplayList, suggestions = [], t,
     if (counting && elapsed >= autoAdvanceSeconds - 1e-6) {
       // Opened since the last look
       if (isHeld?.()) {
+        wasHeld.current = true;
         setHeld(true);
         setElapsed(0);
         return;
@@ -191,7 +198,14 @@ export function EndScreen({ upNext, onReplay, onReplayList, suggestions = [], t,
       onFocus={onFocus}
       onBlur={onBlur}
     >
-      <div className="vjs-fanous-next-card" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
+      <div
+        className="vjs-fanous-next-card"
+        // Browsers send this for a resting pointer too, when what covered the card goes
+        onPointerEnter={() => { if (!wasHeld.current) setHovered(true); }}
+        // Only for a pointer that moves
+        onPointerMove={() => setHovered(true)}
+        onPointerLeave={() => setHovered(false)}
+      >
         <p className="vjs-fanous-next-kicker">
           {t.chrome.upNext}
           {upNext.badge && <span className="vjs-fanous-next-badge" data-testid="player-next-badge">{metaSeparator(dir === 'rtl' ? 'ar' : 'en', '·')}{upNext.badge}</span>}
