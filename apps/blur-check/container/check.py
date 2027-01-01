@@ -14,6 +14,8 @@ import numpy as np
 import onnxruntime as ort
 from scipy.optimize import linear_sum_assignment
 
+ort.disable_telemetry_events()
+
 LOOKS_A_SECOND = 5
 START = 0.30  # the finder is this sure when it starts to follow somebody
 FOLLOW = 0.20

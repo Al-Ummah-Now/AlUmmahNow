@@ -27,10 +27,11 @@ jobs:
         timeout-minutes: 20
       - name: Rules
         run: docker run --rm --network none blur-check python test_check.py
+      # Short: a crowd takes up to 40 times its own length on the slower of GitHub's machines
       - name: Measure
         timeout-minutes: 40
         run: |
           grep -m1 'model name' /proc/cpuinfo
-          docker run --rm --cpus 4 blur-check python measure.py /models /tmp/clips 60 | tee result.json
+          docker run --rm --cpus 4 blur-check python measure.py /models /tmp/clips 15 | tee result.json
           jq -e '.clips | length == 3 and all(.followed > 0)' result.json
           { echo '```json'; jq . result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
