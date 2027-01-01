@@ -473,7 +473,7 @@ describe('a decision about a picture', () => {
 			assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), 'clear');
 		}
 		// Too large, or too slow: nobody waits for it
-		for (const [binding, size] of [[images(8), MAX_PICTURE_BYTES + 1], [{ ...images(8), input: () => ({ transform: () => ({ output: () => new Promise(() => undefined) }) }) }, 5]] as const) {
+		for (const [binding, size] of [[{ info: async () => ({ width: 8, height: 5 }), input: () => ({ transform: () => ({ output: async () => ({ image: () => new Response('tiny').body }) }) }) }, MAX_PICTURE_BYTES + 1], [{ ...images(8), input: () => ({ transform: () => ({ output: () => new Promise(() => undefined) }) }) }, 5]] as const) {
 			const { env, row, decide } = await setup('none');
 			env.IMAGES = binding;
 			stored.set(`/zone${PICTURE}`, 'x'.repeat(size));
@@ -823,7 +823,17 @@ describe('videos', () => {
 			await s.decide(id, 'keep');
 			await check(s, 'women', REV);
 			assert.equal(blurPlay(await s.read()).play, 'blurred');
+			assert.equal(JSON.parse(s.one().undo_json).video, 'women');
 			await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+			assert.equal(blurPlay(await s.read()).play, 'blurred');
+		});
+		it('whose worker died before the case knew of it is not taken away by the undo either', async () => {
+			const s = await withVideo({ of: REV });
+			const id = await caseFor(s.env, 'video', 'v1');
+			await s.decide(id, 'keep');
+			await s.env.videos.put('v1', JSON.stringify({ ...(await s.read()), womenBlur: { of: REV, result: 'women', blurred } }));
+			await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+			assert.equal(s.one().apply, 'done');
 			assert.equal(blurPlay(await s.read()).play, 'blurred');
 		});
 		it('that names its version as undefined keeps the one there is', async () => {
