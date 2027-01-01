@@ -45,8 +45,24 @@ const blurWomen: FeaturePrecondition = async () => ({
   reasonKey: 'videos_not_checked',
 });
 
+/**
+ * Ads (wiki AUN-ADS §14, §16; owner 2027-01-01): the website and the phone apps start together. Refused in production
+ * until the Android and Apple apps with the card, and their stores' new answers, are out; that release removes this.
+ */
+const ads: FeaturePrecondition = async (env) =>
+  ['development', 'dev', 'local', 'qa', 'staging', 'stage'].includes(env.ENVIRONMENT ?? '')
+    ? { ok: true }
+    : {
+        ok: false,
+        reason: {
+          en: 'The Android and Apple apps can’t show ads yet. The website and the apps start together.',
+          ar: 'لا تستطيع تطبيقات أندرويد وآبل عرض الإعلانات بعد. يبدأ الموقع والتطبيقات معًا.',
+        },
+        reasonKey: 'ads_apps_not_ready',
+      };
+
 /** Checks by switch. */
-export const FEATURE_PRECONDITIONS: Partial<Record<FeatureKey, FeaturePrecondition>> = { creatorSupport, ageRules, blurWomen };
+export const FEATURE_PRECONDITIONS: Partial<Record<FeatureKey, FeaturePrecondition>> = { creatorSupport, ageRules, blurWomen, ads };
 
 export const PRECONDITION_UNREADABLE: FeatureText = {
   en: 'We couldn’t check whether this can be turned on. Try again in a moment.',

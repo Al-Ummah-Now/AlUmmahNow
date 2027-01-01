@@ -105430,7 +105430,8 @@
               "agentAccess",
               "jobsDashboard",
               "jobsDashboardActions",
-              "blurWomen"
+              "blurWomen",
+              "ads"
             ],
             "description": "With `feature_off`: the switched-off feature"
           },
