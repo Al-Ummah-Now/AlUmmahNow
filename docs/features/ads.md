@@ -17,7 +17,7 @@ what is on `main`.
 | Which videos may have an ad | `shared-types/src/ads-allowed.ts` | here |
 | What an admin may enter, link rules | `shared-types/src/ads-input.ts` | here |
 | Sponsors, campaigns, pictures, platforms, where ads are off | admin-api `/api/ads` | here |
-| Approval, stop and start | admin-api | A3 |
+| Approval, stop and start | admin-api `/api/ads`, `/api/workflows` | here |
 | The admin's pages | admin-web | A4 |
 | `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | A5 |
 | Card on the website | web | A6 |
@@ -200,5 +200,18 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 
 ## Approval
 
-`ads.campaign.approve` in the [approval workflows](../../apps/admin-api/src/lib/workflows/types.ts): at least one
-other admin, whatever the rules page says. Permissions `ads:read` and `ads:manage` (admins and super admins).
+`ads.campaign.approve` in the [approval workflows](../../apps/admin-api/src/lib/workflows/ad-actions.ts). Permissions
+`ads:read` and `ads:manage` (admins and super admins).
+
+- `POST /api/ads/campaigns/:id/propose` asks for the newest version, after the link is checked once more. The request
+  is decided under `/api/workflows/requests/:id`, like every other one, and expires after 7 days.
+- **At least one other admin**, whatever the rules page says. Neither who proposed it nor who wrote the version can
+  approve it.
+- **Four checks** (`AD_APPROVAL_CHECKS`) are confirmed one by one: an approval sends their keys in `checks`, and one
+  without all of them is refused (`checks_missing`). The request names them with their texts in `approvalChecks`, so a
+  client shows what it is given.
+- **What was asked for must still be so.** A newer version, a stop, a deletion, a refused sponsor or a last day that has
+  passed makes the request stale, and approving it starts nothing.
+- **Stop** (`POST /api/ads/campaigns/:id/stop`, with a reason) needs no approval and is immediate. Starting again is a
+  new request.
+- Each step is in the campaign's own history as well as in the request's.
