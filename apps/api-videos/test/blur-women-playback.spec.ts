@@ -76,7 +76,7 @@ async function setup(womenBlur: unknown, on = true, more: Record<string, unknown
 function hidesClear(body: unknown, what = '') {
 	const text = JSON.stringify(body);
 	assert.ok(!text.includes(CLEAR), `${what} names the clear version: ${text}`);
-	assert.ok(!text.includes(BUNNY_HOST), `${what} names Bunny's copy: ${text}`);
+	assert.doesNotMatch(text, /b-cdn\.net/, `${what} names Bunny's copy: ${text}`);
 	assert.ok(!text.includes('womenBlur'), `${what} carries the stored record`);
 }
 
@@ -185,7 +185,9 @@ describe('the switch is on', () => {
 		const priv = { isPublic: false, r2: { ...R2, access: 'priv' } };
 		const { env, video } = await setup({ of: CLEAR, result: 'women', blurred: own }, true, priv);
 		const { sources } = await choosePlayback(env, video);
-		assert.match(sources[0]!.playUrl, new RegExp(`^https://${HOST}/priv/[^/]+/${ID}/${BLURRED.rev}/master\\.m3u8$`));
+		const signed = new URL(sources[0]!.playUrl);
+		assert.equal(signed.host, HOST);
+		assert.match(signed.pathname, new RegExp(`^/priv/[^/]+/${ID}/${BLURRED.rev}/master\\.m3u8$`));
 		env.MEDIA_SIGN_KEY = undefined;
 		const view = await withPlayback(env, video, { playUrl: video.playUrl, videoUrl: video.videoUrl } as any);
 		assert.deepEqual(view, { blur: { state: 'women' }, sources: [], delivery: { source: 'r2' } });
