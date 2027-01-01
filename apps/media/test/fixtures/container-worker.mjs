@@ -112,6 +112,8 @@ globalThis.fetch = async (input, init) => {
 			if (key.endsWith('.m3u8')) masters[key] = Buffer.from(body).toString('utf8');
 			return new Response(null, { status: 201 });
 		}
+		case 'places.internal':
+			return process.env.TEST_PLACES ? new Response(process.env.TEST_PLACES) : new Response('missing', { status: 404 });
 		case 'rendition.internal': {
 			const file = join(process.env.TEST_OUT, process.env.TEST_PREFIX, decodeURIComponent(url.pathname.slice(1)));
 			rendition.reads++;

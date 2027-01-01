@@ -1,6 +1,7 @@
 // The version of a video with only the women blurred (docs/features/blur-women.md §The blurred version). The check says where
 // each woman is and when; a small grey picture, ten a second, tells FFmpeg which places show the blurred picture.
-import { AUDIO_GROUP, AUDIO_RENDITION, GOP_SECONDS, hlsArgs } from './ladder.mjs';
+import { AUDIO_GROUP, AUDIO_RENDITION, GOP_SECONDS, hlsArgs, masterVariants } from './ladder.mjs';
+import { packageMaster } from './audio.mjs';
 import { SDR_END } from './colour.mjs';
 
 /** Masks a second. Each covers everywhere she is until the next one, so a slower mask blurs a little more, never less */
@@ -17,6 +18,25 @@ const LOOK_MS = 200;
 const DOTS = 2;
 /** Sizes: small screens and slow networks, and the one most play */
 export const SIZES = [{ name: '360p', short: 360, maxrate: 800_000 }, { name: '720p', short: 720, maxrate: 2_800_000 }];
+
+/** Its master that names the separate sound tracks (shared-types BLUR_AUDIO_MASTER), and the id of the video's own sound among them */
+export const WOMEN_AUDIO_MASTER = 'master_a1.m3u8';
+export const ORIGINAL_TRACK = 'orig';
+
+/** What of a rendition is read: the smallest size that is enough for the largest one made, and where its sound is: shared, in that size itself (older renditions), or nowhere. */
+export function womenSource(master, shared) {
+	const rungs = masterVariants(master).map(({ rung, attrs }) => {
+		const [width, height] = String(attrs.RESOLUTION || '').split('x').map(Number);
+		return { rung, width, height, sound: /mp4a\./.test(attrs.CODECS || '') };
+	}).filter((r) => r.width > 0 && r.height > 0).sort((a, b) => a.width * a.height - b.width * b.height);
+	const one = rungs.find((r) => Math.min(r.width, r.height) >= SIZES[SIZES.length - 1].short) ?? rungs[rungs.length - 1];
+	return one ? { ...one, audio: shared ? AUDIO_RENDITION : one.sound ? one.rung : null } : null;
+}
+
+/** The master beside `master` that also names the separate sound tracks (`a/<id>/`). The video's own sound is the one it has already. */
+export function womenAudioMaster(master, tracks) {
+	return packageMaster({ variants: masterVariants(master), tracks, shared: true }).replace(`URI="a/${ORIGINAL_TRACK}/index.m3u8"`, `URI="${AUDIO_RENDITION}/index.m3u8"`);
+}
 
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 const scaled = ({ width, height }, by) => ({ width: even(width * by), height: even(height * by) });

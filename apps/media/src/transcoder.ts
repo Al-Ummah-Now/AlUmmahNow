@@ -11,7 +11,7 @@ import {
  * start to this job's video, prefix and id.
  */
 import { Container, type OutboundHandlerContext } from '@cloudflare/containers';
-import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioProfileJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
+import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioProfileJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts, type WomenJobMessage } from '@al-ummah/shared-types';
 import { parseRange } from './originals';
 import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
@@ -20,7 +20,7 @@ import { brandOfEnv, DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
 import { objectRunsForTenant, runWithTenant, tenantEnv, tenantIdOf, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, lastAttempt, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, notePassState, onFailure, onMessage, onProgressEvent, probedSourceSeconds, savedMore, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject, workKey, workPrefix } from './jobs';
-import { reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
+import { askWomenWork, reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event, reportWomen } from './videos-api';
 import { answerUpload } from './uploads';
 import { abortOpenUploads, answerMultipart, isMultipartRequest, type MultipartTracker, type OpenUpload } from './multipart';
 import { stagedResponse } from './staging';
@@ -31,6 +31,8 @@ import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio
 import { CAPTION_AUDIO_DELIVERY_MS, extractCaptionWindows, type CaptionAudioOutcome } from './caption-audio';
 import { isContainerCapacityError, startContainerWithRetry, type StartContainerRetryOptions } from './container-start';
 import { ContainerTurn } from './container-turn';
+import { budgetOf, reserveBlurSpend } from './blur-budget';
+import { WomenRun } from './women-run';
 import { helperObject, SplitHelper, SplitRun, type HelperOrder, type SplitAnswer, type SplitCaller } from './split-run';
 import { MAIN } from './split';
 
@@ -178,10 +180,10 @@ export class Transcoder extends Container<Env> {
 		 * PUT http://media.internal/<key> → R2, only under this job's prefix. A file above one PUT goes in
 		 * parts (?uploads, ?uploadId=…&partNumber=n, ?uploadId=…: multipart.ts), each recorded with the job.
 		 */
-		async media(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; videoId?: string }>): Promise<Response> {
+		async media(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; videoId?: string; tracks?: boolean }>): Promise<Response> {
 			const url = new URL(req.url);
 			const key = decodeURIComponent(url.pathname.slice(1));
-			if (!keyAllowed(ctx.params.prefix, key)) return new Response('key outside the job', { status: 403 });
+			if (!keyAllowed(ctx.params.prefix, key) && !(ctx.params.tracks && packageKeyAllowed(ctx.params.prefix, key))) return new Response('key outside the job', { status: 403 });
 			if (isMultipartRequest(url)) return answerMultipart(bucketFor(env, key), key, req, multipartTracker(env, ctx.params.videoId));
 			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			return answerUpload(bucketFor(env, key), key, req);
@@ -223,11 +225,16 @@ export class Transcoder extends Container<Env> {
 		 * transcode has uploaded so far.
 		 * A Range header reads only that part (a segment of a single-file rendition) and answers 206.
 		 */
-		async rendition(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
+		async rendition(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; tracks?: boolean }>): Promise<Response> {
 			if (req.method !== 'GET') return new Response('method', { status: 405 });
 			const key = `${ctx.params.prefix}/${decodeURIComponent(new URL(req.url).pathname.slice(1))}`;
-			if (!keyAllowed(ctx.params.prefix, key)) return new Response('key outside the job', { status: 403 });
+			if (!keyAllowed(ctx.params.prefix, key) && !(ctx.params.tracks && packageKeyAllowed(ctx.params.prefix, key))) return new Response('key outside the job', { status: 403 });
 			return renditionObject(bucketFor(env, key), key, req.headers.get('range'));
+		},
+		/** GET http://places.internal/ → where the women are in this job's video (read only) */
+		async places(req: Request, env: Env, ctx: OutboundHandlerContext<{ key: string }>): Promise<Response> {
+			if (req.method !== 'GET') return new Response('method', { status: 405 });
+			return renditionObject(bucketFor(env, ctx.params.key), ctx.params.key, null);
 		},
 		/** GET http://staging.internal/<rendition>/<file> → the creator's pre-encoded rendition files (D11; read only, this job's staging prefix) */
 		async staging(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; rungs: string }>): Promise<Response> {
@@ -370,6 +377,43 @@ export class Transcoder extends Container<Env> {
 		destroy: () => this.destroy(),
 		later: (seconds, callback, token) => this.schedule(seconds, callback, token),
 	});
+
+	/** As `women:<videoId>`: the version of a video with only the women blurred (women-run.ts) */
+	private readonly women = new WomenRun({
+		storage: this.ctx.storage,
+		now: () => Date.now(),
+		work: (job) => askWomenWork(this.env, job),
+		reserve: (tryId, seconds) => reserveBlurSpend(this.env, tryId, 'women', seconds),
+		settle: async (tryId, seconds) => void (await budgetOf(this.env).settleBlur(tryId, seconds)),
+		launch: async ({ jobId, source, prefix, places, durationSeconds, tracks }) => {
+			await this.setOutboundByHosts<object>({
+				'rendition.internal': { method: 'rendition', params: { prefix: source, ...(tracks ? { tracks: true } : {}) } },
+				'media.internal': { method: 'media', params: { prefix, ...(tracks ? { tracks: true } : {}) } },
+				'places.internal': { method: 'places', params: { key: places } },
+			});
+			await this.startContainer('women', { maxAttempts: 2 });
+			const res = await this.containerFetch('http://container/women', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jobId, prefix, durationSeconds, ...(tracks ? { tracks } : {}) }) });
+			const said = await res.text();
+			if (res.status !== 202) throw new Error(`container refused the work: HTTP ${res.status} ${said.slice(0, 200)}`);
+		},
+		ask: async () => {
+			const res = await this.containerFetch('http://container/women');
+			return res.ok ? res.json() : null;
+		},
+		running: () => !!this.ctx.container?.running,
+		stop: () => this.destroy(),
+		report: (report) => reportWomen(this.env, report),
+		later: (seconds, token) => this.schedule(seconds, 'womenStep', token),
+	});
+
+	async makeWomen(job: WomenJobMessage): Promise<void> {
+		await this.women.take(job);
+	}
+
+	/** schedule() callback */
+	async womenStep(token: string): Promise<void> {
+		await this.women.step(token);
+	}
 
 	/** split.internal */
 	async splitAsk(who: SplitCaller, op: string, body: Record<string, unknown>): Promise<SplitAnswer> {

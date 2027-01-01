@@ -27,9 +27,9 @@ export const BLUR_MAX_SECONDS = 24 * 3600;
 /**
  * How far each kind of job may bring the month's total, in hundredths of the limit, so that one kind leaves something for the
  * next: checks of videos, then the pictures people upload (a second or two each), then the blurred versions of videos in
- * which women were found (`veil`). What can't be paid for any more is not blurred: it is shown as it is.
+ * which women were found (`women`). What can't be paid for any more is not blurred: it is shown as it is.
  */
-export const CEILING = { check: 70, picture: 85, veil: 100 } as const;
+export const CEILING = { check: 70, picture: 85, women: 100 } as const;
 /** Tries kept in the month's list; a limit of a few dollars never gets near it. */
 const MAX_OPEN = 500;
 

@@ -35,6 +35,7 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, SDR_TAGS, toSdrFilters } from './colour.mjs';
+import { masks, maskSize, ORIGINAL_TRACK, WOMEN_AUDIO_MASTER, womenArgs, womenAudioMaster, womenSizes, womenSource } from './women.mjs';
 import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, stillsArgs, stillWithFallbacks, STREAM_FILE } from './ladder.mjs';
 import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
@@ -546,7 +547,7 @@ async function fetchRendition(rel, dest) {
 		if (!res.ok) throw new Error(`get ${rel} HTTP ${res.status}`);
 		if (!res.body) return writeFile(dest, Buffer.alloc(0));
 		await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
-	});
+	}, 5, null, { stopOnFatal: true });
 }
 
 /**
@@ -913,6 +914,82 @@ async function runRemux(job) {
 	const bytes = await put(`${job.prefix}/${MP4_FILE}`, join(out, MP4_FILE), 'mp4.internal');
 	await rm(WORK, { recursive: true, force: true });
 	return { file: MP4_FILE, rung: rung.name, width: rung.width, height: rung.height, bytes };
+}
+
+/** ffmpeg that reads `pieces` from its standard input, as fast as it takes them. */
+async function runFed(args, pieces) {
+	const p = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
+	let tail = '';
+	p.stderr.on('data', (d) => { tail = (tail + d.toString()).slice(-4000); });
+	const closed = new Promise((resolve, reject) => p.on('error', reject).on('close', (code, signal) => (code === 0 ? resolve() : reject(Object.assign(new Error(signal ? `ffmpeg killed by ${signal}` : `ffmpeg exited ${code}`), { stderrTail: tail.split('\n'), exitCode: code })))));
+	// It may end before it has read all: how it ended is what counts
+	p.stdin.on('error', () => undefined);
+	closed.catch(() => undefined);
+	for (const piece of pieces) if (!p.stdin.write(piece)) await Promise.race([new Promise((resolve) => p.stdin.once('drain', resolve)), closed]);
+	p.stdin.end();
+	await closed;
+}
+
+/**
+ * The version of a ready rendition with only the women blurred (women.mjs): read from R2, written to a folder of its own there, its
+ * playlists after what they name and the masters last. Its cover and preview are made from it, so they show no more than it does. Separate
+ * sound tracks (`job.tracks`) are copied beside it; what goes wrong with them fails nothing. Returns what was written.
+ */
+async function runWomen(job) {
+	const out = join(WORK, 'women');
+	const from = join(WORK, 'from');
+	await rm(WORK, { recursive: true, force: true });
+	await mkdir(out, { recursive: true });
+	await mkdir(from, { recursive: true });
+	const places = await retrying('get places', async () => {
+		const res = await fetch('http://places.internal/');
+		if (res.status === 404) throw Object.assign(new Error('places_missing'), { fatal: true });
+		if (!res.ok) throw new Error(`get places HTTP ${res.status}`);
+		return res.json();
+	}, 5, null, { stopOnFatal: true });
+	const playlist = join(from, 'master.m3u8');
+	await fetchRendition('master.m3u8', playlist);
+	const text = await readFile(playlist, 'utf8');
+	const source = womenSource(text, hasSharedAudio(text));
+	if (!source) throw Object.assign(new Error('no_rung'), { fatal: true });
+	const folders = [...new Set([source.rung, source.audio].filter(Boolean))];
+	const make = (base) => runFed(
+		womenArgs({ input: `${base}/${source.rung}/index.m3u8`, ...(source.audio ? { audio: `${base}/${source.audio}/index.m3u8` } : {}), out, source }),
+		masks(places, { size: maskSize(source), source, durationMs: job.durationSeconds * 1000 }),
+	);
+	const whole = await singleFiles(folders);
+	if (whole) await readingRendition(whole, make);
+	else {
+		for (const folder of folders) await fetchFolder(folder, join(from, folder));
+		await make(from);
+	}
+	const stills = stillsArgs({ input: join(out, womenSizes(source).at(-1).name, STREAM_FILE), out, durationSeconds: job.durationSeconds });
+	await stillWithFallbacks({ run, log, timeoutMs: STILL_TIMEOUT_MS }, stills.thumb, stills.thumbFallbacks);
+	await stillWithFallbacks({ run, log, timeoutMs: STILL_TIMEOUT_MS }, stills.thumbSmall, stills.thumbSmallFallbacks);
+	await run('ffmpeg', stills.preview).catch((error) => log('preview skipped', { error: String(error.message) }));
+	const master = join(out, 'master.m3u8');
+	const published = publishedMaster(await readFile(master, 'utf8'), { hasAudio: !!source.audio });
+	await writeFile(master, published);
+	// A silent video has no track of its own to offer
+	const tracks = (job.tracks ?? []).filter((t) => t.id !== ORIGINAL_TRACK || source.audio);
+	let audio = false;
+	if (tracks.length) {
+		try {
+			for (const { id } of tracks) if (id !== ORIGINAL_TRACK) await fetchFolder(`a/${id}`, join(out, 'a', id));
+			await writeFile(join(out, WOMEN_AUDIO_MASTER), womenAudioMaster(published, tracks));
+			audio = true;
+		} catch (error) {
+			log('blurred version without its separate sound tracks', { jobId: job.jobId, error: String(error?.message || error) });
+			await rm(join(out, 'a'), { recursive: true, force: true });
+			await rm(join(out, WOMEN_AUDIO_MASTER), { force: true });
+		}
+	}
+	const last = (file) => (!file.includes('/') && file.endsWith('.m3u8') ? 2 : file.endsWith('.m3u8') ? 1 : 0);
+	const files = (await walk(out)).map((file) => relative(out, file)).sort((a, b) => last(a) - last(b));
+	let bytes = 0;
+	for (const file of files) bytes += await put(`${job.prefix}/${file}`, join(out, file));
+	await rm(WORK, { recursive: true, force: true });
+	return { bytes, objects: files.length, audio };
 }
 
 async function runJob(job) {
@@ -1341,6 +1418,8 @@ async function runTranscode(job, openRemote) {
 	return result;
 }
 
+/** The blurred version this container makes or made */
+let women = null;
 const SAFE_JOB = /^[A-Za-z0-9-]{8,64}$/;
 const SAFE_VIDEO = /^[A-Za-z0-9_-]{1,80}$/;
 const SAFE_TRACK = /^(orig|t[a-z0-9]{6,24})$/;
@@ -1555,7 +1634,8 @@ const transcoding = () => !!current && ['starting', 'downloading', 'transcoding'
 async function drain() {
 	if (draining) return;
 	draining = true;
-	const working = () => transcoding() || !!current?.reporting || answering > 0 || studioExport?.status === 'running';
+	// The blurred version: also until the Worker heard how it ended, as it asks for that
+	const working = () => transcoding() || !!current?.reporting || answering > 0 || studioExport?.status === 'running' || (!!women && !women.heard);
 	if (working()) log('stopping: finishing the work in hand', { status: current?.status });
 	const until = Date.now() + DRAIN_LIMIT_MS;
 	while (working() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 250));
@@ -1635,6 +1715,36 @@ const server = createServer(async (req, res) => {
 			state.status = 'failed';
 			log('studio export failed', { exportId: job.exportId, error: errorReason(error) });
 		});
+		return;
+	}
+
+	if (req.url === '/women' && req.method === 'GET') {
+		if (!women) return send(200, { status: 'idle' });
+		if (women.status !== 'running') women.heard = true;
+		return send(200, { jobId: women.jobId, status: women.status, ...(women.audio ? { audio: true } : {}), ...(women.error ? { error: women.error, fatal: women.fatal } : {}) });
+	}
+	if (req.url === '/women' && req.method === 'POST') {
+		const job = await readJobJson(req);
+		if (!SAFE_JOB.test(job?.jobId || '') || !/^priv\/[A-Za-z0-9_-]+\/[a-z0-9]+$/.test(job.prefix || '')) return send(400, { error: 'bad job' });
+		if (!(job.durationSeconds > 0)) return send(400, { error: 'bad length' });
+		if (job.tracks !== undefined && !(Array.isArray(job.tracks) && job.tracks.every((t) => SAFE_TRACK.test(t?.id || '')))) return send(400, { error: 'bad tracks' });
+		if (women?.status === 'running' || (current && ['starting', 'downloading', 'transcoding', 'uploading'].includes(current.status))) return send(409, { error: 'busy' });
+		const state = { jobId: job.jobId, status: 'running' };
+		women = state;
+		send(202, { status: state.status });
+		const t0 = Date.now();
+		void runWomen(job).then(
+			(made) => {
+				log('blurred version made', { jobId: job.jobId, ...made, ms: Date.now() - t0 });
+				Object.assign(state, { status: 'ready', audio: made.audio });
+			},
+			(error) => {
+				log('blurred version failed', { jobId: job.jobId, error: String(error?.message || error) });
+				// A file that is gone: the encode may just have moved to the other folder, and the next try asks where it is
+				const gone = String(error?.message || '').startsWith('rendition_missing');
+				Object.assign(state, { status: 'failed', error: errorReason(error), fatal: !!error?.fatal && !gone });
+			},
+		);
 		return;
 	}
 
