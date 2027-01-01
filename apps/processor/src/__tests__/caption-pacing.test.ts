@@ -86,8 +86,9 @@ describe('caption budget notice (hourly cron)', () => {
   const env = (db: unknown) => ({
     SEARCH_DB: db as never,
     REPORTS_DB: {
-      prepare: () => ({
-        bind: (_environment: string, key: string) => ({ first: async () => reportedKeys.has(key) ? { found: 1 } : null }),
+      // The ledger of these tests: every budget is spent (caption-budget-notice.test.ts has the others)
+      prepare: (sql: string) => ({
+        bind: (_environment: string, key: string) => ({ first: async () => sql.includes('ai_budget_daily') ? { reserved: 1e12 } : reportedKeys.has(key) ? { found: 1 } : null }),
       }),
     } as never,
     ERRORS_INGEST_URL: 'https://admin.example/internal/errors',

@@ -136,6 +136,13 @@ describe('waking caption jobs asleep until the budget reset', () => {
     expect(t.sent.map((m) => m.message.payload.jobId)).not.toContain('imp');
   });
 
+  it('wakes them under the default monthly budget when an admin saved only the daily limit', async () => {
+    const s = setup();
+    s.SEARCH_DB.raw.exec("DELETE FROM caption_settings; INSERT INTO caption_settings (path, value, updated_at) VALUES ('budgetDailyShare', 'null', 'now')");
+    await s.sleeping('imp0', IMPORT);
+    expect(await resumeWaitingCaptionJobs(s.env, logger, NOW)).toMatchObject({ woken: 1 });
+  });
+
   it('queues the next round while sleepers are left', async () => {
     const s = setup();
     for (let i = 0; i < CAPTION_RESUME_PAGE + 3; i++) await s.sleeping(`imp${i}`, IMPORT);
