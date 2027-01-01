@@ -105117,7 +105117,8 @@
               "collaborations",
               "agentAccess",
               "jobsDashboard",
-              "jobsDashboardActions"
+              "jobsDashboardActions",
+              "blurWomen"
             ],
             "description": "With `feature_off`: the switched-off feature"
           },

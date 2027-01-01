@@ -321,6 +321,21 @@ describe('creatorSupport precondition (wiki AUN-MEMBERS §9.7)', () => {
   });
 });
 
+describe('blurWomen precondition (docs/features/blur-women.md)', () => {
+  it('nobody can turn it on in any environment while videos are not checked; it stays off', async () => {
+    const { checkCanTurnOn, FEATURE_PRECONDITIONS } = await import('../src/lib/feature-preconditions');
+    const t = setup(['super_admin'], { checks: FEATURE_PRECONDITIONS });
+    assert.equal((await t.item('blurWomen')).enabled, false);
+    const res = await t.put('blurWomen', { enabled: true, expectedVersion: 0 });
+    assert.equal(res.status, 409);
+    const body = await res.json();
+    assert.equal(body.code, 'feature_precondition');
+    assert.equal(body.reasonKey, 'videos_not_checked');
+    assert.equal((await t.item('blurWomen')).enabled, false);
+    for (const ENVIRONMENT of ['dev', 'qa', 'stage', 'production']) assert.equal((await checkCanTurnOn({ ENVIRONMENT } as never, 'blurWomen')).ok, false, ENVIRONMENT);
+  });
+});
+
 describe('ageRules precondition (wiki E20 §5.2)', () => {
   it('a fresh database is refused in every environment, with the first failing check', async () => {
     const { checkCanTurnOn } = await import('../src/lib/feature-preconditions');
