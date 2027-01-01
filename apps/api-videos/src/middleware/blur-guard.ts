@@ -4,6 +4,8 @@ import { blurWomenOn } from '../lib/blur-women';
 import { logger } from '../lib/logger';
 import { collectBlurDecisions } from '../lib/media/blur-decisions';
 import { guardAnswerText, type BlurGuardEnv } from '../lib/media/blur-guard';
+import { clearPicturesInText, somePrivateKnown } from '../lib/media/picture-blur';
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { bunnyOwnerResolver } from './bunny-signing';
 
 const MAY_NAME_CLEAR = 'blurMayNameClear';
@@ -20,15 +22,34 @@ export function answerMayNameClear(c: Context): void {
 /**
  * While women are blurred, no JSON answer names a file of the clear version (lib/media/blur-guard.ts).
  * Registered inside bunnySigningMiddleware, so addresses are replaced before they are signed, and answers kept
- * at the edge hold what was stored. Off: the answer is not read.
+ * at the edge hold what was stored. Off: the answer is not read, unless an uploaded picture's clear file is private
+ * already (lib/media/picture-blur.ts): that one gets a signed address.
  */
 export const blurGuardMiddleware: MiddlewareHandler = async (c, next) => {
+	// Read once a minute, beside the answers: none waits for it, but an isolate's first ones, for a moment. Never throws
+	const pictures = somePrivateKnown(c.env, (work) => {
+		try {
+			c.executionCtx.waitUntil(work);
+		} catch {
+			// No execution context (tests): it runs all the same
+		}
+	});
 	const decisions = await collectBlurDecisions(next);
 	const response = c.res;
 	if (!response.ok || !(response.headers.get('content-type') || '').includes('application/json')) return;
-	if (c.get(MAY_NAME_CLEAR as never) || !(await blurWomenOn(c.env))) return;
 	const headers = new Headers(response.headers);
 	headers.delete('content-length');
+	if (c.get(MAY_NAME_CLEAR as never) || !(await blurWomenOn(c.env))) {
+		try {
+			if (!(await pictures)) return;
+			const original = await response.clone().text();
+			const text = await clearPicturesInText(original, c.env, brandOfEnv(c.env));
+			if (text !== original) c.res = new Response(text, { status: response.status, statusText: response.statusText, headers });
+		} catch (error) {
+			logger.error('[BlurGuard] Private pictures not signed; they do not load in this answer', { error });
+		}
+		return;
+	}
 	try {
 		const original = await response.clone().text();
 		const text = await guardAnswerText(original, c.env as BlurGuardEnv, { decisions, resolveOwners: bunnyOwnerResolver(c.env) });

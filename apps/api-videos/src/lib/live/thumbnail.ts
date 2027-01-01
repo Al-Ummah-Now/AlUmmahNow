@@ -18,6 +18,7 @@ import { logger } from '../logger';
 import { NonVideoRepository } from '../r2Repo';
 import { fetchableUrl, type ThumbnailRepairEnv } from '../thumbnail/repair';
 import { absoluteImageUrl, isOwnImageHost, type Size } from '../thumbnail/shape';
+import { erasePicture, erasePicturesUnder, type PictureEnv } from '../media/picture-blur';
 import { r2ThumbnailPrefix, storeCustomThumbnail } from '../thumbnail/store';
 import { detectMimeType } from '../thumbnail/validator';
 
@@ -105,8 +106,10 @@ function storedFile(env: Env, streamId: string, url: string | undefined): { key:
 async function deleteStored(env: Env, streamId: string, fields: StreamThumbnailFields, strict = false): Promise<void> {
 	const file = storedFile(env, streamId, fields.thumbnailUrl);
 	if (!file) return;
-	if ('key' in file) await env.MEDIA?.delete(file.key);
-	else await deleteImageFiles(env as ImageFilesEnv, [file.path]);
+	if ('key' in file) {
+		await erasePicture(env as PictureEnv, `/${file.key}`);
+		await env.MEDIA?.delete(file.key);
+	} else await deleteImageFiles(env as ImageFilesEnv, [file.path]);
 	const files = [...new Set([fields.thumbnailUrl!, ...Object.values(fields.thumbnailSizes ?? {})])];
 	const edge = 'path' in file ? await purgeBunnyEdge(env as never, files) : 'purged';
 	if (!strict) return void (await purgeCdn(env as never, { files }));
@@ -130,6 +133,7 @@ export async function removeStreamThumbnails(env: object, streamId: string): Pro
 	if (MEDIA) {
 		const keys = (await MEDIA.list({ prefix: r2ThumbnailPrefix(streamId) })).objects.map((o) => o.key);
 		if (keys.length) await MEDIA.delete(keys);
+		await erasePicturesUnder(env as PictureEnv, `/${r2ThumbnailPrefix(streamId)}`);
 	}
 	const images = env as ImageFilesEnv;
 	if (imageStorageConfigured(images)) await deleteImageFiles(images, await listImageFolder(images, videoThumbnailFolder(streamId)));

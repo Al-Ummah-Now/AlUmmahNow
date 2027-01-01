@@ -190,6 +190,7 @@ export * from './video-reactions';
 // Video delivery on R2 + Cloudflare CDN beside Bunny (epic #687): keys, private tokens, delivery switch
 export * from './media-delivery';
 export * from './blur-women';
+export * from './blur-pictures';
 export * from './encode-ladder';
 export * from './hdr-check';
 export * from './mp4-missing';

@@ -159,14 +159,14 @@ describe('the switch is on', () => {
 		assert.match(new URL(thumbnailUrl).pathname, new RegExp(`^/priv/[^/-][^/]*/${ID}/${BLURRED.rev}/thumb\\.jpg$`));
 	});
 
-	it('pictures of playlists, channels and posts are left alone, and their ids are read once', async () => {
+	it('pictures of playlists and channels have a check of their own (picture-blur.spec.ts), and their ids are read once', async () => {
 		const { env, answer } = await setup(WOMEN);
 		let reads = 0;
 		const get = env.videos.get.bind(env.videos);
 		env.videos.get = (key: string) => (reads++, get(key));
 		const body = { playlists: [{ id: OTHER, thumbnailUrl: 'https://images.alummahnow.net/playlists/p/x.jpg' }], channel: { id: 'c', avatarUrl: 'https://images.alummahnow.net/a.jpg' } };
-		assert.deepEqual(await answer(body), body);
-		assert.deepEqual(await answer(body), body);
+		const grey = `https://${HOST}/pub/pictures/grey/picture.png`;
+		for (let i = 0; i < 2; i++) assert.deepEqual(await answer(body), { playlists: [{ id: OTHER, thumbnailUrl: grey }], channel: { id: 'c', avatarUrl: grey } });
 		assert.equal(reads, 1);
 	});
 

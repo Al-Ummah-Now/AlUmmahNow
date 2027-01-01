@@ -34,13 +34,14 @@ import { eraseCaptionJobs, ownedPostImagePaths, postImageFolder, videoThumbnailF
 import { bunnyClientForVideo, primaryBunnyClient, type LibraryHints } from '../bunny/libraries';
 import { imagePathOf, isUploadRow } from '../csam/imageOwners';
 import { logger } from '../logger';
-import { deleteImageFile, imageStorageConfigured, listImageFolder, purgeBunnyEdge } from '../media/imageFiles';
+import { deleteStoredFile, imageStorageConfigured, listImageFolder, purgeBunnyEdge } from '../media/imageFiles';
 import { bunnyRef } from '../media/providers/bunny';
 import { CdnPurgeFailed, cdnPurgeRefusal, forgetVideoMedia, purgeCdnOrThrow, purgeVideoCdn } from '../media/r2-delivery';
 import { PLAYLIST_ADD_PREFIX } from '../playlistUploadAdds';
 import Queue from '../queue';
 import { isOwnershipComplete } from '../search/ownership';
 import { r2ThumbnailPrefix } from '../thumbnail/store';
+import { erasePicture, picturePathsUnder, readPictures } from '../media/picture-blur';
 import { endSession } from '../live/service';
 import { deleteVideoSideRecords } from '../videoSideRecords';
 import { finalizeDuplicatePurge } from '../duplicates/removal-job';
@@ -146,6 +147,8 @@ class OutOfCalls extends Error {}
 
 /** Calls one image file takes: the file, its edge copy, its share of the checks. */
 const FILE_CALLS = 3;
+/** And what the blur kept of it, where it kept something (picture-blur.ts erasePicture). */
+const PICTURE_CALLS = 5;
 
 // ---------------------------------------------------------------------------
 // Writing down what to erase (before the record goes)
@@ -459,6 +462,21 @@ async function deletePages(s: Step, bucket: R2Bucket | undefined, prefix: string
 	}
 }
 
+/** Covers on R2 are deleted by their prefix; this is what the blur kept of them (picture-blur.ts). */
+async function eraseCoverCopies(s: Step, id: string, target: EraseTarget): Promise<Outcome> {
+	s.calls.spend();
+	for (const path of await picturePathsUnder(s.env as never, `/${r2ThumbnailPrefix(id)}`)) {
+		if (!s.calls.has(PICTURE_CALLS + 3)) return 'more';
+		const taken = await part(s, [target], async (done) => {
+			s.calls.spend(PICTURE_CALLS);
+			await erasePicture(s.env as never, path);
+			done.deleted = 1;
+		});
+		if (!taken) return 'takedown';
+	}
+	return 'done';
+}
+
 /** Image files' copies on the CDNs. */
 async function purgeImages(env: Env, urls: string[], counts: EraseMediaCounts, calls: Calls): Promise<void> {
 	if (!urls.length) return;
@@ -485,9 +503,15 @@ async function deleteImages(s: Step, target: { kind: 'video' | 'channel' | 'user
 		s.unfinished.push(files);
 		calls.spend();
 		await db.prepare(`UPDATE admin_jobs SET params = json_set(params, '$.unfinished', json(?)) WHERE id = ?`).bind(JSON.stringify(s.unfinished), s.jobId).run();
+		calls.spend();
+		const blurred = await readPictures(env as never, paths);
 		for (const path of paths) {
+			if (blurred.has(path)) {
+				calls.spend(PICTURE_CALLS);
+				await erasePicture(env as never, path);
+			}
 			calls.spend();
-			const outcome = await deleteImageFile(env as never, path);
+			const outcome = await deleteStoredFile(env as never, path);
 			if (outcome === 'deleted') {
 				done.deleted++;
 				counts.files++;
@@ -805,6 +829,8 @@ async function eraseVideo(s: Step, item: Extract<MediaItem, { t: 'video' }>): Pr
 		const outcome = await deletePages(s, bucket, prefix, target);
 		if (outcome !== 'done') return outcome;
 	}
+	const covers = await eraseCoverCopies(s, id, target);
+	if (covers !== 'done') return covers;
 	// A thumbnail that cannot go yet does not keep the video: the item is tried again for it
 	let problem: unknown;
 	const folder = await eraseImageFolder(s, videoThumbnailFolder(id), item, target).catch((error): Outcome => {
@@ -888,6 +914,8 @@ async function eraseStream(s: Step, item: Extract<MediaItem, { t: 'stream' }>): 
 		const outcome = await deletePages(s, bucket, prefix, target);
 		if (outcome !== 'done') return outcome;
 	}
+	const covers = await eraseCoverCopies(s, id, target);
+	if (covers !== 'done') return covers;
 	const folder = await eraseImageFolder(s, videoThumbnailFolder(id), item, target);
 	if (folder !== 'done') return folder;
 	for (;;) {
