@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import type { AdLinkCheck } from '@al-ummah/shared-types';
 import adsRouter from '../src/routers/ads.router';
+import contentRouter from '../src/routers/content.router';
 import workflowsRouter from '../src/routers/workflows.router';
 import { registerStepUpRoutes } from '../src/middleware/step-up-routes';
 import { sqliteD1 } from './d1-sqlite';
@@ -77,17 +78,29 @@ export async function setup() {
   for (const [u, role] of [['amal', 'admin'], ['bilal', 'admin'], ['dina', 'admin'], ['sara', 'super_admin'], ['mona', 'moderator']] as const) {
     await reports.prepare('INSERT INTO admin_staff (user_id, role, name, email, active, last_seen_at, created_at, updated_at) VALUES (?, ?, ?, NULL, 1, ?, ?, ?)').bind(u, role, u, at, at, at).run();
   }
-  const videos = { link: { ok: true, seen: true, finalUrl: 'https://dalw.example/wells' } as AdLinkCheck, asked: [] as string[] };
+  const videos = {
+    link: { ok: true, seen: true, finalUrl: 'https://dalw.example/wells' } as AdLinkCheck,
+    stored: [IMAGE] as string[],
+    asked: [] as string[],
+    /** Runs while a link is being followed: what someone else does in those seconds */
+    meanwhile: null as null | (() => unknown),
+  };
   const env = {
     SEARCH_DB: search,
     REPORTS_DB: reports,
     INTERNAL_API_KEY: 'k',
     ENVIRONMENT: 'qa',
     VIDEOS: {
-      async fetch(input: string) {
+      async fetch(input: string, init?: { body?: string }) {
         const path = new URL(input).pathname;
         videos.asked.push(path);
-        if (path === '/internal/admin/ads/link-check') return Response.json({ success: true, result: videos.link });
+        if (path === '/internal/admin/ads/images/check') return Response.json({ success: true, result: { stored: videos.stored.includes(JSON.parse(init?.body ?? '{}').key) } });
+        if (path === '/internal/admin/ads/link-check') {
+          const act = videos.meanwhile;
+          videos.meanwhile = null;
+          await act?.();
+          return Response.json({ success: true, result: videos.link });
+        }
         if (path === '/internal/admin/ads/images') return Response.json({ success: true, result: { key: IMAGE, url: `https://images.example${IMAGE}` } });
         return Response.json({ success: false, code: 'not_found' }, { status: 404 });
       },
@@ -102,6 +115,7 @@ export async function setup() {
     });
     registerStepUpRoutes(app as never);
     app.route('/api/ads', adsRouter as never);
+    app.route('/api/content', contentRouter as never);
     app.route('/api/workflows', workflowsRouter as never);
     return async (method: string, path: string, json?: unknown): Promise<Reply> => {
       const form = json instanceof FormData;

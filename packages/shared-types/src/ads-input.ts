@@ -83,8 +83,11 @@ export function adWebsiteProblem(raw: string): AdLinkProblem | null {
   return STORES.has(url.hostname) ? 'store' : null;
 }
 
-/** What following a link can find, beside what its address says. `not_public`: no such domain, or a private one. */
-export type AdLinkCheckProblem = AdLinkProblem | 'not_public' | 'too_many_redirects' | 'unreachable';
+/**
+ * What following a link can find, beside what its address says. `not_public`: no such domain, or a private one.
+ * `dns_failed`: the name could not be looked up, which says nothing about the page, so it is never counted as a failure.
+ */
+export type AdLinkCheckProblem = AdLinkProblem | 'not_public' | 'dns_failed' | 'too_many_redirects' | 'unreachable';
 /** `seen: false`: the site turned our checker away, so only where the link leads is known. */
 export type AdLinkCheck = { ok: true; seen: boolean; finalUrl: string } | { ok: false; problem: AdLinkCheckProblem; status: number | null };
 

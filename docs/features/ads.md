@@ -183,15 +183,20 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
   changing it alone makes no new version.
 - **Two states are not stored:** "waiting for approval" is an open request, "ended" is the dates. While a request is
   open the campaign can't be edited or deleted: withdraw or refuse the request first.
-- **Two people at once:** an edit names the version (a sponsor: `updatedAt`) it was made from, and is refused with
-  `version_conflict` when that is no longer the newest.
-- **Pictures:** the form crops to 16:9 and writes a JPEG of 1280 × 720; api-videos takes nothing else, cuts out all
-  metadata, and stores it on our image host under `/ads/` by its hash. It is never looked up at the sponsor.
+- **Two people at once:** an edit of a campaign or a sponsor sends the `updatedAt` it was made from, and is refused with
+  `version_conflict` when that is no longer the newest. Following a link takes seconds, so what was checked before it
+  (the sponsor, an open request, a deletion) is checked again by the write itself.
+- **Pictures:** the form crops to 16:9 and writes a JPEG of 1280 × 720; api-videos takes nothing else, decodes it
+  and writes it again (the Images binding, one transformation for each upload), cuts out all metadata, and stores it on
+  our image host under `/ads/` by its hash. A campaign takes only a picture this environment stored. It is never looked
+  up at the sponsor.
 - **Links** are checked by their address, then followed by api-videos: public https addresses only, three redirects at
   most, and the last page must be the sponsor's. A site that turns our checker away (401, 403, 429) is accepted with
-  `link.seen: false`, and the admin opens the link by hand.
+  `link.seen: false`, and the admin opens the link by hand. `dns_failed` (the name could not be looked up) says nothing
+  about the page: the daily check must not count it as a failure.
 - **Off for a video or a channel** (`ad_exclusions`), with a reason.
-- Every change is in the audit log (`content:ad-…`, area "Ads") with the values before and after.
+- Every change is in the audit log (`content:ad-…`, area "Ads") with the values before and after. Only people with
+  `ads:read` see those entries, on the content log too.
 
 ## Approval
 

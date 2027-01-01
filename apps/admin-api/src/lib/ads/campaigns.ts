@@ -235,11 +235,19 @@ export async function campaignViews(env: object, db: D1Database, rows: readonly 
   });
 }
 
-const WAITING = `EXISTS (SELECT 1 FROM workflow_requests w WHERE w.open_key = 'ads.campaign.approve:${AD_CAMPAIGN_KIND}:' || ad_campaigns.id)`;
+/** An open approval request of the campaign. */
+export const WAITING_SQL = `EXISTS (SELECT 1 FROM workflow_requests w WHERE w.open_key = 'ads.campaign.approve:${AD_CAMPAIGN_KIND}:' || ad_campaigns.id)`;
+/**
+ * The campaigns of a sponsor: the newest version is its, or the approved one, which people see while a newer one is written
+ * for someone else. `sponsor`: a column or `?`, used twice.
+ */
+export const ofSponsorSql = (sponsor: string): string =>
+  `(ad_campaigns.sponsor_id = ${sponsor} OR EXISTS (SELECT 1 FROM ad_campaign_revisions v WHERE v.campaign_id = ad_campaigns.id AND v.revision = ad_campaigns.approved_revision AND v.sponsor_id = ${sponsor}))`;
+
 /** The same rules as shared-types adCampaignState, for the list's filter. */
 const STATE_SQL: Readonly<Record<AdCampaignState, { sql: string; times: number }>> = {
-  draft: { sql: `status = 'draft' AND NOT ${WAITING}`, times: 0 },
-  pending: { sql: `status = 'draft' AND ${WAITING}`, times: 0 },
+  draft: { sql: `status = 'draft' AND NOT ${WAITING_SQL}`, times: 0 },
+  pending: { sql: `status = 'draft' AND ${WAITING_SQL}`, times: 0 },
   scheduled: { sql: "status = 'approved' AND starts_at > ? AND ends_at > ?", times: 2 },
   showing: { sql: "status = 'approved' AND starts_at <= ? AND ends_at > ?", times: 2 },
   stopped: { sql: "status = 'stopped'", times: 0 },
@@ -257,8 +265,8 @@ export async function listCampaigns(
   const where = [`deleted_at IS ${opts.deleted ? 'NOT ' : ''}NULL`, after.sql];
   const args: unknown[] = [...after.args];
   if (opts.sponsorId) {
-    where.push('sponsor_id = ?');
-    args.push(opts.sponsorId);
+    where.push(ofSponsorSql('?'));
+    args.push(opts.sponsorId, opts.sponsorId);
   }
   if (opts.state) {
     where.push(STATE_SQL[opts.state].sql);
@@ -272,9 +280,13 @@ export async function listCampaigns(
   return { items: await campaignViews(env, db, page, now), next: results.length > opts.limit ? cursorOf(page[page.length - 1]!) : null };
 }
 
-/** What a version says, as the audit log keeps it. */
+/** What a version says, as the audit log keeps it: the sponsor as the card names it, not only its id. */
 export type AdAuditFields = {
   sponsorId: string;
+  sponsorNameEn: string;
+  sponsorNameAr: string;
+  sponsorWebsite: string;
+  sponsorKind: AdSponsorKind;
   name: string;
   paidByEn: string | null;
   paidByAr: string | null;
@@ -294,10 +306,14 @@ export type AdAuditFields = {
   weight: number;
 };
 
-export function auditFields(v: Omit<AdCampaignInput, 'texts'> & { texts: AdCampaignInput['texts'] | AdRevisionView['texts'] }): AdAuditFields {
+export function auditFields(v: Omit<AdCampaignInput, 'texts'> & { texts: AdCampaignInput['texts'] | AdRevisionView['texts'] }, sponsor: Pick<AdRevisionView['sponsor'], 'nameEn' | 'nameAr' | 'website' | 'kind'>): AdAuditFields {
   const { en, ar } = v.texts;
   return {
     sponsorId: v.sponsorId,
+    sponsorNameEn: sponsor.nameEn,
+    sponsorNameAr: sponsor.nameAr,
+    sponsorWebsite: sponsor.website,
+    sponsorKind: sponsor.kind,
     name: v.name,
     paidByEn: v.paidByEn,
     paidByAr: v.paidByAr,
@@ -319,7 +335,7 @@ export function auditFields(v: Omit<AdCampaignInput, 'texts'> & { texts: AdCampa
 }
 
 /** The same fields of a stored campaign. */
-export const auditFieldsOf = (c: AdCampaignView): AdAuditFields => auditFields({ ...c.latest, sponsorId: c.sponsorId, name: c.name });
+export const auditFieldsOf = (c: AdCampaignView): AdAuditFields => auditFields({ ...c.latest, sponsorId: c.sponsorId, name: c.name }, c.latest.sponsor);
 
 /** Only what differs, before and after. */
 export function changedFields<T extends object>(before: T, after: T): { previous: Partial<T>; details: Partial<T> } {
@@ -333,25 +349,33 @@ export function changedFields<T extends object>(before: T, after: T): { previous
   return { previous, details };
 }
 
-/** The statements that write a version: the campaign's own row is the caller's. A version number that exists fails the batch. */
+/** The sponsor is still as it was read: not changed, deleted or refused since. Takes its id and `updated_at`. */
+export const SPONSOR_AS_READ_SQL = 'EXISTS (SELECT 1 FROM ad_sponsors s WHERE s.id = ? AND s.updated_at = ? AND s.deleted_at IS NULL AND s.refused_at IS NULL)';
+
+/**
+ * The statements that write a version, after the caller's own on the campaign's row in the same batch: they write only when
+ * that one did (the row then has this version and `at`). A version number that exists fails the batch.
+ */
 export function revisionStatements(db: D1Database, campaignId: string, revision: number, input: AdCampaignInput, sponsor: SponsorRow, actor: string, at: string): D1PreparedStatement[] {
   const window = adWindow(input.firstDay, input.lastDay);
   if (!window) throw new Error('The dates were not checked');
+  const WRITTEN = 'EXISTS (SELECT 1 FROM ad_campaigns WHERE id = ? AND revision = ? AND updated_at = ?)';
+  const written = [campaignId, revision, at];
   return [
     db
       .prepare(
         `INSERT INTO ad_campaign_revisions (campaign_id, revision, sponsor_id, sponsor_name_en, sponsor_name_ar, sponsor_kind, sponsor_website, paid_by_en, paid_by_ar, link_url, image_key,
            surfaces, platforms, languages, starts_at, ends_at, weight, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${WRITTEN}`,
       )
       .bind(
         campaignId, revision, sponsor.id, sponsor.name_en, sponsor.name_ar, sponsor.kind, sponsor.website, input.paidByEn, input.paidByAr, input.linkUrl, input.imageKey,
-        JSON.stringify(input.surfaces), JSON.stringify(input.platforms), JSON.stringify(input.languages), window.startsAt, window.endsAt, input.weight, actor, at,
+        JSON.stringify(input.surfaces), JSON.stringify(input.platforms), JSON.stringify(input.languages), window.startsAt, window.endsAt, input.weight, actor, at, ...written,
       ),
     ...AD_LANGUAGES.flatMap((language) => {
       const text = input.texts[language];
       return text
-        ? [db.prepare('INSERT INTO ad_creatives (id, campaign_id, revision, language, headline, body, alt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(newId('adc'), campaignId, revision, language, text.headline, text.body, text.alt, at)]
+        ? [db.prepare(`INSERT INTO ad_creatives (id, campaign_id, revision, language, headline, body, alt, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${WRITTEN}`).bind(newId('adc'), campaignId, revision, language, text.headline, text.body, text.alt, at, ...written)]
         : [];
     }),
   ];

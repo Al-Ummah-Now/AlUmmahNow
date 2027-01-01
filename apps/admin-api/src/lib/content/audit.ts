@@ -180,13 +180,17 @@ export function toAuditEntry(row: LogRow): AdminAuditEntry & { previous: Record<
 /**
  * One item's history, the live streaming history (`live: true`: every live-*
  * kind), the ads history (`ads: true`), or (without kind/id) the latest content actions, newest first.
+ * `withoutAds`: for a reader without ads:read, whatever was asked for.
  */
-export async function readAudit(db: AuditDb, opts: { kind?: ContentKind; id?: string; live?: boolean; ads?: boolean; limit: number }) {
+export async function readAudit(db: AuditDb, opts: { kind?: ContentKind; id?: string; live?: boolean; ads?: boolean; withoutAds?: boolean; limit: number }) {
+  if (opts.withoutAds && (opts.ads || (opts.kind && auditKey(opts.kind, '').startsWith(ADS_AUDIT_PREFIX)))) return [];
   const range = opts.live ? [LIVE_AUDIT_PREFIX, LIVE_AUDIT_END] : opts.ads ? [ADS_AUDIT_PREFIX, ADS_AUDIT_END] : null;
   const statement = range
     ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(...range, opts.limit)
     : opts.kind && opts.id
     ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(auditKey(opts.kind, opts.id), opts.limit)
+    : opts.withoutAds
+    ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key >= ? AND key < ? AND NOT (key >= ? AND key < ?) ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(CONTENT_AUDIT_PREFIX, CONTENT_AUDIT_END, ADS_AUDIT_PREFIX, ADS_AUDIT_END, opts.limit)
     : db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(CONTENT_AUDIT_PREFIX, CONTENT_AUDIT_END, opts.limit);
   const { results = [] } = await statement.all<LogRow>();
   return results.map(toAuditEntry);

@@ -46,14 +46,22 @@ export async function checkAdLink(env: object, input: AdLinkInput, deps: AdLinkD
 	const ctl = new AbortController();
 	const timer = setTimeout(() => ctl.abort(), deps.timeoutMs ?? AD_LINK_TIMEOUT_MS);
 	const load = fetchAs(brand, deps.fetch ?? fetch);
-	const allowed = pullHopGuard(deps.resolve ?? ((host) => resolveOverHttps(host, deps.fetch ?? fetch, ctl.signal)));
+	const resolve = deps.resolve ?? ((host: string) => resolveOverHttps(host, deps.fetch ?? fetch, ctl.signal));
+	// The name could not be looked up: that says nothing about the sponsor's page
+	let dnsFailed = false;
+	const allowed = pullHopGuard((host) =>
+		resolve(host).catch((error: unknown) => {
+			dnsFailed = true;
+			throw error;
+		}),
+	);
 	try {
 		let url = new URL(input.url);
 		for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 			try {
 				await allowed(url);
 			} catch {
-				return no(ctl.signal.aborted ? 'unreachable' : 'not_public');
+				return no(dnsFailed ? 'dns_failed' : 'not_public');
 			}
 			const res = await load(url.toString(), { redirect: 'manual', signal: ctl.signal, headers: { accept: 'text/html,*/*;q=0.5' } });
 			await res.body?.cancel().catch(() => undefined);

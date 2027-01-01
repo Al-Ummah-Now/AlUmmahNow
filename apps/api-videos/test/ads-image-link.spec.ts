@@ -5,11 +5,20 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { AD_IMAGE, AD_IMAGE_KEY, type AdLinkCheck } from '@al-ummah/shared-types';
-import { AdImageError, bareJpeg, storeAdImage } from '../src/lib/ads/image';
+import { AdImageError, adImageStored, bareJpeg, storeAdImage } from '../src/lib/ads/image';
 import { adOwnApps, checkAdLink } from '../src/lib/ads/link-check';
 import { brandOfEnv } from '@al-ummah/tenancy';
 
-const env = { ENVIRONMENT: 'qa', IMAGE_FOLDER: 'qa' };
+/** The Images binding: writes what `draw` answers, Exif included as a real encoder may */
+const images = (draw: (input: Uint8Array) => Uint8Array = () => jpeg({ exif: 'written by the encoder' })) => ({
+	input: (stream: ReadableStream) => ({
+		output: async () => {
+			const out = draw(new Uint8Array(await new Response(stream).arrayBuffer()));
+			return { response: () => new Response(out as Uint8Array<ArrayBuffer>) };
+		},
+	}),
+});
+const env = { ENVIRONMENT: 'qa', IMAGE_FOLDER: 'qa', IMAGES: images() as never };
 
 const segment = (marker: number, body: number[]) => [0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff, ...body];
 const text = (s: string) => [...Buffer.from(s)];
@@ -65,14 +74,45 @@ describe('the picture of an ad', () => {
 		await assert.rejects(storeAdImage(env, new Blob([jpeg()]), async () => false), /storage/);
 		assert.equal(put.length, 2);
 	});
+
+	it('stores what was decoded and written again, never the file that came', async () => {
+		const kept: Uint8Array[] = [];
+		const store = async (_path: string, data: ReadableStream) => !!kept.push(new Uint8Array(await new Response(data).arrayBuffer()));
+		const drawn = jpeg({ exif: 'GPS' });
+		drawn[drawn.length - 3] = 0x55;
+		const given: Uint8Array[] = [];
+		await storeAdImage({ ...env, IMAGES: images((input) => (given.push(input), drawn)) as never }, new Blob([jpeg({ exif: 'mine' })]), store);
+		assert.deepEqual(kept, [bareJpeg(drawn)]);
+		assert.ok(!Buffer.from(given[0]!).toString('latin1').includes('mine'));
+		const failing = (code: number) => ({ ...env, IMAGES: images(() => { throw Object.assign(new Error('images'), { code }); }) as never });
+		await assert.rejects(storeAdImage(failing(9412), new Blob([jpeg()]), store), (e) => e instanceof AdImageError && e.code === 'invalid_image');
+		await assert.rejects(storeAdImage(failing(9422), new Blob([jpeg()]), store), (e) => !(e instanceof AdImageError), 'a usage limit is not called a broken picture');
+		await assert.rejects(storeAdImage({ ...env, IMAGES: undefined }, new Blob([jpeg()]), store), /binding/);
+		assert.equal(kept.length, 1);
+	});
+
+	it('knows only the pictures this environment stored', async () => {
+		const name = `/ads/${'a1'.repeat(16)}.jpg`;
+		const asked: string[] = [];
+		const exists = async (path: string) => !!asked.push(path);
+		const live = { ENVIRONMENT: 'production' };
+		assert.equal(await adImageStored(env, `/env/qa${name}`, exists), true);
+		assert.equal(await adImageStored(live, name, exists), true);
+		for (const [where, key] of [[live, `/env/qa${name}`], [env, name], [env, `/env/dev${name}`], [env, '/env/qa/avatars/a.jpg'], [live, `${name}/../x`]] as const) assert.equal(await adImageStored(where, key, exists), false, key);
+		assert.equal(asked.length, 2, 'the storage is not asked about the others');
+		assert.equal(await adImageStored(live, name, async () => false), false, 'never uploaded');
+	});
 });
 
 describe('the link of an ad', () => {
 	type Answer = { status?: number; to?: string; headers?: Record<string, string> };
-	const check = async (url: string, answers: Record<string, Answer>, opts: { kind?: 'sponsor' | 'own'; website?: string; dns?: Record<string, string[]> } = {}) => {
+	const check = async (url: string, answers: Record<string, Answer>, opts: { kind?: 'sponsor' | 'own'; website?: string; dns?: Record<string, string[]>; noDns?: boolean } = {}) => {
 		const asked: string[] = [];
 		const result: AdLinkCheck = await checkAdLink(env, { url, website: opts.website ?? 'https://dalw.example', kind: opts.kind ?? 'sponsor' }, {
-			resolve: async (host) => opts.dns?.[host] ?? ['93.184.216.34'],
+			resolve: async (host) => {
+				if (opts.noDns) throw new Error('DNS status 2');
+				return opts.dns?.[host] ?? ['93.184.216.34'];
+			},
 			fetch: (async (input: string) => {
 				asked.push(input);
 				const answer = answers[input];
@@ -119,6 +159,11 @@ describe('the link of an ad', () => {
 		assert.deepEqual((await check(from, { [from]: { status: 404 } })).result, { ok: false, problem: 'unreachable', status: 404 });
 		assert.deepEqual((await check(from, {})).result, { ok: false, problem: 'unreachable', status: null });
 		assert.deepEqual((await check(from, { [from]: { status: 403 } })).result, { ok: true, seen: false, finalUrl: from });
+	});
+
+	it('a name that could not be looked up is its own answer, not the sponsor\'s fault', async () => {
+		const from = 'https://dalw.example/';
+		assert.deepEqual(await check(from, { [from]: {} }, { noDns: true }), { result: { ok: false, problem: 'dns_failed', status: null }, asked: [] });
 	});
 
 	it('opens a store page only for our own apps', async () => {

@@ -28,6 +28,21 @@ describe('ads: permissions', () => {
   });
 });
 
+describe('ads: the audit log of content', () => {
+  it('shows a moderator nothing of ads, and an admin all of it', async () => {
+    const t = await withCampaign();
+    await t.reports.prepare("INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at) VALUES ('x', 'content:channel:ch-1', NULL, '{\"action\":\"edit\"}', 'amal', '2027-01-01')").run();
+    const keys = async (who: string, role: string, query: string) => (await t.as(who, [role])('GET', `/content/audit${query}`)).result.entries.map((e: any) => e.key.split(':')[1]).sort();
+    for (const query of [`?kind=ad-sponsor&id=${t.sponsor.id}`, `?kind=ad-campaign&id=${t.campaign.id}`]) {
+      assert.deepEqual(await keys('mona', 'moderator', query), []);
+      assert.equal((await keys('amal', 'admin', query)).length, 1);
+    }
+    assert.deepEqual(await keys('mona', 'moderator', ''), ['channel']);
+    assert.deepEqual(await keys('mona', 'moderator', '?kind=ad-sponsor'), []);
+    assert.deepEqual(await keys('amal', 'admin', ''), ['ad-campaign', 'ad-sponsor', 'channel']);
+  });
+});
+
 describe('ads: platforms', () => {
   it('turns a platform on and off, and none whose store has not answered', async () => {
     const t = await setup();
@@ -80,6 +95,64 @@ describe('ads: sponsors', () => {
   });
 });
 
+describe('ads: two sponsors in one campaign', () => {
+  it('the sponsor of the version people see keeps its campaign while a newer version is for another', async () => {
+    const t = await withCampaign();
+    t.search.raw.exec("UPDATE ad_campaigns SET status = 'approved', approved_revision = 1, starts_at = '2020-01-01T05:00:00.000Z', ends_at = '2099-01-01T05:00:00.000Z'");
+    const other = (await t.amal('POST', '/ads/sponsors', { ...SPONSOR, nameEn: 'Sahab' })).result.sponsor;
+    const moved = await t.amal('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(other.id), updatedAt: t.campaign.updatedAt });
+    assert.deepEqual([moved.result.campaign.sponsorId, moved.result.campaign.approved.sponsor.id], [other.id, t.sponsor.id]);
+    for (const id of [t.sponsor.id, other.id]) {
+      assert.deepEqual((await t.amal('GET', `/ads/campaigns?sponsorId=${id}`)).result.items.map((i: any) => i.id), [t.campaign.id]);
+      assert.equal(code(await t.amal('DELETE', `/ads/sponsors/${id}`)), 'sponsor_has_campaigns');
+    }
+    t.search.raw.exec("UPDATE ad_campaigns SET deleted_at = '2027-01-01'");
+    await t.amal('DELETE', `/ads/sponsors/${t.sponsor.id}`);
+    assert.equal(code(await t.amal('POST', `/ads/campaigns/${t.campaign.id}/restore`)), 'sponsor_deleted');
+  });
+});
+
+describe('ads: what happens while a link is followed', () => {
+  const SQL = {
+    sponsorDeleted: "UPDATE ad_sponsors SET deleted_at = '2027-01-01'",
+    sponsorRefused: "UPDATE ad_sponsors SET refused_at = '2027-01-01', refused_by = 'x', refuse_reason = 'y'",
+    sponsorChanged: "UPDATE ad_sponsors SET website = 'https://other.example', updated_at = '2098-01-01T00:00:00.000Z'",
+    campaignDeleted: "UPDATE ad_campaigns SET deleted_at = '2027-01-01'",
+    campaignNamed: "UPDATE ad_campaigns SET name = 'Mine', updated_at = '2098-01-01T00:00:00.000Z'",
+  };
+  const written = (t: Awaited<ReturnType<typeof withCampaign>>) => ['ad_campaigns', 'ad_campaign_revisions', 'ad_creatives'].map((table) => (t.search.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as any).n);
+
+  for (const [change, expected] of [['sponsorDeleted', 'invalid_request'], ['sponsorRefused', 'invalid_request'], ['sponsorChanged', 'version_conflict']] as const) {
+    it(`a new campaign is not written: ${change}`, async () => {
+      const t = await withCampaign();
+      t.videos.meanwhile = () => t.search.raw.exec(SQL[change]);
+      assert.equal(code(await t.amal('POST', '/ads/campaigns', campaignInput(t.sponsor.id))), expected);
+      assert.deepEqual(written(t), [1, 1, 2]);
+      assert.equal((await t.audit()).filter((a) => a.action === 'ads.campaign-create').length, 1);
+    });
+  }
+
+  for (const [change, expected] of [['sponsorDeleted', 'invalid_request'], ['sponsorChanged', 'version_conflict'], ['campaignDeleted', 'deleted'], ['campaignNamed', 'version_conflict']] as const) {
+    it(`an edit is not written: ${change}`, async () => {
+      const t = await withCampaign();
+      t.videos.meanwhile = () => t.search.raw.exec(SQL[change]);
+      assert.equal(code(await t.amal('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(t.sponsor.id, { weight: 3 }), updatedAt: t.campaign.updatedAt })), expected);
+      assert.deepEqual(written(t), [1, 1, 2]);
+      assert.ok(!(await t.audit()).some((a) => a.action === 'ads.campaign-edit'));
+    });
+  }
+
+  it('an edit is not written once an approval was asked for, nor is the campaign deleted', async () => {
+    const t = await withCampaign();
+    const columns = (t.search.raw.prepare('PRAGMA table_info(workflow_requests)').all() as any[]).filter((x) => x.notnull && x.dflt_value === null && !['id', 'open_key'].includes(x.name));
+    t.videos.meanwhile = () =>
+      t.search.raw.exec(`PRAGMA ignore_check_constraints = ON; INSERT INTO workflow_requests (id, open_key, ${columns.map((x) => x.name).join(', ')}) VALUES ('wfr_1', 'ads.campaign.approve:ad-campaign:${t.campaign.id}', ${columns.map(() => "'1'").join(', ')}); PRAGMA ignore_check_constraints = OFF;`);
+    assert.equal(code(await t.amal('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(t.sponsor.id, { weight: 3 }), updatedAt: t.campaign.updatedAt })), 'change_pending');
+    assert.deepEqual(written(t), [1, 1, 2]);
+    assert.equal(code(await t.amal('DELETE', `/ads/campaigns/${t.campaign.id}`)), 'change_pending');
+  });
+});
+
 describe('ads: campaigns', () => {
   it('is a draft nobody sees until it is approved', async () => {
     const { campaign, search } = await withCampaign();
@@ -94,7 +167,7 @@ describe('ads: campaigns', () => {
   it('an edit is a new version with new texts ids; the old one is as it was', async () => {
     const t = await withCampaign();
     const input = campaignInput(t.sponsor.id, { weight: 3, languages: ['en'], texts: { en: { headline: 'Water for all', body: null, alt: 'A stone well' } } });
-    const r = await t.bilal('PUT', `/ads/campaigns/${t.campaign.id}`, { ...input, revision: 1 });
+    const r = await t.bilal('PUT', `/ads/campaigns/${t.campaign.id}`, { ...input, updatedAt: t.campaign.updatedAt });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.result.campaign.latest.revision, 2);
     assert.notEqual(r.result.campaign.latest.texts.en.creativeId, t.campaign.latest.texts.en.creativeId);
@@ -110,7 +183,7 @@ describe('ads: campaigns', () => {
 
   it('two people who edit the same version: the second is told, and nothing of theirs is written', async () => {
     const t = await withCampaign();
-    const put = (who: typeof t.amal, weight: number) => who('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(t.sponsor.id, { weight }), revision: 1 });
+    const put = (who: typeof t.amal, weight: number) => who('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(t.sponsor.id, { weight }), updatedAt: t.campaign.updatedAt });
     const both = await Promise.all([put(t.amal, 2), put(t.bilal, 3)]);
     assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
     assert.equal(code(both.find((r) => r.status === 409)!), 'version_conflict');
@@ -122,14 +195,18 @@ describe('ads: campaigns', () => {
   it('saving without a change writes nothing, a new name needs no new version, a renamed sponsor does', async () => {
     const t = await withCampaign();
     const path = `/ads/campaigns/${t.campaign.id}`;
-    const same = await t.amal('PUT', path, { ...campaignInput(t.sponsor.id), revision: 1 });
+    const same = await t.amal('PUT', path, { ...campaignInput(t.sponsor.id), updatedAt: t.campaign.updatedAt });
     assert.equal(same.result.campaign.latest.revision, 1);
-    const named = await t.amal('PUT', path, { ...campaignInput(t.sponsor.id, { name: 'Wells 2099' }), revision: 1 });
+    const named = await t.amal('PUT', path, { ...campaignInput(t.sponsor.id, { name: 'Wells 2099' }), updatedAt: t.campaign.updatedAt });
     assert.deepEqual([named.result.campaign.name, named.result.campaign.latest.revision], ['Wells 2099', 1]);
     await t.amal('PUT', `/ads/sponsors/${t.sponsor.id}`, { ...SPONSOR, nameEn: 'Dalw', updatedAt: t.sponsor.updatedAt });
     assert.equal((await t.amal('GET', path)).result.campaign.latest.sponsor.nameEn, 'Dalw Water Trust', 'what was written stays');
-    const again = await t.amal('PUT', path, { ...campaignInput(t.sponsor.id, { name: 'Wells 2099' }), revision: 1 });
+    const older = await t.amal('PUT', path, { ...campaignInput(t.sponsor.id), updatedAt: t.campaign.updatedAt });
+    assert.equal(code(older), 'version_conflict', 'a form opened before the new name does not put the old one back');
+    const again = await t.amal('PUT', path, { ...campaignInput(t.sponsor.id, { name: 'Wells 2099' }), updatedAt: named.result.campaign.updatedAt });
     assert.deepEqual([again.result.campaign.latest.revision, again.result.campaign.latest.sponsor.nameEn], [2, 'Dalw']);
+    const last = (await t.audit()).at(-1)!;
+    assert.deepEqual([last.previous, last.details], [{ version: 1, sponsorNameEn: 'Dalw Water Trust' }, { version: 2, sponsorNameEn: 'Dalw' }], 'the log says what the new version is for');
   });
 
   it('is not saved when its link is refused, and says when the page could not be seen', async () => {
@@ -150,6 +227,9 @@ describe('ads: campaigns', () => {
     const post = (change: Record<string, unknown>) => t.amal('POST', '/ads/campaigns', campaignInput(t.sponsor.id, change));
     assert.deepEqual((await post({ texts: { en: { headline: 'a', body: null, alt: 'b' } } })).body.fields, { 'texts.ar': 'texts_missing' });
     assert.ok((await post({ imageKey: 'https://dalw.example/a.jpg' })).body.fields.imageKey);
+    for (const imageKey of [`/ads/${'b2'.repeat(16)}.jpg`, `/env/dev${IMAGE}`]) assert.deepEqual((await post({ imageKey })).body.fields, { imageKey: 'not_found' }, 'never uploaded here');
+    const swapped = await t.amal('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(t.sponsor.id, { imageKey: `/ads/${'b2'.repeat(16)}.jpg` }), updatedAt: t.campaign.updatedAt });
+    assert.deepEqual(swapped.body.fields, { imageKey: 'not_found' });
     assert.ok((await post({ platforms: ['tv'] })).body.fields['platforms.0']);
     assert.deepEqual((await post({ sponsorId: 'ads_none' })).body.fields, { sponsorId: 'not_found' });
     t.search.raw.exec("UPDATE ad_sponsors SET refused_at = '2027-01-01', refused_by = 'x', refuse_reason = 'y'");

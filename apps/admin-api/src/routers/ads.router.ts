@@ -10,7 +10,7 @@
  *   GET    /campaigns?state&sponsorId&cursor&limit&deleted=1
  *   GET    /campaigns/:id
  *   POST   /campaigns                  AdCampaignInput → a draft
- *   PUT    /campaigns/:id              AdCampaignInput + revision (the version that was edited) → a new version. What is
+ *   PUT    /campaigns/:id              AdCampaignInput + updatedAt (of the copy that was edited) → a new version. What is
  *                                      approved keeps showing until the new version is approved
  *   DELETE /campaigns/:id              not while it is approved and its dates run; POST /campaigns/:id/restore
  *   POST   /images                     a picture (form field "photo") → { key, url }
@@ -56,10 +56,13 @@ import {
   listSponsors,
   newCampaignId,
   newSponsorId,
+  ofSponsorSql,
   readCampaign,
   readSponsor,
   revisionStatements,
+  SPONSOR_AS_READ_SQL,
   sponsorView,
+  WAITING_SQL,
   type CampaignRow,
   type SponsorRow,
 } from '../lib/ads/campaigns';
@@ -220,8 +223,7 @@ app.put('/sponsors/:id', async (c) => {
   if (row.updated_at !== updatedAt) throw conflict();
   const change = changedFields(sponsorFields(row), input);
   if (Object.keys(change.details).length) {
-    // Always later than the one it replaces, so the check above can't miss two edits in one millisecond
-    const at = new Date(Math.max(Date.now(), Date.parse(row.updated_at) + 1)).toISOString();
+    const at = after(row.updated_at);
     await audited(c, { kind: 'ad-sponsor', id: row.id, action: 'ads.sponsor-edit', ...change }, async () => {
       const done = await d
         .prepare('UPDATE ad_sponsors SET name_en = ?, name_ar = ?, website = ?, kind = ?, internal_note = ?, updated_at = ? WHERE id = ? AND updated_at = ? AND deleted_at IS NULL')
@@ -239,7 +241,7 @@ app.delete('/sponsors/:id', async (c) => {
   if (!row.deleted_at) {
     await audited(c, { kind: 'ad-sponsor', id: row.id, action: 'ads.sponsor-delete', previous: { name: row.name_en } }, async () => {
       const done = await d
-        .prepare('UPDATE ad_sponsors SET deleted_at = ?, deleted_by = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM ad_campaigns WHERE sponsor_id = ad_sponsors.id AND deleted_at IS NULL)')
+        .prepare(`UPDATE ad_sponsors SET deleted_at = ?, deleted_by = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM ad_campaigns WHERE ${ofSponsorSql('ad_sponsors.id')} AND deleted_at IS NULL)`)
         .bind(new Date().toISOString(), actorOf(c), row.id)
         .run();
       if (!changedRows(done)) throw new HttpError(409, 'sponsor_has_campaigns', 'Delete its campaigns first');
@@ -292,6 +294,16 @@ async function checkLink(c: C, url: string, sponsor: SponsorRow): Promise<{ seen
   return { seen: check.seen };
 }
 
+/** The picture is one that was stored here, in this environment. */
+async function checkPicture(c: C, key: string): Promise<void> {
+  const { stored } = await callVideos<{ stored: boolean }>(c.env, '/ads/images/check', { method: 'POST', json: { key } });
+  if (!stored) throw new HttpError(400, 'invalid_request', 'Upload the picture again', { imageKey: 'not_found' });
+}
+
+const sponsorNow = (s: SponsorRow) => ({ nameEn: s.name_en, nameAr: s.name_ar, website: s.website, kind: s.kind });
+/** Always later than the one it replaces, so comparing them can't miss two edits in one millisecond. */
+const after = (updatedAt: string) => new Date(Math.max(Date.now(), Date.parse(updatedAt) + 1)).toISOString();
+
 app.get('/campaigns', async (c) => {
   const state = c.req.query('state');
   if (state && !(AD_CAMPAIGN_STATES as readonly string[]).includes(state)) throw new HttpError(400, 'invalid_request', 'Unknown state', { state: 'invalid_value' });
@@ -313,48 +325,65 @@ app.post('/campaigns', async (c) => {
   const input = checked<AdCampaignInput>(AdCampaignInputSchema.safeParse(await jsonBody(c)));
   const sponsor = await usableSponsor(c, input.sponsorId);
   const link = await checkLink(c, input.linkUrl, sponsor);
+  await checkPicture(c, input.imageKey);
   const id = newCampaignId();
   const at = new Date().toISOString();
   const actor = actorOf(c);
-  await audited(c, { kind: 'ad-campaign', id, action: 'ads.campaign-create', details: auditFields(input) }, () =>
-    d.batch([
-      d.prepare('INSERT INTO ad_campaigns (id, sponsor_id, name, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(id, sponsor.id, input.name, actor, at, at),
+  await audited(c, { kind: 'ad-campaign', id, action: 'ads.campaign-create', details: auditFields(input, sponsorNow(sponsor)) }, async () => {
+    const done = await d.batch([
+      d
+        .prepare(`INSERT INTO ad_campaigns (id, sponsor_id, name, created_by, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ? WHERE ${SPONSOR_AS_READ_SQL}`)
+        .bind(id, sponsor.id, input.name, actor, at, at, sponsor.id, sponsor.updated_at),
       ...revisionStatements(d, id, 1, input, sponsor, actor, at),
-    ]),
-  );
+    ]);
+    if (!changedRows(done[0])) {
+      await usableSponsor(c, sponsor.id);
+      throw new HttpError(409, 'version_conflict', 'Someone else changed this sponsor');
+    }
+  });
   return ok(c, { campaign: await campaignView(c, await campaignOr404(c, id)), link }, 201);
 });
 
 app.put('/campaigns/:id', async (c) => {
   const d = db(c);
-  const { revision, ...rest } = await jsonBody(c);
+  const { updatedAt, ...rest } = await jsonBody(c);
   const input = checked<AdCampaignInput>(AdCampaignInputSchema.safeParse(rest));
-  const row = await campaignOr404(c);
-  if (row.deleted_at) throw new HttpError(409, 'deleted', 'Restore the campaign first');
   const conflict = () => new HttpError(409, 'version_conflict', 'Someone else changed this campaign');
-  if (row.revision !== revision) throw conflict();
-  const before = await campaignView(c, row);
-  // What waits for an approval is what the approver reads: it stays as it is until it is decided or withdrawn
-  if (before.requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
-  const sponsor = await usableSponsor(c, input.sponsorId);
-  const change = changedFields(auditFieldsOf(before), auditFields(input));
-  const sponsorChanged =
-    before.latest.sponsor.nameEn !== sponsor.name_en || before.latest.sponsor.nameAr !== sponsor.name_ar || before.latest.sponsor.website !== sponsor.website || before.latest.sponsor.kind !== sponsor.kind;
+  /** The campaign and the sponsor as they are now, when this edit may be written over them; else why not. */
+  const editable = async () => {
+    const row = await campaignOr404(c);
+    if (row.deleted_at) throw new HttpError(409, 'deleted', 'Restore the campaign first');
+    if (row.updated_at !== updatedAt) throw conflict();
+    const before = await campaignView(c, row);
+    // What waits for an approval is what the approver reads: it stays as it is until it is decided or withdrawn
+    if (before.requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
+    return { row, before, sponsor: await usableSponsor(c, input.sponsorId) };
+  };
+  const { row, before, sponsor } = await editable();
+  // The sponsor too: one renamed since the last version makes a new one
+  const change = changedFields(auditFieldsOf(before), auditFields(input, sponsorNow(sponsor)));
   const edited = Object.keys(change.details);
-  if (!edited.length && !sponsorChanged) return ok(c, { campaign: before, link: null });
-  const at = new Date().toISOString();
+  if (!edited.length) return ok(c, { campaign: before, link: null });
   const actor = actorOf(c);
   // The name is only for us: changing it alone needs no new version and no approval
-  const nameOnly = !sponsorChanged && edited.every((k) => k === 'name');
+  const nameOnly = edited.every((k) => k === 'name');
   const link = nameOnly ? null : await checkLink(c, input.linkUrl, sponsor);
+  if (change.details.imageKey) await checkPicture(c, input.imageKey);
+  const at = after(row.updated_at);
   const next = nameOnly ? row.revision : row.revision + 1;
   await audited(c, { kind: 'ad-campaign', id: row.id, action: 'ads.campaign-edit', details: { version: next, ...change.details }, previous: { version: row.revision, ...change.previous } }, async () => {
     try {
+      // Following the link takes seconds: everything that was checked before it is a condition of the write
       const done = await d.batch([
+        d
+          .prepare(`UPDATE ad_campaigns SET sponsor_id = ?, name = ?, revision = ?, updated_at = ? WHERE id = ? AND updated_at = ? AND deleted_at IS NULL AND NOT ${WAITING_SQL} AND ${SPONSOR_AS_READ_SQL}`)
+          .bind(sponsor.id, input.name, next, at, row.id, row.updated_at, sponsor.id, sponsor.updated_at),
         ...(nameOnly ? [] : revisionStatements(d, row.id, next, input, sponsor, actor, at)),
-        d.prepare('UPDATE ad_campaigns SET sponsor_id = ?, name = ?, revision = ?, updated_at = ? WHERE id = ? AND revision = ?').bind(sponsor.id, input.name, next, at, row.id, row.revision),
       ]);
-      if (!changedRows(done[done.length - 1])) throw conflict();
+      if (!changedRows(done[0])) {
+        await editable();
+        throw conflict();
+      }
     } catch (error) {
       // Two people saved the same version: the second one's batch wrote nothing
       throw isUnique(error) ? conflict() : error;
@@ -372,10 +401,12 @@ app.delete('/campaigns/:id', async (c) => {
       const at = new Date().toISOString();
       // Stopping says why, so a campaign that shows or will show is stopped first
       const done = await db(c)
-        .prepare("UPDATE ad_campaigns SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND NOT (status = 'approved' AND ends_at > ?)")
+        .prepare(`UPDATE ad_campaigns SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND NOT (status = 'approved' AND ends_at > ?) AND NOT ${WAITING_SQL}`)
         .bind(at, actorOf(c), at, row.id, at)
         .run();
-      if (!changedRows(done)) throw new HttpError(409, 'stop_first', 'Stop the campaign first');
+      if (changedRows(done)) return;
+      if ((await campaignView(c, await campaignOr404(c))).requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
+      throw new HttpError(409, 'stop_first', 'Stop the campaign first');
     });
   }
   return ok(c, { campaign: await campaignView(c, await campaignOr404(c)) });
@@ -384,10 +415,13 @@ app.delete('/campaigns/:id', async (c) => {
 app.post('/campaigns/:id/restore', async (c) => {
   const row = await campaignOr404(c);
   if (row.deleted_at) {
-    const sponsor = await readSponsor(db(c), row.sponsor_id);
-    if (!sponsor || sponsor.deleted_at) throw new HttpError(409, 'sponsor_deleted', 'Restore its sponsor first');
-    await audited(c, { kind: 'ad-campaign', id: row.id, action: 'ads.campaign-restore', details: { name: row.name } }, () =>
-      db(c).prepare('UPDATE ad_campaigns SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ?').bind(new Date().toISOString(), row.id).run());
+    await audited(c, { kind: 'ad-campaign', id: row.id, action: 'ads.campaign-restore', details: { name: row.name } }, async () => {
+      const done = await db(c)
+        .prepare(`UPDATE ad_campaigns SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM ad_sponsors s WHERE s.deleted_at IS NOT NULL AND ${ofSponsorSql('s.id')})`)
+        .bind(after(row.updated_at), row.id)
+        .run();
+      if (!changedRows(done)) throw new HttpError(409, 'sponsor_deleted', 'Restore its sponsor first');
+    });
   }
   return ok(c, { campaign: await campaignView(c, await campaignOr404(c)) });
 });

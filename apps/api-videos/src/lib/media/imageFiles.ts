@@ -64,6 +64,15 @@ export async function putImageFile(env: ImageFilesEnv, path: string, data: Reada
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
+/** Whether the file is stored. Throws when the storage could not say. */
+export async function imageFileExists(env: ImageFilesEnv, path: string): Promise<boolean> {
+	const res = await fetch(`${STORAGE_HOST}/${env.ZONE}${encodePath(path)}`, { headers: { AccessKey: await storageKey(env) } });
+	await res.body?.cancel().catch(() => undefined);
+	if (res.ok) return true;
+	if (res.status === 404) return false;
+	throw new Error(`Image storage answered ${res.status}`);
+}
+
 /** The path of one of our image URLs (`/…`, decoded), or null for any other URL. */
 export function imagePathOfUrl(url: unknown, brand: Brand): string | null {
 	if (typeof url !== 'string' || !url) return null;

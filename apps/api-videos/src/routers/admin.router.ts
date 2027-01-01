@@ -60,7 +60,7 @@ import { videoThumbnailFolder } from '../lib/admin/purgeCopies';
 import * as admin from '../lib/admin/service';
 import { ChannelDesignAdminError, designPanel, resetDesign } from '../lib/channel-design/admin';
 import { checkImage, checkThumbnailShapeFor, storeImage } from '../lib/admin/images';
-import { AdImageError, storeAdImage } from '../lib/ads/image';
+import { AdImageError, adImageStored, storeAdImage } from '../lib/ads/image';
 import { checkAdLink } from '../lib/ads/link-check';
 import { canCancel, canRetry, cancelJob, cancellableKind, countJobs, getJob, getJobWithLog, lastWatchdogRun, listJobsPage, retryJob, sweepStalledJobs } from '../lib/admin/jobs';
 import { adminJobFailed } from '../lib/admin/jobFailed';
@@ -423,6 +423,7 @@ app.post('/channels/:id/images/:kind', async (c) => {
 });
 // Our own ads (wiki AUN-ADS §4, §9): store a picture, follow a link. admin-api keeps the campaigns
 app.post('/ads/images', async (c) => ok(c, await storeAdImage(c.env, checkImage((await c.req.parseBody()).photo))));
+app.post('/ads/images/check', async (c) => ok(c, { stored: await adImageStored(c.env, parse(z.strictObject({ key: z.string().max(200) }), await body(c)).key) }));
 const AdLinkBody = z.strictObject({ url: z.string().max(2000), website: z.string().max(2000), kind: z.enum(AD_SPONSOR_KINDS) });
 app.post('/ads/link-check', async (c) => ok(c, await checkAdLink(c.env, parse(AdLinkBody, await body(c)))));
 // Channel design (wiki AUN-CHANNEL-DESIGN §14.4): the Design panel and the reset to the platform default
