@@ -66,6 +66,7 @@ function baseEnv(seed: { videos?: Record<string, unknown>; channels?: Record<str
 		ADMIN_JOBS_QUEUE: new MemoryQueue(),
 		'bunny-stream-key': 'test-key',
 		bunny_stream_library_id: '7',
+		ENVIRONMENT: 'production',
 		image_storage_key: 'storage-key',
 		ZONE: 'zone',
 	} as any;
@@ -90,7 +91,7 @@ describe('image files (lib/media/imageFiles.ts)', () => {
 
 	it('a file already gone counts as deleted; a storage error throws', async () => {
 		storage.files.add('/x/a.jpg');
-		const env = { image_storage_key: 'k', ZONE: 'zone' };
+		const env = { ENVIRONMENT: 'production', image_storage_key: 'k', ZONE: 'zone' };
 		assert.equal(await deleteImageFile(env, '/x/a.jpg'), 'deleted');
 		assert.equal(await deleteImageFile(env, '/x/a.jpg'), 'gone');
 		storage.files.add('/x/b.jpg');

@@ -108,6 +108,8 @@ export interface AppBindings {
   /** admin-api's internal errors ingest URL, e.g. https://admin.api.alummahnow.net/internal/errors */
   ERRORS_INGEST_URL?: string;
   ENVIRONMENT?: string;
+  /** This environment's own folder in the image zone; empty in production (lib/media/imageFiles.ts) */
+  IMAGE_FOLDER?: string;
 
   // Environment Variables
   ZONE: string;

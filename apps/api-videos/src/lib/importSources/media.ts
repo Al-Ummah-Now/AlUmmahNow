@@ -5,8 +5,8 @@
  * job writes the same file again instead of a second copy.
  */
 import { IMPORT_MAX_IMAGE_BYTES, type PostImage } from '@al-ummah/shared-types';
-import BunnyStorageClient from '../bunny/storage';
-import { requireEnvVar, requireSecret } from '../env-helpers';
+import { ownImagePath, putImageFile } from '../media/imageFiles';
+import { postImageFolder } from '../community/postMedia';
 import { readLimited, safeFetch, PreviewError, fetchAs } from '../link-preview';
 import { validateImageMagicBytes } from '../security/magic-bytes';
 import { imageSize } from '../thumbnail/shape';
@@ -54,7 +54,6 @@ export interface CopyImagesInput {
  */
 export async function copyImagesIndexed(env: Record<string, unknown>, input: CopyImagesInput, f: typeof fetch = fetch): Promise<Array<PostImage | null>> {
 	const out: Array<PostImage | null> = [];
-	let storage: BunnyStorageClient | null = null;
 	for (const [index, image] of input.images.slice(0, 10).entries()) {
 		let bytes: Uint8Array;
 		try {
@@ -80,9 +79,8 @@ export async function copyImagesIndexed(env: Record<string, unknown>, input: Cop
 			continue;
 		}
 		const dims = imageSize(bytes);
-		const path = `/community-posts/${input.channelId}/import-${(await sha256Hex(`${input.key}:${index}`)).slice(0, 32)}.${EXT[type]}`;
-		storage ??= new BunnyStorageClient(requireEnvVar(env as never, 'ZONE'), await requireSecret(env.image_storage_key as never, 'image_storage_key'));
-		if (!(await storage.putFile(path, new Blob([bytes]).stream() as ReadableStream))) throw new Error('The image could not be stored');
+		const path = ownImagePath(env, `${postImageFolder(input.channelId)}import-${(await sha256Hex(`${input.key}:${index}`)).slice(0, 32)}.${EXT[type]}`);
+		if (!(await putImageFile(env, path, new Blob([bytes]).stream() as ReadableStream))) throw new Error('The image could not be stored');
 		const url = `${imagesOrigin(env)}${path}`;
 		// Who uploaded it: the channel's owner (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
 		await recordImageOwner(env as never, url, { kind: 'post_image', ownerId: input.ownerId, channelId: input.channelId });

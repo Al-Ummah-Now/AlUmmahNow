@@ -3,7 +3,7 @@
  * imports) writes to its channel's folder on the image CDN, `/community-posts/<channelId>/`. A record can name
  * any URL, so a file outside that folder is never the post's.
  */
-import { fileUnder, imagePathOfUrl } from '../media/imageFiles';
+import { fileUnder, imagePathInRoot, imagePathOfUrl } from '../media/imageFiles';
 import type { Brand } from '@al-ummah/tenancy';
 
 /** The folder where a channel's post images are stored on Bunny (endpoints/community/upload-*.ts). */
@@ -32,7 +32,7 @@ export function postMediaUrls(post: unknown, channelId: string, brand: Brand): M
 	const folder = postImageFolder(channelId);
 	const add = (url: string) => {
 		const path = imagePathOfUrl(url, brand);
-		if (!path || !fileUnder(path, folder)) return;
+		if (!path || !fileUnder(imagePathInRoot(path), folder)) return;
 		const urls = found.get(path) ?? [];
 		if (!urls.includes(url)) found.set(path, [...urls, url]);
 	};

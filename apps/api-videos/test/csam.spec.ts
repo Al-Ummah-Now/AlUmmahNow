@@ -239,6 +239,7 @@ function setup(opts: { key?: string | null } = {}) {
 		...(opts.key === null ? {} : { CSAM_EVIDENCE_KEY: opts.key ?? KEY_V1 }),
 		MEDIA_PUBLIC_HOST: 'media.alummahnow.net',
 		MEDIA_CDN_API_TOKEN: 'synthetic-token',
+		ENVIRONMENT: 'production',
 		image_storage_key: 'synthetic-storage-key',
 		ZONE: 'zone',
 		'bunny-stream-key': 'synthetic-stream-key',
