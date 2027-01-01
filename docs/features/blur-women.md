@@ -217,29 +217,36 @@ look, `sure` asks for 90% instead of 80%.
 When the check was wrong. So far only the server side (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0198): there
 is no address for people's requests and no screen yet.
 
-**Requests** (`requestCorrection`). Each is kept once per person and file, five a day per person for everything together,
-and twenty per file; more are answered as "joined" and change nothing.
+**Requests** (`requestCorrection`), only while the switch is on. Each is kept once per person and file, five a day per
+person for everything together, and twenty of each kind per file; more are answered as "joined" and change nothing.
 
 | Who | Says | What happens by itself |
 |---|---|---|
-| The picture's owner | There is no woman in it | It joins the list. Not again after somebody decided about this picture |
+| The picture's owner | There is no woman in it | It joins the list. Not again after somebody decided about this picture, but once more when it was blurred after somebody else's request |
 | Anybody | A woman is not blurred in this picture | It joins the list |
 | Anybody | There is no woman in this video, or one is not blurred | It joins the list. "Not blurred" also blurs the whole video until somebody decides, if it has its whole-picture blur, and only as long as nobody has ever decided about this file |
 
-Another file of the same picture or video starts again.
+- On the whole platform requests blur 20 videos a day (`BLURS_A_DAY`). One above that goes to the top of the list and blurs nothing.
+- Another file starts again (`source`: a picture's own, a video's upload round). A new encode of the same file does not.
+- An owner that was only guessed from a record (`isUploadRow`) is not asked.
 
 **Decisions** are made by reviewers, moderators and admins (`/api/blur-corrections` in admin-api, `/internal/blur-corrections`
-here): `keep` (as it was before anybody asked), `show`, `blur`, and for a video `people`, person by person. Nobody looks at or
-decides about their own, or what they asked for themselves; of two decisions at the same time one is refused (`version`). It can be taken
-back for ten minutes. What is under a takedown is not in the list and can't be opened.
+here), also only while the switch is on: `keep` (as it is now; before the first decision, as it was before a request blurred it), `show`, `blur`, and for a
+video `people`, person by person. Who may have to do with the file neither looks nor decides: its owner, also a guessed one, who
+uploaded it, every member of its channel, and who asked. Of two decisions at the same time one is refused (`version`). It can be taken back for ten minutes, also when
+another request came in since. What is under a takedown, or a video in the trash, is not in the list and can't be opened.
 
-- **Who looked and who decided** is in `blur_case_log`, and in the admin's audit log, before the answer is given. Who asked is not
-  told to the team, only whether it was the owner.
+- **Who looked and who decided** is in `blur_case_log`, and in the admin's audit log before anything is done; there with the video's id,
+  or a hash of the picture's path. A refusal takes that row away, an answer that never came marks it `unconfirmed`. Who asked is not told to the team, only whether it was the owner.
 - **Carrying it out:** the decision is stored first. Each step after it can be done again, and the cron finishes what
-  stopped (`finishCorrections`, after 2 minutes, then 4, up to an hour). `apply` says how far it is.
+  stopped (`finishCorrections`, after 2 minutes, then 4, up to an hour). One at a time does it (`claim`, 2 minutes), and then does what was decided
+  meanwhile; nothing is written once the case's `version` or `claim` changed. Takedown, trash and switch are asked again right before. While one of them forbids it the
+  decision waits; with the switch off a clear copy that had to go is still removed.
 - **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A clear copy that has to go is named in the case
   (`drop_rev`) until it is deleted and out of the network's cache. A picture that a person blurred has no blurred copy and is grey.
+- **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
 - **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet. Where somebody was missed, the whole
   video is blurred until then.
+- **For whoever writes the check's answer on a video:** ask its case first. A decision about the same file counts more than a new check.
 - **Erasing:** a case goes with its picture or video (`eraseCase`), with the copies kept for it. An account's requests go with it and
-  are in its copy of its data; its decisions stay without its name.
+  are in its copy of its data; in a case that still waits they stay as requests of nobody. Its decisions stay without its name.

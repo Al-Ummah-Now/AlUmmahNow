@@ -1,7 +1,7 @@
 /**
  * /api/blur-corrections: corrections of the check for women (docs/features/blur-women.md §Corrections). For reviewers,
  * moderators and admins; api-videos does the work (endpoints/media/blurCorrectionsInternal.ts). Who looked at a clear
- * picture and who decided is in the audit log before the answer is given.
+ * picture and who decided is in the audit log before anything is done.
  */
 import { Hono, type Context } from 'hono';
 import { isReviewer } from '@al-ummah/shared-types';
@@ -35,10 +35,30 @@ app.use('*', async (c, next) => {
 });
 app.use('/:id/*', async (c, next) => (ID.test(c.req.param('id')) ? next() : apiError(c, 400, 'invalid_request')));
 
-async function audit(c: C, action: string, id: string, metadata: object = {}): Promise<void> {
-  await c.env.REPORTS_DB.prepare('INSERT INTO admin_audit_log (id, actor_id, actor_email, action, target_type, target_id, metadata, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), actorOf(c), null, action, 'blur_correction', id, JSON.stringify(metadata), new Date().toISOString(), auditOriginJson())
+const hash = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/**
+ * The audit row comes first, so nothing is done that it does not tell, and it names the video, or a picture by its hash, as the
+ * case is gone when those are erased. A refusal takes the row away again. Where the answer is unknown it stays, marked.
+ */
+async function audited<T>(c: C, what: 'look' | 'decision' | 'undo', action: string, json: object, detail: object = {}): Promise<T> {
+  const id = c.req.param('id')!;
+  const { kind, subject } = await callVideosInternal<{ kind: string; subject: string }>(c.env, `${INTERNAL_PATH}/${id}`);
+  const metadata = { kind, ...(kind === 'video' ? { videoId: subject } : { pictureHash: await hash(subject) }), ...detail };
+  const row = crypto.randomUUID();
+  const db = c.env.REPORTS_DB;
+  await db.prepare('INSERT INTO admin_audit_log (id, actor_id, actor_email, action, target_type, target_id, metadata, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(row, actorOf(c), null, action, 'blur_correction', id, JSON.stringify(metadata), new Date().toISOString(), auditOriginJson())
     .run();
+  try {
+    return await callVideosInternal<T>(c.env, `${INTERNAL_PATH}/${id}/${what}`, { method: 'POST', json: { ...json, actorId: actorOf(c) } });
+  } catch (error) {
+    const refused = error instanceof ProcessingApiError && error.status >= 400 && error.status < 500;
+    await (refused ? db.prepare('DELETE FROM admin_audit_log WHERE id = ?').bind(row) : db.prepare('UPDATE admin_audit_log SET metadata = ? WHERE id = ?').bind(JSON.stringify({ ...metadata, unconfirmed: true }), row))
+      .run()
+      .catch((after) => logger.error('[BlurCorrections] Could not correct the audit row', { error: String(after) }));
+    throw error;
+  }
 }
 
 app.get('/', async (c) => c.json({ success: true, result: await callVideosInternal(c.env, INTERNAL_PATH, { query: { status: c.req.query('status'), cursor: c.req.query('cursor') } }) }));
@@ -50,25 +70,14 @@ app.get('/:id', async (c) => {
   const id = c.req.param('id');
   return ID.test(id) ? c.json({ success: true, result: await callVideosInternal(c.env, `${INTERNAL_PATH}/${id}`) }) : apiError(c, 400, 'invalid_request');
 });
-app.post('/:id/look', async (c) => {
-  const id = c.req.param('id');
-  const result = await callVideosInternal(c.env, `${INTERNAL_PATH}/${id}/look`, { method: 'POST', json: { actorId: actorOf(c) } });
-  await audit(c, 'blur_correction_looked', id);
-  return c.json({ success: true, result });
-});
+app.post('/:id/look', async (c) => c.json({ success: true, result: await audited(c, 'look', 'blur_correction_looked', {}) }));
 app.post('/:id/decision', async (c) => {
-  const id = c.req.param('id');
   const { decision, version, people } = await bodyOf(c);
-  const result = await callVideosInternal(c.env, `${INTERNAL_PATH}/${id}/decision`, { method: 'POST', json: { decision, version, people, actorId: actorOf(c) } });
-  await audit(c, 'blur_correction_decided', id, { decision });
-  return c.json({ success: true, result });
+  return c.json({ success: true, result: await audited(c, 'decision', 'blur_correction_decided', { decision, version, people }, { decision }) });
 });
 app.post('/:id/undo', async (c) => {
-  const id = c.req.param('id');
   const { version } = await bodyOf(c);
-  const result = await callVideosInternal(c.env, `${INTERNAL_PATH}/${id}/undo`, { method: 'POST', json: { version, actorId: actorOf(c) } });
-  await audit(c, 'blur_correction_undone', id);
-  return c.json({ success: true, result });
+  return c.json({ success: true, result: await audited(c, 'undo', 'blur_correction_undone', { version }) });
 });
 
 export default app;

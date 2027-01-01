@@ -20,7 +20,7 @@ const actorId = z.string().min(1).max(100);
 const version = z.number().int().positive();
 const part = z.number().min(0).max(1);
 const Status = z.enum(['open', 'decided']);
-const Cursor = z.string().regex(/^\d{1,16}~[\w-]{1,64}$/).optional();
+const Cursor = z.string().regex(/^-?\d{1,16}~[\w-]{1,64}$/).optional();
 const Open = z.object({ actorId, kind: z.enum(['picture', 'video']), subject: z.string().min(1).max(500) });
 const Look = z.object({ actorId });
 const Undo = z.object({ actorId, version });
@@ -33,8 +33,8 @@ const Decide = Undo.extend({
 }).refine((d) => (d.decision === 'people') === !!d.people);
 
 type Env = { Bindings: CorrectionsEnv };
-const STATUS = { not_found: 404, own: 403, not_owner: 403, too_many: 429 } as const;
-const CODE = { not_found: 'not_found', own: 'forbidden', not_owner: 'forbidden', too_many: 'rate_limited' } as const;
+const STATUS = { not_found: 404, off: 404, own: 403, not_owner: 403, too_many: 429 } as const;
+const CODE = { not_found: 'not_found', off: 'feature_off', own: 'forbidden', not_owner: 'forbidden', too_many: 'rate_limited' } as const;
 
 async function bodyOf<T extends z.ZodTypeAny>(c: Context<Env>, schema: T): Promise<z.infer<T> | null> {
 	const parsed = schema.safeParse(await c.req.json().catch(() => null));

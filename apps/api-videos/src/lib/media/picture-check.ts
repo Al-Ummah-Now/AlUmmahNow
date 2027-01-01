@@ -188,10 +188,13 @@ export interface CaseCopies {
 	keptExt: string | null;
 	dropRev: string | null;
 	dropExt: string | null;
+	/** What is being carried out, and by whom: nothing is written once either changed */
+	version: number;
+	claim: string | null;
 }
 
 /** A public copy of the clear picture goes, from every cache too. Throws until all of it ended. */
-async function dropCopy(env: PictureCheckEnv, one: CaseCopies): Promise<void> {
+export async function dropCopy(env: PictureCheckEnv, one: Pick<CaseCopies, 'id' | 'dropRev' | 'dropExt'>): Promise<void> {
 	if (!one.dropRev || !one.dropExt) return;
 	await env.MEDIA!.delete(shownPictureKey(one.dropRev, one.dropExt));
 	if ((await endAddress(env, copyUrl(env.MEDIA_PUBLIC_HOST!, { shownRev: one.dropRev, shownExt: one.dropExt }))) !== 'purged') throw new Error("Cloudflare's cache can't be emptied: no token is set");
@@ -218,18 +221,19 @@ export async function setPictureState(env: PictureCheckEnv, one: CaseCopies, rev
 		const bytes = await clearFile(env, row);
 		if (!bytes) throw new Error('The private clear file is missing');
 		const copy = { rev: newPictureRev(), ext: row.ext };
-		const named = await db.prepare('UPDATE blur_cases SET drop_rev = ?2, drop_ext = ?3 WHERE id = ?1 AND drop_rev IS NULL').bind(one.id, copy.rev, copy.ext).run();
+		const named = await db.prepare('UPDATE blur_cases SET drop_rev = ?2, drop_ext = ?3 WHERE id = ?1 AND drop_rev IS NULL AND version = ?4 AND claim = ?5').bind(one.id, copy.rev, copy.ext, one.version, one.claim).run();
 		if (!named.meta.changes) throw new Error('The case is gone, or somebody else is at it');
 		await env.MEDIA.put(shownPictureKey(copy.rev, copy.ext), bytes, { httpMetadata: { contentType: TYPES[copy.ext], cacheControl: FOREVER } });
 		const [shown] = await db.batch([
-			db.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET state = 'none', shown_rev = ?4, shown_ext = ?5, model = 'person', reason = NULL, updated_at = ?6 WHERE ${same} AND EXISTS (SELECT 1 FROM blur_cases WHERE id = ?7 AND drop_rev = ?4)`)
-				.bind(rev, row.state, row.shownRev, copy.rev, copy.ext, now, one.id),
+			db.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET state = 'none', shown_rev = ?4, shown_ext = ?5, model = 'person', reason = NULL, updated_at = ?6 WHERE ${same} AND EXISTS (SELECT 1 FROM blur_cases WHERE id = ?7 AND drop_rev = ?4 AND version = ?8 AND claim = ?9)`)
+				.bind(rev, row.state, row.shownRev, copy.rev, copy.ext, now, one.id, one.version, one.claim),
 			db.prepare(`UPDATE blur_cases SET drop_rev = NULL, drop_ext = NULL, kept_rev = ?3, kept_ext = ?4 WHERE id = ?1 AND drop_rev = ?2 AND EXISTS (SELECT 1 FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ?5 AND shown_rev = ?2)`)
 				.bind(one.id, copy.rev, row.shownRev, row.shownExt, rev),
 		]);
 		if (shown!.meta.changes) return true;
 		// Deleted or changed meanwhile: nobody else may know of the copy any more
 		await env.MEDIA.delete(shownPictureKey(copy.rev, copy.ext));
+		await db.prepare('UPDATE blur_cases SET drop_rev = NULL, drop_ext = NULL WHERE id = ?1 AND drop_rev = ?2').bind(one.id, copy.rev).run();
 		throw new Error('The picture changed meanwhile');
 	}
 
@@ -246,8 +250,8 @@ export async function setPictureState(env: PictureCheckEnv, one: CaseCopies, rev
 	const kept = to === 'none' ? { rev: row.shownRev, ext: row.shownExt } : nothing;
 	const next = to === 'none' ? nothing : row.state === 'none' ? { rev: one.keptRev, ext: one.keptExt } : { rev: row.shownRev, ext: row.shownExt };
 	const [changed] = await db.batch([
-		db.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET state = ?4, clear = CASE WHEN ?5 = 1 THEN 'private' ELSE clear END, public_left = MAX(public_left, ?5), shown_rev = ?6, shown_ext = ?7, model = 'person', reason = NULL, attempts = 0, next_at = ?8, updated_at = ?8 WHERE ${same} AND EXISTS (SELECT 1 FROM blur_cases WHERE id = ?9)`)
-			.bind(rev, row.state, row.shownRev, to, moves ? 1 : 0, next.rev, next.ext, now, one.id),
+		db.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET state = ?4, clear = CASE WHEN ?5 = 1 THEN 'private' ELSE clear END, public_left = MAX(public_left, ?5), shown_rev = ?6, shown_ext = ?7, model = 'person', reason = NULL, attempts = 0, next_at = ?8, updated_at = ?8 WHERE ${same} AND EXISTS (SELECT 1 FROM blur_cases WHERE id = ?9 AND version = ?10 AND claim = ?11)`)
+			.bind(rev, row.state, row.shownRev, to, moves ? 1 : 0, next.rev, next.ext, now, one.id, one.version, one.claim),
 		db.prepare('UPDATE blur_cases SET drop_rev = ?2, drop_ext = ?3, kept_rev = ?4, kept_ext = ?5 WHERE id = ?1 AND changes() > 0').bind(one.id, clearCopy.rev, clearCopy.ext, kept.rev, kept.ext),
 	]);
 	if (!changed!.meta.changes) {

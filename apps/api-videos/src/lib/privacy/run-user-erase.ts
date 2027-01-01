@@ -40,6 +40,7 @@ import { isSystemPlaylist, watchLaterId } from '../library';
 import { footprintTargets, forgetFootprints } from './footprints';
 import { eraseCaptionMinutes } from '../captions/minutes';
 import { deleteVersionRows } from '../captions/versions';
+import { eraseCorrectionsOf } from '../media/blur-corrections';
 import { eraseCase } from '../media/picture-blur';
 import { eraseYoutubeImports } from '../youtube-import/erase';
 import { eraseLiveSessionOwner } from '../live/store';
@@ -306,6 +307,7 @@ export async function eraseRunUserData(
 			// Tier requests (name, about), tier changes, and creator Terms acceptance
 			await eraseTierHistory(db as unknown as D1Database, userId);
 			await eraseCreatorTermsAcceptance(db as unknown as D1Database, userId);
+			bump('blurRequests', await eraseCorrectionsOf(db, userId));
 			budget.spend();
 			await anonymizeCollaborations(db as never, userId, DELETED_USER_ID);
 			await anonymizeKeptChanges(env as never, userId, () => budget.spend());

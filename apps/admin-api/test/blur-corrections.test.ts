@@ -12,6 +12,8 @@ function setup(roles: string[], answer: { status: number; body: object } = { sta
     INTERNAL_API_KEY: 'k',
     VIDEOS: {
       async fetch(url: string, init?: RequestInit) {
+        if (url.endsWith('/c1')) return Response.json({ success: true, result: { kind: 'video', subject: 'v1' } });
+        if (url.endsWith('/c2')) return Response.json({ success: true, result: { kind: 'picture', subject: '/secret/a.jpg' } });
         calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null });
         return Response.json(answer.body, { status: answer.status });
       },
@@ -44,20 +46,29 @@ describe('/api/blur-corrections', () => {
     await post('/c1/decision', { decision: 'show', version: 2, actorId: 'someone' });
     await post('/c1/undo', { version: 3, actorId: 'someone' });
     assert.deepEqual(calls.map((c) => c.body.actorId), ['mod-1', 'mod-1', 'mod-1']);
-    assert.deepEqual(await audit(), ['looked', 'decided', 'undone'].map((what) => ({ action: `blur_correction_${what}`, actor_id: 'mod-1', target_type: 'blur_correction', target_id: 'c1', metadata: what === 'decided' ? '{"decision":"show"}' : '{}' })));
+    assert.deepEqual(await audit(), ['looked', 'decided', 'undone'].map((what) => ({ action: `blur_correction_${what}`, actor_id: 'mod-1', target_type: 'blur_correction', target_id: 'c1', metadata: JSON.stringify({ kind: 'video', videoId: 'v1', ...(what === 'decided' ? { decision: 'show' } : {}) }) })));
   });
   it('without the audit row the clear picture is not given out', async () => {
-    const { env, post } = setup(['moderator']);
+    const { env, post, calls } = setup(['moderator']);
     env.REPORTS_DB.prepare = (() => { throw new Error('away'); }) as never;
     const res = await post('/c1/look');
     assert.equal(res.status, 500);
     assert.ok(!(await res.text()).includes('signed'));
+    assert.equal((await post('/c1/decision', { decision: 'show', version: 1 })).status, 500);
+    assert.equal(calls.length, 0, 'and nothing is decided');
   });
   it('a refusal is passed on with its reason and leaves no audit row', async () => {
     const { post, audit } = setup(['moderator'], { status: 403, body: { success: false, code: 'forbidden', reason: 'own' } });
     const res = await post('/c1/decision', { decision: 'show', version: 1 });
     assert.deepEqual([res.status, ((await res.json()) as any).reason], [403, 'own']);
     assert.deepEqual(await audit(), []);
+  });
+  it('a picture is named by a hash, and an answer that never came leaves the row, marked', async () => {
+    const { post, audit } = setup(['moderator'], { status: 500, body: { success: false } });
+    assert.equal((await post('/c2/decision', { decision: 'show', version: 1 })).status, 500);
+    const [row] = await audit();
+    assert.match(row.metadata, /"pictureHash":"[0-9a-f]{64}".*"unconfirmed":true/);
+    assert.ok(!row.metadata.includes('secret'));
   });
   it('an id that is none goes nowhere', async () => {
     const { get, post, calls } = setup(['moderator']);

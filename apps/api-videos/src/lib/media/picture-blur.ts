@@ -388,8 +388,14 @@ export async function storedUrls(env: Pick<PictureEnv, 'SEARCH_DB'>, revs: reado
 	const { results } = await env.SEARCH_DB!.prepare(
 		`SELECT path, clear_rev AS clearRev, shown_rev AS shownRev FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev IN (SELECT value FROM json_each(?1)) OR shown_rev IN (SELECT value FROM json_each(?1))`,
 	).bind(JSON.stringify([...new Set(revs)])).all<{ path: string; clearRev: string; shownRev: string | null }>();
+	const known = new Set((results ?? []).flatMap((row) => [row.clearRev, row.shownRev]));
+	const others = [...new Set(revs)].filter((rev) => !known.has(rev));
+	// The copy of a picture that somebody decided about: an app or a report may still hold its address
+	const copies = others.length
+		? (await env.SEARCH_DB!.prepare("SELECT subject AS path, kept_rev AS clearRev, drop_rev AS shownRev FROM blur_cases WHERE kind = 'picture' AND (kept_rev IN (SELECT value FROM json_each(?1)) OR drop_rev IN (SELECT value FROM json_each(?1)))").bind(JSON.stringify(others)).all<{ path: string; clearRev: string | null; shownRev: string | null }>()).results ?? []
+		: [];
 	const stored = new Map<string, string>();
-	for (const { path, clearRev, shownRev } of results ?? []) {
+	for (const { path, clearRev, shownRev } of [...(results ?? []), ...copies]) {
 		const url = path.startsWith('/pub/') ? `https://${mediaHost}${path}` : `${origin}${path.split('/').map(encodeURIComponent).join('/')}`;
 		for (const rev of [clearRev, shownRev]) if (rev) stored.set(rev, url);
 	}
