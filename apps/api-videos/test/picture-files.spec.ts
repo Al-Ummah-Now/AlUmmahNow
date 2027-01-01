@@ -9,7 +9,7 @@ import { BLUR_WOMEN_KEPT_KEY, blurWomenOn, forgetBlurWomen } from '../src/lib/bl
 import { caseFor, decideCorrection, finishCorrections, undoDecision } from '../src/lib/media/blur-corrections';
 import { erasePicture } from '../src/lib/media/picture-blur';
 import { finishRemovals, nextPicture, savePictureResult, type PictureResult } from '../src/lib/media/picture-check';
-import { SWEEP_MAX, sweepPictureFiles } from '../src/lib/media/picture-files';
+import { PUBLIC_FEW, stopPictureSweep, SWEEP_MAX, sweepPictureFiles, waitingPictureFiles } from '../src/lib/media/picture-files';
 import { MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -91,6 +91,8 @@ async function setup(turns: Turns, private_: boolean, kept?: Kept) {
 	const calls = ['get', 'put', 'head', 'delete', 'list'];
 	const env = {
 		videos: turns.store(new MemoryBucket(), calls), channels: new MemoryBucket(), global_settings: kept?.global_settings ?? new MemoryBucket(), MEDIA: turns.store(new MemoryBucket(), calls), MEDIA_PRIVATE: turns.store(new MemoryBucket(), calls),
+		// A person's blur makes its copy at once (picture-tiny.ts)
+		IMAGES: turns.store({ info: async () => ({ width: 8, height: 5 }), input: () => ({ transform: () => ({ output: async () => ({ image: () => new Response('tiny').body }) }) }) }, ['info']),
 		SEARCH_DB: { prepare: (sql: string) => statement(db.prepare(sql)), batch: (all: object[]) => turns.take(() => db.batch(all.map((one) => real.get(one)))) },
 		MEDIA_PUBLIC_HOST: 'media.qa.alummahnow.net', image_storage_key: 'key', ZONE: 'zone', BUNNY_API_KEY: 'key', MEDIA_CDN_API_TOKEN: 'token', ENVIRONMENT: 'production',
 	} as any;
@@ -151,6 +153,8 @@ describe('whatever the order', () => {
 				// Without a fault the sweep has nothing to do
 				if (!faults) assert.deepEqual(files().filter((key) => !s.names().has(key)), [], `${which}: left without a name`);
 				await sweepPictureFiles(env, { now: Date.now() + 2 * DAY });
+				assert.deepEqual([...env.MEDIA.store.keys()].filter((key) => !s.names().has(key)), [], `${which}: public files left after the sweep`);
+				await sweepPictureFiles(env, { now: Date.now() + 9 * DAY });
 				assert.deepEqual(files().filter((key) => !s.names().has(key)), [], `${which}: left after the sweep`);
 				const row = s.row();
 				if (erases) {
@@ -241,6 +245,7 @@ describe('a copy', () => {
 describe('the daily sweep', () => {
 	const old = { now: Date.now() + 2 * DAY };
 	const LOST = 'dddddddd11111111';
+	const swept = async (...args: Parameters<typeof sweepPictureFiles>) => (await sweepPictureFiles(...args)).deleted;
 	async function withLost() {
 		const s = await setup(new Turns(Math.random, 0), true);
 		s.env.MEDIA_PRIVATE.store.set(clearPictureKey({ clearRev: LOST, ext: 'png' }), 'clear');
@@ -258,10 +263,73 @@ describe('the daily sweep', () => {
 		for (const rev of Object.values(names)) s.add('MEDIA', shownPictureKey(rev, 'jpg'));
 		for (const key of [GREY_PICTURE_KEY, `pub/v1/${LOST}/picture.jpg`, `pub/pictures/${LOST}/other.jpg`, `pub/thumbs/v1/${LOST}.jpg`]) s.add('MEDIA', key);
 		const all = s.keys();
-		assert.equal(await sweepPictureFiles(s.env), 0, 'too young');
+		assert.equal(await swept(s.env), 0, 'too young');
 		assert.deepEqual(s.keys(), all);
-		assert.equal(await sweepPictureFiles(s.env, old), 2);
-		assert.deepEqual(s.keys(), all.filter((key) => key !== shownPictureKey(LOST, 'jpg') && key !== clearPictureKey({ clearRev: LOST, ext: 'png' })));
+		assert.equal(await swept(s.env, old), 1);
+		assert.deepEqual(s.keys(), all.filter((key) => key !== shownPictureKey(LOST, 'jpg')), 'the private original waits');
+	});
+
+	it('takes a private original only after a week in which nothing named it, however old it is', async () => {
+		const s = await withLost();
+		const lost = clearPictureKey({ clearRev: LOST, ext: 'png' });
+		const day = (n: number) => ({ now: old.now + n * DAY });
+		assert.deepEqual(await sweepPictureFiles(s.env, day(30)), { deleted: 1, waiting: 1, since: day(30).now, stopped: false });
+		assert.deepEqual(await sweepPictureFiles(s.env, day(36.9)), { deleted: 0, waiting: 1, since: day(30).now, stopped: false });
+		assert.deepEqual(await waitingPictureFiles(s.env), { deleted: 0, waiting: 1, since: day(30).now, stopped: false });
+		// The restored row names it again; when it is lost once more, its week begins anew
+		s.db.db.prepare("INSERT INTO picture_blur (path, clear, clear_rev, ext, created_at, updated_at) VALUES ('/b.png', 'private', ?, 'png', 1, 1)").run(LOST);
+		assert.equal((await sweepPictureFiles(s.env, day(38))).waiting, 0);
+		s.db.db.prepare("DELETE FROM picture_blur WHERE path = '/b.png'").run();
+		assert.equal(await swept(s.env, day(39)), 0);
+		assert.ok(s.env.MEDIA_PRIVATE.store.has(lost));
+		assert.deepEqual(await sweepPictureFiles(s.env, day(46)), { deleted: 1, waiting: 0, since: null, stopped: false });
+		assert.equal(s.env.MEDIA_PRIVATE.store.has(lost), false);
+	});
+
+	it('does nothing while it is stopped, and says so', async () => {
+		const s = await withLost();
+		const all = s.keys();
+		await stopPictureSweep(s.env, true);
+		assert.deepEqual(await sweepPictureFiles(s.env, { now: old.now + 30 * DAY }), { deleted: 0, waiting: 0, since: null, stopped: true });
+		assert.deepEqual(s.keys(), all);
+		await stopPictureSweep(s.env, false);
+		assert.equal(await swept(s.env, old), 1);
+	});
+
+	it('takes nothing when it can not be told what waits or whether it is stopped', async () => {
+		const s = await withLost();
+		const all = s.keys();
+		await sweepPictureFiles(s.env);
+		for (const call of ['get', 'head'] as const) {
+			const real = s.env.global_settings[call].bind(s.env.global_settings);
+			s.env.global_settings[call] = async (key: string) => { if (key.includes('picture-')) throw new Error('away'); return real(key); };
+			await assert.rejects(sweepPictureFiles(s.env, old), /away/);
+			s.env.global_settings[call] = real;
+		}
+		assert.deepEqual(s.keys(), all);
+	});
+
+	it('says what waits also when it deletes nothing because too many are without a row', async () => {
+		const s = await withLost();
+		for (let i = 0; i < SWEEP_MAX + 1; i++) s.add('MEDIA', shownPictureKey(i.toString(16).padStart(16, '0'), 'jpg'));
+		await assert.rejects(sweepPictureFiles(s.env, old), /none was deleted/);
+		assert.equal((await waitingPictureFiles(s.env)).waiting, 1);
+	});
+
+	it('takes no public copy when more than a few of them, or of the private originals, are without a row', async () => {
+		const s = await withLost();
+		// One is there already
+		for (let i = 1; i < PUBLIC_FEW; i++) s.add('MEDIA', shownPictureKey(i.toString(16).padStart(16, '0'), 'jpg'));
+		s.add('MEDIA', shownPictureKey('f'.repeat(16), 'jpg'));
+		const all = s.keys();
+		await assert.rejects(sweepPictureFiles(s.env, old), /More than 10 public files .* none was deleted/);
+		assert.deepEqual(s.keys(), all);
+		s.env.MEDIA.store.delete(shownPictureKey('f'.repeat(16), 'jpg'));
+		// One waits already
+		for (let i = 1; i <= PUBLIC_FEW; i++) s.add('MEDIA_PRIVATE', clearPictureKey({ clearRev: `a${i.toString(16).padStart(15, '0')}`, ext: 'jpg' }));
+		const { deleted, waiting } = await sweepPictureFiles(s.env, old);
+		assert.deepEqual([deleted, waiting], [0, PUBLIC_FEW + 1]);
+		assert.equal(s.keys().length, all.length - 1 + PUBLIC_FEW);
 	});
 
 	it('takes nothing while the rows can not be read, while the switch has never been on, or when too many are without one', async () => {
@@ -271,11 +339,11 @@ describe('the daily sweep', () => {
 		s.env.SEARCH_DB = { prepare: () => { throw new Error('away'); } };
 		await assert.rejects(sweepPictureFiles(s.env, old), /away/);
 		s.env.SEARCH_DB = undefined;
-		assert.equal(await sweepPictureFiles(s.env, old), 0);
+		assert.equal(await swept(s.env, old), 0);
 		s.env.SEARCH_DB = SEARCH_DB;
 		assert.ok(global_settings.store.has(BLUR_WOMEN_KEPT_KEY));
 		s.env.global_settings = new MemoryBucket();
-		assert.equal(await sweepPictureFiles(s.env, old), 0);
+		assert.equal(await swept(s.env, old), 0);
 		s.env.global_settings = global_settings;
 		assert.deepEqual(s.keys(), all);
 		for (let i = 0; i < SWEEP_MAX; i++) s.add('MEDIA', shownPictureKey(i.toString(16).padStart(16, '0'), 'jpg'));
@@ -288,12 +356,12 @@ describe('the daily sweep', () => {
 		for (const from of ['0000000000000000', '5555555555555555', 'ffffffffffffffff']) {
 			const s = await withLost();
 			for (const rev of many) s.add('MEDIA', shownPictureKey(rev, 'jpg'));
-			assert.equal(await sweepPictureFiles(s.env, { ...old, from, pageSize: 2, pages: 20 }), 11, from);
+			assert.equal(await swept(s.env, { ...old, from, pageSize: 2, pages: 20 }), 10, from);
 		}
 		const s = await withLost();
 		for (const rev of many) s.add('MEDIA', shownPictureKey(rev, 'jpg'));
 		const lists = s.env.MEDIA.calls;
-		assert.equal(await sweepPictureFiles(s.env, { ...old, from: '5555555555555555', pageSize: 2, pages: 1 }), 3);
+		assert.equal(await swept(s.env, { ...old, from: '5555555555555555', pageSize: 2, pages: 1 }), 2);
 		assert.deepEqual([5, 6].map((n) => s.env.MEDIA.store.has(shownPictureKey(`${n}`.repeat(16), 'jpg'))), [false, false]);
 		assert.equal(s.env.MEDIA.calls - lists, 3, 'one list, two deletions');
 	});

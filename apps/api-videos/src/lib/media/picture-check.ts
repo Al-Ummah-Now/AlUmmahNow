@@ -12,9 +12,10 @@ import { imagesOrigin } from '../brand';
 import { logger } from '../logger';
 import { isOwnImage, purgeBunnyEdge, type ImageFilesEnv } from './imageFiles';
 import { copyUrl, endAddress, everyStep, type PictureEnv } from './picture-blur';
-import { deletePictureFile, deleteUnusedCopy, mayGo, publicFile } from './picture-files';
+import { tinyPicture, type TinyPictureEnv } from './picture-tiny';
+import { deletePictureFile, deleteUnusedCopy, mayGo, PRIVATE_WAITS_MS, publicFile, waitingPictureFiles } from './picture-files';
 
-export type PictureCheckEnv = Omit<ImageFilesEnv, 'SEARCH_DB'> & PictureEnv & { BUNNY_API_KEY?: unknown };
+export type PictureCheckEnv = Omit<ImageFilesEnv, 'SEARCH_DB'> & PictureEnv & TinyPictureEnv & { BUNNY_API_KEY?: unknown };
 type Row = Pick<PictureBlur, 'path' | 'clear' | 'clearRev' | 'ext' | 'shownRev' | 'shownExt'>;
 
 /** Nobody else gets the picture for so long; a check that was lost is done again after it */
@@ -223,8 +224,8 @@ export async function dropCopy(env: PictureCheckEnv, one: Pick<CaseCopies, 'id' 
 }
 
 /**
- * Brings a picture to what a person decided (blur-corrections.ts): `none` shows it to everyone, `women` blurs it, grey where
- * there is no blurred copy. Each step can be done again, and a copy is named in the picture's row or in its case before it
+ * Brings a picture to what a person decided (blur-corrections.ts): `none` shows it to everyone, `women` blurs it: all of it where
+ * there is no blurred copy, as nobody said where she stands, and it is grey until that one is made, or when it can't be. Each step can be done again, and a copy is named in the picture's row or in its case before it
  * is stored, so a deletion finds it. False: the picture is gone. Throws when something is still to do.
  */
 export async function setPictureState(env: PictureCheckEnv, one: CaseCopies, rev: string, to: 'none' | 'women' | 'failed', now = Date.now()): Promise<boolean> {
@@ -290,7 +291,23 @@ export async function setPictureState(env: PictureCheckEnv, one: CaseCopies, rev
 	}
 	if (moves) await tryRemoval(env, { ...row, attempts: 0 }, now);
 	await dropCopy(env, { ...one, dropRev: clearCopy.rev, dropExt: clearCopy.ext });
+	if (to === 'women' && !next.rev) await blurWhole(env, row, now);
 	return true;
+}
+
+/** Never throws: what fails leaves the picture grey, which the decision allows. Stored before it is named, as its row already shows what it names. */
+async function blurWhole(env: PictureCheckEnv, row: Row, now: number): Promise<void> {
+	try {
+		const clear = await env.MEDIA_PRIVATE!.get(clearPictureKey(row));
+		const bytes = clear && (await tinyPicture(env, await clear.arrayBuffer()));
+		if (!bytes) return;
+		const copy = { rev: newPictureRev(), ext: 'jpg' };
+		await env.MEDIA!.put(shownPictureKey(copy.rev, copy.ext), bytes, { httpMetadata: { contentType: TYPES.jpg, cacheControl: FOREVER } });
+		const named = await env.SEARCH_DB!.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET shown_rev = ?2, shown_ext = ?3, updated_at = ?4 WHERE clear_rev = ?1 AND state = 'women' AND shown_rev IS NULL`).bind(row.clearRev, copy.rev, copy.ext, now).run();
+		if (!named.meta.changes) await deleteUnusedCopy(env, row, copy);
+	} catch (error) {
+		logger.warn('[PictureCheck] No blurred copy of a picture a person blurred; it stays grey', { rev: row.clearRev, error: error instanceof Error ? error.message : String(error) });
+	}
 }
 
 /** The public files that are still to remove, also while the switch is off. Returns how many ended and how many wait on. */
@@ -324,25 +341,31 @@ const STUCK_AFTER = 5;
  * Once a day: one item on the admin's Errors page while pictures have a failed check (they are shown as they are, and nothing checks
  * them again by itself) or a public file that can't be removed. The first day with none closes it.
  */
-export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionContextLike | undefined): Promise<{ failed: number; stuck: number; undone: number }> {
+export async function reportPictureTrouble(env: PictureCheckEnv, ctx: ExecutionContextLike | undefined): Promise<{ failed: number; stuck: number; undone: number; waiting: number }> {
 	const none = { failed: 0, stuck: 0, undone: 0 };
-	if (!env.SEARCH_DB) return none;
+	if (!env.SEARCH_DB) return { ...none, waiting: 0 };
+	const { waiting, since, stopped } = await waitingPictureFiles(env);
+	const day = (time: number) => new Date(time).toISOString().slice(0, 10);
+	const files = [
+		...(waiting && since !== null ? [`Private originals that no picture names: ${waiting}, the first found on ${day(since)}. Each is deleted ${PRIVATE_WAITS_MS / (24 * 3600 * 1000)} days after it was found, the first on ${day(since + PRIVATE_WAITS_MS)}. If the database was restored they can be the last originals. Ask the technical team to stop the clean-up if the database was restored.`] : []),
+		...(stopped ? ['The clean-up of picture files is stopped. Ask the technical team to start it again once the rows are restored.'] : []),
+	];
 	const { failed, stuck, undone } = (await env.SEARCH_DB.prepare(
 		`SELECT (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE state = 'failed') AS failed, (SELECT COUNT(*) FROM ${PICTURE_BLUR_TABLE} WHERE public_left = 1 AND attempts >= ?1) AS stuck, (SELECT COUNT(*) FROM blur_cases WHERE apply = 'due' AND tries >= ?1) AS undone`,
 	).bind(STUCK_AFTER).first<typeof none>()) ?? none;
-	if (!failed && !stuck && !undone) resolveNeedsAction(env as ErrorReporterEnv, ctx, TROUBLE_KEY);
+	if (!failed && !stuck && !undone && !files.length) resolveNeedsAction(env as ErrorReporterEnv, ctx, TROUBLE_KEY);
 	else {
 		reportNeedsAction('api-videos', env as ErrorReporterEnv, ctx, {
 			key: TROUBLE_KEY,
 			source: 'ops',
 			title: 'Uploaded pictures could not be checked or moved',
-			message: `Checks that failed: ${failed}. These pictures are shown as they are until they are checked again (POST /internal/blur-pictures/recheck). Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("A public file is still to remove"). Decisions about a blur that could not be carried out: ${undone}. They are tried again every hour ("A decision is still to carry out").`,
+			message: `Checks that failed: ${failed}. These pictures are shown as they are until they are checked again. Public files that could not be removed: ${stuck}. They are tried again at least once a day; the log says why ("A public file is still to remove"). Decisions about a blur that could not be carried out: ${undone}. They are tried again every hour ("A decision is still to carry out").${files.map((text) => ` ${text}`).join('')}`,
 			itemType: 'picture_blur',
 			itemId: 'failed',
-			extra: { failed: String(failed), stuck: String(stuck), undone: String(undone) },
+			extra: { failed: String(failed), stuck: String(stuck), undone: String(undone), waiting: String(waiting) },
 		});
 	}
-	return { failed, stuck, undone };
+	return { failed, stuck, undone, waiting };
 }
 
 /** The file at its public address, in every cache of it, and the share cards made from it. Each step is taken whatever becomes of the others; throws unless all of it ended. */

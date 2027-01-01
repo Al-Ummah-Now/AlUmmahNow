@@ -27,6 +27,8 @@
   "services": [{ "binding": "MEDIA_WORKER", "service": "al-ummah-now-media-qa" }, { "binding": "PROCESSOR", "service": "al-ummah-now-processor-qa" }, { "binding": "COMMS", "service": "al-ummah-now-comms-qa" }],
   // Per-video view counter (realtime worker, apps/websocket-server/src/view-counter.ts). Cross-script binding: the class lives in the comms worker of the same environment.
   "migrations": [{ "tag": "tus-upload-gate-v1", "new_sqlite_classes": ["TusUploadGate"] }],
+  // A picture that a person blurred, as a few dots of colour (lib/media/picture-tiny.ts)
+  "images": { "binding": "IMAGES" },
   "durable_objects": {
     "bindings": [
       { "name": "VIEW_COUNTER", "class_name": "WebSocketDurableObject", "script_name": "al-ummah-now-comms-qa" },

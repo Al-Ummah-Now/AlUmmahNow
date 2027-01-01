@@ -108,6 +108,8 @@ export function needsActionReason(t: Translator, locale: Locale, item: { source:
     const facts = { used: usage({ key: allowance.meter }, allowance.used, t, f), included: usage({ key: allowance.meter }, allowance.included, t, f), day: f.day(allowance.period) };
     return { text: allowance.projectedCost === null ? t('needsActionCopy.reasons.allowanceEarly', facts) : t('needsActionCopy.reasons.allowance', { ...facts, cost: f.usd(allowance.projectedCost) }), raw };
   }
+  const blur = picturesReason(t, raw);
+  if (blur) return { text: blur, raw };
   const transcode = item.source === 'processing' || /transcode|re-encode|Video processing failed/i.test(item.title);
   if (transcode) {
     const code = transcodeErrorReason(raw);
@@ -117,6 +119,18 @@ export function needsActionReason(t: Translator, locale: Locale, item: { source:
   if (shape) return { text: t(`needsActionCopy.reasons.${shape.key}` as MessageKey, shape.params), raw };
   const source = (SOURCES as readonly string[]).includes(item.source) ? item.source : 'other';
   return { text: t(`needsActionCopy.reasons.source.${source}` as MessageKey), raw };
+}
+
+/** What api-videos says once a day about blurring women in uploaded pictures (lib/media/picture-check.ts): whole sentences, which say what to do. */
+function picturesReason(t: Translator, raw: string): string | null {
+  const pictures = raw.match(/^Checks that failed: (\d+)\..* could not be removed: (\d+)\..* could not be carried out: (\d+)\./);
+  if (!pictures) return null;
+  const waiting = raw.match(/no picture names: (\d+), the first found on ([\d-]+)\. .*the first on ([\d-]+)\./);
+  return [
+    t('needsActionCopy.reasons.pictures', { failed: Number(pictures[1]), stuck: Number(pictures[2]), undone: Number(pictures[3]) }),
+    ...(waiting ? [t('needsActionCopy.reasons.picturesWaiting', { waiting: Number(waiting[1]), found: waiting[2]!, deleted: waiting[3]! })] : []),
+    ...(raw.includes('The clean-up of picture files is stopped') ? [t('needsActionCopy.reasons.picturesStopped')] : []),
+  ].join(' ');
 }
 
 function reasonShape(raw: string): { key: string; params?: Record<string, number> } | null {

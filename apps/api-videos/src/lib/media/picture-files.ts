@@ -84,19 +84,64 @@ export async function deletePictureFile(env: PictureFilesEnv, picture: PictureIn
 
 /** A file this young may belong to work that goes on */
 const SWEEP_AFTER_MS = 24 * 3600 * 1000;
+/**
+ * A private original waits this long after it was first found without a row. After the database was restored to an
+ * earlier point it can be the last original, and the daily item on the Errors page says that it waits.
+ */
+export const PRIVATE_WAITS_MS = 7 * 24 * 3600 * 1000;
 const SWEEP_PAGES = 10;
 /** Leftovers are rare. More than this in one run says that the rows are wrong (a restored database), not the files */
 export const SWEEP_MAX = 100;
+/** Public copies go after a day, so for them more than a few are enough to doubt the rows, also more than a few originals that wait */
+export const PUBLIC_FEW = 10;
 /** Only what this feature stores; the grey picture has another name */
 const SWEPT = { MEDIA_PRIVATE: /^priv\/pictures\/([0-9a-f]{16})\/clear\.[a-z]+$/, MEDIA: /^pub\/pictures\/([0-9a-f]{16})\/picture\.[a-z]+$/ } as const;
+/** When each waiting private original was first found without a row: key → time. Outside the database, so that a restore leaves it */
+const WAITING_KEY = 'ops/picture-files-waiting.json';
+/** While this object is there the sweep does nothing (POST /internal/blur-pictures/sweep) */
+const STOPPED_KEY = 'ops/picture-sweep-stopped.json';
+
+type SweepEnv = PictureFilesEnv & { global_settings?: R2Bucket };
+type Waiting = Record<string, number>;
+export interface PictureSweep {
+	deleted: number;
+	/** Private originals without a row, and when the first of them was found */
+	waiting: number;
+	since: number | null;
+	stopped: boolean;
+}
+
+/** Throws when it can't be read: the week would begin again, or files go that should wait. */
+async function readWaiting(env: SweepEnv): Promise<Waiting> {
+	const kept = await env.global_settings!.get(WAITING_KEY);
+	return kept ? (await kept.json<Waiting>()) : {};
+}
+const summary = (waiting: Waiting, deleted: number, stopped: boolean): PictureSweep => {
+	const times = Object.values(waiting);
+	return { deleted, waiting: times.length, since: times.length ? times.reduce((a, b) => Math.min(a, b)) : null, stopped };
+};
+
+/** To be stopped before a database is restored, and started again once its rows are right. */
+export async function stopPictureSweep(env: SweepEnv, stop: boolean, now = Date.now()): Promise<void> {
+	if (!env.global_settings) throw new Error('global_settings is not bound');
+	if (stop) await env.global_settings.put(STOPPED_KEY, JSON.stringify({ at: new Date(now).toISOString() }), { httpMetadata: { contentType: 'application/json' } });
+	else await env.global_settings.delete(STOPPED_KEY);
+}
 
 /**
- * Once a day: deletes the files of uploaded pictures that no row and no case names. None while the switch has never been on.
+ * Once a day: deletes the files of uploaded pictures that no row and no case names, private originals only after a week in which
+ * they had none. None while the switch has never been on, or while it is stopped.
  * A run lists so many pages of each folder from a random place on, so that all of a large one has its turn. Throws, and
  * has deleted nothing, when the rows can't be read or too many files are without one.
  */
-export async function sweepPictureFiles(env: PictureFilesEnv & { global_settings?: R2Bucket }, { now = Date.now(), pages = SWEEP_PAGES, pageSize = 1000, from = newPictureRev() } = {}): Promise<number> {
-	if (!env.SEARCH_DB || !(await env.global_settings?.head(BLUR_WOMEN_KEPT_KEY))) return 0;
+export async function sweepPictureFiles(env: SweepEnv, { now = Date.now(), pages = SWEEP_PAGES, pageSize = 1000, from = newPictureRev() } = {}): Promise<PictureSweep> {
+	if (!env.SEARCH_DB || !(await env.global_settings?.head(BLUR_WOMEN_KEPT_KEY))) return summary({}, 0, false);
+	const waiting = await readWaiting(env);
+	if (await env.global_settings!.head(STOPPED_KEY)) return summary(waiting, 0, true);
+	const before = JSON.stringify(waiting);
+	const keep = async () => {
+		if (JSON.stringify(waiting) !== before) await env.global_settings!.put(WAITING_KEY, JSON.stringify(waiting), { httpMetadata: { contentType: 'application/json' } });
+	};
 	const left: { bucket: keyof typeof SWEPT; key: string }[] = [];
 	for (const [bucket, prefix] of [['MEDIA_PRIVATE', `priv/${PICTURES_FOLDER}/`], ['MEDIA', `pub/${PICTURES_FOLDER}/`]] as const) {
 		const start = prefix + from;
@@ -110,14 +155,39 @@ export async function sweepPictureFiles(env: PictureFilesEnv & { global_settings
 				return rev && uploaded.getTime() < now - SWEEP_AFTER_MS && !(again && key > start) ? [{ key, rev }] : [];
 			});
 			const named = old.length ? await namedOf(env.SEARCH_DB, old.map(({ rev }) => rev)) : new Set<string>();
-			left.push(...old.filter(({ rev }) => !named.has(rev)).map(({ key }) => ({ bucket, key })));
-			if (left.length > SWEEP_MAX) throw new Error(`More than ${SWEEP_MAX} files of uploaded pictures have no row: none was deleted`);
+			for (const { key, rev } of old) {
+				if (bucket === 'MEDIA_PRIVATE') {
+					if (named.has(rev)) delete waiting[key];
+					else if (now - (waiting[key] ??= now) >= PRIVATE_WAITS_MS) left.push({ bucket, key });
+				} else if (!named.has(rev)) left.push({ bucket, key });
+			}
+			const open = left.filter((f) => f.bucket === 'MEDIA').length;
+			if (left.length > SWEEP_MAX || open > PUBLIC_FEW) {
+				await keep();
+				throw new Error(`More than ${open > PUBLIC_FEW ? `${PUBLIC_FEW} public` : SWEEP_MAX} files of uploaded pictures have no row: none was deleted`);
+			}
 			cursor = listed.truncated ? listed.cursor : undefined;
 			// Round to where it began: all of the folder was seen
 			if (again && (!cursor || (listed.objects.at(-1)?.key ?? '') > start)) break;
 			again ||= !cursor;
 		}
 	}
-	for (const { bucket, key } of left) await env[bucket]!.delete(key);
-	return left.length;
+	let deleted = 0;
+	const doubt = Object.keys(waiting).length > PUBLIC_FEW;
+	for (const { bucket, key } of left) {
+		if (bucket === 'MEDIA' && doubt) continue;
+		await env[bucket]!.delete(key);
+		delete waiting[key];
+		deleted++;
+	}
+	// Deleted another way meanwhile (the picture was erased): nothing waits there
+	for (const key of Object.keys(waiting)) if (waiting[key] !== now && !(await env.MEDIA_PRIVATE?.head(key))) delete waiting[key];
+	await keep();
+	return summary(waiting, deleted, false);
+}
+
+/** What waits, as the last run left it: for the daily item on the Errors page. */
+export async function waitingPictureFiles(env: SweepEnv): Promise<PictureSweep> {
+	if (!env.global_settings || !(await env.global_settings.head(BLUR_WOMEN_KEPT_KEY))) return summary({}, 0, false);
+	return summary(await readWaiting(env), 0, !!(await env.global_settings.head(STOPPED_KEY)));
 }

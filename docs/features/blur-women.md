@@ -168,7 +168,7 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
 | No row, waiting, failed, or the table can't be read | The picture as it is: at its own address, or as a public copy when its clear file is private |
 | No woman | The picture: at its own address, or as a public copy when its clear file is private |
 | A woman, the copy is ready | The blurred copy |
-| A woman, no copy: a person blurred it. Or a private clear file without a copy | A plain grey picture |
+| A woman, no copy: a person just blurred it. Or a private clear file without a copy | A plain grey picture |
 
 - Grey, not left out: an app that saves a profile would send a missing field back as "no picture". Its address names the row it stands for (`?p=`).
 - A picture without a row that an answer names gets one (`waiting`), so one uploaded before is checked when it is first seen.
@@ -224,8 +224,14 @@ one by one:
   otherwise each rely on the other's. So a try that stopped may leave a private original beside a public one until the picture is deleted; while the
   row says `public`, that one is the original. A copy that its own maker could not put to use, and that nothing names any more, goes without that look.
 - **Once a day** `sweepPictureFiles` deletes the files under `priv/pictures/` and `pub/pictures/` that are older than a day and that no row and no case names:
-  what a worker that died left. It never touches the grey picture, does nothing while the switch has never been on, and deletes nothing when the
-  rows can't be read or more than 100 files have none (then the rows are wrong, for example after the database was restored, and the admin is told).
+  what a worker that died left. A **private original** goes only after seven days in which nothing named it; when it was first found so is kept in
+  `ops/picture-files-waiting.json`, outside the database. Their number, the date of the first and the day it will go are in the daily item on the Errors page.
+  The sweep never touches the grey picture, does nothing while the switch has never been on, and deletes nothing when the
+  rows can't be read or more than 100 files, or 10 public ones, have none (then the rows are wrong, for example after the database was restored, and the admin is told).
+  While more than 10 private originals wait, no public copy goes either.
+- **Before the database is restored to an earlier point, stop the sweep:** `POST /internal/blur-pictures/sweep?stop=1` on api-videos (X-API-Key). Pictures checked after that point
+  have lost their rows, and their private file can be the last original. Start it again with `?stop=0` once their rows are back. While it is
+  stopped the daily item says so. The stop is kept in `global_settings`, which a restore of the database does not change.
 - `test/picture-files.spec.ts` runs checks, decisions, removals and a deletion in random orders with fixed seeds, with and without failing calls. After a
   change to any of them, run more: `PICTURE_SEED=100000 PICTURE_RUNS=10000`.
 - A picture deleted meanwhile leaves nothing behind. A row whose file is gone is deleted before a container starts.
@@ -266,8 +272,9 @@ another request came in since. What is under a takedown, or a video in the trash
   decision waits, and is asked again every hour; a clear copy that had to go is still removed. A case is counted as tried before the work, so one that dies at it doesn't block the others.
   What failed five times is in the daily item on the Errors page.
 - **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A clear copy that has to go is named in the case
-  (`drop_rev`) until it is deleted and out of the network's cache. A picture that a person blurred has no blurred copy and is grey;
-  when that is undone it is shown again, also one whose check had failed.
+  (`drop_rev`) until it is deleted and out of the network's cache. A picture that a person blurred is blurred as a whole, as nobody said where she
+  stands: a copy of 8 dots (`picture-tiny.ts`, Cloudflare's Images binding), made in the same moment. It is grey until then, or when that fails.
+  When it is undone the picture is shown again, also one whose check had failed.
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
 - **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet.
 - **What a person decided stays** after a later check of the same content, but a `keep` of a video without an answer decides nothing about it. After a

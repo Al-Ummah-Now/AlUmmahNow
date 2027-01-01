@@ -446,6 +446,33 @@ describe('a decision about a picture', () => {
 		assert.deepEqual([row().state, row().shown, env.MEDIA.store.has(copy), one().kept_rev], ['women', null, false, null]);
 		assert.ok(purged.some((body) => body.includes(copy)));
 	});
+	it('all of it is blurred at once where there is no blurred copy, and it stays grey when that fails', async () => {
+		const images = (side: number, text = 'tiny') => ({
+			info: async () => ({ width: side, height: 5 }),
+			input: (from: ReadableStream) => ({ transform: (how: object) => ({ output: async () => {
+				assert.deepEqual([how, await new Response(from).text()], [{ width: 8, height: 8, fit: 'scale-down' }, 'clear']);
+				return { image: () => new Response(text).body };
+			} }) }),
+		});
+		for (const [binding, shown] of [[images(8), 'tiny'], [images(640), null], [{ input: () => { throw new Error('unreadable'); } }, null], [undefined, null]] as const) {
+			const { env, row, one, decide } = await setup('none');
+			env.IMAGES = binding;
+			const { version, applied } = await decide(await caseFor(env, 'picture', PICTURE), 'blur');
+			assert.deepEqual([applied, row().state, row().clear, stored.size], ['done', 'women', 'private', 0]);
+			assert.equal(row().shown && new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), shown);
+			assert.equal(env.MEDIA.store.size, shown ? 1 : 0, 'nothing else is left');
+			await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW + 1);
+			assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), 'clear');
+		}
+		// Undone while the copy was made: it is not taken up
+		const { env, row, one, decide } = await setup('none');
+		env.IMAGES = images(8);
+		const id = await caseFor(env, 'picture', PICTURE);
+		during(env.MEDIA, async () => void (await env.SEARCH_DB.db.exec("UPDATE picture_blur SET state = 'none'")));
+		await decide(id, 'blur');
+		assert.deepEqual([row().shown, env.MEDIA.store.size], [null, 0]);
+		assert.ok(one());
+	});
 	it('the undo ends after ten minutes', async () => {
 		const { env, ask, one, decide } = await setup();
 		await ask();

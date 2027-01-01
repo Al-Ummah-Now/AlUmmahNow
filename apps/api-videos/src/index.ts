@@ -1389,20 +1389,17 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			}
 		})(),
 	);
-	// Files of uploaded pictures that a stopped check or decision left behind (lib/media/picture-files.ts)
+	// Files of uploaded pictures that a stopped check or decision left behind (lib/media/picture-files.ts). Then what needs a
+	// look is counted for the admin: failed checks, public files that can't be removed, originals that wait (picture-check.ts)
 	ctx.waitUntil(
 		sweepPictureFiles(rawEnv as never).then(
-			(files) => (files ? logger.info('[PictureFiles] Files without a picture removed', { files }) : undefined),
+			({ deleted }) => (deleted ? logger.info('[PictureFiles] Files without a picture removed', { files: deleted }) : undefined),
 			(error) => {
 				logger.error('[PictureFiles] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'picture-files', error);
 			},
-		),
-	);
-	// Pictures whose check failed, or whose public file can't be removed: counted for the admin (lib/media/picture-check.ts)
-	ctx.waitUntil(
-		reportPictureTrouble(rawEnv as never, ctx).then(
-			(r) => (r.failed || r.stuck ? logger.warn('[PictureCheck] Pictures need a look', r) : undefined),
+		).then(() => reportPictureTrouble(rawEnv as never, ctx)).then(
+			(r) => (r.failed || r.stuck || r.waiting ? logger.warn('[PictureCheck] Pictures need a look', r) : undefined),
 			(error) => {
 				logger.error('[PictureCheck] Failed pictures not counted', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'picture-trouble', error);
