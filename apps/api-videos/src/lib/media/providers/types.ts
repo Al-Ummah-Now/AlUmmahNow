@@ -29,6 +29,8 @@ export interface ProviderVideo extends VideoVisibilityFields {
 	playableAt?: string;
 	/** Set when the video was removed from its Bunny library after its R2 copy was verified: Bunny holds no copy */
 	bunnyRemoved?: { at: string; libraryId: number; guid: string };
+	/** The check for women and the blurred versions (shared-types blur-women.ts); missing: nothing plays while `blurWomen` is on */
+	womenBlur?: unknown;
 	/** Multiple audio tracks (wiki AUN-MULTI-AUDIO): a ready package makes R2 play first */
 	audioTracks?: AudioTrack[];
 	audioPackage?: import('@al-ummah/shared-types').AudioPackageState;

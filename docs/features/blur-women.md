@@ -11,7 +11,6 @@ while videos are not checked.
 |---|---|
 | The record of a video's check and the rule for which version plays | `packages/shared-types/src/blur-women.ts` |
 | The switch and the refusal to turn it on | `feature-registry.ts`, `apps/admin-api/src/lib/feature-preconditions.ts` |
-
 | What the API gives out: one decision, `choosePlayback` | `apps/api-videos/src/lib/media/playback.ts`, `src/lib/blur-women.ts` |
 | The clear version, after the viewer used the switch on the video | `POST /api/videos/:id/clear-playback` (`endpoints/video/videoPlayback.ts`) |
 

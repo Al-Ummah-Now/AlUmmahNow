@@ -83507,6 +83507,22 @@
                         ]
                       },
                       "description": "Remaining sources in the order to try"
+                    },
+                    "blur": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "women",
+                            "all"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "description": "What is blurred in these sources, as on GET /api/videos/:id. Missing: nothing"
                     }
                   },
                   "required": [
@@ -87728,6 +87744,22 @@
                         ]
                       },
                       "description": "Remaining sources in the order to try"
+                    },
+                    "blur": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "women",
+                            "all"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "description": "What is blurred in these sources, as on GET /api/videos/:id. Missing: nothing"
                     }
                   },
                   "required": [
@@ -87893,6 +87925,22 @@
                         ]
                       },
                       "description": "Remaining sources in the order to try"
+                    },
+                    "blur": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "women",
+                            "all"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "description": "What is blurred in these sources, as on GET /api/videos/:id. Missing: nothing"
                     }
                   },
                   "required": [

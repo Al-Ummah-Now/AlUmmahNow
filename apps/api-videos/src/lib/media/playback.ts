@@ -106,10 +106,10 @@ export function parseExclude(value: string | string[] | undefined | null): Media
 
 /**
  * What every choice needs besides the video: one read each, at once (kept per isolate). Never throws.
- * A list reads them here once and hands them to each video: until the first answer is kept, every video
+ * The third is the `blurWomen` switch. A list reads them here once and hands them to each video: until the first answer is kept, every video
  * that asks for itself is another pair of R2 reads.
  */
-export const readPlaybackInputs = (env: PlaybackEnv) => Promise.all([readMediaSettings(env), readHealth(env)]);
+export const readPlaybackInputs = (env: PlaybackEnv) => Promise.all([readMediaSettings(env), readHealth(env), blurWomenOn(env)]);
 
 export type PlaybackInputs = Awaited<ReturnType<typeof readPlaybackInputs>>;
 
@@ -118,8 +118,8 @@ export type PlaybackInputs = Awaited<ReturnType<typeof readPlaybackInputs>>;
  * clear one may play: the feature is off, or the check found no woman. Only our own storage holds
  * blurred versions, so no other provider is offered. Never throws: without an address nothing plays.
  */
-async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { exclude: MediaProviderId[]; context?: string; nowSeconds?: number }): Promise<PlaybackChoice | null> {
-	if (!(await blurWomenOn(env))) return null;
+async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { exclude: MediaProviderId[]; context?: string; nowSeconds?: number; inputs?: PlaybackInputs }): Promise<PlaybackChoice | null> {
+	if (!(opts.inputs ? opts.inputs[2] : await blurWomenOn(env))) return null;
 	const play = blurPlay(video);
 	if (play.play === 'clear') return null;
 	const sources: ResolvedSource[] = [];
@@ -160,7 +160,7 @@ async function blurredPlayback(env: PlaybackEnv, video: ProviderVideo, opts: { e
 
 /**
  * What plays. With `blurWomen` on it is the blurred version, unless `clear` asks for the other one:
- * only the switch on the video does (endpoints/video/videoClearPlayback.ts).
+ * only the switch on the video does (endpoints/video/videoPlayback.ts VideoClearPlayback).
  */
 export async function choosePlayback(
 	env: PlaybackEnv,
@@ -168,7 +168,7 @@ export async function choosePlayback(
 	opts: { exclude?: MediaProviderId | MediaProviderId[]; reason?: PlaybackFallbackReason; context?: string; draw?: () => number; nowSeconds?: number; inputs?: PlaybackInputs; clear?: true } = {},
 ): Promise<PlaybackChoice> {
 	const exclude = opts.exclude === undefined ? [] : Array.isArray(opts.exclude) ? opts.exclude : [opts.exclude];
-	const blurred = opts.clear ? null : await blurredPlayback(env, video, { exclude, context: opts.context, nowSeconds: opts.nowSeconds });
+	const blurred = opts.clear ? null : await blurredPlayback(env, video, { exclude, context: opts.context, nowSeconds: opts.nowSeconds, inputs: opts.inputs });
 	if (blurred) return blurred;
 	const [settings, health] = opts.inputs ?? await readPlaybackInputs(env);
 	const rules = effectiveRules(settings, video.channelId ? settings.channels[video.channelId] : undefined, video.mediaOverride);

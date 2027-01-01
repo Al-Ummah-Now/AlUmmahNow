@@ -9,7 +9,8 @@ import { fromHono } from 'chanfana';
 import { forgetFeatureSwitches, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { VideoClearPlayback, VideoPlayback } from '../src/endpoints/video/videoPlayback';
-import { clearIsHidden } from '../src/lib/blur-women';
+import { PlaylistFetch } from '../src/endpoints/playlist/playlistFetch';
+import { clearIsHidden, forgetBlurWomen } from '../src/lib/blur-women';
 import { choosePlayback, withPlayback } from '../src/lib/media/playback';
 import { buildPublicPlay } from '../src/lib/media/public-play';
 import { clearDeliverySettingsCache, writeDeliverySettings } from '../src/lib/media/r2-delivery';
@@ -33,6 +34,7 @@ async function setup(womenBlur: unknown, on = true, more: Record<string, unknown
 	clearDeliverySettingsCache();
 	clearHealthCache();
 	forgetFeatureSwitches();
+	forgetBlurWomen();
 	const db = new SqliteD1();
 	const video = videoFixture({
 		id: ID, userId: 'owner', uploadStatus: 'ready', isPublic: true,
@@ -40,7 +42,8 @@ async function setup(womenBlur: unknown, on = true, more: Record<string, unknown
 		r2: R2, ...(womenBlur === undefined ? {} : { womenBlur }), ...more,
 	}) as any;
 	const env = {
-		videos: new MemoryBucket({ [ID]: video }), channels: new MemoryBucket(), global_settings: new MemoryBucket(),
+		videos: new MemoryBucket({ [ID]: video }), channels: new MemoryBucket(), profiles: new MemoryBucket(),
+		playlists: new MemoryBucket({ pl: { id: 'pl', userId: 'owner', title: 'Series', videos: [ID], isPublic: true, dateCreated: '2026-01-01T00:00:00.000Z', dateModified: '2026-01-01T00:00:00.000Z' } }), global_settings: new MemoryBucket(),
 		MEDIA_SIGN_KEY: 'sign-key', MEDIA_PUBLIC_HOST: HOST, bunny_hostname: BUNNY_HOST, SEARCH_DB: db,
 		PROCESSING_CHECK_QUEUE: { send: async () => undefined },
 	} as any;
@@ -49,13 +52,21 @@ async function setup(womenBlur: unknown, on = true, more: Record<string, unknown
 	forgetFeatureSwitches();
 	const app = new Hono();
 	app.onError(errorHandler);
-	app.use('*', (_c, next) => next());
+	app.use('*', (c, next) => {
+		const userId = c.req.header('x-test-user');
+		if (userId) {
+			c.set('auth' as never, { userId, email: `${userId}@test.local`, payload: {} } as never);
+			c.set('userId' as never, userId as never);
+		}
+		return next();
+	});
 	const router = fromHono(app);
 	router.get('/api/videos/:id', VideoFetch);
 	router.get('/api/videos/:id/playback', VideoPlayback);
 	router.post('/api/videos/:id/clear-playback', VideoClearPlayback);
-	const call = async (path: string, method = 'GET') => {
-		const res = await app.request(path, { method }, env);
+	router.get('/api/playlists/:id', PlaylistFetch);
+	const call = async (path: string, method = 'GET', userId?: string) => {
+		const res = await app.request(path, { method, headers: userId ? { 'x-test-user': userId } : {} }, env);
 		return { status: res.status, cache: res.headers.get('cache-control'), body: (await res.json()) as Record<string, any> };
 	};
 	return { env, video, call };
@@ -69,7 +80,10 @@ function hidesClear(body: unknown, what = '') {
 	assert.ok(!text.includes('womenBlur'), `${what} carries the stored record`);
 }
 
-beforeEach(() => forgetFeatureSwitches());
+beforeEach(() => {
+	forgetFeatureSwitches();
+	forgetBlurWomen();
+});
 
 describe('the switch is off', () => {
 	it('every answer is the same with and without a blur record on the video', async () => {
@@ -133,16 +147,36 @@ describe('the switch is on', () => {
 		const { body } = await call(`/api/videos/${ID}?for=edit`);
 		assert.equal(body.playUrl, url(BLURRED.rev));
 		hidesClear(body, 'for=edit');
+		const other = (await call(`/api/videos/${ID}?for=edit`, 'GET', 'someone')).body;
+		hidesClear(other, 'for=edit, signed in, not an editor');
+		const editor = (await call(`/api/videos/${ID}?for=edit`, 'GET', 'owner')).body;
+		assert.equal(editor.playUrl, `https://${BUNNY_HOST}/${ID}/playlist.m3u8`, 'as stored, for Studio to work on');
+		assert.equal(editor.thumbnailUrl, url(CLEAR, 'thumb.jpg'));
+		assert.ok(!('blur' in editor));
+		// On the watch page the same person gets what every viewer gets
+		assert.equal((await call(`/api/videos/${ID}`, 'GET', 'owner')).body.playUrl, url(BLURRED.rev));
+	});
+
+	it('a video in a playlist plays its blurred version', async () => {
+		const { call } = await setup(WOMEN);
+		const { status, body } = await call('/api/playlists/pl?includeVideos=true');
+		assert.equal(status, 200);
+		const [item] = body.videoItems;
+		assert.equal(item.playUrl, url(BLURRED.rev));
+		assert.deepEqual(item.blur, { state: 'women' });
+		hidesClear(body, 'the playlist');
 	});
 
 	it('a player whose source failed is not sent to the clear one', async () => {
 		const { call } = await setup(WOMEN);
 		const other = await call(`/api/videos/${ID}/playback?exclude=bunny`);
 		assert.equal(other.body.playUrl, url(BLURRED.rev));
+		assert.deepEqual(other.body.blur, { state: 'women' });
 		hidesClear(other.body, 'fallback');
 		const none = await call(`/api/videos/${ID}/playback?exclude=r2`);
 		assert.equal(none.status, 200);
 		assert.deepEqual(none.body.sources, []);
+		assert.deepEqual(none.body.blur, { state: 'women' });
 		hidesClear(none.body, 'fallback without r2');
 	});
 
@@ -187,6 +221,7 @@ describe('the viewer uses the switch on the video', () => {
 		const { call } = await setup({ of: CLEAR, veil: VEIL });
 		const { body } = await call(`/api/videos/${ID}/clear-playback`, 'POST');
 		assert.equal(body.playUrl, url(VEIL.rev));
+		assert.deepEqual(body.blur, { state: 'all' });
 		hidesClear(body, 'clear-playback');
 	});
 

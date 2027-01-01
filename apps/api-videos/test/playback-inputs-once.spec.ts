@@ -2,13 +2,17 @@
  * The provider settings and the provider health are two global_settings objects. A page that lists videos reads
  * each once per request, however many videos it has (Refs #864): with one read per video, a cold isolate paid 56 R2
  * reads for a playlist of 28 and 24 for a page of 12 Shorts, because every video asked before the first answer was kept.
+ * The switch that blurs women (docs/features/blur-women.md) is a third read of every choice, from D1: the same rule.
  */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_MEDIA_SETTINGS } from '@al-ummah/shared-types';
+import { DEFAULT_MEDIA_SETTINGS, forgetFeatureSwitches, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { DownloadsSync } from '../src/endpoints/downloads/downloads';
 import { PlaylistFetch } from '../src/endpoints/playlist/playlistFetch';
 import { PlaylistQueue } from '../src/endpoints/playlist/playlistQueue';
 import { ShortsPublicFeed } from '../src/endpoints/video/publicPlay';
+import { VideoAudio } from '../src/endpoints/video/videoAudio';
+import { forgetBlurWomen } from '../src/lib/blur-women';
 import { clearHealthCache, HEALTH_KEY } from '../src/lib/media/health';
 import { clearMediaSettingsCache, saveMediaSettings, SETTINGS_KEY } from '../src/lib/media/settings';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
@@ -44,7 +48,7 @@ function setup() {
 		global_settings: new SettingsBucket({ [SETTINGS_KEY]: orderSettings(['r2', 'bunny']), [HEALTH_KEY]: { checkedAt: at, providers: {} } }),
 		playlists: new MemoryBucket({ pl: { id: 'pl', userId: 'owner', channelId: 'ch', title: 'Series', videos: IDS, isPublic: true, dateCreated: at, dateModified: at } }),
 		videos: new MemoryBucket(Object.fromEntries(IDS.map((id) => [id, videoFixture({
-			id, title: id, userId: 'owner', channelId: 'ch', uploadStatus: 'ready', duration: 42, width: 1080, height: 1920, r2: R2,
+			id, title: id, userId: 'owner', channelId: 'ch', uploadStatus: 'ready', duration: 42, width: 1080, height: 1920, r2: R2, womenBlur: { of: R2.rev, result: 'none' },
 			playUrl: `https://vz-25839d05-80d.b-cdn.net/${id}/playlist.m3u8`,
 		})]))),
 		channels: new MemoryBucket({ ch: { id: 'ch', name: 'Channel', userId: 'owner', members: [], dateCreated: at, dateModified: at } }),
@@ -73,6 +77,8 @@ async function get(env: unknown, path: string) {
 const forget = () => {
 	clearMediaSettingsCache();
 	clearHealthCache();
+	forgetFeatureSwitches();
+	forgetBlurWomen();
 };
 
 beforeEach(forget);
@@ -99,4 +105,72 @@ describe('the playback settings and health are read once per request', () => {
 			assert.deepEqual(page.sources(await get(env, page.path)), IDS.map(() => 'r2'));
 		});
 	}
+});
+
+/** The requests that ask whether women are blurred, with the switch's reads in D1 counted. */
+const SWITCH_READERS: { name: string; path: string; body?: unknown }[] = [
+	...PAGES.map(({ name, path }) => ({ name, path })),
+	{ name: 'POST /api/downloads/sync', path: '/api/downloads/sync', body: { videoIds: IDS } },
+	{ name: 'GET /api/videos/:id/audio', path: `/api/videos/${IDS[0]}/audio` },
+];
+
+async function ask(env: unknown, { path, body }: { path: string; body?: unknown }) {
+	const app = buildApp((r: any) => {
+		r.get('/api/playlists/:id', PlaylistFetch);
+		r.get('/api/playlists/:id/queue', PlaylistQueue);
+		r.get('/api/shorts', ShortsPublicFeed);
+		r.post('/api/downloads/sync', DownloadsSync);
+		r.get('/api/videos/:id/audio', VideoAudio);
+	}, { userId: 'usr_viewer' });
+	const init = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
+	const res = await app.request(path, init, env as never);
+	assert.equal(res.status, 200, path);
+}
+
+/** The D1 of `env`, with every read of the switches counted, and failing when told to */
+function watched(env: { SEARCH_DB: SqliteD1 }) {
+	const seen = { reads: 0, away: false };
+	const db = env.SEARCH_DB;
+	const SEARCH_DB = new Proxy(db, {
+		get(target, key) {
+			if (key !== 'prepare') return Reflect.get(target, key, target);
+			return (sql: string) => {
+				if (/FROM feature_switches/.test(sql)) {
+					seen.reads++;
+					if (seen.away) throw new Error('D1 is away');
+				}
+				return target.prepare(sql);
+			};
+		},
+	});
+	return { env: { ...env, SEARCH_DB }, seen };
+}
+
+describe('the switch that blurs women is read once per request, off or on', () => {
+	for (const reader of SWITCH_READERS) {
+		for (const on of [false, true]) {
+			it(`${reader.name}, ${on ? 'on' : 'off'}`, async () => {
+				const { env, seen } = watched(setup());
+				for (const key of ['offlineDownloads', ...(on ? ['blurWomen'] : [])] as const) {
+					await writeFeatureSwitch(env as never, { key, enabled: true, expectedVersion: 0, actorId: 'admin-1', currentStored: false });
+				}
+				forget();
+				seen.reads = 0;
+				await ask(env, reader);
+				assert.equal(seen.reads, 1);
+				await ask(env, reader);
+				assert.equal(seen.reads, 1, 'none within 30 s');
+			});
+		}
+	}
+
+	it('while the database is away, requests do not each ask it again', async () => {
+		const { env, seen } = watched(setup());
+		seen.away = true;
+		await ask(env, SWITCH_READERS[1]!);
+		const first = seen.reads;
+		await ask(env, SWITCH_READERS[1]!);
+		assert.equal(first, 1);
+		assert.equal(seen.reads, 1);
+	});
 });

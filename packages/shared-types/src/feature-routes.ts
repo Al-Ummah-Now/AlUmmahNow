@@ -194,9 +194,9 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('admin-api', 'GET', '/api/ops/jobs/:id/attempts', 'jobsDashboard'),
   r('admin-api', 'GET', '/api/ops/jobs/:id/attempts/:seq/events', 'jobsDashboard'),
   r('admin-api', 'GET', '/api/ops/jobs/:id/export', 'jobsDashboard'),
-  // Channel moves by owners (wiki AUN-CHANNEL-CLAIM §5)
   // Women blurred (docs/features/blur-women.md): the clear version, after the viewer used the switch on the video
   closed(r('api-videos', 'POST', '/api/videos/:id/clear-playback', 'blurWomen')),
+  // Channel moves by owners (wiki AUN-CHANNEL-CLAIM §5)
   r('api-videos', 'GET', '/api/channels/:id/move-receivers', 'channelMove'),
   r('api-videos', 'GET', '/api/channels/:id/move-offers', 'channelMove'),
   r('api-videos', 'POST', '/api/channels/:id/move-offers', 'channelMove'),
