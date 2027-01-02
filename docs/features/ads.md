@@ -208,13 +208,15 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 
 - `POST /api/ads/campaigns/:id/propose` asks for the newest version, after the link is checked once more. The request
   is decided under `/api/workflows/requests/:id`, like every other one, and expires after 7 days.
-- **At least one other admin**, whatever the rules page says. Neither who proposed it nor who wrote the version can
-  approve it.
+- **At least one other admin**, whatever the rules page says, and always someone with `ads:manage`, whoever the rule
+  names. Who proposed it can't approve it. Nor can who made the campaign, or anyone who wrote a version since the
+  approved one: a small edit by someone else doesn't hand them their own ad to approve. They can withdraw the request.
 - **Four checks** (`AD_APPROVAL_CHECKS`) are confirmed one by one: an approval sends their keys in `checks`, and one
   without all of them is refused (`checks_missing`). The request names them with their texts in `approvalChecks`, so a
   client shows what it is given.
 - **What was asked for must still be so.** A newer version, a stop, a deletion, a refused sponsor or a last day that has
-  passed makes the request stale, and approving it starts nothing.
-- **Stop** (`POST /api/ads/campaigns/:id/stop`, with a reason) needs no approval and is immediate. Starting again is a
-  new request.
+  passed makes the request stale, and approving it starts nothing. Asking is refused for the same reasons, also when
+  it happened in the seconds the link was being followed.
+- **Stop** (`POST /api/ads/campaigns/:id/stop`, with a reason) needs no approval and is immediate. It also closes a
+  request that waits for a newer version. Starting again is a new request.
 - Each step is in the campaign's own history as well as in the request's.

@@ -79,7 +79,9 @@ export interface WorkflowExecutor<P = unknown, R = unknown> {
    */
   alreadyApplied?(ctx: WorkflowCtx, payload: P, request: WorkflowStoredRequest): Promise<boolean>;
   /** Extra reasons this person may not approve, beyond the rule (for example: whoever marked someone as tech staff never approves removing the mark). */
-  approverBlocks?(ctx: WorkflowCtx, payload: P, actorId: string): Promise<string[]>;
+  approverBlocks?(ctx: WorkflowCtx, payload: P, actorId: string, actor: WorkflowActor): Promise<string[]>;
+  /** Someone besides the proposer who may withdraw the request (whoever wrote what it asks for). */
+  mayWithdraw?(ctx: WorkflowCtx, payload: P, actor: WorkflowActor): Promise<boolean>;
   /** What an approver confirms one by one; the engine refuses an approval that leaves one out. */
   approvalChecks?: readonly WorkflowApprovalCheck[];
   /** A floor above the action's own (payout batches: MEM-D24). */
