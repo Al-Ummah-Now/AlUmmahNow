@@ -134,11 +134,12 @@ the video plays as it is. Nothing of this runs while the switch is off.
 2. The media Worker asks what to make (`/internal/media/women/work`), reserves the longest it may take, and runs the container, which writes the files to the private folder.
 3. It tells the end (`/internal/media/women`). The version goes on the record, and the move to the public folder follows as for an encode.
 
-- **Every ten minutes** a job without word for two hours is sent again, the same one; where it is under way the media Worker says so (`working`), and that is no try. After four
-  times without an answer the row says `failed`. A job that failed twice is tried once more after a day. One that took longer than it may (five minutes and the video's own length), or can't work, is not tried
-  again. The row's `error` says why. Waiting for money, or for a video that is in the trash, is no try.
+- **Every ten minutes** a job without word for two hours is sent again, the same one; where it is under way the media Worker says so (`working`), and that is no try. When nobody
+  answers the last of five sendings either, the row says `failed`. A job that failed twice is tried once more after a day. One that took longer than it may (five minutes and the video's own length), or can't work, is not tried
+  again. The row's `error` says why. Waiting for money, for uploads, or for a video that is in the trash, is no try.
 - **Uploads go first.** One version is made at a time, in a container that no upload needs (`acquireSpare` in `slot-state.ts`), and where more than one may run, one stays free. When an upload
-  needs the container all the same, the work stops and begins again later. What it used until then counts.
+  needs the container all the same, or a long upload wants it as a helper, the work stops first and begins again later. What it used until then counts. It waits longer after each time, from two minutes
+  to about an hour, and when it has used more than the longest time of one try, it is left for a day. So a version costs at most twice that time a day, however often it is stopped.
 - **New separate sound tracks:** the version is made again with them, from the same places. The one that is there plays meanwhile.
 - **No clear encode is ever deleted here:** a folder that the record names, as a blurred version or as an encode, now or retired, stays whatever a report says.
 - **Files of a job that is not wanted any more** (a newer order, another file, a deleted video, a track taken away meanwhile) are deleted when it ends.

@@ -37,35 +37,38 @@ interface Next {
 }
 
 const repo = (env: MediaEnv) => new R2Repository<MediaVideo>(env.videos);
-/** `?1` now, `?2` from when on a video is new */
+/** `?1` now, `?2` from when on a video is new. `+`: nearly all are ready, so that index is the wrong one to begin with */
 const WAITING = `FROM media_jobs m JOIN search_videos s ON s.id = m.video_id LEFT JOIN video_blur b ON b.video_id = m.video_id
-	WHERE m.status = 'ready' AND m.duration_seconds > 0 AND (s.visible = 1 OR b.rank > 0)
+	WHERE +m.status = 'ready' AND m.duration_seconds > 0 AND (s.visible = 1 OR b.rank > 0)
 		AND (b.video_id IS NULL OR (b.state IN ('waiting', 'checking') AND b.next_at <= ?1) OR (b.state IN ('done', 'failed', 'long') AND b.encode_job IS NOT m.job_id))`;
+
+/** In this order, each asked only when the one before gave none. What the team waits for and what is new has an index (`idx_video_blur_rank`, `idx_search_videos_created`) */
+export const FIRST = ['b.rank > 0 AND ?2 IS NOT NULL ORDER BY b.rank DESC, b.updated_at', 's.created_at >= ?2 ORDER BY s.created_at DESC', '?2 IS NOT NULL ORDER BY s.views DESC'].map((which) =>
+	`SELECT m.video_id AS videoId, m.job_id AS job, m.duration_seconds AS seconds, b.state, b.source, b.job_id AS jobId, b.tries, b.places ${WAITING} AND ${which}, m.video_id LIMIT ${AT_ONCE}`);
 
 /** The next video, for this caller alone until its answer comes or CHECK_LOST_MS are over. One longer than `maxSeconds` is not checked. Null: none waits. */
 export async function nextVideo(env: MediaEnv, maxSeconds: number, now = Date.now()): Promise<{ videoId: string; jobId: string; seconds: number; makeSeconds: number } | null> {
 	const db = env.SEARCH_DB;
 	if (!db || !(await blurWomenOn(env))) return null;
-	const { results } = await db.prepare(
-		`SELECT m.video_id AS videoId, m.job_id AS job, m.duration_seconds AS seconds, b.state, b.source, b.job_id AS jobId, b.tries, b.places ${WAITING}
-			ORDER BY COALESCE(b.rank, 0) DESC, CASE WHEN s.created_at >= ?2 THEN s.created_at END DESC, s.views DESC, m.video_id LIMIT ${AT_ONCE}`,
-	).bind(now, now - NEW_DAYS * DAY_MS).all<Next>();
-	for (const one of results ?? []) {
-		const video = await repo(env).getObject(one.videoId);
-		const source = video && contentOf(video);
-		const same = !!source && source === one.source;
-		const row = { source: source ?? one.source ?? '', job: one.job, seconds: Math.ceil(one.seconds), jobId: null as string | null, tries: same ? (one.tries ?? 0) : 0, nextAt: 0, error: null as string | null };
-		const put = (state: string, over: Partial<typeof row> = {}) => keep(env, one, state, { ...row, ...over }, now);
-		if (!video || isHeld(video) || !finishedEncode(video)) await put('waiting', { nextAt: now + DAY_MS });
-		// Another encode of what was looked at already
-		else if (same && (one.state === 'done' || one.state === 'failed' || one.state === 'long')) await db.prepare('UPDATE video_blur SET encode_job = ?2 WHERE video_id = ?1').bind(one.videoId, one.job).run();
-		else if (one.seconds > maxSeconds) await put('long');
-		else if (row.tries >= CHECK_TRIES) await put('failed', { error: 'its checks came to no answer' });
-		else {
-			const jobId = crypto.randomUUID();
-			// Somebody else may be faster
-			if (!(await put('checking', { jobId, tries: row.tries + 1, nextAt: now + CHECK_LOST_MS }))) continue;
-			return { videoId: one.videoId, jobId, seconds: row.seconds, makeSeconds: womenMaxSeconds(one.seconds) + WOMEN_MARGIN_SECONDS };
+	for (const sql of FIRST) {
+		const { results } = await db.prepare(sql).bind(now, now - NEW_DAYS * DAY_MS).all<Next>();
+		for (const one of results ?? []) {
+			const video = await repo(env).getObject(one.videoId);
+			const source = video && contentOf(video);
+			const same = !!source && source === one.source;
+			const row = { source: source ?? one.source ?? '', job: one.job, seconds: Math.ceil(one.seconds), jobId: null as string | null, tries: same ? (one.tries ?? 0) : 0, nextAt: 0, error: null as string | null };
+			const put = (state: string, over: Partial<typeof row> = {}) => keep(env, one, state, { ...row, ...over }, now);
+			if (!video || isHeld(video) || !finishedEncode(video)) await put('waiting', { nextAt: now + DAY_MS });
+			// Another encode of what was looked at already
+			else if (same && (one.state === 'done' || one.state === 'failed' || one.state === 'long')) await db.prepare('UPDATE video_blur SET encode_job = ?2 WHERE video_id = ?1').bind(one.videoId, one.job).run();
+			else if (one.seconds > maxSeconds) await put('long');
+			else if (row.tries >= CHECK_TRIES) await put('failed', { error: 'its checks came to no answer' });
+			else {
+				const jobId = crypto.randomUUID();
+				// Somebody else may be faster
+				if (!(await put('checking', { jobId, tries: row.tries + 1, nextAt: now + CHECK_LOST_MS }))) continue;
+				return { videoId: one.videoId, jobId, seconds: row.seconds, makeSeconds: womenMaxSeconds(one.seconds) + WOMEN_MARGIN_SECONDS };
+			}
 		}
 	}
 	return null;

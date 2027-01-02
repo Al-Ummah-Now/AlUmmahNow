@@ -124,10 +124,12 @@ export function womenArgs({ input, audio, out, source, start = 0, reorders = tru
 	const apart = audio && audio !== input;
 	return [
 		'-hide_banner', '-y', '-copyts', ...(/\.m3u8$/.test(input) ? read(input) : ['-i', input]),
-		'-itsoffset', String(start), '-f', 'rawvideo', '-pixel_format', 'gray', '-video_size', `${mask.width}x${mask.height}`, '-framerate', String(MASKS_A_SECOND), '-i', 'pipe:0',
+		'-f', 'rawvideo', '-pixel_format', 'gray', '-video_size', `${mask.width}x${mask.height}`, '-framerate', String(MASKS_A_SECOND), '-i', 'pipe:0',
 		...(apart ? read(audio) : []),
 		'-filter_complex', [
-			womenFilter('0:v', '1:v', top, 'done'),
+			// Not `-itsoffset`: that counts in masks, and until the first one all of the picture is blurred. A hair before the picture, as the times are rounded
+			`[1:v]settb=AVTB,setpts=PTS+${Math.max(0, start - 0.001)}/TB[places]`,
+			womenFilter('0:v', 'places', top, 'done'),
 			`[done]split=${sizes.length}${sizes.map((_, i) => `[s${i}]`).join('')}`,
 			...sizes.map((s, i) => `[s${i}]scale=${s.width}:${s.height}:flags=bicubic,format=yuv420p,${SDR_END}[v${i}]`),
 		].join(';'),

@@ -83,7 +83,7 @@ import { pageLimit } from '../middleware/page-limit';
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(readonly status: number, readonly code: string, message?: string, readonly fields?: Record<string, string>) {
     super(message ?? code);
   }
@@ -150,7 +150,7 @@ interface Named {
 }
 
 /** Titles (videos) and names (channels) from the search index, in one query per kind. */
-async function namesOf(d: SearchDb, items: Array<{ kind: DiscoveryPinKind; id: string }>): Promise<Map<string, Named>> {
+export async function namesOf(d: SearchDb, items: Array<{ kind: DiscoveryPinKind; id: string }>): Promise<Map<string, Named>> {
   const out = new Map<string, Named>();
   for (const kind of DISCOVERY_PIN_KINDS) {
     const ids = [...new Set(items.filter((i) => i.kind === kind).map((i) => i.id))];
@@ -181,7 +181,7 @@ async function namesOf(d: SearchDb, items: Array<{ kind: DiscoveryPinKind; id: s
 }
 
 /** The target's id once it is known to exist in the search index (public or not: an admin may pin ahead). */
-async function resolveTarget(d: SearchDb, kind: DiscoveryPinKind, input: unknown): Promise<string> {
+export async function resolveTarget(d: SearchDb, kind: DiscoveryPinKind, input: unknown): Promise<string> {
   const parsed = parseTarget(kind, input);
   if (!parsed) throw new HttpError(400, 'invalid_target', 'Choose a video or channel', { target: 'invalid' });
   if ('handle' in parsed) {
@@ -315,7 +315,7 @@ const bumpCuration = (d: SearchDb, now: number) =>
     .prepare('INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
     .bind(CURATION_REVISION_KEY, crypto.randomUUID(), now);
 
-async function audited<T>(c: C, entry: Parameters<typeof writeAudit>[1], change: () => Promise<T>): Promise<T> {
+export async function audited<T>(c: C, entry: Parameters<typeof writeAudit>[1], change: () => Promise<T>): Promise<T> {
   const auditId = await writeAudit(c.env.REPORTS_DB, entry);
   try {
     return await change();

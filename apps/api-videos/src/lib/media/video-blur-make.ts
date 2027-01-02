@@ -100,13 +100,14 @@ export async function orderVersion(env: MediaEnv, videoId: string, places?: Wome
 }
 
 /** apps/media begins: what to make. Null: nobody wants this job any more, or nothing may be done now. */
-export async function versionWork(env: MediaEnv, { videoId, jobId }: { videoId: string; jobId: string }): Promise<WomenWork | null> {
+export async function versionWork(env: MediaEnv, { videoId, jobId }: { videoId: string; jobId: string }, now = Date.now()): Promise<WomenWork | null> {
 	const row = await making(env, videoId, jobId);
 	const video = row && (await blurWomenOn(env)) ? await repo(env).getObject(videoId) : null;
 	const from = video && finishedEncode(video);
 	if (!row || !video || isHeld(video) || contentOf(video) !== row.source || !from?.result?.durationSeconds) return null;
 	const audio = tracksOf(video);
-	await env.SEARCH_DB!.prepare('UPDATE video_blur SET audio_json = ?3 WHERE video_id = ?1 AND job_id = ?2').bind(videoId, jobId, audio ? JSON.stringify({ of: audio.of, trackIds: audio.tracks.map((t) => t.id) }) : null).run();
+	// It is asked before each start, so the job is not lost
+	await env.SEARCH_DB!.prepare("UPDATE video_blur SET audio_json = ?3, next_at = MAX(next_at, ?4) WHERE video_id = ?1 AND job_id = ?2 AND state = 'making'").bind(videoId, jobId, audio ? JSON.stringify({ of: audio.of, trackIds: audio.tracks.map((t) => t.id) }) : null, now + LOST_MS).run();
 	return { rev: row.rev, source: { rev: from.rev, access: from.access }, durationSeconds: from.result.durationSeconds, places: row.places, ...(audio ? { audio } : {}) };
 }
 
@@ -129,8 +130,8 @@ export async function applyVersionReport(env: MediaEnv, report: WomenReport, now
 		await deleteUnnamed(env, videoId, row.rev);
 		const error = scrubMediaText(report.error, 300);
 		logger.warn('[BlurWomen] The blurred version was not made', { videoId, jobId, tries: row.tries, error, limit: !!report.limit });
-		if (report.final) await end("state = 'failed', error = ?4", error);
 		// The media Worker tried it twice: once more tomorrow, and then no more
+		if (report.final || (!report.limit && row.tries + MAX_TRIES / 2 >= MAX_TRIES)) await end("state = 'failed', error = ?4", error);
 		else await end('next_at = ?4, error = ?5, tries = tries + ?6', now + AGAIN_MS, report.limit ? LIMIT : error, report.limit ? -1 : MAX_TRIES / 2);
 		return { applied: false, why: 'failed' };
 	}
@@ -187,7 +188,8 @@ export async function sweepVersions(env: MediaEnv, now = Date.now()): Promise<{ 
 				continue;
 			}
 			const held = isHeld(video);
-			const over = !held && row.tries >= MAX_TRIES;
+			// The last time it is only sent: where it is still under way, that is answered (`working`)
+			const over = !held && row.tries > MAX_TRIES;
 			// By whoever is first: another run may be at it
 			const mine = await env.SEARCH_DB.prepare(
 				"UPDATE video_blur SET state = ?4, tries = tries + ?5, next_at = ?6, error = COALESCE(error, ?7), updated_at = ?8 WHERE video_id = ?1 AND job_id = ?2 AND state = 'making' AND next_at = ?3",

@@ -67,6 +67,9 @@ export function describeKey(key: string): { area: AdminAuditArea; target: { kind
   if (key.startsWith('content:site:')) return { area: 'sites', target: { kind: 'channel', id: rest('content:site:') }, setting: null };
   // Payments (admin-api billing.router.ts): providers, keys, tax, prices, subscriptions, refunds
   if (key.startsWith('content:billing-')) return { area: 'payments', target: split('content:'), setting: null };
+  // Our own ads (admin-api ads.router.ts). A video or channel without ads is that video or channel
+  if (key.startsWith('content:ad-exclusion:')) return { area: 'ads', target: split('content:ad-exclusion:'), setting: null };
+  if (key.startsWith('content:ad-')) return { area: 'ads', target: split('content:'), setting: null };
   if (key.startsWith('content:')) return { area: 'content', target: split('content:'), setting: null };
   if (key.startsWith('trash:')) return { area: 'trash', target: split('trash:'), setting: null };
   if (key.startsWith('processing:video:')) return { area: 'processing', target: { kind: 'video', id: rest('processing:video:') }, setting: null };
@@ -138,7 +141,9 @@ function areaClauses(area: AdminAuditArea): { content: string | null; admin: str
   const settingKeys = ['content:%', 'trash:%', 'processing:%', 'media:%', 'uploads:%', 'ops:threshold:%', 'theme%', `${SITE_THEME_SETTING_KEY}`, 'review-alerts:%'];
   switch (area) {
     case 'content':
-      return { content: `${like(['content:%'], ['content:live-%', 'content:site:%', 'content:billing-%'])} AND new_value NOT LIKE '{"action":"billing-%'`, admin: null };
+      return { content: `${like(['content:%'], ['content:live-%', 'content:site:%', 'content:billing-%', 'content:ad-%'])} AND new_value NOT LIKE '{"action":"billing-%'`, admin: null };
+    case 'ads':
+      return { content: like(['content:ad-%']), admin: null };
     case 'payments':
       return { content: `(key LIKE 'content:billing-%' OR (key LIKE 'content:%' AND new_value LIKE '{"action":"billing-%'))`, admin: null };
     case 'live':
@@ -173,6 +178,7 @@ function areaClauses(area: AdminAuditArea): { content: string | null; admin: str
 /** Keys of one item in site_settings_log (its content, soft-delete and per-video rows). */
 function itemKeys(kind: AdminAuditItemKind, id: string): string[] {
   const keys = [`content:${kind}:${id}`, `trash:${kind}:${id}`];
+  if (kind === 'video' || kind === 'channel') keys.push(`content:ad-exclusion:${kind}:${id}`);
   if (kind === 'video') keys.push(`processing:video:${id}`, `media:video:${id}`, `uploads:stale:${id}`);
   if (kind === 'channel') keys.push(`content:site:${id}`, `content:live-override:${id}`);
   return keys;

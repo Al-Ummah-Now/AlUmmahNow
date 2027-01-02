@@ -5,7 +5,7 @@ import { forgetFeatureSwitches, isWomenJobMessage, WOMEN_MARGIN_SECONDS, womenHo
 import { readFileSync } from 'node:fs';
 import { createBlurVideosInternalRouter } from '../src/endpoints/media/blurVideosInternal';
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
-import { CHECK_LOST_MS, CHECK_TRIES, checksOverview, nextVideo, recheckVideos, releaseVideo, saveCheck, videoToCheck } from '../src/lib/media/video-blur-queue';
+import { CHECK_LOST_MS, CHECK_TRIES, checksOverview, FIRST, nextVideo, recheckVideos, releaseVideo, saveCheck, videoToCheck } from '../src/lib/media/video-blur-queue';
 import { sweepVersions } from '../src/lib/media/video-blur-make';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -74,6 +74,16 @@ describe('the queue of checks', () => {
 		assert.equal((await checksOverview(s.env, NOW)).checking, 5);
 		await s.env.SEARCH_DB.prepare("INSERT INTO video_blur (video_id, source, state, rank, created_at, updated_at) VALUES (?, '0', 'waiting', 1, 0, 0)").bind(id(6)).run();
 		assert.equal((await nextVideo(s.env, MAX, NOW))?.videoId, id(6), 'also one that is not public');
+	});
+
+	it('what is asked for first is found by an index, not by reading every video', async () => {
+		const s = await setup();
+		for (const [i, index] of ['idx_video_blur_rank', 'idx_search_videos_created'].entries()) {
+			const { results } = await s.env.SEARCH_DB.prepare(`EXPLAIN QUERY PLAN ${FIRST[i]}`).bind(NOW, NOW - DAY).all();
+			const plan = results.map((r: { detail: string }) => r.detail).join('; ');
+			assert.match(plan, new RegExp(`^SEARCH \\w+ USING INDEX ${index}`), plan);
+			assert.doesNotMatch(plan, /SCAN/);
+		}
 	});
 
 	it('does nothing while the switch is off', async () => {

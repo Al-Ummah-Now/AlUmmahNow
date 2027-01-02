@@ -44,7 +44,8 @@ describe('where it blurs', () => {
 	});
 });
 
-const noFfmpeg = spawnSync('ffmpeg', ['-version']).status !== 0;
+// Never left out on CI
+const noFfmpeg = !process.env.CI && spawnSync('ffmpeg', ['-version']).status !== 0;
 describe('its times', { skip: noFfmpeg && 'no ffmpeg' }, () => {
 	const ffmpeg = (args: string[], input?: Buffer) => {
 		const done = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { input, maxBuffer: 1 << 28 });
@@ -97,6 +98,29 @@ describe('its times', { skip: noFfmpeg && 'no ffmpeg' }, () => {
 			for (const durationMs of [500, 2000, 6000]) {
 				ffmpeg(womenArgs({ input, out: dir, source: shape }), Buffer.concat([...masks({ tracks: [] }, { size: maskSize(shape), source: shape, durationMs })]));
 				assert.equal(execFileSync('ffprobe', ['-v', 'error', '-allowed_extensions', 'ALL', '-count_frames', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', join(dir, '360p/index.m3u8')], { encoding: 'utf8' }).trim().split('\n')[0], '50', String(durationMs));
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('with nobody to blur no picture is blurred, from the first one on, at any rate', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'women-first-'));
+		try {
+			for (const [rate, preset] of [['25', 'veryfast'], ['30', 'veryfast'], ['24000/1001', 'veryfast'], ['12', 'veryfast'], ['30', 'ultrafast']] as const) {
+				const [source, clear, out] = ['source.mp4', 'clear', 'out'].map((name) => join(dir, `${rate.replace('/', '-')}-${preset}-${name}`)) as [string, string, string];
+				// Fine squares: a blurred picture has hardly any difference left
+				ffmpeg(['-f', 'lavfi', '-i', `color=white:s=640x360:r=${rate}:d=1,format=gray,geq=lum='255*mod(floor(X/16)+floor(Y/16),2)',format=yuv420p`, '-f', 'lavfi', '-i', 'sine=d=1', '-c:v', 'libx264', '-c:a', 'aac', source]);
+				const rungs = ladderFor(shape);
+				for (const folder of [clear, out]) for (const name of ['audio', ...rungs.map((r) => r.name)]) mkdirSync(join(folder, name), { recursive: true });
+				ffmpeg(ffmpegArgs({ input: source, out: clear, rungs, hasAudio: true, preset }).slice(3));
+				const [input, audio] = [join(clear, '360p/index.m3u8'), join(clear, 'audio/index.m3u8')];
+				const { start_time, has_b_frames } = stream(input, 'v');
+				ffmpeg(womenArgs({ input, audio, out, source: shape, start: Number(start_time), reorders: has_b_frames !== 0 }), Buffer.concat([...masks({ tracks: [] }, { size: maskSize(shape), source: shape, durationMs: 1000 })]));
+				const dark = execFileSync('ffprobe', ['-v', 'error', '-f', 'lavfi', '-i', `movie=${join(out, '360p/index.m3u8')}:format_opts=allowed_extensions=ALL,signalstats`, '-show_entries', 'frame_tags=lavfi.signalstats.YLOW,lavfi.signalstats.YHIGH', '-of', 'csv=p=0'], { encoding: 'utf8' })
+					.trim().split('\n').map((l) => l.split(',').map(Number)).map(([a, b]) => Math.abs(a! - b!));
+				assert.ok(dark.length >= 12);
+				assert.deepEqual(dark.flatMap((c, i) => (c < 150 ? [i] : [])), [], `${rate} ${preset}, which begins at ${start_time}`);
 			}
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
