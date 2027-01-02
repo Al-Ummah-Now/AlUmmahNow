@@ -7,7 +7,9 @@ import { dropAudit, writeAudit } from '../content/audit';
 import { logger } from '../logger';
 import { flagAdmin, resolveFlags, type ChildSafetyEnv } from '../moderation/childSafety';
 import type { D1Database } from '../types';
-import { AD_CAMPAIGN_KIND, ofSponsorSql, RUNNING_SQL, stopStatement } from './campaigns';
+import { closeAdRequests } from '../workflows/ad-actions';
+import { workflowCtx } from '../../routers/workflows.router';
+import { AD_CAMPAIGN_KIND, ofSponsorSql, RUNNING_SQL, stopStatement, WAITING_SQL } from './campaigns';
 
 /** Open reports on one version of an ad, in both its languages, that alert the admins. */
 export const AD_REPORTS_ALERT = 5;
@@ -95,10 +97,21 @@ export async function decideOnAd(
     ]);
     const changed = done.some((r) => changes(r) > 0);
     if (!changed) await dropAll(env, audits);
+    else await closeWaiting(env, where, args);
     return { found: true, changed, note: refuse ? 'Sponsor refused and its campaigns stopped' : 'Campaign stopped' };
   } catch (error) {
     await dropAll(env, audits);
     throw error;
+  }
+}
+
+/** The change is made by now: failing here must not undo its history. */
+async function closeWaiting(env: ChildSafetyEnv, where: string, args: readonly string[]): Promise<void> {
+  try {
+    const { results = [] } = await (env.SEARCH_DB as unknown as D1Database).prepare(`SELECT id FROM ad_campaigns WHERE ${where} AND ${WAITING_SQL}`).bind(...args).all<{ id: string }>();
+    await closeAdRequests(workflowCtx(env as never), results.map((r) => r.id));
+  } catch (error) {
+    logger.error('[Ads] The requests of stopped campaigns stayed open', { error: error instanceof Error ? error.message : String(error) });
   }
 }
 

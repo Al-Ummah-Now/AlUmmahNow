@@ -125,6 +125,18 @@ describe('a decision about an ad', () => {
     assert.deepEqual((await t.audit()).filter((a) => /^ads\.sponsor-(refuse|accept)$/.test(a.action)).map((a) => [a.action, a.actor]), [['ads.sponsor-refuse', 'dina'], ['ads.sponsor-accept', 'amal']]);
   });
 
+  it('closes what waits for approval, so nothing stays locked', async () => {
+    for (const action of ['removed', 'banned']) {
+      const t = await running();
+      const { updatedAt } = await t.now();
+      assert.equal((await t.amal('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(t.sponsor.id, { weight: 2 }), updatedAt })).status, 200);
+      assert.equal((await t.amal('POST', `/ads/campaigns/${t.campaign.id}/propose`, { revision: 2, reason: 'Ready' })).status, 202);
+      await t.report();
+      await t.act(action);
+      assert.deepEqual([(await t.now()).status, (await t.now()).requestId], ['stopped', null], action);
+    }
+  });
+
   it('needs ads:manage, has no other outcome, and a failed change leaves the report open and no history', async () => {
     const t = await running();
     await t.report();

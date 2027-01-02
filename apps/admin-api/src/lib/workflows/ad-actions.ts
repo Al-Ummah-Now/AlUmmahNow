@@ -28,7 +28,7 @@ import { writeAudit } from '../content/audit';
 import { logger } from '../logger';
 import { hasPermission } from '../roles';
 import type { D1Database } from '../types';
-import { registerWorkflowExecutor, WorkflowError } from './engine';
+import { closeStaleRequest, registerWorkflowExecutor, WorkflowError } from './engine';
 import type { WorkflowCtx, WorkflowEvent, WorkflowExecutor } from './types';
 
 export const AD_APPROVAL_TYPE: WorkflowActionType = 'ads.campaign.approve';
@@ -175,6 +175,16 @@ const adExecutor: WorkflowExecutor<AdApprovalPayload, { revision: number }> = {
 };
 
 export const registerAdExecutor = (): void => registerWorkflowExecutor(adExecutor);
+
+/**
+ * After campaigns were stopped or their sponsor was refused: a request that waits can't be approved any more, and left
+ * open it would only keep its campaign from being edited. The change stands whatever happens here.
+ */
+export async function closeAdRequests(ctx: WorkflowCtx, campaignIds: readonly string[]): Promise<void> {
+  for (const id of campaignIds) {
+    await closeStaleRequest(ctx, AD_APPROVAL_TYPE, AD_CAMPAIGN_KIND, id).catch((error) => logger.error('[Ads] The request of a stopped campaign stayed open', { campaignId: id, error: String(error) }));
+  }
+}
 
 /** The steps of an approval in the campaign's own history too, where the request's page is not open. */
 export async function writeAdHistory(reports: D1Database, e: WorkflowEvent, request: WorkflowRequestView): Promise<void> {

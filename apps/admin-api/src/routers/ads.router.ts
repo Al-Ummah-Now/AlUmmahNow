@@ -54,7 +54,6 @@ import { apiError } from '../lib/api-error';
 import {
   auditFields,
   auditFieldsOf,
-  AD_CAMPAIGN_KIND,
   campaignViews,
   changedFields,
   listCampaigns,
@@ -78,9 +77,9 @@ import { logger } from '../lib/logger';
 import { hasPermission, type Permission } from '../lib/roles';
 import type { D1Database } from '../lib/types';
 import { pageLimit } from '../middleware/page-limit';
-import { AD_APPROVAL_TYPE } from '../lib/workflows/ad-actions';
+import { AD_APPROVAL_TYPE, closeAdRequests } from '../lib/workflows/ad-actions';
 import { describeKey } from '../lib/audit/feed';
-import { closeStaleRequest, proposeChange, WorkflowError } from '../lib/workflows/engine';
+import { proposeChange, WorkflowError } from '../lib/workflows/engine';
 import { stepUpAnswer } from '../middleware/passkeys';
 import { HttpError, namesOf, resolveTarget } from './discovery.router';
 import { workflowCtx } from './workflows.router';
@@ -483,11 +482,7 @@ app.post('/campaigns/:id/stop', async (c) => {
     const done = await stopStatement(db(c), { where: 'id = ?', args: [row.id] }, { actor: actorOf(c), reason, at }).run();
     if (!changedRows(done)) throw new HttpError(409, 'not_running', 'Only a campaign that shows or will show can be stopped');
   });
-  // A newer version that waits can't be approved any more: left open, it would only keep the campaign from being edited.
-  // The campaign has stopped whatever happens here
-  await closeStaleRequest(workflowCtx(c.env as never), AD_APPROVAL_TYPE, AD_CAMPAIGN_KIND, row.id).catch((error) =>
-    logger.error('[Ads] Closing the request of a stopped campaign failed', { campaignId: row.id, error: String(error) }),
-  );
+  await closeAdRequests(workflowCtx(c.env as never), [row.id]);
   return ok(c, { campaign: await campaignView(c, await campaignOr404(c)) });
 });
 
