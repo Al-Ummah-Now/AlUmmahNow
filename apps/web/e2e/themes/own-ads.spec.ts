@@ -18,10 +18,10 @@ const WORDS = {
 type Lang = keyof typeof WORDS;
 const WELL = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"><rect width="1280" height="720" fill="#f3cf94"/><path d="M0 470 Q320 330 700 450 T1280 400 V720 H0Z" fill="#b98a4e"/><rect y="590" width="1280" height="130" fill="#7c9a5c"/><rect x="410" y="450" width="380" height="170" rx="16" fill="#cbb894"/><ellipse cx="600" cy="455" rx="160" ry="24" fill="#2f6f8c"/><path d="M420 250h24v200h-24zM756 250h24v200h-24z" fill="#6d4526"/><path d="M380 250 600 130 820 250Z" fill="#8c4a30"/></svg>';
 
-interface Setup { features?: boolean; path?: string; headline?: string; /** How late the two answers come, in ms */ featuresAfter?: number; adsAfter?: number }
+interface Setup { features?: boolean; path?: string; headline?: string; /** How late the first answer comes, in ms */ featuresAfter?: number; /** The ads are answered once this is done */ adsAfter?: Promise<void> }
 
 /** Opens a page as someone who may see ads, and counts how often the page asks for them */
-async function open(context: BrowserContext, page: Page, baseURL: string, lang: Lang, { features = true, path = '', headline = WORDS[lang].headline, featuresAfter = 0, adsAfter = 0 }: Setup = {}) {
+async function open(context: BrowserContext, page: Page, baseURL: string, lang: Lang, { features = true, path = '', headline = WORDS[lang].headline, featuresAfter = 0, adsAfter }: Setup = {}) {
   const asked: URL[] = [];
   const cors = { 'access-control-allow-origin': baseURL, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization, channelid, content-type, x-channel-id, x-viewer-blocks' };
   await signIn(context, baseURL, { token: 'home-shorts' });
@@ -36,7 +36,7 @@ async function open(context: BrowserContext, page: Page, baseURL: string, lang: 
   });
   await page.route(/\/api\/ads\?/, async (route) => {
     asked.push(new URL(route.request().url()));
-    await late(adsAfter);
+    await adsAfter;
     const ad = {
       id: `adc_${'1'.repeat(32)}`, sponsor: { name: words.name, kind: 'sponsor' }, paidBy: null, headline, body: words.body,
       image: { url: 'https://images.example.test/ads/well.svg', alt: words.alt }, link: { url: 'https://dalw.example/wells', domain: 'dalw.example' },
@@ -48,6 +48,13 @@ async function open(context: BrowserContext, page: Page, baseURL: string, lang: 
   await page.goto(`/${lang}${path}`, { timeout: 90_000 });
   await waitForApp(page);
   return asked;
+}
+
+/** Holds the ads back until `answer` is called: however slow the machine is, the empty space can be looked at first */
+function held() {
+  let answer = () => {};
+  const adsAfter = new Promise<void>((done) => { answer = done; });
+  return { adsAfter, answer: () => answer() };
 }
 
 const card = (page: Page) => page.getByTestId('ad-card');
@@ -92,9 +99,11 @@ for (const lang of LANGS) {
   });
 
   test(`${lang}: the video page has one card, and the space is there before it`, async ({ context, page, baseURL }, info) => {
-    const asked = await open(context, page, baseURL!, lang, { path: WATCH, adsAfter: 1000 });
+    const { adsAfter, answer } = held();
+    const asked = await open(context, page, baseURL!, lang, { path: WATCH, adsAfter });
     await expect(page.getByTestId('ad-place')).toBeAttached();
     await watch(page, UNDER, 'anywhere');
+    answer();
     await expect(card(page)).toBeAttached();
     expect(await movedBy(page), 'moved by').toBeLessThanOrEqual(1);
     expect(asked.map((url) => url.search)).toEqual([`?surface=watch&platform=web&lang=${lang}`]);
@@ -178,9 +187,11 @@ for (const lang of LANGS) {
     test(`${lang}: the longest headline fits the space kept for it, ${width} px`, async ({ context, page, baseURL }, info) => {
       test.skip(info.project.name !== 'desktop', 'sets its own widths');
       await page.setViewportSize({ width, height: 800 });
-      await open(context, page, baseURL!, lang, { path: WATCH, headline: LONG[lang].slice(0, 60), adsAfter: 1000 });
+      const { adsAfter, answer } = held();
+      await open(context, page, baseURL!, lang, { path: WATCH, headline: LONG[lang].slice(0, 60), adsAfter });
       await expect(page.getByTestId('ad-place')).toBeAttached();
       await watch(page, UNDER, 'anywhere');
+      answer();
       await expect(card(page)).toBeAttached();
       expect(await movedBy(page), 'moved by').toBeLessThanOrEqual(1);
       if (SHOTS) await card(page).screenshot({ path: `${SHOTS}/long-${width}-${lang}.png` });
