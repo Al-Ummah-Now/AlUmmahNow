@@ -910,7 +910,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		ctx.waitUntil(
 			finishCorrections(rawEnv as never)
 				.then((r) => (r.done || r.left ? logger.info('[BlurCorrections] Carried out', r) : undefined))
-				.then(() => tellOwners(rawEnv as never))
+				.then(() => tellOwners(rawEnv as never, Date.now(), ctx))
 				.catch((error) => {
 					logger.error('[BlurCorrections] Run failed', { error: error instanceof Error ? error.message : String(error) });
 					reportJobFailure(rawEnv, ctx, 'blur-corrections', error);

@@ -4,61 +4,15 @@ import type { AppTranslations } from '@/lib/i18n/types';
 
 type RealtimeTexts = AppTranslations['notifications']['realtime'];
 
-// accountWarning reads t.notificationCenter.accountWarning (its reason is translated too)
-const KEY_TO_TEXT: Record<Exclude<RealtimeNotificationKey, 'accountWarning'>, { title: keyof RealtimeTexts; message: keyof RealtimeTexts }> = {
-  newComment: { title: 'newCommentTitle', message: 'newCommentMessage' },
-  postCommentHeld: { title: 'postCommentHeldTitle', message: 'postCommentHeldMessage' },
-  videoCommentHeld: { title: 'videoCommentHeldTitle', message: 'videoCommentHeldMessage' },
-  commentEditHeld: { title: 'commentEditHeldTitle', message: 'commentEditHeldMessage' },
-  newSubscriber: { title: 'newSubscriberTitle', message: 'newSubscriberMessage' },
-  uploadReady: { title: 'uploadReadyTitle', message: 'uploadReadyMessage' },
-  uploadFailed: { title: 'uploadFailedTitle', message: 'uploadFailedMessage' },
-  uploadExpiring: { title: 'uploadExpiringTitle', message: 'uploadExpiringMessage' },
-  newVideo: { title: 'newVideoTitle', message: 'newVideoMessage' },
-  liveStarted: { title: 'liveStartedTitle', message: 'liveStartedMessage' },
-  liveSoon: { title: 'liveSoonTitle', message: 'liveSoonMessage' },
-  premiereCancelled: { title: 'premiereCancelledTitle', message: 'premiereCancelledMessage' },
-  newPost: { title: 'newPostTitle', message: 'newPostMessage' },
-  commentReply: { title: 'commentReplyTitle', message: 'commentReplyMessage' },
-  reviewApproved: { title: 'reviewApprovedTitle', message: 'reviewApprovedMessage' },
-  reviewRejected: { title: 'reviewRejectedTitle', message: 'reviewRejectedMessage' },
-  reviewNeeded: { title: 'reviewNeededTitle', message: 'reviewNeededMessage' },
-  channelInviteReceived: { title: 'channelInviteReceivedTitle', message: 'channelInviteReceivedMessage' },
-  channelInviteAccepted: { title: 'channelInviteAcceptedTitle', message: 'channelInviteAcceptedMessage' },
-  channelRoleChanged: { title: 'channelRoleChangedTitle', message: 'channelRoleChangedMessage' },
-  channelMemberRemoved: { title: 'channelMemberRemovedTitle', message: 'channelMemberRemovedMessage' },
-  channelMemberLeft: { title: 'channelMemberLeftTitle', message: 'channelMemberLeftMessage' },
-  tierRequestApproved: { title: 'tierRequestApprovedTitle', message: 'tierRequestApprovedMessage' },
-  tierRequestDeclined: { title: 'tierRequestDeclinedTitle', message: 'tierRequestDeclinedMessage' },
-  tierRequestReceived: { title: 'tierRequestReceivedTitle', message: 'tierRequestReceivedMessage' },
-  tierChanged: { title: 'tierChangedTitle', message: 'tierChangedMessage' },
-  channelMovedIn: { title: 'channelMovedInTitle', message: 'channelMovedInMessage' },
-  channelMovedOutByTeam: { title: 'channelMovedOutByTeamTitle', message: 'channelMovedOutByTeamMessage' },
-  channelMovedOutByTeamWithReason: { title: 'channelMovedOutByTeamTitle', message: 'channelMovedOutByTeamWithReasonMessage' },
-  channelHandleChangedByTeam: { title: 'channelHandleChangedByTeamTitle', message: 'channelHandleChangedByTeamMessage' },
-  channelDesignResetByTeam: { title: 'channelDesignResetByTeamTitle', message: 'channelDesignResetByTeamMessage' },
-  channelMoveOffered: { title: 'channelMoveOfferedTitle', message: 'channelMoveOfferedMessage' },
-  channelMoveAccepted: { title: 'channelMoveAcceptedTitle', message: 'channelMoveAcceptedMessage' },
-  channelMoveDeclined: { title: 'channelMoveDeclinedTitle', message: 'channelMoveDeclinedMessage' },
-  channelMoveCancelled: { title: 'channelMoveCancelledTitle', message: 'channelMoveCancelledMessage' },
-  channelMoveStopped: { title: 'channelMoveStoppedTitle', message: 'channelMoveStoppedMessage' },
-  collaborationInvited: { title: 'collaborationInvitedTitle', message: 'collaborationInvitedMessage' },
-  collaborationAccepted: { title: 'collaborationAcceptedTitle', message: 'collaborationAcceptedMessage' },
-  collaborationDeclined: { title: 'collaborationDeclinedTitle', message: 'collaborationDeclinedMessage' },
-  collaborationWithdrawn: { title: 'collaborationWithdrawnTitle', message: 'collaborationWithdrawnMessage' },
-  collaborationRemoved: { title: 'collaborationRemovedTitle', message: 'collaborationRemovedMessage' },
-  collaborationRemovedByTeam: { title: 'collaborationRemovedByTeamTitle', message: 'collaborationRemovedByTeamMessage' },
-  collaborationCancelledByTeam: { title: 'collaborationCancelledByTeamTitle', message: 'collaborationCancelledByTeamMessage' },
-  collaborationFileReplaced: { title: 'collaborationFileReplacedTitle', message: 'collaborationFileReplacedMessage' },
-  collaborationAudienceChanged: { title: 'collaborationAudienceChangedTitle', message: 'collaborationAudienceChangedMessage' },
-  collaborationTakenDown: { title: 'collaborationTakenDownTitle', message: 'collaborationTakenDownMessage' },
-  blurPictureShown: { title: 'blurPictureShownTitle', message: 'blurPictureShownMessage' },
-  blurPictureKept: { title: 'blurPictureKeptTitle', message: 'blurPictureKeptMessage' },
-  blurVideoShown: { title: 'blurVideoShownTitle', message: 'blurVideoShownMessage' },
-  blurVideoPartly: { title: 'blurVideoPartlyTitle', message: 'blurVideoPartlyMessage' },
-  blurVideoKept: { title: 'blurVideoKeptTitle', message: 'blurVideoKeptMessage' },
-  youtubeImportFinished: { title: 'youtubeImportFinishedTitle', message: 'youtubeImportFinishedMessage' },
-};
+/**
+ * Where a key's words are in `t.notifications.realtime`: `<key>Title` and `<key>Message`, checked when the types are. No table of them, as every
+ * page loads this. accountWarning has its words in t.notificationCenter (its reason is translated too).
+ */
+export function textNamesOf(key: Exclude<RealtimeNotificationKey, 'accountWarning'>): { title: keyof RealtimeTexts; message: keyof RealtimeTexts } {
+  // Two that share the title of another one
+  const titled = key === 'channelMovedOutByTeamWithReason' ? 'channelMovedOutByTeam' : key === 'blurPictureBlurredAsk' ? 'blurPictureBlurred' : key;
+  return { title: `${titled}Title`, message: `${key}Message` };
+}
 
 const CHANNEL_TEAM_KEYS = new Set<string>(['channelInviteReceived', 'channelInviteAccepted', 'channelRoleChanged', 'channelMemberRemoved', 'channelMemberLeft']);
 
@@ -140,13 +94,11 @@ export function resolveNotificationText(
     if (role) event.params = { ...event.params, role } as NotificationEvent['params'];
   }
 
-  const mapping = event.notificationKey && event.notificationKey !== 'accountWarning' ? KEY_TO_TEXT[event.notificationKey] : undefined;
-  if (mapping) {
+  if (event.notificationKey && event.notificationKey !== 'accountWarning') {
     const texts = t.notifications.realtime;
-    return {
-      title: fill(texts[mapping.title], event.params),
-      message: fill(texts[mapping.message], event.params),
-    };
+    const names = textNamesOf(event.notificationKey);
+    // A key this page does not know yet has no words
+    if (texts[names.title] && texts[names.message]) return { title: fill(texts[names.title], event.params), message: fill(texts[names.message], event.params) };
   }
 
   const fallbackTitle: Record<NotificationEvent['notificationType'], string> = {
@@ -160,33 +112,4 @@ export function resolveNotificationText(
     title: event.title || fallbackTitle[event.notificationType] || t.notifications.systemNotification,
     message: event.message || '',
   };
-}
-
-/** One key's templates: `{name}` placeholders, filled from the notification's params. */
-export interface NotificationTemplate {
-  title: string;
-  message: string;
-  /** accountWarning: the reason code → words (`{reason}`). */
-  reasons?: Record<string, string>;
-}
-
-/**
- * Every stored notification key's templates in one language, as resolveNotificationText reads
- * them: the Web Push service worker (/push-sw.js) renders with these, so a pushed
- * notification reads like the same row in the notification center.
- */
-export function notificationTemplates(t: AppTranslations): Record<RealtimeNotificationKey, NotificationTemplate> {
-  const texts = t.notifications.realtime;
-  const out = {} as Record<RealtimeNotificationKey, NotificationTemplate>;
-  for (const [key, mapping] of Object.entries(KEY_TO_TEXT) as Array<[Exclude<RealtimeNotificationKey, 'accountWarning'>, (typeof KEY_TO_TEXT)[keyof typeof KEY_TO_TEXT]]>) {
-    out[key] = { title: texts[mapping.title], message: texts[mapping.message] };
-  }
-  const upload = t.uploadStatus?.notification;
-  if (upload) {
-    out.uploadReady = { title: upload.readyTitle, message: upload.readyMessage };
-    out.uploadFailed = { title: upload.failedTitle, message: upload.failedMessage };
-  }
-  const warning = t.notificationCenter.accountWarning;
-  out.accountWarning = { title: warning.title, message: warning.message, reasons: { ...(warning.reasons as Record<string, string>) } };
-  return out;
 }

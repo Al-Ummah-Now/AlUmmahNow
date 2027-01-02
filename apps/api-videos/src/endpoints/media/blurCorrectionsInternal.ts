@@ -8,11 +8,12 @@
  *   POST /internal/blur-corrections/:id/look       the clear picture or video, for a short time; written down first
  *   POST /internal/blur-corrections/:id/decision   { decision, version, people? }: of a video, who is shown or blurred, and the places that are marked
  *   POST /internal/blur-corrections/:id/undo       { version }, for ten minutes
+ *   POST /internal/blur-corrections/notices/retry  { id }: "Send again" on the Errors page, for a notice to the owner that could not be sent
  */
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { apiError } from '../../lib/api-error';
-import { caseFor, CorrectionError, decideCorrection, listCorrections, MARK_MS, MARKS, readCorrection, recordLook, undoDecision, type CorrectionsEnv, type People } from '../../lib/media/blur-corrections';
+import { caseFor, CorrectionError, decideCorrection, listCorrections, MARK_MS, MARKS, readCorrection, recordLook, retryNotice, undoDecision, type CorrectionsEnv, type People } from '../../lib/media/blur-corrections';
 import { applyPlayback, choosePlayback } from '../../lib/media/playback';
 import { clearUrl } from '../../lib/media/picture-blur';
 
@@ -24,6 +25,7 @@ const Cursor = z.string().regex(/^-?\d{1,16}~[\w-]{1,64}$/).optional();
 const Open = z.object({ actorId, kind: z.enum(['picture', 'video']), subject: z.string().min(1).max(500) });
 const Look = z.object({ actorId });
 const Undo = z.object({ actorId, version });
+const Retry = z.object({ id: z.string().min(1).max(64) });
 /** A box as left, top, right, bottom, from 0 to 1 */
 const Mark = z.object({ fromMs: z.number().int().min(0).max(1e9), toMs: z.number().int().max(1e9), box: z.tuple([part, part, part, part]) })
 	.refine(({ fromMs, toMs, box: [x0, y0, x1, y1] }) => toMs - fromMs >= MARK_MS[0] && toMs - fromMs <= MARK_MS[1] && x1 > x0 && y1 > y0);
@@ -66,6 +68,13 @@ export function createBlurCorrectionsInternalRouter() {
 	app.post('/', async (c) => {
 		const body = await bodyOf(c, Open);
 		return body ? c.json({ success: true, result: { id: await caseFor(c.env, body.kind, body.subject) } }) : apiError(c, 400, 'invalid_request');
+	});
+	app.post('/notices/retry', async (c) => {
+		const body = await bodyOf(c, Retry);
+		if (!body) return apiError(c, 400, 'invalid_request');
+		const result = await retryNotice(c.env, body.id);
+		if (result === 'waits') return apiError(c, 409, 'conflict', { reason: 'waits' });
+		return result === 'done' ? c.json({ success: true, result: { sent: true } }) : apiError(c, 503, 'service_unavailable');
 	});
 	app.get('/:id', async (c) => c.json({ success: true, result: await readCorrection(c.env, c.req.param('id')) }));
 	app.post('/:id/look', async (c) => {

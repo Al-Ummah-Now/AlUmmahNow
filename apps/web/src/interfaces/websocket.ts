@@ -121,9 +121,12 @@ export type RealtimeNotificationKey =
   | 'collaborationTakenDown'
   | 'blurPictureShown'
   | 'blurPictureKept'
+  | 'blurPictureBlurred'
+  | 'blurPictureBlurredAsk'
   | 'blurVideoShown'
   | 'blurVideoPartly'
   | 'blurVideoKept'
+  | 'blurVideoBlurred'
   /** Move from YouTube finished (params: ready, failed, channelTitle; wiki AUN-YT-IMPORT) */
   | 'youtubeImportFinished';
 

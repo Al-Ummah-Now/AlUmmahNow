@@ -170,6 +170,7 @@ describe("admin's buttons, taken by api-videos' own routers", () => {
 	const RETRIES: Record<string, Record<string, unknown>> = {
 		'/internal/playlist-adds/retry': { videoId: VIDEO, playlistId: 'pl1' },
 		'/internal/collaborations/notices/retry': { eventId: 'ev1' },
+		'/internal/blur-corrections/notices/retry': { id: JOB },
 		'/internal/captions/jobs/retry': { jobId: JOB },
 		'/internal/captions/auto': { videoId: VIDEO, step: 'transcribe' },
 		'/internal/media/health/check': {},

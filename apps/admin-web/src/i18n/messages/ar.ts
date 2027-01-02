@@ -5822,6 +5822,7 @@ const ar: Messages = {
     titles: {
       picturesNotChecked: 'تعذّر فحص صور مرفوعة أو نقلها',
       picturesNeedLook: 'صور مرفوعة تحتاج إلى مراجعة',
+      blurNoticeNotSent: 'لم يُبلَّغ المالك بقرار التمويه',
       playbackFailed: 'لم يستطع مشاهدون تشغيل هذا المرئي',
       retryAllDidNotFinish: 'لم تكتمل «إعادة محاولة الكل»',
       csamUploaderNotFrozen: 'حالة CSAM: لم يُجمَّد حساب الرافع',

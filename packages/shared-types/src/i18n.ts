@@ -2079,12 +2079,17 @@ export interface AppTranslations {
       blurPictureShownMessage: string;
       blurPictureKeptTitle: string;
       blurPictureKeptMessage: string;
+      blurPictureBlurredTitle: string;
+      blurPictureBlurredMessage: string;
+      blurPictureBlurredAskMessage: string;
       blurVideoShownTitle: string;
       blurVideoShownMessage: string;
       blurVideoPartlyTitle: string;
       blurVideoPartlyMessage: string;
       blurVideoKeptTitle: string;
       blurVideoKeptMessage: string;
+      blurVideoBlurredTitle: string;
+      blurVideoBlurredMessage: string;
       uploadReadyMessage: string;
       uploadFailedTitle: string;
       uploadFailedMessage: string;

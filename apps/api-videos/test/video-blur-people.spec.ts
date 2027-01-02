@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { blurPlay, forgetFeatureSwitches, isWomenJobMessage, writeFeatureSwitch, type WomenPlaces } from '@al-ummah/shared-types';
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
 import { caseFor, CorrectionError, decideCorrection, finishCorrections, MARK_MARGIN_MS, readCorrection, requestCorrection, saveVideoCheck, TELL_MS, tellOwners, undoDecision, type Decision } from '../src/lib/media/blur-corrections';
-import { applyVersionReport, checkFirst, forgetVideoBlur, orderVersion, versionForDecision, versionWanted, versionWork } from '../src/lib/media/video-blur-make';
+import { applyVersionReport, checkFirst, forgetVideoBlur, orderVersion, playsAlready, remakeForTracks, versionForDecision, versionWanted, versionWork } from '../src/lib/media/video-blur-make';
 import { blursAnybody, coveredBy, decidedPlaces, EVERYBODY_SHOWN, NOTHING, peopleOf, printOf, saidOf, saidOfOthers, thatFits } from '../src/lib/media/video-blur-people';
 import { checksOverview, nextVideo, recheckVideos, saveCheck } from '../src/lib/media/video-blur-queue';
 import { maskSize, masks } from '../../media/container/women.mjs';
@@ -547,6 +547,36 @@ describe('a decision about a video', () => {
 		assert.deepEqual(await waits.check(null), { saved: true, making: true });
 		assert.deepEqual(await waits.make(), { tracks: [marked(40_000)] });
 	});
+	it('sound tracks that came during such a check get into the version after it', async () => {
+		const s = await givenUp('failed');
+		await s.decide('people', marks(30_000));
+		await s.make();
+		await recheckVideos(s.env, ID, NOW);
+		const { jobId } = (await nextVideo(s.env, 7000, NOW))!;
+		const video = await s.read();
+		const track = { id: 'dub-ar', language: 'ar', label: 'x', kind: 'dub', status: 'ready', isDefault: false };
+		s.env.videos.store.set(ID, JSON.stringify({ ...video, audioPackage: { rev: video.r2.rev, access: video.r2.access, master: 'audio-1.m3u8', trackIds: ['dub-ar'] }, audioTracks: [track] }));
+		await remakeForTracks(s.env, ID);
+		assert.equal(s.jobs().length, 1, 'the check is under way, and would order one');
+		assert.equal((await saveCheck(s.env, jobId, { result: 'none' }, 60, NOW)).saved, true);
+		assert.equal(s.jobs().length, 2);
+		assert.equal((await versionWork(s.env, s.jobs().at(-1)!, NOW))!.audio?.of, 'audio-1.m3u8');
+	});
+	it('only the version that plays counts as made already, not one that was ordered after it', async () => {
+		const s = await givenUp('failed');
+		await s.decide('people', marks(30_000));
+		await s.make();
+		const decided = JSON.parse((await s.row()).decided_json);
+		assert.equal(await playsAlready(s.env, ID, decided), true);
+		for (const column of ['rev', 'made_rev']) {
+			const was = (await s.row())[column];
+			assert.ok(was);
+			s.env.SEARCH_DB.db.prepare(`UPDATE video_blur SET ${column} = 'ffffffff99999999'`).run();
+			assert.equal(await playsAlready(s.env, ID, decided), false, column);
+			s.env.SEARCH_DB.db.prepare(`UPDATE video_blur SET ${column} = ?`).run(was);
+		}
+		assert.equal(await playsAlready(s.env, ID, decided), true);
+	});
 	it('women who were found after marks alone, and not placed, are not said to be done', async () => {
 		const s = await givenUp('failed');
 		await s.decide('people', marks(30_000));
@@ -696,7 +726,39 @@ describe('a decision about a video', () => {
 			await back.told();
 			await back.decide('people', people({ n: 1, show: false }), NOW + 1);
 			await back.make();
-			assert.deepEqual(await back.told(NOW + 1), back.notice('blurVideoKept'));
+			assert.deepEqual(await back.told(NOW + 1), back.notice('blurVideoBlurred'), 'not "it stays": some had been shown');
+		});
+		it('blurred after they were told that nobody is: not said to stay', async () => {
+			const s = await asked();
+			await s.decide('show');
+			assert.deepEqual(await s.told(), s.notice('blurVideoShown'));
+			await s.decide('people', marks(30_000), NOW + 1);
+			await s.make();
+			assert.deepEqual(await s.told(NOW + 1), s.notice('blurVideoBlurred'));
+		});
+		it('what was shown in a decision that told nobody is not told with a later one', async () => {
+			const s = await setup();
+			await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'usr_x', want: 'blur' }, NOW);
+			assert.equal((await s.decide('people', people({ n: 1, show: true }, { n: 2, show: false }))).tellsOwner, false);
+			await s.make();
+			await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'owner', want: 'show' }, NOW + 1);
+			assert.equal((await s.decide('keep', {}, NOW + 2)).tellsOwner, true);
+			await tellOwners(s.env, NOW + 2 + TELL_MS);
+			const [notice, ...more] = s.env.queue.messages.map((m: any) => m.payload).filter((p: any) => p?.notificationKey?.startsWith('blur'));
+			assert.deepEqual([notice.notificationKey, notice.entityId, more.length], ['blurVideoKept', ID, 0], 'nothing was corrected for them, and it is about the video');
+		});
+		it('nothing is told while no version can be played', async () => {
+			const s = await asked();
+			await s.decide('keep');
+			const whole = s.env.videos.store.get(ID);
+			const video = JSON.parse(whole);
+			video.womenBlur.blurred.rev = 'broken';
+			s.env.videos.store.set(ID, JSON.stringify(video));
+			assert.equal(await s.plays(), 'wait');
+			assert.deepEqual(await s.told(), []);
+			assert.equal(JSON.parse((await s.one()).tell_json).failed, undefined, 'that is no failure');
+			s.env.videos.store.set(ID, whole);
+			assert.deepEqual(await s.told(NOW + 3600_000), s.notice('blurVideoKept'));
 		});
 		it('what an undone decision showed is not told with the next one', async () => {
 			const s = await asked();

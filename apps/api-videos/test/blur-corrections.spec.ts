@@ -9,7 +9,7 @@ import { blurPlay, clearPictureKey, forgetFeatureSwitches, shownPictureKey, writ
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
 import { createBlurCorrectionsInternalRouter } from '../src/endpoints/media/blurCorrectionsInternal';
 import {
-	caseFor, correctionsAskedBy, decideCorrection, eraseCorrectionsOf, finishCorrections, finishGreyPictures, CORRECTED_SHOWN_MS, listCorrections, ownerState, readCorrection, recordLook, REQUESTS_A_DAY, REQUESTS_A_FILE, requestCorrection, saveVideoCheck, TELL_MS, tellOwners, UNDO_MS, undoDecision,
+	caseFor, correctionsAskedBy, decideCorrection, eraseCorrectionsOf, finishCorrections, finishGreyPictures, CORRECTED_SHOWN_MS, listCorrections, ownerState, readCorrection, recordLook, REQUESTS_A_DAY, REQUESTS_A_FILE, requestCorrection, retryNotice, saveVideoCheck, TELL_MS, TELL_TRIES, tellOwners, UNDO_MS, undoDecision,
 	type Decision,
 } from '../src/lib/media/blur-corrections';
 import { erasePicture, storedUrls } from '../src/lib/media/picture-blur';
@@ -32,14 +32,22 @@ const OWNER = 'usr_owner';
 const realFetch = globalThis.fetch;
 let stored: Map<string, string>;
 let purged: string[];
+/** What came to the Errors page, in order: a key, or 'gone' and a key */
+let errors: any[];
 let cloudflare = 200;
 beforeEach(() => {
 	stored = new Map();
 	purged = [];
+	errors = [];
 	cloudflare = 200;
 	globalThis.fetch = (async (input: string, init?: RequestInit) => {
 		const { pathname, hostname } = new URL(input);
 		if (hostname === 'api.bunny.net') return new Response(null);
+		if (hostname === 'errors.test') {
+			const batch = JSON.parse(init!.body as string);
+			errors.push(...(batch.events ?? []).map((e: any) => e.action), ...(batch.resolved ?? []).map((r: any) => `gone ${r.key}`));
+			return new Response(null);
+		}
 		if (hostname === 'api.cloudflare.com') {
 			if (cloudflare !== 200) return new Response(null, { status: cloudflare });
 			purged.push(init!.body as string);
@@ -999,7 +1007,31 @@ describe('the notice to the owner who asked', () => {
 		assert.deepEqual(await say('keep', NOW + DAY), []);
 		assert.deepEqual(await say('show', NOW + 2 * DAY), ['blurPictureShown']);
 		assert.deepEqual(await say('keep', NOW + 3 * DAY), []);
-		assert.deepEqual(await say('blur', NOW + 4 * DAY), ['blurPictureKept']);
+		assert.deepEqual(await say('blur', NOW + 4 * DAY), ['blurPictureBlurred'], 'it was clear before, so it does not "stay" blurred');
+		assert.deepEqual(await say('keep', NOW + 5 * DAY), [], 'what was told is kept through a decision that tells nobody');
+		assert.deepEqual(await say('keep', NOW + 6 * DAY), []);
+	});
+	it('blurred after they were told that it is shown: whether they may ask once more is said, when it is so', async () => {
+		const { ask, one, decide, told } = await setup();
+		const what = async (now: number) => (await told(now)).map((t: { what: string }) => t.what);
+		await ask();
+		await decide(one().id, 'show');
+		assert.deepEqual(await what(NOW), ['blurPictureShown']);
+		await ask('usr_x', 'blur', NOW + DAY);
+		await decide(one().id, 'blur', NOW + DAY + 1);
+		assert.deepEqual(await what(NOW + DAY + 1), ['blurPictureBlurredAsk']);
+		assert.equal((await ask(OWNER, 'show', NOW + 2 * DAY)).result, 'stored', 'as the notice said');
+		await decide(one().id, 'keep', NOW + 2 * DAY + 1);
+		assert.deepEqual(await what(NOW + 2 * DAY + 1), ['blurPictureKept']);
+		await assert.rejects(ask(OWNER, 'show', NOW + 3 * DAY), refused('already_decided'));
+		// Shown after that, and reported and blurred once more: their one more time begins again only when it is shown
+		await decide(one().id, 'show', NOW + 3 * DAY);
+		assert.deepEqual(await what(NOW + 3 * DAY), ['blurPictureShown']);
+		await ask('usr_y', 'blur', NOW + 4 * DAY);
+		await decide(one().id, 'blur', NOW + 4 * DAY + 1);
+		const [said] = await what(NOW + 4 * DAY + 1);
+		const may = await ask(OWNER, 'show', NOW + 5 * DAY).then(() => true, () => false);
+		assert.equal(said, may ? 'blurPictureBlurredAsk' : 'blurPictureBlurred', 'the notice and the door say the same');
 	});
 	it('each owner who asked, and none who is not one any more', async () => {
 		const { env, db, ask, one, decide, told } = await setup();
@@ -1014,6 +1046,22 @@ describe('the notice to the owner who asked', () => {
 		await decide(one().id, 'show', NOW + 1);
 		await env.channels.put('ch1', JSON.stringify({ id: 'ch1', userId: 'usr_buyer' }));
 		assert.deepEqual((await told(NOW + 1)).map((t: any) => t.to), [OWNER]);
+	});
+	it('what they were told is kept when a later decision reached nobody, as the channel was not theirs then', async () => {
+		const { env, db, ask, one, decide, told } = await setup();
+		db.db.exec("UPDATE image_owners SET channel_id = 'ch1'");
+		const channelOf = (userId: string) => env.channels.put('ch1', JSON.stringify({ id: 'ch1', userId }));
+		await channelOf('usr_channel');
+		await ask('usr_channel');
+		await decide(one().id, 'keep');
+		assert.equal((await told()).length, 1);
+		await decide(one().id, 'show', NOW + DAY);
+		await channelOf('usr_buyer');
+		assert.deepEqual(await told(NOW + DAY), []);
+		assert.equal(one().tell_at, null);
+		await channelOf('usr_channel');
+		await decide(one().id, 'blur', NOW + 2 * DAY);
+		assert.deepEqual(await told(NOW + 2 * DAY), [], 'it is as they were told');
 	});
 	it('opens the place where the picture is', async () => {
 		for (const [kind, channel, url] of [['post_image', 'ch1', '/studio/ch1/content/posts'], ['channel_avatar', 'ch1', '/studio/ch1/customisation/profile'], ['profile_avatar', null, POST]] as const) {
@@ -1067,6 +1115,175 @@ describe('the notice to the owner who asked', () => {
 		assert.deepEqual(await held.told(), []);
 		held.db.db.exec('DELETE FROM admin_jobs');
 		assert.equal((await held.told(NOW + DAY)).length, 1);
+	});
+	it('the same notice has one key, however often it is sent, and a new decision another one; it says which case it is about', async () => {
+		const { env, ask, one, decide } = await setup();
+		await ask();
+		await decide(one().id, 'keep');
+		const sent = async (now: number) => {
+			await tellOwners(env, now + TELL_MS);
+			return env.queue.messages.splice(0).map(({ payload: p }: any) => [p.dedupeKey, p.entityId]);
+		};
+		const { version } = one();
+		const before = { ...one() };
+		const first = await sent(NOW);
+		assert.deepEqual(first, [[`blur:${one().id}:${version}`, one().id]]);
+		// It was sent, but that was never written down
+		env.SEARCH_DB.db.prepare('UPDATE blur_cases SET tell_at = ?, tell_json = ?').run(before.tell_at, before.tell_json);
+		assert.deepEqual(await sent(NOW), first);
+		await decide(one().id, 'show', NOW + DAY);
+		assert.deepEqual(await sent(NOW + DAY), [[`blur:${one().id}:${one().version}`, one().id]]);
+		assert.notEqual(one().version, version);
+	});
+	it('two runs at once tell it once, and a decision between the reading and the taking is not told too early', async () => {
+		const twice = await setup();
+		await twice.ask();
+		await twice.decide(twice.one().id, 'keep');
+		await Promise.all([tellOwners(twice.env, NOW + TELL_MS), tellOwners(twice.env, NOW + TELL_MS)]);
+		assert.equal(twice.env.queue.messages.length, 1);
+		// Same time, another decision: only the version tells them apart
+		const { env, db, ask, one, decide, told } = await setup();
+		await ask();
+		await decide(one().id, 'keep');
+		const prepare = db.prepare.bind(db);
+		let once = true;
+		db.prepare = ((sql: string) => {
+			if (once && sql.startsWith('UPDATE blur_cases SET tell_at = ?3 WHERE')) {
+				once = false;
+				db.db.exec('UPDATE blur_cases SET version = version + 1');
+			}
+			return prepare(sql);
+		}) as never;
+		assert.deepEqual(await told(), []);
+		assert.equal(once, false);
+		assert.equal(one().tell_at, NOW + TELL_MS, 'the next run has it');
+		assert.equal((await told()).length, 1);
+	});
+	describe('one that can not be sent', () => {
+		const MINUTES = 10 * 60_000;
+		const failing = async () => {
+			const s = await setup();
+			s.env.ERRORS_INGEST_URL = 'https://errors.test/ingest';
+			s.env.INTERNAL_API_KEY = 'k';
+			await s.ask();
+			await s.decide(s.one().id, 'keep');
+			const { send } = s.env.queue;
+			const away = (is: boolean) => (s.env.queue.send = is ? async () => { throw new Error('away'); } : send);
+			away(true);
+			const reported = async () => (await new Promise((done) => setTimeout(done, 5)), errors.splice(0));
+			const tries = async (n: number, from = 0) => { for (let i = from; i < from + n; i++) await tellOwners(s.env, NOW + TELL_MS + i * MINUTES); };
+			const key = `blur-notice:${s.one().id}`;
+			return { ...s, away, reported, tries, key };
+		};
+		it('does not stop the next one', async () => {
+			const s = await failing();
+			s.db.db.prepare("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, shown_rev, shown_ext, created_at, updated_at) SELECT '/b.jpg', state, clear, 'bbbbbbbb11111111', ext, 'dddddddd11111111', shown_ext, 1, 1 FROM picture_blur").run();
+			s.db.db.prepare("INSERT INTO image_owners (path, kind, owner_id, channel_id, created_at) VALUES ('/b.jpg', 'post_image', 'usr_b', NULL, '2026-12-01T00:00:00.000+00:00')").run();
+			s.env.MEDIA_PRIVATE.store.set(clearPictureKey({ clearRev: 'bbbbbbbb11111111', ext: 'jpg' }), 'clear');
+			await s.ask('usr_b', 'show', NOW, '/b.jpg');
+			const b = s.db.db.prepare("SELECT id, version FROM blur_cases WHERE subject = '/b.jpg'").get() as { id: string; version: number };
+			await decideCorrection(s.env, { ...b, actorId: 'mod', decision: 'keep' }, NOW + 1);
+			const real = MemoryQueue.prototype.send;
+			s.env.queue.send = async function (m: any) {
+				if (m.payload.recipientUserId === OWNER) throw new Error('away');
+				return real.call(this, m);
+			};
+			assert.deepEqual((await s.told(NOW + 1)).map((t: any) => t.to), ['usr_b']);
+			// Also when not even the failure can be written down: then the run itself fails, after the last one
+			await decideCorrection(s.env, { id: b.id, actorId: 'mod', decision: 'show', version: b.version + 1 }, NOW + DAY);
+			const prepare = s.db.prepare.bind(s.db);
+			s.db.prepare = ((sql: string) => {
+				if (sql.includes("'$.failed', ?3")) throw new Error('no database');
+				return prepare(sql);
+			}) as never;
+			await assert.rejects(tellOwners(s.env, NOW + DAY + TELL_MS), /no database/);
+			assert.deepEqual(s.env.queue.messages.map(({ payload: p }: any) => p.recipientUserId), ['usr_b']);
+		});
+		it('"Send again" waits while the decision is not carried out', async () => {
+			const s = await setup();
+			await s.ask();
+			s.env.MEDIA.put = async () => { throw new Error('away'); };
+			await s.decide(s.one().id, 'show');
+			assert.equal(s.one().apply, 'due');
+			assert.equal(await retryNotice(s.env, s.one().id, NOW + TELL_MS), 'waits');
+			assert.equal(s.one().tell_at, NOW + TELL_MS);
+		});
+		it('is one item for the team after three tries in a row, however long it goes on, and the item goes when it was sent', async () => {
+			const s = await failing();
+			await s.tries(TELL_TRIES - 1);
+			assert.deepEqual(await s.reported(), [], 'it may pass');
+			await s.tries(3, TELL_TRIES - 1);
+			const [item, ...more] = await s.reported();
+			assert.deepEqual(more, []);
+			assert.deepEqual([item.key, item.itemType, item.itemId, item.retryLabel], [s.key, 'blur-case', s.one().id, 'Send again']);
+			assert.deepEqual(item.retry, { kind: 'service', service: 'api-videos', path: '/internal/blur-corrections/notices/retry', body: { id: s.one().id } });
+			s.away(false);
+			await s.tries(1, TELL_TRIES + 2);
+			assert.equal(s.env.queue.messages.length, 1);
+			assert.deepEqual(await s.reported(), [`gone ${s.key}`]);
+		});
+		it('another decision or an undo takes the item away and begins to count again', async () => {
+			for (const undo of [false, true]) {
+				const s = await failing();
+				if (undo) s.db.db.exec('UPDATE blur_cases SET undo_json = undo_json');
+				await s.tries(TELL_TRIES);
+				await s.reported();
+				if (undo) await undoDecision(s.env, { id: s.one().id, actorId: 'mod', version: s.one().version }, NOW + 1);
+				else await s.decide(s.one().id, 'keep', NOW + 1);
+				assert.deepEqual(await s.reported(), [`gone ${s.key}`]);
+				assert.equal(JSON.parse(s.one().tell_json ?? '{}').failed, undefined);
+			}
+		});
+		it('what only waits is no failure: a takedown, for days', async () => {
+			const s = await failing();
+			s.away(false);
+			s.takedown('user', OWNER);
+			await s.tries(6);
+			assert.deepEqual([await s.reported(), s.env.queue.messages.length, JSON.parse(s.one().tell_json).failed], [[], 0, undefined]);
+			assert.equal(await retryNotice(s.env, s.one().id, NOW + TELL_MS + DAY), 'waits');
+		});
+		it('"Send again" sends it at once, says when it failed or waits, and sends nothing before its time', async () => {
+			const s = await failing();
+			const app = createBlurCorrectionsInternalRouter();
+			const again = (body: object) => app.request('/notices/retry', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }, s.env);
+			const now = Date.now;
+			Date.now = () => NOW + TELL_MS + 2 * MINUTES + 1000;
+			try {
+				await s.tries(TELL_TRIES);
+				assert.equal((await again({ id: s.one().id })).status, 503);
+				s.away(false);
+				assert.equal((await again({ id: s.one().id })).status, 200);
+				assert.equal(s.env.queue.messages.splice(0).length, 1);
+				assert.equal((await again({ id: s.one().id })).status, 200, 'it was sent already');
+				await s.decide(s.one().id, 'show', Date.now());
+				assert.equal((await again({ id: s.one().id })).status, 409, 'it can still be undone');
+				assert.equal(s.env.queue.messages.length, 0);
+				assert.deepEqual([(await again({ id: 'nobody' })).status, (await again({})).status], [200, 400], 'a case that is gone is over');
+				await setSwitch(s.env, false, 1);
+				const off = await again({ id: s.one().id });
+				assert.match(await off.text(), /off/);
+				assert.notEqual(off.status, 200);
+			} finally {
+				Date.now = now;
+			}
+		});
+	});
+	it('the cover of a video opens the video, and the Studio when that is gone', async () => {
+		const COVER = '/thumbnails/v1/c.jpg';
+		for (const [gone, url] of [[false, '/studio/video/v1/edit'], [true, '/studio']] as const) {
+			const { env, db, ask, one, decide, told } = await setup();
+			db.db.prepare('UPDATE picture_blur SET path = ?').run(COVER);
+			db.db.prepare("UPDATE image_owners SET path = ?, kind = 'video_thumbnail', channel_id = 'ch1'").run(COVER);
+			await env.videos.put('v1', JSON.stringify(videoFixture({ id: 'v1', userId: OWNER })));
+			await ask(OWNER, 'show', NOW, COVER);
+			await decide(one().id, 'keep');
+			if (gone) await env.videos.delete('v1');
+			assert.deepEqual((await told()).map((t: any) => t.url), [url]);
+		}
+	});
+	it('the cron tells it every minute, after what was decided is carried out, and a run that fails is reported', () => {
+		const index = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+		assert.match(index, /finishCorrections\(rawEnv as never\)[^;]*\.then\(\(\) => tellOwners\(rawEnv as never, Date\.now\(\), ctx\)\)[^;]*\.catch\(/);
 	});
 	it('a decision that comes while it is being told is told at its own time', async () => {
 		const { env, ask, one, decide, told } = await setup();

@@ -74,9 +74,12 @@ const LINKS: Record<(typeof NOTIFICATION_KEYS)[number], string[]> = {
   collaborationTakenDown: [COLLABORATION],
   blurPictureShown: BLURRED_PICTURE,
   blurPictureKept: BLURRED_PICTURE,
+  blurPictureBlurred: BLURRED_PICTURE,
+  blurPictureBlurredAsk: BLURRED_PICTURE,
   blurVideoShown: ['/studio/video/:x/edit'],
   blurVideoPartly: ['/studio/video/:x/edit'],
   blurVideoKept: ['/studio/video/:x/edit'],
+  blurVideoBlurred: ['/studio/video/:x/edit'],
 };
 
 /** The Admin app's own alerts carry admin paths. */
