@@ -9,6 +9,7 @@ import type {
   AdExclusionView,
   AdPlatform,
   AdPlatformView,
+  AdResults,
   AdsAdminState,
   AdSponsorInput,
   AdSponsorView,
@@ -99,9 +100,9 @@ export async function acceptAdSponsor(id: string, reason: string) {
   return change<{ sponsor: AdSponsorView }>(path('sponsors', id, 'accept'), 'POST', { reason });
 }
 
-export async function listAdCampaigns(opts: { state?: AdCampaignState; sponsorId?: string; deleted?: boolean; cursor?: string; limit?: number } = {}): Promise<Page<AdCampaignView>> {
+export async function listAdCampaigns(opts: { state?: AdCampaignState; sponsorId?: string; deleted?: boolean; cursor?: string; limit?: number } = {}): Promise<Page<AdCampaignView> & { totals: Record<string, { shown: number; opened: number }> }> {
   const { deleted, limit = LIST_MAX, ...rest } = opts;
-  return fetchAdmin<Page<AdCampaignView>>(`${path('campaigns')}${query({ ...rest, limit, deleted: deleted ? 1 : undefined })}`);
+  return fetchAdmin<Page<AdCampaignView> & { totals: Record<string, { shown: number; opened: number }> }>(`${path('campaigns')}${query({ ...rest, limit, deleted: deleted ? 1 : undefined })}`);
 }
 
 /** Null when there is no such campaign. */
@@ -112,6 +113,11 @@ export async function getAdCampaign(id: string): Promise<AdCampaignView | null> 
     if (error instanceof AdminApiError && error.status === 404) return null;
     throw error;
   }
+}
+
+/** What its ads did, over all its versions, with today so far. */
+export async function getAdResults(id: string): Promise<AdResults> {
+  return (await fetchAdmin<{ results: AdResults }>(path('campaigns', id, 'results'))).results;
 }
 
 /** `id`: made by the form, so a save that is pressed again after a lost answer is the same campaign (`repeated`: it was stored the first time). */

@@ -5849,6 +5849,9 @@ const en = {
   /** Needs action words (#2198): each `titles` English value is the stored title itself (needs-action-copy.ts). */
   needsActionCopy: {
     titles: {
+      adCounts: 'The counts of our ads could not be read',
+      adUnusual: 'An ad has very high counts',
+      adLinkStopped: 'An ad was stopped: its link does not work',
       adReportUrgent: 'An ad was reported as not modest or against Islamic teachings',
       picturesNotChecked: 'Uploaded pictures could not be checked or moved',
       picturesNeedLook: 'Uploaded pictures need a look',
@@ -10201,6 +10204,10 @@ const en = {
       'ad-platform': 'Ads on a platform',
     },
     detailKeys: {
+      counted: 'Counted',
+      why: 'Compared with',
+      compared: 'Compared number',
+      problem: 'Problem with the link',
       nameEn: 'English name',
       website: 'Website',
       internalNote: 'Note for the team',
@@ -10777,6 +10784,7 @@ const en = {
       ads_campaign_stale: 'Approval request out of date',
       ads_campaign_failed: 'Approved ad could not start',
       ads_campaign_applied: 'Approved ad started after a retry',
+      ads_unusual_day: 'Ad with very high counts',
       ads_campaign_stop: 'Campaign stopped',
       ads_report_dismiss_own: 'Report about their own ad dismissed',
       ads_campaign_create: 'Campaign created',

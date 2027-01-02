@@ -635,6 +635,9 @@ export const HELP_REGISTRY = {
     exclusions: card,
     refused: card,
     history: card,
+    results: card,
+    'shown-per-day': chart,
+    report: card,
   },
   'mobile-apps': {
     apple: card,

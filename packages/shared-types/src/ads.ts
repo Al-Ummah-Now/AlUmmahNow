@@ -129,6 +129,14 @@ function easternParts(ms: number): { day: string; hour: number } {
   return { day: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) };
 }
 
+/** The US Eastern day of a moment. */
+export const adDayOf = (ms: number): string => easternParts(ms).day;
+/** `day` and the days before it, newest first. */
+export function adDaysBack(day: string, count: number): string[] {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  return Array.from({ length: count }, (_, i) => new Date(at - i * 86_400_000).toISOString().slice(0, 10));
+}
+
 /** Midnight US Eastern at the start of `day`, or null for a day that does not exist. The clocks change at 2, so midnight is never doubled or missing. */
 export function adDayStart(day: string): Date | null {
   const m = DAY.exec(day);
@@ -295,3 +303,7 @@ export function readAdCount(raw: unknown): AdCountMessage | null {
   if (!isAdSurface(surface) || !isAdPlatform(platform) || !isAdLanguage(language) || !(AD_COUNT_EVENTS as readonly unknown[]).includes(event)) return null;
   return { creative, surface, platform, language, event: event as AdCountEvent };
 }
+
+/** What can be wrong with a link by its address alone (`ads-input.ts` has the rules; the names are here, without zod, for pages that only show them). */
+export const AD_LINK_PROBLEMS = ['invalid', 'not_https', 'has_login', 'has_port', 'not_a_domain', 'shortener', 'download', 'store', 'other_domain'] as const;
+export type AdLinkProblem = (typeof AD_LINK_PROBLEMS)[number];

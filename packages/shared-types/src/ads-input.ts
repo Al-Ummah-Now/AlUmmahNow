@@ -4,16 +4,13 @@
  */
 import './zod-setup.ts';
 import * as z from 'zod';
-import { AD_LANGUAGES, AD_PLATFORMS_OPEN, AD_SPONSOR_KINDS, AD_SURFACES, AD_WEIGHTS, adLinkDomain, adWindow, type AdPlatform, type AdSponsorKind } from './ads.ts';
+import { AD_LANGUAGES, AD_PLATFORMS_OPEN, AD_SPONSOR_KINDS, AD_SURFACES, AD_WEIGHTS, adLinkDomain, adWindow, type AdLinkProblem, type AdPlatform, type AdSponsorKind } from './ads.ts';
 
 export const AD_LIMITS = Object.freeze({ headline: 60, body: 120, alt: 200, sponsorName: 80, campaignName: 80, note: 1000, url: 500, reason: 500 });
 
 // ---------------------------------------------------------------------------------------------------
 // Links
 // ---------------------------------------------------------------------------------------------------
-
-export const AD_LINK_PROBLEMS = ['invalid', 'not_https', 'has_login', 'has_port', 'not_a_domain', 'shortener', 'download', 'store', 'other_domain'] as const;
-export type AdLinkProblem = (typeof AD_LINK_PROBLEMS)[number];
 
 /** Addresses that hide where they go. */
 const SHORTENERS: ReadonlySet<string> = new Set([

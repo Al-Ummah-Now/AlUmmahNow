@@ -1,5 +1,5 @@
 /** What admin-api answers about ads (wiki AUN-ADS; admin-api /api/ads), for the videos admin. */
-import type { AdCampaignState, AdCampaignStatus, AdLanguage, AdPlatform, AdSponsorKind, AdSurface, AdWeight } from './ads.ts';
+import type { AdCampaignState, AdCampaignStatus, AdCountEvent, AdLanguage, AdPlatform, AdSponsorKind, AdSurface, AdWeight } from './ads.ts';
 import type { AdLinkCheckProblem, AdTexts } from './ads-input.ts';
 
 export interface AdSponsorView {
@@ -61,6 +61,57 @@ export interface AdCampaignView {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+}
+
+export interface AdCounts {
+  shown: number;
+  /** Null where nobody can count it: the code on a TV is scanned with a phone */
+  opened: number | null;
+}
+
+export interface AdDayResult extends AdCounts {
+  /** US Eastern */
+  day: string;
+  /** Analytics Engine kept a sample of that day and the numbers are scaled up from it */
+  estimated: boolean;
+  /** Read just now: the day isn't over, or not added up yet */
+  soFar: boolean;
+}
+
+/**
+ * What a day's count was far above: the ad's usual day; the most of its first days; the openings of the website's pages; (opened)
+ * the times it was shown; or a fixed number, when there is nothing else to compare with.
+ */
+export const AD_UNUSUAL_WHY = ['usual', 'early', 'pages', 'pressed', 'limit'] as const;
+
+/** A finished day on which an ad was counted unusually often (docs/features/ads.md §Unusual days). */
+export interface AdUnusualCount {
+  /** US Eastern */
+  day: string;
+  platform: AdPlatform;
+  event: AdCountEvent;
+  count: number;
+  why: (typeof AD_UNUSUAL_WHY)[number];
+  /** The number `why` names, that day */
+  compared: number;
+}
+
+/** What a campaign's ads did, over all its versions. Counts of openings of a page, never of people. */
+export interface AdResults {
+  total: AdCounts;
+  /** Oldest first. A day without a line has no counts */
+  days: AdDayResult[];
+  surfaces: (AdCounts & { key: AdSurface })[];
+  languages: (AdCounts & { key: AdLanguage })[];
+  platforms: (AdCounts & { key: AdPlatform })[];
+  /** Reports from people, decided ones too */
+  reports: number;
+  /** Days that were counted unusually often, oldest first: for the admins, never in the sponsor's report */
+  unusual: AdUnusualCount[];
+  /** Finished days the ad ran on whose counts are in none of these numbers, oldest first. The night catches up with them for three months */
+  missing: string[];
+  /** Whether today's numbers are in: `unavailable` when they can't be read now, `not_set_up` where nothing is counted */
+  today: 'read' | 'unavailable' | 'not_set_up';
 }
 
 export interface AdPlatformView {

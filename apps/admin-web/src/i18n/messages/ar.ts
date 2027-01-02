@@ -5841,6 +5841,9 @@ const ar: Messages = {
   },
   needsActionCopy: {
     titles: {
+      adCounts: 'تعذّرت قراءة أعداد إعلاناتنا',
+      adUnusual: 'إعلان أعداده عالية جدًا',
+      adLinkStopped: 'أُوقف إعلان لأن رابطه لا يعمل',
       adReportUrgent: 'بلاغ عن إعلان بأنه غير محتشم أو مخالف لتعاليم الإسلام',
       picturesNotChecked: 'تعذّر فحص صور مرفوعة أو نقلها',
       picturesNeedLook: 'صور مرفوعة تحتاج إلى مراجعة',
@@ -10191,6 +10194,10 @@ const ar: Messages = {
       'ad-platform': 'الإعلانات على منصة',
     },
     detailKeys: {
+      counted: 'ما حُسب',
+      why: 'قورن بـ',
+      compared: 'العدد الذي قورن به',
+      problem: 'مشكلة الرابط',
       nameEn: 'الاسم بالإنجليزية',
       website: 'الموقع',
       internalNote: 'ملاحظة للفريق',
@@ -10767,6 +10774,7 @@ const ar: Messages = {
       ads_campaign_stale: 'لم يعد طلب الموافقة صالحًا',
       ads_campaign_failed: 'تعذّر بدء إعلان معتمد',
       ads_campaign_applied: 'بدأ إعلان معتمد بعد إعادة المحاولة',
+      ads_unusual_day: 'إعلان أعداده عالية جدًا',
       ads_campaign_stop: 'أُوقفت حملة',
       ads_report_dismiss_own: 'رُفض بلاغ عن إعلان يخصّ من رفضه',
       ads_campaign_create: 'أُنشئت حملة',

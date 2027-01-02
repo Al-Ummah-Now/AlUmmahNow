@@ -2,7 +2,6 @@
 import {
   AD_IMAGE,
   AD_LANGUAGES,
-  AD_LINK_PROBLEMS,
   AD_TIME_ZONE,
   cropRect,
   dateTimeFormat,
@@ -17,6 +16,7 @@ import {
   type AdWeight,
   type ThumbnailCropSize,
 } from '@al-ummah/shared-types';
+import { LINK_PROBLEMS } from './history';
 import type { ChipTone } from '@/components/content/parts';
 import type { Locale } from '@/i18n/config';
 import type { MessageKey, Translator } from '@/i18n/translate';
@@ -107,16 +107,12 @@ export function adsErrorText(failure: AdsFailure, t: Translator, withFields: boo
   return [...new Set([t(adsErrorKey(failure)), ...fields])].join(' ');
 }
 
-const LINK_PROBLEMS: readonly string[] = [...AD_LINK_PROBLEMS, 'not_public', 'dns_failed', 'too_many_redirects', 'unreachable'];
 const FIELD_PROBLEMS: readonly string[] = [...LINK_PROBLEMS, 'too_big', 'control_characters', 'dates_invalid', 'paid_by_missing', 'refused'];
 
 /** The message beside one field: what is wrong with it, or that it is needed. */
 export function adsFieldKey(code: string): MessageKey {
   return `ads.problems.${FIELD_PROBLEMS.includes(code) ? code : 'required'}` as MessageKey;
 }
-
-/** Why the daily check could not open an approved link. */
-export const adsLinkKey = (problem: string): MessageKey => `ads.problems.${LINK_PROBLEMS.includes(problem) ? problem : 'unreachable'}` as MessageKey;
 
 /** What the newest version waits for when people see an older one: an approval, or to be sent. */
 export function adNewVersion(c: Pick<AdCampaignView, 'approved' | 'requestId'>): 'waiting' | 'unsent' | null {

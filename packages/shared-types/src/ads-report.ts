@@ -48,11 +48,12 @@ export function readAdReport(text: string | null | undefined): AdReportContent |
 }
 
 /** What is kept as the reason of a stop or a refusal when nobody wrote one; shown as its label. */
-export const AD_REASON_CODES = ['after_report'] as const;
+export const AD_REASON_CODES = ['after_report', 'link_failed'] as const;
 export type AdReasonCode = (typeof AD_REASON_CODES)[number];
 
 export const AD_REASON_CODE_LABELS: Readonly<Record<AdReasonCode, AdText>> = Object.freeze({
   after_report: { en: 'After a report', ar: 'بعد بلاغ' },
+  link_failed: { en: 'Its link no longer works', ar: 'لم يعد رابطه يعمل' },
 });
 
 /** The reason of a stop or a refusal in words: what the admin wrote, or the label of a code. */

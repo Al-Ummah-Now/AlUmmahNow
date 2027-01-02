@@ -112,16 +112,26 @@ export async function deleteStoredFile(env: ImageFilesEnv, path: string): Promis
 	return 'deleted';
 }
 
-/** The stored paths of the files directly in this environment's folder `/a/b/`, those kept privately too; none when the folder does not exist. */
-export async function listImageFolder(env: ImageFilesEnv, folder: string): Promise<string[]> {
+/** The public files directly in this environment's folder `/a/b/`, with when each was written (null when the storage doesn't say). */
+export async function listStoredFiles(env: ImageFilesEnv, folder: string): Promise<{ path: string; writtenAt: number | null }[]> {
 	const dir = ownImagePath(env, folder.endsWith('/') ? folder : `${folder}/`);
 	const key = await storageKey(env);
 	const res = await fetch(`${STORAGE_HOST}/${env.ZONE}${encodePath(dir)}`, { headers: { AccessKey: key, Accept: 'application/json' } });
 	if (!res.ok && res.status !== 404) throw new Error(`Image storage list answered ${res.status}`);
-	const items = res.ok ? ((await res.json().catch(() => [])) as Array<{ ObjectName?: string; IsDirectory?: boolean }>) : [];
-	const stored = (Array.isArray(items) ? items : [])
+	const items = res.ok ? ((await res.json().catch(() => [])) as Array<{ ObjectName?: string; IsDirectory?: boolean; LastChanged?: string }>) : [];
+	return (Array.isArray(items) ? items : [])
 		.filter((item) => item && !item.IsDirectory && typeof item.ObjectName === 'string' && item.ObjectName)
-		.map((item) => `${dir}${item.ObjectName}`);
+		.map((item) => {
+			// Written in UTC, without saying so
+			const at = Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(item.LastChanged ?? '') ? item.LastChanged! : `${item.LastChanged}Z`);
+			return { path: `${dir}${item.ObjectName}`, writtenAt: Number.isNaN(at) ? null : at };
+		});
+}
+
+/** The stored paths of the files directly in this environment's folder `/a/b/`, those kept privately too; none when the folder does not exist. */
+export async function listImageFolder(env: ImageFilesEnv, folder: string): Promise<string[]> {
+	const dir = ownImagePath(env, folder.endsWith('/') ? folder : `${folder}/`);
+	const stored = (await listStoredFiles(env, folder)).map((file) => file.path);
 	return [...new Set([...stored, ...(await picturePathsUnder(env as PictureEnv, dir))])].filter((path) => fileUnder(path, dir));
 }
 
