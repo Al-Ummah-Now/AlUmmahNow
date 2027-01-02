@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import contentRouter from '../src/routers/content.router';
 import { sqliteD1 } from './d1-sqlite';
+import { assertKeptAsFailed } from './audit-failed';
 
 interface LogRow { id: string; key: string; old_value: string | null; new_value: string; actor_id: string; created_at: string }
 interface ReportRow { id: string; entity_type: string; entity_id: string; reporter_id: string; reason: string; description: string | null; status: string; action: string | null; created_at: string }
@@ -27,6 +28,13 @@ function fakeDb(reports: ReportRow[] = []) {
       } else if (sql.startsWith('UPDATE site_settings_log SET key')) {
         const row = log.find((r) => r.id === args[1]);
         if (row) row.key = args[0] as string;
+      } else if (sql.includes('json_set(new_value')) {
+        // The mark itself is tested on SQLite (audit-settle.test.ts)
+        const row = log.find((r) => r.id === args[0]);
+        if (row) {
+          const value = JSON.parse(row.new_value);
+          row.new_value = JSON.stringify({ ...value, details: { ...value.details, failed: true } });
+        }
       } else if (sql.startsWith('DELETE FROM site_settings_log')) {
         const index = log.findIndex((r) => r.id === args[0]);
         if (index >= 0) log.splice(index, 1);
@@ -443,8 +451,8 @@ describe('content endpoints: audit log', () => {
     const detail = (await (await call('/api/content/channels/ch_1', { roles: 'moderator' })).json()) as { result: { audit: { action: string; actorId: string }[] } };
     assert.deepEqual(detail.result.audit.map((a) => [a.action, a.actorId]), [['edit', 'actor-9']]);
 
-    const feed = (await (await call('/api/content/audit', { roles: 'moderator' })).json()) as { result: { entries: { key: string }[] } };
-    assert.deepEqual(feed.result.entries.map((e) => e.key), ['content:channel:ch_1']);
+    // The whole log is read at /api/audit (audit:read)
+    for (const roles of ['moderator', 'admin', 'super_admin']) assert.equal((await call('/api/content/audit', { roles })).status, 404, roles);
   });
 
   it('a change api-videos refuses leaves no audit row and passes its error on', async () => {
@@ -556,7 +564,7 @@ describe('content endpoints: admin jobs', () => {
     assert.equal(log.length, 0);
   });
 
-  it('the stalled-job check: super admins read its last run and run it now (audited); a refusal leaves no row', async () => {
+  it('the stalled-job check: super admins read its last run and run it now (audited); one that fails stays, marked', async () => {
     const { db, log } = fakeDb();
     const last = { at: '2026-12-10T12:00:00.000Z', by: 'admin-1', checked: 3, resent: 2, stopped: 1, more: false };
     let refuse = false;
@@ -580,7 +588,7 @@ describe('content endpoints: admin jobs', () => {
     assert.deepEqual(log.map((r) => [r.key, JSON.parse(r.new_value).action]), [['content:video:stalled-jobs', 'job-watchdog-run']]);
     refuse = true;
     assert.equal((await call('/api/content/jobs/watchdog', { method: 'POST', roles: 'super_admin' })).status, 503);
-    assert.equal(log.length, 1);
+    assertKeptAsFailed(log.slice(1));
   });
 
   describe('retry all failed (Jobs page, Failed view)', () => {
@@ -622,7 +630,7 @@ describe('content endpoints: admin jobs', () => {
       assert.equal((await call('/api/content/jobs/retry-failed/count?kind=jobs.retry-failed', { roles: 'admin' })).status, 400);
     });
 
-    it('a start is audited once with its filter and passes the request id on; a refusal leaves no row', async () => {
+    it('a start is audited once with its filter and passes the request id on; one that fails stays, marked', async () => {
       const { log, calls, call, refuse } = setup();
       const res = await call('/api/content/jobs/retry-failed', { method: 'POST', roles: 'admin', json: { requestId: 'req-0000001', kind: 'video.purge' } });
       assert.equal(res.status, 200);
@@ -634,7 +642,7 @@ describe('content endpoints: admin jobs', () => {
       assert.equal((await call('/api/content/jobs/retry-failed', { method: 'POST', roles: 'admin', json: {} })).status, 400, 'needs a request id');
       refuse();
       assert.equal((await call('/api/content/jobs/retry-failed', { method: 'POST', roles: 'admin', json: { requestId: 'req-0000002' } })).status, 503);
-      assert.equal(log.length, 1);
+      assertKeptAsFailed(log.slice(1));
     });
 
     it('an admin with no retryable kinds is refused', async () => {
@@ -1001,7 +1009,7 @@ describe('content endpoints: creator tiers', () => {
     assert.deepEqual(JSON.parse(log[0].old_value!), { tierId: 'unlimited', source: 'admin' });
   });
 
-  it('bulk assign: needs creators:manage, audits each user who changes (from the dry run), skips super admins, and drops the rows when api-videos fails', async () => {
+  it('bulk assign: needs creators:manage, audits each user who changes (from the dry run), skips super admins, and marks the rows when api-videos fails', async () => {
     const { db, log } = fakeDb();
     let fail = false;
     const { fetcher, calls } = fakeVideos({
@@ -1039,7 +1047,7 @@ describe('content endpoints: creator tiers', () => {
     assert.equal((await call('/api/content/creators/tier', { method: 'POST', roles: 'admin', json: { userIds, tierId: null } })).status, 400, 'no bulk "remove"');
     const failed = await call('/api/content/creators/tier', { method: 'POST', roles: 'admin', json: { userIds, tierId: 'member' } });
     assert.equal(failed.status, 503);
-    assert.equal(log.length, 2, 'the failed bulk change left no audit rows');
+    assertKeptAsFailed(log.slice(2), 2);
   });
 
   it('Add tier: no id is sent on; the audit row lands on the id api-videos made; a refused create leaves no row', async () => {

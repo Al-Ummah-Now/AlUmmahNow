@@ -16,6 +16,8 @@
  *                                can't dismiss its reports; a super admin can, and the history says so
  *   dismissed                    nothing
  *
+ * The item's owner decides none of them (own-item.ts); a super admin may, and the audit log says so.
+ *
  * Which outcomes a type has is shared-types report-queue.ts (REPORT_OUTCOMES_BY_TYPE); another one is refused.
  * The reports are claimed first (only open ones), so two moderators acting at
  * once cannot both win. If the content or the ban could not be changed, or the item is not there any
@@ -29,18 +31,23 @@ import { applyContentModeration } from '../contentModeration';
 import type { CasBucket } from '../r2Cas';
 import { banVideosUser } from '../content/userBan';
 import { callVideos, VideosError, type VideosClientEnv } from '../content/videosClient';
-import { dropAudit, writeAudit } from '../content/audit';
+import { writeAudit, type ContentKind } from '../content/audit';
 import { recordCommentVisibility } from '../aiModeration';
 import { casesAbout } from '../csam';
 import { DELETED_USER_ID, NOBODY_ERASED, erasedKeysOf, itemKey, lookupMany } from './reportMeta';
 import { erasedUserIds } from '../errors-store';
 import { closeChildSafety } from './childSafety';
 import { noteVideoReport } from './openReports';
+import { OWN_ITEM, OWN_ITEM_MESSAGE, ownItem, type OwnItem } from './own-item';
 import { hiddenFrom } from './takedown';
 import Queue, { MessageType } from '../queue';
 import { logger } from '../logger';
 import type { AdminBindings } from '../../base/types';
 import type { Report } from '../types';
+import { discardAudit, markAuditFailed, settleAudit } from '../audit/settle';
+
+/** The item whose history keeps what was done about a report. */
+export const REPORT_AUDIT_KIND: Record<Report['entity_type'], ContentKind> = { video: 'video', channel: 'channel', playlist: 'playlist', post: 'post', comment: 'comment', livestream: 'live-stream', live_chat: 'live-stream', ad: 'ad-campaign' };
 
 export type DecisionEnv = AdminBindings & VideosClientEnv;
 
@@ -94,12 +101,21 @@ export async function decidableItem(env: DecisionEnv, type: string, id: string):
   return lookup?.items.get(itemKey(type, id)) ?? null;
 }
 
+/** The item and who owns it now; the owner kept with the reports when it is gone or can't be read. `needed`: 503 when nobody can say whose it is (hiding an item never waits for that). */
+export async function itemAndOwner(env: DecisionEnv, type: string, id: string, needed: boolean): Promise<{ item: AdminLookupItem | null; ownerId: string | null }> {
+  const item = await decidableItem(env, type, id);
+  const ownerId = (item?.found ? item.ownerId : await knownOwner(env, type, id)) ?? null;
+  if (needed && !item && !ownerId && type !== 'ad') throw new DecisionError(503, 'not_applied', 'The item could not be read; the report is open. Try again.');
+  return { item, ownerId };
+}
+
 const REFUSAL: Record<ReportOutcomeReason, [status: 403 | 409, code: string, message: string]> = {
   not_for_type: [409, 'outcome_not_available', 'This kind of item has no such action'],
   not_for_post_comment: [409, 'outcome_not_available', 'Comments on posts can be hidden, not deleted'],
   item_gone: [409, 'item_gone', 'The item is not there any more; dismiss the report'],
   taken_down: [403, 'forbidden', 'The item is under a takedown; only super admins act on it'],
   own_ad: [403, 'own_ad', 'You wrote or approved this ad; someone else has to dismiss its reports'],
+  own_item: [403, OWN_ITEM, OWN_ITEM_MESSAGE],
   permission: [403, 'forbidden', 'You do not have the permission this action needs'],
 };
 const refusal = (reason: keyof typeof REFUSAL) => new DecisionError(...REFUSAL[reason]);
@@ -116,9 +132,9 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
   if (isAd && notes && notes.length > AD_DECISION_NOTE_MAX) throw new DecisionError(400, 'note_too_long', `A note of at most ${AD_DECISION_NOTE_MAX} characters`);
   const own = isAd && action === 'dismissed' && (await ownAd(env, entityId, actorId));
   const db = env.REPORTS_DB;
-  const item = await decidableItem(env, entityType, entityId);
-  const ownerId = (item?.found ? item.ownerId : await knownOwner(env, entityType, entityId)) ?? null;
-  const option = reportOutcomeOptions({ type: entityType as ReportableEntityType, item, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, takenDown: (await hiddenFrom(db as never, input.roles, [{ type: entityType as ReportableEntityType, id: entityId }])).size > 0, ownAd: own && !isSuperAdmin(input.roles), may: mayReport(input.roles) }).find((o) => o.action === action);
+  const { item, ownerId } = await itemAndOwner(env, entityType, entityId, action === 'dismissed' && !isSuperAdmin(input.roles));
+  const mine = ownItem({ id: actorId, roles: input.roles }, ownerId);
+  const option = reportOutcomeOptions({ type: entityType as ReportableEntityType, item, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, takenDown: (await hiddenFrom(db as never, input.roles, [{ type: entityType as ReportableEntityType, id: entityId }])).size > 0, ownAd: own && !isSuperAdmin(input.roles), ownItem: mine.refused, may: mayReport(input.roles) }).find((o) => o.action === action);
   if (!option) throw refusal('not_for_type');
   if (option.reason) throw refusal(option.reason);
   if (!item && action !== 'dismissed' && (entityType === 'comment' || entityType === 'post')) {
@@ -128,6 +144,9 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
   const status = statusFor(action);
 
   const undoNote = own ? await noteOwnDismissal(env, { creativeId: entityId, actorId, notes, reportIds: reports.map((r) => r.id) }) : null;
+  const audit = mine.details.ownItem
+    ? await writeAudit(db as never, { kind: REPORT_AUDIT_KIND[entityType], id: entityId, action: 'report-decision', actorId, details: { action, reportIds: reports.map((r) => r.id), ...(notes ? { reason: notes } : {}), ...mine.details } }, now)
+    : [];
   // Claim: only reports still open move; the copies are refreshed for the moderator's name
   const claim = async (report: DecisionInput['reports'][number]): Promise<boolean> => {
     const update = await db
@@ -140,9 +159,15 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
     return ((update.meta as { changes?: number } | undefined)?.changes ?? 0) > 0;
   };
   const taken: DecisionInput['reports'] = [];
-  for (const report of reports) if (await claim(report)) taken.push(report);
+  try {
+    for (const report of reports) if (await claim(report)) taken.push(report);
+  } catch (error) {
+    await markAuditFailed(db as never, audit);
+    throw error;
+  }
   if (taken.length === 0) {
     await undoNote?.();
+    await discardAudit(db as never, audit);
     logger.warn('[Moderation] Decision lost a race: reports closed concurrently', { entityType, entityId, actorId });
     throw new DecisionError(409, 'already_closed', 'Report is already closed');
   }
@@ -170,6 +195,7 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
         error: error instanceof Error ? error.message : String(error),
       });
       await giveBack(env, taken, claimed, actorId, now);
+      await settleAudit(db as never, audit, error);
       // The 5-minute run may have seen them closed meanwhile
       await noteVideoReport(env, entityType, entityId);
       if (error instanceof DecisionError) throw error;
@@ -329,18 +355,17 @@ interface CommentRef { on: 'video' | 'post'; parentId: string; commentId: string
  * Hides a comment, or shows one that moderation hid again: api-videos holds it, or lifts that hold. Kept in the audit
  * log (written first, dropped when nothing changed) and, for the AI moderation list, in moderation_actions.
  */
-async function setHeld(env: DecisionEnv, p: CommentRef & { hidden: boolean; actorId: string; notes: string | null; reportIds?: string[] }): Promise<{ found: boolean; changed: boolean; waiting?: boolean }> {
+async function setHeld(env: DecisionEnv, p: CommentRef & { hidden: boolean; actorId: string; notes: string | null; reportIds?: string[]; own?: OwnItem['details'] }): Promise<{ found: boolean; changed: boolean; waiting?: boolean }> {
   const { on, parentId, commentId, hidden, actorId, notes } = p;
-  const drop = (audit: string) => dropAudit(env.REPORTS_DB as never, audit).catch((e) => logger.error('[Moderation] Could not drop the audit row of a failed action', { audit, error: String(e) }));
-  const audit = await writeAudit(env.REPORTS_DB as never, { kind: 'comment', id: commentId, action: hidden ? 'hide' : 'restore', actorId, details: { on, parentId, ...reportDetails(p) } });
+  const audit = await writeAudit(env.REPORTS_DB as never, { kind: 'comment', id: commentId, action: hidden ? 'hide' : 'restore', actorId, details: { on, parentId, ...reportDetails(p), ...p.own } });
   let result: { found: boolean; changed: boolean; waiting?: boolean };
   try {
     result = await callVideos(env, '/comment-moderation', { method: 'POST', json: { on, parentId, commentId, ...(hidden ? {} : { hidden }) }, actorId });
   } catch (error) {
-    await drop(audit);
+    await settleAudit(env.REPORTS_DB as never, audit, error);
     throw error;
   }
-  if (!result.changed) await drop(audit);
+  if (!result.changed) await discardAudit(env.REPORTS_DB as never, audit);
   else {
     // The comment is changed and audited: a list that does not show it yet is no reason to say it failed
     await recordCommentVisibility(env.REPORTS_DB as never, { on, commentId, hidden, actorId, reason: notes }).catch((e) =>
@@ -359,17 +384,19 @@ export const setPostCommentHidden = (env: DecisionEnv, p: { postId: string; comm
  * it. Its reports stay closed as they were decided. `waiting`: its channel still has to approve it. One that is under a
  * takedown, or on something that is, is not shown from here, whoever asks.
  */
-export async function restoreItem(env: DecisionEnv, p: { type: ReportableEntityType; id: string; notes: string | null; actorId: string }): Promise<ReportRestoreResult> {
+export async function restoreItem(env: DecisionEnv, p: { type: ReportableEntityType; id: string; notes: string | null; actorId: string; roles: readonly unknown[] | undefined }): Promise<ReportRestoreResult> {
   if (p.type !== 'comment') throw refusal('not_for_type');
   const item = await decidableItem(env, p.type, p.id);
   if (!item) throw notApplied('The comment could not be read. Try again.');
   if (!item.found || !item.parentId || !item.parentType) throw gone();
+  const mine = ownItem({ id: p.actorId, roles: p.roles }, item.ownerId);
+  if (mine.refused) throw refusal('own_item');
   const cases = await casesAbout(env.REPORTS_DB as never, [{ type: 'comment', id: p.id }, { type: item.parentType, id: item.parentId }]);
   if (cases.size > 0) throw refusal('taken_down');
   const notes = p.notes?.trim() || null;
   let result: Awaited<ReturnType<typeof setHeld>>;
   try {
-    result = await setHeld(env, { on: item.parentType, parentId: item.parentId, commentId: p.id, hidden: false, actorId: p.actorId, notes });
+    result = await setHeld(env, { on: item.parentType, parentId: item.parentId, commentId: p.id, hidden: false, actorId: p.actorId, notes, own: mine.details });
   } catch (error) {
     logger.error('[Moderation] A comment could not be shown again', { commentId: p.id, error: error instanceof Error ? error.message : String(error) });
     throw notApplied('The comment could not be shown again. Try again.');
@@ -435,7 +462,7 @@ async function adminDelete(env: DecisionEnv, p: { entityId: string; actorId: str
     await callVideos(env, path, { method: 'DELETE', json: { reason: callReason(p.notes) }, actorId: p.actorId });
     return { found: true, changed: true, note: 'Deleted (restorable for 30 days)' };
   } catch (error) {
-    await dropAudit(env.REPORTS_DB as never, audit).catch((e) => logger.error('[Moderation] Could not drop the audit row of a failed action', { audit, error: String(e) }));
+    await settleAudit(env.REPORTS_DB as never, audit, error);
     if (error instanceof VideosError && error.status === 404) return { found: false, changed: false };
     throw error;
   }

@@ -16,7 +16,16 @@ async function setup(extra: Record<string, string> = {}) {
   await report('r2', 'channel', 'ch_1');
   await report('done', 'channel', 'ch_2', 'dismissed');
   await report('chat', 'live_chat', 'm_1');
-  const env = { REPORTS_DB: db, INTERNAL_API_KEY: 'k', ...extra };
+  /** Who owns each item now, as api-videos says; `down`: it does not answer */
+  const owners: { down?: boolean; [id: string]: string | boolean | undefined } = {};
+  const VIDEOS = {
+    fetch: async (_url: string, init: RequestInit) => {
+      if (owners.down) return new Response('{}', { status: 503 });
+      const { items } = JSON.parse(String(init.body)) as { items: { type: string; id: string }[] };
+      return Response.json({ success: true, result: { items: items.map((i) => ({ ...i, found: true, title: null, ownerId: owners[i.id] ?? 'usr_owner' })), users: [] } });
+    },
+  };
+  const env = { REPORTS_DB: db, VIDEOS, INTERNAL_API_KEY: 'k', ...extra };
   const sql: string[] = [];
   const prepare = db.prepare.bind(db);
   db.prepare = ((q: string) => (sql.push(q), prepare(q))) as typeof db.prepare;
@@ -35,7 +44,7 @@ async function setup(extra: Record<string, string> = {}) {
   };
   const underReview = async (id: string) => ((await (await app.request(`/internal/channel-reports/${id}`, { headers: { 'X-API-Key': 'k' } }, env)).json()) as any).result.underReview;
   const log = async () => ((await db.prepare('SELECT key, old_value, new_value, actor_id FROM site_settings_log ORDER BY rowid').all<any>()).results ?? []).map((r: any) => [r.key, JSON.parse(r.new_value).action, JSON.parse(r.new_value).details.reportId, JSON.parse(r.old_value).status, r.actor_id]);
-  return { db, review, underReview, log, sql, background };
+  return { db, env, owners, review, underReview, log, sql, background };
 }
 
 describe('start review', () => {
@@ -120,12 +129,12 @@ describe('start review', () => {
 
   it('closed, or started, by another moderator in the same moment: theirs stands, and only theirs is recorded', async () => {
     for (const [winner, expected] of [['dismissed', 'already_closed'], ['reviewing', null]] as const) {
-      const { db, log } = await setup();
+      const { db, env, log } = await setup();
       const raced = { ...db, prepare: (sql: string) => {
         if (sql.startsWith('UPDATE reports')) db.prepare(`UPDATE reports SET status = '${winner}', moderator_id = 'usr_other' WHERE id = 'r1'`).bind().run();
         return db.prepare(sql);
       } };
-      const done = setReportReview(raced as never, 'r1', true, 'usr_mod');
+      const done = setReportReview({ ...env, REPORTS_DB: raced } as never, 'r1', true, 'usr_mod');
       if (expected) await assert.rejects(done, { code: expected });
       else {
         const { report, changed } = await done;
@@ -135,10 +144,36 @@ describe('start review', () => {
     }
   });
 
-  it('a failed write leaves no audit row', async () => {
-    const { db, log } = await setup();
+  it('a failed write keeps its audit row, marked failed', async () => {
+    const { db, env, log } = await setup();
     const broken = { ...db, prepare: (sql: string) => { if (sql.startsWith('UPDATE reports')) throw new Error('down'); return db.prepare(sql); } };
-    await assert.rejects(setReportReview(broken as never, 'r1', true, 'usr_mod'), /down/);
+    await assert.rejects(setReportReview({ ...env, REPORTS_DB: broken } as never, 'r1', true, 'usr_mod'), /down/);
+    assert.equal((await log()).length, 1);
+  });
+
+  it('of one\'s own item: someone else starts it; a super admin may, and the record says so', async () => {
+    const { db, owners, review, log } = await setup();
+    // The owner as it is now, not the one kept with the report when it was filed
+    await db.prepare("UPDATE reports SET owner_id = 'usr_before' WHERE entity_id = 'ch_1'").run();
+    owners.ch_1 = 'usr_mine';
+    for (const role of ['moderator', 'admin']) {
+      const refused = await review('r1', { reviewing: true }, 'usr_mine', role);
+      assert.deepEqual([refused.status, refused.code], [403, 'own_item'], role);
+    }
     assert.deepEqual(await log(), []);
+    assert.equal((await review('r1', { reviewing: true }, 'usr_mine', 'super_admin')).status, 200);
+    assert.equal(JSON.parse((await db.prepare('SELECT new_value FROM site_settings_log').first<{ new_value: string }>())!.new_value).details.ownItem, true);
+    assert.equal((await review('r2', { reviewing: true })).status, 200);
+  });
+
+  it('when the item can not be read, the owner kept with its reports counts; with none kept, it waits', async () => {
+    const { db, owners, review, log } = await setup();
+    owners.down = true;
+    const unknown = await review('r1', { reviewing: true });
+    assert.deepEqual([unknown.status, unknown.code], [503, 'not_applied']);
+    await db.prepare("UPDATE reports SET owner_id = 'usr_mine' WHERE entity_id = 'ch_1'").run();
+    assert.equal((await review('r1', { reviewing: true }, 'usr_mine')).code, 'own_item');
+    assert.deepEqual(await log(), []);
+    assert.equal((await review('r1', { reviewing: true })).status, 200);
   });
 });

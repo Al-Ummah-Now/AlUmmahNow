@@ -135,6 +135,23 @@ describe('conditional writes against concurrent writers', () => {
     assert.equal(Number(audit.n), 1, 'one audit row for the one change');
   });
 
+  it('a decision whose write threw: its row goes only when the channel shows it was not stored', async () => {
+    const decision = { verified: true, actorId: 'admin', now: '2026-11-09T00:00:00Z', id: 'log1' };
+    for (const [landed, readable, rows] of [[false, true, 0], [true, true, 1], [false, false, 1]] as const) {
+      const db = sqlite(join(__dirname, '..', 'migrations'));
+      const channels = new MemoryR2();
+      channels.set('ch1', { id: 'ch1' });
+      const put = channels.put.bind(channels);
+      const get = channels.get.bind(channels);
+      let threw = false;
+      channels.put = (async (...args: Parameters<typeof put>) => { if (landed) await put(...args); threw = true; throw new Error('lost'); }) as typeof channels.put;
+      channels.get = (async (key: string) => { if (threw && !readable) throw new Error('down'); return get(key); }) as typeof channels.get;
+      await assert.rejects(writeVerification(db as any, channels, 'ch1', decision), /lost/);
+      const { n } = db.raw.prepare('SELECT COUNT(*) AS n FROM channel_verification_log').get() as { n: number };
+      assert.equal(Number(n), rows, `landed ${landed}, readable ${readable}`);
+    }
+  });
+
   it('AA-5: 40 admins saving both locales at once: every key survives and metadata checksums match the files', async () => {
     const bucket = new MemoryR2(3);
     await Promise.all(

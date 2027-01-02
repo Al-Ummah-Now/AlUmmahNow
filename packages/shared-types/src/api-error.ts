@@ -144,6 +144,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   already_decided: { action: 'none', en: 'This review changed since you opened it. Open it again to see where it stands.', ar: 'تغيّرت هذه المراجعة منذ أن فتحتها. افتحها مرة أخرى لترى ما وصلت إليه.' },
   edited_since: { action: 'none', en: 'This post was edited after you opened it. The new version is being checked.', ar: 'عُدّل هذا المنشور بعد أن فتحته، ويجري الآن فحص النسخة الجديدة.', byProblem: { nothing_waits: { en: 'This post has changed since this review began. There is nothing left to decide here.', ar: 'تغيّر هذا المنشور منذ بدء هذه المراجعة، ولم يبقَ هنا ما يحتاج إلى قرار.' } } },
   different_reviewer: { action: 'none', en: 'Someone else has to decide this appeal.', ar: 'يجب أن يبتّ في هذا الاعتراض شخص آخر.' },
+  own_item: { action: 'none', en: 'This is your own item. Someone else has to decide about it.', ar: 'هذا العنصر لك، فيجب أن يبتّ فيه شخص آخر.' },
   staff_only: { action: 'none', en: 'This is for the platform’s staff only.', ar: 'هذا متاح لفريق المنصة فقط.' },
   feature_precondition: { action: 'none', en: 'This can’t be turned on yet.', ar: 'لا يمكن تشغيل هذا بعد.' },
   feature_changed: { action: 'none', en: 'Someone else changed this a moment ago.', ar: 'غيّر شخص آخر هذا قبل لحظات.' },

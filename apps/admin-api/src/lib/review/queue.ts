@@ -38,6 +38,7 @@ import {
 } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { noCaseAboutReviewSql } from '../csam';
+import { OWN_ITEM, OWN_ITEM_MESSAGE, ownItem } from '../moderation/own-item';
 import { SEARCH_BATCH, isClaimed, matchingRows, personName, viewsOf, type ReviewView } from './names';
 import { answersOf, readAnswers, readFindings } from './answers';
 import { enqueueRejectionMail, flagRejectionMailFailure, rejectionMailJob } from './rejection-mail';
@@ -714,6 +715,13 @@ export interface DecisionInput {
   version?: number;
 }
 
+/** The owner of what is reviewed does not decide about it (lib/moderation/own-item.ts). */
+function refuseOwnItem(reviewer: Reviewer, row: ReviewRow): { ownItem?: true } {
+  const mine = ownItem(reviewer, row.owner_id);
+  if (mine.refused) throw new ReviewError(403, OWN_ITEM, OWN_ITEM_MESSAGE);
+  return mine.details;
+}
+
 /** VR10: someone other than the person who rejected it decides the appeal (and so nobody else holds it). */
 async function refuseOwnAppeal(db: D1Database, reviewer: Reviewer, row: ReviewRow): Promise<void> {
   if (!row.appeal_of) return;
@@ -802,6 +810,7 @@ export async function decideReview(env: ReviewEnv, reviewer: Reviewer, id: strin
 
   if (!DECIDABLE.includes(row.status)) throw await refusal(env, reviewer, id, now, version);
   if (input.decision === 'reject' && !isReviewReasonCode(input.reasonCode)) throw new ReviewError(400, 'reason_required', 'Pick a reason to reject');
+  const own = refuseOwnItem(reviewer, row);
   await refuseOwnAppeal(db, reviewer, row);
   const { decision } = input;
   // Read first: nothing slow between the decision at api-videos and the row
@@ -821,7 +830,7 @@ export async function decideReview(env: ReviewEnv, reviewer: Reviewer, id: strin
     if (error instanceof ReviewError && error.code === 'edited_since') await closeEdited(db, reviewer, row, iso);
     throw error;
   });
-  await audit(db, { reviewId: id, subjectId: row.subject_id, action: `review_${input.decision}`, actorId: reviewer.id, reason: input.reasonCode ?? null, details: { note: note ?? null } }, iso);
+  await audit(db, { reviewId: id, subjectId: row.subject_id, action: `review_${input.decision}`, actorId: reviewer.id, reason: input.reasonCode ?? null, details: { note: note ?? null, ...own } }, iso);
   if (input.decision === 'reject' && row.subject_type === 'video' && row.owner_id) {
     // The creator's email (#1279), sent once the undo window has passed; the decision stands either way
     const job = rejectionMailJob(id, iso, input.locale === 'ar' ? 'ar' : 'en');
@@ -836,6 +845,7 @@ export async function decideReview(env: ReviewEnv, reviewer: Reviewer, id: strin
 export async function claimReview(env: ReviewEnv, reviewer: Reviewer, id: string, now = new Date()): Promise<{ assignedTo: string; claimExpiresAt: string; renewed: boolean }> {
   const db = env.REPORTS_DB;
   const row = await openReview(db, reviewer, id);
+  refuseOwnItem(reviewer, row);
   await refuseOwnAppeal(db, reviewer, row);
   const iso = now.toISOString();
   const claimExpiresAt = new Date(now.getTime() + CLAIM_MINUTES * 60_000).toISOString();

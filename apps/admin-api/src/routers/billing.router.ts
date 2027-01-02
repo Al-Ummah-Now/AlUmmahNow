@@ -29,9 +29,10 @@ import {
   type PaymentProviderId, CREDENTIAL_LAST4_MIN_LENGTH } from '@al-ummah/shared-types';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { callVideos, VideosError, type VideosCall, type VideosClientEnv } from '../lib/content/videosClient';
-import { dropAudit, setAuditPrevious, writeAudit, type AuditAction } from '../lib/content/audit';
+import { setAuditPrevious, writeAudit, type AuditAction } from '../lib/content/audit';
 import { credentialStorageReady, SecretsStoreError, writeCredential, type BillingSecretsEnv } from '../lib/billing-secrets';
 import { logger } from '../lib/logger';
+import { settled } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv & BillingSecretsEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -73,19 +74,14 @@ app.onError((error, c) => {
   return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
 });
 
-/** Writes the audit row first and drops it when the change fails (the content router's rule). */
-async function audited<T>(c: C, entry: Omit<AuditAction, 'actorId'>, run: () => Promise<T>, previousFrom?: (result: T) => Record<string, unknown> | null | undefined): Promise<T> {
+/** Writes the audit row first; a change that fails settles it (lib/audit/settle.ts). `stored()`: part of the change is kept, so its row is too. */
+async function audited<T>(c: C, entry: Omit<AuditAction, 'actorId'>, run: (stored: () => void) => Promise<T>, previousFrom?: (result: T) => Record<string, unknown> | null | undefined): Promise<T> {
   const db = c.env.REPORTS_DB;
   const auditId = await writeAudit(db, { ...entry, actorId: actorOf(c) });
-  try {
-    const result = await run();
-    const previous = previousFrom?.(result);
-    if (previous) await setAuditPrevious(db, auditId, previous).catch((e) => logger.warn('[Billing] Could not record the previous value', { auditId, error: String(e) }));
-    return result;
-  } catch (error) {
-    await dropAudit(db, auditId).catch((e) => logger.error('[Billing] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
-    throw error;
-  }
+  const result = await settled(db, auditId, run);
+  const previous = previousFrom?.(result);
+  if (previous) await setAuditPrevious(db, auditId, previous).catch((e) => logger.warn('[Billing] Could not record the previous value', { auditId, error: String(e) }));
+  return result;
 }
 
 function providerParam(c: C): PaymentProviderId {
@@ -141,8 +137,9 @@ app.put('/providers/:id/credentials', async (c) => {
   const cleared = value === null;
   return ok(
     c,
-    await audited(c, { kind: 'billing-provider', id: provider, action: cleared ? 'credential-clear' : 'credential-set', details: { field, mode } }, async () => {
+    await audited(c, { kind: 'billing-provider', id: provider, action: cleared ? 'credential-clear' : 'credential-set', details: { field, mode } }, async (stored) => {
       const written = await writeCredential(c.env, { provider, field, mode, value });
+      stored();
       // The last 4 tell two keys apart on the page; only for values long enough not to give them away
       const last4 = value !== null && value.length >= CREDENTIAL_LAST4_MIN_LENGTH ? value.slice(-4) : null;
       const result = await videos(c, `/providers/${enc(provider)}/credentials`, { method: 'POST', json: { field, mode, cleared, last4 } });

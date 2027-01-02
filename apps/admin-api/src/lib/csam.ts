@@ -61,6 +61,8 @@ export class CsamError extends Error {
 
 /** Actors recorded for the platform's own actions. */
 export const WEBHOOK_ACTOR = 'cloudflare-webhook';
+/** Shown as "System" (shared-types isSystemActor) */
+const SYSTEM_ACTOR = 'system';
 export const RETENTION_ACTOR = 'retention-sweep';
 const MAX_URLS = 200;
 const REPORT_ID = /^[A-Za-z0-9-]{3,64}$/;
@@ -356,6 +358,25 @@ function neutralReason(caseId: string): string {
   return `Trust and safety action (ref ${caseId})`;
 }
 
+/** The ban of a case as anyone but a super admin reads it: no reason, and set by the system when no person did (older bans kept the reference). */
+export function banAsOthersSeeIt<T extends { reason: string | null; bannedBy: string }>(ban: T | null): T | null {
+  if (!ban) return ban;
+  const ofCase = ban.reason?.startsWith('Trust and safety action (ref ');
+  return { ...ban, ...(ofCase ? { reason: null } : {}), ...(ban.bannedBy === WEBHOOK_ACTOR ? { bannedBy: SYSTEM_ACTOR } : {}) };
+}
+
+/** True while the account uploaded the item of a case that is not closed: only super admins change it then. */
+export async function uploaderOfOpenCase(db: Db, userId: string): Promise<boolean> {
+  const { results } = await db
+    .prepare(`SELECT 1 AS n FROM csam_cases WHERE status <> 'closed' AND (uploader_id = ? OR json_extract(freeze, '$.account') = ?) LIMIT 1`)
+    .bind(userId, userId)
+    .all<{ n: number }>();
+  return (results ?? []).length > 0;
+}
+
+/** Idempotency keys of the requests to Auth a case makes. */
+export const CASE_REQUEST_KEYS = 'csam:';
+
 /** `accountOnly`: the videos profile was erased. Nothing is written about the account on videos, and only Auth is asked. */
 async function freezeUploader(env: CsamEnv, row: CaseRow, uploaderId: string, actorId: string, accountOnly = false): Promise<CsamFreezeState> {
   const state: CsamFreezeState = json<CsamFreezeState>(row.freeze) ?? {};
@@ -370,7 +391,7 @@ async function freezeUploader(env: CsamEnv, row: CaseRow, uploaderId: string, ac
   try {
     if (!state.ban) {
       try {
-        await callVideos(env, `/users/${encodeURIComponent(uploaderId)}/ban`, { method: 'POST', json: { reason: neutralReason(row.id) }, actorId });
+        await callVideos(env, `/users/${encodeURIComponent(uploaderId)}/ban`, { method: 'POST', json: {}, actorId: actorId === WEBHOOK_ACTOR ? SYSTEM_ACTOR : actorId });
         state.ban = 'banned';
       } catch (error) {
         if (error instanceof VideosError && error.status === 409) state.ban = 'already_banned';
@@ -380,7 +401,7 @@ async function freezeUploader(env: CsamEnv, row: CaseRow, uploaderId: string, ac
     for (const action of ['revoke_sessions', 'suspend_account'] as const) {
       const field = action === 'revoke_sessions' ? 'revokeSessions' : 'suspendAccount';
       if (state[field]) continue;
-      const key = `csam:${row.id}:${action}`;
+      const key = `${CASE_REQUEST_KEYS}${row.id}:${action}`;
       const existing = await env.REPORTS_DB.prepare('SELECT id FROM auth_moderation_requests WHERE idempotency_key = ?').bind(key).first<{ id: string }>();
       const id = existing?.id ?? `areq_${crypto.randomUUID().replace(/-/g, '')}`;
       if (!existing) {
@@ -393,7 +414,7 @@ async function freezeUploader(env: CsamEnv, row: CaseRow, uploaderId: string, ac
           // The user's admin page only: never a link to the matched content
           evidence: buildEvidence({ adminWebUrl: env.ADMIN_WEB_URL, subjectUserId: uploaderId }),
           requested_by_id: actorId,
-          requested_by_name: 'CSAM response',
+          requested_by_name: 'Trust and safety',
           idempotency_key: key,
         });
         await enqueueSend(env as never, { id, subject_user_id: uploaderId }, actorId);

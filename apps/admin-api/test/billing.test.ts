@@ -13,6 +13,7 @@ import { retryPermissions } from '../src/lib/errors-actions';
 import { UNSET_VALUE, credentialStorageReady, writeCredential } from '../src/lib/billing-secrets';
 import { STEP_UP_ROUTES } from '../src/middleware/step-up-routes';
 import { sqliteD1 } from './d1-sqlite';
+import { assertKeptAsFailed } from './audit-failed';
 
 const SECRET_VALUE = 'pdl_sdbx_apikey_SYNTHETIC_0123456789';
 
@@ -136,6 +137,17 @@ describe('billing changes are audited', () => {
 });
 
 describe('credentials', () => {
+  it('once the key is stored its row always stays, also when recording it is refused; a key that was not stored leaves none', async () => {
+    const put = { method: 'PUT', roles: 'super_admin', json: { field: 'apiKey', mode: 'test', value: SECRET_VALUE } };
+    for (const status of [400, 409, 500]) {
+      fakeCloudflare();
+      const db = sqliteD1();
+      const { fetcher } = fakeVideos({ 'POST /providers/paygood/credentials': () => ({ status, code: 'refused' }) });
+      assert.notEqual((await appFor({ REPORTS_DB: db, VIDEOS: fetcher, ...STORAGE })('/api/billing/providers/paygood/credentials', put)).status, 200);
+      assertKeptAsFailed(await auditRows(db));
+    }
+  });
+
   it('go to Secrets Store under the environment name; api-videos and the audit log only learn that one is set', async () => {
     const db = sqliteD1();
     const cf = fakeCloudflare();

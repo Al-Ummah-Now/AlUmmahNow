@@ -18,6 +18,7 @@ import { AdminRoute, AppContext } from '../../base';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { logger } from '../../lib/logger';
+import { apiError } from '../../lib/api-error';
 import { canRequestAuthAction } from '../../lib/roles';
 import {
   AUTH_REQUEST_STATUSES,
@@ -34,6 +35,8 @@ import {
   toView,
   type MirrorRow,
 } from '../../lib/authModeration';
+import { isSuperAdmin } from '@al-ummah/shared-types';
+import { CASE_REQUEST_KEYS } from '../../lib/csam';
 import { enqueueSend, enqueueSyncs } from '../../lib/authModerationQueue';
 
 const ok = (description: string) => ({ "200": { description, content: { "application/json": { schema: z.object({ success: z.boolean() }).passthrough() } } } });
@@ -51,6 +54,13 @@ async function refreshLater(c: AppContext, rows: MirrorRow[]) {
   } catch (error) {
     logger.warn('[AuthRequests] could not queue status reads', { error: String(error) });
   }
+}
+
+/** Some requests are for super admins only (lib/csam.ts): for anyone else they are not there. */
+const SHOWN_TO_ALL = `idempotency_key NOT LIKE '${CASE_REQUEST_KEYS}%'`;
+async function shownRow(c: AppContext, id: string): Promise<MirrorRow | null> {
+  const row = await getRow(c.env.REPORTS_DB, id);
+  return row && (isSuperAdmin(c.get('auth')?.roles) || !row.idempotency_key?.startsWith(CASE_REQUEST_KEYS)) ? row : null;
 }
 
 const ListQuery = z.object({
@@ -71,7 +81,8 @@ export class AuthRequestsList extends AdminRoute {
 
   async handle(c: AppContext) {
     const { query } = await this.getValidatedData<typeof this.schema>();
-    const where: string[] = [];
+    const all = isSuperAdmin(this.getRoles(c));
+    const where: string[] = all ? [] : [SHOWN_TO_ALL];
     const values: unknown[] = [];
     if (query.subject_user_id) {
       where.push('subject_user_id = ?');
@@ -92,7 +103,7 @@ export class AuthRequestsList extends AdminRoute {
       c.env.REPORTS_DB.prepare(`SELECT * FROM auth_moderation_requests ${clause} ORDER BY created_at DESC LIMIT ? OFFSET ?`).bind(...values, limit, offset).all<MirrorRow>(),
       c.env.REPORTS_DB.prepare(`SELECT COUNT(*) AS n FROM auth_moderation_requests ${clause}`).bind(...values).first<{ n: number }>(),
       c.env.REPORTS_DB.prepare(
-        "SELECT COUNT(*) AS n FROM auth_moderation_requests WHERE delivery_status = 'failed' OR (sync_error IS NOT NULL AND (status IS NULL OR status NOT IN ('rejected', 'actioned')))"
+        `SELECT COUNT(*) AS n FROM auth_moderation_requests WHERE ${all ? '' : `${SHOWN_TO_ALL} AND `}(delivery_status = 'failed' OR (sync_error IS NOT NULL AND (status IS NULL OR status NOT IN ('rejected', 'actioned'))))`
       ).first<{ n: number }>(),
     ]);
     const rows = results ?? [];
@@ -150,6 +161,7 @@ export class AuthRequestCreate extends AdminRoute {
     const { body } = await this.getValidatedData<typeof this.schema>();
     const by = requester(c);
     const key = body.idempotency_key || crypto.randomUUID();
+    if (key.startsWith(CASE_REQUEST_KEYS)) return apiError(c, 400, 'invalid_request', { error: 'idempotency_key is not valid' });
 
     const existing = await c.env.REPORTS_DB.prepare('SELECT * FROM auth_moderation_requests WHERE idempotency_key = ?').bind(key).first<MirrorRow>();
     if (existing) return { success: true, result: toView(existing), replayed: true };
@@ -199,7 +211,7 @@ export class AuthRequestGet extends AdminRoute {
 
   async handle(c: AppContext) {
     const { params } = await this.getValidatedData<typeof this.schema>();
-    const row = await getRow(c.env.REPORTS_DB, params.id);
+    const row = await shownRow(c, params.id);
     if (!row) return c.json({ success: false, error: 'Request not found' }, 404);
     await refreshLater(c, [row]);
     return { success: true, result: toView(row) };
@@ -219,7 +231,7 @@ export class AuthRequestRetry extends AdminRoute {
       return c.json({ success: false, error: 'Only admins can retry requests to auth' }, 403);
     }
     const { params } = await this.getValidatedData<typeof this.schema>();
-    const row = await getRow(c.env.REPORTS_DB, params.id);
+    const row = await shownRow(c, params.id);
     if (!row) return c.json({ success: false, error: 'Request not found' }, 404);
     const by = requester(c);
     if (row.delivery_status === 'failed') {
@@ -251,7 +263,7 @@ export class AuthRequestProvideInfo extends AdminRoute {
       return c.json({ success: false, error: 'Only admins can answer auth' }, 403);
     }
     const { params, body } = await this.getValidatedData<typeof this.schema>();
-    const row = await getRow(c.env.REPORTS_DB, params.id);
+    const row = await shownRow(c, params.id);
     if (!row) return c.json({ success: false, error: 'Request not found' }, 404);
     if (row.delivery_status !== 'sent' || row.status !== 'info_requested') {
       return c.json({ success: false, error: 'Auth is not waiting for more information on this request' }, 409);

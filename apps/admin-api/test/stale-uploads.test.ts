@@ -9,6 +9,7 @@ import { Hono } from 'hono';
 import staleUploadsRouter, { REAPER_MODE_AUDIT_KEY, STALE_UPLOAD_AUDIT_PREFIX, TEST_LIBRARY_PURGE_AUDIT_KEY } from '../src/routers/staleUploads.router';
 import { permissionsFor } from '../src/lib/roles';
 import { sqliteD1 } from './d1-sqlite';
+import { assertKeptAsFailed } from './audit-failed';
 
 const ID = '912859ed-e618-4d04-8438-874a74a251dd';
 
@@ -173,11 +174,11 @@ describe('/api/uploads/stale', () => {
     assert.deepEqual(JSON.parse(rows[0].new_value), { action: 'set_mode', details: { mode: 'live' } });
   });
 
-  it('a failed action leaves no audit row and passes the error on', async () => {
+  it('a failed action keeps its audit row, marked failed, and passes the error on', async () => {
     const { req, audit } = setup(['admin'], () => ({ status: 503, json: { success: false, error: 'busy' } }));
     const res = await req('/api/uploads/stale/delete', post({ ids: [ID] }));
     assert.equal(res.status, 503);
-    assert.equal((await audit()).length, 0);
+    assertKeptAsFailed(await audit());
   });
 
   it('bad ids are refused before anything is called', async () => {

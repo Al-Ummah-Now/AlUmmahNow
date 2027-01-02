@@ -17,6 +17,7 @@ import { logger } from '../lib/logger';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 import { pageLimit } from '../middleware/page-limit';
+import { settingChange, settleAudit } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -46,7 +47,7 @@ app.get('/history', async (c) => {
     .prepare('SELECT id, old_value, new_value, actor_id, created_at FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')
     .bind(NOTIFICATION_MENU_AUDIT_KEY, limit)
     .all<{ id: string; old_value: string | null; new_value: string; actor_id: string; created_at: string }>();
-  const entries = (results ?? []).map((r) => ({ id: r.id, oldValue: r.old_value, newValue: r.new_value, actorId: r.actor_id, createdAt: r.created_at }));
+  const entries = (results ?? []).map((r) => ({ id: r.id, oldValue: r.old_value, ...settingChange(r.new_value), actorId: r.actor_id, createdAt: r.created_at }));
   return c.json({ success: true, result: { entries } });
 });
 
@@ -71,9 +72,7 @@ app.put('/', async (c) => {
     logger.info('[NotificationSettings] Menu-open behaviour changed', { actorId: actorOf(c), from: current.menuOpen, to: body.menuOpen });
     return c.json({ success: true, changed: true, result });
   } catch (error) {
-    await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run().catch((dropError) =>
-      logger.error('[NotificationSettings] Could not drop the audit row of a failed change', { error: String(dropError) }),
-    );
+    await settleAudit(db, id, error);
     throw error;
   }
 });

@@ -42,6 +42,7 @@ import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 import { advancePurgeRun, claimable, latestPurgeRuns, startPurgeRun, waitsOnJob, type RetentionPurgeEnv } from '../lib/retention-purge';
 import { pageLimit } from '../middleware/page-limit';
+import { markAuditFailed } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -146,11 +147,7 @@ app.put('/', async (c) => {
     saved = await saveRetention(bucket, value, actorOf(c), current, now);
   } catch (error) {
     // The R2 write may or may not have landed: keep the row, marked failed
-    await db
-      .prepare('UPDATE site_settings_log SET new_value = ? WHERE id = ?')
-      .bind(JSON.stringify({ ...value, failed: true }), id)
-      .run()
-      .catch((markError) => logger.error('[Retention] Could not mark the audit row failed', { error: String(markError) }));
+    await markAuditFailed(db, id);
     throw error;
   }
   const statusMirrored = await mirrorStatusRetention(statusDb(c), saved.doc.softDelete, at);

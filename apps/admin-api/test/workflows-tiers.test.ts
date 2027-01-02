@@ -19,6 +19,7 @@ import { approveRequest, retryRequest, ruleVersionStatement } from '../src/lib/w
 import { TIER_DIFF_FIELDS, tierScope } from '../src/lib/workflows/tier-actions';
 import workflowsRouter, { workflowCtx } from '../src/routers/workflows.router';
 import { sqliteD1 } from './d1-sqlite';
+import { assertKeptAsFailed, auditFailed } from './audit-failed';
 
 function searchD1() {
   const raw = new DatabaseSync(':memory:');
@@ -77,14 +78,15 @@ function fakeVideos() {
     request: { id: 'tr1', userId: 'u1', tierId: 'creator', status: 'pending', currentTierId: 'member', currentIsDefault: true, decidedAt: null as string | null, decidedBy: null as string | null },
   };
   const writes: string[] = [];
-  /** 'lost': the next write is made but its answer is a 502; 'down': from then on nothing answers; 'refused': the next write is a 503 that made nothing */
-  const fail = { next: null as 'lost' | 'lost-then-down' | 'refused' | null, down: false };
+  /** 'lost': the next write is made but its answer is a 502; 'down': from then on nothing answers; 'refused': the next write is a 503 that made nothing; 'rejected': a clear no */
+  const fail = { next: null as 'lost' | 'lost-then-down' | 'refused' | 'rejected' | null, down: false };
   const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const ok = (result: unknown) => answer(200, { success: true, result });
   const wrote = (what: string, make: () => unknown) => {
     const mode = fail.next;
     fail.next = null;
     if (mode === 'refused') return answer(503, { success: false, code: 'unavailable', error: 'unavailable' });
+    if (mode === 'rejected') return answer(422, { success: false, code: 'invalid_request', error: 'no' });
     writes.push(what);
     const result = make();
     if (!mode) return ok(result);
@@ -332,14 +334,15 @@ for (const op of OPERATIONS) {
       }
     });
 
-    it('a refused attempt leaves nothing behind, and Retry makes the change once', async () => {
+    it('a failed attempt is marked as such, and Retry makes the change once, under the same rows', async () => {
       const id = await propose();
       t.videos.fail.next = 'refused';
       assert.equal((await t.approve(id)).status, 'failed');
-      assert.deepEqual(await keys(), [], 'no audit row for a change that did not happen');
+      assertKeptAsFailed(await t.tierAudit(), (await keys()).length);
       assert.equal((await t.retry(id)).status, 'applied');
       assert.deepEqual(t.videos.writes, [op.write]);
       assert.deepEqual(await keys(), op.audit);
+      assert.ok(!(await t.tierAudit()).some(auditFailed), 'the change was made');
     });
 
     it('a change made while its answer was lost, with nothing answering after it: Retry finishes it without a second write', async () => {
@@ -406,7 +409,7 @@ describe('tiers.change: a tier request approved', () => {
     assert.equal((await t.approve(id)).status, 'failed');
     t.videos.state.request = { ...t.videos.state.request, status: 'approved', decidedBy: 'someone-else', decidedAt: new Date().toISOString() };
     assert.equal((await t.retry(id)).status, 'stale');
-    assert.equal((await t.tierAudit()).length, 0);
+    assertKeptAsFailed(await t.tierAudit());
   });
 });
 
@@ -602,5 +605,35 @@ describe('tiers.change scopes', () => {
       assert.ok(label?.en && label.ar, scope);
     }
     assert.equal(WORKFLOW_ACTIONS['tiers.change'].defaultRule.approvalsNeeded, 0, 'WF-D1: direct');
+  });
+});
+
+describe('tiers.change: the record of a retried request', () => {
+  it('a clear no drops the row of a first attempt, not one an earlier attempt left', async () => {
+    for (const earlier of [false, true]) {
+      const t = setup();
+      await t.needApprover('assign');
+      const id = (await t.call('PUT', '/users/u1/creator-tier', { tierId: 'creator' })).body.result.request.id as string;
+      t.videos.fail.next = earlier ? 'refused' : 'rejected';
+      await t.approve(id);
+      if (earlier) {
+        t.videos.fail.next = 'rejected';
+        await t.retry(id);
+        assertKeptAsFailed(await t.tierAudit());
+      } else assert.deepEqual(await t.tierAudit(), []);
+    }
+  });
+
+  it('the mark goes once a later attempt is applied', async () => {
+    const t = setup();
+    await t.needApprover('assign');
+    const id = (await t.call('PUT', '/users/u1/creator-tier', { tierId: 'creator' })).body.result.request.id as string;
+    t.videos.fail.next = 'refused';
+    assert.equal((await t.approve(id)).status, 'failed');
+    assertKeptAsFailed(await t.tierAudit());
+    assert.equal((await t.retry(id)).status, 'applied');
+    const rows = await t.tierAudit();
+    assert.equal(rows.length, 1);
+    assert.equal(auditFailed(rows[0]), false, 'made in the end');
   });
 });

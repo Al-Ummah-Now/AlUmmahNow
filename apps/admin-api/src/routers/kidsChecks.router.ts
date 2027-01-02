@@ -15,6 +15,8 @@
  * existing child-safety queue, and it is looked at there. Calling it suitable needs a fresh sign-in
  * (middleware/step-up-routes.ts), as approving an escalated review does.
  *
+ * Whoever uploaded the video decides nothing about it (403 `own_item`); a super admin may, and the record says so.
+ *
  * A video under a takedown (lib/moderation/takedown.ts) is only for super admins: not listed, and 403 by its id.
  *
  * 409 `changed_since`: the video was edited after the page was loaded, so the decision was about something else.
@@ -38,6 +40,7 @@ import {
   readKidsCheckUsage,
   recheckKids,
   removeKidsMark,
+  videoOwner,
   writeKidsCheckConfig,
   type KidsActionResult,
   type KidsCheckDetail,
@@ -45,6 +48,7 @@ import {
   type KidsCheckListView,
 } from '../lib/kidsChecks';
 import { logger } from '../lib/logger';
+import { OWN_ITEM, ownItem } from '../lib/moderation/own-item';
 import { hiddenFrom, hiddenVideoIds } from '../lib/moderation/takedown';
 import { resolveNames } from '../lib/queue/names';
 import { hasPermission } from '../lib/roles';
@@ -198,7 +202,10 @@ async function act(c: C, action: string, run: (env: KidsCheckEnv, id: string) =>
   const before = await readKidsCheck(env, id);
   if (!before) return apiError(c, 404, 'not_found');
   if (before.held && !may(c, 'review:escalated')) return apiError(c, 403, 'forbidden');
-  const result = await run(env, id);
+  // Running the check again decides nothing
+  const mine = action === 'recheck' ? null : ownItem({ id: actorOf(c), roles: c.get('auth')?.roles }, await videoOwner(env, id));
+  if (mine?.refused) return apiError(c, 403, OWN_ITEM);
+  const result = await run(mine ? { ...env, own: mine.details } : env, id);
   if ('error' in result) {
     const status = STATUS[result.error];
     return apiError(c, status, status === 404 ? 'not_found' : `kids_${result.error}`);

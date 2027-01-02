@@ -14,6 +14,7 @@ export interface AppConfigHistoryEntry {
   actorId: string;
   actorName: string | null;
   createdAt: string;
+  failed?: true;
 }
 
 async function action<T>(run: () => Promise<T>): Promise<ActionResult<T>> {

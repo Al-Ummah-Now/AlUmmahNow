@@ -3,15 +3,16 @@
  * `banned` outcome (lib/moderation/reportDecision.ts) both come here.
  *
  * The caller has checked the users:manage permission. The audit row goes in
- * first and is dropped again if api-videos refuses, so the log never misses a
+ * first and is settled if that fails (lib/audit/settle.ts), so the log never misses a
  * ban and never records one that did not happen (same rule as `audited` in
  * content.router.ts). api-videos writes the ban and queues the job that hides
  * the user's channels, videos and live streams.
  */
 import type { AdminJob, VideosBan } from '@al-ummah/shared-types';
 import { callVideos, type VideosClientEnv } from './videosClient';
-import { dropAudit, writeAudit } from './audit';
+import { writeAudit } from './audit';
 import { logger } from '../logger';
+import { settleAudit } from '../audit/settle';
 
 interface BanDb {
   prepare(sql: string): {
@@ -50,7 +51,7 @@ export async function banVideosUser(env: VideosClientEnv & { REPORTS_DB: BanDb }
     logger.info('[Content] Action', { kind: 'user', id: input.userId, action: 'ban', actorId: input.actorId });
     return result;
   } catch (error) {
-    await dropAudit(env.REPORTS_DB, auditId).catch((e) => logger.error('[Content] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+    await settleAudit(env.REPORTS_DB, auditId, error);
     throw error;
   }
 }

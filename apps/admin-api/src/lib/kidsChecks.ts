@@ -32,6 +32,7 @@ import {
 } from '@al-ummah/shared-types';
 import { applyAdminCategory, type D1Like, type Producer } from './categorySuggestions';
 import { logger } from './logger';
+import type { OwnItem } from './moderation/own-item';
 import { updateJson, type CasBucket } from './r2Cas';
 
 /** `decide`: a person is needed, whatever the reason. The other views are the states themselves. */
@@ -43,6 +44,8 @@ export interface KidsCheckEnv {
   reports: D1Like;
   videos: CasBucket;
   queue?: Producer | undefined;
+  /** Kept with what is done (lib/moderation/own-item.ts). */
+  own?: OwnItem['details'];
 }
 
 export interface KidsCheckListItem extends Omit<KidsCheckView, 'log'> {
@@ -142,6 +145,9 @@ export interface KidsCheckDetail extends KidsCheckView {
 export const KIDS_ACTIONS = ['kids_suitable', 'kids_not_suitable', 'kids_unmark', 'kids_recheck'] as const;
 
 /** The stored video. Null when it is gone or its record is damaged: the check then ends as failed, and its page must still open. */
+/** Who uploaded the video; null when there is none. */
+export const videoOwner = async (env: KidsCheckEnv, videoId: string): Promise<unknown> => (await readVideo(env, videoId))?.userId ?? null;
+
 async function readVideo(env: KidsCheckEnv, videoId: string): Promise<Record<string, unknown> | null> {
   const object = await env.videos.get(videoId);
   if (!object) return null;
@@ -209,14 +215,14 @@ export async function decideKids(env: KidsCheckEnv, input: { videoId: string; co
     if (isAgeRestricted(video as ContentFlagFields)) return { ok: false, error: 'age_restricted' };
   }
   if (!(await decideKidsCheck(env.db, { ...input, userId: actorId, now }))) return { ok: false, error: 'changed_since' };
-  await audit(env.reports, input.suitable ? 'kids_suitable' : 'kids_not_suitable', actorId, input.videoId, { from: row.state, contentKey: input.contentKey }, now);
+  await audit(env.reports, input.suitable ? 'kids_suitable' : 'kids_not_suitable', actorId, input.videoId, { from: row.state, contentKey: input.contentKey, ...env.own }, now);
   return { ok: true };
 }
 
 /** To a category that is not for kids: the check ends with it, unless the video itself is marked made for kids. */
 export async function moveOutOfKids(env: KidsCheckEnv, videoId: string, category: string, actorId: string, now = Date.now()): Promise<KidsActionResult> {
   if (isKidsCategory(category)) return { ok: false, error: 'still_kids' };
-  const [result] = await applyAdminCategory({ db: env.db, reports: env.reports, videos: env.videos }, [videoId], { kind: 'set', category }, actorId, now);
+  const [result] = await applyAdminCategory({ db: env.db, reports: env.reports, videos: env.videos, ...(env.own ? { own: env.own } : {}) }, [videoId], { kind: 'set', category }, actorId, now);
   return result?.ok ? { ok: true } : { ok: false, error: 'video_missing' };
 }
 
@@ -230,7 +236,7 @@ export async function removeKidsMark(env: KidsCheckEnv, videoId: string, actorId
   });
   if (refusal || !written) return { ok: false, error: refusal ?? 'video_missing' };
   if (written.written) await syncSearchDocument(env.db, 'video', videoId, written.value, { version: written.version ?? now });
-  await audit(env.reports, 'kids_unmark', actorId, videoId, {}, now);
+  await audit(env.reports, 'kids_unmark', actorId, videoId, { ...env.own }, now);
   return { ok: true };
 }
 

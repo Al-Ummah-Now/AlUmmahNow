@@ -286,7 +286,9 @@ export function changeLines(details: Record<string, unknown> | null | undefined,
     }
     out.push({ field: path, value, previous: prev });
   };
-  walk(details ?? {}, previous ?? {}, '');
+  // `failed` is the mark of the row, not a field of the settings (shown beside the line)
+  const { failed: _mark, ...fields } = details ?? {};
+  walk(fields, previous ?? {}, '');
   if (!out.length && previous) walk(Object.fromEntries(Object.keys(previous).map((k) => [k, null])), previous, '');
   return out;
 }

@@ -10,6 +10,7 @@ import { Hono } from 'hono';
 import youtubeImportRouter, { YOUTUBE_IMPORT_SECRET_AUDIT_KEY, YOUTUBE_IMPORT_SETTINGS_AUDIT_KEY, parseYoutubeImportSettings } from '../src/routers/youtubeImport.router';
 import { SERVICE_RETRIES } from '../src/lib/errors-actions';
 import { sqliteD1 } from './d1-sqlite';
+import { assertKeptAsFailed } from './audit-failed';
 
 const CLIENT_ID = '123456789012-abcdefghijklmnop.apps.googleusercontent.com';
 const VIEW = { enabled: false, clientId: '', updatedAt: null, updatedBy: null, secretPresent: true, redirectUri: 'https://videos.api.qa.alummahnow.net/api/youtube-import/oauth/callback', scopes: [], ready: false };
@@ -81,11 +82,11 @@ describe('/api/youtube-import/settings', () => {
     assert.equal(rows[0].actor_id, 'admin-1');
   });
 
-  it('drops the audit row when api-videos fails', async () => {
+  it('keeps the audit row, marked failed, when api-videos fails', async () => {
     const { req, audit } = setup(['Admin'], true);
     const res = await req('/api/youtube-import/settings', put({ enabled: true }));
     assert.equal(res.status, 500);
-    assert.equal((await audit()).length, 0);
+    assertKeptAsFailed(await audit());
   });
 
   it('validates the change', () => {
@@ -140,9 +141,9 @@ describe('/api/youtube-import/client-secret', () => {
     assert.equal((await audit()).length, 0);
   });
 
-  it('drops the audit row when api-videos fails', async () => {
+  it('keeps the audit row, marked failed, when api-videos fails', async () => {
     const { req, audit } = setup(['Admin'], true);
     assert.equal((await req('/api/youtube-import/client-secret', put({ value: SECRET }))).status, 500);
-    assert.equal((await audit()).length, 0);
+    assertKeptAsFailed(await audit());
   });
 });

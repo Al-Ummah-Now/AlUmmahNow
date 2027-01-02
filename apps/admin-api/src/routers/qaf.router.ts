@@ -5,6 +5,7 @@ import { logger } from '../lib/logger';
 import { callVideosInternal, ProcessingApiError } from '../lib/processing/videosProcessing';
 import { auditOriginJson } from '../lib/request-origin';
 import { hasPermission } from '../lib/roles';
+import { settleAudit } from '../lib/audit/settle';
 
 const router = new Hono<{ Bindings: AdminBindings; Variables: { auth?: AuthContext } }>();
 const path = '/internal/qaf';
@@ -36,8 +37,7 @@ router.put('/', async (c) => {
     const result = await callVideosInternal<QafSettings>(c.env, path, { method: 'PUT', json: body });
     return c.json({ success: true, result });
   } catch (error) {
-    await audit.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run()
-      .catch(() => logger.warn('[Qaf] Could not discard the audit entry for a failed settings change'));
+    await settleAudit(audit, id, error);
     throw error;
   }
 });

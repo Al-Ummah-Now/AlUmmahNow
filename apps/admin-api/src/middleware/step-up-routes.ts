@@ -36,6 +36,7 @@ export const STEP_UP_ROUTES: readonly { method: Method; path: string; what: stri
   { method: 'POST', path: '/api/content/profile-emails/jobs', what: 'Check or repair profile emails' },
   { method: 'POST', path: '/api/content/users/:id/delete-data', what: "Delete a user's data" },
   { method: 'POST', path: '/api/moderation/reports/:reportId/action', what: "Report outcome \"banned\" (bans the owner)", when: reportActionBans },
+  { method: 'POST', path: '/api/moderation/queue/items/:entityType/:entityId/action', what: 'Outcome "banned" for an item (bans the owner)', when: reportActionBans },
   // Video review (AUN-VIDEO-REVIEW, docs/specs/VIDEO-REVIEW.md): revealing an item with a minor flagged,
   // approving an escalated item (minors, extremism)
   { method: 'POST', path: '/api/review/:id/reveal', what: 'Reveal a review item with a minor flagged', when: revealNeedsStepUp },

@@ -18,7 +18,7 @@ const tAr = createTranslator('ar');
 describe('report outcomes', () => {
   it('every type may be dismissed, and every reason has a text in both languages', () => {
     for (const type of REPORT_ENTITY_TYPES) assert.ok(REPORT_OUTCOMES_BY_TYPE[type].includes('dismissed'), type);
-    for (const reason of ['not_for_type', 'not_for_post_comment', 'item_gone', 'permission', 'taken_down', 'own_ad'] as const) {
+    for (const reason of ['not_for_type', 'not_for_post_comment', 'item_gone', 'permission', 'taken_down', 'own_ad', 'own_item'] as const) {
       const key = outcomeReasonKey(reason);
       assert.notEqual(tEn(key), key);
       assert.match(tAr(key), /[\u0600-\u06ff]/);
@@ -51,6 +51,7 @@ describe('report outcomes', () => {
     assert.equal(actionErrorKey(403, 'forbidden'), 'actions.reasonPermission');
     assert.equal(actionErrorKey(503, 'not_applied'), 'actions.failed');
     assert.equal(actionErrorKey(403, 'own_ad'), 'actions.reasonOwnAd');
+    assert.equal(actionErrorKey(403, 'own_item'), 'actions.reasonOwnItem');
     assert.equal(actionErrorKey(400, 'note_too_long'), 'actions.noteTooLong');
   });
 });

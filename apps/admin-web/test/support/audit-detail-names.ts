@@ -109,7 +109,8 @@ export function auditDetailNames(shapes: readonly Shape[]): AuditDetailNames {
       else if (ts.isShorthandPropertyAssignment(node) && VALUES.has(node.name.text)) read(checker.getTypeOfSymbolAtLocation(checker.getShorthandAssignmentValueSymbol(node)!, node), node);
       else if (ts.isCallExpression(node)) {
         const callee = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : node.expression.getText();
-        if (HELPERS.has(callee)) {
+        // A zod schema has a `record` of its own
+        if (HELPERS.has(callee) && !node.expression.getText().startsWith('z.')) {
           for (const arg of node.arguments) {
             // What the change says it replaced: `(r) => ({ status: r.previous.status })`
             if (ts.isArrowFunction(arg) && ts.isParenthesizedExpression(arg.body)) {

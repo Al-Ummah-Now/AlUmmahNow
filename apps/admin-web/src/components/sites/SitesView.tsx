@@ -7,6 +7,7 @@
  * changes ask in the in-app dialog, never a browser prompt.
  */
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { FailedNote } from '@/components/audit/FailedNote';
 import { useRouter } from 'next/navigation';
 import { formatDateTime, parseDigits, SITE_OFFLINE_DAYS, SITE_TIER_SEEDS, suggestSiteSlug, validateSiteSlug, type AdminSuggestion, type SiteLimits, type SiteLocale, type SiteSettings, type SiteStatus, type SiteTier } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -327,6 +328,7 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
           {detail?.history.map((h) => (
             <li key={h.id} className="text-fg-muted">
               <Tip text={h.action}>{actionLabel(h.action, t)}</Tip><Sep />{formatDateTime(locale, h.createdAt)}<Sep /><UserName id={h.actorId} showEmail={false} />
+              <FailedNote failed={h.details?.failed} />
             </li>
           ))}
         </ul>

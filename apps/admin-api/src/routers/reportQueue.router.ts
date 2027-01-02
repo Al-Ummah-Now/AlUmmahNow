@@ -108,7 +108,7 @@ app.post('/items/:entityType/:entityId/action', async (c) => {
 app.post('/items/:entityType/:entityId/restore', async (c) => {
   const { type, id } = itemParams(c);
   const body = ((await c.req.json().catch(() => null)) ?? {}) as { notes?: unknown };
-  const result = await restoreItem(c.env, { type, id, notes: notesOf(body), actorId: c.get('auth')?.userId ?? 'unknown' });
+  const result = await restoreItem(c.env, { type, id, notes: notesOf(body), actorId: c.get('auth')?.userId ?? 'unknown', roles: c.get('auth')?.roles });
   return c.json({ success: true, result });
 });
 

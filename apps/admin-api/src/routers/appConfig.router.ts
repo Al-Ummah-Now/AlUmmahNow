@@ -29,6 +29,7 @@ import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 import { apiError } from '../lib/api-error';
 import { pageLimit } from '../middleware/page-limit';
+import { settleAudit } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -151,7 +152,7 @@ app.put('/releases/available', async (c) => {
     logger.info('[AppConfig] Store upload marked', { actorId: actorOf(c), app: body.app, platform: body.platform, source: body.source, version: body.version });
     return c.json({ success: true, result });
   } catch (error) {
-    await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run().catch(() => undefined);
+    await settleAudit(db, id, error);
     throw error;
   }
 });
@@ -188,7 +189,7 @@ app.put('/downloads-visibility', async (c) => {
     logger.info('[AppConfig] Downloads visibility saved', { actorId: actorOf(c) });
     return c.json({ success: true, changed: true, result });
   } catch (error) {
-    await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run().catch(() => undefined);
+    await settleAudit(db, id, error);
     throw error;
   }
 });
@@ -198,15 +199,15 @@ app.get('/:key/history', async (c) => {
   if (!isKey(key)) return c.json({ success: false, code: 'not_found', error: 'Unknown document' }, 404);
   const limit = pageLimit(c.req.query('limit'), 10);
   const { results } = await c.env.REPORTS_DB
-    .prepare('SELECT id, actor_id, created_at FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, id DESC LIMIT ?')
+    .prepare("SELECT id, actor_id, created_at, COALESCE(json_extract(new_value, '$.failed'), json_extract(new_value, '$.details.failed')) AS failed FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, id DESC LIMIT ?")
     .bind(appConfigAuditKey(key), limit)
-    .all<{ id: string; actor_id: string; created_at: string }>();
+    .all<{ id: string; actor_id: string; created_at: string; failed: number | null }>();
   const rows = results ?? [];
   // Names, not ids (#745); without the lookup the entries still list, by id
   const names = await lookupMany(c.env, [], rows.map((r) => r.actor_id));
   const entries = rows.map((r) => {
     const user = names?.users.get(r.actor_id);
-    return { id: r.id, actorId: r.actor_id, actorName: user?.displayName || (user?.userName ? `@${user.userName}` : null), createdAt: r.created_at };
+    return { id: r.id, actorId: r.actor_id, actorName: user?.displayName || (user?.userName ? `@${user.userName}` : null), createdAt: r.created_at, ...(r.failed === 1 ? { failed: true } : {}) };
   });
   return c.json({ success: true, result: { entries } });
 });
@@ -250,9 +251,7 @@ app.put('/:key', async (c) => {
     logger.info('[AppConfig] Document replaced', { key, actorId: actorOf(c) });
     return c.json({ success: true, changed: true, result: { key, value } });
   } catch (error) {
-    await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run().catch((dropError) =>
-      logger.error('[AppConfig] Could not drop the audit row of a failed change', { key, error: String(dropError) }),
-    );
+    await settleAudit(db, id, error);
     throw error;
   }
 });

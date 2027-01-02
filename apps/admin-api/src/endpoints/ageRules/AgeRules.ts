@@ -20,6 +20,7 @@ import { apiError } from '../../lib/api-error';
 import { ageRulesChecks } from '../../lib/age-rules-checks';
 import { resolveNames } from '../../lib/queue/names';
 import { auditOriginJson } from '../../lib/request-origin';
+import { discardAudit, markAuditFailed } from '../../lib/audit/settle';
 
 export const AGE_RULES_AUDIT_KEY = 'age-rules';
 const TAGS = ['Age rules'];
@@ -54,7 +55,7 @@ export const AgeRulesSaveSchema = z.object({ numbers: Numbers, expectedVersion: 
 export const AgeRulesSavedSchema = z.object({ success: z.literal(true), changed: z.boolean(), result: z.object({ numbers: Numbers, version: z.number().int() }) });
 export const AgeRulesHistorySchema = z.object({
   success: z.literal(true),
-  result: z.object({ entries: z.array(z.object({ id: z.string(), from: Numbers.nullable(), to: Numbers, actorId: z.string(), actorName: z.string().nullable(), createdAt: z.string() })) }),
+  result: z.object({ entries: z.array(z.object({ id: z.string(), from: Numbers.nullable(), to: Numbers, actorId: z.string(), actorName: z.string().nullable(), createdAt: z.string(), failed: z.literal(true).optional() })) }),
 });
 
 const namesOf = async (c: AppContext, ids: string[]) => (await resolveNames(c.env.SEARCH_DB as never, { profiles: ids })).profiles;
@@ -129,20 +130,18 @@ export class AgeRulesPut extends AgeRulesRoute {
       .prepare('INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(auditId, AGE_RULES_AUDIT_KEY, current ? JSON.stringify(current.numbers) : null, JSON.stringify(numbers), actorId, now, auditOriginJson())
       .run();
-    const drop = () =>
-      db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(auditId).run().catch((error: unknown) =>
-        logger.error('[AgeRules] Could not drop the audit row of a change that was not made', { auditId, error: String(error) }));
     let saved;
     try {
       saved = await writeAgeRules(env, { numbers, expectedVersion, actorId, now });
     } catch (error) {
-      // The write may have landed: the row stays only if the numbers are there
+      // The write may have landed: the row stays as it is if the numbers are there, and marked if that can't be read
       const after = await readAgeRules(env, { fresh: true }).catch(() => undefined);
-      if (after !== undefined && !(after && after.version === expectedVersion + 1 && after.updatedAt === now)) await drop();
+      if (after === undefined) await markAuditFailed(db, auditId);
+      else if (!(after && after.version === expectedVersion + 1 && after.updatedAt === now)) await discardAudit(db, auditId);
       throw error;
     }
     if (!saved) {
-      await drop();
+      await discardAudit(db, auditId);
       return changed();
     }
     logger.info('[AgeRules] Ages changed', { actorId, version: saved.version });
@@ -169,16 +168,19 @@ export class AgeRulesHistory extends AgeRulesRoute {
       .all<{ id: string; old_value: string | null; new_value: string; actor_id: string; created_at: string }>();
     const rows = results ?? [];
     const names = await namesOf(c, [...new Set(rows.map((r) => r.actor_id))]);
-    const numbersOf = (raw: string | null): AgeNumbers | null => {
+    const read = (raw: string | null): { numbers: AgeNumbers | null; failed: boolean } => {
       try {
-        return raw ? parseAgeNumbers(JSON.parse(raw)) : null;
+        const { failed, ...numbers } = JSON.parse(raw ?? '{}') as Record<string, unknown>;
+        return { numbers: parseAgeNumbers(numbers), failed: failed === true };
       } catch {
-        return null;
+        return { numbers: null, failed: false };
       }
     };
     const entries = rows.flatMap((r) => {
-      const to = numbersOf(r.new_value);
-      return to ? [{ id: r.id, from: numbersOf(r.old_value), to, actorId: r.actor_id, actorName: names.get(r.actor_id) ?? null, createdAt: r.created_at }] : [];
+      const { numbers: to, failed } = read(r.new_value);
+      return to
+        ? [{ id: r.id, from: read(r.old_value).numbers, to, actorId: r.actor_id, actorName: names.get(r.actor_id) ?? null, createdAt: r.created_at, ...(failed ? { failed: true as const } : {}) }]
+        : [];
     });
     return c.json({ success: true, result: { entries } }, 200, NO_STORE);
   }

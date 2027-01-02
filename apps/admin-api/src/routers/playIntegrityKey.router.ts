@@ -10,12 +10,13 @@ import { Hono, type Context } from 'hono';
 import { checkPlayIntegrityKey, isSuperAdmin, type PlayIntegrityKeyProblem } from '@al-ummah/shared-types';
 import { apiError } from '../lib/api-error';
 import { logger } from '../lib/logger';
-import { dropAudit, writeAudit } from '../lib/content/audit';
+import { writeAudit } from '../lib/content/audit';
 import { callVideos, type VideosClientEnv } from '../lib/content/videosClient';
 import { mobileAppsEnvironment, readMobileApps } from '../lib/mobileApps';
 import { playIntegrityKeyView, removePlayIntegrityKey, savePlayIntegrityKey, testPlayIntegrityKey } from '../lib/play-integrity-key';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { brandOfEnv } from '@al-ummah/tenancy';
+import { settleAudit } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -75,7 +76,7 @@ app.put('/', async (c) => {
   const problem = checkPlayIntegrityKey(value);
   if (problem) return apiError(c, 400, 'invalid_key', { reason: problem, error: KEY_ERRORS[problem] } as never);
   const before = await playIntegrityKeyView(c.env);
-  // Audited first, with the service account's email only; a failed save drops the row again
+  // Audited first, with the service account's email only; a failed save settles the row
   const email = (JSON.parse(String(value)) as { client_email: string }).client_email.trim();
   const auditId = await writeAudit(c.env.REPORTS_DB, {
     ...AUDIT,
@@ -88,7 +89,7 @@ app.put('/', async (c) => {
     const out = await savePlayIntegrityKey(c.env, String(value), actor(c));
     return ok(c, { playIntegrityKey: out.view, test: out.test });
   } catch (error) {
-    await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
+    await settleAudit(c.env.REPORTS_DB, auditId, error);
     throw error;
   }
 });
@@ -117,7 +118,7 @@ app.delete('/', async (c) => {
   try {
     await removePlayIntegrityKey(c.env, actor(c));
   } catch (error) {
-    await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
+    await settleAudit(c.env.REPORTS_DB, auditId, error);
     throw error;
   }
   return ok(c, { playIntegrityKey: await playIntegrityKeyView(c.env, bound === true) });

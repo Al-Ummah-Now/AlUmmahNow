@@ -169,6 +169,16 @@ describe('step-up routes', () => {
     assert.equal(((await dismiss.json()) as { action: string }).action, 'dismissed');
   });
 
+  it('"banned" for an item needs a fresh sign-in like "banned" for one report; its other outcomes do not', async () => {
+    const app = makeApp();
+    app.post('/api/moderation/queue/items/:entityType/:entityId/action', async (c) => c.json(await c.req.json()));
+    const act = (action: string, age: number) => app.request('/api/moderation/queue/items/video/v1/action', { method: 'POST', headers: { 'content-type': 'application/json', 'x-auth-time': String(now() - age) }, body: JSON.stringify({ action }) }, env);
+    const stale = await act('banned', 3600);
+    assert.deepEqual([stale.status, ((await stale.json()) as { error: string }).error], [401, 'step_up_required']);
+    assert.equal((await act('banned', 60)).status, 200);
+    for (const action of ['dismissed', 'removed', 'deleted', 'warning']) assert.equal((await act(action, 3600)).status, 200, action);
+  });
+
   it('reads are never stepped up', async () => {
     const res = await makeApp().request('/api/reports', { headers: { 'x-auth-time': String(now() - 3600) } }, env);
     assert.equal(res.status, 200);
@@ -178,6 +188,7 @@ describe('step-up routes', () => {
     const paths = STEP_UP_ROUTES.map((r) => `${r.method} ${r.path}`);
     for (const p of [
       'POST /api/auth-requests',
+      'POST /api/moderation/queue/items/:entityType/:entityId/action',
       'POST /api/content/users/:id/ban',
       'POST /api/content/users/:id/unban',
       'POST /api/content/users/:id/delete-data',

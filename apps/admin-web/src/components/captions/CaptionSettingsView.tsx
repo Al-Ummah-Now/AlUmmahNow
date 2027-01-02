@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { FailedNote } from '@/components/audit/FailedNote';
 import Link from '@/components/AppLink';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -764,6 +765,7 @@ function HistorySection() {
               return (
                 <li key={a.id}>
                   {fillNodes(t('captionSettings.historyEntry'), { date: <LocalTime value={a.createdAt} withTime />, actor: <UserName id={a.actorId} showEmail={false} /> })}
+                  <FailedNote failed={a.details?.failed} />
                   {changes?.length ? (
                     <span className="block text-xs">
                       <code dir="ltr">{changes.map((c) => c.path).join(', ')}</code>

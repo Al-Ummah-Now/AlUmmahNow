@@ -1,5 +1,7 @@
 import { TranslationEditor } from './components/TranslationEditor';
 import { getI18nMetadata } from '@/lib/api/i18n';
+import { getAdminSession } from '@/lib/auth';
+import { canManageTranslations } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { formatNumber } from '@/i18n/translate';
 import { ErrorAlert, cardClass } from '@/components/ui';
@@ -12,6 +14,7 @@ export default async function TranslationsPage() {
   const { t, locale } = await getI18n();
   // getI18nMetadata logs and returns null on failure
   const metadata = await getI18nMetadata();
+  const canEdit = canManageTranslations((await getAdminSession())?.user.role);
 
   return (
     <div>
@@ -41,7 +44,11 @@ export default async function TranslationsPage() {
 
       <RelatedSettings settingId="translations-languages" className="mb-8" />
 
-      <TranslationEditor availableLocales={metadata?.locales || ['en', 'ar']} />
+      {canEdit ? (
+        <TranslationEditor availableLocales={metadata?.locales || ['en', 'ar']} />
+      ) : (
+        <p className="text-sm text-fg-muted" data-testid="translations-read-only">{t('translations.readOnly')}</p>
+      )}
     </div>
   );
 }

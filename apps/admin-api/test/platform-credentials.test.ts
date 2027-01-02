@@ -17,6 +17,7 @@ import platformCredentialsRouter from '../src/routers/platformCredentials.router
 import { testCloudflareMedia } from '../src/lib/platform-credentials';
 import { sqliteD1 } from './d1-sqlite';
 import { MemoryR2 } from './r2-fake';
+import { assertKeptAsFailed } from './audit-failed';
 
 const TOKEN = 'Abcdefghijklmnopqrstuvwxyz0123456789-_QZ';
 const OTHER = 'Zyxwvutsrqponmlkjihgfedcba9876543210-_AB';
@@ -320,14 +321,14 @@ describe('Create / Rotate with the token manager', () => {
     assert.equal((await audit()).length, 0);
   });
 
-  it('a Secrets Store refusal deletes the new token and leaves no audit row', async () => {
+  it('a Secrets Store refusal deletes the new token and keeps the audit row, marked failed', async () => {
     const cfAccount = account({ storeRefuses: true });
     const { req, audit } = mintSetup(cfAccount);
     const res = await req('/api/platform-credentials/cloudflare-media/create', { method: 'POST' });
     assert.equal(res.status, 502);
     assert.equal(res.body.code, 'store_refused');
     assert.deepEqual(cfAccount.deleted, ['tok-minted-1']);
-    assert.equal((await audit()).length, 0);
+    assertKeptAsFailed(await audit());
   });
 
   it('without a token manager (or with the placeholder) Create is refused and not offered', async () => {

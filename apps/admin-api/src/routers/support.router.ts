@@ -18,7 +18,7 @@ import { Hono, type Context } from 'hono';
 import { hasContentPermission, type SupportPermission } from '@al-ummah/shared-types';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { callVideos, VideosError, type VideosCall, type VideosClientEnv } from '../lib/content/videosClient';
-import { dropAudit, setAuditPrevious, writeAudit, type AuditAction } from '../lib/content/audit';
+import { setAuditPrevious, writeAudit, type AuditAction } from '../lib/content/audit';
 import { apiError } from '../lib/api-error';
 import { logger } from '../lib/logger';
 import { approveFinanceMember, FinanceError, financeAllows, financeMember, isTechStaff, listFinanceMembers, markTechStaff, removeFinanceMember } from '../lib/support-finance';
@@ -27,6 +27,7 @@ import { approveRequest, proposeChange, WorkflowError } from '../lib/workflows/e
 import { registerSupportFinanceExecutors } from '../lib/workflows/support-finance-actions';
 import { workflowCtx } from './workflows.router';
 import { stepUpAnswer } from '../middleware/passkeys';
+import { settled } from '../lib/audit/settle';
 
 registerSupportFinanceExecutors();
 
@@ -83,19 +84,14 @@ app.onError((error, c) => {
   return apiError(c, 500, 'internal_error');
 });
 
-/** Writes the audit row first and drops it when the change fails. */
+/** Writes the audit row first; a change that fails settles it (lib/audit/settle.ts). */
 async function audited<T>(c: C, entry: Omit<AuditAction, 'actorId'>, run: () => Promise<T>, previousFrom?: (result: T) => Record<string, unknown> | null | undefined): Promise<T> {
   const reports = c.env.REPORTS_DB;
   const auditId = await writeAudit(reports, { ...entry, actorId: actorOf(c) });
-  try {
-    const result = await run();
-    const previous = previousFrom?.(result);
-    if (previous) await setAuditPrevious(reports, auditId, previous).catch((e) => logger.warn('[Support] Could not record the previous value', { auditId, error: String(e) }));
-    return result;
-  } catch (error) {
-    await dropAudit(reports, auditId).catch((e) => logger.error('[Support] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
-    throw error;
-  }
+  const result = await settled(reports, auditId, run);
+  const previous = previousFrom?.(result);
+  if (previous) await setAuditPrevious(reports, auditId, previous).catch((e) => logger.warn('[Support] Could not record the previous value', { auditId, error: String(e) }));
+  return result;
 }
 
 // ---------------------------------------------------------------------------

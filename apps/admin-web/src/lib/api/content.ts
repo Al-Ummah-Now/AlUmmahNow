@@ -24,7 +24,6 @@ import type {
   AdminVideoRow,
   ChannelDetailView,
   ChannelMemberRole,
-  ContentAuditEntry,
   AdminJob,
   CursorPage,
   JobCounts,
@@ -54,10 +53,6 @@ const json = (method: string, body?: unknown): RequestInit => ({ method, ...(bod
 
 export async function getContentPermissions(): Promise<AdminContentPermission[]> {
   return (await fetchAdmin<{ permissions: AdminContentPermission[] }>(`${BASE}/permissions`)).permissions;
-}
-
-export async function getContentAudit(limit = 20): Promise<ContentAuditEntry[]> {
-  return (await fetchAdmin<{ entries: ContentAuditEntry[] }>(withQuery('/audit', { limit }))).entries;
 }
 
 // Channels

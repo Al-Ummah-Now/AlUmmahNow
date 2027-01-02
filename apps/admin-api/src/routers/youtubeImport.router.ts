@@ -23,6 +23,7 @@ import { callVideosInternal, ProcessingApiError, type ProcessingClientEnv } from
 import { logger } from '../lib/logger';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
+import { settled } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -71,8 +72,8 @@ app.get('/settings', async (c) => {
 });
 
 /**
- * Writes the audit row, makes the change in api-videos, and removes the row again when the change
- * fails, so no change goes unaudited and no failed one is logged as made.
+ * Writes the audit row, makes the change in api-videos, and settles the row when that fails
+ * (lib/audit/settle.ts), so no change goes unaudited and no failed one is logged as made.
  */
 async function audited<T>(c: C, key: string, before: unknown, after: unknown, change: () => Promise<T>): Promise<T> {
   const db = c.env.REPORTS_DB;
@@ -81,16 +82,7 @@ async function audited<T>(c: C, key: string, before: unknown, after: unknown, ch
     .prepare('INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(auditId, key, JSON.stringify(before), JSON.stringify(after), actorOf(c), new Date().toISOString(), auditOriginJson())
     .run();
-  try {
-    return await change();
-  } catch (error) {
-    await db
-      .prepare('DELETE FROM site_settings_log WHERE id = ?')
-      .bind(auditId)
-      .run()
-      .catch((dropError) => logger.error('[YouTubeImport] Could not drop the audit row of a failed change', { key, error: String(dropError) }));
-    throw error;
-  }
+  return settled(db, auditId, change);
 }
 
 app.put('/settings', async (c) => {

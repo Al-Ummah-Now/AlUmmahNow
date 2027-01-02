@@ -122,6 +122,18 @@ describe('/api/video-categories', () => {
     assert.deepEqual(await audit(), []);
   });
 
+  it('undone means everything the change held is back, not only the names', async () => {
+    const { req, send, list, audit } = setup(['admin'], { queueFails: true });
+    const fiqh = async () => {
+      const { label, hint, retired, kids, position } = (await list()).categories.find((c: any) => c.value === 'fiqh');
+      return { label, hint, retired, kids, position };
+    };
+    const before = await fiqh();
+    assert.equal((await req('/api/video-categories/fiqh', send('PATCH', { labelEn: 'Jurisprudence', hint: 'Rulings', retired: true }))).status, 503);
+    assert.deepEqual(await fiqh(), before);
+    assert.deepEqual(await audit(), []);
+  });
+
   it('retire hides from the active list (label kept), restore brings it back; the last active one stays', async () => {
     const { req, send, list, audit } = setup(['admin']);
     assert.equal((await req('/api/video-categories/ramadan', send('PATCH', { retired: true }))).status, 200);

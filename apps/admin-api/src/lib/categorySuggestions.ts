@@ -30,6 +30,7 @@ import {
   type CategorySuggestionRow,
   type SearchDb,
 } from '@al-ummah/shared-types';
+import type { OwnItem } from './moderation/own-item';
 import { updateJson, type CasBucket } from './r2Cas';
 import { isInternalVideoKey } from '@al-ummah/shared-types';
 import { pageLimit } from '../middleware/page-limit';
@@ -238,7 +239,7 @@ export interface BulkResult {
  * replaces it; the search row is refreshed; the suggestion's outcome is recorded.
  */
 export async function applyAdminCategory(
-  env: { db: SearchDb; reports: D1Like; videos: CasBucket; /** Called when a move ended a kids check that had failed */ kidsCheckClosed?: (videoId: string) => void },
+  env: { db: SearchDb; reports: D1Like; videos: CasBucket; /** Called when a move ended a kids check that had failed */ kidsCheckClosed?: (videoId: string) => void; /** Kept with the change (lib/moderation/own-item.ts) */ own?: OwnItem['details'] },
   videoIds: string[],
   action: { kind: 'accept' } | { kind: 'set'; category: string },
   actorId: string,
@@ -283,7 +284,7 @@ export async function applyAdminCategory(
       }
       if (written.written) await syncSearchDocument(env.db, 'video', videoId, written.value, { version: written.version ?? now, onFailedKidsCheckClosed: () => env.kidsCheckClosed?.(videoId) });
       await recordCategoryOutcome(env.db, videoId, target, actorId, now);
-      await audit(env.reports, action.kind === 'accept' ? 'category_accept' : 'category_set', actorId, videoId, { category: target, before }, now);
+      await audit(env.reports, action.kind === 'accept' ? 'category_accept' : 'category_set', actorId, videoId, { category: target, before, ...env.own }, now);
       results.push({ videoId, ok: true, category: target });
     } catch (error) {
       results.push({ videoId, ok: false, error: error instanceof Error ? error.message : String(error) });

@@ -24,6 +24,7 @@ import { auditOriginJson } from '../lib/request-origin';
 import { loadCostSettings } from '../lib/opsCost';
 import { xMonthlyCapCeiling } from '@al-ummah/shared-types';
 import { pageLimit } from '../middleware/page-limit';
+import { settled } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -74,7 +75,7 @@ function needManage(c: C) {
   }
 }
 
-/** Audits first, then runs the change; the audit row is dropped again when the change fails. */
+/** Audits first, then runs the change; a change that fails settles its row (lib/audit/settle.ts). */
 async function audited<T>(c: C, key: string, oldValue: unknown, newValue: unknown, change: () => Promise<T>): Promise<T> {
   const db = c.env.REPORTS_DB;
   const id = crypto.randomUUID();
@@ -82,14 +83,7 @@ async function audited<T>(c: C, key: string, oldValue: unknown, newValue: unknow
     .prepare('INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(id, key, oldValue === undefined ? null : JSON.stringify(oldValue), JSON.stringify(newValue), actorOf(c), new Date().toISOString(), auditOriginJson())
     .run();
-  try {
-    return await change();
-  } catch (error) {
-    await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run().catch((dropError) =>
-      logger.error('[Social] Could not drop the audit row of a failed change', { error: String(dropError) }),
-    );
-    throw error;
-  }
+  return settled(db, id, change);
 }
 
 /** The X cap's ceiling: the monthly budget once set (COSTS_DB cost_settings, one source; #1427). */

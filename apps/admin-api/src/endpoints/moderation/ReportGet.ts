@@ -5,6 +5,7 @@ import { addAuthToSchema } from "../../lib/openapi-auth";
 import { isSuperAdmin, reportOutcomeOptions, REPORT_OUTCOMES, type ReportableEntityType } from '@al-ummah/shared-types';
 import { ResponseError, ReportSchema, type Report } from "../../lib/types";
 import { knownOwner, mayReport, type DecisionEnv } from '../../lib/moderation/reportDecision';
+import { ownItem } from '../../lib/moderation/own-item';
 import { adForReport } from '../../lib/ads/reports';
 import { reportIntakeUrl } from '../../lib/moderation/intakeUrl';
 import { itemSummary, withCommentState, type ItemCopy } from '../../lib/moderation/reportQueue';
@@ -39,7 +40,7 @@ export class ReportGet extends AdminRoute {
                   .describe('Super admins, child safety reports: the page that opens a case for exactly this item (null: none does), and whether a sealed copy of its records was kept'),
                 ad: z.any().describe('An ad: the version that was reported, as people saw it (ReportedAdView); null when it can\'t be read'),
                 outcomes: z
-                  .array(z.object({ action: z.enum(REPORT_OUTCOMES as [string, ...string[]]), available: z.boolean(), reason: z.enum(['not_for_type', 'not_for_post_comment', 'item_gone', 'permission', 'taken_down', 'own_ad']).nullable() }))
+                  .array(z.object({ action: z.enum(REPORT_OUTCOMES as [string, ...string[]]), available: z.boolean(), reason: z.enum(['not_for_type', 'not_for_post_comment', 'item_gone', 'permission', 'taken_down', 'own_ad', 'own_item']).nullable() }))
                   .describe('What the reader may decide about the reported item, and why the rest is not offered'),
               }),
             }),
@@ -116,6 +117,7 @@ export class ReportGet extends AdminRoute {
             ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID,
             takenDown: withheld,
             ownAd,
+            ownItem: ownItem({ id: this.getUserId(c), roles: this.getRoles(c) }, ownerId).refused,
             may: mayReport(this.getRoles(c)),
           }),
         },

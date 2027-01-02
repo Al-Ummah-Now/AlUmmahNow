@@ -151,6 +151,14 @@ describe('/api/age-rules', () => {
     for (const [method, path] of [['GET', ''], ['GET', '/history']]) assert.equal((await reviewer.call(method!, path)).status, 403);
   });
 
+  it('the history keeps a change that failed or was not confirmed, and says so', async () => {
+    const t = setup(['super_admin']);
+    assert.equal((await t.call('PUT', '', { numbers: NUMBERS, expectedVersion: 0 })).status, 200);
+    await t.reports.prepare("UPDATE site_settings_log SET new_value = json_set(new_value, '$.failed', json('true'))").run();
+    const [entry] = (await t.call('GET', '/history')).body.result.entries;
+    assert.deepEqual([entry.to, entry.failed], [NUMBERS, true]);
+  });
+
   it('a write that fails leaves no audit row and answers an error', async () => {
     const t = setup(['super_admin']);
     t.search.fail('INSERT INTO age_rules');
