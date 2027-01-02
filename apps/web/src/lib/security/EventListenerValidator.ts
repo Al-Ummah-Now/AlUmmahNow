@@ -11,13 +11,15 @@
  *
  * Rejected listeners are never registered (mode `enforce`) and are reported to
  * the SecurityEventLogger. Listeners that match SUSPICIOUS_HANDLER_PATTERNS are
- * registered but reported. Element-level listeners are not intercepted: they are
+ * registered but reported, save for the ones we register on purpose
+ * (KNOWN_UNLISTED_LISTENERS and `vouch`). Element-level listeners are not intercepted: they are
  * scoped to the element they are attached to by construction.
  */
 
 import {
   BLOCKED_HANDLER_PATTERNS,
   GLOBAL_EVENT_ALLOWLIST,
+  KNOWN_UNLISTED_LISTENERS,
   SUSPICIOUS_HANDLER_PATTERNS,
 } from './allowlist';
 import { SecurityEventLogger, securityEventLogger } from './SecurityEventLogger';
@@ -57,6 +59,14 @@ function listenerSource(listener: EventListenerOrEventListenerObject): string {
   }
 }
 
+function isKnownUnlisted(type: string, listener: unknown): boolean {
+  if (typeof listener !== 'function') return false;
+  const known = KNOWN_UNLISTED_LISTENERS.filter(entry => entry.type === type);
+  if (known.length === 0) return false;
+  const source = listenerSource(listener as EventListener);
+  return known.some(({ source: pattern }) => pattern.test(source));
+}
+
 export class EventListenerValidator {
   private readonly allowlist: Set<string>;
   private readonly denylist = new Set<string>();
@@ -64,6 +74,7 @@ export class EventListenerValidator {
   private readonly reportedUnlisted = new Set<string>();
   private readonly logger: SecurityEventLogger;
   private readonly sourceCache = new WeakMap<object, ListenerValidationResult>();
+  private readonly vouched = new WeakMap<object, { type: string; suspiciousId: string }>();
   private installed: InstalledTarget[] = [];
 
   constructor(options: EventListenerValidatorOptions = {}) {
@@ -81,6 +92,14 @@ export class EventListenerValidator {
   /** Block an event type on global targets even if it is on the allowlist. */
   block(type: string): void {
     this.denylist.add(type);
+  }
+
+  /**
+   * Do not report `listener` for one suspicious pattern on one event type. Only this very function is meant: another
+   * with the same source, another type or another pattern is reported, and blocked patterns stay blocked.
+   */
+  vouch(listener: EventListener, type: string, suspiciousId: string): void {
+    this.vouched.set(listener, { type, suspiciousId });
   }
 
   isInstalled(): boolean {
@@ -101,7 +120,8 @@ export class EventListenerValidator {
     // React/input handling) legitimately use many types. They are reported once
     // per type for review; malicious handlers are still blocked by the source
     // patterns below and the CSP.
-    const unlisted = !this.allowlist.has(type) && !this.reportedUnlisted.has(type);
+    // A known listener is not reported and does not use up that one report.
+    const unlisted = !this.allowlist.has(type) && !this.reportedUnlisted.has(type) && !isKnownUnlisted(type, listener);
     if (unlisted) this.reportedUnlisted.add(type);
     if (listener === null || listener === undefined) {
       // addEventListener ignores null listeners; nothing to register.
@@ -113,9 +133,19 @@ export class EventListenerValidator {
       return { allowed: false, reason: 'invalid-listener' };
     }
 
-    const cached = this.sourceCache.get(listener as object);
-    if (cached) return unlisted ? { ...cached, suspicious: [...(cached.suspicious ?? []), 'event-type-not-allowlisted'] } : cached;
+    const result = this.withoutVouched(type, listener, this.checkSource(listener));
+    return unlisted && result.allowed ? { ...result, suspicious: [...(result.suspicious ?? []), 'event-type-not-allowlisted'] } : result;
+  }
 
+  private withoutVouched(type: string, listener: object, result: ListenerValidationResult): ListenerValidationResult {
+    const vouched = this.vouched.get(listener);
+    if (vouched?.type !== type || !result.suspicious) return result;
+    return { ...result, suspicious: result.suspicious.filter(id => id !== vouched.suspiciousId) };
+  }
+
+  private checkSource(listener: EventListenerOrEventListenerObject): ListenerValidationResult {
+    const cached = this.sourceCache.get(listener);
+    if (cached) return cached;
     const source = listenerSource(listener);
     const blocked = BLOCKED_HANDLER_PATTERNS.find(({ pattern }) => pattern.test(source));
     const result: ListenerValidationResult = blocked
@@ -124,8 +154,8 @@ export class EventListenerValidator {
           allowed: true,
           suspicious: SUSPICIOUS_HANDLER_PATTERNS.filter(({ pattern }) => pattern.test(source)).map(({ id }) => id),
         };
-    this.sourceCache.set(listener as object, result);
-    return unlisted && result.allowed ? { ...result, suspicious: [...(result.suspicious ?? []), 'event-type-not-allowlisted'] } : result;
+    this.sourceCache.set(listener, result);
+    return result;
   }
 
   /**

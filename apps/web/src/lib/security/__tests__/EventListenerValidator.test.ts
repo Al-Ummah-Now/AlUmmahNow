@@ -3,6 +3,7 @@
  * suspicious listeners are blocked and logged.
  */
 import { EventListenerValidator, createOriginCheckedHandler } from '../EventListenerValidator';
+import { BEFORE_UNLOAD } from '../allowlist';
 import { SecurityEventLogger, type SecurityEvent } from '../SecurityEventLogger';
 
 function makeLogger() {
@@ -75,6 +76,62 @@ describe('EventListenerValidator', () => {
       validator.allow('my-custom-event');
       expect(validator.validate('resize', () => undefined).allowed).toBe(true);
       expect(validator.validate('my-custom-event', () => undefined).allowed).toBe(true);
+    });
+
+    describe('listeners we register on purpose', () => {
+      // As the production build writes them
+      const written = (source: string) => new Function(`return (${source})`)() as EventListener;
+      const LEAVE = '()=>d.abort()';
+      const START_LEAVING = 'function(){B=performance.now(),setTimeout(()=>{null!==B&&(B=performance.now())})}';
+      const reported = { allowed: true, suspicious: ['event-type-not-allowlisted'] };
+
+      it.each([LEAVE, START_LEAVING])("does not report Next.js's own 'beforeunload' listener %s", source => {
+        expect(validator.validate(BEFORE_UNLOAD, written(source))).toEqual({ allowed: true, suspicious: [] });
+      });
+
+      it.each([
+        ['another listener', '()=>{}'],
+        ['one that does more', '()=>{d.abort();send(location.href)}'],
+        ['one that does more after it', '()=>d.abort()||send(1)'],
+        ['one that passes something on', '()=>d.abort(document.title)'],
+        ['a longer path', '()=>a.b.abort()'],
+        ['a changed clock', 'function(){B=performance.now(),setTimeout(()=>{null!==B&&(C=performance.now())})}'],
+        ['a longer clock', 'function(){B=performance.now(),setTimeout(()=>{null!==B&&(B=performance.now())}),send(1)}'],
+      ])("reports %s on 'beforeunload', also after the known ones", (_name, source) => {
+        validator.validate(BEFORE_UNLOAD, written(LEAVE));
+        validator.validate(BEFORE_UNLOAD, written(START_LEAVING));
+        expect(validator.validate(BEFORE_UNLOAD, written(source))).toEqual(reported);
+      });
+
+      it('reports a known source on any other unlisted type, and as an object listener', () => {
+        expect(validator.validate('totally-unknown', written(LEAVE))).toEqual(reported);
+        expect(validator.validate(BEFORE_UNLOAD, { handleEvent: written(LEAVE) })).toEqual(reported);
+      });
+
+      it('still blocks a blocked pattern on beforeunload', () => {
+        expect(validator.validate(BEFORE_UNLOAD, written('()=>eval("1")'))).toEqual({ allowed: false, reason: 'blocked-pattern:eval' });
+      });
+
+      it('does not report a vouched function for that pattern on that type, and nothing else', () => {
+        const make = () => () => void navigator.sendBeacon('/api/rum', '{}');
+        const ours = make();
+        validator.vouch(ours, 'pagehide', 'beacon-exfiltration');
+        const beacon = { allowed: true, suspicious: ['beacon-exfiltration'] };
+        expect(validator.validate('pagehide', ours)).toEqual({ allowed: true, suspicious: [] });
+        expect(validator.validate('pagehide', ours)).toEqual({ allowed: true, suspicious: [] });
+        expect(validator.validate('keydown', ours)).toEqual(beacon);
+        // The same source, another function
+        expect(validator.validate('pagehide', make())).toEqual(beacon);
+      });
+
+      it('reports what else a vouched function does, and blocks it all the same', () => {
+        const reads = () => navigator.sendBeacon('/api/rum', document.cookie);
+        validator.vouch(reads, 'pagehide', 'beacon-exfiltration');
+        expect(validator.validate('pagehide', reads)).toEqual({ allowed: true, suspicious: ['cookie-access'] });
+        const evaluates = written('()=>{navigator.sendBeacon("/api/rum",eval("1"))}');
+        validator.vouch(evaluates, 'pagehide', 'beacon-exfiltration');
+        expect(validator.validate('pagehide', evaluates).allowed).toBe(false);
+      });
     });
 
     it('validates within the 10ms performance budget', () => {

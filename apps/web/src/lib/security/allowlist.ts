@@ -121,7 +121,8 @@ export const GLOBAL_EVENT_ALLOWLIST: ReadonlySet<string> = new Set([
   'dispose',
   'pagehide',
   'pageshow',
-  // No 'beforeunload': the app never shows browser prompts; flushes use pagehide
+  // No 'beforeunload': the app never shows browser prompts; flushes use pagehide. Next.js's own two listeners are
+  // known by their source instead (KNOWN_UNLISTED_LISTENERS)
   'unload',
   'load',
   'DOMContentLoaded',
@@ -210,4 +211,26 @@ export const SUSPICIOUS_HANDLER_PATTERNS: ReadonlyArray<{ id: string; pattern: R
   { id: 'cookie-access', pattern: /\bdocument\.cookie\b/ },
   { id: 'inner-html-write', pattern: /\.(inner|outer)HTML\s*=(?!=)/ },
   { id: 'beacon-exfiltration', pattern: /\bnavigator\.sendBeacon\s*\(/ },
+];
+
+/** Named to recognise Next.js's own listeners; our code must not listen to it */
+// eslint-disable-next-line no-restricted-syntax -- registers nothing
+export const BEFORE_UNLOAD = 'beforeunload';
+
+/**
+ * Listeners on a type outside the allowlist that we ship on purpose, so they are not reported. Each pattern is the
+ * whole source as the production build writes it, so a listener that does anything more does not match. The type stays
+ * off the allowlist: every other listener on it is reported.
+ *
+ * Both are ours, from patches/next@16.4.6.patch (render-tree.js); known-listeners.test.ts builds that file and fails
+ * when the patch and these patterns part.
+ */
+export const KNOWN_UNLISTED_LISTENERS: ReadonlyArray<{ type: string; source: RegExp }> = [
+  // `leave`: gives up a refresh on its way when the page is left
+  { type: BEFORE_UNLOAD, source: /^\(\)=>[\w$]+\.abort\(\)$/ },
+  // `startLeaving`: notes when the browser began to leave the page
+  {
+    type: BEFORE_UNLOAD,
+    source: /^function(?: [\w$]+)?\(\)\{([\w$]+)=performance\.now\(\),setTimeout\(\(\)=>\{null!==\1&&\(\1=performance\.now\(\)\)\}\)\}$/,
+  },
 ];

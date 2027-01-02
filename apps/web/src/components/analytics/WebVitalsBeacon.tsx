@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { deviceClass, pageKind, RUM_SAMPLE_RATE, type RumBeacon, type RumMetric } from '@/lib/rum/vitals';
+import { eventListenerValidator } from '@/lib/security/EventListenerValidator';
 
 const ENDPOINT = '/api/rum';
 
@@ -43,6 +44,7 @@ export function WebVitalsBeacon(): null {
         onCLS(keep);
         onINP(keep);
         document.addEventListener('visibilitychange', onHidden);
+        eventListenerValidator.vouch(flush, 'pagehide', 'beacon-exfiltration');
         window.addEventListener('pagehide', flush);
       })
       .catch(() => undefined);
