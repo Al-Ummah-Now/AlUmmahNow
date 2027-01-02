@@ -11,6 +11,8 @@ export interface AnsweredVideo {
 	isDeleted?: boolean;
 	csamTakedown?: unknown;
 	uploadRound?: number;
+	/** Counts files that came again without an upload round of their own (r2-delivery.ts otherFile) */
+	blurFile?: number;
 	studioMedia?: NonNullable<Parameters<typeof editedMediaOf>[0]>['studioMedia'];
 	r2?: { rev?: string; previous?: { rev?: string }; retired?: RetiredR2Rendition[] };
 	womenBlur?: Partial<WomenBlur>;
@@ -19,8 +21,8 @@ export type Result = WomenBlur['result'] | null;
 /** In the trash, or under a takedown: nothing may be changed now */
 export const isHeld = (video: AnsweredVideo): boolean => !!video.isDeleted || !!video.csamTakedown;
 
-/** The content: the uploaded file (a new encode of it keeps its round, uploads/placeholder.ts), and the Studio edit that is played instead */
-export const contentOf = (video: AnsweredVideo): string => [String(video.uploadRound ?? 0), editedMediaOf(video)].filter(Boolean).join(':');
+/** The content: the uploaded file (a new encode of it keeps its round, uploads/placeholder.ts; one that came again has a count), and the Studio edit that is played instead */
+export const contentOf = (video: AnsweredVideo): string => [`${video.uploadRound ?? 0}${video.blurFile ? `.${video.blurFile}` : ''}`, editedMediaOf(video)].filter(Boolean).join(':');
 const FIRST_FILE = contentOf({});
 
 /**

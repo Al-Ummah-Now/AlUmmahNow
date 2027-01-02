@@ -59,7 +59,7 @@ import { readTroubleshootJobs, type TroubleshootEnv } from '../../lib/media/trou
 import { createJob, getJob, retryJob, type JobEnv } from '../../lib/admin/jobs';
 import { activeThumbnailChoicesJob, applyThumbnailChoicesReport, queueThumbnailChoices, readThumbnailChoicesStatus, startThumbnailChoicesScan } from '../../lib/media/thumbnail-choices-backfill';
 import { readHdrCheck, startHdrCheck } from '../../lib/media/hdr-check';
-import { applyVersionReport, versionWork } from '../../lib/media/video-blur-make';
+import { applyVersionReport, versionWanted, versionWork } from '../../lib/media/video-blur-make';
 import { readMp4Missing, startMp4Missing } from '../../lib/media/mp4-missing';
 import { readStartTimes, type StartTimeStats } from '../../lib/media/start-times';
 import { STORAGE_BUSY_RETRY_AFTER_S, TransientStorageError, transcodeCeilingOf } from '@al-ummah/shared-types';
@@ -286,6 +286,11 @@ export function createMediaInternalRouter() {
 		const parsed = WomenJob.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) return apiError(c, 400, 'bad_request');
 		return c.json({ success: true, work: await versionWork(c.env as never, parsed.data) });
+	});
+	app.post('/women/wanted', async (c) => {
+		const parsed = WomenJob.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		return c.json({ success: true, wanted: await versionWanted(c.env as never, parsed.data) });
 	});
 	app.post('/women', async (c) => {
 		const parsed = WomenEnd.safeParse(await c.req.json().catch(() => null));

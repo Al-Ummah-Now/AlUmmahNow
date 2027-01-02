@@ -72,6 +72,13 @@ export async function askWomenWork(env: Env, job: Pick<WomenJobMessage, 'videoId
 	return wanted;
 }
 
+/** Whether the version that is being made is still wanted. Throws when that can't be told. */
+export async function askWomenWanted(env: Env, { videoId, jobId }: Pick<WomenJobMessage, 'videoId' | 'jobId'>): Promise<boolean> {
+	const res = await call(env, '/internal/media/women/wanted', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ videoId, jobId }) });
+	if (!res.ok) throw new Error(`api-videos women wanted for ${videoId}: HTTP ${res.status}`);
+	return ((await res.json()) as { wanted?: unknown }).wanted !== false;
+}
+
 export const reportWomen = (env: Env, report: WomenReport) => post(env, '/internal/media/women', report, `women ${report.type} for ${report.videoId}`);
 
 export async function activeThumbnailChoicesJob(env: Env, job: ThumbnailChoicesJob): Promise<ThumbnailChoicesJob | null> {

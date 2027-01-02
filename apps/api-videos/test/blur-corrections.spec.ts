@@ -181,6 +181,22 @@ describe('who may ask, and how often', () => {
 		const first = (await listCorrections(env, 'open')).items.find((i) => i.subject === PICTURE);
 		assert.deepEqual([first!.blur, (await readCorrection(env, one().id, NOW)).requests.length], [REQUESTS_A_FILE, REQUESTS_A_FILE]);
 	});
+	it('a full file does not take one who has used up the day, and what was only counted takes no place of a report', async () => {
+		const { db, ask, count } = await setup('none');
+		for (let i = 0; i < REQUESTS_A_FILE; i++) await ask(`usr_${i}`, 'blur');
+		for (let i = 0; i < REQUESTS_A_DAY; i++) {
+			db.db.prepare("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, created_at, updated_at) VALUES (?, 'none', 'public', ?, 'jpg', 1, 1)").run(`/p${i}.jpg`, `bbbbbbbb0000000${i}`);
+			await ask('usr_x', 'blur', NOW, `/p${i}.jpg`);
+		}
+		await assert.rejects(ask('usr_x', 'blur'), refused('too_many'));
+		assert.equal(count("blur_requests WHERE user_id = 'usr_x'"), REQUESTS_A_DAY);
+
+		const blurred = await setup();
+		for (let i = 0; i < REQUESTS_A_FILE; i++) await blurred.ask(`usr_${i}`, 'blur');
+		blurred.db.db.exec("UPDATE picture_blur SET state = 'none'");
+		assert.deepEqual(await blurred.ask('usr_real', 'blur'), { result: 'stored' });
+		assert.equal((await listCorrections(blurred.env, 'open')).items[0]!.blur, 1);
+	});
 	it("a stranger can't tell a picture that is blurred from one that is not: the same answers, the same limit, and nothing for the team", async () => {
 		const seen = [];
 		for (const state of ['women', 'none'] as const) {
@@ -1214,7 +1230,11 @@ describe('the internal routes', () => {
 			picture(i);
 			await report('picture', `/p${i}.jpg`, i);
 		}
+		const read: string[] = [];
+		const { get } = env.videos;
+		env.videos.get = async function (key: string) { read.push(key); return get.call(this, key); };
 		const first = await listCorrections(env, 'open');
+		assert.ok(!read.includes('v9'), 'the database knows that it is in the trash');
 		assert.deepEqual([first.items.length, first.items[0]!.subject], [30, '/p141.jpg']);
 		const second = await listCorrections(env, 'open', first.next!);
 		assert.deepEqual([second.items.map((i) => i.subject), second.next], [['/p171.jpg', '/p172.jpg'], null]);

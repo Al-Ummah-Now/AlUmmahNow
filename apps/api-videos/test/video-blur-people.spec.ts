@@ -3,9 +3,9 @@ import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { blurPlay, forgetFeatureSwitches, isWomenJobMessage, writeFeatureSwitch, type WomenPlaces } from '@al-ummah/shared-types';
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
-import { caseFor, CorrectionError, decideCorrection, MARK_MARGIN_MS, readCorrection, requestCorrection, saveVideoCheck, undoDecision, type Decision } from '../src/lib/media/blur-corrections';
-import { applyVersionReport, checkFirst, forgetVideoBlur, orderVersion, versionForDecision, versionWork } from '../src/lib/media/video-blur-make';
-import { blursAnybody, coveredBy, decidedPlaces, EVERYBODY_SHOWN, NOTHING, peopleOf, printOf, saidOf, saidOfOthers } from '../src/lib/media/video-blur-people';
+import { caseFor, CorrectionError, decideCorrection, finishCorrections, MARK_MARGIN_MS, readCorrection, requestCorrection, saveVideoCheck, undoDecision, type Decision } from '../src/lib/media/blur-corrections';
+import { applyVersionReport, checkFirst, forgetVideoBlur, orderVersion, versionForDecision, versionWanted, versionWork } from '../src/lib/media/video-blur-make';
+import { blursAnybody, coveredBy, decidedPlaces, EVERYBODY_SHOWN, NOTHING, peopleOf, printOf, saidOf, saidOfOthers, thatFits } from '../src/lib/media/video-blur-people';
 import { checksOverview, nextVideo, recheckVideos, saveCheck } from '../src/lib/media/video-blur-queue';
 import { maskSize, masks } from '../../media/container/women.mjs';
 import { MemoryBucket, MemoryQueue } from './helpers';
@@ -28,11 +28,12 @@ const PLACES: WomenPlaces = { tracks: [track(LEFT, true), track(RIGHT, false)] }
 
 describe('a decision on top of what the check found', () => {
 	const blurred = (p: WomenPlaces) => p.tracks.map((t) => t.blur.every(Boolean));
-	const show = (box: Box, [from, to] = [0, 20_000]) => ({ show: true as const, fromMs: from, toMs: to, places: [from, (from + to) / 2, to].map((atMs) => ({ atMs, box })) });
+	const show = (box: Box, [from, to] = [0, 20_000]) => ({ show: true, places: [from, (from + to) / 2, to].map((atMs) => ({ atMs, box })) });
+	const blur = (atMs: number, box: Box) => ({ show: false, places: [{ atMs, box }] });
 	const shownAs = (found: WomenPlaces, ...people: Parameters<typeof decidedPlaces>[1]['people']) => decidedPlaces(found, { ...NOTHING, people }).tracks.map((t) => t.blur);
 	it('shows or blurs the one who is at that place then', () => {
 		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people: [show([0.12, 0.1, 0.32, 0.9])] })), [false, false]);
-		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 9900, box: RIGHT, show: false }] })), [true, true], 'somebody it took for a man');
+		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people: [blur(9900, RIGHT)] })), [true, true], 'somebody it took for a man');
 		assert.deepEqual(blurred(PLACES), [true, false], 'what was found is not changed');
 	});
 	it('blurs a marked place beside what was found, which stays as it is; nobody to show there changes nothing', () => {
@@ -55,12 +56,77 @@ describe('a decision on top of what the check found', () => {
 		const two = { tracks: [track(LEFT, true), track(near, true)] };
 		assert.deepEqual(shownAs(two, saidOf(two.tracks[0]!, true)), [[false, false, false], YES]);
 		// To blur somebody one place is enough
-		assert.deepEqual(shownAs({ tracks: [{ ...crossing.tracks[0]!, blur: [false, false, false] }] }, { atMs: 10_000, box: LEFT, show: false }), [YES]);
+		assert.deepEqual(shownAs({ tracks: [{ ...crossing.tracks[0]!, blur: [false, false, false] }] }, blur(10_000, LEFT)), [YES]);
+	});
+	// Somebody who is looked at every second, by where they are then
+	const looks = (boxes: Box[], blur: boolean, from = 0) => ({ at: boxes.map((_, i) => from + i * 1000), box: boxes, blur: boxes.map(() => blur) });
+	const stay = (box: Box, n: number): Box[] => Array.from({ length: n }, () => box);
+	it('a track that joins two people shows only the one who was decided about, also where the other one is there for a few seconds', () => {
+		const he = looks(stay(LEFT, 61), true);
+		// The new check follows him, from 20 to 29 s a woman on the right, and then him again
+		const joined = looks([...stay(LEFT, 20), ...stay(RIGHT, 10), ...stay(LEFT, 31)], true);
+		const [after] = shownAs({ tracks: [joined] }, saidOf(he, true));
+		assert.ok(after!.slice(20, 30).every(Boolean), 'she stays blurred');
+		assert.ok(after!.slice(0, 18).concat(after!.slice(33)).every((b) => !b), 'he is shown');
+	});
+	it('one fitting place shows nobody, and nobody is shown beyond the last', () => {
+		const he = looks(stay(LEFT, 61), true);
+		const passes = looks([...stay(RIGHT, 30), LEFT, ...stay(RIGHT, 30)], true);
+		assert.ok(shownAs({ tracks: [passes] }, saidOf(he, true))[0]!.every(Boolean));
+		const longer = shownAs({ tracks: [looks(stay([0.11, 0.1, 0.31, 0.9], 90), true)] }, saidOf(he, true))[0]!;
+		assert.deepEqual([longer.slice(0, 61).some(Boolean), longer.slice(61).every(Boolean)], [false, true]);
+	});
+	it('who was shown stays shown where a new check has them in two parts', () => {
+		const parts = { tracks: [looks(stay([0.11, 0.1, 0.31, 0.9], 30), true), looks(stay([0.11, 0.1, 0.31, 0.9], 31), true, 30_000)] };
+		for (const part of shownAs(parts, saidOf(looks(stay(LEFT, 61), true), true))) assert.ok(part.filter(Boolean).length <= 3, String(part));
+	});
+	it('who is to be blurred is blurred in every part of them, and of two who may be it both are', () => {
+		const her = saidOf(looks(stay(LEFT, 61), false), false);
+		const parts = { tracks: [0, 20_000, 40_000].map((from) => looks(stay([0.12, 0.1, 0.32, 0.9], 20), false, from)) };
+		assert.ok(shownAs(parts, her).flat().every(Boolean));
+		const two = { tracks: [looks(stay([0.12, 0.1, 0.32, 0.9], 61), false), looks(stay([0.05, 0.1, 0.25, 0.9], 61), false)] };
+		assert.ok(shownAs(two, her).flat().every(Boolean));
+		// Somebody who only passes her is not blurred for all of the video
+		const passes = { tracks: [looks([...stay(RIGHT, 30), ...stay([0.12, 0.1, 0.32, 0.9], 3), ...stay(RIGHT, 28)], false)] };
+		const [he] = shownAs(passes, her);
+		assert.deepEqual([he!.slice(30, 33).every(Boolean), he!.slice(0, 26).some(Boolean), he!.slice(37).some(Boolean)], [true, false, false]);
+		// In the check that was decided about she alone is meant, however near somebody else is
+		const crowd = { tracks: [looks(stay(LEFT, 61), false), looks(stay([0.12, 0.1, 0.32, 0.9], 61), false)] };
+		assert.deepEqual(shownAs(crowd, her).map((b) => b.some(Boolean)), [true, false]);
+	});
+	it('a new decision about one part of somebody leaves what was said about the other parts', () => {
+		const parts = { tracks: [looks(stay([0.12, 0.1, 0.32, 0.9], 30), false), looks(stay([0.12, 0.1, 0.32, 0.9], 30), false, 30_000)] };
+		const her = saidOf(looks(stay(LEFT, 60), false), false);
+		const now = [...saidOfOthers(parts, [her], new Set([1])), saidOf(parts.tracks[0]!, true)];
+		assert.deepEqual(shownAs(parts, ...now).map((b) => b.some(Boolean)), [false, true]);
+		assert.deepEqual(saidOfOthers(parts, [her], new Set([3])), [her]);
+	});
+	it('places are kept every few seconds, and fewer of each when there are too many', () => {
+		const said = saidOf(looks(stay(LEFT, 61), true), true);
+		assert.ok(said.places.every(({ atMs }, i) => !i || atMs - said.places[i - 1]!.atMs <= 3000));
+		assert.equal(said.places.at(-1)!.atMs, 60_000);
+		const few = thatFits([said, said], 500);
+		assert.ok(JSON.stringify(few).length <= 500 && few.every((s) => s.places[0]!.atMs === 0 && s.places.at(-1)!.atMs === 60_000), JSON.stringify(few));
+		assert.ok(saidOf(looks(stay(LEFT, 7200), true), true).places.length <= 301);
+	});
+	it('two marks a little apart are in one mask of the maker, and count together', () => {
+		const shape = { width: 1920, height: 1080 };
+		for (const gap of [301, 350, 400, 450, 499]) {
+			const list = [{ fromMs: 1000, toMs: 3000, box: [0, 0, 0.5, 1] as Box }, { fromMs: 3000 + gap, toMs: 5000 + gap, box: [0.5, 0, 1, 1] as Box }];
+			assert.ok(coveredBy(list, shape) > 0.8, String(gap));
+			assert.ok(coveredBy([{ ...list[0]!, fromMs: 3000 + gap, toMs: 5000 + gap }, { ...list[1]!, fromMs: 1000, toMs: 3000 }], shape) > 0.8, 'the other way round');
+			for (let shift = 0; shift < 100; shift += 7) {
+				const moved = list.map((m) => ({ ...m, fromMs: m.fromMs + shift, toMs: m.toMs + shift }));
+				for (const mask of masks(decidedPlaces({ tracks: [] }, { ...NOTHING, marks: moved }), { size: maskSize(shape), source: shape, durationMs: 8000 })) {
+					const most = (mask as Buffer).filter(Boolean).length / mask.length;
+					assert.ok(coveredBy(moved, shape) >= most, `${gap} ${shift}`);
+				}
+			}
+		}
 	});
 	it('blurs rather than shows where two say different things', () => {
-		const blur = { atMs: 0, box: LEFT, show: false as const };
-		for (const people of [[blur, show(LEFT)], [show(LEFT), blur]]) assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people })), [true, false]);
-		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...EVERYBODY_SHOWN, people: [blur] })), [true, false]);
+		for (const people of [[blur(0, LEFT), show(LEFT)], [show(LEFT), blur(0, LEFT)]]) assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people })), [true, false]);
+		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...EVERYBODY_SHOWN, people: [blur(0, LEFT)] })), [true, false]);
 		assert.deepEqual([blursAnybody({ tracks: [] }), blursAnybody(PLACES), blursAnybody(decidedPlaces(PLACES, EVERYBODY_SHOWN)), blursAnybody(decidedPlaces({ tracks: [] }, { ...NOTHING, marks: [mark(1000)] }))], [false, true, false, true]);
 	});
 	it('the same picture has the same print, in whatever order and whoever is shown beside it', async () => {
@@ -93,7 +159,7 @@ describe('a decision on top of what the check found', () => {
 		assert.ok(performance.now() - from < 1500, String(performance.now() - from));
 	});
 	it('the team sees everybody by number, as they are blurred now', () => {
-		assert.deepEqual(peopleOf(PLACES, { ...NOTHING, people: [{ atMs: 10_000, box: RIGHT, show: false }] }), [
+		assert.deepEqual(peopleOf(PLACES, { ...NOTHING, people: [blur(10_000, RIGHT)] }), [
 			{ n: 1, fromMs: 0, toMs: 20_000, atMs: 10_000, box: LEFT, blurred: true }, { n: 2, fromMs: 0, toMs: 20_000, atMs: 10_000, box: RIGHT, blurred: true }]);
 	});
 });
@@ -375,6 +441,145 @@ describe('a decision about a video', () => {
 		const halves = [mark(30_000, 1000, [0, 0, 0.5, 1]), mark(31_000, 1000, [0.5, 0, 1, 1])];
 		for (const list of [[mark(30_000, 1000, [0, 0.1, 1, 0.9])], halves]) await assert.rejects(s.decide('people', { people: { people: [], marks: list } }), refused('too_large'));
 		await s.decide('people', { people: { people: [], marks: [halves[0]!, { ...halves[1]!, fromMs: 40_000, toMs: 41_000 }] } });
+	});
+
+	it('the limit counts the marks there are now, not those that were taken away or undone, in the shape of the video', async () => {
+		const [left, right] = [mark(30_000, 1000, [0, 0, 0.55, 1]), mark(30_000, 1000, [0.45, 0, 1, 1])];
+		const s = await setup();
+		const { id, version } = await s.decide('people', { people: { people: [], marks: [left] } });
+		await assert.rejects(s.decide('people', { people: { people: [], marks: [left, right] } }), refused('too_large'));
+		await undoDecision(s.env, { id, actorId: 'mod', version }, NOW + 1);
+		assert.deepEqual((await readCorrection(s.env, id, NOW)).video!.marks, []);
+		await s.decide('people', { people: { people: [], marks: [right] } });
+		await s.decide('people', { people: { people: [], marks: [left] } });
+		// What is added around a place is a part of its longer side, so the same box takes more of a tall picture; also while another encode is made
+		const box: Box = [0.2, 0, 0.8, 0.96];
+		const [wide, tall] = [{ width: 640, height: 360 }, { width: 360, height: 640 }];
+		assert.ok(coveredBy([mark(30_000, 1000, box)], wide) < 0.8 && coveredBy([mark(30_000, 1000, box)], tall) > 0.8, `${coveredBy([mark(30_000, 1000, box)], wide)} ${coveredBy([mark(30_000, 1000, box)], tall)}`);
+		for (const again of [false, true]) {
+			const t = await setup();
+			const video = await t.read();
+			Object.assign(video.r2.result.rungs[0], tall);
+			await t.env.videos.put(ID, JSON.stringify(again ? { ...video, r2: { status: 'processing', jobId: 'encode-2', rev: 'bbbbbbbb22222222', access: 'priv', attempts: 1, queuedAt: 'x', previous: video.r2 } } : video));
+			await assert.rejects(t.decide('people', { people: { people: [], marks: [mark(30_000, 1000, box)] } }), refused('too_large'), String(again));
+			await assert.rejects(t.decide('people', marks(61_000)), refused('nothing_to_correct'), 'after its end');
+		}
+	});
+
+	it('the undo of `show` goes back to what a check found meanwhile, which is kept though nobody was blurred', async () => {
+		for (const first of [true, false]) {
+			const s = await setup(first ? 'unchecked' : PLACES);
+			if (first) await s.env.videos.put(ID, JSON.stringify({ ...(await s.read()), womenBlur: { of: 'aaaaaaaa11111111', result: 'none' } }));
+			const { id, version } = await s.decide('show');
+			if (!first) await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'waiting', next_at = 0").run();
+			const found = { tracks: [...PLACES.tracks, track(MIDDLE, true)] };
+			assert.deepEqual(await s.check(found), { saved: true, making: false });
+			assert.deepEqual([await s.plays(), (await s.row()).state, s.placeFiles()], ['clear', 'done', 1]);
+			assert.equal((await undoDecision(s.env, { id, actorId: 'mod', version }, NOW + 1)).applied, 'waits');
+			assert.deepEqual(await s.make(), found);
+			assert.deepEqual([await s.plays(), (await s.one()).apply], ['blurred', 'done'], String(first));
+		}
+	});
+
+	it('the undo of a second decision blurs whom a check found since the first, beside whom that one shows', async () => {
+		const s = await setup();
+		await s.decide('people', { people: { people: [{ n: 1, show: true }], marks: [] } });
+		const { id, version } = await s.decide('show');
+		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'waiting', next_at = 0").run();
+		await s.check({ tracks: [...PLACES.tracks, track(MIDDLE, true)] });
+		assert.equal((await undoDecision(s.env, { id, actorId: 'mod', version }, NOW + 1)).applied, 'waits');
+		assert.equal(await s.plays(), 'clear', 'the version of before has him blurred');
+		assert.deepEqual((await s.make()).tracks.map((t) => t.blur[0]), [false, false, true]);
+		assert.deepEqual([await s.plays(), (await s.one()).apply], ['blurred', 'done']);
+	});
+
+	it('an order never takes back a decision that was written since it read', async () => {
+		const s = await setup();
+		const get = s.env.videos.get.bind(s.env.videos);
+		await s.decide('people', marks(10_000));
+		// Sound tracks are ordered anew; while it reads the record, somebody decides
+		let once = true;
+		s.env.videos.get = async (key: string) => {
+			if (once && key === ID) { once = false; await s.decide('people', marks(30_000)); }
+			return get(key);
+		};
+		assert.equal(await orderVersion(s.env, ID, undefined, NOW), true);
+		assert.equal(once, false);
+		assert.equal(JSON.parse((await s.row()).decided_json).marks.length, 1);
+		assert.deepEqual((await s.make()).tracks.at(-1), marked(30_000));
+	});
+
+	it('an end that finds the row changed looks again: what another one ordered meanwhile is stopped too', async () => {
+		const s = await setup();
+		const { prepare } = s.env.SEARCH_DB;
+		let once = true;
+		s.env.SEARCH_DB.prepare = function (sql: string) {
+			const statement = prepare.call(this, sql);
+			if (!once || !sql.includes('SET decided_json = ?4')) return statement;
+			once = false;
+			const { bind } = statement;
+			statement.bind = (...values: unknown[]) => {
+				const bound = bind.apply(statement, values);
+				const { run } = bound;
+				bound.run = async () => { await orderVersion(s.env, ID, undefined, NOW, { decided: { ...NOTHING, marks: [mark(30_000)] } }); return run.call(bound); };
+				return bound;
+			};
+			return statement;
+		};
+		assert.equal((await s.decide('show')).applied, 'done');
+		assert.equal(once, false);
+		assert.deepEqual([(await s.row()).state, s.jobs().length, s.stopped().length], ['done', 2, 1]);
+	});
+
+	it('a decision while the first check is at its end waits for it, and the version of both is ordered once', async () => {
+		const s = await setup('unchecked');
+		const { jobId } = (await nextVideo(s.env, 7000, NOW))!;
+		const put = s.env.MEDIA_PRIVATE.put.bind(s.env.MEDIA_PRIVATE);
+		s.env.MEDIA_PRIVATE.put = async () => { throw new Error('away'); };
+		await assert.rejects(saveCheck(s.env, jobId, { result: 'women', places: PLACES }, 60, NOW));
+		s.env.MEDIA_PRIVATE.put = put;
+		assert.equal((await s.decide('people', marks(30_000))).applied, 'due');
+		assert.deepEqual([(await s.row()).state, s.jobs().length], ['checking', 0]);
+		// Told again
+		assert.deepEqual(await saveCheck(s.env, jobId, { result: 'women', places: PLACES }, 60, NOW), { saved: true, making: true });
+		await finishCorrections(s.env, NOW + 1);
+		assert.deepEqual([(await s.one()).apply, s.jobs().length], ['waits', 1]);
+		assert.deepEqual((await s.make()).tracks, [...PLACES.tracks, marked(30_000)]);
+		assert.deepEqual([(await s.one()).apply, await s.plays()], ['done', 'blurred']);
+	});
+
+	it('somebody new whom a check finds: the version of before does not come back, and the case waits until hers is there', async () => {
+		for (const ends of ['made', 'failed'] as const) {
+			const s = await setup();
+			const { id } = await s.decide('people', { people: { people: [{ n: 1, show: true }], marks: [] } });
+			assert.equal(await s.plays(), 'clear');
+			await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'waiting', next_at = 0").run();
+			await s.check({ tracks: [...PLACES.tracks, track(MIDDLE, true)] });
+			assert.deepEqual([await s.plays(), (await s.one()).apply], ['clear', 'waits']);
+			if (ends === 'made') await s.make();
+			else await applyVersionReport(s.env, { videoId: ID, jobId: s.jobs().at(-1)!.jobId, type: 'failed', error: 'x', final: true }, NOW);
+			assert.deepEqual([await s.plays(), (await readCorrection(s.env, id, NOW)).applied], ends === 'made' ? ['blurred', 'done'] : ['clear', 'failed']);
+			if (ends === 'failed') {
+				assert.equal((await s.decide('keep')).applied, 'waits');
+				assert.deepEqual((await s.make()).tracks.map((t) => t.blur[0]), [false, false, true]);
+				assert.equal(await s.plays(), 'blurred');
+			}
+		}
+	});
+
+	it('a version is asked for while it is made, and not wanted once somebody decided otherwise, the file is another one, or the feature is off', async () => {
+		const s = await setup();
+		await s.decide('people', marks(30_000));
+		const job = s.jobs().at(-1)!;
+		assert.equal(await versionWanted(s.env, job), true);
+		const before = s.env.videos.store.get(ID);
+		for (const more of [{ uploadRound: 1 }, { isDeleted: true }]) {
+			s.env.videos.store.set(ID, JSON.stringify({ ...JSON.parse(before), ...more }));
+			assert.equal(await versionWanted(s.env, job), false, JSON.stringify(more));
+		}
+		s.env.videos.store.set(ID, before);
+		await s.decide('show');
+		assert.equal(await versionWanted(s.env, job), false);
 	});
 
 	it('a file that changes while it is carried out is left alone', async () => {

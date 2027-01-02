@@ -17,6 +17,8 @@ export const WOMEN_TRIES = 2;
 const WATCH_SECONDS = 20;
 /** So often it says that it still needs its place (slot-state.ts) */
 const PLACE_MS = 60_000;
+/** And so often it asks whether the version is still wanted, as the word that it is not may be lost */
+const WANTED_MS = 10 * 60_000;
 /** Looks without an answer before the try is given up */
 const MAX_SILENT = 6;
 /** The longest a look waits for an answer */
@@ -53,7 +55,7 @@ interface Order {
 	tells?: number;
 	/** The folder it writes to */
 	rev?: string;
-	running?: { tryId: string; startedAt: number; until: number; silent: number; kept: number };
+	running?: { tryId: string; startedAt: number; until: number; silent: number; kept: number; wanted?: number };
 	report?: WomenReport;
 }
 
@@ -65,6 +67,8 @@ export interface WomenHost {
 	now(): number;
 	/** Null: not wanted any more */
 	work(job: WomenJobMessage): Promise<WomenWork | null>;
+	/** While it is made. Throws where that is not known */
+	wanted(job: { videoId: string; jobId: string }): Promise<boolean>;
 	reserve(tryId: string, seconds: number, videoId: string): Promise<BlurReservation>;
 	settle(tryId: string, seconds: number): Promise<void>;
 	/** A container that no upload needs. False: none now */
@@ -253,9 +257,11 @@ export class WomenRun {
 				: late || silent >= MAX_SILENT ? 'no answer from its container' : null;
 		if (problem) return this.failed(await this.close(order), problem, false);
 		const now = this.host.now();
+		const look = now - (running.wanted ?? running.startedAt) >= WANTED_MS;
+		if (look && !(await this.host.wanted({ videoId: order.videoId, jobId: order.jobId }).catch(() => true))) return this.over(await this.close(order), { type: 'failed', error: 'not wanted any more', limit: true });
 		const keep = now - running.kept >= PLACE_MS;
 		if (keep && !(await this.host.keepPlace(order.jobId))) return this.makeRoom(order);
-		await this.plan({ ...order, running: { ...running, silent, ...(keep ? { kept: now } : {}) } }, WATCH_SECONDS);
+		await this.plan({ ...order, running: { ...running, silent, ...(keep ? { kept: now } : {}), ...(look ? { wanted: now } : {}) } }, WATCH_SECONDS);
 	}
 
 	/** Its container says how it ended. */
