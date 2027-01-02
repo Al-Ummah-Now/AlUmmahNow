@@ -181,7 +181,8 @@ const Mp4Event = z.object({
 const WomenJob = z.object({ videoId: VideoId, jobId: RecordId });
 const WomenEnd = z.discriminatedUnion('type', [
 	WomenJob.extend({ type: z.literal('ready'), rev: z.string().refine(isMediaRev).optional(), audio: z.literal(true).optional() }),
-	WomenJob.extend({ type: z.literal('failed'), rev: z.string().refine(isMediaRev).optional(), error: z.string().max(1000), limit: z.boolean().optional() }),
+	WomenJob.extend({ type: z.literal('failed'), rev: z.string().refine(isMediaRev).optional(), error: z.string().max(1000), limit: z.boolean().optional(), final: z.boolean().optional() }),
+	WomenJob.extend({ type: z.literal('working') }),
 ]);
 const Actor = z.object({ actorId: RecordId });
 const IdInput = z.object({ videoId: VideoId });

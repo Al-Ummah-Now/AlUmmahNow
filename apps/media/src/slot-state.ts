@@ -53,6 +53,8 @@ export interface SlotLine {
 /** A container that only encodes windows of another video's long transcode (split.ts). */
 export interface HelperLease extends Lease {
 	videoId: string;
+	/** No helper but work nobody waits for (acquireSpare). It loses more when it has to stop, so it goes last */
+	spare?: true;
 }
 export interface Waiter {
 	jobId: string;
@@ -141,7 +143,7 @@ export function acquireSlot(prev: SlotState, videoId: string, jobId: string, ran
 		state.stepArmed = true;
 		// A long video's helpers had only what was free. The newest one goes first: it has done the least
 		const over = Object.keys(state.leases).length + Object.keys(state.helpers).length - range.max;
-		for (const [name] of Object.entries(state.helpers).sort(([, a], [, b]) => b.since - a.since).slice(0, Math.max(0, over))) {
+		for (const [name] of Object.entries(state.helpers).sort(([, a], [, b]) => Number(!!a.spare) - Number(!!b.spare) || b.since - a.since).slice(0, Math.max(0, over))) {
 			delete state.helpers[name];
 			evicted.push(name);
 		}
@@ -169,6 +171,19 @@ export function acquireHelpers(prev: SlotState, videoId: string, jobId: string, 
 	const room = Math.max(0, range.max - Object.keys(state.leases).length - Object.keys(state.helpers).length);
 	const granted = names.filter((name) => !state.helpers[name]).slice(0, room);
 	for (const name of granted) state.helpers[name] = { videoId, jobId, since: now, until: now + LEASE_MS };
+	return { state, granted };
+}
+
+/**
+ * A place for work that nobody waits for (the version with only the women blurred): one at a time, only while no job waits, and where more than
+ * one container may run, one stays free for the next job. Like a helper it counts against no job, and stops when one needs its place. Pure.
+ */
+export function acquireSpare(prev: SlotState, name: string, videoId: string, jobId: string, range: TranscodeRange, now: number): { state: SlotState; granted: boolean } {
+	const state = pruneSlots(prev, now);
+	const held = state.helpers[name];
+	const used = Object.keys(state.leases).length + Object.keys(state.helpers).length;
+	const granted = !!held?.spare || (!waitsForSlot(state) && !Object.values(state.helpers).some((h) => h.spare) && used + 1 <= Math.max(1, range.max - 1));
+	if (granted) state.helpers[name] = { videoId, jobId, since: held?.since ?? now, until: now + LEASE_MS, spare: true };
 	return { state, granted };
 }
 

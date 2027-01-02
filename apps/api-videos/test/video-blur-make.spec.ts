@@ -124,7 +124,7 @@ describe('the version with only the women blurred', () => {
 	it('one that failed leaves no files and is tried again after a day; waiting for money is no try', async () => {
 		const s = await setup();
 		await orderVersion(s.env, ID, PLACES, NOW);
-		for (const [limit, tries] of [[true, 0], [false, 1]] as const) {
+		for (const [limit, tries] of [[true, 0], [false, 1 + MAX_TRIES / 2]] as const) {
 			const report = await s.make();
 			assert.equal((await applyVersionReport(s.env, { ...report, type: 'failed', error: 'x', ...(limit ? { limit } : {}) }, NOW)).applied, false);
 			const row = await s.row();
@@ -135,6 +135,42 @@ describe('the version with only the women blurred', () => {
 		assert.equal((await sweepVersions(s.env, NOW + AGAIN_MS)).sent, 1);
 		const report = await s.make();
 		assert.equal((await applyVersionReport(s.env, { ...report, type: 'ready' }, NOW + AGAIN_MS)).applied, true);
+	});
+
+	it('one that only takes long is not given up, and its version is kept', async () => {
+		const s = await setup();
+		await orderVersion(s.env, ID, PLACES, NOW);
+		const report = await s.make();
+		let now = NOW;
+		// Sent again every two hours; the media Worker says each time that it is at it
+		for (let i = 0; i < 3 * MAX_TRIES; i++) {
+			assert.deepEqual(await sweepVersions(s.env, (now += LOST_MS)), { sent: 1, failed: 0 });
+			assert.deepEqual(await applyVersionReport(s.env, { videoId: ID, jobId: report.jobId, type: 'working' }, now), { applied: true });
+		}
+		assert.deepEqual(s.folders(), [`priv/${ID}/${report.rev}`], 'what it wrote is still there');
+		assert.deepEqual(await applyVersionReport(s.env, { ...report, type: 'ready' }, now), { applied: true });
+	});
+
+	it('what can not end otherwise is not tried again, and the row says why', async () => {
+		const s = await setup();
+		await orderVersion(s.env, ID, PLACES, NOW);
+		await applyVersionReport(s.env, { ...(await s.make()), type: 'failed', error: 'it took longer than it may', final: true }, NOW);
+		const row = await s.row();
+		assert.deepEqual([row.state, row.error, await sweepVersions(s.env, NOW + 100 * AGAIN_MS)], ['failed', 'it took longer than it may', { sent: 0, failed: 0 }]);
+	});
+
+	it('no report or row ever takes a clear encode away', async () => {
+		const [BEFORE, RETIRED] = ['aaaaaaaa33333333', 'aaaaaaaa44444444'];
+		const s = await setup({ r2: { ...ready(CLEAR, 'priv'), previous: ready(BEFORE, 'priv'), retired: [{ rev: RETIRED, access: 'priv', until: 'x' }] } });
+		for (const rev of [CLEAR, BEFORE, RETIRED, NEXT]) await s.env.MEDIA_PRIVATE.put(`priv/${ID}/${rev}/master.m3u8`, 'clear');
+		await orderVersion(s.env, ID, PLACES, NOW);
+		const { jobId } = s.jobs()[0]!;
+		for (const rev of [CLEAR, BEFORE, RETIRED, NEXT]) {
+			await applyVersionReport(s.env, { videoId: ID, jobId: 'an-older-job', rev, type: 'failed', error: 'x' }, NOW);
+			await s.env.SEARCH_DB.prepare("UPDATE video_blur SET rev = ?, state = 'making'").bind(rev).run();
+			await applyVersionReport(s.env, { videoId: ID, jobId, rev, type: 'failed', error: 'x' }, NOW);
+		}
+		assert.deepEqual(s.folders(), [CLEAR, BEFORE, RETIRED].map((rev) => `priv/${ID}/${rev}`), 'only the folder that the record does not know is gone');
 	});
 
 	it('a newer order takes the place of the one before, whose files go', async () => {

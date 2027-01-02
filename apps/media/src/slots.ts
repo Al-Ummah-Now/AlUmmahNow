@@ -1,6 +1,6 @@
 /** The TranscodeSlots Durable Object (rules and state in slot-state.ts). */
 import { DurableObject } from 'cloudflare:workers';
-import { acquireHelpers, acquireSlot, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotLine, type SlotState, waitingExports } from './slot-state';
+import { acquireHelpers, acquireSlot, acquireSpare, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotLine, type SlotState, waitingExports } from './slot-state';
 import type { ExportWait, TranscodeRange } from '@al-ummah/shared-types';
 import { blurLimit, currentBudget, emptyBudget, holdBlur, reserveBlur, settleBlur, viewBudget, type BlurBudget, type BlurBudgetView, type BlurJobKind, type BlurReservation } from './blur-budget';
 import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
@@ -33,6 +33,12 @@ export class TranscodeSlots extends DurableObject<Env> {
 
 	async acquireHelpers(videoId: string, jobId: string, ids: string[], range: TranscodeRange): Promise<string[]> {
 		const { state, granted } = acquireHelpers(await this.load(), videoId, jobId, ids, range, Date.now());
+		await this.ctx.storage.put('slots', state);
+		return granted;
+	}
+
+	async acquireSpare(id: string, videoId: string, jobId: string, range: TranscodeRange): Promise<boolean> {
+		const { state, granted } = acquireSpare(await this.load(), id, videoId, jobId, range, Date.now());
 		await this.ctx.storage.put('slots', state);
 		return granted;
 	}

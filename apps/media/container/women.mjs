@@ -63,11 +63,13 @@ export function stretches({ tracks, whole = [] }) {
 export function* masks(places, { size, source, durationMs }) {
 	const step = 1000 / MASKS_A_SECOND;
 	const list = stretches(places);
+	// The length on the record can be too short, and she is blurred to her last look
+	const end = list.reduce((last, s) => Math.max(last, s.to), durationMs);
 	let next = 0;
 	let live = [];
 	const { width: W, height: H } = size;
 	// One more than it needs: the last one stands for what is left
-	for (let n = 0; n <= Math.ceil(durationMs / step); n++) {
+	for (let n = 0; n <= Math.ceil(end / step); n++) {
 		const from = n * step;
 		const to = from + step;
 		while (next < list.length && list[next].from < to) live.push(list[next++]);
@@ -101,23 +103,28 @@ const dotsOf = ({ width, height }, short = Math.min(width, height)) => ({ width:
 const blurOf = (size, dots = dotsOf(size)) => `scale=${dots.width}:${dots.height}:flags=area,scale=${dots.width * 6}:${dots.height * 6}:flags=bilinear,gblur=sigma=4,scale=${size.width}:${size.height}:flags=bicubic`;
 
 /**
- * The picture of `v` with the places of `m` blurred, at `size`. The edge of each place fades over FADE of the mask's own dots.
+ * The picture of `v` with the places of `m` blurred, at `size`. The edge of each place fades over FADE of the mask's own dots. It ends with
+ * the picture (`shortest`): after the last mask that one stays, and masks beyond the end add nothing.
  */
-export const womenFilter = (v, m, size, out) => `[${v}]scale=${size.width}:${size.height}:flags=bicubic,format=yuv420p,split[clear][b];[b]${blurOf(size)}[soft];[${m}]boxblur=${FADE}:1,scale=${size.width}:${size.height}:flags=bilinear,format=gray[mask];[soft][mask]alphamerge[over];[clear][over]overlay=eof_action=repeat:format=yuv420[${out}]`;
+export const womenFilter = (v, m, size, out) => `[${v}]scale=${size.width}:${size.height}:flags=bicubic,format=yuv420p,split[clear][b];[b]${blurOf(size)}[soft];[${m}]boxblur=${FADE}:1,scale=${size.width}:${size.height}:flags=bilinear,format=gray[mask];[soft][mask]alphamerge[over];[clear][over]overlay=shortest=1:format=yuv420[${out}]`;
 
 /**
  * FFmpeg's arguments; the masks go to its standard input. Its sizes are the ones of every video (ladder.mjs), so that text in it stays readable on a large screen. `input`: the rung to blur, `audio`: where the sound is, copied.
- * @param {{ input: string, audio?: string, out: string, source: { width: number, height: number } }} o
+ *
+ * Every time stays what it is in the rendition (`-copyts`, and no rounding of the picture's), or a sound that begins later than the picture
+ * would go out of step, and so would the separate sound tracks, which are copied beside it. `start`: when the picture begins (seconds); the check counts
+ * from its first picture, so the masks begin there. `reorders`: the rendition has B-frames. They move the start, so one without them gets none.
+ * @param {{ input: string, audio?: string, out: string, source: { width: number, height: number }, start?: number, reorders?: boolean }} o
  */
-export function womenArgs({ input, audio, out, source }) {
+export function womenArgs({ input, audio, out, source, start = 0, reorders = true }) {
 	const sizes = ladderFor(source);
 	const top = sizes[sizes.length - 1];
 	const mask = maskSize(source);
 	const read = (from) => ['-allowed_extensions', 'ALL', '-i', from];
 	const apart = audio && audio !== input;
 	return [
-		'-hide_banner', '-y', ...(/\.m3u8$/.test(input) ? read(input) : ['-i', input]),
-		'-f', 'rawvideo', '-pixel_format', 'gray', '-video_size', `${mask.width}x${mask.height}`, '-framerate', String(MASKS_A_SECOND), '-i', 'pipe:0',
+		'-hide_banner', '-y', '-copyts', ...(/\.m3u8$/.test(input) ? read(input) : ['-i', input]),
+		'-itsoffset', String(start), '-f', 'rawvideo', '-pixel_format', 'gray', '-video_size', `${mask.width}x${mask.height}`, '-framerate', String(MASKS_A_SECOND), '-i', 'pipe:0',
 		...(apart ? read(audio) : []),
 		'-filter_complex', [
 			womenFilter('0:v', '1:v', top, 'done'),
@@ -126,6 +133,7 @@ export function womenArgs({ input, audio, out, source }) {
 		].join(';'),
 		...sizes.flatMap((s, i) => ['-map', `[v${i}]`, `-c:v:${i}`, 'libx264', `-profile:v:${i}`, Math.min(s.width, s.height) >= 720 ? 'high' : 'main', `-crf:v:${i}`, '23', `-maxrate:v:${i}`, String(s.maxrate), `-bufsize:v:${i}`, String(s.maxrate * 2)]),
 		...(audio ? ['-map', `${apart ? 2 : 0}:a:0`, '-c:a', 'copy'] : []),
+		'-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', ...(reorders ? [] : ['-bf', '0']),
 		'-preset', 'veryfast', '-sc_threshold', '0', '-force_key_frames', `expr:gte(t,n_forced*${GOP_SECONDS})`,
 		...hlsArgs(out),
 		'-var_stream_map', [...(audio ? [`a:0,agroup:${AUDIO_GROUP},name:${AUDIO_RENDITION}`] : []), ...sizes.map((s, i) => `v:${i}${audio ? `,agroup:${AUDIO_GROUP}` : ''},name:${s.name}`)].join(' '),

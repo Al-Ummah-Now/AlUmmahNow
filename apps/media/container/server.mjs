@@ -538,16 +538,16 @@ async function put(key, file, host = 'media.internal', { tries = 5, backoffMs = 
 
 /**
  * GET one object of the ready rendition (rendition.internal, read only, this job's prefix) into a
- * file, streamed to disk: a single-file rung of a long video is gigabytes, more than the container's memory.
+ * file, streamed to disk: a single-file rung of a long video is gigabytes, more than the container's memory. `once`: what is not there is not asked for again.
  */
-async function fetchRendition(rel, dest) {
+async function fetchRendition(rel, dest, { once = false } = {}) {
 	await retrying(`get ${rel}`, async () => {
 		const res = await fetch(`http://rendition.internal/${rel}`);
 		if (res.status === 404) throw Object.assign(new Error(`rendition_missing ${rel}`), { fatal: true });
 		if (!res.ok) throw new Error(`get ${rel} HTTP ${res.status}`);
 		if (!res.body) return writeFile(dest, Buffer.alloc(0));
 		await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
-	}, 5, null, { stopOnFatal: true });
+	}, 5, null, { stopOnFatal: once });
 }
 
 /**
@@ -849,23 +849,23 @@ async function usePrebuilt(job, src, info, rungs, out) {
 
 
 /** One rendition folder of the ready rendition (its playlist and every file it names) into `dir`. */
-async function fetchFolder(folder, dir) {
+async function fetchFolder(folder, dir, how) {
 	await mkdir(dir, { recursive: true });
-	await fetchRendition(`${folder}/index.m3u8`, join(dir, 'index.m3u8'));
+	await fetchRendition(`${folder}/index.m3u8`, join(dir, 'index.m3u8'), how);
 	const files = playlistFiles(await readFile(join(dir, 'index.m3u8'), 'utf8'));
 	if (!files) throw Object.assign(new Error('bad_playlist'), { fatal: true });
 	for (let i = 0; i < files.length; i += UPLOAD_CONCURRENCY) {
-		await Promise.all(files.slice(i, i + UPLOAD_CONCURRENCY).map((f) => fetchRendition(`${folder}/${f}`, join(dir, f))));
+		await Promise.all(files.slice(i, i + UPLOAD_CONCURRENCY).map((f) => fetchRendition(`${folder}/${f}`, join(dir, f), how)));
 	}
 }
 
 /** The playlists and file sizes of renditions that are one file each (rendition-input.mjs), or null: older ones are not. */
-async function singleFiles(folders) {
+async function singleFiles(folders, how) {
 	const playlists = {};
 	const sizes = {};
 	for (const folder of folders) {
 		const file = join(WORK, 'playlist.m3u8');
-		await fetchRendition(`${folder}/index.m3u8`, file);
+		await fetchRendition(`${folder}/index.m3u8`, file, how);
 		const text = await readFile(file, 'utf8');
 		await rm(file);
 		const files = playlistFiles(text);
@@ -948,19 +948,25 @@ async function runWomen(job) {
 		return res.json();
 	}, 5, null, { stopOnFatal: true });
 	const playlist = join(from, 'master.m3u8');
-	await fetchRendition('master.m3u8', playlist);
+	// It is asked for again with the next try, when the rendition may lie elsewhere
+	const once = { once: true };
+	await fetchRendition('master.m3u8', playlist, once);
 	const text = await readFile(playlist, 'utf8');
 	const source = womenSource(text, hasSharedAudio(text));
 	if (!source) throw Object.assign(new Error('no_rung'), { fatal: true });
 	const folders = [...new Set([source.rung, source.audio].filter(Boolean))];
-	const make = (base) => runFed(
-		womenArgs({ input: `${base}/${source.rung}/index.m3u8`, ...(source.audio ? { audio: `${base}/${source.audio}/index.m3u8` } : {}), out, source }),
-		masks(places, { size: maskSize(source), source, durationMs: job.durationSeconds * 1000 }),
-	);
-	const whole = await singleFiles(folders);
+	const make = async (base) => {
+		const input = `${base}/${source.rung}/index.m3u8`;
+		const [picture] = JSON.parse(await run('ffprobe', ['-v', 'error', '-allowed_extensions', 'ALL', '-select_streams', 'v:0', '-show_entries', 'stream=start_time,has_b_frames', '-of', 'json', input])).streams;
+		await runFed(
+			womenArgs({ input, ...(source.audio ? { audio: `${base}/${source.audio}/index.m3u8` } : {}), out, source, start: Number(picture?.start_time) || 0, reorders: picture?.has_b_frames !== 0 }),
+			masks(places, { size: maskSize(source), source, durationMs: job.durationSeconds * 1000 }),
+		);
+	};
+	const whole = await singleFiles(folders, once);
 	if (whole) await readingRendition(whole, make);
 	else {
-		for (const folder of folders) await fetchFolder(folder, join(from, folder));
+		for (const folder of folders) await fetchFolder(folder, join(from, folder), once);
 		await make(from);
 	}
 	const stills = stillsArgs({ input: join(out, ladderFor(source).at(-1).name, STREAM_FILE), out, durationSeconds: job.durationSeconds });
@@ -975,7 +981,7 @@ async function runWomen(job) {
 	let audio = false;
 	if (tracks.length) {
 		try {
-			for (const { id } of tracks) if (id !== ORIGINAL_TRACK) await fetchFolder(`a/${id}`, join(out, 'a', id));
+			for (const { id } of tracks) if (id !== ORIGINAL_TRACK) await fetchFolder(`a/${id}`, join(out, 'a', id), once);
 			await writeFile(join(out, WOMEN_AUDIO_MASTER), womenAudioMaster(published, tracks));
 			audio = true;
 		} catch (error) {

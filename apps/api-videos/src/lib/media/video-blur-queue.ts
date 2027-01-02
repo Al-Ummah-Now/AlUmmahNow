@@ -172,7 +172,9 @@ export interface ChecksOverview {
 	checked: number;
 	blurred: number;
 	making: number;
+	/** Given up, in the check or in the making: they play as they are */
 	failed: number;
+	failures: { videoId: string; title: string; error: string; women: boolean }[];
 	/** Hours of video checked this month (UTC), as the spending limit counts months */
 	hoursThisMonth: number;
 	long: { videoId: string; title: string; seconds: number; views: number }[];
@@ -183,7 +185,7 @@ export interface ChecksOverview {
 export async function checksOverview(env: MediaEnv, now = Date.now()): Promise<ChecksOverview> {
 	const db = env.SEARCH_DB!;
 	const month = Date.parse(`${new Date(now).toISOString().slice(0, 7)}-01T00:00:00Z`);
-	const [waiting, rows, long] = await Promise.all([
+	const [waiting, rows, long, failures] = await Promise.all([
 		db.prepare(`SELECT COUNT(*) AS n ${WAITING}`).bind(now).first<{ n: number }>(),
 		db.prepare(
 			`SELECT SUM(state = 'checking') AS checking, SUM(checked_at IS NOT NULL) AS checked, SUM(state = 'done' AND rev IS NOT NULL) AS blurred, SUM(state = 'making') AS making,
@@ -193,10 +195,15 @@ export async function checksOverview(env: MediaEnv, now = Date.now()): Promise<C
 			`SELECT b.video_id AS videoId, COALESCE(json_extract(s.payload, '$.title'), '') AS title, b.seconds, s.views FROM video_blur b JOIN search_videos s ON s.id = b.video_id
 				WHERE b.state = 'long' ORDER BY s.views DESC, b.video_id LIMIT 100`,
 		).all<ChecksOverview['long'][number]>(),
+		db.prepare(
+			`SELECT b.video_id AS videoId, COALESCE(json_extract(s.payload, '$.title'), '') AS title, COALESCE(b.error, '') AS error, b.places IS NOT NULL AS women
+				FROM video_blur b LEFT JOIN search_videos s ON s.id = b.video_id WHERE b.state = 'failed' ORDER BY b.updated_at DESC, b.video_id LIMIT 100`,
+		).all<{ videoId: string; title: string; error: string; women: number }>(),
 	]);
 	const n = (name: string) => rows?.[name] ?? 0;
 	return {
 		waiting: waiting?.n ?? 0, checking: n('checking'), checked: n('checked'), blurred: n('blurred'), making: n('making'), failed: n('failed'),
+		failures: (failures.results ?? []).map((f) => ({ ...f, women: !!f.women })),
 		hoursThisMonth: Math.round(n('hoursThisMonth') * 10) / 10, long: long.results ?? [], longCount: n('longCount'),
 	};
 }

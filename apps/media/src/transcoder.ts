@@ -26,7 +26,7 @@ import { answerUpload } from './uploads';
 import { abortOpenUploads, answerMultipart, isMultipartRequest, type MultipartTracker, type OpenUpload } from './multipart';
 import { stagedResponse } from './staging';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
-import { LEASE_MS, slotsOf } from './slot-state';
+import { LEASE_MS, readTranscodeLimit, slotsOf } from './slot-state';
 import { STUDIO_CAPACITY_WAIT_MS, studioClipSource, studioRenderDecision, type StudioRenderOutcome } from './studio-render';
 import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio-profile';
 import { CAPTION_AUDIO_DELIVERY_MS, extractCaptionWindows, type CaptionAudioOutcome } from './caption-audio';
@@ -386,6 +386,10 @@ export class Transcoder extends Container<Env> {
 		work: (job) => askWomenWork(this.env, job),
 		reserve: (tryId, seconds, videoId) => reserveBlurSpend(this.env, tryId, 'women', seconds, womenHold(videoId)),
 		settle: async (tryId, seconds) => void (await budgetOf(this.env).settleBlur(tryId, seconds)),
+		place: async ({ videoId, jobId }) => slotsOf(this.env).acquireSpare(this.ctx.id.toString(), videoId, jobId, await readTranscodeLimit(this.env)),
+		// Not heard: it goes on, and says so again in a minute
+		keepPlace: (jobId) => slotsOf(this.env).renewHelper(this.ctx.id.toString(), jobId).catch(() => true),
+		leavePlace: (jobId) => slotsOf(this.env).releaseHelper(this.ctx.id.toString(), jobId).catch((error: unknown) => log.warn('[BlurWomen] Could not give a place back; it lapses', { jobId, error: errorText(error) })),
 		launch: async ({ jobId, source, prefix, places, durationSeconds, tracks }) => {
 			await this.setOutboundByHosts<object>({
 				'rendition.internal': { method: 'rendition', params: { prefix: source, ...(tracks ? { tracks: true } : {}) } },
@@ -453,7 +457,7 @@ export class Transcoder extends Container<Env> {
 
 	/** From the job's object, or TranscodeSlots when a job needs its place. */
 	async stopHelping(reason: string, token?: string): Promise<void> {
-		await this.helper.end(reason, false, token);
+		await Promise.all([this.helper.end(reason, false, token), this.women.giveWay()]);
 	}
 
 	/** Start the backing container with gentler polling and bounded backoff on transient capacity errors. */
