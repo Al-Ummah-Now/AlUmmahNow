@@ -33,6 +33,7 @@ import { casesAbout } from '../csam';
 import { DELETED_USER_ID, NOBODY_ERASED, erasedKeysOf, itemKey, lookupMany } from './reportMeta';
 import { erasedUserIds } from '../errors-store';
 import { closeChildSafety } from './childSafety';
+import { noteVideoReport } from './openReports';
 import { hiddenFrom } from './takedown';
 import Queue, { MessageType } from '../queue';
 import { logger } from '../logger';
@@ -184,6 +185,7 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
   }
 
   await closeChildSafety(env, entityType, entityId);
+  await noteVideoReport(env, entityType, entityId);
   if (entityType === 'ad') await settleAdAlert(env, entityId);
 
   logger.info('[Moderation] Decision taken', { entityType, entityId, action, reports: claimed.length, actorId, banned: effect.bannedUserId ?? null });

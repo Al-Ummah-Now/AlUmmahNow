@@ -1,9 +1,10 @@
 /** The blurred version as its Durable Object makes it: what starts, what stops, what it may cost, and what is told. */
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { isWomenJobMessage, womenWorkOf, type WomenWork } from '@al-ummah/shared-types';
+import { WOMEN_STOPPED, isWomenJobMessage, womenWorkOf, type WomenWork } from '@al-ummah/shared-types';
 import { NO_INSTANCE, transcoderHost } from './fixtures/container-host';
-import { MARGIN_SECONDS, WomenRun, WOMEN_TRIES, womenMaxSeconds, type WomenAnswer, type WomenHost } from '../src/women-run';
+import { WOMEN_MARGIN_SECONDS as MARGIN_SECONDS, womenMaxSeconds } from '@al-ummah/shared-types';
+import { WomenRun, WOMEN_TRIES, type WomenAnswer, type WomenHost } from '../src/women-run';
 
 const VIDEO = '00000000-0000-4000-8000-000000000001';
 const job = (jobId = 'women-job-1') => ({ kind: 'blur_women', videoId: VIDEO, jobId }) as const;
@@ -156,25 +157,48 @@ describe('the job of the blurred version', () => {
 		assert.deepEqual(idle.w.log, []);
 	});
 
-	it('stopped for uploads again and again it waits longer each time, and is left for a day before it has cost more than twice its time', async () => {
-		const { w, run, next, count } = world();
-		await run.take(job());
+	/** A day in which an upload takes its container each time, most of the way through */
+	async function stoppedDay({ w, run, next }: ReturnType<typeof world>, jobId = 'women-job-1') {
+		await run.take(job(jobId));
 		const starts: number[] = [];
-		while (w.kv.size || !starts.length) {
+		while (w.kv.has('women') || !starts.length) {
 			assert.ok(starts.length < 10, 'it never ends');
 			await next();
 			if (!w.up) continue;
 			starts.push(w.now);
-			// Most of the time it may take, and it is never done
 			const until = w.now + (womenMaxSeconds(600) / 3) * 1000;
 			while (w.up && w.now < until) await next();
 			await run.giveWay();
 		}
-		const paid = w.log.filter((l) => l.startsWith('settle')).reduce((sum, l) => sum + Number(l.split(' ')[2]), 0);
+		return starts;
+	}
+
+	it('stopped for uploads again and again it waits longer each time, and is left for a day before it has cost more than twice its time', async () => {
+		const it = world();
+		const starts = await stoppedDay(it);
+		const paid = it.w.log.filter((l) => l.startsWith('settle')).reduce((sum, l) => sum + Number(l.split(' ')[2]), 0);
 		assert.ok(paid > womenMaxSeconds(600) && paid <= 2 * womenMaxSeconds(600), String(paid));
 		const waits = starts.slice(1).map((at, i) => at - starts[i]!);
 		assert.ok(waits.length >= 2 && waits.every((wait, i) => !i || wait > waits[i - 1]!), String(waits));
-		assert.deepEqual([count('report'), w.log.at(-1)], [1, 'report women-job-1 failed: uploads needed its place again and again (limit)']);
+		assert.deepEqual([it.count('report'), it.w.log.at(-1)], [1, 'report women-job-1 failed: uploads needed its place again and again (limit)']);
+	});
+
+	it('is given up after three such days, and another job or a good end begins the count anew', async () => {
+		const it = world();
+		const last = () => it.w.log.at(-1);
+		for (const jobId of ['women-job-1', 'women-job-1', 'women-job-2', 'women-job-2']) {
+			await stoppedDay(it, jobId);
+			assert.match(last()!, /\(limit\)$/);
+		}
+		await stoppedDay(it, 'women-job-2');
+		assert.equal(last(), `report women-job-2 failed: ${WOMEN_STOPPED} (final)`);
+		assert.equal(it.w.kv.size, 0);
+		await stoppedDay(it, 'women-job-3');
+		await it.run.take(job('women-job-3'));
+		await it.pass(0);
+		it.w.answer = { jobId: 'women-job-3', status: 'ready' };
+		await it.pass(20);
+		assert.deepEqual([last(), it.w.kv.size], ['report women-job-3 ready', 0]);
 	});
 
 	it('is looked at once more before it makes room: what was ready is not thrown away', async () => {
@@ -184,7 +208,44 @@ describe('the job of the blurred version', () => {
 			await pass(0);
 			w.answer = { jobId: 'women-job-1', ...answer };
 			await run.giveWay();
-			assert.deepEqual([w.up, w.left, count('settle'), w.log.at(-1)], [false, 1, 1, told]);
+			assert.deepEqual([w.up, w.left, count('settle'), count('report')], [false, 1, 1, 0], 'the upload does not wait until it is told');
+			await pass(0);
+			assert.equal(w.log.at(-1), told);
+		}
+	});
+
+	it('an upload does not wait for a look that is under way', async () => {
+		const { w, run, next, pass } = world();
+		await run.take(job());
+		await pass(0);
+		const ask = Object.getOwnPropertyDescriptor(run, 'host')!.value as { ask: () => Promise<unknown> };
+		const real = ask.ask;
+		ask.ask = () => { ask.ask = real; return new Promise(() => undefined); };
+		const look = next();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		const began = Date.now();
+		await run.giveWay();
+		await look;
+		assert.ok(Date.now() - began < 1000 && !w.up);
+	});
+
+	it('a look that is cut short says nothing: what was ready is kept, also when its time or its place is over', async () => {
+		for (const over of ['time', 'place'] as const) {
+			const { w, run, next, pass } = world();
+			await run.take(job());
+			await pass(0);
+			await pass(womenMaxSeconds(600) - 30);
+			w.now += 60_000;
+			if (over === 'place') w.keep = false;
+			const host = Object.getOwnPropertyDescriptor(run, 'host')!.value as { ask: () => Promise<unknown> };
+			const real = host.ask;
+			host.ask = () => { host.ask = real; w.answer = { jobId: 'women-job-1', status: 'ready' }; return new Promise(() => undefined); };
+			const look = next();
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			await run.giveWay();
+			await look;
+			await pass(0);
+			assert.equal(w.log.at(-1), 'report women-job-1 ready', over);
 		}
 	});
 
@@ -458,7 +519,7 @@ it('the real object makes it: only the named folders, the limit asked first, its
 	await host.runNext('womenStep');
 	assert.deepEqual(reports, [{ path: '/internal/media/women', body: { videoId: VIDEO, jobId: 'women-job-1', rev: WORK.rev, type: 'ready', audio: true } }]);
 	assert.equal(host.container.running, false);
-	assert.deepEqual(spent, [['blur-budget', 'reserve', 'women:women-job-1:1', 'women', womenMaxSeconds(600) + MARGIN_SECONDS], ['blur-budget', 'settle', 'women:women-job-1:1']]);
+	assert.deepEqual(spent, [['blur-budget', 'reserve', 'women:women-job-1:1', 'women', womenMaxSeconds(600) + MARGIN_SECONDS, `women-of:${VIDEO}`], ['blur-budget', 'settle', 'women:women-job-1:1']]);
 	assert.deepEqual(places, [['acquire', 'global', VIDEO, 'women-job-1'], ['release', 'global', 'women-job-1']]);
 });
 

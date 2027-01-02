@@ -13,7 +13,6 @@ import { useHumanCheck } from '@/hooks/useHumanCheck';
 import { useLanguage } from '@/hooks/useLanguage';
 import { adReportText } from '@/lib/ads/text';
 import { sendGuestReport, type GuestSendError } from '@/lib/report/send-guest';
-import '@/theme/ads.css';
 
 interface Props {
   id: string;

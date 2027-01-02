@@ -17,6 +17,7 @@ import { syncReportMeta } from '../src/lib/moderation/reportMeta';
 import { eraseTombstoneKey, reportOutcomeOptions } from '@al-ummah/shared-types';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { searchD1 } from './ads-support';
 import { sqliteD1 } from './d1-sqlite';
 import { MemoryR2 } from './r2-fake';
 
@@ -294,6 +295,21 @@ describe('reports queue: History', () => {
 });
 
 describe('reports queue: decisions', () => {
+  it('a decision takes the video out of the ones with an open report, and a failed one leaves it in', async () => {
+    const t = setup(BASE);
+    const search = searchD1() as any;
+    Object.assign(t.env, { SEARCH_DB: search });
+    await search.prepare("INSERT INTO open_report_videos (video_id, seen_at) VALUES ('v_1', 1)").bind().run();
+    const left = async () => (await search.prepare('SELECT video_id FROM open_report_videos').all()).results.length;
+    const decide = () => t.call('/api/moderation/queue/items/video/v_1/action', { method: 'POST', json: { action: 'dismissed', notes: 'fine' } });
+    t.env.REPORTS_DB = { ...t.db, prepare: () => { throw new Error('down'); } } as never;
+    assert.notEqual((await decide()).status, 200);
+    assert.equal(await left(), 1);
+    t.env.REPORTS_DB = t.db;
+    assert.equal((await decide()).status, 200);
+    assert.equal(await left(), 0);
+  });
+
   it('`banned` bans the owner through the user ban path, hides the item, closes every open report and records the ban', async () => {
     const t = setup(BASE);
     const { status, body } = await t.call('/api/moderation/queue/items/video/v_1/action', { method: 'POST', json: { action: 'banned', notes: 'repeat spammer' } });

@@ -7,6 +7,7 @@
 'use client';
 
 import '@/theme/contact.css';
+import '@/theme/ads.css';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from '@/components/common/AppLink';

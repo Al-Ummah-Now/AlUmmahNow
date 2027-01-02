@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { ADS_MAX, NO_ADS, forgetFeatureSwitches, readAds, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { imagesOrigin } from '../src/lib/brand';
 import { liveAds } from '../src/lib/ads/live';
-import { REPORT_CACHE_SECONDS, REPORT_UNKNOWN_SECONDS, videoAdsAllowed } from '../src/lib/ads/video';
+import { videoAdsAllowed } from '../src/lib/ads/video';
 import { hasEntitlingSubscription } from '../src/lib/billing/store';
 import { computeFeatures, forgetFeatureCaches } from '../src/lib/features';
 import { Hono } from 'hono';
@@ -362,100 +362,57 @@ describe('features.ads', () => {
 
 describe('adsAllowed on a video', () => {
 	const VIDEO = { id: 'v1', channelId: 'ch1', isPublic: true, uploadStatus: 'ready', category: 'islamic_history', duration: 900, width: 1920, height: 1080 };
-	const requestUrl = 'https://videos.api.example/api/videos/v1';
-	const admin = (open: unknown, status = 200) => {
-		const calls: string[] = [];
-		const fetchImpl = (async (url: string, init: RequestInit) => {
-			calls.push(url);
-			assert.equal(new Headers(init.headers).get('X-API-Key'), 'k');
-			return Response.json({ success: true, result: { open } }, { status });
-		}) as unknown as typeof fetch;
-		return { calls, fetchImpl };
-	};
-	const env = { ADMIN_API_URL: 'https://admin.example/', INTERNAL_API_KEY: 'k' };
+	const report = (db: D1Database, id = 'v1') => db.prepare('INSERT INTO open_report_videos (video_id, seen_at) VALUES (?, 1)').bind(id).run();
 
 	it('asks nobody while the switch is off, or for a video that may not have one', async () => {
-		const { env: e } = setup(env);
-		const { calls, fetchImpl } = admin(false);
-		assert.equal(await videoAdsAllowed(e, VIDEO, { requestUrl, fetchImpl }), false);
+		const { db, env: e } = setup();
+		assert.equal(await videoAdsAllowed(e, VIDEO), false);
 		await switchAds(e, true);
+		const trace = ((db as unknown as SqliteD1).trace = []) as Array<{ sql: string; params: unknown[] }>;
+		const asked = () => trace.filter((q) => q.sql.includes('open_report_videos'));
 		const never = [
 			{ category: 'quran_recitation' }, { category: 'quran_tafsir' }, { category: 'khutbah' }, { category: undefined }, { category: 'made_by_an_admin' }, { isPublic: false }, { isPublic: false, isUnlisted: true }, { isLive: true },
 			{ madeForKids: true }, { ageRestricted: true }, { uploadStatus: 'processing' }, { format: 'short' }, { duration: 40, width: 1080, height: 1920 },
 			// Not known yet whether it is a Short
 			{ duration: 40, width: undefined, height: undefined }, { duration: undefined, width: undefined, height: undefined },
 		];
-		for (const change of never) assert.equal(await videoAdsAllowed(e, { ...VIDEO, ...change } as never, { requestUrl, fetchImpl }), false, JSON.stringify(change));
-		assert.deepEqual(calls, []);
-		assert.equal(await videoAdsAllowed(e, VIDEO, { requestUrl, fetchImpl }), true);
-		assert.deepEqual(calls, ['https://admin.example/internal/video-reports/v1']);
+		for (const change of never) assert.equal(await videoAdsAllowed(e, { ...VIDEO, ...change } as never), false, JSON.stringify(change));
+		assert.deepEqual(asked(), []);
+		assert.equal(await videoAdsAllowed(e, VIDEO), true);
+		assert.equal(asked().length, 1);
+		const plan = (await db.prepare(`EXPLAIN QUERY PLAN ${asked()[0]!.sql}`).bind('v1', 'ch1').all<{ detail: string }>()).results.map((r) => r.detail).join(' | ');
+		assert.doesNotMatch(plan, /SCAN (ad_exclusions|open_report_videos)/);
 	});
 
 	it('not beside a video or a channel an admin turned off', async () => {
-		const { db, env: e } = setup(env);
+		const { db, env: e } = setup();
 		await switchAds(e, true);
-		const { fetchImpl } = admin(false);
 		const off = (type: string, id: string) => db.prepare(`INSERT INTO ad_exclusions (entity_type, entity_id, reason, created_by, created_at) VALUES (?, ?, 'asked', 'usr_a', ?)`).bind(type, id, PAST).run();
 		await off('video', 'ch1');
 		await off('channel', 'v1');
-		assert.equal(await videoAdsAllowed(e, VIDEO, { requestUrl, fetchImpl }), true, 'the kind is part of the key');
+		assert.equal(await videoAdsAllowed(e, VIDEO), true, 'the kind is part of the key');
 		await off('channel', 'ch1');
-		assert.equal(await videoAdsAllowed(e, VIDEO, { requestUrl, fetchImpl }), false);
-		assert.equal(await videoAdsAllowed(e, { ...VIDEO, channelId: 'ch2' }, { requestUrl, fetchImpl }), true);
+		assert.equal(await videoAdsAllowed(e, VIDEO), false);
+		assert.equal(await videoAdsAllowed(e, { ...VIDEO, channelId: 'ch2' }), true);
 		await off('video', 'v1');
-		assert.equal(await videoAdsAllowed(e, { ...VIDEO, channelId: 'ch2' }, { requestUrl, fetchImpl }), false);
+		assert.equal(await videoAdsAllowed(e, { ...VIDEO, channelId: 'ch2' }), false);
 	});
 
-	it('not while a report is open, and not when nobody can say', async () => {
-		const { env: e } = setup(env);
+	it('not while a report is open, and not when the database can\'t say', async () => {
+		const { db, env: e } = setup();
 		await switchAds(e, true);
-		const ask = (fetchImpl: typeof fetch, over = {}) => videoAdsAllowed({ ...e, ...over }, VIDEO, { requestUrl, fetchImpl });
-		assert.equal(await ask(admin(true).fetchImpl), false);
-		assert.equal(await ask(admin('no').fetchImpl), false);
-		assert.equal(await ask(admin(false, 500).fetchImpl), false);
-		assert.equal(await ask((async () => { throw new Error('down'); }) as never), false);
-		assert.equal(await ask(admin(false).fetchImpl, { ADMIN_API_URL: '' }), false);
-		assert.equal(await ask(admin(false).fetchImpl), true);
-	});
-
-	it('doesn\'t let the video wait for a slow answer', async () => {
-		const { env: e } = setup(env);
-		await switchAds(e, true);
-		const never = ((_url: string, init: RequestInit) => new Promise((_, refuse) => init.signal!.addEventListener('abort', () => refuse(init.signal!.reason)))) as unknown as typeof fetch;
-		// An unanswered signal alone doesn't keep the test alive
-		const alive = setInterval(() => {}, 50);
-		const started = performance.now();
-		assert.equal(await videoAdsAllowed(e, VIDEO, { requestUrl, fetchImpl: never }), false);
-		clearInterval(alive);
-		assert.ok(performance.now() - started < 1000);
-	});
-
-	it('keeps an answer for a minute, and a failure for some seconds', async () => {
-		const edge = ((globalThis as { caches?: unknown }).caches = fakeEdge()) as ReturnType<typeof fakeEdge>;
-		const { env: e } = setup(env);
-		await switchAds(e, true);
-		const waits: Promise<unknown>[] = [];
-		const opts = { requestUrl, waitUntil: (p: Promise<unknown>) => void waits.push(p) };
-		const down = { calls: 0, fetchImpl: (async () => { down.calls++; throw new Error('down'); }) as unknown as typeof fetch };
-		for (let i = 0; i < 3; i++) {
-			assert.equal(await videoAdsAllowed(e, VIDEO, { ...opts, fetchImpl: down.fetchImpl }), false);
-			await Promise.all(waits);
-		}
-		assert.equal(down.calls, 1);
-		assert.equal([...edge.kept.values()][0]!.control, `public, max-age=${REPORT_UNKNOWN_SECONDS}`);
-		edge.kept.clear();
-		const ok = admin(false);
-		for (let i = 0; i < 3; i++) {
-			assert.equal(await videoAdsAllowed(e, VIDEO, { ...opts, fetchImpl: ok.fetchImpl }), true);
-			await Promise.all(waits);
-		}
-		assert.equal(ok.calls.length, 1);
-		assert.equal([...edge.kept.values()][0]!.control, `public, max-age=${REPORT_CACHE_SECONDS}`);
+		await report(db, 'ch1');
+		assert.equal(await videoAdsAllowed(e, VIDEO), true, 'another video\'s report');
+		await report(db);
+		assert.equal(await videoAdsAllowed(e, VIDEO), false);
+		await db.prepare('DROP TABLE open_report_videos').run();
+		assert.equal(await videoAdsAllowed(e, VIDEO), false);
+		assert.equal(await videoAdsAllowed({ ...e, SEARCH_DB: undefined }, VIDEO), false);
 	});
 
 	it('is on the video as viewers read it, not in the editor, and a failure never fails the video', async () => {
 		const video = videoFixture({ ...VIDEO, userId: 'owner' });
-		const { env: e } = setup({ ...env, videos: new MemoryBucket({ v1: video }), channels: new MemoryBucket({ ch1: { id: 'ch1', userId: 'owner', name: 'A' } }), profiles: new MemoryBucket(), global_settings: new MemoryBucket() });
+		const { db, env: e } = setup({ videos: new MemoryBucket({ v1: video }), channels: new MemoryBucket({ ch1: { id: 'ch1', userId: 'owner', name: 'A' } }), profiles: new MemoryBucket(), global_settings: new MemoryBucket() });
 		const app = new Hono();
 		fromHono(app).get('/api/videos/:id', VideoFetch);
 		const read = async (query = '') => {
@@ -463,23 +420,13 @@ describe('adsAllowed on a video', () => {
 			assert.equal(res.status, 200);
 			return ((await res.json()) as { adsAllowed?: boolean }).adsAllowed;
 		};
-		const realFetch = globalThis.fetch;
-		let open: boolean | null = false;
-		globalThis.fetch = (async () => {
-			if (open === null) throw new Error('down');
-			return Response.json({ success: true, result: { open } });
-		}) as typeof fetch;
-		try {
-			assert.equal(await read(), false);
-			await switchAds(e, true);
-			assert.equal(await read(), true);
-			assert.equal(await read('?for=edit'), undefined);
-			open = true;
-			assert.equal(await read(), false);
-			open = null;
-			assert.equal(await read(), false);
-		} finally {
-			globalThis.fetch = realFetch;
-		}
+		assert.equal(await read(), false);
+		await switchAds(e, true);
+		assert.equal(await read(), true);
+		assert.equal(await read('?for=edit'), undefined);
+		await report(db);
+		assert.equal(await read(), false);
+		await db.prepare('DROP TABLE open_report_videos').run();
+		assert.equal(await read(), false);
 	});
 });

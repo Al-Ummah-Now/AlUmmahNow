@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { channelReportsRouter, reportOutcomesRouter, videoReportsRouter } from '../src/routers/channelReports.router';
+import { channelReportsRouter, reportOutcomesRouter } from '../src/routers/channelReports.router';
 import { sqliteD1 } from './d1-sqlite';
 
 describe('internal channel report status', () => {
@@ -33,24 +33,6 @@ describe('internal channel report status', () => {
     const app = new Hono();
     app.route('/internal/channel-reports', channelReportsRouter as never);
     assert.equal((await app.request('/internal/channel-reports/ch_1', { headers: { 'X-API-Key': '' } }, { REPORTS_DB: sqliteD1() })).status, 401);
-  });
-});
-
-describe('whether a report about a video is open', () => {
-  it('answers only with the key: new and being reviewed count, decided ones and other kinds do not', async () => {
-    const db = sqliteD1();
-    for (const [id, type, status] of [['v_new', 'video', 'pending'], ['v_review', 'video', 'reviewing'], ['v_done', 'video', 'resolved'], ['v_dismissed', 'video', 'dismissed'], ['v_comment', 'comment', 'pending']]) {
-      await db.prepare(`INSERT INTO reports (id, entity_type, entity_id, reporter_id, reason, status, created_at) VALUES (?, ?, ?, 'usr_r', 'spam', ?, '2026-11-01T10:00:00Z')`).bind(`r_${id}`, type, id, status).run();
-    }
-    const app = new Hono();
-    app.route('/internal/video-reports', videoReportsRouter as never);
-    const ask = (id: string, key = 'k') => app.request(`/internal/video-reports/${id}`, { headers: { 'X-API-Key': key } }, { REPORTS_DB: db, INTERNAL_API_KEY: 'k' });
-    assert.equal((await ask('v_new', 'x')).status, 401);
-    for (const [id, open] of [['v_new', true], ['v_review', true], ['v_done', false], ['v_dismissed', false], ['v_comment', false], ['v_none', false]] as const) {
-      assert.deepEqual(await (await ask(id)).json(), { success: true, result: { open } }, id);
-    }
-    const { results } = await db.prepare(`EXPLAIN QUERY PLAN SELECT 1 AS found FROM reports WHERE status IN ('pending', 'reviewing') AND entity_type = 'video' AND entity_id = 'x' LIMIT 1`).bind().all();
-    assert.match((results as Array<{ detail: string }>).map((r) => r.detail).join(' | '), /SEARCH reports USING (COVERING )?INDEX idx_reports/);
   });
 });
 

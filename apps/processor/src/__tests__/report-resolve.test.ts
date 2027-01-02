@@ -51,6 +51,22 @@ describe('ReportResolve', () => {
     expect(args[3]).toBeNull();
   });
 
+  it('a new report about a video is noted for the videos site, and a failure there does not fail the report', async () => {
+    const { env, processor } = setup();
+    const create = (entityType: string) => ({ ...message({ entityType, entityId: 'v-1', reporterId: 'u-1', reason: 'spam' }), type: MessageType.ReportCreate });
+    const first = jest.fn().mockResolvedValue({ found: 1 });
+    const statement = { first, run: jest.fn().mockResolvedValue({}), bind: () => statement };
+    (env as { REPORTS_DB: unknown }).REPORTS_DB = { prepare: () => statement, batch: jest.fn().mockResolvedValue([]) };
+    const search = jest.fn((_sql: string) => statement);
+    (env as { SEARCH_DB?: unknown }).SEARCH_DB = { prepare: search };
+    expect((await processor.processMessage(create('comment'), env)).success).toBe(true);
+    expect(search).not.toHaveBeenCalled();
+    expect((await processor.processMessage(create('video'), env)).success).toBe(true);
+    expect(search.mock.calls[0][0]).toContain('INSERT INTO open_report_videos');
+    search.mockImplementation(() => { throw new Error('down'); });
+    expect((await processor.processMessage(create('video'), env)).success).toBe(true);
+  });
+
   it('derives the status from the action for messages without a status', async () => {
     const { env, processor, bind } = setup();
     await processor.processMessage(message({ action: 'dismissed' }), env);

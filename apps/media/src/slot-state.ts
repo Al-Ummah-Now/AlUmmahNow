@@ -156,10 +156,10 @@ export function acquireSlot(prev: SlotState, videoId: string, jobId: string, ran
 	return { state, answer: answer(false, ahead), evicted };
 }
 
-/** Who has to stop so that no more containers run than may: what nobody waits for first, then the newest helper, which has done the least. Changes `state`. */
-function evictOver(state: SlotState, range: TranscodeRange): string[] {
+/** Who has to stop so that no more containers run than may: what nobody waits for first, then the newest helper, which has done the least. Changes `state`. `spare`: only the former. */
+function evictOver(state: SlotState, range: TranscodeRange, spare = false): string[] {
 	const over = Object.keys(state.leases).length + Object.keys(state.helpers).length - range.max;
-	const names = Object.entries(state.helpers).sort(([, a], [, b]) => Number(!!b.spare) - Number(!!a.spare) || b.since - a.since).slice(0, Math.max(0, over)).map(([name]) => name);
+	const names = Object.entries(state.helpers).filter(([, h]) => !spare || h.spare).sort(([, a], [, b]) => Number(!!b.spare) - Number(!!a.spare) || b.since - a.since).slice(0, Math.max(0, over)).map(([name]) => name);
 	for (const name of names) delete state.helpers[name];
 	return names;
 }
@@ -174,7 +174,7 @@ export function acquireHelpers(prev: SlotState, videoId: string, jobId: string, 
 	const room = Math.max(0, range.max - Object.keys(state.leases).length - Object.values(state.helpers).filter((h) => !h.spare).length);
 	const granted = names.filter((name) => !state.helpers[name]).slice(0, room);
 	for (const name of granted) state.helpers[name] = { videoId, jobId, since: now, until: now + LEASE_MS };
-	return { state, granted, evicted: evictOver(state, range) };
+	return { state, granted, evicted: evictOver(state, range, true) };
 }
 
 /**

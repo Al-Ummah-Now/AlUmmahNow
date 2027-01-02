@@ -26,10 +26,12 @@ export const containerCost = (seconds: number): Micros => Math.ceil(seconds * MI
 export const BLUR_MAX_SECONDS = 24 * 3600;
 /**
  * How far each kind of job may bring the month's total, in hundredths of the limit, so that one kind leaves something for the
- * next: checks of videos, then the pictures people upload (a second or two each), then the blurred versions of videos in
- * which women were found (`women`). What can't be paid for any more is not blurred: it is shown as it is.
+ * next: checks of videos, each with the making of its blurred version, as the one is worth nothing without the other; then the
+ * pictures people upload (a second or two each); then later tries of a blurred version (`women`). What can't be paid for any more is not blurred: it is shown as it is.
  */
-export const CEILING = { check: 70, picture: 85, women: 100 } as const;
+export const CEILING = { check: 80, picture: 90, women: 100 } as const;
+/** What the check of one video may cost at most, in hundredths of the limit, so that a long one doesn't use up the month alone */
+const ONE_VIDEO = 10;
 /** Tries kept in the month's list; a limit of a few dollars never gets near it. */
 const MAX_OPEN = 500;
 
@@ -68,8 +70,11 @@ export function blurLimit(cents: string | undefined): Micros | null {
 	return cents !== undefined && /^\d{1,4}$/.test(cents) ? Number(cents) * 10_000 : null;
 }
 
-/** `seconds`: the longest the container may run; the caller stops it then. `tryId`: new for every try. */
-export function reserveBlur(before: BlurBudget, limit: Micros | null, tryId: string, kind: BlurJobKind, seconds: number, now: number): { state: BlurBudget; answer: BlurReservation } {
+/**
+ * `seconds`: the longest the container may run; the caller stops it then. `tryId`: new for every try. `held`: what an earlier
+ * job kept for this one (holdBlur), whose place it takes.
+ */
+export function reserveBlur(before: BlurBudget, limit: Micros | null, tryId: string, kind: BlurJobKind, seconds: number, now: number, held?: string): { state: BlurBudget; answer: BlurReservation } {
 	const state = currentBudget(before, now);
 	const refuse = (reason: BlurRefusal) => ({ state, answer: { granted: false, reason } as const });
 	if (limit === null) return refuse('unreadable');
@@ -77,12 +82,21 @@ export function reserveBlur(before: BlurBudget, limit: Micros | null, tryId: str
 	if (state.open[tryId]) return refuse('already_reserved');
 	const amount = containerCost(seconds);
 	const allowed = Math.floor((limit * CEILING[kind]) / 100);
-	if (state.spent + reserved(state) + amount > allowed || Object.keys(state.open).length >= MAX_OPEN) {
+	const kept = (held && state.open[held]?.amount) || 0;
+	if (state.spent + reserved(state) - kept + amount > allowed || Object.keys(state.open).length >= MAX_OPEN) {
 		state.reachedAt ??= now;
 		return refuse('limit');
 	}
+	if (held) delete state.open[held];
 	state.open[tryId] = { amount, at: now };
 	return { state, answer: { granted: true, seconds } };
+}
+
+/** Keeps a part of a running job's own reservation for the job that follows it. Not asked against the limit: it was, as a part of that one, which is settled next. */
+export function holdBlur(before: BlurBudget, id: string, seconds: number, now: number): BlurBudget {
+	const state = currentBudget(before, now);
+	state.open[id] = { amount: containerCost(validSeconds(seconds) ? seconds : BLUR_MAX_SECONDS), at: now };
+	return state;
 }
 
 /**
@@ -103,6 +117,8 @@ export interface BlurBudgetView {
 	limit: number | null;
 	spent: number;
 	reserved: number;
+	/** The longest the container of one video's check may run */
+	videoSeconds: number;
 	/** New checks wait: one was refused this month */
 	reachedAt: string | null;
 }
@@ -111,6 +127,7 @@ export function viewBudget(before: BlurBudget, limit: Micros | null, now: number
 	const state = currentBudget(before, now);
 	return {
 		month: state.month, limit: limit === null ? null : limit / 1e6, spent: state.spent / 1e6, reserved: reserved(state) / 1e6,
+		videoSeconds: Math.min(BLUR_MAX_SECONDS / 2, Math.floor(((limit ?? 0) * ONE_VIDEO) / 100 / MICROS_PER_SECOND)),
 		reachedAt: state.reachedAt ? new Date(state.reachedAt).toISOString() : null,
 	};
 }
@@ -119,9 +136,9 @@ export function viewBudget(before: BlurBudget, limit: Micros | null, now: number
 export const budgetOf = (env: Pick<Env, 'TRANSCODE_SLOTS'>) => env.TRANSCODE_SLOTS.get(env.TRANSCODE_SLOTS.idFromName('blur-budget'));
 
 /** Ask before every start. Never throws: an answer that doesn't come is a refusal. */
-export async function reserveBlurSpend(env: Pick<Env, 'TRANSCODE_SLOTS'>, tryId: string, kind: BlurJobKind, seconds: number): Promise<BlurReservation> {
+export async function reserveBlurSpend(env: Pick<Env, 'TRANSCODE_SLOTS'>, tryId: string, kind: BlurJobKind, seconds: number, held?: string): Promise<BlurReservation> {
 	try {
-		return await budgetOf(env).reserveBlur(tryId, kind, seconds);
+		return await budgetOf(env).reserveBlur(tryId, kind, seconds, held);
 	} catch {
 		return { granted: false, reason: 'unreadable' };
 	}

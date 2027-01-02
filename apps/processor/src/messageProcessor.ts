@@ -42,7 +42,7 @@ import { ARCHIVE_PRIVACY_VERSION, ARCHIVE_TITLES_VERSION, archiveSubjectKey, sto
 import { ArchiveBatch, archivesInBatch, forBatchArchive } from './lib/archive-batch';
 import { archiveEntry } from './lib/archive-record';
 import type { NotificationCreatePayload, NotificationFanoutPayload, PushDispatchPayload, PushRetryDevice, ReportSubject, SocialEventPayload } from '@al-ummah/shared-types';
-import { featureGate, isKidsCategory, lineParams, loadVideoCategories, PUSH_RETRY_DELAYS_SECONDS, type SearchDb } from '@al-ummah/shared-types';
+import { featureGate, isKidsCategory, lineParams, loadVideoCategories, noteOpenReport, PUSH_RETRY_DELAYS_SECONDS, type SearchDb } from '@al-ummah/shared-types';
 import { socialEventMessage } from './social/consumer';
 import { publishAdminLive, isNotificationFanoutKind } from '@al-ummah/shared-types';
 import { dispatchPush, enqueuePush } from './push/dispatch';
@@ -1193,6 +1193,10 @@ export class MessageProcessor {
         const { description, subject } = message.payload as { description?: string; subject?: ReportSubject };
         const createdAt = timestamp || new Date().toISOString();
         await storeReport(env.REPORTS_DB, { id: reportId, entityType, entityId, reporterId, reason, description: description || null, createdAt, subject: subject ?? null }, DELETED_USER_ID);
+        // No ads beside a video with an open report. admin-api's 5-minute run does what fails here
+        if (entityType === 'video' && env.SEARCH_DB) {
+          await noteOpenReport(env.REPORTS_DB as never, env.SEARCH_DB as never, entityId).catch((error) => this.logger.warn('Open report of a video not noted', { videoId: entityId, error: String(error) }));
+        }
 
         this.logger.debug(`Report ${reportId} saved for ${entityType} ${entityId}`, {
           reason,

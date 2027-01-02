@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // The check for women (wiki AUN-BLUR-WOMEN), QA only: uploaded pictures that wait, while the switch is on there, and once
+  // The check for women (wiki AUN-BLUR-WOMEN), QA only: uploaded pictures and videos that wait, while the switch is on there, and once
   // per BLUR_MEASURE_ID what the check of videos costs.
   // Its container time counts against the feature's monthly limit, which the media Worker keeps (apps/media/src/blur-budget.ts)
   "name": "al-ummah-now-blur-check-qa",
@@ -19,8 +19,8 @@
       "image": "./container/Dockerfile",
       "image_build_context": "./container",
       "instance_type": "standard-4",
-      // One for the pictures, one for the measurement
-      "max_instances": 2
+      // One for the pictures, one for the videos, one for the measurement
+      "max_instances": 3
     }
   ],
   "durable_objects": {

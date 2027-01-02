@@ -8,7 +8,7 @@
  * in a place of its own until the next step takes it up, so that no step under way writes over it. Each try reserves the most it can cost before its container starts, and is stopped at that time (blur-budget.ts). How it
  * ended is stored before it is told, and told until api-videos took it.
  */
-import { mediaPrefix, type AudioPackageTrack, type WomenJobMessage, type WomenReport, type WomenWork } from '@al-ummah/shared-types';
+import { mediaPrefix, WOMEN_MARGIN_SECONDS, WOMEN_STOPPED, WOMEN_TOO_LONG, womenMaxSeconds, type AudioPackageTrack, type WomenJobMessage, type WomenReport, type WomenWork } from '@al-ummah/shared-types';
 import type { BlurReservation } from './blur-budget';
 import { foundNoContainer, isContainerCapacityError } from './container-start';
 import { errorText, log } from './env';
@@ -25,8 +25,8 @@ const ASK_SECONDS = 15;
 const LAST_ASK_SECONDS = 3;
 /** After each time it had to stop for an upload it waits twice as long, up to about an hour */
 const MAX_DOUBLINGS = 5;
-/** A try is seen to be over at the next look, and stopping takes a moment: reserved as well */
-export const MARGIN_SECONDS = 60;
+/** Days that ended because of uploads, one after the other, before the job is given up */
+export const MAX_STOPPED_DAYS = 3;
 /** Starts that found no container, the spending limit unreadable or api-videos away: no try of the work */
 const WAIT_SECONDS = 120;
 /** About three hours of them; the daily sweep of api-videos begins again after that */
@@ -36,9 +36,6 @@ const RETRY_SECONDS = 300;
 const MAX_TELLS = 90;
 /** A chain whose next step is this late is dead: the same job sent again begins a new one */
 const DEAD_MS = 10 * 60 * 1000;
-
-/** The longest a try may take. Measured, with reading and writing left out: a minute of video takes up to about half a minute on four processors. */
-export const womenMaxSeconds = (durationSeconds: number): number => Math.min(12 * 3600, 300 + Math.ceil(durationSeconds));
 
 interface Order {
 	videoId: string;
@@ -68,7 +65,7 @@ export interface WomenHost {
 	now(): number;
 	/** Null: not wanted any more */
 	work(job: WomenJobMessage): Promise<WomenWork | null>;
-	reserve(tryId: string, seconds: number): Promise<BlurReservation>;
+	reserve(tryId: string, seconds: number, videoId: string): Promise<BlurReservation>;
 	settle(tryId: string, seconds: number): Promise<void>;
 	/** A container that no upload needs. False: none now */
 	place(job: { videoId: string; jobId: string }): Promise<boolean>;
@@ -86,7 +83,6 @@ export interface WomenHost {
 	later(seconds: number, token: string): Promise<unknown>;
 }
 
-const TOO_LONG = 'it took longer than it may';
 /** The step that only takes up a newer job */
 const TAKE = 'take';
 
@@ -95,6 +91,9 @@ export class WomenRun {
 
 	/** Steps one after the other, also when the object gets two at once */
 	private last: Promise<unknown> = Promise.resolve();
+	/** Ends the wait for an answer that is under way */
+	private hurry: () => void = () => undefined;
+	private hurried = false;
 
 	private order = () => this.host.storage.get<Order>('women');
 	private save = (order: Order) => this.host.storage.put('women', order);
@@ -189,11 +188,11 @@ export class WomenRun {
 		// Stopped for uploads again and again, it could use up the month without an end
 		if (order.stops && (order.paid ?? 0) > seconds) {
 			await this.host.leavePlace(jobId);
-			return this.over(order, { type: 'failed', error: 'uploads needed its place again and again', limit: true });
+			return this.stoppedToday(order);
 		}
 		const starts = order.starts + 1;
 		const tryId = `women:${jobId}:${starts}`;
-		const asked = await this.host.reserve(tryId, seconds + MARGIN_SECONDS);
+		const asked = await this.host.reserve(tryId, seconds + WOMEN_MARGIN_SECONDS, videoId);
 		if (!asked.granted) {
 			await this.host.leavePlace(jobId);
 			if (asked.reason !== 'limit') return this.wait({ ...order, starts }, `no reservation: ${asked.reason}`);
@@ -215,8 +214,9 @@ export class WomenRun {
 	/** Null: no answer in time */
 	private async ask(seconds = ASK_SECONDS): Promise<WomenAnswer | null> {
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		this.hurried = false;
 		try {
-			return await Promise.race([this.host.ask(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); })]);
+			return await Promise.race([this.host.ask(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); this.hurry = () => { this.hurried = true; resolve(null); }; })]);
 		} catch {
 			return null;
 		} finally {
@@ -227,12 +227,14 @@ export class WomenRun {
 	private async watch(order: Order): Promise<void> {
 		const running = order.running!;
 		const answer = this.host.running() ? await this.ask() : null;
+		// The look was cut short, which says nothing: giveWay is next, and looks once more before it stops the work
+		if (!answer && this.hurried) return void await this.plan(order, WATCH_SECONDS);
 		const mine = answer?.jobId === order.jobId ? answer : null;
 		if (mine && mine.status !== 'running') return this.ended(order, mine);
 		const silent = mine ? 0 : running.silent + 1;
 		// Nobody can make it in the time it may take: another try would cost as much and end the same
 		const late = this.host.now() >= running.until;
-		if (late && mine?.status === 'running') return this.over(await this.close(order), { type: 'failed', error: TOO_LONG, final: true });
+		if (late && mine?.status === 'running') return this.over(await this.close(order), { type: 'failed', error: WOMEN_TOO_LONG, final: true });
 		const problem = !this.host.running() ? 'its container stopped'
 				: late || silent >= MAX_SILENT ? 'no answer from its container' : null;
 		if (problem) return this.failed(await this.close(order), problem, false);
@@ -243,20 +245,21 @@ export class WomenRun {
 	}
 
 	/** Its container says how it ended. */
-	private async ended(order: Order, answer: WomenAnswer): Promise<void> {
+	private async ended(order: Order, answer: WomenAnswer, tellLater = false): Promise<void> {
 		const closed = await this.close(order);
-		if (answer.status === 'ready') return this.over(closed, { type: 'ready', ...(answer.audio ? { audio: true as const } : {}) });
-		return this.failed(closed, answer.error || 'failed', !!answer.fatal);
+		if (answer.status === 'ready') return this.over(closed, { type: 'ready', ...(answer.audio ? { audio: true as const } : {}) }, tellLater);
+		return this.failed(closed, answer.error || 'failed', !!answer.fatal, tellLater);
 	}
 
-	/** An upload needs the container: this work stops, and begins again when there is a place. That is no try. */
+	/** An upload needs the container: this work stops, and begins again when there is a place. That is no try. The upload waits only until it is stopped. */
 	giveWay(): Promise<void> {
+		this.hurry();
 		const mine = this.last.then(async () => {
 			const order = await this.order();
 			if (!order?.running) return;
 			// It may have ended since the last look
 			const answer = this.host.running() ? await this.ask(LAST_ASK_SECONDS) : null;
-			if (answer?.jobId === order.jobId && answer.status !== 'running') await this.ended(order, answer);
+			if (answer?.jobId === order.jobId && answer.status !== 'running') await this.ended(order, answer, true);
 			else await this.makeRoom(order);
 		});
 		this.last = mine.catch(() => undefined);
@@ -281,21 +284,32 @@ export class WomenRun {
 		return order;
 	}
 
+	/** Left for a day, or given up: each day may cost as much. The count is beside the order, which ends with each day. */
+	private async stoppedToday(order: Order): Promise<void> {
+		const before = await this.host.storage.get<{ jobId: string; days: number }>('women-stopped');
+		const days = (before?.jobId === order.jobId ? before.days : 0) + 1;
+		if (days >= MAX_STOPPED_DAYS) return this.over(order, { type: 'failed', error: WOMEN_STOPPED, final: true });
+		await this.over(order, { type: 'failed', error: 'uploads needed its place again and again', limit: true });
+		await this.host.storage.put('women-stopped', { jobId: order.jobId, days });
+	}
+
 	private async wait(order: Order, why: string): Promise<void> {
 		const waits = order.waits + 1;
 		if (waits > MAX_WAITS) return this.over(order, { type: 'failed', error: why.slice(0, 300) });
 		await this.plan({ ...order, waits }, WAIT_SECONDS);
 	}
 
-	private async failed(order: Order, error: string, fatal: boolean): Promise<void> {
+	private async failed(order: Order, error: string, fatal: boolean, tellLater = false): Promise<void> {
 		const tries = order.tries + 1;
 		log.warn('[BlurWomen] A try failed', { videoId: order.videoId, jobId: order.jobId, tries, error: error.slice(0, 300) });
-		if (fatal || tries >= WOMEN_TRIES) return this.over(order, { type: 'failed', error: error.slice(0, 300), ...(fatal ? { final: true as const } : {}) });
+		if (fatal || tries >= WOMEN_TRIES) return this.over(order, { type: 'failed', error: error.slice(0, 300), ...(fatal ? { final: true as const } : {}) }, tellLater);
 		await this.plan({ ...order, tries }, RETRY_SECONDS);
 	}
 
-	private async over(order: Order, how: { type: 'ready'; audio?: true } | { type: 'failed'; error: string; limit?: boolean; final?: true }): Promise<void> {
+	private async over(order: Order, how: { type: 'ready'; audio?: true } | { type: 'failed'; error: string; limit?: boolean; final?: true }, tellLater = false): Promise<void> {
+		if (!('limit' in how)) await this.host.storage.delete('women-stopped');
 		const next: Order = { ...order, report: { videoId: order.videoId, jobId: order.jobId, ...(order.rev ? { rev: order.rev } : {}), ...how } };
+		if (tellLater) return void await this.plan(next, 0);
 		await this.save(next);
 		await this.tell(next);
 	}
