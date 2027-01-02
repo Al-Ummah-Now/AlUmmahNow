@@ -224,6 +224,18 @@ export async function readAssignment(db: D1Database, userId: string): Promise<Cr
 	return row ? toAssignment(row) : null;
 }
 
+/** Whether an admin put the person on a tier that is sold. Not the tier a new account or a super admin gets by itself. */
+export async function hasGivenPaidTier(db: D1Database, userId: string): Promise<boolean> {
+	const row = await db
+		.prepare(
+			`SELECT 1 AS x FROM creator_tier_assignments a JOIN billing_prices p ON p.tier_id = a.tier_id AND p.active = 1 AND p.amount > 0
+			 WHERE a.user_id = ? AND a.source = 'admin' AND a.assigned_by NOT IN (?, ?) LIMIT 1`,
+		)
+		.bind(userId, SUPER_ADMIN_ASSIGNER, SIGNUP_TIER_ASSIGNER)
+		.first();
+	return !!row;
+}
+
 export async function readAssignments(db: D1Database, userIds: string[]): Promise<Map<string, CreatorTierAssignment>> {
 	if (!userIds.length) return new Map();
 	const { results } = await db

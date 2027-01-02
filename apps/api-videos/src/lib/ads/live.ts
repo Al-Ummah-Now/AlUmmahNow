@@ -40,7 +40,7 @@ const itemOf = (env: object, r: LiveRow): AdItem => ({
 	endsAt: r.ends_at,
 });
 
-/** Through idx_ad_campaigns_live: the campaigns that have not ended. With more than ADS_MAX live, each new copy has another choice of them. */
+/** Through idx_ad_campaigns_live: the campaigns that have not ended. With more than ADS_MAX live, each new copy has another choice of them, by weight. */
 export async function liveAds(env: { SEARCH_DB: D1Database }, place: AdPlace, now = new Date()): Promise<AdItem[]> {
 	if (!AD_PLATFORMS_OPEN.includes(place.platform)) return [];
 	const lang = place.lang === 'ar' ? 'ar' : 'en';
@@ -56,7 +56,8 @@ export async function liveAds(env: { SEARCH_DB: D1Database }, place: AdPlace, no
 		   AND EXISTS (SELECT 1 FROM json_each(r.platforms) WHERE value = ?)
 		   AND EXISTS (SELECT 1 FROM json_each(r.surfaces) WHERE value = ?)
 		   AND EXISTS (SELECT 1 FROM json_each(r.languages) WHERE value = ?)
-		 ORDER BY random() LIMIT ?`,
+		 -- The best of as many draws as its weight: weight 3 comes first three times as often as weight 1
+		 ORDER BY max(random(), CASE WHEN r.weight >= 2 THEN random() ELSE -9223372036854775808 END, CASE WHEN r.weight >= 3 THEN random() ELSE -9223372036854775808 END) DESC LIMIT ?`,
 	)
 		.bind(lang, at, at, place.platform, place.platform, place.surface, lang, ADS_MAX)
 		.all<LiveRow>();
