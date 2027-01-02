@@ -20,6 +20,7 @@ import { safeEqual } from '../../lib/contact';
 import { allowGuestReport, guestReportLimitsFor, networkPrefix } from '../../lib/guest-report-limits';
 import { logger } from '../../lib/logger';
 import { childSafetyAlertStatement, deliverChildSafety, GUEST_REPORTER_ID, type ChildSafetyEnv } from '../../lib/moderation/childSafety';
+import { noteVideoReport } from '../../lib/moderation/openReports';
 import type { D1Database } from '../../lib/types';
 
 export const GUEST_REPORT_ENTITY_TYPES = ['video', 'channel', 'livestream', 'live_chat', 'comment', 'post'] as const;
@@ -161,6 +162,8 @@ export async function guestReportSubmit(c: Context<{ Bindings: AdminBindings }>)
       .bind(crypto.randomUUID(), report.entityType, report.entityId, report.parentId, GUEST_REPORTER_ID, report.reason, report.description, at),
     ...(childSafety ? [childSafetyAlertStatement(db, report.entityType, report.entityId, at)] : []),
   ]);
+
+  await noteVideoReport(env, report.entityType, report.entityId);
 
   logger.info('[GuestReport] Filed', { entityType: report.entityType, reason: report.reason });
   publishAdminLiveInBackground(c, 'moderation', { kind: 'changed', key: 'reports', queue: 'reports' });

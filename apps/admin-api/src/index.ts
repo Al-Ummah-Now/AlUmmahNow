@@ -37,7 +37,7 @@ import meRouter from './routers/me.router';
 import reviewRouter from './routers/review.router';
 import kidsChecksRouter from './routers/kidsChecks.router';
 import { purgeReviewMedia, reviewStats } from './lib/review/queue';
-import { TransientStorageError, writeReviewQueueMinutes } from '@al-ummah/shared-types';
+import { syncOpenReports, TransientStorageError, writeReviewQueueMinutes } from '@al-ummah/shared-types';
 import { scheduledReportMetaSync } from './lib/moderation/reportMeta';
 import { errorsPipelineSink, syncCostAlerts } from './lib/opsCost';
 import { costAlertNotifier } from './lib/cost-alert-mail';
@@ -52,7 +52,7 @@ import widgetsRouter from './routers/widgets.router';
 import helpRouter from './routers/help.router';
 import invitesRouter from './routers/invites.router';
 import sitesRouter from './routers/sites.router';
-import { channelReportsRouter, reportOutcomesRouter, videoReportsRouter } from './routers/channelReports.router';
+import { channelReportsRouter, reportOutcomesRouter } from './routers/channelReports.router';
 import { siteDomainsStatusRouter, staffSiteDomainsRouter, studioSiteDomainsRouter } from './routers/siteDomains.router';
 import { runDomainChecks } from './lib/sites/domains';
 import { scheduleInviteSyncs } from './lib/invites';
@@ -284,8 +284,6 @@ app.route('/internal/site-domains', studioSiteDomainsRouter as never);
 app.route('/internal/site-domains-status', siteDomainsStatusRouter as never);
 // Whether a report about a channel is under review (api-videos' channel moves)
 app.route('/internal/channel-reports', channelReportsRouter as never);
-// Whether a report about a video is open (api-videos: no ads beside it)
-app.route('/internal/video-reports', videoReportsRouter as never);
 // What became of a person's own reports (api-videos' data export)
 app.route('/internal/report-outcomes', reportOutcomesRouter as never);
 
@@ -581,6 +579,12 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
   }
   // A channel reported by its @handle gets its id first, so its alert is the channel's
   ctx.waitUntil(scheduledReportMetaSync(env as never).then(() => deliverChildSafety(env as never)));
+  // Which videos have an open report, for the videos site (no ads beside them): what a report or a decision could not write
+  if (env.SEARCH_DB) ctx.waitUntil(
+    syncOpenReports(env.REPORTS_DB as never, env.SEARCH_DB as never, controller.scheduledTime)
+      .then((out) => { if (out.added || out.removed) logger.info('[Ads] Videos with an open report corrected', out); })
+      .catch((error) => logger.error('[Ads] Videos with an open report not read', { error: String(error) })),
+  );
   ctx.waitUntil(purgeGuestReportLimits(env.REPORTS_DB as never).catch((error) => logger.warn('[GuestReport] Old limit counters not purged', { error: String(error) })));
   // Pre-publication review: the live queue time creators see when a video is held (VR6)
   if ((env as { VIDEO_REVIEW_ALLOWED?: string }).VIDEO_REVIEW_ALLOWED === 'true') ctx.waitUntil(
