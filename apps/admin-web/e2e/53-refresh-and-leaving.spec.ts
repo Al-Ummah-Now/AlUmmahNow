@@ -235,7 +235,7 @@ test('LEAVE-07 an answer that breaks off after its first part keeps the page, an
   expect(await isSameDocument(page), 'the page was not loaded again').toBe(true);
 });
 
-test('LEAVE-08 a refresh on its way when the browser leaves is given up', async ({ page }) => {
+test('LEAVE-08 a refresh on its way when the browser leaves is given up', async ({ page, browserName }) => {
   await page.goto('/contact');
   await waitForHydration(page.getByTestId('contact-search-input'));
   let answerRefresh = () => {};
@@ -270,7 +270,9 @@ test('LEAVE-08 a refresh on its way when the browser leaves is given up', async 
   await givenUp;
   answerRefresh();
   // The next page takes longer than the wait before the page is refreshed again (1 s)
-  await expect.poll(() => refreshes, { message: 'refreshed again while the browser is leaving' }).toBeGreaterThan(1);
+  // WebKit refuses every request while it leaves a page: that refresh is not seen there
+  if (browserName === 'webkit') await page.waitForTimeout(1500);
+  else await expect.poll(() => refreshes, { message: 'refreshed again while the browser is leaving' }).toBeGreaterThan(1);
   await page.waitForTimeout(500);
   expect(oldPageLoads, 'the old page is not loaded while the browser is leaving it').toEqual([]);
   answerPage();
