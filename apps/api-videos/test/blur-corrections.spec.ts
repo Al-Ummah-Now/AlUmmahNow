@@ -955,17 +955,32 @@ describe('the notice to the owner who asked', () => {
 	});
 	it('nobody is told who did not ask that: a report of somebody else, one of the owner that a woman is not blurred, or no request', async () => {
 		for (const asks of [['usr_x', 'blur'], [OWNER, 'blur'], null] as const) {
-			const { env, ask, decide, told } = await setup('none');
+			const { env, ask, one, decide, told } = await setup('none');
 			if (asks) await ask(...asks);
 			assert.equal((await decide(await caseFor(env, 'picture', PICTURE, NOW), 'keep')).tellsOwner, false);
+			assert.equal(one().tell_at, null);
 			assert.deepEqual(await told(), []);
 		}
+		// Who asked before the channel was theirs, and an owner who asks after the decision
+		const { env, db, ask, one, decide, told } = await setup();
+		db.db.exec("UPDATE image_owners SET channel_id = 'ch1'");
+		await env.channels.put('ch1', JSON.stringify({ id: 'ch1', userId: 'usr_channel' }));
+		await ask();
+		db.db.prepare("INSERT INTO blur_requests (id, case_id, source, user_id, want, owner, round, created_at) VALUES ('viewer', ?, ?, 'usr_channel', 'show', 0, 0, ?)").run(one().id, one().source, NOW);
+		await decide(one().id, 'keep');
+		db.db.exec("DELETE FROM blur_requests WHERE id = 'viewer'");
+		await ask('usr_channel', 'show', NOW + 1);
+		assert.deepEqual((await told()).map((t: any) => t.to), [OWNER]);
+		db.db.prepare("UPDATE blur_requests SET owner = 0 WHERE user_id = 'usr_channel'").run();
+		await decide(one().id, 'show', NOW + 2);
+		assert.deepEqual((await told(NOW + 2)).map((t: any) => t.to), [OWNER]);
 	});
 	it('a decision that was undone tells nobody, and of two only the last one is told', async () => {
 		const { env, ask, one, decide, told } = await setup();
 		await ask();
 		const { version } = await decide(one().id, 'show');
 		await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW + 1);
+		assert.equal((await readCorrection(env, one().id, NOW)).tellsOwner, false);
 		assert.deepEqual(await told(NOW + 1), []);
 		await decide(one().id, 'show', NOW + 2);
 		await decide(one().id, 'keep', NOW + 60_000);
@@ -1040,6 +1055,10 @@ describe('the notice to the owner who asked', () => {
 		other.db.db.exec("UPDATE picture_blur SET clear_rev = 'eeeeeeee22222222'");
 		assert.deepEqual(await other.told(), []);
 		assert.equal(other.one().tell_at, null);
+		const followed = await decided();
+		followed.db.db.exec("UPDATE picture_blur SET clear_rev = 'eeeeeeee22222222'");
+		await caseFor(followed.env, 'picture', PICTURE, NOW + 1);
+		assert.deepEqual([followed.one().tell_at, followed.one().tell_json], [null, null]);
 		const erased = await decided();
 		await eraseCorrectionsOf(erased.db as never, OWNER);
 		assert.deepEqual(await erased.told(), []);

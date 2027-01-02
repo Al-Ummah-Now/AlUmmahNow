@@ -504,9 +504,9 @@ export async function decideCorrection(env: CorrectionsEnv, { id, actorId, decis
 	const shownOf = 'people' in target && single ? target.people : undefined;
 	const tell = tellOf(one);
 	// Of more decisions before the owner is told, what all of them say together
-	const partly = (tell.partly || !!(single && single.people.some(({ show }) => show))) && 'people' in target && !!target.people?.people.some(({ show }) => show);
+	const partly = (tell.partly || !!(single && single.people.some(({ show }) => show))) && showsSome(target);
 	const shown = 'picture' in target ? target.picture !== 'women' : target.video ? target.video === 'none' : blurPlay(found.video!).play === 'clear';
-	const tellsOwner = (await toTell(env, one, found, shown ? 'shown' : partly ? 'partly' : 'kept', now)).length > 0;
+	const tellsOwner = (await toTell(env, one, found, target, shown ? 'shown' : partly ? 'partly' : 'kept', now)).length > 0;
 	const db = env.SEARCH_DB!;
 	// An owner who was heard may ask once more when it is blurred after somebody else's report. One that is blurred already stays as it is
 	const strangers = "EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source AND r.round >= 0 AND r.want = 'blur' AND r.owner = 0)";
@@ -675,12 +675,15 @@ export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of,
 	throw new Error('The video is being decided about: try again');
 }
 
+const showsSome = (target: Target): boolean => 'people' in target && !!target.people?.people.some(({ show }) => show);
 const tellOf = (one: Case): Tell => (one.tellJson ? (JSON.parse(one.tellJson) as Tell) : {});
 /** Owners who said before this decision that somebody is blurred by mistake, and were not told the same since they said it */
-async function toTell(env: CorrectionsEnv, one: Case, found: Subject, what: Outcome, decidedAt: number): Promise<string[]> {
+async function toTell(env: CorrectionsEnv, one: Case, found: Subject, target: Target, what: Outcome, decidedAt: number): Promise<string[]> {
 	const { results } = await env.SEARCH_DB!.prepare("SELECT user_id AS userId, MAX(created_at) AS at FROM blur_requests WHERE case_id = ? AND source = ? AND owner = 1 AND want = 'show' AND created_at <= ? GROUP BY user_id").bind(one.id, one.source, decidedAt).all<{ userId: string; at: number }>();
 	const { told } = tellOf(one);
-	return (results ?? []).filter(({ userId, at }) => found.owners.includes(userId) && (!told || told.what !== what || at > told.at)).map(({ userId }) => userId);
+	// Who was told that some are shown is not told that all stayed as it was, while they are
+	const same = told && (told.what === what || (told.what === 'partly' && what === 'kept' && showsSome(target)));
+	return (results ?? []).filter(({ userId, at }) => found.owners.includes(userId) && (!same || at > told.at)).map(({ userId }) => userId);
 }
 
 const PICTURE_KEYS = { shown: 'blurPictureShown', partly: 'blurPictureShown', kept: 'blurPictureKept' } as const;
@@ -711,7 +714,7 @@ async function tellOwner(env: CorrectionsEnv, id: string, now: number): Promise<
 	const play = found.video && blurPlay(found.video).play;
 	if (found.held || play === 'wait') return;
 	const what = (found.picture ? found.picture.state !== 'women' : play === 'clear') ? 'shown' : tellOf(one).partly ? 'partly' : 'kept';
-	const owners = await toTell(env, one, found, what, one.decidedAt!);
+	const owners = await toTell(env, one, found, JSON.parse(one.targetJson!) as Target, what, one.decidedAt!);
 	const notice = { entityId: found.video ? one.subject : id, dedupeKey: `blur:${id}:${one.decidedVersion}`, createdAt: now };
 	for (const recipientUserId of owners) {
 		const to = { ...notice, notificationId: crypto.randomUUID(), recipientUserId };
@@ -720,7 +723,7 @@ async function tellOwner(env: CorrectionsEnv, id: string, now: number): Promise<
 			: await enqueueNotification(env, { ...to, notificationKey: PICTURE_KEYS[what], actionUrl: await pictureLink(env, one.subject) });
 		if (!sent) return;
 	}
-	await end(owners.length ? { told: { what, at: one.decidedAt! } } : { ...(told ? { told } : {}) });
+	await end(owners.length ? { told: { what, at: one.decidedAt! } } : { told });
 }
 
 /** Every minute: owners whose decision can't be undone any more, and is carried out. While the switch is off they wait. */

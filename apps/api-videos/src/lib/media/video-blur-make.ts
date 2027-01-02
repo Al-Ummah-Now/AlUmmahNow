@@ -236,6 +236,13 @@ export async function versionOfMarks(env: MediaEnv, videoId: string, source: str
 	return row?.rev ?? null;
 }
 
+/** The version that plays is made of just these marks. */
+export async function playsAlready(env: MediaEnv, videoId: string, decided: VideoDecision): Promise<boolean> {
+	const row = await env.SEARCH_DB!.prepare('SELECT rev, made_rev AS madeRev, made_print AS madePrint FROM video_blur WHERE video_id = ? AND places IS NULL').bind(videoId).first<{ rev: string | null; madeRev: string | null; madePrint: string | null }>();
+	const plays = (await repo(env).getObject(videoId))?.womenBlur?.blurred?.rev;
+	return !!plays && row?.rev === plays && row.madeRev === plays && row.madePrint === (await printOf(decidedPlaces({ tracks: [] }, decided)));
+}
+
 /** The check of this content was given up, so that somebody may decide without it: it failed, or the video is too long for the limit. Null: it waits, or is at its end. */
 export async function checkGivenUp(env: MediaEnv, video: MediaVideo & { id: string }): Promise<'failed' | 'long' | null> {
 	const row = await env.SEARCH_DB!.prepare("SELECT state FROM video_blur WHERE video_id = ? AND source = ? AND checked_at IS NULL AND state NOT IN ('waiting', 'checking')").bind(video.id, contentOf(video)).first<{ state: string }>();

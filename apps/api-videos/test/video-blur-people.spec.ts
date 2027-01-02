@@ -525,6 +525,28 @@ describe('a decision about a video', () => {
 		assert.equal((await readCorrection(s.env, id, NOW)).video!.check, 'done');
 		assert.equal(await recheckVideos(s.env, ID, NOW), 0, 'nothing is left to check');
 	});
+	it('a check that finds nobody beside the marks pays for no second version of them', async () => {
+		const s = await givenUp('failed');
+		const { id } = await s.decide('people', marks(30_000));
+		await s.make();
+		const before = (await s.read()).womenBlur.blurred.rev;
+		await recheckVideos(s.env, ID, NOW);
+		assert.deepEqual(await s.check(null), { saved: true, making: false });
+		assert.deepEqual([s.jobs().length, (await s.row()).state, (await s.read()).womenBlur.blurred.rev, await s.plays(), (await s.one()).apply], [1, 'done', before, 'blurred', 'done']);
+		const { check, marks: kept } = (await readCorrection(s.env, id, NOW)).video!;
+		assert.deepEqual([check, kept.length], ['done', 1]);
+		// Other marks are another version
+		assert.equal((await s.decide('people', marks(40_000))).applied, 'waits');
+		assert.deepEqual(await s.make(), { tracks: [marked(40_000)] });
+		// A decision that waited for this check has its own version made
+		const waits = await givenUp('failed');
+		await waits.decide('people', marks(30_000));
+		await waits.make();
+		await recheckVideos(waits.env, ID, NOW);
+		assert.equal((await waits.decide('people', marks(40_000))).applied, 'due');
+		assert.deepEqual(await waits.check(null), { saved: true, making: true });
+		assert.deepEqual(await waits.make(), { tracks: [marked(40_000)] });
+	});
 	it('women who were found after marks alone, and not placed, are not said to be done', async () => {
 		const s = await givenUp('failed');
 		await s.decide('people', marks(30_000));
@@ -647,6 +669,34 @@ describe('a decision about a video', () => {
 			const all = await asked();
 			await all.decide('people', people({ n: 1, show: true }));
 			assert.deepEqual(await all.told(), all.notice('blurVideoShown'));
+		});
+		it('who was told that some are shown hears nothing of a later mark, but again when they ask again or nobody is shown any more', async () => {
+			const s = await asked();
+			await s.decide('people', people({ n: 1, show: true }, { n: 2, show: false }));
+			await s.make();
+			assert.deepEqual(await s.told(), s.notice('blurVideoPartly'));
+			assert.equal((await s.decide('people', marks(30_000), NOW + 1)).tellsOwner, false);
+			await s.make();
+			assert.deepEqual(await s.told(NOW + 1), []);
+			// Undone: what it showed does not count with the next one
+			const { id, version } = await s.decide('people', people({ n: 2, show: true }), NOW + 2);
+			await undoDecision(s.env, { id, actorId: 'mod', version }, NOW + 3);
+			await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'owner', want: 'show' }, NOW + 4);
+			s.env.SEARCH_DB.db.prepare("UPDATE blur_requests SET created_at = ? WHERE user_id = 'owner'").run(NOW + 4);
+			await finishCorrections(s.env, NOW + 4);
+			assert.equal((await s.decide('keep', {}, NOW + 5)).tellsOwner, true);
+			if ((await s.one()).apply === 'waits') await s.make();
+			assert.deepEqual(await s.told(NOW + 5), s.notice('blurVideoKept'));
+			await s.decide('people', people({ n: 1, show: false }), NOW + 6);
+			await s.make();
+			assert.deepEqual(await s.told(NOW + 6), [], 'they were told that it stays');
+			const back = await asked();
+			await back.decide('people', people({ n: 1, show: true }, { n: 2, show: false }));
+			await back.make();
+			await back.told();
+			await back.decide('people', people({ n: 1, show: false }), NOW + 1);
+			await back.make();
+			assert.deepEqual(await back.told(NOW + 1), back.notice('blurVideoKept'));
 		});
 		it('what an undone decision showed is not told with the next one', async () => {
 			const s = await asked();
