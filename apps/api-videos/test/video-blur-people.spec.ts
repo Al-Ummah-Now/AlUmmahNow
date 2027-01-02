@@ -481,6 +481,18 @@ describe('a decision about a video', () => {
 		}
 	});
 
+	it('the undo of a second decision blurs whom a check found since the first, beside whom that one shows', async () => {
+		const s = await setup();
+		await s.decide('people', { people: { people: [{ n: 1, show: true }], marks: [] } });
+		const { id, version } = await s.decide('show');
+		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'waiting', next_at = 0").run();
+		await s.check({ tracks: [...PLACES.tracks, track(MIDDLE, true)] });
+		assert.equal((await undoDecision(s.env, { id, actorId: 'mod', version }, NOW + 1)).applied, 'waits');
+		assert.equal(await s.plays(), 'clear', 'the version of before has him blurred');
+		assert.deepEqual((await s.make()).tracks.map((t) => t.blur[0]), [false, false, true]);
+		assert.deepEqual([await s.plays(), (await s.one()).apply], ['blurred', 'done']);
+	});
+
 	it('an order never takes back a decision that was written since it read', async () => {
 		const s = await setup();
 		const get = s.env.videos.get.bind(s.env.videos);

@@ -396,16 +396,23 @@ export async function decideCorrection(env: CorrectionsEnv, { id, actorId, decis
 /** Within UNDO_MS, by anybody who may decide: the file becomes what it was, and the requests wait again. */
 export async function undoDecision(env: CorrectionsEnv, { id, actorId, version }: { id: string; actorId: string; version: number }, now = Date.now()) {
 	await mustBeOn(env);
-	const { one } = await forActor(env, id, actorId, now);
+	const { one, found } = await forActor(env, id, actorId, now);
 	// A request since then changed the version, not the decision
 	if (!one.undoJson || !one.decidedVersion || version < one.decidedVersion || version > one.version) throw new CorrectionError('changed');
 	if (now - (one.decidedAt ?? 0) > UNDO_MS) throw new CorrectionError('too_late');
+	// Back to an earlier decision about single people: whom a check found since then is blurred beside them
+	let before = JSON.parse(one.undoJson) as Target;
+	if ('video' in before && before.people && found.video) {
+		const places = (await placesOfVideo(env as never, found.video as never))?.found;
+		const more = before.video === 'none' && !!places && blursAnybody(decidedPlaces(places, before.people));
+		if (more) before = { ...before, video: 'women', clear: true };
+	}
 	const db = env.SEARCH_DB!;
 	const [written] = await db.batch([
 		db.prepare(
 			`UPDATE blur_cases SET status = CASE WHEN EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source) THEN 'open' ELSE 'idle' END, waiting_since = COALESCE(waiting_since, ?3), rank = COALESCE(rank, ?3), decision = NULL, decided_by = NULL, decided_at = NULL, decided_version = NULL, appeal = COALESCE(json_extract(undo_json, '$.appeal'), 0),
-				decisions = decisions - 1, target_json = undo_json, undo_json = NULL, apply = 'due', tries = 0, next_at = ?4, version = version + 1, updated_at = ?3 WHERE id = ?1 AND version = ?2 AND undo_json IS NOT NULL`,
-		).bind(id, one.version, now, now + LEASE_MS),
+				decisions = decisions - 1, target_json = ?5, undo_json = NULL, apply = 'due', tries = 0, next_at = ?4, version = version + 1, updated_at = ?3 WHERE id = ?1 AND version = ?2 AND undo_json IS NOT NULL`,
+		).bind(id, one.version, now, now + LEASE_MS, JSON.stringify(before)),
 		logOf(env, id, 'undone', actorId, now, one.version + 1),
 	]);
 	if (!written!.meta.changes) throw new CorrectionError('changed');
