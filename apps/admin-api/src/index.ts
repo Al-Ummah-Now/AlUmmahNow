@@ -71,6 +71,7 @@ import socialRouter from './routers/social.router';
 import videoCategoriesRouter from './routers/videoCategories.router';
 import qafRouter from './routers/qaf.router';
 import discoveryRouter from './routers/discovery.router';
+import adsRouter from './routers/ads.router';
 import translateRouter from './routers/translate.router';
 import emailTemplatesRouter from './routers/emailTemplates.router';
 import appConfigRouter from './routers/appConfig.router';
@@ -386,6 +387,8 @@ app.route('/api/tenants', tenantsRouter as never);
 app.route('/api/brand-settings', brandSettingsRouter as never);
 // Discovery curation (pins, exclusions, home rail order, run now, preview): discovery:manage to change, audited (wiki E07)
 app.route('/api/discovery', discoveryRouter);
+// Our own ads (wiki AUN-ADS): sponsors, campaigns, pictures, platforms, where ads are off; ads:read, ads:manage to change, audited
+app.route('/api/ads', adsRouter);
 // Translate for staff-set en/ar fields (L10N rule; routers/translate.router.ts)
 app.route('/api/qaf', qafRouter);
 app.route('/api/translate', translateRouter);

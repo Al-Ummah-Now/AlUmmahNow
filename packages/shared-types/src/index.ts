@@ -301,3 +301,4 @@ export * from './stale-reasons';
 export * from './ads.ts';
 export * from './ads-allowed';
 export * from './ads-input.ts';
+export * from './ads-admin';

@@ -105,7 +105,9 @@ test('what a campaign is doing follows its dates only while it is approved', () 
   assert.equal(at('2027-01-05T05:00:00Z'), 'showing');
   assert.equal(at('2027-01-07T04:59:59Z'), 'showing');
   assert.equal(at('2027-01-07T05:00:00Z'), 'ended');
-  for (const status of ['draft', 'pending', 'stopped', 'ended'] as const) assert.equal(at('2027-01-06T00:00:00Z', status), status);
+  for (const status of ['draft', 'stopped'] as const) assert.equal(at('2027-01-06T00:00:00Z', status), status);
+  assert.equal(a.adCampaignState({ status: 'draft', ...w, waiting: true }, IN), 'pending');
+  assert.equal(a.adCampaignState({ status: 'stopped', ...w, waiting: true }, IN), 'stopped');
   assert.equal(a.adCampaignState({ status: 'approved', startsAt: null, endsAt: null }, IN), 'ended');
 });
 
@@ -155,7 +157,7 @@ const campaign = (over: Record<string, unknown> = {}) => ({
   sponsorId: 'ads_1',
   name: 'Winter wells',
   linkUrl: 'https://dalw.example/wells',
-  imageKey: 'ads/1.webp',
+  imageKey: `/ads/${'a1'.repeat(16)}.jpg`,
   texts: { en: { headline: 'Clean water', body: '', alt: 'A stone well' }, ar: { headline: 'ماء نظيف', alt: 'بئر من حجر' } },
   surfaces: ['watch', 'home', 'home'],
   platforms: ['web'],

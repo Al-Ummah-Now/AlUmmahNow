@@ -11,6 +11,7 @@ import type { AuditViaOrigin } from './agent-copy';
 /** What part of the admin an entry belongs to (the Area filter). */
 export const ADMIN_AUDIT_AREAS = [
   'content',
+  'ads',
   'trash',
   'processing',
   'uploads',
