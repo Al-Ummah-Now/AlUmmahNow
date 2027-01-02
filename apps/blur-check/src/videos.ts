@@ -151,9 +151,9 @@ async function start(host: VideosHost, state: VideosState, next: Next, longest: 
 }
 
 /** Nothing starts for a while, longer after each start in a row that failed */
-function resting(host: VideosHost, { run: _run, ...state }: VideosState): VideosState {
-	const failed = (state.rest?.failed ?? 0) + 1;
-	return { ...state, rest: { failed, until: host.now() + Math.min(LONGEST_REST_MS, FIRST_REST_MS * 2 ** Math.min(failed - 1, 10)) } };
+function resting(host: VideosHost, { rest, lost }: VideosState): VideosState {
+	const failed = (rest?.failed ?? 0) + 1;
+	return { ...(lost ? { lost } : {}), rest: { failed, until: host.now() + Math.min(LONGEST_REST_MS, FIRST_REST_MS * 2 ** Math.min(failed - 1, 10)) } };
 }
 
 /** Every minute while one runs. */
