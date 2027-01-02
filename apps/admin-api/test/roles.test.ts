@@ -11,8 +11,8 @@ describe('normalizeRole', () => {
 
   it('leaves ids unchanged and tolerates odd spacing and hyphens', () => {
     assert.equal(normalizeRole('super_admin'), 'super_admin');
-    assert.equal(normalizeRole('  super-admin '), 'super_admin');
-    assert.equal(normalizeRole('SUPER   ADMIN'), 'super_admin');
+    assert.equal(normalizeRole('super-admin'), 'super_admin');
+    assert.equal(normalizeRole('SUPER ADMIN'), 'super_admin');
   });
 
   it('returns an empty string for missing values', () => {

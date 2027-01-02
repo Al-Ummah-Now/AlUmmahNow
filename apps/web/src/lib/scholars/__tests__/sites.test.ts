@@ -15,6 +15,7 @@ describe('scholar links', () => {
     expect(isScholar(['Member', 'Scholar'])).toBe(true);
     expect(isScholar(['scholar'])).toBe(true);
     expect(isScholar(['Moderator'])).toBe(false);
+    expect(isScholar(['Scholars', 'sch\u043elar', 'scholar\u200b'])).toBe(false);
     expect(isScholar(undefined)).toBe(false);
   });
 
