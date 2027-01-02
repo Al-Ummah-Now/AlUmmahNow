@@ -25,6 +25,8 @@ export const CHECK_LOST_MS = 14 * 3600 * 1000;
 /** Each may cost as much as the first */
 export const CHECK_TRIES = 2;
 const AT_ONCE = 50;
+/** `error` of a `long` video whose length would have fitted: its check ran out of its time, and was paid for */
+const RAN_OUT = 'its check ran out of its time';
 
 export type CheckAnswer = { result: 'women'; places: WomenPlaces } | { result: 'none' } | { result: 'failed'; reason: string } | { result: 'long' } | { result: 'dropped' };
 interface Next {
@@ -40,7 +42,7 @@ interface Next {
 
 const repo = (env: MediaEnv) => new R2Repository<MediaVideo>(env.videos);
 /** `?1` now, `?2` from when on a video is new. `+`: nearly all are ready, so that index is the wrong one to begin with */
-const WAITING = `FROM media_jobs m JOIN search_videos s ON s.id = m.video_id LEFT JOIN video_blur b ON b.video_id = m.video_id
+export const WAITING = `FROM media_jobs m JOIN search_videos s ON s.id = m.video_id LEFT JOIN video_blur b ON b.video_id = m.video_id
 	WHERE +m.status = 'ready' AND m.duration_seconds > 0 AND (s.visible = 1 OR b.rank > 0)
 		AND (b.video_id IS NULL OR (b.state IN ('waiting', 'checking') AND b.next_at <= ?1) OR (b.state IN ('done', 'failed', 'long') AND b.encode_job IS NOT m.job_id))`;
 
@@ -161,7 +163,7 @@ export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswe
 		env.SEARCH_DB!.prepare(
 			"UPDATE video_blur SET state = ?3, rank = CASE WHEN ?3 = 'waiting' THEN rank ELSE 0 END, error = ?4, next_at = ?5, tries = ?6, used_seconds = used_seconds + ?7, checked_at = COALESCE(?8, checked_at), updated_at = ?9 WHERE video_id = ?1 AND job_id = ?2 AND state = 'checking'",
 		).bind(videoId, jobId, state, error, nextAt, tries, Math.ceil(usedSeconds), checked ? now : null, now).run();
-	if (answer.result === 'long') return await end('long'), { saved: true, making: false };
+	if (answer.result === 'long') return await end('long', { error: RAN_OUT }), { saved: true, making: false };
 	if (answer.result === 'failed') {
 		const error = scrubMediaText(answer.reason, 300);
 		logger.warn('[BlurWomen] A video was not checked', { videoId, tries: row.tries, error });
@@ -206,13 +208,17 @@ const NO_VERSION_MISSING = '(decided_json IS NULL OR (made_rev IS NOT NULL AND r
 /**
  * Failed ones, and those that were too long, wait again: all, or the one. Where the check is done and only the version is missing, that is
  * ordered again and nothing is checked. One whose version was made of marks alone is checked. Of all, not those that took too long, as they would end the same.
+ * One whose check ran out of its time is asked for once per encode (`again_job`): another check would be paid for and end the same. All of them together, for
+ * whoever raised the limit, are not held to that.
  */
 export async function recheckVideos(env: MediaEnv, videoId: string | null, now = Date.now()): Promise<number> {
-	const done = await env.SEARCH_DB!.prepare(`UPDATE video_blur SET state = 'waiting', tries = 0, next_at = 0, rank = CASE WHEN ?2 IS NULL THEN rank ELSE 1 END, updated_at = ?1 WHERE state IN ('failed', 'long', 'done') AND checked_at IS NULL AND (state = 'long' OR ${NO_VERSION_MISSING}) AND (?2 IS NULL OR video_id = ?2)`).bind(now, videoId).run();
+	const done = await env.SEARCH_DB!.prepare(`UPDATE video_blur SET state = 'waiting', tries = 0, next_at = 0, rank = CASE WHEN ?2 IS NULL THEN rank ELSE 1 END, updated_at = ?1,
+			again_job = CASE WHEN ?2 IS NOT NULL AND state = 'long' AND error = ?3 THEN encode_job ELSE again_job END
+		WHERE state IN ('failed', 'long', 'done') AND checked_at IS NULL AND (state = 'long' OR ${NO_VERSION_MISSING}) AND (?2 IS NULL OR (video_id = ?2 AND NOT (state = 'long' AND error IS ?3 AND again_job IS encode_job)))`).bind(now, videoId, RAN_OUT).run();
 	const { results } = await env.SEARCH_DB!.prepare(`SELECT video_id AS videoId FROM video_blur WHERE state = 'failed' AND (checked_at IS NOT NULL OR NOT ${NO_VERSION_MISSING}) AND (video_id = ?1 OR (?1 IS NULL AND error <> ?2)) LIMIT ${AT_ONCE}`)
 		.bind(videoId, WOMEN_TOO_LONG).all<{ videoId: string }>();
 	let ordered = 0;
-	for (const one of results ?? []) if (await orderVersion(env, one.videoId, undefined, now)) ordered++;
+	for (const one of results ?? []) if (await orderVersion(env, one.videoId, undefined, now, { from: 'failed' })) ordered++;
 	return done.meta.changes + ordered;
 }
 

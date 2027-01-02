@@ -330,7 +330,7 @@ describe('a decision about a video', () => {
 		assert.equal(s.jobs().length, 0);
 		const { id } = await s.decide('people', marks(30_000, MARK_MARGIN_MS));
 		const seen = await readCorrection(s.env, id, NOW);
-		assert.deepEqual([seen.requests.map((r) => r.atMs), seen.video], [[null, 30_000, 60_000], { check: 'done', people: [], marks: [mark(30_000, 10_000)], marginMs: 10_000 }], 'never after its end');
+		assert.deepEqual([seen.requests.map((r) => r.atMs), seen.video], [[null, 30_000, 60_000], { check: 'done', failed: false, people: [], marks: [mark(30_000, 10_000)], marginMs: 10_000 }], 'never after its end');
 		assert.equal(blurPlay(await s.read()).play, 'clear', 'until it is there');
 		assert.deepEqual(await s.make(), { tracks: [marked(30_000, 10_000)] });
 		assert.equal(blurPlay(await s.read()).play, 'blurred');
@@ -447,8 +447,11 @@ describe('a decision about a video', () => {
 			assert.equal(second.applied, 'waits');
 			// It can't be made: "Try again" orders it, and no check
 			await applyVersionReport(s.env, { videoId: ID, jobId: s.jobs().at(-1)!.jobId, type: 'failed', error: 'x', final: true }, NOW);
-			assert.equal((await readCorrection(s.env, second.id, NOW)).applied, 'failed');
-			assert.deepEqual([await recheckVideos(s.env, ID, NOW), (await s.row()).state], [1, 'making']);
+			const seen = await readCorrection(s.env, second.id, NOW);
+			assert.deepEqual([seen.applied, seen.video!.failed], ['failed', true]);
+			const ordered = s.jobs().length;
+			const both = await Promise.all([recheckVideos(s.env, ID, NOW), recheckVideos(s.env, ID, NOW)]);
+			assert.deepEqual([both.sort(), await recheckVideos(s.env, ID, NOW), s.jobs().length - ordered, (await s.row()).state], [[0, 1], 0, 1, 'making'], 'two presses at once order one version');
 			assert.deepEqual(await s.make(), { tracks: [marked(40_000)] });
 			await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'waiting', next_at = 0, tries = 0").run();
 			assert.deepEqual(await s.check(PLACES), { saved: true, making: true });

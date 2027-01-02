@@ -59,6 +59,39 @@ async function setup(on = true) {
 }
 
 describe('the queue of checks', () => {
+	it('a check that ran out of its time is asked for again once per encode; one that was only too long, and all together, as often as somebody asks', async () => {
+		const s = await setup();
+		await s.add(1);
+		const again = () => recheckVideos(s.env, id(1), NOW);
+		const runsOut = async () => saveCheck(s.env, (await nextVideo(s.env, MAX, NOW))!.jobId, { result: 'long' }, 900, NOW);
+		await runsOut();
+		assert.deepEqual([await again(), await again()], [1, 0]);
+		await runsOut();
+		assert.deepEqual([await again(), (await s.row(1)).state], [0, 'long']);
+		// A failed check in between gives no other one
+		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'failed'").run();
+		assert.equal(await again(), 1);
+		await runsOut();
+		assert.equal(await again(), 0);
+		assert.equal(await recheckVideos(s.env, null, NOW), 1, 'who raised the limit has all of them looked at');
+		await runsOut();
+		// Another encode of the same file
+		await s.env.SEARCH_DB.prepare("UPDATE media_jobs SET job_id = 'encode-1b'").run();
+		await nextVideo(s.env, MAX, NOW);
+		assert.deepEqual([await again(), await again()], [1, 0]);
+		// The ask for one that was only too long is not the one that its check has later
+		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET again_job = NULL, error = NULL, state = 'long'").run();
+		assert.equal(await again(), 1);
+		await runsOut();
+		assert.deepEqual([await again(), await again()], [1, 0]);
+		await s.add(2, { seconds: MAX + 1 });
+		for (let i = 0; i < 2; i++) {
+			await s.env.SEARCH_DB.prepare('DELETE FROM video_blur WHERE video_id = ?').bind(id(1)).run();
+			await nextVideo(s.env, MAX, NOW);
+			while (await nextVideo(s.env, MAX, NOW));
+			assert.deepEqual([(await s.row(2)).state, await recheckVideos(s.env, id(2), NOW)], ['long', 1], 'nothing is paid for its length');
+		}
+	});
 	it('new videos first, the newest before, then the most watched; what the team waits for before all', async () => {
 		const s = await setup();
 		await s.add(1, { views: 5 });

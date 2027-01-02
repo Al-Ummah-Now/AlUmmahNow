@@ -67,6 +67,29 @@ export function clearOwnerCache(): void {
 	ownerCache.clear();
 }
 
+type SigningEnv = BunnyLibrariesEnv & { SEARCH_DB?: D1Database; MEDIA_PUBLIC_HOST?: string; MEDIA_SIGN_KEY?: unknown };
+
+/** The stored addresses in a JSON text as they load, for a short time. `ahead`: the libraries, when they are being read already. */
+export async function signAddressesInText(env: SigningEnv, original: string, ahead?: ReturnType<typeof signingLibraries>): Promise<string> {
+	// Legacy scheme-less image URLs become loadable https:// URLs (lib/image-urls.ts), with or without signing
+	let text = absoluteImageUrlsInText(original, brandOfEnv(env));
+	const libraries = env.BUNNY_SIGN_URLS === 'true' && namesBunnyHost(env, text) ? (await (ahead ?? signingLibraries(env))).filter((l) => l.host) : [];
+	const resolveOwners = bunnyOwnerResolver(env);
+	for (const library of libraries) {
+		if (!library.tokenKey) {
+			if (library.primary) logger.warn('[bunnySigning] BUNNY_SIGN_URLS is on but the token key is missing', { libraryId: library.libraryId });
+			continue;
+		}
+		text = await signBunnyUrlsInText(text, library.host!, library.tokenKey, undefined, resolveOwners);
+	}
+	// Private R2 frames of videos whose only copy is on R2 (lib/media/frame-signing.ts)
+	if (env.MEDIA_PUBLIC_HOST && text.includes(`${env.MEDIA_PUBLIC_HOST}/priv/`)) {
+		const key = await getSecret(env.MEDIA_SIGN_KEY as never, 'MEDIA_SIGN_KEY').catch(() => '');
+		if (key) text = await signMediaFramesInText(text, env.MEDIA_PUBLIC_HOST, key);
+	}
+	return text;
+}
+
 /**
  * Signs Bunny Stream URLs (playUrl, thumbnails, previews) in JSON responses so
  * they work with Bunny CDN token authentication. Stored records keep plain
@@ -81,7 +104,7 @@ export function clearOwnerCache(): void {
  * the original response is returned.
  */
 export const bunnySigningMiddleware: MiddlewareHandler = async (c, next) => {
-	const env = c.env as BunnyLibrariesEnv & { SEARCH_DB?: D1Database; MEDIA_PUBLIC_HOST?: string; MEDIA_SIGN_KEY?: unknown };
+	const env = c.env as SigningEnv;
 	const sign = env.BUNNY_SIGN_URLS === 'true';
 	// A read almost always answers with URLs to sign: its keys are read beside it, once per isolate and five minutes
 	const ahead = sign && c.req.method === 'GET' ? signingLibraries(env) : undefined;
@@ -94,22 +117,7 @@ export const bunnySigningMiddleware: MiddlewareHandler = async (c, next) => {
 
 	try {
 		const original = await response.clone().text();
-		// Legacy scheme-less image URLs become loadable https:// URLs (lib/image-urls.ts), with or without signing
-		let text = absoluteImageUrlsInText(original, brandOfEnv(env));
-		const libraries = sign && namesBunnyHost(env, text) ? (await (ahead ?? signingLibraries(env))).filter((l) => l.host) : [];
-		const resolveOwners = bunnyOwnerResolver(env);
-		for (const library of libraries) {
-			if (!library.tokenKey) {
-				if (library.primary) logger.warn('[bunnySigning] BUNNY_SIGN_URLS is on but the token key is missing', { libraryId: library.libraryId });
-				continue;
-			}
-			text = await signBunnyUrlsInText(text, library.host!, library.tokenKey, undefined, resolveOwners);
-		}
-		// Private R2 frames of videos whose only copy is on R2 (lib/media/frame-signing.ts)
-		if (env.MEDIA_PUBLIC_HOST && text.includes(`${env.MEDIA_PUBLIC_HOST}/priv/`)) {
-			const key = await getSecret(env.MEDIA_SIGN_KEY as never, 'MEDIA_SIGN_KEY').catch(() => '');
-			if (key) text = await signMediaFramesInText(text, env.MEDIA_PUBLIC_HOST, key);
-		}
+		const text = await signAddressesInText(env, original, ahead);
 		if (text === original) return;
 
 		const headers = new Headers(response.headers);

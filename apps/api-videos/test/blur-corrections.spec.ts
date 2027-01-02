@@ -210,6 +210,8 @@ describe('who may ask, and how often', () => {
 		blurred.db.db.exec("UPDATE picture_blur SET state = 'none'");
 		assert.deepEqual(await blurred.ask('usr_real', 'blur'), { result: 'stored' });
 		assert.equal((await listCorrections(blurred.env, 'open')).items[0]!.blur, 1);
+		await blurred.ask(OWNER, 'blur');
+		assert.equal((await listCorrections(blurred.env, 'open')).items[0]!.byOwner, false, 'the owner does not say that it is a mistake');
 	});
 	it('a report that is only counted lives as long as one that the team has: no repeat costs a place, and the copy of the data has both alike', async () => {
 		const seen = [];
