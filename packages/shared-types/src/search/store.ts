@@ -93,6 +93,19 @@ export interface SearchIndexSyncPayload {
   version?: number;
 }
 
+/**
+ * The other payload of MessageType.SearchIndexSync: the processor reads the video from its bucket, and indexes what is
+ * there by then. For a write whose record may be too long for a message (128 KB). It has no `id`, so a processor from
+ * before this payload refuses it and the queue tries again, instead of taking the missing object for a deleted video.
+ */
+export interface SearchIndexReadPayload {
+  entity: 'video';
+  /** Key in the videos bucket */
+  readKey: string;
+  /** Used when nothing is there any more */
+  version: number;
+}
+
 function boolInt(value: boolean): number {
   return value ? 1 : 0;
 }

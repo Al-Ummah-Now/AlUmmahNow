@@ -32,6 +32,7 @@ import {
   SearchDb,
   SearchEntityType,
   MessageType,
+  SearchIndexReadPayload,
   SearchIndexSyncPayload,
   ownershipKindFor,
   recordIndexRepair,
@@ -126,7 +127,7 @@ interface RepairContext {
  * index_repairs (the repair job re-reads it from R2 and rewrites both
  * indexes); when D1 refuses that record, sent to the processor as a
  * SearchIndexSync message (queue retries, then DLQ on the Errors page). When
- * both fail the write is logged as lost: the next reconcile pass rewrites it.
+ * both fail the write is logged as lost: the weekly reconcile pass rewrites it.
  * The kind is never marked incomplete.
  */
 export async function repairLater(
@@ -140,9 +141,11 @@ export async function repairLater(
     return 'recorded';
   } catch (recordError) {
     // The processor syncs search entities; profiles and live streams are rewritten by the repair job only
-    if (ctx.producer && input.entity !== 'profile' && input.entity !== 'stream') {
+    // and without the object (it could not be read) only a video is sent: null would say that it was deleted
+    if (ctx.producer && input.entity !== 'profile' && input.entity !== 'stream' && (input.entity === 'video' || input.object !== undefined)) {
       try {
-        const payload: SearchIndexSyncPayload = { entity: input.entity, id: input.id, object: input.object ?? null, version: input.version };
+        // A video's record can be too long for a message: the processor reads it
+        const payload: SearchIndexSyncPayload | SearchIndexReadPayload = input.entity === 'video' && input.object !== null ? { entity: 'video', readKey: input.id, version: input.version ?? Date.now() } : { entity: input.entity, id: input.id, object: input.object, version: input.version };
         await ctx.producer.send({ id: crypto.randomUUID(), type: MessageType.SearchIndexSync, payload, timestamp: Date.now() });
         logger.warn('[SearchSync] Index write failed; queued for the processor', { entity: input.entity, id: input.id, error: input.error });
         return 'queued';
@@ -150,7 +153,7 @@ export async function repairLater(
         logger.warn('[SearchSync] Could not queue the index write', { entity: input.entity, id: input.id, error: sendError instanceof Error ? sendError.message : String(sendError) });
       }
     }
-    logger.error('[SearchSync] Index write lost; the next reconcile pass rewrites it', {
+    logger.error('[SearchSync] Index write lost; the weekly reconcile pass rewrites it', {
       alert: 'index_write_lost',
       entity: input.entity,
       id: input.id,
@@ -328,10 +331,15 @@ function wrapBucket(
   // Admin comment list (lib/admin/commentIndex.ts): video comments mirrored in D1, after the response
   const tracksComments = type === 'video';
   const lastIndexed = type === 'video' ? new LastIndexed() : null;
+  // The write and its rows are one piece of work: a connection that closes between them would leave the rows behind
+  const whole = <T>(work: Promise<T>): Promise<T> => {
+    waitUntil(work.then(() => undefined, () => undefined));
+    return work;
+  };
   return new Proxy(bucket, {
     get(target, prop) {
       if (prop === 'put') {
-        return async (key: string, value: unknown, options?: R2PutOptions) => {
+        return (key: string, value: unknown, options?: R2PutOptions) => whole((async () => {
           const result = await target.put(key, value as Parameters<R2Bucket['put']>[1], options);
           const streamId = tracksStreams && result !== null ? streamIdForKey(key) : null;
           if (streamId) {
@@ -380,10 +388,10 @@ function wrapBucket(
               }, version, key);
           }
           return result;
-        };
+        })());
       }
       if (prop === 'delete') {
-        return async (keys: string | string[]) => {
+        return (keys: string | string[]) => whole((async () => {
           await target.delete(keys);
           lastIndexed?.forget();
           const version = Date.now();
@@ -401,7 +409,7 @@ function wrapBucket(
             if (onChanged) waitUntil(onChanged(id, null));
             queue.enqueue(type, id, async () => null, version, key);
           }
-        };
+        })());
       }
       const value = Reflect.get(target, prop, target);
       return typeof value === 'function' ? value.bind(target) : value;
