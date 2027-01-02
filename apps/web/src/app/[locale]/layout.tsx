@@ -14,7 +14,7 @@ import { logger } from '@/lib/logger-client';
 import React from 'react';
 import type { Metadata } from 'next';
 import { notFoundMetadata } from '@/lib/seo/not-found-metadata';
-import { getTranslations } from '@/lib/i18n/utils/getTranslations';
+import { pageText } from '@/lib/brand';
 import { notFound } from 'next/navigation';
 import ProfileGuard from '@/components/ProfileGuard';
 import { HtmlLocaleAttributes } from '@/components/HtmlLocaleAttributes';
@@ -36,7 +36,8 @@ export async function generateMetadata({ params }: Pick<LocaleLayoutProps, 'para
   const { locale } = await params;
   // The layout answers 404 for it: the error page's title and robots
   if (!isLocaleSupported(locale)) return notFoundMetadata();
-  const appName = getTranslations(locale === 'ar' ? 'ar' : 'en').common.appName;
+  // common.appName, without loading every text of both languages on the server for it (docs/release-pipeline/WORKER-SIZE.md)
+  const appName = pageText('{brand}', locale === 'ar' ? 'ar' : 'en');
   // "{page} | site" on every page that sets its own title; the site name alone otherwise (wiki AUN-SEO)
   return { title: { default: appName, template: `%s | ${appName}` } };
 }

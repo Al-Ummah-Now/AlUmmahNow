@@ -26,10 +26,10 @@ export interface PageSize {
 /** KB per page. `*` is every page without its own line. Raise one only with a reason in the pull request. */
 export const LIMITS: Record<string, Record<string, PageSize>> = {
   web: {
-    '[locale]/page': { browser: 700, server: 3700 },
-    '[locale]/video/[id]/page': { browser: 1080, server: 3950 },
-    'embed/v/[id]/page': { browser: 905, server: 3680 },
-    '*': { browser: 1290, server: 4350 },
+    '[locale]/page': { browser: 700, server: 3250 },
+    '[locale]/video/[id]/page': { browser: 1080, server: 3490 },
+    'embed/v/[id]/page': { browser: 905, server: 3215 },
+    '*': { browser: 1290, server: 4130 },
   },
   'admin-web': {
     '(protected)/videos/page': { browser: 830, server: 740 },
