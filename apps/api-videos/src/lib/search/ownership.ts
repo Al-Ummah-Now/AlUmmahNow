@@ -251,9 +251,14 @@ export interface KeysetPage {
 /** The index row of each listed video, by id. */
 export type ListedRows = Map<string, ListedRow>;
 
-const LISTED_COLUMNS = 'source_version, views, channel_id';
-/** The same for a list everyone sees: 0 as the version of a video whose row waits for a repair, so its record is read */
-const REPAIRED_LISTED_COLUMNS = `CASE WHEN EXISTS (SELECT 1 FROM index_repairs r WHERE r.entity = 'video' AND r.id = ${OWNERSHIP_TABLE}.id) THEN 0 ELSE source_version END AS source_version, views, channel_id`;
+/** The version of a video's row in `table`, 0 (unknown) while the row waits for a repair: nothing kept is used then. */
+export function repairedVersionSql(table: string): string {
+  return `CASE WHEN EXISTS (SELECT 1 FROM index_repairs r WHERE r.entity = 'video' AND r.id = ${table}.id) THEN 0 ELSE ${table}.source_version END`;
+}
+const PLAIN_LISTED_COLUMNS = 'source_version, views, channel_id';
+/** What every list of videos reads of a row. 0 as the version of a video whose row waits for a repair, so its record is read */
+const listedColumnsOf = (table: string) => `${repairedVersionSql(table)} AS source_version, views, channel_id`;
+const LISTED_COLUMNS = listedColumnsOf(OWNERSHIP_TABLE);
 type ListedColumns = { source_version?: unknown; views?: unknown; channel_id?: unknown };
 const listedRow = (row: ListedColumns): ListedRow => ({ version: Number(row.source_version) || 0, views: Number(row.views) || 0, channelId: typeof row.channel_id === 'string' && row.channel_id ? row.channel_id : null });
 
@@ -465,7 +470,7 @@ export async function playlistVideoRows(env: OwnershipEnv, ids: readonly string[
   try {
     // One JSON parameter: a playlist holds more videos than D1 takes parameters
     const { results } = await db.prepare(
-      `SELECT id, ${LISTED_COLUMNS}, admin_title, created_at, duration, is_deleted, is_hidden FROM ${OWNERSHIP_TABLE} o
+      `SELECT id, ${PLAIN_LISTED_COLUMNS}, admin_title, created_at, duration, is_deleted, is_hidden FROM ${OWNERSHIP_TABLE} o
        WHERE kind = 'video' AND id IN (SELECT value FROM json_each(?1)) AND admin_cols > 0
          AND NOT EXISTS (SELECT 1 FROM index_repairs r WHERE r.entity = 'video' AND r.id = o.id)
          AND NOT EXISTS (SELECT 1 FROM search_meta m WHERE m.key = ?2 || o.id)`,
@@ -565,7 +570,7 @@ export function ownedVideoRows(env: OwnershipEnv, userId: string, channelIds: st
     const add = (results: OwnedVideoRow[] | undefined) => {
       for (const { id, version, views } of results ?? []) rows.set(id, { id, version: Number(version) || 0, views: Number(views) || 0 });
     };
-    const select = `SELECT id, source_version AS version, views FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND`;
+    const select = `SELECT id, ${repairedVersionSql(OWNERSHIP_TABLE)} AS version, views FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND`;
     add((await db.prepare(`${select} owner_id = ? AND channel_id IS NULL AND is_deleted = 0`).bind(userId).all<OwnedVideoRow>()).results);
     // By the channel, whoever its rows name (idx_content_ownership_channel)
     for (let i = 0; i < channelIds.length; i += 90) {
@@ -773,7 +778,7 @@ export function channelVideoIds(
       const base = where.join(' AND ');
       const end = query.limit + 1 + (query.offset ?? 0);
       // The caller's by index: for an order by date the planner would walk every row in date order instead
-      const arm = (condition: string, index = '') => `SELECT * FROM (SELECT id, created_at, ${LISTED_COLUMNS} FROM ${OWNERSHIP_TABLE}${index && ` INDEXED BY ${index}`} WHERE ${base} AND ${condition} ORDER BY ${order} LIMIT ?)`;
+      const arm = (condition: string, index = '') => `SELECT * FROM (SELECT id, created_at, ${PLAIN_LISTED_COLUMNS} FROM ${OWNERSHIP_TABLE}${index && ` INDEXED BY ${index}`} WHERE ${base} AND ${condition} ORDER BY ${order} LIMIT ?)`;
       const arms = [
         arm(`${OWN_CHANNELS} AND NOT ${PUBLIC}`, 'idx_content_ownership_channel'),
         arm(`owner_id = ? AND ${NO_CHANNEL} AND NOT ${PUBLIC}`, 'idx_content_ownership_owner'),
@@ -784,8 +789,9 @@ export function channelVideoIds(
         arms.unshift(arm(PUBLIC));
         binds.unshift(...params, end);
       }
+      // The repairs are asked for here, for the rows that can be on the page; in an arm it would be for all the caller has
       const { results } = await db.prepare(
-        `SELECT id, ${LISTED_COLUMNS} FROM (${arms.join(' UNION ALL ')}) ORDER BY ${order} LIMIT ? OFFSET ?`,
+        `SELECT id, ${listedColumnsOf('listed')} FROM (${arms.join(' UNION ALL ')}) listed ORDER BY ${order} LIMIT ? OFFSET ?`,
       ).bind(...binds, query.limit + 1, query.offset ?? 0).all<{ id: string } & ListedColumns>();
       return pageOf(results);
     }
@@ -796,7 +802,7 @@ export function channelVideoIds(
       where.push(PUBLIC);
     }
     const { results } = await db.prepare(
-      `SELECT id, ${query.privateFor ? LISTED_COLUMNS : REPAIRED_LISTED_COLUMNS} FROM ${OWNERSHIP_TABLE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      `SELECT id, ${LISTED_COLUMNS} FROM ${OWNERSHIP_TABLE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
     ).bind(...params, query.limit + 1, query.offset ?? 0).all<{ id: string } & ListedColumns>();
     return pageOf(results);
   });
@@ -1164,7 +1170,7 @@ const passKey = (kind: OwnershipKind) => `ownership:sweep:${kind}`;
 
 /**
  * Set by the admin rebuild job (ownershipRebuild.ts) at every step, value = the job id. While it is
- * fresh, reader heals and the daily reconcile leave the kind to the job: competing for the lease
+ * fresh, reader heals and the weekly reconcile leave the kind to the job: competing for the lease
  * they made each job step retry, and every retry restarted the pass (QA reset 2026-11-11).
  */
 export const ownershipRebuildKey = (kind: OwnershipKind) => `ownership:rebuild:${kind}`;

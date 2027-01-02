@@ -17,6 +17,7 @@ import { OWNERSHIP_TABLE, r2Version, type SearchDb } from '@al-ummah/shared-type
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import type { Video } from '../types';
+import { repairedVersionSql } from './ownership';
 import type { z } from 'zod';
 
 type VideoRecord = z.infer<typeof Video>;
@@ -75,7 +76,7 @@ async function copyRows(db: SearchDb, ids: string[]): Promise<Map<string, CopyRo
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += IDS_PER_QUERY) chunks.push(ids.slice(i, i + IDS_PER_QUERY));
   const pages = await Promise.all(chunks.map((some) => db.prepare(
-    `SELECT o.id, o.source_version AS row_version, o.views AS row_views, (o.is_hidden = 1 OR o.is_deleted = 1) AS withdrawn,
+    `SELECT o.id, ${repairedVersionSql('o')} AS row_version, o.views AS row_views, (o.is_hidden = 1 OR o.is_deleted = 1) AS withdrawn,
             c.version, c.index_views, c.record
      FROM ${OWNERSHIP_TABLE} o LEFT JOIN video_search_copies c ON c.video_id = o.id
      WHERE o.kind = 'video' AND o.id IN (${some.map(() => '?').join(', ')})`,
