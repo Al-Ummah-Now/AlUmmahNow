@@ -348,6 +348,7 @@ test.describe('a refresh is given up because the browser leaves, and the page st
         setTimeout(() => link.click(), 0);
         if (how === 'Stop is pressed') setTimeout(() => window.stop(), 400);
       }, stays);
+      // eslint-disable-next-line no-restricted-syntax -- the browser's own question
       if (stays === 'the person answers to stay') await expect.poll(() => questions).toEqual(['beforeunload']);
       else expect(await leaves, 'the browser was leaving').not.toBeNull();
 
