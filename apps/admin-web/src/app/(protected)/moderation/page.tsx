@@ -6,6 +6,7 @@ import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, StatusChip, linkClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { FilterBar } from './FilterBar';
+import { reportText } from './reports/[id]/outcomes';
 import { moderationHref, parseModerationFilters } from './filters';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
@@ -29,7 +30,7 @@ export default async function ModerationPage({ searchParams }: PageProps) {
   const sp = await searchParams;
   const filters = parseModerationFilters(sp);
   const pageSize = await tablePageSize('moderation', sp);
-  const { t } = await getI18n();
+  const { t, locale } = await getI18n();
   const { page } = filters;
 
   let data: ListReportsResponse | null = null;
@@ -101,7 +102,7 @@ export default async function ModerationPage({ searchParams }: PageProps) {
                 </tr>
               </thead>
               <tbody {...stackTable.rowgroup} className="divide-y divide-border">
-                {data.reports.map((report) => (
+                {data.reports.map((report) => ({ report, text: reportText(report, locale) })).map(({ report, text }) => (
                   <tr {...stackTable.row} key={report.id} className="hover:bg-surface-hover" data-testid="report-row" data-report-id={report.id}>
                     <td {...stackTable.cell(t('moderation.colType'))} className="px-4 sm:px-6 py-4">
                       <span className="text-fg">{translateDynamic(t, 'entityType', report.entity_type)}</span>
@@ -120,9 +121,9 @@ export default async function ModerationPage({ searchParams }: PageProps) {
                       {report.taken_down && (
                         <span className="block text-xs text-fg-muted max-w-xs" data-testid="report-taken-down">{t('moderation.takenDown')}</span>
                       )}
-                      {report.description && (
+                      {text && (
                         <span className="block text-xs text-fg-subtle">
-                          <CellValue value={report.description}><bdi>{report.description}</bdi></CellValue>
+                          <CellValue value={text}><bdi>{text}</bdi></CellValue>
                         </span>
                       )}
                     </td>

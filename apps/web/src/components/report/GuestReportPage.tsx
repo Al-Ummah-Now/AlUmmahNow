@@ -2,10 +2,12 @@
  * The content report page (/[locale]/report), also what the apps open for people who are not signed in.
  * Signed out: POST /api/report (nothing about the person is kept). Signed in: an ordinary report of the
  * account, as the report buttons file it (lib/api/moderation.ts). Either way it is in the Reports queue.
+ * An ad (?type=ad) has its own form, and is always reported without the account (components/ads/AdReport.tsx).
  */
 'use client';
 
 import '@/theme/contact.css';
+import '@/theme/ads.css';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from '@/components/common/AppLink';
@@ -38,6 +40,7 @@ import {
   GUEST_REPORT_REASONS,
   GUEST_REPORT_TYPES,
   REPORT_REASON_OF,
+  adReportTarget,
   hasGuestReportTarget,
   parseGuestReportParams,
   resolveManualReportTarget,
@@ -46,6 +49,8 @@ import {
   type GuestReportType,
   type ManualTargetResolution,
 } from '@/lib/report/guest-report';
+import { adsCanBeReported, sendGuestReport, type GuestSendError } from '@/lib/report/send-guest';
+import { AdReportPage } from '@/components/ads/AdReport';
 import { brandOrigin, savedLegalLink } from '@al-ummah/tenancy';
 import { pageBrand } from '@/lib/brand';
 
@@ -67,7 +72,7 @@ type Status =
   | { kind: 'sending' }
   | { kind: 'sent' }
   | { kind: 'error'; code: ErrorCode };
-type ErrorCode = 'rate_limited' | 'human_check' | 'duplicate' | 'sign_in' | 'unavailable' | 'network' | 'failed';
+type ErrorCode = GuestSendError | 'duplicate' | 'sign_in';
 
 const TARGET_ERRORS = { required: 'targetRequired', unsupportedUrl: 'unsupportedUrl', invalidId: 'invalidId' } as const satisfies Record<Extract<ManualTargetResolution, { ok: false }>['error'], string>;
 
@@ -75,6 +80,24 @@ const TARGET_ERRORS = { required: 'targetRequired', unsupportedUrl: 'unsupported
 const ACCOUNT_ERRORS: Record<ReportCreateErrorCode, ErrorCode> = { auth: 'sign_in', duplicate: 'duplicate', invalid: 'failed', failed: 'failed', human_check: 'human_check', rate_limited: 'rate_limited' };
 
 export function GuestReportPage() {
+  const ad = adReportTarget(useSearchParams());
+  const asked = ad !== null;
+  // Undefined until it is answered; null when nobody can say
+  const [adsOn, setAdsOn] = useState<boolean | null>();
+  useEffect(() => {
+    if (!asked) return undefined;
+    let left = false;
+    void adsCanBeReported().then((on) => !left && setAdsOn(on));
+    return () => {
+      left = true;
+    };
+  }, [asked]);
+  if (ad && adsOn === undefined) return <main id={MAIN_CONTENT_ID} className="ct" aria-busy="true" />;
+  // While ads are off, `ad` is a type we don't know. Not known: the form, and the server decides when it is sent
+  return ad && adsOn !== false ? <AdReportPage {...ad} /> : <ContentReportPage />;
+}
+
+function ContentReportPage() {
   const { lang, isRTL } = useLanguage();
   const { user } = useAuth();
   const params = useSearchParams();
@@ -164,37 +187,18 @@ export function GuestReportPage() {
     return ACCOUNT_ERRORS[result.error ?? 'failed'];
   };
 
-  const sendAsGuest = async (found: Target): Promise<ErrorCode | null> => {
-    const send = (turnstileToken?: string) =>
-      fetch('/api/report', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          ...(turnstileToken ? { turnstileToken } : {}),
-          entityType: found.entityType,
-          entityId: found.entityId,
-          ...(found.entityParentId ? { entityParentId: found.entityParentId } : {}),
-          reason,
-          details: details.trim(),
-          website: honeypot,
-        }),
-      });
-    let res = await send();
-    if (res.status === 403) {
-      const asked = (await res.clone().json().catch(() => ({}))) as { error?: string; siteKey?: string };
-      if (asked.error === 'human_check_required' && asked.siteKey) {
-        const human = await ensureHuman('report', asked.siteKey);
-        if (!human.ok) return 'human_check';
-        res = await send(human.token);
-        if (res.status === 403) return 'human_check';
-      }
-    }
-    if (res.status === 201) return null;
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    logger.warn('[report] Report not accepted', { status: res.status, error: body.error });
-    return res.status === 429 ? 'rate_limited' : res.status === 503 ? 'unavailable' : 'failed';
-  };
+  const sendAsGuest = (found: Target): Promise<ErrorCode | null> =>
+    sendGuestReport(
+      {
+        entityType: found.entityType,
+        entityId: found.entityId,
+        ...(found.entityParentId ? { entityParentId: found.entityParentId } : {}),
+        reason,
+        details: details.trim(),
+        website: honeypot,
+      },
+      ensureHuman,
+    );
 
   const errorText: Record<ErrorCode, string> = {
     rate_limited: copy.errors.rateLimited,

@@ -43,7 +43,7 @@ const ads = {
     'sponsor-refused': {
       label: 'Refused sponsor',
       tip: 'We no longer take ads from this sponsor.',
-      body: 'None of its ads show, and no new ad can be written for it. The reason is in the tooltip and in the history.',
+      body: 'None of its ads show, and no new ad can be written for it. The reason is in the tooltip and in the history. It can be accepted again from this list.',
     },
     platforms: {
       label: 'Website and apps',

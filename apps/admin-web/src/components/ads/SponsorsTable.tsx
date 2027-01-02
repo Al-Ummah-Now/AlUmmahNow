@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { AD_LIMITS, type AdSponsorInput, type AdSponsorView } from '@al-ummah/shared-types';
+import { AD_LIMITS, adReasonText, type AdSponsorInput, type AdSponsorView } from '@al-ummah/shared-types';
 import { ActionFeedback, ConfirmButton } from '@/components/content/actions';
 import { Chip, smallButtonClass } from '@/components/content/parts';
 import { DataTable } from '@/components/list/DataTable';
@@ -10,7 +10,7 @@ import { EditorDialog, FormDialog, PageSave } from '@/components/settings';
 import { fieldClass, linkClass, primaryButtonClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { adSponsorName, adsFieldKey, sponsorInputOf } from '@/lib/ads/model';
-import { createAdSponsor, deleteAdSponsor, updateAdSponsor } from '@/lib/api/ads';
+import { acceptAdSponsor, createAdSponsor, deleteAdSponsor, updateAdSponsor } from '@/lib/api/ads';
 import { RestoreButton } from './CampaignActions';
 import { useAdsAction } from './useAdsAction';
 
@@ -91,6 +91,21 @@ function SponsorRowActions({ sponsor: s, onEdit }: { sponsor: AdSponsorView; onE
     <div>
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={smallButtonClass} aria-haspopup="dialog" onClick={onEdit} data-testid="ad-sponsor-edit">{t('ads.campaign.edit')}</button>
+        {s.refused && (
+          <ConfirmButton
+            label={t('ads.sponsors.accept')}
+            busy={busy !== null}
+            withReason
+            reasonMinLength={1}
+            reasonMaxLength={AD_LIMITS.reason}
+            reasonHint={t('ads.campaign.reasonHint')}
+            title={t('ads.sponsors.acceptTitle', { name: adSponsorName(s, locale) })}
+            body={t('ads.sponsors.acceptBody')}
+            confirmLabel={t('ads.sponsors.accept')}
+            testId="ad-sponsor-accept"
+            onConfirm={(reason) => run('accept', () => acceptAdSponsor(s.id, reason))}
+          />
+        )}
         <ConfirmButton
           label={t('ads.campaign.delete')}
           busy={busy !== null}
@@ -136,7 +151,7 @@ export function SponsorsTable({ sponsors, canManage }: { sponsors: AdSponsorView
             cell: (s) => (
               <span className="inline-flex flex-wrap gap-1">
                 <Chip tone={s.kind === 'own' ? 'info' : 'neutral'} help="ads.sponsor-kind">{t(`ads.sponsors.kinds.${s.kind}`)}</Chip>
-                {s.refused && <Chip tone="bad" help="ads.sponsor-refused" detail={s.refused.reason}>{t('ads.sponsors.refused')}</Chip>}
+                {s.refused && <Chip tone="bad" help="ads.sponsor-refused" detail={adReasonText(s.refused.reason, locale)}>{t('ads.sponsors.refused')}</Chip>}
               </span>
             ),
           },

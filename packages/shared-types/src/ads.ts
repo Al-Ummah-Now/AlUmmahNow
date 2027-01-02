@@ -295,19 +295,3 @@ export function readAdCount(raw: unknown): AdCountMessage | null {
   if (!isAdSurface(surface) || !isAdPlatform(platform) || !isAdLanguage(language) || !(AD_COUNT_EVENTS as readonly unknown[]).includes(event)) return null;
   return { creative, surface, platform, language, event: event as AdCountEvent };
 }
-
-// ---------------------------------------------------------------------------------------------------
-// Report this ad
-// ---------------------------------------------------------------------------------------------------
-
-/** The reasons of "Report this ad", in the order the sheet shows them. */
-export const AD_REPORT_REASONS = ['unsuitable', 'against_teachings', 'misleading', 'bad_link', 'other'] as const;
-export type AdReportReason = (typeof AD_REPORT_REASONS)[number];
-
-export const AD_REPORT_REASON_LABELS: Readonly<Record<AdReportReason, AdText>> = Object.freeze({
-  unsuitable: { en: 'Not modest, or not suitable for teenagers', ar: 'غير محتشم أو لا يناسب المراهقين' },
-  against_teachings: { en: 'Against Islamic teachings', ar: 'مخالف لتعاليم الإسلام' },
-  misleading: { en: 'Misleading or a scam', ar: 'مضلِّل أو احتيالي' },
-  bad_link: { en: 'The link is broken or unsafe', ar: 'الرابط معطّل أو غير آمن' },
-  other: { en: 'Something else', ar: 'سبب آخر' },
-});

@@ -11,6 +11,9 @@
  *   banned                       bans the item's owner through the user ban path
  *                                (lib/content/userBan.ts: users:manage, audited) and
  *                                hides the item
+ *   an ad                        removed stops its campaign, banned refuses its sponsor (lib/ads/reports.ts; ads:manage), and
+ *                                either closes the other open reports about what it stops. Who wrote or approved the ad
+ *                                can't dismiss its reports; a super admin can, and the history says so
  *   dismissed                    nothing
  *
  * Which outcomes a type has is shared-types report-queue.ts (REPORT_OUTCOMES_BY_TYPE); another one is refused.
@@ -19,7 +22,9 @@
  * more, the claim is given back and nothing is recorded: a report never closes as acted on when
  * nothing happened.
  */
-import { hasContentPermission, REPORT_OUTCOME_PERMISSION, reportOutcomeOptions, type AdminLookupItem, type ModerationAction, type ReportableEntityType, type ReportDecisionEffect, type ReportRestoreResult } from '@al-ummah/shared-types';
+import { hasContentPermission, isSuperAdmin, REPORT_OUTCOME_PERMISSION, reportOutcomeOptions, type AdminLookupItem, type ModerationAction, type ReportableEntityType, type ReportDecisionEffect, type ReportOutcomeReason, type ReportOutcomePermission, type ReportRestoreResult } from '@al-ummah/shared-types';
+import { AD_DECISION_NOTE_MAX, decideOnAd, isOwnAd, noteOwnDismissal, openReportsBeside, settleAdAlerts } from '../ads/reports';
+import { hasPermission } from '../roles';
 import { applyContentModeration } from '../contentModeration';
 import type { CasBucket } from '../r2Cas';
 import { banVideosUser } from '../content/userBan';
@@ -40,7 +45,7 @@ import type { Report } from '../types';
 export type DecisionEnv = AdminBindings & VideosClientEnv;
 
 export class DecisionError extends Error {
-  constructor(readonly status: 403 | 404 | 409 | 503, readonly code: string, message: string) {
+  constructor(readonly status: 400 | 403 | 404 | 409 | 503, readonly code: string, message: string) {
     super(message);
   }
 }
@@ -59,8 +64,13 @@ export interface DecisionOutcome {
   contentAction: ReportDecisionEffect;
 }
 
-/** 403 when the outcome needs a content permission the roles lack (`banned` needs users:manage). */
-export function assertMayDecide(roles: readonly unknown[] | undefined, action: ModerationAction): void {
+/** Whether the roles hold a permission an outcome needs. */
+export const mayReport = (roles: readonly unknown[] | undefined) => (permission: ReportOutcomePermission): boolean =>
+  permission === 'ads:manage' ? hasPermission(roles as readonly string[] | undefined, permission) : hasContentPermission(roles, permission);
+
+/** 403 when the outcome needs a content permission the roles lack (`banned` needs users:manage; an ad's outcomes ads:manage, checked with them). */
+export function assertMayDecide(roles: readonly unknown[] | undefined, action: ModerationAction, type: string): void {
+  if (type === 'ad') return;
   const permission = REPORT_OUTCOME_PERMISSION[action];
   if (permission && !hasContentPermission(roles, permission)) {
     throw new DecisionError(403, 'forbidden', `The ${permission} permission is required`);
@@ -84,11 +94,12 @@ export async function decidableItem(env: DecisionEnv, type: string, id: string):
   return lookup?.items.get(itemKey(type, id)) ?? null;
 }
 
-const REFUSAL: Record<'not_for_type' | 'not_for_post_comment' | 'item_gone' | 'permission' | 'taken_down', [status: 403 | 409, code: string, message: string]> = {
+const REFUSAL: Record<ReportOutcomeReason, [status: 403 | 409, code: string, message: string]> = {
   not_for_type: [409, 'outcome_not_available', 'This kind of item has no such action'],
   not_for_post_comment: [409, 'outcome_not_available', 'Comments on posts can be hidden, not deleted'],
   item_gone: [409, 'item_gone', 'The item is not there any more; dismiss the report'],
   taken_down: [403, 'forbidden', 'The item is under a takedown; only super admins act on it'],
+  own_ad: [403, 'own_ad', 'You wrote or approved this ad; someone else has to dismiss its reports'],
   permission: [403, 'forbidden', 'You do not have the permission this action needs'],
 };
 const refusal = (reason: keyof typeof REFUSAL) => new DecisionError(...REFUSAL[reason]);
@@ -99,12 +110,15 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
   const { reports, action, actorId } = input;
   const notes = input.notes?.trim() ? input.notes.trim() : null;
   if (reports.length === 0) throw new DecisionError(409, 'already_closed', 'No open reports');
-  assertMayDecide(input.roles, action);
   const { entity_type: entityType, entity_id: entityId } = reports[0];
+  assertMayDecide(input.roles, action, entityType);
+  const isAd = entityType === 'ad';
+  if (isAd && notes && notes.length > AD_DECISION_NOTE_MAX) throw new DecisionError(400, 'note_too_long', `A note of at most ${AD_DECISION_NOTE_MAX} characters`);
+  const own = isAd && action === 'dismissed' && (await ownAd(env, entityId, actorId));
   const db = env.REPORTS_DB;
   const item = await decidableItem(env, entityType, entityId);
   const ownerId = (item?.found ? item.ownerId : await knownOwner(env, entityType, entityId)) ?? null;
-  const option = reportOutcomeOptions({ type: entityType as ReportableEntityType, item, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, takenDown: (await hiddenFrom(db as never, input.roles, [{ type: entityType as ReportableEntityType, id: entityId }])).size > 0, may: (p) => hasContentPermission(input.roles, p) }).find((o) => o.action === action);
+  const option = reportOutcomeOptions({ type: entityType as ReportableEntityType, item, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, takenDown: (await hiddenFrom(db as never, input.roles, [{ type: entityType as ReportableEntityType, id: entityId }])).size > 0, ownAd: own && !isSuperAdmin(input.roles), may: mayReport(input.roles) }).find((o) => o.action === action);
   if (!option) throw refusal('not_for_type');
   if (option.reason) throw refusal(option.reason);
   if (!item && action !== 'dismissed' && (entityType === 'comment' || entityType === 'post')) {
@@ -113,9 +127,9 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
   const now = new Date().toISOString();
   const status = statusFor(action);
 
+  const undoNote = own ? await noteOwnDismissal(env, { creativeId: entityId, actorId, notes, reportIds: reports.map((r) => r.id) }) : null;
   // Claim: only reports still open move; the copies are refreshed for the moderator's name
-  const claimed: string[] = [];
-  for (const report of reports) {
+  const claim = async (report: DecisionInput['reports'][number]): Promise<boolean> => {
     const update = await db
       .prepare(
         `UPDATE reports SET status = ?, moderator_id = ?, action = ?, moderator_notes = ?, updated_at = ?, resolved_at = ?, meta_synced_at = NULL
@@ -123,12 +137,25 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
       )
       .bind(status, actorId, action, notes, now, now, report.id)
       .run();
-    if (((update.meta as { changes?: number } | undefined)?.changes ?? 0) > 0) claimed.push(report.id);
-  }
-  if (claimed.length === 0) {
+    return ((update.meta as { changes?: number } | undefined)?.changes ?? 0) > 0;
+  };
+  const taken: DecisionInput['reports'] = [];
+  for (const report of reports) if (await claim(report)) taken.push(report);
+  if (taken.length === 0) {
+    await undoNote?.();
     logger.warn('[Moderation] Decision lost a race: reports closed concurrently', { entityType, entityId, actorId });
     throw new DecisionError(409, 'already_closed', 'Report is already closed');
   }
+
+  // What stops an ad answers every open report about it
+  if (isAd && action !== 'dismissed') {
+    const beside = await openReportsBeside(env, entityId, action, reports.map((r) => r.id)).catch((error) => {
+      logger.warn('[Moderation] The other reports about an ad could not be read; they stay open', { entityId, error: error instanceof Error ? error.message : String(error) });
+      return [];
+    });
+    for (const report of beside) if (await claim(report)) taken.push(report);
+  }
+  const claimed = taken.map((r) => r.id);
 
   let takenDownAt: string | undefined;
   let effect: ReportDecisionEffect = { performed: false, action, notes: 'No action taken' };
@@ -142,7 +169,7 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
         action,
         error: error instanceof Error ? error.message : String(error),
       });
-      await giveBack(env, reports, claimed, actorId, now);
+      await giveBack(env, taken, claimed, actorId, now);
       // The 5-minute run may have seen them closed meanwhile
       await noteVideoReport(env, entityType, entityId);
       if (error instanceof DecisionError) throw error;
@@ -161,11 +188,11 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
   }
 
   const queue = new Queue(env.queue);
-  for (const reportId of claimed) {
+  for (const report of taken) {
     await queue.send(MessageType.ReportResolve, {
-      reportId,
+      reportId: report.id,
       entityType,
-      entityId,
+      entityId: report.entity_id,
       moderatorId: actorId,
       action,
       // The processor mirrors these into D1; without them it used to
@@ -180,9 +207,20 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
 
   await closeChildSafety(env, entityType, entityId);
   await noteVideoReport(env, entityType, entityId);
+  if (isAd) await settleAdAlerts(env, taken.map((r) => r.entity_id));
 
   logger.info('[Moderation] Decision taken', { entityType, entityId, action, reports: claimed.length, actorId, banned: effect.bannedUserId ?? null });
   return { closed: claimed, contentAction: effect };
+}
+
+/** Whether the decider wrote or approved the reported ad. Nobody can say: it is not dismissed now. */
+async function ownAd(env: DecisionEnv, creativeId: string, actorId: string): Promise<boolean> {
+  try {
+    return await isOwnAd(env.SEARCH_DB as never, creativeId, actorId);
+  } catch (error) {
+    logger.warn('[Moderation] Could not tell who wrote a reported ad', { creativeId, error: error instanceof Error ? error.message : String(error) });
+    throw new DecisionError(503, 'not_applied', 'The ad could not be read; the report is open. Try again.');
+  }
 }
 
 async function giveBack(env: DecisionEnv, reports: DecisionInput['reports'], claimed: string[], actorId: string, at: string) {
@@ -228,6 +266,11 @@ async function perform(
     roles: readonly unknown[] | undefined;
   },
 ): Promise<{ effect: ReportDecisionEffect; takenDownAt?: string }> {
+  if (p.entityType === 'ad') {
+    const result = await decideOnAd(env, { creativeId: p.entityId, action: p.action, notes: p.notes, actorId: p.actorId, reportIds: p.reportIds });
+    if (!result.found) throw refusal('item_gone');
+    return { effect: { performed: result.changed, action: p.action, notes: result.changed ? result.note : 'Nothing to change' } };
+  }
   const notes: string[] = [];
   let bannedUserId: string | null | undefined;
 

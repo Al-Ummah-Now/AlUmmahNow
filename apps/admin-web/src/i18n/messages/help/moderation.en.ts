@@ -26,7 +26,7 @@ const moderation = {
     'report-details': {
       label: 'Report details',
       tip: 'Who reported what, when and why, and the reported item as it is now.',
-      body: 'The report’s id, the kind of item and its id, the reason and the reporter’s note, who sent it (or that they were not signed in), when, and the item itself: its owner, its channel and whether it is still there. A report keeps a copy of what it reported, so you can still read it after the item is deleted.',
+      body: 'The report’s id, the kind of item and its id, the reason and the reporter’s note, who sent it (or that they were not signed in), when, and the item itself: its owner, its channel and whether it is still there. A report keeps a copy of what it reported, so you can still read it after the item is deleted. For an ad: the card and the link of the version that was reported, in which language and where it was seen, and whether another version shows now.',
     },
     'child-safety': {
       label: 'Child safety',
@@ -41,7 +41,7 @@ const moderation = {
     'report-actions': {
       label: 'Take action',
       tip: 'Choose what happens to the reported item, add a note if you like, then confirm. The report closes.',
-      body: 'Each action says what it does: a warning keeps the item visible, removing hides it, banning hides everything of the owner, deleting removes it for good, and dismissing closes the report with no action. Actions that do not fit the item, or that your role does not allow, are greyed out with the reason. The note is kept with the report.',
+      body: 'Each action says what it does: a warning keeps the item visible, removing hides it, banning hides everything of the owner, deleting removes it for good, and dismissing closes the report with no action. Actions that do not fit the item, or that your role does not allow, are greyed out with the reason. The note is kept with the report. For an ad, the two actions are stopping it and refusing its sponsor; both also close the other open reports about what they stop. Whoever wrote or approved the ad cannot dismiss its reports.',
     },
     'report-restore': {
       label: 'Hidden comment',

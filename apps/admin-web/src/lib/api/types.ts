@@ -7,7 +7,7 @@
  */
 
 import type { AiRow } from '@/lib/moderation/evidence';
-import type { ProcessingRetryPlan, ProcessingRetryResult, StaleReason } from '@al-ummah/shared-types';
+import type { ProcessingRetryPlan, ProcessingRetryResult, ReportedAdView, StaleReason } from '@al-ummah/shared-types';
 export type { ProcessingRetryResult };
 import type { AdminJob, AiCheckResult, AiModerationConfig, AiQueueSort, AiQueueTab, AiUsageDay, IndexRepair, ModerationCategoryPolicy, ModerationSignal, OwnershipDrift, SearchDrift, TroubleshootJobs, TroubleshootStatus, TroubleshootTokenCheck, TroubleshootTokenView } from '@al-ummah/shared-types';
 
@@ -52,6 +52,8 @@ export interface ReportDetail {
   item?: ReportedItemSummary;
   /** A child safety report, for a super admin: the page that opens a case for exactly this item (null: none does), and whether a record of it was kept */
   intake?: { url: string | null; evidence: boolean } | null;
+  /** An ad: the version that was reported. Null when it can't be read */
+  ad?: ReportedAdView | null;
 }
 
 export interface TakeActionParams {

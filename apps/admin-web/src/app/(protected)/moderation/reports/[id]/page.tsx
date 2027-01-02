@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { getReport, restoreReportedComment, setReportReview } from '@/lib/api/admin';
+import { getReport, restoreReportedComment, setReportReview, takeAction } from '@/lib/api/admin';
 import type { ReportDetail } from '@/lib/api/types';
 import { AdminApiError } from '@/lib/api/errors';
 import { getI18n } from '@/i18n/server';
@@ -7,8 +7,8 @@ import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, StatusChip, cardClass, linkClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { ReportActions } from './actions';
-import { ChildSafetyCard, ReportedItem } from './item';
-import { GUEST_REPORTER_ID } from './outcomes';
+import { ChildSafetyCard, ReportedAd, ReportedItem } from './item';
+import { actionLabel, GUEST_REPORTER_ID, reportText } from './outcomes';
 import { getAdminSession } from '@/lib/auth';
 import { isSuperAdmin } from '@/lib/roles';
 import { ReportReview } from './ReportReview';
@@ -26,7 +26,7 @@ interface PageProps {
 
 export default async function ReportDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const { t } = await getI18n();
+  const { t, locale } = await getI18n();
 
   let data: ReportDetail | null = null;
   let failed = false;
@@ -49,6 +49,8 @@ export default async function ReportDetailPage({ params }: PageProps) {
   const childSafety = report?.reason === 'child_safety';
   const superAdmin = childSafety ? isSuperAdmin((await getAdminSession())?.user.role) : false;
 
+  const text = report ? reportText(report, locale) : null;
+  const takenLabel = report?.action ? actionLabel(report.entity_type, report.action) : null;
   const statusLabel = report ? translateDynamic(t, 'status', report.status) : '';
 
   return (
@@ -103,12 +105,12 @@ export default async function ReportDetailPage({ params }: PageProps) {
                 </div>
               </dl>
 
-              {data?.item && <ReportedItem item={data.item} t={t} />}
+              {data?.ad ? <ReportedAd ad={data.ad} report={report} locale={locale} t={t} /> : data?.item && <ReportedItem item={data.item} t={t} />}
 
-              {report.description && (
+              {text && (
                 <div className="mt-6 pt-6 border-t border-border">
                   <h2 className="text-fg-muted text-sm mb-2">{t('report.description')}</h2>
-                  <p className="own-dir text-fg whitespace-pre-wrap" dir="auto" data-testid="report-description">{report.description}</p>
+                  <p className="own-dir text-fg whitespace-pre-wrap" dir="auto" data-testid="report-description">{text}</p>
                 </div>
               )}
 
@@ -123,7 +125,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
                 <div className="mt-6 pt-6 border-t border-border">
                   <h2 className="text-fg-muted text-sm mb-2">{t('report.actionTaken')}</h2>
                   <p className="text-fg" data-testid="action-taken" data-action={report.action}>
-                    {translateDynamic(t, 'action', report.action)}
+                    {takenLabel ? t(takenLabel) : translateDynamic(t, 'action', report.action)}
                   </p>
                   {report.resolved_at && (
                     <p className="text-fg-subtle text-sm mt-1">
@@ -141,7 +143,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
             {open ? (
               <>
                 {!data?.item?.takenDown && <ReportReview reportId={report.id} entityType={report.entity_type} status={report.status === 'reviewing' ? 'reviewing' : 'pending'} setReview={setReportReview} />}
-                <ReportActions reportId={report.id} entityType={report.entity_type} outcomes={data?.outcomes ?? []} />
+                <ReportActions reportId={report.id} entityType={report.entity_type} outcomes={data?.outcomes ?? []} ad={data?.ad} act={takeAction} />
               </>
             ) : (
               <HelpCard as="div" help="moderation.report-closed" className={cardClass} data-testid="report-closed">

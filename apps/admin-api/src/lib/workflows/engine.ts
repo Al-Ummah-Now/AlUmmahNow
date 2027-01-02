@@ -405,28 +405,32 @@ async function blocksFor(ctx: WorkflowCtx, row: RequestRow, steps: StepRow[], ac
   return [...blocks, ...extra.filter((b) => !blocks.includes(b))];
 }
 
-/** Marks a request stale (the target changed): nobody can approve it, the proposer proposes again. */
-async function markStale(ctx: WorkflowCtx, row: RequestRow): Promise<void> {
+/** Marks a request stale (the target changed): nobody can approve it, the proposer proposes again. `by`: who closed it, and why. */
+async function markStale(ctx: WorkflowCtx, row: RequestRow, by: { actor: string; note: string | null } = { actor: 'system', note: null }): Promise<boolean> {
   const at = ctx.now().toISOString();
   const [, upd] = await ctx.db.batch([
-    stepStatement(ctx, row.id, row.version, 'system', 'stale', null, at),
+    stepStatement(ctx, row.id, row.version, by.actor, 'stale', by.note, at),
     ctx.db.prepare("UPDATE workflow_requests SET status = 'stale', open_key = NULL, version = version + 1, updated_at = ? WHERE id = ? AND version = ?").bind(at, row.id, row.version),
     ctx.db.prepare('DELETE FROM workflow_inbox WHERE request_id = ?').bind(row.id),
   ]);
-  if (changes(upd)) await emit(ctx, { kind: 'stale', requestId: row.id, type: row.action_type, actor: 'system', recipients: [row.proposed_by] });
+  if (!changes(upd)) return false;
+  await emit(ctx, { kind: 'stale', requestId: row.id, type: row.action_type, actor: by.actor, recipients: [row.proposed_by] });
+  return true;
 }
 
 /**
  * Closes the open request on a target that was changed by hand (an ad that was stopped): it can only go stale, and
- * until then it would keep the target locked. Returns whether there was one.
+ * until then it would keep the target locked. `by`: closed by a decision of theirs, also when nothing it asks for has
+ * changed. Returns whether there was one.
  */
-export async function closeStaleRequest(ctx: WorkflowCtx, type: WorkflowActionType, kind: string, id: string): Promise<boolean> {
+export async function closeStaleRequest(ctx: WorkflowCtx, type: WorkflowActionType, kind: string, id: string, by?: { actor: string; note: string }): Promise<boolean> {
   const row = await ctx.db
     .prepare(`SELECT ${REQUEST_COLUMNS} FROM workflow_requests WHERE open_key = ? AND status IN ('pending', 'failed')`)
     .bind(workflowOpenKey(type, kind, id))
     .first<RequestRow>();
-  if (!row || !(await isStale(ctx, row))) return false;
-  await markStale(ctx, row);
+  if (!row || (!by && !(await isStale(ctx, row)))) return false;
+  // A step was added meanwhile, such as an approval that started it
+  if (!(await markStale(ctx, row, by)) && by) throw new WorkflowError(409, 'version_conflict');
   return true;
 }
 

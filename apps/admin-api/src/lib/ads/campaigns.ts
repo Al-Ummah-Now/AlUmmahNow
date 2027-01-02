@@ -178,7 +178,7 @@ function revisionView(r: RevisionRow, creatives: readonly CreativeRow[], images:
 }
 
 /** Where a picture is served: our own image host. */
-function imagesOrigin(env: object): string {
+export function imagesOrigin(env: object): string {
   const origin = brandOriginOfEnv(env, 'images');
   if (!origin) throw new Error('The brand has no image host');
   return origin;
@@ -242,6 +242,15 @@ export const WAITING_SQL = `EXISTS (SELECT 1 FROM workflow_requests w WHERE w.op
  */
 export const ofSponsorSql = (sponsor: string): string =>
   `(ad_campaigns.sponsor_id = ${sponsor} OR EXISTS (SELECT 1 FROM ad_campaign_revisions v WHERE v.campaign_id = ad_campaigns.id AND v.revision = ad_campaigns.approved_revision AND v.sponsor_id = ${sponsor}))`;
+
+/** Shows or will show. Takes the time now. */
+export const RUNNING_SQL = "ad_campaigns.status = 'approved' AND ad_campaigns.ends_at > ?";
+
+/** Stops the campaigns of `where` that show or will show, at once. */
+export const stopStatement = (db: D1Database, of: { where: string; args: readonly unknown[] }, by: { actor: string; reason: string; at: string }): D1PreparedStatement =>
+  db
+    .prepare(`UPDATE ad_campaigns SET status = 'stopped', stopped_at = ?, stopped_by = ?, stop_reason = ?, updated_at = ? WHERE ${of.where} AND ${RUNNING_SQL}`)
+    .bind(by.at, by.actor, by.reason, by.at, ...of.args, by.at);
 
 /** The same rules as shared-types adCampaignState, for the list's filter. */
 const STATE_SQL: Readonly<Record<AdCampaignState, { sql: string; times: number }>> = {

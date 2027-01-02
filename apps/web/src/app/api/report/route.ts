@@ -13,6 +13,22 @@ export const dynamic = 'force-dynamic';
 
 const MAX_BODY_BYTES = 32 * 1024;
 
+/** Can ads be reported now? For the report page: only while the `ads` switch is on. Null: nobody can say right now. */
+export async function GET() {
+  let ads: boolean | null = null;
+  const adminApi = process.env.ADMIN_API_URL;
+  if (adminApi) {
+    try {
+      const res = await fetch(`${adminApi.replace(/\/$/, '')}/public/features/ads`, { cache: 'no-store', signal: AbortSignal.timeout(2000) });
+      const answer = res.ok ? ((await res.json()) as { ads?: unknown }).ads : null;
+      if (typeof answer === 'boolean') ads = answer;
+    } catch (error) {
+      logger.warn('[guest-report] Could not read whether ads can be reported', { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return NextResponse.json({ ads }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
 export async function POST(req: NextRequest) {
   const site = req.headers.get('sec-fetch-site');
   if (site && site !== 'same-origin') return NextResponse.json({ error: 'forbidden' }, { status: 403 });
@@ -78,6 +94,8 @@ export async function POST(req: NextRequest) {
       { status: 403, headers: { 'Cache-Control': 'no-store' } },
     );
   }
+  // A report of an ad while ads are off
+  if (upstream.status === 404 && errCode === 'feature_off') return NextResponse.json({ error: 'feature_off' }, { status: 404 });
   if (upstream.status === 503) {
     return NextResponse.json({ error: 'unavailable' }, { status: 503 });
   }

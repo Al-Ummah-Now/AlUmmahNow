@@ -92,3 +92,26 @@ export interface AdsAdminState {
   switchOn: boolean;
   platforms: AdPlatformView[];
 }
+
+/** The version a report is about, as people saw it, for whoever decides the report: moderators too, who don't have the Ads pages. */
+export interface ReportedAdView {
+  campaignId: string;
+  revision: number;
+  language: AdLanguage;
+  /** In the ad's language, like the texts */
+  sponsor: string;
+  paidBy: string | null;
+  headline: string;
+  body: string | null;
+  alt: string;
+  imageUrl: string;
+  linkUrl: string;
+  /** The version that shows now or will show: what "Stop the ad" stops. Null when none does */
+  showing: number | null;
+  /** The number of a version that waits for approval: "Stop the ad" closes that request */
+  waiting: number | null;
+  /** The reader wrote or approved this version */
+  own: boolean;
+  /** The reader has the Ads pages */
+  canOpen: boolean;
+}

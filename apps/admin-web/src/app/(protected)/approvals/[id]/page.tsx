@@ -1,4 +1,4 @@
-import { AD_VERSION_FIELD, ADMIN_NAMES_MAX, WORKFLOW_ACTIONS, workflowFieldPeople, workflowFieldShown, type WorkflowField, type WorkflowRequestView } from '@al-ummah/shared-types';
+import { AD_VERSION_FIELD, ADMIN_NAMES_MAX, adReasonText, WORKFLOW_ACTIONS, workflowFieldPeople, workflowFieldShown, type WorkflowField, type WorkflowRequestView } from '@al-ummah/shared-types';
 import Link from '@/components/AppLink';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
@@ -171,7 +171,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
               </p>
               {s.note && (
                 <p className="mt-1 whitespace-pre-wrap break-words rounded border-s-2 border-border bg-surface-2 px-3 py-2 text-fg" dir="auto">
-                  {s.note}
+                  {request.type.startsWith('ads.') ? adReasonText(s.note, locale) : s.note}
                 </p>
               )}
             </li>

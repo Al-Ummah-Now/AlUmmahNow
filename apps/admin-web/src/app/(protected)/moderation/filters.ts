@@ -1,7 +1,7 @@
 import { REPORT_REASONS as REASONS, type AdminSuggestKind, type ReportReason, type ReportStatus, type ReportableEntityType } from '@al-ummah/shared-types';
 
 export const REPORT_STATUSES: ReportStatus[] = ['pending', 'reviewing', 'resolved', 'dismissed'];
-export const ENTITY_TYPES: ReportableEntityType[] = ['video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat'];
+export const ENTITY_TYPES: ReportableEntityType[] = ['video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat', 'ad'];
 export const REPORT_REASONS: readonly ReportReason[] = REASONS;
 
 export interface ModerationFilters {

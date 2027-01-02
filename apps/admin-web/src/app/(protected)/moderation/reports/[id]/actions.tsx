@@ -2,14 +2,14 @@
 
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { takeAction } from '@/lib/api/admin';
-import type { ModerationAction, ReportableEntityType, ReportOutcomeOption } from '@al-ummah/shared-types';
+import type { takeAction } from '@/lib/api/admin';
+import { AD_LIMITS, type ModerationAction, type ReportableEntityType, type ReportOutcomeOption } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
 import { ErrorAlert, cardClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 
-import { actionDescription, actionErrorKey, outcomeReasonKey } from './outcomes';
+import { actionDescription, actionErrorKey, actionLabel, outcomeReasonKey, type DecidableAd } from './outcomes';
 
 import { HelpCard } from '@/components/help/HelpCard';
 import { returnTo } from '@/lib/list/return-trail';
@@ -18,6 +18,10 @@ interface ReportActionsProps {
   entityType: ReportableEntityType;
   /** What this admin may decide about the item, from the server; an outcome it does not name is not offered */
   outcomes: ReportOutcomeOption[];
+  /** The reported ad; null when there is none, or it can't be read */
+  ad?: DecidableAd | null;
+  /** The server action it calls (a test passes its own) */
+  act: typeof takeAction;
 }
 
 const actionOptions: {
@@ -58,7 +62,7 @@ const actionOptions: {
   },
 ];
 
-export function ReportActions({ reportId, entityType, outcomes }: ReportActionsProps) {
+export function ReportActions({ reportId, entityType, outcomes, ad, act }: ReportActionsProps) {
   const router = useRouter();
   const { t } = useLanguage();
   const notesId = useId();
@@ -68,6 +72,9 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The note of an ad's decision is the reason of its stop
+  const noteMax = entityType === 'ad' ? AD_LIMITS.reason : undefined;
+  const numbers = { reported: ad?.revision ?? 0, showing: ad?.showing ?? 0, waiting: ad?.waiting ?? 0 };
   const selected = actionOptions.find((a) => a.value === selectedAction);
 
   const handleSubmit = async () => {
@@ -78,7 +85,7 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
 
     let result: Awaited<ReturnType<typeof takeAction>>;
     try {
-      result = await takeAction(reportId, {
+      result = await act(reportId, {
         action: selectedAction,
         notes: notes.trim() || undefined,
       });
@@ -95,7 +102,7 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
     if (!result.ok) {
       logger.warn('[moderation] Action failed', { reportId, action: selectedAction, status: result.status });
       setError(
-        t(actionErrorKey(result.status, result.code)),
+        t(actionErrorKey(result.status, result.code), { max: AD_LIMITS.reason }),
       );
       setLoading(false);
       return;
@@ -136,8 +143,8 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
                     : 'border-border hover:bg-surface-hover'
               }`}
             >
-              <span className={`font-medium ${reason ? 'text-fg-muted' : 'text-fg'}`}>{t(option.label)}</span>
-              <span className="block text-sm text-fg-muted">{t(reason ? outcomeReasonKey(reason) : actionDescription(entityType, option.value) ?? option.description)}</span>
+              <span className={`font-medium ${reason ? 'text-fg-muted' : 'text-fg'}`}>{t(actionLabel(entityType, option.value) ?? option.label)}</span>
+              <span className="block text-sm text-fg-muted">{t(reason ? outcomeReasonKey(reason) : actionDescription(entityType, option.value, ad) ?? option.description, numbers)}</span>
             </button>
           );
         })}
@@ -150,6 +157,7 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
         <textarea
           id={notesId}
           value={notes}
+          maxLength={noteMax}
           onChange={(e) => setNotes(e.target.value)}
           dir="auto"
           className="w-full bg-surface-2 border border-border rounded p-3 text-fg resize-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
@@ -171,7 +179,7 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
         {loading
           ? t('actions.processing')
           : selected
-            ? t('actions.confirm', { action: t(selected.label) })
+            ? t('actions.confirm', { action: t(actionLabel(entityType, selected.value) ?? selected.label) })
             : t('actions.selectAction')}
       </button>
     </HelpCard>

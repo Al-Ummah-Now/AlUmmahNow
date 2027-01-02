@@ -60,7 +60,7 @@ export async function flagAdmin(env: ChildSafetyEnv, input: { key: string; title
   await ingestAndAlert(env, [event]);
 }
 
-async function resolveFlags(env: ChildSafetyEnv, keys: string[], now = new Date()): Promise<void> {
+export async function resolveFlags(env: ChildSafetyEnv, keys: string[], now = new Date()): Promise<void> {
   const { enqueueIngest } = await import('../../endpoints/errors/ErrorsIngest');
   await enqueueIngest(env, { v: 1, events: [], resolved: keys, trustedRetry: true, receivedAt: now.toISOString() });
 }
