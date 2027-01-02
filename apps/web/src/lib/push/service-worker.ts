@@ -10,7 +10,7 @@
  * bytes and browsers pick up the new worker.
  */
 import { getTranslations } from '@/lib/i18n/utils/getTranslations';
-import { notificationTemplates } from '@/lib/websocket/notification-text';
+import { notificationTemplates } from './templates';
 
 export { PUSH_SW_PATH, PUSH_SW_SCOPE } from './service-worker-paths';
 import { brandName } from '@al-ummah/tenancy';

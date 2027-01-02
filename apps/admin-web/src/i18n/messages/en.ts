@@ -5830,6 +5830,7 @@ const en = {
     titles: {
       picturesNotChecked: 'Uploaded pictures could not be checked or moved',
       picturesNeedLook: 'Uploaded pictures need a look',
+      blurNoticeNotSent: 'Blur decision not told to the owner',
       playbackFailed: 'Viewers could not play this video',
       retryAllDidNotFinish: 'Retry all did not finish',
       csamUploaderNotFrozen: 'CSAM case: uploader not frozen',

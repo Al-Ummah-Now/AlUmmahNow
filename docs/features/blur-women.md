@@ -346,7 +346,7 @@ Reports have no end date of their own: they go with the account, the picture or 
 | Anybody | A man is blurred in this video (while it is blurred), or a woman is not | It joins the list |
 
 - `POST /api/blur-requests` (signed in) takes them: a video by its id, with the second she is seen at, or a picture by the address an answer showed (its copy's too).
-  `POST /api/blur-requests/states` says what to tell an owner under the own pictures: `blurred` (may ask), `asked`, `corrected` (for 14 days), `kept`; null for anybody else's.
+  `POST /api/blur-requests/states` says what to tell an owner under the own pictures: `blurred` (may ask), `asked`, `corrected` (for 14 days), `kept`, the last two once the owner was told; null for anybody else's.
   Refusals have texts of their own: `nothing_to_correct`, `picture_stays_blurred` for an owner who was heard, and `blur_requests_used_up` after five in a day. Each route has its own count per minute ([bot protection](bot-protection.md)).
 - **The answer never says more than the person sees.** It is the same for a file that nobody checked yet: the report is kept, and the video is checked first once somebody on the team opens it.
   It is also the same for one under a takedown, which the team is not shown. A video that the person may not watch is not found, and neither is its cover. A live stream's cover follows the stream's own rule (`lib/live/visible.ts`).
@@ -364,6 +364,14 @@ another request came in since. What is under a takedown, or a video in the trash
 
 - **Who looked and who decided** is in `blur_case_log` (for a video also who was shown or blurred, and the marks), and in the admin's audit log before anything is done; there with the video's id,
   or a hash of the picture's path. A refusal takes that row away, an answer that never came marks it `unconfirmed`. Who asked is not told to the team, only whether it was the owner.
+- **The owner who asked is told** (`tellOwners`, every minute, migration 0205), and nobody else: only who said that somebody is blurred by mistake, before the decision, and owns the picture or video still. One minute after the time for an undo is over
+  (`TELL_MS`), so that no notice has to be called back: an undone decision tells nobody, and of more decisions in that time only the last one is told. Until then the owner reads `asked`, and a repeat is "joined".
+  The notice waits while the decision is not carried out, so for a video until its new version plays; when making that failed, the case says `failed` and `tellsOwner` stays true. It waits too while the switch is off or the file is under a takedown. What is told is what the file is then:
+  `blurPictureShown`, `blurPictureKept`, `blurVideoShown`, `blurVideoPartly` (somebody is shown who was not before these decisions, `seen`, and others stay blurred), `blurVideoKept`. Who was told before that it, or some in it, is shown, and now is blurred, reads `blurPictureBlurred`
+  (`blurPictureBlurredAsk` while they may ask once more) or `blurVideoBlurred`, as "it stays blurred" would not be true. The same is not told twice about the same request, and who was told that some are shown hears nothing of a later mark while they are.
+  These are account notices, always on: a push and a line in the notifications list. There is no e-mail.
+  A notice that could not be sent is tried again every ten minutes, and the others are sent meanwhile. After three tries in a row (`TELL_TRIES`), and after every three more, it is reported as one and the same item on the Errors page, with "Send again"; the item goes once the notice is sent, the decision is changed or undone, or another file is there.
+- **Before the switch is turned on** the apps (Android, Apple, Desktop) must have the texts of these eight kinds, in English and Arabic: they write a notice's words themselves, and know none of these yet. The website has them.
 - **Carrying it out:** the decision is stored first. Each step after it can be done again, and the cron finishes what
   stopped (`finishCorrections`, after 2 minutes, then 4, up to an hour). One at a time does it (`claim`, 2 minutes), and then does what was decided
   meanwhile; nothing is written once the case's `version` or `claim` changed. Takedown, trash and switch are asked again right before. While one of them forbids it the

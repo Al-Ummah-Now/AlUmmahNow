@@ -5,7 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { API_ERROR_CATALOGUE } from '@al-ummah/shared-types';
-import { decideCorrection, REQUESTS_A_DAY } from '../src/lib/media/blur-corrections';
+import { decideCorrection, REQUESTS_A_DAY, TELL_MS, tellOwners } from '../src/lib/media/blur-corrections';
 import { blurWorld, HOST, ID, NO_WOMEN, useWorker, WOMEN, type WorldOptions } from './blur-women-world';
 
 useWorker();
@@ -115,6 +115,8 @@ describe('a picture', () => {
 		await send(picture('show'), 'owner');
 		const { id, version } = env.SEARCH_DB.db.prepare('SELECT id, version FROM blur_cases').get() as { id: string; version: number };
 		await decideCorrection(env as never, { id, version, actorId: 'mod', decision: 'keep' });
+		assert.deepEqual((await send({ pictures: [COPY] }, 'owner', '/states')).body.states, ['asked'], 'until it cannot be undone');
+		await tellOwners(env as never, Date.now() + TELL_MS);
 		const states = await send({ pictures: [COPY] }, 'owner', '/states');
 		assert.deepEqual(states.body.states, ['kept']);
 		const again = await send(picture('show'), 'owner');

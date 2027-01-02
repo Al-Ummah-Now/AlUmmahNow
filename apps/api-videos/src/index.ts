@@ -34,7 +34,7 @@ import { finishRemovals, reportPictureTrouble } from './lib/media/picture-check'
 import { sweepVersions } from './lib/media/video-blur-make';
 import { sweepPictureFiles } from './lib/media/picture-files';
 import { finishCopies } from './lib/media/picture-state';
-import { finishCorrections, finishGreyPictures } from './lib/media/blur-corrections';
+import { finishCorrections, finishGreyPictures, tellOwners } from './lib/media/blur-corrections';
 import { createReviewInternalRouter } from './endpoints/review/reviewInternal';
 import { createYoutubeImportInternalRouter } from './endpoints/youtube-import/youtubeImportInternal';
 import { accountEventsHandler, createAccountEventsInternalRouter } from './endpoints/account-events/accountEvents';
@@ -910,6 +910,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		ctx.waitUntil(
 			finishCorrections(rawEnv as never)
 				.then((r) => (r.done || r.left ? logger.info('[BlurCorrections] Carried out', r) : undefined))
+				.then(() => tellOwners(rawEnv as never, Date.now(), ctx))
 				.catch((error) => {
 					logger.error('[BlurCorrections] Run failed', { error: error instanceof Error ? error.message : String(error) });
 					reportJobFailure(rawEnv, ctx, 'blur-corrections', error);

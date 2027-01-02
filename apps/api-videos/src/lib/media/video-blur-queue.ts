@@ -14,7 +14,7 @@ import { decidedAbout, saveVideoCheck } from './blur-corrections';
 import type { MediaEnv, MediaVideo } from './r2-delivery';
 import { isUnderTakedown } from '../privacy/erase-targets';
 import { contentOf, isHeld } from './video-blur-answer';
-import { finishedEncode, keepPlaces, orderVersion } from './video-blur-make';
+import { finishedEncode, keepPlaces, orderVersion, playsAlready, remakeForTracks } from './video-blur-make';
 import { blursAnybody, decidedPlaces, NOTHING } from './video-blur-people';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -180,6 +180,13 @@ export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswe
 	if ((await saveVideoCheck(env as never, videoId, { of, result: blurs || !people ? answer.result : 'none' }, now, { found: answer.result })) !== 'written') return later();
 	// Until this is ordered or kept, nobody knows where they are: a version that was made of marks alone does not have them
 	if (answer.result === 'women') await env.SEARCH_DB!.prepare("UPDATE video_blur SET made_print = NULL WHERE video_id = ?1 AND job_id = ?2 AND state = 'checking' AND checked_at IS NULL").bind(videoId, jobId).run();
+	// Nobody was found beside the marks, and their version plays already: it is not paid for again
+	if (blurs && answer.result === 'none' && (await playsAlready(env, videoId, people!))) {
+		await end('done', { checked: true });
+		// Sound tracks that came during the check waited for the version it would have ordered
+		await remakeForTracks(env, videoId);
+		return { saved: true, making: false };
+	}
 	if (blurs && (await orderVersion(env, videoId, places, now, { check: { jobId, usedSeconds }, decided: people, source: row.source }))) return { saved: true, making: true };
 	if (answer.result === 'women') await keepPlaces(env, videoId, jobId, places);
 	// It could not be ordered: the team sees that, and can have it tried again
