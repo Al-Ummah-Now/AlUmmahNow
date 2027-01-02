@@ -7,10 +7,16 @@
 # failed with exit 100 or retried the dead host for 15 minutes. Retrying the same
 # mirror does not help: on a failed or partial update this switches the sources
 # to the next mirror and tries again, each try time-boxed.
+#
+# 2027-01-02: packages.microsoft.com, a source the runner image adds, answered 429 and no Ubuntu mirror
+# could help. Everything CI installs is in Ubuntu's own archive (Playwright downloads Chrome itself), so
+# apt reads only that; a source that is still read and fails is named in the message.
 set -uo pipefail
 
+APT=${APT_DIR:-/etc/apt} # another folder in apt-setup.test.ts
+
 printf 'Acquire::Retries "2";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' \
-  | sudo tee /etc/apt/apt.conf.d/80-ci-retries > /dev/null
+  | sudo tee "$APT/apt.conf.d/80-ci-retries" > /dev/null
 
 # Tries the mirror given as $1 first ("" or none: whatever the sources say now, the runner's
 # default or a mirror an earlier call chose), so a retry can start from a different mirror.
@@ -19,7 +25,7 @@ printf 'Acquire::Retries "2";\nAcquire::http::Timeout "20";\nAcquire::https::Tim
 # could not stop the root apt it started; that apt kept dpkg's frontend lock through every retry.
 # Every apt call is now time-boxed as root (sudo timeout --kill-after).
 MIRRORS=("${1:-}" "http://archive.ubuntu.com/ubuntu/" "http://us.archive.ubuntu.com/ubuntu/" "http://mirrors.edge.kernel.org/ubuntu/")
-SOURCES=(/etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list)
+SOURCES=("$APT/sources.list.d/ubuntu.sources" "$APT/sources.list")
 PATTERN='mirror\+file:/etc/apt/apt-mirrors\.txt|https?://([a-z]+\.)?archive\.ubuntu\.com/ubuntu/?|https?://security\.ubuntu\.com/ubuntu/?|https?://mirrors\.edge\.kernel\.org/ubuntu/?'
 
 use_mirror() {
@@ -35,6 +41,16 @@ use_mirror() {
 # then stop with "dpkg was interrupted". Finish that first (a no-op when nothing is pending).
 sudo timeout --kill-after=15s 120 dpkg --configure -a || true
 
+# Every time: installing Chrome adds its own source again. apt says nothing about a *.disabled file.
+for f in "$APT"/sources.list.d/*.list "$APT"/sources.list.d/*.sources; do
+  [ -f "$f" ] && [ "${f##*/}" != ubuntu.sources ] || continue
+  sudo mv -f "$f" "$f.disabled" && echo "apt: left out ${f##*/}, CI installs nothing from it"
+done
+
+# The addresses apt could not read, each once: `https://host` or the runner's mirror list
+unread() { grep -oE '^(W|E): Failed to fetch [^ ]+' <<< "$1" | sed -E 's#.* fetch ##; s#^(https?://[^/]+).*#\1#; s#/dists/.*##' | sort -u | tr '\n' ' '; }
+
+last=
 for m in "${MIRRORS[@]}"; do
   use_mirror "$m"
   out=$(sudo timeout --kill-after=15s 180 apt-get update 2>&1)
@@ -43,7 +59,8 @@ for m in "${MIRRORS[@]}"; do
     echo "apt: package index ready${m:+ from $m}"
     exit 0
   fi
+  last=$(unread "$out")
   echo "::warning::apt-get update failed${m:+ on $m} (exit $code): $(grep -E '^(W|E):' <<< "$out" | head -2 | tr '\n' ' ')"
 done
-echo "::error::no Ubuntu mirror answered"
+echo "::error::apt-get update failed with every Ubuntu mirror; last not read: ${last:-nothing named, exit $code}"
 exit 1
