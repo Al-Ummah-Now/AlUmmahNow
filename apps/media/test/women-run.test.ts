@@ -13,8 +13,9 @@ function world() {
 	const kv = new Map<string, unknown>();
 	const w = {
 		kv, log: [] as string[], plans: [] as { at: number; token: string }[], reports: [] as unknown[], now: 1_000_000,
-		work: WORK as WomenWork | null, during: null as null | ((what: string) => Promise<void> | void), answer: null as WomenAnswer | null, up: false,
+		work: WORK as WomenWork | null, during: null as null | ((what: string) => Promise<void> | void), answer: null as WomenAnswer | null, up: false, left: 0,
 		fail: {} as Partial<Record<'work' | 'launch' | 'report' | 'stop', string>>,
+		place: true, keep: true,
 		grant: { granted: true, seconds: 1 } as Awaited<ReturnType<WomenHost['reserve']>>,
 	};
 	const may = async (what: keyof typeof w.fail) => { await w.during?.(what); if (w.fail[what]) throw new Error(w.fail[what]); };
@@ -24,11 +25,14 @@ function world() {
 		work: async () => { await may('work'); return w.work; },
 		reserve: async (tryId, seconds) => { w.log.push(`reserve ${tryId} ${seconds}`); return w.grant; },
 		settle: async (tryId, seconds) => void w.log.push(`settle ${tryId} ${seconds}`),
+		place: async () => w.place,
+		keepPlace: async () => w.keep,
+		leavePlace: async () => void (w.left += 1),
 		launch: async ({ jobId, source, prefix }) => { w.log.push(`launch ${source} ${prefix}`); await may('launch'); w.up = true; w.answer = { jobId, status: 'running' }; },
 		ask: async () => w.answer,
 		running: () => w.up,
 		stop: async () => { await may('stop'); w.up = false; w.log.push('stop'); },
-		report: async (r) => { await may('report'); w.reports.push(r); w.log.push(`report ${r.jobId} ${r.type}${r.type === 'failed' ? `: ${r.error}${r.limit ? ' (limit)' : ''}` : ''}`); },
+		report: async (r) => { await may('report'); w.reports.push(r); w.log.push(`report ${r.jobId} ${r.type}${r.type === 'failed' ? `: ${r.error}${r.limit ? ' (limit)' : ''}${r.final ? ' (final)' : ''}` : ''}`); },
 		later: async (seconds, token) => void w.plans.push({ at: w.now + seconds * 1000, token }),
 	});
 	/** The next planned step, at its time */
@@ -84,7 +88,7 @@ describe('the job of the blurred version', () => {
 			await next();
 		}
 		const names = w.log.filter((l) => l.startsWith('reserve')).map((l) => l.split(' ')[1]);
-		assert.deepEqual(names, [1, 2, 3].map((n) => `women:women-job-1:${n}`));
+		assert.deepEqual(names, [1, 2].map((n) => `women:women-job-1:${n}`));
 		assert.equal(w.log.filter((l) => l.startsWith('settle')).length, WOMEN_TRIES);
 		assert.equal(w.log.at(-1), 'report women-job-1 failed: ffmpeg exited with 1');
 	});
@@ -95,7 +99,7 @@ describe('the job of the blurred version', () => {
 		await pass(0);
 		w.answer = { jobId: 'women-job-1', status: 'failed', error: 'no_rung', fatal: true };
 		await next();
-		assert.equal(w.log.at(-1), 'report women-job-1 failed: no_rung');
+		assert.equal(w.log.at(-1), 'report women-job-1 failed: no_rung (final)');
 	});
 
 	it('starts nothing above the spending limit, and waits when the limit can not be read', async () => {
@@ -121,6 +125,55 @@ describe('the job of the blurred version', () => {
 		while (w.up) await next();
 		assert.ok(w.now - began <= (womenMaxSeconds(600) + 20) * 1000);
 		assert.match(w.log.find((l) => l.startsWith('settle'))!, /^settle women:women-job-1:1 \d+$/);
+		assert.equal(w.log.at(-1), 'report women-job-1 failed: it took longer than it may (final)', 'another try would cost as much and end the same');
+		assert.equal(w.kv.size, 0);
+	});
+
+	it('waits without an end and without a cost while uploads need the containers', async () => {
+		const { w, run, pass, count } = world();
+		w.place = false;
+		await run.take(job());
+		await pass(24 * 3600);
+		assert.deepEqual(w.log, []);
+		w.place = true;
+		await pass(120);
+		assert.equal(count('launch'), 1);
+	});
+
+	it('gives its container to an upload, and begins again later; that is no try', async () => {
+		for (const how of ['told', 'asked'] as const) {
+			const { w, run, pass, count } = world();
+			await run.take(job());
+			await pass(40);
+			if (how === 'told') await run.giveWay();
+			else { w.keep = false; await pass(20); w.keep = true; }
+			assert.deepEqual([w.up, w.left, count('settle'), (w.kv.get('women') as { tries: number }).tries], [false, 1, 1, 0], how);
+			await pass(120);
+			assert.deepEqual([w.up, count('launch')], [true, 2], how);
+		}
+		const idle = world();
+		await idle.run.giveWay();
+		assert.deepEqual(idle.w.log, []);
+	});
+
+	it('gives its place back however it ends', async () => {
+		for (const end of ['ready', 'failed', 'limit'] as const) {
+			const { w, run, pass } = world();
+			if (end === 'limit') w.grant = { granted: false, reason: 'limit' };
+			await run.take(job());
+			await pass(0);
+			if (w.answer) w.answer = { ...w.answer, status: end };
+			await pass(20);
+			assert.equal(w.left, 1, end);
+		}
+	});
+
+	it('says that it is under way when it is sent again', async () => {
+		const { w, run, pass } = world();
+		await run.take(job());
+		await pass(0);
+		await run.take(job());
+		assert.deepEqual(w.reports, [{ videoId: VIDEO, jobId: 'women-job-1', type: 'working' }]);
 	});
 
 	it('counts a start without a container as no try, and has one look planned however often it waits', async () => {
@@ -322,6 +375,7 @@ it('the real object makes it: only the named folders, the limit asked first, its
 	const asked: { path: string; body?: unknown }[] = [];
 	const reports: { path: string; body: unknown }[] = [];
 	const spent: unknown[] = [];
+	const places: unknown[] = [];
 	let status = 'running';
 	const tracks = [{ id: 'orig', language: 'ar', label: 'Arabic', kind: 'original', isDefault: true }, { id: 'trk12345', language: 'en', label: 'English', kind: 'dub', isDefault: false }];
 	const host = await transcoderHost(
@@ -336,6 +390,8 @@ it('the real object makes it: only the named folders, the limit asked first, its
 			TRANSCODE_SLOTS: { idFromName: (name: string) => name, get: (name: string) => ({
 				reserveBlur: async (...args: unknown[]) => { spent.push([name, 'reserve', ...args]); return { granted: true, seconds: 1 }; },
 				settleBlur: async (...args: unknown[]) => void spent.push([name, 'settle', args[0]]),
+				acquireSpare: async (...args: unknown[]) => { places.push(['acquire', name, ...args.slice(1, 3)]); return true; },
+				releaseHelper: async (_id: string, jobId: string) => void places.push(['release', name, jobId]),
 			}) },
 			VIDEOS: { fetch: async (req: Request) => {
 				const path = new URL(req.url).pathname;
@@ -356,6 +412,7 @@ it('the real object makes it: only the named folders, the limit asked first, its
 	assert.deepEqual(reports, [{ path: '/internal/media/women', body: { videoId: VIDEO, jobId: 'women-job-1', rev: WORK.rev, type: 'ready', audio: true } }]);
 	assert.equal(host.container.running, false);
 	assert.deepEqual(spent, [['blur-budget', 'reserve', 'women:women-job-1:1', 'women', womenMaxSeconds(600) + MARGIN_SECONDS], ['blur-budget', 'settle', 'women:women-job-1:1']]);
+	assert.deepEqual(places, [['acquire', 'global', VIDEO, 'women-job-1'], ['release', 'global', 'women-job-1']]);
 });
 
 it('reads only whole messages', () => {

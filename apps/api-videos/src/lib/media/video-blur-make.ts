@@ -103,15 +103,22 @@ export async function applyVersionReport(env: MediaEnv, report: WomenReport, now
 	const row = await making(env, videoId, jobId);
 	if (!row) {
 		// Written after its place was taken, or after the video was deleted. The same report told twice: the record names it
-		if (report.rev) await deleteUnnamed(env, videoId, report.rev);
+		if (report.type !== 'working' && report.rev) await deleteUnnamed(env, videoId, report.rev);
 		return { applied: false, why: 'stale job' };
 	}
 	const end = (sql: string, ...values: unknown[]) => env.SEARCH_DB!.prepare(`UPDATE video_blur SET ${sql}, updated_at = ?3 WHERE video_id = ?1 AND job_id = ?2 AND state = 'making'`).bind(videoId, jobId, now, ...values).run();
+	if (report.type === 'working') {
+		// It was only sent again: that was no try, and nobody else is to begin it
+		await end('next_at = ?4, tries = MAX(tries - 1, 1)', now + LOST_MS);
+		return { applied: true };
+	}
 	if (report.type === 'failed') {
 		await deleteUnnamed(env, videoId, row.rev);
 		const error = scrubMediaText(report.error, 300);
 		logger.warn('[BlurWomen] The blurred version was not made', { videoId, jobId, tries: row.tries, error, limit: !!report.limit });
-		await end('next_at = ?4, error = ?5, tries = tries - ?6', now + AGAIN_MS, report.limit ? LIMIT : error, report.limit ? 1 : 0);
+		if (report.final) await end("state = 'failed', error = ?4", error);
+		// The media Worker tried it twice: once more tomorrow, and then no more
+		else await end('next_at = ?4, error = ?5, tries = tries + ?6', now + AGAIN_MS, report.limit ? LIMIT : error, report.limit ? -1 : MAX_TRIES / 2);
 		return { applied: false, why: 'failed' };
 	}
 	const video = await repo(env).getObject(videoId);
@@ -193,8 +200,10 @@ export async function forgetVideoBlur(env: MediaEnv, videoId: string, jobId: str
 	if (row?.places) await env.MEDIA_PRIVATE?.delete(row.places);
 }
 
-/** A folder that the record does not name. */
+/** A folder that the record names nowhere: neither as a blurred version nor as an encode, whatever a row or a report says. */
 async function deleteUnnamed(env: MediaEnv, videoId: string, rev: string): Promise<void> {
 	const video = await repo(env).getObject(videoId);
-	if (!video || !blurRenditions(video).some((r) => r.rev === rev)) await deleteRendition(env, videoId, 'priv', rev);
+	const r2 = video?.r2;
+	const named = [...(video ? blurRenditions(video) : []), r2, r2?.previous, ...(r2?.retired ?? [])];
+	if (!named.some((r) => r?.rev === rev)) await deleteRendition(env, videoId, 'priv', rev);
 }
