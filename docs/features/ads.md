@@ -31,7 +31,7 @@ what is on `main`.
 | Card on the website | web | here |
 | Report type `ad` | admin-api, api-videos, admin-web, web | here |
 | `POST /api/ads/count` | api-videos, web | here |
-| Totals, results, the sponsor's report | admin | A8, part 2 |
+| Nightly totals, results, sponsor report, daily link check | admin-api, admin-web | here |
 
 ## What a client does
 
@@ -332,10 +332,81 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 - **Links** are checked by their address, then followed by api-videos: public https addresses only, three redirects at
   most, and the last page must be the sponsor's. A site that turns our checker away (401, 403, 429) is accepted with
   `link.seen: false`, and the admin opens the link by hand. `dns_failed` (the name could not be looked up) says nothing
-  about the page: the daily check must not count it as a failure.
+  about the page.
+- **Once a day while it shows** (`lib/ads/link-watch.ts`, the hourly run at 06:00 UTC) each approved link is followed again.
+  Two bad days in a row (two checks at most 48 hours apart) stop the campaign; a link that now leads to another site stops it at once. The reason is
+  `link_failed`, by `system`, in the campaign's history; a waiting request is closed and the Errors page gets one item.
+  A name that could not be looked up, and a check of ours that failed, are not bad days. One good day starts the count again.
+  While the `ads` switch is off, or can't be read, no link is followed and nothing is stopped.
+- **Pictures nobody used** are deleted by api-videos' daily run (`lib/ads/pictures.ts`): those no version of any campaign
+  names and that are older than 7 days, 200 a night at most. A version is never deleted, so neither is its picture.
 - **Off for a video or a channel** (`ad_exclusions`), with a reason.
 - Every change is in the audit log (`content:ad-…`, area "Ads") with the values before and after. Only people with
   `ads:read` see those entries, on the content log too.
+
+## Results
+
+- **Nightly** (`apps/admin-api/src/lib/ads/totals.ts`, 06:00 UTC, which is after midnight US Eastern) the last three finished days are
+  read from Analytics Engine and written anew into `ad_daily_totals`: one row for each creative, place, platform and
+  language. Running twice changes nothing. Nothing is asked when no version of any campaign could be seen in those days:
+  after `ads` is turned off, the last three days are still added up, and then nothing.
+- **Missed nights:** a day that is added up gets a row without an ad (`creative_id` is empty) in the same batch as its counts
+  (`lib/ads/days.ts`). A day without that row on which an ad could be seen is caught up with: 10 a night, the oldest first, up to 88
+  days back, as Analytics Engine keeps three months. One day that can't be read doesn't keep the others out; only a refused
+  token or throttling ends the night, or ten days that failed. An answer without rows of its own (`success: false`, or no `data`) is a failure
+  and never "no counts". Until then, and for good when it is too late, the results and the report name the day. What could be seen comes from the switch's history and the dates of each version.
+- **A stored number doesn't get worse:** for each ad, exact beats estimated, an exact number never goes down, and an estimated one
+  doesn't drop by more than a fifth. A drop of more than a fifth is always logged. An ad missing from an answer keeps its rows.
+- **The token** needs **Account Analytics: Read**. When it can't be read, or Cloudflare refuses it, the Errors page gets one item. A night that
+  read everything or had nothing to do closes it, and so does a live read when no day is missing.
+- `GET /api/ads/campaigns/:id/results` answers over all versions, with today (and yesterday until its night has run) read
+  live and marked `soFar`. `today` is `unavailable` when that read failed, and `not_set_up` only where nothing is counted
+  (a local copy). `missing` lists the finished days that are in none of the numbers. With no numbers at all, the page and the
+  report say so and show no zero.
+- **Estimated:** on a busy day Analytics Engine keeps a sample (`_sample_interval` above 1). The day is marked, and stays so.
+- **A TV** can't tell who opened an ad: `opened` is null there, shown as "not measured" and left out of the share.
+- **The sponsor's report** (`/ads/:id/report`, `apps/admin-web/src/lib/ads/results.ts`): one sheet in English or Arabic to print or save as
+  PDF, or a CSV. It names the ad by its headline and never by the campaign's own name, and has neither the reason of a stop nor
+  anything about a report but their number. Fewer than 10 openings are written as "fewer than 10". The admin sends
+  it; nothing is sent from here. Shown and opened say "about" there (§Counting), with one sentence on how we count; a file keeps
+  plain numbers and says it in the column's name. Missing days are named in both, and unusual days are marked (below). The results page shows the admin what was counted, also below 10.
+
+### Unusual days
+
+The limits on counting slow someone who sends false counts and don't stop them (§Counting), and nobody can be named, because
+nothing about a sender is kept. So each night, after the totals, the last 14 finished days and any older ones caught up with (in that night only) are looked at
+(`apps/admin-api/src/lib/ads/unusual.ts`), for each campaign and platform. A day is unusual when:
+
+| `why` | Rule | From |
+|---|---|---|
+| `usual` | More than 3 times the ad's usual day: the middle one of the up to 14 days before it, when there are at least 3. When more pages were opened than on those days, as much more is allowed, at most 3 times: so over 9 times the usual day is always told | 300 shown, 30 opened |
+| `early` | With only one or two days before it: more than 10 times the higher one, or 10 times the number in the next column when that is more | 300 shown, 30 opened |
+| `pages` | On the website, shown more than 10 times as often as Home and video pages were loaded. Also finds an ad that gets false counts from its first day | 300 shown |
+| `limit` | Fewer than three days before it, and no page samples to compare with (always so in an app, and for openings): a fixed limit | over 10,000 shown (30,000 on the website when page samples explain it), over 1,000 opened |
+| `pressed` | Opened more than half as often as it was shown. Never on a TV | 30 opened |
+
+- **What is usual:** days found by `pages`, `pressed` or `limit` are left out of it, or false counts from the first day would become the
+  usual day. A steady high ad still gets one: with fewer than three other days, seven `limit` days in the two weeks before count as
+  its usual ones. A shorter burst teaches nothing. False counts on seven days do, after the admins were told.
+- **Days still to be caught up with:** while earlier days of the ad are not added up yet, a day is not judged by `early` or `limit`. It is
+  looked at again each night, and after ten nights it is judged by what there is.
+- **The numbers** are all in `AD_UNUSUAL_RULES`. On QA alone `AD_UNUSUAL_QA` in `wrangler.qa.jsonc` lowers two of them, for the QA run.
+- **Page openings** come from the page speed samples (`docs/operations/rum.md`): 1 load in 20, by the kind of page. Few
+  samples say little, so each rule leaves room for chance. A video opened from another one loads no page and has no
+  sample, which is why `pages` needs 10 times. Anyone can send a false sample, as with a false count: that can hide a new ad's first
+  days from `pages`, but not a day over 30,000 shown, nor a later one over 9 times the usual day. When the samples can't be read, or a day has none,
+  that says nothing about the day: `pages` is left out, and no growth is allowed for.
+- **What the admins get:** one item on the Errors page ("An ad has very high counts"), the days with their numbers on the
+  campaign's results and above its report, and a row in its history. The numbers stay as they were counted.
+- **What the sponsor gets:** the sheet and the file mark a day "much higher than usual", with the note that some of these may not
+  be real views, only when it was compared with other days of the ad (`usual`, `early`). `limit`, `pages` and `pressed` are for the admins
+  alone: a popular ad would carry the mark for no reason. Under the report's buttons the admin reads how many days are marked.
+- **Once:** the history row's id is the campaign, day, platform and event. A night that runs twice, two at once, or the next
+  nights looking at the same day add nothing. The alert goes out before the rows are written, so a night that stops in between tells it
+  again, to the same item. A rise that goes on adds its days to the history and isn't told again while one of the three days
+  before was found too.
+- It doesn't prove anything: a video that many people share can do the same. And it doesn't see someone who stays below these
+  numbers: in an app's first days that is up to 10,000 shown a day.
 
 ## Approval
 

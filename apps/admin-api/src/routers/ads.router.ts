@@ -9,7 +9,8 @@
  *   DELETE /sponsors/:id               only without campaigns; POST /sponsors/:id/restore
  *   POST   /sponsors/:id/accept        { reason } a sponsor that was refused after a report can have ads again
  *   GET    /campaigns?state&sponsorId&cursor&limit&deleted=1
- *   GET    /campaigns/:id
+ *   GET    /campaigns/:id              the list also has `totals`: shown and opened of each, up to last night
+ *   GET    /campaigns/:id/results      AdResults: over all its versions, by day, place, language and platform, with today
  *   POST   /campaigns                  AdCampaignInput → a draft
  *   PUT    /campaigns/:id              AdCampaignInput + updatedAt (of the copy that was edited) → a new version. What is
  *                                      approved keeps showing until the new version is approved
@@ -72,6 +73,7 @@ import {
   type CampaignRow,
   type SponsorRow,
 } from '../lib/ads/campaigns';
+import { campaignResults, storedTotals } from '../lib/ads/totals';
 import { dropAudit, readAudit, writeAudit, type AuditAction } from '../lib/content/audit';
 import { callVideos, VideosError, type VideosClientEnv } from '../lib/content/videosClient';
 import { logger } from '../lib/logger';
@@ -330,18 +332,21 @@ const after = (updatedAt: string) => new Date(Math.max(Date.now(), Date.parse(up
 app.get('/campaigns', async (c) => {
   const state = c.req.query('state');
   if (state && !(AD_CAMPAIGN_STATES as readonly string[]).includes(state)) throw new HttpError(400, 'invalid_request', 'Unknown state', { state: 'invalid_value' });
-  return ok(
-    c,
-    await listCampaigns(
-      c.env,
-      db(c),
-      { state: (state as AdCampaignState | undefined) || null, sponsorId: c.req.query('sponsorId') || null, deleted: c.req.query('deleted') === '1', cursor: c.req.query('cursor') ?? null, limit: pageLimit(c.req.query('limit'), 25) },
-      Date.now(),
-    ),
+  const page = await listCampaigns(
+    c.env,
+    db(c),
+    { state: (state as AdCampaignState | undefined) || null, sponsorId: c.req.query('sponsorId') || null, deleted: c.req.query('deleted') === '1', cursor: c.req.query('cursor') ?? null, limit: pageLimit(c.req.query('limit'), 25) },
+    Date.now(),
   );
+  return ok(c, { ...page, totals: await storedTotals(db(c), page.items.map((i) => i.id)) });
 });
 
 app.get('/campaigns/:id', async (c) => ok(c, { campaign: await campaignView(c, await campaignOr404(c)) }));
+
+app.get('/campaigns/:id/results', async (c) => {
+  const row = await campaignOr404(c);
+  return ok(c, { results: await campaignResults(c.env, row.id, Date.now()) });
+});
 
 app.post('/campaigns', async (c) => {
   const d = db(c);

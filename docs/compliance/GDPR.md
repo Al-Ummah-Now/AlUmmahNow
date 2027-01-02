@@ -75,6 +75,7 @@ used today.
 | "Passed the check" marker (api-videos KV `HUMAN_VERIFIED`, key `h:<user id>`) | Account id only | Legitimate interest (f): ask a person only once | **180 days** (KV expiry). It holds nothing but the id and expires on its own, so erasure does not need to touch it |
 | Abuse counters (Analytics Engine `al_ummah_now_abuse[_stage|_qa]`) | None: app, endpoint, outcome, environment counts | n/a | Analytics Engine retention (3 months) |
 | Ads shown and opened (Analytics Engine `al_ummah_now_ads[_stage|_qa]`) | None: ad, place, platform, language, shown or opened. The address is a limiter's key for a minute and is not kept | n/a | Analytics Engine retention (3 months) |
+| Ads, daily totals (D1 search `ad_daily_totals`) and days with unusual counts (D1 reports `site_settings_log`) | None: day, ad, place, platform, language and how many | n/a | Kept with the campaign, for its results and the sponsor's report |
 | Rate-limit counters (Workers Rate Limiting) | User id or IP as a counter key, in Cloudflare memory only | Legitimate interest (f): abuse prevention | 60 seconds |
 
 **How the archive is pseudonymised (#1177).** The processor scrubs every message before it

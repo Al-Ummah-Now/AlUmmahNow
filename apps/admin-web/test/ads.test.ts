@@ -148,16 +148,18 @@ describe('as rendered', () => {
   });
 
   it('each campaign offers its next step, and a reader none', () => {
-    const rows = (c: Partial<AdCampaignView>, canManage = true) => renderStatic(React.createElement(CampaignsTable, { campaigns: [{ ...campaign, ...c }], canManage }), 'en');
+    const rows = (c: Partial<AdCampaignView>, canManage = true) => renderStatic(React.createElement(CampaignsTable, { campaigns: [{ ...campaign, ...c }], totals: { adc: { shown: 51150, opened: 641 } }, canManage }), 'en');
     assert.match(rows({}), /data-testid="ad-edit"/);
     assert.match(rows({ state: 'pending', requestId: 'wfr_1' }), /href="\/approvals\/wfr_1"/);
     assert.match(rows({ state: 'showing', status: 'approved' }), /data-testid="ad-stop"/);
     assert.match(rows({ deletedAt: '2027-01-01T00:00:00Z' }), /data-testid="ad-restore"/);
     assert.doesNotMatch(rows({}, false), /ad-edit|ad-stop/);
+    assert.match(rows({}), /href="\/ads\/adc\/results"[^>]*>51,150</);
+    assert.doesNotMatch(rows({ id: 'other' }), /\/results/, 'nothing counted yet');
   });
 
   it('a newer version than the one people see is named in the list', () => {
-    const row = (c: Partial<AdCampaignView>, locale: 'en' | 'ar' = 'en') => renderStatic(React.createElement(CampaignsTable, { campaigns: [{ ...campaign, state: 'showing', status: 'approved', approvedRevision: 1, ...c } as AdCampaignView], canManage: true }), locale);
+    const row = (c: Partial<AdCampaignView>, locale: 'en' | 'ar' = 'en') => renderStatic(React.createElement(CampaignsTable, { campaigns: [{ ...campaign, state: 'showing', status: 'approved', approvedRevision: 1, ...c } as AdCampaignView], totals: {}, canManage: true }), locale);
     const older = { ...latest, revision: 1 };
     assert.ok(row({ approved: older }).includes('The new version is not sent yet'));
     assert.ok(row({ approved: older, requestId: 'wfr_1' }).includes('A new version waits for approval'));

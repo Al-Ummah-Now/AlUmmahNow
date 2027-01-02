@@ -1,6 +1,6 @@
 'use client';
 
-import { AD_CAMPAIGN_STATE_LABELS, AD_SURFACE_LABELS, type AdCampaignState, type AdCampaignView } from '@al-ummah/shared-types';
+import { AD_CAMPAIGN_STATE_LABELS, AD_SURFACE_LABELS, numberFormat, type AdCampaignState, type AdCampaignView } from '@al-ummah/shared-types';
 import Link from '@/components/AppLink';
 import { Chip, smallButtonClass } from '@/components/content/parts';
 import { DataTable } from '@/components/list/DataTable';
@@ -30,8 +30,10 @@ function NextStep({ campaign: c }: { campaign: AdCampaignView }) {
 /** The version people see, when there is one: an edit that waits is not what the row is about. */
 const current = (c: AdCampaignView) => c.approved ?? c.latest;
 
-export function CampaignsTable({ campaigns, canManage }: { campaigns: AdCampaignView[]; canManage: boolean }) {
+/** `totals`: shown and opened of each campaign up to last night; one without is not counted yet. */
+export function CampaignsTable({ campaigns, totals, canManage }: { campaigns: AdCampaignView[]; totals: Record<string, { shown: number; opened: number }>; canManage: boolean }) {
   const { t, locale } = useLanguage();
+  const n = numberFormat(locale);
   return (
     <DataTable
       rows={campaigns}
@@ -70,6 +72,18 @@ export function CampaignsTable({ campaigns, canManage }: { campaigns: AdCampaign
           },
         },
         { id: 'where', header: t('ads.facts.places'), wide: true, width: 'md:w-44', cell: (c) => <span className="text-sm">{current(c).surfaces.map((s) => AD_SURFACE_LABELS[s][locale]).join(t('common.listSep'))}</span> },
+        {
+          id: 'shown',
+          header: t('ads.results.shown'),
+          width: 'md:w-28',
+          cell: (c) =>
+            totals[c.id] ? (
+              <Link href={`/ads/${encodeURIComponent(c.id)}/results`} className={`${linkClass} tabular-nums`} aria-label={t('ads.results.openOf', { count: n.format(totals[c.id].shown), name: c.name })} data-testid="ad-results-open">{n.format(totals[c.id].shown)}</Link>
+            ) : (
+              '—'
+            ),
+        },
+        { id: 'opened', header: t('ads.results.opened'), width: 'md:w-24', cell: (c) => <span className="tabular-nums">{totals[c.id] ? n.format(totals[c.id].opened) : '—'}</span> },
         ...(canManage ? [{ id: 'actions', header: <span className="sr-only">{t('ads.campaign.actions')}</span>, footer: true, align: 'end' as const, width: 'md:w-36', cell: (c: AdCampaignView) => <NextStep campaign={c} /> }] : []),
       ]}
     />

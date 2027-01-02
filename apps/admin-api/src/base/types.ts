@@ -28,6 +28,8 @@ export interface AdminBindings {
   STATUS_DB?: D1Database;
   /** Search index (api-videos owns it); the section index rebuild reads it (AA-4). */
   SEARCH_DB?: D1Database;
+  /** QA only: other numbers for unusual days of ads, as JSON (lib/ads/unusual.ts) */
+  AD_UNUSUAL_QA?: string;
 
   // R2 Buckets
   videos: R2Bucket;

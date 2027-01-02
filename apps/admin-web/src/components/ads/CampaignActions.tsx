@@ -9,13 +9,13 @@ import { deleteAdCampaign, proposeAdCampaign, restoreAdCampaign, restoreAdSponso
 import { useAdsAction } from './useAdsAction';
 
 /** Stops an ad at once; the reason is kept in its history. */
-export function StopCampaign({ id, name }: { id: string; name: string }) {
+export function StopCampaign({ id, name, label }: { id: string; name: string; label?: string }) {
   const { t } = useLanguage();
   const { run, busy, error } = useAdsAction();
   return (
     <div>
       <ConfirmButton
-        label={t('ads.campaign.stop')}
+        label={label ?? t('ads.campaign.stop')}
         busy={busy !== null}
         danger
         withReason

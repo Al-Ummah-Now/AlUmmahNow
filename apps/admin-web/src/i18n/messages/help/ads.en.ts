@@ -65,6 +65,21 @@ const ads = {
       tip: 'The latest changes to ads, with who made each one and when.',
       body: 'The audit log keeps the same changes with every other admin action.',
     },
+    results: {
+      label: 'Results of a campaign',
+      tip: 'How often its ads were shown and opened, over all its versions, with today so far.',
+      body: 'Shown: at least half of the card was on screen for one second. Opened: its link was pressed. Each counts once at most when a page is opened. The numbers are “about”: each minute we count only so many from one internet connection, which makes them hard to raise but not impossible, and a busy place that shares one is counted too low. Each night we compare the last days with the ad’s usual day and with how often the website’s pages were opened. A day far above them is named here and on the Errors page, and so is a high number with nothing to compare it with yet; the numbers stay as counted. Days whose counts could not be read are named too, and are never shown as zero. Nothing about the person is kept, so different people are never counted. A TV can’t tell us who opened the ad, and says “not measured”. The list of campaigns has the numbers up to last night.',
+    },
+    'shown-per-day': {
+      label: 'Shown per day',
+      tip: 'One point for each US Eastern day. A gap is a day without counts.',
+      body: 'A star marks an estimated day: when it is very busy only a part is counted and the rest is worked out from it. “So far” marks a day that is not over, or that the night has not added up yet.',
+    },
+    report: {
+      label: 'Report for the sponsor',
+      tip: 'One page in English or Arabic, to print, save as PDF, or open in a spreadsheet.',
+      body: 'It has the sponsor, the dates, and the numbers by day, place, language and app, with what they mean. Shown and opened say “about”. Days whose counts are missing are named, and a day far above the ad’s other days is marked. The number of reports from people is in it, never who sent them or what they wrote. When an ad was opened fewer than {#10} times it says so without the number. Nothing is sent from here: you send the file.',
+    },
   },
 };
 

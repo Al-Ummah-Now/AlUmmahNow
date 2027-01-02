@@ -71,6 +71,8 @@ import socialRouter from './routers/social.router';
 import videoCategoriesRouter from './routers/videoCategories.router';
 import qafRouter from './routers/qaf.router';
 import discoveryRouter from './routers/discovery.router';
+import { watchAdLinks } from './lib/ads/link-watch';
+import { addUpAds } from './lib/ads/totals';
 import adsRouter from './routers/ads.router';
 import translateRouter from './routers/translate.router';
 import emailTemplatesRouter from './routers/emailTemplates.router';
@@ -473,6 +475,9 @@ export function indexedEnv<E>(env: E): E {
  *     admin E2E suite's old reports (lib/report-stats.ts purgeE2eReports); spend alerts: the configured monthly budget
  *     at 50/80/100% and a projected overrun (production), daily spend jumps per env and driver (lib/opsCost.ts)
  */
+/** 1 or 2 in the morning US Eastern */
+const ADS_NIGHT_UTC_HOUR = 6;
+
 async function scheduled(controller: ScheduledController, env: AdminBindings, ctx: ExecutionContext): Promise<void> {
   env = indexedEnv(env);
   if (controller.cron === '*/5 * * * *' && env.RELEASE_NOTES_QUEUE) {
@@ -541,6 +546,15 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
         .then(() => undefined)
         .catch((error) => logger.error('[RetentionPurge] Scheduled restorable purge failed', { error: String(error) })),
     );
+    // Our own ads (docs/features/ads.md): after midnight US Eastern all year, yesterday's counts, and a look at each link
+    if (new Date(controller.scheduledTime).getUTCHours() === ADS_NIGHT_UTC_HOUR) {
+      ctx.waitUntil(addUpAds(env, controller.scheduledTime).catch((error) => logger.error('[Ads] The counts were not added up', { error: String(error) })));
+      ctx.waitUntil(
+        watchAdLinks(env as never, controller.scheduledTime)
+          .then((r) => { if (r.stopped) logger.warn('[Ads] Stopped for their links', r); })
+          .catch((error) => logger.error('[Ads] The links were not looked at', { error: String(error) })),
+      );
+    }
     // Needs-action items whose work is done or superseded close themselves; quiet groups resolve (#2198)
     ctx.waitUntil(sweepNeedsAction(env as never, new Date(controller.scheduledTime)).then(() => undefined).catch((error) => logger.error('[Errors] Needs-action sweep failed', { error: String(error) })));
     ctx.waitUntil(

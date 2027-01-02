@@ -48,7 +48,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
         <ErrorAlert testId="ads-load-error">{t('ads.loadFailed')}</ErrorAlert>
       ) : (
         <>
-          {page.items.length ? <CampaignsTable campaigns={page.items} canManage={state?.canManage === true} /> : <EmptyState>{t(filtered ? 'ads.campaign.noMatch' : 'ads.campaign.empty')}</EmptyState>}
+          {page.items.length ? <CampaignsTable campaigns={page.items} totals={page.totals} canManage={state?.canManage === true} /> : <EmptyState>{t(filtered ? 'ads.campaign.noMatch' : 'ads.campaign.empty')}</EmptyState>}
           <TablePager table="ads" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: page.next }} pageSize={limit} shown={page.items.length} />
         </>
       )}

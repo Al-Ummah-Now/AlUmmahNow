@@ -1,6 +1,6 @@
 /**
  * Workers Analytics Engine SQL API client of the admin panels that read it: Web vitals
- * (routers/vitals.router.ts) and Abuse (routers/abuse.router.ts). Both use CF_ANALYTICS_TOKEN
+ * (routers/vitals.router.ts), Abuse (routers/abuse.router.ts) and our ads (lib/ads/totals.ts). All use CF_ANALYTICS_TOKEN
  * (Secrets Store `media-cdn-api-token`), which needs **Account → Account Analytics → Read**.
  *
  * Every failure is classified (AnalyticsFailure), logged with Cloudflare's error body (never the
@@ -14,7 +14,8 @@ import { logger } from './logger';
 
 export { newErrorRef };
 
-export type AnalyticsPanel = 'vitals' | 'abuse';
+export const ANALYTICS_PANELS = ['vitals', 'abuse', 'ads'] as const;
+export type AnalyticsPanel = (typeof ANALYTICS_PANELS)[number];
 
 /**
  * Why a read failed:
@@ -24,8 +25,9 @@ export type AnalyticsPanel = 'vitals' | 'abuse';
  * - upstream: Cloudflare answered 5xx
  * - unreachable: the request did not reach Cloudflare
  * - bad_response: a 2xx whose body is not the SQL API's JSON
+ * - no_token: our own token or account id is empty or could not be read (our ads; the other panels say `not_configured`)
  */
-export const ANALYTICS_FAILURES = ['auth', 'rate_limited', 'query', 'upstream', 'unreachable', 'bad_response'] as const;
+export const ANALYTICS_FAILURES = ['auth', 'rate_limited', 'query', 'upstream', 'unreachable', 'bad_response', 'no_token'] as const;
 export type AnalyticsFailure = (typeof ANALYTICS_FAILURES)[number];
 
 export class AnalyticsEngineError extends Error {
@@ -40,6 +42,8 @@ export class AnalyticsEngineError extends Error {
 		this.name = 'AnalyticsEngineError';
 	}
 }
+
+const LOG_TAG: Readonly<Record<AnalyticsPanel, string>> = { vitals: '[Vitals]', abuse: '[Abuse]', ads: '[Ads]' };
 
 /** The SQL API's answer when the table (dataset) has never been written to */
 export function isMissingTable(text: string): boolean {
@@ -75,9 +79,10 @@ export async function analyticsQuery(
 	account: string,
 	token: string,
 	sql: string,
-	opts: { panel: AnalyticsPanel; fetchImpl?: typeof fetch } = { panel: 'vitals' },
+	/** `strict`: an answer without rows of its own (`data`) is a failure, not "no data": for a caller that stores what it read */
+	opts: { panel: AnalyticsPanel; fetchImpl?: typeof fetch; strict?: boolean } = { panel: 'vitals' },
 ): Promise<Array<Record<string, unknown>>> {
-	const tag = opts.panel === 'vitals' ? '[Vitals]' : '[Abuse]';
+	const tag = LOG_TAG[opts.panel];
 	let res: Response;
 	try {
 		res = await (opts.fetchImpl ?? fetch)(`https://api.cloudflare.com/client/v4/accounts/${account}/analytics_engine/sql`, {
@@ -99,8 +104,9 @@ export async function analyticsQuery(
 		throw new AnalyticsEngineError(reason, res.status, detail);
 	}
 	try {
-		const data = (JSON.parse(text) as { data?: unknown }).data;
-		if (data === undefined) return [];
+		const { data, success } = JSON.parse(text) as { data?: unknown; success?: unknown };
+		if (opts.strict && success === false) throw new Error('success is false');
+		if (data === undefined && !opts.strict) return [];
 		if (!Array.isArray(data)) throw new Error('data is not a list');
 		return data as Array<Record<string, unknown>>;
 	} catch (error) {
@@ -132,6 +138,7 @@ export async function analyticsCredentials(env: unknown): Promise<{ token: strin
 const PANEL = {
 	vitals: { title: 'Web vitals could not be read', url: '/analytics/web-vitals' },
 	abuse: { title: 'Abuse counters could not be read', url: '/operations/abuse' },
+	ads: { title: 'The counts of our ads could not be read', url: '/ads' },
 } as const;
 
 /** What an admin should do about each failure (shown on the Errors page item) */
@@ -142,6 +149,7 @@ const FIX: Record<AnalyticsFailure, string> = {
 	upstream: 'Cloudflare\'s Analytics Engine answered with a server error. Press Check again in a few minutes.',
 	unreachable: 'admin-api could not reach api.cloudflare.com. Press Check again in a few minutes.',
 	bad_response: 'Cloudflare answered with something that is not the SQL API\'s JSON. Press Check again; if it persists, the API changed.',
+	no_token: 'admin-api could not read CF_ANALYTICS_TOKEN (Secrets Store "media-cdn-api-token") or CLOUDFLARE_ACCOUNT_ID. Check the binding and the secret, then press Check again.',
 };
 
 /** The Errors pipeline is there (its queue, or D1 for the inline write in local dev) */
@@ -162,7 +170,7 @@ export async function flagAnalyticsFailure(env: AdminBindings, panel: AnalyticsP
 			kind: 'action',
 			ref,
 			name: failure.name,
-			message: `${FIX[failure.reason]} Cloudflare said${failure.status ? ` (HTTP ${failure.status})` : ''}: ${failure.detail}`.slice(0, 900),
+			message: `${FIX[failure.reason]} ${failure.reason === 'no_token' ? 'Detail' : 'Cloudflare said'}${failure.status ? ` (HTTP ${failure.status})` : ''}: ${failure.detail}`.slice(0, 900),
 			environment: env.ENVIRONMENT,
 			occurredAt: new Date().toISOString(),
 			extra: { panel, reason: failure.reason, status: failure.status },

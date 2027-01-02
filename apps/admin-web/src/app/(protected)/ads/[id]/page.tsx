@@ -2,14 +2,16 @@ import { adReasonText } from '@al-ummah/shared-types';
 import { CampaignActions } from '@/components/ads/CampaignActions';
 import { CampaignFacts } from '@/components/ads/CampaignFacts';
 import { AdStateChip } from '@/components/ads/CampaignsTable';
+import Link from '@/components/AppLink';
 import { UserName } from '@/components/audit/UserName';
-import { BackLink, Notice } from '@/components/content/parts';
+import { BackLink, Notice, smallButtonClass } from '@/components/content/parts';
 import { firstParam, type SearchParams } from '@/components/content/query';
 import { HelpCard } from '@/components/help/HelpCard';
 import { LocalTime } from '@/components/LocalTime';
 import { ErrorAlert, cardClass } from '@/components/ui';
 import { getI18n } from '@/i18n/server';
-import { adSponsorName, adsLinkKey } from '@/lib/ads/model';
+import { adsLinkKey } from '@/lib/ads/history';
+import { adSponsorName } from '@/lib/ads/model';
 import { getAdCampaign, getAdsHistory, getAdsState, getAdSponsor } from '@/lib/api/ads';
 import { requireTab } from '@/lib/area-access';
 import { AdsHistory } from '../AdsHistory';
@@ -42,7 +44,10 @@ export default async function AdPage({ params, searchParams }: { params: Promise
           <h1 className="own-dir [overflow-wrap:anywhere] text-3xl font-bold text-fg" dir="auto" data-testid="ad-heading">{c.name}</h1>
           <p className="mt-1 text-fg-muted [overflow-wrap:anywhere]">{adSponsorName(c.latest.sponsor, locale)}</p>
         </div>
-        <AdStateChip state={c.state} large />
+        <div className="flex flex-wrap items-center gap-2">
+          {c.approvedRevision !== null && <Link href={`/ads/${encodeURIComponent(c.id)}/results`} className={smallButtonClass} data-testid="ad-results-open">{t('ads.results.open')}</Link>}
+          <AdStateChip state={c.state} large />
+        </div>
       </div>
       {c.deletedAt && <Notice tone="warn">{t('ads.campaign.deletedNote')}</Notice>}
       {refused && <Notice tone="bad" testId="ad-sponsor-refused">{t('ads.campaign.sponsorRefused', { reason: adReasonText(refused.reason, locale) })}</Notice>}
