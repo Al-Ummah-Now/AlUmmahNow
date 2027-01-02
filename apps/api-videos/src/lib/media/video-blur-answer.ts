@@ -42,14 +42,14 @@ export async function writeAnswer(
 		const known = versions ? of === rev || (of === video.r2?.previous?.rev && before?.of !== rev) : before?.of === of;
 		end = isHeld(video) ? 'held' : !known ? 'other' : (before?.decided ?? 0) > version ? 'older' : 'written';
 		if (end !== 'written') return false;
-		// A check that knew of this decision wrote its answer first
-		if (!versions && !result && before?.decided === version) return false;
+		// No answer never takes a blurred version away, nor the answer of a check that knew of this decision
+		if (!versions && !result && ((before?.result === 'women' && before.blurred) || before?.decided === version)) return false;
 		const { result: _result, decided: _decided, ...kept } = before ?? {};
 		const content = contentOf(video);
 		const stays = before?.blurred && (before.source ?? FIRST_FILE) === content && (decided || result !== 'none') ? before : undefined;
 		const answer = result ?? (versions && stays?.result === 'women' ? 'women' : null);
 		const next = {
-			...(versions ? { of, ...(content === FIRST_FILE ? {} : { source: content }), ...(stays ? { blurred: stays.blurred } : {}), ...versions } : kept),
+			...(versions ? { of, ...(content === FIRST_FILE ? {} : { source: content }), ...(versions.blurred ?? stays?.blurred ? { blurred: versions.blurred ?? stays?.blurred } : {}) } : kept),
 			...(answer ? { result: answer } : {}), ...(version ? { decided: version } : {}),
 		};
 		if (JSON.stringify(next) === JSON.stringify(before)) return false;

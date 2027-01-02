@@ -211,6 +211,10 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 - **At least one other admin**, whatever the rules page says, and always someone with `ads:manage`, whoever the rule
   names. Who proposed it can't approve it. Nor can who made the campaign, or anyone who wrote a version since the
   approved one: a small edit by someone else doesn't hand them their own ad to approve. They can withdraw the request.
+- **Nobody left to approve** (every admin wrote a part of it, or the rule names only people without `ads:manage`):
+  asking is refused with 409 `nobody_can_approve`, so the campaign stays open for editing. What to do: another admin
+  approves it; or one admin makes a new campaign alone, and the other approves that one. With two admins, whoever
+  didn't make the ad shouldn't edit it, but tell its maker what to change.
 - **Four checks** (`AD_APPROVAL_CHECKS`) are confirmed one by one: an approval sends their keys in `checks`, and one
   without all of them is refused (`checks_missing`). The request names them with their texts in `approvalChecks`, so a
   client shows what it is given.

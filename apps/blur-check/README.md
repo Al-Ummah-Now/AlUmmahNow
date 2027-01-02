@@ -20,4 +20,5 @@ QA only, deployed by hand. It checks the uploaded pictures that wait, and measur
 - `.github/workflows/blur-check.yml`: builds the image, tests and measures it on GitHub's machine (free); by hand on
   main, with **deploy_qa**, it also puts it on QA.
 
-When a measurement is done, set `BLUR_MEASURE_ID` to `""` and deploy, and no measurement starts any more.
+`BLUR_MEASURE_ID` is empty since the measurement of 2027-01-01 (`docs/features/blur-women.md` §The spending limit), so none starts. A new value
+measures once more; afterwards empty it again and deploy.

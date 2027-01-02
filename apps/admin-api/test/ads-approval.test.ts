@@ -82,6 +82,16 @@ describe('ads: approval', () => {
     assert.equal((await campaign(t)).status, 'draft');
   });
 
+  it('whoever wrote the version that starts again can\'t approve it, also when they didn\'t make the campaign', async () => {
+    const t = await withCampaign();
+    await edit(t, t.bilal, { weight: 2 });
+    assert.equal((await approve(t.as('dina'), await proposed(t, t.amal, 2))).status, 200);
+    await stop(t, t.as('dina'));
+    const id = await proposed(t, t.amal, 2);
+    assert.deepEqual((await approve(t.bilal, id)).body.blocks, ['wrote_ad']);
+    assert.equal((await approve(t.as('dina'), id)).status, 200);
+  });
+
   it('someone else\'s small edit doesn\'t let the maker approve their own ad', async () => {
     const t = await withCampaign();
     await edit(t, t.bilal, { weight: 2 });
@@ -92,6 +102,8 @@ describe('ads: approval', () => {
     // Nor whoever wrote a version in between, or made the campaign, once an older one is approved
     await edit(t, t.bilal, { weight: 3 });
     await edit(t, t.as('dina'), { weight: 1 });
+    // Someone who can approve it, or it would not be asked for
+    await t.env.REPORTS_DB.prepare("UPDATE admin_staff SET role = 'admin' WHERE user_id = 'mona'").run();
     const next = await proposed(t, t.as('sara', ['super_admin']), 4);
     for (const who of [t.amal, t.bilal, t.as('dina')]) assert.deepEqual((await approve(who, next)).body.blocks, ['wrote_ad']);
   });
@@ -103,7 +115,9 @@ describe('ads: approval', () => {
     assert.deepEqual([(await request(t.amal)).can.withdraw, (await request(t.amal)).can.reject], [true, false]);
     assert.equal((await request(t.as('dina'))).can.withdraw, false);
     assert.deepEqual((await t.as('dina')('POST', `/workflows/requests/${id}/withdraw`, {})).body.blocks, ['not_proposer']);
-    assert.equal((await t.as('amal', ['moderator'])('POST', `/workflows/requests/${id}/withdraw`, {})).status, 403);
+    // Who wrote it but no longer manages ads; the finance list still opens the approvals pages for them
+    t.search.raw.exec(`INSERT INTO support_finance_members (user_id, roles, added_by, approved_by, added_at) VALUES ('amal', '["support:payouts"]', 'x', 'y', '2027-01-01')`);
+    assert.deepEqual((await t.as('amal', ['moderator'])('POST', `/workflows/requests/${id}/withdraw`, {})).body.blocks, ['not_proposer']);
     assert.equal((await t.amal('POST', `/workflows/requests/${id}/withdraw`, {})).status, 200);
     assert.equal((await campaign(t)).requestId, null);
   });
@@ -127,6 +141,31 @@ describe('ads: approval', () => {
     assert.equal((await approve(t.bilal, id)).status, 200);
   });
 
+  it('is not asked for when nobody could approve it, so nothing stays locked', async () => {
+    const refused = async (t: T, revision: number) => {
+      const r = await propose(t, t.amal, revision);
+      assert.deepEqual([r.status, code(r)], [409, 'nobody_can_approve']);
+      assert.equal(t.search.raw.prepare('SELECT * FROM workflow_requests').all().length, 0);
+      assert.equal((await campaign(t)).requestId, null);
+    };
+    // Two admins, and both wrote a part of it
+    const two = await withCampaign();
+    await two.env.REPORTS_DB.prepare("UPDATE admin_staff SET active = 0 WHERE user_id IN ('dina', 'sara')").run();
+    await edit(two, two.bilal, { weight: 2 });
+    await refused(two, 2);
+    // What the text says to do: one of them makes a new one, the other approves it
+    const made = await two.amal('POST', '/ads/campaigns', campaignInput(two.sponsor.id));
+    const asked = await two.amal('POST', `/ads/campaigns/${made.result.campaign.id}/propose`, { revision: 1, reason: 'Ready' });
+    assert.equal((await approve(two.bilal, asked.result.request.id)).status, 200);
+    // A rule that names only people without the ads permission, or more approvers than there are
+    const named = await withCampaign();
+    ruleOf(named, { approvers: [{ kind: 'people', userIds: ['mona'] }] });
+    await refused(named, 1);
+    const many = await withCampaign();
+    ruleOf(many, { approvalsNeeded: 2, approvers: [{ kind: 'people', userIds: ['bilal', 'mona'] }] });
+    await refused(many, 1);
+  });
+
   it('asks for a fresh sign-in to propose when the rule says so', async () => {
     const t = await withCampaign();
     ruleOf(t, { stepUp: 'propose_and_approve' });
@@ -138,10 +177,15 @@ describe('ads: approval', () => {
 
   it('a rule saved with no approver still needs one', async () => {
     const t = await withCampaign();
-    ruleOf(t, { approvalsNeeded: 0, approvers: [] });
+    ruleOf(t, { approvalsNeeded: 0, approvers: [{ kind: 'role', role: 'admin' }] });
     const id = await proposed(t);
     assert.equal((await campaign(t)).state, 'pending');
     assert.equal((await approve(t.amal, id)).status, 403);
+    // And with nobody named, it isn't asked for at all
+    const none = await withCampaign();
+    ruleOf(none, { approvalsNeeded: 0, approvers: [] });
+    assert.equal(code(await propose(none)), 'nobody_can_approve');
+    assert.equal((await campaign(none)).status, 'draft');
   });
 
   it('while it waits nobody edits or deletes it, and there is one request', async () => {
@@ -190,6 +234,8 @@ describe('ads: approval', () => {
     await approve(t.bilal, await proposed(t));
     await edit(t, t.amal, { weight: 2 });
     assert.equal(code(await during("UPDATE ad_campaigns SET status = 'stopped', stopped_at = '2027-01-01', stopped_by = 'x', stop_reason = 'x'", 2)), 'version_conflict');
+    t.search.raw.exec("UPDATE ad_campaigns SET status = 'approved', stopped_at = NULL, stopped_by = NULL, stop_reason = NULL");
+    assert.equal(code(await during('UPDATE ad_campaigns SET approved_revision = 2', 2)), 'already_approved');
     assert.equal((await campaign(t)).requestId, null);
   });
 
@@ -258,6 +304,22 @@ describe('ads: stop and start', () => {
     assert.equal((await edit(t, t.amal, { weight: 3 })).status, 200);
   });
 
+  it('closes one that was approved but failed to start', async () => {
+    const t = await approved();
+    await edit(t, t.amal, { weight: 2 });
+    const id = await proposed(t, t.amal, 2);
+    const { batch } = t.search;
+    t.env.SEARCH_DB.batch = async (list) => {
+      if (list.length >= 5) throw new Error('D1_ERROR: network');
+      return batch(list);
+    };
+    assert.equal((await approve(t.as('dina'), id)).result.status, 'failed');
+    t.env.SEARCH_DB.batch = batch;
+    assert.equal((await stop(t)).result.campaign.requestId, null);
+    assert.equal((await t.as('dina')('GET', `/workflows/requests/${id}`)).result.status, 'stale');
+    assert.equal((await edit(t, t.amal, { weight: 3 })).status, 200);
+  });
+
   it('nor one that is being approved in the same moment', async () => {
     for (const [change, status] of [
       ["UPDATE ad_campaigns SET status = 'stopped', stopped_at = '2027-01-01', stopped_by = 'x', stop_reason = 'x'", 'stopped'],
@@ -321,9 +383,21 @@ describe('ads: stop and start', () => {
   });
 
   it('every refusal of the ads routes has its own words', () => {
-    const source = readFileSync(new URL('../src/routers/ads.router.ts', import.meta.url), 'utf8');
-    const codes = new Set([...source.matchAll(/HttpError\((?:400|409), '([a-z_]+)'/g)].map((m) => m[1]!));
-    assert.ok(codes.size > 12);
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    const named = (source: string, pattern: RegExp) => [...source.matchAll(pattern)].map((m) => m[1]!);
+    const discovery = read('../src/routers/discovery.router.ts');
+    const target = discovery.slice(discovery.indexOf('export async function resolveTarget'), discovery.indexOf('interface PinRow'));
+    const images = read('../../api-videos/src/lib/admin/images.ts');
+    const groups = [
+      named(read('../src/routers/ads.router.ts'), /HttpError\((?:400|409), '([a-z_]+)'/g),
+      named(read('../src/lib/workflows/ad-actions.ts'), /WorkflowError\((?:400|409), '([a-z_]+)'/g),
+      // Passed on as they are: a video or a channel that is looked up, and the picture api-videos refuses
+      named(target, /HttpError\(\d+, '([a-z_]+)'/g),
+      named(read('../../api-videos/src/lib/ads/image.ts'), /AdImageError\('([a-z_]+)'\)/g),
+      named(images.slice(images.indexOf('export function checkImage'), images.indexOf('export async function storeImage')), /AdminError\(400, '([a-z_]+)'/g),
+    ];
+    for (const [i, least] of [12, 3, 2, 3, 3].entries()) assert.ok(new Set(groups[i]).size >= least, String(i));
+    const codes = new Set([...groups.flat(), 'nobody_can_approve']);
     for (const name of codes) assert.ok(API_ERROR_CATALOGUE[name], name);
   });
 });
