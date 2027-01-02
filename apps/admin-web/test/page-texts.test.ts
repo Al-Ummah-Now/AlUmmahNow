@@ -15,7 +15,7 @@ import { PAGE_TEXTS } from '../src/i18n/page-texts';
 const SRC = path.join(__dirname, '../src');
 const sources = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file));
 const text = new Map(sources.map((file) => [file, readFileSync(path.join(SRC, file), 'utf8')]));
-const isClient = (file: string) => /^(?:\s|\/\*[\s\S]*?\*\/|\/\/.*)*['"]use client['"]/.test(text.get(file)!);
+const isClient = (file: string) => /^['"]use client['"]/m.test(text.get(file)!);
 /** The files of ours that one imports, but for types */
 const imports = (file: string) => [...text.get(file)!.matchAll(/(?:^|\n)\s*(?:import|export)\s(?!type\s)[^;]*?from\s+['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]/g)].flatMap(([, from, lazy]) => {
   const name = from ?? lazy!;
