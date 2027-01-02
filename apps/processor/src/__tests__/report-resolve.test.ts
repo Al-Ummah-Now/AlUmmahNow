@@ -57,7 +57,7 @@ describe('ReportResolve', () => {
     const first = jest.fn().mockResolvedValue({ found: 1 });
     const statement = { first, run: jest.fn().mockResolvedValue({}), bind: () => statement };
     (env as { REPORTS_DB: unknown }).REPORTS_DB = { prepare: () => statement, batch: jest.fn().mockResolvedValue([]) };
-    const search = jest.fn((_sql: string) => statement);
+    const search = jest.fn<typeof statement, [string]>(() => statement);
     (env as { SEARCH_DB?: unknown }).SEARCH_DB = { prepare: search };
     expect((await processor.processMessage(create('comment'), env)).success).toBe(true);
     expect(search).not.toHaveBeenCalled();
