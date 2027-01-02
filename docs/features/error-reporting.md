@@ -35,6 +35,10 @@ browser (web, admin-web)        Workers (api-videos, processor, scheduler,
                      queue al-ummah-now-errors-dlq[-env] (admin-api, every 15 min, 10 tries)
 ```
 
+The queue keeps a batch once admin-api has it. On the way there, a Worker's reporter (`postReport`) tries a dropped
+connection, a 5xx or a 429 three times in all (after 1 and 4 s, within the 30 s of `waitUntil`). A batch given up is
+logged by the sending Worker: `[Errors] A report did not reach the Errors page`, with its references and item keys.
+
 Without an `ERRORS_QUEUE` binding (local `wrangler dev`) the batch is written
 inline. admin-api's own errors go through the same queue.
 
