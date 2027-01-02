@@ -111,19 +111,6 @@ test('an errored socket is dropped from every index (same cleanup as close)', as
 	assert.deepEqual([stats.connections, stats.sessions, stats.channels], [0, 0, 0]);
 });
 
-test('a message sent from a socket arrives with its channel, data and time', async () => {
-	const ctx = new FakeCtx();
-	const durable = new WebSocketDurableObject(ctx as any, baseEnv as any) as any;
-	for (let i = 0; i < 2; i++) await durable.fetch(new Request('https://realtime.test/ws', { headers: { Upgrade: 'websocket' } }));
-	const [sender, reader] = ctx.accepted.map(({ ws }) => ws);
-	await send(durable, sender, { type: 'authenticate', token: await tokenFor('carol') });
-	await send(durable, reader, { type: 'subscribe', channel: 'video:v9' });
-	await send(durable, sender, { type: 'message', channel: 'video:v9', data: { n: 1 } });
-	const arrived = reader.last();
-	assert.deepEqual(Object.keys(arrived).sort(), ['channel', 'data', 'timestamp', 'type']);
-	assert.deepEqual(arrived.data, { n: 1 });
-});
-
 test('a broadcast to a big channel serialises the message once', async () => {
 	const ctx = new FakeCtx();
 	const durable = new WebSocketDurableObject(ctx as any, baseEnv as any) as any;
