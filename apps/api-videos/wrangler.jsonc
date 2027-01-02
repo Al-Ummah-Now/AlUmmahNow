@@ -41,8 +41,6 @@
 	 */
 	// Per-video view counter (realtime worker, apps/websocket-server/src/view-counter.ts). Cross-script binding: the class lives in the comms worker of the same environment.
 	"migrations": [{ "tag": "tus-upload-gate-v1", "new_sqlite_classes": ["TusUploadGate"] }],
-	// A picture that a person blurred, as a few dots of colour (lib/media/picture-tiny.ts)
-	"images": { "binding": "IMAGES" },
 	"durable_objects": {
 		"bindings": [
 			{ "name": "VIEW_COUNTER", "class_name": "WebSocketDurableObject", "script_name": "al-ummah-now-comms" },
@@ -220,6 +218,8 @@
 		{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2381", "simple": { "limit": 120, "period": 60 } }
 	],
 	// Abuse counters for the admin Abuse panel (Turnstile outcomes, rate-limit hits; no personal data)
+	// The pictures of our ads are decoded and written again (lib/ads/image.ts); a picture that a person blurred, as a few dots of colour (lib/media/picture-tiny.ts)
+	"images": { "binding": "IMAGES" },
 	"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse" }],
 	"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
@@ -544,8 +544,6 @@
 					"custom_domain": true
 				}
 			],
-			// A picture that a person blurred, as a few dots of colour (lib/media/picture-tiny.ts)
-			"images": { "binding": "IMAGES" },
 			"durable_objects": {
 				"bindings": [
 					{ "name": "VIEW_COUNTER", "class_name": "WebSocketDurableObject", "script_name": "al-ummah-now-comms-stage" },
@@ -679,6 +677,8 @@
 				{ "name": "AGENT_READ_LIMITER", "namespace_id": "2372", "simple": { "limit": 600, "period": 60 } },
 				{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2382", "simple": { "limit": 120, "period": 60 } }
 			],
+			// The pictures of our ads are decoded and written again (lib/ads/image.ts); a picture that a person blurred, as a few dots of colour (lib/media/picture-tiny.ts)
+			"images": { "binding": "IMAGES" },
 			"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse_stage" }],
 			"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)

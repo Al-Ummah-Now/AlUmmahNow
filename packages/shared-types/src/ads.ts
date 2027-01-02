@@ -71,10 +71,10 @@ export const AD_WEIGHT_LABELS: Readonly<Record<AdWeight, AdText>> = Object.freez
 // ---------------------------------------------------------------------------------------------------
 
 /** What is stored. `approved` keeps showing its approved revision while a newer one waits. */
-export const AD_CAMPAIGN_STATUSES = ['draft', 'pending', 'approved', 'stopped', 'ended'] as const;
+export const AD_CAMPAIGN_STATUSES = ['draft', 'approved', 'stopped'] as const;
 export type AdCampaignStatus = (typeof AD_CAMPAIGN_STATUSES)[number];
 
-/** What a campaign is doing now: the stored status read with its dates. */
+/** What a campaign is doing now: the stored status read with its dates, and for a draft whether it waits for approval. */
 export const AD_CAMPAIGN_STATES = ['draft', 'pending', 'scheduled', 'showing', 'stopped', 'ended'] as const;
 export type AdCampaignState = (typeof AD_CAMPAIGN_STATES)[number];
 
@@ -88,8 +88,9 @@ export const AD_CAMPAIGN_STATE_LABELS: Readonly<Record<AdCampaignState, AdText>>
 });
 
 /** `startsAt`/`endsAt` (ISO, UTC) are those of the approved revision. The end is the first moment it no longer shows. */
-export function adCampaignState(c: { status: AdCampaignStatus; startsAt: string | null; endsAt: string | null }, now: number): AdCampaignState {
-  if (c.status !== 'approved') return c.status;
+export function adCampaignState(c: { status: AdCampaignStatus; startsAt: string | null; endsAt: string | null; waiting?: boolean }, now: number): AdCampaignState {
+  if (c.status === 'draft') return c.waiting ? 'pending' : 'draft';
+  if (c.status === 'stopped') return 'stopped';
   const start = Date.parse(c.startsAt ?? '');
   const end = Date.parse(c.endsAt ?? '');
   // Dates that can't be read never show
