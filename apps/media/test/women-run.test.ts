@@ -88,6 +88,7 @@ describe('the job of the blurred version', () => {
 		w.fail.wanted = 'away';
 		await pass(3 * 60);
 		assert.deepEqual([w.up, w.asked], [true, 0]);
+		assert.ok(w.plans.every((p) => p.at - w.now <= 20_000), 'it is looked at as often as before');
 		delete w.fail.wanted;
 		await pass(10 * 60);
 		assert.deepEqual([w.up, w.asked], [true, 1]);

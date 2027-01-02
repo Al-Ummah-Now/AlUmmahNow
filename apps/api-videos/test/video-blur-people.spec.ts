@@ -496,6 +496,7 @@ describe('a decision about a video', () => {
 	it('an order never takes back a decision that was written since it read', async () => {
 		const s = await setup();
 		const get = s.env.videos.get.bind(s.env.videos);
+		await s.decide('people', marks(10_000));
 		// Sound tracks are ordered anew; while it reads the record, somebody decides
 		let once = true;
 		s.env.videos.get = async (key: string) => {
