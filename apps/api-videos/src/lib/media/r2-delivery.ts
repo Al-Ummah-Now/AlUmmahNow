@@ -1015,7 +1015,10 @@ export async function applyJobEvent(
 				if (source?.height) edited.height = source.height;
 				edited.availableResolutions = ev.result.rungs.map((rung) => rung.name);
 			}
-			if (replaced || otherFile(video, ev.result)) dropBlurred(video);
+			const other = otherFile(video, ev.result);
+			if (replaced || other) dropBlurred(video);
+			// Else the check and the decisions about the file before would count for this one (video-blur-answer.ts contentOf)
+			if (other && !replaced) Object.assign(video, { blurFile: ((video as { blurFile?: number }).blurFile ?? 0) + 1 });
 			retired = retirePrevious(video);
 			refreshR2Frame(video as SoleCopyVideo, env.MEDIA_PUBLIC_HOST);
 			// R2 is the video's playable copy (docs/media-delivery/PROVIDERS.md §R2 only): it makes the

@@ -667,16 +667,13 @@ describe('videos', () => {
 		const report = (userId: string, now = NOW) => requestCorrection(s.env, { kind: 'video', subject: 'v1', userId, want: 'blur' }, now);
 		return { ...s, video, read, report };
 	}
-	it('a decision is written to the record; people one by one wait for a new version', async () => {
+	it('a decision is written to the record', async () => {
 		const { env, read, decide, one } = await withVideo({ of: REV, result: 'women', blurred });
 		const id = await caseFor(env, 'video', 'v1');
 		assert.equal((await decide(id, 'show')).applied, 'done');
 		assert.equal((await read()).womenBlur.result, 'none');
 		assert.equal(blurPlay(await read()).play, 'clear');
-		await assert.rejects(decide(id, 'blur'), refused('nothing_to_correct'), 'a video is never blurred as a whole');
-		const people = { people: [{ n: 1, show: true }], missed: [{ atMs: 5, box: [0, 0, 0.5, 0.5] as [number, number, number, number] }] };
-		assert.equal((await decideCorrection(env, { id, actorId: 'mod', decision: 'people', version: one().version, people }, NOW)).applied, 'waits');
-		assert.deepEqual(JSON.parse(one().target_json).people, people);
+		await assert.rejects(decide(id, 'blur'), refused('no_place'), 'a video is never blurred as a whole');
 	});
 	it('a report joins the list and changes nothing by itself, before a decision and after it', async () => {
 		for (const womenBlur of [{ of: REV, result: 'women', blurred }, { of: REV, result: 'none' }]) {
@@ -866,15 +863,6 @@ describe('videos', () => {
 			await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
 			assert.equal(blurPlay(await s.read()).play, 'blurred');
 		});
-		it('the version made for a woman the check missed is taken', async () => {
-			for (const people of [{ people: [], missed: [{ atMs: 5, box: [0, 0, 0.5, 0.5] as [number, number, number, number] }] }, { people: [{ n: 1, show: false }], missed: [] }]) {
-				const s = await withVideo();
-				await decideCorrection(s.env, { id: await caseFor(s.env, 'video', 'v1'), actorId: 'mod', decision: 'people', version: 1, people }, NOW);
-				assert.equal(blurPlay(await s.read()).play, 'clear', 'until it is there');
-				await check(s, 'women', REV);
-				assert.equal(blurPlay(await s.read()).play, 'blurred');
-			}
-		});
 		it('counts after a `keep` that came before any answer', async () => {
 			for (const late of [false, true]) {
 				const s = await withVideo({ of: REV });
@@ -1038,6 +1026,16 @@ describe('the internal routes', () => {
 		assert.equal(row().state, 'none');
 		assert.equal((await call('/nobody')).status, 404);
 	});
+	it('a mark needs a place, and a time of a second to ten minutes', async () => {
+		const { env, ask, one } = await setup();
+		await ask();
+		const box = [0.4, 0.1, 0.6, 0.9];
+		const status = async (mark: object) => (await createBlurCorrectionsInternalRouter().request(`/${one().id}/decision`, post({ actorId: 'mod', decision: 'people', version: 99, people: { people: [], marks: [mark] } }), env)).status;
+		for (const mark of [{ fromMs: 0, toMs: 20_000 }, { fromMs: 0, toMs: 999, box }, { fromMs: 0, toMs: 600_001, box }, { fromMs: 5000, toMs: 1000, box }, { fromMs: -1, toMs: 5000, box }, { box },
+			{ fromMs: 0, toMs: 5000, box: [0.6, 0.1, 0.4, 0.9] }, { fromMs: 0, toMs: 5000, box: [0.4, 0.5, 0.6, 0.5] }]) assert.equal(await status(mark), 400, JSON.stringify(mark));
+		// Past the checks of its form: refused for its old version
+		for (const mark of [{ fromMs: 0, toMs: 1000, box }, { fromMs: 0, toMs: 600_000, box: [0, 0, 1, 0.8] }]) assert.equal(await status(mark), 409);
+	});
 	it('the list goes on where a page ended', async () => {
 		const { env, db } = await setup('none');
 		for (let i = 0; i < 35; i++) {
@@ -1099,7 +1097,6 @@ const NAME_THE_ANSWER = [
 	'lib/media/r2-delivery.ts',
 	'lib/media/video-blur-answer.ts',
 	'lib/media/video-blur-make.ts',
-	'lib/media/video-blur-queue.ts',
 	'lib/search/query.ts',
 	'lib/transformations.ts',
 ];

@@ -21,7 +21,7 @@ import { brandOfEnv, DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
 import { objectRunsForTenant, runWithTenant, tenantEnv, tenantIdOf, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, lastAttempt, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, notePassState, onFailure, onMessage, onProgressEvent, probedSourceSeconds, savedMore, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject, workKey, workPrefix } from './jobs';
-import { askWomenWork, reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event, reportWomen } from './videos-api';
+import { askWomenWanted, askWomenWork, reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event, reportWomen } from './videos-api';
 import { answerUpload } from './uploads';
 import { abortOpenUploads, answerMultipart, isMultipartRequest, type MultipartTracker, type OpenUpload } from './multipart';
 import { stagedResponse } from './staging';
@@ -384,6 +384,7 @@ export class Transcoder extends Container<Env> {
 		storage: this.ctx.storage,
 		now: () => Date.now(),
 		work: (job) => askWomenWork(this.env, job),
+		wanted: (job) => askWomenWanted(this.env, job),
 		reserve: (tryId, seconds, videoId) => reserveBlurSpend(this.env, tryId, 'women', seconds, womenHold(videoId)),
 		settle: async (tryId, seconds) => void (await budgetOf(this.env).settleBlur(tryId, seconds)),
 		place: async ({ videoId, jobId }) => slotsOf(this.env).acquireSpare(this.ctx.id.toString(), videoId, jobId, await readTranscodeLimit(this.env)),
@@ -412,7 +413,7 @@ export class Transcoder extends Container<Env> {
 	});
 
 	async makeWomen(job: WomenJobMessage): Promise<void> {
-		await this.women.take(job);
+		await (job.stop ? this.women.drop(job.jobId) : this.women.take(job));
 	}
 
 	/** schedule() callback */

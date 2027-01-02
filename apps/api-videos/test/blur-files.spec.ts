@@ -7,6 +7,8 @@ import { withdrawPackagedTrack } from '../src/lib/audio-tracks/service';
 import { saveVideoCheck } from '../src/lib/media/blur-corrections';
 import { choosePlayback, withPlayback } from '../src/lib/media/playback';
 import { applyJobEvent, desiredAccess, handleMediaRenditionBatch, isMediaMoveMessage, moveMedia, onVideoWritten } from '../src/lib/media/r2-delivery';
+import { contentOf } from '../src/lib/media/video-blur-answer';
+import { publicVideoFields } from '../src/lib/transformations';
 import { SOURCE_CHANGED } from '../src/lib/media/source-changed';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -95,6 +97,7 @@ describe('the blurred version of the encode before', () => {
 		await applyJobEvent(s.env, undefined, ended({ durationSeconds: 60.4 }));
 		assert.equal(blurPlay(await s.get()).play, 'blurred');
 		assert.equal((await s.get()).womenBlur.blurred.rev, WOMEN);
+		assert.equal(contentOf(await s.get()), contentOf(again() as never));
 	});
 	it('plays no more when another file takes its place, which plays as it is until it is checked', async () => {
 		const changes: [string, Record<string, unknown>, Record<string, unknown>?][] = [
@@ -109,6 +112,8 @@ describe('the blurred version of the encode before', () => {
 			const now = await s.get();
 			assert.deepEqual([blurPlay(now).play, now.womenBlur], ['clear', undefined], what);
 			assert.ok(now.r2.retired.some((r: any) => r.blurred && r.rev === WOMEN) && s.retiring().includes(WOMEN), `${what}: its files go`);
+			assert.notEqual(contentOf(now), contentOf(again(more) as never), `${what}: it is checked again, and no decision about the one before counts`);
+			assert.ok(!('blurFile' in publicVideoFields(now)), 'nobody is told');
 		}
 	});
 });

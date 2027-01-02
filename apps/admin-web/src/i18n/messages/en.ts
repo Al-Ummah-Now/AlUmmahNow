@@ -10209,6 +10209,7 @@ const en = {
       pictureHash: 'Picture fingerprint',
       decision: 'Decision',
       people: 'People in the video',
+      marks: 'Marked places in the video',
       unconfirmed: 'Result not confirmed',
       reason: 'Reason',
       newOwnerId: 'New owner',

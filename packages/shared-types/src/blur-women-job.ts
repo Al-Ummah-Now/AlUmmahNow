@@ -10,6 +10,8 @@ export interface WomenJobMessage {
   kind: 'blur_women';
   videoId: string;
   jobId: string;
+  /** Nobody wants this job any more: what runs of it is stopped */
+  stop?: true;
 }
 
 const JOB_ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -41,10 +43,9 @@ export interface WomenWork {
 export const womenPlacesKey = (videoId: string, rev: string): string => `priv/${videoId}/places/${rev}.json`;
 const PLACES = /^priv\/[A-Za-z0-9_-]{1,80}\/places\/[a-z0-9]{1,32}\.json$/;
 
-/** Who is blurred and where: a track has its looks (`at` in ms, `box` as left, top, right, bottom from 0 to 1). `whole`: times in which all of the picture is, which only a person decides. */
+/** Who is blurred and where: a track has its looks (`at` in ms, `box` as left, top, right, bottom from 0 to 1). */
 export interface WomenPlaces {
   tracks: { at: number[]; box: number[][]; blur: boolean[] }[];
-  whole?: { from: number; to: number }[];
 }
 
 export function womenWorkOf(body: unknown): WomenWork | null {

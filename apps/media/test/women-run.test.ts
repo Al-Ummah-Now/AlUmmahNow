@@ -15,15 +15,15 @@ function world() {
 	const w = {
 		kv, log: [] as string[], plans: [] as { at: number; token: string }[], reports: [] as unknown[], now: 1_000_000,
 		work: WORK as WomenWork | null, during: null as null | ((what: string) => Promise<void> | void), answer: null as WomenAnswer | null, up: false, left: 0,
-		fail: {} as Partial<Record<'work' | 'launch' | 'report' | 'stop', string>>,
-		place: true, keep: true,
+		fail: {} as Partial<Record<'work' | 'wanted' | 'launch' | 'report' | 'stop', string>>,
+		place: true, keep: true, wanted: true, asked: 0,
 		grant: { granted: true, seconds: 1 } as Awaited<ReturnType<WomenHost['reserve']>>,
 	};
 	const may = async (what: keyof typeof w.fail) => { await w.during?.(what); if (w.fail[what]) throw new Error(w.fail[what]); };
 	const run = new WomenRun({
 		storage: { get: async (k: string) => structuredClone(kv.get(k)), put: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => kv.delete(k) } as never,
 		now: () => w.now,
-		work: async () => { await may('work'); return w.work; },
+		work: async () => { await may('work'); return w.work; },		wanted: async () => { await may('wanted'); w.asked += 1; return w.wanted; },
 		reserve: async (tryId, seconds) => { w.log.push(`reserve ${tryId} ${seconds}`); return w.grant; },
 		settle: async (tryId, seconds) => void w.log.push(`settle ${tryId} ${seconds}`),
 		place: async () => w.place,
@@ -53,6 +53,13 @@ function world() {
 	return { w, run, next, pass, count };
 }
 
+/** Resolved from outside */
+function signal() {
+	let resolve = () => {};
+	const promise = new Promise<void>((done) => { resolve = done; });
+	return { promise, resolve: () => resolve() };
+}
+
 describe('the job of the blurred version', () => {
 	beforeEach(() => void mock.method(console, 'warn', () => {}));
 	afterEach(() => mock.restoreAll());
@@ -77,6 +84,64 @@ describe('the job of the blurred version', () => {
 		await run.take(job());
 		await pass(0);
 		assert.deepEqual([w.log, w.kv.size], [[], 0]);
+	});
+
+	it('asks now and then whether it is still wanted, and stops when it is not; no answer says nothing', async () => {
+		const { w, run, pass } = world();
+		w.work = { ...WORK, durationSeconds: 6000 };
+		await run.take(job());
+		await pass(9 * 60);
+		assert.equal(w.asked, 0);
+		w.fail.wanted = 'away';
+		await pass(3 * 60);
+		assert.deepEqual([w.up, w.asked], [true, 0]);
+		assert.ok(w.plans.every((p) => p.at - w.now <= 20_000), 'it is looked at as often as before');
+		delete w.fail.wanted;
+		await pass(10 * 60);
+		assert.deepEqual([w.up, w.asked], [true, 1]);
+		w.wanted = false;
+		await pass(10 * 60);
+		assert.deepEqual([w.up, w.asked, w.log.at(-1)], [false, 2, 'report women-job-1 failed: not wanted any more (limit)']);
+	});
+
+	it('an upload does not wait for the answer to whether it is still wanted, and neither does the next look', async (t) => {
+		const { w, run, next, pass } = world();
+		w.work = { ...WORK, durationSeconds: 6000 };
+		await run.take(job());
+		await pass(595);
+		const asking = signal();
+		w.during = (what) => {
+			if (what !== 'wanted') return;
+			asking.resolve();
+			return new Promise<void>(() => undefined);
+		};
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		let kept = 0;
+		Object.defineProperty(w, 'keep', { get: () => { kept++; return true; } });
+		const look = next();
+		await asking.promise;
+		await run.giveWay();
+		await look;
+		assert.deepEqual([w.up, w.reports, kept], [false, [], 0], 'it stopped for the upload, and begins again after it');
+		// Alone it is left after its time, and not asked again at once
+		const other = world();
+		other.w.work = w.work;
+		await other.run.take(job());
+		await other.pass(595);
+		const again = signal();
+		let asked = 0;
+		other.w.during = (what) => {
+			if (what !== 'wanted') return;
+			asked++;
+			again.resolve();
+			return new Promise<void>(() => undefined);
+		};
+		const slow = other.next();
+		await again.promise;
+		t.mock.timers.tick(15_000);
+		await slow;
+		await other.next();
+		assert.deepEqual([other.w.up, asked], [true, 1]);
 	});
 
 	it('tries a failure again under a new reservation, and says so after the last', async () => {
@@ -340,6 +405,46 @@ describe('the job of the blurred version', () => {
 		await pass(60);
 		assert.deepEqual(w.log.filter((l) => l.startsWith('report')).slice(1), ['report women-job-2 ready']);
 		assert.deepEqual([w.kv.size, w.plans.length, count('settle')], [0, 0, 2]);
+	});
+
+	it('a job that nobody wants any more is stopped, paid for what it used, and its files go', async () => {
+		const { w, run, pass, count } = world();
+		await run.take(job());
+		await pass(40);
+		await run.drop('women-job-0');
+		assert.equal(w.up, true, 'another one');
+		await run.drop('women-job-1');
+		assert.deepEqual([w.up, w.log.slice(-3)], [false, ['stop', 'settle women:women-job-1:1 40', 'report women-job-1 failed: not wanted any more (limit)']]);
+		assert.equal((w.reports.at(-1) as { rev?: string }).rev, WORK.rev);
+		await pass(3600);
+		assert.deepEqual([w.kv.size, count('reserve')], [0, 1]);
+		// One that did not begin yet
+		await run.take(job('women-job-2'));
+		await run.drop('women-job-2');
+		await pass(3600);
+		assert.deepEqual([w.kv.size, count('reserve')], [0, 1]);
+	});
+
+	it('one that ended already is still told as it ended, and one that can not be stopped is asked for again', async () => {
+		const ended = world();
+		await ended.run.take(job());
+		await ended.pass(0);
+		ended.w.answer = { jobId: 'women-job-1', status: 'ready' };
+		ended.w.fail.report = 'away';
+		await ended.next();
+		await ended.run.drop('women-job-1');
+		delete ended.w.fail.report;
+		await ended.pass(3600);
+		assert.equal(ended.w.log.at(-1), 'report women-job-1 ready');
+		const stuck = world();
+		await stuck.run.take(job());
+		await stuck.pass(0);
+		stuck.w.fail.stop = 'away';
+		await assert.rejects(stuck.run.drop('women-job-1'), /away/);
+		assert.equal(stuck.w.up, true);
+		delete stuck.w.fail.stop;
+		await stuck.run.drop('women-job-1');
+		assert.deepEqual([stuck.w.up, stuck.w.kv.size], [false, 0]);
 	});
 
 	it('a newer job that comes in the middle of a step, or while the one before is told, is made too', async () => {
