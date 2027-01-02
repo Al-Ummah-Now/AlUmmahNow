@@ -78,9 +78,9 @@ export const WORKERS: Record<string, Wrapped | Unwrapped> = {
   },
   'websocket-server': {
     binding: 'VIDEOS',
-    names: { 'apps/websocket-server/src/websocket.ts': 1 },
+    names: { 'apps/websocket-server/src/websocket.ts': 1, 'apps/websocket-server/src/lib/video-access.ts': 3 },
     classes: ['WebSocketDurableObject'],
-    why: 'It counts views, many a minute. They go into the index row on their own, and are not a new version on purpose: nothing else of the video changed.',
+    why: 'It counts views, many a minute. They go into the index row on their own, and are not a new version on purpose: nothing else of the video changed. video-access.ts only reads.',
   },
   web: {
     binding: 'videos',

@@ -823,7 +823,7 @@ export class MessageProcessor {
   }
 
   private async processLiveStreamMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
-    const payload = message.payload as { liveStreamId?: string; channelId?: string; status?: string; title?: string };
+    const payload = message.payload as { liveStreamId?: string; channelId?: string; status?: string };
     if (!payload.liveStreamId) {
       throw new Error('Live stream message missing required field: liveStreamId');
     }
@@ -836,7 +836,6 @@ export class MessageProcessor {
       status: payload.status
         ?? (message.type === MessageType.LiveStreamStart ? 'live' : message.type === MessageType.LiveStreamEnd ? 'ended' : undefined),
       channelId: payload.channelId,
-      title: payload.title,
     });
   }
 

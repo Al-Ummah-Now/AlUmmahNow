@@ -1,4 +1,5 @@
 import { createLogger } from '@al-ummah/logger';
+import { forgetFeatureSwitches } from '@al-ummah/shared-types';
 import { MessageProcessor } from '../messageProcessor';
 import { AlUmmahMessage, MessageType, QueueEnvironment } from '../types';
 import { broadcast, buildRealtimeMessage, getApiKey } from '../lib/websocket-notify';
@@ -81,18 +82,57 @@ describe('realtime notifications', () => {
     });
   });
 
-  it('pushes live stream status changes on the live-streams channel', async () => {
+  /** The stream's indexed row (or a failing database), and whether premieres are on. */
+  function searchDb(row: Record<string, unknown> | null | Error, premieres = true): never {
+    const statement = {
+      bind: () => statement,
+      first: async () => {
+        if (row instanceof Error) throw row;
+        return row;
+      },
+      all: async () => ({ results: [{ key: 'livePremieres', enabled: premieres ? 1 : 0, version: 1, updated_by: 'x', updated_at: 'x' }] }),
+    };
+    return { prepare: () => statement } as never;
+  }
+  const publicRow = { kind: 'live', status: 'live', visibility: 'public', recording_withheld: 0 };
+  async function streamChanged(db: unknown, type = MessageType.LiveStreamUpdate): Promise<void> {
+    forgetFeatureSwitches();
     const processor = new MessageProcessor(createLogger('processor-test', { logLevel: 'error' }));
     const result = await processor.processMessage({
       id: 'm2',
-      type: MessageType.LiveStreamUpdate,
+      type,
       timestamp: Date.now(),
-      payload: { liveStreamId: 'l1', channelId: 'c1', status: 'live' },
-    }, env());
+      payload: { liveStreamId: 'l1', channelId: 'c1', status: 'live', title: 'Title' },
+    }, env({ SEARCH_DB: db } as never));
     expect(result.success).toBe(true);
+  }
+
+  it.each([
+    ['private', { ...publicRow, visibility: 'private' }],
+    ['hidden', { ...publicRow, visibility: 'hidden' }],
+    ['deleted', { ...publicRow, visibility: 'deleted' }],
+    ['held', { ...publicRow, status: 'ended', recording_withheld: 1 }],
+    ['unknown', null],
+    ['unreadable', new Error('D1 down')],
+  ])('announces nothing of a stream that is %s', async (_name, row) => {
+    for (const type of [MessageType.LiveStreamCreate, MessageType.LiveStreamUpdate]) await streamChanged(searchDb(row), type);
+    await streamChanged(undefined);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('announces a scheduled premiere only while premieres are on', async () => {
+    const premiere = { ...publicRow, kind: 'premiere', status: 'scheduled' };
+    await streamChanged(searchDb(premiere, false));
+    expect(fetchMock).not.toHaveBeenCalled();
+    await streamChanged(searchDb(premiere));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('pushes live stream status changes on the live-streams channel, without the title', async () => {
+    await streamChanged(searchDb(publicRow));
     const channels = sentBodies().map(b => b.channel).sort();
     expect(channels).toEqual(['channel:c1', 'live-streams']);
-    expect(sentBodies()[0].message.data).toMatchObject({ liveStreamId: 'l1', status: 'live', event: 'updated' });
+    for (const body of sentBodies()) expect(body.message.data).toEqual({ type: 'live_stream_updated', liveStreamId: 'l1', channelId: 'c1', status: 'live', event: 'updated' });
   });
 
   it('a VideoView the view endpoint did not send counts nothing and does not fail', async () => {
