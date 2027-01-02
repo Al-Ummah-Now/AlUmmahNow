@@ -21,6 +21,8 @@ on:
       - 'apps/web/src/**'
       - 'apps/web/e2e/themes/**'
       - 'apps/web/playwright.themes.config.ts'
+      - 'apps/web/e2e/qaf/**'
+      - 'apps/web/playwright.qaf.config.ts'
       - 'apps/web/next.config.ts'
       - 'packages/fanous-tokens/**'
       - 'packages/theme-packages/**'
@@ -58,6 +60,11 @@ jobs:
           - { project: slow-line, shard: 1, shards: 1, workers: 4 }
           # The store links in Firefox too (playwright.themes.config.ts)
           - { project: firefox, shard: 1, shards: 1 }
+          # Pictures of whole pages and the Studio filters in every theme, each measured: long, so in jobs of their own
+          - { project: desktop, shard: review, shards: 1, workers: 4 }
+          - { project: phone, shard: review, shards: 1, workers: 4 }
+          # Finding and citing a source in a post: its own config and server (playwright.qaf.config.ts)
+          - { project: qaf, shard: 1, shards: 1 }
 
     env:
       CI: true
@@ -130,6 +137,10 @@ jobs:
           TAG_SHOTS: ${{ runner.temp }}/tag-pictures
           # A live row that comes and goes without moving the page (steady-taps.spec.ts), for a person to look at
           STEADY_SHOTS: ${{ runner.temp }}/steady-pictures
+          # The specs that skip themselves without these run in the review jobs only
+          SWEEP: ${{ matrix.shard == 'review' && '1' || '' }}
+          SHOTS: ${{ matrix.shard == 'review' && '1' || '' }}
+          SHOTS_EDGES: ${{ matrix.shard == 'review' && '1' || '' }}
         run: |
           REPEAT=()
           if [ -n "$REPEAT_SPEC" ]; then
@@ -137,7 +148,17 @@ jobs:
             [[ "$REPEAT_EACH" =~ ^[0-9]+$ ]] && [ "$REPEAT_EACH" -ge 1 ] && [ "$REPEAT_EACH" -le 50 ] || { echo "::error::repeat_each must be 1-50"; exit 1; }
             REPEAT=("$REPEAT_SPEC" --repeat-each="$REPEAT_EACH" --pass-with-no-tests)
           fi
-          pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }} --workers=${{ matrix.workers || 2 }} "${REPEAT[@]}"
+          if [ "${{ matrix.project }}" = qaf ]; then
+            if [ -n "$REPEAT_SPEC" ]; then exit 0; fi
+            pnpm exec playwright test -c playwright.qaf.config.ts
+          elif [ "${{ matrix.shard }}" = review ]; then
+            # Every spec that skips itself without one of the variables above
+            mapfile -t SPECS < <(grep -lE '^test\.skip\(!process\.env\.' e2e/themes/*.spec.ts)
+            if [ -n "$REPEAT_SPEC" ]; then SPECS=(); fi
+            pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }} --workers=${{ matrix.workers }} "${SPECS[@]}" "${REPEAT[@]}"
+          else
+            pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }} --workers=${{ matrix.workers || 2 }} "${REPEAT[@]}"
+          fi
 
       - name: Upload the pictures of a row that comes and goes
         if: ${{ !cancelled() }}
@@ -176,9 +197,11 @@ jobs:
           retention-days: 5
 
       - name: Upload screenshots and failure artefacts
-        if: failure()
+        if: ${{ failure() || (!cancelled() && matrix.shard == 'review') }}
         uses: actions/upload-artifact@v4
         with:
           name: theme-visibility-${{ matrix.project }}-${{ matrix.shard }}
-          path: apps/web/test-results-themes/
+          path: |
+            apps/web/test-results-themes/
+            apps/web/test-results/qaf/
           retention-days: 5
