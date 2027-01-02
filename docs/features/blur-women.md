@@ -336,7 +336,7 @@ When the check was wrong (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0
 
 **Requests** (`requestCorrection`), only while the switch is on. Each is kept once per person and file, five a day per
 person for everything together, and twenty of each kind per file until somebody decides, then again as many; more are answered as "joined" and change nothing, but count against the
-person's day like any other (`round` -1). The team never sees those. For who sent one it is like any other: with the same fields, in the copy of their data, for as long, and gone with the account; said again when the team can hear it, it joins the list without counting twice.
+person's day like any other (`round` -1). The team never sees those. For who sent one it is like any other: with the same fields, in the copy of their data, for as long, and gone with the account; said again when the team can hear it, it joins the list without counting twice, and takes one of the twenty places from then on (`heard_at`, migration 0204).
 Reports have no end date of their own: they go with the account, the picture or the video.
 
 | Who | Says | What happens by itself |
@@ -387,7 +387,7 @@ another request came in since. What is under a takedown, or a video in the trash
   In the check that was decided about that is one person alone, known by a print of the whole track (`track`), as somebody else may be at all kept places too. In a later one everybody who may be who is to be blurred is blurred, each part of a track that was split too,
   also one that begins and ends between two places (at one of the two, or on the way from one to the other); who fits at less than half of the places only around those.
   Shown is only the time between two places that follow each other, both fit one person and no second one, and have that person at one of the two in every look between them. So a woman whom a later check joins to a man's track stays blurred, also in a long video, whose places are up to half a minute or more apart.
-  Where somebody else was close to him when he was decided about (they overlap by 0.3 or more at any look until the next place), the place is in `doubt` and shows nobody in a later check, which may have found only the other one. In doubt they are blurred; of an older record without places nobody is shown, and everybody is blurred.
+  Where somebody else was close to him when he was decided about (they overlap by 0.2 or more at any look until the next place), the place is in `doubt` and shows nobody in a later check, which may have found only the other one. The same holds in the later check: where somebody else is nearly as close to his place (their overlap with it is less than 0.2 smaller), neither is shown. In doubt they are blurred; of an older record without places nobody is shown, and everybody is blurred.
 - **`show`** is kept as "everybody is shown, and no marks" (`all`). A mark after it blurs her alone, and the video plays clear until that version is there.
 - **The version is made again** (`versionForDecision`), without a new check, from the check's places and the marks (`video-blur-people.ts`); the check's own stay as they were found. A marked place gets the same margin and soft edge as every other. The case says `waits` until it is there, and the video
   plays as before until then. It counts against the $30 as every version does. Who is to be blurred wins where two decisions are about the same person. When nobody is left to blur, nothing is made and the video plays as it is.
@@ -396,7 +396,9 @@ another request came in since. What is under a takedown, or a video in the trash
 - **Women were found, but nobody kept where** (neither order of its version could be written): a decision has the video checked again first, and waits for that. Only the decision itself orders that check, never its later tries, as each check is paid for.
 - **A video that waits for its check** can't be decided about, in no way (`not_checked`), so that no report is closed before anybody could mark her. Opening its case (`check: 'waiting'`) or trying to decide makes it the next to be checked (`checkFirst`), without new tries.
 - **A check that was given up** is not paid for again by opening the case: `check` says `failed`, or `long` where the video is too long for the limit. "Try again" (`recheck?video=`) has it checked next. Without it the case can be closed, and the video plays as it is; or places are marked,
-  and the version is made of those alone. Should a check answer later, both count. When such a version is given up again by an undo, nothing is checked anew.
+  and the version is made of those alone. Until a check answers, `check` goes on saying `failed` or `long`, and "Try again" has the others looked for; then both count. An undo of those marks takes their version away too (`versionOfMarks`), also when it plays already,
+  and the check is given up as before: nothing is checked anew.
+- **The check that a decision ordered is given up too:** `check` says why, as above, and the next decision is carried out without one (`alone`): `keep` closes the case, and marks are made into a version alone.
 - **What a person decided stays** after a later check of the same content (where people were only shown one by one, whoever a new check finds beside them is blurred), but a `keep` of a video without an answer decides nothing about it. After a
   `people` order that blurs somebody, the version made for it is taken, also where the check had found no woman.
 - **A check that brings no version, or that failed,** leaves the blurred version that the same content has; it goes when a check says that there are

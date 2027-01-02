@@ -168,8 +168,8 @@ interface Made {
 async function endMaking(env: MediaEnv, videoId: string, source: string, row: Made, rev: string | null, decided: VideoDecision | null, now: number): Promise<boolean> {
 	// A check that is under way, or waits, goes on
 	const over = "(state = 'making' OR (state = 'failed' AND checked_at IS NOT NULL))";
-	// Ordered of marks alone after its check was given up: the queue says so again, without another check
-	const unchecked = "(state = 'making' AND checked_at IS NULL)";
+	// Ordered, or made, of marks alone after its check was given up: the queue says so again, without another check
+	const unchecked = "(?5 IS NULL AND state IN ('making', 'done') AND checked_at IS NULL)";
 	const ended = await env.SEARCH_DB!.prepare(
 		`UPDATE video_blur SET decided_json = ?4, rev = CASE WHEN state <> 'checking' THEN ?5 ELSE rev END, error = CASE WHEN ${over} THEN NULL ELSE error END, job_id = CASE WHEN state = 'making' THEN NULL ELSE job_id END,
 			tries = CASE WHEN ${unchecked} THEN ${GIVEN_UP} ELSE tries END, next_at = CASE WHEN ${unchecked} THEN 0 ELSE next_at END,
@@ -182,21 +182,27 @@ async function endMaking(env: MediaEnv, videoId: string, source: string, row: Ma
 	return true;
 }
 
+interface How {
+	byPerson?: boolean;
+	alone?: boolean;
+}
+
 /**
  * After a person's decision, or its undo: has the version made that fits it, unless it is the one that plays, or is under way.
  * `waits`: it is being made. What everybody sees until then stays. `moot`: the video has other content than `source`, or is gone.
  * `later`: its check is not at its end, and only that knows where the women are. It makes the version of this decision itself. `byPerson`: somebody
- * just decided, so a check that is needed again is ordered. What is only tried again never orders one, as each is paid for.
+ * just decided, so a check that is needed again is ordered. What is only tried again never orders one, as each is paid for. `alone`: that check was
+ * given up too, so it is done without one.
  */
-export async function versionForDecision(env: MediaEnv, videoId: string, source: string, result: 'women' | 'none' | null | undefined, decided: VideoDecision | null, now = Date.now(), byPerson = false): Promise<'done' | 'waits' | 'moot' | 'later'> {
+export async function versionForDecision(env: MediaEnv, videoId: string, source: string, result: 'women' | 'none' | null | undefined, decided: VideoDecision | null, now = Date.now(), how: How = {}): Promise<'done' | 'waits' | 'moot' | 'later'> {
 	for (let round = 0; round < ROUNDS; round++) {
-		const end = await versionOnce(env, videoId, source, result, decided, now, byPerson);
+		const end = await versionOnce(env, videoId, source, result, decided, now, how);
 		if (end !== 'again') return end;
 	}
 	throw new Error('The video is being decided about: try again');
 }
 
-async function versionOnce(env: MediaEnv, videoId: string, source: string, result: 'women' | 'none' | null | undefined, decided: VideoDecision | null, now: number, byPerson: boolean): Promise<'done' | 'waits' | 'moot' | 'later' | 'again'> {
+async function versionOnce(env: MediaEnv, videoId: string, source: string, result: 'women' | 'none' | null | undefined, decided: VideoDecision | null, now: number, { byPerson, alone }: How): Promise<'done' | 'waits' | 'moot' | 'later' | 'again'> {
 	const video = await repo(env).getObject(videoId);
 	if (!video || contentOf(video) !== source) return 'moot';
 	const row = await env.SEARCH_DB!.prepare('SELECT state, places, job_id AS jobId, rev, print, made_rev AS madeRev, made_print AS madePrint, checked_at AS checkedAt FROM video_blur WHERE video_id = ? AND source = ?').bind(videoId, source).first<Made>();
@@ -205,7 +211,7 @@ async function versionOnce(env: MediaEnv, videoId: string, source: string, resul
 	}
 	if (row?.state === 'checking' || (row?.state === 'waiting' && !row.places)) return 'later';
 	// Its check found women and came to no end, so nobody knows where they are: only a version that is there already may stay. One that was made of marks alone (checkGivenUp) needs no check
-	if (video.womenBlur?.result === 'women' && !row?.places && !row?.checkedAt && !row?.madeRev && (decided || !video.womenBlur.blurred)) {
+	if (video.womenBlur?.result === 'women' && !alone && !row?.places && !row?.checkedAt && !row?.madePrint && (decided || !video.womenBlur.blurred)) {
 		if (byPerson) await checkFirst(env, videoId, now);
 		return 'later';
 	}
@@ -222,6 +228,12 @@ async function versionOnce(env: MediaEnv, videoId: string, source: string, resul
 	const after = await repo(env).getObject(videoId);
 	if (!after || contentOf(after) !== source) return 'moot';
 	throw new Error('The version can not be ordered now');
+}
+
+/** The version that plays, where it was made of marks alone: no check ever said where anybody is. */
+export async function versionOfMarks(env: MediaEnv, videoId: string, source: string): Promise<string | null> {
+	const row = await env.SEARCH_DB!.prepare('SELECT made_rev AS rev FROM video_blur WHERE video_id = ? AND source = ? AND places IS NULL AND checked_at IS NULL AND decided_json IS NOT NULL').bind(videoId, source).first<{ rev: string | null }>();
+	return row?.rev ?? null;
 }
 
 /** The check of this content was given up, so that somebody may decide without it: it failed, or the video is too long for the limit. Null: it waits, or is at its end. */

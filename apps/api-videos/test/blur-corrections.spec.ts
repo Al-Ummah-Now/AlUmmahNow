@@ -240,6 +240,18 @@ describe('who may ask, and how often', () => {
 		assert.deepEqual(await ask('usr_x', 'blur', NOW + 2), { result: 'joined' });
 		assert.equal((await correctionsAskedBy(db as never, 'usr_x'))[0]!.createdAt, new Date(NOW).toISOString());
 	});
+	it('those that were only counted and are said again fill a file like others, also after a decision', async () => {
+		const { env, ask, one, decide } = await setup('none');
+		const all = Array.from({ length: 4 * REQUESTS_A_FILE }, (_, i) => `usr_${i}`);
+		for (const who of all) await ask(who, 'blur');
+		await decide(one().id, 'keep', NOW + 1);
+		for (const who of all) await ask(who, 'blur', NOW + 2);
+		const heard = async () => (await readCorrection(env, one().id, NOW)).requests.length;
+		assert.equal(await heard(), 2 * REQUESTS_A_FILE);
+		await decide(one().id, 'keep', NOW + 3);
+		for (const who of all) await ask(who, 'blur', NOW + 4);
+		assert.equal(await heard(), 3 * REQUESTS_A_FILE);
+	});
 	it('a report that is only counted takes the same work as one that the team sees', async () => {
 		const work = [];
 		for (const state of ['women', 'none'] as const) {

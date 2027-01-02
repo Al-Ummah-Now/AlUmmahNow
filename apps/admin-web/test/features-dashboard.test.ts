@@ -82,7 +82,7 @@ describe('Features dashboard', () => {
     await open(async (page) => {
       const tab = page.q('features-group-tab-shorts') ?? page.q('features-groups-menu-shorts');
       await press(tab);
-      await wait(20);
+      for (let i = 0; i < 100 && document.activeElement?.id !== 'features-group-shorts'; i++) await wait(20);
       assert.equal(document.activeElement?.id, 'features-group-shorts');
       assert.equal(window.location.search + window.location.hash, '#features-group-shorts');
     }, { url: '/features?focus=live#live' });

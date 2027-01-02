@@ -178,6 +178,8 @@ export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswe
 	const places = answer.result === 'women' ? answer.places : { tracks: [] };
 	const blurs = !shown && blursAnybody(decidedPlaces(places, people ?? NOTHING));
 	if ((await saveVideoCheck(env as never, videoId, { of, result: blurs || !people ? answer.result : 'none' }, now, { found: answer.result })) !== 'written') return later();
+	// Until this is ordered or kept, nobody knows where they are: a version that was made of marks alone does not have them
+	if (answer.result === 'women') await env.SEARCH_DB!.prepare("UPDATE video_blur SET made_print = NULL WHERE video_id = ?1 AND job_id = ?2 AND state = 'checking' AND checked_at IS NULL").bind(videoId, jobId).run();
 	if (blurs && (await orderVersion(env, videoId, places, now, { check: { jobId, usedSeconds }, decided: people, source: row.source }))) return { saved: true, making: true };
 	if (answer.result === 'women') await keepPlaces(env, videoId, jobId, places);
 	// It could not be ordered: the team sees that, and can have it tried again
@@ -192,13 +194,15 @@ export async function releaseVideo(env: MediaEnv, jobId: string, now = Date.now(
 	return !!done.meta.changes;
 }
 
+/** Without a check: nothing was marked, or the version of the marks is there */
+const NO_VERSION_MISSING = '(decided_json IS NULL OR (made_rev IS NOT NULL AND rev IS made_rev))';
 /**
  * Failed ones, and those that were too long, wait again: all, or the one. Where the check is done and only the version is missing, that is
- * ordered again and nothing is checked; of all, not those that took too long, as they would end the same.
+ * ordered again and nothing is checked. One whose version was made of marks alone is checked. Of all, not those that took too long, as they would end the same.
  */
 export async function recheckVideos(env: MediaEnv, videoId: string | null, now = Date.now()): Promise<number> {
-	const done = await env.SEARCH_DB!.prepare("UPDATE video_blur SET state = 'waiting', tries = 0, next_at = 0, rank = CASE WHEN ?2 IS NULL THEN rank ELSE 1 END, updated_at = ?1 WHERE state IN ('failed', 'long') AND checked_at IS NULL AND (state = 'long' OR decided_json IS NULL) AND (?2 IS NULL OR video_id = ?2)").bind(now, videoId).run();
-	const { results } = await env.SEARCH_DB!.prepare(`SELECT video_id AS videoId FROM video_blur WHERE state = 'failed' AND (checked_at IS NOT NULL OR decided_json IS NOT NULL) AND (video_id = ?1 OR (?1 IS NULL AND error <> ?2)) LIMIT ${AT_ONCE}`)
+	const done = await env.SEARCH_DB!.prepare(`UPDATE video_blur SET state = 'waiting', tries = 0, next_at = 0, rank = CASE WHEN ?2 IS NULL THEN rank ELSE 1 END, updated_at = ?1 WHERE state IN ('failed', 'long', 'done') AND checked_at IS NULL AND (state = 'long' OR ${NO_VERSION_MISSING}) AND (?2 IS NULL OR video_id = ?2)`).bind(now, videoId).run();
+	const { results } = await env.SEARCH_DB!.prepare(`SELECT video_id AS videoId FROM video_blur WHERE state = 'failed' AND (checked_at IS NOT NULL OR NOT ${NO_VERSION_MISSING}) AND (video_id = ?1 OR (?1 IS NULL AND error <> ?2)) LIMIT ${AT_ONCE}`)
 		.bind(videoId, WOMEN_TOO_LONG).all<{ videoId: string }>();
 	let ordered = 0;
 	for (const one of results ?? []) if (await orderVersion(env, one.videoId, undefined, now)) ordered++;

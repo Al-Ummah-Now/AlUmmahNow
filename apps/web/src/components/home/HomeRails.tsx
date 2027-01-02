@@ -19,6 +19,7 @@ import type { VideoObject } from '@al-ummah/shared-types';
 import { CardPlaceholder } from './HomeGrid';
 import { HomeShorts, HomeShortsPlaceholder, useHomeShorts } from './HomeShorts';
 import { RailFrame } from './RailFrame';
+import { HomeAd } from '@/components/ads/AdSlot';
 
 const MODE_ICONS: Record<string, LucideIcon> = {
   trending: Flame,
@@ -117,6 +118,7 @@ export function HomeRails({ rails, pending = false, shorts = [], shortsPending =
       <div ref={tall.slot} style={{ minHeight: tall.space }} hidden={noShorts}>
         {shortsPending && shownShorts.length === 0 ? <HomeShortsPlaceholder /> : tall.shown.length > 0 && <HomeShorts shorts={tall.shown} />}
       </div>
+      <HomeAd />
       <div ref={rest.slot} className="hr-rest" style={{ minHeight: rest.space }} hidden={rest.shown.length === 0 && !rest.space}>
         {rest.shown.map((item, i) => row(item, i + 1))}
       </div>

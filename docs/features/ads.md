@@ -18,9 +18,9 @@ what is on `main`.
 | What an admin may enter, link rules | `shared-types/src/ads-input.ts` | here |
 | Sponsors, campaigns, pictures, platforms, where ads are off | admin-api `/api/ads` | here |
 | Approval, stop and start | admin-api `/api/ads`, `/api/workflows` | here |
-| The admin's pages | admin-web | A4 |
+| The admin's pages | admin-web `/ads` | here |
 | `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | here |
-| Card on the website | web | A6 |
+| Card on the website | web | here, "Report this ad" with A7 |
 | Report type `ad` | admin-api, web | A7 |
 | `POST /api/ads/count`, totals, report | api-videos, admin | A8 |
 
@@ -31,7 +31,8 @@ what is on `main`.
    gave), so a client never sends the plan. Read it again after sign-in, sign-out and a purchase.
    **Signed in, but no valid token: no ads.** The server answers `false` to a token it doesn't accept. A client that has an
    account but no token to send (it expired and can't be renewed now) must not ask as if it were signed out: that answer
-   is for people without an account. It shows no ads until it has a token again.
+   is for people without an account. It shows no ads until it has a token again. On the website `GET /api/auth/token` says
+   `signInEnded: true` when it has no token for an account that is still listed on the device.
 2. On the video page, go on only when the video's `adsAllowed` is `true`. Missing means no.
 3. Ask `GET /api/ads` after the page's own content. It fails, is slow or is empty: no card, and no message to the person.
 4. Pick one ad on the device (below). One per page opening, and the same one until the page is left.
@@ -102,7 +103,9 @@ If the server can't read its ads it answers an empty list with `no-store`, so th
 One address may ask 600 times a minute (`ADS_LIMITER`): loose, because a mosque or a mobile network shares one. Over that
 is a 429 like any other failure: no card.
 
-Keep the answer in memory only. Never show an ad from an answer older than 5 minutes: ask again, or show none.
+Keep the answer in memory only. Never show an ad from an answer older than 5 minutes: ask again, or show none. Look at the
+answer's age, `startsAt` and `endsAt` in the moment the card is first drawn, not only when the answer arrives: a card may
+wait a long time for its place to leave the view. Once drawn, it stays.
 
 ### The pick
 
@@ -128,10 +131,13 @@ not age-restricted, not live, not a Short, not turned off by an admin (the video
 waiting for a decision. A fact that is missing means `false`. Do not work it out on the device. It is not in lists, nor in
 the editor's view (`?for=edit`): only the video page asks.
 
-A new report, or an admin's "off", reaches the next opening of the video within about a minute. api-videos asks admin-api
-(`GET /internal/video-reports/:id`) whether a report is open, only while the switch is on and only for a video that may
-otherwise have an ad. It waits 300 ms at most; no answer means no ads, for 15 seconds. Before the switch can be turned on,
-this becomes one read of the search database, beside the list of videos and channels without ads.
+A new report, or an admin's "off", counts from the next opening of the video. Both are one read of the search database, only
+while the switch is on and only for a video that may otherwise have an ad; no answer means no ads. The videos with a
+report that waits for a decision are in `open_report_videos` (search migration 0202), a copy of what the reports
+database says (`shared-types/src/open-reports.ts`): written when a report is filed or decided, and put right by
+admin-api every 5 minutes. `open_report_sync` holds when that run was last complete. Before the first one, or 20 minutes
+after the last, the copy is not believed and no video has ads beside it; api-videos looks every hour and reports
+`cron:ads-open-reports` on the Errors page.
 
 A video whose length and shape aren't known can't be told from a Short, so it has no ads. Older videos without this data
 have none until the processing check has filled it in.
@@ -149,8 +155,26 @@ Ramadan and Hajj may have ads; a recorded prayer in them is turned off for that 
 - ⋮ menu: About this ad, Report this ad, Hide this ad.
 - **About this ad** says who it is from, who paid (`paidBy`), why it is shown (everyone using this platform in this
   language sees it from `startsAt` to the day before `endsAt`, in US Eastern days), and what is not used: the account,
-  what you watch, where you are.
-- **Hide this ad** keeps the `id` on the device. It is never sent. Keep the newest 200.
+  your watch history, your searches, your location.
+- **Hide this ad** keeps the `id` on the device. It is never sent. Keep the newest 200. The focus goes to the page's
+  content, and the page doesn't scroll.
+- The sponsor's name may take two lines, three in narrow cards, and so may the link. **The end of the domain is always visible:** it says whose page
+  the link opens. When a domain is too long for the two lines, cut its front ("…dalw-water-trust.example"), never its
+  end. The website cuts from 31 letters on. Text follows the text size the person chose.
+- Where the card has a kept height, count it in lines (name, headline, link), not in measured pixels: another system has another
+  Arabic font. What doesn't fit in its lines ends in "…", and the sponsor's own line gets the whole lines that are left.
+- The card never moves what the person is looking at. On the website's Home it comes only while its place is out of view
+  (`useSteady`). On the video page its place is there, empty, from the moment the video's details arrive; if no ad comes, the
+  space closes once it is out of view. If `features.ads` arrives later than the details, the card waits as on Home.
+- On the website the styles inside the card do not have "ad" in their names: some filter lists hide names like
+  `ad-label`, and a card must never stand without its label. A filter that hides the whole card is fine.
+
+### The website inside one of our apps
+
+No ads there: that app would contain ads its store answers don't name. **An app adds `?inapp=1` to every address of ours
+that it opens in itself** (web view, Custom Tab, Safari view). The tab remembers it until it is closed
+(`apps/web/src/lib/ads/inside-app.ts`). A page an Android app of ours opened is also known by the referrer
+`android-app://<the app's package>`. An address that leaves for the person's own browser does not get the parameter.
 
 ## Counting: `POST /api/ads/count`
 
@@ -204,11 +228,18 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 - **Two people at once:** an edit of a campaign or a sponsor sends the `updatedAt` it was made from, and is refused with
   `version_conflict` when that is no longer the newest. Following a link takes seconds, so what was checked before it
   (the sponsor, an open request, a deletion) is checked again by the write itself.
+- **A lost answer:** the form makes the campaign's id (`adk_` and 32 hex digits) and sends it with `POST /campaigns`. The
+  same id again from the same admin, while the campaign is still at its first version, answers what is stored with
+  `repeated: true`, and the form then saves over it. Any other use of a taken id is `version_conflict`. An edit that is
+  sent again and is already what is stored is answered as done.
+- **Nothing typed is lost:** the form keeps its words in the browser tab (`admin-web/src/lib/ads/draft.ts`) until they are
+  stored: a link, Back, a fresh sign-in or someone else's edit leaves them there, with Start over beside them.
 - **Pictures:** the form crops to 16:9 and writes a JPEG of 1280 × 720; api-videos takes nothing else, decodes it
   and writes it again (the Images binding, one transformation for each upload), cuts out all metadata, and stores it on
   our image host under `/ads/` by its hash. A campaign takes only a picture this environment stored. It is never looked
   up at the sponsor. `invalid_image` and `image_size` are the picture's fault; anything else that fails, or takes longer
-  than 15 seconds, is `image_service_unavailable`.
+  than 15 seconds, is `image_service_unavailable`. The form refuses a picture whose 16:9 part is under 640 × 360, and
+  zooms no further than that.
 - **Editing and deleting** a campaign need the `updatedAt` the page was opened with (`PUT` in the body,
   `DELETE /api/ads/campaigns/:id?updatedAt=…`). When someone else changed it since: 409 `version_conflict`.
 - **Links** are checked by their address, then followed by api-videos: public https addresses only, three redirects at
@@ -236,6 +267,9 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 - **Four checks** (`AD_APPROVAL_CHECKS`) are confirmed one by one: an approval sends their keys in `checks`, and one
   without all of them is refused (`checks_missing`). The request names them with their texts in `approvalChecks`, so a
   client shows what it is given.
+- **The approver sees the ad itself:** the card in each language, the whole 16:9 picture (beside the one people see now,
+  when it changed), and the sponsor's website and kind. The request's field `version` says which version it asks about;
+  while the page can't read that very version, it says so and Approve stays off.
 - **What was asked for must still be so.** A newer version, a stop, a deletion, a refused sponsor or a last day that has
   passed makes the request stale, and approving it starts nothing. Asking is refused for the same reasons, also when
   it happened in the seconds the link was being followed.
