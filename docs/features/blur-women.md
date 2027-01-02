@@ -123,7 +123,7 @@ on, every JSON answer of `/api/*` and `/internal/admin/*`, an error too, passes 
 | The video | Its cover | Its stream | Any other file (MP4, sound track, original) |
 |---|---|---|---|
 | Has a blurred version | The blurred version's frame | The blurred stream | Left out |
-| The same, but that version can't be given out, or the lookup failed; a copy at Bunny of which can't be read whose it is | None | None | Left out |
+| The same, but that version can't be given out, or the lookup failed; a copy at Bunny of no video we know, or of which can't be read whose it is | None | None | Left out |
 | Any other | As it is | As it is | As it is |
 
 - It finds our own addresses, signed or not, bare keys such as the index's `mp4Path`, and Bunny's copy, in any
@@ -168,7 +168,7 @@ answer). The rule is `pictureShown` in `packages/shared-types/src/blur-pictures.
 | No row, waiting, failed, or the table can't be read | The picture as it is: at its own address, or as a public copy when its clear file is private |
 | No woman | The picture: at its own address, or as a public copy when its clear file is private |
 | A woman, the copy is ready | The blurred copy |
-| A woman, no copy: a person blurred it. Or a private clear file without a copy | A plain grey picture |
+| A woman, no copy: a person just blurred it. Or a private clear file without a copy | A plain grey picture |
 
 - Grey, not left out: an app that saves a profile would send a missing field back as "no picture". Its address names the row it stands for (`?p=`).
 - A picture without a row that an answer names gets one (`waiting`), so one uploaded before is checked when it is first seen.
@@ -205,27 +205,41 @@ one by one:
 
 - It gets each file from api-videos and gives back `none`, `women` with the blurred copy, or `failed`. It has no internet
   and no key to any storage, and keeps nothing.
-- **A woman found:** the copy is named in the row and stored, the clear file is stored in the private bucket and looked
-  for, and the row says so, with `public_left = 1`. Only then the file at its public address is removed, with its caches (Bunny and
+- **One written state, one place that changes it** (`lib/media/picture-state.ts` `changePicture`, for the check and for a person's decision; a test holds
+  that). The picture's row says what it is, where its clear file lies and which copy is shown. Each public copy has a row in `picture_copies` (migration 0200): of
+  which picture, `clear` or `blurred`, and `new` (being stored), `used` or `going`. It is written before the file is stored and deleted only after the file is gone from
+  the bucket and every cache, and one batch changes both tables. So the picture never names a file that is not there, a blurred copy is never taken for
+  the clear one, and what stops halfway is ended by the cron every minute (`finishCopies`, also while the switch is off and during a takedown).
+  `kept_rev`, `drop_rev` and their `_ext` in `blur_cases` are not used any more; they stay for a rollback of the code.
+- **A woman found:** the clear file is stored in the private bucket and looked
+  for, the copy is stored, and the row says so, with `public_left = 1`. Only then the file at its public address is removed, with its caches (Bunny and
   Cloudflare, any query) and the share cards made from it. What is left of that is done by api-videos' cron
-  (`finishRemovals`), also while the switch is off; a missing `BUNNY_API_KEY` or Cloudflare token counts as not done. A step that fails keeps no other from being taken.
+  (`finishRemovals`), also while the switch is off; a missing `BUNNY_API_KEY` or Cloudflare token counts as not done. Its tries have their own columns (`public_tries`, `public_next_at`), so they use up none of the check's. A step that fails keeps no other from being taken.
 - An import that is tried again after the check does not store the clear file at its public address again. While the database is away this can't be told, and the import waits
   only if the switch is on or a picture is known to be private.
 - **Failed** (unreadable, too large, tried too often): it is shown as it is, and its file stays where it is. One whose clear file is private gets a public copy,
   which goes, from the caches too, when a later check finds a woman. `POST /internal/blur-pictures/recheck` (`?rev=` for one) makes failed ones wait again.
-  Called once, it also mends private ones that failed before such copies were made, and are grey: the next check shows them, whatever it finds. Once a day their number, and that of public files that can't be removed, is one item
+  Called once, it also mends private ones that failed before such copies were made, and are grey: the next check shows them, whatever it finds. Once a day their number, that of public files that can't be removed, and that of pictures still grey after a person's blur, is one item
   on the admin's Errors page (`reportPictureTrouble`).
-- Nothing waits for the check: until it ends the picture is shown as it is, and the blurred copy takes its place when a woman is found.
+- Nothing waits for the check: until it ends the picture is shown as it is, and the blurred copy takes its place when a woman is found. Only on QA, pictures that were waiting with a private
+  original from before this rule have no public copy and are grey until their check ends. Production has none.
 - No answer: that picture is given out again after 15 minutes, four times at most, and the next one gets a new container. Only
   a picture that was looked at has a try counted. After three in a row, or a container that does not start, the run ends, and when it
   checked nothing the next ones wait 30 minutes, then an hour, up to a day.
 - **No file goes without another original** (`lib/media/picture-files.ts`, the only place that deletes a picture's files; two tests hold that). The public one,
   and any copy, goes only when an original was just seen; the private one only with the picture itself, as two at work at the same time could
   otherwise each rely on the other's. So a try that stopped may leave a private original beside a public one until the picture is deleted; while the
-  row says `public`, that one is the original. A copy that its own maker could not put to use, and that nothing names any more, goes without that look.
-- **Once a day** `sweepPictureFiles` deletes the files under `priv/pictures/` and `pub/pictures/` that are older than a day and that no row and no case names:
-  what a worker that died left. It never touches the grey picture, does nothing while the switch has never been on, and deletes nothing when the
-  rows can't be read or more than 100 files have none (then the rows are wrong, for example after the database was restored, and the admin is told).
+  row says `public`, that one is the original. A copy that its own maker could not put to use goes without that look.
+- **Once a day** `sweepPictureFiles` deletes the files under `priv/pictures/` and `pub/pictures/` that are older than a day and that no row names:
+  what a worker that died left. A **private original** goes only after seven days in which nothing named it; when it was first found so is kept in
+  `ops/picture-files-waiting.json`, outside the database. Their number, the date of the first and the day it will go are in the daily item on the Errors page.
+  Right before the first deletion the rows are read again, and before each one whether it was stopped, or stopped and started again since the run began: then this run deletes nothing more and writes none of its dates. Of originals that wait and were not listed it looks for 100 a run.
+  The sweep never touches the grey picture, does nothing while the switch has never been on, and deletes nothing when the
+  rows can't be read or more than 100 files, or 10 public ones, have none (then the rows are wrong, for example after the database was restored, and the admin is told).
+  While more than 10 private originals wait, no public copy goes either.
+- **Before the database is restored to an earlier point, stop the sweep:** `POST /internal/blur-pictures/sweep?stop=1` on api-videos (X-API-Key). Pictures checked after that point
+  have lost their rows, and their private file can be the last original. Start it again with `?stop=0` once their rows are back: then the seven days of each original begin again. While it is
+  stopped the daily item says so, and names no day of a deletion. The stop is kept in `global_settings`, which a restore of the database does not change.
 - `test/picture-files.spec.ts` runs checks, decisions, removals and a deletion in random orders with fixed seeds, with and without failing calls. After a
   change to any of them, run more: `PICTURE_SEED=100000 PICTURE_RUNS=10000`.
 - A picture deleted meanwhile leaves nothing behind. A row whose file is gone is deleted before a container starts.
@@ -263,11 +277,14 @@ another request came in since. What is under a takedown, or a video in the trash
 - **Carrying it out:** the decision is stored first. Each step after it can be done again, and the cron finishes what
   stopped (`finishCorrections`, after 2 minutes, then 4, up to an hour). One at a time does it (`claim`, 2 minutes), and then does what was decided
   meanwhile; nothing is written once the case's `version` or `claim` changed. Takedown, trash and switch are asked again right before. While one of them forbids it the
-  decision waits, and is asked again every hour; a clear copy that had to go is still removed. A case is counted as tried before the work, so one that dies at it doesn't block the others.
+  decision waits, and is asked again every hour. A case is counted as tried before the work, so one that dies at it doesn't block the others.
   What failed five times is in the daily item on the Errors page.
-- **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A clear copy that has to go is named in the case
-  (`drop_rev`) until it is deleted and out of the network's cache. A picture that a person blurred has no blurred copy and is grey;
-  when that is undone it is shown again, also one whose check had failed.
+- **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A picture that a person blurred is blurred as a whole, as nobody said where she
+  stands: a copy of 8 dots (`picture-tiny.ts`, Cloudflare's Images binding), made in the same moment. It is grey until then, or when that fails, takes longer than 10 seconds or the picture is over 20 MB (all that the binding takes).
+  The cron tries again after 2 minutes, then 4, five times in all, while the switch is on (`blurGreyPictures`). What is still grey is in the daily item on the Errors page.
+  **That binding is outside the $30 counter**, so only a person's decision may use it, with those few tries, never anything that runs by itself (a test holds that).
+  When it is undone the picture is shown again, also one whose check had failed, which can then be checked again.
+- **A failed picture that was checked again since** stays as that check left it: a `keep` or an undo that would have left it `failed` then changes nothing.
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
 - **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet.
 - **What a person decided stays** after a later check of the same content, but a `keep` of a video without an answer decides nothing about it. After a
@@ -278,5 +295,5 @@ another request came in since. What is under a takedown, or a video in the trash
 - **The check's answer on a video** is saved with `saveVideoCheck`, and with nothing else: `lib/media/video-blur-answer.ts` is the only place that
   writes it, for checks and decisions (a test holds that). A decision about the same content counts more than the check. `decided` in `womenBlur` says which decision the answer knows of, so an older one that lands late is refused. So is a
   late check of the encode before. The undo of the only decision goes back to the check's newest answer.
-- **Erasing:** a case goes with its picture or video (`eraseCase`), with the copies kept for it. An account's requests go with it and
+- **Erasing:** a case goes with its picture or video (`eraseCase`), and a picture with all its copies. An account's requests go with it and
   are in its copy of its data; in a case that still waits they stay as requests of nobody. Its decisions stay without its name.

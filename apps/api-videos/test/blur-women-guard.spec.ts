@@ -8,9 +8,10 @@ import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { forgetFeatureSwitches, projectVideo, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { forgetBlurWomen } from '../src/lib/blur-women';
-import { forgetNoVideo, isStandInCover, MAX_RECORD_READS } from '../src/lib/media/blur-guard';
+import { forgetNoVideo, guardTexts, isStandInCover, MAX_RECORD_READS } from '../src/lib/media/blur-guard';
 import { answerMayNameClear, blurGuardMiddleware, clearOf } from '../src/middleware/blur-guard';
 import { bunnySigningMiddleware, clearOwnerCache } from '../src/middleware/bunny-signing';
+import { broadcast } from '../src/lib/websocket-notify';
 import { sitemapPage } from '../src/lib/sitemap';
 import { MemoryBucket, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -158,7 +159,24 @@ describe('the switch is on', () => {
 		env.SEARCH_DB.prepare = prepare;
 		env.SEARCH_DB.db.exec('DELETE FROM media_provider_refs');
 		clearOwnerCache();
-		assert.deepEqual(await answer({ list: [at2] }), { list: [at2] }, "read, and no video's: it stays");
+		assert.deepEqual(await answer({ list: [at2] }), { list: [] }, 'read, and of no video we know: it may be the clear copy of one that is blurred');
+	});
+
+	it("live messages and texts that leave the site find the video behind Bunny's own id too", async () => {
+		const { env } = await setup(WOMEN);
+		env.SEARCH_DB.db.prepare("INSERT INTO media_provider_refs (provider, ref, video_id, created_at) VALUES ('bunny', ?, ?, 'x')").run(OTHER, ID);
+		clearOwnerCache();
+		const picture = `https://${BUNNY}/${OTHER}/thumbnail.jpg`;
+		assert.equal((await guardTexts(env, { picture })).picture, at(BLURRED.rev));
+		const sent: any[] = [];
+		const real = globalThis.fetch;
+		globalThis.fetch = (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(init.body as string)); return new Response('{}'); }) as never;
+		try {
+			assert.equal(await broadcast({ ...env, WEBSOCKET_URL: 'https://realtime.test', INTERNAL_API_KEY: 'k' } as never, 'live', 'x', { picture }), true);
+		} finally {
+			globalThis.fetch = real;
+		}
+		assert.equal(sent[0].message.data.picture, at(BLURRED.rev));
 	});
 
 	it('a private video is not in the index: its record is read, and its cover is signed', async () => {

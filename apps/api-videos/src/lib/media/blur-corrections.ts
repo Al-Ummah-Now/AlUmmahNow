@@ -20,7 +20,7 @@ import { logger } from '../logger';
 import { isPictureUnderTakedown, isUnderTakedown } from '../privacy/erase-targets';
 import R2Repository from '../r2Repo';
 import { imagePathInRoot } from './imageFiles';
-import { dropCopy, setPictureState, type CaseCopies, type PictureCheckEnv } from './picture-check';
+import { setPictureState, type PictureCase, type PictureCheckEnv } from './picture-check';
 import { contentOf, isHeld, writeAnswer, type AnsweredVideo, type Result } from './video-blur-answer';
 
 export type CorrectionsEnv = PictureCheckEnv & { channels?: R2Bucket };
@@ -64,7 +64,10 @@ function clockFrom(now: number): () => number {
 }
 
 type Video = Parameters<typeof blurPlay>[0] & AnsweredVideo & { id: string; userId?: string; uploadedBy?: string; createdBy?: string; channelId?: string };
-interface Case extends CaseCopies {
+interface Case extends PictureCase {
+	/** The picture's path, or the video's id */
+	subject: string;
+	ofRev: string;
 	kind: Kind;
 	source: string;
 	status: 'idle' | 'open' | 'decided';
@@ -79,7 +82,6 @@ interface Case extends CaseCopies {
 	targetJson: string | null;
 	apply: 'none' | 'due' | 'done' | 'waits' | 'moot';
 	tries: number;
-	version: number;
 }
 /** A video: the check's answer as it is to be; null: it has none */
 type Target = { picture: 'none' | 'women' | 'failed' } | { video: Result; people?: People };
@@ -97,7 +99,7 @@ interface Subject {
 }
 
 const COLUMNS = `id, kind, subject, source, of_rev AS ofRev, status, waiting_since AS waitingSince, decision, decided_by AS decidedBy, decided_at AS decidedAt, decided_version AS decidedVersion, appeal, decisions,
-	undo_json AS undoJson, target_json AS targetJson, apply, tries, kept_rev AS keptRev, kept_ext AS keptExt, drop_rev AS dropRev, drop_ext AS dropExt, version, claim`;
+	undo_json AS undoJson, target_json AS targetJson, apply, tries, version, claim`;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const videosOf = (env: CorrectionsEnv) => new R2Repository<Video>(env.videos!);
 const readCase = (env: CorrectionsEnv, id: string) => env.SEARCH_DB!.prepare(`SELECT ${COLUMNS} FROM blur_cases WHERE id = ?`).bind(id).first<Case>();
@@ -400,11 +402,7 @@ async function applyCase(env: CorrectionsEnv, id: string, start: number): Promis
 async function carryOut(env: CorrectionsEnv, one: Case, target: Target, now: number): Promise<Case['apply']> {
 	const found = await findSubject(env, one.kind, one.subject);
 	if (found === 'gone') return 'moot';
-	if (found === 'held' || !(await blurWomenOn(env))) {
-		// Nothing else is changed now, but a clear copy that had to go still goes
-		if (one.kind === 'picture') await dropCopy(env, one);
-		throw new NotNow();
-	}
+	if (found === 'held' || !(await blurWomenOn(env))) throw new NotNow();
 	if ('picture' in target) return (await setPictureState(env, one, one.ofRev, target.picture, now)) ? 'done' : 'moot';
 	if (!(await setVideo(env, one, target.video))) return 'moot';
 	return target.people ? 'waits' : 'done';
@@ -445,7 +443,7 @@ export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of,
 		}
 		// The undo of the only decision goes back to the check, and so to its newest answer. One that failed has none
 		const kept = await db.prepare(
-			`UPDATE blur_cases SET of_rev = ?3, undo_json = CASE WHEN of_rev <> ?3 THEN NULL WHEN decisions = 1 AND json_extract(?4, '$.video') IS NOT NULL THEN json_set(undo_json, '$.video', json_extract(?4, '$.video')) ELSE undo_json END, apply = CASE WHEN apply = 'due' THEN 'done' ELSE apply END, version = version + 1, updated_at = ?5
+			`UPDATE blur_cases SET of_rev = ?3, undo_json = CASE WHEN of_rev <> ?3 THEN NULL WHEN json_extract(?4, '$.video') IS NOT NULL AND (decisions = 1 OR json_extract(undo_json, '$.video') IS NULL) THEN json_set(undo_json, '$.video', json_extract(?4, '$.video')) ELSE undo_json END, apply = CASE WHEN apply = 'due' THEN 'done' ELSE apply END, version = version + 1, updated_at = ?5
 				WHERE id = ?1 AND version = ?2`,
 		).bind(one.id, one.version, of, JSON.stringify({ video: result ?? null }), now).run();
 		// Asked or decided meanwhile: again, with that
