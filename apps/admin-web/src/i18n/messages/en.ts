@@ -2946,7 +2946,7 @@ const en = {
       marked_them: 'You marked this person as tech staff.',
       wrote_ad: 'You wrote this ad, or a part of it.',
       no_ads_permission: 'Only admins who manage ads can approve it.',
-      not_proposer: 'Only the person who asked can withdraw it.',
+      not_proposer: 'Only the person who asked can withdraw it. An ad can also be withdrawn by whoever wrote it.',
     },
     nobody: 'Nobody can approve this yet.',
     approve: 'Approve',
