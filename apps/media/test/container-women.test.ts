@@ -1,7 +1,7 @@
 /** The version with only the women blurred, made by the real container server with real FFmpeg from a finished rendition. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -76,9 +76,11 @@ describe('the version with only the women blurred', () => {
 		const master = readFileSync(join(out, 'master.m3u8'), 'utf8');
 		assert.deepEqual(masterVariants(master).map((v) => v.attrs.RESOLUTION).sort(), ['360x640', '720x1280']);
 		assert.doesNotMatch(master, /AUDIO/);
-		const at = (file: string) => statSync(join(out, file), { bigint: true }).mtimeNs;
-		const order = ['720p/stream.mp4', 'thumb.jpg', '720p/index.m3u8', 'master.m3u8'].map(at);
-		assert.ok(order[2]! > order[0]! && order[2]! > order[1]! && order[3]! > order[2]!, String(order));
+		const uploads = [...log.matchAll(/^uploaded priv\/test\/ef01\/(\S+)$/gm)].map((m) => m[1]!);
+		const first = uploads.findIndex((file) => file.endsWith('.m3u8'));
+		assert.ok(['720p/stream.mp4', 'thumb.jpg'].every((file) => uploads.indexOf(file) >= 0 && uploads.indexOf(file) < first), String(uploads));
+		assert.ok(uploads.slice(first).every((file) => file.endsWith('.m3u8')), 'nothing after the first playlist but playlists');
+		assert.equal(uploads.at(-1), 'master.m3u8');
 	});
 
 	it('has the separate sound tracks in a master of their own, and is made without them when one is gone', async () => {
