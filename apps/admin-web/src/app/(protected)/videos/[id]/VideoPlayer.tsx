@@ -8,7 +8,7 @@
  * same place, a plain MP4 (videoUrl) last. With none left it says why, and "Try again" reads the page again for fresh
  * addresses: they are signed for a limited time.
  */
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { secondaryButtonClass } from '@/components/ui';
@@ -75,12 +75,24 @@ interface Props {
   title: string;
   /** Still being prepared: then there is nothing to play yet */
   processing?: boolean;
+  /** False: whoever shows the player has controls of its own under it, as the browser's cover the lower part of the picture */
+  controls?: boolean;
+  /** "Try again" gets fresh addresses with this, where reading the page again gives none */
+  onAgain?: () => Promise<void>;
+  /** Whether the message that nothing plays covers the picture */
+  onFailed?: (failed: boolean) => void;
+  /** Gets the element when it appears, and null when it goes; the same function each time */
+  onVideo?: (video: HTMLVideoElement | null) => void;
 }
 
-export function VideoPlayer({ playUrl, videoUrl, sources, poster, title, processing }: Props) {
+export function VideoPlayer({ playUrl, videoUrl, sources, poster, title, processing, controls = true, onAgain, onFailed, onVideo }: Props) {
   const { t } = useLanguage();
   const router = useRouter();
-  const ref = useRef<HTMLVideoElement>(null);
+  const ref = useRef<HTMLVideoElement | null>(null);
+  const hold = useCallback((video: HTMLVideoElement | null) => {
+    ref.current = video;
+    onVideo?.(video);
+  }, [onVideo]);
   const [failed, setFailed] = useState<PlayFailure | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [refreshing, startRefresh] = useTransition();
@@ -192,6 +204,8 @@ export function VideoPlayer({ playUrl, videoUrl, sources, poster, title, process
     };
   }, [playlists, videoUrl, attempt]);
 
+  useEffect(() => onFailed?.(!!failed), [failed, onFailed]);
+
   if (!playlists && !videoUrl) {
     return (
       <div className="flex aspect-video w-full items-center justify-center rounded bg-bg p-4 text-center text-sm text-fg-muted" data-testid="video-no-preview">
@@ -200,7 +214,11 @@ export function VideoPlayer({ playUrl, videoUrl, sources, poster, title, process
     );
   }
   const again = () => {
-    startRefresh(() => {
+    if (onAgain) return startRefresh(async () => {
+      await onAgain();
+      startRefresh(() => setAttempt((n) => n + 1));
+    });
+    return startRefresh(() => {
       router.refresh();
       setAttempt((n) => n + 1);
     });
@@ -211,7 +229,9 @@ export function VideoPlayer({ playUrl, videoUrl, sources, poster, title, process
   return (
     <div>
       <div className="relative" data-testid="video-preview">
-        <video ref={ref} controls={!failed} playsInline preload="metadata" poster={poster ?? undefined} aria-label={title} className="aspect-video w-full rounded bg-fg" data-testid="video-player" />
+        {/* The bars beside a tall video are black in both themes: the theme's own colours turn light in one of them.
+            --film is the black behind a video, as on the Shorts page (apps/web/src/theme/short-stage.css) */}
+        <video ref={hold} controls={controls && !failed} playsInline preload="metadata" poster={poster ?? undefined} aria-label={title} className="aspect-video w-full rounded bg-[var(--film)] [--film:black]" data-testid="video-player" />
         {failed && (
           <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-3 overflow-auto rounded bg-bg p-4 text-center text-sm text-fg" data-testid="video-preview-failed" data-why={failed}>
             <p className="max-w-prose">{t(`videos.preview.${failed}`)}</p>

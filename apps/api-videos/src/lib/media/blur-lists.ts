@@ -5,9 +5,11 @@
  */
 import { longestToCheck, PICTURE_BLUR_TABLE, WOMEN_STOPPED } from '@al-ummah/shared-types';
 import { logger } from '../logger';
-import { CorrectionError, mustBeOn, NOT_HELD, pictureNotHeld, readSubject, videoNotHeld, videoOfPicture, type CorrectionsEnv, type Kind } from './blur-corrections';
+import { CorrectionError, mustBeOn, notAmong, NOT_HELD, pictureNotHeld, readSubject, videoNotHeld, videoOfPicture, type CorrectionsEnv, type Kind } from './blur-corrections';
 import { signAddressesInText } from '../../middleware/bunny-signing';
 import { guardAnswerText } from './blur-guard';
+import { applyPlayback, choosePlayback } from './playback';
+import { isVideoMediaPublic, isVideoReady, type VisibilityFields } from '../visibility';
 import { greyUrl, shownPictures } from './picture-blur';
 import { publicUrl, recheckFailed } from './picture-check';
 import { checksOverview, recheckVideos, WAITING } from './video-blur-queue';
@@ -66,17 +68,35 @@ const key = (kind: Kind, subject: string) => `${kind}:${subject}`;
 
 type NamedVideo = { id: string; title?: string | null; titleLocalized?: Record<string, string> | null; channelName: string | null; thumbnailUrl?: string | null };
 /**
- * Names of videos as everybody gets them. These answers don't pass the guard, as `look` gives the clear version: so what is named goes through
- * its function here, for every kind of cover (ours, Bunny's, an uploaded one), and is signed after it like any answer.
+ * Videos as everybody gets them. These answers don't pass the guard, as `look` gives the clear version: so what tells of a video goes through
+ * its function here, with every kind of address (ours, Bunny's, an uploaded cover), and is signed after it like any answer.
  */
-async function asEverybodySees(env: CorrectionsEnv, named: NamedVideo[]): Promise<Map<string, NamedVideo>> {
-	if (!named.length) return new Map();
-	const text = await guardAnswerText(JSON.stringify(named), env as never);
+async function asEverybodySees<T extends { id: string }>(env: CorrectionsEnv, videos: T[]): Promise<T[]> {
+	if (!videos.length) return [];
+	const text = await guardAnswerText(JSON.stringify(videos), env as never);
 	const signed = await signAddressesInText(env as never, text).catch((error: unknown) => {
-		logger.warn('[BlurLists] Covers not signed', { error: error instanceof Error ? error.message : String(error) });
+		logger.warn('[BlurLists] Addresses not signed', { error: error instanceof Error ? error.message : String(error) });
 		return text;
 	});
-	return new Map((JSON.parse(signed) as NamedVideo[]).map((one) => [one.id, one]));
+	return JSON.parse(signed) as T[];
+}
+
+/**
+ * What plays of a video for everybody, for the page of its case. Null: nothing does, or it can't be told now, which closes no case. Nor of one
+ * that is not public and ready (its first check is not over): anybody on the team can make a case of any video, so that one is played only with `look`, which is written down.
+ */
+export async function previewOf(env: CorrectionsEnv, id: string): Promise<{ playUrl: string | null; videoUrl: string | null; sources: { src: string }[] } | null> {
+	try {
+		const video = (await readSubject(env, 'video', id))?.video as (VisibilityFields & { playUrl?: string; videoUrl?: string }) | undefined;
+		if (!video || !isVideoMediaPublic(video) || !isVideoReady(video)) return null;
+		const choice = await choosePlayback(env as never, video as never, { context: 'blur-case' });
+		const [seen] = await asEverybodySees(env, [applyPlayback<{ id: string; playUrl?: string; videoUrl?: string; sources?: { src: string }[] }>({ id, playUrl: video.playUrl, videoUrl: video.videoUrl }, choice, video as never)]);
+		const { playUrl, videoUrl, sources } = seen!;
+		return playUrl || videoUrl || sources?.length ? { playUrl: playUrl || null, videoUrl: videoUrl || null, sources: (sources ?? []).filter((s) => s.src) } : null;
+	} catch (error) {
+		logger.warn('[BlurLists] No preview of a case', { id, error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
 }
 
 /** What the team calls each of them. No name where the index has none yet. */
@@ -92,7 +112,7 @@ export async function namesOf(env: CorrectionsEnv, files: readonly { kind: Kind;
 	]);
 	const paths = files.filter((f) => f.kind === 'picture').map((f) => f.subject);
 	const [seen, shown, grey] = await Promise.all([
-		asEverybodySees(env, (ofVideos?.results ?? []).map((v) => ({ id: v.subject, title: v.title, titleLocalized: v.localized ? (JSON.parse(v.localized) as Record<string, string>) : null, channelName: v.channelName, thumbnailUrl: v.image }))),
+		asEverybodySees<NamedVideo>(env, (ofVideos?.results ?? []).map((v) => ({ id: v.subject, title: v.title, titleLocalized: v.localized ? (JSON.parse(v.localized) as Record<string, string>) : null, channelName: v.channelName, thumbnailUrl: v.image }))),
 		shownPictures(env, paths), greyUrl(env),
 	]);
 	const pictureOf = (path: string) => {
@@ -101,7 +121,7 @@ export async function namesOf(env: CorrectionsEnv, files: readonly { kind: Kind;
 	};
 	const named = new Map<string, SubjectName>();
 	for (const { subject, image } of ofVideos?.results ?? []) {
-		const v = seen.get(subject);
+		const v = seen.find((one) => one.id === subject);
 		named.set(key('video', subject), { title: v?.title || null, titleLocalized: v?.titleLocalized ?? null, pictureKind: null, channelName: v?.channelName ?? null, ownerName: null, image: image ? (v?.thumbnailUrl ?? grey) : null });
 	}
 	for (const p of ofPictures?.results ?? []) named.set(key('picture', p.subject), { title: null, titleLocalized: null, pictureKind: p.pictureKind ?? null, channelName: p.channelName, ownerName: p.ownerName ?? null, image: pictureOf(p.subject) });
@@ -116,12 +136,12 @@ export interface ListPlace {
 	tie: string;
 }
 /** Newest first, but before all what the team waits for. `withheld`: something of this page can't be shown, as its record tells (a takedown, the trash) and the database does not. */
-export async function listFiles(env: CorrectionsEnv, list: ListName, { limit, after }: { limit: number; after?: ListPlace }, now = Date.now()): Promise<{ items: ListItem[]; total: number; next: ListPlace | null; withheld: boolean }> {
+export async function listFiles(env: CorrectionsEnv, list: ListName, { limit, after, without = [] }: { limit: number; after?: ListPlace; without?: readonly string[] }, now = Date.now()): Promise<{ items: ListItem[]; total: number; next: ListPlace | null; withheld: boolean }> {
 	await mustBeOn(env);
 	const [rows, count] = await Promise.all([
-		env.SEARCH_DB!.prepare(`SELECT * FROM (${SQL[list]}) WHERE ?3 IS NULL OR rank < ?3 OR (rank = ?3 AND (at < ?4 OR (at = ?4 AND tie > ?5))) ORDER BY rank DESC, at DESC, tie LIMIT ?2`)
-			.bind(now, limit + 1, after?.rank ?? null, after?.at ?? null, after?.tie ?? null).all<Omit<ListItem, keyof SubjectName> & { rank: number; tie: string }>(),
-		countOf(env, list, now),
+		env.SEARCH_DB!.prepare(`SELECT * FROM (${SQL[list]}) WHERE (?3 IS NULL OR rank < ?3 OR (rank = ?3 AND (at < ?4 OR (at = ?4 AND tie > ?5)))) AND ${notAmong('?6', 'kind', 'subject')} ORDER BY rank DESC, at DESC, tie LIMIT ?2`)
+			.bind(now, limit + 1, after?.rank ?? null, after?.at ?? null, after?.tie ?? null, JSON.stringify(without)).all<Omit<ListItem, keyof SubjectName> & { rank: number; tie: string }>(),
+		countOf(env, list, now, without),
 	]);
 	const all = (rows.results ?? []).slice(0, limit);
 	const last = all.at(-1);
@@ -133,8 +153,8 @@ export async function listFiles(env: CorrectionsEnv, list: ListName, { limit, af
 	return { items: shown.map(({ rank: _rank, tie: _tie, ...file }) => ({ ...file, ...nameOf(file) })), total: count, next: more && last ? { rank: last.rank, at: last.at, tie: last.tie } : null, withheld: shown.length < all.length };
 }
 
-const countOf = async (env: CorrectionsEnv, list: ListName, now: number): Promise<number> =>
-	(await env.SEARCH_DB!.prepare(`SELECT COUNT(*) AS n FROM (${SQL[list]})`).bind(now).first<{ n: number }>())?.n ?? 0;
+const countOf = async (env: CorrectionsEnv, list: ListName, now: number, without: readonly string[]): Promise<number> =>
+	(await env.SEARCH_DB!.prepare(`SELECT COUNT(*) AS n FROM (${SQL[list]}) WHERE ${notAmong('?2', 'kind', 'subject')}`).bind(now, JSON.stringify(without)).first<{ n: number }>())?.n ?? 0;
 
 /** What the media Worker keeps of the month's money (apps/media blur-budget.ts) */
 export interface BudgetView {
@@ -161,12 +181,12 @@ async function budgetNow(env: ListsEnv): Promise<BudgetView | null> {
 }
 
 /** The tabs' counts and the numbers above them: pictures and videos together, but for the hours, which are of videos. */
-export async function blurOverview(env: ListsEnv, now = Date.now()) {
+export async function blurOverview(env: ListsEnv, now = Date.now(), without: readonly string[] = []) {
 	await mustBeOn(env);
 	const db = env.SEARCH_DB!;
-	const cases = (status: string) => db.prepare(`SELECT COUNT(*) AS n FROM blur_cases b WHERE status = '${status}' AND ${NOT_HELD}`).first<{ n: number }>();
+	const cases = (status: string) => db.prepare(`SELECT COUNT(*) AS n FROM blur_cases b WHERE status = '${status}' AND ${NOT_HELD} AND ${notAmong('?1', 'b.kind', 'b.subject')}`).bind(JSON.stringify(without)).first<{ n: number }>();
 	const [open, decided, failed, waiting, blurred, checks, checkedPictures, budget] = await Promise.all([
-		cases('open'), cases('decided'), ...LISTS.map((list) => countOf(env, list, now)) as [Promise<number>, Promise<number>, Promise<number>],
+		cases('open'), cases('decided'), ...LISTS.map((list) => countOf(env, list, now, without)) as [Promise<number>, Promise<number>, Promise<number>],
 		checksOverview(env as never, now), db.prepare(`SELECT COUNT(*) AS n FROM ${PICTURE_BLUR_TABLE} WHERE state IN ('none', 'women')`).first<{ n: number }>(), budgetNow(env),
 	]);
 	return { counts: { open: open?.n ?? 0, failed, waiting, blurred, decided: decided?.n ?? 0 }, checked: checks.checked + (checkedPictures?.n ?? 0), hoursThisMonth: checks.hoursThisMonth, budget };

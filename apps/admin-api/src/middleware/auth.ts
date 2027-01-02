@@ -116,6 +116,15 @@ export async function authMiddleware(c: Context, next: Next) {
   }
 }
 
+/** What /api/blur-corrections (routers/blurCorrections.router.ts, which checks the role too) has for reviewers: each address by itself, so that a new one there is closed to them until it is named here */
+const BLUR_FOR_REVIEWERS: Record<string, RegExp> = {
+  GET: /^\/api\/blur-corrections(\/[\w-]{1,64})?$/,
+  POST: /^\/api\/blur-corrections(\/again|\/[\w-]{1,64}\/(look|decision|undo))?$/,
+};
+/** Content and senior reviewers reach the review queue (VR7), the corrections of blurred women and who they are (/api/me), and nothing else */
+const openToReviewers = (method: string, path: string): boolean =>
+  path === '/api/me' || path === '/api/review' || path.startsWith('/api/review/') || !!BLUR_FOR_REVIEWERS[method]?.test(path);
+
 /**
  * Admin/Moderator role check middleware
  * Must be used AFTER authMiddleware
@@ -147,9 +156,8 @@ export async function adminMiddleware(c: Context, next: Next) {
     // after the response, at most once per user per few minutes; no staff role makes the row inactive
     noteStaffToken(c, auth);
 
-    // Pre-publication review (VR7): content and senior reviewers reach the review queue and who they are (/api/me) only
-    const reviewQueueOnly = !isAdmin && !isModerator && (c.req.path === '/api/me' || c.req.path === '/api/review' || c.req.path.startsWith('/api/review/')) && isReviewer(roles);
-    if (!isAdmin && !isModerator && !reviewQueueOnly) {
+    const asReviewer = !isAdmin && !isModerator && isReviewer(roles) && openToReviewers(c.req.method, c.req.path);
+    if (!isAdmin && !isModerator && !asReviewer) {
       logger.warn(`User ${auth.userId} attempted admin access without proper role`, {
         roles,
         email: maskEmail(auth.email),

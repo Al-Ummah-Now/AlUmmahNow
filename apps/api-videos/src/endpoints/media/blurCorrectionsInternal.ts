@@ -5,9 +5,11 @@
  *   GET  /internal/blur-corrections                ?status=open | decided & cursor= & limit=
  *   GET  /internal/blur-corrections/overview       how many are in each view, and the month
  *   GET  /internal/blur-corrections/files          ?list=failed | waiting | blurred & limit= & cursor= (lib/media/blur-lists.ts)
+ *   POST /internal/blur-corrections/list, /overview, /files: the same three without what is in { without }, which is closed to who asks
+ *   GET  /internal/blur-corrections/about          ?id= or ?kind= & subject=: the file, and what reviews can name it by
  *   POST /internal/blur-corrections/again          { kind, subject }: a check that was given up
  *   POST /internal/blur-corrections                { kind, subject }: the case of any picture or video
- *   GET  /internal/blur-corrections/:id
+ *   GET  /internal/blur-corrections/:id            with `preview`, of a video: what plays for everybody
  *   POST /internal/blur-corrections/:id/look       the clear picture or video, for a short time; written down first
  *   POST /internal/blur-corrections/:id/decision   { decision, version, people? }: of a video, who is shown or blurred, and the places that are marked
  *   POST /internal/blur-corrections/:id/undo       { version }, for ten minutes
@@ -16,8 +18,8 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { apiError } from '../../lib/api-error';
-import { caseFor, CorrectionError, decideCorrection, listCorrections, MARK_MS, MARKS, PAGE, readCorrection, recordLook, retryNotice, undoDecision, type CorrectionsEnv, type People } from '../../lib/media/blur-corrections';
-import { blurOverview, listFiles, LISTS, namesOf, tryAgain, type ListsEnv } from '../../lib/media/blur-lists';
+import { caseFor, CorrectionError, decideCorrection, listCorrections, MARK_MS, MARKS, PAGE, readCorrection, recordLook, reviewedAs, retryNotice, undoDecision, type CorrectionsEnv, type People } from '../../lib/media/blur-corrections';
+import { blurOverview, listFiles, LISTS, namesOf, previewOf, tryAgain, type ListsEnv } from '../../lib/media/blur-lists';
 import { applyPlayback, choosePlayback } from '../../lib/media/playback';
 import { clearUrl } from '../../lib/media/picture-blur';
 import { publicUrl } from '../../lib/media/picture-check';
@@ -31,6 +33,8 @@ const List = z.enum(LISTS);
 const Limit = z.coerce.number().int().min(1).max(100).default(PAGE);
 const Place = z.string().regex(/^\d{1,6}~\d{1,16}~[\w-]{1,80}$/).optional();
 const Open = z.object({ actorId, kind: z.enum(['picture', 'video']), subject: z.string().min(1).max(500) });
+const Without = z.object({ without: z.array(z.string().max(600)) });
+const About = z.union([z.object({ id: z.string().min(1).max(64) }), Open.omit({ actorId: true })]);
 const Look = z.object({ actorId });
 const Undo = z.object({ actorId, version });
 const Retry = z.object({ id: z.string().min(1).max(64) });
@@ -65,28 +69,41 @@ export function createBlurCorrectionsInternalRouter() {
 		await next();
 		c.header('cache-control', 'no-store');
 	});
-	app.get('/', async (c) => {
+	/** A GET leaves nothing out. Null: a POST that does not say what to */
+	const withoutOf = async (c: Context<Env>) => (c.req.method === 'GET' ? [] : ((await bodyOf(c, Without))?.without ?? null));
+	const cases = async (c: Context<Env>) => {
+		const without = await withoutOf(c);
 		const status = Status.safeParse(c.req.query('status') ?? 'open');
 		const cursor = Cursor.safeParse(c.req.query('cursor'));
 		const limit = Limit.safeParse(c.req.query('limit'));
-		if (!status.success || !cursor.success || !limit.success) return apiError(c, 400, 'invalid_request');
+		if (!status.success || !cursor.success || !limit.success || !without) return apiError(c, 400, 'invalid_request');
 		const [at, id] = cursor.data?.split('~') ?? [];
-		const { items, next, withheld } = await listCorrections(c.env, status.data, id ? { at: Number(at), id } : undefined, limit.data);
+		const { items, next, withheld } = await listCorrections(c.env, status.data, id ? { at: Number(at), id } : undefined, limit.data, without);
 		const nameOf = await namesOf(c.env, items);
 		return c.json({ success: true, result: { items: items.map((item) => ({ ...item, ...nameOf(item) })), cursor: next ? `${next.at}~${next.id}` : null, withheld } });
-	});
+	};
+	app.get('/', cases);
+	app.post('/list', cases);
 	app.post('/', async (c) => {
 		const body = await bodyOf(c, Open);
 		return body ? c.json({ success: true, result: { id: await caseFor(c.env, body.kind, body.subject) } }) : apiError(c, 400, 'invalid_request');
 	});
-	app.get('/overview', async (c) => c.json({ success: true, result: await blurOverview(c.env) }));
-	app.get('/files', async (c) => {
+	app.get('/about', async (c) => {
+		const of = About.safeParse(c.req.query());
+		return of.success ? c.json({ success: true, result: await reviewedAs(c.env, of.data) }) : apiError(c, 400, 'invalid_request');
+	});
+	app.on(['GET', 'POST'], '/overview', async (c) => {
+		const without = await withoutOf(c);
+		return without ? c.json({ success: true, result: await blurOverview(c.env, undefined, without) }) : apiError(c, 400, 'invalid_request');
+	});
+	app.on(['GET', 'POST'], '/files', async (c) => {
+		const without = await withoutOf(c);
 		const list = List.safeParse(c.req.query('list'));
 		const limit = Limit.safeParse(c.req.query('limit'));
 		const cursor = Place.safeParse(c.req.query('cursor'));
-		if (!list.success || !limit.success || !cursor.success) return apiError(c, 400, 'invalid_request');
+		if (!list.success || !limit.success || !cursor.success || !without) return apiError(c, 400, 'invalid_request');
 		const [rank, at, tie] = cursor.data?.split('~') ?? [];
-		const { next, ...page } = await listFiles(c.env, list.data, { limit: limit.data, after: tie ? { rank: Number(rank), at: Number(at), tie } : undefined });
+		const { next, ...page } = await listFiles(c.env, list.data, { limit: limit.data, without, after: tie ? { rank: Number(rank), at: Number(at), tie } : undefined });
 		return c.json({ success: true, result: { ...page, cursor: next ? `${next.rank}~${next.at}~${next.tie}` : null } });
 	});
 	app.post('/again', async (c) => {
@@ -102,7 +119,8 @@ export function createBlurCorrectionsInternalRouter() {
 	});
 	app.get('/:id', async (c) => {
 		const one = await readCorrection(c.env, c.req.param('id'));
-		return c.json({ success: true, result: { ...one, ...(await namesOf(c.env, [one]))(one) } });
+		const [nameOf, preview] = await Promise.all([namesOf(c.env, [one]), one.kind === 'video' ? previewOf(c.env, one.subject) : null]);
+		return c.json({ success: true, result: { ...one, ...nameOf(one), ...(one.kind === 'video' ? { preview } : {}) } });
 	});
 	app.post('/:id/look', async (c) => {
 		const body = await bodyOf(c, Look);

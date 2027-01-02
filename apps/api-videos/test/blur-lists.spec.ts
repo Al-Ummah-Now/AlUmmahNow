@@ -7,7 +7,7 @@ import { createBlurCorrectionsInternalRouter } from '../src/endpoints/media/blur
 import { forgetBlurWomen } from '../src/lib/blur-women';
 import { forgetNoVideo } from '../src/lib/media/blur-guard';
 import { clearOwnerCache } from '../src/middleware/bunny-signing';
-import { caseFor, decideCorrection, listCorrections, requestCorrection } from '../src/lib/media/blur-corrections';
+import { caseFor, decideCorrection, listCorrections, readCorrection, requestCorrection } from '../src/lib/media/blur-corrections';
 import { blurOverview, listFiles, tryAgain, type ListName, type ListPlace } from '../src/lib/media/blur-lists';
 import { greyUrl } from '../src/lib/media/picture-blur';
 import { contentOf } from '../src/lib/media/video-blur-answer';
@@ -200,6 +200,49 @@ describe('the lists', () => {
 		assert.deepEqual(page.items.map((i) => i.subject).sort(), [...failed, '/other.jpg'].sort());
 		assert.deepEqual([page.total, page.withheld, (await blurOverview(s.env, NOW)).counts.failed], [4, false, 4], 'nothing is counted that is not shown');
 	});
+	it('what is closed to who asks is in no list, no number and no page, and nothing says so', async () => {
+		const s = await setup();
+		for (const id of ['a', 'b', 'c', 'closed']) await s.video(id, 'failed');
+		s.picture('/pub/thumbs/closed/1.jpg', 'failed', { kind: 'video_thumbnail' });
+		s.picture('/thumbnails/a/1.jpg', 'failed', { kind: 'video_thumbnail' });
+		s.picture('/post.jpg', 'failed', { channel: 'ch9' });
+		s.picture('/avatar.jpg', 'failed', { channel: 'ch9', kind: 'channel_avatar' });
+		s.picture('/me.jpg', 'failed', { owner: 'u9', channel: 'ch9', kind: 'profile_avatar' });
+		s.run("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, created_at, updated_at) VALUES ('/nobodys.jpg', 'failed', 'public', 'ffffffffffffffff', 'jpg', 1, 1)");
+		for (const id of ['a', 'closed']) await requestCorrection(s.env, { kind: 'video', subject: id, userId: 'u2', want: 'blur' }, NOW);
+		const without = ['video:closed', 'post_image:ch9', 'profile_avatar:u9', 'channel_avatar:other'];
+		const ask = async (path: string, body?: object) => ((await (await createBlurCorrectionsInternalRouter().request(path, body && { method: 'POST', body: JSON.stringify(body) }, s.env)).json()) as any).result;
+		const seen: string[] = [];
+		for (let cursor: string | null = ''; cursor !== null;) {
+			const page = await ask(`/files?list=failed&limit=2${cursor && `&cursor=${cursor}`}`, { without });
+			assert.deepEqual([page.total, page.withheld], [6, false]);
+			assert.ok(page.items.length === 2, 'every page is full');
+			seen.push(...page.items.map((i: any) => i.subject));
+			cursor = page.cursor;
+		}
+		assert.deepEqual(seen.sort(), ['/avatar.jpg', '/nobodys.jpg', '/thumbnails/a/1.jpg', 'a', 'b', 'c']);
+		const cases = await ask('/list?status=open', { without });
+		assert.deepEqual([cases.items.map((i: any) => i.subject), cases.withheld], [['a'], false]);
+		const { counts } = await ask('/overview', { without });
+		assert.deepEqual([counts.open, counts.failed], [1, 6]);
+		for (const [path, key] of [['/files?list=failed', 'total'], ['/overview', 'counts']] as const) assert.deepEqual((await ask(path, { without: [] }))[key], (await ask(path))[key]);
+		assert.deepEqual([(await ask('/overview')).counts.failed, (await ask('/list', { without: [] })).items.length], [10, 2]);
+		for (const path of ['/list', '/files?list=failed', '/overview']) assert.equal((await createBlurCorrectionsInternalRouter().request(path, { method: 'POST', body: '{}' }, s.env)).status, 400, `${path}: one that does not say what is closed gets nothing`);
+	});
+	it('tells what reviews can name a file by, of a case too', async () => {
+		const s = await setup();
+		await s.video('v1', 'done', { checked_at: 5 });
+		await requestCorrection(s.env, { kind: 'video', subject: 'v1', userId: 'u2', want: 'blur' }, NOW);
+		const id = s.env.SEARCH_DB.db.prepare('SELECT id FROM blur_cases').get().id;
+		s.picture('/post.jpg', 'none', { channel: 'ch9' });
+		s.picture('/me.jpg', 'none', { owner: 'u9', kind: 'profile_cover' });
+		s.picture('/env/qa/thumbnails/v1/1.jpg', 'none', { kind: 'video_thumbnail' });
+		const ask = async (query: Record<string, string>) => { const res = await createBlurCorrectionsInternalRouter().request(`/about?${new URLSearchParams(query)}`, undefined, s.env); return [res.status, ((await res.json()) as any).result]; };
+		assert.deepEqual(await ask({ id }), [200, { kind: 'video', subject: 'v1', about: ['video:v1'] }]);
+		const about = async (subject: string) => (await ask({ kind: 'picture', subject }))[1].about;
+		assert.deepEqual([await about('/post.jpg'), await about('/me.jpg'), await about('/env/qa/thumbnails/v1/1.jpg'), await about('/unknown.jpg')], [['post_image:ch9'], ['profile_cover:u9'], ['video:v1'], []]);
+		assert.deepEqual([(await ask({ id: 'none' }))[0], (await ask({}))[0]], [404, 400]);
+	});
 	it('a takedown that is only on the record keeps the video off the page, which says that something is missing', async () => {
 		const s = await setup();
 		for (const id of ['held', 'kept']) await s.video(id, 'failed');
@@ -259,7 +302,7 @@ describe('the cover of a video', () => {
 		const womenBlur = { of: CLEAR, result: 'women', blurred: { rev: BLURRED, access } };
 		await s.video(ID, 'done', { rev: BLURRED, places: 'p', checked_at: 5, thumbnailUrl });
 		const record = JSON.parse(await (await s.env.videos.get(ID)).text());
-		const video = { ...record, womenBlur, thumbnailUrl, title: `see https://media.qa.alummahnow.net/pub/${ID}/${CLEAR}/stream.mp4`, media: { providers: { bunny: { ref: GUID, status: 'ready' } } }, r2: { ...record.r2, rev: CLEAR, access } };
+		const video = { ...record, womenBlur, thumbnailUrl, playUrl: `https://media.qa.alummahnow.net/pub/${ID}/${CLEAR}/master.m3u8`, videoUrl: `https://media.qa.alummahnow.net/pub/${ID}/${CLEAR}/video.mp4`, title: `see https://media.qa.alummahnow.net/pub/${ID}/${CLEAR}/stream.mp4`, media: { providers: { bunny: { ref: GUID, status: 'ready' } } }, r2: { ...record.r2, rev: CLEAR, access } };
 		await s.env.videos.put(ID, JSON.stringify(video));
 		s.run('UPDATE search_videos SET payload = ? WHERE id = ?', JSON.stringify(projectVideo(videoFixture(video))!.payload), ID);
 		s.run("INSERT INTO media_provider_refs (provider, ref, video_id, created_at) VALUES ('bunny', ?, ?, 'x')", GUID, ID);
@@ -277,6 +320,61 @@ describe('the cover of a video', () => {
 			const { image } = result.items?.[0] ?? result;
 			assert.match(image, access === 'pub' ? new RegExp(`/pub/${ID}/${BLURRED}/thumb\\.jpg$`) : new RegExp(`/priv/(?!-/)[^/]+/${ID}/${BLURRED}/thumb\\.jpg$`), 'the blurred one, with a token where it is private');
 		}
+		const { preview } = JSON.parse(answers[2]![1]).result;
+		const plays = access === 'pub' ? new RegExp(`/pub/${ID}/${BLURRED}/master\\.m3u8$`) : new RegExp(`/priv/(?!-/)[^/]+/${ID}/${BLURRED}/master\\.m3u8$`);
+		assert.match(preview.playUrl, plays, 'what everybody sees, for who has no other way to ask for it');
+		assert.deepEqual([preview.sources.map((x: { src: string }) => x.src), preview.videoUrl], [[preview.playUrl], null]);
+		for (const hidden of [{ visibility: 'private', isPublic: false }, { review: { status: 'in_review' } }, { review: { status: 'checking' } }, { uploadStatus: 'processing' }, { suspensionHolds: [{ id: 'h' }] }]) {
+			await s.env.videos.put(ID, JSON.stringify({ ...video, ...hidden }));
+			const [status, text] = await get(`/${id}`);
+			assert.deepEqual([status, JSON.parse(text).result.preview], [200, null], 'one that is not public plays only after a look that is written down');
+		}
+	});
+	it('one that nobody is blurred in plays as it is, and a case opens also when nothing plays', async () => {
+		const s = await setup();
+		await s.video('v1', 'done', { checked_at: 5 });
+		const id = await caseFor(s.env, 'video', 'v1', NOW).catch(async () => { await requestCorrection(s.env, { kind: 'video', subject: 'v1', userId: 'u2', want: 'blur' }, NOW); return s.env.SEARCH_DB.db.prepare('SELECT id FROM blur_cases').get().id; });
+		const get = async () => { const res = await createBlurCorrectionsInternalRouter().request(`/${id}`, undefined, s.env); return [res.status, ((await res.json()) as any).result] as const; };
+		const [status, result] = await get();
+		assert.deepEqual([status, result.subject, result.preview], [200, 'v1', null]);
+		const playUrl = 'https://media.qa.alummahnow.net/pub/v1/aaaaaaaa11111111/master.m3u8';
+		await s.env.videos.put('v1', JSON.stringify({ ...JSON.parse(await (await s.env.videos.get('v1')).text()), playUrl }));
+		const read = s.env.videos.get.bind(s.env.videos);
+		let reads = 0;
+		s.env.videos.get = (...args: [string]) => { reads++; return read(...args); };
+		assert.equal((await get())[1].preview.playUrl, playUrl);
+		const last = reads;
+		reads = 0;
+		s.env.videos.get = (...args: [string]) => { if (++reads === last) throw new Error('R2 away'); return read(...args); };
+		const [also, without] = await get();
+		assert.deepEqual([also, without.subject, without.preview], [200, 'v1', null], 'the preview alone failed');
+		s.env.videos.get = read;
+		s.picture('/n.jpg', 'none');
+		const picture = await caseFor(s.env, 'picture', '/n.jpg', NOW);
+		const answer = (await (await createBlurCorrectionsInternalRouter().request(`/${picture}`, undefined, s.env)).json()) as any;
+		assert.ok(!('preview' in answer.result));
+	});
+	it('a case tells another file and another encode apart, and a report from both, without naming any', async () => {
+		const s = await setup();
+		await s.video('v1', 'done', { checked_at: 5 });
+		const ask = (userId: string) => requestCorrection(s.env, { kind: 'video', subject: 'v1', userId, want: 'blur' }, NOW);
+		await ask('u2');
+		const id = s.env.SEARCH_DB.db.prepare('SELECT id FROM blur_cases').get().id as string;
+		const read = async () => readCorrection(s.env, id, NOW);
+		const put = async (change: (v: any) => void) => { const v = JSON.parse(await (await s.env.videos.get('v1')).text()); change(v); await s.env.videos.put('v1', JSON.stringify(v)); };
+		const first = await read();
+		await ask('u3');
+		const reported = await read();
+		assert.ok(reported.version > first.version);
+		assert.deepEqual([reported.file, reported.encode], [first.file, first.encode]);
+		await put((v) => { v.r2.rev = 'dddddddd44444444'; });
+		const encoded = await read();
+		assert.equal(encoded.file, first.file);
+		assert.notEqual(encoded.encode, first.encode);
+		await put((v) => { v.r2.round = 'another'; v.uploadRound = 'another'; v.blurFile = 7; });
+		const other = await read();
+		assert.notEqual(other.file, first.file);
+		for (const one of [first, encoded, other]) assert.ok(!/aaaaaaaa11111111|dddddddd44444444/.test(JSON.stringify(one)));
 	});
 });
 

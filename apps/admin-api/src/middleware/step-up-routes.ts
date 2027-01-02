@@ -10,6 +10,7 @@
 import type { Context, Hono } from 'hono';
 import { stepUp } from './passkeys';
 import { approveNeedsStepUp, revealNeedsStepUp } from '../routers/review.router';
+import { lookNeedsStepUp } from '../routers/blurCorrections.router';
 import { kidsSuitableNeedsStepUp } from '../routers/kidsChecks.router';
 import { adProposalNeedsStepUp, featureProposalNeedsStepUp, requestNeedsStepUp, tierProposalNeedsStepUp } from '../routers/workflows.router';
 
@@ -39,6 +40,8 @@ export const STEP_UP_ROUTES: readonly { method: Method; path: string; what: stri
   // approving an escalated item (minors, extremism)
   { method: 'POST', path: '/api/review/:id/reveal', what: 'Reveal a review item with a minor flagged', when: revealNeedsStepUp },
   { method: 'POST', path: '/api/review/:id/decision', what: 'Approve an escalated review item', when: approveNeedsStepUp },
+  // Women blurred: the clear picture or video, where a review of it has a minor flagged
+  { method: 'POST', path: '/api/blur-corrections/:id/look', what: 'See the clear version of a file with a minor flagged', when: lookNeedsStepUp },
   // Kids check: calling a video held for child safety suitable for kids, which lifts the hold
   { method: 'POST', path: '/api/review/kids/:id/decision', what: 'Call a video held for child safety suitable for kids', when: kidsSuitableNeedsStepUp },
   // Permanent deletes ("Delete permanently now")

@@ -76,6 +76,8 @@ const NOT_A_SETTING: Readonly<Record<string, readonly [number, string]>> = {
   [`${P}moderation/review/[id]/MissedFlags.tsx`]: [2, RECORD],
   [`${P}moderation/review/[id]/ReviewWorkspace.tsx`]: [2, RECORD],
   [`${P}moderation/review/kids/[id]/KidsCheckItem.tsx`]: [1, RECORD],
+  [`${P}moderation/review/women/[id]/BlurVideo.tsx`]: [1, RECORD],
+  [`${P}moderation/review/women/[id]/PlayBar.tsx`]: [1, 'the time of the video that plays'],
   [`${P}newsletter/NewsletterAdmin.tsx`]: [1, 'the text of one issue'],
   [`${P}newsletter/subscribers/page.tsx`]: [2, FILTER],
   [`${P}operations/abuse/page.tsx`]: [2, FILTER],

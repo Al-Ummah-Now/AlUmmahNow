@@ -23,6 +23,7 @@ Staff roles: Super Admin, Admin, Moderator, Writer, Content Reviewer, Senior Rev
 | Ban / unban a user, delete a user's data | `POST /api/content/users/:id/ban`, `/unban`, `/delete-data` |
 | Report outcome "banned" (bans the owner) | `POST /api/moderation/reports/:reportId/action` with `action: "banned"` |
 | Reveal a review item with a minor flagged (a `minor_present` finding) | `POST /api/review/:id/reveal` |
+| See the clear version of a picture or video with a minor flagged in a review of it (women blurred) | `POST /api/blur-corrections/:id/look` |
 | Approve an escalated review item (`escalate = 1`) | `POST /api/review/:id/decision` with `decision: "approve"` |
 | Delete permanently | `POST /api/content/deletions/:kind/:id/purge`, `/api/trash/:kind/:id/purge`, `/api/status/incidents/:id/purge`, `/api/status/webhooks/:id/purge`, `/api/invites/:id/purge` |
 | Purge now (Platform settings → Retention) | `POST /api/retention/purges/:purge` |
