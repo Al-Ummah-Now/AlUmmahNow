@@ -10,8 +10,6 @@
 @font-face{font-family:'Source Serif 4';font-weight:400;font-display:swap;src:url('/theme-kit/fonts/source-serif-4-latin-400-normal.woff2') format('woff2')}
 @font-face{font-family:'Source Serif 4';font-weight:600;font-display:swap;src:url('/theme-kit/fonts/source-serif-4-latin-600-normal.woff2') format('woff2')}
 @font-face{font-family:'Source Serif 4';font-weight:700;font-display:swap;src:url('/theme-kit/fonts/source-serif-4-latin-700-normal.woff2') format('woff2')}
-/* Captions only, when the viewer picks the font with vowel marks (lib/video/caption-font.ts) */
-@font-face{font-family:'Tashkeel Captions';font-weight:400;font-display:swap;src:url('/theme-kit/fonts/tashkeel-captions-bb9d43c1.woff2') format('woff2')}
 
 /*
  * Al Ummah Now navigation contract (docs/design/NAV.md): the header account button, the account
@@ -55,10 +53,6 @@
 }
 .aun-icon-btn {
   padding-inline: 0;
-}
-/* A press is the button's, also when its icon is drawn anew meanwhile (NAV.md) */
-.aun-icon-btn > * {
-  pointer-events: none;
 }
 .aun-acct-btn {
   max-width: 15rem;
@@ -262,10 +256,8 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   flex-direction: column;
   gap: var(--fanous-spacing-sm, 8px);
 }
-.aun-header-panel a,
-.aun-header-panel button.aun-more {
+.aun-header-panel a {
   display: flex;
-  flex: none;
   align-items: center;
   min-height: 2.75rem;
   padding-inline: var(--fanous-spacing-md, 12px);
@@ -275,27 +267,10 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   font-weight: 500;
   text-decoration: none;
 }
-/* a control that left the bar (larger text): its icon and its words, on the row of a link */
-.aun-header-panel .aun-more {
-  gap: var(--fanous-spacing-md, 12px);
-  width: 100%;
-  border: 0;
-  background: none;
-  font-family: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.aun-header-panel .aun-more svg {
-  width: 1.25rem;
-  height: 1.25rem;
-  flex: none;
-}
-.aun-header-panel a:hover,
-.aun-header-panel button.aun-more:hover {
+.aun-header-panel a:hover {
   background: var(--fanous-c-nav-hover);
 }
-.aun-header-panel a:focus-visible,
-.aun-header-panel button.aun-more:focus-visible {
+.aun-header-panel a:focus-visible {
   outline: 2px solid var(--fanous-c-nav-active-text);
   outline-offset: -2px;
 }
@@ -401,14 +376,6 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   -webkit-appearance: none;
   appearance: none;
 }
-/* room for the marks of Arabic letters, typed and in the hint */
-input.aun-search-input {
-  height: auto;
-  line-height: 2.25rem;
-}
-input.aun-search-input::placeholder {
-  overflow: clip visible;
-}
 .aun-search-input::placeholder,
 .aun-search-launch .aun-search-input {
   color: var(--fanous-c-nav-search-placeholder);
@@ -421,7 +388,9 @@ input.aun-search-input::placeholder {
   appearance: none;
 }
 /* the clear button an app adds inside .aun-search-field once there is text. A flex item after the input,
-   not laid over it, so text never runs under it whatever the query's direction */
+   not laid over it: the input ends where the button starts, so text never runs under it whatever the
+   query's direction (a Latin query on /ar is left to right inside a right-to-left field, which put an
+   input-side padding on the wrong side) */
 .aun-search-clear {
   position: static;
   flex: none;
@@ -624,7 +593,8 @@ input.aun-search-input::placeholder {
   }
 }
 /* below 400px the bar is at its tightest: 4px between groups, the account button is the avatar alone
-   (the caret goes; the name stays its accessible name), so language, light/dark and the account still fit on a 320px phone */
+   (the caret goes; the name stays its accessible name) and the environment badge sits on the logo's
+   corner instead of beside it, so language, light/dark and the account still fit on a 320px phone */
 @media (max-width: 24.99rem) {
   .aun-header {
     --aun-header-gap: var(--fanous-spacing-xs, 4px);
@@ -635,31 +605,12 @@ input.aun-search-input::placeholder {
   .aun-acct-btn {
     padding-inline: var(--fanous-spacing-xs, 4px);
   }
-}
-/* below 480px the environment badge stands on the logo whole and takes no room, whatever the font: its width and the
-   bar's gap, taken back. Beside the logo it ran the controls into each other. The logo stands alone with it, as every
-   logo does below 400px; without a badge (production) nothing changes */
-@media (max-width: 29.99rem) {
-  .aun-header .aun-env {
+  .aun-env {
     align-self: flex-end;
-    justify-content: center;
-    width: 2.25rem;
-    height: 1rem;
     margin-block-end: 0.625rem;
-    margin-inline-start: calc(-2.25rem - var(--aun-header-gap));
-    padding-inline: 0;
-    font-size: 0.5625rem;
-    letter-spacing: 0.02em;
+    margin-inline-start: -1.375rem;
     box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
     position: relative;
-  }
-  .aun-header:has(.aun-env) .aun-brand-text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 
@@ -713,129 +664,6 @@ input.aun-search-input::placeholder {
   .aun-signin {
     padding-inline: var(--fanous-spacing-md, 12px);
   }
-}
-/* below 360px, signed out: «تسجيل الدخول» beside a search button is still up to 36px wider than a 320px
-   bar in a theme with a wide Arabic face (Zujaj), and the search button, whose group shrinks to nothing,
-   ran over the logo and the language button. The two words go down to 13px, Sign in to 8px a side, and the
-   icon buttons to 36px wide; every control stays 40px tall */
-@media (max-width: 22.49rem) {
-  .aun-lang:has(~ .aun-signin, ~ * .aun-signin),
-  .aun-signin {
-    font-size: 0.8125rem;
-  }
-  .aun-signin {
-    padding-inline: var(--fanous-spacing-sm, 8px);
-  }
-  .aun-header:has(.aun-signin) .aun-icon-btn {
-    min-width: 2.25rem;
-  }
-}
-
-/* ---------- larger text on a phone (docs/design/NAV.md "Larger text") ----------
-   Media queries in rem follow the reader's text size: a 390px phone at 200% counts as 195px. At the normal size every
-   phone from 320px is 20rem or wider, so nothing here touches it. Below 20rem controls leave the bar for the app's
-   menu instead of getting smaller: Search, light/dark, language, then the bell; Arabic earlier, its words are longer.
-   An app opts in with .aun-header-more on the bar; each row (.aun-more-search, -mode, -lang, -bell; moreRowsHtml)
-   shows exactly while its control is out of the bar. .aun-more-menu: a menu button that is there only then. */
-@media (min-width: 20rem) {
-  .aun-more-menu,
-  .aun-more-search,
-  .aun-more-mode:lang(ar),
-  .aun-more-lang:lang(ar) {
-    display: none !important;
-  }
-}
-@media (min-width: 19rem) {
-  .aun-more-mode:not(:lang(ar)) {
-    display: none !important;
-  }
-}
-@media (min-width: 16.5rem) {
-  .aun-more-lang:not(:lang(ar)) {
-    display: none !important;
-  }
-}
-@media (min-width: 12.5rem) {
-  .aun-more-bell {
-    display: none !important;
-  }
-}
-@media not all and (min-width: 20rem) {
-  .aun-header-more {
-    --aun-header-pad: var(--fanous-spacing-sm, 8px);
-  }
-  .aun-header-more .aun-search-open,
-  .aun-header-more .aun-mode:lang(ar),
-  .aun-header-more .aun-lang:lang(ar) {
-    display: none !important;
-  }
-  /* the logo never gives way, and the steps below 360px that made words and buttons smaller are not used */
-  .aun-header-more .aun-brand {
-    flex: none;
-  }
-  .aun-header-more .aun-menu-btn ~ .aun-brand {
-    margin-inline-start: 0;
-  }
-  .aun-header-more .aun-icon-btn.aun-icon-btn {
-    min-width: 2.5rem;
-  }
-  .aun-header-more .aun-lang.aun-lang {
-    font-size: 0.9375rem;
-  }
-  /* Alone with the menu button and the logo, long words («تسجيل الدخول» at 320px and 200%) may still not fit:
-     only they come down to the room there is: the bar less --aun-row-kept (the button and the logo, 4.5rem,
-     and 62px of padding and gaps; an app without the button sets its own), over --aun-signin-ems, how many times their
-     size the words are wide. Never below their normal 13px on a 320px phone's glass (6.5px zoomed to 160px) */
-  .aun-header-more {
-    --aun-signin-ems: 3.8;
-  }
-  .aun-header-more:lang(ar) {
-    --aun-signin-ems: 7.4;
-  }
-  .aun-header-more .aun-signin.aun-signin {
-    padding-inline: var(--fanous-spacing-sm, 8px);
-    font-size: min(0.9375rem, max(min(13px, 4.0625vw), calc((100vw - var(--aun-row-kept, calc(4.5rem + 62px))) / var(--aun-signin-ems))));
-  }
-}
-/* zoomed: padding is double on the glass */
-@media not all and (min-width: 200px) {
-  .aun-header-more {
-    --aun-header-pad: var(--fanous-spacing-xs, 4px);
-    --aun-row-kept: calc(4.5rem + 48px);
-  }
-  .aun-header-more .aun-signin.aun-signin {
-    padding-inline: var(--fanous-spacing-xs, 4px);
-  }
-}
-@media not all and (min-width: 19rem) {
-  .aun-header-more .aun-mode {
-    display: none !important;
-  }
-}
-@media not all and (min-width: 16.5rem) {
-  .aun-header-more .aun-lang {
-    display: none !important;
-  }
-}
-@media not all and (min-width: 12.5rem) {
-  .aun-header-more .aun-bell {
-    display: none !important;
-  }
-}
-
-/* The bell is in the menu and something is unread: the dot on the button that opens the menu, whose name says so too */
-.aun-menu-btn {
-  position: relative;
-}
-.aun-menu-dot {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  width: 0.625rem;
-  height: 0.625rem;
-  border-radius: var(--fanous-radius-full, 999px);
-  background: var(--fanous-c-button-destructive-bg);
-  box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
 }
 
 /* text for screen readers only (the language button's action) */
@@ -1448,7 +1276,7 @@ html[lang=ar] :is(h1,h2,h3) [dir=auto]:dir(ltr){letter-spacing:-.01em}:is(h1,h2,
 /* Navigation */
 .nv-panel{position:fixed;z-index:45;inset-block:0;inset-inline-start:0;width:var(--rail);padding-block-start:64px;display:flex;flex-direction:column;background:var(--m-rail);box-shadow:var(--m-rail-edge);-webkit-backdrop-filter:var(--m-blur);backdrop-filter:var(--m-blur)}html[data-rail-moving] .nv-panel{transition:width 220ms cubic-bezier(.2,0,0,1)}
 .demo-banner~* .nv-panel{padding-block-start:92px}.nv-scroll{flex:1;overflow-y:auto;overflow-x:hidden;padding:var(--fanous-spacing-sm)}
-.nv-group+.nv-group{margin-block-start:var(--fanous-spacing-sm);padding-block-start:var(--fanous-spacing-sm);border-block-start:1px solid var(--fanous-c-drawer-divider)}@media(min-width:20rem){.aun-more-menu+.nv-group{margin-block-start:0;padding-block-start:0;border-block-start:0}}.nv-heading{display:none;padding:var(--fanous-spacing-sm) var(--fanous-spacing-md);font-size:12px;font-weight:600;color:var(--fanous-color-text-muted)}
+.nv-group+.nv-group{margin-block-start:var(--fanous-spacing-sm);padding-block-start:var(--fanous-spacing-sm);border-block-start:1px solid var(--fanous-c-drawer-divider)}.nv-heading{display:none;padding:var(--fanous-spacing-sm) var(--fanous-spacing-md);font-size:12px;font-weight:600;color:var(--fanous-color-text-muted)}
 .nv{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 2px;border-radius:var(--r-lg);color:var(--fanous-c-drawer-text)!important;text-decoration:none;font-size:11px;line-height:1.2;text-align:center;transition:background-color 140ms}.nv svg{width:22px;height:22px;stroke-width:1.75;color:var(--fanous-c-drawer-icon);flex:none}.nv span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}@media(hover:hover){.nv:hover{background:var(--m-hover)}}.nv:active{background:var(--m-active)}.nv[aria-current=page]{background:var(--m-active);box-shadow:var(--m-active-edge);font-weight:600;color:var(--fanous-c-drawer-active-text)!important}.nv[aria-current=page] svg{color:var(--fanous-c-drawer-active-text);stroke-width:2.1}
 .nv[aria-current=page]::before{content:"";position:absolute;inset-inline-start:0;top:50%;width:var(--m-ind-w);height:var(--m-ind-h);margin-block-start:calc(var(--m-ind-h)/-2);background:var(--m-ind);clip-path:var(--m-ind-shape)}
 /* The active item's label keeps clear of its indicator bar on both sides (centred icon; Arabic labels reached the bar, AUDIT-2 2026-11-22) */
@@ -1463,12 +1291,6 @@ html[lang=ar] :is(h1,h2,h3) [dir=auto]:dir(ltr){letter-spacing:-.01em}:is(h1,h2,
 .nv[aria-current=page]::after{content:"";position:absolute;inset-inline-start:-14px;top:50%;width:44px;height:44px;margin-block-start:-22px;background:radial-gradient(closest-side,var(--m-glow),transparent);pointer-events:none}
 .nv-foot{display:flex;flex-direction:column;align-items:center;gap:2px;padding:var(--fanous-spacing-sm);border-block-start:1px solid var(--fanous-c-drawer-divider)}.ic-sm{width:44px;height:44px;color:var(--fanous-c-drawer-icon)}.ic-sm svg{width:18px;height:18px}@media(hover:hover){.ic-sm:hover{background:var(--m-hover)}}.nv-lang span{display:none}.nv-close{display:none}
 html[data-rail=open] .nv-panel{width:264px}html[data-rail=open] .nv{flex-direction:row;gap:var(--fanous-spacing-md);padding:0 var(--fanous-spacing-md);height:44px;font-size:14px;text-align:start}html[data-rail=open] .nv-heading{display:block}html[data-rail=open] .nv-foot{flex-direction:row;justify-content:flex-start;padding-inline:var(--fanous-spacing-md)}html[data-rail=open] .nv-lang{width:auto;padding-inline:var(--fanous-spacing-sm);gap:6px;font-size:13px}html[data-rail=open] .nv-lang span{display:inline}
-/* What a bar along the bottom of the screen must know, in one place, and it follows the tab bar itself:
-   --tabbar-space is the height the phone tab bar covers (0 from 1024px, and on a page that renders none, such as
-   Studio's video edit page); --bottom-inset is the phone's safe area that such a bar must pad itself, 0 while the
-   tab bar already covers it. */
-:root{--tabbar-space:0px;--bottom-inset:env(safe-area-inset-bottom,0px)}
-@media(max-width:1023px){:root:has(nav.tabbar){--tabbar-space:calc(56px + env(safe-area-inset-bottom,0px));--bottom-inset:0px}}
 .nv-scrim{display:none}.tabbar{display:none}
 @media(min-width:1024px){#page-content{padding-inline-start:var(--rail)}html[data-rail-moving] #page-content{transition:padding 220ms cubic-bezier(.2,0,0,1)}html[data-rail=open] #page-content{padding-inline-start:264px}}
 /* The rail, the drawer and the page padding animate only while the menu is toggled (html[data-rail-moving], rail-breakpoint.ts): never when the layout crosses the breakpoint (a rotation, a foldable unfolding), whatever order the browser reports the change in */
@@ -1494,10 +1316,6 @@ html[data-rail=open] .nv-panel{width:264px}html[data-rail=open] .nv{flex-directi
 /* Forms */
 .f-input,input:not([type=checkbox]):not([type=radio]):not([type=range]):not(.ah-search input),textarea,select,[data-slot=select-trigger]{background:var(--m-control)!important;box-shadow:var(--m-control-edge);border:1px solid var(--fanous-c-form-input-border)!important;border-radius:var(--r-md)!important;color:var(--fanous-c-form-input-text)!important;min-height:44px}.f-input{width:100%;padding-inline:var(--fanous-spacing-md);font:inherit}.f-input.is-focus{outline:2px solid var(--fanous-c-form-focus-ring);outline-offset:1px}.f-input.is-error{border-color:var(--fanous-c-form-error)!important}
 .f-input:is(:disabled,[aria-disabled="true"]),input:not([type=checkbox]):not([type=radio]):not([type=range]):not(.ah-search input):is(:disabled,[aria-disabled="true"]),textarea:is(:disabled,[aria-disabled="true"]),select:is(:disabled,[aria-disabled="true"]),[data-slot=select-trigger]:is(:disabled,[aria-disabled="true"]){background:var(--fanous-c-button-secondary-disabled-bg)!important;color:var(--fanous-c-button-secondary-disabled-text)!important;border-color:var(--fanous-c-divider-line)!important;box-shadow:none!important;cursor:not-allowed}
-/* A text input clips what stands outside its line, and its hint what stands outside the first font's: Arabic marks (the hamza of «أضف», «أُصول») were cut.
-   The line has the room the 44px box has anyway; no fixed height on an input, which brings the low line back. Inline editing keeps the line of the text it edits */
-input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not(.inline-edit-input){line-height:max(1.5em,min(2.25em,36px));padding-block:0}
-input::placeholder{overflow:clip visible}
 /* An icon inside the field (search glass, clear button): .f-input sets padding-inline unlayered, so Tailwind padding utilities lose to it; these win */
 .f-input.f-icon-start{padding-inline-start:40px}.f-input.f-icon-end{padding-inline-end:40px}
 .f-label{display:grid;gap:6px;font-size:14px;font-weight:600;color:var(--fanous-c-form-label)}.f-help{font-size:13px;font-weight:400;color:var(--fanous-c-form-help)}.f-err{font-size:13px;font-weight:500;color:var(--fanous-c-form-error)}.f-ok{font-size:13px;font-weight:500;color:var(--fanous-c-form-success)}
@@ -1507,7 +1325,7 @@ input::placeholder{overflow:clip visible}
 .sb{display:flex;align-items:center;gap:var(--fanous-spacing-xs,4px);min-width:0;color:var(--fanous-color-text-secondary)}.sb-page{max-width:72rem;margin-inline:auto;padding:var(--fanous-spacing-sm,8px) var(--fanous-spacing-md,16px) 0}.sb-text{color:var(--fanous-color-text-secondary)}.sb-back{display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;border-radius:var(--r-pill,999px);color:var(--fanous-color-text-primary);transition:background-color 140ms}.sb-arrow{width:20px;height:20px}[dir=rtl] .sb-arrow{transform:scaleX(-1)}.sb-list{display:flex;flex-wrap:wrap;align-items:center;gap:2px var(--fanous-spacing-xs,4px);min-width:0;margin:0;padding:0;list-style:none;font-size:14px;line-height:1.4}.sb-item{display:inline-flex;align-items:center;gap:var(--fanous-spacing-xs,4px);min-width:0}.sb-link{display:inline-flex;align-items:center;min-height:44px;color:var(--fanous-color-link,var(--fanous-color-accent));text-decoration:none;border-radius:4px}.sb-current{color:var(--fanous-color-text-primary);font-weight:600;overflow-wrap:anywhere}.sb-sep{width:16px;height:16px;flex:none;color:var(--fanous-color-text-muted)}@media(hover:hover){.sb-back:hover{background:var(--m-hover)}.sb-link:hover{text-decoration:underline}}
 .ck{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:var(--r-sm);box-shadow:var(--m-control-edge);background:var(--m-control);border:1px solid var(--fanous-c-form-input-border)}.ck[data-on]{background:var(--m-primary);border-color:var(--fanous-c-button-primary-border)}.ck svg{width:14px;height:14px;color:var(--fanous-c-button-primary-text)}.rd{display:inline-block;width:22px;height:22px;border-radius:50%;background:var(--m-control);border:1px solid var(--fanous-c-form-input-border);box-shadow:var(--m-control-edge)}.rd[data-on]{border:7px solid var(--fanous-c-form-check-on)}
 /* Surfaces */
-.c,[data-slot=card],:is([class^="bg-card"],[class*=" bg-card"],[class^="bg-[var(--fanous-color-surface"],[class*=" bg-[var(--fanous-color-surface"])[class*="rounded"]:not(:where(.rounded-full)):not(button):not(a):not(.sw):not(:is([role=menu],[role=listbox],[data-popover])),:is([class^="bg-white"],[class*=" bg-white"])[class*="rounded"]:not(:where(.rounded-full)):not(.video-card):not(button):not(a):not(.sw):not(:is([role=menu],[role=dialog],[role=listbox],[data-popover])),:is([class^="bg-gray-50"],[class*=" bg-gray-50"])[class*="rounded"]:not(:where(.rounded-full)):not(button):not(a){border:1px solid var(--aun-glass-edge)!important;background:var(--aun-glass-surface)!important;box-shadow:var(--aun-glass-glow)!important;border-radius:var(--aun-radius-card)!important;-webkit-backdrop-filter:var(--aun-glass-blur);backdrop-filter:var(--aun-glass-blur)}
+.c,[data-slot=card],:is([class^="bg-card"],[class*=" bg-card"],[class^="bg-[var(--fanous-color-surface"],[class*=" bg-[var(--fanous-color-surface"])[class*="rounded"]:not(button):not(a):not(.sw):not(:is([role=menu],[role=listbox],[data-popover])),:is([class^="bg-white"],[class*=" bg-white"])[class*="rounded"]:not(.video-card):not(button):not(a):not(.sw):not(:is([role=menu],[role=dialog],[role=listbox],[data-popover])),:is([class^="bg-gray-50"],[class*=" bg-gray-50"])[class*="rounded"]:not(button):not(a){border:1px solid var(--aun-glass-edge)!important;background:var(--aun-glass-surface)!important;box-shadow:var(--aun-glass-glow)!important;border-radius:var(--aun-radius-card)!important;-webkit-backdrop-filter:var(--aun-glass-blur);backdrop-filter:var(--aun-glass-blur)}
 .c{padding:var(--fanous-spacing-xl)}
 /* Popovers and hand-made dropdowns (data-popover): the panel glass, more opaque than a card, so their text never fights the page behind */
 [data-popover]{background:var(--aun-glass-panel-surface)!important;box-shadow:var(--aun-glass-glow),var(--aun-float-shadow)!important;border:1px solid var(--aun-glass-edge)!important;border-radius:var(--aun-radius-menu)!important;-webkit-backdrop-filter:var(--aun-glass-blur);backdrop-filter:var(--aun-glass-blur)}
@@ -1520,22 +1338,6 @@ input::placeholder{overflow:clip visible}
 /* Tabs and chips */
 .tabs{display:flex;gap:var(--fanous-spacing-xs);border-block-end:1px solid var(--fanous-c-tabs-border);overflow-x:auto}
 .chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding-inline:14px;border-radius:var(--r-pill);border:1px solid var(--fanous-c-button-secondary-border);background:var(--m-control);color:var(--fanous-color-text-primary);font-size:14px;cursor:pointer;font-weight:500}.chip.is-hover{background:var(--m-hover)}@media(hover:hover){.chip:hover{background:var(--m-hover)}}.chip[aria-pressed=true]{background:var(--aun-btn-filled-bg);box-shadow:none;border-color:transparent;color:var(--aun-btn-filled-fg)}
-/* Tag field (components/tags): chips and the text being typed share one input box. A chip never grows past its row: the
-   text ends in "…", in its own direction. The inner input has no box of its own (:not(#_) wins over the input rule above). */
-.tag-box{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:44px;padding:5px var(--fanous-spacing-sm);background:var(--m-control);box-shadow:var(--m-control-edge);border:1px solid var(--fanous-c-form-input-border);border-radius:var(--r-md);cursor:text}
-.tag-box:focus-within{outline:2px solid var(--fanous-color-focus-ring);outline-offset:-1px}.tag-box[data-problem]{border-color:var(--fanous-color-error-text)}
-.tag-box[data-disabled]{background:var(--fanous-c-button-secondary-disabled-bg);cursor:default}
-.tag-box-input{flex:1 1 9rem;min-width:0}
-/* The line is 36px for the tallest Arabic marks; the margins give the 4px back, so the row stays 32px */.tag-box-input input:not(#_):not(#_):not(#_){width:100%;min-height:36px;margin-block:-2px;line-height:36px;padding:0 var(--fanous-spacing-xs);background:transparent!important;border:0!important;box-shadow:none!important;outline:none!important;font-size:14px;text-align:left}
-/* Typed text starts beside the last chip, on the page's side, whatever language is typed */[dir=rtl] .tag-box-input input:not(#_):not(#_):not(#_){text-align:right}
-.tag-chip,.tag-offer{display:inline-flex;align-items:center;min-width:0;max-width:100%;min-height:32px;border-radius:var(--r-pill);border:1px solid var(--fanous-c-button-secondary-border);color:var(--fanous-color-text-primary);font-size:14px;font-weight:500}
-.tag-chip{padding-inline:12px 2px;background:var(--m-raised);cursor:default}.tag-chip-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tag-offer{border-style:dashed;background:transparent}.tag-offer-add{display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:30px;padding-inline:10px 4px;border-radius:var(--r-pill)}.tag-offer-add:only-child{padding-inline-end:12px}
-.tag-x{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:var(--r-pill);color:var(--fanous-color-text-secondary)}
-@media(hover:hover){.tag-offer-add:hover,.tag-x:hover{background:var(--m-hover);color:var(--fanous-color-text-primary)}}
-/* The suggestions under the box: the height of one group (its 2.25rem heading, 4px and a line of tags) from the first paint, whatever arrives */
-.tag-offers{--tag-line:32px;min-height:calc(2.25rem + 4px + var(--tag-line))}.tag-offers-line{height:var(--tag-line);overflow:hidden}@media(pointer:coarse){.tag-offers{--tag-line:38px}}
-@media(pointer:coarse){.tag-chip,.tag-offer{min-height:38px}.tag-offer-add{min-height:36px}.tag-x{width:36px;height:36px}}
 /* List filters (Studio Videos, Comments, Live, Shorts suggestions): one selected state in every theme (owner 2026-12-15, "filters dont show selected state").
    A pressed choice (aria-pressed=true) is filled like a primary button; a filter that holds a value (data-active=true: a select off "Any", the phone Filters button
    while any are set) keeps its own surface with a 2px primary edge, a light accent tint and semibold text. Pressed keeps
@@ -1580,7 +1382,7 @@ select.aun-filter option{font-weight:400}
 .shorts{position:relative;aspect-ratio:9/16;width:260px;border-radius:var(--r-xl);overflow:hidden;background:var(--m-hero);box-shadow:var(--m-thumb-edge)}.shorts-t{position:absolute;inset-inline:12px;inset-block-end:14px;color:#fff;font-size:14px;font-weight:600;padding-inline-end:56px}
 
 /* Review fixes */
-.ah .ah-search input:not([type=checkbox]):not([type=radio]):not([type=range]){background:transparent!important;border:0!important;box-shadow:none!important;height:auto;min-height:0;border-radius:0!important;color:var(--fanous-c-nav-search-text)!important}
+.ah .ah-search input:not([type=checkbox]):not([type=radio]):not([type=range]){background:transparent!important;border:0!important;box-shadow:none!important;min-height:0;border-radius:0!important;color:var(--fanous-c-nav-search-text)!important}
 .ah .ah-search input::placeholder{color:var(--fanous-c-nav-search-placeholder)!important}
 
 
@@ -1772,7 +1574,7 @@ html[dir=rtl] [data-testid=consent-banner]{right:auto!important;left:0!important
 /* A viewer's machine-translated title (AUN-CAPTIONS §5.9): labelled, with Show original/translation */
 .watch-mt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:-4px 0 10px;font-size:13px;line-height:20px;color:var(--fanous-color-text-secondary)}.watch-mt>span{display:inline-flex;align-items:center;gap:6px}.watch-mt>span::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--fanous-color-primary)}
 .watch-mt-toggle{min-height:24px;padding:0 4px;border:0;background:transparent;color:var(--fanous-color-link);font:inherit;font-weight:600;cursor:pointer;border-radius:var(--r-sm,4px)}.watch-mt-toggle:focus-visible{outline:2px solid var(--fanous-color-focus,currentColor);outline-offset:2px}@media(hover:hover){.watch-mt-toggle:hover{text-decoration:underline}}
-.watch-channel{display:flex;align-items:center;gap:12px;min-width:0;min-height:42px}@media(max-width:359px){.watch-channel:has([data-testid=watch-credit]){flex-wrap:wrap;row-gap:8px}}
+.watch-channel{display:flex;align-items:center;gap:12px;min-width:0;min-height:42px}
 .watch-avatar{position:relative;display:block;width:40px;height:40px;flex:none;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px color-mix(in srgb,var(--fanous-color-divider) 70%,transparent)}
 .watch-channel-meta{display:flex;flex-direction:column;justify-content:center;min-width:0}
 .watch-channel-name{display:block;min-height:24px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;line-height:24px;font-weight:600;color:var(--fanous-color-text-primary)}
@@ -1885,11 +1687,6 @@ button[data-testid=video-card-menu]{min-width:40px;min-height:40px}button[data-t
    theme), never the night header's nav colours: those are light text for a dark bar and vanished in light themes */
 .tabbar{background:var(--fanous-c-drawer-bg)!important}.tabbar .tb{color:var(--fanous-c-drawer-text)!important}.tabbar .tb svg{color:var(--fanous-c-drawer-icon)}
 .tabbar .tb[aria-current=page],.tabbar .tb[aria-current=page] svg{color:var(--fanous-c-drawer-active-text)!important}
-/* Pressed, and its page on the way (AppShell Opening): it looks current at once and its icon breathes */
-.tabbar .tb:has([data-opening]),.tabbar .tb:has([data-opening]) svg{color:var(--fanous-c-drawer-active-text)!important}
-.nv:has([data-opening]){background:var(--m-sel);box-shadow:var(--m-sel-edge);font-weight:600}
-@media(prefers-reduced-motion:no-preference){:is(.tb,.nv):has([data-opening]) svg{animation:nav-opening 900ms ease-in-out infinite alternate}}
-@keyframes nav-opening{to{opacity:.45}}
 
 html:not(.dark) main:has(.demo-gfx) input:not([type=checkbox]):not([type=radio]):not([type=range]){background:#fff!important}
 /* Playlist rows: quiet list, not stacked cards */
@@ -1910,10 +1707,8 @@ main div:has(>[class*="h-32"]:is([class^="bg-gradient-to-br"],[class*=" bg-gradi
 /* Profile cover: rounded, no hard edge */
 main [class*="h-48"]:is([class^="bg-gradient"],[class*=" bg-gradient"]),main [class*="h-40"]:is([class^="bg-gradient"],[class*=" bg-gradient"]){border-radius:var(--r-xl)!important}
 /* Shorts tab: vertical tiles */
-[data-shorts-grid]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-@media(min-width:640px){[data-shorts-grid]{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:16px}}
-/* A placeholder keeps the title's room: .video-card h3 */
-.video-card-title-room{height:calc(15px * 3.3)}
+[data-shorts-grid] [class*="grid"]{grid-template-columns:repeat(auto-fill,minmax(170px,200px))!important;justify-content:start;gap:16px}
+[data-shorts-grid] .video-card>:first-child,[data-shorts-grid] .vc-t{aspect-ratio:9/16!important;height:auto!important}
 [data-shorts-grid] .video-card-wrap{container-type:inline-size;--vc-thumb-h:calc((100cqw - 18px) * 16 / 9)}
 
 /* Layer scale: page < header < popovers < modals < toasts */
@@ -1959,7 +1754,7 @@ button.group:hover span.rounded-full{filter:brightness(1.12)}
 .wsk-b{background:color-mix(in srgb,var(--fanous-color-text-primary) 10%,transparent)!important}
 .wsk-player{border-radius:var(--r-lg);max-height:calc(100dvh - 148px);background-color:#000}
 /* A vertical video's skeleton is the player's portrait frame (player-skin.css .custom-video-player[data-portrait]), so nothing moves when the player replaces it (#1208) */
-.wsk-player[data-portrait]{width:min(100%,calc(80vh * 9 / 16));aspect-ratio:9/16;margin-inline:auto}@media(max-width:639px) and (orientation:portrait){.wsk-player[data-portrait]{width:min(100%,calc((100dvh - var(--aun-header-height,3.5rem) - 72px) * 9 / 16))}}
+.wsk-player[data-portrait]{width:min(100%,calc(80vh * 9 / 16));aspect-ratio:9/16;max-height:none;margin-inline:auto}
 .wsk-details{margin-top:12px}.wsk-title{margin:0 0 10px;font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em;color:var(--fanous-color-text-primary)}html[lang=ar] .wsk-title{letter-spacing:0}.wsk-title-b{height:28px;margin-bottom:10px}
 .wsk-channel{min-height:42px;gap:12px}.wsk-avatar{width:40px!important;height:40px!important}.wsk-subscribe{display:block!important;height:36px}
 .wsk-metrics{display:none!important}.wsk-actions{margin-top:12px;padding:0;max-width:none;gap:8px}.wsk-actions>*{height:36px!important;border-radius:var(--r-pill)!important}
@@ -1981,7 +1776,7 @@ button:is([class~="bg-gray-100"],[class~="bg-gray-200"]):not([role=switch]):not(
    cards, the playlist tray, the upload card): with a translucent card the border-box layer showed through
    as a gold-olive fill (owner, 2026-11-16: "this is frosted glass?"). --m-border is now transparent; the
    edge is a real border, with the blur and the golden glow at rest. */
-a:is([class^="bg-white"],[class*=" bg-white"])[class*="rounded"]:not(:where(.rounded-full)),section[data-section=community] .community-card,.pl-tray,.ups-card{border:1px solid var(--aun-glass-edge)!important;box-shadow:var(--aun-glass-glow)!important;-webkit-backdrop-filter:var(--aun-glass-blur);backdrop-filter:var(--aun-glass-blur)}
+a:is([class^="bg-white"],[class*=" bg-white"])[class*="rounded"],section[data-section=community] .community-card,.pl-tray,.ups-card{border:1px solid var(--aun-glass-edge)!important;box-shadow:var(--aun-glass-glow)!important;-webkit-backdrop-filter:var(--aun-glass-blur);backdrop-filter:var(--aun-glass-blur)}
 [dir=rtl] .nv-panel{box-shadow:inset 1px 0 0 var(--aun-glass-edge)}
 /* Studio's own nav column: the same rail glass as the site rail (no glass on any ancestor of a fixed element) */
 .studio-rail{background:var(--m-rail);box-shadow:var(--m-rail-edge);-webkit-backdrop-filter:var(--m-blur);backdrop-filter:var(--m-blur)}
@@ -2067,29 +1862,20 @@ html[data-rail=open] .nv-hub .nv-chev,.nv-panel[data-open=true] .nv-hub .nv-chev
 /* Phones (below 640px): Upload and the drawer's menu button are tab bar items (AppShell), so the header keeps the
    logo, search, the bell, language, light/dark and the account on one line (docs/design/NAV.md "Phone") */
 .tabbar .tb-phone{display:none}
-/* What the tab bar has is not in the menu More opens, so Explore is its first entry */
-@media(max-width:1023px){.nv.nv-in-bar{display:none}}
 .tabbar button.tb{border:0;background:transparent;font-family:inherit;font-weight:inherit;line-height:inherit;letter-spacing:inherit;cursor:pointer;padding:0;width:100%}
 /* Every tab label the same size and on one line, so every icon sits on the same row ("Request tier" wrapped to two
    lines and lifted its icon out of line). Columns are sized to their label and share the free space equally, so the
    gap between any two labels is the same: equal 1fr columns left "Request tier" filling its column edge to edge,
    touching "Subscriptions" */
-/* At least 44px each: with six in Arabic on 320px the last one had 38px */
-.tabbar{grid-auto-columns:auto}.tabbar .tb{padding-inline:2px;min-width:44px}.tabbar .tb>span{text-align:center;line-height:1.2;white-space:nowrap}
+.tabbar{grid-auto-columns:auto}.tabbar .tb{padding-inline:2px}.tabbar .tb>span{text-align:center;line-height:1.2;white-space:nowrap}
 .tabbar .tb[aria-disabled=true],.tabbar .tb[aria-disabled=true] svg{color:var(--fanous-c-button-icon-disabled-text)!important;cursor:not-allowed}
-@media(max-width:39.99rem) and (max-width:1023px){.ah .ah-menu,.ah-end .upload-action,.tabbar .tb-wide{display:none}.tabbar .tb-phone{display:flex}}
-/* A page zoomed further than its phone is wide (360px at 200% is 180px): every tab stays on the screen, More above all, which
-   opens the menu. Below 320px a label is cut where there is no room for it, and below 240px the icons stand alone (the
-   labels stay their names) */
-@media(max-width:319.98px){.tabbar .tb{min-width:0}.tabbar .tb>span{max-width:100%;overflow:hidden;text-overflow:ellipsis}}
-@media(max-width:239.98px){.tabbar{grid-auto-columns:minmax(0,1fr)}.tabbar .tb>span{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
-/* With larger text (below 20rem) controls leave the bar for the drawer (aun-nav.css "larger text"), which More in the tab
-   bar opens: no second menu button. So the bar has only the logo beside the bell and the account or Sign in. The widths
-   are in rem: they follow the reader's text size, as the shared bar's do */
-.ah.aun-header-more:not([data-focused-video-edit]){--aun-row-kept:calc(2rem + 54px)}
-/* The rows of those controls in the drawer: the drawer's own rows, buttons too */
-button.nv{border:0;background:transparent;font-family:inherit;cursor:pointer;inline-size:100%}
-@media(max-width:1023px){.nv-panel .nv.aun-more{height:auto;min-height:max(48px,2.5rem);padding-block:8px;font-size:0.9375rem}.nv-panel .nv.aun-more :is(span,span span){font-size:inherit;line-height:1.35;text-align:start}}
+@media(max-width:639px){.ah .ah-menu,.ah-end .upload-action{display:none}.tabbar .tb-phone{display:flex}}
+/* Video titles on cards and in lists (grid, history, library, playlist-style cards, Up next) never leave one word
+   alone on their last line, in every theme (AUDIT-2 2026-11-22). Balanced, not "pretty": Chrome's pretty leaves a
+   two-line title's last word alone ("The migration to / Madinah"); balance evens the lines out.
+   Not the video card: balance left half of a wide card empty beside a two-line title. Its title fills the first line,
+   and keepLastWordsTogether keeps the last word from standing alone */
+.video-card :is(h2,strong),[data-testid=watch-history-page] a.line-clamp-2,[data-testid=library-list-item] p.line-clamp-2,.lbl-row-title,.hlib-next-title,.plc-title{text-wrap:balance}
 /* The home empty state's line (#1631): balanced, so the Arabic phone card doesn't end line 1 on «وإلى» and leave
    «في «استكشف».» short on line 3 (AUDIT-2 review), and held to a reading measure, so on a 1280 desktop it isn't one
    1,180px line across the card */
@@ -2100,19 +1886,10 @@ button.nv{border:0;background:transparent;font-family:inherit;cursor:pointer;inl
    (or its dir=auto parent) instead, and this wins over the article-wide [dir=auto]{text-align:start} */
 /* A title that clamps or truncates (dir=auto with .own-dir): its ellipsis lands at the end of the title's own
    direction, not the page's, so an English title in Arabic pages is cut at its last word. One line still starts
-   where its parent's does (or is centred with it) */
+   where its parent's does (or is centred with it); a clamp of several lines starts at the title's own side, as
+   Chrome pushes the ellipsis of a right-aligned English line out of the box */
 .own-dir[dir=auto]{text-align:-webkit-match-parent;text-align:match-parent}
-/* A clamp of several lines keeps its text at the title's own side, as Chrome pushes the ellipsis of a right-aligned
-   English line out of the box. Its box hugs the text instead, so the title starts at the page's side like the channel
-   line under it. Lines fill the box (no text-wrap:balance, which leaves a wrapped title's box far wider than its
-   lines, and the title away from that side); keepLastWordsTogether keeps the last word from standing alone */
-.own-dir[dir=auto]:is([class*=line-clamp],.plc-meta-title,.plc-meta,.plc-title,.spotlight-desc,.hx-title,.hlib-next-title,.rv-title,.video-card h3,.home-hero-b h2,.sub-name){text-align:start;inline-size:fit-content;max-inline-size:100%;text-wrap:wrap}
-/* The hug can still leave the word or two that did not fit the first line. So only a title that is really cut keeps its
-   own side in a narrow box, and every other one takes the page's in a full one (a box that ends where the text does
-   shaves the edge of a last «ي», #1566). A scroll timeline runs only where there is more text than the box
-   shows, which is the cut title. Browsers without it use the rule above */
-@supports (animation-timeline:scroll(self)){.own-dir[dir=auto]:is([class*=line-clamp],.plc-meta-title,.plc-meta,.plc-title,.spotlight-desc,.hx-title,.hlib-next-title,.rv-title,.video-card h3,.home-hero-b h2,.sub-name){text-align:-webkit-match-parent;text-align:match-parent;inline-size:auto;animation:own-dir-cut linear both;animation-timeline:scroll(self)}}
-@keyframes own-dir-cut{from,to{text-align:start;inline-size:fit-content}}
+.own-dir[dir=auto]:is([class*=line-clamp],.plc-meta-title){text-align:start}
 html[dir=rtl] .aun-start-text [dir=auto]:not(input,textarea){text-align:right}html[dir=ltr] .aun-start-text [dir=auto]:not(input,textarea){text-align:left}
 /* Buttons on a cover photo (EditableCover, #2079): the photo is any colour, so they wear the theme's media chrome
    (the player's pill, always dark with light text) in every mode instead of the page's outline button */
@@ -2125,7 +1902,7 @@ html[dir=rtl] .aun-start-text [dir=auto]:not(input,textarea){text-align:right}ht
 
 .watch-sources { width: 100%; padding-inline: 12px; text-align: start; margin-block-start: 8px; color: var(--fanous-color-text-primary); font-size: 14px; }
 .watch-sources a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; }
-/* Subscribed channels (Story 29.15), in the open menu and on "All subscriptions": the round picture or first letter, the "new videos" dot and the Live badge (always with its word, never colour alone). A channel name in the menu stays on one line: unlike the menu's own labels it can be any length. */
+/* Subscribed channels (Story 29.15), in the open menu and on "My Subscriptions": the round picture or first letter, the "new videos" dot and the Live badge (always with its word, never colour alone). A channel name in the menu stays on one line: unlike the menu's own labels it can be any length. */
 .sub-av{display:inline-flex;flex:none;align-items:center;justify-content:center;overflow:hidden;border-radius:50%;background:var(--fanous-color-surface-raised);color:var(--fanous-color-text-primary);font-weight:600;line-height:1}
 .sub-dot{display:block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--fanous-color-primary)}
 .sub-live{display:inline-flex;flex:none;align-items:center;padding:1px 7px;border-radius:var(--r-sm);background:var(--fanous-c-badge-live-bg);color:var(--fanous-c-badge-live-text);font-size:12px;line-height:18px;font-weight:600}
@@ -2135,24 +1912,13 @@ html[data-rail=open] .nv .sub-live{font-size:12px;line-height:18px}
 /* The drawer colours every span in it with !important (light text on the light badge) */
 [data-testid=side-nav] .nv .sub-live{color:var(--fanous-c-badge-live-text)!important}
 
-/* The channels of a video on one line (components/collaborations/ChannelCredit). "A and 3 more": only the
-   name is cut. Two names: .credit-both may wrap inside a box one line high. On one line it stays; on two it
-   moves out of sight and .credit-short ("A and 1 more") takes its place. 100% is the height of .credit-fit. */
-.credit-names{display:grid;grid-template-columns:minmax(0,max-content) max-content;column-gap:.3em;min-width:0;max-width:100%}
-.credit-two{display:block;height:1lh;overflow:hidden}
-.credit-fit{display:block;position:relative}
-.credit-both{display:block;white-space:normal;overflow-wrap:anywhere;transform:translateY(min(0px,calc((1.5lh - 100%)*99)))}
-.credit-short{position:absolute;inset-inline:0;top:max(0px,calc((1.5lh - 100%)*99))}
-.credit-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
 /* Prototype only: page layouts. */
 main[class*="md:pl-"],main[class*="md:pr-"]{padding-inline:clamp(16px,2.4vw,36px)!important}
 #page-content>main,#page-content main{max-width:1800px;margin-inline:auto;width:100%}
 /* The focused editor uses the header alone, so it needs neither navigation gutter. */
 .demo-layer:has([data-focused-video-edit]) #page-content{padding-inline-start:0;padding-block-end:0}
 #page-content main[data-studio-video-edit]{max-width:64rem}
-/* Not a channel's Shorts, whose tall cards have their own columns ([data-shorts-grid]) */
-[data-testid=video-grid]:where(:not([data-shorts-grid])),[data-testid=video-grid-loading]{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))!important;gap:30px 18px!important}
+[data-testid=video-grid],[data-testid=video-grid-loading]{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))!important;gap:30px 18px!important}
 .home-h{font-size:20px!important;margin-block-start:var(--fanous-spacing-xl)}
 /* Home hero */
 .home-hero{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);border:1px solid transparent;background:var(--m-hero) padding-box,var(--m-border) border-box;border-radius:var(--r-xl);box-shadow:var(--m-card-edge);overflow:hidden;margin-block:var(--fanous-spacing-sm) var(--fanous-spacing-lg)}.home-hero-t{display:block;aspect-ratio:16/9;align-self:center;background-color:var(--fanous-color-surface-raised);position:relative;overflow:hidden;isolation:isolate}.home-hero-img,.home-hero-bd{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.home-hero-t[data-fit=contain] .home-hero-img{object-fit:contain}.home-hero-bd{z-index:0;transform:scale(1.25);filter:blur(28px)}.home-hero-t[data-fit=contain]::before{content:"";position:absolute;inset:0;z-index:1;background:color-mix(in srgb,var(--fanous-color-background) 55%,transparent)}.home-hero-img{z-index:2}.home-hero-ph{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;color:var(--fanous-color-text-secondary)}.home-hero-ph svg{width:3rem;height:3rem}.home-hero-t::after{z-index:3;content:"";position:absolute;inset:0;background:linear-gradient(var(--to-end),transparent 60%,color-mix(in srgb,var(--fanous-color-surface-raised) 90%,transparent))}
@@ -2160,9 +1926,6 @@ main[class*="md:pl-"],main[class*="md:pr-"]{padding-inline:clamp(16px,2.4vw,36px
 @media(max-width:767px){.home-hero{grid-template-columns:minmax(0,1fr)}.home-hero-t::after{background:linear-gradient(0deg,color-mix(in srgb,var(--fanous-color-surface-raised) 80%,transparent),transparent 40%)}.home-hero-b{padding:var(--fanous-spacing-lg)}}
 /* Light mode: no fade over the featured art. On a near-white panel it washed the art out (#1556); dark keeps the blend. Titles wrap in balanced lines, never one word alone on the last line. */
 html:not(.dark) .home-hero-t::after{content:none}.home-hero-b h2{text-wrap:balance}.home-hero-b h2[data-long]{font-size:clamp(20px,2vw,28px);-webkit-line-clamp:5}
-/* The placeholder's title and the one that takes its place: the same room whatever the size and the script. Two lines; on a phone three of a long title. */
-.home-hero-b h2[data-late]{min-height:calc(2.4*clamp(22px,2.6vw,36px))}html[lang=ar] .home-hero-b h2[data-late]{min-height:calc(3.3*clamp(22px,2.6vw,36px))}
-@media(max-width:767px){.home-hero-b h2[data-late]{min-height:72px}html[lang=ar] .home-hero-b h2[data-late]{min-height:99px}}
 /* Watch */
 #video-player,section[id*=player]{width:100%}main .max-w-4xl{max-width:none!important}
 main .max-w-4xl h1,main .max-w-4xl h2:first-child{font-size:clamp(19px,1.7vw,24px);font-weight:700}
@@ -2170,7 +1933,7 @@ main .max-w-4xl.flex-wrap button,main .max-w-4xl.flex-wrap a{background:transpar
 [id*=comments]:not(.pb-heading){border-block-start:1px solid var(--fanous-c-divider-line);padding-block-start:var(--fanous-spacing-xl)}
 .related-videos a{border-radius:var(--r-md);transition:background-color 140ms}@media(hover:hover){.related-videos a:hover{background:var(--m-hover)}}.related-videos img{border-radius:var(--r-md)}.related-videos :is(h3,h4,p){color:var(--fanous-color-text-primary)}
 /* Channel */
-[data-testid=channel-header]{background:var(--m-hero)!important;border:0!important;box-shadow:var(--m-card-edge)}[data-testid=channel-header]>.channel-banner img{-webkit-mask:linear-gradient(#000 60%,transparent);mask:linear-gradient(#000 60%,transparent)}[data-testid=channel-header] .aspect-square{box-shadow:var(--m-thumb-edge)}[data-testid=channel-header] h1{color:var(--fanous-color-text-primary)!important}
+[data-testid=channel-header]{background:var(--m-hero)!important;border:0!important;box-shadow:var(--m-card-edge)}[data-testid=channel-header]>div:first-child img{-webkit-mask:linear-gradient(#000 60%,transparent);mask:linear-gradient(#000 60%,transparent)}[data-testid=channel-header] .aspect-square{box-shadow:var(--m-thumb-edge)}[data-testid=channel-header] h1{color:var(--fanous-color-text-primary)!important}
 div.sticky.top-0.z-10:has(nav){top:64px;background:var(--m-header)!important;border:0!important;box-shadow:var(--m-header-edge)}div.sticky.top-0.z-10 nav a,div.sticky.top-0.z-10 nav button{position:relative;min-height:48px;display:inline-flex;align-items:center;color:var(--fanous-c-nav-text)!important;border-color:transparent!important}div.sticky.top-0.z-10 nav [aria-current=page],div.sticky.top-0.z-10 nav [class*="border-b-2"][class*=blue],div.sticky.top-0.z-10 nav [aria-selected=true]{color:var(--fanous-c-nav-active-text)!important;font-weight:600}
 @media(max-width:639px){div.sticky.top-0.z-10:has(nav){top:56px}}
 /* Upload */
@@ -2178,7 +1941,7 @@ div.sticky.top-0.z-10:has(nav){top:64px;background:var(--m-header)!important;bor
 /* Profile banner */
 main [class*="h-48"]:is([class^="bg-gray-3"],[class*=" bg-gray-3"]),main [class*="rounded"][class*="h-40"]:is([class^="bg-gray-2"],[class*=" bg-gray-2"]){background:var(--m-hero)!important}
 /* Settings rows */
-a:is([class^="bg-white"],[class*=" bg-white"])[class*="rounded"]:not(:where(.rounded-full)){border:1px solid transparent;background:var(--m-card) padding-box,var(--m-border) border-box!important;box-shadow:var(--m-card-edge);border-radius:var(--r-lg)!important;transition:transform 160ms,box-shadow 160ms}@media(hover:hover){a:is([class^="bg-white"],[class*=" bg-white"])[class*="rounded"]:not(:where(.rounded-full)):hover{transform:translateY(-1px);box-shadow:var(--m-thumb-edge)}}
+a:is([class^="bg-white"],[class*=" bg-white"])[class*="rounded"]{border:1px solid transparent;background:var(--m-card) padding-box,var(--m-border) border-box!important;box-shadow:var(--m-card-edge);border-radius:var(--r-lg)!important;transition:transform 160ms,box-shadow 160ms}@media(hover:hover){a:is([class^="bg-white"],[class*=" bg-white"])[class*="rounded"]:hover{transform:translateY(-1px);box-shadow:var(--m-thumb-edge)}}
 [data-testid=consent-banner] .mt-4.flex{flex-direction:row;flex-wrap:wrap;justify-content:flex-end}[data-testid=consent-banner] button{min-height:44px}
 /* Channel sections */
 .space-y-8>section,section[data-section]{margin-block-start:var(--fanous-spacing-xxl)}
@@ -2196,11 +1959,11 @@ section[data-section] [class*="border-dashed"]{min-height:120px}
 /* Shorts shelf */
 section[data-section=shorts] .flex.gap-4>*{width:178px}section[data-section=shorts] .video-card-wrap{container-type:inline-size;--vc-thumb-h:calc((100cqw - 18px) * 16 / 9)}section[data-section=shorts] .video-card>:first-child{height:auto!important;aspect-ratio:9/16;border-radius:var(--r-xl)}section[data-section=shorts] .video-card>:first-child *{height:100%!important}section[data-section=shorts] .video-card>:first-child img:not([data-fit=contain]){object-fit:cover}section[data-section=shorts] .video-card h3{font-size:14px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 /* Channel spotlight: the home hero's material, leading the channel Home tab */
-.space-y-8>section[data-section=spotlight]:first-child{margin-block-start:0}section[data-section=spotlight] .home-hero-b h2{font-size:clamp(22px,2.4vw,32px)}section[data-section=spotlight] .spotlight-desc{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:0 0 var(--fanous-spacing-sm);color:var(--fanous-color-text-secondary)}section[data-section=spotlight] .spotlight-desc.own-dir[dir=auto]{max-inline-size:min(60ch,100%)}section[data-section=spotlight] .home-hero-t{display:grid;place-items:center}.spotlight-play{position:relative;z-index:4;display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:color-mix(in srgb,var(--fanous-color-surface-raised) 72%,transparent);color:var(--fanous-color-text-primary);box-shadow:var(--m-card-edge);backdrop-filter:blur(6px);transition:transform .2s}.spotlight-play svg{width:26px;height:26px;margin-left:3px}.home-hero-t:hover .spotlight-play{transform:scale(1.06)}@media(prefers-reduced-motion:reduce){.spotlight-play{transition:none}}
+.space-y-8>section[data-section=spotlight]:first-child{margin-block-start:0}section[data-section=spotlight] .home-hero-b h2{font-size:clamp(22px,2.4vw,32px)}section[data-section=spotlight] .spotlight-desc{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;max-width:60ch;margin:0 0 var(--fanous-spacing-sm);color:var(--fanous-color-text-secondary)}section[data-section=spotlight] .home-hero-t{display:grid;place-items:center}.spotlight-play{position:relative;z-index:4;display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:color-mix(in srgb,var(--fanous-color-surface-raised) 72%,transparent);color:var(--fanous-color-text-primary);box-shadow:var(--m-card-edge);backdrop-filter:blur(6px);transition:transform .2s}.spotlight-play svg{width:26px;height:26px;margin-left:3px}.home-hero-t:hover .spotlight-play{transform:scale(1.06)}@media(prefers-reduced-motion:reduce){.spotlight-play{transition:none}}
 /* Community posts on the Home tab: compact cards on the theme's card material */
 section[data-section=community] .community-card{background:var(--m-card) padding-box,var(--m-border) border-box;border-color:transparent;box-shadow:var(--m-card-edge);border-radius:var(--r-lg)}section[data-section=community] .community-card:hover{border-color:transparent;filter:brightness(1.03)}section[data-section=community] .community-card img{border-radius:var(--r-lg) var(--r-lg) 0 0}
 /* Shorts: the ↑/↓ buttons sit inside the player box at its inline-end edge (#1513) */
-
+.shorts-viewer #video-player{position:relative}
 
 /* Home page sign-in banner (components/home/SignInBanner.tsx), signed-out visitors only.
    Depth comes from each theme's materials (materials.css): the gradient border, the card fill and its edge,

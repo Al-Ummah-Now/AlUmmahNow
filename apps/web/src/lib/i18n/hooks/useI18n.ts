@@ -9,7 +9,8 @@
 
 import { useMemo } from 'react';
 import type { SupportedLanguage, UseI18nResult, UseI18nResultExtended } from '../types';
-import { getTranslations, isRTL, getDirection } from '../utils';
+import { isRTL, getDirection } from '../utils';
+import { getTranslations } from '../utils/getTranslations';
 import { useApiTranslations } from '@/hooks/useTranslationsQuery';
 
 /**

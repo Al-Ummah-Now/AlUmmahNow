@@ -14,6 +14,9 @@ counts nearly double, because the bundler writes each letter as `\uXXXX`.
 
 - The admin's texts are in the Worker once: `apps/admin-web/src/i18n/dictionaries.server.ts`. Import them only as
   `@/i18n/dictionaries`, and read them inside a function, never while a module loads.
+- The website's texts are in the server code of a page once, for its client components. A server component that reads
+  `getTranslations` adds all of them again for its page (635 KB), and one in the root or locale layout adds them to every page:
+  layouts take a single text from where it is. `@/lib/i18n/utils` has no texts, and `getTranslations` stays out of it.
 - `await import('@al-ummah/shared-types')` bundles the whole package again. Import the subpath that has what you need,
   such as `@al-ummah/shared-types/error-reporting`.
 
