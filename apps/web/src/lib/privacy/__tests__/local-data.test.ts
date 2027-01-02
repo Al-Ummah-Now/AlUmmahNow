@@ -14,6 +14,7 @@ import {
 } from '@/services/api/watch-history';
 import { clearLocalPersonalData, enforceLocalRetention, LOCAL_DATA_INVENTORY } from '../local-data';
 import { NOT_INTERESTED_STORAGE_KEY, readDeviceList, writeDeviceList } from '@/lib/not-interested/device';
+import { HIDDEN_ADS_KEY, hideAd, readHiddenAds } from '@/lib/ads/hidden';
 import { ConsentManager } from '@/lib/consent/ConsentManager';
 
 jest.mock('@/lib/auth/client-token', () => ({ getClientAuthHeaders: async () => ({}) }));
@@ -193,5 +194,16 @@ describe('the Not interested list of a signed-out device (Epic 29.11)', () => {
     await clearLocalPersonalData();
     expect(document.cookie).not.toContain('aun_ni=');
     expect(readDeviceList()).toEqual([]);
+  });
+});
+
+describe('the ads hidden on this device', () => {
+  it('are in the inventory, and erased also from what the open page remembers', async () => {
+    hideAd(`adc_${'1'.repeat(32)}`);
+    expect(readHiddenAds()).toHaveLength(1);
+    expect(LOCAL_DATA_INVENTORY.some((e) => e.key === HIDDEN_ADS_KEY && e.classification === 'personal')).toBe(true);
+    await clearLocalPersonalData();
+    expect(localStorage.getItem(HIDDEN_ADS_KEY)).toBeNull();
+    expect(readHiddenAds()).toEqual([]);
   });
 });

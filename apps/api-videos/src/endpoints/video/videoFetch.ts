@@ -191,7 +191,7 @@ export class VideoFetch extends OptionalAuthRoute {
 					return undefined;
 				})
 				: undefined,
-			forEdit ? undefined : videoAdsAllowed(c.env as never, { ...video, id } as never, { requestUrl: c.req.url, waitUntil: waitUntilOf(c) }),
+			forEdit ? undefined : videoAdsAllowed(c.env as never, { ...video, id } as never),
 		]);
 		reads.catch(() => undefined); // answered below, once the channel is read
 

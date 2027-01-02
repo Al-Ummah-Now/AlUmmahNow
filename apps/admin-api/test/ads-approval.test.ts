@@ -54,6 +54,7 @@ describe('ads: approval', () => {
     assert.deepEqual(view.approvalChecks.map((c: any) => c.key), checks);
     assert.ok(view.approvalChecks.every((c: any) => c.label.en && c.label.ar));
     const shown = Object.fromEntries(view.fields.map((f: any) => [f.key, f.after]));
+    assert.equal(shown.version, 1, 'the page shows the card only for this version');
     assert.deepEqual([shown.headlineEn, shown.link], ['Clean water for 12 villages', 'https://dalw.example/wells']);
     assert.ok(shown.headlineAr && shown.image && shown.sponsorAr);
     // The days as they were written, whatever zone the reader is in

@@ -14,6 +14,7 @@ jest.mock('@/hooks/useLanguage', () => ({
     };
   },
 }));
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }) }));
 jest.mock('@/components/videoCard/index', () => ({ __esModule: true, default: (v: { id: string; title: string; tall?: boolean }) => <a data-testid={v.tall ? 'short' : 'card'}>{v.title}</a> }));
 jest.mock('@/components/videoCard/rtl/index', () => ({ __esModule: true, default: (v: { title: string }) => <a data-testid="card">{v.title}</a> }));
 const mockBlocked = new Set<string>();

@@ -1072,6 +1072,7 @@ export async function fetchVideoById(vid: string): Promise<PlayerOptions | undef
             channelVerified: video.channelIsVerified === true,
             collaborators: (video as { collaborators?: PlayerOptions['collaborators'] }).collaborators,
             madeForKids: (video as { madeForKids?: boolean }).madeForKids === true,
+            adsAllowed: (video as { adsAllowed?: boolean }).adsAllowed === true,
             channelCover: video.channelCoverUrl,
             url: video.videoUrl,
             playUrl: video.playUrl,

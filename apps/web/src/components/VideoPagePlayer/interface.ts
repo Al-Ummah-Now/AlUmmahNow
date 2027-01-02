@@ -31,6 +31,8 @@ export interface PlayerOptions {
   /** Other channels named on the video (AUN-958), in the owner's order; none: left out */
   collaborators?: import('@al-ummah/shared-types').VideoCollaborator[];
   madeForKids?: boolean;
+  /** May an ad be beside it (the server decides, docs/features/ads.md)? Missing means no */
+  adsAllowed?: boolean;
   channelCover?: string;
   description: string;
   views: string;

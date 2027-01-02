@@ -26,7 +26,9 @@ const video = (i) => ({
 const SHAPES = { tall: [360, 640], near: [480, 600], square: [480, 480], wide: [640, 360] };
 const shapeVideo = (id) => {
   const [width, height] = SHAPES[id.slice('shape-'.length)] ?? SHAPES.wide;
-  return { ...video(2), id, userId: USER, width, height, duration: 6, isShort: false, uploadStatus: 'ready', studioStatus: 'published', playUrl: `${base}/shapes/${id.slice('shape-'.length)}/master.m3u8` };
+  return { ...video(2), id, userId: USER, width, height, duration: 6, isShort: false, uploadStatus: 'ready', studioStatus: 'published', playUrl: `${base}/shapes/${id.slice('shape-'.length)}/master.m3u8`,
+    // own-ads.spec.ts: one that may have an ad beside it, and one that may not
+    adsAllowed: id === 'shape-wide' };
 };
 // shorts-tab.spec.ts: channel c7's Shorts. The spec draws their pictures; the third has no views
 const SHORTS = Array.from({ length: 10 }, (_, n) => n + 1).map((i) => ({

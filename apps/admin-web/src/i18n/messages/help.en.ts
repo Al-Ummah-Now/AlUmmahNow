@@ -43,6 +43,7 @@ import profileEmailsHelp from './help/profile-emails.en';
 import dashboardHelp from './help/dashboard.en';
 import webVitalsHelp from './help/web-vitals.en';
 import siteVisitsHelp from './help/site-visits.en';
+import adsHelp from './help/ads.en';
 import discoveryHelp from './help/discovery.en';
 import mobileAppsHelp from './help/mobile-apps.en';
 import newsletterHelp from './help/newsletter.en';
@@ -110,6 +111,7 @@ const help = {
     'web-vitals': webVitalsHelp.area,
     'site-visits': siteVisitsHelp.area,
     discovery: discoveryHelp.area,
+    ads: adsHelp.area,
     'mobile-apps': mobileAppsHelp.area,
     newsletter: newsletterHelp.area,
     social: socialHelp.area,
@@ -760,6 +762,7 @@ const help = {
     'web-vitals': webVitalsHelp.items,
     'site-visits': siteVisitsHelp.items,
     discovery: discoveryHelp.items,
+    ads: adsHelp.items,
     'mobile-apps': mobileAppsHelp.items,
     newsletter: newsletterHelp.items,
     social: socialHelp.items,
