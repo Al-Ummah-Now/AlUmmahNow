@@ -3,8 +3,9 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 
 let activeUserId: string | null = 'u1';
 let token: string | null = 'tok-1';
+let unavailable = false;
 jest.mock('@/hooks/useMultiAccount', () => ({ useActiveUserId: () => activeUserId }));
-jest.mock('@/lib/auth/client-token', () => ({ fetchClientAuthInfo: async () => ({ accessToken: token, channelId: null }) }));
+jest.mock('@/lib/auth/client-token', () => ({ fetchClientAuthInfo: async () => ({ accessToken: token, channelId: null, ...(unavailable ? { unavailable } : {}) }) }));
 jest.mock('@/lib/runtime-config', () => ({ getApiUrl: () => 'https://api.test' }));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 
@@ -19,6 +20,7 @@ function Probe({ channelId }: { channelId?: string }) {
     <div>
       <span data-testid="ready">{String(ready)}</span>
       {features.live && <span data-testid="live">Go live</span>}
+      {features.ads && <span data-testid="ads">Ads</span>}
       {features.upload && <span data-testid="upload">Upload</span>}
     </div>
   );
@@ -31,6 +33,7 @@ describe('useFeatures', () => {
     resetFeaturesCache();
     activeUserId = 'u1';
     token = 'tok-1';
+    unavailable = false;
     fetchMock = jest.fn(() => answer({ live: true, upload: true }));
     global.fetch = fetchMock as unknown as typeof fetch;
   });
@@ -76,6 +79,26 @@ describe('useFeatures', () => {
     token = null;
     await fetchFeatures(null);
     expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/me/features', expect.objectContaining({ headers: {} }));
+  });
+
+  it('no ads for an account without a token, or when nobody can say who it is', async () => {
+    fetchMock.mockImplementation(() => answer({ upload: true, ads: true }));
+    const shows = async () => {
+      resetFeaturesCache();
+      const { unmount } = render(<Probe />);
+      await waitFor(() => expect(screen.getByTestId('upload')).toBeTruthy());
+      const ads = screen.queryByTestId('ads') !== null;
+      unmount();
+      return ads;
+    };
+    expect(await shows()).toBe(true);
+    // The session ran out while the page still shows the account
+    token = null;
+    expect(await shows()).toBe(false);
+    activeUserId = null;
+    expect(await shows()).toBe(true);
+    unavailable = true;
+    expect(await shows()).toBe(false);
   });
 
   it('switching accounts drops the previous answer and reads the new one', async () => {
