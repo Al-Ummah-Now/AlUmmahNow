@@ -132,9 +132,10 @@ export const NODES: NodeDef[] = [
     id: 'e2e:other-web-suites',
     globs: [
       'apps/web/e2e/themes/**',
+      'apps/web/e2e/qaf/**',
       'apps/web/e2e/help-capture/**',
       'apps/web/e2e/release-prod/**',
-      'apps/web/playwright.{themes,help,release-prod}.config.ts',
+      'apps/web/playwright.{themes,qaf,help,release-prod}.config.ts',
     ],
   },
   // Lint checks and other workflows' helpers (locale-format baseline, quarantine check, nightly

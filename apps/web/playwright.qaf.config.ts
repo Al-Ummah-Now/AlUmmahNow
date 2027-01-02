@@ -7,6 +7,8 @@ export default defineConfig({
   testDir: './e2e/qaf',
   outputDir: 'test-results/qaf',
   workers: 1,
+  forbidOnly: !!process.env.CI,
+  reporter: process.env.CI ? [['github'], ['list']] : [['list']],
   timeout: 45_000,
   use: { ...devices['Desktop Chrome'], baseURL, colorScheme: 'dark', viewport: { width: 1440, height: 950 }, trace: 'retain-on-failure' },
   webServer: {

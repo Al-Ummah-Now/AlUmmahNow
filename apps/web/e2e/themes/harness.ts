@@ -202,6 +202,10 @@ async function measureOnce(page: Page, root: string): Promise<Contrast[]> {
         }
         if (o.overflow === 'visible' && o.overflowY === 'visible') continue;
         const ar = a.getBoundingClientRect();
+        // In the fade at the bottom edge of a list with more rows below (Autocomplete): pale until it is
+        // scrolled up. Only that strip, and only while the list can scroll on
+        const fade = /^linear-gradient\((?!to )[^%]*calc\(100% - ([\d.]+)px\), rgba\(0, 0, 0, 0\)\)$/.exec(o.maskImage);
+        if (fade && a.scrollTop + a.clientHeight < a.scrollHeight - 1 && r.bottom > ar.bottom - parseFloat(fade[1])) { clipped = true; break; }
         // Scrolled out of view, or sideways out of a clipping box
         if (r.top < ar.top - 1 || r.bottom > ar.bottom + 1 || r.left < ar.left - 1 || r.right > ar.right + 1) { clipped = true; break; }
       }

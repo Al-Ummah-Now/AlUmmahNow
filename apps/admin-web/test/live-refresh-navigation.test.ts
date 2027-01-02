@@ -233,7 +233,7 @@ for (const dist of ['dist', 'dist/esm']) {
         assert.deepEqual(next.loaded, ['https://admin.test/login']);
       });
 
-      it('never holds back where the person goes', async () => {
+      it('does not hold back a link the person presses', async () => {
         const { leave, navigate, loaded, timers, runQueue } = setUp();
         leave(LEAVING[0]!);
         const { done, fail } = navigate();

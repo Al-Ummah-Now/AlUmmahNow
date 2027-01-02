@@ -413,8 +413,12 @@ test.describe('an answer that asks for a whole page while the browser is leaving
     await page.route((url) => url.pathname === '/videos' && url.searchParams.has('_rsc'), (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Another page</h1>' }));
     await leaveAndStay(page);
     await startRefresh(page);
-    await expect.poll(refreshes).toBeGreaterThan(0);
-    await (await openMainNav(page)).locator('a[href="/videos"]').first().click();
+    await expect.poll(refreshes).toBeGreaterThan(1);
+    const link = (await openMainNav(page)).locator('a[href="/videos"]').first();
+    await expect(link).toBeVisible();
+    // Else the refresh loaded the old page, and what follows would pass without the link's own load
+    expect(await isSameDocument(page), 'the old page was not loaded before the link').toBe(true);
+    await link.click();
     await expect(page).toHaveURL(/\/videos$/);
     await expect(page.getByTestId('videos-filters')).toBeVisible();
     expect(await isSameDocument(page), 'the page the person asked for was loaded').toBe(false);
