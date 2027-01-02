@@ -198,8 +198,33 @@ const LONG = {
 } as const;
 const LONG_DOMAIN = 'donations.dalw-water-trust.example';
 const TOO_LONG_DOMAIN = `${'very-'.repeat(7)}long-name.dalw-water-trust.example`;
-/** Every system has another Arabic font, and a wider one takes more lines. This one is a quarter wider than Arial */
-const WIDE_FONT = `@font-face{font-family:Wide;src:local("Arial"),local("DejaVu Sans"),local("Liberation Sans"),local("Noto Sans Arabic");size-adjust:125%} .ad-card,.ad-card *{font-family:Wide,sans-serif !important}`;
+/**
+ * Every system has another font, and a wider one takes more lines. This one is a quarter wider than Arial everywhere:
+ * systems do not have the same fonts, so the one that is there is measured (the long names at 100 px; `arial` is
+ * their width in Arial) and sized to it.
+ */
+const SCRIPTS = [
+  { family: 'WideLatin', from: ['Arial', 'Liberation Sans', 'DejaVu Sans'], text: LONG.en.name, arial: 1374.4 },
+  { family: 'WideArabic', from: ['Arial', 'DejaVu Sans', 'Noto Sans Arabic'], text: LONG.ar.name, arial: 1016.7, range: 'U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF' },
+];
+const widerThanArial = (page: Page) => page.evaluate(async (scripts) => {
+  const faces: string[] = [];
+  const measured: number[] = [];
+  for (const { family, from, text, arial, range } of scripts) {
+    const src = from.map((name) => `local("${name}")`).join(',');
+    const width = async (name: string, sizeAdjust: string) => {
+      const face = new FontFace(name, src, { sizeAdjust } as FontFaceDescriptors);
+      document.fonts.add(await face.load());
+      const canvas = document.createElement('canvas').getContext('2d')!;
+      canvas.font = `100px ${name}`;
+      return canvas.measureText(text).width;
+    };
+    const size = `${(125 * arial) / await width(`${family}Found`, '100%')}%`;
+    measured.push(await width(`${family}Sized`, size) / arial);
+    faces.push(`@font-face{font-family:Wide;src:${src};size-adjust:${size}${range ? `;unicode-range:${range}` : ''}}`);
+  }
+  return { css: `${faces.join('')} .ad-card,.ad-card *{font-family:Wide,sans-serif !important}`, measured };
+}, SCRIPTS);
 const TOO_LONG = 'texts longer than there is room for';
 const TEXTS: Record<string, (lang: Lang) => Setup> = {
   'all texts long': (lang) => ({ ...LONG[lang], domain: LONG_DOMAIN }),
@@ -217,8 +242,14 @@ for (const lang of LANGS) {
       await open(context, page, baseURL!, lang, { path: WATCH, body, ...texts(lang) });
       await expect(card(page)).toBeAttached();
       const wrong: string[] = [];
-      for (const font of ['', WIDE_FONT]) {
-        if (font) await page.addStyleTag({ content: font });
+      const { css, measured } = await widerThanArial(page);
+      // Linux rounds each letter to whole pixels: 1.256 there
+      for (const times of measured) expect(times, 'how wide the wide font is, next to Arial').toBeCloseTo(1.25, 1);
+      for (const font of ['', css]) {
+        if (font) {
+          await page.addStyleTag({ content: font });
+          expect(await page.evaluate(async (t) => (await document.fonts.load('16px Wide', t)).length, SCRIPTS.map((x) => x.text).join(' ')), 'the wide font is there').toBe(SCRIPTS.length);
+        }
         for (const width of [320, 350, 360, 375, 390, 412, 480, 639, 640, 767, 768, 900, 1023, 1024, 1199, 1200, 1280, 1365, 1366, 1440, 1920]) {
           await page.setViewportSize({ width, height: 800 });
           // Between the two places (below the player, side column) the card is another one
