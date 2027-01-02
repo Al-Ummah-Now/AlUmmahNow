@@ -113,8 +113,9 @@ test.describe('Kids category check', () => {
       // It is for the check alone: no caption job, draft or track of the creator's
       const jobs = await apiFetch(creator.user, `/api/videos/${clear.id}/captions/jobs`, { headers: { channelId: channel } });
       expect(((await jobs.json()) as { data: { jobs: unknown[] } }).data.jobs).toEqual([]);
-      const video = (await (await fetch(`${target().api}/api/videos/${clear.id}`)).json()) as { result?: { video?: { subtitles?: unknown[] } } };
-      expect(video.result?.video?.subtitles ?? []).toEqual([]);
+      const video = (await (await fetch(`${target().api}/api/videos/${clear.id}`)).json()) as { id?: string; subtitles?: unknown[] };
+      expect(video.id).toBe(clear.id);
+      expect(video.subtitles ?? []).toEqual([]);
       // Deployed, the minute's cron wakes the check (api-videos test/kids-transcripts.spec.ts). The stack runs no crons, and
       // running that one here would also probe the media providers other specs break on purpose
       for (const v of [clear, refused, unsure]) {

@@ -39,6 +39,8 @@ export interface QaVideo {
   channelId?: string;
   playUrl?: string;
   duration?: number;
+  likesCount?: number;
+  /** The asking account's own likes; empty for a visitor */
   likes?: Array<{ userId?: string; channelId?: string }>;
   /** Always empty in public payloads since dislikes were turned off (2026-11-11) */
   dislikes?: Array<{ userId?: string; channelId?: string }>;
@@ -46,8 +48,9 @@ export interface QaVideo {
   dislikesCount?: number;
 }
 
-export async function fetchVideo(request: APIRequestContext, id: string): Promise<QaVideo> {
-  const res = await request.get(`${API_URL}/api/videos/${id}`);
+/** The video as a visitor gets it, or as an account does, acting as one of its channels. */
+export async function fetchVideo(request: APIRequestContext, id: string, as?: { token: string; channelId?: string }): Promise<QaVideo> {
+  const res = as ? await apiCall(request, 'GET', `/api/videos/${id}`, as) : await request.get(`${API_URL}/api/videos/${id}`);
   expect(res.ok(), `GET /api/videos/${id}`).toBe(true);
   return (await res.json()) as QaVideo;
 }

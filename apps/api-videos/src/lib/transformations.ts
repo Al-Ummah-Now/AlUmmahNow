@@ -7,57 +7,30 @@ import { Video as BusinessVideo, Channel as BusinessChannel, Profile as Business
 import { VideoView, ChannelView, ProfileView, PlaylistView, CommentView } from "./model/view";
 import { audibleAudioTracks, can, isUploadIssueCode, type UploadIssueCode, channelRoleOf, creatorReviewView, hasKidsProtections, isShort, resolveDisplayName, type ChannelRoleSource } from "@al-ummah/shared-types";
 import { isVideoReady } from './visibility';
-import { withoutMoveMark } from './channelMoveData';
 import { getCommentSettings, isCommentVisible, StoredComment, publicComment } from './comments';
 import { PUBLIC_DISLIKES_COUNT } from './reactions';
+import { CHANNEL_FIELDS, commentFields, pick, videoFields, type Picked, type VideoAnswerField } from './answerFields';
 import { countSubscribers } from './subscriptions';
 
 /**
- * The stored video without server-only processing fields, as every video view
- * returns it: no check-loop state (processingCheck), no raw Bunny failure text
- * (processingIssue → processingIssueKind), and no auto thumbnail URL until the
- * video is ready and Bunny's image exists (it would 404: clients show their
- * placeholder). Used by the detail view and every list view.
- * Dislikes are hidden (owner decision 2026-11-11): a stored `dislikes` list
- * goes out empty (the field stays for older clients), and `dislikesCount`
- * is PUBLIC_DISLIKES_COUNT (0). Comments never travel with a row, only their
- * number (publicCommentsCount); the detail view adds the published ones.
+ * A stored video's fields as every video view returns them: those named in lib/answerFields.ts, and of the rest only
+ * what is worked out here. A processing failure goes out as its kind (processingIssueKind), the review as its
+ * creator-safe part (docs/specs/VIDEO-REVIEW.md §3), the audio as the tracks the package plays, and no auto thumbnail
+ * URL until the video is ready and Bunny's image exists (it would 404: clients show their placeholder). Clients play
+ * the signed `sources` / playUrl the API adds, never a provider id (docs/media-delivery/PROVIDERS.md §Our APIs only).
+ * Used by the detail view and every list view. Reactions and comments never travel with a row, only their numbers:
+ * the detail view adds the published comments and the viewer's own likes. Dislikes are hidden (owner decision
+ * 2026-11-11): a stored `dislikes` list goes out empty (the field stays for older clients), and `dislikesCount`
+ * is PUBLIC_DISLIKES_COUNT (0).
  */
-/** Stored fields no video view returns (server-only state). */
-type PrivateVideoField =
-    | 'processingCheck' | 'processingIssue' | 'thumbnailPending' | 'thumbnailSource' | 'importThumbnail' | 'reviewShadow'
-    | 'womenBlur' | 'blurFile' | 'r2' | 'media' | 'mediaOverride' | 'bunnyLibraryId' | 'tusUpload' | 'bunnyCopy' | 'uploadFingerprint' | 'lastInitiateAt' | 'abandoned' | 'processingAnnounced' | 'thumbnailCheck' | 'audioPackage' | 'audioDetected' | 'sourceSha256' | 'sourceFile' | 'uploadedBytes' | 'originalFilename' | 'uploadRound' | 'extractedFrom'
-    | 'uploadRefundedAt' | 'tooLongRefusedAt' | 'adminImport' | 'originalPublishedAt' | 'uploadUncharged' | 'comments';
-
-export function publicVideoFields<T extends Record<string, any>>(video: T): Omit<T, PrivateVideoField> & { processingIssueKind?: 'encode_failed' | 'needs_reupload' | 'stalled' } {
-    // Review internals (hold cause, ids, the shadow marker) never leave the server; the creator-safe
-    // part goes out (docs/specs/VIDEO-REVIEW.md §3): status, ETA, reason, appeal
-    // Provider internals stay server-side too (docs/media-delivery/PROVIDERS.md §Our APIs only): which
-    // providers hold the video, their ids and libraries, an admin's playback pin (who set it, why),
-    // transcode state and upload bookkeeping. Clients
-    // play the signed `sources` / playUrl the API adds, never a provider id.
-    const {
-        processingCheck: _check, processingIssue, thumbnailPending, review: storedReview, reviewShadow: _shadow,
-        womenBlur: _womenBlur, blurFile: _blurFile, r2: _r2, media: _media, mediaOverride: _override, bunnyLibraryId: _library, tusUpload: _tus, bunnyCopy: _bunnyCopy, uploadFingerprint: _fingerprint, sourceSha256: _sha, sourceFile: _file, uploadedBytes: _bytes, originalFilename: _name, uploadRound: _round, lastInitiateAt: _initiate,
-        abandoned: _abandoned, processingAnnounced: _announced, thumbnailCheck: _thumbCheck, thumbnailSource: _thumbSource, importThumbnail: _importThumbnail,
-        // Extra audio tracks (wiki AUN-MULTI-AUDIO): viewers get only the tracks the package plays
-        // (id, language, label, kind, default); uploads, jobs and review stay in the Studio view
-        audioTracks: _audioTracks, audioPackage: _audioPackage, audioDetected: _audioDetected,
-        // Raw provenance stays server-side so private/deleted source IDs never leak; VideoFetch resolves public `sourceVideo`
-        extractedFrom: _extractedFrom,
-        // Upload bookkeeping (#1429 plan limits): the refund mark, the too-long refusal, an admin's or free import
-        uploadRefundedAt: _refunded, tooLongRefusedAt: _refused, adminImport: _adminImport, originalPublishedAt: _original, uploadUncharged: _uncharged,
-        // The comment routes decide who sees which comment
-        comments: _comments,
-        ...rest
-    } = video as Record<string, any>;
-    const review = creatorReviewView(storedReview);
+export function publicVideoFields<T extends Record<string, any>>(video: T): Picked<T, VideoAnswerField> & { processingIssueKind?: 'encode_failed' | 'needs_reupload' | 'stalled' } {
+    const review = creatorReviewView(video.review);
     const audioTracks = audibleAudioTracks(video as never);
-    const hideThumbnail = (thumbnailPending || !isVideoReady(video)) && video.thumbnailType !== 'custom';
+    const hideThumbnail = (video.thumbnailPending || !isVideoReady(video)) && video.thumbnailType !== 'custom';
     return {
-        ...rest,
-        ...(Array.isArray(rest.dislikes) ? { dislikes: [] } : {}),
-        ...(processingIssue ? { processingIssueKind: processingIssue.kind } : {}),
+        ...videoFields(video),
+        ...(Array.isArray(video.dislikes) ? { dislikes: [] } : {}),
+        ...(video.processingIssue ? { processingIssueKind: video.processingIssue.kind } : {}),
         ...(review ? { review } : {}),
         ...(audioTracks.length ? { audioTracks } : {}),
         ...(hideThumbnail ? { thumbnailUrl: undefined, thumbnailSizes: undefined } : {}),
@@ -108,7 +81,6 @@ export function transformVideoToView(
         .map((comment) => publicComment(comment as unknown as StoredComment) as unknown as typeof comment);
     return {
         ...publicVideoFields(video),
-        // Stored comments as they are (minus hidden ones and dislikes), as before zod 4 typed them precisely
         comments: (hasKidsProtections(video) ? [] : publicComments) as unknown as z.infer<typeof VideoView>['comments'],
         commentSettings: getCommentSettings(video),
         ...(hasKidsProtections(video) ? { madeForKids: true } : {}),
@@ -126,26 +98,13 @@ export function transformVideoToView(
 
 // Transform a business channel to a view model
 export function transformChannelToView(channel: z.infer<typeof BusinessChannel>, subscribers?: number): z.infer<typeof ChannelView> {
-    // Admin bookkeeping stays out of every view (who suspended it, the holds),
-    // and so does the channel team: it is read through GET /:id/members, which
-    // checks members.view
-    // Bunny collection ids are internal too (lib/channelCollection.ts)
+    // Who suspended it, the holds, its team (GET /:id/members checks members.view) and its collaboration settings
+    // have their own routes or stay server-side; the owner's email belongs to their account
     // Images waiting for pre-publication review (VR16): never their URL, only that one is being checked
-    // The owner's email belongs to their account, not to the channel (older records hold a copy)
-    const { email: _email, suspension, suspensionHolds: _holds, hiddenBeforeSuspension: _before, members: _members, memberChangedAt: _changed, collaborationSettings: _collaborations, bunnyCollectionId: _collection, bunnyCollections: _collections, pendingImages, ...rest } = withoutMoveMark(channel) as typeof channel & {
-        pendingImages?: Record<string, { status?: string }>;
-        suspension?: { at?: string; reason?: string; by?: string };
-        suspensionHolds?: unknown;
-        hiddenBeforeSuspension?: unknown;
-        members?: unknown;
-        memberChangedAt?: unknown;
-        collaborationSettings?: unknown;
-        bunnyCollectionId?: unknown;
-        bunnyCollections?: unknown;
-    };
+    const { suspension, pendingImages } = channel as { suspension?: { at?: string; reason?: string }; pendingImages?: Record<string, { status?: string }> };
     const subs = subscribers ?? countSubscribers(channel.subscriptions);
     return {
-        ...(rest as typeof channel),
+        ...(pick(channel, CHANNEL_FIELDS) as typeof channel),
         ...(suspension ? { suspension: { at: suspension.at, ...(suspension.reason ? { reason: suspension.reason } : {}) } } : {}),
         ...(pendingImages && Object.keys(pendingImages).length ? { pendingImages: pendingImageStatus(pendingImages) } : {}),
         playlistsCount: channel.playlists?.length || 0,
@@ -218,9 +177,7 @@ export function transformPlaylistToView(
 // Transform a business comment to a view model
 export function transformCommentToView(comment: z.infer<typeof BusinessComment>): z.infer<typeof CommentView> {
     return {
-        ...comment,
-        ...(Array.isArray(comment.dislikes) ? { dislikes: [] } : {}),
-        likesCount: comment.likes?.length || 0,
+        ...(commentFields(comment) as typeof comment & { likesCount: number }),
         dislikesCount: PUBLIC_DISLIKES_COUNT,
         repliesCount: comment.replies?.length || 0,
         // Transform nested replies if present

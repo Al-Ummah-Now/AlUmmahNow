@@ -85,7 +85,7 @@ export function feedItem(video: VideoObject & Record<string, any>): Record<strin
 		dateCreated: v.dateCreated || new Date(0).toISOString(),
 		...(v.publishedAt ? { publishedAt: v.publishedAt } : {}),
 		views: Number(v.views) || 0,
-		likesCount: countOf(v.likes, v.likesCount),
+		likesCount: countOf(video.likes, v.likesCount),
 		dislikesCount: PUBLIC_DISLIKES_COUNT,
 		isShort: isShortOrFlag(v as never),
 		commentsCount: hasKidsProtections(video) ? 0 : Array.isArray(video.comments) ? publicCommentsCount(video.comments) : countOf(undefined, v.commentsCount),

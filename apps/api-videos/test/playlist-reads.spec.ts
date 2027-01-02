@@ -122,12 +122,12 @@ describe('the same page from kept items', () => {
 	});
 
 	it('an item too long to keep is read each time, and shown whole', async () => {
-		const likes = Array.from({ length: 1000 }, (_, n) => ({ userId: `fan-${n}`, dateCreated: '2026-12-01T00:00:00.000Z' }));
-		const w = await world(5, {}, { [id(2)]: { likes } });
+		const description = 'علم '.repeat(20000);
+		const w = await world(5, {}, { [id(2)]: { description } });
 		await w.get(PAGE);
 		const next = await elsewhere(w);
 		assert.equal(videoReads(next.reads), 1);
-		assert.equal(next.body.videoItems[2].likesCount, 1000);
+		assert.equal(next.body.videoItems[2].description, description);
 	});
 
 	it('of a very long page the first part is kept, the rest is read each time', async () => {

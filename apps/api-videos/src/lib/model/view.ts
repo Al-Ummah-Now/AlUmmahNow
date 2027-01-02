@@ -17,7 +17,6 @@ const SoftDeleteFields = {
 const ModerationFields = {
     isHidden: z.boolean().optional(),
     hiddenAt: DateTime().optional(),
-    hiddenByUserId: Str().optional(),
     hiddenReason: Str().optional(),
 };
 

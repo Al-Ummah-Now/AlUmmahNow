@@ -8,6 +8,7 @@
  *
  * Owner or a channel role with `video.edit`.
  */
+import { subtitleTrackFields } from '../../lib/answerFields';
 import { z } from 'zod';
 import type { VideoObject } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
@@ -93,7 +94,7 @@ export class SubtitlesPendingAccept extends AuthenticatedRoute {
 		if (result.status === 'none') return apiError(c, 404, 'pending_subtitle_not_found');
 		if (result.status !== 'ok') return apiError(c, 404, 'video_not_found');
 		await changed(c, video, userId, 'subtitle_import_accept', path.language);
-		return c.json({ success: true, data: { track: (result as Extract<typeof result, { status: 'ok' }>).track } });
+		return c.json({ success: true, data: { track: subtitleTrackFields((result as Extract<typeof result, { status: 'ok' }>).track) } });
 	}
 }
 

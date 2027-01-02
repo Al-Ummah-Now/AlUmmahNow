@@ -96,7 +96,7 @@ export function VideoMetricsDisplay({
       const fresh = await VideosAPI.getVideoById(videoId).catch(() => null);
       if (fresh) {
         setIsLiked(!!fresh.likes?.some((r) => r.channelId === reactorChannelId));
-        updateMetrics({ likesCount: fresh.likes?.length ?? fresh.likesCount ?? before });
+        updateMetrics({ likesCount: fresh.likesCount ?? before });
       } else {
         updateMetrics({ likesCount: before });
         setIsLiked(wasLiked);

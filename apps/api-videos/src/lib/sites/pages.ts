@@ -17,6 +17,7 @@ import {
 	type SitePageUpdate,
 	type SiteSettings,
 } from '@al-ummah/shared-types';
+import { sitePageFields } from '../answerFields';
 import { SiteError, readSettings, writeSettings, type SitesEnv } from './store';
 
 export function newPageId(): string {
@@ -168,8 +169,7 @@ export async function publicPage(env: SitesEnv, settings: SiteSettings, slug: st
 	if (!summary) return null;
 	const found = await readPage(env, settings.channelId, summary.id);
 	if (!found || (!withDrafts && found.page.status !== 'published')) return null;
-	const { revisions: _revisions, updatedBy: _by, ...page } = found.page;
-	return page as SitePage;
+	return sitePageFields(found.page) as SitePage;
 }
 
 /** The home page's blocks (a published page, or a draft in a preview). */

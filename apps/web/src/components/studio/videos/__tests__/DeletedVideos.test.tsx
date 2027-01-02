@@ -21,7 +21,7 @@ jest.mock('@/lib/studio/retention-client', () => ({ useRestoreDays: () => mockRe
 
 const mockStudio = STUDIO_EN;
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000 + 3_600_000).toISOString();
-const deleted = (id: string, extra = {}) => ({ id, title: `Video ${id}`, deletedAt: '2026-11-01T00:00:00.000Z', deletedBy: 'u1', purgeAfter: inDays(20), status: 'deleted', ...extra });
+const deleted = (id: string, extra = {}) => ({ id, title: `Video ${id}`, deletedAt: '2026-11-01T00:00:00.000Z', purgeAfter: inDays(20), status: 'deleted', ...extra });
 
 describe('DeletedVideos', () => {
   beforeEach(() => {

@@ -5,7 +5,7 @@ import type { AppContext } from "../../base/types";
 import { ownImagePath, putImageFile } from "../../lib/media/imageFiles";
 import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
 import { patchOwnedRecord } from '../../lib/videoWrites';
-import { withoutMoveMark } from '../../lib/channelMoveData';
+import { transformChannelToView } from '../../lib/transformations';
 import { Channel } from "../../lib/types";
 import { z } from "zod";
 import Queue, { MessageType } from "../../lib/queue";
@@ -112,7 +112,7 @@ const handleAvatarUpdate = async (c: AppContext) => {
         });
         Object.assign(channel, saved.video);
 
-        return c.json(withoutMoveMark(channel), 200);
+        return c.json(transformChannelToView(channel as never), 200);
     } catch (error) {
         rethrowBusy(error);
         return c.json(

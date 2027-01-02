@@ -43,7 +43,8 @@
  */
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { SITE_LOCALES, SITE_STATUSES, SITE_THEME_CHOICES, SITE_TIERS, can, primarySiteHost, validateSiteSettingsUpdate } from '@al-ummah/shared-types';
+import { SITE_LOCALES, SITE_STATUSES, SITE_THEME_CHOICES, SITE_TIERS, can, primarySiteHost, validateSiteSettingsUpdate, type SitePage } from '@al-ummah/shared-types';
+import { sitePageForEditor, siteSettingsFields } from '../lib/answerFields';
 import { logger } from '../lib/logger';
 import { rethrowBusy } from '../lib/r2Repo';
 import { roleOnChannel } from '../lib/channelAccess';
@@ -300,7 +301,7 @@ sitesRouter.get('/channel/:channelId', async (c) => {
 		if (!current || current.settings.status === 'revoked') return c.json({ error: 'site_not_found' }, 404);
 		c.header('Cache-Control', 'private, no-store');
 		return c.json({
-			site: current.settings,
+			site: siteSettingsFields(current.settings),
 			etag: current.etag,
 			primaryHost: primarySiteHost(current.settings, siteZone(c.env)).host,
 			themes: SITE_THEME_CHOICES.map((t) => ({ ...t, ref: `${t.id}@${t.version}` })),
@@ -320,7 +321,7 @@ sitesRouter.put('/channel/:channelId', async (c) => {
 		const parsed = SiteSettingsBody.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) return c.json({ error: 'bad_request' }, 400);
 		const result = await updateSiteSettings(c.env, channelId, parsed.data, c.get('userId') as string, ifMatchOf(c));
-		return c.json({ site: result.settings, etag: result.etag });
+		return c.json({ site: siteSettingsFields(result.settings), etag: result.etag });
 	} catch (error) {
 		return fail(c, error);
 	}
@@ -357,6 +358,9 @@ async function requirePageWriter(c: Context<Env>, channelId: string): Promise<Re
 	return null;
 }
 
+/** A page with its etag, as its editor gets it */
+const editorPage = ({ page, etag }: { page: SitePage; etag: string }) => ({ page: sitePageForEditor(page), etag });
+
 function ifMatchOf(c: Context<Env>): string | null {
 	const header = c.req.header('If-Match');
 	if (!header) return null;
@@ -386,7 +390,7 @@ sitesRouter.post('/channel/:channelId/pages', async (c) => {
 	try {
 		const parsed = SitePageBody.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) return c.json({ error: 'bad_request' }, 400);
-		return c.json(await createPage(c.env, channelId, parsed.data, c.get('userId') as string), 201);
+		return c.json(editorPage(await createPage(c.env, channelId, parsed.data, c.get('userId') as string)), 201);
 	} catch (error) {
 		return fail(c, error);
 	}
@@ -400,7 +404,7 @@ sitesRouter.get('/channel/:channelId/pages/:pageId', async (c) => {
 		const found = await readPage(c.env, channelId, c.req.param('pageId'));
 		if (!found) return c.json({ error: 'page_not_found' }, 404);
 		c.header('Cache-Control', 'private, no-store');
-		return c.json(found);
+		return c.json(editorPage(found));
 	} catch (error) {
 		return fail(c, error);
 	}
@@ -413,7 +417,7 @@ sitesRouter.put('/channel/:channelId/pages/:pageId', async (c) => {
 	try {
 		const parsed = SitePageBody.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) return c.json({ error: 'bad_request' }, 400);
-		return c.json(await updatePage(c.env, channelId, c.req.param('pageId'), parsed.data, c.get('userId') as string, ifMatchOf(c)));
+		return c.json(editorPage(await updatePage(c.env, channelId, c.req.param('pageId'), parsed.data, c.get('userId') as string, ifMatchOf(c))));
 	} catch (error) {
 		return fail(c, error);
 	}
@@ -426,7 +430,7 @@ sitesRouter.post('/channel/:channelId/pages/:pageId/restore', async (c) => {
 	try {
 		const parsed = z.object({ index: z.number().int().nonnegative() }).safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) return c.json({ error: 'bad_request' }, 400);
-		return c.json(await restorePageRevision(c.env, channelId, c.req.param('pageId'), parsed.data.index, c.get('userId') as string));
+		return c.json(editorPage(await restorePageRevision(c.env, channelId, c.req.param('pageId'), parsed.data.index, c.get('userId') as string)));
 	} catch (error) {
 		return fail(c, error);
 	}

@@ -178,7 +178,8 @@ describe('host lookup (sites Worker)', () => {
 			return found.kind === 'site' ? found.site : null;
 		};
 		const entitled = await lookup('unlimited');
-		assert.deepEqual(entitled?.channelDesign, { design, themeCss: null });
+		const { publishedBy: _kept, ...shown } = design;
+		assert.deepEqual(entitled?.channelDesign, { design: shown, themeCss: null });
 		// The site keeps its own theme setting; the Worker prefers the channel's design
 		assert.equal(entitled?.site.themeRef, 'fawanees@1.3.0');
 		assert.equal((await lookup(null))?.channelDesign, null);

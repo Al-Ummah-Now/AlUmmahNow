@@ -15,6 +15,7 @@ import {
 	type ChannelCapability,
 	type ChannelRole,
 	type ChannelRoleSource,
+	CHANNEL_ACCESS_TABLE,
 	OWNERSHIP_TABLE,
 	type SearchDb,
 } from '@al-ummah/shared-types';
@@ -131,6 +132,26 @@ export async function ownedChannelIds(env: { SEARCH_DB?: unknown }, userId: stri
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * The channels a person acts for: the one their request names (checked by channelIdMiddleware), those they own and
+ * those they have a role on, by the index. Only for what an answer says of the person themselves, never for a right.
+ */
+export async function channelsActedFor(env: { SEARCH_DB?: unknown }, userId: string, active?: string | null): Promise<Set<string>> {
+	const channels = new Set(active ? [active] : []);
+	const db = env.SEARCH_DB as SearchDb | undefined;
+	if (!db) return channels;
+	try {
+		const { results } = await db
+			.prepare(`SELECT id FROM ${OWNERSHIP_TABLE} WHERE kind = 'channel' AND owner_id = ?1 UNION SELECT channel_id AS id FROM ${CHANNEL_ACCESS_TABLE} WHERE user_id = ?1`)
+			.bind(userId)
+			.all<{ id: string }>();
+		for (const row of results ?? []) channels.add(row.id);
+	} catch (error) {
+		logger.warn('[ChannelAccess] The channels of a person could not be read', { error: error instanceof Error ? error.message : String(error) });
+	}
+	return channels;
 }
 
 /**

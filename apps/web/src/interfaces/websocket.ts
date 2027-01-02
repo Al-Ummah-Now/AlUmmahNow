@@ -56,7 +56,6 @@ export interface CommentEvent {
 export interface LikeEvent {
   type: 'video_liked' | 'video_unliked';
   videoId: string;
-  userId: string;
   likesCount: number;
   dislikesCount: number;
 }

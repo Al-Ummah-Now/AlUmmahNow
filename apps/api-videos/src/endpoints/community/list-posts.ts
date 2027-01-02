@@ -1,5 +1,6 @@
+import { postFields } from '../../lib/answerFields';
 import { hydrateDesignedCard } from '../../lib/cards/publish';
-import { openLoadedPosts, postForViewer, postReader, withViewerState } from '../../lib/community-posts';
+import { openLoadedPosts, postReader, withViewerState } from '../../lib/community-posts';
 import { withPostViews } from '../../lib/post-views';
 import { z } from 'zod';
 import R2Repository from '../../lib/r2Repo';
@@ -128,7 +129,7 @@ export class ListCommunityPosts extends OptionalAuthRoute {
       }
       // What this reader may open (one subscription lookup for the page, only when a post needs it)
       const opened = await openLoadedPosts(c.env.NOTIFICATIONS_DB, viewerId, loaded.map((post) => ({ channelId: postChannelId, post, reader })));
-      const posts = opened.flatMap((entry) => (entry ? [postForViewer(entry.post, reader.manager)] : []));
+      const posts = opened.flatMap((entry) => (entry ? [entry.post] : []));
 
       // Views: legacy field + D1 count (SCALABILITY-AUDIT AV-8)
       await withPostViews(c.env.NOTIFICATIONS_DB, posts);
@@ -152,7 +153,7 @@ export class ListCommunityPosts extends OptionalAuthRoute {
       const viewed = await withViewerState(c.env.community_posts, posts, viewerId);
 
       if (viewerId || posts.some((post) => post.designedCard?.quran)) c.header('Cache-Control', 'private, no-store');
-      const hydrated = await Promise.all(viewed.map((post) => hydrateDesignedCard(c.env, shownPost(post)).then((shown) => ({ ...shown, ...(reader.manager ? editStateOf(post) : {}) }))));
+      const hydrated = await Promise.all(viewed.map((post) => hydrateDesignedCard(c.env, postFields(shownPost(post))).then((shown) => ({ ...shown, ...(reader.manager ? editStateOf(post) : {}) }))));
       return c.json({
         // The channel's name in every language (lib/channelNames.ts), posts stored before it included
         posts: await withChannelNames(c.env.channels, hydrated),

@@ -279,18 +279,18 @@ describe('reads of many posts', () => {
 		}
 	});
 
-	it('saved posts leave out one that closed since, and say who wrote it to managers only', async () => {
+	it('saved posts leave out one that closed since', async () => {
 		const saved = async (post: Record<string, unknown>, viewer: string, channel?: Record<string, unknown>) => {
 			const e = env({}, viewer, channel && {});
 			assert.equal((await call(e, viewer, 'POST', '/library/saved-posts', { postId: ID, channelId: CH })).status, 200);
 			e.community_posts.store.set(KEY, JSON.stringify({ ...PUBLISHED, ...post }));
 			if (channel) e.channels.store.set(CH, JSON.stringify({ id: CH, userId: 'owner', ...channel }));
-			return (JSON.parse((await call(e, viewer, 'GET', '/library/saved-posts')).text) as { result: { items: { authorId?: string }[] } }).result.items;
+			return (JSON.parse((await call(e, viewer, 'GET', '/library/saved-posts')).text) as { result: { items: { id: string; authorId?: string }[] } }).result.items;
 		};
 		for (const reader of ALLOWED['signed in']) {
 			const viewer = READERS[reader]!;
 			const manager = MANAGERS.includes(reader);
-			assert.deepEqual((await saved({}, viewer)).map((p) => p.authorId), [manager ? 'author' : undefined], reader);
+			assert.deepEqual((await saved({}, viewer)).map((p) => [p.id, p.authorId]), [[ID, undefined]], reader);
 			for (const [state, post] of Object.entries(CLOSED)) assert.equal((await saved(post, viewer)).length, 0, `${state}, ${reader}`);
 			for (const [state, post] of Object.entries(WAITING)) assert.equal((await saved(post, viewer)).length, manager ? 1 : 0, `${state}, ${reader}`);
 			assert.equal((await saved({}, viewer, { isDeleted: true })).length, 0, reader);

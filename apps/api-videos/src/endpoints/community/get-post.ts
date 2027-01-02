@@ -1,6 +1,7 @@
+import { postFields } from '../../lib/answerFields';
 import { hydrateDesignedCard } from '../../lib/cards/publish';
 import { isPostHeldByReview, shownPost } from '@al-ummah/shared-types';
-import { openPost, postForViewer, withViewerState } from '../../lib/community-posts';
+import { openPost, withViewerState } from '../../lib/community-posts';
 import { recordPostView, withPostViews } from '../../lib/post-views';
 import { writeFreezeActive } from '../../lib/write-freeze';
 import { z } from 'zod';
@@ -86,7 +87,7 @@ export class GetCommunityPost extends OptionalAuthRoute {
       await withPostCounts(c.env.NOTIFICATIONS_DB, [post]);
 
       // What this viewer did with it, then the channel's name in every language (lib/channelNames.ts)
-      const viewed = await withViewerState(c.env.community_posts, [postForViewer(post, opened.reader.manager)], viewerId);
+      const viewed = await withViewerState(c.env.community_posts, [postFields(post)], viewerId);
       const [named] = await withChannelNames(c.env.channels, viewed);
       if (viewerId || post.designedCard?.quran) c.header('Cache-Control', 'private, no-store');
       return c.json({ ...(await hydrateDesignedCard(c.env, shownPost(named))), ...(opened.reader.manager ? editStateOf(post) : {}) });

@@ -19,10 +19,10 @@ const LONG_THEME = {
 };
 const DRAFT = { v: 1, themeRef: 'nahas@1.0.0', modes: 'both', accent: '#1f8a70', font: 'kufi', layout: null };
 const PUBLISHED = {
-  ...DRAFT, accent: '#c0392b', version: 3, publishedAt: '2026-12-04T09:30:00.000Z', publishedBy: 'theme-sweep-user', derivedFor: 'nahas@1.0.0',
+  ...DRAFT, accent: '#c0392b', version: 3, publishedAt: '2026-12-04T09:30:00.000Z', derivedFor: 'nahas@1.0.0',
   vars: {}, varsMore: {}, tokens: {}, checks: {}, clamped: [],
 };
-const HISTORY = [3, 2, 1].map((version) => ({ version, publishedAt: `2026-12-0${version + 1}T09:30:00.000Z`, publishedBy: 'theme-sweep-user' }));
+const HISTORY = [3, 2, 1].map((version) => ({ version, publishedAt: `2026-12-0${version + 1}T09:30:00.000Z` }));
 
 
 /** A Home layout of the channel's own blocks (CD-6), with long text */

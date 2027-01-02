@@ -19,6 +19,7 @@ import { ChannelDesignError, channelDesignSummary, type Channel, type PublishedC
 import { AuthenticatedRoute, OptionalAuthRoute, type AppContext } from '../../base';
 import { Str } from '../../lib/chanfana-params';
 import { ResponseError } from '../../lib/types';
+import { designImageFields } from '../../lib/answerFields';
 import { logger } from '../../lib/logger';
 import { apiError } from '../../lib/api-error';
 import { getJob } from '../../lib/admin/jobs';
@@ -210,9 +211,6 @@ export class ChannelDesignJobFetch extends AuthenticatedRoute {
 
 // ── The design image library (v2) ─────────────────────────────────────────
 
-/** The review id is internal (it matches the check's result to the image). */
-const withoutReview = <T extends { reviewId?: unknown }>({ reviewId: _reviewId, ...image }: T) => image;
-
 export class ChannelDesignImagesFetch extends AuthenticatedRoute {
 	schema = {
 		tags: ['Channels'],
@@ -228,7 +226,7 @@ export class ChannelDesignImagesFetch extends AuthenticatedRoute {
 			const env = c.env as unknown as DesignEnv;
 			const { channel } = await requireDesigner(env, p.id, this.getUserId(c));
 			await requireEntitled(env, channel);
-			const images = (await listDesignImages(env, channel.id)).map(withoutReview);
+			const images = (await listDesignImages(env, channel.id)).map(designImageFields);
 			return c.json({ success: true, result: { images } }, 200, NO_STORE);
 		} catch (error) {
 			return fail(c, error);
@@ -270,7 +268,7 @@ export class ChannelDesignImageUpload extends AuthenticatedRoute {
 				width: intField(form.width),
 				height: intField(form.height),
 			});
-			return c.json({ success: true, result: { image: withoutReview(image) } }, 201, NO_STORE);
+			return c.json({ success: true, result: { image: designImageFields(image) } }, 201, NO_STORE);
 		} catch (error) {
 			return fail(c, error);
 		}

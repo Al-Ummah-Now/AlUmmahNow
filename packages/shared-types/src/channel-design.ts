@@ -209,6 +209,9 @@ export interface PublishedChannelDesign extends ChannelDesignInput {
   media?: Record<string, ChannelDesignMediaEntry>;
 }
 
+/** A published design as an answer carries it: what a page draws, and when it was published. */
+export type ShownChannelDesign = Omit<PublishedChannelDesign, 'publishedBy'>;
+
 /** The short form on the channel object (GET /api/channels/:id), enough for the apps' first paint. */
 export interface ChannelDesignSummary {
   version: number;
@@ -229,7 +232,7 @@ const paletteSet = (p: ChannelDesignPalette | null | undefined): boolean =>
   !!p && (['light', 'dark'] as const).some((m) => CHANNEL_PALETTE_KEYS.some((k) => typeof p[m]?.[k] === 'string'));
 const backdropSet = (b: ChannelDesignBackdrop | null | undefined): boolean => !!b && !!(b.light?.imageId || b.dark?.imageId);
 
-export function channelDesignSummary(d: PublishedChannelDesign | null | undefined): ChannelDesignSummary | null {
+export function channelDesignSummary(d: ShownChannelDesign | null | undefined): ChannelDesignSummary | null {
   if (!d) return null;
   const summary: ChannelDesignSummary = { version: d.version, themeId: themeIdOf(d.themeRef), modes: d.modes, accent: d.accent, font: d.font, derivedFor: d.derivedFor, tokens: d.tokens };
   // Only when set: a v1 design's summary stays exactly as it was
@@ -542,10 +545,10 @@ export interface ChannelDesignStudioView {
   draft: ChannelDesignInput;
   /** ETag of the stored draft; null when there is none yet (the published design or the default) */
   draftEtag: string | null;
-  published: PublishedChannelDesign | null;
+  published: ShownChannelDesign | null;
   /** The newest publish job, if any */
   job: ChannelDesignJobView | null;
-  history: { version: number; publishedAt: string; publishedBy: string }[];
+  history: { version: number; publishedAt: string }[];
   themes: ChannelDesignThemeOption[];
   /** The channel's design image library (empty without the entitlement) */
   images?: ChannelDesignImage[];
@@ -566,7 +569,7 @@ export interface ChannelDesignJobView {
 
 /** The public read: GET /api/channels/:id/design. null when the channel has no design or its owner's tier no longer includes it. */
 export interface PublicChannelDesign {
-  design: PublishedChannelDesign | null;
+  design: ShownChannelDesign | null;
   /** The theme's stylesheet when it is an installed package (built-ins ship with every app) */
   themeCss: string | null;
 }
@@ -583,8 +586,8 @@ export interface ChannelDesignReset {
 /** The videos admin's Design panel: GET (admin) /channels/:id/design. */
 export interface ChannelDesignAdminView {
   entitled: boolean;
-  published: PublishedChannelDesign | null;
-  history: { version: number; publishedAt: string; publishedBy: string }[];
+  published: ShownChannelDesign | null;
+  history: { version: number; publishedAt: string }[];
   job: ChannelDesignJobView | null;
   reset: ChannelDesignReset | null;
 }

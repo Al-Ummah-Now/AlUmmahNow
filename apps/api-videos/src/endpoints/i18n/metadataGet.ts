@@ -10,6 +10,9 @@ import { z } from 'zod';
 import { PublicRoute, AppContext } from '../../base';
 import { logger } from '../../lib/logger';
 import { I18nMetadata } from '@al-ummah/shared-types';
+import { pick } from '../../lib/answerFields';
+
+const METADATA_FIELDS = ['version', 'locales', 'defaultLocale', 'updatedAt', 'checksums', 'sections'] as const satisfies readonly (keyof I18nMetadata)[];
 
 // Default metadata (used as fallback if R2 metadata doesn't exist)
 const DEFAULT_METADATA: I18nMetadata = {
@@ -92,7 +95,7 @@ export class GetI18nMetadataEndpoint extends PublicRoute {
 
         if (object) {
           try {
-            metadata = await object.json();
+            metadata = pick(await object.json<I18nMetadata>(), METADATA_FIELDS) as I18nMetadata;
             logger.debug('Loaded i18n metadata from R2');
           } catch (parseError) {
             logger.warn('Failed to parse i18n metadata from R2, using default');

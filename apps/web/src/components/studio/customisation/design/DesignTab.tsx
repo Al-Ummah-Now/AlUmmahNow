@@ -18,7 +18,7 @@ import { Undo2 } from 'lucide-react';
 import {
   CHANNEL_DESIGN_CORNERS, CHANNEL_DESIGN_FONT_IDS, CHANNEL_DESIGN_HEX_EXAMPLE, CHANNEL_DESIGN_PICKER_START, CHANNEL_DESIGN_SURFACES, DEFAULT_CHANNEL_DESIGN, collectChannelDesignImageIds, dateTimeFormat, formatInteger,
   type ChannelDesignCorners, type ChannelDesignFont, type ChannelDesignInput, type ChannelDesignModes, type ChannelDesignStudioView, type ChannelDesignStyle, type ChannelDesignSurfaces,
-  type ChannelDesignThemeOption, type ChannelLayoutEntry, type PublishedChannelDesign,
+  type ChannelDesignThemeOption, type ChannelLayoutEntry, type ShownChannelDesign,
 } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { OptionCard } from '@/components/ui/OptionCard';
@@ -74,7 +74,7 @@ export function effectiveBackdrop(backdrop: Backdrop, opacity: Partial<Record<Mo
 }
 
 /** What publish stored about the background: the image per mode, each mode's checked strength, the modes it moved. */
-export type PublishedBackdrop = Pick<PublishedChannelDesign, 'backdrop' | 'vars' | 'clamped'>;
+export type PublishedBackdrop = Pick<ShownChannelDesign, 'backdrop' | 'vars' | 'clamped'>;
 
 /**
  * Whether the published background is what publishing the draft would store: the draft's strength as
@@ -101,7 +101,7 @@ export function sameBackdrop(published: PublishedBackdrop, draft: Backdrop, opac
 }
 
 /** Whether the draft, once published, would be the published design (the background as publish stores it). */
-export const publishedMatches = (published: PublishedChannelDesign, draft: ChannelDesignInput, opacity: Partial<Record<Mode, number>> | null) =>
+export const publishedMatches = (published: ShownChannelDesign, draft: ChannelDesignInput, opacity: Partial<Record<Mode, number>> | null) =>
   sameDesign({ ...published, backdrop: null }, { ...draft, backdrop: null }) && sameBackdrop(published, draft.backdrop, opacity);
 const IMAGES_FILE_INPUT = 'design-images-file-input';
 

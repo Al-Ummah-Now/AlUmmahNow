@@ -143,8 +143,8 @@ export class SubscriptionFeed extends AuthenticatedRoute {
 		}));
 
 		const videos = feed.items.map((v) => {
-			// Strip embedded engagement arrays from the response; counts are computed by the view transform
-			const { comments: _comments, likes: _likes, dislikes: _dislikes, ...view } = transformVideoToView(v, channels.get(v.channelId)) as ReturnType<typeof transformVideoToView> & { likes?: unknown; dislikes?: unknown };
+			// Without the comment list; counts are computed by the view transform
+			const { comments: _comments, dislikes: _dislikes, ...view } = transformVideoToView(v, channels.get(v.channelId)) as ReturnType<typeof transformVideoToView> & { dislikes?: unknown };
 			return view;
 		});
 

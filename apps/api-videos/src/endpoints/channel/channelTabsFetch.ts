@@ -1,6 +1,6 @@
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { ChannelTabConfig as BusinessChannelTabConfig, Channel as BusinessChannel, ResponseError } from "../../lib/types";
+import { ChannelTabConfig as BusinessChannelTabConfig, ChannelTabConfigAnswer, Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import { can, channelRoleOf, DEFAULT_CHANNEL_TABS } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, AppContext } from "../../base";
@@ -11,6 +11,7 @@ import { showsCredits } from '../../lib/credits';
 import { channelTabCounts } from "../../lib/channelTabCounts";
 import { premieresAreOn } from "../../lib/live/channelStreams";
 import { privateAnswer } from "../../lib/private-answer";
+import { tabsFields } from "../../lib/answerFields";
 
 export class ChannelTabsFetch extends OptionalAuthRoute {
 	schema = {
@@ -30,7 +31,7 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 				description: "Returns channel tabs configuration",
 				content: {
 					"application/json": {
-						schema: BusinessChannelTabConfig,
+						schema: ChannelTabConfigAnswer,
 					},
 				},
 			},
@@ -110,7 +111,7 @@ export class ChannelTabsFetch extends OptionalAuthRoute {
 			// Theirs may count private streams: no cache keeps it for anyone else
 			if (manages) privateAnswer(c);
 			// Counts are never stored with the config (PUT keeps its own fields)
-			return held ? { ...config, ...held } : config;
+			return { ...tabsFields(config), ...held };
 		} catch (error) {
 			// Add context to error before re-throwing
 			const enrichedError = error instanceof Error ? error : new Error(String(error));

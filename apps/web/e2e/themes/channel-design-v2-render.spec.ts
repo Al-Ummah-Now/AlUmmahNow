@@ -72,7 +72,7 @@ function design(theme: string, lang: string) {
     // As the publish job stores it: the strength lowered where text needed it
     // (a mode whose text can't be readable over its image at any strength drops it, as publish does)
     backdrop: stored,
-    media: MEDIA, version: 5, publishedAt: '2026-12-09T09:30:00.000Z', publishedBy: 'theme-sweep-user',
+    media: MEDIA, version: 5, publishedAt: '2026-12-09T09:30:00.000Z',
     derivedFor: ref, vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped,
   };
 }

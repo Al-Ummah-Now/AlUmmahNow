@@ -17,7 +17,7 @@
  * every text colour was checked against (with the colours, only on the theme they were derived for).
  */
 import { BUILT_IN_THEMES } from '@al-ummah/theme-packages';
-import { CHANNEL_DESIGN_FONTS, themeIdOf, type ChannelDesignBackdropImage, type PublishedChannelDesign } from '@al-ummah/shared-types';
+import { CHANNEL_DESIGN_FONTS, themeIdOf, type ChannelDesignBackdropImage, type ShownChannelDesign } from '@al-ummah/shared-types';
 
 import { CHANNEL_ACCENT_ATTR, CHANNEL_DESIGN_SCOPE, CHANNEL_IMAGE_BACKDROP_CLASS } from './attrs';
 import { safeImageUrl } from './media';
@@ -61,7 +61,7 @@ const quote = (family: string) => (/^[a-z-]+$/i.test(family) ? family : `"${fami
 const FONT_SCOPE = CHANNEL_DESIGN_SCOPE.repeat(3);
 const FONT_TARGETS = ':is(button,input,textarea,select,.font-inter)';
 
-function fontCss(font: PublishedChannelDesign['font']): string {
+function fontCss(font: ShownChannelDesign['font']): string {
   const faces = CHANNEL_DESIGN_FONTS[font];
   if (!faces) return '';
   const latin = [...faces.latin.slice(0, 1), ...faces.arabic].map(quote).join(',');
@@ -72,7 +72,7 @@ function fontCss(font: PublishedChannelDesign['font']): string {
   );
 }
 
-type Vars = PublishedChannelDesign['vars'];
+type Vars = ShownChannelDesign['vars'];
 
 /**
  * A value safe in the stylesheet: the theme packages' rule for one CSS value (no ; { } < > \\ @, quotes,
@@ -98,7 +98,7 @@ const decls = (vars: Record<string, string> | undefined, content: boolean) => {
   return content && entries.some(([k]) => k.startsWith('--aun-glass-')) ? `${own};${CARD_MATERIALS}` : own;
 };
 
-type Modes = PublishedChannelDesign['modes'];
+type Modes = ShownChannelDesign['modes'];
 const shownModes = (modes: Modes) => (['light', 'dark'] as const).filter((mode) => modes === 'both' || modes === mode);
 /** html, qualified by the mode when the channel shows both */
 const htmlFor = (modes: Modes, mode: 'light' | 'dark', root = 'html') => (modes === 'both' ? `${root}${mode === 'dark' ? '.dark' : ':not(.dark)'}` : root);
@@ -140,7 +140,7 @@ const OPACITY_VAR = '--aun-channel-backdrop-opacity';
 /** A stored strength that shows something (a missing one is 0: the layer's CSS falls back to 0) */
 const visible = (value: string | undefined) => value !== undefined && Number(value) > 0;
 
-export function backdropCss(design: Pick<PublishedChannelDesign, 'modes' | 'backdrop' | 'media'> & { vars?: PublishedChannelDesign['vars']; varsMore?: PublishedChannelDesign['varsMore'] }): string {
+export function backdropCss(design: Pick<ShownChannelDesign, 'modes' | 'backdrop' | 'media'> & { vars?: ShownChannelDesign['vars']; varsMore?: ShownChannelDesign['varsMore'] }): string {
   // With more contrast, the more variant's vars replace the normal ones wherever it has any (accentCss)
   const moreApplies = !!design.varsMore && modeBlocks(design.modes, design.varsMore) !== '';
   return shownModes(design.modes)
@@ -166,7 +166,7 @@ export function backdropCss(design: Pick<PublishedChannelDesign, 'modes' | 'back
     .join('');
 }
 
-export function channelDesignRender(design: PublishedChannelDesign | null | undefined, site: SiteTheme): ChannelDesignRender | null {
+export function channelDesignRender(design: ShownChannelDesign | null | undefined, site: SiteTheme): ChannelDesignRender | null {
   if (!design) return null;
   const themeId = themeIdOf(design.themeRef) ?? site.id;
   const forcedMode = design.modes === 'both' ? null : design.modes;

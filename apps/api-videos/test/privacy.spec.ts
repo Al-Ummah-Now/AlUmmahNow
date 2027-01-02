@@ -207,6 +207,33 @@ describe('collectUserData (export)', () => {
 		});
 	});
 
+	it('keeps an id only where it is the person\'s own, on every record and at any depth', async () => {
+		const other = 'person-not-yours';
+		const account = `usr_${'0123456789abcdef'.repeat(2)}`;
+		const channel = (await (await env.channels.get('ch-me'))!.json()) as any;
+		await env.channels.put('ch-me', JSON.stringify({
+			...channel, verifiedBy: other, verifiedByUserId: other, lastModifiedBy: other, design: { accent: '#1f8a70', version: 2, publishedBy: other }, designReset: { at: 'x', by: other },
+			suspension: { by: other, reason: 'Checked' }, members: [{ userId: 'user-helper', role: 'editor', addedBy: ME }], laterField: { [account]: 'x', list: [account, 'kept'], note: account },
+		}));
+		const video = (await (await env.videos.get('v-mine'))!.json()) as any;
+		await env.videos.put('v-mine', JSON.stringify({
+			...video, uploadedBy: ME, formatSetBy: { by: 'admin', userId: other, at: 'x' }, mediaOverride: { provider: 'r2', by: other }, ageRestrictedBy: 'staff', subtitles: [{ language: 'en', uploadedBy: other }, { language: 'ar', uploadedBy: ME }],
+		}));
+		const playlist = (await (await env.playlists.get('pl-mine'))!.json()) as any;
+		await env.playlists.put('pl-mine', JSON.stringify({ ...playlist, consent: { grantedBy: other, at: 'x' }, createdBy: other, sortBy: 'newest' }));
+
+		const data = await collectUserData(env, ME, new OperationBudget(10_000));
+		const text = JSON.stringify(data);
+		assert.ok(!text.includes(other), text.slice(Math.max(0, text.indexOf(other) - 200), text.indexOf(other) + 40));
+		assert.ok(!text.includes(account));
+		const [mine] = data.channels;
+		assert.deepEqual([mine.userId, mine.design, mine.designReset, mine.suspension, mine.laterField], [ME, { accent: '#1f8a70', version: 2 }, { at: 'x' }, { reason: 'Checked' }, { list: ['kept'] }]);
+		assert.deepEqual(mine.members, [{ userId: 'user-helper', role: 'editor', addedBy: ME }], 'the team of their own channel');
+		const [lesson] = data.videos;
+		assert.deepEqual([lesson.uploadedBy, lesson.formatSetBy, lesson.mediaOverride, lesson.ageRestrictedBy, lesson.subtitles], [ME, { by: 'admin', at: 'x' }, { provider: 'r2' }, 'staff', [{ language: 'en' }, { language: 'ar', uploadedBy: ME }]]);
+		assert.deepEqual([data.playlists[0].consent, data.playlists[0].createdBy, data.playlists[0].sortBy], [{ at: 'x' }, undefined, 'newest']);
+	});
+
 	it('never includes another user\'s private data', async () => {
 		const data = await collectUserData(env, ME, new OperationBudget(10_000));
 		const serialized = JSON.stringify(data);

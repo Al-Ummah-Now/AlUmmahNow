@@ -97,7 +97,6 @@ export interface DeletedVideo {
   id: string;
   title: string;
   deletedAt: string;
-  deletedBy: string;
   /** When the cleanup erases it unless restored first */
   purgeAfter: string;
   /** deleted: restorable; queued: "Delete permanently" chosen; purging: erasing now */

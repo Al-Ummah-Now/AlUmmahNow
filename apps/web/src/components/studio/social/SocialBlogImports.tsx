@@ -12,7 +12,7 @@ import {
   MAX_RSS_SOURCES_PER_CHANNEL,
   type ImportRssMode,
   type ImportSourceSchedule,
-  type ImportSourceView,
+  type StudioImportSourceView,
 } from '@al-ummah/shared-types';
 import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
@@ -30,9 +30,9 @@ import { Notice, Pill, Section, fill } from './shared';
 interface Props {
   channelId: string;
   locale: 'en' | 'ar';
-  sources: ImportSourceView[];
+  sources: StudioImportSourceView[];
   limit?: number;
-  onSources: (sources: ImportSourceView[]) => void;
+  onSources: (sources: StudioImportSourceView[]) => void;
 }
 
 export function SocialBlogImports({ channelId, locale, sources, limit = MAX_RSS_SOURCES_PER_CHANNEL, onSources }: Props) {
@@ -74,7 +74,7 @@ export function SocialBlogImports({ channelId, locale, sources, limit = MAX_RSS_
     setMessage({ tone: 'ok', text: b.saved });
   }
 
-  async function update(source: ImportSourceView, patch: { schedule?: ImportSourceSchedule; importMode?: ImportRssMode; enabled?: boolean }) {
+  async function update(source: StudioImportSourceView, patch: { schedule?: ImportSourceSchedule; importMode?: ImportRssMode; enabled?: boolean }) {
     setBusy(source.id);
     setMessage(null);
     const r = await socialClient.updateRssSource(channelId, source.id, patch);
@@ -84,7 +84,7 @@ export function SocialBlogImports({ channelId, locale, sources, limit = MAX_RSS_
     setMessage({ tone: 'ok', text: b.saved });
   }
 
-  async function syncNow(source: ImportSourceView) {
+  async function syncNow(source: StudioImportSourceView) {
     setBusy(source.id);
     setMessage(null);
     const r = await socialClient.syncRssSource(channelId, source.id);
@@ -92,7 +92,7 @@ export function SocialBlogImports({ channelId, locale, sources, limit = MAX_RSS_
     setMessage(r.ok ? { tone: 'ok', text: b.syncQueued } : { tone: 'error', text: errorText(r.code) });
   }
 
-  async function remove(source: ImportSourceView) {
+  async function remove(source: StudioImportSourceView) {
     if (
       !(await confirm({
         title: b.removeConfirmTitle,
@@ -112,8 +112,8 @@ export function SocialBlogImports({ channelId, locale, sources, limit = MAX_RSS_
     onSources(sources.filter((x) => x.id !== source.id));
   }
 
-  const toneOf = (source: ImportSourceView) => (!source.enabled ? 'muted' : source.lastError ? 'error' : 'ok');
-  const statusOf = (source: ImportSourceView) => (!source.enabled ? b.paused : source.lastError ? b.error : b.active);
+  const toneOf = (source: StudioImportSourceView) => (!source.enabled ? 'muted' : source.lastError ? 'error' : 'ok');
+  const statusOf = (source: StudioImportSourceView) => (!source.enabled ? b.paused : source.lastError ? b.error : b.active);
 
   return (
     <Section

@@ -5,6 +5,7 @@ import { playlistSortOf } from '@al-ummah/shared-types';
 
 import { z } from "zod";
 import { Playlist as BusinessPlaylist, Video as BusinessVideo } from "./types";
+import { PLAYLIST_FIELDS, pick, type Picked } from "./answerFields";
 
 export type PlaylistType = z.infer<typeof BusinessPlaylist>;
 export type VideoType = z.infer<typeof BusinessVideo>;
@@ -12,16 +13,14 @@ export type VideoType = z.infer<typeof BusinessVideo>;
 /**
  * Public playlist shape returned by list/fetch.
  *
- * Keeps the stored fields (including the ordered `videos` ID array) and adds
- * `name` (the shared-types Playlist uses `name`, storage uses `title`) and
- * `videosCount` so web components can use either naming.
+ * The stored fields an answer names (lib/answerFields.ts, the ordered `videos`
+ * ID array included), `name` (the shared-types Playlist uses `name`, storage
+ * uses `title`) and `videosCount` so web components can use either naming. The
+ * upload order of queued adds and the dates behind the server-side order stay here.
  */
 export function toPlaylistResponse(playlist: PlaylistType) {
-    // Internal: the upload order of queued adds (lib/playlistUploadAdds.ts),
-    // and the add dates and refresh time behind the server-side order
-    const { uploadOrder: _uploadOrder, videoAddedAt: _addedAt, orderRefreshedAt: _refreshedAt, orderVersion: _orderVersion, ...stored } = playlist as PlaylistType & { uploadOrder?: unknown };
     return {
-        ...stored,
+        ...(pick(playlist, PLAYLIST_FIELDS) as Picked<PlaylistType, (typeof PLAYLIST_FIELDS)[number]>),
         name: playlist.title,
         // Older playlists without a stored order are manual
         ...playlistSortOf(playlist),

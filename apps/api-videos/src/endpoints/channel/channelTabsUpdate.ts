@@ -3,12 +3,14 @@ import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import {
 	ChannelTabConfig as BusinessChannelTabConfig,
+	ChannelTabConfigAnswer,
 	ChannelTabConfigUpdateInput,
 	Channel as BusinessChannel,
 	ResponseError
 } from "../../lib/types";
 import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
 import { DEFAULT_CHANNEL_TABS } from '@al-ummah/shared-types';
+import { tabsFields } from '../../lib/answerFields';
 import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from "../../base";
 
@@ -37,7 +39,7 @@ export class ChannelTabsUpdate extends AuthenticatedRoute {
 						schema: z.object({
 							success: Bool(),
 							result: z.object({
-								config: BusinessChannelTabConfig,
+								config: ChannelTabConfigAnswer,
 							}),
 						}),
 					},
@@ -213,7 +215,7 @@ export class ChannelTabsUpdate extends AuthenticatedRoute {
 		return {
 			success: true,
 			result: {
-				config,
+				config: tabsFields(config!),
 			},
 		};
 	}

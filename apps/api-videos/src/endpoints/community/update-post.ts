@@ -1,3 +1,4 @@
+import { postFields } from '../../lib/answerFields';
 import { openPost } from '../../lib/community-posts';
 import { withPostViews } from '../../lib/post-views';
 import R2Repository, { ConcurrentUpdateError, rethrowBusy } from '../../lib/r2Repo';
@@ -344,7 +345,7 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
       // Like / vote totals live in D1 (the document's may be stale)
       await withPostCounts(c.env.NOTIFICATIONS_DB, [post]);
       await withPostViews(c.env.NOTIFICATIONS_DB, [post]);
-      return c.json({ success: true, post: { ...shownPost(post), ...editStateOf(post) } });
+      return c.json({ success: true, post: { ...postFields(shownPost(post)), ...editStateOf(post) } });
     } catch (error) {
       rethrowBusy(error);
       logger.error('Error updating community post:', error);

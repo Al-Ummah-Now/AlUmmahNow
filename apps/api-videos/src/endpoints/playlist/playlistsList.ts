@@ -1,7 +1,7 @@
 import { Num, Str } from "../../lib/chanfana-params";
 import { canManagePlaylist, ownedChannelIds, ownsRecord, requestChannels } from "../../lib/channelAccess";
 import { string, z } from "zod";
-import { Playlist, PaginationResponse, ResponseError } from "../../lib/types";
+import { Playlist, PlaylistAnswer, PaginationResponse, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { toPlaylistResponse, canViewPlaylist, isPersonalPlaylist } from "../../lib/playlists";
@@ -43,7 +43,7 @@ export class PlaylistsList extends OptionalAuthRoute {
                 description: "Returns a list of playlists",
                 content: {
                     "application/json": {
-                        schema: PaginationResponse.extend({ data: z.array(Playlist) }),
+                        schema: PaginationResponse.extend({ data: z.array(PlaylistAnswer) }),
                     },
                 },
             },

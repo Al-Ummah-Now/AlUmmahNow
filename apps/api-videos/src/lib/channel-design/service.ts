@@ -15,12 +15,13 @@ import {
 	CHANNEL_DESIGN_HISTORY_KEEP, ChannelDesignError, DEFAULT_CHANNEL_DESIGN, THEME_REF, can, channelDesignKeys, channelDesignMedia, channelDesignSummary, channelRoleOf,
 	collectChannelDesignImageIds, normalizeChannelDesign, type ChannelDesignImage,
 	tierAllowsChannelDesign, type AdminJob, type Channel, type ChannelDesignInput, type ChannelDesignJobView, type ChannelDesignStudioView,
-	type ChannelDesignThemeOption, type ChannelDesignUpgrade, type PublishedChannelDesign,
+	type ChannelDesignThemeOption, type ChannelDesignUpgrade, type PublicChannelDesign, type PublishedChannelDesign,
 	type ChannelDesignAdminView, type ChannelDesignReset, type ChannelDesignSummary,
 } from '@al-ummah/shared-types';
 import { createJob, getJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { channelOwnerTier } from '../creatorTiers';
 import { upgradeMode } from '../upgradeMode';
+import { designDraftFields, designFields, designImageFields } from '../answerFields';
 import { logger } from '../logger';
 import { listDesignImages } from './images';
 
@@ -411,23 +412,23 @@ export async function studioView(env: DesignEnv, channel: Channel & { design?: P
 	const published = channel.design ?? null;
 	const history = (await Promise.all(versions.slice(0, CHANNEL_DESIGN_HISTORY_KEEP).map((v) => readVersion(env, channel.id, v))))
 		.filter((v): v is PublishedChannelDesign => !!v)
-		.map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: v.publishedBy }));
+		.map((v) => ({ version: v.version, publishedAt: v.publishedAt }));
 	return {
 		entitled,
 		upgrade: entitled ? 'closed' : await upgradeState(env),
-		draft: draft?.draft ?? (published ? toInput(published) : DEFAULT_CHANNEL_DESIGN),
+		draft: draft ? designDraftFields(draft.draft) : (published ? toInput(published) : DEFAULT_CHANNEL_DESIGN),
 		draftEtag: draft?.etag ?? null,
-		published,
+		published: published && designFields(published),
 		job: job ? jobView(job) : null,
 		history,
 		themes,
 		// The library is part of the entitlement (the stored list is kept for when it comes back)
-		images: entitled ? images.map(({ reviewId: _reviewId, ...image }) => image) : [],
+		images: entitled ? images.map(designImageFields) : [],
 	};
 }
 
 /** What a page renders: the published design while the owner's tier includes it, else null (the platform default). */
-export async function publicDesign(env: DesignEnv, channel: Channel & { design?: PublishedChannelDesign | null }): Promise<{ design: PublishedChannelDesign | null; themeCss: string | null }> {
+export async function publicDesign(env: DesignEnv, channel: Channel & { design?: PublishedChannelDesign | null }): Promise<PublicChannelDesign> {
 	const design = channel.design ?? null;
 	if (!design || !(await channelEntitled(env, channel))) return { design: null, themeCss: null };
 	const ref = design.themeRef;
@@ -439,7 +440,7 @@ export async function publicDesign(env: DesignEnv, channel: Channel & { design?:
 		// No stylesheet: the theme can't be shown, so neither can colours derived for it
 		if (!themeCss) return { design: null, themeCss: null };
 	}
-	return { design, themeCss };
+	return { design: designFields(design), themeCss };
 }
 
 // ── Admin (wiki AUN-CHANNEL-DESIGN §14.4) ─────────────────────────────────
@@ -450,7 +451,7 @@ async function historyOf(env: Pick<DesignEnv, 'channel_sections'>, channelId: st
 	const versions = await listVersions(env, channelId);
 	return (await Promise.all(versions.slice(0, CHANNEL_DESIGN_HISTORY_KEEP).map((v) => readVersion(env, channelId, v))))
 		.filter((v): v is PublishedChannelDesign => !!v)
-		.map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: v.publishedBy }));
+		.map((v) => ({ version: v.version, publishedAt: v.publishedAt }));
 }
 
 /** The Design panel: the published design, its history, the latest publish job and the last reset. */
@@ -463,7 +464,7 @@ export async function adminDesignView(env: DesignEnv, channelId: string): Promis
 		historyOf(env, channelId),
 		latestJob(env, channelId).catch(() => null),
 	]);
-	return { entitled, published: channel.design ?? null, history, job: job ? jobView(job) : null, reset: channel.designReset ?? null };
+	return { entitled, published: channel.design ? designFields(channel.design) : null, history, job: job ? jobView(job) : null, reset: channel.designReset ?? null };
 }
 
 /**

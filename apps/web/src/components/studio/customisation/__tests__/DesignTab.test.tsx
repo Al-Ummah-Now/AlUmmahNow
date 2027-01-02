@@ -118,8 +118,8 @@ describe('Studio Design tab', () => {
   });
 
   it('publishes the shown draft and follows the job; the toast offers Undo publish', async () => {
-    const published = { ...DEFAULT_CHANNEL_DESIGN, accent: '#1565c0', version: 1, publishedAt: '2026-12-01T10:00:00.000Z', publishedBy: 'owner', derivedFor: 'fawanees@1.3.0', vars: {}, varsMore: {}, tokens: {}, checks: {}, clamped: [] };
-    getStudio.mockResolvedValue(view({ draft: { ...DEFAULT_CHANNEL_DESIGN, accent: '#c62828' }, draftEtag: 'e9', published, history: [{ version: 1, publishedAt: published.publishedAt, publishedBy: 'owner' }] }));
+    const published = { ...DEFAULT_CHANNEL_DESIGN, accent: '#1565c0', version: 1, publishedAt: '2026-12-01T10:00:00.000Z', derivedFor: 'fawanees@1.3.0', vars: {}, varsMore: {}, tokens: {}, checks: {}, clamped: [] };
+    getStudio.mockResolvedValue(view({ draft: { ...DEFAULT_CHANNEL_DESIGN, accent: '#c62828' }, draftEtag: 'e9', published, history: [{ version: 1, publishedAt: published.publishedAt }] }));
     publish.mockResolvedValue({ id: 'job1', status: 'queued' });
     getJob.mockResolvedValue({ id: 'job1', status: 'succeeded', version: 2 });
     render(<DesignTab channelId="ch1" />);
@@ -194,7 +194,7 @@ describe('Studio Design tab', () => {
 
   it('an image the published design uses is shown In use, even when the draft no longer does', async () => {
     const images = [{ id: 'img_courtyard01', url: 'https://images.alummahnow.net/a.webp', alt: 'The courtyard', contentType: 'image/webp', bytes: 10, status: 'approved' as const, createdAt: '2026-12-09T00:00:00.000Z' }];
-    const published = { ...DEFAULT_CHANNEL_DESIGN, backdrop: { light: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.2 } }, version: 1, publishedAt: '2026-12-09T00:00:00.000Z', publishedBy: 'u', derivedFor: 'fawanees@1.3.0', vars: {}, tokens: {}, checks: {}, clamped: [] };
+    const published = { ...DEFAULT_CHANNEL_DESIGN, backdrop: { light: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.2 } }, version: 1, publishedAt: '2026-12-09T00:00:00.000Z', derivedFor: 'fawanees@1.3.0', vars: {}, tokens: {}, checks: {}, clamped: [] };
     getStudio.mockResolvedValue(view({ images, draft: DEFAULT_CHANNEL_DESIGN, published } as unknown as Partial<ChannelDesignStudioView>));
     render(<DesignTab channelId="ch1" />);
     expect(await screen.findByTestId('design-image-in-use')).toHaveTextContent('In use');
@@ -204,7 +204,7 @@ describe('Studio Design tab', () => {
   const BACKDROP = { light: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.3, position: 'center' as const }, dark: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.3, position: 'center' as const } };
   const storedVars = { light: { '--aun-channel-backdrop-opacity': '0.15' }, dark: { '--aun-channel-backdrop-opacity': '0' } };
   const publishedAs = (draft: object, over: object = {}) => ({
-    ...draft, backdrop: { light: { ...BACKDROP.light, opacity: 0.15 } }, version: 1, publishedAt: '2026-12-09T00:00:00.000Z', publishedBy: 'u',
+    ...draft, backdrop: { light: { ...BACKDROP.light, opacity: 0.15 } }, version: 1, publishedAt: '2026-12-09T00:00:00.000Z',
     derivedFor: 'fawanees@1.3.0', vars: storedVars, tokens: {}, checks: {}, clamped: ['light', 'dark'], ...over,
   });
 
@@ -249,7 +249,7 @@ describe('Studio Design tab', () => {
 
   it('speaks Arabic, with Arabic digits in History', async () => {
     mockLang = 'ar';
-    getStudio.mockResolvedValue(view({ history: [{ version: 12, publishedAt: '2026-12-01T10:00:00.000Z', publishedBy: 'owner' }] }));
+    getStudio.mockResolvedValue(view({ history: [{ version: 12, publishedAt: '2026-12-01T10:00:00.000Z' }] }));
     render(<DesignTab channelId="ch1" />);
     expect(await screen.findByText('السمة')).toBeInTheDocument();
     expect(screen.getByText('الإصدار ١٢')).toBeInTheDocument();

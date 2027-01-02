@@ -202,18 +202,28 @@ test.describe('watch page - reactions (signed in)', () => {
 
   test('WATCH-009 a like is stored for the active channel and restored after reload', async ({ page, request }) => {
     const account = readAccount('multi');
-    const channelIds = account.channels.map((c) => c.id);
+    const [active, other] = account.channels.map((c) => c.id);
+    expect(other, 'the account has a second channel').toBeTruthy();
     await openWatch(page, video);
     const like = page.getByTestId('video-like-button');
     await like.click();
     await expect(like).toHaveAttribute('aria-pressed', 'true');
     await expect(like).toBeEnabled();
 
-    await expect
-      .poll(async () => (await fetchVideo(request, video.id)).likes?.some((l) => l.userId === account.userId && channelIds.includes(l.channelId ?? '')), {
-        message: 'like recorded as one of the account\'s channels (not as the user id)',
-      })
-      .toBe(true);
+    // "Did I like it", as the watch page reads it for the channel the account acts as
+    const likedAs = async (channelId: string) => {
+      const { likes } = await fetchVideo(request, video.id, { token: account.accessToken, channelId });
+      return likes?.some((l) => l.channelId === channelId) ?? false;
+    };
+    await expect.poll(() => likedAs(active), { message: 'the like is the active channel\'s' }).toBe(true);
+    expect(await likedAs(other), 'not the account\'s other channel\'s').toBe(false);
+    // Without a channel: all of the account's own likes, and there is this one only
+    const own = await fetchVideo(request, video.id, { token: account.accessToken });
+    expect(own.likes?.map((l) => l.channelId), 'not the person\'s own').toEqual([active]);
+    // A visitor gets the number only
+    const visitor = await fetchVideo(request, video.id);
+    expect(visitor.likesCount).toBeGreaterThan(0);
+    expect(visitor.likes).toEqual([]);
 
     await page.reload();
     await expect(page.getByTestId('video-like-button')).toHaveAttribute('aria-pressed', 'true');
@@ -236,7 +246,7 @@ test.describe('watch page - reactions (signed in)', () => {
       expect(res.status()).toBe(410);
       expect(await res.json()).toMatchObject({ success: false, code: 'dislikes_disabled' });
       const stored = await fetchVideo(request, video.id);
-      expect(stored.dislikesCount ?? 0).toBe(0);
+      expect(stored.dislikesCount).toBe(0);
       expect(stored.dislikes ?? []).toEqual([]);
     });
   }

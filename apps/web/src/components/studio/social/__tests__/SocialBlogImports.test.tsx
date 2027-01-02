@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { STUDIO_EN, type ImportSourceView } from '@al-ummah/shared-types';
+import { STUDIO_EN, type StudioImportSourceView } from '@al-ummah/shared-types';
 import { SocialBlogImports } from '../SocialBlogImports';
 
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { studio: STUDIO_EN } }) }));
@@ -25,7 +25,7 @@ const { socialClient } = require('@/lib/studio/social-client') as {
   };
 };
 
-const makeSource = (over: Partial<ImportSourceView> = {}): ImportSourceView => ({
+const makeSource = (over: Partial<StudioImportSourceView> = {}): StudioImportSourceView => ({
   id: 'isrc_1',
   channelId: 'ch1',
   network: 'rss',
@@ -34,7 +34,6 @@ const makeSource = (over: Partial<ImportSourceView> = {}): ImportSourceView => (
   auth: 'recorded',
   socialAccountId: null,
   ytImportId: null,
-  permission: { by: 'Channel owner (Studio)', note: 'Added directly in Studio', at: '2026-12-20T00:00:00.000Z' },
   schedule: 'daily',
   importMode: 'summary_link',
   enabled: true,
@@ -43,7 +42,6 @@ const makeSource = (over: Partial<ImportSourceView> = {}): ImportSourceView => (
   lastJobId: null,
   lastError: null,
   counts: { posted: 4 },
-  createdBy: 'usr_owner',
   createdAt: '2026-12-20T00:00:00.000Z',
   updatedAt: '2026-12-20T00:00:00.000Z',
   ...over,

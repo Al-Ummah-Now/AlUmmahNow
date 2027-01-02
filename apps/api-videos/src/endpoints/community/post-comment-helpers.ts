@@ -1,3 +1,4 @@
+import { POST_COMMENT_FIELDS, pick } from '../../lib/answerFields';
 import { can, channelRoleOf, localizedDisplayNames, resolveDisplayName, shownPostCommentText, type Channel, type CommunityPost, type NameFields, type PostComment } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
 import { openPost, type OpenPostEnv } from '../../lib/community-posts';
@@ -146,13 +147,13 @@ export async function loadPostForModeration(
  * An edit that waits is the author's alone (`isEditHeld`); anyone else gets the approved text.
  */
 export function publicPostComment(stored: PostComment, viewerUserId?: string): PostComment {
-  const { pendingEdit, editTold: _editTold, ...comment } = stored;
+  const { pendingEdit, status, heldBy, waiting } = stored;
+  const comment = pick(stored, POST_COMMENT_FIELDS) as PostComment;
   if (typeof comment.content === 'string') comment.content = shownPostCommentText(comment.content);
   if (pendingEdit && !stored.deletedAt && !stored.isDeleted && viewerUserId && viewerUserId === stored.userId) {
     Object.assign(comment, { content: shownPostCommentText(pendingEdit.text), isEditHeld: true });
   }
-  const { status, heldBy, heldFrom: _heldFrom, removedBy: _removedBy, removedAt: _removedAt, removedByUserId: _removedByUserId, removedCount: _removedCount, moderation: _moderation, waiting, ...visible } = comment;
-  return waiting && status === 'held' && !heldBy ? { ...visible, isHeld: true } : visible;
+  return waiting && status === 'held' && !heldBy ? { ...comment, isHeld: true } : comment;
 }
 
 /** Whether a comment moderator, or its author, may see this comment (and so reply to it). */

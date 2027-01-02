@@ -4,6 +4,7 @@
  * PUT /api/videos/:videoId/subtitles/:language/default
  */
 
+import { subtitleTrackFields } from '../../lib/answerFields';
 import { RecordId, SubtitleLanguage, SubtitleTrackParam } from '../../validation/identifiers';
 import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
@@ -98,7 +99,7 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
       return c.json({
         success: true,
         data: {
-          tracks,
+          tracks: tracks.map((track) => subtitleTrackFields(track)),
           defaultLanguage: language,
         },
       });

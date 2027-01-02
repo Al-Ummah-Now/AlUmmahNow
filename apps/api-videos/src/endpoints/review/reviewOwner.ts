@@ -5,6 +5,7 @@
  *
  * Allowed for the owner and channel members who may edit the video (video.edit).
  */
+import { creatorReviewView } from '@al-ummah/shared-types';
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { AuthenticatedRoute, type AppContext } from '../../base';
@@ -56,7 +57,7 @@ export class VideoReviewAppeal extends AuthenticatedRoute {
 		if (!(await authorize(c, data.params.id, this.getUserId(c)))) return c.json({ success: false, error: 'Video not found' }, 404);
 		const result = await appealReview(c.env as unknown as ReviewApplyEnv, data.params.id, data.body.message);
 		if ('why' in result) return c.json({ success: false, error: result.why }, result.status);
-		return c.json({ success: true, result: { review: result.review } });
+		return c.json({ success: true, result: { review: creatorReviewView(result.review) } });
 	}
 }
 
@@ -77,6 +78,6 @@ export class VideoReviewResubmit extends AuthenticatedRoute {
 		if (!(await authorize(c, data.params.id, this.getUserId(c)))) return c.json({ success: false, error: 'Video not found' }, 404);
 		const result = await resubmitReview(c.env as unknown as ReviewApplyEnv, data.params.id);
 		if ('why' in result) return c.json({ success: false, error: result.why }, result.status);
-		return c.json({ success: true, result: { review: result.review } });
+		return c.json({ success: true, result: { review: creatorReviewView(result.review) } });
 	}
 }

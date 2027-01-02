@@ -12,6 +12,7 @@ import { attachSession, type LiveStreamRecord, type StreamsEnv } from "../../lib
 import { uploadIdentity } from "../../lib/channelAccess";
 import { LiveRefusedError } from "../../lib/live/service";
 import { liveTierGate } from "./liveSession";
+import { STREAM_FIELDS, pick, type StreamAnswerField } from '../../lib/answerFields';
 import { logger } from '../../lib/logger';
 import { featureOff } from '../../lib/features/off';
 import { eventTagRefused } from '../../lib/live/events';
@@ -159,7 +160,7 @@ export class LiveStreamCreate extends AuthenticatedRoute {
 
 		// Transform to view model for response
 		const streamView = {
-			...liveStream,
+			...(pick(liveStream, STREAM_FIELDS) as Pick<typeof liveStream, StreamAnswerField & keyof typeof liveStream>),
 			playbackUrl: await forManager(c, liveStream, true, attached.session.playback_url),
 			likesCount: liveStream.likes.length,
 			dislikesCount: PUBLIC_DISLIKES_COUNT,

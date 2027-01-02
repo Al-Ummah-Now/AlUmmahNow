@@ -1002,7 +1002,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				};
 			};
@@ -2593,7 +2592,6 @@ export interface Operations {
 					id: string;
 					title: string;
 					deletedAt: string;
-					deletedBy: string;
 					purgeAfter: string;
 					restorableUntil: string;
 					status: "deleted" | "queued" | "purging" | "purged";
@@ -2710,7 +2708,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 					comments?: ({
 						id: string;
@@ -2731,7 +2728,6 @@ export interface Operations {
 						markedForDeletionAt?: string;
 						isHidden?: boolean;
 						hiddenAt?: string;
-						hiddenByUserId?: string;
 						hiddenReason?: string;
 					})[];
 					restorableUntil: string;
@@ -2999,7 +2995,6 @@ export interface Operations {
 				markedForDeletionAt?: string;
 				isHidden?: boolean;
 				hiddenAt?: string;
-				hiddenByUserId?: string;
 				hiddenReason?: string;
 				comments?: ({
 					id: string;
@@ -3020,7 +3015,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				})[];
 				liveStream: {
@@ -3172,7 +3166,6 @@ export interface Operations {
 			markedForDeletionAt?: string;
 			isHidden?: boolean;
 			hiddenAt?: string;
-			hiddenByUserId?: string;
 			hiddenReason?: string;
 		};
 	};
@@ -3200,7 +3193,6 @@ export interface Operations {
 				descriptionLocalized?: Record<string, string>;
 				thumbnailUrl?: string;
 				userId: string;
-				createdBy?: string;
 				channelId: string;
 				dateCreated: string;
 				dateModified: string;
@@ -3220,7 +3212,6 @@ export interface Operations {
 				markedForDeletionAt?: string;
 				isHidden?: boolean;
 				hiddenAt?: string;
-				hiddenByUserId?: string;
 				hiddenReason?: string;
 			})[];
 		};
@@ -3428,7 +3419,6 @@ export interface Operations {
 				markedForDeletionAt?: string;
 				isHidden?: boolean;
 				hiddenAt?: string;
-				hiddenByUserId?: string;
 				hiddenReason?: string;
 				comments?: ({
 					id: string;
@@ -3449,7 +3439,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				})[];
 			})[];
@@ -3480,7 +3469,6 @@ export interface Operations {
 				metadata?: Record<string, unknown>;
 			})[];
 			version?: number;
-			lastModifiedBy?: string;
 			dateCreated: string;
 			dateModified: string;
 			counts?: {
@@ -3671,7 +3659,6 @@ export interface Operations {
 				markedForDeletionAt?: string;
 				isHidden?: boolean;
 				hiddenAt?: string;
-				hiddenByUserId?: string;
 				hiddenReason?: string;
 				comments?: ({
 					id: string;
@@ -3692,7 +3679,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				})[];
 			})[];
@@ -5164,7 +5150,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				})[];
 			};
@@ -5498,7 +5483,6 @@ export interface Operations {
 			descriptionLocalized?: Record<string, string>;
 			thumbnailUrl?: string;
 			userId: string;
-			createdBy?: string;
 			channelId: string;
 			dateCreated: string;
 			dateModified: string;
@@ -5518,7 +5502,6 @@ export interface Operations {
 			markedForDeletionAt?: string;
 			isHidden?: boolean;
 			hiddenAt?: string;
-			hiddenByUserId?: string;
 			hiddenReason?: string;
 		};
 	};
@@ -5784,7 +5767,6 @@ export interface Operations {
 				descriptionLocalized?: Record<string, string>;
 				thumbnailUrl?: string;
 				userId: string;
-				createdBy?: string;
 				channelId: string;
 				dateCreated: string;
 				dateModified: string;
@@ -5804,7 +5786,6 @@ export interface Operations {
 				markedForDeletionAt?: string;
 				isHidden?: boolean;
 				hiddenAt?: string;
-				hiddenByUserId?: string;
 				hiddenReason?: string;
 			})[];
 		};
@@ -7897,7 +7878,6 @@ export interface Operations {
 			markedForDeletionAt?: string;
 			isHidden?: boolean;
 			hiddenAt?: string;
-			hiddenByUserId?: string;
 			hiddenReason?: string;
 			comments?: ({
 				id: string;
@@ -7918,7 +7898,6 @@ export interface Operations {
 				markedForDeletionAt?: string;
 				isHidden?: boolean;
 				hiddenAt?: string;
-				hiddenByUserId?: string;
 				hiddenReason?: string;
 			})[];
 			studioStatus?: "published" | "scheduled" | "drafts" | "processing" | "in_review" | "not_approved" | "failed";
@@ -7933,6 +7912,13 @@ export interface Operations {
 				primaryKind: "subdomain" | "custom";
 				locales: ("en" | "ar")[];
 			}) | null;
+			likes?: ({
+				id: string;
+				userId: string;
+				channelId: string;
+				entityId: string;
+				dateCreated: string;
+			})[];
 			adsAllowed?: boolean;
 		};
 	};
@@ -8211,7 +8197,6 @@ export interface Operations {
 				markedForDeletionAt?: string;
 				isHidden?: boolean;
 				hiddenAt?: string;
-				hiddenByUserId?: string;
 				hiddenReason?: string;
 				comments?: ({
 					id: string;
@@ -8232,7 +8217,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				})[];
 			})[];
@@ -8438,7 +8422,6 @@ export interface Operations {
 				markedForDeletionAt?: string;
 				isHidden?: boolean;
 				hiddenAt?: string;
-				hiddenByUserId?: string;
 				hiddenReason?: string;
 				comments?: ({
 					id: string;
@@ -8459,7 +8442,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				})[];
 			})[];
@@ -8745,7 +8727,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				};
 			};
@@ -8806,7 +8787,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				};
 			};
@@ -9803,7 +9783,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				};
 			};
@@ -11119,7 +11098,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				};
 			};
@@ -11466,7 +11444,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				};
 			};
@@ -11524,7 +11501,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				};
 				add?: {
@@ -13076,7 +13052,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 					comments?: ({
 						id: string;
@@ -13097,7 +13072,6 @@ export interface Operations {
 						markedForDeletionAt?: string;
 						isHidden?: boolean;
 						hiddenAt?: string;
-						hiddenByUserId?: string;
 						hiddenReason?: string;
 					})[];
 				};
@@ -13902,7 +13876,6 @@ export interface Operations {
 						metadata?: Record<string, unknown>;
 					})[];
 					version?: number;
-					lastModifiedBy?: string;
 					dateCreated: string;
 					dateModified: string;
 					counts?: {
@@ -13997,7 +13970,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 				};
 			};
@@ -15080,7 +15052,6 @@ export interface Operations {
 					markedForDeletionAt?: string;
 					isHidden?: boolean;
 					hiddenAt?: string;
-					hiddenByUserId?: string;
 					hiddenReason?: string;
 					comments?: ({
 						id: string;
@@ -15101,7 +15072,6 @@ export interface Operations {
 						markedForDeletionAt?: string;
 						isHidden?: boolean;
 						hiddenAt?: string;
-						hiddenByUserId?: string;
 						hiddenReason?: string;
 					})[];
 				};

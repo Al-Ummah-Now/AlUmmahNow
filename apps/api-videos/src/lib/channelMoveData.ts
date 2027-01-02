@@ -15,7 +15,7 @@ const SIDES = ['to_user_id', 'from_user_id'] as const;
 
 /**
  * The mark an erasure leaves on a channel record: the offer whose move it stopped (runTransfer reads
- * it in the write that changes the owner). Bookkeeping: withoutMoveMark for every view and export.
+ * it in the write that changes the owner). Bookkeeping: withoutMoveMark for every export (a view names its fields, lib/answerFields.ts).
  */
 export function withoutMoveMark<T extends object>(channel: T): T {
 	if (!('moveStopped' in channel)) return channel;
