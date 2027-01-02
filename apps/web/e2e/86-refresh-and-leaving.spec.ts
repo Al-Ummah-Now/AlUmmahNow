@@ -45,6 +45,7 @@ test('LEAVE-WEB-01 the old page is not loaded while the browser is leaving it', 
   });
   // Set off by the browser leaving: Playwright waits with every action from then on
   await page.evaluate(() => {
+    // eslint-disable-next-line no-restricted-syntax -- the browser's own event
     window.addEventListener('beforeunload', () => { setTimeout(() => (window as AppWindow).next!.router!.refresh(), 200); }, { once: true });
   });
   const left = page.goto(NEXT).then(() => 'left', (error: Error) => error.message.split('\n')[0]);
@@ -60,6 +61,7 @@ test('LEAVE-WEB-02 a page that stays after all is loaded once leaving is over', 
   await page.clock.install();
   const refreshes = await openPage(page);
   // What a link to a download, Stop or "stay on this page" comes to
+  // eslint-disable-next-line no-restricted-syntax -- the browser's own event
   await page.evaluate(() => { window.dispatchEvent(new Event('beforeunload')); });
   await refresh(page);
   await expect.poll(refreshes).toBeGreaterThan(1);
