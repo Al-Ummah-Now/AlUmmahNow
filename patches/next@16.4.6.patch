@@ -60,7 +60,7 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
 +// The browser is leaving the page from `beforeunload` on. A page loaded for a refresh would come in the way and bring the
 +// old one back, so that load waits (serverPatchReducer). Nothing tells a page that it stays after all (the person pressed
 +// Stop or "stay on this page", or the link was a download), so leaving ends after this long without having left, or when
-+// the browser shows the page again from memory. What the person does on the page meanwhile never waits.
++// the browser shows the page again from memory. A link pressed meanwhile does not wait, save for one Next asks for again.
 +const LEAVING_ENDS_AFTER = 30000;
 +let leavingSince = null;
 +function startLeaving() {
@@ -383,7 +383,7 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
 +// The browser is leaving the page from `beforeunload` on. A page loaded for a refresh would come in the way and bring the
 +// old one back, so that load waits (serverPatchReducer). Nothing tells a page that it stays after all (the person pressed
 +// Stop or "stay on this page", or the link was a download), so leaving ends after this long without having left, or when
-+// the browser shows the page again from memory. What the person does on the page meanwhile never waits.
++// the browser shows the page again from memory. A link pressed meanwhile does not wait, save for one Next asks for again.
 +const LEAVING_ENDS_AFTER = 30000;
 +let leavingSince = null;
 +function startLeaving() {
