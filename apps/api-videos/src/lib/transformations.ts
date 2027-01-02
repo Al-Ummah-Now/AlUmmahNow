@@ -146,6 +146,8 @@ export function transformChannelToView(channel: z.infer<typeof BusinessChannel>,
     const subs = subscribers ?? countSubscribers(channel.subscriptions);
     return {
         ...(rest as typeof channel),
+        ...(rest.name ? { name: shownName(rest.name) } : {}),
+        ...(rest.nameLocalized ? { nameLocalized: shownNames(rest.nameLocalized) } : {}),
         ...(suspension ? { suspension: { at: suspension.at, ...(suspension.reason ? { reason: suspension.reason } : {}) } } : {}),
         ...(pendingImages && Object.keys(pendingImages).length ? { pendingImages: pendingImageStatus(pendingImages) } : {}),
         playlistsCount: channel.playlists?.length || 0,
@@ -161,13 +163,13 @@ export function transformProfileToView(profile: z.infer<typeof BusinessProfile>,
     return {
         id: profile.id,
         email: profile.email,
-        userName: profile.userName,
-        firstName: profile.firstName,
-        firstNameLocalized: profile.firstNameLocalized,
-        lastName: profile.lastName,
-        lastNameLocalized: profile.lastNameLocalized,
-        displayName: profile.displayName,
-        displayNameLocalized: profile.displayNameLocalized,
+        userName: profile.userName && shownName(profile.userName),
+        firstName: profile.firstName && shownName(profile.firstName),
+        firstNameLocalized: shownNames(profile.firstNameLocalized),
+        lastName: profile.lastName && shownName(profile.lastName),
+        lastNameLocalized: shownNames(profile.lastNameLocalized),
+        displayName: profile.displayName && shownName(profile.displayName),
+        displayNameLocalized: shownNames(profile.displayNameLocalized),
         // What others see (the edit form keeps the raw displayName above)
         resolvedDisplayName: resolveDisplayName(profile, locale),
         bio: profile.bio,
@@ -278,7 +280,7 @@ export function createEntityDefaults() {
 // Channel Section Transformations
 // ============================================================================
 
-import { ChannelSection, ChannelSectionView } from '@al-ummah/shared-types';
+import { ChannelSection, ChannelSectionView, shownName, shownNames } from '@al-ummah/shared-types';
 import { hasValidSectionConsent } from './channelSectionAccess';
 import { channelNameFields } from './channelName';
 

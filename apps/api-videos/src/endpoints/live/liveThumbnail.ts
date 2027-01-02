@@ -11,6 +11,7 @@ import { apiError } from '../../lib/api-error';
 import { Str } from '../../lib/chanfana-params';
 import { canManageLiveStream } from '../../lib/channelAccess';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
+import { cleanPicture } from '../../lib/media/clean-picture';
 import { copyVideoThumbnail, discardThumbnail, setThumbnail, storeStreamThumbnail, STREAM_THUMBNAIL_SIZE, type StreamThumbnailFields } from '../../lib/live/thumbnail';
 import { isPremiere } from '../../lib/live/premieres';
 import { readStream, streamKey, type LiveStreamRecord } from '../../lib/live/streams';
@@ -74,7 +75,9 @@ export class LiveThumbnailUpload extends AuthenticatedRoute {
 		if (!(await validateImageBuffer(image, file.name)).valid) return apiError(c, 400, 'invalid_thumbnail');
 		const shape = checkThumbnailShape(imageSize(new Uint8Array(image)), STREAM_THUMBNAIL_SIZE);
 		if (!shape.ok) return apiError(c, 422, 'thumbnail_shape', { expected: shape.expected, actual: shape.actual });
-		const stored = await storeStreamThumbnail(c.env, stream.id, image, 'custom');
+		const picture = cleanPicture(image);
+		if (!picture) return apiError(c, 400, 'invalid_thumbnail');
+		const stored = await storeStreamThumbnail(c.env, stream.id, picture, 'custom');
 		await recordImageOwner(c.env, stored.thumbnailUrl!, { kind: 'video_thumbnail', ownerId: userId, mediaHost: c.env.MEDIA_PUBLIC_HOST });
 		logger.debug('[LiveThumbnail] Uploaded', { streamId: stream.id, userId });
 		return save(c, stream, stored);

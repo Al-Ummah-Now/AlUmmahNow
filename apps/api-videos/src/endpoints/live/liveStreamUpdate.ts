@@ -16,6 +16,7 @@ import { announceLiveStarted } from "../../lib/notification-events";
 import { CHANNEL_SUSPENDED_CODE } from "../../middleware/auth";
 import { hasSuspensionHolds, liveStreamIsFrozen } from "../../lib/admin/frozen";
 import { apiError } from '../../lib/api-error';
+import { textProblem } from '../../lib/textLimits';
 import { cancelPremiere, isPremiere, premiereTimeProblem } from '../../lib/live/premieres';
 import { streamIsRemoved } from '../../lib/live/streams';
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
@@ -138,6 +139,9 @@ export class LiveStreamUpdate extends AuthenticatedRoute {
 					403
 				);
 			}
+
+			const tooLong = textProblem(updateData, existingStream);
+			if (tooLong) return apiError(c, 400, tooLong);
 
 			// A stream held by an admin (suspended channel, banned owner) cannot be
 			// updated or started, whatever headers the request carries

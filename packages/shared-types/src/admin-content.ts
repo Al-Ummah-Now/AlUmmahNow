@@ -723,6 +723,11 @@ export const ADMIN_JOB_KINDS = [
    */
   'images.index-owners',
   /**
+   * Pictures stored before uploads were written anew (api-videos lib/media/stored-pictures.ts) are written anew
+   * where they are. One run over the whole site, resumable. Target 'user' / 'stored-images'.
+   */
+  'images.write-anew',
+  /**
    * R2 transcode troubleshooting (videos admin → Delivery): "Retry now" on one video's transcode
    * (api-videos lib/media/troubleshoot.ts retryTranscodeNow). Target the video.
    */
@@ -963,6 +968,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'csam.contain': ['users:manage', 'content:delete'],
   'downloads.revoke': ['content:delete'],
   'images.index-owners': ['users:manage'],
+  'images.write-anew': ['users:manage'],
   // Started with media:manage (admins and super admins), who also hold videos:manage
   'media.transcode-retry': ['videos:manage'],
   // Started with videos:processing (admins and super admins), who also hold videos:manage

@@ -1,3 +1,4 @@
+import { textProblem } from '../../lib/textLimits';
 import { invalidImageField } from '../../lib/image-write-urls';
 import { can, channelRoleOf } from "@al-ummah/shared-types";
 import { Bool, Str } from "../../lib/chanfana-params";
@@ -125,6 +126,9 @@ export class ChannelUpdate extends AuthenticatedRoute {
                 error: "You do not have permission to update this channel",
             }, 403);
         }
+
+        const tooLong = textProblem(channelUpdateInput, existingChannel);
+        if (tooLong) return apiError(c, 400, tooLong);
 
         const invalidImage = await invalidImageField(c.env, userId, channelUpdateInput, existingChannel);
         if (invalidImage) return apiError(c, 400, 'invalid_request', { field: invalidImage });

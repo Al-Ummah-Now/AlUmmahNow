@@ -1,3 +1,4 @@
+import { aboutText } from '../../lib/textLimits';
 import { sourceFileOf } from "../../lib/admin/channelVideos";
 import { finishByOfOpened } from '../../lib/uploads/finish-by';
 import { newTagsText } from '../../lib/tagInput';
@@ -36,7 +37,7 @@ const MAX_BATCH_SIZE = UPLOAD_BATCH_FILES_CEILING;
 
 const BatchVideoSchema = z.object({
 	title: videoTitleText("Video title"),
-	description: Str({ description: "Video description" }).optional(),
+	description: aboutText("Video description").optional(),
 	fileSize: Num({ description: "File size in bytes", required: true }),
 	durationSeconds: z.number().positive().optional().describe("Length the client measured, in seconds; checked against the tier's upload limits when sent"),
 	mimeType: Str({ description: "MIME type of the video file", required: true }),
@@ -44,7 +45,7 @@ const BatchVideoSchema = z.object({
 	visibility: z.enum(VIDEO_VISIBILITIES).optional().describe("public | unlisted | private (wins over isPublic; a draft is always private)"),
 	tags: newTagsText().optional(),
 	titleLocalized: z.object({ en: videoTitleText().optional(), ar: videoTitleText().optional() }).optional().describe("Titles per language (set for all / per file on the upload page)"),
-	descriptionLocalized: z.object({ en: z.string().max(5000).optional(), ar: z.string().max(5000).optional() }).optional().describe("Descriptions per language"),
+	descriptionLocalized: z.object({ en: aboutText().optional(), ar: aboutText().optional() }).optional().describe("Descriptions per language"),
 	language: z.enum(['en', 'ar', 'ur', 'fr']).optional().describe("Primary language of the video"),
 	commentSettings: z.enum(['on', 'held', 'off']).optional().describe("Comments: on, held for review, or off"),
 	ageRestricted: z.boolean().optional().describe("Signed-in viewers of 18 or over only. Not available yet: 404 feature_off"),

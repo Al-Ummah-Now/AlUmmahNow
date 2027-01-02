@@ -3,7 +3,8 @@ import { can, channelRoleOf, communityFileTooLarge, COMMUNITY_REQUEST_MAX_BYTES,
 import { apiError } from '../../lib/api-error';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { requireSecret } from '../../lib/env-helpers';
-import { ownImagePath, putImageFile } from '../../lib/media/imageFiles';
+import { cleanPicture } from '../../lib/media/clean-picture';
+import { ownImagePath, putPicture } from '../../lib/media/imageFiles';
 import { postImageFolder } from '../../lib/community/postMedia';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { validateImageMagicBytes, readFileHeader } from '../../lib/security/magic-bytes';
@@ -191,6 +192,9 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
           }, 500);
         }
 
+        const picture = cleanPicture(await file.arrayBuffer());
+        if (!picture) return c.json({ error: 'Invalid image file format' }, 400);
+
         // SECURITY: Sanitize filename to prevent path traversal attacks
         const sanitizedFilename = generateUniqueFilename(file.name, {
           allowedExtensions: ['.jpg', '.jpeg', '.png', '.gif', '.webp'],
@@ -208,8 +212,7 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
         });
 
         // Upload to Bunny.net
-        const stream = file.stream() as ReadableStream;
-        const uploaded = await putImageFile(c.env, path, stream, key);
+        const uploaded = await putPicture(c.env, path, picture, key);
 
         if (!uploaded) {
           return c.json({ error: `Failed to upload image: ${file.name}` }, 500);
@@ -221,10 +224,6 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
 
         // Try to get dimensions from Image API (if available)
         try {
-          // Create image from file data
-          const arrayBuffer = await file.arrayBuffer();
-          const blob = new Blob([arrayBuffer], { type: file.type });
-
           // Note: In Workers environment, we don't have Image API
           // Dimensions should be provided by frontend or extracted server-side
           // For now, we'll set default values and let frontend provide them
@@ -243,8 +242,8 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
           url: `${imagesOrigin(c.env)}${path}`,
           width,
           height,
-          size: file.size,
-          mimeType: file.type,
+          size: picture.bytes.byteLength,
+          mimeType: picture.type,
         });
       }
 

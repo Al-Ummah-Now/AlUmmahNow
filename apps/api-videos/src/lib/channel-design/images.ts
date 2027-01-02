@@ -16,10 +16,10 @@ import {
 	collectChannelDesignImageIds, type Channel, type ChannelDesignImage, type PublishedChannelDesign,
 } from '@al-ummah/shared-types';
 import { recordImageOwner } from '../csam/imageOwners';
-import { deleteImageFiles, ownImagePath, putImageFile } from '../media/imageFiles';
+import { cleanPicture, type CleanPicture } from '../media/clean-picture';
+import { deleteImageFiles, ownImagePath, putPicture } from '../media/imageFiles';
 import { imageGate, queueImageScan, type ImageGate, type ImageReviewEnv } from '../review/images';
 import { logger } from '../logger';
-import { readFileHeader, validateImageMagicBytes } from '../security/magic-bytes';
 import { imagesOrigin } from '../brand';
 
 /** The image CDN path prefix of design images (what a CSAM match resolves to). */
@@ -38,12 +38,12 @@ export interface DesignImagesEnv extends ImageReviewEnv {
 
 /** Where the files go: Bunny Storage in production, a stand-in in tests. */
 export interface DesignImageStorage {
-	put(path: string, data: ReadableStream): Promise<boolean>;
+	put(path: string, picture: CleanPicture): Promise<boolean>;
 	remove(path: string): Promise<void>;
 }
 
 const bunnyStorage = (env: DesignImagesEnv): DesignImageStorage => ({
-	put: (path, data) => putImageFile(env, path, data),
+	put: (path, picture) => putPicture(env, path, picture),
 	remove: async (path) => void (await deleteImageFiles(env, [path])),
 });
 
@@ -132,11 +132,8 @@ export async function uploadDesignImage(
 	if (!(CHANNEL_DESIGN_IMAGE_TYPES as readonly string[]).includes(file.type)) throw new DesignImageError(400, 'invalid_channel_design_image', 'type');
 	if (file.size <= 0 || file.size > CHANNEL_DESIGN_IMAGE_MAX_BYTES) throw new DesignImageError(400, 'invalid_channel_design_image', 'size');
 	// The file's own bytes decide its type (never the type the browser names): anything else is refused
-	const header = await readFileHeader(file, 16);
-	const sniffed = validateImageMagicBytes(header);
-	// RIFF alone is any RIFF file (audio too): a WebP names itself at byte 8
-	const webp = header.length >= 12 && String.fromCharCode(...header.slice(8, 12)) === 'WEBP';
-	const contentType = sniffed.isValid && (sniffed.detectedMimeType !== 'image/webp' || webp) ? sniffed.detectedMimeType : undefined;
+	const picture = cleanPicture(await file.arrayBuffer());
+	const contentType = picture?.type;
 	if (!contentType || !(CHANNEL_DESIGN_IMAGE_TYPES as readonly string[]).includes(contentType)) throw new DesignImageError(400, 'invalid_channel_design_image', 'type');
 	if ((await listDesignImages(env, channel.id)).length >= CHANNEL_DESIGN_MAX_IMAGES) throw new DesignImageError(400, 'channel_design_image_limit');
 
@@ -144,14 +141,14 @@ export async function uploadDesignImage(
 	const id = newImageId();
 	const path = ownImagePath(env, designImagePath(channel.id, id, contentType));
 	const url = `${imagesOrigin(env)}${path}`;
-	if (!(await storage.put(path, file.stream()))) throw new Error(`Image storage rejected the upload for ${path}`);
+	if (!(await storage.put(path, picture))) throw new Error(`Image storage rejected the upload for ${path}`);
 
 	const reviewId = gate.scans ? crypto.randomUUID() : null;
 	const image: ChannelDesignImage = {
 		id, url,
 		alt: (opts.alt ?? '').trim().slice(0, CHANNEL_DESIGN_IMAGE_ALT_MAX),
 		contentType,
-		bytes: file.size,
+		bytes: picture.bytes.byteLength,
 		width: positive(opts.width),
 		height: positive(opts.height),
 		// Pre-publication review (VR16): held images wait for the check; otherwise they show at once

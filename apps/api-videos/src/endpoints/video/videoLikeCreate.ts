@@ -6,6 +6,7 @@ import Queue, { MessageType } from "../../lib/queue";
 import { broadcastInBackground } from "../../lib/websocket-notify";
 import { recordLike } from "../../lib/library";
 import { AuthenticatedRoute, AppContext } from '../../base';
+import { isClosedTo } from '../../lib/videoReadAccess';
 import { PUBLIC_DISLIKES_COUNT, ReactorHeaders, applyVideoReaction, reactorId } from "../../lib/reactions";
 
 export class LikeCreate extends AuthenticatedRoute {
@@ -55,7 +56,7 @@ export class LikeCreate extends AuthenticatedRoute {
         const channelId = reactorId(request.headers.channelId, userId);
 
         const repository = new R2Repository<z.infer<typeof Video>>(c.env.videos);
-        const result = await applyVideoReaction(repository, id, "likes", "add", { userId, channelId });
+        const result = await applyVideoReaction(repository, id, "likes", { addUnless: (video) => isClosedTo(c.env, video, userId) }, { userId, channelId });
         if (!result) {
             return c.json({ success: false, error: "Object not found" }, 404);
         }

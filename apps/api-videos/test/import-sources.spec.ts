@@ -28,6 +28,7 @@ import importSourcesRouter from '../src/routers/importSources.router';
 import { socialRouter } from '../src/routers/social.router';
 // The import of a video calls it (src/lib/late.ts)
 import '../src/routers/admin.router';
+import { png } from './pictures';
 
 // Workers' FixedLengthStream, for Node (length checks are the runtime's job)
 (globalThis as Record<string, unknown>).FixedLengthStream ??= class {
@@ -53,14 +54,6 @@ const ATOM = `<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
 <entry><id>tag:a,2026:1</id><title>Hello</title><link rel="alternate" href="https://a.example/1"/><link rel="enclosure" type="video/mp4" href="https://a.example/1.mp4" length="1000"/><published>2026-11-12T10:00:00Z</published><summary>Watch</summary></entry>
 </feed>`;
 
-/** A 1×1 PNG with real dimensions in its header (the image check reads the bytes). */
-function png(width = 4, height = 3): Uint8Array {
-	const b = new Uint8Array(33);
-	b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
-	new DataView(b.buffer).setUint32(16, width);
-	new DataView(b.buffer).setUint32(20, height);
-	return b;
-}
 
 /** R2 stand-in that keeps bytes (the originals bucket). */
 class BytesBucket {
@@ -98,7 +91,7 @@ function stubNetwork(extra: (url: string, init?: RequestInit) => Response | null
 		const custom = extra(url, init);
 		if (custom) return custom;
 		if (url === FEED) return new Response(RSS, { headers: { 'content-type': 'application/rss+xml' } });
-		if (url === 'https://cdn.example.org/a.png') return new Response(png(), { headers: { 'content-type': 'image/png' } });
+		if (url === 'https://cdn.example.org/a.png') return new Response(png(4, 3), { headers: { 'content-type': 'image/png' } });
 		if (url.startsWith('https://storage.bunnycdn.com/') && method === 'PUT') {
 			stub.stored.push(new URL(url).pathname);
 			return new Response('{}', { status: 201 });

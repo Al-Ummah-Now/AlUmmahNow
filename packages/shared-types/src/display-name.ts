@@ -14,11 +14,13 @@
  * the UI shows who is acting as a channel, the channel's own name / @handle is
  * shown, and that is separate from the user's name.
  *
- * Empty and whitespace-only values count as missing. It never returns the
+ * Each of them is cut to the cap of a name (text-limits.ts). Empty and whitespace-only values count as missing. It never returns the
  * email: a caller that has nothing else decides on email itself
  * (`resolveDisplayName(profile, locale) || email`). Returns '' when the profile
  * has no name at all.
  */
+
+import { shownName } from './text-limits.ts';
 
 export interface NameFields {
   displayName?: string | null;
@@ -30,7 +32,7 @@ export interface NameFields {
 }
 
 function clean(value: unknown): string {
-  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  return typeof value === 'string' ? shownName(value.replace(/\s+/g, ' ').trim()) : '';
 }
 
 function localized(map: NameFields['displayNameLocalized'], locale: string | undefined): string {

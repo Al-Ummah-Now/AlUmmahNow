@@ -1,3 +1,4 @@
+import { textProblem } from '../../lib/textLimits';
 import { apiError } from '../../lib/api-error';
 import { invalidImageField } from '../../lib/image-write-urls';
 import { nameLocale } from "../../lib/name-locale";
@@ -83,6 +84,9 @@ export class ProfileUpdate extends AuthenticatedRoute {
                 error: "Profile not found",
             }, 404);
         }
+
+        const tooLong = textProblem(profileUpdateInput, existingProfile);
+        if (tooLong) return apiError(c, 400, tooLong);
 
         const invalidImage = await invalidImageField(c.env, userId, profileUpdateInput, existingProfile);
         if (invalidImage) return apiError(c, 400, 'invalid_request', { field: invalidImage });

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { ADMIN_CONTENT_PERMISSIONS, ADMIN_JOB_KINDS, ADMIN_JOB_STATUSES, RETRY_FAILED_TARGET_ID, type AdminJob } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
-import { canRetryJob, imagesIndexed, isActiveJob, jobTargetHref, jobTargetLabel, jobTone } from '../src/components/content/job-helpers';
+import { canRetryJob, imagesIndexed, isActiveJob, jobTargetHref, jobTargetLabel, jobTone, picturesChecked } from '../src/components/content/job-helpers';
 import { JOB_KIND_LABEL } from '../src/lib/admin-jobs';
 import { detailValue } from '../src/components/audit/audit-model';
 import { userTierLabel } from '../src/lib/creator-tiers';
@@ -152,6 +152,10 @@ describe('admin job helpers', () => {
     assert.equal(jobTargetHref(job({ kind: 'images.index-owners', targetKind: 'user', targetId: 'image-owners' })), '/operations/jobs');
     assert.equal(imagesIndexed(job({ kind: 'images.index-owners', result: { indexed: 12 } })), 12);
     assert.equal(imagesIndexed(job({ kind: 'images.index-owners', result: null })), null);
+    assert.equal(jobTargetHref(job({ kind: 'images.write-anew', targetKind: 'user', targetId: 'stored-images' })), '/operations/jobs');
+    assert.deepEqual(picturesChecked(job({ kind: 'images.write-anew', result: { checked: 12, written: 3, left: 0 } })), { checked: 12, written: 3 });
+    assert.equal(picturesChecked(job({ kind: 'images.write-anew', result: null })), null);
+    assert.equal(picturesChecked(job({ kind: 'images.index-owners', result: { checked: 12, written: 3 } })), null);
     assert.equal(imagesIndexed(job({ kind: 'user.ban' as never, result: { indexed: 12 } })), null);
     assert.equal(jobTargetHref(job({ kind: 'search.repair-objects', targetKind: 'video', targetId: 'index-repairs' })), '/errors');
   });
@@ -161,6 +165,7 @@ describe('what a job is about', () => {
   // Each with the target its code stores
   const SITE: Array<[AdminJob['kind'], AdminJob['targetKind'], string]> = [
     ['images.index-owners', 'user', 'image-owners'],
+    ['images.write-anew', 'user', 'stored-images'],
     ['search.rebuild-admin-lists', 'user', 'admin-list-indexes'],
     ['profiles.restore-legacy', 'user', 'legacy-profiles'],
     ['profiles.repair-emails', 'user', 'profile-emails'],

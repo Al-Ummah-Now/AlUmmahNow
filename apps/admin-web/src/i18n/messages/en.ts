@@ -2431,6 +2431,7 @@ const en = {
       csamContain: 'CSAM takedown',
       downloadsRevoke: 'Revoke offline downloads',
       imagesIndexOwners: 'Index image uploaders',
+      imagesWriteAnew: 'Write stored pictures anew',
       mediaTranscodeRetry: 'Retry an R2 transcode now',
       processingRetryAll: 'Retry processing of a filter',
       mediaTranscodeCancel: 'Cancel an R2 transcode',
@@ -4948,6 +4949,8 @@ const en = {
     filterDone: 'Succeeded',
     filterAll: 'All',
     imagesIndexed: '{count, plural, one {# image indexed} other {# images indexed}}',
+    picturesChecked: '{count, plural, one {# picture checked} other {# pictures checked}}',
+    picturesWritten: '{count, plural, one {# picture written anew} other {# pictures written anew}}',
     transcripts: {
       looking: 'Looking for lost transcripts…',
       soFar: 'So far:',

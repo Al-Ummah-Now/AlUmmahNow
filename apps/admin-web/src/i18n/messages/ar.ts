@@ -2427,6 +2427,7 @@ const ar: Messages = {
       csamContain: 'إزالة مواد استغلال جنسي للأطفال',
       downloadsRevoke: 'إلغاء التنزيلات دون اتصال',
       imagesIndexOwners: 'فهرسة رافعي الصور',
+      imagesWriteAnew: 'إعادة كتابة الصور المخزّنة',
       mediaTranscodeRetry: 'إعادة محاولة تحويل R2 الآن',
       processingRetryAll: 'إعادة معالجة مرئيات عرضٍ كامل',
       mediaTranscodeCancel: 'إلغاء تحويل R2',
@@ -4938,6 +4939,8 @@ const ar: Messages = {
     filterActive: 'قيد التنفيذ',
     filterDone: 'ناجحة',
     filterAll: 'الكل',
+    picturesChecked: '{count, plural, zero {لم تُفحص أي صورة} one {فُحصت صورة واحدة} two {فُحصت صورتان} few {فُحصت # صور} many {فُحصت # صورة} other {فُحصت # صورة}}',
+    picturesWritten: '{count, plural, zero {لم تُعد كتابة أي صورة} one {أُعيدت كتابة صورة واحدة} two {أُعيدت كتابة صورتين} few {أُعيدت كتابة # صور} many {أُعيدت كتابة # صورة} other {أُعيدت كتابة # صورة}}',
     imagesIndexed: '{count, plural, one {فُهرست صورة واحدة} two {فُهرست صورتان} few {فُهرست # صور} many {فُهرست # صورة} other {فُهرست # صورة}}',
     transcripts: {
       looking: 'جارٍ البحث عن النصوص المفرّغة المفقودة…',

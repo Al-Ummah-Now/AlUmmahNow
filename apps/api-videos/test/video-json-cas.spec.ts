@@ -77,7 +77,7 @@ describe('video JSON: parallel writers never drop each other’s change', () => 
 					as(`commenter-${i}`).request('/api/videos/v1/comments', send('POST', { text: `comment ${i}` }, `ch-${i}`), e)
 						.then((r) => r.status === 200 || r.status === 201, () => false))),
 				Promise.all(Array.from({ length: N }, (_, i) =>
-					ok(applyVideoReaction(new R2Repository<any>(videos as any), 'v1', 'likes', 'add', { userId: `liker-${i}`, channelId: `liker-ch-${i}` })))),
+					ok(applyVideoReaction(new R2Repository<any>(videos as any), 'v1', 'likes', { addUnless: async () => false }, { userId: `liker-${i}`, channelId: `liker-ch-${i}` })))),
 				Promise.all(Array.from({ length: N }, () => ok(countView({ videos: videos as any }, 'v1')))),
 			]));
 

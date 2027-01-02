@@ -12,6 +12,7 @@ import { brandOfEnv } from '@al-ummah/tenancy';
 import { bunnyHosts, type BunnyLibrariesEnv } from '../bunny/libraries';
 import { videoThumbnailFolder } from '../admin/purgeCopies';
 import { deleteImageFiles, fileUnder, imagePathInRoot, imagePathOfUrl, imageStorageConfigured, listImageFolder, purgeBunnyEdge, type ImageFilesEnv } from '../media/imageFiles';
+import { cleanPicture, type CleanPicture } from '../media/clean-picture';
 import { bunnyRef } from '../media/providers';
 import { purgeCdn, purgeCdnOrThrow } from '../media/r2-delivery';
 import { logger } from '../logger';
@@ -26,8 +27,6 @@ import { detectMimeType } from '../thumbnail/validator';
 export const STREAM_THUMBNAIL_SIZE: Size = { width: 1920, height: 1080 };
 /** Largest video thumbnail copied to a premiere. */
 const MAX_COPY_BYTES = 10 * 1024 * 1024;
-
-export const IMAGE_EXTENSIONS: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 export interface StreamThumbnailFields {
 	thumbnailUrl?: string;
@@ -47,9 +46,8 @@ export function setThumbnail(record: object, fields: StreamThumbnailFields): voi
 	Object.assign(target, fields);
 }
 
-export async function storeStreamThumbnail(env: object, streamId: string, image: ArrayBuffer, type: 'custom' | 'video'): Promise<StreamThumbnailFields> {
-	const mime = detectMimeType(new Uint8Array(image)) ?? 'image/jpeg';
-	const { thumbnailUrl, thumbnailSizes } = await storeCustomThumbnail(env as never, streamId, image, { type: mime, extension: IMAGE_EXTENSIONS[mime] ?? 'jpg' });
+export async function storeStreamThumbnail(env: object, streamId: string, picture: CleanPicture, type: 'custom' | 'video'): Promise<StreamThumbnailFields> {
+	const { thumbnailUrl, thumbnailSizes } = await storeCustomThumbnail(env as never, streamId, picture);
 	return { thumbnailUrl, thumbnailSizes, thumbnailType: type };
 }
 
@@ -93,7 +91,8 @@ export async function copyVideoThumbnail(env: object, streamId: string, video: V
 	if (!url) return {};
 	try {
 		const image = await videoThumbnailBytes(env as Env, video, url);
-		if (image && image.byteLength <= MAX_COPY_BYTES && detectMimeType(new Uint8Array(image))) return await storeStreamThumbnail(env, streamId, image, 'video');
+		const picture = image && image.byteLength <= MAX_COPY_BYTES && detectMimeType(new Uint8Array(image)) ? cleanPicture(image) : null;
+		if (picture) return await storeStreamThumbnail(env, streamId, picture, 'video');
 	} catch (error) {
 		logger.warn('[LiveThumbnail] The video\'s thumbnail was not copied to its premiere', { streamId, videoId: video.id, error: error instanceof Error ? error.message : String(error) });
 	}

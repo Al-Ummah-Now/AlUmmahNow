@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { can, channelRoleOf, communityFileTooLarge, COMMUNITY_UPLOAD_LIMITS, type Channel } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { requireSecret } from '../../lib/env-helpers';
-import { ownImagePath, putImageFile } from '../../lib/media/imageFiles';
+import { cleanPicture } from '../../lib/media/clean-picture';
+import { ownImagePath, putPicture } from '../../lib/media/imageFiles';
 import { postImageFolder } from '../../lib/community/postMedia';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { validateImageMagicBytes, readFileHeader } from '../../lib/security/magic-bytes';
@@ -186,13 +187,14 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
       // The GIF's own size and play time (the post keeps them; the card's shape follows them)
       const bytes = new Uint8Array(await file.arrayBuffer());
       const info = gifInfo(bytes);
-      if (!info) {
+      const picture = cleanPicture(bytes);
+      if (!info || !picture) {
         logger.warn('[community] GIF upload refused: not a well-formed GIF', { userId, channelId, fileSize: file.size });
         return c.json({ error: 'Invalid GIF file format' }, 400);
       }
 
       // Upload to Bunny.net
-      const uploaded = await putImageFile(c.env, path, new Blob([bytes]).stream() as ReadableStream, key);
+      const uploaded = await putPicture(c.env, path, picture, key);
 
       if (!uploaded) {
         return c.json({ error: 'Failed to upload GIF' }, 500);

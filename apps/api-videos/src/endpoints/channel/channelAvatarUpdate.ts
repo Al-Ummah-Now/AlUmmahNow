@@ -1,8 +1,10 @@
+import { apiError } from '../../lib/api-error';
 import { imageGate, newImagePatch, queueImageScan } from '../../lib/review/images';
 import { can, channelRoleOf } from "@al-ummah/shared-types";
 import { Hono } from "hono";
 import type { AppContext } from "../../base/types";
-import { ownImagePath, putImageFile } from "../../lib/media/imageFiles";
+import { cleanPicture } from "../../lib/media/clean-picture";
+import { ownImagePath, putPicture } from "../../lib/media/imageFiles";
 import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
 import { patchOwnedRecord } from '../../lib/videoWrites';
 import { withoutMoveMark } from '../../lib/channelMoveData';
@@ -62,9 +64,15 @@ const handleAvatarUpdate = async (c: AppContext) => {
             }, 403);
         }
 
+        // Its bytes say what it is, not the type the sender names
+        const picture = cleanPicture(await file.arrayBuffer());
+        if (!picture || picture.type === 'image/gif') {
+            return apiError(c, 400, 'invalid_image');
+        }
+
         // Define the file path
         const photoId = crypto.randomUUID();
-        const path = ownImagePath(c.env, `/${photoId}_avatar.${file.type.split("/")[1]}`);
+        const path = ownImagePath(c.env, `/${photoId}_avatar.${picture.ext}`);
 
         const avatarUrl = `${imagesOrigin(c.env)}${path}`;
         // The key and the review settings together (VR16): each is a round trip, and the uploader waits for all of them
@@ -72,7 +80,7 @@ const handleAvatarUpdate = async (c: AppContext) => {
             requireSecret(c.env.image_storage_key, 'image_storage_key'),
             imageGate(c.env as never),
         ]);
-        const uploaded = await putImageFile(c.env, path, file.stream(), key);
+        const uploaded = await putPicture(c.env, path, picture, key);
         if (!uploaded) {
             throw new Error(`Image storage rejected the upload for ${path}`);
         }

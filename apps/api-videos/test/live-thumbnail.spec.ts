@@ -7,21 +7,16 @@ import { cancelPremiere, createPremiere, onHeldVideoRemoved, swapPremiere } from
 import { copyVideoThumbnail, dropCopiesOfVideo, removeStreamThumbnails } from '../src/lib/live/thumbnail';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
+import * as pictures from './pictures';
 
 type Json = Record<string, any>;
 const HOST = 'media.example.net';
 const V1 = '11111111-1111-4111-8111-111111111111';
 const V2 = '22222222-2222-4222-8222-222222222222';
 
-/** A PNG header of a size; the tag tells two images apart. */
-function png(width: number, height: number, tag = 0): Uint8Array {
-	const b = new Uint8Array(64);
-	b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
-	new DataView(b.buffer).setUint32(16, width);
-	new DataView(b.buffer).setUint32(20, height);
-	b[63] = tag;
-	return b;
-}
+/** A picture of a size; the tag (its gamma) tells two apart. */
+const png = (width: number, height: number, tag = 0): Uint8Array => pictures.png(width, height, { extra: [pictures.pngPart('gAMA', [0, 0, 0, tag])] });
+const TAG = 44;
 
 class ImageBucket {
 	store = new Map<string, Uint8Array>();
@@ -89,7 +84,7 @@ describe('a premiere shows its video’s thumbnail', () => {
 		const s = await t.premiere();
 		assert.ok(s.thumbnailUrl.startsWith(`https://${HOST}/pub/thumbs/${s.id}/`), s.thumbnailUrl);
 		assert.ok(!JSON.stringify(s.thumbnailUrl).includes(V1), 'does not say which video it shows');
-		assert.deepEqual([s.thumbnailType, t.shown(s)![63]], ['video', 1]);
+		assert.deepEqual([s.thumbnailType, t.shown(s)![TAG]], ['video', 1]);
 	});
 
 	it('without one when it cannot be copied; the premiere is still scheduled', async () => {
@@ -111,7 +106,7 @@ describe('a premiere shows its video’s thumbnail', () => {
 		t.env.MEDIA.store.set(`pub/thumbs/${V1}/a.png`, png(1280, 720, 6));
 		const copyOf = async (path: string) => {
 			const copy = await copyVideoThumbnail(t.env, 's1', { id: V1, thumbnailUrl: `https://${HOST}/${path}` });
-			return copy.thumbnailUrl ? t.shown(copy)![63] : undefined;
+			return copy.thumbnailUrl ? t.shown(copy)![TAG] : undefined;
 		};
 		for (const path of [`priv/-/${V2}/r1/thumb.jpg`, `pub/thumbs/${V2}/a.png`, `priv/-/${V1}/../${V2}/r1/thumb.jpg`]) assert.equal(await copyOf(path), undefined, path);
 		assert.equal(await copyOf(`pub/thumbs/${V1}/a.png`), 6);
@@ -122,7 +117,7 @@ describe('a premiere shows its video’s thumbnail', () => {
 		const s = await t.premiere();
 		const swapped = await swapPremiere(t.env as never, s as never, await t.read(V2) as never, 'owner');
 		assert.ok('stream' in swapped);
-		assert.equal(t.shown(swapped.stream)![63], 2);
+		assert.equal(t.shown(swapped.stream)![TAG], 2);
 		assert.equal(t.files().length, 1);
 	});
 
@@ -131,7 +126,7 @@ describe('a premiere shows its video’s thumbnail', () => {
 		const s = await t.premiere();
 		await t.env.videos.put(`livestream:${s.id}`, JSON.stringify({ ...s, status: 'live' }));
 		assert.deepEqual(await swapPremiere(t.env as never, s as never, await t.read(V2) as never, 'owner'), { problem: 'premiere_started' });
-		assert.equal(t.shown(await t.stream(s.id))![63], 1);
+		assert.equal(t.shown(await t.stream(s.id))![TAG], 1);
 		assert.equal(t.files().length, 1);
 	});
 
@@ -157,14 +152,14 @@ describe('an uploaded thumbnail', () => {
 		const s = await t.premiere();
 		for (const tag of [7, 8]) assert.equal((await t.call('POST', `${s.id}/thumbnail`, png(1920, 1080, tag))).status, 200);
 		const stored = await t.stream(s.id);
-		assert.deepEqual([stored.thumbnailType, t.shown(stored)![63], t.files().length], ['custom', 8, 1]);
+		assert.deepEqual([stored.thumbnailType, t.shown(stored)![TAG], t.files().length], ['custom', 8, 1]);
 		assert.ok('stream' in (await swapPremiere(t.env as never, stored as never, await t.read(V2) as never, 'owner')));
-		assert.equal(t.shown(await t.stream(s.id))![63], 8);
+		assert.equal(t.shown(await t.stream(s.id))![TAG], 8);
 		assert.equal((await t.call('DELETE', `${s.id}/thumbnail`)).status, 200);
-		assert.equal(t.shown(await t.stream(s.id))![63], 2);
+		assert.equal(t.shown(await t.stream(s.id))![TAG], 2);
 		await t.call('POST', `${s.id}/thumbnail`, png(1920, 1080, 9));
 		await cancelPremiere(t.env as never, s.id, 'owner');
-		assert.equal(t.shown(await t.stream(s.id))![63], 9);
+		assert.equal(t.shown(await t.stream(s.id))![TAG], 9);
 	});
 
 	it('is refused when it is not 16:9, not an image, too small, or not its team’s', async () => {

@@ -1,3 +1,4 @@
+import { textProblem } from '../../lib/textLimits';
 import { DuplicateVideoBusy, withDuplicateVideoLeases } from '../../lib/duplicates/leases';
 import { bunnyRef } from '../../lib/media/providers';
 import { categoryRefusal } from "../../lib/categories";
@@ -162,6 +163,9 @@ export class VideoUpdate extends AuthenticatedRoute {
 				403
 			);
 		}
+
+		const tooLong = textProblem(videoUpdateInput, existingVideo);
+		if (tooLong) return apiError(c, 400, tooLong);
 
 		// The cover shown while women are blurred, sent back unchanged (docs/features/blur-women.md)
 		if (videoUpdateInput.thumbnailUrl && (await blurWomenOn(c.env)) && isStandInCover(c.env.MEDIA_PUBLIC_HOST, { ...existingVideo, id } as never, videoUpdateInput.thumbnailUrl)) {

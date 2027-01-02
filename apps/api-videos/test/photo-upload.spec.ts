@@ -10,6 +10,7 @@ import profileAvatar from '../src/endpoints/profile/profileAvatarUpdate';
 import profileCover from '../src/endpoints/profile/profileCoverUpdate';
 import { MemoryBucket } from './helpers';
 import { clearVideoReviewSettingsCache, VIDEO_REVIEW_SETTINGS_KEY } from '@al-ummah/shared-types';
+import { ascii, has, jpeg, jpegPart } from './pictures';
 
 const OWNER = 'usr_owner';
 const realFetch = globalThis.fetch;
@@ -45,7 +46,7 @@ function slow(bucket: MemoryBucket, name: string, step: ReturnType<typeof steps>
 	});
 }
 
-function context(step: ReturnType<typeof steps>['step'], over: Record<string, unknown> = {}) {
+function context(step: ReturnType<typeof steps>['step'], over: Record<string, unknown> = {}, picture: Uint8Array<ArrayBuffer> = jpeg()) {
 	const env = {
 		channels: slow(new MemoryBucket({ 'chan-1': { id: 'chan-1', userId: OWNER, name: 'Noor Academy' } }), 'record', step),
 		profiles: slow(new MemoryBucket({ [OWNER]: { id: OWNER } }), 'record', step),
@@ -56,7 +57,7 @@ function context(step: ReturnType<typeof steps>['step'], over: Record<string, un
 		queue: { send: () => step('queue', () => undefined) },
 		...over,
 	};
-	const file = new File([new Uint8Array(64)], 'me.jpg', { type: 'image/jpeg' });
+	const file = new File([picture], 'me.jpg', { type: 'image/jpeg' });
 	return {
 		env,
 		get: (k: string) => (k === 'auth' ? { userId: OWNER } : undefined),
@@ -89,6 +90,24 @@ describe('photo uploads', () => {
 			assert.ok(rounds() <= 6, `${rounds()} round trips: ${log.join(' ')}`);
 		});
 	}
+
+	it('the picture is stored written anew, and a file that is no picture not at all', async () => {
+		const { step } = steps();
+		const stored: Uint8Array[] = [];
+		globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+			stored.push(new Uint8Array(await new Response(init!.body).arrayBuffer()));
+			return new Response('{}', { status: 201 });
+		}) as typeof fetch;
+		for (const handler of [channelAvatar, channelCover, profileAvatar, profileCover]) {
+			stored.length = 0;
+			const noted = jpeg(64, 36, { extra: [jpegPart(0xfe, ascii('a note of the camera'))] });
+			assert.equal(((await handler(context(step, {}, noted) as never)) as Response).status, 200);
+			assert.deepEqual(stored, [new Uint8Array(jpeg(64, 36))]);
+			assert.equal(has(stored[0]!, 'a note'), false);
+			assert.equal(((await handler(context(step, {}, ascii('<p>not a picture</p>')) as never)) as Response).status, 400);
+			assert.equal(stored.length, 1);
+		}
+	});
 
 	it('an avatar and a cover uploaded together both wait for review (neither pending entry is lost)', async () => {
 		clearVideoReviewSettingsCache();

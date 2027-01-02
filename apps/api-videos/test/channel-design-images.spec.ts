@@ -24,6 +24,7 @@ import { memberMayActAs } from '../src/lib/channelAccess';
 import { channelIdMiddleware } from '../src/middleware/auth';
 import { MemoryBucket, JobsQueue, buildApp, drainJobs } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
+import { gif, png, webp } from './pictures';
 
 const realFetch = globalThis.fetch;
 
@@ -76,12 +77,11 @@ async function setup(opts: { review?: 'enforce'; tier?: string } = {}) {
 	};
 }
 
-/** A file starting with the bytes of a real image of that type (the upload sniffs them) */
+/** A file starting with a whole image of that type (the upload reads it) */
 const HEADERS: Record<string, number[]> = {
-	'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
-	'image/jpeg': [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46],
-	'image/webp': [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50],
-	'image/gif': [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0, 0],
+	'image/png': [...png()],
+	'image/webp': [...webp()],
+	'image/gif': [...gif()],
 };
 
 function imageBytes(type: string, size: number, header = HEADERS[type] ?? []) {

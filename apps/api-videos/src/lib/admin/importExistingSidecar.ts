@@ -8,6 +8,7 @@ import { keepPending } from '../subtitles/pending';
 import { readPublishedTrack } from '../subtitles/tracks';
 import { ensureVersions } from '../captions/versionAdopt';
 import { addFileVersion, captionTextHash, publishVersion, type CaptionVersionsEnv } from '../captions/versions';
+import { cleanPicture } from '../media/clean-picture';
 import { storeCustomThumbnail } from '../thumbnail/store';
 import { checkThumbnailShape, imageSize, resolveVideoSize } from '../thumbnail/shape';
 import { fetchBunnyVideo } from '../processing/loop';
@@ -88,16 +89,13 @@ export async function attachExistingSidecar(
 	}
 	const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
 	const dims = imageSize(bytes);
-	if (!dims) return { outcome: 'thumbnail_unreadable', detail: 'Could not read JPEG, PNG, or WebP dimensions from the thumbnail.' };
+	const picture = cleanPicture(bytes);
+	if (!dims || !picture) return { outcome: 'thumbnail_unreadable', detail: 'Could not read JPEG, PNG, or WebP dimensions from the thumbnail.' };
 	const bunnyId = bunnyRef(video as never);
 	const size = await resolveVideoSize(video, async () => bunnyId ? fetchBunnyVideo(env as never, bunnyId, video as never) : null);
 	const shape = checkThumbnailShape(dims, size);
 	if (!shape.ok) return { outcome: 'thumbnail_shape', detail: shape.error! };
-	const mime = input.thumbnail.mimeType;
-	const stored = await storeCustomThumbnail(env as never, video.id, bytes.buffer, {
-		type: mime,
-		extension: mime.endsWith('png') ? 'png' : mime.endsWith('webp') ? 'webp' : 'jpg',
-	});
+	const stored = await storeCustomThumbnail(env as never, video.id, picture);
 	const result = await patchVideo(new R2Repository<VideoObject>(env.videos), video.id, (fresh): Partial<VideoObject> | false => {
 		if (!canReplace(fresh)) return false;
 		return {

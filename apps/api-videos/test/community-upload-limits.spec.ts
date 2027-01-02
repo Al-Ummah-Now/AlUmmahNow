@@ -12,15 +12,21 @@ import { clearPlatformLimitsCache } from '../src/lib/platform/limits';
 import { UploadCommunityPostImages } from '../src/endpoints/community/upload-images';
 import { UploadCommunityPostGif } from '../src/endpoints/community/upload-gif';
 import { MemoryBucket, buildApp } from './helpers';
+import { jpeg } from './pictures';
 
 const realFetch = globalThis.fetch;
 let stored: string[];
+let files: Uint8Array[];
 
 beforeEach(() => {
 	stored = [];
+	files = [];
 	clearPlatformLimitsCache();
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-		if ((init?.method ?? 'GET') === 'PUT') stored.push(new URL(String(input)).pathname);
+		if ((init?.method ?? 'GET') === 'PUT') {
+			stored.push(new URL(String(input)).pathname);
+			files.push(new Uint8Array(await new Response(init!.body).arrayBuffer()));
+		}
 		return new Response('{}', { status: 201 });
 	}) as typeof fetch;
 });
@@ -28,7 +34,8 @@ afterEach(() => {
 	globalThis.fetch = realFetch;
 });
 
-const JPEG_HEAD = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1];
+// A whole picture; the rest of the file is padding after its end
+const JPEG_HEAD = [...jpeg()];
 // A whole one-frame 1×1 GIF (the upload reads its size and frames); the rest of the file is padding after its trailer
 const GIF_HEAD = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0, 0x3b];
 
@@ -68,6 +75,15 @@ describe('community upload size limits', () => {
 		const res = await harness().send('/api/community/media/upload/images', 'images', [fileOf(JPEG_HEAD, COMMUNITY_UPLOAD_LIMITS.imageBytes, 'a.jpg', 'image/jpeg')]);
 		assert.equal(res.status, 200, await res.clone().text());
 		assert.equal(stored.length, 1);
+	});
+
+	it('an image and a GIF are stored written anew, without what follows their end', async () => {
+		const { send } = harness();
+		for (const [path, field, head, type] of [['images', 'images', JPEG_HEAD, 'image/jpeg'], ['gif', 'gif', GIF_HEAD, 'image/gif']] as const) {
+			const res = await send(`/api/community/media/upload/${path}`, field, [fileOf([...head], head.length + 500, 'a', type)]);
+			assert.equal(res.status, 200, await res.clone().text());
+			assert.deepEqual([...files.pop()!], [...head]);
+		}
 	});
 
 	it('refuses an image over the limit with 413 and stores none of the batch', async () => {

@@ -143,6 +143,7 @@ import { openReportsStopped } from './lib/ads/video';
 import { startIndexReconcile } from './lib/search/reconcileJobs';
 import { kickRepairJobIfPending } from './lib/search/repairs';
 import { startImageIndexOnce } from './lib/csam/imageOwners';
+import { startStoredPicturesOnce } from './lib/media/stored-pictures';
 import { finishCaptionChangesIfPending } from './lib/captions/finish-changes';
 import { startTranscriptRecoveryOnce } from './lib/captions/recover-transcripts';
 import { normalizeApiPath } from './lib/apiPath';
@@ -1142,6 +1143,16 @@ async function scheduled(controller: ScheduledController, plainEnv: AppBindings,
 				(error) => {
 					logger.error('[ImageOwners] Could not start the index job', { error: error instanceof Error ? error.message : String(error) });
 					reportJobFailure(env, ctx, 'images-index-owners', error);
+				},
+			),
+		);
+		// Pictures stored before uploads were written anew: one run, queued here if it never ran (lib/media/stored-pictures.ts)
+		ctx.waitUntil(
+			startStoredPicturesOnce(env as never).then(
+				(job) => (job ? logger.info('[StoredPictures] Job queued', { jobId: job.id, status: job.status }) : undefined),
+				(error) => {
+					logger.error('[StoredPictures] Could not start the job', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(env, ctx, 'images-write-anew', error);
 				},
 			),
 		);

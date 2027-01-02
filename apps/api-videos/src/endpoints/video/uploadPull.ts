@@ -28,18 +28,19 @@ import { preflightPull, PULL_MAX_BYTES, PULL_MAX_URL_LENGTH, type PreflightDeps 
 import { createPullJob, enqueuePull, type PullEnv } from '../../lib/agents/pull';
 import { readFeatureSwitches, type SwitchesEnv } from '@al-ummah/shared-types';
 import { initiateUpload, type InitiateBody } from './uploadInitiate';
+import { aboutText, perLanguage } from '../../lib/textLimits';
 import { defaultUploadVisibility } from '../../lib/agents/upload-defaults';
 
 export const PullBodySchema = z
 	.object({
 		url: z.string().min(9).max(PULL_MAX_URL_LENGTH).describe('A direct HTTPS link to the video file (MP4, MOV, M4V, WebM, MKV, AVI, WMV or FLV)'),
 		title: z.string().min(1).pipe(videoTitleText()).describe('Video title'),
-		description: z.string().max(5000).optional(),
+		description: aboutText().optional(),
 		visibility: z.enum(VIDEO_VISIBILITIES).optional().describe('public | unlisted | private; left out, the channel’s upload default'),
 		isDraft: z.boolean().optional(),
 		tags: newTagsText().optional(),
 		titleLocalized: videoTitleMap().optional(),
-		descriptionLocalized: z.record(z.string(), z.string()).optional(),
+		descriptionLocalized: perLanguage(aboutText()).optional(),
 		category: z.string().regex(CATEGORY_SLUG_PATTERN).optional(),
 		format: z.enum(['short', 'video', 'auto']).optional(),
 	})

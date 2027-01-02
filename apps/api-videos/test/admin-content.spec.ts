@@ -63,6 +63,7 @@ import { memberMayActAs } from '../src/lib/channelAccess';
 import { acceptMoveOffer, cancelMoveOffer, createMoveOffer, declineMoveOffer, moveReceivers, MoveError, myMoveOffers, stopMoveOffer, MOVE_OFFERS_PAGE, MY_OFFERS_SQL } from '../src/lib/channelMoves';
 import { createSqliteD1 } from './sqlite-d1';
 import { scheduleKey } from '../src/lib/videoSideRecords';
+import { png } from './pictures';
 
 const OWNER = 'usr_owner';
 
@@ -2613,7 +2614,7 @@ describe('channel actions', () => {
 		const answers: Record<string, string> = { public: JSON.stringify(view), export: JSON.stringify(exported) };
 		const image = () => {
 			const form = new FormData();
-			form.set('photo', new File([new Uint8Array([1])], 'a.png', { type: 'image/png' }));
+			form.set('photo', new File([png()], 'a.png', { type: 'image/png' }));
 			return { body: form };
 		};
 		const realFetch = globalThis.fetch;

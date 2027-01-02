@@ -1634,6 +1634,7 @@ const MAY_DELETE_MEDIA = [
 	'lib/media/prebuilt.ts',
 	'lib/media/prebuiltUploads.ts',
 	'lib/media/r2-delivery.ts',
+	'lib/media/stored-pictures.ts',
 	'lib/media/video-blur-make.ts',
 	'lib/media/video-blur-queue.ts',
 	'lib/model/view.ts',
