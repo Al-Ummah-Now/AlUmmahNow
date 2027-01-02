@@ -135,6 +135,18 @@ fit as they do there; `test/women.test.ts` measures it with a flash and a beep.
 - The sound is copied, never encoded again.
 - **The sizes are those of every video** (360p, 720p and 1080p, never above its own), from one decoding: it is what everybody sees, and slides and text in it have to stay readable on a large screen.
 
+**What an hour of video costs**, by three openly licensed clips (`apps/blur-check`, 2027-01-01 and 02). Measured: the seconds of a container with 4 CPUs, those of the check on QA before the large model was
+asked less often (next section), those of the encode on GitHub's machine, which is not the one it will run on. Calculated: every price, as seconds × $0.401 per container hour, and the hours. Left out: the start of a container, and
+reading and writing the files, about a cent or two per video.
+
+| | Check | Encode to 720p | Encode to 1080p | Check and 1080p together | Hours for production's $23 | Hours for $30 |
+|---|---|---|---|---|---|---|
+| Talk show | $1.28 | $0.08 | $0.20 | $1.48 | 15.6 | 20.3 |
+| With an audience | $4.06 | $0.06 | $0.14 | $4.20 | 5.5 | 7.1 |
+| A crowd | $13.05 | $0.09 | **$0.25** | $13.30 | 1.7 | 2.3 |
+
+1080p takes about 2.5 times as long as 720p. That costs 8%, 2% and 1% of the hours, and is accepted for the readable text (2027-01-02).
+
 ## Asking the large model less often
 
 The check (`apps/blur-check/container/check.py`) asks the small model about each person about twice a second, and the large one where
