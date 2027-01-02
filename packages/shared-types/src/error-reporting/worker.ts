@@ -168,18 +168,56 @@ function reportServerErrorOrThrow(
   return event.ref;
 }
 
-/** Posts a batch to admin-api in the background (waitUntil). Never throws. */
+/**
+ * The waits between tries. All tries and waits fit in the 30 s a request's background work gets (waitUntil):
+ * 3 tries of at most 8 s, 1 + 4 s between them.
+ */
+const DELIVERY_WAITS_MS = [1000, 4000];
+const DELIVERY_TRY_MS = 8000;
+
+/** One try: null when admin-api has the batch, else why not and whether another try can help. */
+async function deliver(url: string, binding: SecretBinding, body: string, fetchImpl: typeof fetch): Promise<{ why: string; again: boolean } | null> {
+  const key = await resolveKey(binding);
+  if (!key) return { why: 'the key could not be read', again: true };
+  try {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
+      body,
+      signal: AbortSignal.timeout(DELIVERY_TRY_MS),
+    });
+    await res.body?.cancel().catch(() => undefined);
+    return res.ok ? null : { why: `HTTP ${res.status}`, again: res.status >= 500 || res.status === 429 };
+  } catch (error) {
+    return { why: error instanceof Error ? error.name : 'no answer', again: true };
+  }
+}
+
+/**
+ * Posts a batch to admin-api in the background (waitUntil). Never throws. From there on a queue keeps it
+ * (ErrorsIngest.ts); until then nothing else does, so a dropped connection or a 5xx is tried again, and a batch
+ * given up is logged. A try whose answer was lost can count an occurrence twice; a flag stays one item (its key).
+ */
 export function postReport(env: ErrorReporterEnv, ctx: ExecutionContextLike | undefined, batch: ErrorReportBatch, fetchImpl: typeof fetch = fetch): Promise<void> {
   const url = env?.ERRORS_INGEST_URL;
   const work = (async () => {
-    if (!url) return;
-    const key = await resolveKey(env.INTERNAL_API_KEY);
-    if (!key) return;
-    await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
-      body: JSON.stringify(batch),
-    }).catch(() => undefined);
+    if (!url || !env.INTERNAL_API_KEY) return;
+    const body = JSON.stringify(batch);
+    for (let tried = 0; ; tried++) {
+      const failed = await deliver(url, env.INTERNAL_API_KEY, body, fetchImpl);
+      if (!failed) return;
+      if (!failed.again || tried >= DELIVERY_WAITS_MS.length) {
+        console.error('[Errors] A report did not reach the Errors page', {
+          why: failed.why,
+          tries: tried + 1,
+          refs: batch.events?.map((e) => e.ref),
+          flags: batch.events?.flatMap((e) => (e.action ? [e.action.key] : [])),
+          resolved: batch.resolved?.length,
+        });
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, DELIVERY_WAITS_MS[tried]));
+    }
   })().catch(() => undefined);
   try {
     // No ctx from the caller (a queue job's failure flag): the open trail's context keeps the post alive.
