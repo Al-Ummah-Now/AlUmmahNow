@@ -29,10 +29,11 @@ import { startOriginalsSweep } from './lib/media/originals-sweep-job';
 import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
 import { createBlurPicturesInternalRouter } from './endpoints/media/blurPicturesInternal';
 import { createBlurCorrectionsInternalRouter } from './endpoints/media/blurCorrectionsInternal';
-import { blurGreyPictures, finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
+import { finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
+import { sweepVersions } from './lib/media/video-blur-make';
 import { sweepPictureFiles } from './lib/media/picture-files';
 import { finishCopies } from './lib/media/picture-state';
-import { finishCorrections } from './lib/media/blur-corrections';
+import { finishCorrections, finishGreyPictures } from './lib/media/blur-corrections';
 import { createReviewInternalRouter } from './endpoints/review/reviewInternal';
 import { createYoutubeImportInternalRouter } from './endpoints/youtube-import/youtubeImportInternal';
 import { accountEventsHandler, createAccountEventsInternalRouter } from './endpoints/account-events/accountEvents';
@@ -891,7 +892,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		ctx.waitUntil(finishCopies(rawEnv as never).then((r) => (r.removed || r.left ? logger.info('[PictureState] Copies removed', r) : undefined)));
 		// Every minute: pictures that a person blurred and that are still grey (lib/media/picture-check.ts)
 		ctx.waitUntil(
-			blurGreyPictures(rawEnv as never).then(
+			finishGreyPictures(rawEnv as never).then(
 				(r) => (r.made || r.left ? logger.info('[PictureCheck] Grey pictures', r) : undefined),
 				(error) => {
 					logger.error('[PictureCheck] Grey pictures not read', { error: error instanceof Error ? error.message : String(error) });
@@ -1058,6 +1059,15 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			sweepMediaJobs(rawEnv as never, Date.now(), ctx).then(
 				() => undefined,
 				(error) => logger.error('[MediaSweep] Run failed', { error: error instanceof Error ? error.message : String(error) }),
+			),
+		);
+		ctx.waitUntil(
+			sweepVersions(rawEnv as never).then(
+				(r) => (r.sent || r.failed ? logger.warn('[BlurWomen] Jobs looked after', r) : undefined),
+				(error) => {
+					logger.error('[BlurWomen] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'blur-versions', error);
+				},
 			),
 		);
 		ctx.waitUntil(

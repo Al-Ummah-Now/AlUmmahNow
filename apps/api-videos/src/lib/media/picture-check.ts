@@ -162,14 +162,18 @@ async function blurWhole(env: PictureCheckEnv, row: (Row & { attempts: number })
 	}
 }
 
-/** Every minute while the switch is on: the small copy that could not be made when a person blurred a picture. None: one read of an empty index. */
-export async function blurGreyPictures(env: PictureCheckEnv, now = Date.now()): Promise<{ made: number; left: number }> {
+/** The small copy that could not be made when a person blurred a picture (blur-corrections.ts finishGreyPictures). `may`: not while a takedown is about it. None: one read of an empty index. */
+export async function blurGreyPictures(env: PictureCheckEnv, may: (path: string) => Promise<boolean>, now: number): Promise<{ made: number; left: number }> {
 	const done = { made: 0, left: 0 };
 	if (!env.SEARCH_DB || !(await blurWomenOn(env))) return done;
 	const { results } = await env.SEARCH_DB.prepare(
 		`SELECT ${ROW}, attempts FROM ${PICTURE_BLUR_TABLE} INDEXED BY idx_picture_blur_grey WHERE state = 'women' AND shown_rev IS NULL AND next_at <= ?1 AND attempts < ${GREY_TRIES} AND model = 'person' ORDER BY next_at LIMIT 5`,
 	).bind(now).all<Row & { attempts: number }>();
-	for (const row of results ?? []) if (isOurs(env, row.path)) done[(await blurWhole(env, row, now)) ? 'made' : 'left']++;
+	for (const row of results ?? []) {
+		if (isOurs(env, row.path) && (await may(row.path))) done[(await blurWhole(env, row, now)) ? 'made' : 'left']++;
+		// No try, and no place in front of the others
+		else await env.SEARCH_DB.prepare(`UPDATE ${PICTURE_BLUR_TABLE} SET next_at = ?2 WHERE clear_rev = ?1 AND state = 'women' AND shown_rev IS NULL`).bind(row.clearRev, now + 60 * 60 * 1000).run();
+	}
 	return done;
 }
 
