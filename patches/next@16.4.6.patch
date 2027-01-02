@@ -1,7 +1,29 @@
 diff --git a/dist/client/components/render-tree.js b/dist/client/components/render-tree.js
 --- a/dist/client/components/render-tree.js
 +++ b/dist/client/components/render-tree.js
-@@ -235,6 +235,8 @@
+@@ -9,6 +9,8 @@
+     createRootNavigationTask: null,
+     getCurrentNavigationLock: null,
+     isDeferredRsc: null,
++    isLeavingPage: null,
++    refreshLater: null,
+     resetNavigationLockToPending: null,
+     spawnDynamicRequests: null,
+     startPPRNavigation: null
+@@ -38,6 +40,12 @@
+     isDeferredRsc: function() {
+         return isDeferredRsc;
+     },
++    isLeavingPage: function() {
++        return isLeavingPage;
++    },
++    refreshLater: function() {
++        return refreshLater;
++    },
+     resetNavigationLockToPending: function() {
+         return resetNavigationLockToPending;
+     },
+@@ -235,6 +243,8 @@
          // the scroll handler has had a chance to fire — e.g. when router.push()
          // and router.refresh() are called in the same startTransition batch.
          newRenderTree.data.scrollRef = oldRenderTree.data.scrollRef;
@@ -10,7 +32,7 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
      } else {
          // This segment appears in both the old and new routes. Reuse the existing
          // data without triggering a request.
-@@ -847,6 +849,8 @@
+@@ -847,6 +857,8 @@
      // block the navigation, and collect the promises. The next function,
      // `finishNavigationTask`, can await the promises in any order without
      // accidentally introducing a network waterfall.
@@ -19,7 +41,7 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
      const primaryRequestPromise = fetchMissingDynamicData(navigation.tree, navigation.head, dynamicRequestTree, primaryUrl, nextUrl, freshnessPolicy, routeCacheEntry, navigationLock, map, signal);
      const separateRefreshUrls = accumulation.separateRefreshUrls;
      let refreshRequestPromises = null;
-@@ -893,7 +897,60 @@
+@@ -893,7 +905,82 @@
      // `finishNavigationTask` is responsible for error handling, so we can attach
      // noop callbacks to this promise.
      voidPromise.then(noop, noop);
@@ -35,6 +57,28 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
 +let refreshWait = FIRST_REFRESH_WAIT;
 +let refreshTimer = null;
 +let unreadableRefreshes = 0;
++// The browser is leaving the page from `beforeunload` on. A page loaded for a refresh would come in the way and bring the
++// old one back, so that load waits (serverPatchReducer). Nothing tells a page that it stays after all (the person pressed
++// Stop or "stay on this page", or the link was a download), so leaving ends after this long without having left, or when
++// the browser shows the page again from memory. What the person does on the page meanwhile never waits.
++const LEAVING_ENDS_AFTER = 30000;
++let leavingSince = null;
++function startLeaving() {
++    leavingSince = performance.now();
++    // Counted from the answer to "leave this page?": the question holds every timer
++    setTimeout(()=>{
++        if (leavingSince !== null) leavingSince = performance.now();
++    });
++}
++if (typeof window !== 'undefined') {
++    window.addEventListener('beforeunload', startLeaving);
++    window.addEventListener('pageshow', (event)=>{
++        if (event.persisted) leavingSince = null;
++    });
+ }
++function isLeavingPage() {
++    return leavingSince !== null && performance.now() - leavingSince < LEAVING_ENDS_AFTER;
++}
 +function refreshLater() {
 +    clearTimeout(refreshTimer);
 +    refreshTimer = setTimeout(()=>{
@@ -44,7 +88,7 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
 +        });
 +    }, refreshWait);
 +    refreshWait = Math.min(refreshWait * 2, LONGEST_REFRESH_WAIT);
- }
++}
 +function refreshSucceeded() {
 +    clearTimeout(refreshTimer);
 +    refreshTimer = null;
@@ -80,10 +124,11 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
  async function finishNavigationTask(navigation, nextUrl, primaryRequestPromise, refreshRequestPromises, routeCacheEntry, navigateType) {
      // Wait for all the requests to finish, or for the first one to fail.
      let exitStatus = await waitForRequestsToFinish(primaryRequestPromise, refreshRequestPromises);
-@@ -914,6 +971,40 @@
+@@ -913,6 +1000,40 @@
+         if (headExitStatus > exitStatus) {
              exitStatus = headExitStatus;
          }
-     }
++    }
 +    if (navigation.isRefresh) {
 +        if (exitStatus === 0) refreshSucceeded();
 +        const isLeft = exitStatus === 5;
@@ -117,11 +162,10 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
 +            return;
 +        }
 +        if (exitStatus === 4) exitStatus = 2;
-+    }
+     }
      switch(exitStatus){
          case -1:
-             {
-@@ -1078,18 +1169,34 @@
+@@ -1078,18 +1199,34 @@
          seed,
          mpa: isHardRetry,
          navigateType: retryNavigateType,
@@ -157,7 +201,7 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
          if (typeof result === 'string') {
              // fetchServerResponse will return an href to indicate that the SPA
              // navigation failed. For example, if the server triggered a hard
-@@ -1157,6 +1264,22 @@
+@@ -1157,6 +1294,22 @@
              seed
          };
      } catch  {
@@ -180,7 +224,7 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
          if (signal?.aborted) {
              // A newer HMR refresh superseded this one and aborted its request. Treat
              // it as canceled rather than a failure, so we don't retry or
-@@ -1175,6 +1298,11 @@
+@@ -1175,6 +1328,11 @@
              url: url,
              seed: null
          };
@@ -192,7 +236,7 @@ diff --git a/dist/client/components/render-tree.js b/dist/client/components/rend
      }
  }
  function writeDynamicDataIntoNavigationTask(task, serverRouteTree, dynamicStaleAt, debugInfo, revealAfter) {
-@@ -1253,6 +1381,7 @@
+@@ -1253,6 +1411,7 @@
      // Use the dynamic data from the server to fulfill the deferred RSC promise.
      const rsc = cacheNode.rsc;
      const dynamicSegmentData = dynamicData.rsc;
@@ -272,7 +316,7 @@ diff --git a/dist/client/components/router-reducer/fetch-server-response.js b/di
 diff --git a/dist/client/components/router-reducer/reducers/server-patch-reducer.js b/dist/client/components/router-reducer/reducers/server-patch-reducer.js
 --- a/dist/client/components/router-reducer/reducers/server-patch-reducer.js
 +++ b/dist/client/components/router-reducer/reducers/server-patch-reducer.js
-@@ -24,6 +24,12 @@
+@@ -24,6 +24,17 @@
      const retrySeed = action.seed;
      const navigateType = action.navigateType;
      if (retryMpa || retrySeed === null) {
@@ -281,6 +325,11 @@ diff --git a/dist/client/components/router-reducer/reducers/server-patch-reducer
 +            return action.isPageKept ? state : (0, _refreshreducer.refreshReducer)(state, {
 +                type: _routerreducertypes.ACTION_REFRESH
 +            });
++        }
++        // An automatic refresh loads no page while the browser is leaving this one. It is made again later, and can then
++        if (action.refreshOf !== undefined && (0, _rendertree.isLeavingPage)()) {
++            (0, _rendertree.refreshLater)();
++            return state;
 +        }
          // If the server did not send back data during the mismatch, fall back to
          // an MPA navigation.
@@ -315,7 +364,7 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
      const primaryRequestPromise = fetchMissingDynamicData(navigation.tree, navigation.head, dynamicRequestTree, primaryUrl, nextUrl, freshnessPolicy, routeCacheEntry, navigationLock, map, signal);
      const separateRefreshUrls = accumulation.separateRefreshUrls;
      let refreshRequestPromises = null;
-@@ -887,7 +891,60 @@
+@@ -887,7 +891,82 @@
      // `finishNavigationTask` is responsible for error handling, so we can attach
      // noop callbacks to this promise.
      voidPromise.then(noop, noop);
@@ -331,7 +380,29 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
 +let refreshWait = FIRST_REFRESH_WAIT;
 +let refreshTimer = null;
 +let unreadableRefreshes = 0;
-+function refreshLater() {
++// The browser is leaving the page from `beforeunload` on. A page loaded for a refresh would come in the way and bring the
++// old one back, so that load waits (serverPatchReducer). Nothing tells a page that it stays after all (the person pressed
++// Stop or "stay on this page", or the link was a download), so leaving ends after this long without having left, or when
++// the browser shows the page again from memory. What the person does on the page meanwhile never waits.
++const LEAVING_ENDS_AFTER = 30000;
++let leavingSince = null;
++function startLeaving() {
++    leavingSince = performance.now();
++    // Counted from the answer to "leave this page?": the question holds every timer
++    setTimeout(()=>{
++        if (leavingSince !== null) leavingSince = performance.now();
++    });
+ }
++if (typeof window !== 'undefined') {
++    window.addEventListener('beforeunload', startLeaving);
++    window.addEventListener('pageshow', (event)=>{
++        if (event.persisted) leavingSince = null;
++    });
++}
++export function isLeavingPage() {
++    return leavingSince !== null && performance.now() - leavingSince < LEAVING_ENDS_AFTER;
++}
++export function refreshLater() {
 +    clearTimeout(refreshTimer);
 +    refreshTimer = setTimeout(()=>{
 +        refreshTimer = null;
@@ -354,7 +425,7 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
 +        if (old === null || isDeferredRsc(old) && old.status === 'rejected') return false; // nothing to show again
 +    }
 +    return task.children === null || [...task.children.values()].every(canKeepPage);
- }
++}
 +function keepPage(task) {
 +    const node = task.node.data;
 +    const before = node.refreshedFrom;
@@ -376,7 +447,7 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
  async function finishNavigationTask(navigation, nextUrl, primaryRequestPromise, refreshRequestPromises, routeCacheEntry, navigateType) {
      // Wait for all the requests to finish, or for the first one to fail.
      let exitStatus = await waitForRequestsToFinish(primaryRequestPromise, refreshRequestPromises);
-@@ -908,6 +965,40 @@
+@@ -908,6 +987,40 @@
              exitStatus = headExitStatus;
          }
      }
@@ -417,7 +488,7 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
      switch(exitStatus){
          case -1:
              {
-@@ -1072,18 +1163,34 @@
+@@ -1072,18 +1185,34 @@
          seed,
          mpa: isHardRetry,
          navigateType: retryNavigateType,
@@ -453,7 +524,7 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
          if (typeof result === 'string') {
              // fetchServerResponse will return an href to indicate that the SPA
              // navigation failed. For example, if the server triggered a hard
-@@ -1151,6 +1258,22 @@
+@@ -1151,6 +1280,22 @@
              seed
          };
      } catch  {
@@ -476,7 +547,7 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
          if (signal?.aborted) {
              // A newer HMR refresh superseded this one and aborted its request. Treat
              // it as canceled rather than a failure, so we don't retry or
-@@ -1169,6 +1292,11 @@
+@@ -1169,6 +1314,11 @@
              url: url,
              seed: null
          };
@@ -488,7 +559,7 @@ diff --git a/dist/esm/client/components/render-tree.js b/dist/esm/client/compone
      }
  }
  function writeDynamicDataIntoNavigationTask(task, serverRouteTree, dynamicStaleAt, debugInfo, revealAfter) {
-@@ -1247,6 +1375,7 @@
+@@ -1247,6 +1397,7 @@
      // Use the dynamic data from the server to fulfill the deferred RSC promise.
      const rsc = cacheNode.rsc;
      const dynamicSegmentData = dynamicData.rsc;
@@ -568,7 +639,16 @@ diff --git a/dist/esm/client/components/router-reducer/fetch-server-response.js 
 diff --git a/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js b/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js
 --- a/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js
 +++ b/dist/esm/client/components/router-reducer/reducers/server-patch-reducer.js
-@@ -14,6 +14,12 @@
+@@ -3,7 +3,7 @@
+ import { completeHardNavigation, navigateToKnownRoute } from '../../app-router-state';
+ import { segmentCacheMap } from '../../segment-cache/cache';
+ import { refreshReducer } from './refresh-reducer';
+-import { getCurrentNavigationLock } from '../../render-tree';
++import { getCurrentNavigationLock, isLeavingPage, refreshLater } from '../../render-tree';
+ export function serverPatchReducer(state, action) {
+     // A "retry" is a navigation that happens due to a route mismatch. It's
+     // similar to a refresh, because we will omit any existing dynamic data on
+@@ -14,6 +14,17 @@
      const retrySeed = action.seed;
      const navigateType = action.navigateType;
      if (retryMpa || retrySeed === null) {
@@ -577,6 +657,11 @@ diff --git a/dist/esm/client/components/router-reducer/reducers/server-patch-red
 +            return action.isPageKept ? state : refreshReducer(state, {
 +                type: ACTION_REFRESH
 +            });
++        }
++        // An automatic refresh loads no page while the browser is leaving this one. It is made again later, and can then
++        if (action.refreshOf !== undefined && isLeavingPage()) {
++            refreshLater();
++            return state;
 +        }
          // If the server did not send back data during the mismatch, fall back to
          // an MPA navigation.
