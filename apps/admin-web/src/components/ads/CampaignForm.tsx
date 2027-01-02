@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   AD_IMAGE,
   AD_LANGUAGES,
@@ -33,13 +33,14 @@ import { PageSave } from '@/components/settings';
 import { cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
-import { dropAdDraft, keepAdDraft, readAdDraft } from '@/lib/ads/draft';
-import { adPictureZoom, adSponsorName, adsErrorText, adsFieldKey, campaignFormOf, campaignInput, newCampaignForm, type AdTextsForm, type CampaignForm as Form } from '@/lib/ads/model';
+import { dropAdDraft, keepAdDraft, readAdDraft, type AdDraftPlace } from '@/lib/ads/draft';
+import { adPictureZoom, adSponsorName, adsErrorText, adsFieldKey, campaignFormOf, campaignInput, newCampaignForm, type AdTextsForm, type CampaignForm as Typed } from '@/lib/ads/model';
 import { createAdCampaign, proposeAdCampaign, updateAdCampaign, uploadAdImage } from '@/lib/api/ads';
 import { AdCardPreview } from './AdCardPreview';
 import { useAdsAction } from './useAdsAction';
 
 const SIZE: ThumbnailCropSize = { width: AD_IMAGE.width, height: AD_IMAGE.height };
+const NEW_AD = '/ads/new';
 const button = 'py-2 px-4';
 const compact = (c: string) => c.replace('py-3 px-6', button);
 
@@ -77,18 +78,30 @@ function Choices<T extends string>({ legend, all, labels, picked, problem, onCha
 }
 
 /** Writing a campaign, or a new version of one: "Save draft" keeps it, "Send for approval" also asks another admin. */
-export function CampaignForm({ campaign, sponsors }: { campaign?: AdCampaignView; sponsors: AdSponsorView[] }) {
+export function CampaignForm(props: { campaign?: AdCampaignView; sponsors: AdSponsorView[]; /** Whose words these are */ user: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  // A new campaign that was saved has its edit page's address, but Back brings the page for a new one back under it
+  // (Next keeps the page with the history entry): an empty form there would make a second campaign
+  const [stale] = useState(() => !props.campaign && pathname !== NEW_AD);
+  useEffect(() => {
+    if (stale) router.replace(pathname);
+  }, [stale, router, pathname]);
+  return stale ? null : <Form {...props} />;
+}
+
+function Form({ campaign, sponsors, user }: { campaign?: AdCampaignView; sponsors: AdSponsorView[]; user: string }) {
   const { t, locale } = useLanguage();
   const router = useRouter();
   const { run, busy, error, setError } = useAdsAction({ atFields: true });
-  const [form, setForm] = useState<Form>(() => (campaign ? campaignFormOf(campaign) : newCampaignForm()));
+  const [form, setForm] = useState<Typed>(() => (campaign ? campaignFormOf(campaign) : newCampaignForm()));
   const [problems, setProblems] = useState<Record<string, string>>({});
   // Once it is stored (`updatedAt`), another press saves over it instead of creating a second one. The id is made here:
   // a save whose answer was lost is recognised when it is pressed again
   const [first] = useState(() => ({ id: campaign?.id ?? newAdCampaignId(), updatedAt: campaign?.updatedAt ?? null }));
   const saved = useRef<{ id: string; updatedAt: string | null }>(first);
-  /** Where the draft is kept: the campaign of this page's address */
-  const place = useRef(campaign?.id);
+  /** Where the draft is kept: this admin's, for the campaign of this page's address */
+  const place = useRef<AdDraftPlace>({ user, campaign: campaign?.id });
   const reason = useRef('');
   const typed = useRef(form);
   // What is typed here and not stored: 'kept' came back from an earlier visit, 'conflict' was written over an older version
@@ -109,12 +122,12 @@ export function CampaignForm({ campaign, sponsors }: { campaign?: AdCampaignView
     setUnsaved('kept');
   }, []);
 
-  const edit = (change: (f: Form) => Form) => {
+  const edit = (change: (f: Typed) => Typed) => {
     typed.current = change(typed.current);
     setForm(typed.current);
     keep();
   };
-  const set = <K extends keyof Form>(key: K, value: Form[K]) => edit((f) => ({ ...f, [key]: value }));
+  const set = <K extends keyof Typed>(key: K, value: Typed[K]) => edit((f) => ({ ...f, [key]: value }));
   const setText = (language: AdLanguage, key: keyof AdTextsForm, value: string) => edit((f) => ({ ...f, texts: { ...f.texts, [language]: { ...f.texts[language], [key]: value } } }));
   const close = () => {
     if (crop) URL.revokeObjectURL(crop.url);
@@ -170,9 +183,9 @@ export function CampaignForm({ campaign, sponsors }: { campaign?: AdCampaignView
     const { campaign: next, link } = stored.data;
     saved.current = { id: next.id, updatedAt: next.updatedAt };
     dropAdDraft(place.current);
-    if (place.current !== next.id) {
+    if (place.current.campaign !== next.id) {
       // From here on this is that campaign's page: a reload, or a sign-in on the way, comes back to it
-      place.current = next.id;
+      place.current = { user, campaign: next.id };
       window.history.replaceState(null, '', `/ads/${encodeURIComponent(next.id)}/edit`);
     }
     let seen = link?.seen ?? true;

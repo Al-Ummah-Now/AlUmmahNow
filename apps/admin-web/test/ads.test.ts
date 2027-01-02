@@ -225,4 +225,7 @@ it('every window opens in the middle or at an edge it names: the style reset tak
   const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx'));
   const lost = files.filter((f) => [...readFileSync(new URL(f, dir), 'utf8').matchAll(/<dialog\s[\s\S]*?className=(?:"([^"]*)"|\{([^}]*)\})/g)].some((m) => !/\b(?:m|ms|me|mx)-auto\b|\bfixed\b/.test(m[1] ?? m[2]!)));
   assert.deepEqual(lost, []);
+  // `w-full` with a greatest width of its own loses the browser's margin on a phone
+  const wide = files.filter((f) => /<dialog\s[^>]*?className="[^"]*\bw-full max-w-(?!full)/.test(readFileSync(new URL(f, dir), 'utf8').replaceAll('=>', '')));
+  assert.deepEqual(wide, []);
 });

@@ -195,6 +195,12 @@ describe('ads: campaigns', () => {
     assert.equal(code(await post(t.bilal)), 'version_conflict');
     await t.amal('PUT', `/ads/campaigns/${id}`, { ...campaignInput(t.sponsor.id, { weight: 2 }), updatedAt: first.result.campaign.updatedAt });
     assert.equal(code(await post(t.amal)), 'version_conflict', 'changed since: not a repeat');
+    const other = `adk_${'8'.repeat(32)}`;
+    const made = await t.amal('POST', '/ads/campaigns', { ...campaignInput(t.sponsor.id), id: other });
+    assert.equal(made.status, 201);
+    const renamed = await t.bilal('PUT', `/ads/campaigns/${other}`, { ...campaignInput(t.sponsor.id, { name: 'The other admin’s name' }), updatedAt: made.result.campaign.updatedAt });
+    assert.deepEqual([renamed.status, renamed.result.campaign.latest.revision], [200, 1]);
+    assert.equal(code(await t.amal('POST', '/ads/campaigns', { ...campaignInput(t.sponsor.id), id: other })), 'version_conflict', 'another admin named it since');
     assert.deepEqual((await t.amal('POST', '/ads/campaigns', { ...campaignInput(t.sponsor.id), id: 'adk_1' })).body.fields, { id: 'invalid_value' });
   });
 

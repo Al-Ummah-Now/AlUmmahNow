@@ -346,7 +346,8 @@ app.post('/campaigns', async (c) => {
   const savedBefore = async () => {
     const row = await readCampaign(d, id);
     if (!row) return null;
-    if (row.created_by !== actor || row.revision !== 1 || row.deleted_at) throw new HttpError(409, 'version_conflict', 'This campaign was saved and changed meanwhile');
+    // `updated_at`: a new name alone makes no new version
+    if (row.created_by !== actor || row.revision !== 1 || row.updated_at !== row.created_at || row.deleted_at) throw new HttpError(409, 'version_conflict', 'This campaign was saved and changed meanwhile');
     return ok(c, { campaign: await campaignView(c, row), link, repeated: true });
   };
   const before = await savedBefore();

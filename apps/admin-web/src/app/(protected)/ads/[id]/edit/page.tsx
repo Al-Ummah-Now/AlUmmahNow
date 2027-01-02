@@ -30,14 +30,14 @@ export default async function EditAdPage({ params }: { params: Promise<{ id: str
   return (
     <div>
       <BackLink href={own} label={campaign?.name ?? t('ads.campaign.all')} testId="ads-back" />
-      {data && campaign ? (
+      {data && campaign && session ? (
         <>
           <div className="mb-4 max-w-3xl">
             <h1 className="text-3xl font-bold text-fg [overflow-wrap:anywhere]">{t('ads.campaign.editTitle', { name: campaign.name })}</h1>
             <p className="mt-1 text-fg-muted">{t(campaign.status === 'approved' ? 'ads.form.editIntro' : 'ads.form.intro')}</p>
           </div>
-          {editEndsApproval(campaign, session?.user.id) && <Notice tone="warn" testId="ad-edit-warning">{t('ads.form.othersAd')}</Notice>}
-          <CampaignForm campaign={campaign} sponsors={data[1]} />
+          {editEndsApproval(campaign, session.user.id) && <Notice tone="warn" testId="ad-edit-warning">{t('ads.form.othersAd')}</Notice>}
+          <CampaignForm campaign={campaign} sponsors={data[1]} user={session.user.id} />
         </>
       ) : (
         <ErrorAlert testId="ads-load-error">{t(data ? 'ads.errors.not_found' : 'ads.loadFailed')}</ErrorAlert>

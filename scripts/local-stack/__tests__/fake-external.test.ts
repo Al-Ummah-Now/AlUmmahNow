@@ -256,6 +256,17 @@ describe('fake Cloudflare Analytics Engine SQL API (Web vitals and Abuse panels)
   });
 });
 
+describe('fake sponsor (ads specs)', () => {
+  before(() => registerFakes());
+  it('its name has one public address, every other name has none, and its page is there', async () => {
+    const answers = async (name: string, type: string) => ((await (await call(`https://cloudflare-dns.com/dns-query?name=${name}&type=${type}`)).json()) as { Answer: { data: string }[] }).Answer.map((a) => a.data);
+    assert.deepEqual(await answers('dalw.example', 'A'), ['93.184.215.14']);
+    assert.deepEqual(await answers('dalw.example', 'AAAA'), []);
+    assert.deepEqual(await answers('other.example', 'A'), []);
+    assert.equal((await call('https://dalw.example/wells')).status, 200);
+  });
+});
+
 describe('fake DeepL (Caption settings DeepL key)', () => {
   before(() => registerFakes());
   const usage = (key: string, host = key.endsWith(':fx') ? 'api-free.deepl.com' : 'api.deepl.com') =>

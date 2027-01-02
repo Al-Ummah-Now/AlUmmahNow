@@ -6,7 +6,7 @@ import type { JSDOM } from 'jsdom';
 import * as React from 'react';
 import { AD_APPROVAL_CHECKS, AD_APPROVAL_CHECK_LABELS, AD_CAMPAIGN_ID, AD_VERSION_FIELD, type AdCampaignView, type AdRevisionView, type AdSponsorView, type WorkflowRequestView } from '@al-ummah/shared-types';
 import { mount, openDom } from './support/dom';
-import { assertNoElement } from './support/elements';
+import { assertNoElement, assertSameElement } from './support/elements';
 import { resolveServer } from './support/server-page';
 import { createTranslator } from '../src/i18n/translate';
 
@@ -14,6 +14,7 @@ const t = { en: createTranslator('en'), ar: createTranslator('ar') };
 type Api = Record<string, (...args: never[]) => Promise<unknown>>;
 let role = 'admin';
 let locale: 'en' | 'ar' = 'en';
+let user = 'bilal';
 let api: Api = {};
 let request: WorkflowRequestView | null = null;
 let approved: unknown[][] = [];
@@ -35,7 +36,7 @@ stubModule('../../src/lib/api/workflows', {
   commentOnWorkflowRequest: async () => ({ ok: true }), rejectWorkflowRequest: async () => ({ ok: true }), retryWorkflowRequest: async () => ({ ok: true }), withdrawWorkflowRequest: async () => ({ ok: true }),
 });
 stubModule('@/i18n/server', { getI18n: async () => ({ t: t[locale], locale }) });
-stubModule('@/lib/auth', { getAdminSession: async () => ({ user: { role, id: 'bilal' } }) });
+stubModule('@/lib/auth', { getAdminSession: async () => ({ user: { role, id: user } }) });
 stubModule('@/lib/list/page-size-server', { tablePageSize: async () => 25 });
 
 const sponsor = { id: 'ads_1', nameEn: 'Dalw Water Trust', nameAr: 'أمانة دلو للمياه', website: 'https://dalw.example', kind: 'sponsor', internalNote: null, refused: null, deletedAt: null, updatedAt: 's1' } as unknown as AdSponsorView;
@@ -68,6 +69,7 @@ before(() => {
 after(() => dom.window.close());
 beforeEach(() => {
   role = 'admin';
+  user = 'bilal';
   locale = 'en';
   calls = [];
   approved = [];
@@ -90,7 +92,11 @@ const show = async (node: React.ReactNode) => {
   page = await mount(React.createElement(React.Fragment, null, await resolveServer(node)), locale);
   return page;
 };
-const open = async (path: string) => {
+/** Opens a page at its address; `at`: another one, as Back can leave it */
+const open = async (path: string, at = path.startsWith('ads/') ? `/${path.replace(/\/?page$/, '').replace('[id]', ID)}` : '/approvals/wfr_1') => {
+  await page?.unmount();
+  page = null;
+  window.history.replaceState(null, '', at);
   const { default: Page } = (await import(`../src/app/(protected)/${path}`)) as { default: (p: typeof props) => Promise<React.ReactNode> };
   return show(await Page(props));
 };
@@ -117,6 +123,29 @@ describe('who sees the Ads pages', () => {
       await open(`ads/${path}`);
       assert.notEqual(page!.container.innerHTML, '', path);
     }
+  });
+});
+
+describe('the tab row', () => {
+  it('stays while the tabs change, and is not on the pages that are no tab', async () => {
+    const { default: Layout } = await import('../src/app/(protected)/ads/layout');
+    const at = async (path: string) => {
+      const node = React.createElement(React.Fragment, null, await resolveServer(await Layout({ children: path })));
+      await React.act(async () => window.history.replaceState(null, '', path));
+      if (page) await page.render(node);
+      else page = await mount(node);
+      assert.ok(page.container.textContent!.endsWith(path), path);
+      return page.container.querySelector('[data-testid="ads-new"]');
+    };
+    const first = await at('/ads');
+    assert.ok(first);
+    const row = page!.container.querySelector('nav');
+    assert.ok(row);
+    for (const path of ['/ads/sponsors', '/ads/places', '/ads/refused', '/ads/history']) {
+      assertSameElement(await at(path), first, path);
+      assertSameElement(page!.container.querySelector('nav'), row, path);
+    }
+    for (const path of ['/ads/new', `/ads/${ID}`, `/ads/${ID}/edit`]) assertNoElement(await at(path), path);
   });
 });
 
@@ -184,6 +213,18 @@ describe('what an approver is shown', () => {
     }
   });
 
+  it('an ad that changes after the boxes were ticked can no longer be approved', async () => {
+    ask(2);
+    await open('approvals/[id]/page');
+    await tickAll();
+    assert.equal(q<HTMLButtonElement>('approval-approve')!.disabled, false);
+    api.getAdCampaign = async () => campaign({ latest: { ...latest, revision: 3 } });
+    const { default: Approval } = (await import('../src/app/(protected)/approvals/[id]/page')) as unknown as { default: (p: typeof props) => Promise<React.ReactNode> };
+    await page!.render(React.createElement(React.Fragment, null, await resolveServer(await Approval(props))));
+    assert.ok(q('approval-ad-missing'));
+    assert.equal(q<HTMLButtonElement>('approval-approve')!.disabled, true);
+  });
+
   it('a request of another kind, or one already decided, asks for no ad', async () => {
     for (const change of [{ type: 'billing.price.change', approvalChecks: [] }, { status: 'applied' }] as Partial<WorkflowRequestView>[]) {
       ask(undefined, change);
@@ -240,6 +281,29 @@ describe('a campaign’s own page', () => {
     await page!.type('ad-send-reason', 'Agreed');
     await page!.click('ad-send-confirm');
     assert.match(q('ad-feedback')!.textContent!, /Sign in again/);
+  });
+});
+
+describe('a change that gets no answer', () => {
+  const realFetch = globalThis.fetch;
+  after(() => { globalThis.fetch = realFetch; });
+  it('says that the session ended when it did, and else to try again', async () => {
+    const answers: [string, () => Promise<Response>, RegExp][] = [
+      ['the middleware sends to /login', async () => ({ type: 'opaqueredirect' }) as Response, /Your session has ended/],
+      ['signed in, and the action failed', async () => ({ type: 'basic', ok: true }) as Response, /Try again/],
+      ['no network', async () => { throw new TypeError('Failed to fetch'); }, /Try again/],
+    ];
+    api.proposeAdCampaign = async () => { throw new TypeError('Failed to fetch'); };
+    for (const [name, answer, expected] of answers) {
+      const asked: unknown[][] = [];
+      globalThis.fetch = (async (...args: unknown[]) => { asked.push(args); return answer(); }) as typeof fetch;
+      await open('ads/[id]/page');
+      await page!.click('ad-send');
+      await page!.type('ad-send-reason', 'Agreed');
+      await page!.click('ad-send-confirm');
+      assert.match(q('ad-feedback')!.textContent!, expected, name);
+      assert.deepEqual(asked, [[`/ads/${ID}`, { method: 'HEAD', redirect: 'manual', cache: 'no-store' }]], name);
+    }
   });
 });
 
@@ -300,6 +364,34 @@ describe('the campaign form', () => {
     await open('ads/new/page');
     assert.equal(value('ad-name'), '', 'saved: nothing is left over');
     assertNoElement(q('ad-unsaved'));
+  });
+
+  it('Back to the page for a new campaign, after it was saved, opens its edit page and no empty form', async () => {
+    api.createAdCampaign = async () => stored();
+    await open('ads/new/page');
+    await page!.type('ad-name', 'Winter wells');
+    await save();
+    assert.equal(window.location.pathname, `/ads/${ID}/edit`);
+    routerCalls.length = 0;
+    await open('ads/new/page', `/ads/${ID}/edit`);
+    assertNoElement(q('ad-form'));
+    assert.deepEqual(routerCalls, [`replace /ads/${ID}/edit`]);
+  });
+
+  it('another admin in the same tab gets an empty form, and the first one’s words wait for them', async () => {
+    for (const path of ['ads/new/page', 'ads/[id]/edit/page']) {
+      user = 'bilal';
+      await open(path);
+      const before = value('ad-name');
+      await page!.type('ad-name', 'Bilal’s words');
+      user = 'amal';
+      await open(path);
+      assert.equal(value('ad-name'), before, path);
+      assertNoElement(q('ad-unsaved'), path);
+      user = 'bilal';
+      await open(path);
+      assert.equal(value('ad-name'), 'Bilal’s words', path);
+    }
   });
 
   it('Start over forgets what was typed', async () => {

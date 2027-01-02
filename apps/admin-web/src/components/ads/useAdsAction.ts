@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { adsErrorText, type AdsResult } from '@/lib/ads/model';
 import { logger } from '@/lib/logger-client';
+import { sessionEnded } from '@/lib/session-ended';
 
 /** Runs a change of the Ads pages: what it answered, and a refusal in words (ads.errors). `atFields`: the form shows what is wrong beside each field itself. */
 export function useAdsAction({ atFields = false }: { atFields?: boolean } = {}) {
@@ -22,8 +23,9 @@ export function useAdsAction({ atFields = false }: { atFields?: boolean } = {}) 
     try {
       result = await action();
     } catch (e) {
-      logger.error('[ads] Request failed', { name, error: e instanceof Error ? e.message : String(e) });
-      result = { ok: false, status: 0, error: 'request failed' };
+      const ended = await sessionEnded();
+      if (!ended) logger.error('[ads] Request failed', { name, error: e instanceof Error ? e.message : String(e) });
+      result = { ok: false, status: ended ? 401 : 0, error: 'request failed' };
     }
     setBusy(null);
     if (result.ok) {
