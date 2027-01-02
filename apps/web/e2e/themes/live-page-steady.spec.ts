@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { LANGS, mockApi, signIn } from './harness';
+import { LANGS, mockApi, ownKey, signIn } from './harness';
 import { movedBy, openSteady, picture, tick, watch } from './steady';
 
 /**
@@ -19,7 +19,7 @@ const UPCOMING = '[data-testid="live-upcoming"] h2';
 
 for (const lang of LANGS) {
   test(`streams that start or end never move the live page under the finger, ${lang}`, async ({ context, page, baseURL }) => {
-    const token = `live-${lang}-${test.info().project.name}-${test.info().retry}-${Date.now()}`;
+    const token = `live-${lang}-${ownKey()}`;
     let live = ['a', 'b', 'c'];
     const answer = (scheduled = [stream('u1', 5), stream('u2', 6)]) =>
       page.request.post(`${MOCK}/__fixtures/live?token=${token}`, { data: { live: live.map((id) => stream(id)), scheduled } });
@@ -75,7 +75,7 @@ for (const lang of LANGS) {
   });
 
   test(`a stream that starts never moves what is to come, ${lang}`, async ({ context, page, baseURL }) => {
-    const token = `live-short-${lang}-${test.info().project.name}-${test.info().retry}-${Date.now()}`;
+    const token = `live-short-${lang}-${ownKey()}`;
     const answer = (ids: string[]) => page.request.post(`${MOCK}/__fixtures/live?token=${token}`, { data: { live: ids.map((id) => stream(id)), scheduled: [stream('u1', 5)] } });
     await answer(['a']);
     await signIn(context, baseURL!, { token });
@@ -100,7 +100,7 @@ for (const lang of LANGS) {
   });
 
   test(`a stream that starts or ends never moves a channel's Live tab, ${lang}`, async ({ context, page, baseURL }) => {
-    const token = `live-tab-${lang}-${test.info().project.name}-${test.info().retry}-${Date.now()}`;
+    const token = `live-tab-${lang}-${ownKey()}`;
     const answer = (live: string[]) => page.request.post(`${MOCK}/__fixtures/live?token=${token}`, {
       data: { live: live.map((id) => stream(id)), ended: ['p1', 'p2', 'p3'].map((id) => ({ ...stream(id), status: 'ended' })) },
     });

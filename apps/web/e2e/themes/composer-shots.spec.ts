@@ -44,10 +44,6 @@ async function signInAs(context: BrowserContext, baseURL: string, active: Who, c
   });
 }
 
-
-
-test.beforeEach(async ({ request }) => { await localGet(request, `${MOCK_API}/__fixtures/reset`); });
-
 const CASES: { id: string; who: Who; channel: string | null }[] = [
   { id: 'composer-personal', who: 'aisha', channel: null },
   { id: 'composer-channel', who: 'aisha', channel: 'a1' },
