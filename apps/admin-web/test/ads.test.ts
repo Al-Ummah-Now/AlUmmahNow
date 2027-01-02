@@ -3,7 +3,7 @@ import './support/next-navigation-stub';
 import './support/ads-api-stub';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import * as React from 'react';
 import { AD_APPROVAL_CHECKS, AD_APPROVAL_CHECK_LABELS, AD_LANGUAGE_LABELS, AD_PLATFORM_LABELS, AD_SURFACE_LABELS, AD_WEIGHT_LABELS, AdCampaignInputSchema, type AdCampaignView, type AdRevisionView, type WorkflowRequestView } from '@al-ummah/shared-types';
@@ -218,4 +218,11 @@ describe('approving an ad', () => {
 it('the card’s two words match the website’s', () => {
   assert.equal(createTranslator('en')('ads.card.label'), 'Ad');
   assert.equal(createTranslator('ar')('ads.card.label'), 'إعلان');
+});
+
+it('every window opens in the middle or at an edge it names: the style reset takes the browser’s own centring away', () => {
+  const dir = new URL('../src/', import.meta.url);
+  const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx'));
+  const lost = files.filter((f) => [...readFileSync(new URL(f, dir), 'utf8').matchAll(/<dialog\s[\s\S]*?className=(?:"([^"]*)"|\{([^}]*)\})/g)].some((m) => !/\b(?:m|ms|me|mx)-auto\b|\bfixed\b/.test(m[1] ?? m[2]!)));
+  assert.deepEqual(lost, []);
 });

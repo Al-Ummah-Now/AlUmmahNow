@@ -40,9 +40,9 @@ export function AdCardPreview({ ad, name }: { ad: AdPreview; name?: string }) {
             <span className="grid aspect-square w-full place-items-center rounded border border-dashed border-border p-1 text-center text-xs text-fg-muted">{t('ads.form.noPicture')}</span>
           )}
           <div className="min-w-0">
-            <p className="flex items-center gap-2 text-sm">
-              <span className="shrink-0 rounded border border-fg-muted px-1.5 text-xs font-bold text-fg" data-help-exempt="the ad's own label, as people see it">{own('ads.card.label')}</span>
-              <span className="min-w-0 truncate font-semibold text-fg">{ad.sponsor || '—'}</span>
+            <p className="text-sm [overflow-wrap:anywhere]">
+              <span className="me-2 inline-block rounded border border-fg-muted px-1.5 text-xs font-bold text-fg" data-help-exempt="the ad's own label, as people see it">{own('ads.card.label')}</span>
+              <span className="font-semibold text-fg">{ad.sponsor || '—'}</span>
             </p>
             <p className="mt-1 [overflow-wrap:anywhere] font-bold leading-snug text-fg rtl:leading-relaxed">{ad.headline || '—'}</p>
             {ad.body && <p className="mt-1 [overflow-wrap:anywhere] text-sm text-fg-muted">{ad.body}</p>}
