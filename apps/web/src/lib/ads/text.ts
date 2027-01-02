@@ -17,7 +17,7 @@ const TEXT = {
     why: 'Why you see it',
     whyBody: 'Everyone who uses the website in English sees it from {first} to {last}.',
     not: 'What we don’t use',
-    notBody: 'Your account, what you watch and where you are.',
+    notBody: 'Your account, your watch history, your searches and your location.',
   },
   ar: {
     label: 'إعلان',
@@ -34,11 +34,15 @@ const TEXT = {
     why: 'لماذا يظهر لك',
     whyBody: 'يظهر لكل من يستخدم الموقع بالعربية من {first} إلى {last}.',
     not: 'ما لا نستخدمه',
-    notBody: 'حسابك، وما تشاهده، ومكان وجودك.',
+    notBody: 'حسابك وسجل مشاهدتك وعمليات بحثك وموقعك.',
   },
 } as const;
 
 export type AdCardText = { readonly [K in keyof (typeof TEXT)['en']]: string };
+
+/** A long domain loses its front, never its end: the end says whose page it is */
+export const DOMAIN_LETTERS = 30;
+export const endOfDomain = (domain: string): string => (domain.length > DOMAIN_LETTERS ? `…${domain.slice(1 - DOMAIN_LETTERS)}` : domain);
 
 export const adCardText = (lang: AdLanguage): AdCardText => TEXT[lang];
 

@@ -99,9 +99,9 @@ export function trapFocus(container: HTMLElement, options: FocusTrapOptions = {}
 /**
  * Move focus to the element with `id` (or the first match of `fallbackSelector`).
  * Non-interactive targets get tabindex="-1" so they can receive focus without
- * entering the tab order. Returns true when focus moved.
+ * entering the tab order. `scroll: false` leaves the page where it is. Returns true when focus moved.
  */
-export function focusElementById(id: string, fallbackSelector?: string): boolean {
+export function focusElementById(id: string, fallbackSelector?: string, { scroll = true }: { scroll?: boolean } = {}): boolean {
   const target =
     (document.getElementById(id) as HTMLElement | null) ??
     (fallbackSelector ? document.querySelector<HTMLElement>(fallbackSelector) : null);
@@ -111,6 +111,6 @@ export function focusElementById(id: string, fallbackSelector?: string): boolean
     target.setAttribute('tabindex', '-1');
   }
   target.focus({ preventScroll: true });
-  target.scrollIntoView({ block: 'start' });
+  if (scroll) target.scrollIntoView({ block: 'start' });
   return document.activeElement === target;
 }

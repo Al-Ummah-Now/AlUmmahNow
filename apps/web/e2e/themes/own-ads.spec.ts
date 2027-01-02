@@ -18,10 +18,10 @@ const WORDS = {
 type Lang = keyof typeof WORDS;
 const WELL = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"><rect width="1280" height="720" fill="#f3cf94"/><path d="M0 470 Q320 330 700 450 T1280 400 V720 H0Z" fill="#b98a4e"/><rect y="590" width="1280" height="130" fill="#7c9a5c"/><rect x="410" y="450" width="380" height="170" rx="16" fill="#cbb894"/><ellipse cx="600" cy="455" rx="160" ry="24" fill="#2f6f8c"/><path d="M420 250h24v200h-24zM756 250h24v200h-24z" fill="#6d4526"/><path d="M380 250 600 130 820 250Z" fill="#8c4a30"/></svg>';
 
-interface Setup { features?: boolean; path?: string; headline?: string; /** How late the first answer comes, in ms */ featuresAfter?: number; /** The ads are answered once this is done */ adsAfter?: Promise<void> }
+interface Setup { features?: boolean; path?: string; headline?: string; name?: string; body?: string; domain?: string; /** How late the first answer comes, in ms */ featuresAfter?: number; /** The video's details may come before it, as on a slow network */ detailsFirst?: boolean; /** The ads are answered once this is done */ adsAfter?: Promise<void> }
 
 /** Opens a page as someone who may see ads, and counts how often the page asks for them */
-async function open(context: BrowserContext, page: Page, baseURL: string, lang: Lang, { features = true, path = '', headline = WORDS[lang].headline, featuresAfter = 0, adsAfter }: Setup = {}) {
+async function open(context: BrowserContext, page: Page, baseURL: string, lang: Lang, { features = true, path = '', headline = WORDS[lang].headline, name = WORDS[lang].name, body = WORDS[lang].body, domain = 'dalw.example', featuresAfter = 0, detailsFirst = false, adsAfter }: Setup = {}) {
   const asked: URL[] = [];
   const cors = { 'access-control-allow-origin': baseURL, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization, channelid, content-type, x-channel-id, x-viewer-blocks' };
   await signIn(context, baseURL, { token: 'home-shorts' });
@@ -30,16 +30,27 @@ async function open(context: BrowserContext, page: Page, baseURL: string, lang: 
   await page.route(/\/thumb\//, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="#2c5f6b"/></svg>' }));
   await page.route('https://images.example.test/ads/**', (route) => route.fulfill({ contentType: 'image/svg+xml', body: WELL }));
   const late = (ms: number) => new Promise((done) => { setTimeout(done, ms); });
+  let featuresIn = () => {};
+  const featuresAnswered = new Promise<void>((done) => { featuresIn = done; });
   await page.route(/\/api\/me\/features(\?|$)/, async (route) => {
     await late(featuresAfter);
-    return route.fulfill({ headers: cors, json: { success: true, features: { ads: features } } });
+    await route.fulfill({ headers: cors, json: { success: true, features: { ads: features } } });
+    featuresIn();
   });
+  // Details that arrive before that answer: the card rightly waits while its place is in view. So they come after it.
+  // They are asked for by a server action: a POST to the page's own address
+  if (!detailsFirst) {
+    await page.route(`**${WATCH}*`, async (route) => {
+      if (route.request().method() === 'POST') await featuresAnswered.then(() => late(150));
+      return route.fallback();
+    });
+  }
   await page.route(/\/api\/ads\?/, async (route) => {
     asked.push(new URL(route.request().url()));
     await adsAfter;
     const ad = {
-      id: `adc_${'1'.repeat(32)}`, sponsor: { name: words.name, kind: 'sponsor' }, paidBy: null, headline, body: words.body,
-      image: { url: 'https://images.example.test/ads/well.svg', alt: words.alt }, link: { url: 'https://dalw.example/wells', domain: 'dalw.example' },
+      id: `adc_${'1'.repeat(32)}`, sponsor: { name, kind: 'sponsor' }, paidBy: null, headline, body,
+      image: { url: 'https://images.example.test/ads/well.svg', alt: words.alt }, link: { url: `https://${domain}/wells`, domain },
       weight: 1, startsAt: '2020-01-01T05:00:00.000Z', endsAt: '2099-01-01T05:00:00.000Z',
     };
     return route.fulfill({ headers: cors, json: { success: true, version: 1, ads: [ad] } });
@@ -180,27 +191,137 @@ for (const { name, setup } of NONE) {
   });
 }
 
-// 60 letters, the longest an admin may enter
-const LONG = { en: 'Warm winter clothes and blankets for far mountain villages.', ar: 'ملابس الشتاء والأغطية الدافئة للعائلات في القرى الجبلية البعيدة' } as const;
+// A headline of 60 letters and a line of 120 are the longest an admin may enter; names and domains can be longer than these (TOO_LONG)
+const LONG = {
+  en: { headline: 'Warm winter clothes and blankets for far mountain villages.', name: 'Dalw Trust for Wells and Water' },
+  ar: { headline: 'ملابس الشتاء والأغطية الدافئة للعائلات في القرى الجبلية البعيدة'.slice(0, 60), name: 'أمانة دلو لحفر الآبار وسقيا الماء' },
+} as const;
+const LONG_DOMAIN = 'donations.dalw-water-trust.example';
+const TOO_LONG_DOMAIN = `${'very-'.repeat(7)}long-name.dalw-water-trust.example`;
+/** Every system has another Arabic font, and a wider one takes more lines. This one is a quarter wider than Arial */
+const WIDE_FONT = `@font-face{font-family:Wide;src:local("Arial"),local("DejaVu Sans"),local("Liberation Sans"),local("Noto Sans Arabic");size-adjust:125%} .ad-card,.ad-card *{font-family:Wide,sans-serif !important}`;
+const TOO_LONG = 'texts longer than there is room for';
+const TEXTS: Record<string, (lang: Lang) => Setup> = {
+  'all texts long': (lang) => ({ ...LONG[lang], domain: LONG_DOMAIN }),
+  'a long headline': (lang) => ({ headline: LONG[lang].headline }),
+  [TOO_LONG]: (lang) => ({ ...LONG[lang], name: `${LONG[lang].name} ${LONG[lang].name} ${LONG[lang].name}`.slice(0, 80), domain: TOO_LONG_DOMAIN }),
+  'a long name': (lang) => ({ name: LONG[lang].name }),
+  'a headline of 40 letters': (lang) => ({ headline: LONG[lang].headline.slice(0, 40) }),
+};
 for (const lang of LANGS) {
-  for (const width of [1030, 820, 360]) {
-    test(`${lang}: the longest headline fits the space kept for it, ${width} px`, async ({ context, page, baseURL }, info) => {
+  for (const [name, texts] of Object.entries(TEXTS)) {
+    test(`${lang}: the card fits the space kept for it at every width, ${name}`, async ({ context, page, baseURL }, info) => {
+      test.skip(info.project.name !== 'desktop', 'sets its own widths');
+      test.setTimeout(120_000);
+      const body = `${WORDS[lang].body} ${WORDS[lang].body} ${WORDS[lang].body}`.slice(0, 120);
+      await open(context, page, baseURL!, lang, { path: WATCH, body, ...texts(lang) });
+      await expect(card(page)).toBeAttached();
+      const wrong: string[] = [];
+      for (const font of ['', WIDE_FONT]) {
+        if (font) await page.addStyleTag({ content: font });
+        for (const width of [320, 350, 360, 375, 390, 412, 480, 639, 640, 767, 768, 900, 1023, 1024, 1199, 1200, 1280, 1365, 1366, 1440, 1920]) {
+          await page.setViewportSize({ width, height: 800 });
+          // Between the two places (below the player, side column) the card is another one
+          await expect.poll(() => card(page).evaluate((e) => ((e as HTMLElement).dataset.side === 'true') === (innerWidth >= 1024))).toBe(true);
+          const found = await card(page).evaluate((e, { wide, wholeName }) => {
+            const at = (q: string) => e.querySelector(q)?.getBoundingClientRect();
+            const box = e.getBoundingClientRect();
+            const [link, text] = [at('.hc-link')!, at('.hc-where > span')!];
+            const line = e.querySelector<HTMLElement>('.hc-line')!;
+            const room = e.querySelector('.hc-room')!;
+            return [
+              box.height > Number.parseFloat(getComputedStyle(e).minHeight) + 0.5 && `taller than its place: ${box.height}`,
+              // It says who paid
+              wholeName && e.querySelector('.hc-top')!.scrollHeight > e.querySelector('.hc-top')!.clientHeight + 2 && "a part of the sponsor's name is missing",
+              link.bottom > box.bottom - 10 && 'the link is out of the card',
+              text.bottom > link.bottom + 0.5 && 'the end of the domain is out of sight',
+              !wide && text.top < at('.hc-where')!.top - 0.5 && 'the front of the domain is cut without a sign',
+              at('.hc-title')!.bottom > link.top + 0.5 && 'the headline is under the link',
+              line.getBoundingClientRect().height > room.getBoundingClientRect().height + 0.5 && "half a line of the sponsor's text",
+            ].filter(Boolean);
+          }, { wide: Boolean(font), wholeName: name !== TOO_LONG });
+          if (found.length) wrong.push(`${width} px${font && ', wide font'}: ${found.join(', ')}`);
+          if (SHOTS && [320, 390, 1280].includes(width)) await card(page).screenshot({ path: `${SHOTS}/fits-${name.replaceAll(' ', '-')}-${width}-${lang}${font && '-wide'}.png` });
+        }
+      }
+      expect(wrong).toEqual([]);
+    });
+  }
+
+  for (const width of [1280, 1030, 820, 360, 320]) {
+    test(`${lang}: nothing moves when a card with long texts comes, ${width} px`, async ({ context, page, baseURL }, info) => {
       test.skip(info.project.name !== 'desktop', 'sets its own widths');
       await page.setViewportSize({ width, height: 800 });
       const { adsAfter, answer } = held();
-      await open(context, page, baseURL!, lang, { path: WATCH, headline: LONG[lang].slice(0, 60), adsAfter });
+      await open(context, page, baseURL!, lang, { path: WATCH, ...LONG[lang], domain: LONG_DOMAIN, adsAfter });
       await expect(page.getByTestId('ad-place')).toBeAttached();
       await watch(page, UNDER, 'anywhere');
       answer();
       await expect(card(page)).toBeAttached();
       expect(await movedBy(page), 'moved by').toBeLessThanOrEqual(1);
-      if (SHOTS) await card(page).screenshot({ path: `${SHOTS}/long-${width}-${lang}.png` });
+      await expect(page.getByTestId('ad-link')).toContainText('…ions.dalw-water-trust.example');
+      expect(await page.locator('.hc-top').evaluate((e) => e.scrollHeight <= e.clientHeight + 2), 'the whole name').toBe(true);
     });
   }
 }
 
+test('the text of the card follows the text size of the browser', async ({ context, page, baseURL }) => {
+  await open(context, page, baseURL!, 'en', { path: WATCH });
+  await expect(card(page)).toBeAttached();
+  const sizes = () => card(page).evaluate((e) => ['.hc-label', '.hc-who', '.hc-title', '.hc-line', '.hc-link'].map((q) => Number.parseFloat(getComputedStyle(e.querySelector(q)!).fontSize)));
+  const before = await sizes();
+  await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+  (await sizes()).forEach((size, n) => expect(size).toBeCloseTo(before[n] * 1.5, 1));
+});
+
+for (const [name, path] of [['Home', ''], ['a video', WATCH]]) {
+  for (const from of ['the menu', 'About this ad']) {
+    test(`after Hide in ${from} the focus is in the page, and the page stays where it is: ${name}`, async ({ context, page, baseURL }) => {
+      await open(context, page, baseURL!, 'en', { path });
+      await expect(card(page)).toBeAttached();
+      await card(page).evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + scrollY - 300, behavior: 'instant' }));
+      await page.getByTestId('ad-menu').click();
+      if (from === 'About this ad') await page.getByTestId('ad-about').click();
+      const before = await page.evaluate(() => scrollY);
+      await page.getByTestId(from === 'the menu' ? 'ad-hide' : 'ad-about-hide').click();
+      await expect(card(page)).toHaveCount(0);
+      const focused = () => page.evaluate(() => document.activeElement?.tagName);
+      await expect.poll(focused).toBe('MAIN');
+      await page.waitForTimeout(300);
+      expect(await focused(), 'nothing takes it back').toBe('MAIN');
+      expect(Math.abs((await page.evaluate(() => scrollY)) - before), 'scrolled by').toBeLessThanOrEqual(1);
+    });
+  }
+}
+
+test('who gets no ad does not load the card, and its styles are there before it', async ({ context, page, baseURL }) => {
+  const scripts: Promise<string>[] = [];
+  const styles: string[] = [];
+  page.on('response', (response) => {
+    if (response.request().resourceType() === 'script') scripts.push(response.text().catch(() => ''));
+  });
+  page.on('request', (request) => { if (request.resourceType() === 'stylesheet') styles.push(request.url()); });
+  const cardLoaded = async () => (await Promise.all(scripts)).some((code) => code.includes('hc-picture'));
+  await open(context, page, baseURL!, 'en', { features: false, path: WATCH });
+  await page.waitForLoadState('networkidle');
+  expect(await cardLoaded()).toBe(false);
+
+  const { adsAfter, answer } = held();
+  await open(context, page, baseURL!, 'en', { path: WATCH, adsAfter });
+  await expect(page.getByTestId('ad-place')).toBeAttached();
+  await page.waitForLoadState('load');
+  // Next says a style file has loaded also when it has not. From here on none arrives, and the card must not need one
+  await page.route('**/*.css*', (route) => route.abort());
+  const before = styles.length;
+  answer();
+  await expect(card(page)).toBeAttached();
+  expect(await cardLoaded()).toBe(true);
+  expect(styles.slice(before)).toEqual([]);
+  expect(await card(page).evaluate((e) => [getComputedStyle(e).display, getComputedStyle(e.querySelector('.hc-menu')!).position])).toEqual(['grid', 'absolute']);
+});
+
 test('on a video, an answer that comes after the rest of the page moves nothing', async ({ context, page, baseURL }) => {
-  await open(context, page, baseURL!, 'en', { path: WATCH, featuresAfter: 2500 });
+  await open(context, page, baseURL!, 'en', { path: WATCH, featuresAfter: 2500, detailsFirst: true });
   await expect(page.getByTestId('watch-ad')).toBeAttached();
   await page.waitForTimeout(1000);
   await watch(page, UNDER, 'anywhere');

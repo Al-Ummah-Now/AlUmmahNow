@@ -70,7 +70,7 @@ describe('About this ad', () => {
     expect(aboutAd(AD, 'en').map((p) => p.body)).toEqual([
       'Dalw Water Trust. It paid for this ad.',
       'Everyone who uses the website in English sees it from January 5 to February 4.',
-      'Your account, what you watch and where you are.',
+      'Your account, your watch history, your searches and your location.',
     ]);
     expect(aboutAd({ ...AD, paidBy: 'Sahab Foundation' }, 'en')[0].body).toBe('Dalw Water Trust. Paid for by Sahab Foundation.');
     expect(aboutAd({ ...AD, sponsor: { name: 'Studio', kind: 'own' } }, 'en')[0].body).toBe('Studio. It is our own ad.');
