@@ -6,9 +6,10 @@
  * page itself has loaded. The ad is picked here, by weight, and stays until the page is left. Until it was drawn it may
  * wait for long (useSteady), so its dates and its age are looked at again in the moment it is drawn (`useDrawableAd`).
  */
-import { useCallback, useEffect, useState } from 'react';
-import { ADS_FRESH_MS, pickAd, type AdItem, type AdLanguage, type AdSurface } from '@al-ummah/shared-types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ADS_FRESH_MS, pickAd, type AdCountEvent, type AdItem, type AdLanguage, type AdSurface } from '@al-ummah/shared-types';
 import { useFeatures } from '@/hooks/useFeatures';
+import { sendAdCount } from '@/lib/ads/count';
 import { ADS_TIMEOUT_MS, fetchAds } from '@/lib/ads/fetch';
 import { hideAd, readHiddenAds } from '@/lib/ads/hidden';
 import { isInsideApp } from '@/lib/ads/inside-app';
@@ -28,6 +29,8 @@ export interface PageAd {
   /** It is on the page, or was: it stays, also when it ends meanwhile */
   drawn: boolean;
   hide: () => void;
+  /** The card was seen, or its link pressed: each is sent once for this opening, however often the card is drawn */
+  count: (event: AdCountEvent) => void;
   /** Forget the answer and ask again */
   again: () => void;
   noteDrawn: () => void;
@@ -129,6 +132,19 @@ export function useAd(surface: AdSurface, lang: AdLanguage, { page = '', allowed
     if (!on) setAnswer((now) => (now?.drawn ? { ...now, drawn: false } : now));
   }, [on]);
 
+  // One opening has one answer, whatever is noted in it later
+  const askedAt = answer?.askedAt ?? 0;
+  // What was sent, by the opening and not the answer: after a while the same opening asks again
+  const sent = useRef(new Set<AdCountEvent>());
+  useEffect(() => {
+    sent.current = new Set();
+  }, [opening]);
+  const count = useCallback((event: AdCountEvent) => {
+    if (!id || sent.current.has(event)) return;
+    sent.current.add(event);
+    sendAdCount({ creative: id, surface, platform: 'web', language: lang, event });
+  }, [id, surface, lang]);
+
   const status = !on ? 'off' : !answered ? 'asking' : ad ? 'shown' : answer.hidden ? 'hidden' : 'none';
-  return { status, ad, Card: (ad && answer?.Card) || null, askedAt: answer?.askedAt ?? 0, drawn: answer?.drawn === true, hide, again, noteDrawn };
+  return { status, ad, Card: (ad && answer?.Card) || null, askedAt, drawn: answer?.drawn === true, hide, count, again, noteDrawn };
 }

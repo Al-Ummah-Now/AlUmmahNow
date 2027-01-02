@@ -22,6 +22,7 @@ const TEXT = {
     whyBody: 'Everyone who uses the website in English sees it from {first} to {last}.',
     not: 'What we don’t use',
     notBody: 'Your account, your watch history, your searches and your location.',
+    totals: '{sponsor} only gets totals: how many times the ad was shown and opened.',
   },
   ar: {
     label: 'إعلان',
@@ -43,6 +44,7 @@ const TEXT = {
     whyBody: 'يظهر لكل من يستخدم الموقع بالعربية من {first} إلى {last}.',
     not: 'ما لا نستخدمه',
     notBody: 'حسابك وسجل مشاهدتك وعمليات بحثك وموقعك.',
+    totals: 'لا يصل إلى {sponsor} إلا المجموع: كم مرة ظهر الإعلان وكم مرة فُتح.',
   },
 } as const;
 
@@ -68,6 +70,6 @@ export function aboutAd(ad: AdItem, lang: AdLanguage): { title: string; body: st
   return [
     { title: t.from, body: ad.paidBy ? fillTemplate(lang, t.paidBy, { sponsor, paidBy: ad.paidBy }) : fillTemplate(lang, ad.sponsor.kind === 'own' ? t.own : t.paid, { sponsor }) },
     { title: t.why, body: fillTemplate(lang, t.whyBody, adDays(ad, lang)) },
-    { title: t.not, body: t.notBody },
+    { title: t.not, body: ad.sponsor.kind === 'own' ? t.notBody : `${t.notBody} ${fillTemplate(lang, t.totals, { sponsor })}` },
   ];
 }

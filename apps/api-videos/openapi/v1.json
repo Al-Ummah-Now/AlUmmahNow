@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Al Ummah Now API",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "description": "Public API v1 for Al Ummah Now apps. Additive changes ship in v1; breaking changes ship as a new version. Deprecated operations answer with Deprecation and Sunset headers. See API_VERSIONING.md."
   },
   "servers": [
@@ -213,6 +213,77 @@
           },
           "400": {
             "description": "A missing or unknown value"
+          }
+        }
+      }
+    },
+    "/api/v1/ads/count": {
+      "post": {
+        "tags": [
+          "Ads"
+        ],
+        "summary": "Count that an ad was shown or opened (anonymous)",
+        "description": "🌐 Public. Send these five values and nothing else: a message with any other field is dropped whole. Send no account, cookie or device value. JSON, also as `text/plain`. Send it once and never retry. A `User-Agent` is required. `web` is counted from our own sites only; an app sends no `Origin`. Messages from automated browsers, and about an ad that does not show there now, are dropped. So is the same ad from one network over 20 times a minute.",
+        "operationId": "post_AdsCount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "creative": {
+                    "type": "string",
+                    "description": "The `id` of the ad"
+                  },
+                  "surface": {
+                    "type": "string",
+                    "enum": [
+                      "home",
+                      "watch"
+                    ]
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "web",
+                      "android",
+                      "ios",
+                      "macos",
+                      "desktop",
+                      "tv"
+                    ]
+                  },
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "ar"
+                    ]
+                  },
+                  "event": {
+                    "type": "string",
+                    "enum": [
+                      "shown",
+                      "opened"
+                    ],
+                    "description": "shown: half the card visible for one second. opened: its link was pressed. Each once per page opening"
+                  }
+                },
+                "required": [
+                  "creative",
+                  "surface",
+                  "platform",
+                  "language",
+                  "event"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Always, counted or not"
           }
         }
       }

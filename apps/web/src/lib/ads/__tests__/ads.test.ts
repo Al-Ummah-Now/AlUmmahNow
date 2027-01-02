@@ -70,10 +70,10 @@ describe('About this ad', () => {
     expect(aboutAd(AD, 'en').map((p) => p.body)).toEqual([
       'Dalw Water Trust. It paid for this ad.',
       'Everyone who uses the website in English sees it from January 5 to February 4.',
-      'Your account, your watch history, your searches and your location.',
+      'Your account, your watch history, your searches and your location. Dalw Water Trust only gets totals: how many times the ad was shown and opened.',
     ]);
     expect(aboutAd({ ...AD, paidBy: 'Sahab Foundation' }, 'en')[0].body).toBe('Dalw Water Trust. Paid for by Sahab Foundation.');
-    expect(aboutAd({ ...AD, sponsor: { name: 'Studio', kind: 'own' } }, 'en')[0].body).toBe('Studio. It is our own ad.');
+    expect(aboutAd({ ...AD, sponsor: { name: 'Studio', kind: 'own' } }, 'en').map((p) => p.body)).toEqual(['Studio. It is our own ad.', expect.any(String), 'Your account, your watch history, your searches and your location.']);
   });
 
   it('names the years when the days are in two of them', () => {

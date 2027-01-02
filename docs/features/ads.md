@@ -30,7 +30,8 @@ what is on `main`.
 | `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | here |
 | Card on the website | web | here |
 | Report type `ad` | admin-api, api-videos, admin-web, web | here |
-| `POST /api/ads/count`, totals, report | api-videos, admin | A8 |
+| `POST /api/ads/count` | api-videos, web | here |
+| Totals, results, the sponsor's report | admin | A8, part 2 |
 
 ## What a client does
 
@@ -163,7 +164,8 @@ Ramadan and Hajj may have ads; a recorded prayer in them is turned off for that 
 - ⋮ menu: About this ad, Report this ad, Hide this ad.
 - **About this ad** says who it is from, who paid (`paidBy`), why it is shown (everyone using this platform in this
   language sees it from `startsAt` to the day before `endsAt`, in US Eastern days), and what is not used: the account,
-  your watch history, your searches, your location.
+  your watch history, your searches, your location. For a sponsor's ad it adds that the sponsor only gets totals: how many
+  times the ad was shown and opened. Our own ads leave that out.
 - **Hide this ad** keeps the `id` on the device. It is never sent. Keep the newest 200. The focus goes to the page's
   content, and the page doesn't scroll.
 - The sponsor's name may take two lines, three in narrow cards, and so may the link. **The end of the domain is always visible:** it says whose page
@@ -191,8 +193,8 @@ add the parameter in that same version.
 
 ## Counting: `POST /api/ads/count`
 
-`https://videos.api.alummahnow.net/api/v1/ads/count`, body as JSON with `Content-Type: text/plain` (the website's
-`sendBeacon`) or `application/json`:
+`https://videos.api.alummahnow.net/api/v1/ads/count`, body as JSON with `Content-Type: text/plain` (the website: a
+`fetch` with `keepalive`, because `sendBeacon` would send cookies) or `application/json`:
 
 ```json
 { "creative": "adc_0f3c5a7e9b1d4f6082a4c6e8f0b2d4f6", "surface": "home", "platform": "ios", "language": "en", "event": "shown" }
@@ -200,13 +202,50 @@ add the parameter in that same version.
 
 | `event` | When | How often |
 |---|---|---|
-| `shown` | At least half of the card was visible for one second without a break, in an active tab or app | Once per page opening |
+| `shown` | At least half of the card was seen for one second without a break, in an active tab or app | Once per page opening |
 | `opened` | The sponsor's link was pressed | Once per page opening |
 
-- Exactly these five fields. A message with any other field is dropped whole.
+- **Seen means nothing covers it.** A card behind a player that fills the screen, or under a dialog or a menu, is not shown;
+  its second starts again when that is gone. The website looks at 18 places of the card when the second starts and when it
+  ends (`hooks/useShown.ts`).
+- **One page opening counts once**, also when the page asks for its ads again or gets another ad meanwhile. A reload and
+  another video are other openings.
+
+- Exactly these five fields. A message with any other field, also one a client adds later, is dropped whole, and the 204
+  doesn't say so.
+- A `User-Agent` is required, and must not look like a robot's or a script's (`isCrawlerUserAgent`, `isAutomatedAgent` in
+  shared-types). OkHttp's own and `aun-apple` are fine.
+- `web` counts only with the `Origin` of one of our sites (`CORS_ORIGINS`), which every browser sends by itself: another
+  website can't make its visitors count. An app sends no `Origin`; with one, its message is dropped.
 - No `Authorization` and no cookie. Nothing about the person, the device or the video.
-- The answer is always 204. Send it once and forget it: no retry, no queue for later, nothing offline.
+- The answer is 204, counted or not. In production a command-line client gets 403 `forbidden_client` while Turnstile is
+  enforced, as for every write. Send it once and forget it: no retry, no queue for later, nothing offline.
 - Open the link at once; never wait for the message.
+
+What the server does with it (`endpoints/ads/adsCount.ts` and `lib/ads/count.ts` in api-videos), in this order:
+
+1. Drops robots and senders that don't say what they are, and everything while the `ads` switch is off.
+2. Drops what is over 600 messages a minute from one address (`ADS_LIMITER`, with the plain address as its key, like our
+   other limiters). When that limiter can't answer, the message goes on.
+3. Reads the message, at most 256 bytes of it, and drops anything but the five fields, and a wrong `Origin`.
+4. Drops a message about an ad that does not show there now: unknown, not approved, stopped, another language, place or
+   platform. An ad that starts or ended within five minutes still counts: pages are open for a while.
+5. Drops the same ad and event from one network (an IPv4 address or an IPv6 /64) over 20 a minute (`AD_COUNT_LIMITER`). Its
+   key is a keyed hash that only the limiter holds, for that minute. When it can't answer, nothing is counted: too low is
+   honest, too high isn't.
+6. Writes one Analytics Engine point of the five values (binding `AD_EVENTS`; datasets `al_ummah_now_ads`, `…_stage`,
+   `…_qa`; none locally), kept for three months. The address and the user agent are kept nowhere.
+
+**The numbers are "about".**
+
+- **Too high:** 20 a minute is still **28,800 a day** for each ad and event from one address, and more with more addresses.
+  A script can also write any `Origin`. So the limits slow down someone who sends false counts; they don't stop them. The
+  numbers are not made for billing.
+- **Too low:** a mosque or a mobile network that shares one address is over the limit in a busy minute, and some browsers
+  and ad blockers stop the message.
+- **Roughly:** the limiters count for each Cloudflare location, not exactly.
+- **A late press:** when a new version of an ad is approved, the old one is no longer counted after the copy of the list
+  (30 seconds). Someone who still has the old card open and presses it then is not counted.
 
 ## Report this ad
 

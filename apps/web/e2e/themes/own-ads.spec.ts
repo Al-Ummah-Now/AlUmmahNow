@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { devices, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { LANGS, applyTheme, mockApi, signIn, waitForApp, type Mode } from './harness';
 import { movedBy, watch } from './steady';
 
@@ -408,4 +408,88 @@ test('on a video, an answer that comes after the rest of the page moves nothing'
   await watch(page, UNDER, 'anywhere');
   await page.waitForTimeout(3000);
   expect(await movedBy(page), 'moved by').toBeLessThanOrEqual(1);
+});
+
+/** The counting messages the page sends. It sends none from an automated browser, so this one says it isn't */
+async function counted(page: Page): Promise<string[]> {
+  const events: string[] = [];
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false }));
+  await page.route(/\/api\/ads\/count$/, (route) => {
+    events.push((route.request().postDataJSON() as { event: string }).event);
+    return route.fulfill({ status: 204 });
+  });
+  return events;
+}
+const CARD_SECOND = 2500;
+/** A video's page whose ad comes while `cover` is on, and after the count could have been sent */
+async function coveredWatch(context: BrowserContext, page: Page, baseURL: string, cover: () => Promise<void>) {
+  const events = await counted(page);
+  const { adsAfter, answer } = held();
+  await open(context, page, baseURL, 'en', { path: WATCH, adsAfter });
+  await expect(page.getByTestId('ad-place')).toBeAttached();
+  await page.getByTestId('watch-ad').evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await cover();
+  answer();
+  await expect(card(page)).toBeAttached();
+  await page.waitForTimeout(CARD_SECOND);
+  expect(await card(page).evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return (Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) / r.height;
+  }), 'by its box alone the card is in view').toBeGreaterThan(0.5);
+  expect(events, 'behind it').toEqual([]);
+  return events;
+}
+
+test.describe(() => {
+  // The mock server's video is at an address the site's policy does not allow, and WebKit plays it itself
+  test.use({ bypassCSP: true });
+
+  test('counting: a card in view is shown once', async ({ context, page, baseURL }) => {
+    const events = await counted(page);
+    await open(context, page, baseURL!, 'en', { path: WATCH });
+    await expect(card(page)).toBeAttached();
+    await card(page).evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect.poll(() => events).toEqual(['shown']);
+    await page.waitForTimeout(CARD_SECOND);
+    expect(events).toEqual(['shown']);
+  });
+
+  for (const way of ['the page', 'the iPhone'] as const) {
+    test(`counting: behind the player in full screen of ${way} the card is not shown, and is once it is left`, async ({ browser, context: own, page: ownPage, baseURL }, info) => {
+      test.skip(way === 'the iPhone' && info.project.name !== 'phone-webkit', 'Only an iPhone has one of its own');
+      // An iPhone can't fill the screen with a part of the page; Safari on a Mac can
+      const mac = way === 'the page' && info.project.name === 'phone-webkit';
+      const context = mac ? await browser.newContext({ ...devices['Desktop Safari'], baseURL, bypassCSP: true, reducedMotion: 'reduce' }) : own;
+      const page = mac ? await context.newPage() : ownPage;
+      const fill = (on: boolean) => page.locator('.custom-video-player .video-js').first().evaluate(async (player, [full, iPhone]) => {
+        if (iPhone) {
+          // That player is not in this browser: its state and its signal are
+          const video = player.querySelector('video')!;
+          Object.defineProperty(video, 'webkitDisplayingFullscreen', { configurable: true, value: full });
+          video.dispatchEvent(new Event(full ? 'webkitbeginfullscreen' : 'webkitendfullscreen'));
+        } else if (!full) await document.exitFullscreen();
+      }, [on, way === 'the iPhone'] as const);
+      const events = await coveredWatch(context, page, baseURL!, async () => {
+        if (way === 'the iPhone') return fill(true);
+        await page.locator('.custom-video-player .vjs-fullscreen-control').first().evaluate((b: HTMLElement) => b.click());
+        await expect(page.locator('.video-js.vjs-fullscreen')).toHaveCount(1);
+      });
+      await fill(false);
+      await card(page).evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expect.poll(() => events).toEqual(['shown']);
+      if (mac) await context.close();
+    });
+  }
+
+  test('counting: under an open dialog the card is not shown', async ({ context, page, baseURL }) => {
+    const events = await coveredWatch(context, page, baseURL!, async () => {
+      await page.locator('.custom-video-player .video-js').first().evaluate((e: HTMLElement) => e.focus({ preventScroll: true }));
+      await page.keyboard.press('?');
+      await expect(page.getByTestId('player-shortcuts-dialog')).toBeVisible();
+    });
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('player-shortcuts-dialog')).toHaveCount(0);
+    await card(page).evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect.poll(() => events).toEqual(['shown']);
+  });
 });
