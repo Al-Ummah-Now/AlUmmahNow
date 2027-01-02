@@ -183,7 +183,7 @@ describe('a decision about a video', () => {
 		assert.equal(s.jobs().length, 0);
 		const { id } = await s.decide('people', marks(30_000, MARK_MARGIN_MS));
 		const seen = await readCorrection(s.env, id, NOW);
-		assert.deepEqual([seen.requests.map((r) => r.atMs), seen.video], [[null, 30_000, 60_000], { people: [], marks: [mark(30_000, 10_000)], marginMs: 10_000 }], 'never after its end');
+		assert.deepEqual([seen.requests.map((r) => r.atMs), seen.video], [[null, 30_000, 60_000], { checked: true, people: [], marks: [mark(30_000, 10_000)], marginMs: 10_000 }], 'never after its end');
 		assert.equal(blurPlay(await s.read()).play, 'clear', 'until it is there');
 		assert.deepEqual(await s.make(), { tracks: [marked(30_000, 10_000)] });
 		assert.equal(blurPlay(await s.read()).play, 'blurred');

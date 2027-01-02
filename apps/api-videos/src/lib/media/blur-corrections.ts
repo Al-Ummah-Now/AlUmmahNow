@@ -17,7 +17,7 @@ import { blurWomenOn } from '../blur-women';
 import { loadChannelRecord, ownerOfRecord } from '../channelAccess';
 import { isUploadRow, lookupImageOwner } from '../csam/imageOwners';
 import { logger } from '../logger';
-import { isPictureUnderTakedown, isUnderTakedown } from '../privacy/erase-targets';
+import { isPictureUnderTakedown, isUnderTakedown, underTakedown } from '../privacy/erase-targets';
 import R2Repository from '../r2Repo';
 import { imagePathInRoot } from './imageFiles';
 import { blurGreyPictures, setPictureState, type PictureCase, type PictureCheckEnv } from './picture-check';
@@ -119,7 +119,18 @@ const readCase = (env: CorrectionsEnv, id: string) => env.SEARCH_DB!.prepare(`SE
 
 const resultOf = (video: Video): Result => video.womenBlur?.result ?? null;
 
-/** Null: not there. */
+/** The video whose cover a picture is, by its path. Null: of none. */
+export const videoOfPicture = (path: string): string | null => /^\/(?:pub\/thumbs|thumbnails)\/([^/]+)\//.exec(path.startsWith('/pub/') ? path : imagePathInRoot(path))?.[1] ?? null;
+
+/** Who a picture belongs to. A row that was guessed from a record proves nobody's (isUploadRow) */
+async function pictureOwners(env: CorrectionsEnv, path: string) {
+	const by = await lookupImageOwner(env.SEARCH_DB, path);
+	const channel = by?.channelId ? await loadChannelRecord(env as never, by.channelId) : null;
+	const uploader = by?.ownerId && isUploadRow(by.createdAt) ? by.ownerId : null;
+	return { by, channel, owners: [uploader, (channel as { userId?: string } | null)?.userId].filter((id): id is string => !!id) };
+}
+
+/** Null: not there. Neither is a video without an encode of its own (`r2.rev`): no check can look at it, and it has no blurred version. */
 async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Promise<Subject | null> {
 	const db = env.SEARCH_DB!;
 	const partOf = async (video: Video | null): Promise<(userId: string) => boolean> => {
@@ -139,8 +150,8 @@ async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 	}
 	const picture = await db.prepare(`SELECT path, state, clear, clear_rev AS clearRev, ext, shown_rev AS shownRev, shown_ext AS shownExt FROM ${PICTURE_BLUR_TABLE} WHERE path = ?`).bind(subject).first<PictureBlur>();
 	if (!picture) return null;
-	const by = await lookupImageOwner(db, subject);
-	const folder = /^\/(?:pub\/thumbs|thumbnails)\/([^/]+)\//.exec(subject.startsWith('/pub/') ? subject : imagePathInRoot(subject))?.[1];
+	const { by, channel, owners } = await pictureOwners(env, subject);
+	const folder = videoOfPicture(subject);
 	const targets = [
 		...(by?.ownerId ? [{ kind: 'user' as const, id: by.ownerId }] : []),
 		...(by?.channelId ? [{ kind: 'channel' as const, id: by.channelId }] : []),
@@ -148,15 +159,12 @@ async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 	];
 	const takedown = (targets.length > 0 && (await isUnderTakedown(db, targets))) || (await isPictureUnderTakedown(db, subject));
 	const ofVideo = folder && env.videos ? await videosOf(env).getObject(folder) : null;
-	const channel = by?.channelId ? await loadChannelRecord(env as never, by.channelId) : null;
 	const partOfVideo = await partOf(ofVideo);
-	// A row that was guessed from a record proves nobody's (isUploadRow)
-	const uploader = by?.ownerId && isUploadRow(by.createdAt) ? by.ownerId : null;
 	return {
 		source: picture.clearRev,
 		rev: picture.clearRev,
 		now: { picture: picture.state === 'waiting' ? 'failed' : picture.state },
-		owners: [uploader, (channel as { userId?: string } | null)?.userId].filter((id): id is string => !!id),
+		owners,
 		involved: (userId) => by?.ownerId === userId || !!channelRoleOf(channel, userId) || partOfVideo(userId),
 		picture,
 		held: takedown || (!!ofVideo && isHeld(ofVideo)),
@@ -195,10 +203,21 @@ const mustBeOn = async (env: CorrectionsEnv) => {
 	if (!(await blurWomenOn(env))) throw new CorrectionError('off');
 };
 
+/** A request that says nothing new to the team: it is only counted against the person's day, so that the limit tells nothing either */
+const COUNTED = -1;
+/** What an owner asked about this file: when last, and whether they used their one more time */
+const ownerAsks = (env: CorrectionsEnv, { id, source }: Case) =>
+	env.SEARCH_DB!.prepare("SELECT MAX(created_at) AS at, MAX(round) AS round FROM blur_requests WHERE case_id = ? AND source = ? AND owner = 1 AND want = 'show'").bind(id, source).first<{ at: number | null; round: number | null }>();
+/** Somebody decided, and the owner was heard: they don't ask again about this picture */
+const ownerWasHeard = (one: Case, asks: { round: number | null } | null): boolean => one.decisions > 0 && (!one.appeal || !!asks?.round);
+/** What the owner asked waits for a decision */
+const ownerWaits = (one: Case, asks: { at: number | null } | null): boolean => one.status === 'open' && !!asks?.at && asks.at > (one.decidedAt ?? 0);
+
 /**
  * Somebody says the check was wrong. `joined`: they said so before, or enough others did. It joins the list and changes
  * nothing by itself. What they are told never says more than what they see: a report that a woman is not blurred is kept
- * also when nobody checked the file yet, and when nothing may be done to it (the team is not shown that one).
+ * also when nobody checked the file yet, and when nothing may be done to it (the team is not shown that one). About a
+ * picture that is blurred already it is answered the same, as who reports it may not see that.
  */
 export async function requestCorrection(env: CorrectionsEnv, { kind, subject, userId, want, atMs }: { kind: Kind; subject: string; userId: string; want: Want; atMs?: number }, now = Date.now()): Promise<{ result: 'stored' | 'joined' }> {
 	const db = env.SEARCH_DB!;
@@ -210,36 +229,47 @@ export async function requestCorrection(env: CorrectionsEnv, { kind, subject, us
 	const wrong = found.picture ? (found.picture.state === 'women') === (want === 'show') : want === 'blur' || blurPlay(found.video!).play === 'blurred';
 	// A picture is shown to nobody but its owner, so nobody else can tell
 	if (kind === 'picture' && want === 'show' && !owner) throw new CorrectionError('not_owner');
-	if (!wrong) throw new CorrectionError('nothing_to_correct');
+	const unheard = !wrong && !!found.picture && !owner;
+	if (!wrong && !unheard) throw new CorrectionError('nothing_to_correct');
 	const before = await caseOf(db, kind, subject);
 	const decided = before?.source === found.source && before.decisions > 0;
-	if (kind === 'picture' && want === 'show' && decided && !before.appeal) throw new CorrectionError('already_decided');
+	if (kind === 'picture' && want === 'show' && decided) {
+		const asks = await ownerAsks(env, before);
+		if (ownerWasHeard(before, asks) && !ownerWaits(before, asks)) throw new CorrectionError('already_decided');
+	}
 
 	const id = crypto.randomUUID();
+	const round = decided && owner && want === 'show' ? 1 : 0;
 	const made = caseStatements(db, kind, subject, found, now, userId);
-	const [stored] = (await db.batch([
+	const [stored, counted] = (await db.batch([
 		...made,
 		// The limits in the one statement, so that requests sent together can't pass them
 		db.prepare(
 			`INSERT INTO blur_requests (id, case_id, source, user_id, want, owner, round, created_at, at_ms)
-				SELECT ?1, c.id, c.source, ?4, ?5, ?6, ?7, ?8, ?11 FROM blur_cases c WHERE c.kind = ?2 AND c.subject = ?3 AND c.source = ?9
+				SELECT ?1, c.id, c.source, ?4, ?5, ?6, ?7, ?8, ?11 FROM blur_cases c WHERE c.kind = ?2 AND c.subject = ?3 AND c.source = ?9 AND ?12 = 0
 					AND (SELECT COUNT(*) FROM blur_requests WHERE user_id = ?4 AND created_at > ?10) < ${REQUESTS_A_DAY}
-					AND (SELECT COUNT(*) FROM blur_requests WHERE case_id = c.id AND source = ?9 AND want = ?5 AND created_at > COALESCE(c.decided_at, 0)) < ${REQUESTS_A_FILE}
+					AND (SELECT COUNT(*) FROM blur_requests WHERE case_id = c.id AND source = ?9 AND want = ?5 AND round >= 0 AND created_at > COALESCE(c.decided_at, 0)) < ${REQUESTS_A_FILE}
 				ON CONFLICT DO NOTHING`,
-		).bind(id, kind, subject, userId, want, owner ? 1 : 0, decided && owner && want === 'show' ? 1 : 0, now, found.source, now - DAY_MS, kind === 'video' && want === 'blur' && atMs !== undefined ? Math.min(atMs, lengthOf(found) ?? atMs) : null),
+		).bind(id, kind, subject, userId, want, owner ? 1 : 0, round, now, found.source, now - DAY_MS, kind === 'video' && want === 'blur' && atMs !== undefined ? Math.min(atMs, lengthOf(found) ?? atMs) : null, unheard ? 1 : 0),
+		db.prepare(
+			`INSERT INTO blur_requests (id, case_id, source, user_id, want, owner, round, created_at)
+				SELECT ?1, c.id, c.source, ?4, ?5, ?6, ${COUNTED}, ?7 FROM blur_cases c WHERE c.kind = ?2 AND c.subject = ?3 AND c.source = ?8
+					AND (SELECT COUNT(*) FROM blur_requests WHERE user_id = ?4 AND created_at > ?9) < ${REQUESTS_A_DAY}
+					AND NOT EXISTS (SELECT 1 FROM blur_requests WHERE case_id = c.id AND source = ?8 AND user_id = ?4 AND want = ?5 AND round = ?10)
+				ON CONFLICT DO NOTHING`,
+		).bind(crypto.randomUUID(), kind, subject, userId, want, owner ? 1 : 0, now, found.source, now - DAY_MS, round),
 		db.prepare(
 			`UPDATE blur_cases SET waiting_since = CASE WHEN status = 'open' THEN waiting_since ELSE ?4 END, rank = CASE WHEN status = 'open' THEN rank ELSE ?4 END, status = 'open', version = version + 1, updated_at = ?4
 				WHERE kind = ?1 AND subject = ?2 AND EXISTS (SELECT 1 FROM blur_requests WHERE id = ?3)`,
 		).bind(kind, subject, id, now),
 	])).slice(made.length);
-	if (!stored!.meta.changes) {
+	if (!stored!.meta.changes && !counted!.meta.changes) {
 		const why = await db.prepare(
 			'SELECT EXISTS (SELECT 1 FROM blur_requests r JOIN blur_cases c ON c.id = r.case_id WHERE c.kind = ?1 AND c.subject = ?2 AND r.source = ?3 AND r.user_id = ?4 AND r.want = ?5) AS before, (SELECT COUNT(*) FROM blur_requests WHERE user_id = ?4 AND created_at > ?6) AS today',
 		).bind(kind, subject, found.source, userId, want, now - DAY_MS).first<{ before: number; today: number }>();
 		if (!why?.before && (why?.today ?? 0) >= REQUESTS_A_DAY) throw new CorrectionError('too_many');
-		return { result: 'joined' };
 	}
-	return { result: 'stored' };
+	return { result: stored!.meta.changes ? 'stored' : 'joined' };
 }
 
 /** blurred: they may ask. asked: somebody is to look at it. kept: it was looked at, and stays blurred */
@@ -249,16 +279,17 @@ export const CORRECTED_SHOWN_MS = 14 * DAY_MS;
 
 /** What is said under a person's own picture. Null: nothing, as it is not theirs or not blurred. */
 export async function ownerState(env: CorrectionsEnv, path: string, userId: string, now = Date.now()): Promise<OwnerState | null> {
+	// First whose it is: most work is done for nobody else
+	if (!(await pictureOwners(env, path)).owners.includes(userId)) return null;
 	const found = await findSubject(env, 'picture', path);
-	if (!found?.owners.includes(userId)) return null;
+	if (!found) return null;
 	const before = await caseOf(env.SEARCH_DB!, 'picture', path);
 	const one = before?.source === found.source ? before : null;
-	const requests = one && (await env.SEARCH_DB!.prepare("SELECT MAX(created_at) AS at, MAX(round) AS round FROM blur_requests WHERE case_id = ? AND source = ? AND owner = 1 AND want = 'show'").bind(one.id, one.source).first<{ at: number | null; round: number | null }>());
-	const asked = requests?.at;
-	if (found.picture!.state !== 'women') return found.picture!.state === 'none' && asked && one.decision === 'show' && now - one.decidedAt! < CORRECTED_SHOWN_MS ? 'corrected' : null;
+	const asks = one && (await ownerAsks(env, one));
+	if (found.picture!.state !== 'women') return found.picture!.state === 'none' && asks?.at && one!.decision === 'show' && now - one!.decidedAt! < CORRECTED_SHOWN_MS ? 'corrected' : null;
 	// One that is to be shown, and is not yet, is still being corrected
-	if (asked && (one.decision === 'show' || (one.status === 'open' && asked > (one.decidedAt ?? 0)))) return 'asked';
-	return one?.decisions && (!one.appeal || requests?.round) ? 'kept' : 'blurred';
+	if (one && ((asks?.at && one.decision === 'show') || ownerWaits(one, asks))) return 'asked';
+	return one && ownerWasHeard(one, asks) ? 'kept' : 'blurred';
 }
 
 /** How long the video is */
@@ -298,12 +329,20 @@ async function forActor(env: CorrectionsEnv, id: string, actorId: string, now: n
 	return both;
 }
 
-/** What the team sees of a case: no name of who asked, but whether it was the owner. */
+/** The case of a video without an answer: it is checked next, and nobody decides before that. */
+async function checkNext(env: CorrectionsEnv, { video }: Subject, now: number): Promise<boolean> {
+	if (!video || resultOf(video)) return false;
+	await checkFirst(env as never, video.id, now);
+	return true;
+}
+
+/** What the team sees of a case: no name of who asked, but whether it was the owner. `checked`: of a video, whether it can be decided about; opening it puts its check before all others. */
 export async function readCorrection(env: CorrectionsEnv, id: string, now = Date.now()) {
 	const { one, found } = await current(env, id, now);
 	const db = env.SEARCH_DB!;
+	if (await blurWomenOn(env)) await checkNext(env, found, now).catch((error: unknown) => logger.warn('[BlurCorrections] The check can not be put first', { id, error: message(error) }));
 	const [asked, log] = await Promise.all([
-		db.prepare('SELECT want, owner, created_at AS at, at_ms AS atMs FROM blur_requests WHERE case_id = ? AND source = ? ORDER BY created_at').bind(id, one.source).all<{ want: Want; owner: number; at: number; atMs: number | null }>(),
+		db.prepare('SELECT want, owner, created_at AS at, at_ms AS atMs FROM blur_requests WHERE case_id = ? AND source = ? AND round >= 0 ORDER BY created_at').bind(id, one.source).all<{ want: Want; owner: number; at: number; atMs: number | null }>(),
 		db.prepare('SELECT action, actor_id AS actorId, at, detail_json AS detail FROM blur_case_log WHERE case_id = ? ORDER BY at, rowid').bind(id).all<{ action: string; actorId: string; at: number; detail: string | null }>(),
 	]);
 	const { kind, subject, status, waitingSince, decision, decidedBy, decidedAt, apply, version } = one;
@@ -315,26 +354,38 @@ export async function readCorrection(env: CorrectionsEnv, id: string, now = Date
 	}));
 	const shown = found.picture ? found.picture.state : blurPlay(found.video!).play;
 	return { id, kind, subject, status, waitingSince, decision, decidedBy, decidedAt, applied: apply === 'waits' && places?.failed ? ('failed' as const) : apply, version, shown, requests: (asked.results ?? []).map((r) => ({ ...r, owner: !!r.owner })), log: (log.results ?? []).map(({ detail, ...line }) => ({ ...line, ...(detail ? (JSON.parse(detail) as Pick<People, 'people' | 'marks'>) : {}) })),
-		...(found.video ? { video: { people: places ? peopleOf(places.found, decided) : [], marks: decided.marks, marginMs: MARK_MARGIN_MS } } : {}) };
+		...(found.video ? { video: { checked: !!resultOf(found.video), people: places ? peopleOf(places.found, decided) : [], marks: decided.marks, marginMs: MARK_MARGIN_MS } } : {}) };
 }
 
-/** Oldest request first; what was decided, newest first. */
+/** What the database knows to be held: of a case `b`. The rest is left out after it was read (readSubject) */
+const NOT_HELD = `NOT EXISTS (SELECT 1 FROM content_ownership o WHERE b.kind = 'video' AND o.kind = 'video' AND o.id = b.subject AND o.is_deleted = 1) AND NOT (b.kind = 'video' AND ${underTakedown("'video'", 'b.subject')})
+	AND NOT EXISTS (SELECT 1 FROM image_owners i WHERE b.kind = 'picture' AND i.path = b.subject AND (${underTakedown("'user'", 'i.owner_id')} OR ${underTakedown("'channel'", 'i.channel_id')}))`;
+/** So often it reads on for a page that is not full yet */
+const LIST_ROUNDS = 4;
+
+/** Oldest request first; what was decided, newest first. What is gone, in the trash or under a takedown is left out, and takes no place of another one. */
 export async function listCorrections(env: CorrectionsEnv, status: 'open' | 'decided', cursor?: { at: number; id: string }) {
 	const db = env.SEARCH_DB!;
 	const [at, order, past] = status === 'open' ? ['rank', 'ASC', '>'] : ['decided_at', 'DESC', '<'];
-	const { results } = await db.prepare(
-		`SELECT id, kind, subject, ${at} AS at, waiting_since AS waitingSince, decided_at AS decidedAt, decision, version, (SELECT COUNT(*) FROM blur_requests r WHERE r.case_id = c.id AND r.source = c.source AND r.want = 'show') AS show, (SELECT COUNT(*) FROM blur_requests r WHERE r.case_id = c.id AND r.source = c.source AND r.want = 'blur') AS blur,
-			(SELECT MAX(owner) FROM blur_requests r WHERE r.case_id = c.id AND r.source = c.source) AS byOwner
-			FROM blur_cases c WHERE status = ?1 AND (?2 IS NULL OR (${at}, id) ${past} (?2, ?3)) ORDER BY ${at} ${order}, id ${order} LIMIT ${PAGE + 1}`,
-	).bind(status, cursor?.at ?? null, cursor?.id ?? null).all<{ id: string; kind: Kind; subject: string; at: number; waitingSince: number | null; decidedAt: number | null; decision: Decision | null; version: number; show: number; blur: number; byOwner: number | null }>();
-	const page = (results ?? []).slice(0, PAGE);
-	// What is gone, or under a takedown, is left out
-	const there = await Promise.all(page.map((row) => readSubject(env, row.kind, row.subject)));
-	const last = page[page.length - 1];
-	return {
-		items: page.filter((_, i) => there[i]).map(({ at: _at, byOwner, ...row }) => ({ ...row, byOwner: !!byOwner })),
-		next: (results ?? []).length > PAGE && last ? { at: last.at, id: last.id } : null,
-	};
+	const said = (want: Want) => `(SELECT COUNT(*) FROM blur_requests r WHERE r.case_id = b.id AND r.source = b.source AND r.round >= 0 AND r.want = '${want}') AS ${want}`;
+	type Row = { id: string; kind: Kind; subject: string; at: number; waitingSince: number | null; decidedAt: number | null; decision: Decision | null; version: number; show: number; blur: number; byOwner: number | null };
+	const items: Row[] = [];
+	let from = cursor;
+	for (let round = 0; round < LIST_ROUNDS; round++) {
+		const { results } = await db.prepare(
+			`SELECT id, kind, subject, ${at} AS at, waiting_since AS waitingSince, decided_at AS decidedAt, decision, version, ${said('show')}, ${said('blur')},
+				(SELECT MAX(owner) FROM blur_requests r WHERE r.case_id = b.id AND r.source = b.source AND r.round >= 0) AS byOwner
+				FROM blur_cases b WHERE status = ?1 AND (?2 IS NULL OR (${at}, id) ${past} (?2, ?3)) AND ${NOT_HELD} ORDER BY ${at} ${order}, id ${order} LIMIT ${PAGE + 1}`,
+		).bind(status, from?.at ?? null, from?.id ?? null).all<Row>();
+		const rows = results ?? [];
+		const page = rows.slice(0, PAGE - items.length);
+		const there = await Promise.all(page.map((row) => readSubject(env, row.kind, row.subject)));
+		items.push(...page.filter((_, i) => there[i]));
+		const last = page[page.length - 1];
+		from = rows.length > page.length && last ? { at: last.at, id: last.id } : undefined;
+		if (!from || items.length >= PAGE) break;
+	}
+	return { items: items.map(({ at: _at, byOwner, ...row }) => ({ ...row, byOwner: !!byOwner })), next: from ?? null };
 }
 
 /** Written down before the clear picture is given out. */
@@ -389,24 +440,25 @@ export async function decideCorrection(env: CorrectionsEnv, { id, actorId, decis
 	await mustBeOn(env);
 	const { one, found } = await forActor(env, id, actorId, now);
 	if (one.version !== version) throw new CorrectionError('changed');
+	// Else what was reported would be closed before anybody could mark it
+	if (await checkNext(env, found, now)) throw new CorrectionError('not_checked');
 	const single = decision === 'people' && people;
 	if (decision === 'blur' && found.video) throw new CorrectionError('no_place');
 	if (decision === 'people' && !(single && found.video)) throw new CorrectionError('nothing_to_correct');
-	if (single && !resultOf(found.video!)) {
-		await checkFirst(env as never, one.subject, now);
-		throw new CorrectionError('not_checked');
-	}
 	const target = single ? await videoDecision(env, one, found, single) : targetOf(one, found, decision as 'keep' | 'show' | 'blur');
-	const said = 'people' in target && single ? target.people : undefined;
+	const shownOf = 'people' in target && single ? target.people : undefined;
 	const db = env.SEARCH_DB!;
+	// The owner may still ask when nobody heard them: it was not blurred yet when this was decided, or somebody else had reported it
+	const said = (want: Want, owner: 0 | 1) => `EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source AND r.round >= 0 AND r.want = '${want}' AND r.owner = ${owner})`;
+	const strangers = said('blur', 0);
 	const [written] = await db.batch([
 		db.prepare(
 			`UPDATE blur_cases SET status = 'decided', waiting_since = NULL, rank = NULL, decision = ?3, decided_by = ?4, decided_at = ?5, decided_version = version + 1, decisions = decisions + 1, undo_json = ?6, target_json = ?7, apply = 'due', tries = 0, next_at = ?8,
-				appeal = CASE ?3 WHEN 'show' THEN 0 WHEN 'blur' THEN (appeal OR EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source AND r.want = 'blur' AND r.owner = 0)) ELSE appeal END, version = version + 1, updated_at = ?5
+				appeal = CASE WHEN ?3 = 'show' THEN 0 WHEN appeal THEN 1 WHEN ?3 = 'blur' AND ${strangers} THEN 1 WHEN ?9 IS NOT NULL AND (?9 <> 'women' OR ${strangers}) AND NOT ${said('show', 1)} THEN 1 ELSE 0 END, version = version + 1, updated_at = ?5
 				WHERE id = ?1 AND version = ?2 AND (?9 IS NULL OR EXISTS (SELECT 1 FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = blur_cases.of_rev AND state = ?9))`,
 			// The picture as it was read: an answer of the check in between refuses this one
 		).bind(id, version, decision, actorId, now, JSON.stringify({ ...stateOf(one, found), appeal: one.appeal }), JSON.stringify(target), now + LEASE_MS, found.picture?.state ?? null),
-		logOf(env, id, decision, actorId, now, version + 1, single && said ? { people: single.people, marks: said.marks } : undefined),
+		logOf(env, id, decision, actorId, now, version + 1, single && shownOf ? { people: single.people, marks: shownOf.marks } : undefined),
 	]);
 	if (!written!.meta.changes) throw new CorrectionError('changed');
 	return { version: version + 1, applied: await applyCase(env, id, now), undoUntil: now + UNDO_MS };
@@ -422,7 +474,7 @@ export async function undoDecision(env: CorrectionsEnv, { id, actorId, version }
 	const db = env.SEARCH_DB!;
 	const [written] = await db.batch([
 		db.prepare(
-			`UPDATE blur_cases SET status = CASE WHEN EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source) THEN 'open' ELSE 'idle' END, waiting_since = COALESCE(waiting_since, ?3), rank = COALESCE(rank, ?3), decision = NULL, decided_by = NULL, decided_at = NULL, decided_version = NULL, appeal = COALESCE(json_extract(undo_json, '$.appeal'), 0),
+			`UPDATE blur_cases SET status = CASE WHEN EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source AND r.round >= 0) THEN 'open' ELSE 'idle' END, waiting_since = COALESCE(waiting_since, ?3), rank = COALESCE(rank, ?3), decision = NULL, decided_by = NULL, decided_at = NULL, decided_version = NULL, appeal = COALESCE(json_extract(undo_json, '$.appeal'), 0),
 				decisions = decisions - 1, target_json = undo_json, undo_json = NULL, apply = 'due', tries = 0, next_at = ?4, version = version + 1, updated_at = ?3 WHERE id = ?1 AND version = ?2 AND undo_json IS NOT NULL`,
 		).bind(id, one.version, now, now + LEASE_MS),
 		logOf(env, id, 'undone', actorId, now, one.version + 1),
@@ -495,7 +547,7 @@ async function setVideo(env: CorrectionsEnv, one: Case, result: Result | 'as it 
 	return end === 'written';
 }
 
-/** What a person decided about a video, which counts more than a check. Null: nobody did, or they left one without an answer as it was. */
+/** What a person decided about a video, which counts more than a check. Null: nobody did */
 const decidedTarget = (one: Case | null): { video: Result; people?: VideoDecision; clear?: true } | null => {
 	const target = one?.decisions && one.targetJson ? (JSON.parse(one.targetJson) as { video: Result; people?: VideoDecision; clear?: true }) : null;
 	return target?.video ? target : null;
@@ -539,7 +591,7 @@ export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of,
 		// The undo of the only decision goes back to the check, and so to its newest answer. One that failed has none, and a version that was made is no answer.
 		// An order about single people is carried out also when an answer comes before it, and is done with its version
 		const kept = await db.prepare(
-			`UPDATE blur_cases SET of_rev = ?3, undo_json = CASE WHEN ?6 THEN undo_json WHEN of_rev <> ?3 THEN NULL WHEN json_extract(?4, '$.video') IS NOT NULL AND (decisions = 1 OR json_extract(undo_json, '$.video') IS NULL) THEN json_set(undo_json, '$.video', json_extract(?4, '$.video')) ELSE undo_json END, apply = CASE WHEN (apply = 'due' AND json_extract(target_json, '$.people') IS NULL) OR (apply = 'waits' AND ?6) THEN 'done' ELSE apply END, version = version + 1, updated_at = ?5
+			`UPDATE blur_cases SET of_rev = ?3, undo_json = CASE WHEN ?6 THEN undo_json WHEN of_rev <> ?3 THEN NULL WHEN json_extract(?4, '$.video') IS NOT NULL AND decisions = 1 THEN json_set(undo_json, '$.video', json_extract(?4, '$.video')) ELSE undo_json END, apply = CASE WHEN (apply = 'due' AND json_extract(target_json, '$.people') IS NULL) OR (apply = 'waits' AND ?6) THEN 'done' ELSE apply END, version = version + 1, updated_at = ?5
 				WHERE id = ?1 AND version = ?2`,
 		).bind(one.id, one.version, of, JSON.stringify({ video: result ?? null }), now, made ? 1 : 0).run();
 		// Asked or decided meanwhile: again, with that
@@ -567,7 +619,7 @@ export const finishGreyPictures = (env: CorrectionsEnv, now = Date.now()) => blu
  */
 export async function eraseCorrectionsOf(db: D1Database, userId: string): Promise<number> {
 	const [nobodys, requests] = await db.batch([
-		db.prepare("UPDATE blur_requests SET user_id = ?2 || ':' || id, owner = 0 WHERE user_id = ?1 AND EXISTS (SELECT 1 FROM blur_cases c WHERE c.id = case_id AND c.status = 'open' AND c.source = blur_requests.source)").bind(userId, ERASED_USER_ID),
+		db.prepare("UPDATE blur_requests SET user_id = ?2 || ':' || id, owner = 0 WHERE user_id = ?1 AND round >= 0 AND EXISTS (SELECT 1 FROM blur_cases c WHERE c.id = case_id AND c.status = 'open' AND c.source = blur_requests.source)").bind(userId, ERASED_USER_ID),
 		db.prepare('DELETE FROM blur_requests WHERE user_id = ?').bind(userId),
 		db.prepare('UPDATE blur_case_log SET actor_id = ?2 WHERE actor_id = ?1').bind(userId, ERASED_USER_ID),
 		db.prepare('UPDATE blur_cases SET decided_by = ?2 WHERE decided_by = ?1').bind(userId, ERASED_USER_ID),

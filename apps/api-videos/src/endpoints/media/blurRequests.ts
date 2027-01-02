@@ -6,16 +6,16 @@ import { z } from 'zod';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
 import { imagesOrigin } from '../../lib/brand';
-import { CorrectionError, ownerState, requestCorrection, type CorrectionsEnv } from '../../lib/media/blur-corrections';
+import { CorrectionError, ownerState, requestCorrection, videoOfPicture, type CorrectionsEnv } from '../../lib/media/blur-corrections';
 import { pictureAt } from '../../lib/media/picture-writes';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { privateAnswer } from '../../lib/private-answer';
-import { videoReadAccess } from '../../lib/videoReadAccess';
+import { loadVideoRecord, videoReadAccess } from '../../lib/videoReadAccess';
 
 const Err = { 'application/json': { schema: z.object({ success: z.literal(false), error: z.string() }) } };
 const Want = z.enum(['show', 'blur']).describe('`show`: somebody is blurred by mistake. `blur`: a woman is not blurred');
 const Address = z.string().min(1).max(2000).describe("The picture's address, as an answer gave it");
-const REFUSED = { not_owner: [403, 'forbidden'], not_found: [404, 'not_found'], off: [404, 'feature_off'], too_many: [429, 'rate_limited'] } as const;
+const REFUSED = { not_owner: [403, 'forbidden'], not_found: [404, 'not_found'], off: [404, 'feature_off'], too_many: [429, 'rate_limited'], nothing_to_correct: [409, 'nothing_to_correct'], already_decided: [409, 'picture_stays_blurred'] } as const;
 
 const correctionsEnv = (c: AppContext) => c.env as unknown as CorrectionsEnv;
 
@@ -39,8 +39,8 @@ export class BlurRequestAdd extends AuthenticatedRoute {
 		responses: {
 			'200': { description: 'Kept', content: { 'application/json': { schema: z.object({ success: z.literal(true) }) } } },
 			'403': { description: 'Only the owner of the picture may say that', content: Err },
-			'404': { description: 'No such video or picture', content: Err },
-			'409': { description: 'There is nothing to correct (`reason`: `nothing_to_correct`), or somebody decided about this picture already (`already_decided`)', content: Err },
+			'404': { description: 'No such video or picture, or a video that was never encoded here, so that it is neither checked nor blurred', content: Err },
+			'409': { description: 'There is nothing to correct (`nothing_to_correct`), or a person looked at this picture after its owner had asked, and it stays blurred (`picture_stays_blurred`)', content: Err },
 			'429': { description: 'Five were sent in the last day', content: Err },
 		},
 	}, 'required');
@@ -50,11 +50,10 @@ export class BlurRequestAdd extends AuthenticatedRoute {
 		const env = correctionsEnv(c);
 		const userId = this.getUserId(c);
 		privateAnswer(c);
-		let subject: string | null;
-		if (body.kind === 'video') {
-			const video = await (await env.videos!.get(body.id))?.json<Parameters<typeof videoReadAccess>[1]>().catch(() => null);
-			subject = (await videoReadAccess(c.env, video, userId)) ? body.id : null;
-		} else subject = await pictureAt(env, body.url, imagesOrigin(c.env));
+		let subject: string | null = body.kind === 'video' ? body.id : await pictureAt(env, body.url, imagesOrigin(c.env));
+		// A cover is there for who may watch its video
+		const ofVideo = body.kind === 'video' ? body.id : subject && videoOfPicture(subject);
+		if (ofVideo && !(await videoReadAccess(c.env, await loadVideoRecord<Parameters<typeof videoReadAccess>[1]>(env, ofVideo), userId))) subject = null;
 		if (!subject) return apiError(c, 404, 'not_found');
 		const atMs = body.kind === 'video' && body.atSeconds !== undefined ? Math.round(body.atSeconds * 1000) : undefined;
 		try {
@@ -62,7 +61,7 @@ export class BlurRequestAdd extends AuthenticatedRoute {
 		} catch (error) {
 			if (!(error instanceof CorrectionError)) throw error;
 			const [status, code] = REFUSED[error.code as keyof typeof REFUSED] ?? [409, 'conflict'];
-			return apiError(c, status, code, { reason: error.code });
+			return apiError(c, status, code);
 		}
 		return { success: true as const };
 	}
@@ -84,10 +83,13 @@ export class BlurRequestStates extends AuthenticatedRoute {
 		const env = correctionsEnv(c);
 		const userId = this.getUserId(c);
 		privateAnswer(c);
-		const states = await Promise.all(body.pictures.map(async (url) => {
+		// Each picture once, however often and by whichever address it was sent
+		const once = <K, V>(work: (key: K) => Promise<V>, known = new Map<K, Promise<V>>()) => (key: K) => known.get(key) ?? known.set(key, work(key)).get(key)!;
+		const stateAt = once((path: string) => ownerState(env, path, userId));
+		const stateOf = once(async (url: string) => {
 			const path = await pictureAt(env, url, imagesOrigin(c.env));
-			return path && ownerState(env, path, userId);
-		}));
-		return { success: true as const, states };
+			return path ? stateAt(path) : null;
+		});
+		return { success: true as const, states: await Promise.all(body.pictures.map(stateOf)) };
 	}
 }

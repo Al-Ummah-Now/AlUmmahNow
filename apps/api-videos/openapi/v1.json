@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Al Ummah Now API",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "description": "Public API v1 for Al Ummah Now apps. Additive changes ship in v1; breaking changes ship as a new version. Deprecated operations answer with Deprecation and Sunset headers. See API_VERSIONING.md."
   },
   "servers": [
@@ -3671,7 +3671,7 @@
             }
           },
           "404": {
-            "description": "No such video or picture",
+            "description": "No such video or picture, or a video that was never encoded here, so that it is neither checked nor blurred",
             "content": {
               "application/json": {
                 "schema": {
@@ -3696,7 +3696,7 @@
             }
           },
           "409": {
-            "description": "There is nothing to correct (`reason`: `nothing_to_correct`), or somebody decided about this picture already (`already_decided`)",
+            "description": "There is nothing to correct (`nothing_to_correct`), or a person looked at this picture after its owner had asked, and it stays blurred (`picture_stays_blurred`)",
             "content": {
               "application/json": {
                 "schema": {

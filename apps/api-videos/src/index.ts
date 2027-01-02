@@ -395,8 +395,8 @@ for (const path of [
 }
 app.use('/api/profile/subscriptions/visits', edgeRateLimit('REACTION_LIMITER', 'videos.subscription_visit', ['POST']));
 app.use('/api/moderation/reports', edgeRateLimit('REPORT_LIMITER', 'videos.report'));
-app.use('/api/blur-requests', edgeRateLimit('REPORT_LIMITER', 'videos.blur_request'));
-app.use('/api/blur-requests/states', edgeRateLimit('REACTION_LIMITER', 'videos.blur_state'));
+app.use('/api/blur-requests', edgeRateLimit('REPORT_LIMITER', 'videos.blur_request', ['POST'], 'blur-request'));
+app.use('/api/blur-requests/states', edgeRateLimit('REACTION_LIMITER', 'videos.blur_state', ['POST'], 'blur-state'));
 // Live watching heartbeats (AlUmmahNow#30), per IP: bounds made-up viewers with the per-network cap in the object
 app.use('/api/live-streams/:id/viewers', edgeRateLimit('LIVE_VIEWER_LIMITER', 'videos.live_viewers'));
 // Live chat (wiki E17): its own per-person limit, apart from comments; the per-address one is in the endpoint

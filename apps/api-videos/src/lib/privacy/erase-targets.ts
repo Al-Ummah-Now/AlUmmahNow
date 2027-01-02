@@ -32,6 +32,9 @@ const OPEN_CASE = (kind: string, id: string) => `EXISTS (SELECT 1 FROM admin_job
 const HELD = (kind: string, id: string) =>
 	`EXISTS (SELECT 1 FROM media_erase_targets h JOIN admin_jobs c ON c.id = h.held_by WHERE h.target_kind = ${kind} AND h.target_id = ${id} AND c.status <> 'succeeded')`;
 
+/** SQL: a case of this target is open, or holds it. `kind` and `id` are columns or literals, of a table that is not called `c` or `h`. */
+export const underTakedown = (kind: string, id: string) => `(${OPEN_CASE(kind, id)} OR ${HELD(kind, id)})`;
+
 /** The job a part belongs to, and the queue message at work on it (lib/admin/jobs.ts), when there is one. */
 export type JobAtWork = Pick<AdminJob, 'id'> & { claim?: string };
 /** A delivery's own token. It names the message, so that the message's next try knows the marks of the one before. */
