@@ -139,7 +139,8 @@ the video plays as it is. Nothing of this runs while the switch is off.
   again. The row's `error` says why. Waiting for money, for uploads, or for a video that is in the trash, is no try.
 - **Uploads go first.** One version is made at a time, in a container that no upload needs (`acquireSpare` in `slot-state.ts`), and where more than one may run, one stays free. When an upload
   needs the container all the same, or a long upload wants it as a helper, the work stops first and begins again later. What it used until then counts. It waits longer after each time, from two minutes
-  to about an hour, and when it has used more than the longest time of one try, it is left for a day. So a version costs at most twice that time a day, however often it is stopped.
+  to about an hour, and when it has used more than the longest time of one try, it is left for a day. So a version costs at most twice that time a day, however often it is stopped. After three days that ended so it is given up, with that reason (`WOMEN_STOPPED`),
+  and made again only when somebody asks for it (`recheck`).
 - **New separate sound tracks:** the version is made again with them, from the same places. The one that is there plays meanwhile.
 - **No clear encode is ever deleted here:** a folder that the record names, as a blurred version or as an encode, now or retired, stays whatever a report says.
 - **Files of a job that is not wanted any more** (a newer order, another file, a deleted video, a track taken away meanwhile) are deleted when it ends.

@@ -6,7 +6,7 @@
  * of the team waits for, then new videos, the newest first, then the others, the most watched first. A video plays as it
  * is while it waits, and when its check fails.
  */
-import { scrubMediaText, WOMEN_MARGIN_SECONDS, womenMaxSeconds, type WomenPlaces } from '@al-ummah/shared-types';
+import { scrubMediaText, WOMEN_MARGIN_SECONDS, WOMEN_STOPPED, womenMaxSeconds, type WomenPlaces } from '@al-ummah/shared-types';
 import { blurWomenOn } from '../blur-women';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
@@ -166,10 +166,17 @@ export async function releaseVideo(env: MediaEnv, jobId: string, now = Date.now(
 	return !!done.meta.changes;
 }
 
-/** Failed ones, and those that were too long, wait again: all, or the one. */
+/**
+ * Failed ones, and those that were too long, wait again: all, or the one. Where the check is done and only the version is missing, that is
+ * ordered again and nothing is checked; of all, only those that had to stop for uploads, as the others would end the same.
+ */
 export async function recheckVideos(env: MediaEnv, videoId: string | null, now = Date.now()): Promise<number> {
 	const done = await env.SEARCH_DB!.prepare("UPDATE video_blur SET state = 'waiting', tries = 0, next_at = 0, updated_at = ?1 WHERE state IN ('failed', 'long') AND checked_at IS NULL AND (?2 IS NULL OR video_id = ?2)").bind(now, videoId).run();
-	return done.meta.changes;
+	const { results } = await env.SEARCH_DB!.prepare(`SELECT video_id AS videoId FROM video_blur WHERE state = 'failed' AND checked_at IS NOT NULL AND (video_id = ?1 OR (?1 IS NULL AND error = ?2)) LIMIT ${AT_ONCE}`)
+		.bind(videoId, WOMEN_STOPPED).all<{ videoId: string }>();
+	let ordered = 0;
+	for (const one of results ?? []) if (await orderVersion(env, one.videoId, undefined, now)) ordered++;
+	return done.meta.changes + ordered;
 }
 
 export interface ChecksOverview {

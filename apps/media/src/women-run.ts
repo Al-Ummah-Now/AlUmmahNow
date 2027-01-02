@@ -8,7 +8,7 @@
  * in a place of its own until the next step takes it up, so that no step under way writes over it. Each try reserves the most it can cost before its container starts, and is stopped at that time (blur-budget.ts). How it
  * ended is stored before it is told, and told until api-videos took it.
  */
-import { mediaPrefix, WOMEN_MARGIN_SECONDS, womenMaxSeconds, type AudioPackageTrack, type WomenJobMessage, type WomenReport, type WomenWork } from '@al-ummah/shared-types';
+import { mediaPrefix, WOMEN_MARGIN_SECONDS, WOMEN_STOPPED, womenMaxSeconds, type AudioPackageTrack, type WomenJobMessage, type WomenReport, type WomenWork } from '@al-ummah/shared-types';
 import type { BlurReservation } from './blur-budget';
 import { foundNoContainer, isContainerCapacityError } from './container-start';
 import { errorText, log } from './env';
@@ -25,6 +25,8 @@ const ASK_SECONDS = 15;
 const LAST_ASK_SECONDS = 3;
 /** After each time it had to stop for an upload it waits twice as long, up to about an hour */
 const MAX_DOUBLINGS = 5;
+/** Days that ended because of uploads, one after the other, before the job is given up */
+export const MAX_STOPPED_DAYS = 3;
 /** Starts that found no container, the spending limit unreadable or api-videos away: no try of the work */
 const WAIT_SECONDS = 120;
 /** About three hours of them; the daily sweep of api-videos begins again after that */
@@ -184,7 +186,7 @@ export class WomenRun {
 		// Stopped for uploads again and again, it could use up the month without an end
 		if (order.stops && (order.paid ?? 0) > seconds) {
 			await this.host.leavePlace(jobId);
-			return this.over(order, { type: 'failed', error: 'uploads needed its place again and again', limit: true });
+			return this.stoppedToday(order);
 		}
 		const starts = order.starts + 1;
 		const tryId = `women:${jobId}:${starts}`;
@@ -276,6 +278,15 @@ export class WomenRun {
 		return order;
 	}
 
+	/** Left for a day, or given up: each day may cost as much. The count is beside the order, which ends with each day. */
+	private async stoppedToday(order: Order): Promise<void> {
+		const before = await this.host.storage.get<{ jobId: string; days: number }>('women-stopped');
+		const days = (before?.jobId === order.jobId ? before.days : 0) + 1;
+		if (days >= MAX_STOPPED_DAYS) return this.over(order, { type: 'failed', error: WOMEN_STOPPED, final: true });
+		await this.over(order, { type: 'failed', error: 'uploads needed its place again and again', limit: true });
+		await this.host.storage.put('women-stopped', { jobId: order.jobId, days });
+	}
+
 	private async wait(order: Order, why: string): Promise<void> {
 		const waits = order.waits + 1;
 		if (waits > MAX_WAITS) return this.over(order, { type: 'failed', error: why.slice(0, 300) });
@@ -290,6 +301,7 @@ export class WomenRun {
 	}
 
 	private async over(order: Order, how: { type: 'ready'; audio?: true } | { type: 'failed'; error: string; limit?: boolean; final?: true }): Promise<void> {
+		if (!('limit' in how)) await this.host.storage.delete('women-stopped');
 		const next: Order = { ...order, report: { videoId: order.videoId, jobId: order.jobId, ...(order.rev ? { rev: order.rev } : {}), ...how } };
 		await this.save(next);
 		await this.tell(next);

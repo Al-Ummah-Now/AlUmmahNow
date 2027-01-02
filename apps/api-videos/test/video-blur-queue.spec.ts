@@ -1,12 +1,12 @@
 /** The queue of checks: which video is next, what becomes of its answer, and that none is paid for without need or for ever. */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { forgetFeatureSwitches, isWomenJobMessage, WOMEN_MARGIN_SECONDS, womenHold, womenMaxSeconds, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { forgetFeatureSwitches, isWomenJobMessage, WOMEN_MARGIN_SECONDS, WOMEN_STOPPED, womenHold, womenMaxSeconds, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { readFileSync } from 'node:fs';
 import { createBlurVideosInternalRouter } from '../src/endpoints/media/blurVideosInternal';
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
 import { CHECK_LOST_MS, CHECK_TRIES, checksOverview, FIRST, nextVideo, recheckVideos, releaseVideo, saveCheck, videoToCheck } from '../src/lib/media/video-blur-queue';
-import { sweepVersions } from '../src/lib/media/video-blur-make';
+import { applyVersionReport, sweepVersions } from '../src/lib/media/video-blur-make';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -147,6 +147,20 @@ describe('the queue of checks', () => {
 		await s.change(1, (v) => { v.uploadRound = 1; });
 		assert.ok(await nextVideo(s.env, MAX, NOW));
 		assert.deepEqual([(await s.row(1)).places, (await s.row(1)).rev, s.env.MEDIA_PRIVATE.store.has(row.places)], [null, null, false]);
+	});
+
+	it('a version that was given up is listed with its reason, and is made again without another check', async () => {
+		const s = await setup();
+		for (const [n, error] of [[1, WOMEN_STOPPED], [2, 'it took longer than it may']] as const) {
+			await s.add(n);
+			await saveCheck(s.env, (await nextVideo(s.env, MAX, NOW))!.jobId, WOMEN, 60, NOW);
+			await applyVersionReport(s.env, { videoId: id(n), jobId: s.jobs().at(-1)!.jobId, type: 'failed', error, final: true }, NOW);
+		}
+		assert.deepEqual((await checksOverview(s.env, NOW)).failures.map((f) => [f.videoId, f.error, f.women]), [[id(1), WOMEN_STOPPED, true], [id(2), 'it took longer than it may', true]]);
+		assert.equal(await recheckVideos(s.env, null, NOW), 1, 'the other one would end the same');
+		assert.deepEqual([(await s.row(1)).state, (await s.row(2)).state, s.jobs().length], ['making', 'failed', 3]);
+		assert.equal(await recheckVideos(s.env, id(2), NOW), 1, 'but somebody may ask for it');
+		assert.equal(await nextVideo(s.env, MAX, NOW), null);
 	});
 
 	it('a person said that nobody is to be blurred: no version is made', async () => {

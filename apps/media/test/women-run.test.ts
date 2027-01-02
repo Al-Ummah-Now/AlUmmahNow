@@ -1,7 +1,7 @@
 /** The blurred version as its Durable Object makes it: what starts, what stops, what it may cost, and what is told. */
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { isWomenJobMessage, womenWorkOf, type WomenWork } from '@al-ummah/shared-types';
+import { WOMEN_STOPPED, isWomenJobMessage, womenWorkOf, type WomenWork } from '@al-ummah/shared-types';
 import { NO_INSTANCE, transcoderHost } from './fixtures/container-host';
 import { WOMEN_MARGIN_SECONDS as MARGIN_SECONDS, womenMaxSeconds } from '@al-ummah/shared-types';
 import { WomenRun, WOMEN_TRIES, type WomenAnswer, type WomenHost } from '../src/women-run';
@@ -157,25 +157,48 @@ describe('the job of the blurred version', () => {
 		assert.deepEqual(idle.w.log, []);
 	});
 
-	it('stopped for uploads again and again it waits longer each time, and is left for a day before it has cost more than twice its time', async () => {
-		const { w, run, next, count } = world();
-		await run.take(job());
+	/** A day in which an upload takes its container each time, most of the way through */
+	async function stoppedDay({ w, run, next }: ReturnType<typeof world>, jobId = 'women-job-1') {
+		await run.take(job(jobId));
 		const starts: number[] = [];
-		while (w.kv.size || !starts.length) {
+		while (w.kv.has('women') || !starts.length) {
 			assert.ok(starts.length < 10, 'it never ends');
 			await next();
 			if (!w.up) continue;
 			starts.push(w.now);
-			// Most of the time it may take, and it is never done
 			const until = w.now + (womenMaxSeconds(600) / 3) * 1000;
 			while (w.up && w.now < until) await next();
 			await run.giveWay();
 		}
-		const paid = w.log.filter((l) => l.startsWith('settle')).reduce((sum, l) => sum + Number(l.split(' ')[2]), 0);
+		return starts;
+	}
+
+	it('stopped for uploads again and again it waits longer each time, and is left for a day before it has cost more than twice its time', async () => {
+		const it = world();
+		const starts = await stoppedDay(it);
+		const paid = it.w.log.filter((l) => l.startsWith('settle')).reduce((sum, l) => sum + Number(l.split(' ')[2]), 0);
 		assert.ok(paid > womenMaxSeconds(600) && paid <= 2 * womenMaxSeconds(600), String(paid));
 		const waits = starts.slice(1).map((at, i) => at - starts[i]!);
 		assert.ok(waits.length >= 2 && waits.every((wait, i) => !i || wait > waits[i - 1]!), String(waits));
-		assert.deepEqual([count('report'), w.log.at(-1)], [1, 'report women-job-1 failed: uploads needed its place again and again (limit)']);
+		assert.deepEqual([it.count('report'), it.w.log.at(-1)], [1, 'report women-job-1 failed: uploads needed its place again and again (limit)']);
+	});
+
+	it('is given up after three such days, and another job or a good end begins the count anew', async () => {
+		const it = world();
+		const last = () => it.w.log.at(-1);
+		for (const jobId of ['women-job-1', 'women-job-1', 'women-job-2', 'women-job-2']) {
+			await stoppedDay(it, jobId);
+			assert.match(last()!, /\(limit\)$/);
+		}
+		await stoppedDay(it, 'women-job-2');
+		assert.equal(last(), `report women-job-2 failed: ${WOMEN_STOPPED} (final)`);
+		assert.equal(it.w.kv.size, 0);
+		await stoppedDay(it, 'women-job-3');
+		await it.run.take(job('women-job-3'));
+		await it.pass(0);
+		it.w.answer = { jobId: 'women-job-3', status: 'ready' };
+		await it.pass(20);
+		assert.deepEqual([last(), it.w.kv.size], ['report women-job-3 ready', 0]);
 	});
 
 	it('is looked at once more before it makes room: what was ready is not thrown away', async () => {
