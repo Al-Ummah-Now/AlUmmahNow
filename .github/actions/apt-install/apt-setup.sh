@@ -51,16 +51,20 @@ done
 unread() { grep -oE '^(W|E): Failed to fetch [^ ]+' <<< "$1" | sed -E 's#.* fetch ##; s#^(https?://[^/]+).*#\1#; s#/dists/.*##' | sort -u | tr '\n' ' '; }
 
 last=
+tries=${#MIRRORS[@]}
 for m in "${MIRRORS[@]}"; do
   use_mirror "$m"
-  out=$(sudo timeout --kill-after=15s 180 apt-get update 2>&1)
+  tries=$((tries - 1))
+  patient=
+  [ "$tries" -eq 0 ] && patient=1
+  out=$(sudo bash "$(dirname "${BASH_SOURCE[0]}")/apt-fetch.sh" ${patient:+--last} 180 apt-get update 2>&1)
   code=$?
   if [ "$code" -eq 0 ] && ! grep -qE '^(W|E): (Failed to fetch|Some index files failed)' <<< "$out"; then
     echo "apt: package index ready${m:+ from $m}"
     exit 0
   fi
   last=$(unread "$out")
-  echo "::warning::apt-get update failed${m:+ on $m} (exit $code): $(grep -E '^(W|E):' <<< "$out" | head -2 | tr '\n' ' ')"
+  echo "::warning::apt-get update failed${m:+ on $m} (exit $code): $(grep -E '^(W|E):|gave up' <<< "$out" | sed 's/^::warning:://' | head -2 | tr '\n' ' ')"
 done
 echo "::error::apt-get update failed with every Ubuntu mirror; last not read: ${last:-nothing named, exit $code}"
 exit 1

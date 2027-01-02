@@ -3,8 +3,8 @@ description: >-
   Installs Ubuntu packages without letting one bad mirror fail or hang the job
   (2026-11-11: azure.archive.ubuntu.com stopped resolving; release
   v2026.11.11.5 and several E2E jobs failed with apt exit 100 or hung).
-  apt-setup.sh finds a mirror that answers; the install is time-boxed and
-  retried, with the mirror re-checked between attempts.
+  apt-run.sh finds a mirror that answers and is not too slow; the install is
+  time-boxed and retried, with the mirror re-checked between attempts.
 
 inputs:
   packages:
@@ -23,15 +23,9 @@ runs:
       env:
         PACKAGES: ${{ inputs.packages }}
         NO_RECOMMENDS: ${{ inputs.no-install-recommends }}
-        SETUP: ${{ github.action_path }}/apt-setup.sh
+        RUN: ${{ github.action_path }}/apt-run.sh
       run: |
         extra=()
         [ "$NO_RECOMMENDS" = true ] && extra+=(--no-install-recommends)
-        # Each attempt starts from a different mirror; the timeout runs as root so it can stop
-        # apt itself (a timed-out apt left running keeps the dpkg lock through every retry).
-        for mirror in "" "http://archive.ubuntu.com/ubuntu/" "http://us.archive.ubuntu.com/ubuntu/"; do
-          # shellcheck disable=SC2086 # PACKAGES is a word list (and may hold a glob)
-          if bash "$SETUP" "$mirror" && sudo timeout --kill-after=15s 600 apt-get install -y -qq "${extra[@]}" $PACKAGES; then exit 0; fi
-          echo "::warning::apt-get install $PACKAGES failed on ${mirror:-the configured mirror}, retrying"
-        done
-        exit 1
+        # shellcheck disable=SC2086 # PACKAGES is a word list (and may hold a glob)
+        bash "$RUN" 600 apt-get install -y -qq "${extra[@]}" $PACKAGES
