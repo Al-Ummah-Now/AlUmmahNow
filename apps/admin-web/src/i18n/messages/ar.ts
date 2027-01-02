@@ -10192,6 +10192,7 @@ const ar: Messages = {
       pictureHash: 'بصمة الصورة',
       decision: 'القرار',
       people: 'الأشخاص في المرئي',
+      marks: 'مواضع محدَّدة في المرئي',
       unconfirmed: 'لم تتأكد النتيجة',
       reason: 'السبب',
       newOwnerId: 'المالك الجديد',

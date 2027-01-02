@@ -148,7 +148,7 @@ async function handleMp4Job(msg: Message<Mp4JobMessage>, env: Env): Promise<void
 async function handleWomenJob(msg: Message<WomenJobMessage>, env: Env): Promise<void> {
 	const job = msg.body;
 	try {
-		await env.TRANSCODER.get(env.TRANSCODER.idFromName(`women:${job.videoId}`)).makeWomen({ kind: job.kind, videoId: job.videoId, jobId: job.jobId });
+		await env.TRANSCODER.get(env.TRANSCODER.idFromName(`women:${job.videoId}`)).makeWomen({ kind: job.kind, videoId: job.videoId, jobId: job.jobId, ...(job.stop ? { stop: true as const } : {}) });
 		msg.ack();
 	} catch (error) {
 		// Lost after the last delivery: the sweep of api-videos sends it again

@@ -10,11 +10,12 @@ import { scrubMediaText, WOMEN_MARGIN_SECONDS, WOMEN_TOO_LONG, womenMaxSeconds, 
 import { blurWomenOn } from '../blur-women';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
-import { saveVideoCheck } from './blur-corrections';
+import { decidedAbout, saveVideoCheck } from './blur-corrections';
 import type { MediaEnv, MediaVideo } from './r2-delivery';
 import { isUnderTakedown } from '../privacy/erase-targets';
 import { contentOf, isHeld } from './video-blur-answer';
-import { finishedEncode, orderVersion } from './video-blur-make';
+import { finishedEncode, keepPlaces, orderVersion } from './video-blur-make';
+import { blursAnybody, decidedPlaces, NOTHING } from './video-blur-people';
 
 const DAY_MS = 24 * 3600 * 1000;
 /** A video is new for so long after it came out */
@@ -61,7 +62,7 @@ export async function nextVideo(env: MediaEnv, maxSeconds: number, now = Date.no
 			const put = (state: string, over: Partial<typeof row> = {}) => keep(env, one, state, { ...row, ...over }, now);
 			if (!video || isHeld(video) || !finishedEncode(video)) await put('waiting', { nextAt: now + DAY_MS });
 			// Another encode of what was looked at already
-			else if (same && (one.state === 'done' || one.state === 'failed' || one.state === 'long')) await db.prepare('UPDATE video_blur SET encode_job = ?2 WHERE video_id = ?1').bind(one.videoId, one.job).run();
+			else if (same && (one.state === 'done' || one.state === 'failed' || one.state === 'long')) await db.prepare('UPDATE video_blur SET encode_job = ?2, rank = 0 WHERE video_id = ?1').bind(one.videoId, one.job).run();
 			else if (one.seconds > maxSeconds) await put('long');
 			else if (row.tries >= CHECK_TRIES) await put('failed', { error: 'its checks came to no answer' });
 			else {
@@ -79,7 +80,8 @@ export async function nextVideo(env: MediaEnv, maxSeconds: number, now = Date.no
 async function keep(env: MediaEnv, { videoId, jobId: was, source: before, places }: Next, state: string, row: { source: string; job: string; seconds: number; jobId: string | null; tries: number; nextAt: number; error: string | null }, now: number): Promise<boolean> {
 	const done = await env.SEARCH_DB!.prepare(
 		`INSERT INTO video_blur (video_id, source, encode_job, state, job_id, tries, next_at, error, seconds, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
-			ON CONFLICT (video_id) DO UPDATE SET source = ?2, encode_job = ?3, state = ?4, job_id = ?5, tries = ?6, next_at = ?7, error = ?8, seconds = ?9, updated_at = ?10,
+			ON CONFLICT (video_id) DO UPDATE SET source = ?2, encode_job = ?3, state = ?4, job_id = ?5, tries = ?6, next_at = ?7, error = ?8, seconds = ?9, updated_at = ?10, rank = CASE WHEN ?4 IN ('failed', 'long') THEN 0 ELSE rank END,
+				print = CASE WHEN source = ?2 THEN print END, made_rev = CASE WHEN source = ?2 THEN made_rev END, made_print = CASE WHEN source = ?2 THEN made_print END,
 				decided_json = CASE WHEN source = ?2 THEN decided_json END, checked_at = CASE WHEN source = ?2 THEN checked_at END,
 				rev = CASE WHEN source = ?2 THEN rev END, places = CASE WHEN source = ?2 THEN places END
 			WHERE video_blur.job_id IS ?11`,
@@ -157,7 +159,7 @@ export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswe
 	const { videoId } = row;
 	const end = (state: string, { error = null, nextAt = 0, tries = row.tries, checked = false }: { error?: string | null; nextAt?: number; tries?: number; checked?: boolean } = {}) =>
 		env.SEARCH_DB!.prepare(
-			"UPDATE video_blur SET state = ?3, error = ?4, next_at = ?5, tries = ?6, used_seconds = used_seconds + ?7, checked_at = COALESCE(?8, checked_at), updated_at = ?9 WHERE video_id = ?1 AND job_id = ?2 AND state = 'checking'",
+			"UPDATE video_blur SET state = ?3, rank = CASE WHEN ?3 = 'waiting' THEN rank ELSE 0 END, error = ?4, next_at = ?5, tries = ?6, used_seconds = used_seconds + ?7, checked_at = COALESCE(?8, checked_at), updated_at = ?9 WHERE video_id = ?1 AND job_id = ?2 AND state = 'checking'",
 		).bind(videoId, jobId, state, error, nextAt, tries, Math.ceil(usedSeconds), checked ? now : null, now).run();
 	if (answer.result === 'long') return await end('long'), { saved: true, making: false };
 	if (answer.result === 'failed') {
@@ -171,12 +173,16 @@ export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswe
 	// Off, in the trash, or taken down: it is looked at again in a day. That was a try, as it was paid for. Another file begins again at once
 	const later = async () => (await end('waiting', { nextAt: video && contentOf(video) !== row.source ? now : now + DAY_MS }), { saved: false, making: false });
 	if (answer.result === 'dropped' || !video || !of || contentOf(video) !== row.source || !(await blurWomenOn(env))) return later();
-	if ((await saveVideoCheck(env as never, videoId, { of, result: answer.result }, now)) !== 'written') return later();
 	// What a person decided about the video is stronger than what was found
-	const wanted = answer.result === 'women' && (await repo(env).getObject(videoId))?.womenBlur?.result === 'women';
-	if (wanted && (await orderVersion(env, videoId, answer.places, now, { jobId, usedSeconds }))) return { saved: true, making: true };
-	await end('done', { checked: true });
-	if (answer.result === 'none') await env.SEARCH_DB!.prepare('UPDATE video_blur SET rev = NULL WHERE video_id = ?1 AND job_id = ?2').bind(videoId, jobId).run();
+	const { people, shown } = await decidedAbout(env as never, videoId, row.source);
+	const places = answer.result === 'women' ? answer.places : { tracks: [] };
+	const blurs = !shown && blursAnybody(decidedPlaces(places, people ?? NOTHING));
+	if ((await saveVideoCheck(env as never, videoId, { of, result: blurs || !people ? answer.result : 'none' }, now, { found: answer.result })) !== 'written') return later();
+	if (blurs && (await orderVersion(env, videoId, places, now, { check: { jobId, usedSeconds }, decided: people, source: row.source }))) return { saved: true, making: true };
+	if (answer.result === 'women') await keepPlaces(env, videoId, jobId, places);
+	// It could not be ordered: the team sees that, and can have it tried again
+	await end(blurs ? 'failed' : 'done', { checked: true, ...(blurs ? { error: 'its version could not be ordered' } : {}) });
+	if (answer.result === 'none') await env.SEARCH_DB!.prepare('UPDATE video_blur SET rev = NULL, decided_json = NULL WHERE video_id = ?1 AND job_id = ?2').bind(videoId, jobId).run();
 	return { saved: true, making: false };
 }
 
@@ -230,7 +236,7 @@ export async function checksOverview(env: MediaEnv, now = Date.now()): Promise<C
 				WHERE b.state = 'long' ORDER BY s.views DESC, b.video_id LIMIT 100`,
 		).all<ChecksOverview['long'][number]>(),
 		db.prepare(
-			`SELECT b.video_id AS videoId, COALESCE(json_extract(s.payload, '$.title'), '') AS title, COALESCE(b.error, '') AS error, b.places IS NOT NULL AS women
+			`SELECT b.video_id AS videoId, COALESCE(json_extract(s.payload, '$.title'), '') AS title, COALESCE(b.error, '') AS error, (b.places IS NOT NULL OR b.decided_json IS NOT NULL) AS women
 				FROM video_blur b LEFT JOIN search_videos s ON s.id = b.video_id WHERE b.state = 'failed' ORDER BY b.updated_at DESC, b.video_id LIMIT 100`,
 		).all<{ videoId: string; title: string; error: string; women: number }>(),
 	]);
