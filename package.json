@@ -82,6 +82,7 @@
     "check:locale-format": "node --experimental-strip-types --no-warnings scripts/ci/check-locale-format.ts",
     "check:arabic-count-nouns": "node --experimental-strip-types --no-warnings scripts/ci/check-arabic-count-nouns.ts",
     "check:error-bodies": "node --experimental-strip-types --no-warnings scripts/ci/check-error-bodies.ts",
+    "check:video-writers": "node --experimental-strip-types --no-warnings scripts/ci/check-video-writers.ts",
     "check:brand-names": "node --experimental-strip-types --no-warnings scripts/ci/check-brand-names.ts",
     "test:brand-names": "node --experimental-strip-types --no-warnings --test scripts/ci/__tests__/brand-names/*.test.ts",
     "check:tenancy": "node --experimental-strip-types --no-warnings scripts/ci/check-tenancy.ts",

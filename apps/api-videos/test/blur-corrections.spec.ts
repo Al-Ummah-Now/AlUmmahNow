@@ -1312,7 +1312,7 @@ describe('the notice to the owner who asked', () => {
 	});
 	it('the cron tells it every minute, after what was decided is carried out, and a run that fails is reported', () => {
 		const index = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
-		assert.match(index, /finishCorrections\(rawEnv as never\)[^;]*\.then\(\(\) => tellOwners\(rawEnv as never, Date\.now\(\), ctx\)\)[^;]*\.catch\(/);
+		assert.match(index, /finishCorrections\(env as never\)[^;]*\.then\(\(\) => tellOwners\(env as never, Date\.now\(\), ctx\)\)[^;]*\.catch\(/);
 	});
 	it('a decision that comes while it is being told is told at its own time', async () => {
 		const { env, ask, one, decide, told } = await setup();

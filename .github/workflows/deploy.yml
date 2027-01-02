@@ -181,6 +181,9 @@ jobs:
       - name: API errors go through apiError (the error envelope's catalogue)
         run: pnpm check:error-bodies
 
+      - name: Every Worker that writes videos moves their version in the index
+        run: pnpm check:video-writers
+
       - name: Wrangler config check
         run: pnpm check:config
 

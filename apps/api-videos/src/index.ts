@@ -857,117 +857,125 @@ app.get("/", async (c) => {
 // ==========================================
 
 /**
+ * The env of a cron run or a queue batch, wrapped once for all its jobs: whichever of them writes a record, what is kept of
+ * it ends and its index rows follow, like after an API write. A job handed the plain env left old answers standing.
+ */
+function indexedEnv(env: AppBindings, ctx: ExecutionContext): AppBindings {
+	return withSearchSync(withDiscoveryVisibilityWrites(env), ctx);
+}
+
+/**
  * Crons (wrangler `triggers.crons`): hourly, the subscription import, the
  * stalled-upload sweep and the privacy footprint pass upkeep;
  * daily, enforce data retention (Story 1.3, AC 5) and purge comments channels
  * removed more than 90 days ago (lib/channelComments/jobs.ts).
  * See src/lib/privacy/retention.ts and docs/compliance/GDPR.md.
  */
-async function scheduled(controller: ScheduledController, rawEnv: AppBindings, ctx: ExecutionContext): Promise<void> {
-	rawEnv = withDiscoveryVisibilityWrites(rawEnv);
+async function scheduled(controller: ScheduledController, plainEnv: AppBindings, ctx: ExecutionContext): Promise<void> {
+	const env = indexedEnv(plainEnv, ctx);
 	// Which categories are for kids, for the jobs below (no request loaded it here)
-	await Promise.all([loadVideoCategories((rawEnv as { SEARCH_DB?: SearchDb }).SEARCH_DB), loadKidsRules(rawEnv)]);
+	await Promise.all([loadVideoCategories((env as { SEARCH_DB?: SearchDb }).SEARCH_DB), loadKidsRules(env)]);
 	// Fresh: every cleanup uses the window saved now, not one this isolate read earlier
-	await loadRetention((rawEnv as { global_settings?: RetentionBucket }).global_settings, Date.now(), true);
+	await loadRetention((env as { global_settings?: RetentionBucket }).global_settings, Date.now(), true);
 	if (LIVE_SWEEP_CRONS.has(controller?.cron ?? '')) {
 		// Every minute (production) or 5 (QA, stage): scheduled community posts whose time has come go live (lib/scheduled-posts.ts, #1218)
 		ctx.waitUntil(
-			publishDuePosts(rawEnv as never)
+			publishDuePosts(env as never)
 				.then((r) => (r.published || r.dropped ? logger.info('[ScheduledPosts] Run', r) : undefined))
 				.catch((error) => logger.error('[ScheduledPosts] Run failed', { error: error instanceof Error ? error.message : String(error) })),
 		);
 		// Every minute: kids checks that are due are sent to the queue (lib/kidsChecks.ts): videos in a category just marked
 		// for kids, checks waiting for the next day, and any whose own send failed
 		ctx.waitUntil(
-			sendKidsChecks(rawEnv as never).catch((error) => {
+			sendKidsChecks(env as never).catch((error) => {
 				logger.error('[KidsCheck] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'kids-checks', error);
+				reportJobFailure(env, ctx, 'kids-checks', error);
 			}),
 		);
 		// Every minute: pictures whose clear file is kept privately leave their public address, also while the switch is off
 		// (lib/media/picture-check.ts). None: one read of an empty index
 		ctx.waitUntil(
-			finishRemovals(rawEnv as never)
+			finishRemovals(env as never)
 				.then((r) => (r.removed || r.left ? logger.info('[PictureCheck] Public files removed', r) : undefined))
 				.catch((error) => {
 					logger.error('[PictureCheck] Removal of public files failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'picture-removals', error);
+					reportJobFailure(env, ctx, 'picture-removals', error);
 				}),
 		);
 		// Every minute: public copies of pictures that were replaced or given up (lib/media/picture-state.ts). It never throws
-		ctx.waitUntil(finishCopies(rawEnv as never).then((r) => (r.removed || r.left ? logger.info('[PictureState] Copies removed', r) : undefined)));
+		ctx.waitUntil(finishCopies(env as never).then((r) => (r.removed || r.left ? logger.info('[PictureState] Copies removed', r) : undefined)));
 		// Every minute: pictures that a person blurred and that are still grey (lib/media/picture-check.ts)
 		ctx.waitUntil(
-			finishGreyPictures(rawEnv as never).then(
+			finishGreyPictures(env as never).then(
 				(r) => (r.made || r.left ? logger.info('[PictureCheck] Grey pictures', r) : undefined),
 				(error) => {
 					logger.error('[PictureCheck] Grey pictures not read', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'picture-grey', error);
+					reportJobFailure(env, ctx, 'picture-grey', error);
 				},
 			),
 		);
 		// Every minute: corrections of that check that were decided but not carried out to the end (lib/media/blur-corrections.ts)
 		ctx.waitUntil(
-			finishCorrections(rawEnv as never)
+			finishCorrections(env as never)
 				.then((r) => (r.done || r.left ? logger.info('[BlurCorrections] Carried out', r) : undefined))
-				.then(() => tellOwners(rawEnv as never, Date.now(), ctx))
+				.then(() => tellOwners(env as never, Date.now(), ctx))
 				.catch((error) => {
 					logger.error('[BlurCorrections] Run failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'blur-corrections', error);
+					reportJobFailure(env, ctx, 'blur-corrections', error);
 				}),
 		);
 		// Every minute: caption jobs whose message or worker was lost are sent again once, then ended (lib/captions/lost.ts)
 		ctx.waitUntil(
-			sweepLostCaptionJobs(rawEnv as never, ctx).catch((error) => {
+			sweepLostCaptionJobs(env as never, ctx).catch((error) => {
 				logger.error('[CaptionJobs] Sweep of silent jobs failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'caption-jobs-lost', error);
+				reportJobFailure(env, ctx, 'caption-jobs-lost', error);
 			}),
 		);
 		// Every minute: end self-hosted sessions whose encoder went quiet, poll live Bunny sessions (lib/live/service.ts)
 		ctx.waitUntil(
 			// Through the search-sync wrapper: an ended stream's index rows follow its record (wiki E17)
-			sweepLiveSessions(withSearchSync(rawEnv, ctx) as unknown as LiveEnv)
+			sweepLiveSessions(env as unknown as LiveEnv)
 				.then((r) => (r.idleEnded || r.bunnyPolled ? logger.info('[Live] Sweep', r) : undefined))
 				.catch((error) => logger.error('[Live] Sweep failed', { error: error instanceof Error ? error.message : String(error) }))
 				// After it, for the encoders it just found: their streams go live on every list
-				.then(() => showLiveSessions(withSearchSync(rawEnv, ctx) as unknown as StreamsEnv))
+				.then(() => showLiveSessions(env as unknown as StreamsEnv))
 				.catch((error) => {
 					logger.error('[Live] Streams on air could not be shown', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'live-shown', error);
+					reportJobFailure(env, ctx, 'live-shown', error);
 				}),
 		);
 		// Every minute, where there is one: does the RTMP relay work (lib/live/relay.ts)
 		ctx.waitUntil(
-			checkRelay(rawEnv as never, ctx).catch((error) => logger.error('[Live] RTMP relay check failed', { error: error instanceof Error ? error.message : String(error) })),
+			checkRelay(env as never, ctx).catch((error) => logger.error('[Live] RTMP relay check failed', { error: error instanceof Error ? error.message : String(error) })),
 		);
 		// Every minute: premieres start and end (lib/live/premieres.ts, wiki E17). Through the search-sync wrapper:
 		// its write hooks index the stream and move the video's media
 		ctx.waitUntil(
-			runPremieres(withSearchSync(rawEnv, ctx) as never)
+			runPremieres(env as never)
 				.then((r) => (r.started || r.ended || r.cancelled || r.failed ? logger.info('[Premiere] Tick', r) : undefined))
 				.catch((error) => {
 					logger.error('[Premiere] Tick failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'premieres', error);
+					reportJobFailure(env, ctx, 'premieres', error);
 				}),
 		);
 		// Every minute: people who asked hear of streams starting within 30 minutes (lib/live/reminders.ts, wiki E17)
 		ctx.waitUntil(
-			runHeadsUps(withSearchSync(rawEnv, ctx) as never)
+			runHeadsUps(env as never)
 				.then((r) => (r.sent || r.cancelled || r.failed ? logger.info('[LiveReminders] Tick', r) : undefined))
 				.catch((error) => {
 					logger.error('[LiveReminders] Tick failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'live-reminders', error);
+					reportJobFailure(env, ctx, 'live-reminders', error);
 				}),
 		);
 		// Every minute: probe each enabled media provider; playback moves off a failing one (lib/media/health.ts).
 		// Never throws; the next minute is the retry, and a provider turning unhealthy is an Errors page item.
-		ctx.waitUntil(runHealthCheck(rawEnv as never, ctx).then(() => undefined));
+		ctx.waitUntil(runHealthCheck(env as never, ctx).then(() => undefined));
 		// Every 5 minutes: has the wiki's admin guide changed? One conditional GET; a change queues a help.sync
 		// run (lib/help/sync.ts, wiki AUN-ADMIN-HELP AH-22). Never throws. With ctx: an Errors item it closes is
 		// posted under waitUntil, not cut off when the cron ends.
 		if (helpCheckDue(controller.cron, controller.scheduledTime)) {
 			ctx.waitUntil(
-				checkHelpWiki(rawEnv as never, controller.scheduledTime, ctx)
+				checkHelpWiki(env as never, controller.scheduledTime, ctx)
 					.then((r) => (r && r.result !== 'unchanged' ? logger.info('[HelpSync] Check', { result: r.result, commit: r.commit, error: r.error }) : undefined))
 					.catch((error) => logger.warn('[HelpSync] Check failed', { error: error instanceof Error ? error.message : String(error) })),
 			);
@@ -975,11 +983,11 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// Every 5 minutes: notices of collaborations their request did not send (lib/collaborationNotices.ts)
 		if (controller.cron !== '* * * * *' || new Date(controller.scheduledTime).getUTCMinutes() % 5 === 0) {
 			ctx.waitUntil(
-				sendCollaborationNotices(rawEnv as never, 'due', ctx).then(
+				sendCollaborationNotices(env as never, 'due', ctx).then(
 					(r) => (r.sent || r.failed ? logger.info('[Collaborations] Notices sent by the sweep', r) : undefined),
 					(error) => {
 						logger.error('[Collaborations] Notice sweep failed', { error: error instanceof Error ? error.message : String(error) });
-						reportJobFailure(rawEnv, ctx, 'collaborations', error);
+						reportJobFailure(env, ctx, 'collaborations', error);
 					},
 				),
 			);
@@ -992,8 +1000,8 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// hourly invocation: the subscription import there may spend 900 of its 1000 subrequests. When not due: two KV
 		// reads and 4 conditional feed requests.
 		// Releases are one for all tenants: indexed once
-		if (tenantIdOf(rawEnv) === DEFAULT_TENANT_ID) ctx.waitUntil(
-			runReleaseIndexIfDue(rawEnv as never, ctx)
+		if (tenantIdOf(env) === DEFAULT_TENANT_ID) ctx.waitUntil(
+			runReleaseIndexIfDue(env as never, ctx)
 				.then((r) => {
 					if (!r) return;
 					forgetFeatureCaches();
@@ -1003,141 +1011,141 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				})
 				.catch((error) => {
 					logger.error('[AppUpdates] Release index failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'app-release-index', error);
+					reportJobFailure(env, ctx, 'app-release-index', error);
 				}),
 		);
 		// Payments: tiers of canceled subscriptions whose paid period ended, and ended comps (lib/billing/store.ts)
 		ctx.waitUntil(
-			sweepEntitlements(rawEnv as never).then(
+			sweepEntitlements(env as never).then(
 				(r) => (r.synced || r.ended ? logger.info('[Billing] Entitlement sweep', r) : undefined),
 				(error) => {
 					logger.error('[Billing] Entitlement sweep failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'billing-entitlements', error);
+					reportJobFailure(env, ctx, 'billing-entitlements', error);
 				},
 			),
 		);
 		// Account events whose queue message was lost, and clean-up (lib/account-events/jobs.ts)
 		ctx.waitUntil(
-			sweepAccountEvents(rawEnv as never).then(
+			sweepAccountEvents(env as never).then(
 				(r) => (r.queued || r.removed ? logger.info('[AccountEvents] Sweep', r) : undefined),
 				(error) => {
 					logger.error('[AccountEvents] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'account-events', error);
+					reportJobFailure(env, ctx, 'account-events', error);
 				},
 			),
 		);
 		// Agent usage counters whose window has passed (lib/agents/gate.ts, wiki AUN-AGENTS §6.4)
-		if (rawEnv.SEARCH_DB) {
+		if (env.SEARCH_DB) {
 			ctx.waitUntil(
-				sweepAgentUsage(rawEnv.SEARCH_DB).then(
+				sweepAgentUsage(env.SEARCH_DB).then(
 					(removed) => (removed ? logger.debug('[Agents] Usage sweep', { removed }) : undefined),
 					(error) => logger.error('[Agents] Usage sweep failed', { error: error instanceof Error ? error.message : String(error) }),
 				),
 			);
 		}
-		if (rawEnv.global_settings) {
-			ctx.waitUntil(recordDiscoveryWriter(rawEnv.global_settings, 'api-videos', rawEnv.CF_VERSION_METADATA?.id).catch(error =>
+		if (env.global_settings) {
+			ctx.waitUntil(recordDiscoveryWriter(env.global_settings, 'api-videos', env.CF_VERSION_METADATA?.id).catch(error =>
 				logger.error('[Discovery] Writer readiness failed', { error: String(error) })));
-			ctx.waitUntil(reconcileDiscoveryVisibility(rawEnv.global_settings).catch(error =>
+			ctx.waitUntil(reconcileDiscoveryVisibility(env.global_settings).catch(error =>
 				logger.error('[Discovery] Visibility intent reconciliation failed', { error: String(error) })));
 		}
 		// Flag unavailable featured pins and purge old featured and rail pins.
 		ctx.waitUntil(
-			checkFeaturedPins(rawEnv as never).then(
+			checkFeaturedPins(env as never).then(
 				(r) => (r.unavailable || r.purged ? logger.info('[Featured] Pin check', r) : undefined),
 				(error) => logger.error('[Featured] Pin check failed', { error: error instanceof Error ? error.message : String(error) }),
 			),
 		);
 		// Safety net for the per-video processing-check loop (lib/processing/loop.ts)
 		ctx.waitUntil(
-			sweepProcessingVideos(withSearchSync(rawEnv, ctx) as never, { ctx }).catch((error) =>
+			sweepProcessingVideos(env as never, { ctx }).catch((error) =>
 				logger.error('[ProcessingSweep] Run failed', { error: error instanceof Error ? error.message : String(error) }),
 			),
 		);
 		// R2 backfill: restart run loops that went quiet, and queue Bunny removals whose grace period is over (lib/media/backfill/)
 		ctx.waitUntil(
-			Promise.all([restartQuietRuns(rawEnv as never), queueDueRemovals(rawEnv as never)]).then(
+			Promise.all([restartQuietRuns(env as never), queueDueRemovals(env as never)]).then(
 				() => undefined,
 				(error) => logger.error('[Backfill] Sweep failed', { error: error instanceof Error ? error.message : String(error) }),
 			),
 		);
 		// R2 transcodes stuck in queued/transcoding (lib/media/r2-delivery.ts)
 		ctx.waitUntil(
-			sweepMediaJobs(rawEnv as never, Date.now(), ctx).then(
+			sweepMediaJobs(env as never, Date.now(), ctx).then(
 				() => undefined,
 				(error) => logger.error('[MediaSweep] Run failed', { error: error instanceof Error ? error.message : String(error) }),
 			),
 		);
 		ctx.waitUntil(
-			sweepVersions(rawEnv as never).then(
+			sweepVersions(env as never).then(
 				(r) => (r.sent || r.failed ? logger.warn('[BlurWomen] Jobs looked after', r) : undefined),
 				(error) => {
 					logger.error('[BlurWomen] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'blur-versions', error);
+					reportJobFailure(env, ctx, 'blur-versions', error);
 				},
 			),
 		);
 		ctx.waitUntil(
-			sweepPublicRenditionRevocations(rawEnv as never).catch((error) =>
+			sweepPublicRenditionRevocations(env as never).catch((error) =>
 				logger.error('[MediaSweep] Public rendition revocation sweep failed', { error: String(error) }),
 			),
 		);
 		// R2 transcodes that stalled (no progress, a late retry, waiting too long to start) flag the admin once (lib/media/troubleshoot.ts)
-		ctx.waitUntil(flagStalledTranscodes(rawEnv as never, ctx).then(() => undefined));
+		ctx.waitUntil(flagStalledTranscodes(env as never, ctx).then(() => undefined));
 		// Watch pages whose public content changed go to IndexNow (lib/indexnow.ts; production only)
 		ctx.waitUntil(
-			flushIndexNow(rawEnv as never).then(
+			flushIndexNow(env as never).then(
 				(r) => (r.sent ? logger.info('[IndexNow] Pinged', r) : undefined),
 				(error) => logger.error('[IndexNow] Flush failed', { error: error instanceof Error ? error.message : String(error) }),
 			),
 		);
 		// QA / stage only: erase the videos data (profile, channels, videos and their Bunny media) of
 		// E2E run accounts the auth server has deleted (lib/e2e/runUserSweep.ts)
-		ctx.waitUntil(sweepRunUsers(withSearchSync(rawEnv, ctx) as never).then(() => undefined));
+		ctx.waitUntil(sweepRunUsers(env as never).then(() => undefined));
 		// Admin jobs whose row stopped moving (a lost delivery, a consumer killed mid-step): sent again a few times at most, then stopped
 		// as failed with the Errors page item of their kind (lib/admin/jobs.ts sweepStalledJobs, #2458 review S3)
-		if (rawEnv.SEARCH_DB) {
-			const jobEnv = withSearchSync(rawEnv, ctx) as never;
+		if (env.SEARCH_DB) {
+			const jobEnv = env as never;
 			ctx.waitUntil(
 				sweepStalledJobs(jobEnv, { onFailed: adminJobFailed(jobEnv) }).then(
 					(r) => (r.resent || r.stopped ? logger.info('[AdminJobs] Watchdog', r) : undefined),
 					(error) => {
 						logger.error('[AdminJobs] Watchdog failed', { error: error instanceof Error ? error.message : String(error) });
-						reportJobFailure(rawEnv, ctx, 'admin-jobs-watchdog', error);
+						reportJobFailure(env, ctx, 'admin-jobs-watchdog', error);
 					},
 				),
 			);
 		}
 		// Caption changes a request could not finish (lib/captions/finish-changes.ts)
 		ctx.waitUntil(
-			finishCaptionChangesIfPending(rawEnv as never).catch((error) => {
+			finishCaptionChangesIfPending(env as never).catch((error) => {
 				logger.error('[CaptionVersions] Could not start the job for unfinished changes', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'captions-finish-changes', error);
+				reportJobFailure(env, ctx, 'captions-finish-changes', error);
 			}),
 		);
 		// On-device transcripts whose claim was lost: one run, queued here if it never ran (lib/captions/recover-transcripts.ts)
 		ctx.waitUntil(
-			startTranscriptRecoveryOnce(rawEnv as never).then(
+			startTranscriptRecoveryOnce(env as never).then(
 				(job) => (job ? logger.info('[CaptionVersions] Transcript recovery queued', { jobId: job.id, status: job.status }) : undefined),
 				(error) => {
 					logger.error('[CaptionVersions] Could not start the transcript recovery', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'captions-recover-transcripts', error);
+					reportJobFailure(env, ctx, 'captions-recover-transcripts', error);
 				},
 			),
 		);
 		// Who uploaded the images stored before the index of them: one run, queued here if it never ran (lib/csam/imageOwners.ts)
 		ctx.waitUntil(
-			startImageIndexOnce(rawEnv as never).then(
+			startImageIndexOnce(env as never).then(
 				(job) => (job ? logger.info('[ImageOwners] Index job queued', { jobId: job.id, status: job.status }) : undefined),
 				(error) => {
 					logger.error('[ImageOwners] Could not start the index job', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'images-index-owners', error);
+					reportJobFailure(env, ctx, 'images-index-owners', error);
 				},
 			),
 		);
 		// Safety net for per-object index repairs (lib/search/repairs.ts): a lost job message
 		ctx.waitUntil(
-			kickRepairJobIfPending(rawEnv as never).catch((error) =>
+			kickRepairJobIfPending(env as never).catch((error) =>
 				logger.error('[IndexRepair] Could not start the repair job', { error: error instanceof Error ? error.message : String(error) }),
 			),
 		);
@@ -1148,75 +1156,75 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// record writes go through the search-sync wrapper so an abandoned
 		// placeholder leaves the channel's lists.
 		ctx.waitUntil(
-			sweepStaleUploads(withSearchSync(rawEnv, ctx) as never).catch((error) =>
+			sweepStaleUploads(env as never).catch((error) =>
 				logger.error('[UploadReaper] Sweep failed', { error: error instanceof Error ? error.message : String(error) }),
 			),
 		);
 		// Hourly: the admin's list of the reaper's results against the results themselves (lib/uploads/stale-list.ts)
 		ctx.waitUntil(
-			refreshStaleList(rawEnv as never)
+			refreshStaleList(env as never)
 				.then((r) => (r.read || r.removed ? logger.info('[UploadReaper] List compared', r) : undefined))
 				.catch((error) => {
 					logger.error('[UploadReaper] List not compared', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'stale-uploads-list', error);
+					reportJobFailure(env, ctx, 'stale-uploads-list', error);
 				}),
 		);
 		// Hourly: copies in the reaper's delete history of accounts that were erased (lib/uploads/delete-history.ts)
 		ctx.waitUntil(
-			tidyDeleteHistory(rawEnv as never)
+			tidyDeleteHistory(env as never)
 				.then((r) => (r.erased || r.held || r.seen ? logger.info('[UploadReaper] Delete history looked at', r) : undefined))
 				.catch((error) => {
 					logger.error('[UploadReaper] Delete history not looked at', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'upload-delete-history', error);
+					reportJobFailure(env, ctx, 'upload-delete-history', error);
 				}),
 		);
 		// Hourly: social import sources whose scheduled sync is due (wiki TOOLS-ADMIN TA-9, lib/importSources/job.ts)
 		ctx.waitUntil(
-			queueDueSources(withSearchSync(rawEnv, ctx) as never)
+			queueDueSources(env as never)
 				.then((queued) => (queued ? logger.info('[ImportSources] Due syncs queued', { queued }) : undefined))
 				.catch((error) => {
 					logger.error('[ImportSources] Due syncs not queued', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'import-sources-due', error);
+					reportJobFailure(env, ctx, 'import-sources-due', error);
 				}),
 		);
 		// Hourly: pre-encoded renditions from desktop Studio that were never finished or used (D11, lib/media/prebuilt.ts)
 		ctx.waitUntil(
-			sweepStaging(rawEnv as never)
+			sweepStaging(env as never)
 				.then((r) => (r.deleted ? logger.info('[Renditions] Staging sweep', r) : undefined))
 				.catch((error) => {
 					logger.error('[Renditions] Staging sweep failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'renditions-staging-sweep', error);
+					reportJobFailure(env, ctx, 'renditions-staging-sweep', error);
 				}),
 		);
 		// Hourly, QA / stage only: purge the test library's leaked Bunny videos (no record,
 		// or a record soft-deleted 30+ min ago; lib/uploads/testLibraryPurge.ts)
-		ctx.waitUntil(startScheduledPurge(rawEnv as never).then(() => undefined));
+		ctx.waitUntil(startScheduledPurge(env as never).then(() => undefined));
 		// Hourly: privacy footprint passes ops started keep going, and a bucket whose footprints
 		// lost a write gets a new pass (lib/privacy/footprints.ts)
 		ctx.waitUntil(
-			maintainFootprintPasses(rawEnv as never)
+			maintainFootprintPasses(env as never)
 				.then((result) => (result.resumed.length || result.restarted.length ? logger.info('[PrivacyFootprints] Passes maintained', result) : undefined))
 				.catch((error) => {
 					logger.error('[PrivacyFootprints] Pass upkeep failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'privacy-footprints', error);
+					reportJobFailure(env, ctx, 'privacy-footprints', error);
 				}),
 		);
 		// Hourly: the upcoming model is filled once from R2; a deleted stream's chat and reminders are removed
 		// even if the job's message was lost (lib/live/metadata.ts, wiki E17)
 		ctx.waitUntil(
-			maintainLiveMetadata(rawEnv as never).catch((error) => {
+			maintainLiveMetadata(env as never).catch((error) => {
 				logger.error('[Live] Metadata upkeep failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'live-metadata', error);
+				reportJobFailure(env, ctx, 'live-metadata', error);
 			}),
 		);
 		// Hourly: creator support (lib/support/jobs.ts): release held gifts; at 01 UTC reconcile, disputes, payees.
 		// Nothing is queued until support has data (one keyed read).
 		ctx.waitUntil(
-			queueSupportCron(rawEnv as never)
+			queueSupportCron(env as never)
 				.then((kinds) => (kinds.length ? logger.info('[Support] Cron jobs queued', { kinds }) : undefined))
 				.catch((error) => {
 					logger.error('[Support] Cron queueing failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'support-cron', error);
+					reportJobFailure(env, ctx, 'support-cron', error);
 				}),
 		);
 		// The app release index runs in the 10-minute tick (above): this invocation's subscription import may spend
@@ -1224,19 +1232,19 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// Hourly: move legacy channel subscriptions into D1 (SCALABILITY-AUDIT AV-4)
 		ctx.waitUntil(
 			// Hourly: subscriptions whose renewal never arrived are checked with their provider (lib/billing/service.ts)
-			queueReconciles(rawEnv as never)
+			queueReconciles(env as never)
 				.then((n) => (n ? logger.info('[Billing] Reconciles queued', { n }) : undefined))
 				.catch((error) => {
 					logger.error('[Billing] Reconcile queueing failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'billing-reconcile', error);
+					reportJobFailure(env, ctx, 'billing-reconcile', error);
 				}),
 		);
 		ctx.waitUntil(
-			importPendingSubscriptions(rawEnv as never)
+			importPendingSubscriptions(env as never)
 				.then((result) => logger.info('[SubscriptionImport] Run finished', { ...result }))
 				.catch((error) => {
 					logger.error('[SubscriptionImport] Run failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'subscription-import', error);
+					reportJobFailure(env, ctx, 'subscription-import', error);
 				}),
 		);
 		// Soft deletes past the restore window (admin and creator deletes, Islamic seasons) are purged by the
@@ -1247,142 +1255,140 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// us; purge directly (through the search-sync wrapper, as the job does) and say so on the Errors page.
 		ctx.waitUntil(
 			(async () => {
-				const env = withSearchSync(rawEnv, ctx) as never;
-				const net = await runDeletionSafetyNet(env);
+				const net = await runDeletionSafetyNet(env as never);
 				// A new environment has no pass yet: that is not a gap worth an Errors page item
 				if (net.ran && net.lastRunAt) {
 					logger.error('[DeletionCleanup] Safety net ran: no retention purge job for 3 hours', { lastRunAt: net.lastRunAt });
-					reportJobFailure(rawEnv, ctx, 'deletion-safety-net', new Error(`No retention purge job ran since ${net.lastRunAt}; the videos side purged directly`));
+					reportJobFailure(env, ctx, 'deletion-safety-net', new Error(`No retention purge job ran since ${net.lastRunAt}; the videos side purged directly`));
 				} else if (net.ran) logger.info('[DeletionCleanup] Safety net ran the first pass', {});
 			})().catch((error) => {
 				logger.error('[DeletionCleanup] Safety net failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'deletion-safety-net', error);
+				reportJobFailure(env, ctx, 'deletion-safety-net', error);
 			}),
 		);
 		// Ads beside videos wait on admin-api's 5-minute run over the open reports (lib/ads/video.ts)
 		ctx.waitUntil(
-			openReportsStopped(rawEnv as never)
+			openReportsStopped(env as never)
 				.then((why) => {
 					if (!why) return;
 					logger.error('[Ads] The run over open reports stopped', { why });
-					reportJobFailure(rawEnv, ctx, 'ads-open-reports', new Error(why));
+					reportJobFailure(env, ctx, 'ads-open-reports', new Error(why));
 				})
 				.catch((error) => {
 					logger.error('[Ads] The run over open reports not checked', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'ads-open-reports', error);
+					reportJobFailure(env, ctx, 'ads-open-reports', error);
 				}),
 		);
 		// Hourly: uploads that went quiet are completed or flagged for a
 		// re-upload, never left hanging (lib/uploads/lifecycle.ts). Through the
 		// search-sync wrapper so the ownership index sees the new status.
 		ctx.waitUntil(
-			sweepStalledUploads(withSearchSync(rawEnv, ctx) as never)
+			sweepStalledUploads(env as never)
 				.catch((error) => logger.error('[Uploads] Stalled-upload sweep failed', { error: error instanceof Error ? error.message : String(error) })),
 		);
 		// Hourly: discovery ranking (lib/ranking/job.ts) as an admin job: retried with backoff, DLQ, and an
 		// Errors page item when it gives up. Skipped while one is queued or running, or ran under 50 min ago.
 		ctx.waitUntil(
-			startDiscoveryRank(rawEnv as never, 'system', { scheduled: true }).then(
+			startDiscoveryRank(env as never, 'system', { scheduled: true }).then(
 				(r) => (r.existing ? undefined : logger.info('[Discovery] Ranking run queued', { jobId: r.job?.id })),
 				(error) => {
 					logger.error('[Discovery] Ranking run not queued', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'discovery-rank-schedule', error);
+					reportJobFailure(env, ctx, 'discovery-rank-schedule', error);
 				},
 			),
 		);
 		// Hourly: exact analytics totals rebuilt from the lake (lib/analytics/lake-rebuild.ts) as an admin job;
 		// nothing while ANALYTICS_LAKE is not bound
 		ctx.waitUntil(
-			startLakeRebuild(rawEnv as never, 'system', { scheduled: true }).then(
+			startLakeRebuild(env as never, 'system', { scheduled: true }).then(
 				(r) => (r.existing ? undefined : logger.info('[Lake] Rebuild run queued', { jobId: r.job?.id })),
 				(error) => {
 					logger.error('[Lake] Rebuild run not queued', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'analytics-lake-schedule', error);
+					reportJobFailure(env, ctx, 'analytics-lake-schedule', error);
 				},
 			),
 		);
 		// Hourly: Move from YouTube upkeep: stale consents, settled imports closed, idle ones ended,
 		// old snapshots emptied (lib/youtube-import/sweep.ts)
 		ctx.waitUntil(
-			sweepYoutubeImports(withSearchSync(rawEnv, ctx) as never).then(
+			sweepYoutubeImports(env as never).then(
 				() => undefined,
 				(error) => {
 					logger.error('[YouTubeImport] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'youtube-import-sweep', error);
+					reportJobFailure(env, ctx, 'youtube-import-sweep', error);
 				},
 			),
 		);
 		return;
 	}
 	// Retention deletes go through the search-sync wrapper so removed content leaves the index.
-	const env = withSearchSync(rawEnv, ctx);
 	ctx.waitUntil(
 		(async () => {
 			try {
 				// Search and ownership indexes: weekly, one queued reconcile job per kind, each walking its
 				// whole bucket in steps through the admin-jobs queue; daily, the repair job (lib/search/reconcileJobs.ts)
-				await startIndexReconcile(rawEnv as never);
-				await queueDuplicateReconciliation(rawEnv as never);
+				await startIndexReconcile(env as never);
+				await queueDuplicateReconciliation(env as never);
 			} catch (error) {
 				logger.error('[IndexMaintenance] Could not queue the daily passes', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'index-reconcile', error);
+				reportJobFailure(env, ctx, 'index-reconcile', error);
 			}
 			try {
 				// Kept originals past their retention: a queued admin job, a page per step (lib/media/originals-sweep-job.ts)
-				await startOriginalsSweep(rawEnv as never);
+				await startOriginalsSweep(env as never);
 			} catch (error) {
 				logger.error('[Originals] Could not queue the retention sweep', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'originals-sweep', error);
+				reportJobFailure(env, ctx, 'originals-sweep', error);
 			}
 			try {
 				// R2 vs Bunny cost inputs for yesterday (lib/media/costs.ts; never throws)
-				const costs = await collectDeliveryCosts(rawEnv as never);
+				const costs = await collectDeliveryCosts(env as never);
 				logger.info('[MediaCosts] Daily run', costs);
 			} catch (error) {
 				logger.error('[MediaCosts] Daily run failed', { error: error instanceof Error ? error.message : String(error) });
 			}
 			try {
 				// Short vs video: classify videos added by imports, syncs and uploads (lib/video-format/job.ts)
-				const daily = await startDailyVideoFormatRun(rawEnv as never);
+				const daily = await startDailyVideoFormatRun(env as never);
 				logger.info('[VideoFormat] Daily run', daily);
 			} catch (error) {
 				logger.error('[VideoFormat] Daily run failed to start', { error: error instanceof Error ? error.message : String(error) });
 			}
 			try {
 				// Thumbnail shapes: flag (Errors page) any thumbnail that does not match its video (lib/thumbnail/repair.ts)
-				const thumbs = await startDailyThumbnailCheck(rawEnv as never);
+				const thumbs = await startDailyThumbnailCheck(env as never);
 				logger.info('[ThumbnailRepair] Daily run', thumbs);
 			} catch (error) {
 				logger.error('[ThumbnailRepair] Daily run failed to start', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'thumbnail-check', error);
+				reportJobFailure(env, ctx, 'thumbnail-check', error);
 			}
 			// Comments a channel removed more than 90 days ago (lib/channelComments/jobs.ts; queued pages, never throws)
-			await startCommentPurge(rawEnv as never, ctx);
+			await startCommentPurge(env as never, ctx);
 			try {
 				// Channel moves of the last 48 hours checked again (wiki AUN-CHANNEL-CLAIM §3.3)
-				const moves = await reverifyRecentTransfers(withSearchSync(rawEnv, ctx) as never);
+				const moves = await reverifyRecentTransfers(env as never);
 				if (moves.checked) logger.info('[ChannelMoves] Re-verify run', moves);
-				if (moves.failed) reportJobFailure(rawEnv, ctx, 'channel-move-reverify', new Error(`${moves.failed} channel move(s) could not be re-verified`));
+				if (moves.failed) reportJobFailure(env, ctx, 'channel-move-reverify', new Error(`${moves.failed} channel move(s) could not be re-verified`));
 			} catch (error) {
 				logger.error('[ChannelMoves] Re-verify run failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'channel-move-reverify', error);
+				reportJobFailure(env, ctx, 'channel-move-reverify', error);
 			}
 			try {
 				// Live QoE, events and segment indexes past 90 days (lib/live/qoe.ts)
-				if (rawEnv.SEARCH_DB) await pruneLiveData(rawEnv.SEARCH_DB);
+				if (env.SEARCH_DB) await pruneLiveData(env.SEARCH_DB);
 			} catch (error) {
 				logger.error('[Live] Prune failed', { error: error instanceof Error ? error.message : String(error) });
 			}
 			try {
 				// Upload rate limits (AV-14): drop windows of users who stopped uploading and expired leases.
-				if (rawEnv.SEARCH_DB) await pruneRateLimits(rawEnv.SEARCH_DB);
+				if (env.SEARCH_DB) await pruneRateLimits(env.SEARCH_DB);
 				// Expired native telemetry event-ID dedupe rows (AlUmmahNowCore#8)
-				if (rawEnv.SEARCH_DB) await pruneTelemetryDedupe(rawEnv.SEARCH_DB);
+				if (env.SEARCH_DB) await pruneTelemetryDedupe(env.SEARCH_DB);
 				// Upload-limit hits older than 30 days (the Creators page shows the last 7)
-				if (rawEnv.SEARCH_DB) await pruneLimitHits(rawEnv.SEARCH_DB);
+				if (env.SEARCH_DB) await pruneLimitHits(env.SEARCH_DB);
 			} catch (error) {
 				logger.error('[RateLimit] Prune failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'rate-limit-prune', error);
+				reportJobFailure(env, ctx, 'rate-limit-prune', error);
 			}
 		})(),
 	);
@@ -1390,71 +1396,71 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		(async () => {
 			// Channel teams (docs/specs/CHANNEL-ROLES.md §9, §11): close invitations
 			// past 14 days, delete activity rows older than a year.
-			if (!rawEnv.SEARCH_DB) return;
+			if (!env.SEARCH_DB) return;
 			try {
-				const stale = await resolveStaleClaims(rawEnv.SEARCH_DB, (channelId, userId) => roleOnChannel(rawEnv as never, channelId, userId));
+				const stale = await resolveStaleClaims(env.SEARCH_DB, (channelId, userId) => roleOnChannel(env as never, channelId, userId));
 				let expired = 0;
 				for (let batch = 0; batch < 10; batch++) {
-					const closed = await expireInvites(rawEnv.SEARCH_DB);
+					const closed = await expireInvites(env.SEARCH_DB);
 					expired += closed;
 					if (closed < 500) break;
 				}
-				const pruned = await pruneTeamActivity(rawEnv.SEARCH_DB);
+				const pruned = await pruneTeamActivity(env.SEARCH_DB);
 				logger.info('[ChannelTeam] Daily sweep finished', { stale, expired, pruned });
 			} catch (error) {
 				logger.error('[ChannelTeam] Daily sweep failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'channel-team', error);
+				reportJobFailure(env, ctx, 'channel-team', error);
 			}
 		})(),
 	);
 	ctx.waitUntil(
 		(async () => {
 			// Collaboration invitations past 14 days (AUN-958)
-			if (!rawEnv.SEARCH_DB) return;
+			if (!env.SEARCH_DB) return;
 			try {
-				const expired = await expireCollaborations(rawEnv);
+				const expired = await expireCollaborations(env);
 				if (expired) logger.info('[Collaborations] Invitations expired', { expired });
-				await forgetOldChanges(rawEnv);
+				await forgetOldChanges(env);
 			} catch (error) {
 				logger.error('[Collaborations] Expiry failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'collaborations', error);
+				reportJobFailure(env, ctx, 'collaborations', error);
 			}
 		})(),
 	);
 	ctx.waitUntil(
 		(async () => {
 			// Live chat removed or held 30 days ago (wiki E17-D1)
-			if (!rawEnv.SEARCH_DB) return;
+			if (!env.SEARCH_DB) return;
 			try {
-				const purged = await purgeRemovedChat(rawEnv.SEARCH_DB);
+				const purged = await purgeRemovedChat(env.SEARCH_DB);
 				if (purged) logger.info('[LiveChat] Retention purge', { purged });
 			} catch (error) {
 				logger.error('[LiveChat] Retention purge failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'live-chat-retention', error);
+				reportJobFailure(env, ctx, 'live-chat-retention', error);
 			}
 		})(),
 	);
 	// Files of uploaded pictures that a stopped check or decision left behind (lib/media/picture-files.ts). Then what needs a
 	// look is counted for the admin: failed checks, public files that can't be removed, originals that wait (picture-check.ts)
 	ctx.waitUntil(
-		sweepPictureFiles(rawEnv as never).then(
+		sweepPictureFiles(env as never).then(
 			({ deleted }) => (deleted ? logger.info('[PictureFiles] Files without a picture removed', { files: deleted }) : undefined),
 			(error) => {
 				logger.error('[PictureFiles] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'picture-files', error);
+				reportJobFailure(env, ctx, 'picture-files', error);
 			},
-		).then(() => reportPictureTrouble(rawEnv as never, ctx)).then(
+		).then(() => reportPictureTrouble(env as never, ctx)).then(
 			(r) => (r.failed || r.stuck || r.grey || r.waiting ? logger.warn('[PictureCheck] Pictures need a look', r) : undefined),
 			(error) => {
 				logger.error('[PictureCheck] Failed pictures not counted', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'picture-trouble', error);
+				reportJobFailure(env, ctx, 'picture-trouble', error);
 			},
 		),
 	);
 	// Profile email reports older than 30 days (lib/admin/profile-email-reports.ts), on a budget of their own
 	ctx.waitUntil(
 		(async () => {
-			const bucket = (rawEnv as unknown as { ADMIN_BACKUPS?: R2Bucket }).ADMIN_BACKUPS;
+			const bucket = (env as unknown as { ADMIN_BACKUPS?: R2Bucket }).ADMIN_BACKUPS;
 			if (!bucket) return;
 			try {
 				const now = new Date();
@@ -1463,7 +1469,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				if (records.deleted || pointers.deleted || records.paused || pointers.paused) logger.info('[ProfileEmails] Expired reports swept', { records, pointers });
 			} catch (error) {
 				logger.error('[ProfileEmails] Report sweep failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'profile-email-reports', error);
+				reportJobFailure(env, ctx, 'profile-email-reports', error);
 			}
 		})(),
 	);
@@ -1472,15 +1478,15 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			try {
 				const result = await enforceRetention(env, new Date());
 				logger.info('[Retention] Retention sweep finished', { complete: result.complete, sweeps: result.sweeps });
-				flagRetentionBehind(rawEnv, ctx, result.behind);
+				flagRetentionBehind(env, ctx, result.behind);
 				// A sweep that failed did not stop the others
 				for (const { sweep, error } of result.failures) {
 					logger.error('[Retention] Retention sweep failed', { sweep, error: error instanceof Error ? error.message : String(error) });
-					reportJobFailure(rawEnv, ctx, 'retention', error);
+					reportJobFailure(env, ctx, 'retention', error);
 				}
 			} catch (error) {
 				logger.error('[Retention] Retention sweep failed', { error: error instanceof Error ? error.message : String(error) });
-				reportJobFailure(rawEnv, ctx, 'retention', error);
+				reportJobFailure(env, ctx, 'retention', error);
 			}
 		})(),
 	);
@@ -1541,13 +1547,13 @@ function queue(batch: MessageBatch<unknown>, env: AppBindings, ctx: ExecutionCon
 	return runWithErrorTrail({ job: batchJob(batch), ctx }, () => withJobPokes(env as never, dbs, ctx, () => handleQueueBatch(batch, env, ctx)));
 }
 
-async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, ctx: ExecutionContext): Promise<void> {
-	env = withDiscoveryVisibilityWrites(env);
+async function handleQueueBatch(batch: MessageBatch<unknown>, plainEnv: AppBindings, ctx: ExecutionContext): Promise<void> {
+	const env = indexedEnv(plainEnv, ctx);
 	await loadRetention((env as { global_settings?: RetentionBucket }).global_settings);
 	try {
 		// Run-account erasures (#887) are admin jobs on their own capped queue
 		if (batch.queue.startsWith('al-ummah-now-admin-jobs') || batch.queue.startsWith('al-ummah-now-run-erase')) {
-			const jobEnv = withSearchSync(env, ctx) as never;
+			const jobEnv = env as never;
 			await handleAdminJobBatch(batch as unknown as { messages: readonly JobMessage[] }, jobEnv, { ...ADMIN_JOB_HANDLERS, [CARD_JOB]: async (_env, job) => {
 				const result = await runCardPublish(jobEnv, job, ctx);
 				await resolveCardPublishAlert(jobEnv, ctx, job);
@@ -1557,24 +1563,24 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 		}
 		// Move from YouTube jobs (lib/youtube-import/jobs.ts), one per invocation
 		if (batch.queue.startsWith('al-ummah-now-yt-import')) {
-			await handleYtImportBatch(batch as never, withSearchSync(env, ctx) as never, ctx);
+			await handleYtImportBatch(batch as never, env as never, ctx);
 			return;
 		}
 		// URL pulls (lib/agents/pull.ts, wiki AUN-AGENTS §6.3): one step per invocation, then their dead letters
 		if (isPullQueue(batch.queue)) {
-			await handlePullBatch(batch, withSearchSync(env, ctx) as never);
+			await handlePullBatch(batch, env as never);
 			return;
 		}
 		if (isPullDeadLetterQueue(batch.queue)) {
-			await handlePullDeadLetters(batch, withSearchSync(env, ctx) as never);
+			await handlePullDeadLetters(batch, env as never);
 			return;
 		}
 		// Account events from Auth (lib/account-events/jobs.ts), one per invocation
 		if (isAccountEventQueue(batch.queue)) {
-			await handleAccountEventBatch(batch as never, withSearchSync(env, ctx) as never, ctx);
+			await handleAccountEventBatch(batch as never, env as never, ctx);
 			return;
 		}
-		const synced = withSearchSync(env, ctx) as never;
+		const synced = env as never;
 		// The same queue carries the Short/video format backfill (lib/video-format/job.ts) and the upload reaper
 		const isFormat = (m: { body: unknown }) => (m.body as { kind?: unknown } | null)?.kind === VIDEO_FORMAT_JOB_KIND;
 		for (const msg of batch.messages.filter(isFormat)) await handleVideoFormatMessage(synced, msg);

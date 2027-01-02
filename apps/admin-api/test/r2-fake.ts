@@ -7,6 +7,7 @@
 export class MemoryR2 {
   data = new Map<string, string>();
   private etags = new Map<string, string>();
+  private uploaded = new Map<string, Date>();
   private clock = 0;
   puts = 0;
   constructor(private readonly latencyMs = 0) {}
@@ -29,7 +30,7 @@ export class MemoryR2 {
     const v = this.data.get(key);
     if (v === undefined) return null;
     const etag = this.etags.get(key) ?? 'e0';
-    return { etag, text: async () => v, json: async <T>() => JSON.parse(v) as T };
+    return { etag, uploaded: this.uploaded.get(key), text: async () => v, json: async <T>() => JSON.parse(v) as T };
   }
 
   async put(key: string, value: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) {
@@ -40,7 +41,8 @@ export class MemoryR2 {
     this.puts++;
     this.data.set(key, value);
     this.etags.set(key, `e${++this.clock}`);
-    return { key, etag: this.etags.get(key), uploaded: new Date(1_700_000_000_000 + this.clock) };
+    this.uploaded.set(key, new Date(1_700_000_000_000 + this.clock));
+    return { key, etag: this.etags.get(key), uploaded: this.uploaded.get(key) };
   }
 
   async delete(key: string) {

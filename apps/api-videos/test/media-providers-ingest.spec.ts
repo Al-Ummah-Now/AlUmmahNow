@@ -273,6 +273,21 @@ describe('R2-only upload through our own TUS target', () => {
 		assert.equal((await first).status, 204);
 	});
 
+	it('the upload that the gate finishes has its new version in the index', async () => {
+		const e = env();
+		const waiting: Promise<unknown>[] = [];
+		const gate = new TusUploadGate({ waitUntil: (p: Promise<unknown>) => void waiting.push(p) } as DurableObjectState, e);
+		Object.assign(e, { TUS_UPLOAD_GATE: { idFromName: (id: string) => id, get: () => gate } });
+		const t = await r2Upload(e);
+		const id = (await t.post()).headers.get('Location')!.split('/').pop()!;
+		for (let offset = 0; offset < SIZE; offset += CHUNK) assert.equal((await t.patch(id, offset)).status, 204);
+		for (let p; (p = waiting.shift()); ) await p;
+		const record = JSON.parse(e.videos.store.get(ID)!);
+		assert.equal(record.uploadStatus, 'processing');
+		const row = e.SEARCH_DB.db.prepare("SELECT source_version, upload_status FROM content_ownership WHERE kind = 'video' AND id = ?").get(ID);
+		assert.deepEqual({ ...row }, { source_version: e.videos.uploaded.get(ID)!.getTime(), upload_status: 'processing' });
+	});
+
 	it('a lost connection to the upload gate answers retry-later, never an unhandled 500 (#2201)', async () => {
 		const e = env();
 		const gate = new TusUploadGate({ waitUntil() {} } as DurableObjectState, e);

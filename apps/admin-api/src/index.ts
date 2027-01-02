@@ -6,7 +6,7 @@ import { withBatchFailureLog } from './lib/queue-failure';
 import { sendHourlyAdminNotifications } from './lib/admin-notification-email';
 import { errorIngestSealed, writeFreezeResponse } from './lib/write-freeze';
 import { fromHono } from "chanfana";
-import { withJobPokes, type JobSourceDb, recordDiscoveryWriter, withDiscoveryVisibilityWrites, batchJob, idsFromRoute, loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
+import { withJobPokes, type JobSourceDb, recordDiscoveryWriter, withDiscoveryVisibilityWrites, withIndexedVideos, batchJob, idsFromRoute, loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { runWithSteps, timedBindings } from '@al-ummah/shared-types/request-steps';
 import { adminRequestOrigin } from './lib/request-origin';
@@ -456,6 +456,11 @@ app.get('/health', (c) => {
 // EXPORT
 // ==========================================
 
+/** The env of every event: a video written through it ends what is kept of it, and its index row follows. */
+export function indexedEnv<E>(env: E): E {
+  return withIndexedVideos(withDiscoveryVisibilityWrites(env), { queue: (env as { queue?: { send(message: unknown): Promise<unknown> } } | undefined)?.queue, logger });
+}
+
 /**
  * Cron (wrangler triggers.crons):
  *   - every 5 minutes: queue status reads of open requests to auth (lib/authModerationQueue.ts)
@@ -469,7 +474,7 @@ app.get('/health', (c) => {
  *     at 50/80/100% and a projected overrun (production), daily spend jumps per env and driver (lib/opsCost.ts)
  */
 async function scheduled(controller: ScheduledController, env: AdminBindings, ctx: ExecutionContext): Promise<void> {
-  env = withDiscoveryVisibilityWrites(env);
+  env = indexedEnv(env);
   if (controller.cron === '*/5 * * * *' && env.RELEASE_NOTES_QUEUE) {
     ctx.waitUntil(requestReleaseScan(env).catch((error) => logger.error('[ReleaseNotes] Could not schedule index', { error })));
   }
@@ -610,7 +615,7 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
  *   - the jobs dashboard and its DLQ: al-ummah-now-jobs[-dlq][-env] (lib/jobs-dashboard/queue.ts)
  */
 function queue(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
-  return runWithErrorTrail({ job: batchJob(batch as never) }, () => withBatchFailureLog(batch, () => withJobPokes(env, jobSourcesOf(batch.queue), undefined, () => handleQueueBatch(batch, withDiscoveryVisibilityWrites(env)))));
+  return runWithErrorTrail({ job: batchJob(batch as never) }, () => withBatchFailureLog(batch, () => withJobPokes(env, jobSourcesOf(batch.queue), undefined, () => handleQueueBatch(batch, indexedEnv(env)))));
 }
 
 /** The databases whose job rows a queue's work changes: the jobs dashboard reads them while it runs */
@@ -637,7 +642,7 @@ async function handleQueueBatch(batch: { queue: string; messages: readonly Queue
 // One error trail per request / queue batch: errors reported meanwhile carry the ids, failed upstream calls and steps
 const fetchHandler: typeof app.fetch = (request, env, ctx) =>
   runWithErrorTrail({ ...idsFromRoute(new URL(request.url).pathname), origin: adminRequestOrigin(request, env as object) }, () =>
-    runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(withDiscoveryVisibilityWrites(env)), ctx))),
+    runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(indexedEnv(env)), ctx))),
   );
 
 // A paused brand's admin API stays open to platform admins (wiki AUN-TENANTS 4)

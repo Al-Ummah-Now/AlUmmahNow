@@ -442,6 +442,23 @@ describe('#1240: a released video reaches the subscribers', () => {
     });
   });
 
+  it('the index message that cannot be queued is sent by the next run, with the version of the publish', async () => {
+    const { videos, channels, sent, queue } = setup(scheduled());
+    const publish = (on: object) => publishVideo(videos as never, meta('v', now), on as never, () => now, channels as never);
+    await assert.rejects(publish({ send: async () => { throw new Error('the queue is down'); } }), /the queue is down/);
+    assert.equal(videos.read('v').isPublic, true);
+    const { uploaded } = (await videos.get('v')) as unknown as { uploaded: Date };
+    assert.equal(await publish(queue), 'already-public');
+    assert.deepEqual(sent.map((m) => m.type), [MessageType.SearchIndexSync, MessageType.NotificationFanout]);
+    assert.deepEqual([sent[0]!.payload.id, sent[0]!.payload.version, sent[0]!.payload.object.isPublic], ['v', uploaded.getTime(), true]);
+  });
+
+  it('a video that its owner made public before its time is left alone', async () => {
+    const { videos, channels, sent, queue } = setup(scheduled({ isPublic: true }));
+    assert.equal(await publishVideo(videos as never, meta('v', now), queue as never, () => now, channels as never), 'already-public');
+    assert.deepEqual(sent, []);
+  });
+
   it('an imported video a person scheduled here is published at its release, and announced', async () => {
     const { videos, channels, sent, queue } = setup(scheduled({ originalPublishedAt: '2021-05-01T00:00:00.000Z' }));
     await publishVideo(videos as never, meta('v', now), queue as never, () => now, channels as never);
