@@ -7,12 +7,14 @@
  * re-sorts it, and reads re-sort from fresh video data (views change) at most
  * once per ORDER_REFRESH_MS, writing the order back after the response with
  * `orderRefreshedAt` (one conditional write, dropped when another got there first).
+ * That re-sort reads the index (title, dates, views, duration in one query), not every record.
  * Between refreshes every reader uses the stored, already sorted order, so
  * an anonymous read never loads the whole playlist and pages stay stable.
  */
 import { playlistSortOf, sortPlaylistVideoIds, type PlaylistSort, type PlaylistSortVideo } from '@al-ummah/shared-types';
 import R2Repository from './r2Repo';
 import { logger } from './logger';
+import { playlistVideoRows, type PlaylistVideoRow } from './search/ownership';
 import type { PlaylistType, VideoType } from './playlists';
 
 /** How long a stored automatic order is used before a read re-sorts it. */
@@ -73,16 +75,39 @@ export function isOrderStale(playlist: { orderRefreshedAt?: string; orderVersion
 
 const sameOrder = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
+/** A playlist's order for one request, and what was read to work it out. */
+export interface OrderedPlaylist {
+	ids: string[];
+	sort: PlaylistSort;
+	/** Records read because the index has no row for them (none for a stored order) */
+	videos: Map<string, VideoType>;
+	/** The index's rows, when they were read */
+	rows?: ReadonlyMap<string, PlaylistVideoRow>;
+	/** What each video was sorted by, when this read sorted: the order is then stored (refreshStoredOrder) */
+	sortedBy?: (id: string) => PlaylistSortVideo | null;
+}
+
 /**
- * The playlist's ids in order, with the videos loaded for an automatic sort
- * (empty map for manual: nothing to read).
+ * The playlist's ids in order. A stale automatic order is sorted from the index;
+ * only a video without a usable row there is read.
  */
-export async function orderedPlaylist(env: { videos: R2Bucket }, playlist: PlaylistType, now = Date.now()): Promise<{ ids: string[]; videos: Map<string, VideoType>; sort: PlaylistSort }> {
+export async function orderedPlaylist(env: { videos: R2Bucket; SEARCH_DB?: unknown }, playlist: PlaylistType, now = Date.now()): Promise<OrderedPlaylist> {
 	const sort = playlistSortOf(playlist);
+	const stored = playlist.videos || [];
 	// Manual, or an automatic order sorted recently: the stored order is it
-	if (sort.sortMode !== 'auto' || !isOrderStale(playlist, now)) return { ids: [...(playlist.videos || [])], videos: new Map(), sort };
-	const videos = await loadPlaylistVideos(env, playlist.videos || []);
-	return { ids: orderOf(playlist, videos, sort), videos, sort };
+	if (sort.sortMode !== 'auto' || !isOrderStale(playlist, now) || !stored.length) return { ids: [...stored], videos: new Map(), sort };
+	const rows = await playlistVideoRows(env as never, stored);
+	const videos = await loadPlaylistVideos(env, stored.filter((id) => !rows.has(id)));
+	const ofRecord = sortVideoOf(videos);
+	const sortedBy = (id: string) => rows.get(id)?.sort ?? ofRecord(id);
+	return {
+		ids: sortPlaylistVideoIds(stored, sort, sortedBy, (playlist as { videoAddedAt?: Record<string, string> }).videoAddedAt ?? {}),
+		videos,
+		sort,
+		rows,
+		// Nothing could be read: that order is no order to store
+		...(rows.size || videos.size ? { sortedBy } : {}),
+	};
 }
 
 /**
@@ -116,21 +141,21 @@ export async function persistAutoOrder(env: { playlists: R2Bucket; videos: R2Buc
  * order or anyone changed the playlist meanwhile (an add or edit sorts it itself).
  */
 export function refreshStoredOrder(
-	env: { playlists: R2Bucket; videos: R2Bucket },
+	env: { playlists: R2Bucket },
 	playlist: PlaylistType,
-	ordered: readonly string[],
-	videos: Map<string, VideoType>,
+	ordered: OrderedPlaylist,
 	waitUntil: ((p: Promise<unknown>) => void) | null,
 ): void {
 	// Only after a read that re-sorted (stale order): store it and the refresh time
-	if (playlistSortOf(playlist).sortMode !== 'auto' || videos.size === 0) return;
-	const sorted = new Set(ordered);
+	const { sortedBy } = ordered;
+	if (!sortedBy) return;
+	const sorted = new Set(ordered.ids);
 	const task = new R2Repository<PlaylistType>(env.playlists).refreshObject(playlist.id, (fresh) => {
 		const sort = playlistSortOf(fresh);
 		if (sort.sortMode !== 'auto' || !isOrderStale(fresh)) return false;
 		// A video this read did not load: whoever added it stores the order
 		if ((fresh.videos || []).some((id) => !sorted.has(id))) return false;
-		fresh.videos = orderOf(fresh, videos, sort);
+		fresh.videos = sortPlaylistVideoIds(fresh.videos || [], sort, sortedBy, (fresh as { videoAddedAt?: Record<string, string> }).videoAddedAt ?? {});
 		markOrderRefreshed(fresh);
 		return true;
 	}).catch((error) => {

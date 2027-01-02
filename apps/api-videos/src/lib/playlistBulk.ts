@@ -30,7 +30,7 @@ import { canManagePlaylist, roleOnChannel, type ChannelAccessEnv } from './chann
 /** Re-exported: the one manage check (lib/channelAccess.ts) every playlist write uses. */
 export { canManagePlaylist };
 import { isInternalRecord, isVideoPubliclyVisible } from './visibility';
-import { orderedPlaylist, persistAutoOrder } from './playlistOrder';
+import { orderedPlaylist, persistAutoOrder, type OrderedPlaylist } from './playlistOrder';
 import { logger } from './logger';
 import type { PlaylistType, VideoType } from './playlists';
 
@@ -330,7 +330,7 @@ export async function reorderVideos(env: Pick<PlaylistEnv, 'playlists'>, playlis
 }
 
 /** One page of the playlist's entries for its managers: every stored id, with its video or null when unavailable. */
-export async function playlistManageItems(env: Pick<PlaylistEnv, 'videos'>, playlist: PlaylistType, offset: number, limit: number): Promise<{ items: PlaylistManageItem[]; order: string[]; known: Map<string, VideoType> }> {
+export async function playlistManageItems(env: Pick<PlaylistEnv, 'videos'>, playlist: PlaylistType, offset: number, limit: number): Promise<{ items: PlaylistManageItem[]; ordered: OrderedPlaylist }> {
 	// Sorted before the page is cut, so pages never overlap or skip
 	const ordered = await orderedPlaylist(env, playlist);
 	const ids = ordered.ids.slice(offset, offset + limit);
@@ -361,5 +361,5 @@ export async function playlistManageItems(env: Pick<PlaylistEnv, 'videos'>, play
 			} : null,
 		};
 	});
-	return { items, order: ordered.ids, known: ordered.videos };
+	return { items, ordered };
 }

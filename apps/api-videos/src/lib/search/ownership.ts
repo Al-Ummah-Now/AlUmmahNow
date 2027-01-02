@@ -57,6 +57,7 @@ import {
   type LiveStreamKind,
   OWNERSHIP_SOURCES,
   ALL_OWNERSHIP_KINDS,
+  type PlaylistSortVideo,
 } from '@al-ummah/shared-types';
 import type { ListedRow } from '../listedVideos';
 import { logger } from '../logger';
@@ -445,6 +446,48 @@ export async function videoIdsInIndex(env: OwnershipEnv, ids: string[]): Promise
     for (const row of results ?? []) found.add(row.id);
   }
   return found;
+}
+
+/** What the index says of a playlist's video: enough to sort by it, and which version of the record it is from. */
+export interface PlaylistVideoRow extends ListedRow {
+  /** What the automatic orders compare; null for a removed video (it sorts last) */
+  sort: PlaylistSortVideo | null;
+}
+
+/**
+ * The index rows of `ids`. Left out, so that the caller reads the record: a video without a row, one whose row waits for
+ * a repair, and one written before the title column. Empty without an index or when D1 fails; never throws.
+ */
+export async function playlistVideoRows(env: OwnershipEnv, ids: readonly string[]): Promise<Map<string, PlaylistVideoRow>> {
+  const rows = new Map<string, PlaylistVideoRow>();
+  const db = dbOf(env);
+  if (!db || !ids.length) return rows;
+  try {
+    // One JSON parameter: a playlist holds more videos than D1 takes parameters
+    const { results } = await db.prepare(
+      `SELECT id, ${LISTED_COLUMNS}, admin_title, created_at, duration, is_deleted, is_hidden FROM ${OWNERSHIP_TABLE} o
+       WHERE kind = 'video' AND id IN (SELECT value FROM json_each(?1)) AND admin_cols > 0
+         AND NOT EXISTS (SELECT 1 FROM index_repairs r WHERE r.entity = 'video' AND r.id = o.id)
+         AND NOT EXISTS (SELECT 1 FROM search_meta m WHERE m.key = ?2 || o.id)`,
+    ).bind(JSON.stringify(ids), ownershipDirtyPrefix('video')).all<ListedColumns & { id: string; admin_title: string | null; created_at: number | null; duration: number | null; is_deleted: number; is_hidden: number }>();
+    for (const row of results ?? []) {
+      const listed = listedRow(row);
+      rows.set(row.id, {
+        ...listed,
+        sort: row.is_deleted || row.is_hidden ? null : {
+          title: row.admin_title,
+          // The publish date, else the upload's (projectOwnership)
+          publishedAt: row.created_at === null ? null : new Date(row.created_at).toISOString(),
+          views: listed.views,
+          duration: row.duration,
+        },
+      });
+    }
+  } catch (error) {
+    rows.clear();
+    logger.warn("[Ownership] A playlist's rows cannot be read; its videos are read instead", { videos: ids.length, error: errorText(error) });
+  }
+  return rows;
 }
 
 /**

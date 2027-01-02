@@ -48,6 +48,26 @@ Cost: one list call on the settings bucket for the marks for each answer that is
 
 `test/list-reads.spec.ts` has a case for each way a video can stop being public. Add one there for a new rule.
 
+## A playlist's page
+
+`GET /api/playlists/:id?includeVideos=true` shows each video from its whole record, one bucket object each. A list of 110 videos read 110 objects, six at a time: about 8 seconds (production, 2027-01-02). `lib/playlistItems.ts` keeps what was made from the records, one object per playlist in the settings bucket, so every location and every viewer shares it.
+
+- **Checked on every request**, by the rule of the lists above: an item is used only with the visibility mark and the index version it was kept with. What is private, unlisted, removed, hidden, held, scheduled or processing is gone with the write that makes it so; an edit, an age limit or a comment is read again, that one video only.
+- **The playlist is never kept.** Its name, its privacy, who may open it and the order of its videos are read each time. Blur-women, the site's comment switch and the signed playback addresses are applied after, for the viewer who asks. Whether a category is for kids, and whether those rules are on, is compared with what the item was made under; if it changed, the video is read again.
+- **Nothing is kept** for a private playlist or a library list (Watch later, Likes), nor of a video that is not public, nor an item over 32 KB. One playlist keeps 2 MB at most, from its first video on; the rest is read each time.
+- **Not for long.** An item holds likes and published comments, so it is used for 24 hours at most. An hourly sweep removes each object whose oldest item is that old, so nothing stays in storage for more than about 25 hours. What left the list or is not public any more goes with the next visit's write. The erasure of an account drops everything: it leaves a mark first, and a request that began before the mark removes what it wrote; if that request ended too early, the sweep does it.
+- **Automatic order** is worked out from the index. Before, a list whose order was due (every ten minutes) read every record to sort, even for a request without its videos.
+
+110 videos, production's delays, six at once:
+
+| Request | Before | First visit | Next visit |
+|---|---|---|---|
+| With its videos | 7978 ms, 110 video reads | 8258 ms, 110 | 1630 ms, 0 |
+| With its videos, order due | 8677 ms, 110 | 8568 ms, 110 | 1630 ms, 0 |
+| Without its videos, order due | 8069 ms, 110 | 798 ms, 0 | 798 ms, 0 |
+
+A first visit is the first after 24 hours or after a release, which starts new marks. `test/playlist-reads.spec.ts` counts the reads and has a case for each way a video can disappear. Add one there for a new rule. `GET /api/playlists/:id/queue` still reads the record of each video.
+
 ## Home's snapshot and the marks
 
 The snapshot carries the mark of each video it lists; a video whose mark has moved is read. Two things moved many at once (production 2027-01-01, 07:26 to 07:46 UTC: 107 reads for one answer): an import, see above, and a release, which starts new marks for everything. After a release the first request still reads the videos, and then writes the new marks into the snapshot, so nobody else does. Before, each location read them again every minute until the next build, up to 30 minutes.

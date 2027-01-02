@@ -205,8 +205,8 @@ describe('a video that is not public now never comes from what was kept, even wh
 		await w.get(VIDEOS);
 		await w.lostIndex.put('s01', JSON.stringify({ ...w.videos.read('s01'), ageRestricted: true, title: 'Renamed' }));
 		await recordIndexRepair(w.db as never, { entity: 'video', id: 's01', reason: 'search-write', error: 'D1 was busy' });
-		assert.equal((await later(w, SHORTS)).body.items[1].title, 'Renamed');
 		assert.equal((await later(w, VIDEOS)).body.data.find((v: Json) => v.id === 's01').title, 'Renamed');
+		assert.equal((await later(w, SHORTS)).body.items[1].title, 'Renamed');
 	});
 
 	it('Shorts of a channel that was suspended, hidden or made private, or of a test account', async () => {

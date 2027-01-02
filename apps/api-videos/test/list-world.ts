@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { forgetFeatureSwitches, ownershipCompleteKey, readSwitchRows, recordDiscoveryWriter, syncOwnership, syncSearchDocument, withDiscoveryVisibilityWrites } from '@al-ummah/shared-types';
 import { DiscoveryHome } from '../src/endpoints/discovery/home';
+import { PlaylistFetch } from '../src/endpoints/playlist/playlistFetch';
 import { ShortsPublicFeed } from '../src/endpoints/video/publicPlay';
 import { VideosList } from '../src/endpoints/video/videoList';
 import { forgetBlurWomen } from '../src/lib/blur-women';
@@ -119,7 +120,7 @@ export function newIsolate(): void {
 	forgetBlurWomen();
 }
 
-export async function listWorld(options: { shorts?: number; videos?: number; change?: Record<string, Json>; rails?: boolean | number } = {}) {
+export async function listWorld(options: { shorts?: number; videos?: number; change?: Record<string, Json>; rails?: boolean | number; playlists?: Record<string, Json> } = {}) {
 	const ids = [
 		...Array.from({ length: options.shorts ?? 40 }, (_, i) => `s${String(i).padStart(2, '0')}`),
 		...Array.from({ length: options.videos ?? 40 }, (_, i) => `v${String(i).padStart(2, '0')}`),
@@ -129,6 +130,7 @@ export async function listWorld(options: { shorts?: number; videos?: number; cha
 	const videos = new MemoryBucket(records);
 	const channelRecords = Object.fromEntries(CHANNELS.map((id) => [id, { id, name: `Channel ${id}`, nameLocalized: { en: `Channel ${id}`, ar: `قناة ${id}` }, userId: ownerOf(id), members: [], avatarUrl: `https://img.test/${id}.jpg`, dateCreated: '2026-01-01T00:00:00.000Z', dateModified: '2026-01-01T00:00:00.000Z' }]));
 	const channels = new MemoryBucket(channelRecords);
+	const playlists = new MemoryBucket(options.playlists ?? {});
 	for (const id of CHANNELS) {
 		const version = channels.uploaded.get(id)!.getTime();
 		await syncSearchDocument(db as never, 'channel', id, channelRecords[id], { version });
@@ -150,6 +152,7 @@ export async function listWorld(options: { shorts?: number; videos?: number; cha
 		MEDIA_PUBLIC_HOST: 'media.test',
 		videos,
 		channels,
+		playlists,
 		profiles: new MemoryBucket({ anna: { id: 'anna', email: 'a@example.test' }, bilal: { id: 'bilal', email: 'b@example.test' } }),
 		global_settings: settings,
 		queue: new MemoryQueue(),
@@ -181,6 +184,7 @@ export async function listWorld(options: { shorts?: number; videos?: number; cha
 			r.get('/api/shorts', ShortsPublicFeed);
 			r.get('/api/videos', VideosList);
 			r.get('/api/discovery/home', DiscoveryHome);
+			r.get('/api/playlists/:id', PlaylistFetch);
 		}, userId ? { userId } : null);
 		apps.set(userId ?? '', made);
 		return made;
@@ -195,7 +199,7 @@ export async function listWorld(options: { shorts?: number; videos?: number; cha
 		return (await res.json()) as Json;
 	};
 	return {
-		db, env, videos, channels, settings, settle,
+		db, env, videos, channels, playlists, settings, settle,
 		/** The videos bucket as a writer whose index write was lost: the rows still say what they said */
 		lostIndex: barrier.videos as MemoryBucket,
 		/** One request from a new isolate: its answer, and the calls of each round it waited for */

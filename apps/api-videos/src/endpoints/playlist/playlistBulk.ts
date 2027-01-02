@@ -226,9 +226,9 @@ export class PlaylistManageItems extends AuthenticatedRoute {
 		const { playlist } = found;
 		const offset = Math.max(0, Math.floor(Number(query?.offset) || 0));
 		const limit = Math.min(Math.max(Math.floor(Number(query?.limit) || 50), 1), 100);
-		const { items, order, known } = await playlistManageItems(c.env as unknown as PlaylistEnv, playlist, offset, limit);
-		refreshStoredOrder(c.env as never, playlist, order, known, waitUntilOf(c as never));
-		const total = order.length;
+		const { items, ordered } = await playlistManageItems(c.env as unknown as PlaylistEnv, playlist, offset, limit);
+		refreshStoredOrder(c.env as never, playlist, ordered, waitUntilOf(c as never));
+		const total = ordered.ids.length;
 		return {
 			success: true,
 			result: {
