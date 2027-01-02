@@ -169,10 +169,11 @@ const LONG_DOMAIN = 'donations.dalw-water-trust.example';
 const TOO_LONG_DOMAIN = `${'very-'.repeat(7)}long-name.dalw-water-trust.example`;
 /** Every system has another Arabic font, and a wider one takes more lines. This one is a quarter wider than Arial */
 const WIDE_FONT = `@font-face{font-family:Wide;src:local("Arial"),local("DejaVu Sans"),local("Liberation Sans"),local("Noto Sans Arabic");size-adjust:125%} .ad-card,.ad-card *{font-family:Wide,sans-serif !important}`;
+const TOO_LONG = 'texts longer than there is room for';
 const TEXTS: Record<string, (lang: Lang) => Setup> = {
   'all texts long': (lang) => ({ ...LONG[lang], domain: LONG_DOMAIN }),
   'a long headline': (lang) => ({ headline: LONG[lang].headline }),
-  'texts longer than there is room for': (lang) => ({ ...LONG[lang], name: `${LONG[lang].name} ${LONG[lang].name} ${LONG[lang].name}`.slice(0, 80), domain: TOO_LONG_DOMAIN }),
+  [TOO_LONG]: (lang) => ({ ...LONG[lang], name: `${LONG[lang].name} ${LONG[lang].name} ${LONG[lang].name}`.slice(0, 80), domain: TOO_LONG_DOMAIN }),
   'a long name': (lang) => ({ name: LONG[lang].name }),
   'a headline of 40 letters': (lang) => ({ headline: LONG[lang].headline.slice(0, 40) }),
 };
@@ -191,7 +192,7 @@ for (const lang of LANGS) {
           await page.setViewportSize({ width, height: 800 });
           // Between the two places (below the player, side column) the card is another one
           await expect.poll(() => card(page).evaluate((e) => ((e as HTMLElement).dataset.side === 'true') === (innerWidth >= 1024))).toBe(true);
-          const found = await card(page).evaluate((e, wide) => {
+          const found = await card(page).evaluate((e, { wide, wholeName }) => {
             const at = (q: string) => e.querySelector(q)?.getBoundingClientRect();
             const box = e.getBoundingClientRect();
             const [link, text] = [at('.hc-link')!, at('.hc-where > span')!];
@@ -199,13 +200,15 @@ for (const lang of LANGS) {
             const room = e.querySelector('.hc-room')!;
             return [
               box.height > Number.parseFloat(getComputedStyle(e).minHeight) + 0.5 && `taller than its place: ${box.height}`,
+              // It says who paid
+              wholeName && e.querySelector('.hc-top')!.scrollHeight > e.querySelector('.hc-top')!.clientHeight + 2 && "a part of the sponsor's name is missing",
               link.bottom > box.bottom - 10 && 'the link is out of the card',
               text.bottom > link.bottom + 0.5 && 'the end of the domain is out of sight',
               !wide && text.top < at('.hc-where')!.top - 0.5 && 'the front of the domain is cut without a sign',
               at('.hc-title')!.bottom > link.top + 0.5 && 'the headline is under the link',
               line.getBoundingClientRect().height > room.getBoundingClientRect().height + 0.5 && "half a line of the sponsor's text",
             ].filter(Boolean);
-          }, Boolean(font));
+          }, { wide: Boolean(font), wholeName: name !== TOO_LONG });
           if (found.length) wrong.push(`${width} px${font && ', wide font'}: ${found.join(', ')}`);
           if (SHOTS && [320, 390, 1280].includes(width)) await card(page).screenshot({ path: `${SHOTS}/fits-${name.replaceAll(' ', '-')}-${width}-${lang}${font && '-wide'}.png` });
         }

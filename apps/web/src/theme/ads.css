@@ -67,7 +67,7 @@ html[lang=ar] .ad-card{--title-line:1.65;--text-line:1.75}
 @media(max-width:24.99em){.ad-card[data-watch]{--title:4}}
 @media(max-width:21.9em){.ad-card[data-watch]{--top:3;--title:5;--link:3}}
 .ad-card[data-side][data-watch]{--title:3;--size:0.875rem;--spare:0rem}
-@media(max-width:85.3em){.ad-card[data-side][data-watch]{--title:4;--link:3}}
+@media(max-width:85.3em){.ad-card[data-side][data-watch]{--top:3;--title:4;--link:3}}
 @media(max-width:74.99em){.ad-card[data-side][data-watch]{--title:5}}
 
 /* About this ad */

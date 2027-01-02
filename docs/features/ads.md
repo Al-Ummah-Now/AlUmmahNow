@@ -155,7 +155,7 @@ Ramadan and Hajj may have ads; a recorded prayer in them is turned off for that 
   your watch history, your searches, your location.
 - **Hide this ad** keeps the `id` on the device. It is never sent. Keep the newest 200. The focus goes to the page's
   content, and the page doesn't scroll.
-- The sponsor's name may take two lines, and so may the link. **The end of the domain is always visible:** it says whose page
+- The sponsor's name may take two lines, three in narrow cards, and so may the link. **The end of the domain is always visible:** it says whose page
   the link opens. When a domain is too long for the two lines, cut its front ("…dalw-water-trust.example"), never its
   end. The website cuts from 31 letters on. Text follows the text size the person chose.
 - Where the card has a kept height, count it in lines (name, headline, link), not in measured pixels: another system has another
