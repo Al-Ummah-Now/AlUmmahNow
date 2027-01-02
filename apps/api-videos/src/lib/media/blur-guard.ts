@@ -189,6 +189,15 @@ function readAddress(holder: Holder, field: string, stored: string, owners: stri
 	return bunny && bunnyHosts.includes(bunny[1]) ? { holder, field, ids: [...owners, bunny[2]], kind: kindOf(bunny[3]), bunny: true, file: bunny[3] } : null;
 }
 
+/** The video whose automatic cover an address is: a frame of its own, on the media host or at Bunny. Null: none. */
+export async function videoOfFrame(env: BlurGuardEnv, url: string): Promise<string | null> {
+	const bunnyHosts = [env.bunny_hostname, env.BUNNY_LEGACY_HOSTNAME].filter((host): host is string => !!host);
+	const frame = readAddress([], '', asWritten(url, [...bunnyHosts, ...(env.MEDIA_PUBLIC_HOST ? [env.MEDIA_PUBLIC_HOST] : [])]), [], false, env.MEDIA_PUBLIC_HOST, bunnyHosts);
+	const id = frame?.kind === 'picture' ? frame.ids[0]! : null;
+	if (!id || !isMediaVideoId(id)) return null;
+	return (frame!.bunny && (await bunnyOwnerResolver(env)?.([id]))?.get(id)) || id;
+}
+
 /** The address of a rendition's picture as records store it: a private one is signed after this (lib/media/frame-signing.ts). */
 const storedFrame = (host: string, access: MediaAccess, id: string, rev: string, file: string): string =>
 	`https://${host}/${access === 'priv' ? 'priv/-' : 'pub'}/${id}/${rev}/${file}`;

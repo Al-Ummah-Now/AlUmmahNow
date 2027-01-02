@@ -8,7 +8,8 @@ import { apiError } from '../../lib/api-error';
 import { imagesOrigin } from '../../lib/brand';
 import { readStream } from '../../lib/live/streams';
 import { maySeeStream } from '../../lib/live/visible';
-import { CorrectionError, ownerState, requestCorrection, videoOfPicture, type CorrectionsEnv } from '../../lib/media/blur-corrections';
+import { CorrectionError, ownerState, requestCorrection, videoOfPicture, type CorrectionsEnv, type Kind } from '../../lib/media/blur-corrections';
+import { videoOfFrame } from '../../lib/media/blur-guard';
 import { pictureAt } from '../../lib/media/picture-writes';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { privateAnswer } from '../../lib/private-answer';
@@ -20,12 +21,19 @@ const Address = z.string().min(1).max(2000).describe("The picture's address, as 
 const REFUSED = { not_owner: [403, 'forbidden'], not_found: [404, 'not_found'], off: [404, 'feature_off'], too_many: [429, 'blur_requests_used_up'], nothing_to_correct: [409, 'nothing_to_correct'], already_decided: [409, 'picture_stays_blurred'] } as const;
 
 const correctionsEnv = (c: AppContext) => c.env as unknown as CorrectionsEnv;
+/** What an address shows. A video's automatic cover is a frame of it, with no check of its own: what is said of it is said of the video */
+async function shownAt(c: AppContext, url: string): Promise<{ kind: Kind; subject: string } | null> {
+	const path = await pictureAt(correctionsEnv(c), url, imagesOrigin(c.env));
+	if (path) return { kind: 'picture', subject: path };
+	const video = await videoOfFrame(correctionsEnv(c), url);
+	return video ? { kind: 'video', subject: video } : null;
+}
 
 export class BlurRequestAdd extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Blur requests'],
 		summary: 'Say that somebody is blurred by mistake in your own picture or video, or that a woman is not blurred',
-		description: 'A person on the team looks at it; nothing changes until then. Asking again for the same changes nothing and is answered the same. Only the owner of the picture or video may ask. Five a day for each person.',
+		description: 'A person on the team looks at it; nothing changes until then. Asking again for the same changes nothing and is answered the same; in a video each place where a woman is not blurred is kept, those within five seconds as one. Only the owner of the picture or video may ask; the owner of a video may ask about its cover, and an automatic one is asked about as the video it is a frame of. Five a day for each person.',
 		request: {
 			body: {
 				content: {
@@ -52,18 +60,18 @@ export class BlurRequestAdd extends AuthenticatedRoute {
 		const env = correctionsEnv(c);
 		const userId = this.getUserId(c);
 		privateAnswer(c);
-		let subject: string | null = body.kind === 'video' ? body.id : await pictureAt(env, body.url, imagesOrigin(c.env));
+		let shown = body.kind === 'video' ? { kind: body.kind, subject: body.id } : await shownAt(c, body.url);
 		// A cover is there for who may watch its video or live stream
-		const ofVideo = body.kind === 'video' ? body.id : subject && videoOfPicture(subject);
+		const ofVideo = shown && (shown.kind === 'video' ? shown.subject : videoOfPicture(shown.subject));
 		if (ofVideo) {
 			const video = await loadVideoRecord<Parameters<typeof videoReadAccess>[1]>(env, ofVideo);
 			const stream = video ? null : await readStream(c.env as never, ofVideo);
-			if (!(video ? await videoReadAccess(c.env, video, userId) : await maySeeStream(c.env, stream, userId))) subject = null;
+			if (!(video ? await videoReadAccess(c.env, video, userId) : await maySeeStream(c.env, stream, userId))) shown = null;
 		}
-		if (!subject) return apiError(c, 404, 'not_found');
+		if (!shown) return apiError(c, 404, 'not_found');
 		const atMs = body.kind === 'video' && body.atSeconds !== undefined ? Math.round(body.atSeconds * 1000) : undefined;
 		try {
-			await requestCorrection(env, { kind: body.kind, subject, userId, want: body.want, atMs });
+			await requestCorrection(env, { ...shown, userId, want: body.want, atMs });
 		} catch (error) {
 			if (!(error instanceof CorrectionError)) throw error;
 			const [status, code] = REFUSED[error.code as keyof typeof REFUSED] ?? [409, 'conflict'];
@@ -91,10 +99,11 @@ export class BlurRequestStates extends AuthenticatedRoute {
 		privateAnswer(c);
 		// Each picture once, however often and by whichever address it was sent
 		const once = <K, V>(work: (key: K) => Promise<V>, known = new Map<K, Promise<V>>()) => (key: K) => known.get(key) ?? known.set(key, work(key)).get(key)!;
-		const stateAt = once((path: string) => ownerState(env, path, userId));
+		const ofPicture = once((path: string) => ownerState(env, path, userId));
+		const ofVideo = once((id: string) => ownerState(env, id, userId, undefined, 'video'));
 		const stateOf = once(async (url: string) => {
-			const path = await pictureAt(env, url, imagesOrigin(c.env));
-			return path ? stateAt(path) : null;
+			const shown = await shownAt(c, url);
+			return shown && (shown.kind === 'video' ? ofVideo : ofPicture)(shown.subject);
 		});
 		return { success: true as const, states: await Promise.all(body.pictures.map(stateOf)) };
 	}

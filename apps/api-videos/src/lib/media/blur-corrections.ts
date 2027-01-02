@@ -41,6 +41,8 @@ export interface People {
 
 /** What one person may ask for in a day, for all pictures and videos together */
 export const REQUESTS_A_DAY = 5;
+/** Two moments of a video this near to each other are one place where a woman is not blurred */
+export const SAME_PLACE_MS = 5000;
 export const UNDO_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * 3600 * 1000;
 const MINUTE_MS = 60 * 1000;
@@ -143,12 +145,19 @@ export const videoOfPicture = (path: string): string | null => /^\/(?:pub\/thumb
 const coveredVideo = (path: string) =>
 	`(SELECT substr(f.rest, 1, instr(f.rest, '/') - 1) FROM (SELECT CASE WHEN ${path} LIKE '/pub/thumbs/%' THEN substr(${path}, 13) WHEN ${path} LIKE '/thumbnails/%' OR ${path} LIKE '/env/%/thumbnails/%' THEN substr(${path}, instr(${path}, '/thumbnails/') + 12) END AS rest) f)`;
 
-/** Who a picture belongs to. A row that was guessed from a record proves nobody's (isUploadRow) */
+/**
+ * Who a picture belongs to. A row that was guessed from a record proves nobody's (isUploadRow); a cover's folder proves its
+ * video, so that is its owner's too, also when nobody uploaded it (an import, a premiere).
+ */
 async function pictureOwners(env: CorrectionsEnv, path: string) {
 	const by = await lookupImageOwner(env.SEARCH_DB, path);
 	const channel = by?.channelId ? await loadChannelRecord(env as never, by.channelId) : null;
 	const uploader = by?.ownerId && isUploadRow(by.createdAt) ? by.ownerId : null;
-	return { by, channel, owners: [uploader, (channel as { userId?: string } | null)?.userId].filter((id): id is string => !!id) };
+	const folder = videoOfPicture(path);
+	// A live stream's cover is in a folder of its own too
+	const ofVideo = folder && env.videos ? ((await videosOf(env).getObject(folder)) ?? (await videosOf(env).getObject(`livestream:${folder}`))) : null;
+	const all = [uploader, (channel as { userId?: string } | null)?.userId, ofVideo && (await ownerOfRecord(env as never, ofVideo))];
+	return { by, channel, folder, ofVideo, owners: [...new Set(all)].filter((id): id is string => !!id) };
 }
 
 /** Null: not there. Neither is a video without an encode of its own (`r2.rev`): no check can look at it, and it has no blurred version. */
@@ -171,16 +180,13 @@ async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 	}
 	const picture = await db.prepare(`SELECT path, state, clear, clear_rev AS clearRev, ext, shown_rev AS shownRev, shown_ext AS shownExt FROM ${PICTURE_BLUR_TABLE} WHERE path = ?`).bind(subject).first<PictureBlur>();
 	if (!picture) return null;
-	const { by, channel, owners } = await pictureOwners(env, subject);
-	const folder = videoOfPicture(subject);
+	const { by, channel, folder, ofVideo, owners } = await pictureOwners(env, subject);
 	const targets = [
 		...(by?.ownerId ? [{ kind: 'user' as const, id: by.ownerId }] : []),
 		...(by?.channelId ? [{ kind: 'channel' as const, id: by.channelId }] : []),
 		...(folder ? [{ kind: 'video' as const, id: folder }] : []),
 	];
 	const takedown = (targets.length > 0 && (await isUnderTakedown(db, targets))) || (await isPictureUnderTakedown(db, subject));
-	// A live stream's cover is in a folder of its own too
-	const ofVideo = folder && env.videos ? ((await videosOf(env).getObject(folder)) ?? (await videosOf(env).getObject(`livestream:${folder}`))) : null;
 	const partOfVideo = await partOf(ofVideo);
 	return {
 		source: picture.clearRev,
@@ -246,8 +252,8 @@ const isUntold = (one: Case, asks: Asks | null): boolean => one.tellAt !== null 
 const ownerWaits = (one: Case, asks: Asks | null): boolean => one.status === 'open' && !!asks?.at && asks.at > (one.decidedAt ?? 0);
 
 /**
- * The owner says the check was wrong; viewers have no way to. `joined`: they said so before. It joins the list and changes
- * nothing by itself. That a woman is not blurred is kept also when nobody checked the file yet, and when nothing may be done
+ * The owner says the check was wrong; viewers have no way to. `joined`: they said so before, and that is kept; in a video each
+ * place where a woman is not blurred is one of its own. It joins the list and changes nothing by itself. That a woman is not blurred is kept also when nobody checked the file yet, and when nothing may be done
  * to it, of which they are not told (the team is not shown that one).
  */
 export async function requestCorrection(env: CorrectionsEnv, { kind, subject, userId, want, atMs }: { kind: Kind; subject: string; userId: string; want: Want; atMs?: number }, now = Date.now()): Promise<{ result: 'stored' | 'joined' }> {
@@ -266,15 +272,19 @@ export async function requestCorrection(env: CorrectionsEnv, { kind, subject, us
 
 	const id = crypto.randomUUID();
 	// Before they are told they have no new time to ask
-	const round = untold ? (asks.round ?? 0) : asks && askedBefore(before!, asks) ? 1 : 0;
+	const round = asks && askedBefore(before!, asks) ? (asks.round ?? 0) + (untold || ownerWaits(before!, asks) ? 0 : 1) : 0;
 	const at = kind === 'video' && want === 'blur' && atMs !== undefined ? Math.min(atMs, lengthOf(found) ?? atMs) : null;
 	const made = caseStatements(db, kind, subject, found, now, userId);
+	// What they said before that is the same: for a woman who is not blurred, at the same place
+	const same = (time: string) => `(r.want = 'show' OR r.at_ms IS ${time} OR ABS(r.at_ms - ${time}) <= ${SAME_PLACE_MS})`;
+	const mine = (who: string, want: string) => `FROM blur_requests r WHERE r.case_id = c.id AND r.source = c.source AND r.user_id = ${who} AND r.want = ${want}`;
 	const results = await db.batch([
 		...made,
 		// The limit in the one statement, so that requests sent together can't pass it
 		db.prepare(
 			`INSERT INTO blur_requests (id, case_id, source, user_id, want, owner, round, created_at, at_ms)
-				SELECT ?1, c.id, c.source, ?4, ?5, 1, ?6, ?7, ?10 FROM blur_cases c WHERE c.kind = ?2 AND c.subject = ?3 AND c.source = ?8
+				SELECT ?1, c.id, c.source, ?4, ?5, 1, CASE WHEN ?5 = 'show' THEN ?6 ELSE (SELECT COALESCE(MAX(r.round) + 1, 0) ${mine('?4', '?5')}) END, ?7, ?10
+					FROM blur_cases c WHERE c.kind = ?2 AND c.subject = ?3 AND c.source = ?8 AND (?5 = 'show' OR NOT EXISTS (SELECT 1 ${mine('?4', '?5')} AND ${same('?10')}))
 					AND (SELECT COUNT(*) FROM blur_requests WHERE user_id = ?4 AND created_at > ?9) < ${REQUESTS_A_DAY}
 				ON CONFLICT DO NOTHING`,
 		).bind(id, kind, subject, userId, want, round, now, found.source, now - DAY_MS, at),
@@ -287,9 +297,11 @@ export async function requestCorrection(env: CorrectionsEnv, { kind, subject, us
 	const stored = results[made.length]!.meta.changes > 0;
 	if (!stored) {
 		const why = await db.prepare(
-			'SELECT EXISTS (SELECT 1 FROM blur_requests r JOIN blur_cases c ON c.id = r.case_id WHERE c.kind = ?1 AND c.subject = ?2 AND r.source = ?3 AND r.user_id = ?4 AND r.want = ?5) AS before, (SELECT COUNT(*) FROM blur_requests WHERE user_id = ?4 AND created_at > ?6) AS today',
-		).bind(kind, subject, found.source, userId, want, now - DAY_MS).first<{ before: number; today: number }>();
-		if (!why?.before && (why?.today ?? 0) >= REQUESTS_A_DAY) throw new CorrectionError('too_many');
+			`SELECT EXISTS (SELECT 1 FROM blur_cases c WHERE c.kind = ?1 AND c.subject = ?2 AND c.source = ?3 AND EXISTS (SELECT 1 ${mine('?4', '?5')} AND ${same('?7')} AND (?5 = 'blur' OR r.round = ?8))) AS before,
+				(SELECT COUNT(*) FROM blur_requests WHERE user_id = ?4 AND created_at > ?6) AS today`,
+		).bind(kind, subject, found.source, userId, want, now - DAY_MS, at, round).first<{ before: number; today: number }>();
+		// Another file took its place meanwhile: nothing was kept
+		if (!why?.before) throw new CorrectionError((why?.today ?? 0) >= REQUESTS_A_DAY ? 'too_many' : 'changed');
 	}
 	return { result: stored ? 'stored' : 'joined' };
 }
@@ -299,17 +311,18 @@ export type OwnerState = 'blurred' | 'asked' | 'corrected' | 'kept';
 /** How long an owner is told that a picture was corrected */
 export const CORRECTED_SHOWN_MS = 14 * DAY_MS;
 
-/** What is said under a person's own picture. Null: nothing, as it is not theirs or not blurred. */
-export async function ownerState(env: CorrectionsEnv, path: string, userId: string, now = Date.now()): Promise<OwnerState | null> {
+/** What is said under a person's own picture, or the automatic cover of their video. Null: nothing, as it is not theirs or not blurred. */
+export async function ownerState(env: CorrectionsEnv, subject: string, userId: string, now = Date.now(), kind: Kind = 'picture'): Promise<OwnerState | null> {
 	// First whose it is: most work is done for nobody else
-	if (!(await pictureOwners(env, path)).owners.includes(userId)) return null;
-	const found = await findSubject(env, 'picture', path);
-	if (!found) return null;
-	const before = await caseOf(env.SEARCH_DB!, 'picture', path);
+	if (kind === 'picture' && !(await pictureOwners(env, subject)).owners.includes(userId)) return null;
+	const found = await findSubject(env, kind, subject);
+	if (!found?.owners.includes(userId)) return null;
+	const before = await caseOf(env.SEARCH_DB!, kind, subject);
 	const one = before?.source === found.source ? before : null;
 	const asks = one && (await ownerAsks(env, one, userId));
 	const untold = !!one && isUntold(one, asks);
-	if (found.picture!.state !== 'women') return found.picture!.state === 'none' && one && !untold && askedBefore(one, asks) && one.decision === 'show' && now - one.decidedAt! < CORRECTED_SHOWN_MS ? 'corrected' : null;
+	const play = found.video ? blurPlay(found.video).play : { women: 'blurred', none: 'clear' }[found.picture!.state as string];
+	if (play !== 'blurred') return play === 'clear' && one && !untold && askedBefore(one, asks) && one.decision === 'show' && now - one.decidedAt! < CORRECTED_SHOWN_MS ? 'corrected' : null;
 	// One that is to be shown, and is not yet, is still being corrected
 	if (one && (untold || (asks?.at && one.decision === 'show') || ownerWaits(one, asks))) return 'asked';
 	return one && askedBefore(one, asks) ? 'kept' : 'blurred';
