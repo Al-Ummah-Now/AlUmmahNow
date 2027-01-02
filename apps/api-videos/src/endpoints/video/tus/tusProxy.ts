@@ -28,6 +28,7 @@ import { uploadedFile } from '../../../lib/uploads/same-file';
 import { bunnyUploadMetadata, bunnyTusRequestHeaders, getTusSessionKey, parseTusMetadata, tusUploadIndexKey, type TusProxySession } from '../../../lib/bunny/tus';
 import { BUNNY_TUS_ENDPOINT, bunnyLostUpload, bunnyUploadLocation, fetchBunnyUpload, isGoneStatus } from '../../../lib/bunny/tus-upload';
 import { goOnInOwnStorage } from '../../../lib/uploads/bunny-lost';
+import { withSearchSync } from '../../../lib/search/sync';
 import { markUploadComplete, reopenStoppedUpload } from '../../../lib/uploads/lifecycle';
 import { UPLOAD_SESSION_TTL_SECONDS } from '../../../lib/uploads/keep';
 import { cameBack, forgetProgress, newPace, NOTE_EVERY_MS, noteProgress, noteRefused, STOP_OF, uploaderApp, type Pace } from '../../../lib/uploads/progress';
@@ -1265,7 +1266,8 @@ export class TusUploadGate {
 
   constructor(private readonly state: DurableObjectState, env: ConstructorParameters<typeof TusProxy>[0], waitMs = GATE_WAIT_MS) {
     configureLogging(env);
-    env = this.env = withDiscoveryVisibilityWrites(tenantObjectEnv(state, env));
+    // The last piece finishes the upload, which writes the video's record: its index rows follow, as in the Worker
+    env = this.env = withSearchSync(withDiscoveryVisibilityWrites(tenantObjectEnv(state, env)), state);
     this.router.all('*', async (c) => {
       const userId = c.req.header(TUS_GATE_USER);
       if (!userId) return apiError(c, 403, 'forbidden');

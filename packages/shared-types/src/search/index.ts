@@ -14,3 +14,4 @@ export * from './collaborations';
 export * from './views';
 export * from './admin-posts';
 export * from './kids-checks';
+export * from './indexed-videos';

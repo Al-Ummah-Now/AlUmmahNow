@@ -64,6 +64,8 @@ export async function publishVideo(
     const videoData: VideoObject = JSON.parse(await videoObject.text());
 
     if (videoData.isPublic) {
+      // Published by the run before, which could not queue the rest (or died there): done now
+      if (queue && videoData.publishedViaSchedule) await tellReleased(queue, metadata.videoId, videoData, videoObject.uploaded.getTime(), channels);
       logger.warn(`Video ${metadata.videoId} is already public, skipping`);
       return 'already-public';
     }
@@ -99,19 +101,21 @@ export async function publishVideo(
     logger.debug(`Successfully published video ${metadata.videoId} via scheduler`);
 
     // Search index (Story 29.9): the video is public now
-    if (queue) {
-      try {
-        // version: when R2 stored this copy, so an owner edit made after it wins in the index (PR-8)
-        const payload: SearchIndexSyncPayload = { entity: 'video', id: metadata.videoId, object: videoData, version: written.uploaded?.getTime() ?? Date.now() };
-        await queue.send({ id: crypto.randomUUID(), type: MessageType.SearchIndexSync, payload, timestamp: Date.now() });
-      } catch (error) {
-        logger.warn(`Failed to queue search index sync for video ${metadata.videoId}`, error);
-      }
-      await announceReleased(queue, videoData, channels);
-    }
+    if (queue) await tellReleased(queue, metadata.videoId, videoData, written.uploaded?.getTime() ?? Date.now(), channels);
     return 'published';
   }
   throw new Error(`Video ${metadata.videoId} kept changing while publishing; will retry`);
+}
+
+/**
+ * What follows a publish: both indexes and the subscribers. Throws when the index message cannot be queued, so the next
+ * run does this part again: until it arrives no list shows the video. Sent twice it changes nothing.
+ */
+async function tellReleased(queue: Queue, id: string, video: VideoObject, version: number, channels?: R2Bucket): Promise<void> {
+  // version: when R2 stored this copy, so an owner edit made after it wins in the index (PR-8)
+  const payload: SearchIndexSyncPayload = { entity: 'video', id, object: video, version };
+  await queue.send({ id: crypto.randomUUID(), type: MessageType.SearchIndexSync, payload, timestamp: Date.now() });
+  await announceReleased(queue, video, channels);
 }
 
 /** The channel's name params for the notification; empty name when the channel cannot be read. */

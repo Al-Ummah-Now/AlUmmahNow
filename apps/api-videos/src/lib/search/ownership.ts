@@ -251,6 +251,8 @@ export interface KeysetPage {
 export type ListedRows = Map<string, ListedRow>;
 
 const LISTED_COLUMNS = 'source_version, views, channel_id';
+/** The same for a list everyone sees: 0 as the version of a video whose row waits for a repair, so its record is read */
+const REPAIRED_LISTED_COLUMNS = `CASE WHEN EXISTS (SELECT 1 FROM index_repairs r WHERE r.entity = 'video' AND r.id = ${OWNERSHIP_TABLE}.id) THEN 0 ELSE source_version END AS source_version, views, channel_id`;
 type ListedColumns = { source_version?: unknown; views?: unknown; channel_id?: unknown };
 const listedRow = (row: ListedColumns): ListedRow => ({ version: Number(row.source_version) || 0, views: Number(row.views) || 0, channelId: typeof row.channel_id === 'string' && row.channel_id ? row.channel_id : null });
 
@@ -751,7 +753,7 @@ export function channelVideoIds(
       where.push(PUBLIC);
     }
     const { results } = await db.prepare(
-      `SELECT id, ${LISTED_COLUMNS} FROM ${OWNERSHIP_TABLE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      `SELECT id, ${query.privateFor ? LISTED_COLUMNS : REPAIRED_LISTED_COLUMNS} FROM ${OWNERSHIP_TABLE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
     ).bind(...params, query.limit + 1, query.offset ?? 0).all<{ id: string } & ListedColumns>();
     return pageOf(results);
   });
