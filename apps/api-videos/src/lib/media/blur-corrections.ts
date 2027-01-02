@@ -107,6 +107,8 @@ interface Subject {
 	involved: (userId: string) => boolean;
 	video?: Video;
 	picture?: PictureBlur;
+	/** A takedown is about it, of which nobody here is told, or it is in the trash: nothing may be done to it */
+	held: boolean;
 }
 
 const COLUMNS = `id, kind, subject, source, of_rev AS ofRev, status, waiting_since AS waitingSince, decision, decided_by AS decidedBy, decided_at AS decidedAt, decided_version AS decidedVersion, appeal, decisions,
@@ -117,8 +119,8 @@ const readCase = (env: CorrectionsEnv, id: string) => env.SEARCH_DB!.prepare(`SE
 
 const resultOf = (video: Video): Result => video.womenBlur?.result ?? null;
 
-/** `gone`: not there. `held`: a takedown is about it, of which nobody here is told, or it is in the trash: nothing may be done to it. */
-async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Promise<Subject | 'gone' | 'held'> {
+/** Null: not there. */
+async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Promise<Subject | null> {
 	const db = env.SEARCH_DB!;
 	const partOf = async (video: Video | null): Promise<(userId: string) => boolean> => {
 		if (!video) return () => false;
@@ -130,13 +132,13 @@ async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 		const video = await videosOf(env).getObject(subject);
 		// Before its check, the encode that will be looked at
 		const rev = video?.womenBlur?.of ?? video?.r2?.rev;
-		if (!video || !rev) return 'gone';
-		if (isHeld(video) || (await isUnderTakedown(db, [{ kind: 'video', id: subject }]))) return 'held';
+		if (!video || !rev) return null;
+		const held = isHeld(video) || (await isUnderTakedown(db, [{ kind: 'video', id: subject }]));
 		const owner = await ownerOfRecord(env as never, video);
-		return { source: contentOf(video), rev, now: { video: resultOf(video) }, owners: owner ? [owner] : [], involved: await partOf(video), video };
+		return { source: contentOf(video), rev, now: { video: resultOf(video) }, owners: owner ? [owner] : [], involved: await partOf(video), video, held };
 	}
 	const picture = await db.prepare(`SELECT path, state, clear, clear_rev AS clearRev, ext, shown_rev AS shownRev, shown_ext AS shownExt FROM ${PICTURE_BLUR_TABLE} WHERE path = ?`).bind(subject).first<PictureBlur>();
-	if (!picture) return 'gone';
+	if (!picture) return null;
 	const by = await lookupImageOwner(db, subject);
 	const folder = /^\/(?:pub\/thumbs|thumbnails)\/([^/]+)\//.exec(subject.startsWith('/pub/') ? subject : imagePathInRoot(subject))?.[1];
 	const targets = [
@@ -144,9 +146,8 @@ async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 		...(by?.channelId ? [{ kind: 'channel' as const, id: by.channelId }] : []),
 		...(folder ? [{ kind: 'video' as const, id: folder }] : []),
 	];
-	if ((targets.length && (await isUnderTakedown(db, targets))) || (await isPictureUnderTakedown(db, subject))) return 'held';
+	const takedown = (targets.length > 0 && (await isUnderTakedown(db, targets))) || (await isPictureUnderTakedown(db, subject));
 	const ofVideo = folder && env.videos ? await videosOf(env).getObject(folder) : null;
-	if (ofVideo && isHeld(ofVideo)) return 'held';
 	const channel = by?.channelId ? await loadChannelRecord(env as never, by.channelId) : null;
 	const partOfVideo = await partOf(ofVideo);
 	// A row that was guessed from a record proves nobody's (isUploadRow)
@@ -158,11 +159,13 @@ async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 		owners: [uploader, (channel as { userId?: string } | null)?.userId].filter((id): id is string => !!id),
 		involved: (userId) => by?.ownerId === userId || !!channelRoleOf(channel, userId) || partOfVideo(userId),
 		picture,
+		held: takedown || (!!ofVideo && isHeld(ofVideo)),
 	};
 }
+/** What the team may see and decide about. */
 async function readSubject(env: CorrectionsEnv, kind: Kind, subject: string): Promise<Subject | null> {
 	const found = await findSubject(env, kind, subject);
-	return typeof found === 'string' ? null : found;
+	return found?.held ? null : found;
 }
 
 /**
@@ -194,15 +197,17 @@ const mustBeOn = async (env: CorrectionsEnv) => {
 
 /**
  * Somebody says the check was wrong. `joined`: they said so before, or enough others did. It joins the list and changes
- * nothing by itself.
+ * nothing by itself. What they are told never says more than what they see: a report that a woman is not blurred is kept
+ * also when nobody checked the file yet, and when nothing may be done to it (the team is not shown that one).
  */
 export async function requestCorrection(env: CorrectionsEnv, { kind, subject, userId, want, atMs }: { kind: Kind; subject: string; userId: string; want: Want; atMs?: number }, now = Date.now()): Promise<{ result: 'stored' | 'joined' }> {
 	const db = env.SEARCH_DB!;
 	await mustBeOn(env);
-	const found = await readSubject(env, kind, subject);
+	const found = await findSubject(env, kind, subject);
 	if (!found) throw new CorrectionError('not_found');
 	const owner = found.owners.includes(userId);
-	const wrong = found.picture ? (want === 'show' ? found.picture.state === 'women' : found.picture.state === 'none') : want === 'show' ? blurPlay(found.video!).play === 'blurred' : !!resultOf(found.video!);
+	// In a blurred video one of several may be missed; a picture is blurred or not
+	const wrong = found.picture ? (found.picture.state === 'women') === (want === 'show') : want === 'blur' || blurPlay(found.video!).play === 'blurred';
 	// A picture is shown to nobody but its owner, so nobody else can tell
 	if (kind === 'picture' && want === 'show' && !owner) throw new CorrectionError('not_owner');
 	if (!wrong) throw new CorrectionError('nothing_to_correct');
@@ -235,6 +240,25 @@ export async function requestCorrection(env: CorrectionsEnv, { kind, subject, us
 		return { result: 'joined' };
 	}
 	return { result: 'stored' };
+}
+
+/** blurred: they may ask. asked: somebody is to look at it. kept: it was looked at, and stays blurred */
+export type OwnerState = 'blurred' | 'asked' | 'corrected' | 'kept';
+/** How long an owner is told that a picture was corrected */
+export const CORRECTED_SHOWN_MS = 14 * DAY_MS;
+
+/** What is said under a person's own picture. Null: nothing, as it is not theirs or not blurred. */
+export async function ownerState(env: CorrectionsEnv, path: string, userId: string, now = Date.now()): Promise<OwnerState | null> {
+	const found = await findSubject(env, 'picture', path);
+	if (!found?.owners.includes(userId)) return null;
+	const before = await caseOf(env.SEARCH_DB!, 'picture', path);
+	const one = before?.source === found.source ? before : null;
+	const requests = one && (await env.SEARCH_DB!.prepare("SELECT MAX(created_at) AS at, MAX(round) AS round FROM blur_requests WHERE case_id = ? AND source = ? AND owner = 1 AND want = 'show'").bind(one.id, one.source).first<{ at: number | null; round: number | null }>());
+	const asked = requests?.at;
+	if (found.picture!.state !== 'women') return found.picture!.state === 'none' && asked && one.decision === 'show' && now - one.decidedAt! < CORRECTED_SHOWN_MS ? 'corrected' : null;
+	// One that is to be shown, and is not yet, is still being corrected
+	if (asked && (one.decision === 'show' || (one.status === 'open' && asked > (one.decidedAt ?? 0)))) return 'asked';
+	return one?.decisions && (!one.appeal || requests?.round) ? 'kept' : 'blurred';
 }
 
 /** How long the video is */
@@ -449,8 +473,8 @@ async function applyCase(env: CorrectionsEnv, id: string, start: number): Promis
 /** Right before anything is done: is it still allowed? */
 async function carryOut(env: CorrectionsEnv, one: Case, target: Target, now: number): Promise<Case['apply']> {
 	const found = await findSubject(env, one.kind, one.subject);
-	if (found === 'gone') return 'moot';
-	if (found === 'held' || !(await blurWomenOn(env))) throw new NotNow();
+	if (!found) return 'moot';
+	if (found.held || !(await blurWomenOn(env))) throw new NotNow();
 	if ('picture' in target) return (await setPictureState(env, one, one.ofRev, target.picture, now)) ? 'done' : 'moot';
 	if (!(await setVideo(env, one, target.video))) return 'moot';
 	return versionForDecision(env as never, one.subject, target.video, target.people ?? null, now);
@@ -515,7 +539,7 @@ export async function finishCorrections(env: CorrectionsEnv, now = Date.now()): 
 }
 
 /** Every minute while the switch is on: pictures that a person blurred and that are still grey, but for those nothing may be done to. */
-export const finishGreyPictures = (env: CorrectionsEnv, now = Date.now()) => blurGreyPictures(env, async (path) => typeof (await findSubject(env, 'picture', path)) !== 'string', now);
+export const finishGreyPictures = (env: CorrectionsEnv, now = Date.now()) => blurGreyPictures(env, async (path) => !!(await readSubject(env, 'picture', path)), now);
 
 /**
  * An account is erased: what it asked for goes, and what it decided stays without its name. In a case that waits for a

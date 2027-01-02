@@ -283,6 +283,8 @@ export const OPERATIONS = {
 	post_AudioTrackCreate: { method: "POST", path: "/api/v1/videos/{videoId}/audio-tracks" },
 	post_AudioTrackRetry: { method: "POST", path: "/api/v1/videos/{videoId}/audio-tracks/{trackId}/retry" },
 	post_AudioTracksDetect: { method: "POST", path: "/api/v1/videos/{videoId}/audio-tracks/detect" },
+	post_BlurRequestAdd: { method: "POST", path: "/api/v1/blur-requests" },
+	post_BlurRequestStates: { method: "POST", path: "/api/v1/blur-requests/states" },
 	post_BulkCaptionTitles: { method: "POST", path: "/api/v1/videos/bulk/caption-titles" },
 	post_BulkTranscribe: { method: "POST", path: "/api/v1/videos/bulk/transcribe" },
 	post_BulkTranslate: { method: "POST", path: "/api/v1/videos/bulk/translate" },
@@ -9067,6 +9069,38 @@ export interface Operations {
 		body: never;
 		response: {
 			success: true;
+		};
+	};
+	/** POST /api/v1/blur-requests — Say that somebody is blurred by mistake, or that a woman is not blurred */
+	post_BlurRequestAdd: {
+		path: never;
+		query: never;
+		headers: never;
+		body: ({
+			kind: "video";
+			id: string;
+			want: "show" | "blur";
+			atSeconds?: number;
+		}) | ({
+			kind: "picture";
+			url: string;
+			want: "show" | "blur";
+		});
+		response: {
+			success: true;
+		};
+	};
+	/** POST /api/v1/blur-requests/states — What to say under the caller's own pictures */
+	post_BlurRequestStates: {
+		path: never;
+		query: never;
+		headers: never;
+		body: {
+			pictures: string[];
+		};
+		response: {
+			success: true;
+			states: ("blurred" | "asked" | "corrected" | "kept" | null)[];
 		};
 	};
 	/** POST /api/v1/videos/bulk/caption-titles — Review, replace or undo stored caption titles in Studio */

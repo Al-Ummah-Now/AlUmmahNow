@@ -9,7 +9,7 @@ import { blurPlay, clearPictureKey, forgetFeatureSwitches, shownPictureKey, writ
 import { forgetBlurWomen } from '../src/lib/blur-women';
 import { createBlurCorrectionsInternalRouter } from '../src/endpoints/media/blurCorrectionsInternal';
 import {
-	caseFor, correctionsAskedBy, decideCorrection, eraseCorrectionsOf, finishCorrections, finishGreyPictures, listCorrections, readCorrection, recordLook, REQUESTS_A_DAY, REQUESTS_A_FILE, requestCorrection, saveVideoCheck, UNDO_MS, undoDecision,
+	caseFor, correctionsAskedBy, decideCorrection, eraseCorrectionsOf, finishCorrections, finishGreyPictures, CORRECTED_SHOWN_MS, listCorrections, ownerState, readCorrection, recordLook, REQUESTS_A_DAY, REQUESTS_A_FILE, requestCorrection, saveVideoCheck, UNDO_MS, undoDecision,
 	type Decision,
 } from '../src/lib/media/blur-corrections';
 import { erasePicture, storedUrls } from '../src/lib/media/picture-blur';
@@ -657,6 +657,60 @@ describe('a decision about a picture', () => {
 	});
 });
 
+describe('what an owner reads under the own picture', () => {
+	it('asked, corrected for two weeks, and asked again after an undo', async () => {
+		const { env, ask, one, decide } = await setup();
+		const state = (now = NOW, who = OWNER) => ownerState(env, PICTURE, who, now);
+		assert.equal(await state(), 'blurred');
+		assert.equal(await state(NOW, 'usr_other'), null);
+		await ask();
+		assert.equal(await state(), 'asked');
+		assert.equal(await state(NOW, 'usr_other'), null);
+		const { version } = await decide(one().id, 'show');
+		assert.equal(await state(), 'corrected');
+		assert.equal(await state(NOW + CORRECTED_SHOWN_MS), null);
+		await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW + 1);
+		assert.equal(await state(NOW + 2), 'asked');
+	});
+	it('a correction that is not carried out yet is not told as done', async () => {
+		const { env, ask, one, decide } = await setup();
+		await ask();
+		env.MEDIA.put = async () => { throw new Error('away'); };
+		assert.equal((await decide(one().id, 'show')).applied, 'due');
+		assert.equal(await ownerState(env, PICTURE, OWNER, NOW), 'asked');
+	});
+	it('kept: no second time, but once more after somebody else had it blurred', async () => {
+		const { env, ask, one, decide } = await setup();
+		await ask();
+		await decide(one().id, 'keep');
+		assert.equal(await ownerState(env, PICTURE, OWNER, NOW), 'kept');
+		await assert.rejects(ask(OWNER, 'show', NOW + 1), refused('already_decided'));
+		const shown = await setup('none');
+		await shown.ask('usr_other', 'blur');
+		assert.equal(await ownerState(shown.env, PICTURE, OWNER, NOW), null, 'that somebody reported it is not told');
+		shown.env.IMAGES = undefined;
+		await shown.decide(shown.one().id, 'blur');
+		assert.equal(await ownerState(shown.env, PICTURE, OWNER, NOW), 'blurred');
+		await shown.ask(OWNER, 'show', NOW + 1);
+		assert.equal(await ownerState(shown.env, PICTURE, OWNER, NOW + 1), 'asked');
+		await shown.decide(shown.one().id, 'keep', NOW + 2);
+		assert.equal(await ownerState(shown.env, PICTURE, OWNER, NOW + 2), 'kept');
+		assert.deepEqual(await shown.ask(OWNER, 'show', NOW + 3), { result: 'joined' });
+	});
+	it('nothing under a picture that waits, failed or has no woman', async () => {
+		for (const state of ['waiting', 'failed', 'none'] as const) assert.equal(await ownerState((await setup(state)).env, PICTURE, OWNER, NOW), null, state);
+	});
+	it('a takedown is not to be told from the answers: they are the same as before it', async () => {
+		const { env, ask, takedown, one } = await setup();
+		takedown('user', OWNER);
+		assert.equal(await ownerState(env, PICTURE, OWNER, NOW), 'blurred');
+		assert.deepEqual(await ask(), { result: 'stored' });
+		assert.equal(await ownerState(env, PICTURE, OWNER, NOW), 'asked');
+		assert.deepEqual((await listCorrections(env, 'open')).items, [], 'the team is not shown it');
+		await assert.rejects(readCorrection(env, one().id), refused('not_found'));
+	});
+});
+
 describe('videos', () => {
 	const blurred = { rev: 'ffffffff11111111', access: 'priv' };
 	async function withVideo(womenBlur: object = { of: REV, result: 'none' }, more: object = {}) {
@@ -689,9 +743,11 @@ describe('videos', () => {
 			assert.equal((await listCorrections(env, 'open')).items.length, 1);
 		}
 	});
-	it('a video nobody checked can\'t be corrected', async () => {
-		const { report } = await withVideo({ of: REV });
-		await assert.rejects(report('a'), refused('nothing_to_correct'));
+	it('a report about a video nobody checked waits in the list, and it is checked before anybody decides', async () => {
+		const { env, db, report, one, decide } = await withVideo({ of: REV });
+		assert.deepEqual(await report('a'), { result: 'stored' });
+		assert.equal((await listCorrections(env, 'open')).items.length, 1);
+		await assert.rejects(decideCorrection(env, { id: one().id, actorId: 'mod', decision: 'people', version: one().version, people: { people: [], marks: [{ fromMs: 0, toMs: 2000, box: [0, 0, 0.5, 0.5] }] } }, NOW), refused('not_checked'));
 	});
 	it('a new file starts again, and a decision about the old one changes nothing', async () => {
 		const { env, video, decide, one, read } = await withVideo();
@@ -1056,7 +1112,7 @@ describe('the internal routes', () => {
 		await assert.rejects(readCorrection(env, id), refused('not_found'));
 		await assert.rejects(recordLook(env, id, 'mod'), refused('not_found'));
 		await assert.rejects(decideCorrection(env, { id, actorId: 'mod', decision: 'show', version: one().version }, NOW), refused('not_found'));
-		await assert.rejects(ask('usr_other'), refused('not_found'));
+		await assert.rejects(ask('usr_other'), refused('not_owner'), 'who asks is answered as before it');
 	});
 });
 

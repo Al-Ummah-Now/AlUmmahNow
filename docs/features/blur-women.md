@@ -330,8 +330,7 @@ look, `sure` asks for 90% instead of 80%.
 
 ## Corrections
 
-When the check was wrong. So far only the server side (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0198): there
-is no address for people's requests and no screen yet.
+When the check was wrong (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0198). There is no screen yet.
 
 **Requests** (`requestCorrection`), only while the switch is on. Each is kept once per person and file, five a day per
 person for everything together, and twenty of each kind per file until somebody decides, then again as many; more are answered as "joined" and change nothing.
@@ -339,8 +338,13 @@ person for everything together, and twenty of each kind per file until somebody 
 | Who | Says | What happens by itself |
 |---|---|---|
 | The picture's owner | There is no woman in it | It joins the list. Not again after somebody decided about this picture, but once more when it was blurred after somebody else's request, until somebody decides `show` |
-| Anybody | A woman is not blurred in this picture | It joins the list |
-| Anybody | There is no woman in this video, or one is not blurred | It joins the list |
+| Anybody | A woman is not blurred in this picture, which is shown as it is | It joins the list |
+| Anybody | A man is blurred in this video (while it is blurred), or a woman is not | It joins the list |
+
+- `POST /api/blur-requests` (signed in) takes them: a video by its id, with the second she is seen at, or a picture by the address an answer showed (its copy's too).
+  `POST /api/blur-requests/states` says what to tell an owner under the own pictures: `blurred` (may ask), `asked`, `corrected` (for 14 days), `kept`; null for anybody else's.
+- **The answer never says more than the person sees.** It is the same for a file that nobody checked yet: the report is kept, and the video is checked first once somebody on the team opens it.
+  It is also the same for one under a takedown, which the team is not shown. A video that the person may not watch is not found.
 
 - Another file starts again (`source`: a picture's own, a video's upload round and the Studio edit that is played). A new encode of the same content does not.
 - An owner that was only guessed from a record (`isUploadRow`) is not asked.
