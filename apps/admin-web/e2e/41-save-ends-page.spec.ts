@@ -22,6 +22,7 @@ const PAGES: [string, string][] = [
   ['platform-integrations', '/platform-settings/integrations'], ['platform-credentials', '/platform-settings/credentials'],
   ['discovery-pins', '/discovery'], ['discovery-featured', '/discovery/featured'], ['discovery-home', '/discovery/home'],
   ['discovery-channels', '/discovery/channels'], ['discovery-exclusions', '/discovery/exclusions'], ['discovery-history', '/discovery/history'],
+  ['ads-campaigns', '/ads'], ['ads-sponsors', '/ads/sponsors'], ['ads-places', '/ads/places'], ['ads-refused', '/ads/refused'], ['ads-history', '/ads/history'], ['ads-new', '/ads/new'],
   ['live-settings', '/live-streaming'], ['live-overrides', '/live-streaming/overrides'], ['live-sessions', '/live-streaming/sessions'],
   ['live-comparison', '/live-streaming/comparison'], ['live-history', '/live-streaming/history'],
   ['social-settings', '/social'], ['social-credentials', '/social/credentials'], ['social-accounts', '/social/accounts'], ['social-activity', '/social/activity'], ['social-history', '/social/history'],

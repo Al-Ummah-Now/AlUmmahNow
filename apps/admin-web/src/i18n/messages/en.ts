@@ -2,6 +2,7 @@
  * English UI strings for the admin panel.
  * `ar.ts` must provide exactly the same keys (enforced by the Messages type).
  */
+import ads from './ads.en';
 import help from './help.en';
 import jobsDash from './jobs-dashboard.en';
 
@@ -153,6 +154,7 @@ const en = {
     csam: 'CSAM cases',
     aiModeration: 'AI moderation',
     videoReview: 'Videos in review',
+    ads: 'Ads',
     discovery: 'Discovery',
     categories: 'Categories',
     categorySuggestions: 'Category suggestions',
@@ -515,6 +517,7 @@ const en = {
       failed: 'The translation did not work. Try again.',
     },
   },
+  ads,
   discovery: {
     title: 'Discovery',
     subtitle: 'What the home page, Trending, Popular and Explore show, and in what order. Lists are ranked every hour; pins and exclusions apply within minutes.',
@@ -2951,6 +2954,7 @@ const en = {
     nobody: 'Nobody can approve this yet.',
     approve: 'Approve',
     approveTitle: 'Approve “{title}”?',
+    checksTitle: 'Check before you approve',
     approveBody: 'The change takes effect as soon as the last approval is in. Your approval is recorded with your name.',
     approveNote: 'Note (optional)',
     reject: 'Reject',

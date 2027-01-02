@@ -138,6 +138,7 @@ import { withSearchSync } from './lib/search/sync';
 import { handleAdminJobBatch, sweepStalledJobs, type JobMessage } from './lib/admin/jobs';
 import { adminJobFailed } from './lib/admin/jobFailed';
 import { ADMIN_JOB_HANDLERS, reverifyRecentTransfers, runDeletionSafetyNet } from './lib/admin/service';
+import { openReportsStopped } from './lib/ads/video';
 import { startIndexReconcile } from './lib/search/reconcileJobs';
 import { kickRepairJobIfPending } from './lib/search/repairs';
 import { startImageIndexOnce } from './lib/csam/imageOwners';
@@ -1256,6 +1257,19 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				logger.error('[DeletionCleanup] Safety net failed', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'deletion-safety-net', error);
 			}),
+		);
+		// Ads beside videos wait on admin-api's 5-minute run over the open reports (lib/ads/video.ts)
+		ctx.waitUntil(
+			openReportsStopped(rawEnv as never)
+				.then((why) => {
+					if (!why) return;
+					logger.error('[Ads] The run over open reports stopped', { why });
+					reportJobFailure(rawEnv, ctx, 'ads-open-reports', new Error(why));
+				})
+				.catch((error) => {
+					logger.error('[Ads] The run over open reports not checked', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'ads-open-reports', error);
+				}),
 		);
 		// Hourly: uploads that went quiet are completed or flagged for a
 		// re-upload, never left hanging (lib/uploads/lifecycle.ts). Through the

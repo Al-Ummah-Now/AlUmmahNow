@@ -21,6 +21,7 @@ jest.mock('@/hooks/useLanguage', () => ({
     };
   },
 }));
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }) }));
 jest.mock('@/components/videoCard/index', () => ({ __esModule: true, default: (v: { id: string; title: string }) => <a data-testid="card">{v.title}</a> }));
 jest.mock('@/components/videoCard/rtl/index', () => ({ __esModule: true, default: (v: { id: string; title: string }) => <a data-testid="card">{v.title}</a> }));
 

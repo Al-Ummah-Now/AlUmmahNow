@@ -2,7 +2,8 @@
  * What a report keeps of the reported person (REPORTS_DB.reports): the copies admin-api searches. Reports stay
  * for moderation history after an account erasure, without who it was or what they wrote.
  */
-import { eraseTombstoneKey, type ReportSubject } from '@al-ummah/shared-types';
+import type { Logger } from '@al-ummah/logger';
+import { eraseTombstoneKey, noteOpenReport, type ReportSubject } from '@al-ummah/shared-types';
 import type { D1Database } from '../types';
 
 /**
@@ -37,8 +38,11 @@ export interface NewReport {
 /**
  * Stores a report, without anyone erased before it was read from the queue. One statement: the erasure records
  * its tombstone first and clears the reports after, so it either finds this row or was seen by it.
+ * A video with an open report has no ads beside it, so that is noted with every report (shared-types/open-reports.ts);
+ * what fails there, admin-api's 5-minute run does.
  */
-export async function storeReport(db: D1Database, r: NewReport, tombstone: string): Promise<void> {
+export async function storeReport(env: { REPORTS_DB: D1Database; SEARCH_DB?: D1Database | undefined }, r: NewReport, tombstone: string, logger: Logger): Promise<void> {
+  const db = env.REPORTS_DB;
   const ERASED = (n: number) => `EXISTS (SELECT 1 FROM erased_users WHERE user_key = ?${n})`;
   const insert = db
     .prepare(
@@ -66,4 +70,7 @@ export async function storeReport(db: D1Database, r: NewReport, tombstone: strin
         ]
       : [];
   await db.batch([insert, ...alert]);
+  if (r.entityType === 'video' && env.SEARCH_DB) {
+    await noteOpenReport(db as never, env.SEARCH_DB as never, r.entityId).catch((error) => logger.warn('Open report of a video not noted', { videoId: r.entityId, error: String(error) }));
+  }
 }

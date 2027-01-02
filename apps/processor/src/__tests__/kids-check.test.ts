@@ -208,6 +208,8 @@ describe('one check', () => {
     const reports = () => t.reports.raw.prepare('SELECT entity_type, entity_id, reason, status, reporter_id FROM reports').all().map((r) => ({ ...r }));
     expect(reports()).toEqual([{ entity_type: 'video', entity_id: 'k1', reason: 'child_safety', status: 'pending', reporter_id: 'system' }]);
     expect(t.reports.raw.prepare('SELECT entity_id FROM child_safety_alerts').all()).toHaveLength(1);
+    // And no ads beside it from now on, not from admin-api's next run
+    expect(t.search.raw.prepare('SELECT video_id FROM open_report_videos').all().map((r) => ({ ...r }))).toEqual([{ video_id: 'k1' }]);
     t.search.raw.exec("UPDATE kids_checks SET state = 'waiting'");
     await t.check();
     expect(reports()).toHaveLength(1);

@@ -10,6 +10,7 @@
 import { EncryptedStorage } from '@/lib/storage/EncryptedStorage';
 import { ConsentManager } from '@/lib/consent/ConsentManager';
 import { NOT_INTERESTED_STORAGE_KEY, writeDeviceList } from '@/lib/not-interested/device';
+import { forgetHiddenAds, HIDDEN_ADS_KEY } from '@/lib/ads/hidden';
 import { LAST_CATEGORIES_KEY } from '@/lib/api/categories';
 import { logger } from '@/lib/logger-client';
 
@@ -29,6 +30,7 @@ export const LOCAL_DATA_INVENTORY: ReadonlyArray<LocalDataEntry> = [
   { key: 'aun.enc.watchProgress', classification: 'personal', purpose: 'Resume playback for signed-out viewers', retention: '90 days, max 50 videos', encrypted: true },
   { key: 'aun.enc.searchHistory', classification: 'personal', purpose: 'Your recent searches (private, never sent to the server)', retention: '90 days, max 20 searches', encrypted: true },
   { key: NOT_INTERESTED_STORAGE_KEY, classification: 'personal', purpose: 'Videos you asked not to be suggested while signed out (also in the aun_ni cookie)', retention: 'Until you sign in or clear it, max 50 videos', encrypted: false },
+  { key: HIDDEN_ADS_KEY, classification: 'personal', purpose: 'Ads you hid on this device (never sent to the server)', retention: 'Until you clear it, max 200 ads', encrypted: false },
   { key: 'video_views_tracked', classification: 'personal', purpose: 'Avoid counting the same view twice', retention: '30 minutes', encrypted: false },
   { key: 'aun_acting_as', classification: 'session', purpose: 'Keep your open tabs on the same account and channel', retention: 'Until sign-out', encrypted: false },
   { key: 'aun_auth_active', classification: 'session', purpose: 'Follow an account switch made in another of our apps once', retention: 'Until sign-out', encrypted: false },
@@ -129,6 +131,7 @@ export async function clearLocalPersonalData(options: { includePreferences?: boo
   }
   // Its cookie too, or the list would come back from it
   if (typeof document !== 'undefined') writeDeviceList([]);
+  forgetHiddenAds();
   await EncryptedStorage.clearAll();
   logger.debug('[Privacy] Cleared personal data from this device');
 }
