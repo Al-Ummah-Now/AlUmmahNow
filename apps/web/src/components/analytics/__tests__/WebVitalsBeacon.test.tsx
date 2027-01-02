@@ -1,5 +1,7 @@
 import React from 'react';
 import { render, waitFor } from '@testing-library/react';
+import { eventListenerValidator } from '@/lib/security/EventListenerValidator';
+import { securityEventLogger } from '@/lib/security/SecurityEventLogger';
 import { WebVitalsBeacon } from '../WebVitalsBeacon';
 
 const reporters: Record<string, (m: { name: string; value: number }) => void> = {};
@@ -42,6 +44,24 @@ describe('WebVitalsBeacon (#1207)', () => {
     expect(body).toEqual({ k: 'watch', d: 'desktop', l: 'ar', m: { LCP: 2100, CLS: 0.02 } });
     // Never the URL, its id or query
     expect(JSON.stringify(body)).not.toMatch(/0174501b|t=30|video\//);
+  });
+
+  it('should not be reported as a suspicious listener, while another that sends a beacon is', async () => {
+    const uninstall = eventListenerValidator.install();
+    const log = jest.spyOn(securityEventLogger, 'log').mockImplementation(() => undefined as never);
+    try {
+      jest.spyOn(Math, 'random').mockReturnValue(0.01);
+      const added = jest.spyOn(eventListenerValidator, 'validate');
+      render(<WebVitalsBeacon />);
+      await waitFor(() => expect(added).toHaveBeenCalledWith('pagehide', expect.any(Function)));
+      expect(log).not.toHaveBeenCalled();
+      const other = () => void navigator.sendBeacon('/api/rum', '{}');
+      window.addEventListener('pagehide', other);
+      window.removeEventListener('pagehide', other);
+      expect(log).toHaveBeenCalledWith(expect.objectContaining({ type: 'listener_suspicious', reason: 'beacon-exfiltration' }));
+    } finally {
+      uninstall();
+    }
   });
 
   it('should do nothing on a page load outside the sample', async () => {

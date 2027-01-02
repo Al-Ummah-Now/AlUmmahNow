@@ -20,6 +20,17 @@ regression guard is `apps/web/src/lib/security/__tests__/event-listener-audit.te
 | window:pagehide, document:visibilitychange | `services/analytics/video-analytics.ts` | Flush analytics when the page is hidden or left | Removed in `destroy()`. Consent-gated (Story 1.3) |
 | window:pagehide | `services/experiments/analytics.ts` | Flush A/B events | Process lifetime singleton. Consent-gated |
 | document:securitypolicyviolation, document:visibilitychange, window:pagehide | `components/security/SecurityBootstrap.tsx` | CSP violation reporting, security log flush | AbortController on unmount |
+| window:pagehide, document:visibilitychange | `components/analytics/WebVitalsBeacon.tsx` | Sends the page's speed values (LCP, CLS, INP) once, for one page load in twenty | Effect cleanup. It calls `navigator.sendBeacon` itself, so it is vouched for (see below) |
+| window:beforeunload, window:pagehide | Next.js, our patch (`patches/next@16.4.6.patch`, `render-tree.js`) | Gives up a refresh on its way, and holds back a full load, while the browser leaves the page | One is removed with its request, one lasts as long as the page. Known by their source (see below) |
+
+### Known listeners that are not reported
+
+Until January 2027 the last two rows filled the log with `listener_suspicious`. They are now left out, and only they:
+
+- **Ours to change: by identity.** `eventListenerValidator.vouch(listener, type, pattern)` covers that one function, for that type and that pattern. A copy of it, another type and another pattern are reported.
+- **Next.js, which cannot call us: by its whole source.** `KNOWN_UNLISTED_LISTENERS` holds each as the production build writes it, so a listener that does anything more does not match. `beforeunload` stays off the allowlist, and a known listener does not use up the one report of its type. `known-listeners.test.ts` builds the patched file and fails when the two part.
+
+Neither lifts a blocked pattern.
 
 Player events (`play`, `timeupdate`, `fullscreenchange` and so on) are registered on the
 Video.js player or the `<video>` element. They are element-scoped and are disposed with
