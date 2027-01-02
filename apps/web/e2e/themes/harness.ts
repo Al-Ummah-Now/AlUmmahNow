@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import { consentCookie } from '../test-utils/consent';
 
@@ -8,6 +9,12 @@ export const LANGS = ['en', 'ar'] as const;
 export type Mode = (typeof MODES)[number];
 
 export const USER_ID = 'theme-sweep-user';
+
+/**
+ * A key for what one test sets in the shared mock API (mock-server.mjs), which answers every worker at once: added after
+ * `--` to the test's token or channel handle. Letters only: some pages are checked for having no Western digits.
+ */
+export const ownKey = () => Array.from({ length: 5 }, () => String.fromCharCode(97 + randomInt(26))).join('');
 
 /** A local signed-in session (SessionManager reads the cookie as is; nothing is verified or sent anywhere). */
 export async function signIn(context: BrowserContext, baseURL: string, opts: { channel?: boolean; token?: string; helps?: string[] } = {}) {

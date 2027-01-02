@@ -1,6 +1,6 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
-import { applyTheme, LANGS, localGet, measureText, MODES, mockApi, THEMES } from './harness';
+import { applyTheme, LANGS, localGet, measureText, MODES, mockApi, ownKey, THEMES } from './harness';
 import { consentCookie } from '../test-utils/consent';
 
 /**
@@ -64,10 +64,8 @@ async function openMenu(page: Page) {
 /** The test ids of the main view, in order. */
 const order = (page: Page) => page.getByTestId('nav-menu').evaluate((m) => Array.from(m.querySelectorAll('[data-testid]')).map((e) => e.getAttribute('data-testid')!));
 
-test.describe.configure({ retries: 1 });
-test.beforeEach(async ({ request }) => {
-  await localGet(request, `${MOCK_API}/__fixtures/reset`);
-});
+// Her refused create changes what the mock API answers for her token: each test has its own
+test.beforeEach(() => { ACCOUNTS.hana.token = `nav-race--${ownKey()}`; });
 
 test('two accounts with several channels: the channel layer sits in the shared slot and scopes Studio and the header Upload', async ({ page, context, baseURL }) => {
   await signInAs(context, baseURL!, 'aisha', 'a2', ['omar']);

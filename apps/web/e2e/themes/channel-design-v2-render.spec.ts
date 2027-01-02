@@ -1,15 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 import { join } from 'node:path';
-import { LANGS, THEMES, applyTheme, mockApi, signIn, waitForApp } from './harness';
+import { LANGS, THEMES, applyTheme, mockApi, ownKey, signIn, waitForApp } from './harness';
 import { MOCK_API } from '../../playwright.themes.config';
 
 /**
  * A channel page in a design v2 (wiki AUN-CHANNEL-DESIGN): its own palette, page look (corners,
  * glass cards), a background image per mode and Home image blocks, in every built-in theme, light
  * and dark, en and ar, desktop and phone. The page look and cards stay in the channel's content; the
- * header keeps the theme's (CD-D7). axe on the channel content. Seeds the design in the mock API and
- * clears it after.
+ * header keeps the theme's (CD-D7). axe on the channel content. Each test seeds the design
+ * of its own copy of the channel in the mock API.
  *   SHOTS_DIR=... pnpm exec playwright test -c playwright.themes.config.ts channel-design-v2-render
  */
 const SHOTS = process.env.SHOTS_DIR;
@@ -77,8 +77,12 @@ function design(theme: string, lang: string) {
   };
 }
 
+/** The test's own copy of the channel in the shared mock API: its design is no other test's */
+let key = '';
+test.beforeEach(() => { key = ownKey(); });
+
 async function publish(page: Page, value: unknown) {
-  const res = await page.request.post(`${MOCK_API}/__fixtures/design-v2`, { data: value ?? '', headers: { connection: 'close' } });
+  const res = await page.request.post(`${MOCK_API}/__fixtures/design?key=${key}`, { data: value ?? '', headers: { connection: 'close' } });
   expect(res.status()).toBe(204);
 }
 
@@ -167,11 +171,7 @@ async function expectHeroTextReadable(page: Page, label: string) {
 const varOf = (page: Page, selector: string, name: string) =>
   page.locator(selector).first().evaluate((el, n) => getComputedStyle(el).getPropertyValue(n).trim(), name);
 
-test.describe.serial('channel design v2', () => {
-  test.afterAll(async ({ request }) => {
-    await request.post(`${MOCK_API}/__fixtures/design-v2`, { data: '', headers: { connection: 'close' } });
-  });
-
+test.describe('channel design v2', () => {
   for (const lang of LANGS) {
     test(`palette, page look, background image and image blocks in every theme and mode, in ${lang}`, async ({ context, page, baseURL }, info) => {
       test.setTimeout(240_000);
@@ -189,7 +189,7 @@ test.describe.serial('channel design v2', () => {
       for (const theme of THEMES) {
         const d = design(theme, lang);
         await publish(page, d);
-        await page.goto(`/${lang}/@noor-designed`, { timeout: 90_000 });
+        await page.goto(`/${lang}/@noor-designed--${key}`, { timeout: 90_000 });
         await waitForApp(page);
         await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
         await page.evaluate(() => document.fonts.ready);
@@ -263,7 +263,7 @@ test.describe.serial('channel design v2', () => {
     await page.route('**/api/session/cookie-size', (route) => route.fulfill({ status: 204 }));
     await publish(page, null);
     for (const lang of LANGS) {
-      await page.goto(`/${lang}/@noor-designed`, { timeout: 90_000 });
+      await page.goto(`/${lang}/@noor-designed--${key}`, { timeout: 90_000 });
       await waitForApp(page);
       await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
       await page.evaluate(() => document.fonts.ready);
@@ -285,7 +285,7 @@ test.describe.serial('channel design v2', () => {
     await publish(page, design('nahas', 'en'));
     // Dark: the mode this design's image is readable in
     await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch { /* blocked */ } });
-    await page.goto('/en/@noor-designed', { timeout: 90_000 });
+    await page.goto(`/en/@noor-designed--${key}`, { timeout: 90_000 });
     await waitForApp(page);
     await expect(page.getByTestId('channel-image-backdrop')).toBeVisible();
     await page.locator('a[href$="/en"], a[href="/en/"]').first().click();

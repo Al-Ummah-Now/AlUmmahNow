@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { join } from 'node:path';
-import { LANGS, mockApi, signIn, waitForApp } from './harness';
+import { LANGS, mockApi, ownKey, signIn, waitForApp } from './harness';
 import { MOCK_API } from '../../playwright.themes.config';
 
 /**
@@ -35,8 +35,12 @@ function design(theme: string, modes: Modes, accent: string | null, font: 'theme
   };
 }
 
+/** The test's own copy of the channel in the shared mock API: its design is no other test's */
+let key = '';
+test.beforeEach(() => { key = ownKey(); });
+
 async function publish(page: Page, value: unknown) {
-  const res = await page.request.post(`${MOCK_API}/__fixtures/design`, { data: value ?? '', headers: { connection: 'close' } });
+  const res = await page.request.post(`${MOCK_API}/__fixtures/design?key=${key}`, { data: value ?? '', headers: { connection: 'close' } });
   expect(res.status()).toBe(204);
 }
 
@@ -76,13 +80,6 @@ const html = (page: Page) => page.evaluate(() => {
   return { theme: h.dataset.theme, dark: h.classList.contains('dark'), accent: h.hasAttribute('data-channel-accent'), mode: h.dataset.channelMode ?? null };
 });
 
-// Single serial suite across both languages: all tests share mock-server's global DESIGN
-// state for c2/c3, so en and ar must never run in parallel workers.
-test.describe.serial('channel design', () => {
-  test.afterAll(async ({ request }) => {
-    await request.post(`${MOCK_API}/__fixtures/design`, { data: '', headers: { connection: 'close' } });
-  });
-
 for (const lang of LANGS) {
   test.describe(`channel design in ${lang}`, () => {
     test.beforeEach(async ({ context, page, baseURL }, info) => {
@@ -97,7 +94,7 @@ for (const lang of LANGS) {
         await publish(page, design(theme, 'both', '#1f8a70', 'kufi'));
         for (const mode of theme === 'fawanees' ? (['dark', 'light'] as const) : (['dark'] as const)) {
           await viewerMode(page, mode);
-          await open(page, `/${lang}/@noor-design`);
+          await open(page, `/${lang}/@noor-design--${key}`);
           expect(await html(page)).toEqual({ theme, dark: mode === 'dark', accent: true, mode: 'both' });
           await reviewChecks(page, lang);
           await shoot(page, `channel-design-${theme}-both-${lang}-${info.project.name}-${mode}.png`, info);
@@ -114,7 +111,7 @@ for (const lang of LANGS) {
           (window as unknown as { firstMode: string }).firstMode = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
         });
       });
-      await open(page, `/${lang}/@noor-design`);
+      await open(page, `/${lang}/@noor-design--${key}`);
       expect(await page.evaluate(() => (window as unknown as { firstMode: string }).firstMode)).toBe('light');
       expect(await html(page)).toEqual({ theme: 'nahas', dark: false, accent: true, mode: 'light' });
       // The viewer's stored choice is theirs still, and the header's control says why it does not toggle
@@ -136,7 +133,7 @@ for (const lang of LANGS) {
     test('dark only, a long name and handle', async ({ page }, info) => {
       await publish(page, design('zujaj', 'dark', '#ffd400', 'naskh'));
       await viewerMode(page, 'light');
-      await open(page, `/${lang}/@classical-islamic-studies-centre-west`);
+      await open(page, `/${lang}/@classical-islamic-studies-centre--${key}`);
       expect(await html(page)).toEqual({ theme: 'zujaj', dark: true, accent: true, mode: 'dark' });
       await reviewChecks(page, lang);
       await shoot(page, `channel-design-zujaj-dark-only-long-${lang}-${info.project.name}.png`, info);
@@ -151,7 +148,7 @@ for (const lang of LANGS) {
       ];
       await publish(page, { ...design('nahas', 'both', '#1f8a70', 'naskh'), layout });
       await viewerMode(page, 'dark');
-      await open(page, `/${lang}/@noor-design`);
+      await open(page, `/${lang}/@noor-design--${key}`);
       const blocks = page.getByTestId('channel-layout-blocks');
       // A run of blocks is one chunk; the missing section between them splits it and is left out
       await expect(blocks).toHaveCount(2);
@@ -166,11 +163,10 @@ for (const lang of LANGS) {
     test('no design (the tier does not include it): the site design', async ({ page }, info) => {
       await publish(page, null);
       await viewerMode(page, 'dark');
-      await open(page, `/${lang}/@noor-design`);
+      await open(page, `/${lang}/@noor-design--${key}`);
       expect(await html(page)).toEqual({ theme: 'fawanees', dark: true, accent: false, mode: null });
       await reviewChecks(page, lang);
       await shoot(page, `channel-design-none-${lang}-${info.project.name}-fawanees-dark.png`, info);
     });
   });
 }
-});

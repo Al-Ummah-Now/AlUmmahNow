@@ -1,5 +1,7 @@
 // Local API for the theme sweep (playwright.themes.config.ts): canned answers for what the pages
 // read, so signed-in pages render their real layout. Never forwards anything.
+// Many tests share this one server at the same time. What a test changes here belongs to a key of its own
+// (harness.ts ownKey) in its token or its channel's handle; nothing resets or sets an answer for everyone.
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
@@ -63,7 +65,7 @@ const CHANNEL = {
 };
 // A second channel with a long name and handle (channel-design-render.spec.ts: long-text cases)
 const LONG_CHANNEL = {
-  ...CHANNEL, id: 'c2', handle: 'classical-islamic-studies-centre-west',
+  ...CHANNEL, id: 'c2', handle: 'classical-islamic-studies-centre',
   name: 'The Centre for Classical Islamic Studies and Quranic Sciences of the Western Province',
   nameLocalized: { ar: 'مركز الدراسات الإسلامية الكلاسيكية وعلوم القرآن في المنطقة الغربية' },
 };
@@ -77,14 +79,14 @@ const VISITED_CHANNEL = { ...CHANNEL, id: 'c8', userId: 'u2', handle: 'noor-visi
 // channel-name-words.spec.ts: names that need room, each as someone else's channel and (`-mine`) as the account's own. The id is the handle
 const NAMES = { plain: ['Noor Channel', 'قناة نور'], words: ['Understanding Classical Islamic Jurisprudence', 'الاستراتيجيات الفقهية والمصطلحات الإسلامية'], word: ['Internationalization', 'الاستراتيجياتوالمصطلحات'] };
 const namedChannel = (id, name, mine) => ({ ...CHANNEL, id, handle: id, userId: mine ? USER : 'u2', name: NAMES[name][0], nameLocalized: { ar: NAMES[name][1] } });
-// The channels' published design (channel-design-render.spec.ts sets it; null: none)
-let DESIGN = null;
-const designSummary = (d) => d && { version: d.version, themeId: d.themeRef ? d.themeRef.split('@')[0] : null, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout ?? null, derivedFor: d.derivedFor, tokens: d.tokens };
-const withDesign = (channel) => ({ ...channel, design: designSummary(DESIGN) });
-// channel-design-v2-render.spec.ts's own channel and design: its own state, so the v1 spec running in a parallel
-// worker (which sets and clears DESIGN) never changes it mid-test. Another owner: the page as a visitor sees it.
+// channel-design-v2-render.spec.ts's channel. Another owner: the page as a visitor sees it
 const DESIGN_V2_CHANNEL = { ...CHANNEL, id: 'c4', userId: 'u-design-v2', handle: 'noor-designed' };
-let DESIGN_V2 = null;
+/** Published designs by test key: POST /__fixtures/design?key= (an empty body: none). c2, c3 and c4 have one, each test its own copy */
+const DESIGNS = new Map();
+/** A test's own copy of those channels: `--` and its key after the id or the handle (`/@noor-design--abcde`) */
+const OWN_COPY = /(\/(?:c[234]|noor-design|noor-designed|classical-islamic-studies-centre))--([a-z]+)(?=\/|$)/;
+const designSummary = (d) => d && { version: d.version, themeId: d.themeRef ? d.themeRef.split('@')[0] : null, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout ?? null, derivedFor: d.derivedFor, tokens: d.tokens };
+const withDesign = (channel, key) => ({ ...channel, ...(key && { id: `${channel.id}--${key}`, handle: `${channel.handle}--${key}` }), design: designSummary(DESIGNS.get(key) ?? null) });
 const STUDIO_ROWS = VIDEOS.slice(0, 6).map((v, i) => ({
   ...v, channelId: 'c1', userId: USER, isDraft: i === 4, isPublic: i !== 2,
   studioStatus: ['published', 'published', 'published', 'scheduled', 'drafts', 'processing'][i], failureKind: null,
@@ -148,6 +150,8 @@ export const CHANNEL_FIXTURES = {
   'c1-owner': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier() },
   // The same, with everything that stands above the video editor's preview (editor-steady.spec.ts)
   'c1-credits': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier(), features: { collaborations: true, aiCategorySuggest: true, inlineTranslate: true } },
+  // The same with Short suggestions on (studio-filters-shots.spec.ts)
+  'c1-short-suggestions': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier(), features: { shortsSuggest: true } },
   // The same with Live on and no picture, so its letter shows (go-live-steps.spec.ts)
   'c1-live': { channels: [{ ...ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true), avatarUrl: null }], creator: tier(), features: { live: true } },
   // The same, with premieres (live-titles.spec.ts)
@@ -177,24 +181,14 @@ export const CHANNEL_FIXTURES = {
   },
 };
 
-/** Features GET /api/me/features turns on (studio-filters-shots: shortsSuggest); none by default and after a reset */
-let FEATURES = {};
+/** Tokens whose create was refused (`refuseCreate`): their tier says so from then on */
+const REFUSED = new Set();
 
-const FIXTURE_START = JSON.stringify(CHANNEL_FIXTURES);
-/** Back to the start (each test that changes a fixture resets it first). */
-function resetFixtures() {
-  const start = JSON.parse(FIXTURE_START);
-  for (const key of Object.keys(CHANNEL_FIXTURES)) CHANNEL_FIXTURES[key] = start[key];
-  FEATURES = {};
-  // Do NOT clear DESIGN here: DESIGN only serves c2/c3 (owned exclusively by
-  // channel-design-render.spec.ts, which resets it via POST /__fixtures/design).
-  // Parallel workers in composer-shots / channel-layer call /__fixtures/reset in
-  // beforeEach and were wiping DESIGN mid-test.
-}
-
+/** `nav-race--abcde` is the fixture `nav-race` for one test */
 function fixtureAnswer(path, token, method) {
-  const f = CHANNEL_FIXTURES[token];
-  if (!f) return undefined;
+  const fixture = CHANNEL_FIXTURES[token.replace(/--[a-z]+$/, '')];
+  if (!fixture) return undefined;
+  const f = REFUSED.has(token) ? { ...fixture, creator: fixture.refuseCreate } : fixture;
   if (path === '/api/channels/access') return { status: 200, body: { success: true, data: f.channels } };
   if ((path === '/api/profile' || path === '/api/profiles/me') && f.profile) return { status: 200, body: { ...PROFILE, ...f.profile } };
   if (path === '/api/channels' && method === 'GET' && f.owned) return { status: 200, body: { data: f.owned, cursor: '', limit: 100 } };
@@ -202,8 +196,8 @@ function fixtureAnswer(path, token, method) {
   if (path === '/api/me/features' && f.features) return { status: 200, body: { success: true, features: f.features } };
   // Creating a channel past the tier's limit is refused the way api-videos refuses it
   if (path === '/api/channels' && method === 'POST' && (f.refuseCreate || !f.creator.canCreateChannel)) {
-    if (f.refuseCreate) f.creator = f.refuseCreate;
-    return { status: 403, body: { success: false, error: 'channel_limit', code: 'channel_limit', maxChannels: f.creator.maxChannels } };
+    if (f.refuseCreate) REFUSED.add(token);
+    return { status: 403, body: { success: false, error: 'channel_limit', code: 'channel_limit', maxChannels: (f.refuseCreate ?? f.creator).maxChannels } };
   }
   return undefined;
 }
@@ -216,12 +210,14 @@ const publicProfile = (handle) => ({
   ...(handle === 'sara' && { avatarUrl: 'https://img.example.test/thumb/5.svg', coverUrl: 'https://img.example.test/thumb/8.svg' }),
 });
 
-function answer(path, params = new URLSearchParams()) {
+function answer(asked, params = new URLSearchParams()) {
+  const key = OWN_COPY.exec(asked)?.[2];
+  const path = asked.replace(OWN_COPY, '$1');
   const reader = path.match(/^\/api\/users\/by-handle\/(sara|plain)(\/subscriptions)?$/);
   if (reader) return { success: true, result: reader[2] ? { items: PUBLIC_CHANNELS, page: 1, hasMore: false } : { profile: publicProfile(reader[1]) } };
   if (path.startsWith('/thumb/')) return null;
   if (path === '/api/profile' || path === '/api/profiles/me') return PROFILE;
-  if (path === '/api/me/features') return { success: true, features: FEATURES };
+  if (path === '/api/me/features') return { success: true, features: {} };
   // Studio Content > Shorts suggestions (studio-filters-shots): none yet, its empty board
   if (path === '/api/studio/short-suggestions' || /^\/api\/channels\/[^/]+\/short-suggestions$/.test(path)) return { success: true, data: { items: [], nextCursor: null } };
   // The default account owns channel c1 (Studio and upload pages) and holds a creator tier: /upload is
@@ -236,20 +232,21 @@ function answer(path, params = new URLSearchParams()) {
     ...VIDEOS.slice(0, 4).map((v) => ({ text: v.title, type: 'video', id: v.id, subtitle: v.channelName, thumbnailUrl: v.thumbnailUrl })),
     { text: 'Tafsir', type: 'category', count: 12 },
   ] };
-  if (path === '/api/channels/c4/design') return { success: true, result: { design: DESIGN_V2, themeCss: null, summary: designSummary(DESIGN_V2) } };
-  if (/^\/api\/channels\/c4\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
-  if (path === '/api/channels/c4' || path === `/api/channels/by-handle/${DESIGN_V2_CHANNEL.handle}`) return { ...DESIGN_V2_CHANNEL, design: designSummary(DESIGN_V2) };
-  if (path === '/api/channels/c2/design' || path === '/api/channels/c3/design') return { success: true, result: { design: DESIGN, themeCss: null, summary: designSummary(DESIGN) } };
+  if (path === '/api/channels/c4' || path === `/api/channels/by-handle/${DESIGN_V2_CHANNEL.handle}`) return withDesign(DESIGN_V2_CHANNEL, key);
+  if (/^\/api\/channels\/c[234]\/design$/.test(path)) {
+    const design = DESIGNS.get(key) ?? null;
+    return { success: true, result: { design, themeCss: null, summary: designSummary(design) } };
+  }
   // The channel page's Home sections: none yet (its empty state, not an error)
-  if (/^\/api\/channels\/c[2378]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
-  if (path === '/api/channels/c2' || path === `/api/channels/by-handle/${LONG_CHANNEL.handle}`) return withDesign(LONG_CHANNEL);
+  if (/^\/api\/channels\/c[23478]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
+  if (path === '/api/channels/c2' || path === `/api/channels/by-handle/${LONG_CHANNEL.handle}`) return withDesign(LONG_CHANNEL, key);
   if (path === '/api/channels/c7' || path === `/api/channels/by-handle/${PLAIN_CHANNEL.handle}`) return PLAIN_CHANNEL;
   const named = path.match(/^\/api\/channels\/(?:by-handle\/)?(name-(plain|words|word)(-mine)?)(\/design|\/sections|\/sections\/populated)?$/);
   if (named) return named[4] === '/design' ? { success: true, result: { design: null, themeCss: null, summary: null } } : named[4] ? { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } } : namedChannel(named[1], named[2], named[3]);
   if (path === '/api/channels/c8' || path === `/api/channels/by-handle/${VISITED_CHANNEL.handle}`) return VISITED_CHANNEL;
   if (path === '/api/channels/c8/design') return { success: true, result: { design: null, themeCss: null, summary: null } };
   if (path === '/api/channels/c7/design') return { success: true, result: { design: null, themeCss: null, summary: null } };
-  if (path === '/api/channels/c3' || path === `/api/channels/by-handle/${DESIGN_CHANNEL.handle}`) return withDesign(DESIGN_CHANNEL);
+  if (path === '/api/channels/c3' || path === `/api/channels/by-handle/${DESIGN_CHANNEL.handle}`) return withDesign(DESIGN_CHANNEL, key);
   if (/^\/api\/channels\/c1(\/owner)?$/.test(path)) return CHANNEL;
   // Studio Content > Videos: one row per status, and the tab counts
   if (path === '/api/channels/c1/content') {
@@ -311,23 +308,10 @@ createServer(async (req, res) => {
     res.writeHead(from === undefined ? 200 : 206, { ...cors, 'content-type': path.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4', 'accept-ranges': 'bytes', 'content-length': part.length, ...(from !== undefined && { 'content-range': `bytes ${from}-${end}/${file.length}` }) });
     return res.end(part);
   }
-  if (path === '/__fixtures/reset') { resetFixtures(); res.writeHead(204, cors); return res.end(); }
-  if (path === '/__fixtures/features' && req.method === 'POST') {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => { FEATURES = body ? JSON.parse(body) : {}; res.writeHead(204, cors); res.end(); });
-    return;
-  }
-  if (path === '/__fixtures/design-v2' && req.method === 'POST') {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => { DESIGN_V2 = body ? JSON.parse(body) : null; res.writeHead(204, cors); res.end(); });
-    return;
-  }
   if (path === '/__fixtures/design' && req.method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => { DESIGN = body ? JSON.parse(body) : null; res.writeHead(204, cors); res.end(); });
+    req.on('end', () => { DESIGNS.set(searchParams.get('key'), body ? JSON.parse(body) : null); res.writeHead(204, cors); res.end(); });
     return;
   }
   if (path === '/__fixtures/live' && req.method === 'POST') {
