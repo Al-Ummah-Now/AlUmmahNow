@@ -2075,6 +2075,16 @@ export interface AppTranslations {
       collaborationAudienceChangedMessage: string;
       collaborationTakenDownTitle: string;
       collaborationTakenDownMessage: string;
+      blurPictureShownTitle: string;
+      blurPictureShownMessage: string;
+      blurPictureKeptTitle: string;
+      blurPictureKeptMessage: string;
+      blurVideoShownTitle: string;
+      blurVideoShownMessage: string;
+      blurVideoPartlyTitle: string;
+      blurVideoPartlyMessage: string;
+      blurVideoKeptTitle: string;
+      blurVideoKeptMessage: string;
       uploadReadyMessage: string;
       uploadFailedTitle: string;
       uploadFailedMessage: string;

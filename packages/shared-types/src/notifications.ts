@@ -141,6 +141,15 @@ export const NOTIFICATION_KEYS = [
   'collaborationAudienceChanged',
   /** To the owner and admins of the credited channel: the team took the video down */
   'collaborationTakenDown',
+  /**
+   * To the owner who said that somebody is blurred by mistake (wiki AUN-BLUR-WOMEN): what a person on the team decided. A
+   * video's have params videoTitle. Always on
+   */
+  'blurPictureShown',
+  'blurPictureKept',
+  'blurVideoShown',
+  'blurVideoPartly',
+  'blurVideoKept',
 ] as const;
 export type NotificationKey = (typeof NOTIFICATION_KEYS)[number];
 
@@ -194,6 +203,11 @@ export const NOTIFICATION_KEY_CATEGORY: Record<NotificationKey, NotificationCate
   collaborationFileReplaced: 'collaborations',
   collaborationAudienceChanged: 'collaborations',
   collaborationTakenDown: 'collaborations',
+  blurPictureShown: 'account',
+  blurPictureKept: 'account',
+  blurVideoShown: 'account',
+  blurVideoPartly: 'account',
+  blurVideoKept: 'account',
 };
 
 /** Legacy realtime notification type (drives the toast icon). */
@@ -248,6 +262,11 @@ export const NOTIFICATION_KEY_TYPE: Record<NotificationKey, RealtimeNotification
   collaborationFileReplaced: 'system',
   collaborationAudienceChanged: 'system',
   collaborationTakenDown: 'system',
+  blurPictureShown: 'system',
+  blurPictureKept: 'system',
+  blurVideoShown: 'system',
+  blurVideoPartly: 'system',
+  blurVideoKept: 'system',
 };
 
 /** Per-channel bell: every upload, live & post; highlights (long-form uploads, live & posts); or nothing. */

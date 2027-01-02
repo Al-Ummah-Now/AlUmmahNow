@@ -52,6 +52,11 @@ const KEY_TO_TEXT: Record<Exclude<RealtimeNotificationKey, 'accountWarning'>, { 
   collaborationFileReplaced: { title: 'collaborationFileReplacedTitle', message: 'collaborationFileReplacedMessage' },
   collaborationAudienceChanged: { title: 'collaborationAudienceChangedTitle', message: 'collaborationAudienceChangedMessage' },
   collaborationTakenDown: { title: 'collaborationTakenDownTitle', message: 'collaborationTakenDownMessage' },
+  blurPictureShown: { title: 'blurPictureShownTitle', message: 'blurPictureShownMessage' },
+  blurPictureKept: { title: 'blurPictureKeptTitle', message: 'blurPictureKeptMessage' },
+  blurVideoShown: { title: 'blurVideoShownTitle', message: 'blurVideoShownMessage' },
+  blurVideoPartly: { title: 'blurVideoPartlyTitle', message: 'blurVideoPartlyMessage' },
+  blurVideoKept: { title: 'blurVideoKeptTitle', message: 'blurVideoKeptMessage' },
   youtubeImportFinished: { title: 'youtubeImportFinishedTitle', message: 'youtubeImportFinishedMessage' },
 };
 

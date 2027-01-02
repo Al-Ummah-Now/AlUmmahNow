@@ -22,6 +22,7 @@ const TEAM = '/settings/channel/:x/team';
 const MOVE = ['/channel-moves/:x'];
 const COLLABORATION = '/studio/collaborations/:x';
 const COLLABORATION_OWNER = ['/studio/video/:x/edit', '/studio/:x/content/live/:x'];
+const BLURRED_PICTURE = ['/studio/video/:x/edit', '/studio', '/settings/public-profile', '/studio/:x/content/posts', '/studio/:x/customisation/profile'];
 const LINKS: Record<(typeof NOTIFICATION_KEYS)[number], string[]> = {
   newVideo: ['/video/:x'],
   liveStarted: ['/live/:x'],
@@ -71,6 +72,11 @@ const LINKS: Record<(typeof NOTIFICATION_KEYS)[number], string[]> = {
   collaborationFileReplaced: [COLLABORATION],
   collaborationAudienceChanged: [COLLABORATION],
   collaborationTakenDown: [COLLABORATION],
+  blurPictureShown: BLURRED_PICTURE,
+  blurPictureKept: BLURRED_PICTURE,
+  blurVideoShown: ['/studio/video/:x/edit'],
+  blurVideoPartly: ['/studio/video/:x/edit'],
+  blurVideoKept: ['/studio/video/:x/edit'],
 };
 
 /** The Admin app's own alerts carry admin paths. */

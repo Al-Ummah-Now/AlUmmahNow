@@ -59,6 +59,11 @@ export const NOTIFICATION_CENTER_KEYS: readonly RealtimeNotificationKey[] = [
   'collaborationFileReplaced',
   'collaborationAudienceChanged',
   'collaborationTakenDown',
+  'blurPictureShown',
+  'blurPictureKept',
+  'blurVideoShown',
+  'blurVideoPartly',
+  'blurVideoKept',
   'youtubeImportFinished',
 ];
 

@@ -119,6 +119,11 @@ export type RealtimeNotificationKey =
   | 'collaborationFileReplaced'
   | 'collaborationAudienceChanged'
   | 'collaborationTakenDown'
+  | 'blurPictureShown'
+  | 'blurPictureKept'
+  | 'blurVideoShown'
+  | 'blurVideoPartly'
+  | 'blurVideoKept'
   /** Move from YouTube finished (params: ready, failed, channelTitle; wiki AUN-YT-IMPORT) */
   | 'youtubeImportFinished';
 
