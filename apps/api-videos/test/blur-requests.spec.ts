@@ -30,28 +30,33 @@ const video = (want: string, more = {}) => ({ kind: 'video', id: ID, want, ...mo
 const picture = (want: string, url = COPY) => ({ kind: 'picture', url, want });
 
 describe('a video', () => {
-	it('whoever is signed in and may watch it, with the time', async () => {
+	it('its owner says so, with the time; nobody else can', async () => {
 		const { send, kept } = await world();
 		assert.equal((await send(video('blur'))).status, 401);
-		const first = await send(video('blur', { atSeconds: 185.25 }), 'someone');
+		for (const want of ['blur', 'show']) {
+			const other = await send(video(want), 'someone');
+			assert.deepEqual([other.status, other.body.code], [403, 'forbidden'], want);
+		}
+		const first = await send(video('blur', { atSeconds: 185.25 }), 'owner');
 		assert.deepEqual([first.status, first.body], [200, { success: true }], first.text);
-		assert.deepEqual((await send(video('blur', { atSeconds: 9 }), 'someone')).body, { success: true }, 'a second time is answered the same');
-		assert.equal((await send(video('show'), 'other')).status, 200);
+		assert.deepEqual((await send(video('blur', { atSeconds: 9 }), 'owner')).body, { success: true }, 'a second time is answered the same');
+		assert.equal((await send(video('show'), 'owner')).status, 200);
 		assert.deepEqual(kept(), [
-			{ kind: 'video', subject: ID, who: 'someone', want: 'blur', atMs: 185250 },
-			{ kind: 'video', subject: ID, who: 'other', want: 'show', atMs: null },
+			{ kind: 'video', subject: ID, who: 'owner', want: 'blur', atMs: 185250 },
+			{ kind: 'video', subject: ID, who: 'owner', want: 'show', atMs: null },
 		]);
 	});
 	it('the same answer whether it was checked or not', async () => {
 		const answers = [];
 		for (const blur of [null, NO_WOMEN, { ...WOMEN, blurred: undefined }]) {
 			const { send, kept } = await world(blur);
-			const blurAnswer = await send(video('blur'), 'someone');
-			const showAnswer = await send(video('show'), 'someone');
-			answers.push([blurAnswer.status, blurAnswer.text, showAnswer.status, showAnswer.body.code]);
+			const other = await send(video('blur'), 'someone');
+			const blurAnswer = await send(video('blur'), 'owner');
+			const showAnswer = await send(video('show'), 'owner');
+			answers.push([other.status, other.text, blurAnswer.status, blurAnswer.text, showAnswer.status, showAnswer.body.code]);
 			assert.equal(kept().length, 1);
 		}
-		assert.deepEqual(answers[0]!.filter((part) => typeof part === 'number'), [200, 409]);
+		assert.deepEqual(answers[0]!.filter((part) => typeof part === 'number'), [403, 200, 409]);
 		assert.equal(answers[0]!.at(-1), 'nothing_to_correct');
 		assert.deepEqual(answers[1], answers[0]);
 		assert.deepEqual(answers[2], answers[0]);
@@ -66,9 +71,9 @@ describe('a video', () => {
 	});
 	it('five a day', async () => {
 		const { env, send } = await world();
-		const add = env.SEARCH_DB.db.prepare("INSERT INTO blur_requests (id, case_id, source, user_id, want, owner, round, created_at) VALUES (?, 'c', ?, 'someone', 'blur', 0, 0, ?)");
+		const add = env.SEARCH_DB.db.prepare("INSERT INTO blur_requests (id, case_id, source, user_id, want, owner, round, created_at) VALUES (?, 'c', ?, 'owner', 'blur', 1, 0, ?)");
 		for (let i = 0; i < REQUESTS_A_DAY; i++) add.run(`r${i}`, `s${i}`, Date.now());
-		const sixth = await send(video('blur'), 'someone');
+		const sixth = await send(video('blur'), 'owner');
 		assert.deepEqual([sixth.status, sixth.body.code, sixth.body.action, sixth.body.message], [429, 'blur_requests_used_up', 'none', 'You can report 5 pictures or videos a day. Try again tomorrow.']);
 		assert.equal(REQUESTS_A_DAY, 5, 'the text says it');
 	});
@@ -91,24 +96,28 @@ describe('a picture', () => {
 			assert.deepEqual(await states('someone'), { success: true, states: [null, null] });
 		}
 	});
-	it('anybody says that a woman is not blurred, whether it was checked or not', async () => {
+	it('its owner says that a woman is not blurred, whether it was checked or not', async () => {
 		for (const state of ['none', 'failed', 'waiting']) {
 			const { send, kept } = await world(WOMEN, { picture: state });
-			const answer = await send(picture('blur', STORED), 'someone');
+			const answer = await send(picture('blur', STORED), 'owner');
 			assert.deepEqual([answer.status, answer.body], [200, { success: true }], state);
 			assert.equal(kept().length, 1);
 		}
 	});
-	it('one that is blurred already is answered as one that is not, but for its owner', async () => {
-		const { send, kept } = await world();
-		const answer = await send(picture('blur'), 'someone');
-		assert.deepEqual([answer.status, answer.body], [200, { success: true }]);
-		const clear = await world(WOMEN, { picture: 'none' });
-		const other = await clear.send(picture('blur', STORED), 'someone');
-		assert.deepEqual([other.status, other.text], [answer.status, answer.text]);
-		const own = await send(picture('blur'), 'owner');
+	it('the answer to anybody else does not tell whether it is blurred', async () => {
+		const answers = [];
+		for (const state of ['women', 'none', 'failed', 'waiting']) {
+			const { send, kept } = await world(WOMEN, { picture: state });
+			for (const want of ['blur', 'show']) {
+				const { status, text } = await send(picture(want, STORED), 'someone');
+				answers.push(`${status} ${text}`);
+			}
+			assert.equal(kept().length, 0);
+		}
+		assert.equal(new Set(answers).size, 1);
+		assert.match(answers[0]!, /^403 /);
+		const own = await (await world()).send(picture('blur'), 'owner');
 		assert.deepEqual([own.status, own.body.code], [409, 'nothing_to_correct']);
-		assert.equal(kept().length, 1);
 	});
 	it('a second time after a person kept it blurred: the owner is told so, in both languages', async () => {
 		const { env, send } = await world();
@@ -125,12 +134,13 @@ describe('a picture', () => {
 	});
 	it("a video's cover is there for who may watch the video", async () => {
 		const cover = `/thumbnails/${ID}/a.jpg`;
-		for (const [more, status] of [[{}, 200], [{ isPublic: false, visibility: 'private' }, 404]] as const) {
+		for (const [more, status] of [[{}, 403], [{ isPublic: false, visibility: 'private' }, 404]] as const) {
 			const { env, send, kept } = await world(WOMEN, { more });
 			env.SEARCH_DB.db.prepare("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, created_at, updated_at) VALUES (?, 'none', 'public', 'ffffffff11111111', 'jpg', 1, 1)").run(cover);
+			env.SEARCH_DB.db.prepare("INSERT INTO image_owners (path, kind, owner_id, channel_id, created_at) VALUES (?, 'video_thumbnail', 'owner', NULL, '2026-12-01T00:00:00.000+00:00')").run(cover);
 			const url = `https://images.alummahnow.net${cover}`;
 			assert.equal((await send(picture('blur', url), 'someone')).status, status);
-			assert.equal(kept().length, status === 200 ? 1 : 0);
+			assert.equal(kept().length, 0);
 			assert.equal((await send(picture('blur', url), 'owner')).status, 200);
 		}
 	});
@@ -141,11 +151,12 @@ describe('a picture', () => {
 			const { env, send, kept } = await world();
 			if (more) await env.videos.put('livestream:stream1', JSON.stringify({ id: 'stream1', userId: 'owner', title: 't', status: 'live', ...more }));
 			env.SEARCH_DB.db.prepare("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, created_at, updated_at) VALUES (?, 'none', 'public', 'ffffffff11111111', 'jpg', 1, 1)").run(cover);
+			env.SEARCH_DB.db.prepare("INSERT INTO image_owners (path, kind, owner_id, channel_id, created_at) VALUES (?, 'video_thumbnail', 'owner', NULL, '2026-12-01T00:00:00.000+00:00')").run(cover);
 			const url = `https://images.alummahnow.net${cover}`;
 			answers.push([(await send(picture('blur', url), 'someone')).status, kept().length, (await send(picture('blur', url), 'owner')).status]);
 			assert.equal((await send({ kind: 'video', id: 'stream1', want: 'blur' }, 'someone')).status, 404, 'the stream itself is no video');
 		}
-		assert.deepEqual(answers, [[200, 1, 200], [404, 0, 200], [404, 0, 200], [404, 0, 404]]);
+		assert.deepEqual(answers, [[403, 0, 200], [404, 0, 200], [404, 0, 200], [404, 0, 404]]);
 	});
 	it('ten states at a time, each picture looked up once, and no answer is kept by a cache', async () => {
 		const { env, send } = await world();
@@ -178,7 +189,7 @@ it('each of the two has its own count in front of it, per person', async () => {
 	const limiter = (name: string) => ({ limit: async ({ key }: { key: string }) => (keys.push(`${name} ${key}`), { success: open }) });
 	env.REPORT_LIMITER = limiter('reports');
 	env.REACTION_LIMITER = limiter('reactions');
-	assert.equal((await send(video('blur'), 'someone')).status, 200);
+	assert.equal((await send(video('blur'), 'someone')).status, 403);
 	assert.equal((await send({ pictures: [COPY] }, 'someone', '/states')).status, 200);
 	assert.deepEqual(keys, ['reports blur-request:u:someone', 'reactions blur-state:u:someone']);
 	open = false;

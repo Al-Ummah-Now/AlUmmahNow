@@ -122,7 +122,6 @@ export type RealtimeNotificationKey =
   | 'blurPictureShown'
   | 'blurPictureKept'
   | 'blurPictureBlurred'
-  | 'blurPictureBlurredAsk'
   | 'blurVideoShown'
   | 'blurVideoPartly'
   | 'blurVideoKept'

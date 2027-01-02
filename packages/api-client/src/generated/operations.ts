@@ -9086,7 +9086,7 @@ export interface Operations {
 			success: true;
 		};
 	};
-	/** POST /api/v1/blur-requests — Say that somebody is blurred by mistake, or that a woman is not blurred */
+	/** POST /api/v1/blur-requests — Say that somebody is blurred by mistake in your own picture or video, or that a woman is not blurred */
 	post_BlurRequestAdd: {
 		path: never;
 		query: never;

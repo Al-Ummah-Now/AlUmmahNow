@@ -1,5 +1,5 @@
 /**
- * People say that the check for women was wrong (lib/media/blur-corrections.ts; docs/features/blur-women.md §Corrections).
+ * The owner of a picture or video says that the check for women was wrong; viewers have no way to (lib/media/blur-corrections.ts; docs/features/blur-women.md §Corrections).
  * It changes nothing by itself: a person on the team looks at it. 404 `feature_off` while the switch is off.
  */
 import { z } from 'zod';
@@ -24,8 +24,8 @@ const correctionsEnv = (c: AppContext) => c.env as unknown as CorrectionsEnv;
 export class BlurRequestAdd extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Blur requests'],
-		summary: 'Say that somebody is blurred by mistake, or that a woman is not blurred',
-		description: 'A person on the team looks at it; nothing changes until then. Asking again for the same changes nothing and is answered the same. Only the owner of a picture may say `show` about it. Five a day for each person.',
+		summary: 'Say that somebody is blurred by mistake in your own picture or video, or that a woman is not blurred',
+		description: 'A person on the team looks at it; nothing changes until then. Asking again for the same changes nothing and is answered the same. Only the owner of the picture or video may ask. Five a day for each person.',
 		request: {
 			body: {
 				content: {
@@ -40,7 +40,7 @@ export class BlurRequestAdd extends AuthenticatedRoute {
 		},
 		responses: {
 			'200': { description: 'Kept', content: { 'application/json': { schema: z.object({ success: z.literal(true) }) } } },
-			'403': { description: 'Only the owner of the picture may say that', content: Err },
+			'403': { description: 'Only the owner of the picture or video may ask', content: Err },
 			'404': { description: 'No such video or picture, or a video that was never encoded here, so that it is neither checked nor blurred', content: Err },
 			'409': { description: 'There is nothing to correct (`nothing_to_correct`), or a person looked at this picture after its owner had asked, and it stays blurred (`picture_stays_blurred`)', content: Err },
 			'429': { description: 'Five were sent in the last day (`blur_requests_used_up`)', content: Err },

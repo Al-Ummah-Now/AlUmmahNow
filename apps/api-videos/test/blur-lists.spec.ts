@@ -11,7 +11,7 @@ import { caseFor, decideCorrection, listCorrections, readCorrection, requestCorr
 import { blurOverview, listFiles, tryAgain, type ListName, type ListPlace } from '../src/lib/media/blur-lists';
 import { greyUrl } from '../src/lib/media/picture-blur';
 import { contentOf } from '../src/lib/media/video-blur-answer';
-import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
+import { askAsOwner, MemoryBucket, MemoryQueue, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const NOW = Date.parse('2027-01-20T12:00:00Z');
@@ -83,7 +83,7 @@ describe('the lists', () => {
 		assert.equal((await s.ids('waiting'))[0], 'z-first', 'what the team waits for before all');
 		assert.deepEqual((await s.ids('blurred')).sort(), ['/b.jpg', 'blurred']);
 		assert.deepEqual((await s.ids('failed')).sort(), ['/f.jpg', 'failed', 'long']);
-		await requestCorrection(s.env, { kind: 'picture', subject: '/n.jpg', userId: 'u2', want: 'blur' }, NOW);
+		await requestCorrection(s.env, { kind: 'picture', subject: '/n.jpg', userId: 'u1', want: 'blur' }, NOW);
 		const id = await caseFor(s.env, 'picture', '/b.jpg', NOW);
 		await decideCorrection(s.env, { id, actorId: 'mod', decision: 'keep', version: 1 }, NOW);
 		const overview = await blurOverview(s.env, NOW);
@@ -175,7 +175,7 @@ describe('the lists', () => {
 		assert.deepEqual(await s.ids('failed'), ['kept']);
 		assert.deepEqual(await s.ids('blurred'), []);
 		assert.deepEqual((await blurOverview(s.env, NOW)).counts, { open: 0, failed: 1, waiting: 0, blurred: 0, decided: 0 });
-		await requestCorrection(s.env, { kind: 'video', subject: 'kept', userId: 'u2', want: 'blur' }, NOW);
+		await askAsOwner(s.env, 'kept', 'u2', () => requestCorrection(s.env, { kind: 'video', subject: 'kept', userId: 'u2', want: 'blur' }, NOW));
 		assert.equal((await blurOverview(s.env, NOW)).counts.open, 1);
 		s.takedown('video', 'kept');
 		assert.equal((await blurOverview(s.env, NOW)).counts.open, 0, 'its case is not counted either');
@@ -209,7 +209,7 @@ describe('the lists', () => {
 		s.picture('/avatar.jpg', 'failed', { channel: 'ch9', kind: 'channel_avatar' });
 		s.picture('/me.jpg', 'failed', { owner: 'u9', channel: 'ch9', kind: 'profile_avatar' });
 		s.run("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, created_at, updated_at) VALUES ('/nobodys.jpg', 'failed', 'public', 'ffffffffffffffff', 'jpg', 1, 1)");
-		for (const id of ['a', 'closed']) await requestCorrection(s.env, { kind: 'video', subject: id, userId: 'u2', want: 'blur' }, NOW);
+		for (const id of ['a', 'closed']) await askAsOwner(s.env, id, 'u2', () => requestCorrection(s.env, { kind: 'video', subject: id, userId: 'u2', want: 'blur' }, NOW));
 		const without = ['video:closed', 'post_image:ch9', 'profile_avatar:u9', 'channel_avatar:other'];
 		const ask = async (path: string, body?: object) => ((await (await createBlurCorrectionsInternalRouter().request(path, body && { method: 'POST', body: JSON.stringify(body) }, s.env)).json()) as any).result;
 		const seen: string[] = [];
@@ -232,7 +232,7 @@ describe('the lists', () => {
 	it('tells what reviews can name a file by, of a case too', async () => {
 		const s = await setup();
 		await s.video('v1', 'done', { checked_at: 5 });
-		await requestCorrection(s.env, { kind: 'video', subject: 'v1', userId: 'u2', want: 'blur' }, NOW);
+		await askAsOwner(s.env, 'v1', 'u2', () => requestCorrection(s.env, { kind: 'video', subject: 'v1', userId: 'u2', want: 'blur' }, NOW));
 		const id = s.env.SEARCH_DB.db.prepare('SELECT id FROM blur_cases').get().id;
 		s.picture('/post.jpg', 'none', { channel: 'ch9' });
 		s.picture('/me.jpg', 'none', { owner: 'u9', kind: 'profile_cover' });
@@ -247,7 +247,7 @@ describe('the lists', () => {
 		const s = await setup();
 		for (const id of ['held', 'kept']) await s.video(id, 'failed');
 		assert.equal((await listFiles(s.env, 'failed', FIRST, NOW)).withheld, false);
-		for (const id of ['held', 'kept']) await requestCorrection(s.env, { kind: 'video', subject: id, userId: 'u2', want: 'blur' }, NOW);
+		for (const id of ['held', 'kept']) await askAsOwner(s.env, id, 'u2', () => requestCorrection(s.env, { kind: 'video', subject: id, userId: 'u2', want: 'blur' }, NOW));
 		assert.equal((await listCorrections(s.env, 'open')).withheld, false);
 		const held = JSON.parse(await (await s.env.videos.get('held')).text());
 		await s.env.videos.put('held', JSON.stringify({ ...held, csamTakedown: { at: 'x' } }));
@@ -307,7 +307,7 @@ describe('the cover of a video', () => {
 		s.run('UPDATE search_videos SET payload = ? WHERE id = ?', JSON.stringify(projectVideo(videoFixture(video))!.payload), ID);
 		s.run("INSERT INTO media_provider_refs (provider, ref, video_id, created_at) VALUES ('bunny', ?, ?, 'x')", GUID, ID);
 		const get = async (path: string) => { const res = await createBlurCorrectionsInternalRouter().request(path, undefined, s.env); return [res.status, await res.text()] as const; };
-		await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'u2', want: 'show' }, NOW);
+		await askAsOwner(s.env, ID, 'u2', () => requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'u2', want: 'show' }, NOW));
 		const id = await caseFor(s.env, 'video', ID, NOW);
 		const files = await get('/files?list=blurred');
 		const answers = [files, await get('/?status=open'), await get(`/${id}`)];
@@ -333,7 +333,7 @@ describe('the cover of a video', () => {
 	it('one that nobody is blurred in plays as it is, and a case opens also when nothing plays', async () => {
 		const s = await setup();
 		await s.video('v1', 'done', { checked_at: 5 });
-		const id = await caseFor(s.env, 'video', 'v1', NOW).catch(async () => { await requestCorrection(s.env, { kind: 'video', subject: 'v1', userId: 'u2', want: 'blur' }, NOW); return s.env.SEARCH_DB.db.prepare('SELECT id FROM blur_cases').get().id; });
+		const id = await caseFor(s.env, 'video', 'v1', NOW).catch(async () => { await askAsOwner(s.env, 'v1', 'u2', () => requestCorrection(s.env, { kind: 'video', subject: 'v1', userId: 'u2', want: 'blur' }, NOW)); return s.env.SEARCH_DB.db.prepare('SELECT id FROM blur_cases').get().id; });
 		const get = async () => { const res = await createBlurCorrectionsInternalRouter().request(`/${id}`, undefined, s.env); return [res.status, ((await res.json()) as any).result] as const; };
 		const [status, result] = await get();
 		assert.deepEqual([status, result.subject, result.preview], [200, 'v1', null]);
@@ -357,7 +357,7 @@ describe('the cover of a video', () => {
 	it('a case tells another file and another encode apart, and a report from both, without naming any', async () => {
 		const s = await setup();
 		await s.video('v1', 'done', { checked_at: 5 });
-		const ask = (userId: string) => requestCorrection(s.env, { kind: 'video', subject: 'v1', userId, want: 'blur' }, NOW);
+		const ask = (userId: string) => askAsOwner(s.env, 'v1', userId, () => requestCorrection(s.env, { kind: 'video', subject: 'v1', userId, want: 'blur' }, NOW));
 		await ask('u2');
 		const id = s.env.SEARCH_DB.db.prepare('SELECT id FROM blur_cases').get().id as string;
 		const read = async () => readCorrection(s.env, id, NOW);
@@ -486,9 +486,9 @@ describe('the routes', () => {
 		const top = (await get('/files?list=failed&limit=1')).result;
 		assert.deepEqual([top.cursor, (await get(`/files?list=failed&limit=1&cursor=${top.cursor}`)).result.items[0].subject], ['0~1~v1', 'v2']);
 		for (const bad of ['/files', '/files?list=open', '/files?list=failed&cursor=1', "/files?list=failed&cursor=0~1~'", '/files?list=failed&limit=101', '/files?list=failed&limit=x', '/?limit=0']) assert.equal((await get(bad)).status, 400, bad);
-		for (const [who, atMs] of [['u2', 185_000], ['u3', 60_000]] as const) await requestCorrection(s.env, { kind: 'video', subject: 'v1', userId: who, want: 'blur', atMs }, NOW);
+		for (const [who, atMs] of [['u2', 185_000], ['u3', 60_000]] as const) await askAsOwner(s.env, 'v1', who, () => requestCorrection(s.env, { kind: 'video', subject: 'v1', userId: who, want: 'blur', atMs }, NOW));
 		s.picture('/f.jpg', 'none');
-		await requestCorrection(s.env, { kind: 'picture', subject: '/f.jpg', userId: 'u2', want: 'blur' }, NOW + 1);
+		await requestCorrection(s.env, { kind: 'picture', subject: '/f.jpg', userId: 'u1', want: 'blur' }, NOW + 1);
 		const first = (await get('/?status=open&limit=1')).result;
 		assert.deepEqual([first.items.length, (await get(`/?status=open&limit=1&cursor=${first.cursor}`)).result.items[0].subject], [1, '/f.jpg']);
 		const [one] = first.items;
