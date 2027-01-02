@@ -118,6 +118,20 @@ export class WomenRun {
 		await this.host.later(0, TAKE);
 	}
 
+	/** Nobody wants this job any more: it is stopped, and pays only what it used. Throws when it can't be stopped: it is then told again. */
+	drop(jobId: string): Promise<void> {
+		this.hurry();
+		const mine = this.last.then(async () => {
+			if ((await this.host.storage.get<{ jobId: string }>('women-next'))?.jobId === jobId) await this.host.storage.delete('women-next');
+			const order = await this.order();
+			if (order?.jobId !== jobId || order.report) return;
+			// Told, so that what it wrote goes
+			await this.over(order.running ? await this.close(order) : order, { type: 'failed', error: 'not wanted any more', limit: true });
+		});
+		this.last = mine.catch(() => undefined);
+		return mine;
+	}
+
 	/** The scheduled callback. Whatever goes wrong here, there is a next one while the job is not over. */
 	step(token: string): Promise<void> {
 		const mine = this.last.then(() => this.one(token));

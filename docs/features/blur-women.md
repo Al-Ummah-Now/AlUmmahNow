@@ -147,6 +147,7 @@ the video plays as it is. Nothing of this runs while the switch is off.
   and made again only when somebody asks for it (`recheck`).
 - **New separate sound tracks:** the version is made again with them, from the same places. The one that is there plays meanwhile.
 - **No clear encode is ever deleted here:** a folder that the record names, as a blurred version or as an encode, now or retired, stays whatever a report says.
+- **A job that a person's decision made needless is stopped** (`stop` in the queue's message), so that only what it used until then is paid.
 - **Files of a job that is not wanted any more** (a newer order, another file, a deleted video, a track taken away meanwhile) are deleted when it ends.
 
 `apps/media/container/women.mjs` tells FFmpeg what to do. Each time stays what it is in the clear version (`-copyts`), so picture, sound, separate sound tracks and subtitles
@@ -351,7 +352,7 @@ video `people`, person by person. Who may have to do with the file neither looks
 uploaded it, every member of its channel, and who asked. Of two decisions at the same time one is refused (`version`). It can be taken back for ten minutes, also when
 another request came in since. What is under a takedown, or a video in the trash, is not in the list and can't be opened.
 
-- **Who looked and who decided** is in `blur_case_log`, and in the admin's audit log before anything is done; there with the video's id,
+- **Who looked and who decided** is in `blur_case_log` (for a video also who was shown or blurred, and the marks), and in the admin's audit log before anything is done; there with the video's id,
   or a hash of the picture's path. A refusal takes that row away, an answer that never came marks it `unconfirmed`. Who asked is not told to the team, only whether it was the owner.
 - **Carrying it out:** the decision is stored first. Each step after it can be done again, and the cron finishes what
   stopped (`finishCorrections`, after 2 minutes, then 4, up to an hour). One at a time does it (`claim`, 2 minutes), and then does what was decided
@@ -366,13 +367,16 @@ another request came in since. What is under a takedown, or a video in the trash
 - **A failed picture that was checked again since** stays as that check left it: a `keep` or an undo that would have left it `failed` then changes nothing.
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
 - **All of a video's picture is never blurred**, by a decision neither: `blur` for a video is refused (`no_place`).
-- **`people` for a video** names who is shown and who is blurred by their number in the list of the case, and marks the places of who was missed (`marks`): a time of a second to ten minutes, and a box in parts of the picture's width and height, at
-  most 80% of it. Somebody who moves gets several. The case tells when the people who reported it saw her (`at_ms`, migration 0203), and that a mark begins ten seconds before and ends ten seconds after (`marginMs`). The marks that are sent are all there are; of the people, those that are left out stay as they were decided before.
-- It is kept by place and time, not by number, so that it also fits a new check of the same file.
+- **`people` for a video** names who is shown and who is blurred by their number in the list of the case, and marks the places of who was missed (`marks`): a time of a second to ten minutes, and a box in parts of the picture's width and height.
+  What all marks of one moment blur together, with the margin and soft edge that are added around each, is at most 80% of the picture (`too_large`, `coveredBy`; a test compares it with the masks that are made). Somebody who moves gets several. The case tells when the people who reported it saw her (`at_ms`, migration 0203), and that a mark begins ten seconds before and ends ten seconds after (`marginMs`). The marks that are sent are all there are; of the people, those that are left out stay as they were decided before.
+- It is kept by place and time, not by number, so that it also fits a new check of the same file. To blur somebody one place is enough. To show somebody, all of up to seven places over their time have to fit
+  one person and no second one, and only that time is shown; in doubt they are blurred.
+- **`show`** is kept as "everybody is shown, and no marks" (`all`). A mark after it blurs her alone, and the video plays clear until that version is there.
 - **The version is made again** (`versionForDecision`), without a new check, from the check's places and the marks (`video-blur-people.ts`); the check's own stay as they were found. A marked place gets the same margin and soft edge as every other. The case says `waits` until it is there, and the video
   plays as before until then. It counts against the $30 as every version does. Who is to be blurred wins where two decisions are about the same person. When nobody is left to blur, nothing is made and the video plays as it is.
-- **A video that was not checked** is refused (`not_checked`), and is the next to be checked.
-- **What a person decided stays** after a later check of the same content, but a `keep` of a video without an answer decides nothing about it. After a
+  Nothing is paid twice: `print` is made of the places that are blurred, and where the version that plays (`made_rev`, `made_print`, migration 0203) was made from the same, that one stays. When the version is given up, the case says `failed`, and a `keep` or "Try again" orders it once more.
+- **A video that was not checked** is refused (`not_checked`), and is the next to be checked (`checkFirst`), also one whose check had failed or that was too long, and after a new file. When that check is given up too, it no longer goes before others.
+- **What a person decided stays** after a later check of the same content (where people were only shown one by one, whoever a new check finds beside them is blurred), but a `keep` of a video without an answer decides nothing about it. After a
   `people` order that blurs somebody, the version made for it is taken, also where the check had found no woman.
 - **A check that brings no version, or that failed,** leaves the blurred version that the same content has; it goes when a check says that there are
   no women, and with another file or Studio edit.

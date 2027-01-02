@@ -412,7 +412,7 @@ export class Transcoder extends Container<Env> {
 	});
 
 	async makeWomen(job: WomenJobMessage): Promise<void> {
-		await this.women.take(job);
+		await (job.stop ? this.women.drop(job.jobId) : this.women.take(job));
 	}
 
 	/** schedule() callback */

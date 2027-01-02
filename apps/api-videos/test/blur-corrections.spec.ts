@@ -1026,13 +1026,13 @@ describe('the internal routes', () => {
 		assert.equal(row().state, 'none');
 		assert.equal((await call('/nobody')).status, 404);
 	});
-	it('a mark needs a place, a time of a second to ten minutes, and never takes all of the picture', async () => {
+	it('a mark needs a place, and a time of a second to ten minutes', async () => {
 		const { env, ask, one } = await setup();
 		await ask();
 		const box = [0.4, 0.1, 0.6, 0.9];
 		const status = async (mark: object) => (await createBlurCorrectionsInternalRouter().request(`/${one().id}/decision`, post({ actorId: 'mod', decision: 'people', version: 99, people: { people: [], marks: [mark] } }), env)).status;
 		for (const mark of [{ fromMs: 0, toMs: 20_000 }, { fromMs: 0, toMs: 999, box }, { fromMs: 0, toMs: 600_001, box }, { fromMs: 5000, toMs: 1000, box }, { fromMs: -1, toMs: 5000, box }, { box },
-			{ fromMs: 0, toMs: 5000, box: [0, 0, 1, 1] }, { fromMs: 0, toMs: 5000, box: [0, 0, 1, 0.81] }, { fromMs: 0, toMs: 5000, box: [0.6, 0.1, 0.4, 0.9] }, { fromMs: 0, toMs: 5000, box: [0.4, 0.5, 0.6, 0.5] }]) assert.equal(await status(mark), 400, JSON.stringify(mark));
+			{ fromMs: 0, toMs: 5000, box: [0.6, 0.1, 0.4, 0.9] }, { fromMs: 0, toMs: 5000, box: [0.4, 0.5, 0.6, 0.5] }]) assert.equal(await status(mark), 400, JSON.stringify(mark));
 		// Past the checks of its form: refused for its old version
 		for (const mark of [{ fromMs: 0, toMs: 1000, box }, { fromMs: 0, toMs: 600_000, box: [0, 0, 1, 0.8] }]) assert.equal(await status(mark), 409);
 	});
@@ -1097,7 +1097,6 @@ const NAME_THE_ANSWER = [
 	'lib/media/r2-delivery.ts',
 	'lib/media/video-blur-answer.ts',
 	'lib/media/video-blur-make.ts',
-	'lib/media/video-blur-queue.ts',
 	'lib/search/query.ts',
 	'lib/transformations.ts',
 ];

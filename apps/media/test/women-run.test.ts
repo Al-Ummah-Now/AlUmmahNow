@@ -342,6 +342,46 @@ describe('the job of the blurred version', () => {
 		assert.deepEqual([w.kv.size, w.plans.length, count('settle')], [0, 0, 2]);
 	});
 
+	it('a job that nobody wants any more is stopped, paid for what it used, and its files go', async () => {
+		const { w, run, pass, count } = world();
+		await run.take(job());
+		await pass(40);
+		await run.drop('women-job-0');
+		assert.equal(w.up, true, 'another one');
+		await run.drop('women-job-1');
+		assert.deepEqual([w.up, w.log.slice(-3)], [false, ['stop', 'settle women:women-job-1:1 40', 'report women-job-1 failed: not wanted any more (limit)']]);
+		assert.equal((w.reports.at(-1) as { rev?: string }).rev, WORK.rev);
+		await pass(3600);
+		assert.deepEqual([w.kv.size, count('reserve')], [0, 1]);
+		// One that did not begin yet
+		await run.take(job('women-job-2'));
+		await run.drop('women-job-2');
+		await pass(3600);
+		assert.deepEqual([w.kv.size, count('reserve')], [0, 1]);
+	});
+
+	it('one that ended already is still told as it ended, and one that can not be stopped is asked for again', async () => {
+		const ended = world();
+		await ended.run.take(job());
+		await ended.pass(0);
+		ended.w.answer = { jobId: 'women-job-1', status: 'ready' };
+		ended.w.fail.report = 'away';
+		await ended.next();
+		await ended.run.drop('women-job-1');
+		delete ended.w.fail.report;
+		await ended.pass(3600);
+		assert.equal(ended.w.log.at(-1), 'report women-job-1 ready');
+		const stuck = world();
+		await stuck.run.take(job());
+		await stuck.pass(0);
+		stuck.w.fail.stop = 'away';
+		await assert.rejects(stuck.run.drop('women-job-1'), /away/);
+		assert.equal(stuck.w.up, true);
+		delete stuck.w.fail.stop;
+		await stuck.run.drop('women-job-1');
+		assert.deepEqual([stuck.w.up, stuck.w.kv.size], [false, 0]);
+	});
+
 	it('a newer job that comes in the middle of a step, or while the one before is told, is made too', async () => {
 		for (const when of ['work', 'launch', 'stop', 'report']) {
 			const { w, run, pass, count } = world();
