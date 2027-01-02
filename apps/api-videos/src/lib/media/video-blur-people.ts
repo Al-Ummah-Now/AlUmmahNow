@@ -10,8 +10,11 @@ interface Place {
 	atMs: number;
 	box: Box;
 }
-/** To be blurred: whoever is at that place then. To be shown: only who is at all of these places, and only from the first to the last moment */
-export type Said = (Place & { show: false }) | { show: true; fromMs: number; toMs: number; places: Place[] };
+/** Somebody, by where they are every few seconds. To be blurred: everybody who may be it. To be shown: only who is at two places that follow each other, and only between them */
+export interface Said {
+	show: boolean;
+	places: Place[];
+}
 export interface VideoDecision {
 	/** "No woman in this video": nobody that a check finds is blurred, but for who is named in `people` */
 	all?: true;
@@ -43,8 +46,9 @@ const SAME = 0.3;
 const SAME_TO_SHOW = 0.5;
 /** From here on it is the very same place, as the check that was decided about found it */
 const EXACT = 0.99;
-/** Places kept of somebody who is shown */
-const PLACES = 7;
+/** Somebody's places are kept so often, and for a long time at most so many */
+const EVERY_MS = 3000;
+const PLACES = 300;
 export const NOTHING: VideoDecision = { people: [], marks: [] };
 export const EVERYBODY_SHOWN: VideoDecision = { all: true, people: [], marks: [] };
 
@@ -72,42 +76,96 @@ const partAt = (track: Track, { atMs, box }: Place): number => {
 	return Math.abs(track.at[i]! - atMs) > NEAR_MS ? 0 : common(track.box[i]!, box);
 };
 
-/** Who is meant, by the place in the list. -1: nobody, or to show somebody, more than one it could be */
-function whoIs(tracks: readonly Track[], said: Said): number {
-	const places = said.show ? said.places : [said as Place];
-	const same = said.show ? SAME_TO_SHOW : SAME;
-	let best = { i: -1, part: 0 };
-	let others = 0;
-	tracks.forEach((track, i) => {
-		let part = 1;
-		for (const place of places) {
-			part = Math.min(part, partAt(track, place));
-			if (part < same) return;
-		}
-		others++;
-		if (part > best.part) best = { i, part };
-	});
-	return said.show && others > 1 && best.part < EXACT ? -1 : best.i;
+type Stretch = [fromMs: number, toMs: number];
+/** The box around everywhere somebody is: most of two never meet, and need no closer look */
+function around(boxes: readonly (readonly number[])[]): Box {
+	const all: Box = [1, 1, 0, 0];
+	for (const b of boxes) for (const i of [0, 1, 2, 3]) all[i] = i < 2 ? Math.min(all[i]!, b[i]!) : Math.max(all[i]!, b[i]!);
+	return all;
 }
+const meet = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+/** Who in the list is meant, by their place in it, and when. In the check that was decided about it is one alone; a later one may have them in parts, or together with somebody else. */
+function meant(tracks: readonly Track[], { show, places }: Said, everywhere: readonly Box[] = tracks.map((t) => around(t.box))): Map<number, Stretch[]> {
+	const out = new Map<number, Stretch[]>();
+	const whole = around(places.map((p) => p.box));
+	const near: { i: number; parts: number[] }[] = [];
+	tracks.forEach((track, i) => {
+		if (!meet(everywhere[i]!, whole)) return;
+		const parts = places.map((place) => partAt(track, place));
+		if (parts.some((part) => part >= SAME)) near.push({ i, parts });
+	});
+	const [first, last] = [places[0]!.atMs, places.at(-1)!.atMs];
+	const very = near.find(({ parts }) => parts.every((part) => part >= EXACT));
+	if (very) return out.set(very.i, [show ? [first, last] : [-Infinity, Infinity]]);
+	const add = (i: number, stretch: Stretch) => void out.set(i, [...(out.get(i) ?? []), stretch]);
+	if (show) {
+		for (let k = 0; k < Math.max(1, places.length - 1); k++) {
+			const next = Math.min(k + 1, places.length - 1);
+			const part = (one: { parts: number[] }) => Math.min(one.parts[k]!, one.parts[next]!);
+			const fit = near.filter((one) => part(one) >= SAME_TO_SHOW);
+			// More than one that it could be: nobody, but for the very same
+			const same = fit.length === 1 ? fit : fit.filter((one) => part(one) >= EXACT);
+			if (same.length === 1) add(same[0]!.i, [places[k]!.atMs, places[next]!.atMs]);
+		}
+		return out;
+	}
+	for (const { i, parts } of near) {
+		const { at } = tracks[i]!;
+		const there = places.filter(({ atMs }) => atMs >= at[0]! - NEAR_MS && atMs <= at.at(-1)! + NEAR_MS).length;
+		// At most of the places: it is all them. At a few: around those, as somebody else may only have passed
+		if (parts.filter((part) => part >= SAME).length * 2 >= there) add(i, [-Infinity, Infinity]);
+		else parts.forEach((part, k) => {
+			const step = (places[k + 1]?.atMs ?? places[k]!.atMs) - places[k]!.atMs || places[k]!.atMs - places[k - 1]!.atMs;
+			if (part >= SAME) add(i, [places[k - 1]?.atMs ?? places[k]!.atMs - step, places[k + 1]?.atMs ?? places[k]!.atMs + step]);
+		});
+	}
+	return out;
+}
+const within = (stretches: readonly Stretch[], ms: number) => stretches.some(([from, to]) => ms >= from && ms <= to);
 
 /** What is kept of a decision about somebody the check followed */
-export function saidOf({ at, box }: Track, show: boolean): Said {
-	const place = (i: number): Place => ({ atMs: at[i]!, box: box[i]!.map((v) => Math.round(v * 1e5) / 1e5) as Box });
-	if (!show) return { ...place(at.length >> 1), show: false };
-	const looks = new Set(Array.from({ length: PLACES }, (_, n) => Math.round((n * (at.length - 1)) / (PLACES - 1))));
-	return { show: true, fromMs: at[0]!, toMs: at.at(-1)!, places: [...looks].map(place) };
+export function saidOf({ at, box }: Pick<Track, 'at' | 'box'>, show: boolean): Said {
+	const step = Math.max(EVERY_MS, (at.at(-1)! - at[0]!) / (PLACES - 1));
+	const looks: number[] = [];
+	at.forEach((ms, i) => {
+		if (!i || i === at.length - 1 || ms - at[looks.at(-1)!]! >= step) looks.push(i);
+	});
+	return { show, places: looks.map((i) => ({ atMs: at[i]!, box: box[i]!.map((v) => Math.round(v * 1e5) / 1e5) as Box })) };
 }
 
-/** What was said before about others than these, in the order of the list */
-export const saidOfOthers = (found: WomenPlaces, before: readonly Said[], now: ReadonlySet<number>): Said[] => before.filter((said) => !now.has(whoIs(found.tracks, said) + 1));
+/** What a decision may take in the database, in characters: it is there twice, with its undo */
+export const MOST_KEPT = 600_000;
+/** With so many people for so long that it would not fit, their places are kept less often */
+export function thatFits(people: Said[], most = MOST_KEPT): Said[] {
+	let kept = people;
+	while (JSON.stringify(kept).length > most && kept.some((said) => said.places.length > 2)) kept = kept.map((said) => ({ ...said, places: said.places.filter((_, i, all) => i % 2 === 0 || i === all.length - 1) }));
+	return kept;
+}
+
+/** What was said before about others than these, in the order of the list. Of somebody whom this check has in parts, what was said about the other parts stays. */
+export function saidOfOthers({ tracks }: WomenPlaces, before: readonly Said[], now: ReadonlySet<number>): Said[] {
+	const everywhere = tracks.map((t) => around(t.box));
+	return before.flatMap((said) => {
+		const who = [...meant(tracks, said, everywhere)];
+		if (!who.some(([i]) => now.has(i + 1))) return [said];
+		return who.filter(([i]) => !now.has(i + 1)).flatMap(([i, stretches]) => {
+			const { at, box } = tracks[i]!;
+			return stretches.flatMap((stretch) => {
+				const looks = at.flatMap((ms, n) => (within([stretch], ms) ? [n] : []));
+				return looks.length ? [saidOf({ at: looks.map((n) => at[n]!), box: looks.map((n) => box[n]!) }, said.show)] : [];
+			});
+		});
+	});
+}
 
 /** What the version is made from: the places that were found, as decided, and those that were marked. What the check found is not changed. */
 export function decidedPlaces(found: WomenPlaces, { all, people, marks }: VideoDecision): WomenPlaces {
 	const tracks = found.tracks.map((track) => (all ? { ...track, blur: track.at.map(() => false) } : { ...track }));
+	const everywhere = tracks.map((t) => around(t.box));
 	// Who is to be blurred counts last, should two decisions be about the same person
 	for (const said of [...people].sort((a, b) => Number(b.show) - Number(a.show))) {
-		const one = tracks[whoIs(tracks, said)];
-		if (one) one.blur = one.at.map((ms, i) => (said.show ? one.blur[i]! && (ms < said.fromMs || ms > said.toMs) : true));
+		for (const [i, stretches] of meant(tracks, said, everywhere)) tracks[i]!.blur = tracks[i]!.at.map((ms, n) => (within(stretches, ms) ? !said.show : tracks[i]!.blur[n]!));
 	}
 	return { tracks: [...tracks, ...marks.map(({ fromMs, toMs, box }) => ({ at: [fromMs, toMs], box: [[...box], [...box]], blur: [true, true] }))] };
 }
@@ -119,11 +177,12 @@ export async function printOf({ tracks }: WomenPlaces): Promise<string | null> {
 	return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(blurred.join('\n'))))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** As apps/media/container/women.mjs makes its masks (a test compares them): their longer side, what is added around a place, its soft edge in places of the mask, and the time around it */
+/** As apps/media/container/women.mjs makes its masks (a test compares them): their longer side, what is added around a place, its soft edge in places of the mask, and how far apart two marks may be in one mask:
+ * each lasts 200 ms longer at both ends, and a mask 100 ms */
 const MASK_SIDE = 128;
 const PAD = 0.08;
 const EDGE = 5;
-const AROUND_MS = 300;
+const AROUND_MS = 500;
 
 /** The largest part of the picture that these marks blur together at any moment, with what is added around each. */
 export function coveredBy(marks: readonly Mark[], { width, height }: { width: number; height: number }): number {

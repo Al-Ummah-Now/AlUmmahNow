@@ -147,7 +147,8 @@ the video plays as it is. Nothing of this runs while the switch is off.
   and made again only when somebody asks for it (`recheck`).
 - **New separate sound tracks:** the version is made again with them, from the same places. The one that is there plays meanwhile.
 - **No clear encode is ever deleted here:** a folder that the record names, as a blurred version or as an encode, now or retired, stays whatever a report says.
-- **A job that a person's decision made needless is stopped** (`stop` in the queue's message), so that only what it used until then is paid.
+- **A job that a person's decision made needless is stopped** (`stop` in the queue's message), so that only what it used until then is paid. Should that message be lost, the job asks every ten minutes
+  whether it is still wanted (`/internal/media/women/wanted`).
 - **Files of a job that is not wanted any more** (a newer order, another file, a deleted video, a track taken away meanwhile) are deleted when it ends.
 
 `apps/media/container/women.mjs` tells FFmpeg what to do. Each time stays what it is in the clear version (`-copyts`), so picture, sound, separate sound tracks and subtitles
@@ -369,8 +370,9 @@ another request came in since. What is under a takedown, or a video in the trash
 - **All of a video's picture is never blurred**, by a decision neither: `blur` for a video is refused (`no_place`).
 - **`people` for a video** names who is shown and who is blurred by their number in the list of the case, and marks the places of who was missed (`marks`): a time of a second to ten minutes, and a box in parts of the picture's width and height.
   What all marks of one moment blur together, with the margin and soft edge that are added around each, is at most 80% of the picture (`too_large`, `coveredBy`; a test compares it with the masks that are made). Somebody who moves gets several. The case tells when the people who reported it saw her (`at_ms`, migration 0203), and that a mark begins ten seconds before and ends ten seconds after (`marginMs`). The marks that are sent are all there are; of the people, those that are left out stay as they were decided before.
-- It is kept by place and time, not by number, so that it also fits a new check of the same file. To blur somebody one place is enough. To show somebody, all of up to seven places over their time have to fit
-  one person and no second one, and only that time is shown; in doubt they are blurred.
+- It is kept by place and time, not by number, so that it also fits a new check of the same file: where somebody is every three seconds (300 places at most, fewer of each when a decision would be over 600,000 characters).
+  In the check that was decided about that is one person alone. In a later one everybody who may be who is to be blurred is blurred, each part of a track that was split too; who fits at less than half of the places only around those.
+  Shown is only the time between two places that follow each other and both fit one person and no second one, so a woman whom a later check joins to a man's track stays blurred. In doubt they are blurred.
 - **`show`** is kept as "everybody is shown, and no marks" (`all`). A mark after it blurs her alone, and the video plays clear until that version is there.
 - **The version is made again** (`versionForDecision`), without a new check, from the check's places and the marks (`video-blur-people.ts`); the check's own stay as they were found. A marked place gets the same margin and soft edge as every other. The case says `waits` until it is there, and the video
   plays as before until then. It counts against the $30 as every version does. Who is to be blurred wins where two decisions are about the same person. When nobody is left to blur, nothing is made and the video plays as it is.
@@ -383,6 +385,11 @@ another request came in since. What is under a takedown, or a video in the trash
 - `veiled`, `veiled_at` and `reported_json` in `blur_cases` are not used any more (they were for blurring a whole video after a report).
 - **The check's answer on a video** is saved with `saveVideoCheck`, and with nothing else: `lib/media/video-blur-answer.ts` is the only place that
   writes it, for checks and decisions (a test holds that). A decision about the same content counts more than the check. `decided` in `womenBlur` says which decision the answer knows of, so an older one that lands late is refused. So is a
-  late check of the encode before. The undo of the only decision goes back to the check's newest answer.
+  late check of the encode before. The undo of the only decision goes back to the check's newest answer, to what it found, not to what was left of that after the decision; the places it found are kept
+  also when nobody is blurred now.
+- **A woman whom a later check finds beside people who were decided about:** what plays stays until the version with her is there, and the case says `waits` until then.
+- **A decision while the check is at its end** (`checking`) stays `due`: the check's answer orders the one version of both.
+- **An order is written only over the row it read,** and read again when that changed, so that it never takes back a newer decision.
+- **Another file without an upload round of its own** (it came again after it was refused, or is of another length: `otherFile`) is counted in `blurFile`, a part of `contentOf`. So it is checked, and what was decided about the one before does not count for it.
 - **Erasing:** a case goes with its picture or video (`eraseCase`), and a picture with all its copies. An account's requests go with it and
   are in its copy of its data; in a case that still waits they stay as requests of nobody. Its decisions stay without its name.

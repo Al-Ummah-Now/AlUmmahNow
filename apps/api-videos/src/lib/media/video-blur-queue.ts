@@ -14,7 +14,7 @@ import { decidedAbout, saveVideoCheck } from './blur-corrections';
 import type { MediaEnv, MediaVideo } from './r2-delivery';
 import { isUnderTakedown } from '../privacy/erase-targets';
 import { contentOf, isHeld } from './video-blur-answer';
-import { finishedEncode, orderVersion } from './video-blur-make';
+import { finishedEncode, keepPlaces, orderVersion } from './video-blur-make';
 import { blursAnybody, decidedPlaces, NOTHING } from './video-blur-people';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -177,9 +177,11 @@ export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswe
 	const { people, shown } = await decidedAbout(env as never, videoId, row.source);
 	const places = answer.result === 'women' ? answer.places : { tracks: [] };
 	const blurs = !shown && blursAnybody(decidedPlaces(places, people ?? NOTHING));
-	if ((await saveVideoCheck(env as never, videoId, { of, result: blurs || !people ? answer.result : 'none' }, now)) !== 'written') return later();
+	if ((await saveVideoCheck(env as never, videoId, { of, result: blurs || !people ? answer.result : 'none' }, now, { found: answer.result })) !== 'written') return later();
 	if (blurs && (await orderVersion(env, videoId, places, now, { check: { jobId, usedSeconds }, decided: people, source: row.source }))) return { saved: true, making: true };
-	await end('done', { checked: true });
+	if (answer.result === 'women') await keepPlaces(env, videoId, jobId, places);
+	// It could not be ordered: the team sees that, and can have it tried again
+	await end(blurs ? 'failed' : 'done', { checked: true, ...(blurs ? { error: 'its version could not be ordered' } : {}) });
 	if (answer.result === 'none') await env.SEARCH_DB!.prepare('UPDATE video_blur SET rev = NULL, decided_json = NULL WHERE video_id = ?1 AND job_id = ?2').bind(videoId, jobId).run();
 	return { saved: true, making: false };
 }
