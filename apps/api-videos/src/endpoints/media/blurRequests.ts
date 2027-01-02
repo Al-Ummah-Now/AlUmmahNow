@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
 import { imagesOrigin } from '../../lib/brand';
+import { readStream } from '../../lib/live/streams';
+import { maySeeStream } from '../../lib/live/visible';
 import { CorrectionError, ownerState, requestCorrection, videoOfPicture, type CorrectionsEnv } from '../../lib/media/blur-corrections';
 import { pictureAt } from '../../lib/media/picture-writes';
 import { addAuthToSchema } from '../../lib/openapi-auth';
@@ -15,7 +17,7 @@ import { loadVideoRecord, videoReadAccess } from '../../lib/videoReadAccess';
 const Err = { 'application/json': { schema: z.object({ success: z.literal(false), error: z.string() }) } };
 const Want = z.enum(['show', 'blur']).describe('`show`: somebody is blurred by mistake. `blur`: a woman is not blurred');
 const Address = z.string().min(1).max(2000).describe("The picture's address, as an answer gave it");
-const REFUSED = { not_owner: [403, 'forbidden'], not_found: [404, 'not_found'], off: [404, 'feature_off'], too_many: [429, 'rate_limited'], nothing_to_correct: [409, 'nothing_to_correct'], already_decided: [409, 'picture_stays_blurred'] } as const;
+const REFUSED = { not_owner: [403, 'forbidden'], not_found: [404, 'not_found'], off: [404, 'feature_off'], too_many: [429, 'blur_requests_used_up'], nothing_to_correct: [409, 'nothing_to_correct'], already_decided: [409, 'picture_stays_blurred'] } as const;
 
 const correctionsEnv = (c: AppContext) => c.env as unknown as CorrectionsEnv;
 
@@ -41,7 +43,7 @@ export class BlurRequestAdd extends AuthenticatedRoute {
 			'403': { description: 'Only the owner of the picture may say that', content: Err },
 			'404': { description: 'No such video or picture, or a video that was never encoded here, so that it is neither checked nor blurred', content: Err },
 			'409': { description: 'There is nothing to correct (`nothing_to_correct`), or a person looked at this picture after its owner had asked, and it stays blurred (`picture_stays_blurred`)', content: Err },
-			'429': { description: 'Five were sent in the last day', content: Err },
+			'429': { description: 'Five were sent in the last day (`blur_requests_used_up`)', content: Err },
 		},
 	}, 'required');
 
@@ -51,9 +53,13 @@ export class BlurRequestAdd extends AuthenticatedRoute {
 		const userId = this.getUserId(c);
 		privateAnswer(c);
 		let subject: string | null = body.kind === 'video' ? body.id : await pictureAt(env, body.url, imagesOrigin(c.env));
-		// A cover is there for who may watch its video
+		// A cover is there for who may watch its video or live stream
 		const ofVideo = body.kind === 'video' ? body.id : subject && videoOfPicture(subject);
-		if (ofVideo && !(await videoReadAccess(c.env, await loadVideoRecord<Parameters<typeof videoReadAccess>[1]>(env, ofVideo), userId))) subject = null;
+		if (ofVideo) {
+			const video = await loadVideoRecord<Parameters<typeof videoReadAccess>[1]>(env, ofVideo);
+			const stream = video ? null : await readStream(c.env as never, ofVideo);
+			if (!(video ? await videoReadAccess(c.env, video, userId) : await maySeeStream(c.env, stream, userId))) subject = null;
+		}
 		if (!subject) return apiError(c, 404, 'not_found');
 		const atMs = body.kind === 'video' && body.atSeconds !== undefined ? Math.round(body.atSeconds * 1000) : undefined;
 		try {

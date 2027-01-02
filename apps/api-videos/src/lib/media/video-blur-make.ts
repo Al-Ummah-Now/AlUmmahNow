@@ -36,6 +36,8 @@ export const AGAIN_MS = 24 * HOUR_MS;
 export const MAX_TRIES = 4;
 const AT_ONCE = 20;
 const LIMIT = 'limit';
+/** More tries than any check has */
+const GIVEN_UP = 99;
 
 interface Row {
 	videoId: string;
@@ -159,15 +161,19 @@ interface Made {
 	print: string | null;
 	madeRev: string | null;
 	madePrint: string | null;
+	checkedAt: number | null;
 }
 
 /** Nothing is to be made any more: what is under way is not taken (applyVersionReport) and is stopped, as it is paid for. `rev`: the version that plays. False: the row changed since it was read. */
 async function endMaking(env: MediaEnv, videoId: string, source: string, row: Made, rev: string | null, decided: VideoDecision | null, now: number): Promise<boolean> {
 	// A check that is under way, or waits, goes on
 	const over = "(state = 'making' OR (state = 'failed' AND checked_at IS NOT NULL))";
+	// Ordered of marks alone after its check was given up: the queue says so again, without another check
+	const unchecked = "(state = 'making' AND checked_at IS NULL)";
 	const ended = await env.SEARCH_DB!.prepare(
 		`UPDATE video_blur SET decided_json = ?4, rev = CASE WHEN state <> 'checking' THEN ?5 ELSE rev END, error = CASE WHEN ${over} THEN NULL ELSE error END, job_id = CASE WHEN state = 'making' THEN NULL ELSE job_id END,
-			state = CASE WHEN ${over} THEN 'done' ELSE state END, updated_at = ?6 WHERE video_id = ?1 AND source = ?2 AND job_id IS ?3 AND state = ?7`,
+			tries = CASE WHEN ${unchecked} THEN ${GIVEN_UP} ELSE tries END, next_at = CASE WHEN ${unchecked} THEN 0 ELSE next_at END,
+			state = CASE WHEN ${unchecked} THEN 'waiting' WHEN ${over} THEN 'done' ELSE state END, updated_at = ?6 WHERE video_id = ?1 AND source = ?2 AND job_id IS ?3 AND state = ?7`,
 	).bind(videoId, source, row.jobId, decided && JSON.stringify(decided), rev, now, row.state).run();
 	if (!ended.meta.changes) return false;
 	if (row.state !== 'making') return true;
@@ -179,24 +185,30 @@ async function endMaking(env: MediaEnv, videoId: string, source: string, row: Ma
 /**
  * After a person's decision, or its undo: has the version made that fits it, unless it is the one that plays, or is under way.
  * `waits`: it is being made. What everybody sees until then stays. `moot`: the video has other content than `source`, or is gone.
- * `later`: its check is not at its end, and only that knows where the women are. It makes the version of this decision itself.
+ * `later`: its check is not at its end, and only that knows where the women are. It makes the version of this decision itself. `byPerson`: somebody
+ * just decided, so a check that is needed again is ordered. What is only tried again never orders one, as each is paid for.
  */
-export async function versionForDecision(env: MediaEnv, videoId: string, source: string, result: 'women' | 'none' | null | undefined, decided: VideoDecision | null, now = Date.now()): Promise<'done' | 'waits' | 'moot' | 'later'> {
+export async function versionForDecision(env: MediaEnv, videoId: string, source: string, result: 'women' | 'none' | null | undefined, decided: VideoDecision | null, now = Date.now(), byPerson = false): Promise<'done' | 'waits' | 'moot' | 'later'> {
 	for (let round = 0; round < ROUNDS; round++) {
-		const end = await versionOnce(env, videoId, source, result, decided, now);
+		const end = await versionOnce(env, videoId, source, result, decided, now, byPerson);
 		if (end !== 'again') return end;
 	}
 	throw new Error('The video is being decided about: try again');
 }
 
-async function versionOnce(env: MediaEnv, videoId: string, source: string, result: 'women' | 'none' | null | undefined, decided: VideoDecision | null, now: number): Promise<'done' | 'waits' | 'moot' | 'later' | 'again'> {
+async function versionOnce(env: MediaEnv, videoId: string, source: string, result: 'women' | 'none' | null | undefined, decided: VideoDecision | null, now: number, byPerson: boolean): Promise<'done' | 'waits' | 'moot' | 'later' | 'again'> {
 	const video = await repo(env).getObject(videoId);
 	if (!video || contentOf(video) !== source) return 'moot';
-	const row = await env.SEARCH_DB!.prepare('SELECT state, places, job_id AS jobId, rev, print, made_rev AS madeRev, made_print AS madePrint FROM video_blur WHERE video_id = ? AND source = ?').bind(videoId, source).first<Made>();
+	const row = await env.SEARCH_DB!.prepare('SELECT state, places, job_id AS jobId, rev, print, made_rev AS madeRev, made_print AS madePrint, checked_at AS checkedAt FROM video_blur WHERE video_id = ? AND source = ?').bind(videoId, source).first<Made>();
 	if (result !== 'women') {
 		return !row || (await endMaking(env, videoId, source, row, null, null, now)) ? 'done' : 'again';
 	}
 	if (row?.state === 'checking' || (row?.state === 'waiting' && !row.places)) return 'later';
+	// Its check found women and came to no end, so nobody knows where they are: only a version that is there already may stay. One that was made of marks alone (checkGivenUp) needs no check
+	if (video.womenBlur?.result === 'women' && !row?.places && !row?.checkedAt && !row?.madeRev && (decided || !video.womenBlur.blurred)) {
+		if (byPerson) await checkFirst(env, videoId, now);
+		return 'later';
+	}
 	if (!decided && !row?.places) return 'done';
 	const print = await printOf(decidedPlaces(await foundPlaces(env, row?.places ?? null), decided ?? NOTHING));
 	if (!print) return 'done';
@@ -212,13 +224,21 @@ async function versionOnce(env: MediaEnv, videoId: string, source: string, resul
 	throw new Error('The version can not be ordered now');
 }
 
+/** The check of this content was given up, so that somebody may decide without it: it failed, or the video is too long for the limit. Null: it waits, or is at its end. */
+export async function checkGivenUp(env: MediaEnv, video: MediaVideo & { id: string }): Promise<'failed' | 'long' | null> {
+	const row = await env.SEARCH_DB!.prepare("SELECT state FROM video_blur WHERE video_id = ? AND source = ? AND checked_at IS NULL AND state NOT IN ('waiting', 'checking')").bind(video.id, contentOf(video)).first<{ state: string }>();
+	// A version of marks alone is made, or failed
+	if (!row) return null;
+	return row.state === 'long' ? 'long' : 'failed';
+}
+
 /** A person on the team waits for the check of this video: it is the next one. What was known of another file does not count. */
 export async function checkFirst(env: MediaEnv, videoId: string, now = Date.now()): Promise<void> {
 	const video = await repo(env).getObject(videoId);
 	if (!video || isHeld(video) || !finishedEncode(video)) return;
 	await env.SEARCH_DB!.prepare(
 		`INSERT INTO video_blur (video_id, source, state, rank, created_at, updated_at) VALUES (?1, ?2, 'waiting', 1, ?3, ?3)
-			ON CONFLICT (video_id) DO UPDATE SET rank = 1, updated_at = ?3, state = CASE WHEN state = 'checking' THEN state ELSE 'waiting' END, tries = CASE WHEN state = 'checking' THEN tries ELSE 0 END,
+			ON CONFLICT (video_id) DO UPDATE SET rank = 1, updated_at = ?3, state = CASE WHEN state = 'checking' THEN state ELSE 'waiting' END, tries = CASE WHEN state = 'checking' OR (state = 'waiting' AND source = ?2) THEN tries ELSE 0 END,
 				next_at = CASE WHEN state = 'checking' THEN next_at ELSE 0 END
 			WHERE source <> ?2 OR (checked_at IS NULL AND (rank = 0 OR state IN ('failed', 'long')))`,
 	).bind(videoId, contentOf(video), now).run();
@@ -277,8 +297,11 @@ export async function applyVersionReport(env: MediaEnv, report: WomenReport, now
 		await end('next_at = ?4, tries = MAX(tries - 1, 1)', now + LOST_MS);
 		return { applied: true };
 	}
+	const video = await repo(env).getObject(videoId);
 	if (report.type === 'failed') {
 		await deleteUnnamed(env, videoId, row.rev);
+		// It stopped for another file, which begins at once
+		if (!video || contentOf(video) !== row.source) return forgetVideoBlur(env, videoId, jobId).then(() => ({ applied: false, why: 'not wanted any more' }));
 		const error = scrubMediaText(report.error, 300);
 		logger.warn('[BlurWomen] The blurred version was not made', { videoId, jobId, tries: row.tries, error, limit: !!report.limit });
 		// The media Worker tried it twice: once more tomorrow, and then no more
@@ -289,7 +312,6 @@ export async function applyVersionReport(env: MediaEnv, report: WomenReport, now
 		else await end('next_at = ?4, error = ?5, tries = tries + ?6', now + AGAIN_MS, report.limit ? LIMIT : error, report.limit ? -1 : MAX_TRIES / 2);
 		return { applied: false, why: 'failed' };
 	}
-	const video = await repo(env).getObject(videoId);
 	const of = video && finishedEncode(video)?.rev;
 	const made = row.audioJson ? (JSON.parse(row.audioJson) as { of: string; trackIds: string[] }) : null;
 	// It has the sound of one that was taken away meanwhile
@@ -302,7 +324,7 @@ export async function applyVersionReport(env: MediaEnv, report: WomenReport, now
 	}
 	// Without ids: they could not be added, and are not asked for again until there are others
 	const audio = made && { of: made.of, ...(report.audio ? { trackIds: made.trackIds } : {}) };
-	const saved = await saveVideoCheck(env as never, videoId, { of, result: 'women', blurred: { rev: row.rev, access: 'priv', ...(audio ? { audio } : {}) } }, now, { made: true });
+	const saved = await saveVideoCheck(env as never, videoId, { of, result: 'women', blurred: { rev: row.rev, access: 'priv', ...(audio ? { audio } : {}) } }, now, { made: jobId });
 	if (saved !== 'written') {
 		await deleteUnnamed(env, videoId, row.rev);
 		// In the trash or under a takedown: made again when that is over

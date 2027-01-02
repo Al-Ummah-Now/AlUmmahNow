@@ -197,21 +197,42 @@ describe('who may ask, and how often', () => {
 		assert.deepEqual(await blurred.ask('usr_real', 'blur'), { result: 'stored' });
 		assert.equal((await listCorrections(blurred.env, 'open')).items[0]!.blur, 1);
 	});
-	it('what was only counted goes after its day, also while the switch is off, and with the account at once; a report stays', async () => {
-		const { env, db, ask, count } = await setup();
-		const hour = Math.ceil(NOW / 3_600_000) * 3_600_000;
-		db.db.prepare("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, created_at, updated_at) VALUES ('/q.jpg', 'none', 'public', 'bbbbbbbb99999999', 'jpg', 1, 1)").run();
-		await ask('usr_x', 'blur', hour);
-		await ask('usr_x', 'blur', hour, '/q.jpg');
-		await ask('usr_y', 'blur', hour);
-		await eraseCorrectionsOf(db as never, 'usr_y');
-		assert.equal(count("blur_requests WHERE round = -1"), 1);
-		await setSwitch(env, false, 1);
-		await finishCorrections(env, hour + DAY - 3_600_000);
-		await finishCorrections(env, hour + DAY + 60_000);
-		assert.equal(count('blur_requests'), 2, 'not before, and not every minute');
-		await finishCorrections(env, hour + DAY);
-		assert.deepEqual([count('blur_requests'), count('blur_requests WHERE round = 0')], [1, 1]);
+	it('a report that is only counted lives as long as one that the team has: no repeat costs a place, and the copy of the data has both alike', async () => {
+		const seen = [];
+		for (const state of ['women', 'none'] as const) {
+			const { env, db, ask, count } = await setup(state);
+			await ask('usr_x', 'blur');
+			for (const days of [1, 2, 40]) {
+				await finishCorrections(env, Math.ceil(NOW / 3_600_000) * 3_600_000 + days * DAY);
+				assert.deepEqual(await ask('usr_x', 'blur', NOW + days * DAY + 1), { result: 'joined' });
+			}
+			const before = await correctionsAskedBy(db as never, 'usr_x');
+			assert.equal(count(`blur_requests WHERE round = ${state === 'women' ? -1 : 0}`), 1);
+			// The case waits in the one and not in the other: the account's part of it goes all the same
+			await eraseCorrectionsOf(db as never, 'usr_x');
+			seen.push([before, await correctionsAskedBy(db as never, 'usr_x'), count("blur_requests WHERE user_id = 'usr_x'")]);
+			assert.equal(count('blur_requests'), state === 'women' ? 0 : 1);
+		}
+		assert.equal((seen[0]![0] as unknown[]).length, 1);
+		assert.deepEqual(seen[0], seen[1]);
+	});
+	it('what was only counted becomes no request of nobody when its account is erased, also in a case that waits', async () => {
+		const { env, db, ask, one } = await setup('none');
+		for (let i = 0; i < REQUESTS_A_FILE; i++) await ask(`usr_${i}`, 'blur');
+		await ask('usr_x', 'blur');
+		assert.equal(await eraseCorrectionsOf(db as never, 'usr_x'), 1);
+		assert.equal((db.db.prepare('SELECT COUNT(*) AS n FROM blur_requests').get() as { n: number }).n, REQUESTS_A_FILE);
+		assert.equal((await readCorrection(env, one().id, NOW)).requests.length, REQUESTS_A_FILE);
+	});
+	it('one that was only counted and is said again reaches the team when it can, and still counts once', async () => {
+		const { env, db, ask, one, count } = await setup();
+		await ask('usr_x', 'blur');
+		assert.equal(one().status, 'idle');
+		db.db.exec("UPDATE picture_blur SET state = 'none'");
+		assert.deepEqual(await ask('usr_x', 'blur', NOW + 1), { result: 'stored' });
+		assert.deepEqual([one().status, count('blur_requests'), (await listCorrections(env, 'open')).items[0]!.blur], ['open', 1, 1]);
+		assert.deepEqual(await ask('usr_x', 'blur', NOW + 2), { result: 'joined' });
+		assert.equal((await correctionsAskedBy(db as never, 'usr_x'))[0]!.createdAt, new Date(NOW).toISOString());
 	});
 	it('a report that is only counted takes the same work as one that the team sees', async () => {
 		const work = [];
@@ -250,14 +271,14 @@ describe('who may ask, and how often', () => {
 		}
 		assert.deepEqual(seen, ['too_many', 'too_many']);
 	});
-	it('an owner who was never heard may ask: it was not blurred yet when somebody decided, or a stranger had reported it', async () => {
+	it('an owner who had not asked when somebody decided may ask, whatever that was about', async () => {
 		const women = { result: 'women' as const, bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' };
 		const checkedLater = async (s: Awaited<ReturnType<typeof setup>>) => {
 			s.db.db.exec("UPDATE picture_blur SET state = 'waiting'");
 			assert.equal(await savePictureResult(s.env, REV, women, NOW), true);
 			assert.equal(s.row().state, 'women');
 		};
-		for (const [state, checked, reported] of [['none', 'before', true], ['failed', 'before', true], ['failed', 'after', true], ['failed', 'after', false], ['none', 'after', false], ['none', 'after', true]] as const) {
+		for (const [state, checked, reported] of [['none', 'before', true], ['failed', 'before', true], ['failed', 'after', true], ['failed', 'after', false], ['none', 'after', false], ['none', 'after', true], ['women', 'never', false], ['women', 'never', true]] as const) {
 			const s = await setup(state);
 			const what = `${state}, checked ${checked} the decision, reported: ${reported}`;
 			if (reported) await s.ask('usr_x', 'blur');
@@ -274,25 +295,53 @@ describe('who may ask, and how often', () => {
 			await assert.rejects(s.ask(OWNER, 'show', NOW + 3), refused('already_decided'), what);
 		}
 	});
-	it('a picture that the team looked at while it was blurred, without a report, stays decided; so does one whose owner was heard beside a report', async () => {
-		const looked = await setup();
-		await looked.decide(await caseFor(looked.env, 'picture', PICTURE), 'keep');
-		assert.equal(await ownerState(looked.env, PICTURE, OWNER, NOW), 'kept');
-		await assert.rejects(looked.ask(), refused('already_decided'));
-		const both = await setup('none');
-		await both.ask('usr_x', 'blur');
-		both.db.db.exec("UPDATE picture_blur SET state = 'waiting'");
-		await savePictureResult(both.env, REV, { result: 'women', bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' }, NOW);
-		await both.ask();
-		await both.decide(both.one().id, 'keep', NOW + 1);
-		assert.equal(await ownerState(both.env, PICTURE, OWNER, NOW + 2), 'kept');
-		await assert.rejects(both.ask(OWNER, 'show', NOW + 2), refused('already_decided'));
+	it('one that is blurred already and blurred again by somebody gives the owner no second time, and neither does a report that was only counted', async () => {
+		for (const decision of ['keep', 'blur'] as const) {
+			const s = await setup('none');
+			await s.ask('usr_x', 'blur');
+			s.db.db.exec("UPDATE picture_blur SET state = 'waiting'");
+			await savePictureResult(s.env, REV, { result: 'women', bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' }, NOW);
+			await s.ask();
+			await s.decide(s.one().id, decision, NOW + 1);
+			assert.equal(await ownerState(s.env, PICTURE, OWNER, NOW + 2), 'kept', decision);
+			await assert.rejects(s.ask(OWNER, 'show', NOW + 2), refused('already_decided'), decision);
+		}
+		// Shown, and blurred again without a report that the team knows of
+		const s = await setup();
+		await s.ask('usr_x', 'blur');
+		await s.ask();
+		await s.decide(s.one().id, 'show', NOW + 1);
+		s.env.IMAGES = undefined;
+		await s.decide(s.one().id, 'blur', NOW + 2, 'mod2');
+		assert.equal(await ownerState(s.env, PICTURE, OWNER, NOW + 3), 'kept');
+		// Nor is their own report one of somebody else
+		await s.decide(s.one().id, 'show', NOW + 4);
+		await s.ask(OWNER, 'blur', NOW + 5);
+		await s.decide(s.one().id, 'blur', NOW + 6);
+		assert.equal(await ownerState(s.env, PICTURE, OWNER, NOW + 7), 'kept');
+	});
+	it('what an owner asked about the picture before, or another owner asked, is not taken for theirs', async () => {
+		const s = await setup();
+		await s.ask();
+		await s.decide(s.one().id, 'keep', NOW + 1);
+		s.db.db.exec("UPDATE picture_blur SET clear_rev = 'eeeeeeee22222222'");
+		const id = await caseFor(s.env, 'picture', PICTURE, NOW + 2);
+		await s.decide(id, 'keep', NOW + 2);
+		assert.equal(await ownerState(s.env, PICTURE, OWNER, NOW + 3), 'blurred');
+		assert.deepEqual(await s.ask(OWNER, 'show', NOW + 3), { result: 'stored' });
+
+		const two = await setup();
+		two.db.db.exec("UPDATE image_owners SET channel_id = 'ch1'");
+		await two.env.channels.put('ch1', JSON.stringify({ id: 'ch1', userId: 'usr_channel' }));
+		await two.ask();
+		await two.decide(two.one().id, 'keep', NOW + 1);
+		assert.deepEqual([await ownerState(two.env, PICTURE, OWNER, NOW + 2), await ownerState(two.env, PICTURE, 'usr_channel', NOW + 2)], ['kept', 'blurred']);
+		assert.deepEqual(await two.ask('usr_channel', 'show', NOW + 2), { result: 'stored' });
 	});
 	it("after a decision the owner can't ask for the same picture again", async () => {
-		const { ask, one, decide, db } = await setup();
+		const { ask, one, decide } = await setup();
 		await ask();
 		await decide(one().id, 'keep');
-		db.db.prepare('DELETE FROM blur_requests').run();
 		await assert.rejects(ask(), refused('already_decided'));
 	});
 });
@@ -894,7 +943,7 @@ describe('videos', () => {
 		assert.deepEqual(await report('a'), { result: 'stored' });
 		assert.equal((await listCorrections(env, 'open')).items.length, 1);
 		assert.deepEqual(queue(), [], 'a report alone puts nothing first');
-		assert.equal((await readCorrection(env, one().id, NOW)).video!.checked, false);
+		assert.equal((await readCorrection(env, one().id, NOW)).video!.check, 'waiting');
 		assert.deepEqual(queue(), [{ state: 'waiting', rank: 1 }]);
 		db.db.exec('DELETE FROM video_blur');
 		for (const decision of ['show', 'keep', 'people'] as const) {
@@ -903,14 +952,14 @@ describe('videos', () => {
 			assert.deepEqual([one().status, one().decisions, queue()], ['open', 0, [{ state: 'waiting', rank: 1 }]], decision);
 		}
 		await saveVideoCheck(env, 'v1', { of: REV, result: 'none' }, NOW);
-		assert.equal((await readCorrection(env, one().id, NOW)).video!.checked, true);
+		assert.equal((await readCorrection(env, one().id, NOW)).video!.check, 'done');
 		assert.deepEqual([one().status, (await listCorrections(env, 'open')).items[0]!.blur], ['open', 1]);
 	});
 	it('opening a case puts no check first while the switch is off, and a queue that is away does not close it', async () => {
 		const { env, db, report, one } = await withVideo(undefined, { womenBlur: undefined });
 		await report('a');
 		await setSwitch(env, false, 1);
-		assert.equal((await readCorrection(env, one().id, NOW)).video!.checked, false);
+		assert.equal((await readCorrection(env, one().id, NOW)).video!.check, 'waiting');
 		assert.equal((db.db.prepare('SELECT COUNT(*) AS n FROM video_blur').get() as { n: number }).n, 0);
 		await setSwitch(env, true, 2);
 		const { prepare } = env.SEARCH_DB;
@@ -920,11 +969,11 @@ describe('videos', () => {
 	it('a new file starts again, and a decision about the old one changes nothing', async () => {
 		const { env, video, decide, one, read } = await withVideo();
 		const id = await caseFor(env, 'video', 'v1');
-		await env.videos.put('v1', JSON.stringify({ ...video, uploadRound: 1, womenBlur: { of: 'bbbbbbbb22222222' } }));
+		await env.videos.put('v1', JSON.stringify({ ...video, uploadRound: 1, womenBlur: { of: 'bbbbbbbb22222222', result: 'women' } }));
 		await assert.rejects(decide(id, 'show'), refused('changed'));
 		assert.equal(await caseFor(env, 'video', 'v1'), id);
 		assert.deepEqual([one().of_rev, one().decisions], ['bbbbbbbb22222222', 0]);
-		assert.equal((await read()).womenBlur.result, undefined);
+		assert.equal((await read()).womenBlur.result, 'women');
 	});
 	it('a new encode of the same file keeps what was asked and decided', async () => {
 		const { env, video, decide, one, report, read } = await withVideo({ of: REV, result: 'women', blurred });
@@ -956,6 +1005,14 @@ describe('videos', () => {
 		await env.videos.put('v1', JSON.stringify(now));
 		await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW);
 		assert.deepEqual((await read()).womenBlur, { of: REV, blurred: { ...blurred, access: 'pub' }, result: 'women', decided: version + 1 });
+	});
+	it('one that is only counted keeps the time as well', async () => {
+		const { env, db } = await withVideo();
+		const at = (userId: string) => requestCorrection(env, { kind: 'video', subject: 'v1', userId, want: 'blur', atMs: 5000 }, NOW);
+		for (let i = 0; i <= REQUESTS_A_FILE; i++) await at(`usr_${i}`);
+		const [first, last] = [await correctionsAskedBy(db as never, 'usr_0'), await correctionsAskedBy(db as never, `usr_${REQUESTS_A_FILE}`)];
+		assert.equal(first[0]!.atMs, 5000);
+		assert.deepEqual(last, first);
 	});
 	it('twenty who say there is no woman take no place of one who says she is not blurred', async () => {
 		const { env, report, count } = await withVideo({ of: REV, result: 'women', blurred });

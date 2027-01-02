@@ -53,6 +53,13 @@ function world() {
 	return { w, run, next, pass, count };
 }
 
+/** Resolved from outside */
+function signal() {
+	let resolve = () => {};
+	const promise = new Promise<void>((done) => { resolve = done; });
+	return { promise, resolve: () => resolve() };
+}
+
 describe('the job of the blurred version', () => {
 	beforeEach(() => void mock.method(console, 'warn', () => {}));
 	afterEach(() => mock.restoreAll());
@@ -95,6 +102,46 @@ describe('the job of the blurred version', () => {
 		w.wanted = false;
 		await pass(10 * 60);
 		assert.deepEqual([w.up, w.asked, w.log.at(-1)], [false, 2, 'report women-job-1 failed: not wanted any more (limit)']);
+	});
+
+	it('an upload does not wait for the answer to whether it is still wanted, and neither does the next look', async (t) => {
+		const { w, run, next, pass } = world();
+		w.work = { ...WORK, durationSeconds: 6000 };
+		await run.take(job());
+		await pass(595);
+		const asking = signal();
+		w.during = (what) => {
+			if (what !== 'wanted') return;
+			asking.resolve();
+			return new Promise<void>(() => undefined);
+		};
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		let kept = 0;
+		Object.defineProperty(w, 'keep', { get: () => { kept++; return true; } });
+		const look = next();
+		await asking.promise;
+		await run.giveWay();
+		await look;
+		assert.deepEqual([w.up, w.reports, kept], [false, [], 0], 'it stopped for the upload, and begins again after it');
+		// Alone it is left after its time, and not asked again at once
+		const other = world();
+		other.w.work = w.work;
+		await other.run.take(job());
+		await other.pass(595);
+		const again = signal();
+		let asked = 0;
+		other.w.during = (what) => {
+			if (what !== 'wanted') return;
+			asked++;
+			again.resolve();
+			return new Promise<void>(() => undefined);
+		};
+		const slow = other.next();
+		await again.promise;
+		t.mock.timers.tick(15_000);
+		await slow;
+		await other.next();
+		assert.deepEqual([other.w.up, asked], [true, 1]);
 	});
 
 	it('tries a failure again under a new reservation, and says so after the last', async () => {

@@ -42,12 +42,13 @@ export async function writeAnswer(
 		const before = video.womenBlur;
 		const rev = video.r2?.rev;
 		const result = answered === 'as it is' ? (before?.result ?? null) : answered;
+		// Without versions it is a person's: of a video that no check answered too
 		// A late check of the encode before is worth nothing once the record is about this one
-		const known = versions ? of === rev || (of === video.r2?.previous?.rev && before?.of !== rev) : before?.of === of;
+		const known = versions ? of === rev || (of === video.r2?.previous?.rev && before?.of !== rev) : before ? before.of === of : of === rev;
 		end = isHeld(video) ? 'held' : !known ? 'other' : (before?.decided ?? 0) > version ? 'older' : 'written';
 		if (end !== 'written') return false;
 		// No answer never takes a blurred version away, nor the answer of a check that knew of this decision
-		if (!versions && !result && ((before?.result === 'women' && before.blurred) || before?.decided === version)) return false;
+		if (!versions && !result && (!before || (before.result === 'women' && before.blurred) || before.decided === version)) return false;
 		const { result: _result, decided: _decided, ...kept } = before ?? {};
 		const content = contentOf(video);
 		const stays = before?.blurred && (before.source ?? FIRST_FILE) === content && (decided || result !== 'none') ? before : undefined;
@@ -56,7 +57,7 @@ export async function writeAnswer(
 		const blurred = brought ?? stays?.blurred;
 		const answer = result ?? (versions && stays?.result === 'women' ? 'women' : null);
 		const next = {
-			...(versions ? { of, ...(content === FIRST_FILE ? {} : { source: content }), ...(blurred ? { blurred } : {}) } : kept),
+			...(versions || !before ? { of, ...(content === FIRST_FILE ? {} : { source: content }), ...(blurred ? { blurred } : {}) } : kept),
 			...(answer ? { result: answer } : {}), ...(version ? { decided: version } : {}),
 		};
 		if (JSON.stringify(next) === JSON.stringify(before)) return false;

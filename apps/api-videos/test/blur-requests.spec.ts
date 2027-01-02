@@ -68,7 +68,9 @@ describe('a video', () => {
 		const { env, send } = await world();
 		const add = env.SEARCH_DB.db.prepare("INSERT INTO blur_requests (id, case_id, source, user_id, want, owner, round, created_at) VALUES (?, 'c', ?, 'someone', 'blur', 0, 0, ?)");
 		for (let i = 0; i < REQUESTS_A_DAY; i++) add.run(`r${i}`, `s${i}`, Date.now());
-		assert.equal((await send(video('blur'), 'someone')).status, 429);
+		const sixth = await send(video('blur'), 'someone');
+		assert.deepEqual([sixth.status, sixth.body.code, sixth.body.action, sixth.body.message], [429, 'blur_requests_used_up', 'none', 'You can report 5 pictures or videos a day. Try again tomorrow.']);
+		assert.equal(REQUESTS_A_DAY, 5, 'the text says it');
 	});
 	it('what is not understood is refused', async () => {
 		const { send } = await world();
@@ -129,6 +131,19 @@ describe('a picture', () => {
 			assert.equal(kept().length, status === 200 ? 1 : 0);
 			assert.equal((await send(picture('blur', url), 'owner')).status, 200);
 		}
+	});
+	it("a live stream's cover is there for who may see the stream", async () => {
+		const cover = '/thumbnails/stream1/a.jpg';
+		const answers = [];
+		for (const more of [{}, { isPrivate: true }, { isHidden: true }, null]) {
+			const { env, send, kept } = await world();
+			if (more) await env.videos.put('livestream:stream1', JSON.stringify({ id: 'stream1', userId: 'owner', title: 't', status: 'live', ...more }));
+			env.SEARCH_DB.db.prepare("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, created_at, updated_at) VALUES (?, 'none', 'public', 'ffffffff11111111', 'jpg', 1, 1)").run(cover);
+			const url = `https://images.alummahnow.net${cover}`;
+			answers.push([(await send(picture('blur', url), 'someone')).status, kept().length, (await send(picture('blur', url), 'owner')).status]);
+			assert.equal((await send({ kind: 'video', id: 'stream1', want: 'blur' }, 'someone')).status, 404, 'the stream itself is no video');
+		}
+		assert.deepEqual(answers, [[200, 1, 200], [404, 0, 200], [404, 0, 200], [404, 0, 404]]);
 	});
 	it('ten states at a time, each picture looked up once, and no answer is kept by a cache', async () => {
 		const { env, send } = await world();
