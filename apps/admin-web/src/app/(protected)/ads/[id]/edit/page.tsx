@@ -1,10 +1,12 @@
 import { redirect } from 'next/navigation';
 import { CampaignForm } from '@/components/ads/CampaignForm';
-import { BackLink } from '@/components/content/parts';
+import { BackLink, Notice } from '@/components/content/parts';
 import { ErrorAlert } from '@/components/ui';
 import { getI18n } from '@/i18n/server';
+import { editEndsApproval } from '@/lib/ads/model';
 import { getAdCampaign, listUsableSponsors } from '@/lib/api/ads';
 import { requireTab } from '@/lib/area-access';
+import { getAdminSession } from '@/lib/auth';
 import { loaded } from '../../load';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +17,7 @@ export default async function EditAdPage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const { t } = await getI18n();
   const own = `/ads/${encodeURIComponent(id)}`;
-  const data = await loaded('campaign', () => Promise.all([getAdCampaign(id), listUsableSponsors()]));
+  const [data, session] = await Promise.all([loaded('campaign', () => Promise.all([getAdCampaign(id), listUsableSponsors()])), getAdminSession()]);
   const campaign = data?.[0];
   // What waits for an approval is what the approver reads; the campaign's page says so
   if (campaign && (campaign.requestId || campaign.deletedAt)) redirect(own);
@@ -28,6 +30,7 @@ export default async function EditAdPage({ params }: { params: Promise<{ id: str
             <h1 className="text-3xl font-bold text-fg">{t('ads.campaign.editTitle', { name: campaign.name })}</h1>
             <p className="mt-1 text-fg-muted">{t(campaign.status === 'approved' ? 'ads.form.editIntro' : 'ads.form.intro')}</p>
           </div>
+          {editEndsApproval(campaign, session?.user.id) && <Notice tone="warn" testId="ad-edit-warning">{t('ads.form.othersAd')}</Notice>}
           <CampaignForm campaign={campaign} sponsors={data[1]} />
         </>
       ) : (

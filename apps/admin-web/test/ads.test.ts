@@ -8,7 +8,7 @@ import { JSDOM } from 'jsdom';
 import * as React from 'react';
 import { AD_APPROVAL_CHECKS, AD_APPROVAL_CHECK_LABELS, AdCampaignInputSchema, type AdCampaignView, type AdRevisionView, type WorkflowRequestView } from '@al-ummah/shared-types';
 import { AD_POLICY } from '../src/lib/ads/policy';
-import { adDaysText, adsErrorKey, adsFieldKey, campaignFormOf, campaignInput, newCampaignForm } from '../src/lib/ads/model';
+import { adDaysText, adsErrorKey, adsFieldKey, campaignFormOf, campaignInput, editEndsApproval, newCampaignForm } from '../src/lib/ads/model';
 import { AdCardPreview } from '../src/components/ads/AdCardPreview';
 import { CampaignsTable } from '../src/components/ads/CampaignsTable';
 import { RequestActions } from '../src/components/workflows/RequestActions';
@@ -77,11 +77,22 @@ describe('words', () => {
   it('every code of admin-api’s ads router has a message in both languages', () => {
     const router = readFileSync(new URL('../../admin-api/src/routers/ads.router.ts', import.meta.url), 'utf8');
     const codes = new Set([...router.matchAll(/new HttpError\(4\d\d, '([a-z_]+)'/g)].map((m) => m[1]!));
+    // Passed on from the approvals, from looking up a video or a channel, and from the picture's upload
+    for (const code of ['nobody_can_approve', 'change_pending', 'invalid_target', 'target_not_found', 'invalid_image', 'image_size', 'image_service_unavailable', 'invalid_file_type']) codes.add(code);
     assert.ok(codes.size > 10);
     for (const code of codes) {
       assert.equal(adsErrorKey({ code }), `ads.errors.${code}`);
       assert.ok(en.errors[code as keyof typeof en.errors] && ar.errors[code as keyof typeof ar.errors], code);
     }
+  });
+
+  it('warns only an admin who could still approve the ad before they change it', () => {
+    const ad = (createdBy: string, wroteLatest = createdBy) => ({ createdBy, latest: { ...latest, createdBy: wroteLatest } });
+    assert.equal(editEndsApproval(ad('amal'), 'bilal'), true);
+    assert.equal(editEndsApproval(ad('amal'), 'amal'), false);
+    assert.equal(editEndsApproval(ad('amal', 'bilal'), 'bilal'), false, 'already wrote a part of it');
+    assert.equal(editEndsApproval(ad('amal', 'bilal'), 'dina'), true);
+    assert.equal(editEndsApproval(ad('amal'), undefined), false);
   });
 
   it('the days read as they were chosen, the last one included', () => {

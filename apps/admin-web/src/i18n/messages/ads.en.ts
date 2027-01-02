@@ -71,6 +71,7 @@ const ads = {
   form: {
     intro: 'It shows only after another admin approves it.',
     editIntro: 'The approved version stays as it is until another admin approves the new one.',
+    othersAd: 'Another admin wrote this ad. If you change it, you can’t approve it any more. To keep that, tell them what to change.',
     words: 'Sponsor and words',
     where: 'Where and when',
     preview: 'Preview',
@@ -154,6 +155,7 @@ const ads = {
     stop_first: 'It is showing, or will show. Stop it first.',
     not_running: 'It is not running, so there is nothing to stop.',
     already_approved: 'This version is already approved.',
+    nobody_can_approve: 'Nobody can approve this ad, because every admin who could wrote a part of it. Add another admin, or let one admin make a new campaign alone and another approve it.',
     dates_over: 'Its last day has passed. Choose new dates first.',
     ad_link_refused: 'This link can’t be used.',
     platform_not_open: 'This platform waits for its app store’s answer.',
@@ -165,6 +167,7 @@ const ads = {
     invalid_target: 'Choose a video or a channel.',
     target_not_found: 'No video or channel was found.',
     no_file: 'Choose a picture.',
+    invalid_file_type: 'Use a JPEG, PNG or WebP picture.',
     invalid_image: 'This file could not be read as a picture. Use a JPEG, PNG or WebP.',
     image_size: 'The picture is too large after cropping. Choose a simpler one.',
     image_service_unavailable: 'Pictures can’t be checked right now. Try again in a few minutes. If it keeps happening with this picture, choose another one.',
