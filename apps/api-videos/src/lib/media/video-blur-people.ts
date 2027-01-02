@@ -9,11 +9,15 @@ type Box = [number, number, number, number];
 interface Place {
 	atMs: number;
 	box: Box;
+	/** From here to the next place somebody else is so near that a later check may find them instead: nobody is shown by it */
+	doubt?: true;
 }
 /** Somebody, by where they are every few seconds. To be blurred: everybody who may be it. To be shown: only who is at two places that follow each other, and only between them */
 export interface Said {
 	show: boolean;
 	places: Place[];
+	/** Which track it was in the check that was decided about (trackPrint). Missing in older records */
+	track?: string;
 }
 export interface VideoDecision {
 	/** "No woman in this video": nobody that a check finds is blurred, but for who is named in `people` */
@@ -59,14 +63,19 @@ function common(a: number[], b: number[]): number {
 	return both ? both / (size(a) + size(b) - both) : 0;
 }
 
-/** The look nearest to a moment. `at` goes up. */
-function lookAt({ at }: Track, ms: number): number {
-	let [low, high] = [0, at.length - 1];
+/** The first look from a moment on, or how many there are. `at` goes up. */
+function firstFrom(at: readonly number[], ms: number): number {
+	let [low, high] = [0, at.length];
 	while (low < high) {
 		const mid = (low + high) >> 1;
 		if (at[mid]! < ms) low = mid + 1;
 		else high = mid;
 	}
+	return low;
+}
+/** The look nearest to a moment */
+function lookAt({ at }: Pick<Track, 'at'>, ms: number): number {
+	const low = Math.min(firstFrom(at, ms), at.length - 1);
 	return low && ms - at[low - 1]! <= at[low]! - ms ? low - 1 : low;
 }
 
@@ -75,6 +84,28 @@ const partAt = (track: Track, { atMs, box }: Place): number => {
 	const i = lookAt(track, atMs);
 	return Math.abs(track.at[i]! - atMs) > NEAR_MS ? 0 : common(track.box[i]!, box);
 };
+
+/** The same only for the very same track: one that fits at every kept place may still have somebody else between them */
+function trackPrint({ at, box }: Pick<Track, 'at' | 'box'>): string {
+	let [a, b] = [0x811c9dc5, 0x1000193];
+	const add = (v: number) => {
+		a = Math.imul(a ^ v, 0x01000193);
+		b = Math.imul(b ^ v, 0x85ebca6b) ^ (b >>> 13);
+	};
+	at.forEach((ms, i) => {
+		add(ms);
+		for (const v of box[i]!) add(Math.round(v * 1e5));
+	});
+	return `${at.length}.${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
+}
+/** Where somebody is between two places when they go straight from one to the other */
+const between = (a: Place, b: Place, ms: number) => a.box.map((v, i) => v + ((b.box[i]! - v) * (ms - a.atMs)) / (b.atMs - a.atMs));
+const inside = ([x0, y0, x1, y1]: readonly number[], all: Box) => (x0! + x1!) / 2 > all[0] && (x0! + x1!) / 2 < all[2] && (y0! + y1!) / 2 > all[1] && (y0! + y1!) / 2 < all[3];
+/** May it be somebody on their way from one place to the next? One who went elsewhere may be anywhere between */
+function onTheWay(look: readonly number[], ms: number, a: Place, b: Place): boolean {
+	const box = [...look];
+	return [a.box, b.box, between(a, b, ms)].some((there) => common(box, there) >= SAME) || (common(a.box, b.box) < SAME && inside(look, around([a.box, b.box])));
+}
 
 type Stretch = [fromMs: number, toMs: number];
 /** The box around everywhere somebody is: most of two never meet, and need no closer look */
@@ -85,20 +116,32 @@ function around(boxes: readonly (readonly number[])[]): Box {
 }
 const meet = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
+/** Of an older record: one place, or none */
+function placesOf(said: Said): Place[] {
+	const { places, atMs, box } = said as Said & Partial<Place>;
+	return places ?? (box && atMs !== undefined ? [{ atMs, box }] : []);
+}
+
 /** Who in the list is meant, by their place in it, and when. In the check that was decided about it is one alone; a later one may have them in parts, or together with somebody else. */
-function meant(tracks: readonly Track[], { show, places }: Said, everywhere: readonly Box[] = tracks.map((t) => around(t.box))): Map<number, Stretch[]> {
+function meant(tracks: readonly Track[], said: Said, everywhere: readonly Box[] = tracks.map((t) => around(t.box))): Map<number, Stretch[]> {
 	const out = new Map<number, Stretch[]>();
+	const { show } = said;
+	const places = placesOf(said);
+	// Nobody knows who: nobody is shown, and everybody is blurred
+	if (!places.length) return show ? out : new Map(tracks.map((_, i) => [i, [[-Infinity, Infinity]]]));
 	const whole = around(places.map((p) => p.box));
-	const near: { i: number; parts: number[] }[] = [];
-	tracks.forEach((track, i) => {
-		if (!meet(everywhere[i]!, whole)) return;
-		const parts = places.map((place) => partAt(track, place));
-		if (parts.some((part) => part >= SAME)) near.push({ i, parts });
-	});
+	const all = tracks.flatMap((track, i) => (meet(everywhere[i]!, whole) ? [{ i, parts: places.map((place) => partAt(track, place)) }] : []));
+	const near = all.filter(({ parts }) => parts.some((part) => part >= SAME));
 	const [first, last] = [places[0]!.atMs, places.at(-1)!.atMs];
-	const very = near.find(({ parts }) => parts.every((part) => part >= EXACT));
+	const very = said.track ? near.find(({ i, parts }) => parts.every((part) => part >= EXACT) && trackPrint(tracks[i]!) === said.track) : undefined;
 	if (very) return out.set(very.i, [show ? [first, last] : [-Infinity, Infinity]]);
-	const add = (i: number, stretch: Stretch) => void out.set(i, [...(out.get(i) ?? []), stretch]);
+	const add = (i: number, [from, to]: Stretch) => {
+		const before = out.get(i) ?? [];
+		const last = before.at(-1);
+		// What follows without a gap is one
+		if (last && from >= last[0] && from <= last[1]) last[1] = Math.max(last[1], to);
+		else out.set(i, [...before, [from, to]]);
+	};
 	if (show) {
 		for (let k = 0; k < Math.max(1, places.length - 1); k++) {
 			const next = Math.min(k + 1, places.length - 1);
@@ -106,12 +149,27 @@ function meant(tracks: readonly Track[], { show, places }: Said, everywhere: rea
 			const fit = near.filter((one) => part(one) >= SAME_TO_SHOW);
 			// More than one that it could be: nobody, but for the very same
 			const same = fit.length === 1 ? fit : fit.filter((one) => part(one) >= EXACT);
-			if (same.length === 1) add(same[0]!.i, [places[k]!.atMs, places[next]!.atMs]);
+			if (same.length !== 1 || places[k]!.doubt) continue;
+			// Somebody else may be there between the two: all that time they have to be at one of them
+			const [{ i }] = same as [(typeof near)[number]];
+			const [a, b] = [places[k]!, places[next]!];
+			const { at, box } = tracks[i]!;
+			let n = firstFrom(at, a.atMs);
+			while (n < at.length && at[n]! <= b.atMs && Math.max(common(box[n]!, a.box), common(box[n]!, b.box)) >= SAME_TO_SHOW) n++;
+			if (n === at.length || at[n]! > b.atMs) add(i, [a.atMs, b.atMs]);
 		}
 		return out;
 	}
-	for (const { i, parts } of near) {
-		const { at } = tracks[i]!;
+	for (const { i, parts } of all) {
+		const { at, box } = tracks[i]!;
+		// A part of them may begin and end between two places
+		for (let k = 0, n = firstFrom(at, first); k < places.length - 1; k++) {
+			const [a, b] = [places[k]!, places[k + 1]!];
+			let fits = false;
+			for (; n < at.length && at[n]! <= b.atMs; n++) fits ||= at[n]! > a.atMs && onTheWay(box[n]!, at[n]!, a, b);
+			if (fits) add(i, [a.atMs, b.atMs]);
+		}
+		if (!parts.some((part) => part >= SAME)) continue;
 		const there = places.filter(({ atMs }) => atMs >= at[0]! - NEAR_MS && atMs <= at.at(-1)! + NEAR_MS).length;
 		// At most of the places: it is all them. At a few: around those, as somebody else may only have passed
 		if (parts.filter((part) => part >= SAME).length * 2 >= there) add(i, [-Infinity, Infinity]);
@@ -124,14 +182,17 @@ function meant(tracks: readonly Track[], { show, places }: Said, everywhere: rea
 }
 const within = (stretches: readonly Stretch[], ms: number) => stretches.some(([from, to]) => ms >= from && ms <= to);
 
-/** What is kept of a decision about somebody the check followed */
-export function saidOf({ at, box }: Pick<Track, 'at' | 'box'>, show: boolean): Said {
+/** What is kept of a decision about somebody the check followed. `others`: everybody else it followed. `track`: where this is only a part of one */
+export function saidOf({ at, box }: Pick<Track, 'at' | 'box'>, show: boolean, others: readonly Track[], track = trackPrint({ at, box })): Said {
 	const step = Math.max(EVERY_MS, (at.at(-1)! - at[0]!) / (PLACES - 1));
 	const looks: number[] = [];
 	at.forEach((ms, i) => {
 		if (!i || i === at.length - 1 || ms - at[looks.at(-1)!]! >= step) looks.push(i);
 	});
-	return { show, places: looks.map((i) => ({ atMs: at[i]!, box: box[i]!.map((v) => Math.round(v * 1e5) / 1e5) as Box })) };
+	const here = around(box);
+	const beside = show ? others.filter((other) => meet(around(other.box), here)) : [];
+	const crowded = at.map((atMs, i) => beside.some((other) => partAt(other, { atMs, box: box[i] as Box }) >= SAME));
+	return { show, track, places: looks.map((i, k) => ({ atMs: at[i]!, box: box[i]!.map((v) => Math.round(v * 1e5) / 1e5) as Box, ...(crowded.slice(i, (looks[k + 1] ?? i) + 1).some(Boolean) ? { doubt: true as const } : {}) })) };
 }
 
 /** What a decision may take in the database, in characters: it is there twice, with its undo */
@@ -139,7 +200,9 @@ export const MOST_KEPT = 600_000;
 /** With so many people for so long that it would not fit, their places are kept less often */
 export function thatFits(people: Said[], most = MOST_KEPT): Said[] {
 	let kept = people;
-	while (JSON.stringify(kept).length > most && kept.some((said) => said.places.length > 2)) kept = kept.map((said) => ({ ...said, places: said.places.filter((_, i, all) => i % 2 === 0 || i === all.length - 1) }));
+	// What was in doubt at a place that goes is in doubt from the one before it
+	const fewer = (said: Said): Said => ({ ...said, places: placesOf(said).flatMap((place, i, all) => (i % 2 === 0 || i === all.length - 1 ? [{ ...place, ...(i % 2 === 0 && i + 1 < all.length - 1 && all[i + 1]!.doubt ? { doubt: true as const } : {}) }] : [])) });
+	while (JSON.stringify(kept).length > most && kept.some((said) => placesOf(said).length > 2)) kept = kept.map(fewer);
 	return kept;
 }
 
@@ -153,7 +216,7 @@ export function saidOfOthers({ tracks }: WomenPlaces, before: readonly Said[], n
 			const { at, box } = tracks[i]!;
 			return stretches.flatMap((stretch) => {
 				const looks = at.flatMap((ms, n) => (within([stretch], ms) ? [n] : []));
-				return looks.length ? [saidOf({ at: looks.map((n) => at[n]!), box: looks.map((n) => box[n]!) }, said.show)] : [];
+				return looks.length ? [saidOf({ at: looks.map((n) => at[n]!), box: looks.map((n) => box[n]!) }, said.show, tracks.filter((_, n) => n !== i), trackPrint(tracks[i]!))] : [];
 			});
 		});
 	});

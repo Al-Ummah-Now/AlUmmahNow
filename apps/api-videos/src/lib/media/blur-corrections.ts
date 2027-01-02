@@ -344,7 +344,7 @@ async function videoDecision(env: CorrectionsEnv, one: Case, found: Subject, peo
 	if (people.people.some(({ n }) => !places.tracks[n - 1]) || people.marks.some(({ fromMs }) => fromMs >= length)) throw new CorrectionError('nothing_to_correct');
 	const decided: VideoDecision = {
 		...(before.all ? { all: true as const } : {}),
-		people: thatFits([...saidOfOthers(places, before.people, new Set(people.people.map(({ n }) => n))), ...people.people.map(({ n, show }) => saidOf(places.tracks[n - 1]!, show))]).sort(inOrder),
+		people: thatFits([...saidOfOthers(places, before.people, new Set(people.people.map(({ n }) => n))), ...people.people.map(({ n, show }) => saidOf(places.tracks[n - 1]!, show, places.tracks.filter((_, i) => i !== n - 1)))]).sort(inOrder),
 		marks: people.marks.map((mark) => ({ ...mark, toMs: Math.min(mark.toMs, length) })).sort(inOrder),
 	};
 	if (JSON.stringify(decided) === JSON.stringify(before)) throw new CorrectionError('nothing_to_correct');
@@ -390,7 +390,7 @@ export async function decideCorrection(env: CorrectionsEnv, { id, actorId, decis
 		logOf(env, id, decision, actorId, now, version + 1, single && said ? { people: single.people, marks: said.marks } : undefined),
 	]);
 	if (!written!.meta.changes) throw new CorrectionError('changed');
-	return { version: version + 1, applied: await applyCase(env, id, now), undoUntil: now + UNDO_MS };
+	return { version: version + 1, applied: await applyCase(env, id, now, true), undoUntil: now + UNDO_MS };
 }
 
 /** Within UNDO_MS, by anybody who may decide: the file becomes what it was, and the requests wait again. */
@@ -416,7 +416,7 @@ export async function undoDecision(env: CorrectionsEnv, { id, actorId, version }
 		logOf(env, id, 'undone', actorId, now, one.version + 1),
 	]);
 	if (!written!.meta.changes) throw new CorrectionError('changed');
-	return { version: one.version + 1, applied: await applyCase(env, id, now) };
+	return { version: one.version + 1, applied: await applyCase(env, id, now, true) };
 }
 
 /** Only if the change beside it was made: the case has the version that the change gave it. */
@@ -428,7 +428,7 @@ const logOf = (env: CorrectionsEnv, id: string, action: Decision | 'undone', act
  * Whoever holds the claim does it alone. What was decided meanwhile is carried out after it, by the same one: `due` is the
  * answer to who decided it.
  */
-async function applyCase(env: CorrectionsEnv, id: string, start: number): Promise<Case['apply']> {
+async function applyCase(env: CorrectionsEnv, id: string, start: number, byPerson = false): Promise<Case['apply']> {
 	const db = env.SEARCH_DB!;
 	const clock = clockFrom(start);
 	for (let round = 0; round < 5; round++) {
@@ -442,7 +442,7 @@ async function applyCase(env: CorrectionsEnv, id: string, start: number): Promis
 		let end: Case['apply'] = 'due';
 		let waits = false;
 		try {
-			end = await carryOut(env, one, JSON.parse(one.targetJson) as Target, now);
+			end = await carryOut(env, one, JSON.parse(one.targetJson) as Target, now, byPerson);
 		} catch (error) {
 			waits = error instanceof NotNow;
 			if (!waits) logger.warn('[BlurCorrections] A decision is still to carry out', { id, tries: one.tries, error: message(error) });
@@ -463,13 +463,13 @@ async function applyCase(env: CorrectionsEnv, id: string, start: number): Promis
 }
 
 /** Right before anything is done: is it still allowed? */
-async function carryOut(env: CorrectionsEnv, one: Case, target: Target, now: number): Promise<Case['apply']> {
+async function carryOut(env: CorrectionsEnv, one: Case, target: Target, now: number, byPerson: boolean): Promise<Case['apply']> {
 	const found = await findSubject(env, one.kind, one.subject);
 	if (found === 'gone') return 'moot';
 	if (found === 'held' || !(await blurWomenOn(env))) throw new NotNow();
 	if ('picture' in target) return (await setPictureState(env, one, one.ofRev, target.picture, now)) ? 'done' : 'moot';
 	if (!(await setVideo(env, one, target.clear ? 'as it is' : target.video))) return 'moot';
-	const end = await versionForDecision(env as never, one.subject, one.source, target.video, target.people ?? null, now);
+	const end = await versionForDecision(env as never, one.subject, one.source, target.video, target.people ?? null, now, byPerson);
 	if (end === 'later') throw new NotNow();
 	// The version it has fits already
 	if (end === 'done' && target.clear && !(await setVideo(env, one, target.video))) return 'moot';
@@ -502,10 +502,10 @@ export async function decidedAbout(env: CorrectionsEnv, videoId: string, source:
 /**
  * The only way for a check to put its answer on a video: `of` is the encode it looked at, with the version made of it. A
  * decision about the same content stays. `other`: the video is gone or has another encode by now. `held`: nothing may be changed now.
- * `made`: only the version is new, which was made of an earlier answer or of a decision. `found`: what the check found, where `result`
+ * `made`: only the version is new, which this job made of an earlier answer or of a decision. `found`: what the check found, where `result`
  * is what is left of it after a decision: the undo goes back to that.
  */
-export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of, result, ...versions }: Pick<WomenBlur, 'of' | 'result' | 'blurred'>, now = Date.now(), { made = false, found = result }: { made?: boolean; found?: Result } = {}): Promise<'written' | 'other' | 'held'> {
+export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of, result, ...versions }: Pick<WomenBlur, 'of' | 'result' | 'blurred'>, now = Date.now(), { made, found = result }: { made?: string; found?: Result } = {}): Promise<'written' | 'other' | 'held'> {
 	const db = env.SEARCH_DB!;
 	for (let round = 0; round < 5; round++) {
 		const video = await videosOf(env).getObject(videoId);
@@ -530,12 +530,12 @@ export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of,
 			continue;
 		}
 		// The undo of the only decision goes back to the check, and so to its newest answer. One that failed has none, and a version that was made is no answer.
-		// An order about single people is carried out also when an answer comes before it, and is done with its version
+		// An order about single people is carried out also when an answer comes before it, and is done with its own version: a newer one may be ordered by now
 		const kept = await db.prepare(
-			`UPDATE blur_cases SET of_rev = ?3, undo_json = CASE WHEN ?6 THEN undo_json WHEN of_rev <> ?3 THEN NULL WHEN json_extract(?4, '$.video') IS NOT NULL AND (decisions = 1 OR json_extract(undo_json, '$.video') IS NULL) THEN json_set(undo_json, '$.video', json_extract(?4, '$.video')) ELSE undo_json END, apply = CASE WHEN (apply = 'due' AND json_extract(target_json, '$.people') IS NULL) OR (apply = 'waits' AND ?6) THEN 'done' WHEN ?7 AND apply = 'done' THEN 'waits' ELSE apply END,
+			`UPDATE blur_cases SET of_rev = ?3, undo_json = CASE WHEN ?6 THEN undo_json WHEN of_rev <> ?3 THEN NULL WHEN json_extract(?4, '$.video') IS NOT NULL AND (decisions = 1 OR json_extract(undo_json, '$.video') IS NULL) THEN json_set(undo_json, '$.video', json_extract(?4, '$.video')) ELSE undo_json END, apply = CASE WHEN (apply = 'due' AND json_extract(target_json, '$.people') IS NULL) OR (apply = 'waits' AND ?6 AND EXISTS (SELECT 1 FROM video_blur v WHERE v.video_id = blur_cases.subject AND v.job_id = ?9 AND v.state = 'making')) THEN 'done' WHEN ?7 AND apply = 'done' THEN 'waits' ELSE apply END,
 				next_at = CASE WHEN apply = 'due' THEN MIN(next_at, ?5) ELSE next_at END, target_json = CASE WHEN ?7 THEN json_set(target_json, '$.video', 'women', '$.clear', json(?8)) ELSE target_json END, version = version + 1, updated_at = ?5
 				WHERE id = ?1 AND version = ?2`,
-		).bind(one.id, one.version, of, JSON.stringify({ video: found ?? null }), now, made ? 1 : 0, more ? 1 : 0, said === 'women' ? 'false' : 'true').run();
+		).bind(one.id, one.version, of, JSON.stringify({ video: found ?? null }), now, made ? 1 : 0, more ? 1 : 0, said === 'women' ? 'false' : 'true', made ?? null).run();
 		// Asked or decided meanwhile: again, with that
 		if (kept.meta.changes) return 'written';
 	}
