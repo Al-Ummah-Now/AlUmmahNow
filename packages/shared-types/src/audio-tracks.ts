@@ -197,9 +197,14 @@ export function packagedAudioTracks(video: PackagedVideo): AudioTrackView[] {
   const r2 = shownR2(video);
   // A rebuild keeps the last ready master (and its track ids) playing until the new one is recorded
   if (!pkg?.master || !pkg.trackIds?.length || !r2 || r2.rev !== pkg.rev || r2.access !== pkg.access) return [];
+  return audibleTracksOf(video, pkg.trackIds);
+}
+
+/** The tracks of one master, in its order, or none when one of them may not be heard (any more). */
+export function audibleTracksOf(video: Pick<PackagedVideo, 'audioTracks'>, ids: string[]): AudioTrackView[] {
   const byId = new Map((video.audioTracks ?? []).map((t) => [t.id, t]));
   const out: AudioTrackView[] = [];
-  for (const id of pkg.trackIds) {
+  for (const id of ids) {
     const t = byId.get(id);
     // The master names every track it holds: one that was deleted, rejected or pulled back since
     // must not play, so the whole package waits for its rebuild (the plain master plays meanwhile)
@@ -310,7 +315,12 @@ export function isAudioPackageJobMessage(value: unknown): value is AudioPackageJ
   if (!Array.isArray(m.rungs) || !m.rungs.length || m.rungs.length > 8 || !m.rungs.every((r) => typeof r === 'string' && /^[0-9]{2,4}p$/.test(r))) return false;
   if (!Array.isArray(m.tracks) || m.tracks.length < 2 || m.tracks.length > AUDIO_TRACKS_HARD_MAX + 1) return false;
   if (m.tracks[0]?.id !== ORIGINAL_AUDIO_TRACK_ID) return false;
-  return m.tracks.every((t) => isAudioTrackId(t?.id) && isAudioTrackLanguage(t.language) && typeof t.label === 'string' && t.label.length > 0 && t.label.length <= AUDIO_LABEL_MAX && isAudioTrackKind(t.kind) && typeof t.isDefault === 'boolean');
+  return m.tracks.every(isAudioPackageTrack);
+}
+
+export function isAudioPackageTrack(value: unknown): value is AudioPackageTrack {
+  const t = value as Partial<AudioPackageTrack> | null;
+  return !!t && isAudioTrackId(t.id) && isAudioTrackLanguage(t.language) && typeof t.label === 'string' && t.label.length > 0 && t.label.length <= AUDIO_LABEL_MAX && isAudioTrackKind(t.kind) && typeof t.isDefault === 'boolean';
 }
 
 export function isAudioProbeJobMessage(value: unknown): value is AudioProbeJobMessage {

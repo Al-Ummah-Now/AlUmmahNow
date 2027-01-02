@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scaleStep, TRANSCODE_LIMIT_DEFAULT_MAX, TRANSCODE_LIMIT_DEFAULT_MIN, TRANSCODE_LIMIT_KEY } from '@al-ummah/shared-types';
-import { acquireHelpers, acquireSlot, clearTranscodeLimitCache, emptySlots, LEASE_MS, readTranscodeLimit, releaseHelper, releaseSlot, waitingExports, renewHelper, renewSlot, SLOT_WAIT_SECONDS, WAITER_MS, type SlotState } from '../src/slot-state';
+import { acquireHelpers, acquireSlot, acquireSpare, clearTranscodeLimitCache, emptySlots, LEASE_MS, readTranscodeLimit, releaseHelper, releaseSlot, waitingExports, renewHelper, renewSlot, SLOT_WAIT_SECONDS, WAITER_MS, type SlotState } from '../src/slot-state';
 import { gateTranscode } from '../src/dispatch';
 
 const T = Date.parse('2026-11-15T12:00:00Z');
@@ -422,4 +422,43 @@ describe('wrangler: ceiling and slots wired in every environment', () => {
 			assert.deepEqual(producers, consumers);
 		});
 	}
+});
+
+describe('a place for work that nobody waits for', () => {
+	const spare = (s: SlotState, n: number, range: { min: number; max: number }, now = T) => acquireSpare(s, `women${n}`, vid(n), job(n), range, now);
+
+	it('one at a time, only while nobody waits, and one container stays free for the next upload', () => {
+		assert.equal(spare(filled(0, 2), 9, R(1, 2)).granted, true);
+		assert.equal(spare(filled(1, 2), 9, R(1, 2)).granted, false, 'the other one is for an upload');
+		assert.equal(spare(filled(1, 2), 9, R(1, 3)).granted, true);
+		assert.equal(spare(filled(0, 1), 9, R(1, 1)).granted, true, 'or it would never be made');
+		const one = spare(filled(0, 2), 9, R(1, 9)).state;
+		assert.equal(spare(one, 8, R(1, 9)).granted, false);
+		assert.equal(spare(one, 9, R(1, 9)).granted, true, 'asked twice');
+		assert.equal(spare(releaseHelper(one, 'women9', job(9), T), 8, R(1, 9)).granted, true);
+		const waiting = acquireSlot(filled(1, 1), vid(2), job(2), R(1), T).state;
+		assert.equal(spare(waiting, 9, R(1, 9)).granted, false);
+	});
+
+	it('holds up no upload, and has to go when one needs its container, before the helpers of long videos', () => {
+		const range = R(1, 3);
+		let s = spare(emptySlots(), 9, range).state;
+		const first = acquireSlot(s, vid(1), job(1), range, T);
+		assert.deepEqual([first.answer.granted, first.evicted], [true, []]);
+		s = acquireHelpers(first.state, vid(1), job(1), ['h1'], range, T + 1).state;
+		const second = acquireSlot(s, vid(2), job(2), range, T + 2);
+		assert.deepEqual([second.answer.granted, second.evicted], [true, ['women9']]);
+		const third = acquireSlot(second.state, vid(3), job(3), range, T + 3);
+		assert.deepEqual([third.answer.granted, third.evicted], [true, ['h1']]);
+		assert.equal(renewHelper(third.state, 'women9', job(9), T + 4).kept, false);
+	});
+
+	it('takes no helper away from a long upload: it makes room for them', () => {
+		const range = R(1, 3);
+		const s = acquireSlot(spare(emptySlots(), 9, range).state, vid(1), job(1), range, T).state;
+		const one = acquireHelpers(s, vid(1), job(1), ['h1'], range, T);
+		assert.deepEqual([one.granted, one.evicted], [['h1'], []], 'there is room for both');
+		const two = acquireHelpers(s, vid(1), job(1), ['h1', 'h2'], range, T);
+		assert.deepEqual([two.granted, two.evicted, Object.keys(two.state.helpers)], [['h1', 'h2'], ['women9'], ['h1', 'h2']]);
+	});
 });

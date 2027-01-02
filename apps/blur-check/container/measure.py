@@ -1,6 +1,6 @@
 """
-What the check costs on this machine: the real check on the clips beside it, the encode of the blurred version,
-and the reduced models' times. Prints one line of JSON, numbers only.
+What the check costs on this machine: the real check on the clips beside it, and the reduced models' times. What it
+found is kept beside each clip, for the measurement of the encode (../encode.mjs). Prints one line of JSON, numbers only.
 
 usage: measure.py <models> <clips> [seconds of each clip]     (an empty or missing folder is filled first)
 """
@@ -60,13 +60,11 @@ def fetch(folder):
         source.unlink()
 
 
-def encode(clip, seconds):
-    """The three sizes of a fully blurred picture: the most the blurred version can take."""
-    t, c = time.perf_counter(), CPU()
-    sizes = "[0:v]boxblur=20:2,split=3[a][b][c];[a]scale=-2:1080[x];[b]scale=-2:720[y];[c]scale=-2:360[z]"
-    out = [a for k in "xyz" for a in ("-map", f"[{k}]", "-c:v", "libx264", "-preset", "veryfast", "-f", "null", "-")]
-    subprocess.run(["ffmpeg", "-v", "error", "-threads", "4", "-t", str(seconds), "-i", str(clip), "-filter_complex", sizes, *out], check=True)
-    return {"wall": round(time.perf_counter() - t, 1), "cpu": round(CPU() - c, 1), "seconds": seconds}
+def keep(tracks, clip, fps, size, seconds):
+    """The places the check found, as the encoder reads them (apps/blur-check/encode.mjs measures that one)."""
+    h, w = size
+    places = [{"at": [round(float(n) / fps * 1000) for n in k["n"]], "box": (np.asarray(k["box"], float) / [w, h, w, h]).round(4).tolist(), "blur": [bool(b) for b in k["blur"]]} for k in tracks]
+    clip.with_suffix(".json").write_text(json.dumps({"seconds": seconds, "tracks": places}))
 
 
 def one_look(folder, name):
@@ -93,14 +91,21 @@ def main(models, clips, limit):
         for d in (m.time, m.count):
             d.update(dict.fromkeys(d, 0))
         t, c, n = time.perf_counter(), CPU(), itertools.count()
-        tracks = check((f for f, _ in zip(itertools.islice(frames, int(limit * fps)), n)), fps, m)
+        size = []
+
+        def seen():
+            for frame, _ in zip(itertools.islice(frames, int(limit * fps)), n):
+                size[:] = frame.shape[:2]
+                yield frame
+
+        tracks = check(seen(), fps, m)
         seconds = next(n) / fps
         wall = time.perf_counter() - t
+        keep(tracks, clip, fps, size, seconds)
         out["clips"][clip.stem] = {
             "seconds": round(seconds, 1), "wall": round(wall, 1), "cpu": round(CPU() - c, 1), "hours_an_hour": round(wall / seconds, 2),
             "time": {k: round(v, 1) for k, v in m.time.items()}, "count": dict(m.count), "followed": len(tracks), "blurred": sum(bool(k["blur"].any()) for k in tracks),
         }
-    out["encode"] = encode(next(iter(sorted(clips.glob("*.mp4")))), min(30, limit))
     del m
     out["one_look"] = {name: one_look(models, name) for name in ("small", "small_int8", "large", "large_int8")}
     out["total"] = round(time.perf_counter() - started, 1)

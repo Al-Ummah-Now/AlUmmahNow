@@ -8,6 +8,7 @@
  *
  * Nothing here applies while the `blurWomen` switch is off (feature-registry.ts).
  */
+import { audibleTracksOf, type AudioTrack, type AudioTrackView } from './audio-tracks';
 import { isMediaRev, shownR2, type MediaAccess } from './media-delivery';
 import { isVideoMediaPublic } from './video-visibility';
 
@@ -22,7 +23,17 @@ export const BLUR_WOMEN_LOCKED: boolean = true;
 export interface BlurRendition {
   rev: string;
   access: MediaAccess;
+  /**
+   * The separate sound tracks that were copied into it: `of` names the clear version's master that had them (audioPackage.master).
+   * Without `trackIds` they could not be added. Its own master with them is BLUR_AUDIO_MASTER
+   */
+  audio?: { of: string; trackIds?: string[] };
+  /** It is being copied to the other folder (api-videos r2-delivery.ts moveMedia), as R2Rendition.moving */
+  moving?: { to: MediaAccess; jobId: string; at: string };
 }
+
+/** The master of a blurred version that names its separate sound tracks; `master.m3u8` beside it has the video's own sound alone. */
+export const BLUR_AUDIO_MASTER = 'master_a1.m3u8';
 
 /** `womenBlur` on the stored video, from its check on. Never in an answer: viewers get BlurView. */
 export interface WomenBlur {
@@ -36,6 +47,19 @@ export interface WomenBlur {
   blurred?: BlurRendition;
   /** Which decision of a person the answer knows of: one that knows less never replaces it (api-videos video-blur-answer.ts) */
   decided?: number;
+}
+
+/** The blurred version on the record, also one that does not play now. Like `r2`, it lies in the folder that fits the video's visibility (api-videos r2-delivery.ts moves it). */
+export function blurRenditions(video: { womenBlur?: unknown }): BlurRendition[] {
+  const r = (video.womenBlur as Partial<WomenBlur> | null | undefined)?.blurred;
+  return r && typeof r === 'object' && typeof r.rev === 'string' && isMediaRev(r.rev) ? [r] : [];
+}
+
+/** The separate sound tracks of a blurred version, and the master that names them. None when one of them may not be heard any more: `master.m3u8` plays then. */
+export function blurredAudio(video: { womenBlur?: unknown; audioTracks?: AudioTrack[] }, rev: string): { master: string; tracks: AudioTrackView[] } | null {
+  const ids = blurRenditions(video).find((r) => r.rev === rev)?.audio?.trackIds;
+  const tracks = ids?.length ? audibleTracksOf(video, ids) : [];
+  return tracks.length ? { master: BLUR_AUDIO_MASTER, tracks } : null;
 }
 
 /**
