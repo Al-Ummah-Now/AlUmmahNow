@@ -12,7 +12,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { apiError } from '../../lib/api-error';
-import { caseFor, CorrectionError, decideCorrection, listCorrections, MARK_MS, MARK_PART, MARKS, readCorrection, recordLook, undoDecision, type CorrectionsEnv, type People } from '../../lib/media/blur-corrections';
+import { caseFor, CorrectionError, decideCorrection, listCorrections, MARK_MS, MARKS, readCorrection, recordLook, undoDecision, type CorrectionsEnv, type People } from '../../lib/media/blur-corrections';
 import { applyPlayback, choosePlayback } from '../../lib/media/playback';
 import { clearUrl } from '../../lib/media/picture-blur';
 
@@ -26,11 +26,11 @@ const Look = z.object({ actorId });
 const Undo = z.object({ actorId, version });
 /** A box as left, top, right, bottom, from 0 to 1 */
 const Mark = z.object({ fromMs: z.number().int().min(0).max(1e9), toMs: z.number().int().max(1e9), box: z.tuple([part, part, part, part]) })
-	.refine(({ fromMs, toMs, box: [x0, y0, x1, y1] }) => toMs - fromMs >= MARK_MS[0] && toMs - fromMs <= MARK_MS[1] && x1 > x0 && y1 > y0 && (x1 - x0) * (y1 - y0) <= MARK_PART);
+	.refine(({ fromMs, toMs, box: [x0, y0, x1, y1] }) => toMs - fromMs >= MARK_MS[0] && toMs - fromMs <= MARK_MS[1] && x1 > x0 && y1 > y0);
 const Decide = Undo.extend({
 	decision: z.enum(['keep', 'show', 'blur', 'people']),
 	people: z.object({
-		people: z.array(z.object({ n: z.number().int().min(1).max(1000), show: z.boolean() })).max(200),
+		people: z.array(z.object({ n: z.number().int().min(1).max(1e6), show: z.boolean() })).max(200),
 		marks: z.array(Mark).max(MARKS),
 	}).optional(),
 }).refine((d) => (d.decision === 'people') === !!d.people);

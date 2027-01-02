@@ -25,7 +25,7 @@ import R2Repository from '../r2Repo';
 import { saveVideoCheck } from './blur-corrections';
 import { deleteRendition, type MediaEnv, type MediaVideo } from './r2-delivery';
 import { contentOf, isHeld } from './video-blur-answer';
-import { blursAnybody, decidedPlaces, type VideoDecision } from './video-blur-people';
+import { decidedPlaces, NOTHING, printOf, type VideoDecision } from './video-blur-people';
 
 const HOUR_MS = 3600 * 1000;
 /** Without word for this long a job is sent again. The same job: where it still goes on, that changes nothing */
@@ -53,10 +53,11 @@ interface Row {
 const ROW = 'video_id AS videoId, source, job_id AS jobId, rev, places, decided_json AS decidedJson, audio_json AS audioJson, tries, next_at AS nextAt, error';
 const repo = (env: MediaEnv) => new R2Repository<MediaVideo>(env.videos);
 const making = (env: MediaEnv, videoId: string, jobId: string) => env.SEARCH_DB!.prepare(`SELECT ${ROW} FROM video_blur WHERE video_id = ? AND job_id = ? AND state = 'making'`).bind(videoId, jobId).first<Row>();
-const send = (env: MediaEnv, videoId: string, jobId: string) => env.TRANSCODE_QUEUE!.send({ kind: 'blur_women', videoId, jobId } satisfies WomenJobMessage);
+const send = (env: MediaEnv, videoId: string, jobId: string, stop?: true) => env.TRANSCODE_QUEUE!.send({ kind: 'blur_women', videoId, jobId, ...(stop ? { stop } : {}) } satisfies WomenJobMessage);
 
-/** The places with a person's decision put on them, a file of its own: the check's stay as they were found */
+/** The places with a person's decision put on them, a file of its own while the version is made: the check's stay as they were found */
 const decidedKey = (videoId: string, rev: string) => womenPlacesKey(videoId, `${rev}d`);
+const dropDecided = async (env: MediaEnv, videoId: string, rev: string | null | undefined) => void (rev && (await env.MEDIA_PRIVATE?.delete(decidedKey(videoId, rev))));
 
 /** What the check found. Throws when its file is gone: a version without them would show a woman. */
 async function foundPlaces(env: MediaEnv, key: string | null): Promise<WomenPlaces> {
@@ -79,36 +80,39 @@ function tracksOf(video: MediaVideo): WomenWork['audio'] {
 /**
  * Has the version made, of the places a check or a person gave. Without `places` with those of the last one: for new sound
  * tracks. What was under way before is no longer waited for. False: there is nothing to make it from. `check`: the one the
- * places come from, whose end is written together with the order, so that it can be told again when this throws. `decided`: what a person decided, or null for nothing any more; left out it stays as it was.
+ * places come from, whose end is written together with the order, so that it can be told again when this throws. `decided`: what a person decided, or null for nothing any more; left out it stays as it was. Nothing is
+ * made when nobody would be blurred in it, or when the video has other content than `source` by now.
  */
-export async function orderVersion(env: MediaEnv, videoId: string, places?: WomenPlaces, now = Date.now(), { check, decided }: { check?: { jobId: string; usedSeconds: number }; decided?: VideoDecision | null } = {}): Promise<boolean> {
+export async function orderVersion(env: MediaEnv, videoId: string, places?: WomenPlaces, now = Date.now(), { check, decided, source: wanted }: { check?: { jobId: string; usedSeconds: number }; decided?: VideoDecision | null; source?: string } = {}): Promise<boolean> {
 	if (!env.SEARCH_DB || !env.TRANSCODE_QUEUE || !env.MEDIA_PRIVATE || !(await blurWomenOn(env))) return false;
 	const video = await repo(env).getObject(videoId);
 	if (!video || isHeld(video) || !finishedEncode(video)) return false;
-	// Shown since, by a person: nobody would see it
-	if (!places && video.womenBlur?.result === 'none') return false;
 	const source = contentOf(video);
+	if (wanted !== undefined && wanted !== source) return false;
 	const before = await env.SEARCH_DB.prepare('SELECT source, places, rev, decided_json AS decidedJson FROM video_blur WHERE video_id = ?').bind(videoId).first<{ source: string; places: string | null; rev: string | null; decidedJson: string | null }>();
 	// A check's own id, so that it can be told again
 	const [jobId, rev] = [check?.jobId ?? crypto.randomUUID(), newMediaRev()];
 	const key = places ? womenPlacesKey(videoId, rev) : before?.source === source ? before.places : null;
 	const decidedJson = decided === undefined ? (before?.source === source ? before.decidedJson : null) : decided && JSON.stringify(decided);
-	if (!key && !decidedJson) return false;
+	// Shown since, by a person, and nothing was decided after that: nobody would see it
+	if ((!key && !decidedJson) || (!places && !decidedJson && video.womenBlur?.result === 'none')) return false;
+	const print = await printOf(decidedPlaces(places ?? (await foundPlaces(env, key)), decidedJson ? (JSON.parse(decidedJson) as VideoDecision) : NOTHING));
+	if (!print) return false;
 	if (places && key) await env.MEDIA_PRIVATE.put(key, JSON.stringify(places), { httpMetadata: { contentType: 'application/json' } });
 	// Before the message: one that is lost is then found by the sweep
 	const row = await env.SEARCH_DB.prepare(
-		`INSERT INTO video_blur (video_id, source, state, job_id, rev, places, tries, next_at, created_at, updated_at, decided_json) VALUES (?1, ?2, 'making', ?3, ?4, ?5, 1, ?6, ?7, ?7, ?10)
-			ON CONFLICT (video_id) DO UPDATE SET source = ?2, state = 'making', job_id = ?3, rev = ?4, places = ?5, audio_json = NULL, decided_json = ?10, rank = 0, tries = 1, next_at = ?6, error = NULL, updated_at = ?7,
+		`INSERT INTO video_blur (video_id, source, state, job_id, rev, places, tries, next_at, created_at, updated_at, decided_json, print) VALUES (?1, ?2, 'making', ?3, ?4, ?5, 1, ?6, ?7, ?7, ?10, ?11)
+			ON CONFLICT (video_id) DO UPDATE SET source = ?2, state = 'making', job_id = ?3, rev = ?4, places = ?5, audio_json = NULL, decided_json = ?10, print = ?11, rank = 0, tries = 1, next_at = ?6, error = NULL, updated_at = ?7,
 				used_seconds = used_seconds + ?8, checked_at = CASE WHEN ?9 IS NULL THEN checked_at ELSE ?7 END
 			WHERE ?9 IS NULL OR (video_blur.job_id = ?9 AND video_blur.state = 'checking')`,
-	).bind(videoId, source, jobId, rev, key, now + LOST_MS, now, Math.ceil(check?.usedSeconds ?? 0), check?.jobId ?? null, decidedJson).run();
+	).bind(videoId, source, jobId, rev, key, now + LOST_MS, now, Math.ceil(check?.usedSeconds ?? 0), check?.jobId ?? null, decidedJson, print).run();
 	if (!row.meta.changes) {
 		if (places && key) await env.MEDIA_PRIVATE.delete(key);
 		return false;
 	}
 	try {
 		if (before?.places && before.places !== key) await env.MEDIA_PRIVATE.delete(before.places);
-		if (before?.rev) await env.MEDIA_PRIVATE.delete(decidedKey(videoId, before.rev));
+		await dropDecided(env, videoId, before?.rev);
 		await send(env, videoId, jobId);
 	} catch (error) {
 		// It is ordered all the same
@@ -118,41 +122,72 @@ export async function orderVersion(env: MediaEnv, videoId: string, places?: Wome
 	return true;
 }
 
-/** The check's places and the decision that its version was last ordered with. Null: it has none, or they are about another file. */
-export async function placesOfVideo(env: MediaEnv, video: MediaVideo & { id: string }): Promise<{ found: WomenPlaces; decidedJson: string | null } | null> {
-	const row = await env.SEARCH_DB!.prepare('SELECT places, decided_json AS decidedJson FROM video_blur WHERE video_id = ? AND source = ?').bind(video.id, contentOf(video)).first<{ places: string | null; decidedJson: string | null }>();
-	return row && { found: await foundPlaces(env, row.places), decidedJson: row.decidedJson };
+/** The check's places, and whether the version that was ordered last was given up. Null: it has none, or they are about another file. */
+export async function placesOfVideo(env: MediaEnv, video: MediaVideo & { id: string }): Promise<{ found: WomenPlaces; failed: boolean } | null> {
+	const row = await env.SEARCH_DB!.prepare('SELECT places, state FROM video_blur WHERE video_id = ? AND source = ?').bind(video.id, contentOf(video)).first<{ places: string | null; state: string }>();
+	return row && { found: await foundPlaces(env, row.places), failed: row.state === 'failed' };
+}
+
+/** What `video_blur` says of the version that is there or under way */
+interface Made {
+	state: string;
+	places: string | null;
+	jobId: string | null;
+	rev: string | null;
+	print: string | null;
+	madeRev: string | null;
+	madePrint: string | null;
+}
+
+/** Nothing is to be made any more: what is under way is not taken (applyVersionReport) and is stopped, as it is paid for. `rev`: the version that plays. */
+async function endMaking(env: MediaEnv, videoId: string, source: string, row: Made, rev: string | null, decided: VideoDecision | null, now: number): Promise<void> {
+	// A check that is under way, or waits, goes on
+	const over = "(state = 'making' OR (state = 'failed' AND checked_at IS NOT NULL))";
+	await env.SEARCH_DB!.prepare(
+		`UPDATE video_blur SET decided_json = ?4, rev = CASE WHEN state <> 'checking' THEN ?5 ELSE rev END, error = CASE WHEN ${over} THEN NULL ELSE error END, job_id = CASE WHEN state = 'making' THEN NULL ELSE job_id END,
+			state = CASE WHEN ${over} THEN 'done' ELSE state END, updated_at = ?6 WHERE video_id = ?1 AND source = ?2 AND job_id IS ?3`,
+	).bind(videoId, source, row.jobId, decided && JSON.stringify(decided), rev, now).run();
+	if (row.state !== 'making') return;
+	await dropDecided(env, videoId, row.rev);
+	await send(env, videoId, row.jobId!, true).catch((error: unknown) => logger.warn('[BlurWomen] A job that nobody wants goes on', { videoId, jobId: row.jobId, error: String(error) }));
 }
 
 /**
- * After a person's decision, or its undo, was written to the record: has the version made that fits it, unless it is there or under way.
- * `waits`: it is being made. What everybody sees until then stays.
+ * After a person's decision, or its undo: has the version made that fits it, unless it is the one that plays, or is under way.
+ * `waits`: it is being made. What everybody sees until then stays. `moot`: the video has other content than `source`, or is gone.
  */
-export async function versionForDecision(env: MediaEnv, videoId: string, result: 'women' | 'none' | null | undefined, decided: VideoDecision | null, now = Date.now()): Promise<'done' | 'waits'> {
+export async function versionForDecision(env: MediaEnv, videoId: string, source: string, result: 'women' | 'none' | null | undefined, decided: VideoDecision | null, now = Date.now()): Promise<'done' | 'waits' | 'moot'> {
 	const video = await repo(env).getObject(videoId);
-	if (!video) return 'done';
-	const row = await env.SEARCH_DB!.prepare('SELECT state, places, decided_json AS decidedJson FROM video_blur WHERE video_id = ? AND source = ?').bind(videoId, contentOf(video)).first<{ state: string; places: string | null; decidedJson: string | null }>();
-	const making = row?.state === 'making';
+	if (!video || contentOf(video) !== source) return 'moot';
+	const row = await env.SEARCH_DB!.prepare('SELECT state, places, job_id AS jobId, rev, print, made_rev AS madeRev, made_print AS madePrint FROM video_blur WHERE video_id = ? AND source = ?').bind(videoId, source).first<Made>();
 	if (result !== 'women') {
-		// Nobody is blurred any more: what is under way is not taken (applyVersionReport)
-		if (making) await env.SEARCH_DB!.prepare("UPDATE video_blur SET state = 'done', job_id = NULL, rev = NULL, error = NULL, updated_at = ?2 WHERE video_id = ?1 AND state = 'making'").bind(videoId, now).run();
+		if (row) await endMaking(env, videoId, source, row, null, null, now);
 		return 'done';
 	}
-	const there = making || blurRenditions(video).length > 0;
-	if ((decided ? JSON.stringify(decided) : null) === (row?.decidedJson ?? null) && (there || (!decided && !row?.places))) return making ? 'waits' : 'done';
-	if (await orderVersion(env, videoId, undefined, now, { decided })) return 'waits';
-	if (await blurWomenOn(env)) return 'done';
-	throw new Error('The switch was turned off');
+	if (!decided && !row?.places) return 'done';
+	const print = await printOf(decidedPlaces(await foundPlaces(env, row?.places ?? null), decided ?? NOTHING));
+	if (!print) return 'done';
+	if (row?.state === 'making' && row.print === print) return 'waits';
+	if (row?.madePrint === print && row.madeRev === video.womenBlur?.blurred?.rev) {
+		await endMaking(env, videoId, source, row, row.madeRev, decided, now);
+		await remakeForTracks(env, videoId);
+		return 'done';
+	}
+	if (await orderVersion(env, videoId, undefined, now, { decided, source })) return 'waits';
+	const after = await repo(env).getObject(videoId);
+	if (!after || contentOf(after) !== source) return 'moot';
+	throw new Error('The version can not be ordered now');
 }
 
-/** A person on the team waits for the check of this video: it is the next one. */
+/** A person on the team waits for the check of this video: it is the next one. What was known of another file does not count. */
 export async function checkFirst(env: MediaEnv, videoId: string, now = Date.now()): Promise<void> {
 	const video = await repo(env).getObject(videoId);
 	if (!video || isHeld(video) || !finishedEncode(video)) return;
 	await env.SEARCH_DB!.prepare(
 		`INSERT INTO video_blur (video_id, source, state, rank, created_at, updated_at) VALUES (?1, ?2, 'waiting', 1, ?3, ?3)
-			ON CONFLICT (video_id) DO UPDATE SET rank = 1, updated_at = ?3, state = CASE WHEN state IN ('failed', 'long') THEN 'waiting' ELSE state END, tries = CASE WHEN state = 'checking' THEN tries ELSE 0 END,
-				next_at = CASE WHEN state = 'checking' THEN next_at ELSE 0 END WHERE checked_at IS NULL AND rank = 0`,
+			ON CONFLICT (video_id) DO UPDATE SET rank = 1, updated_at = ?3, state = CASE WHEN state = 'checking' THEN state ELSE 'waiting' END, tries = CASE WHEN state = 'checking' THEN tries ELSE 0 END,
+				next_at = CASE WHEN state = 'checking' THEN next_at ELSE 0 END
+			WHERE source <> ?2 OR (checked_at IS NULL AND (rank = 0 OR state IN ('failed', 'long')))`,
 	).bind(videoId, contentOf(video), now).run();
 }
 
@@ -170,6 +205,8 @@ export async function versionWork(env: MediaEnv, { videoId, jobId }: { videoId: 
 		const decided = decidedPlaces(await foundPlaces(env, places), JSON.parse(row.decidedJson) as VideoDecision);
 		places = decidedKey(videoId, row.rev);
 		await env.MEDIA_PRIVATE!.put(places, JSON.stringify(decided), { httpMetadata: { contentType: 'application/json' } });
+		// Given up while this was written
+		if (!(await making(env, videoId, jobId))) return dropDecided(env, videoId, row.rev).then(() => null);
 	}
 	if (!places) return null;
 	return { rev: row.rev, source: { rev: from.rev, access: from.access }, durationSeconds: from.result.durationSeconds, places, ...(audio ? { audio } : {}) };
@@ -195,7 +232,10 @@ export async function applyVersionReport(env: MediaEnv, report: WomenReport, now
 		const error = scrubMediaText(report.error, 300);
 		logger.warn('[BlurWomen] The blurred version was not made', { videoId, jobId, tries: row.tries, error, limit: !!report.limit });
 		// The media Worker tried it twice: once more tomorrow, and then no more
-		if (report.final || (!report.limit && row.tries + MAX_TRIES / 2 >= MAX_TRIES)) await end("state = 'failed', error = ?4", error);
+		if (report.final || (!report.limit && row.tries + MAX_TRIES / 2 >= MAX_TRIES)) {
+			await end("state = 'failed', error = ?4", error);
+			await dropDecided(env, videoId, row.rev);
+		}
 		else await end('next_at = ?4, error = ?5, tries = tries + ?6', now + AGAIN_MS, report.limit ? LIMIT : error, report.limit ? -1 : MAX_TRIES / 2);
 		return { applied: false, why: 'failed' };
 	}
@@ -219,7 +259,8 @@ export async function applyVersionReport(env: MediaEnv, report: WomenReport, now
 		await end('next_at = ?4, tries = tries - 1', now + AGAIN_MS);
 		return { applied: false, why: saved };
 	}
-	await end("state = 'done', error = NULL");
+	await end("state = 'done', error = NULL, made_rev = rev, made_print = print");
+	await dropDecided(env, videoId, row.rev);
 	await remakeForTracks(env, videoId);
 	return { applied: true };
 }
@@ -261,6 +302,7 @@ export async function sweepVersions(env: MediaEnv, now = Date.now()): Promise<{ 
 			if (!mine.meta.changes || held) continue;
 			if (over) {
 				await deleteUnnamed(env, videoId, row.rev);
+				await dropDecided(env, videoId, row.rev);
 				done.failed++;
 				continue;
 			}
@@ -277,7 +319,7 @@ export async function sweepVersions(env: MediaEnv, now = Date.now()): Promise<{ 
 export async function forgetVideoBlur(env: MediaEnv, videoId: string, jobId: string | null = null): Promise<void> {
 	const row = await env.SEARCH_DB!.prepare('DELETE FROM video_blur WHERE video_id = ?1 AND (?2 IS NULL OR job_id = ?2) RETURNING places, rev').bind(videoId, jobId).first<{ places: string | null; rev: string | null }>();
 	if (row?.places) await env.MEDIA_PRIVATE?.delete(row.places);
-	if (row?.rev) await env.MEDIA_PRIVATE?.delete(decidedKey(videoId, row.rev));
+	await dropDecided(env, videoId, row?.rev);
 }
 
 /** A folder that the record names nowhere: neither as a blurred version nor as an encode, whatever a row or a report says. */

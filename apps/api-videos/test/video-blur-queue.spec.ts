@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createBlurVideosInternalRouter } from '../src/endpoints/media/blurVideosInternal';
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
 import { CHECK_LOST_MS, CHECK_TRIES, checksOverview, FIRST, nextVideo, recheckVideos, releaseVideo, saveCheck, stillWanted, videoToCheck } from '../src/lib/media/video-blur-queue';
-import { applyVersionReport, orderVersion, sweepVersions } from '../src/lib/media/video-blur-make';
+import { checkFirst, applyVersionReport, orderVersion, sweepVersions } from '../src/lib/media/video-blur-make';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -28,6 +28,8 @@ async function setup(on = true) {
 		videos: new MemoryBucket(), global_settings: new MemoryBucket(), MEDIA: new MemoryBucket(), MEDIA_PRIVATE: new MemoryBucket(), TRANSCODE_QUEUE: new MemoryQueue(), PROCESSING_CHECK_QUEUE: new MemoryQueue(),
 		queue: new MemoryQueue(), channels: new MemoryBucket(), SEARCH_DB: new SqliteD1() as never, MEDIA_PUBLIC_HOST: 'media.qa.alummahnow.net',
 	} as any;
+	const read = env.MEDIA_PRIVATE.get.bind(env.MEDIA_PRIVATE);
+	env.MEDIA_PRIVATE.get = async (key: string) => { const o = await read(key); return o && { ...o, body: await o.text() }; };
 	const turn = async (enabled: boolean, expectedVersion: number) => {
 		await writeFeatureSwitch(env, { key: 'blurWomen', enabled, expectedVersion, actorId: 'usr_admin1', currentStored: !enabled });
 		forgetFeatureSwitches();
@@ -308,6 +310,39 @@ describe('the queue of checks', () => {
 		await s.change(1, (v) => { v.uploadRound = 1; });
 		assert.ok(await nextVideo(s.env, MAX, NOW));
 		assert.equal((await s.row(1)).decided_json, null);
+	});
+
+	it('whoever waits for one that is given up, or has come again with another file, is not in the way of others', async () => {
+		const s = await setup();
+		await s.add(1, { seconds: 90_000 });
+		await checkFirst(s.env, id(1), NOW);
+		assert.equal(await nextVideo(s.env, MAX, NOW), null);
+		assert.deepEqual([(await s.row(1)).state, (await s.row(1)).rank], ['long', 0]);
+		// As an older row still has it
+		for (const state of ['failed', 'long']) {
+			await s.env.SEARCH_DB.prepare('UPDATE video_blur SET state = ?, rank = 1, tries = 2').bind(state).run();
+			await checkFirst(s.env, id(1), NOW);
+			assert.deepEqual([(await s.row(1)).state, (await s.row(1)).tries], ['waiting', 0], state);
+		}
+		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'waiting', rank = 1, tries = 2, next_at = 0").run();
+		assert.equal(await nextVideo(s.env, 1e6, NOW), null);
+		assert.deepEqual([(await s.row(1)).state, (await s.row(1)).rank], ['failed', 0]);
+	});
+
+	it('after a new file the team can have it checked first, also when the one before was done or waits for its version', async () => {
+		for (const answer of [{ result: 'none' } as const, WOMEN]) {
+			const s = await setup();
+			await s.add(1);
+			await saveCheck(s.env, (await nextVideo(s.env, MAX, NOW))!.jobId, answer, 1, NOW);
+			await s.add(2, { daysOld: 0 });
+			await s.change(1, (v) => { v.uploadRound = 1; delete v.womenBlur; });
+			await s.env.SEARCH_DB.prepare("UPDATE media_jobs SET job_id = 'encode-other' WHERE video_id = ?").bind(id(1)).run();
+			await checkFirst(s.env, id(1), NOW);
+			const next = await nextVideo(s.env, MAX, NOW);
+			assert.equal(next?.videoId, id(1));
+			const row = await s.row(1);
+			assert.deepEqual([row.source, row.tries, row.places, row.made_print, row.print], ['1', 1, null, null, null]);
+		}
 	});
 
 	it('counts the hours of this month', async () => {

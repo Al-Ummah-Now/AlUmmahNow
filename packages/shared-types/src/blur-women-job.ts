@@ -10,6 +10,8 @@ export interface WomenJobMessage {
   kind: 'blur_women';
   videoId: string;
   jobId: string;
+  /** Nobody wants this job any more: what runs of it is stopped */
+  stop?: true;
 }
 
 const JOB_ID = /^[A-Za-z0-9-]{8,64}$/;

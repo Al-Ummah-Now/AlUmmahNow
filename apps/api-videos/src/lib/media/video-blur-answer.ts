@@ -33,12 +33,13 @@ const FIRST_FILE = contentOf({});
 export async function writeAnswer(
 	videos: R2Bucket,
 	videoId: string,
-	{ of, result, version, versions, decided }: { of: string; result: Result; version: number; versions?: Pick<WomenBlur, 'blurred'>; decided?: boolean },
+	{ of, result: answered, version, versions, decided }: { of: string; result: Result | 'as it is'; version: number; versions?: Pick<WomenBlur, 'blurred'>; decided?: boolean },
 ): Promise<'written' | 'other' | 'held' | 'older'> {
 	let end = 'other' as 'written' | 'other' | 'held' | 'older';
 	await new R2Repository<AnsweredVideo>(videos).updateObject(videoId, (video) => {
 		const before = video.womenBlur;
 		const rev = video.r2?.rev;
+		const result = answered === 'as it is' ? (before?.result ?? null) : answered;
 		// A late check of the encode before is worth nothing once the record is about this one
 		const known = versions ? of === rev || (of === video.r2?.previous?.rev && before?.of !== rev) : before?.of === of;
 		end = isHeld(video) ? 'held' : !known ? 'other' : (before?.decided ?? 0) > version ? 'older' : 'written';
