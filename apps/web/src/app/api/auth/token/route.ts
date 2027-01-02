@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SessionManager } from "@/lib/auth/session-manager";
 import { accessTokenExpiresAt } from "@/lib/auth/token-refresh";
+import { logger } from "@/lib/logger-server";
 
 /**
  * Same-origin endpoint that hands the active account's access token to
@@ -24,7 +25,10 @@ export async function GET(req: NextRequest) {
   // every anonymous page that asks (watch progress, uploads)
   if (!session?.accessToken) {
     // An account whose sign-in ended is not "signed out": nobody can say what it may see (docs/features/ads.md)
-    const signInEnded = (await SessionManager.getAllSessions()).length > 0;
+    const signInEnded = await SessionManager.getAllSessions().then((all) => all.length > 0, (error: unknown) => {
+      logger.warn("[auth/token] The accounts on this device could not be read", { error });
+      return false;
+    });
     return NextResponse.json({ accessToken: null, channelId: null, ...(signInEnded ? { signInEnded } : {}) }, {
       headers: { "Cache-Control": "no-store" },
     });

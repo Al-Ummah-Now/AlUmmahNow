@@ -59,6 +59,15 @@ describe('the card', () => {
     expect(document.body).toHaveFocus();
   });
 
+  it('a very long domain loses its front, never its end', async () => {
+    const domain = `${'very-'.repeat(10)}long.dalw.example`;
+    serve([{ ...ad(1), link: { url: `https://${domain}/wells`, domain } }]);
+    render(<HomeAd />);
+    const link = await screen.findByTestId('ad-link');
+    expect(link).toHaveTextContent(/^Open ….{12}long\.dalw\.example/);
+    expect(link).toHaveAttribute('title', domain);
+  });
+
   it('About this ad opens from the menu', async () => {
     render(<HomeAd />);
     fireEvent.click(await screen.findByTestId('ad-menu'));

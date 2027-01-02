@@ -16,7 +16,8 @@ import { useAd, useDrawableAd, type PageAd } from '@/hooks/useAd';
 import { useSteady } from '@/hooks/useSteady';
 import { MAIN_CONTENT_ID } from '@/components/SkipLinks';
 import { focusElementById } from '@/lib/accessibility/focus-manager';
-import '@/theme/ads-place.css';
+// The card's own styles too: a card that came without them would stand unstyled and move the page
+import '@/theme/ads.css';
 
 const adLanguage = (lang: string): AdLanguage => (AD_LANGUAGES as readonly string[]).includes(lang) ? (lang as AdLanguage) : 'en';
 

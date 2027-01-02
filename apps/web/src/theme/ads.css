@@ -1,30 +1,34 @@
 /* Our own ads (components/ads/AdCard.tsx, wiki AUN-ADS §3): the surface and edge of the other cards, and no motion.
    Text is in rem: it follows the browser's text size. The words come first in the page, so the label is read first; the picture stands before them. */
-.ad-card{position:relative;display:grid;grid-template-columns:clamp(200px,26%,300px) minmax(0,1fr);gap:18px;align-items:center;padding:10px;
+.ad-card{--title-line:1.4;--text-line:1.5;position:relative;display:grid;grid-template-columns:clamp(200px,26%,300px) minmax(0,1fr);gap:18px;align-items:center;padding:10px;
   border-radius:var(--aun-radius-card,16px);border:1px solid var(--aun-glass-edge,var(--fanous-color-divider));
   background:var(--aun-glass-lite-surface,var(--fanous-color-surface))}
 .hc-picture{order:-1;display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:var(--r-lg,12px);background:var(--fanous-color-surface-raised)}
 .hc-body{display:grid;gap:4px;min-width:0;padding-inline-end:48px}
-/* The name runs on under the label, and is whole in two lines (three on the narrowest phones) */
-.hc-top{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0;margin:0;overflow-wrap:anywhere;font-size:0.8125rem;line-height:1.5}
+/* The name runs on under the label, and is whole in two lines */
+.hc-top{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0;margin:0;overflow-wrap:anywhere;font-size:0.8125rem;line-height:1.25rem}
 .hc-label{display:inline-block;margin-inline-end:8px;padding:0 8px;vertical-align:top;border:1px solid var(--fanous-color-text-secondary);border-radius:6px;font-size:0.75rem;font-weight:700;line-height:1.5;color:var(--fanous-color-text-primary)}
 .hc-who{font-weight:600;color:var(--fanous-color-text-primary)}
-.hc-title{margin:0;font-size:1.0625rem;font-weight:700;line-height:1.4;overflow-wrap:anywhere;color:var(--fanous-color-text-primary)}
-.hc-line{margin:0;font-size:0.875rem;line-height:1.5;overflow-wrap:anywhere;color:var(--fanous-color-text-secondary)}
-.hc-link{justify-self:start;display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:44px;font-size:0.875rem;font-weight:600;overflow-wrap:anywhere;color:var(--fanous-color-link)}
+.hc-title{margin:0;font-size:1.0625rem;font-weight:700;line-height:var(--title-line);overflow-wrap:anywhere;color:var(--fanous-color-text-primary)}
+.hc-room{min-width:0;font-size:0.875rem}
+.hc-line{margin:0;line-height:var(--text-line);overflow-wrap:anywhere;color:var(--fanous-color-text-secondary)}
+.hc-link{justify-self:start;display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:44px;line-height:1.5;font-size:0.875rem;font-weight:600;overflow-wrap:anywhere;color:var(--fanous-color-link)}
 .hc-link:hover{text-decoration:underline}
 .hc-link:focus-visible{outline:2px solid var(--fanous-color-focus-ring);outline-offset:2px;border-radius:4px}
 .hc-link svg{flex:none;width:16px;height:16px}
 [dir=rtl] .hc-link svg{transform:scaleX(-1)}
 .hc-menu{position:absolute;inset-block-start:4px;inset-inline-end:4px}
-html[lang=ar] .hc-title{line-height:1.65}
-html[lang=ar] .hc-line{line-height:1.75}
+html[lang=ar] .ad-card{--title-line:1.65;--text-line:1.75}
+/* The end of the domain says whose page this is. endOfDomain() (lib/ads/text.ts) cuts a long one so that it fits; should a
+   very wide font need more lines, the front is out of sight, never the end */
+.hc-where{display:flex;flex-direction:column;justify-content:flex-end;min-width:0;max-height:calc(var(--link,2)*1.5em);overflow:hidden}
+.hc-where [data-long]{word-break:break-all}
 
 /* The video page's side column */
 .ad-card[data-side]{grid-template-columns:clamp(104px,38%,150px) minmax(0,1fr);gap:10px;align-items:start}
 .ad-card[data-side] .hc-body{gap:2px;padding-inline-end:36px}
 .ad-card[data-side] .hc-title{font-size:0.875rem}
-.ad-card[data-side] .hc-line{display:none}
+.ad-card[data-side] .hc-room{font-size:0.8125rem}
 .ad-card[data-side] .hc-link{font-size:0.8125rem}
 
 @media(max-width:39.99em){
@@ -33,16 +37,38 @@ html[lang=ar] .hc-line{line-height:1.75}
   .ad-card:not([data-side]) .hc-body{padding-inline-end:0}
   .ad-card:not([data-side]) :is(.hc-top,.hc-title){padding-inline-end:34px}
   .ad-card:not([data-side]) .hc-title{font-size:0.9375rem}
-  .ad-card:not([data-side]) .hc-line{font-size:0.8125rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  /* Long texts take the room of the line under the headline */
-  .ad-card[data-watch][data-full]:not([data-side]) .hc-line{display:none}
+  .ad-card:not([data-side]) .hc-room{font-size:0.8125rem}
+  .ad-card:not([data-side],[data-watch]) .hc-line{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 }
 @media(max-width:24.99em){
   .ad-card:not([data-side]){grid-template-columns:84px minmax(0,1fr)}
 }
-@media(max-width:21.9em){
-  .hc-top{-webkit-line-clamp:3}
-}
+
+/* The video page: the card's place is there before the card, and both have one height. It is counted in lines, never
+   measured, because every system has another Arabic font: the name's lines, the headline's, and the link's. What
+   doesn't fit in them ends in "…". The sponsor's own line gets the whole lines that are left. */
+.ad-card[data-watch]{--top:2;--title:2;--size:1.0625rem;--link:2;--spare:1.5rem;
+  min-height:calc(36px + var(--top)*1.25rem + var(--title)*var(--size)*var(--title-line) + max(44px,var(--link)*1.3125rem) + var(--spare))}
+.ad-card[data-empty]{visibility:hidden}
+.ad-card[data-watch] .hc-body{display:flex;flex-direction:column;align-self:stretch}
+.ad-card[data-watch] .hc-top{-webkit-line-clamp:var(--top)}
+.ad-card[data-watch] .hc-title{display:-webkit-box;-webkit-line-clamp:var(--title);-webkit-box-orient:vertical;overflow:hidden}
+.ad-card[data-watch] :is(.hc-top,.hc-title,.hc-link){flex:none}
+.ad-card[data-watch] .hc-link{align-self:flex-start}
+.ad-card[data-watch] .hc-room{flex:1 1 0;min-height:0;container-type:size}
+.ad-card[data-watch] .hc-line{display:none;-webkit-box-orient:vertical;overflow:hidden}
+@container(min-height:1.49em){html:not([lang=ar]) .ad-card[data-watch] .hc-line{display:-webkit-box;-webkit-line-clamp:1}}
+@container(min-height:2.99em){html:not([lang=ar]) .ad-card[data-watch] .hc-line{-webkit-line-clamp:2}}
+@container(min-height:4.49em){html:not([lang=ar]) .ad-card[data-watch] .hc-line{-webkit-line-clamp:3}}
+@container(min-height:1.74em){html[lang=ar] .ad-card[data-watch] .hc-line{display:-webkit-box;-webkit-line-clamp:1}}
+@container(min-height:3.49em){html[lang=ar] .ad-card[data-watch] .hc-line{-webkit-line-clamp:2}}
+@container(min-height:5.24em){html[lang=ar] .ad-card[data-watch] .hc-line{-webkit-line-clamp:3}}
+@media(max-width:39.99em){.ad-card[data-watch]{--title:3;--size:0.9375rem;--spare:0rem}}
+@media(max-width:24.99em){.ad-card[data-watch]{--title:4}}
+@media(max-width:21.9em){.ad-card[data-watch]{--top:3;--title:5;--link:3}}
+.ad-card[data-side][data-watch]{--title:3;--size:0.875rem;--spare:0rem}
+@media(max-width:85.3em){.ad-card[data-side][data-watch]{--title:4;--link:3}}
+@media(max-width:74.99em){.ad-card[data-side][data-watch]{--title:5}}
 
 /* About this ad */
 .hc-about{margin:0}

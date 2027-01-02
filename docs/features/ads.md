@@ -155,8 +155,11 @@ Ramadan and Hajj may have ads; a recorded prayer in them is turned off for that 
   your watch history, your searches, your location.
 - **Hide this ad** keeps the `id` on the device. It is never sent. Keep the newest 200. The focus goes to the page's
   content, and the page doesn't scroll.
-- The sponsor's name may take two lines, and so may the link: the whole domain is always there. Text follows the text size
-  the person chose.
+- The sponsor's name may take two lines, and so may the link. **The end of the domain is always visible:** it says whose page
+  the link opens. When a domain is too long for the two lines, cut its front ("…dalw-water-trust.example"), never its
+  end. The website cuts from 31 letters on. Text follows the text size the person chose.
+- Where the card has a kept height, count it in lines (name, headline, link), not in measured pixels: another system has another
+  Arabic font. What doesn't fit in its lines ends in "…", and the sponsor's own line gets the whole lines that are left.
 - The card never moves what the person is looking at. On the website's Home it comes only while its place is out of view
   (`useSteady`). On the video page its place is there, empty, from the moment the video's details arrive; if no ad comes, the
   space closes once it is out of view. If `features.ads` arrives later than the details, the card waits as on Home.

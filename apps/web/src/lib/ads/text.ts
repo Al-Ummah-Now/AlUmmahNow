@@ -40,6 +40,10 @@ const TEXT = {
 
 export type AdCardText = { readonly [K in keyof (typeof TEXT)['en']]: string };
 
+/** A long domain loses its front, never its end: the end says whose page it is */
+export const DOMAIN_LETTERS = 30;
+export const endOfDomain = (domain: string): string => (domain.length > DOMAIN_LETTERS ? `…${domain.slice(1 - DOMAIN_LETTERS)}` : domain);
+
 export const adCardText = (lang: AdLanguage): AdCardText => TEXT[lang];
 
 /** The first and last day it shows, as the admin chose them (US Eastern days). The year is named only when they differ in it. */

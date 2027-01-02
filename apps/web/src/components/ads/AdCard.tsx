@@ -11,25 +11,20 @@ import { ArrowUpRight, EllipsisVertical, EyeOff, Info } from 'lucide-react';
 import { fillTemplate, type AdItem, type AdLanguage } from '@al-ummah/shared-types';
 import { MenuButton } from '@/components/common/MenuButton';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { aboutAd, adCardText } from '@/lib/ads/text';
-import '@/theme/ads.css';
+import { aboutAd, adCardText, endOfDomain } from '@/lib/ads/text';
 
-/** Longer than these, a text takes another line on a phone: then there is no room for the sponsor's line on the video page */
-const LONG = { headline: 40, name: 24, domain: 22 } as const;
-const isFull = (ad: AdItem) => ad.headline.length > LONG.headline || ad.sponsor.name.length > LONG.name || ad.link.domain.length > LONG.domain;
-
-/** `watch`: on the video page, where the card's place is there before it and both have one height */
+/** `watch`: on the video page, where the card's place is there before it and both have one height (theme/ads.css) */
 export function AdCard({ ad, lang, side = false, watch = false, onHide }: { ad: AdItem; lang: AdLanguage; side?: boolean; watch?: boolean; onHide: () => void }) {
   const t = adCardText(lang);
   const [aboutOpen, setAboutOpen] = useState(false);
   return (
-    <aside className="ad-card" data-side={side || undefined} data-watch={watch || undefined} data-full={isFull(ad) || undefined} aria-label={fillTemplate(lang, t.region, { sponsor: ad.sponsor.name })} data-testid="ad-card" data-ad={ad.id}>
+    <aside className="ad-card" data-side={side || undefined} data-watch={watch || undefined} aria-label={fillTemplate(lang, t.region, { sponsor: ad.sponsor.name })} data-testid="ad-card" data-ad={ad.id}>
       <div className="hc-body">
         <p className="hc-top"><span className="hc-label" data-testid="ad-label">{t.label}</span><bdi className="hc-who">{ad.sponsor.name}</bdi></p>
         <h2 className="hc-title" dir="auto">{ad.headline}</h2>
-        {ad.body && <p className="hc-line" dir="auto">{ad.body}</p>}
-        <a className="hc-link" href={ad.link.url} target="_blank" rel="sponsored noopener noreferrer" data-testid="ad-link">
-          <span>{t.open} <bdi dir="ltr">{ad.link.domain}</bdi></span>
+        {ad.body && <div className="hc-room"><p className="hc-line" dir="auto">{ad.body}</p></div>}
+        <a className="hc-link" href={ad.link.url} target="_blank" rel="sponsored noopener noreferrer" title={ad.link.domain} data-testid="ad-link">
+          <span className="hc-where"><span>{t.open} <bdi dir="ltr" data-long={ad.link.domain.length > 18 || undefined}>{endOfDomain(ad.link.domain)}</bdi></span></span>
           <span className="sr-only">({t.newTab})</span>
           <ArrowUpRight aria-hidden="true" />
         </a>
