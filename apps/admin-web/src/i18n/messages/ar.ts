@@ -10899,6 +10899,7 @@ const ar: Messages = {
       blur_correction_looked: 'شوهدت الصورة أو المرئي دون تمويه',
       blur_correction_decided: 'اتُّخذ قرار بشأن التمويه',
       blur_correction_undone: 'تُراجع عن قرار التمويه',
+      blur_check_again: 'أُعيدت محاولة فحص النساء',
     },
   },
   emailTemplates: {

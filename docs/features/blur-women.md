@@ -332,7 +332,7 @@ look, `sure` asks for 90% instead of 80%.
 
 ## Corrections
 
-When the check was wrong (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0198). There is no screen yet.
+When the check was wrong (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0198).
 
 **Requests** (`requestCorrection`), only while the switch is on. Each is kept once per person and file, five a day per
 person for everything together, and twenty of each kind per file until somebody decides, then again as many; more are answered as "joined" and change nothing, but count against the
@@ -418,3 +418,19 @@ another request came in since. What is under a takedown, or a video in the trash
 - **Another file without an upload round of its own** (it came again after it was refused, or is of another length: `otherFile`) is counted in `blurFile`, a part of `contentOf`. So it is checked, and what was decided about the one before does not count for it.
 - **Erasing:** a case goes with its picture or video (`eraseCase`), and a picture with all its copies. An account's requests go with it and
   are in its copy of its data; in a case that still waits they stay as requests of nobody. Its decisions stay without its name.
+
+## The team's page
+
+What the page needs beside the cases (`lib/media/blur-lists.ts`; `/api/blur-corrections` in admin-api, for the same people). All of it only while the switch is on.
+
+- **Five views:** the open and the decided cases (above), and three lists of files (`/files?list=`): `failed` (could not be checked), `waiting` and `blurred`. Pictures and videos are together in each. The number on a view is counted by the same query as its list.
+  Each file is in exactly one of them. One whose new encode can be checked now is under `waiting`, whatever became of the one before; while that encode still runs, it stays where it was. A video that is not public is there only while the team waits for it or it is being worked on.
+- **Under a takedown or in the trash:** in no view, and not counted. With a video goes its cover, by the cover's path, and a picture that only an open case names (`pictureNotHeld`).
+  What only the record knows is left out after it was read and is still counted; then the page says `withheld`: something can't be shown, but not what or why.
+- **Pages** go on from the last file that was read (`cursor`: rank, time, and the video's id or the picture's `clear_rev`, as a path stays out of addresses). So a file that leaves the list meanwhile moves no other out of it.
+- **Why one is under `failed`** (`reason`): `long` (too long for the monthly limit), `check` (the check failed), `version` (women were found, and the blurred version could not be made), `stopped` (uploads needed its place on three days).
+  Under `waiting` is also what is being checked at the moment, and with the reason `making` what is being made.
+- **Names:** a video's title and channel, and what a picture is and whose. `image` is the picture that everybody sees, so the blurred or the grey one, never the clear one. These answers don't pass the guard, as `look` gives the clear version: so what names a video goes through the guard's own function (`guardAnswerText`), and is signed after it. A thumbnail that nobody checked yet joins the queue by being listed, as anywhere else.
+- **The numbers** (`/overview`): how many are in each view, how many were checked, the hours of video checked this month, and the month's money from the media Worker (`budget`, null when it does not answer).
+- **Try again** (`POST /again`) is for what was given up, and puts it before all others. A video that is longer than the limit allows (`longestToCheck`) stays as it is and the answer is `long`.
+  So does one whose check ran out of its time and was asked for once already: every check is paid for, so that is once per encode (`video_blur.again_job`). Those who raised the limit ask for all of them together (`recheck` without `?video=`), which is not held to it. `nothing` says that it was not given up, or is in line already. Two presses at once order one version. In the audit log as `blur_check_again`, only when something was put in line.

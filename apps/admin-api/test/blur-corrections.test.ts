@@ -70,6 +70,33 @@ describe('/api/blur-corrections', () => {
     assert.match(row.metadata, /"pictureHash":"[0-9a-f]{64}".*"unconfirmed":true/);
     assert.ok(!row.metadata.includes('secret'));
   });
+  it('a check tried again is audited for its video or picture, and not when nothing was tried', async () => {
+    const again = { kind: 'video', subject: 'v1', actorId: 'someone' };
+    const tried = setup(['moderator'], { status: 200, body: { success: true, result: { now: 'waiting' } } });
+    assert.deepEqual(((await (await tried.post('/again', again)).json()) as any).result, { now: 'waiting' });
+    await tried.post('/again', { kind: 'picture', subject: '/secret/a.jpg' });
+    assert.deepEqual(tried.calls.map((c) => [new URL(c.url).pathname, c.body.subject, c.body.actorId]), [['/internal/blur-corrections/again', 'v1', 'mod-1'], ['/internal/blur-corrections/again', '/secret/a.jpg', 'mod-1']]);
+    const [video, picture] = await tried.audit();
+    assert.deepEqual([video.action, video.target_type, video.target_id, video.metadata], ['blur_check_again', 'video', 'v1', JSON.stringify({ kind: 'video', videoId: 'v1' })]);
+    assert.match(picture.target_id, /^[0-9a-f]{64}$/);
+    assert.ok(!JSON.stringify(picture).includes('secret'));
+    for (const now of ['long', 'nothing']) {
+      const not = setup(['moderator'], { status: 200, body: { success: true, result: { now } } });
+      assert.deepEqual(((await (await not.post('/again', again)).json()) as any).result, { now });
+      assert.deepEqual(await not.audit(), [], now);
+    }
+    for (const body of [{}, { kind: 'video' }, { kind: 'person', subject: 'x' }, { kind: 'picture', subject: 5 }]) assert.equal((await tried.post('/again', body)).status, 400);
+    assert.equal(tried.calls.length, 2);
+  });
+  it('the numbers and the lists are asked for as they are, and only by reviewers', async () => {
+    const { get, calls } = setup(['moderator']);
+    await get('/overview');
+    await get('/files?list=failed&limit=10&cursor=0~5~v1&other=1');
+    assert.deepEqual(calls.map((c) => { const u = new URL(c.url); return u.pathname + u.search; }), ['/internal/blur-corrections/overview', '/internal/blur-corrections/files?list=failed&limit=10&cursor=0%7E5%7Ev1']);
+    const nobody = setup(['user']);
+    for (const res of [await nobody.get('/overview'), await nobody.get('/files?list=failed'), await nobody.post('/again', { kind: 'video', subject: 'v1' })]) assert.equal(res.status, 403);
+    assert.equal(nobody.calls.length, 0);
+  });
   it('an id that is none goes nowhere', async () => {
     const { get, post, calls } = setup(['moderator']);
     assert.equal((await get('/a%2Fb')).status, 400);

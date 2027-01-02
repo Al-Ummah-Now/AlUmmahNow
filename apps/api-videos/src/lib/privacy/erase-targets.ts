@@ -35,6 +35,10 @@ const HELD = (kind: string, id: string) =>
 /** SQL: a case of this target is open, or holds it. `kind` and `id` are columns or literals, of a table that is not called `c` or `h`. */
 export const underTakedown = (kind: string, id: string) => `(${OPEN_CASE(kind, id)} OR ${HELD(kind, id)})`;
 
+/** SQL: an open case names this picture itself (isPictureUnderTakedown). The cases are read once, not for each row */
+export const pictureNamedByCase = (path: string) =>
+	`${path} IN (SELECT json_extract(n.params, '$.resolution.imagePath') FROM admin_jobs n WHERE n.kind = 'csam.contain' AND n.status <> 'succeeded' AND json_extract(n.params, '$.resolution.imagePath') IS NOT NULL)`;
+
 /** The job a part belongs to, and the queue message at work on it (lib/admin/jobs.ts), when there is one. */
 export type JobAtWork = Pick<AdminJob, 'id'> & { claim?: string };
 /** A delivery's own token. It names the message, so that the message's next try knows the marks of the one before. */

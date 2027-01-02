@@ -42,7 +42,7 @@ export async function picturesWaiting(env: PictureCheckEnv, now = Date.now()): P
 	return row ?? { waiting: 0, oldest: null };
 }
 
-const publicUrl = (env: PictureCheckEnv, path: string): string =>
+export const publicUrl = (env: PictureCheckEnv, path: string): string =>
 	path.startsWith('/pub/') ? `https://${env.MEDIA_PUBLIC_HOST}${path}` : `${imagesOrigin(env)}${path.split('/').map(encodeURIComponent).join('/')}`;
 
 /** The next picture to check, for this caller alone until LEASE_MS are over. Null: none waits. */

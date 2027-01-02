@@ -18,7 +18,7 @@ import { loadChannelRecord, ownerOfRecord } from '../channelAccess';
 import { isUploadRow, lookupImageOwner } from '../csam/imageOwners';
 import { logger } from '../logger';
 import { enqueueNotification, type NotificationsEnv } from '../notifications';
-import { isPictureUnderTakedown, isUnderTakedown, underTakedown } from '../privacy/erase-targets';
+import { isPictureUnderTakedown, isUnderTakedown, underTakedown, pictureNamedByCase } from '../privacy/erase-targets';
 import R2Repository from '../r2Repo';
 import { imagePathInRoot } from './imageFiles';
 import { blurGreyPictures, setPictureState, type PictureCase, type PictureCheckEnv } from './picture-check';
@@ -142,6 +142,10 @@ const resultOf = (video: Video): Result => video.womenBlur?.result ?? null;
 /** The video whose cover a picture is, by its path. Null: of none. */
 export const videoOfPicture = (path: string): string | null => /^\/(?:pub\/thumbs|thumbnails)\/([^/]+)\//.exec(path.startsWith('/pub/') ? path : imagePathInRoot(path))?.[1] ?? null;
 
+/** The same in SQL: a column with a path */
+const coveredVideo = (path: string) =>
+	`(SELECT substr(f.rest, 1, instr(f.rest, '/') - 1) FROM (SELECT CASE WHEN ${path} LIKE '/pub/thumbs/%' THEN substr(${path}, 13) WHEN ${path} LIKE '/thumbnails/%' OR ${path} LIKE '/env/%/thumbnails/%' THEN substr(${path}, instr(${path}, '/thumbnails/') + 12) END AS rest) f)`;
+
 /** Who a picture belongs to. A row that was guessed from a record proves nobody's (isUploadRow) */
 async function pictureOwners(env: CorrectionsEnv, path: string) {
 	const by = await lookupImageOwner(env.SEARCH_DB, path);
@@ -192,7 +196,7 @@ async function findSubject(env: CorrectionsEnv, kind: Kind, subject: string): Pr
 	};
 }
 /** What the team may see and decide about. */
-async function readSubject(env: CorrectionsEnv, kind: Kind, subject: string): Promise<Subject | null> {
+export async function readSubject(env: CorrectionsEnv, kind: Kind, subject: string): Promise<Subject | null> {
 	const found = await findSubject(env, kind, subject);
 	return found?.held ? null : found;
 }
@@ -225,7 +229,7 @@ const startedAgain = (env: CorrectionsEnv, done: D1Result | undefined) => {
 
 const caseOf = (db: D1Database, kind: Kind, subject: string) => db.prepare(`SELECT ${COLUMNS} FROM blur_cases WHERE kind = ? AND subject = ?`).bind(kind, subject).first<Case>();
 
-const mustBeOn = async (env: CorrectionsEnv) => {
+export const mustBeOn = async (env: CorrectionsEnv) => {
 	if (!(await blurWomenOn(env))) throw new CorrectionError('off');
 };
 
@@ -416,39 +420,43 @@ export async function readCorrection(env: CorrectionsEnv, id: string, now = Date
 	}));
 	const shown = found.picture ? found.picture.state : blurPlay(found.video!).play;
 	return { id, kind, subject, status, waitingSince, decision, decidedBy, decidedAt, applied: apply === 'waits' && places?.failed ? ('failed' as const) : apply, tellsOwner: one.tellAt !== null, version, shown, requests: (asked.results ?? []).map((r) => ({ ...r, owner: !!r.owner })), log: (log.results ?? []).map(({ detail, ...line }) => ({ ...line, ...(detail ? (JSON.parse(detail) as Pick<People, 'people' | 'marks'>) : {}) })),
-		...(found.video ? { video: { check, people: places ? peopleOf(places.found, decided) : [], marks: decided.marks, marginMs: MARK_MARGIN_MS } } : {}) };
+		...(found.video ? { video: { check, failed: !!places?.failed, people: places ? peopleOf(places.found, decided) : [], marks: decided.marks, marginMs: MARK_MARGIN_MS } } : {}) };
 }
 
-/** What the database knows to be held: of a case `b`. The rest is left out after it was read (readSubject) */
-const NOT_HELD = `NOT EXISTS (SELECT 1 FROM content_ownership o WHERE b.kind = 'video' AND o.kind = 'video' AND o.id = b.subject AND o.is_deleted = 1) AND NOT (b.kind = 'video' AND ${underTakedown("'video'", 'b.subject')})
-	AND NOT EXISTS (SELECT 1 FROM image_owners i WHERE b.kind = 'picture' AND i.path = b.subject AND (${underTakedown("'user'", 'i.owner_id')} OR ${underTakedown("'channel'", 'i.channel_id')}))`;
+/** What the database knows to be held, of a video or picture in this column. The rest is left out after it was read (readSubject) */
+export const videoNotHeld = (id: string) => `(NOT EXISTS (SELECT 1 FROM content_ownership o WHERE o.kind = 'video' AND o.id = ${id} AND o.is_deleted = 1) AND NOT ${underTakedown("'video'", id)})`;
+export const pictureNotHeld = (path: string) => `(NOT EXISTS (SELECT 1 FROM image_owners i WHERE i.path = ${path} AND (${underTakedown("'user'", 'i.owner_id')} OR ${underTakedown("'channel'", 'i.channel_id')})) AND NOT ${pictureNamedByCase(path)} AND ${videoNotHeld(coveredVideo(path))})`;
+/** Of a case `b` */
+export const NOT_HELD = `CASE b.kind WHEN 'video' THEN ${videoNotHeld('b.subject')} ELSE ${pictureNotHeld('b.subject')} END`;
 /** So often it reads on for a page that is not full yet */
 const LIST_ROUNDS = 4;
 
-/** Oldest request first; what was decided, newest first. What is gone, in the trash or under a takedown is left out, and takes no place of another one. */
-export async function listCorrections(env: CorrectionsEnv, status: 'open' | 'decided', cursor?: { at: number; id: string }) {
+/** Oldest request first; what was decided, newest first. What is gone, in the trash or under a takedown is left out, and takes no place of another one. `withheld`: something was left out that only its record told, so the page has fewer than its number says. */
+export async function listCorrections(env: CorrectionsEnv, status: 'open' | 'decided', cursor?: { at: number; id: string }, limit = PAGE) {
 	const db = env.SEARCH_DB!;
 	const [at, order, past] = status === 'open' ? ['rank', 'ASC', '>'] : ['decided_at', 'DESC', '<'];
 	const said = (want: Want) => `(SELECT COUNT(*) FROM blur_requests r WHERE r.case_id = b.id AND r.source = b.source AND r.round >= 0 AND r.want = '${want}') AS ${want}`;
-	type Row = { id: string; kind: Kind; subject: string; at: number; waitingSince: number | null; decidedAt: number | null; decision: Decision | null; version: number; show: number; blur: number; byOwner: number | null; applied: Case['apply'] | 'failed'; tellsOwner: number };
+	type Row = { id: string; kind: Kind; subject: string; at: number; waitingSince: number | null; decidedAt: number | null; decision: Decision | null; version: number; show: number; blur: number; blurAtMs: number | null; byOwner: number | null; applied: Case['apply'] | 'failed'; tellsOwner: number };
 	const items: Row[] = [];
 	let from = cursor;
+	let withheld = false;
 	for (let round = 0; round < LIST_ROUNDS; round++) {
 		const { results } = await db.prepare(
-			`SELECT id, kind, subject, ${at} AS at, waiting_since AS waitingSince, decided_at AS decidedAt, decision, version, ${said('show')}, ${said('blur')}, tell_at IS NOT NULL AS tellsOwner,
+			`SELECT id, kind, subject, ${at} AS at, waiting_since AS waitingSince, decided_at AS decidedAt, decision, version, ${said('show')}, ${said('blur')}, (SELECT MIN(r.at_ms) FROM blur_requests r WHERE r.case_id = b.id AND r.source = b.source AND r.round >= 0 AND r.want = 'blur') AS blurAtMs, tell_at IS NOT NULL AS tellsOwner,
 				CASE WHEN apply = 'waits' AND EXISTS (SELECT 1 FROM video_blur v WHERE b.kind = 'video' AND v.video_id = b.subject AND v.source = b.source AND v.state = 'failed') THEN 'failed' ELSE apply END AS applied,
-				(SELECT MAX(owner) FROM blur_requests r WHERE r.case_id = b.id AND r.source = b.source AND r.round >= 0) AS byOwner
-				FROM blur_cases b WHERE status = ?1 AND (?2 IS NULL OR (${at}, id) ${past} (?2, ?3)) AND ${NOT_HELD} ORDER BY ${at} ${order}, id ${order} LIMIT ${PAGE + 1}`,
+				(SELECT MAX(owner) FROM blur_requests r WHERE r.case_id = b.id AND r.source = b.source AND r.round >= 0 AND r.want = 'show') AS byOwner
+				FROM blur_cases b WHERE status = ?1 AND (?2 IS NULL OR (${at}, id) ${past} (?2, ?3)) AND ${NOT_HELD} ORDER BY ${at} ${order}, id ${order} LIMIT ${limit + 1}`,
 		).bind(status, from?.at ?? null, from?.id ?? null).all<Row>();
 		const rows = results ?? [];
-		const page = rows.slice(0, PAGE - items.length);
+		const page = rows.slice(0, limit - items.length);
 		const there = await Promise.all(page.map((row) => readSubject(env, row.kind, row.subject)));
 		items.push(...page.filter((_, i) => there[i]));
+		withheld ||= there.some((one) => !one);
 		const last = page[page.length - 1];
 		from = rows.length > page.length && last ? { at: last.at, id: last.id } : undefined;
-		if (!from || items.length >= PAGE) break;
+		if (!from || items.length >= limit) break;
 	}
-	return { items: items.map(({ at: _at, byOwner, tellsOwner, ...row }) => ({ ...row, byOwner: !!byOwner, tellsOwner: !!tellsOwner })), next: from ?? null };
+	return { items: items.map(({ at: _at, byOwner, tellsOwner, ...row }) => ({ ...row, byOwner: !!byOwner, tellsOwner: !!tellsOwner })), next: from ?? null, withheld };
 }
 
 /** Written down before the clear picture is given out. */

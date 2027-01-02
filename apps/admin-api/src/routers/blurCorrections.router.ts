@@ -1,7 +1,7 @@
 /**
  * /api/blur-corrections: corrections of the check for women (docs/features/blur-women.md §Corrections). For reviewers,
  * moderators and admins; api-videos does the work (endpoints/media/blurCorrectionsInternal.ts). Who looked at a clear
- * picture and who decided is in the audit log before anything is done.
+ * picture, who decided and who had a check tried again is in the audit log before anything is done.
  */
 import { Hono, type Context } from 'hono';
 import { isReviewer } from '@al-ummah/shared-types';
@@ -43,15 +43,21 @@ const hash = async (text: string) => [...new Uint8Array(await crypto.subtle.dige
  */
 async function audited<T>(c: C, what: 'look' | 'decision' | 'undo', action: string, json: object, detail: object = {}): Promise<T> {
   const id = c.req.param('id')!;
-  const { kind, subject } = await callVideosInternal<{ kind: string; subject: string }>(c.env, `${INTERNAL_PATH}/${id}`);
-  const metadata = { kind, ...(kind === 'video' ? { videoId: subject } : { pictureHash: await hash(subject) }), ...detail };
+  const file = await callVideosInternal<{ kind: string; subject: string }>(c.env, `${INTERNAL_PATH}/${id}`);
+  return auditedFor(c, file, { type: 'blur_correction', id }, `${INTERNAL_PATH}/${id}/${what}`, action, json, detail);
+}
+async function auditedFor<T>(c: C, { kind, subject }: { kind: string; subject: string }, target: { type: string; id?: string }, path: string, action: string, json: object, detail: object = {}, did: (answer: T) => boolean = () => true): Promise<T> {
+  const pictureHash = kind === 'video' ? undefined : await hash(subject);
+  const metadata = { kind, ...(pictureHash ? { pictureHash } : { videoId: subject }), ...detail };
   const row = crypto.randomUUID();
   const db = c.env.REPORTS_DB;
   await db.prepare('INSERT INTO admin_audit_log (id, actor_id, actor_email, action, target_type, target_id, metadata, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(row, actorOf(c), null, action, 'blur_correction', id, JSON.stringify(metadata), new Date().toISOString(), auditOriginJson())
+    .bind(row, actorOf(c), null, action, target.type, target.id ?? pictureHash ?? subject, JSON.stringify(metadata), new Date().toISOString(), auditOriginJson())
     .run();
   try {
-    return await callVideosInternal<T>(c.env, `${INTERNAL_PATH}/${id}/${what}`, { method: 'POST', json: { ...json, actorId: actorOf(c) } });
+    const answer = await callVideosInternal<T>(c.env, path, { method: 'POST', json: { ...json, actorId: actorOf(c) } });
+    if (!did(answer)) await db.prepare('DELETE FROM admin_audit_log WHERE id = ?').bind(row).run().catch((after) => logger.error('[BlurCorrections] Could not correct the audit row', { error: String(after) }));
+    return answer;
   } catch (error) {
     const refused = error instanceof ProcessingApiError && error.status >= 400 && error.status < 500;
     await (refused ? db.prepare('DELETE FROM admin_audit_log WHERE id = ?').bind(row) : db.prepare('UPDATE admin_audit_log SET metadata = ? WHERE id = ?').bind(JSON.stringify({ ...metadata, unconfirmed: true }), row))
@@ -61,10 +67,17 @@ async function audited<T>(c: C, what: 'look' | 'decision' | 'undo', action: stri
   }
 }
 
-app.get('/', async (c) => c.json({ success: true, result: await callVideosInternal(c.env, INTERNAL_PATH, { query: { status: c.req.query('status'), cursor: c.req.query('cursor') } }) }));
+app.get('/', async (c) => c.json({ success: true, result: await callVideosInternal(c.env, INTERNAL_PATH, { query: { status: c.req.query('status'), cursor: c.req.query('cursor'), limit: c.req.query('limit') } }) }));
 app.post('/', async (c) => {
   const { kind, subject } = await bodyOf(c);
   return c.json({ success: true, result: await callVideosInternal(c.env, INTERNAL_PATH, { method: 'POST', json: { kind, subject, actorId: actorOf(c) } }) });
+});
+app.get('/overview', async (c) => c.json({ success: true, result: await callVideosInternal(c.env, `${INTERNAL_PATH}/overview`) }));
+app.get('/files', async (c) => c.json({ success: true, result: await callVideosInternal(c.env, `${INTERNAL_PATH}/files`, { query: { list: c.req.query('list'), limit: c.req.query('limit'), cursor: c.req.query('cursor') } }) }));
+app.post('/again', async (c) => {
+  const { kind, subject } = await bodyOf(c);
+  if ((kind !== 'video' && kind !== 'picture') || typeof subject !== 'string' || !subject) return apiError(c, 400, 'invalid_request');
+  return c.json({ success: true, result: await auditedFor<{ now: string }>(c, { kind, subject }, { type: kind }, `${INTERNAL_PATH}/again`, 'blur_check_again', { kind, subject }, {}, ({ now }) => now === 'waiting') });
 });
 app.get('/:id', async (c) => {
   const id = c.req.param('id');

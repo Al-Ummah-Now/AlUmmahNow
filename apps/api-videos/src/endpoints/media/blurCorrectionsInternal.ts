@@ -2,7 +2,10 @@
  * Internal (X-API-Key): corrections of the check for women, for admin-api, which checks the role and keeps the audit log
  * (lib/media/blur-corrections.ts). Who acts is `actorId`.
  *
- *   GET  /internal/blur-corrections                ?status=open | decided & cursor=
+ *   GET  /internal/blur-corrections                ?status=open | decided & cursor= & limit=
+ *   GET  /internal/blur-corrections/overview       how many are in each view, and the month
+ *   GET  /internal/blur-corrections/files          ?list=failed | waiting | blurred & limit= & cursor= (lib/media/blur-lists.ts)
+ *   POST /internal/blur-corrections/again          { kind, subject }: a check that was given up
  *   POST /internal/blur-corrections                { kind, subject }: the case of any picture or video
  *   GET  /internal/blur-corrections/:id
  *   POST /internal/blur-corrections/:id/look       the clear picture or video, for a short time; written down first
@@ -13,15 +16,20 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { apiError } from '../../lib/api-error';
-import { caseFor, CorrectionError, decideCorrection, listCorrections, MARK_MS, MARKS, readCorrection, recordLook, retryNotice, undoDecision, type CorrectionsEnv, type People } from '../../lib/media/blur-corrections';
+import { caseFor, CorrectionError, decideCorrection, listCorrections, MARK_MS, MARKS, PAGE, readCorrection, recordLook, retryNotice, undoDecision, type CorrectionsEnv, type People } from '../../lib/media/blur-corrections';
+import { blurOverview, listFiles, LISTS, namesOf, tryAgain, type ListsEnv } from '../../lib/media/blur-lists';
 import { applyPlayback, choosePlayback } from '../../lib/media/playback';
 import { clearUrl } from '../../lib/media/picture-blur';
+import { publicUrl } from '../../lib/media/picture-check';
 
 const actorId = z.string().min(1).max(100);
 const version = z.number().int().positive();
 const part = z.number().min(0).max(1);
 const Status = z.enum(['open', 'decided']);
 const Cursor = z.string().regex(/^-?\d{1,16}~[\w-]{1,64}$/).optional();
+const List = z.enum(LISTS);
+const Limit = z.coerce.number().int().min(1).max(100).default(PAGE);
+const Place = z.string().regex(/^\d{1,6}~\d{1,16}~[\w-]{1,80}$/).optional();
 const Open = z.object({ actorId, kind: z.enum(['picture', 'video']), subject: z.string().min(1).max(500) });
 const Look = z.object({ actorId });
 const Undo = z.object({ actorId, version });
@@ -37,7 +45,7 @@ const Decide = Undo.extend({
 	}).optional(),
 }).refine((d) => (d.decision === 'people') === !!d.people);
 
-type Env = { Bindings: CorrectionsEnv };
+type Env = { Bindings: ListsEnv };
 const STATUS = { not_found: 404, off: 404, own: 403, not_owner: 403, too_many: 429 } as const;
 const CODE = { not_found: 'not_found', off: 'feature_off', own: 'forbidden', not_owner: 'forbidden', too_many: 'rate_limited' } as const;
 
@@ -60,14 +68,30 @@ export function createBlurCorrectionsInternalRouter() {
 	app.get('/', async (c) => {
 		const status = Status.safeParse(c.req.query('status') ?? 'open');
 		const cursor = Cursor.safeParse(c.req.query('cursor'));
-		if (!status.success || !cursor.success) return apiError(c, 400, 'invalid_request');
+		const limit = Limit.safeParse(c.req.query('limit'));
+		if (!status.success || !cursor.success || !limit.success) return apiError(c, 400, 'invalid_request');
 		const [at, id] = cursor.data?.split('~') ?? [];
-		const { items, next } = await listCorrections(c.env, status.data, id ? { at: Number(at), id } : undefined);
-		return c.json({ success: true, result: { items, cursor: next ? `${next.at}~${next.id}` : null } });
+		const { items, next, withheld } = await listCorrections(c.env, status.data, id ? { at: Number(at), id } : undefined, limit.data);
+		const nameOf = await namesOf(c.env, items);
+		return c.json({ success: true, result: { items: items.map((item) => ({ ...item, ...nameOf(item) })), cursor: next ? `${next.at}~${next.id}` : null, withheld } });
 	});
 	app.post('/', async (c) => {
 		const body = await bodyOf(c, Open);
 		return body ? c.json({ success: true, result: { id: await caseFor(c.env, body.kind, body.subject) } }) : apiError(c, 400, 'invalid_request');
+	});
+	app.get('/overview', async (c) => c.json({ success: true, result: await blurOverview(c.env) }));
+	app.get('/files', async (c) => {
+		const list = List.safeParse(c.req.query('list'));
+		const limit = Limit.safeParse(c.req.query('limit'));
+		const cursor = Place.safeParse(c.req.query('cursor'));
+		if (!list.success || !limit.success || !cursor.success) return apiError(c, 400, 'invalid_request');
+		const [rank, at, tie] = cursor.data?.split('~') ?? [];
+		const { next, ...page } = await listFiles(c.env, list.data, { limit: limit.data, after: tie ? { rank: Number(rank), at: Number(at), tie } : undefined });
+		return c.json({ success: true, result: { ...page, cursor: next ? `${next.rank}~${next.at}~${next.tie}` : null } });
+	});
+	app.post('/again', async (c) => {
+		const body = await bodyOf(c, Open);
+		return body ? c.json({ success: true, result: { now: await tryAgain(c.env, body.kind, body.subject) } }) : apiError(c, 400, 'invalid_request');
 	});
 	app.post('/notices/retry', async (c) => {
 		const body = await bodyOf(c, Retry);
@@ -76,13 +100,15 @@ export function createBlurCorrectionsInternalRouter() {
 		if (result === 'waits') return apiError(c, 409, 'conflict', { reason: 'waits' });
 		return result === 'done' ? c.json({ success: true, result: { sent: true } }) : apiError(c, 503, 'service_unavailable');
 	});
-	app.get('/:id', async (c) => c.json({ success: true, result: await readCorrection(c.env, c.req.param('id')) }));
+	app.get('/:id', async (c) => {
+		const one = await readCorrection(c.env, c.req.param('id'));
+		return c.json({ success: true, result: { ...one, ...(await namesOf(c.env, [one]))(one) } });
+	});
 	app.post('/:id/look', async (c) => {
 		const body = await bodyOf(c, Look);
 		if (!body) return apiError(c, 400, 'invalid_request');
 		const { picture, video } = await recordLook(c.env, c.req.param('id'), body.actorId);
-		// At its own address the picture is still public, and `subject` says it
-		if (picture) return c.json({ success: true, result: { url: picture.clear === 'private' ? await clearUrl(c.env, picture) : null, public: picture.clear === 'public' } });
+		if (picture) return c.json({ success: true, result: { url: picture.clear === 'private' ? await clearUrl(c.env, picture) : publicUrl(c.env, picture.path) } });
 		const choice = await choosePlayback(c.env as never, video as never, { context: 'clear', clear: true });
 		const { playUrl, sources } = applyPlayback<{ playUrl?: string; sources?: unknown[] }>({}, choice, video as never);
 		return c.json({ success: true, result: { playUrl: playUrl ?? null, sources: sources ?? [] } });

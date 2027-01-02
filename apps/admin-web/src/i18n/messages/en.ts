@@ -10909,6 +10909,7 @@ const en = {
       blur_correction_looked: 'Clear picture or video looked at',
       blur_correction_decided: 'Blur decided',
       blur_correction_undone: 'Blur decision undone',
+      blur_check_again: 'Check for women tried again',
     },
   },
   emailTemplates: {

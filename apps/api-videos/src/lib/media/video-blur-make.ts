@@ -83,6 +83,7 @@ interface OrderOptions {
 	check?: { jobId: string; usedSeconds: number };
 	decided?: VideoDecision | null;
 	source?: string;
+	from?: 'failed';
 }
 /** So often it begins again when somebody else was faster */
 const ROUNDS = 5;
@@ -91,23 +92,24 @@ const ROUNDS = 5;
  * Has the version made, of the places a check or a person gave. Without `places` with those of the last one: for new sound
  * tracks. What was under way before is no longer waited for. False: there is nothing to make it from. `check`: the one the
  * places come from, whose end is written together with the order, so that it can be told again when this throws. `decided`: what a person decided, or null for nothing any more; left out it stays as it was. Nothing is
- * made when nobody would be blurred in it, or when the video has other content than `source` by now.
+ * made when nobody would be blurred in it, or when the video has other content than `source` by now. `from`: only while its row says this; two who ask at once order one.
  */
-export async function orderVersion(env: MediaEnv, videoId: string, places?: WomenPlaces, now = Date.now(), { check, decided, source: wanted }: OrderOptions = {}): Promise<boolean> {
+export async function orderVersion(env: MediaEnv, videoId: string, places?: WomenPlaces, now = Date.now(), { check, decided, source: wanted, from }: OrderOptions = {}): Promise<boolean> {
 	if (!env.SEARCH_DB || !env.TRANSCODE_QUEUE || !env.MEDIA_PRIVATE || !(await blurWomenOn(env))) return false;
 	for (let round = 0; round < ROUNDS; round++) {
-		const done = await orderOnce(env, videoId, places, now, { check, decided, source: wanted });
+		const done = await orderOnce(env, videoId, places, now, { check, decided, source: wanted, from });
 		if (done !== 'again') return done;
 	}
 	throw new Error('The video is being decided about: try again');
 }
 
 /** Again: the row changed since it was read, maybe with a newer decision, which this order would have taken back. */
-async function orderOnce(env: MediaEnv, videoId: string, places: WomenPlaces | undefined, now: number, { check, decided, source: wanted }: OrderOptions): Promise<boolean | 'again'> {
+async function orderOnce(env: MediaEnv, videoId: string, places: WomenPlaces | undefined, now: number, { check, decided, source: wanted, from }: OrderOptions): Promise<boolean | 'again'> {
 	const db = env.SEARCH_DB!;
 	const files = env.MEDIA_PRIVATE!;
 	// The row first: what the record says is then never older
 	const before = await db.prepare('SELECT source, state, job_id AS jobId, places, rev, decided_json AS decidedJson FROM video_blur WHERE video_id = ?').bind(videoId).first<{ source: string; state: string; jobId: string | null; places: string | null; rev: string | null; decidedJson: string | null }>();
+	if (from && before?.state !== from) return false;
 	if (check && (before?.jobId !== check.jobId || before.state !== 'checking')) return false;
 	const video = await repo(env).getObject(videoId);
 	if (!video || isHeld(video) || !finishedEncode(video)) return false;

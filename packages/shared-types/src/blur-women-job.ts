@@ -21,6 +21,11 @@ export function isWomenJobMessage(body: unknown): body is WomenJobMessage {
   return !!b && b.kind === 'blur_women' && typeof b.videoId === 'string' && isMediaVideoId(b.videoId) && typeof b.jobId === 'string' && JOB_ID.test(b.jobId);
 }
 
+/** Container seconds of a check: to start and fetch the file, and the least that was measured for a second of video */
+export const CHECK_START_SECONDS = 600;
+export const CHECK_LEAST_A_SECOND = 3;
+/** The longest video whose check can end within `checkSeconds` of container time. A longer one is not checked by itself (`long`) */
+export const longestToCheck = (checkSeconds: number): number => Math.max(0, Math.floor((checkSeconds - CHECK_START_SECONDS) / CHECK_LEAST_A_SECOND));
 /** The longest a try may take. Measured, with reading and writing left out: a minute of video takes up to about half a minute on four processors. */
 export const womenMaxSeconds = (durationSeconds: number): number => Math.min(12 * 3600, 300 + Math.ceil(durationSeconds));
 /** A try is seen to be over at the next look, and stopping takes a moment: reserved as well */
