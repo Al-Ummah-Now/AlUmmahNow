@@ -1,4 +1,4 @@
-/** What counts as shown and as opened (wiki AUN-ADS §8, §13): half the card for one second in a tab that is in front, each once per page opening. */
+/** What counts as shown and as opened (docs/features/ads.md §Counting): half the card for one second in a tab that is in front, each once per page opening. */
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { AdItem } from '@al-ummah/shared-types';

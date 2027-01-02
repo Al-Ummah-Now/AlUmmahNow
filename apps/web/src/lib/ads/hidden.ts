@@ -1,6 +1,6 @@
 // tenant-safe file: its state is used in the browser only, where a page is one brand's
-/** "Hide this ad" (wiki AUN-ADS §3): the ads hidden on this device, newest first. Never sent anywhere. */
-import { AD_CREATIVE_ID } from '@al-ummah/shared-types';
+/** "Hide this ad" (docs/features/ads.md): the ads hidden on this device, newest first. Never sent anywhere. */
+import { AD_ID } from '@al-ummah/shared-types';
 import { browserStorage } from '@/lib/home/sign-in-banner';
 
 export const HIDDEN_ADS_KEY = 'aun:hidden-ads:v1';
@@ -12,7 +12,7 @@ let here: string[] = [];
 export function readHiddenAds(): string[] {
   try {
     const stored: unknown = JSON.parse(browserStorage()?.getItem(HIDDEN_ADS_KEY) ?? '[]');
-    if (Array.isArray(stored)) return [...new Set([...here, ...stored.filter((id): id is string => typeof id === 'string' && AD_CREATIVE_ID.test(id))])];
+    if (Array.isArray(stored)) return [...new Set([...here, ...stored.filter((id): id is string => typeof id === 'string' && AD_ID.test(id))])];
   } catch {
     // Blocked or not ours: what this page knows
   }

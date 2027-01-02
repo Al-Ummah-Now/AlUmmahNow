@@ -1,4 +1,4 @@
-/** Our own ads (wiki AUN-ADS). Base: /api/ads. Anonymous: these routes never read auth state (middleware/auth.ts). */
+/** Direct ads (docs/features/ads.md). Base: /api/ads. Anonymous: these routes never read auth state (middleware/auth.ts). */
 import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { AdsCount } from '../endpoints/ads/adsCount';

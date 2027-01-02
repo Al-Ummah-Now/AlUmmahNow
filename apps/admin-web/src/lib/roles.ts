@@ -139,7 +139,7 @@ export function canManageImports(role?: string): boolean {
   return r === 'admin' || r === 'super_admin';
 }
 
-/** ads:read and ads:manage in admin-api (the same roles): our own ads. */
+/** ads:read and ads:manage in admin-api (the same roles): direct ads. */
 export function canManageAds(role?: string): boolean {
   const r = normalizeRole(role);
   return r === 'admin' || r === 'super_admin';

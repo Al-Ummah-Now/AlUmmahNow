@@ -99,7 +99,7 @@ export const PERMISSIONS = {
   'features:manage': ADMIN_ROLE_IDS,
   /** Admin Tools: add, change and remove a channel's social import sources and their sync schedule. */
   'import_sources:manage': ['super_admin'],
-  /** Ads (wiki AUN-ADS): see sponsors, campaigns, results and history. */
+  /** Direct ads (docs/features/ads.md): see them and their counts. */
   'ads:read': ADMIN_ROLE_IDS,
   /** Ads: create, edit, send for approval, stop, and approve another person's. */
   'ads:manage': ADMIN_ROLE_IDS,

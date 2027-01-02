@@ -10,7 +10,7 @@ import { logger } from '../logger';
 import type { Report } from '../types';
 
 /** The item whose history keeps it. */
-const AUDIT_KIND: Record<Report['entity_type'], ContentKind> = { video: 'video', channel: 'channel', playlist: 'playlist', post: 'post', comment: 'comment', livestream: 'live-stream', live_chat: 'live-stream', ad: 'ad-campaign' };
+const AUDIT_KIND: Record<Report['entity_type'], ContentKind> = { video: 'video', channel: 'channel', playlist: 'playlist', post: 'post', comment: 'comment', livestream: 'live-stream', live_chat: 'live-stream', ad: 'ad-item' };
 
 export async function setReportReview(db: D1Database, reportId: string, reviewing: boolean, actorId: string, roles?: readonly unknown[]): Promise<{ report: Report; changed: boolean }> {
   const read = () => db.prepare('SELECT * FROM reports WHERE id = ?').bind(reportId).first<Report>();
@@ -27,8 +27,7 @@ export async function setReportReview(db: D1Database, reportId: string, reviewin
   const at = new Date().toISOString();
   const audit = await writeAudit(db as never, {
     kind: AUDIT_KIND[report.entity_type] ?? 'live-stream',
-    // In the history of the ad's campaign, kept with the report
-    id: report.entity_type === 'ad' ? report.entity_parent_id ?? report.entity_id : report.entity_id,
+    id: report.entity_id,
     action: reviewing ? 'report-review-start' : 'report-review-stop',
     actorId,
     details: { reportId, reason: report.reason },

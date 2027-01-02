@@ -2,6 +2,7 @@ import Link from '@/components/AppLink';
 import { notFound } from 'next/navigation';
 import { getChannel, getChannelDesign, getCollaborations, getChannelLabelHistory, getChannelMoveOffers, getChannelTeam, getContentPermissions, type ChannelLabelEvent } from '@/lib/api/content';
 import type { AdminChannelTeamView, AdminCollaborationPage, BulkTranscribeRun, ChannelDesignAdminView } from '@al-ummah/shared-types';
+import { NoAdsCard } from '@/components/ads/NoAdsCard';
 import { CollaborationsCard } from '@/components/content/CollaborationsCard';
 import { ChannelDesignCard } from './ChannelDesignCard';
 import { ChannelTeamPanel } from './ChannelTeamPanel';
@@ -209,6 +210,7 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
           />
           {!ch.isDeleted && <ChannelTeamPanel channelId={ch.id} initial={team} canManage={permissions.includes('channels:manage')} />}
           {!ch.isDeleted && <CollaborationsCard of="channels" id={ch.id} page={collaborations} canManage={permissions.includes('videos:manage')} />}
+          {!ch.isDeleted && <NoAdsCard type="channel" id={ch.id} />}
           {!ch.isDeleted && <ChannelDesignCard channelId={ch.id} view={design} canReset={permissions.includes('channels:manage')} />}
           {transcribe && <TranscribeMissingCard channelId={ch.id} run={transcribe.run} />}
         </div>

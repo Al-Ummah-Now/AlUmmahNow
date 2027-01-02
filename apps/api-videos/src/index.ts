@@ -181,7 +181,7 @@ import { handleBackfillMessage, restartQuietRuns } from "./lib/media/backfill/ru
 import { isBackfillMessage } from "./lib/media/backfill/types";
 import { queueDueRemovals, removeFromBunny } from "./lib/media/backfill/removal";
 import { handleArchivePrivacyMessage, isArchivePrivacyMessage } from "./lib/archivePrivacyRewrite";
-import { removeUnusedAdPictures } from "./lib/ads/pictures";
+import { removeUnusedAdFiles } from "./lib/ads/files";
 import { startDailyThumbnailCheck } from "./lib/thumbnail/repair";
 import { VIDEO_FORMAT_JOB_KIND } from "@al-ummah/shared-types";
 // Profile/Channel image upload handlers (not in routers yet)
@@ -411,7 +411,7 @@ app.use('/api/prayer-times', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_time
 app.use('/api/prayer-cities', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_cities', ['GET']));
 app.use('/api/prayer-cities/lookup', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_cities', ['GET']));
 app.use('/api/hijri', edgeRateLimit('PRAYER_LIMITER', 'videos.hijri', ['GET']));
-// Our own ads: anonymous, so per IP. Loose on purpose: a mosque or a mobile network shares one address
+// Direct ads: anonymous, so per IP. Loose on purpose: a mosque or a mobile network shares one address
 app.use('/api/ads', edgeRateLimit('ADS_LIMITER', 'videos.ads', ['GET', 'HEAD']));
 app.use('/api/moderation/reports', requireHuman('videos.report', 'signed_out'));
 // Tier requests on /upgrade: Turnstile on every request (wiki AUN-TIER-REQUESTS)
@@ -1373,9 +1373,9 @@ async function scheduled(controller: ScheduledController, plainEnv: AppBindings,
 				logger.error('[ThumbnailRepair] Daily run failed to start', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(env, ctx, 'thumbnail-check', error);
 			}
-			// Pictures uploaded for an ad that was never saved (lib/ads/pictures.ts)
+			// Files of ads that no ad has any more (lib/ads/files.ts)
 			try {
-				const removed = await removeUnusedAdPictures(env as never, controller.scheduledTime);
+				const removed = await removeUnusedAdFiles(env as never, controller.scheduledTime);
 				if (removed) logger.info('[Ads] Unused pictures removed', { removed });
 			} catch (error) {
 				logger.error('[Ads] Unused pictures not removed', { error: error instanceof Error ? error.message : String(error) });

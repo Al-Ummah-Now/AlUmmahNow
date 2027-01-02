@@ -1,20 +1,37 @@
 'use client';
 
 /**
- * One ad (wiki AUN-ADS §3): the label and who it is from first, then the picture, headline, line and the sponsor's
- * domain. Only the link leaves, so a touch while scrolling opens nothing. `side`: the narrow card of the video page's column.
+ * One ad (docs/features/ads.md §The card): the label and whose link it is, then the media. The name is the one link, and
+ * reaches over the whole card. `side`: the card of the video page's column.
  *
  * The inner classes are `hc-`: filter lists hide names like `ad-label`, and a card must never stand without its label.
  */
-import { useRef, useState } from 'react';
-import { ArrowUpRight, EllipsisVertical, EyeOff, Flag, Info } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { EllipsisVertical, EyeOff, Flag, Info } from 'lucide-react';
 import { fillTemplate, type AdCountEvent, type AdItem, type AdLanguage } from '@al-ummah/shared-types';
 import { MenuButton } from '@/components/common/MenuButton';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useShown } from '@/hooks/useShown';
-import { aboutAd, adCardText, endOfDomain } from '@/lib/ads/text';
+import { aboutAd, adCardText } from '@/lib/ads/text';
 import { logger } from '@/lib/logger-client';
 import type { AdReportInDialog } from './AdReport';
+
+/** Plays once, without sound, while at least half of it is in view. Who asked for less motion or less data gets the still, and so does a browser that refuses to play. */
+function AdVideo({ src, poster }: { src: string; poster: string }) {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const element = video.current;
+    const { saveData } = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection ?? {};
+    if (!element || saveData || window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof IntersectionObserver !== 'function') return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[entries.length - 1]!.intersectionRatio < 0.5) element.pause();
+      else if (!element.ended) element.play().catch(() => undefined);
+    }, { threshold: 0.5 });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return <video ref={video} className="hc-picture" src={src} poster={poster} muted playsInline disablePictureInPicture preload="none" tabIndex={-1} aria-hidden="true" data-testid="ad-video" />;
+}
 
 /** `watch`: on the video page, where the card's place is there before it and both have one height (theme/ads.css) */
 export function AdCard({ ad, lang, side = false, watch = false, onHide, onCount }: { ad: AdItem; lang: AdLanguage; side?: boolean; watch?: boolean; onHide: () => void; onCount: (event: AdCountEvent) => void }) {
@@ -44,17 +61,19 @@ export function AdCard({ ad, lang, side = false, watch = false, onHide, onCount 
   return (
     <aside ref={card} className="ad-card" data-side={side || undefined} data-watch={watch || undefined} aria-label={fillTemplate(lang, t.region, { sponsor: ad.sponsor.name })} data-testid="ad-card" data-ad={ad.id}>
       <div className="hc-body">
-        <p className="hc-top"><span className="hc-label" data-testid="ad-label">{t.label}</span><bdi className="hc-who">{ad.sponsor.name}</bdi></p>
-        <h2 className="hc-title" dir="auto">{ad.headline}</h2>
-        {ad.body && <div className="hc-room"><p className="hc-line" dir="auto">{ad.body}</p></div>}
-        <a className="hc-link" href={ad.link.url} target="_blank" rel="sponsored noopener noreferrer" title={ad.link.domain} onClick={() => onCount('opened')} onAuxClick={(e) => e.button === 1 && onCount('opened')} data-testid="ad-link">
-          <span className="hc-where"><span>{t.open} <bdi dir="ltr" data-long={ad.link.domain.length > 18 || undefined}>{endOfDomain(ad.link.domain)}</bdi></span></span>
-          <span className="sr-only">({t.newTab})</span>
-          <ArrowUpRight aria-hidden="true" />
-        </a>
+        <p className="hc-top">
+          <span className="hc-label" data-testid="ad-label">{t.label}</span>
+          <a className="hc-link" href={ad.link.url} target="_blank" rel="sponsored noopener noreferrer" onClick={() => onCount('opened')} onAuxClick={(e) => e.button === 1 && onCount('opened')} data-testid="ad-link">
+            <bdi>{ad.sponsor.name}</bdi> <span className="sr-only">({t.newTab})</span>
+          </a>
+        </p>
       </div>
-      {/* eslint-disable-next-line @next/next/no-img-element -- our image host's finished 16:9 picture */}
-      <img className="hc-picture" src={ad.image.url} alt={ad.image.alt} width={1280} height={720} loading="lazy" decoding="async" />
+      {ad.video ? (
+        <AdVideo src={ad.video} poster={ad.image.url} />
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element -- our image host's finished 16:9 picture. The name beside it says all there is to say
+        <img className="hc-picture" src={ad.image.url} alt="" width={1280} height={720} loading="lazy" decoding="async" />
+      )}
       <div className="hc-menu">
         <MenuButton
           label={t.menu}

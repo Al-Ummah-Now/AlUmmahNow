@@ -36,7 +36,7 @@
  *   as DeepL does. Nothing is ever sent to DeepL.
  * - Webhook receiver (FAKE_WEBHOOK_HOST): status page webhook deliveries are kept and answered 200
  *   (a path containing /fail-<status>/ answers that status): GET /__fake/webhooks.
- * - An invented sponsor's website (FAKE_SPONSOR_HOST), and the DNS over HTTPS lookup of its name (cloudflare-dns.com):
+ * - An invented advertiser's website (FAKE_ADVERTISER_HOST), and the DNS over HTTPS lookup of its name (cloudflare-dns.com):
  *   api-videos follows an ad's link before it is saved. Any other name does not exist.
  *
  * State is in memory and dies with the stack, like every other piece of local state.
@@ -611,16 +611,16 @@ async function cloudflareApi(request: Request, url: URL): Promise<Response> {
 }
 
 /** Registers the fakes with the outbound router. */
-/** An invented sponsor of the ads specs; the address is a public one, and nothing ever connects to it. */
-export const FAKE_SPONSOR_HOST = 'dalw.example';
+/** An invented advertiser of the ads specs; the address is a public one, and nothing ever connects to it. */
+export const FAKE_ADVERTISER_HOST = 'dalw.example';
 function dnsOverHttps(_request: Request, url: URL): Response {
-  const known = url.searchParams.get('name') === FAKE_SPONSOR_HOST;
-  return json({ Status: known ? 0 : 3, Answer: known && url.searchParams.get('type') === 'A' ? [{ name: FAKE_SPONSOR_HOST, type: 1, TTL: 60, data: '93.184.215.14' }] : [] });
+  const known = url.searchParams.get('name') === FAKE_ADVERTISER_HOST;
+  return json({ Status: known ? 0 : 3, Answer: known && url.searchParams.get('type') === 'A' ? [{ name: FAKE_ADVERTISER_HOST, type: 1, TTL: 60, data: '93.184.215.14' }] : [] });
 }
 
 export function registerFakes(): void {
   FAKES.set('cloudflare-dns.com', dnsOverHttps);
-  FAKES.set(FAKE_SPONSOR_HOST, () => new Response('<!doctype html><title>Dalw</title>', { headers: { 'content-type': 'text/html' } }));
+  FAKES.set(FAKE_ADVERTISER_HOST, () => new Response('<!doctype html><title>Dalw</title>', { headers: { 'content-type': 'text/html' } }));
   FAKES.set('video.bunnycdn.com', bunnyStream);
   FAKES.set(FAKE_CDN_HOST, (request, url) => cdn(request.method, url.pathname, request.headers.get('range')));
   FAKES.set('storage.bunnycdn.com', images);

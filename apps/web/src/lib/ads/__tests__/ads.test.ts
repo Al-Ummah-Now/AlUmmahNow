@@ -1,19 +1,19 @@
-/** What the website keeps and says about our own ads (wiki AUN-ADS §3, §12). */
+/** What the website keeps and says about direct ads (docs/features/ads.md). */
 import type { AdItem } from '@al-ummah/shared-types';
 import { HIDDEN_ADS_KEY, HIDDEN_ADS_MAX, forgetHiddenAds, hideAd, readHiddenAds } from '../hidden';
 import { isInsideApp, noteInsideApp } from '../inside-app';
 import { pageBrand } from '@/lib/brand';
-import { aboutAd, adCardText, adDays } from '../text';
+import { aboutAd, adCardText } from '../text';
 import { fetchAds } from '../fetch';
 
 const id = (n: number) => `adc_${n.toString(16).padStart(32, '0')}`;
 const AD: AdItem = {
   id: id(1),
-  sponsor: { name: 'Dalw Water Trust', kind: 'sponsor' },
+  sponsor: { name: 'dalw.example', kind: 'sponsor' },
   paidBy: null,
-  headline: 'Clean water for 12 villages',
-  body: 'Dalw repairs wells.',
-  image: { url: 'https://images.test/ads/well.jpg', alt: 'A stone well' },
+  headline: 'dalw.example',
+  body: null,
+  image: { url: 'https://images.test/ads/well.jpg', alt: 'dalw.example' },
   link: { url: 'https://dalw.example/wells', domain: 'dalw.example' },
   weight: 1,
   startsAt: '2027-01-05T05:00:00.000Z',
@@ -66,24 +66,16 @@ describe('inside one of our apps', () => {
 });
 
 describe('About this ad', () => {
-  it('says who, who paid, why with the days as chosen, and what is not used', () => {
+  it('says whose it is, why it shows and what is not used, and not a word about money', () => {
     expect(aboutAd(AD, 'en').map((p) => p.body)).toEqual([
-      'Dalw Water Trust. It paid for this ad.',
-      'Everyone who uses the website in English sees it from January 5 to February 4.',
-      'Your account, your watch history, your searches and your location. Dalw Water Trust only gets totals: how many times the ad was shown and opened.',
+      'dalw.example',
+      'Everyone sees the same ads. They are not chosen for you.',
+      'Your account, your watch history, your searches and your location. We only count totals: how many times the ad was shown and opened.',
     ]);
-    expect(aboutAd({ ...AD, paidBy: 'Sahab Foundation' }, 'en')[0].body).toBe('Dalw Water Trust. Paid for by Sahab Foundation.');
-    expect(aboutAd({ ...AD, sponsor: { name: 'Studio', kind: 'own' } }, 'en').map((p) => p.body)).toEqual(['Studio. It is our own ad.', expect.any(String), 'Your account, your watch history, your searches and your location.']);
+    expect(aboutAd(AD, 'ar')).toHaveLength(3);
   });
 
-  it('names the years when the days are in two of them', () => {
-    expect(adDays({ startsAt: '2027-12-20T05:00:00.000Z', endsAt: '2028-01-10T05:00:00.000Z' }, 'en')).toEqual({ first: 'December 20, 2027', last: 'January 9, 2028' });
-  });
-
-  it('Arabic has its own digits and no Latin letters', () => {
-    const { first, last } = adDays(AD, 'ar');
-    expect(`${first} ${last}`).toMatch(/٥.*٤/);
-    expect(`${first} ${last}`).not.toMatch(/[0-9A-Za-z]/);
+  it('Arabic has no Latin letters', () => {
     for (const text of Object.values(adCardText('ar'))) expect(text.replace(/\{\w+\}/g, '')).not.toMatch(/[0-9A-Za-z]/);
   });
 });

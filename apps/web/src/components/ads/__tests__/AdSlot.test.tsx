@@ -1,4 +1,4 @@
-/** The ad on Home and on the video page: when it is asked for, what it shows, and how it goes (wiki AUN-ADS §3, §5). */
+/** The ad on Home and on the video page: when it is asked for, what it shows, and how it goes (docs/features/ads.md). */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AdItem } from '@al-ummah/shared-types';
@@ -20,11 +20,11 @@ import { HomeAd, useWatchAd, WatchAd } from '../AdSlot';
 
 const ad = (n: number): AdItem => ({
   id: `adc_${String(n).padStart(32, '0')}`,
-  sponsor: { name: 'Dalw Water Trust', kind: 'sponsor' },
+  sponsor: { name: `Dalw Water ${n}`, kind: 'sponsor' },
   paidBy: null,
-  headline: `Clean water ${n}`,
+  headline: `Dalw Water ${n}`,
   body: null,
-  image: { url: 'https://images.test/ads/well.jpg', alt: 'A stone well' },
+  image: { url: 'https://images.test/ads/well.jpg', alt: `Dalw Water ${n}` },
   link: { url: 'https://dalw.example/wells', domain: 'dalw.example' },
   weight: 1,
   startsAt: '2020-01-01T05:00:00.000Z',
@@ -49,11 +49,12 @@ beforeEach(() => {
 });
 
 describe('the card', () => {
-  it('is a named region: label, sponsor, headline, picture, and only the domain leaves the site', async () => {
+  it('is a named region: label, name, picture, and its one link is the name', async () => {
     render(<HomeAd />);
-    const card = await screen.findByRole('complementary', { name: 'Ad from Dalw Water Trust' });
-    expect(card.textContent).toMatch(/^AdDalw Water TrustClean water 1Open dalw\.example/);
-    expect(screen.getByRole('img', { name: 'A stone well' })).toHaveAttribute('src', 'https://images.test/ads/well.jpg');
+    const card = await screen.findByRole('complementary', { name: 'Ad from Dalw Water 1' });
+    expect(card.textContent).toMatch(/^AdDalw Water 1 \(opens in a new tab\)/);
+    expect(card.querySelector('img')).toHaveAttribute('src', 'https://images.test/ads/well.jpg');
+    expect(screen.queryByRole('img')).toBeNull();
     const links = screen.getAllByRole('link');
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute('href', 'https://dalw.example/wells');
@@ -62,20 +63,61 @@ describe('the card', () => {
     expect(document.body).toHaveFocus();
   });
 
-  it('a very long domain loses its front, never its end', async () => {
-    const domain = `${'very-'.repeat(10)}long.dalw.example`;
-    serve([{ ...ad(1), link: { url: `https://${domain}/wells`, domain } }]);
-    render(<HomeAd />);
-    const link = await screen.findByTestId('ad-link');
-    expect(link).toHaveTextContent(/^Open ….{12}long\.dalw\.example/);
-    expect(link).toHaveAttribute('title', domain);
+  describe('a video', () => {
+    const RealObserver = global.IntersectionObserver;
+    const realMatch = window.matchMedia;
+    let see: ((ratio: number) => void) | null;
+    let play: jest.SpyInstance;
+    let pause: jest.SpyInstance;
+    const draw = async (still = false) => {
+      see = null;
+      global.IntersectionObserver = class {
+        constructor(private run: IntersectionObserverCallback) {}
+        observe(el: Element) { if (el.matches('video')) see = (ratio) => this.run([{ isIntersecting: ratio > 0, intersectionRatio: ratio } as IntersectionObserverEntry], this as never); }
+        disconnect() {}
+        unobserve() {}
+      } as never;
+      window.matchMedia = ((query: string) => ({ matches: still && query.includes('reduced-motion'), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never;
+      serve([{ ...ad(1), video: 'https://images.test/ads/well.mp4' }]);
+      render(<HomeAd />);
+      return (await screen.findByTestId('ad-video')) as HTMLVideoElement;
+    };
+    beforeEach(() => {
+      play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+      pause = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      global.IntersectionObserver = RealObserver;
+      window.matchMedia = realMatch;
+      play.mockRestore();
+      pause.mockRestore();
+    });
+
+    it('plays once, without sound, only while half of it is in view', async () => {
+      const video = await draw();
+      expect([video.muted, video.loop, video.preload, video.poster]).toEqual([true, false, 'none', 'https://images.test/ads/well.jpg']);
+      expect(play).not.toHaveBeenCalled();
+      see!(0.6);
+      expect(play).toHaveBeenCalledTimes(1);
+      see!(0.2);
+      expect(pause).toHaveBeenCalledTimes(1);
+      Object.defineProperty(video, 'ended', { value: true });
+      see!(1);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it('is its still for who asked for less motion', async () => {
+      await draw(true);
+      expect(see).toBeNull();
+      expect(play).not.toHaveBeenCalled();
+    });
   });
 
   it('About this ad opens from the menu', async () => {
     render(<HomeAd />);
     fireEvent.click(await screen.findByTestId('ad-menu'));
     fireEvent.click(screen.getByTestId('ad-about'));
-    expect(await screen.findByRole('dialog', { name: 'About this ad' })).toHaveTextContent('It paid for this ad.');
+    expect(await screen.findByRole('dialog', { name: 'About this ad' })).toHaveTextContent('Everyone sees the same ads.');
   });
 
   it('Hide takes it away, keeps its id on the device and sends nothing', async () => {
@@ -177,13 +219,13 @@ describe('the card', () => {
     localStorage.setItem('aun:hidden-ads:v1', JSON.stringify([ad(1).id]));
     serve([ad(1), ad(2)]);
     render(<HomeAd />);
-    expect(await screen.findByText('Clean water 2')).toBeInTheDocument();
+    expect(await screen.findByText('Dalw Water 2')).toBeInTheDocument();
   });
 
   it('asks in the language of the page', async () => {
     lang = 'ar';
     render(<HomeAd />);
-    expect(await screen.findByRole('complementary', { name: 'إعلان من Dalw Water Trust' })).toBeInTheDocument();
+    expect(await screen.findByRole('complementary', { name: 'إعلان من Dalw Water 1' })).toBeInTheDocument();
     expect((global.fetch as jest.Mock).mock.calls[0][0]).toContain('lang=ar');
   });
 });
@@ -249,7 +291,7 @@ describe('an ad that had to wait', () => {
     expect(screen.queryByTestId('ad-card')).toBeNull();
     now += 4 * MINUTE;
     await scrollPast();
-    expect(screen.getByText('Clean water 1')).toBeInTheDocument();
+    expect(screen.getByText('Dalw Water 1')).toBeInTheDocument();
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -259,14 +301,14 @@ describe('an ad that had to wait', () => {
   ])('is not drawn when %s: the page asks again', async (_name, endsAfter, waited) => {
     serve([ending(1, endsAfter)]);
     const drawn: string[] = [];
-    const seen = new MutationObserver(() => { if (document.body.textContent?.includes('Clean water 1')) drawn.push('1'); });
+    const seen = new MutationObserver(() => { if (document.body.textContent?.includes('Dalw Water 1')) drawn.push('1'); });
     seen.observe(document.body, { childList: true, subtree: true });
     render(<HomeAd />);
     await settle();
     serve([ad(2)]);
     now += waited * MINUTE;
     await scrollPast();
-    expect(await screen.findByText('Clean water 2')).toBeInTheDocument();
+    expect(await screen.findByText('Dalw Water 2')).toBeInTheDocument();
     seen.disconnect();
     expect(drawn).toEqual([]);
   });
@@ -284,7 +326,7 @@ describe('an ad that had to wait', () => {
 
   it('on a video: turned off and on again, an old answer is not used', async () => {
     const { rerender } = render(<Watch video={{ id: 'v1', adsAllowed: true }} />);
-    await screen.findByText('Clean water 1');
+    await screen.findByText('Dalw Water 1');
     features = { ready: true, features: { ads: false } };
     rerender(<Watch video={{ id: 'v1', adsAllowed: true }} />);
     expect(screen.queryByTestId('ad-card')).toBeNull();
@@ -293,18 +335,18 @@ describe('an ad that had to wait', () => {
     features = { ready: true, features: { ads: true } };
     rerender(<Watch video={{ id: 'v1', adsAllowed: true }} />);
     await scrollPast();
-    expect(await screen.findByText('Clean water 2')).toBeInTheDocument();
-    expect(screen.queryByText('Clean water 1')).toBeNull();
+    expect(await screen.findByText('Dalw Water 2')).toBeInTheDocument();
+    expect(screen.queryByText('Dalw Water 1')).toBeNull();
   });
 
   it('one that is already on the page stays', async () => {
     serve([ending(1, 3)]);
     const { rerender } = render(<Watch video={{ id: 'v1', adsAllowed: true }} />);
-    await screen.findByText('Clean water 1');
+    await screen.findByText('Dalw Water 1');
     now += 30 * MINUTE;
     rerender(<Watch video={{ id: 'v1', adsAllowed: true }} />);
     await settle();
-    expect(screen.getByText('Clean water 1')).toBeInTheDocument();
+    expect(screen.getByText('Dalw Water 1')).toBeInTheDocument();
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });
@@ -368,11 +410,11 @@ describe('the video page', () => {
 
   it('the next video is another opening, and one that may not have an ad loses it at once', async () => {
     const { rerender } = render(<Watch video={{ id: 'v1', adsAllowed: true }} />);
-    await screen.findByText('Clean water 1');
+    await screen.findByText('Dalw Water 1');
     serve([ad(2)]);
     rerender(<Watch video={{ id: 'v2', adsAllowed: true }} />);
-    expect(screen.queryByText('Clean water 1')).toBeNull();
-    await screen.findByText('Clean water 2');
+    expect(screen.queryByText('Dalw Water 1')).toBeNull();
+    await screen.findByText('Dalw Water 2');
     rerender(<Watch video={{ id: 'v3', adsAllowed: false }} />);
     expect(screen.queryByTestId('ad-card')).toBeNull();
   });

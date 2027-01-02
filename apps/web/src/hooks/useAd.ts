@@ -1,9 +1,9 @@
 'use client';
 
 /**
- * The one ad of a page opening (wiki AUN-ADS §5, docs/features/ads.md). It asks only when this person gets ads
+ * The one ad of a page opening (docs/features/ads.md). It asks only when this person gets ads
  * (`features.ads`: false for paying members), the website is not inside one of our apps, the page may have one, and the
- * page itself has loaded. The ad is picked here, by weight, and stays until the page is left. Until it was drawn it may
+ * page itself has loaded. The ad is picked here, by priority, and stays until the page is left. Until it was drawn it may
  * wait for long (useSteady), so its dates and its age are looked at again in the moment it is drawn (`useDrawableAd`).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';

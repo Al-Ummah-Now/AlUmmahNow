@@ -12,7 +12,7 @@ import { stepUp } from './passkeys';
 import { approveNeedsStepUp, revealNeedsStepUp } from '../routers/review.router';
 import { lookNeedsStepUp } from '../routers/blurCorrections.router';
 import { kidsSuitableNeedsStepUp } from '../routers/kidsChecks.router';
-import { adProposalNeedsStepUp, featureProposalNeedsStepUp, requestNeedsStepUp, tierProposalNeedsStepUp } from '../routers/workflows.router';
+import { featureProposalNeedsStepUp, requestNeedsStepUp, tierProposalNeedsStepUp } from '../routers/workflows.router';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -94,7 +94,6 @@ export const STEP_UP_ROUTES: readonly { method: Method; path: string; what: stri
   { method: 'POST', path: '/api/workflows/requests/:id/reject', what: 'Reject a change request (when its rule asks for a step-up)', when: requestNeedsStepUp },
   { method: 'POST', path: '/api/workflows/rules/:type', what: 'Propose a change to an approval rule' },
   { method: 'PUT', path: '/api/features/:key', what: 'Switch a feature whose approval rule asks for a step-up to propose', when: featureProposalNeedsStepUp },
-  { method: 'POST', path: '/api/ads/campaigns/:id/propose', what: 'Ask for approval of an ad (when its approval rule asks for a step-up)', when: adProposalNeedsStepUp },
   { method: 'POST', path: '/api/support/fees', what: 'Change a creator-support fee setting' },
   // Tier changes (WF-10) whose approval rule asks for a step-up to propose
   { method: 'PUT', path: '/api/content/users/:id/creator-tier', what: 'Change a creator\'s tier (when its approval rule asks for a step-up)', when: tierProposalNeedsStepUp('assign') },

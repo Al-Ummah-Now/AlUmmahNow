@@ -6,8 +6,6 @@ import { Hono } from 'hono';
 import type { AdLinkCheck } from '@al-ummah/shared-types';
 import adsRouter from '../src/routers/ads.router';
 import contentRouter from '../src/routers/content.router';
-import workflowsRouter from '../src/routers/workflows.router';
-import { registerStepUpRoutes } from '../src/middleware/step-up-routes';
 import { sqliteD1 } from './d1-sqlite';
 
 const MIGRATIONS = join(process.cwd(), '..', 'api-videos', 'migrations', 'search');
@@ -50,25 +48,19 @@ export interface Reply {
   result: any;
 }
 
-export const SPONSOR = { nameEn: 'Dalw Water Trust', nameAr: 'مؤسسة دلو للمياه', website: 'https://dalw.example', kind: 'sponsor', internalNote: null };
 export const IMAGE = `/ads/${'a1'.repeat(16)}.jpg`;
+export const VIDEO = `/ads/${'b2'.repeat(16)}.mp4`;
+export const ID = `adc_${'0a'.repeat(16)}`;
 /** Runs all of 2099, so a test never meets its end. */
-export const campaignInput = (sponsorId: string, change: Record<string, unknown> = {}) => ({
-  sponsorId,
-  name: 'Winter wells',
-  paidByEn: null,
-  paidByAr: null,
-  linkUrl: 'https://dalw.example/wells',
-  imageKey: IMAGE,
-  texts: { en: { headline: 'Clean water for 12 villages', body: null, alt: 'A stone well' }, ar: { headline: 'ماء نظيف لاثنتي عشرة قرية', body: null, alt: 'بئر حجرية' } },
-  surfaces: ['home', 'watch'],
-  platforms: ['web'],
-  languages: ['en', 'ar'],
-  firstDay: '2099-01-01',
-  lastDay: '2099-12-31',
-  weight: 1,
-  ...change,
-});
+export const adInput = (change: Record<string, unknown> = {}) => ({ id: ID, link: 'https://dalw.example/wells', surfaces: ['home', 'watch'], firstDay: '2099-01-01', lastDay: '2099-12-31', priority: 'normal', ...change });
+/** What the form sends. `media` null: none chosen */
+export function adForm(change: Record<string, unknown> = {}, media: null | 'image' | 'video' = 'image'): FormData {
+  const form = new FormData();
+  form.set('ad', JSON.stringify(adInput(change)));
+  if (media) form.set('image', new File(['i'], 'i.jpg', { type: 'image/jpeg' }));
+  if (media === 'video') form.set('video', new File(['v'], 'v.mp4', { type: 'video/mp4' }));
+  return form;
+}
 
 const at = '2027-01-01T00:00:00.000Z';
 
@@ -79,8 +71,8 @@ export async function setup() {
     await reports.prepare('INSERT INTO admin_staff (user_id, role, name, email, active, last_seen_at, created_at, updated_at) VALUES (?, ?, ?, NULL, 1, ?, ?, ?)').bind(u, role, u, at, at, at).run();
   }
   const videos = {
-    link: { ok: true, seen: true, finalUrl: 'https://dalw.example/wells' } as AdLinkCheck,
-    stored: [IMAGE] as string[],
+    link: { ok: true, name: 'dalw.example' } as AdLinkCheck,
+    refuseMedia: null as null | { status: number; code: string },
     asked: [] as string[],
     /** Runs while a link is being followed: what someone else does in those seconds */
     meanwhile: null as null | (() => unknown),
@@ -91,32 +83,32 @@ export async function setup() {
     INTERNAL_API_KEY: 'k',
     ENVIRONMENT: 'qa',
     VIDEOS: {
-      async fetch(input: string, init?: { body?: string }) {
+      async fetch(input: string, init?: { body?: unknown }) {
         const path = new URL(input).pathname;
         videos.asked.push(path);
-        if (path === '/internal/admin/ads/images/check') return Response.json({ success: true, result: { stored: videos.stored.includes(JSON.parse(init?.body ?? '{}').key) } });
         if (path === '/internal/admin/ads/link-check') {
           const act = videos.meanwhile;
           videos.meanwhile = null;
           await act?.();
           return Response.json({ success: true, result: videos.link });
         }
-        if (path === '/internal/admin/ads/images') return Response.json({ success: true, result: { key: IMAGE, url: `https://images.example${IMAGE}` } });
+        if (path === '/internal/admin/ads/media') {
+          if (videos.refuseMedia) return Response.json({ success: false, code: videos.refuseMedia.code }, { status: videos.refuseMedia.status });
+          return Response.json({ success: true, result: { imageKey: IMAGE, videoKey: (init!.body as FormData).get('video') ? VIDEO : null } });
+        }
         return Response.json({ success: false, code: 'not_found' }, { status: 404 });
       },
     },
   };
-  /** A person's requests. `fresh`: signed in a moment ago (the step-up). */
-  const as = (userId: string, roles: string[] = ['admin'], fresh = true) => {
+  /** A person's requests. */
+  const as = (userId: string, roles: string[] = ['admin']) => {
     const app = new Hono();
     app.use('*', async (c, next) => {
-      c.set('auth' as never, { userId, roles, payload: fresh ? { auth_time: Math.floor(Date.now() / 1000) } : {} } as never);
+      c.set('auth' as never, { userId, roles, payload: {} } as never);
       await next();
     });
-    registerStepUpRoutes(app as never);
     app.route('/api/ads', adsRouter as never);
     app.route('/api/content', contentRouter as never);
-    app.route('/api/workflows', workflowsRouter as never);
     return async (method: string, path: string, json?: unknown): Promise<Reply> => {
       const form = json instanceof FormData;
       const res = await app.request(`/api${path}`, { method, body: json === undefined ? undefined : form ? json : JSON.stringify(json), headers: form || json === undefined ? {} : { 'Content-Type': 'application/json' } }, env as never);
@@ -134,12 +126,11 @@ export async function setup() {
   return { as, audit, env, reports, search, videos };
 }
 
-/** A sponsor and a draft campaign written by amal. */
-export async function withCampaign(change: Record<string, unknown> = {}) {
+/** An ad that amal saved. */
+export async function withAd(change: Record<string, unknown> = {}) {
   const t = await setup();
   const amal = t.as('amal');
-  const sponsor = (await amal('POST', '/ads/sponsors', SPONSOR)).result.sponsor;
-  const made = await amal('POST', '/ads/campaigns', campaignInput(sponsor.id, change));
+  const made = await amal('POST', '/ads', adForm(change));
   if (made.status !== 201) throw new Error(JSON.stringify(made.body));
-  return { ...t, amal, bilal: t.as('bilal'), sponsor, campaign: made.result.campaign };
+  return { ...t, amal, ad: made.result.ad };
 }

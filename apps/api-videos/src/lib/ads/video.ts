@@ -1,5 +1,5 @@
 /**
- * `adsAllowed` of one video (wiki AUN-ADS §2; docs/features/ads.md): what its record says, whether an admin turned ads off for it
+ * `adsAllowed` of one video (docs/features/ads.md): what its record says, whether an admin turned ads off for it
  * or its channel, and whether a report about it is open. That one read happens only for a video that may otherwise have
  * an ad, and only while the switch is on. Anything that can't be read means no ads, and never fails the video.
  */

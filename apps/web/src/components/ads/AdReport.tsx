@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * "Report this ad" (wiki AUN-ADS §7): in a dialog from the card, and as the page the apps open (/[locale]/report?type=ad).
+ * "Report this ad" (docs/features/ads.md §Report this ad): in a dialog from the card, and as the page the apps open (/[locale]/report?type=ad).
  * It is sent without the account, also by someone who is signed in: nothing about the person is kept.
  */
 import { useEffect, useId, useRef, useState } from 'react';

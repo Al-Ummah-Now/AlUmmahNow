@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { WORKFLOW_LIMITS, type WorkflowApprovalCheck, type WorkflowRequestView, type WorkflowStatus } from '@al-ummah/shared-types';
+import { WORKFLOW_LIMITS, type WorkflowRequestView, type WorkflowStatus } from '@al-ummah/shared-types';
 import { ConfirmButton } from '@/components/content/actions';
 import { fieldClass, secondaryButtonClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -11,7 +11,7 @@ import { logger } from '@/lib/logger-client';
 
 /** Server actions (lib/api/workflows), passed down from the page. */
 export interface RequestActionCalls {
-  approve: (id: string, version: number, note: string, checks?: string[]) => Promise<ActionResult<WorkflowRequestView>>;
+  approve: (id: string, version: number, note: string) => Promise<ActionResult<WorkflowRequestView>>;
   reject: (id: string, version: number, reason: string) => Promise<ActionResult<WorkflowRequestView>>;
   withdraw: (id: string, version: number) => Promise<ActionResult<WorkflowRequestView>>;
   retry: (id: string) => Promise<ActionResult<WorkflowRequestView>>;
@@ -27,10 +27,6 @@ interface Props {
   status: WorkflowStatus;
   can: { approve: boolean; reject: boolean; withdraw: boolean };
   canRetry: boolean;
-  /** What the approver ticks one by one before Approve can be pressed */
-  approvalChecks?: WorkflowApprovalCheck[];
-  /** What is asked for could not be shown on the page, so it can't be approved from it */
-  notShown?: boolean;
   actions: RequestActionCalls;
 }
 
@@ -39,10 +35,9 @@ interface Props {
  * the in-app dialog (never a browser prompt); admin-api runs the step-up when the rule asks for it and
  * answers in the reader's language when it refuses.
  */
-export function RequestActions({ id, version, title, status, can, canRetry, approvalChecks = [], notShown = false, actions }: Props) {
+export function RequestActions({ id, version, title, status, can, canRetry, actions }: Props) {
   const router = useRouter();
-  const { t, locale } = useLanguage();
-  const [ticked, setTicked] = useState<readonly string[]>([]);
+  const { t } = useLanguage();
   const [busy, setBusy] = useState<Kind | null>(null);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [comment, setComment] = useState('');
@@ -71,17 +66,6 @@ export function RequestActions({ id, version, title, status, can, canRetry, appr
 
   return (
     <div className="flex flex-col gap-4">
-      {status === 'pending' && can.approve && !notShown && approvalChecks.length > 0 && (
-        <fieldset data-testid="approval-checks">
-          <legend className="text-sm font-semibold text-fg">{t('workflows.checksTitle')}</legend>
-          {approvalChecks.map(({ key, label }) => (
-            <label key={key} className="mt-1 flex min-h-11 items-center gap-3 text-sm text-fg">
-              <input type="checkbox" className="h-5 w-5 shrink-0" checked={ticked.includes(key)} onChange={(e) => setTicked((all) => (e.target.checked ? [...all, key] : all.filter((k) => k !== key)))} data-testid={`approval-check-${key}`} />
-              {locale === 'ar' ? label.ar : label.en}
-            </label>
-          ))}
-        </fieldset>
-      )}
       <div className="flex flex-wrap justify-end gap-2">
         {can.withdraw && (
           <ConfirmButton
@@ -130,14 +114,14 @@ export function RequestActions({ id, version, title, status, can, canRetry, appr
           <ConfirmButton
             label={t('workflows.approve')}
             busy={busy === 'approve'}
-            disabled={busy !== null || notShown || approvalChecks.some(({ key }) => !ticked.includes(key))}
+            disabled={busy !== null}
             primary
             buttonClassName="min-h-11 sm:min-h-0"
             title={t('workflows.approveTitle', { title })}
             body={t('workflows.approveBody')}
             confirmLabel={t('workflows.approve')}
             testId="approval-approve"
-            onConfirm={() => run('approve', () => actions.approve(id, version, '', approvalChecks.length ? [...ticked] : undefined))}
+            onConfirm={() => run('approve', () => actions.approve(id, version, ''))}
           />
         )}
       </div>

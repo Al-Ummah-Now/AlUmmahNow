@@ -52,7 +52,7 @@ const ALL_OUTCOMES: readonly ModerationAction[] = ['warning', 'removed', 'banned
  *              only, see reportOutcomeOptions). A warning is a notice to the person, sent from their page.
  *   post       deleted is the admin delete, restorable for 30 days; posts have no separate hide.
  *   live_chat  a message can be removed; it cannot carry a warning.
- *   ad         removed stops its campaign; banned refuses its sponsor and stops all the sponsor's campaigns (docs/features/ads.md).
+ *   ad         removed turns it off (docs/features/ads.md).
  */
 export const REPORT_OUTCOMES_BY_TYPE: Readonly<Record<ReportableEntityType, readonly ModerationAction[]>> = {
   video: ALL_OUTCOMES,
@@ -62,7 +62,7 @@ export const REPORT_OUTCOMES_BY_TYPE: Readonly<Record<ReportableEntityType, read
   live_chat: ['removed', 'banned', 'deleted', 'dismissed'],
   comment: ['removed', 'banned', 'deleted', 'dismissed'],
   post: ['banned', 'deleted', 'dismissed'],
-  ad: ['removed', 'banned', 'dismissed'],
+  ad: ['removed', 'dismissed'],
 };
 
 /** The outcomes that go through an admin delete of a content list page, and need its permission. */
@@ -71,8 +71,8 @@ const DELETES_THROUGH_ADMIN: ReadonlySet<ReportableEntityType> = new Set(['comme
 /** The permissions an outcome can need. */
 export type ReportOutcomePermission = 'users:manage' | 'content:delete' | 'ads:manage';
 
-/** Why an outcome is not offered: the type has no such action, the item is not there, the admin's role, or the ad is their own. */
-export type ReportOutcomeReason = 'not_for_type' | 'not_for_post_comment' | 'item_gone' | 'permission' | 'taken_down' | 'own_ad';
+/** Why an outcome is not offered: the type has no such action, the item is not there, or the admin's role. */
+export type ReportOutcomeReason = 'not_for_type' | 'not_for_post_comment' | 'item_gone' | 'permission' | 'taken_down';
 
 export interface ReportOutcomeOption {
   action: ModerationAction;
@@ -89,18 +89,15 @@ export function reportOutcomeOptions(input: {
   ownerKnown?: boolean;
   /** Under a takedown, and the reader is not a super admin (they can only dismiss the report). */
   takenDown?: boolean;
-  /** An ad the reader wrote or approved, and they are not a super admin: someone else dismisses its reports. Stopping it is theirs too. */
-  ownAd?: boolean;
   may: (permission: ReportOutcomePermission) => boolean;
 }): ReportOutcomeOption[] {
-  const { type, item, may, ownerKnown = false, takenDown = false, ownAd = false } = input;
+  const { type, item, may, ownerKnown = false, takenDown = false } = input;
   const reasonFor = (action: ModerationAction): ReportOutcomeReason | null => {
-    if (action === 'dismissed') return ownAd ? 'own_ad' : null;
+    if (action === 'dismissed') return null;
     if (takenDown) return 'taken_down';
     if (!(REPORT_OUTCOMES_BY_TYPE[type] ?? []).includes(action)) return 'not_for_type';
     if (type === 'comment' && action === 'deleted' && item?.parentType === 'post') return 'not_for_post_comment';
     if (item?.found === false && !(action === 'banned' && ownerKnown)) return 'item_gone';
-    // A sponsor is no account: both outcomes of an ad are the ads page's own
     if (type === 'ad') return may('ads:manage') ? null : 'permission';
     const permissions: ReportOutcomePermission[] = [];
     if (action === 'banned') permissions.push('users:manage');
@@ -180,9 +177,9 @@ export interface ReportedItemSummary {
   id: string;
   /** Under a takedown, and the reader is not a super admin: nothing else about it is shown. */
   takenDown?: boolean;
-  /** Title, or a text excerpt for comments and posts; an ad's headline and sponsor; null when unknown. */
+  /** Title, or a text excerpt for comments and posts; an ad's name; null when unknown. */
   title: string | null;
-  /** Video (or post) id of a reported comment, stream id of a reported chat message, campaign id of a reported ad (for its link). */
+  /** Video (or post) id of a reported comment, stream id of a reported chat message (for its link). */
   parentId: string | null;
   /** comment: what `parentId` is; null when it could not be read now. */
   parentType: 'video' | 'post' | null;
@@ -275,7 +272,7 @@ export interface ReportItemResult {
   history: ReportHistoryRow[];
   /** What the reader may decide about it. */
   outcomes: ReportOutcomeOption[];
-  /** An ad: the version that was reported, as people saw it. Null when it can't be read. */
+  /** An ad: as people see it. Null when it can't be read. */
   ad?: ReportedAdView | null;
 }
 

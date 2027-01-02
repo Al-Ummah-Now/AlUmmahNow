@@ -1338,7 +1338,7 @@ export interface Operations {
 				id: string;
 				sponsor: {
 					name: string;
-					kind: "sponsor" | "own";
+					kind: "sponsor";
 				};
 				paidBy: string | null;
 				headline: string;
@@ -1347,6 +1347,7 @@ export interface Operations {
 					url: string;
 					alt: string;
 				};
+				video?: string;
 				link: {
 					url: string;
 					domain: string;

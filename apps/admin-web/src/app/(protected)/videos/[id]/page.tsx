@@ -15,6 +15,7 @@ import { getAdminSession } from '@/lib/auth';
 import { canManageMedia } from '@/lib/roles';
 import { videoFailuresById } from '@/lib/api/failures';
 import { FailureWhy } from '@/components/content/failure';
+import { NoAdsCard } from '@/components/ads/NoAdsCard';
 import { CollaborationsCard } from '@/components/content/CollaborationsCard';
 import { VideoActions } from './VideoActions';
 import { VideoPlayer } from './VideoPlayer';
@@ -223,6 +224,7 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
           </SectionCard>
 
           <CollaborationsCard of="videos" id={v.id} page={collaborations} canManage={permissions.includes('videos:manage')} />
+          <NoAdsCard type="video" id={v.id} />
 
           <VideoActions
             key={v.id}

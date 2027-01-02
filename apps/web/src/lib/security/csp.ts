@@ -28,7 +28,7 @@ export const CSP_REPORT_PATH = '/api/security/csp-report';
 export const liveEdgeOrigins = (): string[] => brandOrigins('live');
 
 /** The page's brand's hosts for one app in every environment, as origins (production, stage, QA). */
-const brandOrigins = (app: 'live' | 'media'): string[] => [...brandHostSet(pageBrand(), app)].map((host) => `https://${host}`);
+const brandOrigins = (app: 'live' | 'media' | 'images'): string[] => [...brandHostSet(pageBrand(), app)].map((host) => `https://${host}`);
 
 export interface CspEnv {
   apiUrl?: string;
@@ -96,7 +96,7 @@ export function buildContentSecurityPolicy({ isDevelopment, insecureOrigin = fal
   const bunny = env.bunnyPullZone ? `https://${env.bunnyPullZone.replace(/^https?:\/\//, '')}` : '';
   // R2 media hosts (docs/media-delivery/RUNBOOK.md): the brand's, fixed per env, so listed rather than read from config
   const liveEdges = liveEdgeOrigins();
-  const mediaHosts = Array.from(new Set([...brandOrigins('media'), ...(env.mediaHost ? [`https://${env.mediaHost.replace(/^https?:\/\//, '').replace(/\/.*$/, '')}`] : [])]));
+  const mediaHosts = Array.from(new Set([...brandOrigins('media'), ...brandOrigins('images'), ...(env.mediaHost ? [`https://${env.mediaHost.replace(/^https?:\/\//, '').replace(/\/.*$/, '')}`] : [])]));
 
   const connectSrc = [
     "'self'",

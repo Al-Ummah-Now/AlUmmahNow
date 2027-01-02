@@ -44,7 +44,7 @@ function useNoteDrawn(drawn: boolean, { noteDrawn }: PageAd) {
 
 /** The card's place on the video page while the ad is asked for */
 function AdPlace({ side }: { side: boolean }) {
-  return <div className="ad-card" data-side={side || undefined} data-watch data-empty="true" aria-hidden="true" data-testid="ad-place" />;
+  return <div className="ad-card" data-side={side || undefined} data-watch data-empty="true" aria-hidden="true" data-testid="ad-place"><div className="hc-body" /><div className="hc-picture" /></div>;
 }
 
 export function HomeAd() {

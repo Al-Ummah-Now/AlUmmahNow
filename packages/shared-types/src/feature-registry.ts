@@ -1148,10 +1148,10 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     key: 'ads',
     group: 'sharing',
     name: { en: 'Ads', ar: 'الإعلانات' },
-    line: { en: 'Our own ads on Home and the video page, one per page', ar: 'إعلاناتنا في الرئيسية وصفحة المرئي، إعلان واحد في الصفحة' },
+    line: { en: 'Ads on Home and the video page, placed by our team, one per page', ar: 'إعلانات يضعها فريقنا في الرئيسية وصفحة المرئي، إعلان واحد في الصفحة' },
     help: {
-      en: 'No ads show on the website or in the apps. Campaigns and their results are kept. A page that is already open keeps its ad until it is reloaded.',
-      ar: 'لا تظهر إعلانات في الموقع ولا في التطبيقات. تبقى الحملات ونتائجها محفوظة. تُبقي الصفحة المفتوحة إعلانها حتى يُعاد تحميلها.',
+      en: 'No ads show on the website or in the apps. The ads and their counts are kept. A page that is already open keeps its ad until it is reloaded.',
+      ar: 'لا تظهر إعلانات في الموقع ولا في التطبيقات. تبقى الإعلانات وأعدادها محفوظة. تُبقي الصفحة المفتوحة إعلانها حتى يُعاد تحميلها.',
     },
     offMessage: { en: 'Ads are off right now.', ar: 'الإعلانات متوقفة الآن.' },
     default: false,

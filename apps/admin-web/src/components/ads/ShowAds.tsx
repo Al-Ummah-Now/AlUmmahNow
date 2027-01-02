@@ -12,7 +12,7 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { useRouter } from 'next/navigation';
 import { logger } from '@/lib/logger-client';
 
-/** The `ads` switch of the Features page, where the campaigns are. Turning it off is at once; turning it on is asked first. */
+/** The `ads` switch of the Features page, where the ads are. Turning it off is at once; turning it on is asked first. */
 export function ShowAds({ feature }: { feature: FeatureItem }) {
   const { t, locale } = useLanguage();
   const router = useRouter();
@@ -53,7 +53,7 @@ export function ShowAds({ feature }: { feature: FeatureItem }) {
       {pending && (
         <p className="mt-2 text-sm text-fg-muted">
           {t('ads.show.pending')}{' '}
-          <Link href={`/approvals/${encodeURIComponent(pending)}`} className={linkClass}>{t('ads.campaign.openRequest')}</Link>
+          <Link href={`/approvals/${encodeURIComponent(pending)}`} className={linkClass}>{t('ads.show.openRequest')}</Link>
         </p>
       )}
       {dialog}

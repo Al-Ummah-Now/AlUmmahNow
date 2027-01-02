@@ -141,18 +141,6 @@ export async function allowGuestReport(db: D1Database, hmacKey: string, limits: 
   return count(db, [{ key: `t:${day}:${target}`, limit: limits.targetDay, expiresAt }]);
 }
 
-const dayCounter = async (hmacKey: string, what: string, now: Date) => `d:${now.toISOString().slice(0, 10)}:${await keyed(hmacKey, `${now.toISOString().slice(0, 10)}|${what}`)}`;
-
-/** Whether this is the first time today (UTC) that `what` is asked about; kept like the limits' counters, as a keyed hash for two days. */
-export async function firstThisDay(db: D1Database, hmacKey: string, what: string, now = new Date()): Promise<boolean> {
-  return count(db, [{ key: await dayCounter(hmacKey, what, now), limit: 1, expiresAt: now.getTime() + 2 * 86_400_000 - 3_600_000 }]);
-}
-
-/** Takes that back, when what was to be done once could not be done. */
-export async function forgetThisDay(db: D1Database, hmacKey: string, what: string, now = new Date()): Promise<void> {
-  await db.prepare('DELETE FROM guest_report_limits WHERE k = ?').bind(await dayCounter(hmacKey, what, now)).run();
-}
-
 /** Cron: counters of past days (idx_guest_report_limits_expires). */
 export async function purgeGuestReportLimits(db: D1Database, now = new Date()): Promise<void> {
   await db.prepare('DELETE FROM guest_report_limits WHERE expires_at < ?').bind(now.getTime()).run();

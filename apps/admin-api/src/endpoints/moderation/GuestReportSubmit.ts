@@ -8,16 +8,16 @@
  * - Never merged: people on one network are not one person. The queue groups by item.
  * - Nothing about the reporter is stored: no name, email, address or identifier (reporter_id 'guest').
  * - Every attempt counts against the limits (lib/guest-report-limits.ts).
- * - Our own ads are public: theirs are also taken from people who are signed in, with reasons of their own
- *   (docs/features/ads.md §Report this ad), and lib/ads/reports.ts alerts the admins. One about an ad that nobody can
- *   have seen is answered the same and not kept.
+ * - Direct ads are public: theirs are also taken from people who are signed in, with reasons of their own
+ *   (docs/features/ads.md §Report this ad). One about an ad that is not there is answered the same and not kept.
  * - A child safety report and its alert are written in one transaction (lib/moderation/childSafety.ts).
  */
 import type { Context } from 'hono';
-import { AD_CREATIVE_ID, AD_REPORT_NOTE_MAX, AD_REPORT_REASONS, FEATURE_OFF_BODY, adReportText, isAdSurface, readAdReport, type AdReportReason, type ReportReason } from '@al-ummah/shared-types';
+import { AD_ID, AD_REPORT_NOTE_MAX, AD_REPORT_REASONS, FEATURE_OFF_BODY, adReportText, isAdSurface, type AdReportReason, type ReportReason } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { apiError } from '../../lib/api-error';
-import { AD_URGENT_DB_REASON, adsOn, alertAdReports, reportedAd, reportedBefore, type ReportedAd } from '../../lib/ads/reports';
+import { adsOn } from '../../lib/ads/reports';
+import { readAd } from '../../lib/ads/store';
 import { publishAdminLiveInBackground } from '../../lib/admin-live';
 import { checkHuman, recordAbuse } from '../../lib/bot-guard';
 import { safeEqual } from '../../lib/contact';
@@ -42,8 +42,8 @@ const REASON_TO_DB: Readonly<Record<string, ReportReason>> = {
 
 /** The same for an ad. What was chosen is kept in the text (adReportText). */
 const AD_REASON_TO_DB: Readonly<Record<AdReportReason, ReportReason>> = {
-  unsuitable: AD_URGENT_DB_REASON,
-  against_teachings: AD_URGENT_DB_REASON,
+  unsuitable: 'inappropriate',
+  against_teachings: 'inappropriate',
   misleading: 'misinformation',
   bad_link: 'other',
   other: 'other',
@@ -97,7 +97,7 @@ export function parseGuestReport(raw: unknown): { value: GuestReport } | { error
 
 function parseAdReport(entityId: string, chosen: string, surface: string, note: string): { value: GuestReport } | { errors: Record<string, string> } {
   const errors: Record<string, string> = {};
-  if (!AD_CREATIVE_ID.test(entityId)) errors.entityId = entityId ? 'invalid' : 'required';
+  if (!AD_ID.test(entityId)) errors.entityId = entityId ? 'invalid' : 'required';
   const reason = (AD_REPORT_REASONS as readonly string[]).includes(chosen) ? (chosen as AdReportReason) : null;
   if (!reason) errors.reason = 'invalid';
   if (note.length > AD_REPORT_NOTE_MAX) errors.details = 'too_long';
@@ -187,26 +187,22 @@ export async function guestReportSubmit(c: Context<{ Bindings: AdminBindings }>)
   if (!allowed) return limited();
 
   // The answer is the same whether or not there is such an ad. Not known: the report is kept
-  let ad: ReportedAd | null = null;
   if (report.entityType === 'ad') {
     try {
-      ad = await reportedAd(env.SEARCH_DB as unknown as D1Database, report.entityId, now);
-      if (!ad?.approved) {
-        logger.info('[GuestReport] Not kept: no ad that anyone can have seen');
+      if (!(await readAd(env.SEARCH_DB as unknown as D1Database, report.entityId))) {
+        logger.info('[GuestReport] Not kept: no such ad');
         return c.json({ success: true }, 201);
       }
     } catch (error) {
       logger.warn('[GuestReport] The ad could not be read', { error: error instanceof Error ? error.message : String(error) });
     }
-    const content = ad && readAdReport(report.description);
-    if (ad && content && (await reportedBefore(db as never, key, ad, networkPrefix(ip).wide, now))) report.description = adReportText({ ...content, again: true });
   }
 
   const at = now.toISOString();
   await db.batch([
     db
       .prepare("INSERT INTO reports (id, entity_type, entity_id, entity_parent_id, reporter_id, reason, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
-      .bind(crypto.randomUUID(), report.entityType, report.entityId, ad?.campaignId ?? report.parentId, GUEST_REPORTER_ID, report.reason, report.description, at),
+      .bind(crypto.randomUUID(), report.entityType, report.entityId, report.parentId, GUEST_REPORTER_ID, report.reason, report.description, at),
     ...(childSafety ? [childSafetyAlertStatement(db, report.entityType, report.entityId, at)] : []),
   ]);
 
@@ -214,8 +210,8 @@ export async function guestReportSubmit(c: Context<{ Bindings: AdminBindings }>)
 
   logger.info('[GuestReport] Filed', { entityType: report.entityType, reason: report.reason });
   publishAdminLiveInBackground(c, 'moderation', { kind: 'changed', key: 'reports', queue: 'reports' });
-  if (childSafety || ad) {
-    const work = ad ? alertAdReports(env as ChildSafetyEnv, ad, report, key, now) : deliverChildSafety(env as ChildSafetyEnv);
+  if (childSafety) {
+    const work = deliverChildSafety(env as ChildSafetyEnv);
     try {
       c.executionCtx.waitUntil(work);
     } catch {

@@ -3,7 +3,7 @@
 import { useId } from 'react';
 
 /** One on/off setting: a toggle with its name and what it does beside it. */
-export function Switch({ label, help, checked, disabled, onChange, testId, setting }: { label: string; help?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void; testId: string; /** Its name in the settings search (lib/settings-search) */ setting?: string }) {
+export function Switch({ label, help, checked, disabled, onChange, testId, setting, bare = false }: { label: string; help?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void; testId: string; /** Its name in the settings search (lib/settings-search) */ setting?: string; /** Only the toggle is seen, where the place says what it is: a table's column */ bare?: boolean }) {
   const id = useId();
   return (
     <div data-setting={setting} className="flex items-start gap-3">
@@ -22,7 +22,7 @@ export function Switch({ label, help, checked, disabled, onChange, testId, setti
       >
         <span aria-hidden="true" className={`absolute top-0.5 size-[1.125rem] rounded-full bg-surface shadow transition-all ${checked ? 'start-[1.375rem]' : 'start-0.5'}`} />
       </button>
-      <div>
+      <div className={bare ? 'sr-only' : undefined}>
         <label id={`${id}-label`} htmlFor={id} className="text-sm font-medium text-fg">{label}</label>
         {help && <p id={`${id}-help`} className="text-xs text-fg-muted">{help}</p>}
       </div>
