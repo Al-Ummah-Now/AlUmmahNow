@@ -1097,6 +1097,7 @@ const NAME_THE_ANSWER = [
 	'lib/media/r2-delivery.ts',
 	'lib/media/video-blur-answer.ts',
 	'lib/media/video-blur-make.ts',
+	'lib/media/video-blur-queue.ts',
 	'lib/search/query.ts',
 	'lib/transformations.ts',
 ];
