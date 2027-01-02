@@ -53,12 +53,12 @@ const making = (env: MediaEnv, videoId: string, jobId: string) => env.SEARCH_DB!
 const send = (env: MediaEnv, videoId: string, jobId: string) => env.TRANSCODE_QUEUE!.send({ kind: 'blur_women', videoId, jobId } satisfies WomenJobMessage);
 
 /** The newest encode that is finished: while another is made, the one before. */
-const finished = ({ r2 }: MediaVideo) => (r2?.status === 'ready' ? r2 : r2?.previous);
+export const finishedEncode = ({ r2 }: MediaVideo) => (r2?.status === 'ready' ? r2 : r2?.previous);
 
 /** The separate sound tracks that play beside that encode. None: the original alone is the sound it has anyway. */
 function tracksOf(video: MediaVideo): WomenWork['audio'] {
 	const pkg = video.audioPackage;
-	const tracks = pkg?.master && pkg.rev === finished(video)?.rev ? packagedAudioTracks(video) : [];
+	const tracks = pkg?.master && pkg.rev === finishedEncode(video)?.rev ? packagedAudioTracks(video) : [];
 	return tracks.some((t) => t.id !== ORIGINAL_AUDIO_TRACK_ID) ? { of: pkg!.master!, tracks: tracks as NonNullable<WomenWork['audio']>['tracks'] } : undefined;
 }
 
@@ -69,7 +69,7 @@ function tracksOf(video: MediaVideo): WomenWork['audio'] {
 export async function orderVersion(env: MediaEnv, videoId: string, places?: WomenPlaces, now = Date.now()): Promise<boolean> {
 	if (!env.SEARCH_DB || !env.TRANSCODE_QUEUE || !env.MEDIA_PRIVATE || !(await blurWomenOn(env))) return false;
 	const video = await repo(env).getObject(videoId);
-	if (!video || isHeld(video) || !finished(video)) return false;
+	if (!video || isHeld(video) || !finishedEncode(video)) return false;
 	const source = contentOf(video);
 	const before = await env.SEARCH_DB.prepare('SELECT source, places FROM video_blur WHERE video_id = ?').bind(videoId).first<{ source: string; places: string | null }>();
 	const [jobId, rev] = [crypto.randomUUID(), newMediaRev()];
@@ -90,7 +90,7 @@ export async function orderVersion(env: MediaEnv, videoId: string, places?: Wome
 export async function versionWork(env: MediaEnv, { videoId, jobId }: { videoId: string; jobId: string }): Promise<WomenWork | null> {
 	const row = await making(env, videoId, jobId);
 	const video = row && (await blurWomenOn(env)) ? await repo(env).getObject(videoId) : null;
-	const from = video && finished(video);
+	const from = video && finishedEncode(video);
 	if (!row || !video || isHeld(video) || contentOf(video) !== row.source || !from?.result?.durationSeconds) return null;
 	const audio = tracksOf(video);
 	await env.SEARCH_DB!.prepare('UPDATE video_blur SET audio_json = ?3 WHERE video_id = ?1 AND job_id = ?2').bind(videoId, jobId, audio ? JSON.stringify({ of: audio.of, trackIds: audio.tracks.map((t) => t.id) }) : null).run();
@@ -115,7 +115,7 @@ export async function applyVersionReport(env: MediaEnv, report: WomenReport, now
 		return { applied: false, why: 'failed' };
 	}
 	const video = await repo(env).getObject(videoId);
-	const of = video && finished(video)?.rev;
+	const of = video && finishedEncode(video)?.rev;
 	const made = row.audioJson ? (JSON.parse(row.audioJson) as { of: string; trackIds: string[] }) : null;
 	// It has the sound of one that was taken away meanwhile
 	const muted = !!report.audio && !!made?.trackIds.some((id) => !audibleTracksOf(video as never, [id]).length);

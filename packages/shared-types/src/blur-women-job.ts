@@ -19,6 +19,13 @@ export function isWomenJobMessage(body: unknown): body is WomenJobMessage {
   return !!b && b.kind === 'blur_women' && typeof b.videoId === 'string' && isMediaVideoId(b.videoId) && typeof b.jobId === 'string' && JOB_ID.test(b.jobId);
 }
 
+/** The longest a try may take. Measured, with reading and writing left out: a minute of video takes up to about half a minute on four processors. */
+export const womenMaxSeconds = (durationSeconds: number): number => Math.min(12 * 3600, 300 + Math.ceil(durationSeconds));
+/** A try is seen to be over at the next look, and stopping takes a moment: reserved as well */
+export const WOMEN_MARGIN_SECONDS = 60;
+/** What the check of a video kept of the spending limit for the making of its blurred version */
+export const womenHold = (videoId: string): string => `women-of:${videoId}`;
+
 /** What api-videos answers when the work begins. The files always go to the private folder `rev`; api-videos moves them. */
 export interface WomenWork {
   rev: string;

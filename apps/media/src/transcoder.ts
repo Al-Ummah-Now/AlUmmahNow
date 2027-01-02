@@ -2,6 +2,7 @@ import {
 	studioExportFileKey, studioExportLogoKey, studioExportSpecKey, studioExportSpecSchema,
 	studioTitleDirection, studioTitleLines, studioTitleSide, studioOriginalKey, studioSourceKey, type StudioRenderJob, type StudioSourceChoice,
 	tenantMap,
+	womenHold,
 } from '@al-ummah/shared-types';
 /**
  * One FFmpeg container per video (Durable Object named by the video id), so a
@@ -383,7 +384,7 @@ export class Transcoder extends Container<Env> {
 		storage: this.ctx.storage,
 		now: () => Date.now(),
 		work: (job) => askWomenWork(this.env, job),
-		reserve: (tryId, seconds) => reserveBlurSpend(this.env, tryId, 'women', seconds),
+		reserve: (tryId, seconds, videoId) => reserveBlurSpend(this.env, tryId, 'women', seconds, womenHold(videoId)),
 		settle: async (tryId, seconds) => void (await budgetOf(this.env).settleBlur(tryId, seconds)),
 		launch: async ({ jobId, source, prefix, places, durationSeconds, tracks }) => {
 			await this.setOutboundByHosts<object>({

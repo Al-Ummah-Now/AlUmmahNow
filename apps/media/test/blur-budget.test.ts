@@ -1,7 +1,7 @@
 /** The spending limit of blurring women in videos: what starts, what counts, and that every doubt counts as spent. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLUR_MAX_SECONDS, blurLimit, containerCost, currentBudget, emptyBudget, reserveBlur, reserveBlurSpend, settleBlur, viewBudget, type BlurBudget } from '../src/blur-budget';
+import { BLUR_MAX_SECONDS, blurLimit, containerCost, currentBudget, emptyBudget, holdBlur, reserveBlur, reserveBlurSpend, settleBlur, viewBudget, type BlurBudget } from '../src/blur-budget';
 
 const T = Date.parse('2027-01-10T12:00:00Z');
 const HOUR = 3600;
@@ -20,9 +20,9 @@ describe('the spending limit', () => {
 			b = r.state;
 			if (r.answer.granted) granted++;
 			else assert.equal(r.answer.reason, 'limit');
-			assert.ok(left(b) <= 3.5, 'checks leave 30% for the others');
+			assert.ok(left(b) <= 4, 'checks leave 20% for the others');
 		}
-		assert.equal(granted, 8, 'eight hours are $3.21; the ninth would pass $3.50');
+		assert.equal(granted, 9, 'nine hours are $3.61; the tenth would pass $4');
 		assert.ok(viewBudget(b, $(5), T).reachedAt);
 		b = settleBlur(b, 't0', 600, T);
 		const again = ask(b, 'next', HOUR);
@@ -31,8 +31,8 @@ describe('the spending limit', () => {
 		assert.equal(ask(again.state, 'pictures', HOUR, T, 'picture').answer.granted, true, 'and so can the pictures people upload');
 	});
 
-	it('each kind stops at its part of the total, whoever spent it: checks 70%, pictures 85%, the whole-picture blur 100%', () => {
-		for (const [kind, hours] of [['check', 8], ['picture', 10], ['women', 12]] as const) {
+	it('each kind stops at its part of the total, whoever spent it: checks 80%, pictures 90%, later tries of a blurred version 100%', () => {
+		for (const [kind, hours] of [['check', 9], ['picture', 11], ['women', 12]] as const) {
 			for (const spender of ['check', 'picture', 'women'] as const) {
 				let b = emptyBudget(T);
 				for (let i = 0; i < hours - 1; i++) b = settleBlur(ask(b, `${i}`, HOUR, T, i < 5 ? spender : 'women').state, `${i}`, HOUR, T);
@@ -42,6 +42,28 @@ describe('the spending limit', () => {
 			}
 		}
 		assert.deepEqual(ask(emptyBudget(T), 'x', HOUR, T, 'toString' as never).answer, { granted: false, reason: 'bad_request' });
+	});
+
+	it('a check keeps the money for the blurred version, which takes its place, also when nothing else is left', () => {
+		let b = ask(emptyBudget(T), 'video:1', 9 * HOUR).state;
+		b = settleBlur(holdBlur(b, 'women-of:v', 2 * HOUR, T), 'video:1', 7 * HOUR, T);
+		assert.equal(left(b), 9 * 0.40104);
+		b = ask(b, 'other', 3 * HOUR, T, 'women').state;
+		assert.equal(ask(b, 'x', 2 * HOUR, T, 'women').answer.granted, false, 'nobody else gets it');
+		const made = reserveBlur(b, $(5), 'women:1', 'women', 2 * HOUR, T, 'women-of:v');
+		assert.equal(made.answer.granted, true);
+		assert.equal(left(made.state), 12 * 0.40104, 'counted once');
+		assert.equal(ask(made.state, 'women:2', 2 * HOUR, T, 'women').answer.granted, false);
+		// What can't be had keeps what was kept; a kept part that nobody used counts as spent after a day
+		assert.deepEqual(reserveBlur(b, $(5), 'women:1', 'women', 5 * HOUR, T, 'women-of:v').state.open['women-of:v'], b.open['women-of:v']);
+		assert.equal(viewBudget(b, $(5), T + (BLUR_MAX_SECONDS + 1) * 1000).reserved, 0);
+		assert.equal(left(b, T + (BLUR_MAX_SECONDS + 1) * 1000), 12 * 0.40104);
+	});
+
+	it('the check of one video may use a tenth of the limit', () => {
+		assert.equal(viewBudget(emptyBudget(T), $(23), T).videoSeconds, 20_646);
+		assert.ok(containerCost(20_646) <= $(2.3));
+		assert.equal(viewBudget(emptyBudget(T), null, T).videoSeconds, 0);
 	});
 
 	it('counts every try: a retry reserves again, and the same reservation is never given twice', () => {
@@ -69,7 +91,7 @@ describe('the spending limit', () => {
 		x = ask(x, 'running', HOUR, eve).state;
 		x = { ...x, reachedAt: eve };
 		const feb = viewBudget(x, $(5), eve + HOUR * 1000);
-		assert.deepEqual(feb, { month: '2027-02', limit: 5, spent: 0, reserved: 0.40104, reachedAt: null });
+		assert.deepEqual(feb, { month: '2027-02', limit: 5, spent: 0, reserved: 0.40104, videoSeconds: 4488, reachedAt: null });
 		assert.equal(viewBudget(x, $(5), eve + 2 * BLUR_MAX_SECONDS * 1000).spent, 0, 'lost in January: January paid for it');
 	});
 

@@ -8,7 +8,7 @@
  * in a place of its own until the next step takes it up, so that no step under way writes over it. Each try reserves the most it can cost before its container starts, and is stopped at that time (blur-budget.ts). How it
  * ended is stored before it is told, and told until api-videos took it.
  */
-import { mediaPrefix, type AudioPackageTrack, type WomenJobMessage, type WomenReport, type WomenWork } from '@al-ummah/shared-types';
+import { mediaPrefix, WOMEN_MARGIN_SECONDS, womenMaxSeconds, type AudioPackageTrack, type WomenJobMessage, type WomenReport, type WomenWork } from '@al-ummah/shared-types';
 import type { BlurReservation } from './blur-budget';
 import { foundNoContainer, isContainerCapacityError } from './container-start';
 import { errorText, log } from './env';
@@ -19,8 +19,6 @@ const WATCH_SECONDS = 20;
 const MAX_SILENT = 6;
 /** The longest a look waits for an answer */
 const ASK_SECONDS = 15;
-/** A try is seen to be over at the next look, and stopping takes a moment: reserved as well */
-export const MARGIN_SECONDS = 60;
 /** Starts that found no container, the spending limit unreadable or api-videos away: no try of the work */
 const WAIT_SECONDS = 120;
 /** About three hours of them; the daily sweep of api-videos begins again after that */
@@ -30,9 +28,6 @@ const RETRY_SECONDS = [300, 1800];
 const MAX_TELLS = 90;
 /** A chain whose next step is this late is dead: the same job sent again begins a new one */
 const DEAD_MS = 10 * 60 * 1000;
-
-/** The longest a try may take. Measured, with reading and writing left out: a minute of video takes up to about half a minute on four processors. */
-export const womenMaxSeconds = (durationSeconds: number): number => Math.min(12 * 3600, 300 + Math.ceil(durationSeconds));
 
 interface Order {
 	videoId: string;
@@ -59,7 +54,7 @@ export interface WomenHost {
 	now(): number;
 	/** Null: not wanted any more */
 	work(job: WomenJobMessage): Promise<WomenWork | null>;
-	reserve(tryId: string, seconds: number): Promise<BlurReservation>;
+	reserve(tryId: string, seconds: number, videoId: string): Promise<BlurReservation>;
 	settle(tryId: string, seconds: number): Promise<void>;
 	/** Starts the container with what this job may read and write, and gives it the work */
 	launch(order: { jobId: string; source: string; prefix: string; places: string; durationSeconds: number; tracks?: AudioPackageTrack[] }): Promise<void>;
@@ -167,7 +162,7 @@ export class WomenRun {
 		const seconds = womenMaxSeconds(work.durationSeconds);
 		const starts = order.starts + 1;
 		const tryId = `women:${jobId}:${starts}`;
-		const asked = await this.host.reserve(tryId, seconds + MARGIN_SECONDS);
+		const asked = await this.host.reserve(tryId, seconds + WOMEN_MARGIN_SECONDS, videoId);
 		if (!asked.granted) {
 			if (asked.reason !== 'limit') return this.wait({ ...order, starts }, `no reservation: ${asked.reason}`);
 			return this.over(order, { type: 'failed', error: "the month's spending limit is reached", limit: true });

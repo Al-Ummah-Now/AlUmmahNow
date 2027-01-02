@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { isWomenJobMessage, womenWorkOf, type WomenWork } from '@al-ummah/shared-types';
 import { NO_INSTANCE, transcoderHost } from './fixtures/container-host';
-import { MARGIN_SECONDS, WomenRun, WOMEN_TRIES, womenMaxSeconds, type WomenAnswer, type WomenHost } from '../src/women-run';
+import { WOMEN_MARGIN_SECONDS as MARGIN_SECONDS, womenMaxSeconds } from '@al-ummah/shared-types';
+import { WomenRun, WOMEN_TRIES, type WomenAnswer, type WomenHost } from '../src/women-run';
 
 const VIDEO = '00000000-0000-4000-8000-000000000001';
 const job = (jobId = 'women-job-1') => ({ kind: 'blur_women', videoId: VIDEO, jobId }) as const;
@@ -355,7 +356,7 @@ it('the real object makes it: only the named folders, the limit asked first, its
 	await host.runNext('womenStep');
 	assert.deepEqual(reports, [{ path: '/internal/media/women', body: { videoId: VIDEO, jobId: 'women-job-1', rev: WORK.rev, type: 'ready', audio: true } }]);
 	assert.equal(host.container.running, false);
-	assert.deepEqual(spent, [['blur-budget', 'reserve', 'women:women-job-1:1', 'women', womenMaxSeconds(600) + MARGIN_SECONDS], ['blur-budget', 'settle', 'women:women-job-1:1']]);
+	assert.deepEqual(spent, [['blur-budget', 'reserve', 'women:women-job-1:1', 'women', womenMaxSeconds(600) + MARGIN_SECONDS, `women-of:${VIDEO}`], ['blur-budget', 'settle', 'women:women-job-1:1']]);
 });
 
 it('reads only whole messages', () => {

@@ -2,7 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { acquireHelpers, acquireSlot, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotLine, type SlotState, waitingExports } from './slot-state';
 import type { ExportWait, TranscodeRange } from '@al-ummah/shared-types';
-import { blurLimit, emptyBudget, reserveBlur, settleBlur, viewBudget, type BlurBudget, type BlurBudgetView, type BlurJobKind, type BlurReservation } from './blur-budget';
+import { blurLimit, currentBudget, emptyBudget, holdBlur, reserveBlur, settleBlur, viewBudget, type BlurBudget, type BlurBudgetView, type BlurJobKind, type BlurReservation } from './blur-budget';
 import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { errorText, log, type Env } from './env';
 
@@ -72,10 +72,21 @@ export class TranscodeSlots extends DurableObject<Env> {
 		return (await this.ctx.storage.get<BlurBudget>('blur-budget')) ?? emptyBudget(Date.now());
 	}
 
-	async reserveBlur(tryId: string, kind: BlurJobKind, seconds: number): Promise<BlurReservation> {
-		const { state, answer } = reserveBlur(await this.budget(), blurLimit(this.env.BLUR_BUDGET_CENTS), tryId, kind, seconds, Date.now());
+	async reserveBlur(tryId: string, kind: BlurJobKind, seconds: number, held?: string): Promise<BlurReservation> {
+		const { state, answer } = reserveBlur(await this.budget(), blurLimit(this.env.BLUR_BUDGET_CENTS), tryId, kind, seconds, Date.now(), held);
 		await this.ctx.storage.put('blur-budget', state);
 		return answer;
+	}
+
+	async holdBlur(id: string, seconds: number): Promise<void> {
+		await this.ctx.storage.put('blur-budget', holdBlur(await this.budget(), id, seconds, Date.now()));
+	}
+
+	/** What was kept is not needed: nothing ran. */
+	async dropBlurHold(id: string): Promise<void> {
+		const state = currentBudget(await this.budget(), Date.now());
+		delete state.open[id];
+		await this.ctx.storage.put('blur-budget', state);
 	}
 
 	async settleBlur(tryId: string, seconds: number): Promise<void> {

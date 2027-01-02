@@ -28,6 +28,7 @@ import { collectDeliveryCosts } from './lib/media/costs';
 import { startOriginalsSweep } from './lib/media/originals-sweep-job';
 import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
 import { createBlurPicturesInternalRouter } from './endpoints/media/blurPicturesInternal';
+import { createBlurVideosInternalRouter } from './endpoints/media/blurVideosInternal';
 import { createBlurCorrectionsInternalRouter } from './endpoints/media/blurCorrectionsInternal';
 import { finishRemovals, reportPictureTrouble } from './lib/media/picture-check';
 import { sweepVersions } from './lib/media/video-blur-make';
@@ -610,6 +611,8 @@ app.route('/api/social', socialRouter as never);
 app.route('/internal/media', createMediaInternalRouter() as never);
 // Uploaded pictures while women are blurred: apps/blur-check asks for one and brings the answer
 app.route('/internal/blur-pictures', createBlurPicturesInternalRouter() as never);
+// And the videos, one at a time
+app.route('/internal/blur-videos', createBlurVideosInternalRouter() as never);
 // What the check got wrong: admin-api's list, who looked, and what was decided
 app.route('/internal/blur-corrections', createBlurCorrectionsInternalRouter() as never);
 app.route('/internal/discovery', createDiscoveryInternalRouter() as never);
