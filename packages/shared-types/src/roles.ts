@@ -3,8 +3,9 @@
  *
  * The auth server only names roles in the token ("Super Admin", "Admin",
  * "Moderator"); what a role may do is decided by each app. These helpers just
- * read the names the same way everywhere: case, spaces and dashes don't matter
- * ("Super Admin", "super-admin", "super_admin" and "superadmin" all match).
+ * read the names the same way everywhere, and only the names the auth server
+ * knows: "Super Admin", "super-admin" and "super_admin", in any case. Any other
+ * spelling is another role, which may do nothing here.
  */
 
 export const ROLE_IDS = {
@@ -21,13 +22,9 @@ export const ROLE_IDS = {
 
 export type RoleId = (typeof ROLE_IDS)[keyof typeof ROLE_IDS];
 
-/** Spellings without a separator that mean a known role */
-const ALIASES: Record<string, string> = { superadmin: ROLE_IDS.superAdmin };
-
-/** "Super Admin" -> "super_admin", "admin" -> "admin". */
+/** "Super Admin" -> "super_admin", "admin" -> "admin". One plain space or dash stands for "_"; nothing else is read into a name. */
 export function normalizeRole(role: unknown): string {
-  const id = String(role ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-  return ALIASES[id] ?? id;
+  return typeof role === 'string' ? role.toLowerCase().replace(/[ -]/g, '_') : '';
 }
 
 /** A token's role claim, normalized; empty and non-string entries dropped. */

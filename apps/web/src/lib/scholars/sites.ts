@@ -5,6 +5,7 @@
  *   https://auth.qa.<site> → https://cms.qa.<site>, https://www.qa.<site>
  * Anything else (localhost) gives '' unless CMS_URL / WWW_URL are set: the links are then hidden.
  */
+import { hasAnyRole } from '@al-ummah/shared-types';
 import { brandOrigin, tenantForHost, type TenantEnvironment } from '@al-ummah/tenancy';
 
 const ENVIRONMENTS: TenantEnvironment[] = ['production', 'stage', 'qa'];
@@ -35,7 +36,7 @@ export function deriveWwwUrl(issuer: string | undefined, explicit?: string): str
 
 /** The auth role that writes articles. Token roles are display names ("Scholar"). */
 export function isScholar(roles: readonly string[] | undefined): boolean {
-  return !!roles?.some((r) => typeof r === 'string' && r.trim().toLowerCase() === 'scholar');
+  return hasAnyRole(roles, ['scholar']);
 }
 
 /**

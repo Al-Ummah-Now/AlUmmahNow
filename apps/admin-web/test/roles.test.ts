@@ -17,7 +17,7 @@ describe('normalizeRole', () => {
 
   it('leaves ids unchanged and handles missing values', () => {
     assert.equal(normalizeRole('super_admin'), 'super_admin');
-    assert.equal(normalizeRole(' super-admin '), 'super_admin');
+    assert.equal(normalizeRole('super-admin'), 'super_admin');
     assert.equal(normalizeRole(undefined), '');
   });
 });
