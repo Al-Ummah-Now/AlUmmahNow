@@ -1925,7 +1925,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
       blurVideoPartlyTitle: 'Your video was partly corrected',
       blurVideoPartlyMessage: 'We corrected the blur in “{videoTitle}”. Some people are shown clearly now, and others stay blurred.',
       blurVideoKeptTitle: 'The blur in your video stays',
-      blurVideoKeptMessage: 'We looked at “{videoTitle}” again, and the blur stays as it is.',
+      blurVideoKeptMessage: 'We looked at “{videoTitle}” again, and people in it are still blurred.',
       blurVideoBlurredTitle: 'People in your video are blurred now',
       blurVideoBlurredMessage: 'We looked at “{videoTitle}” again, and people in it are blurred now.',
       uploadReadyMessage: 'Your video “{videoTitle}” has finished processing',

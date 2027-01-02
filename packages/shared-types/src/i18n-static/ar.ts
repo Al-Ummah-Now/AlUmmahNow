@@ -1924,7 +1924,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
       blurVideoPartlyTitle: 'صُحّح التمويه في مرئيك جزئيًا',
       blurVideoPartlyMessage: 'صحّحنا التمويه في «{videoTitle}». يظهر بعض الأشخاص الآن بوضوح، ويبقى آخرون مموّهين.',
       blurVideoKeptTitle: 'يبقى التمويه في مرئيك',
-      blurVideoKeptMessage: 'نظرنا في «{videoTitle}» مرة أخرى، ويبقى التمويه فيه كما هو.',
+      blurVideoKeptMessage: 'راجعنا «{videoTitle}» مرة أخرى، ولا يزال فيه أشخاص مموّهون.',
       blurVideoBlurredTitle: 'في مرئيك الآن أشخاص مموّهون',
       blurVideoBlurredMessage: 'راجعنا «{videoTitle}» مرة أخرى، وفيه الآن أشخاص مموّهون.',
       uploadReadyMessage: 'اكتملت معالجة مرئيك «{videoTitle}»',

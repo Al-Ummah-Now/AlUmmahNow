@@ -747,6 +747,25 @@ describe('a decision about a video', () => {
 			const [notice, ...more] = s.env.queue.messages.map((m: any) => m.payload).filter((p: any) => p?.notificationKey?.startsWith('blur'));
 			assert.deepEqual([notice.notificationKey, notice.entityId, more.length], ['blurVideoKept', ID, 0], 'nothing was corrected for them, and it is about the video');
 		});
+		it('a check of another file ends what the team was told about a notice of the one before', async () => {
+			const s = await asked();
+			Object.assign(s.env, { ERRORS_INGEST_URL: 'https://errors.test/ingest', INTERNAL_API_KEY: 'k' });
+			const { id } = await s.one();
+			s.env.SEARCH_DB.db.prepare("UPDATE blur_cases SET source = 'the file before'").run();
+			const real = globalThis.fetch;
+			const gone: string[] = [];
+			globalThis.fetch = (async (_url: string, init: RequestInit) => {
+				gone.push(...(JSON.parse(init.body as string).resolved ?? []).map((r: { key: string }) => r.key));
+				return new Response(null);
+			}) as never;
+			try {
+				await saveVideoCheck(s.env, ID, { of: (await s.read()).r2.rev, result: 'none' }, NOW);
+				await new Promise((done) => setTimeout(done, 5));
+			} finally {
+				globalThis.fetch = real;
+			}
+			assert.deepEqual(gone, [`blur-notice:${id}`]);
+		});
 		it('nothing is told while no version can be played', async () => {
 			const s = await asked();
 			await s.decide('keep');
@@ -759,6 +778,46 @@ describe('a decision about a video', () => {
 			assert.equal(JSON.parse((await s.one()).tell_json).failed, undefined, 'that is no failure');
 			s.env.videos.store.set(ID, whole);
 			assert.deepEqual(await s.told(NOW + 3600_000), s.notice('blurVideoKept'));
+		});
+		it('the undo of a second decision leaves what the first one showed', async () => {
+			for (const second of ['keep', { n: 1, show: false }] as const) {
+				const s = await asked();
+				await s.decide('people', people({ n: 1, show: true }, { n: 2, show: false }));
+				await s.make();
+				const { id, version } = second === 'keep' ? await s.decide('keep', {}, NOW + 1) : await s.decide('people', people(second), NOW + 1);
+				await undoDecision(s.env, { id, actorId: 'mod', version }, NOW + 2);
+				await finishCorrections(s.env, NOW + 2);
+				await s.decide('keep', {}, NOW + 3);
+				if ((await s.one()).apply === 'waits') await s.make();
+				assert.deepEqual(await s.told(NOW + 3), s.notice('blurVideoPartly'));
+			}
+		});
+		it('also when the second one would have told nobody', async () => {
+			const s = await asked();
+			await s.decide('keep');
+			assert.deepEqual(await s.told(), s.notice('blurVideoKept'));
+			await s.decide('people', people({ n: 1, show: true }, { n: 2, show: false }), NOW + 1);
+			await s.make();
+			const { id, version, tellsOwner } = await s.decide('people', people({ n: 1, show: false }), NOW + 2);
+			assert.equal(tellsOwner, false);
+			await undoDecision(s.env, { id, actorId: 'mod', version }, NOW + 3);
+			await finishCorrections(s.env, NOW + 3);
+			await s.decide('keep', {}, NOW + 4);
+			if ((await s.one()).apply === 'waits') await s.make();
+			assert.deepEqual(await s.told(NOW + 4), s.notice('blurVideoPartly'));
+		});
+		it('who was shown before they asked is no correction', async () => {
+			const s = await setup({ tracks: [...PLACES.tracks, { at: [0, 1000, 2000], box: [[0.4, 0, 0.5, 0.1], [0.4, 0, 0.5, 0.1], [0.4, 0, 0.5, 0.1]], blur: [true, true, true] }] });
+			await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'usr_x', want: 'show' }, NOW);
+			await s.decide('people', people({ n: 1, show: true }, { n: 2, show: false }));
+			await s.make();
+			await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'owner', want: 'show' }, NOW + 1);
+			await s.decide('people', people({ n: 3, show: true }), NOW + 2);
+			await s.make();
+			await s.decide('people', people({ n: 3, show: false }), NOW + 3);
+			await s.make();
+			await tellOwners(s.env, NOW + 3 + TELL_MS);
+			assert.deepEqual(s.env.queue.messages.flatMap((m: any) => (m.payload?.notificationKey?.startsWith('blur') ? [m.payload.notificationKey] : [])), ['blurVideoKept']);
 		});
 		it('what an undone decision showed is not told with the next one', async () => {
 			const s = await asked();

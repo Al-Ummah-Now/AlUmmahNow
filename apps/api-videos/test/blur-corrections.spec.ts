@@ -1173,6 +1173,7 @@ describe('the notice to the owner who asked', () => {
 			const reported = async () => (await new Promise((done) => setTimeout(done, 5)), errors.splice(0));
 			const tries = async (n: number, from = 0) => { for (let i = from; i < from + n; i++) await tellOwners(s.env, NOW + TELL_MS + i * MINUTES); };
 			const key = `blur-notice:${s.one().id}`;
+			await reported();
 			return { ...s, away, reported, tries, key };
 		};
 		it('does not stop the next one', async () => {
@@ -1208,17 +1209,19 @@ describe('the notice to the owner who asked', () => {
 			assert.equal(await retryNotice(s.env, s.one().id, NOW + TELL_MS), 'waits');
 			assert.equal(s.one().tell_at, NOW + TELL_MS);
 		});
-		it('is one item for the team after three tries in a row, however long it goes on, and the item goes when it was sent', async () => {
+		it('is one item for the team after three tries in a row, and after every three more, should the report be lost; it goes when the notice was sent', async () => {
 			const s = await failing();
 			await s.tries(TELL_TRIES - 1);
 			assert.deepEqual(await s.reported(), [], 'it may pass');
-			await s.tries(3, TELL_TRIES - 1);
+			await s.tries(TELL_TRIES, TELL_TRIES - 1);
 			const [item, ...more] = await s.reported();
-			assert.deepEqual(more, []);
+			assert.deepEqual(more, [], 'not with every try');
+			await s.tries(1, 2 * TELL_TRIES - 1);
+			assert.deepEqual((await s.reported()).map((again) => again.key), [item.key]);
 			assert.deepEqual([item.key, item.itemType, item.itemId, item.retryLabel], [s.key, 'blur-case', s.one().id, 'Send again']);
 			assert.deepEqual(item.retry, { kind: 'service', service: 'api-videos', path: '/internal/blur-corrections/notices/retry', body: { id: s.one().id } });
 			s.away(false);
-			await s.tries(1, TELL_TRIES + 2);
+			await s.tries(1, 2 * TELL_TRIES);
 			assert.equal(s.env.queue.messages.length, 1);
 			assert.deepEqual(await s.reported(), [`gone ${s.key}`]);
 		});
@@ -1233,6 +1236,32 @@ describe('the notice to the owner who asked', () => {
 				assert.deepEqual(await s.reported(), [`gone ${s.key}`]);
 				assert.equal(JSON.parse(s.one().tell_json ?? '{}').failed, undefined);
 			}
+		});
+		it('the item goes as soon as another file is there, whoever finds that first', async () => {
+			for (const first of ['open', 'ask', 'read'] as const) {
+				const s = await failing();
+				await s.tries(TELL_TRIES);
+				await s.reported();
+				s.db.db.exec("UPDATE picture_blur SET clear_rev = 'eeeeeeee22222222'");
+				if (first === 'open') await caseFor(s.env, 'picture', PICTURE, NOW + 1);
+				else if (first === 'ask') await s.ask(OWNER, 'show', NOW + 1);
+				else await readCorrection(s.env, s.one().id, NOW + 1);
+				assert.deepEqual(await s.reported(), [`gone ${s.key}`], first);
+				await caseFor(s.env, 'picture', PICTURE, NOW + 2);
+				assert.deepEqual(await s.reported(), [], 'once');
+			}
+		});
+		it('no item about a decision that another one took the place of during the last try', async () => {
+			const s = await failing();
+			await s.tries(TELL_TRIES - 1);
+			s.env.queue.send = async () => {
+				s.away(true);
+				await s.decide(s.one().id, 'keep', NOW + DAY);
+				throw new Error('away');
+			};
+			await s.tries(1, TELL_TRIES - 1);
+			assert.deepEqual(await s.reported(), [`gone ${s.key}`]);
+			assert.equal(JSON.parse(s.one().tell_json).failed, undefined);
 		});
 		it('what only waits is no failure: a takedown, for days', async () => {
 			const s = await failing();
