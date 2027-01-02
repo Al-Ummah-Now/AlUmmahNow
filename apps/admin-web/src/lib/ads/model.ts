@@ -1,8 +1,10 @@
 /** The Ads pages without React: the campaign form's values, what the server refused in words, and how dates read. */
 import {
+  AD_IMAGE,
   AD_LANGUAGES,
   AD_LINK_PROBLEMS,
   AD_TIME_ZONE,
+  cropRect,
   dateTimeFormat,
   type AdCampaignInput,
   type AdCampaignState,
@@ -13,10 +15,11 @@ import {
   type AdSponsorView,
   type AdSurface,
   type AdWeight,
+  type ThumbnailCropSize,
 } from '@al-ummah/shared-types';
 import type { ChipTone } from '@/components/content/parts';
 import type { Locale } from '@/i18n/config';
-import type { MessageKey } from '@/i18n/translate';
+import type { MessageKey, Translator } from '@/i18n/translate';
 import type { ActionResult } from '@/lib/api/errors';
 
 export type AdsResult<T> = ActionResult<T> & { fields?: Record<string, string> };
@@ -92,9 +95,16 @@ const ERRORS = [
 ] as const;
 
 /** The message of a refused change. */
-export function adsErrorKey(failure: Pick<AdsFailure, 'code' | 'fields'>): MessageKey {
+export function adsErrorKey(failure: Pick<AdsFailure, 'code' | 'fields'> & { status?: number }): MessageKey {
+  if (failure.status === 401) return 'ads.errors.signed_out';
   const code = (ERRORS as readonly string[]).includes(failure.code ?? '') ? failure.code : 'failed';
   return `ads.errors.${code}` as MessageKey;
+}
+
+/** A refused change in words; `withFields` adds what is wrong with each field, for a page that has no fields to show it at. */
+export function adsErrorText(failure: AdsFailure, t: Translator, withFields: boolean): string {
+  const fields = withFields ? Object.values(failure.fields ?? {}).map((code) => t(adsFieldKey(code))) : [];
+  return [...new Set([t(adsErrorKey(failure)), ...fields])].join(' ');
 }
 
 const LINK_PROBLEMS: readonly string[] = [...AD_LINK_PROBLEMS, 'not_public', 'dns_failed', 'too_many_redirects', 'unreachable'];
@@ -107,6 +117,17 @@ export function adsFieldKey(code: string): MessageKey {
 
 /** Why the daily check could not open an approved link. */
 export const adsLinkKey = (problem: string): MessageKey => `ads.problems.${LINK_PROBLEMS.includes(problem) ? problem : 'unreachable'}` as MessageKey;
+
+/** What the newest version waits for when people see an older one: an approval, or to be sent. */
+export function adNewVersion(c: Pick<AdCampaignView, 'approved' | 'requestId'>): 'waiting' | 'unsent' | null {
+  if (!c.approved) return null;
+  return c.requestId ? 'waiting' : 'unsent';
+}
+
+/** The narrowest part of a picture that is still sharp on the card: half the size it is kept at. */
+export const AD_PICTURE_MIN_WIDTH = AD_IMAGE.width / 2;
+/** How far a picture can be zoomed before the part that is kept is too small; under 1 the picture itself is. */
+export const adPictureZoom = (size: ThumbnailCropSize): number => cropRect(size, AD_IMAGE.width / AD_IMAGE.height, 1, 0, 0).sw / AD_PICTURE_MIN_WIDTH;
 
 // ---------------------------------------------------------------------------------------------------
 // Words

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AD_IMAGE,
@@ -13,6 +13,8 @@ import {
   AD_SURFACE_LABELS,
   AD_WEIGHTS,
   AD_WEIGHT_LABELS,
+  MAX_ZOOM,
+  newAdCampaignId,
   type AdCampaignView,
   type AdLanguage,
   type AdSponsorView,
@@ -20,8 +22,9 @@ import {
   type AdWeight,
   type ThumbnailCropSize,
 } from '@al-ummah/shared-types';
-import { ActionFeedback, ConfirmDialog } from '@/components/content/actions';
+import { ActionFeedback, ConfirmButton, ConfirmDialog } from '@/components/content/actions';
 import { ThumbnailCropDialog, loadImageFile } from '@/components/content/ThumbnailCropDialog';
+import { Notice } from '@/components/content/parts';
 import { DateField } from '@/components/DateField';
 import { FileButton } from '@/components/FileButton';
 import { HelpCard } from '@/components/help/HelpCard';
@@ -30,7 +33,8 @@ import { PageSave } from '@/components/settings';
 import { cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
-import { adSponsorName, adsFieldKey, campaignFormOf, campaignInput, newCampaignForm, type AdTextsForm, type CampaignForm as Form } from '@/lib/ads/model';
+import { dropAdDraft, keepAdDraft, readAdDraft } from '@/lib/ads/draft';
+import { adPictureZoom, adSponsorName, adsErrorText, adsFieldKey, campaignFormOf, campaignInput, newCampaignForm, type AdTextsForm, type CampaignForm as Form } from '@/lib/ads/model';
 import { createAdCampaign, proposeAdCampaign, updateAdCampaign, uploadAdImage } from '@/lib/api/ads';
 import { AdCardPreview } from './AdCardPreview';
 import { useAdsAction } from './useAdsAction';
@@ -76,18 +80,42 @@ function Choices<T extends string>({ legend, all, labels, picked, problem, onCha
 export function CampaignForm({ campaign, sponsors }: { campaign?: AdCampaignView; sponsors: AdSponsorView[] }) {
   const { t, locale } = useLanguage();
   const router = useRouter();
-  const { run, busy, error, setError } = useAdsAction();
+  const { run, busy, error, setError } = useAdsAction({ atFields: true });
   const [form, setForm] = useState<Form>(() => (campaign ? campaignFormOf(campaign) : newCampaignForm()));
   const [problems, setProblems] = useState<Record<string, string>>({});
-  // Once it is stored, another press saves over it instead of creating a second one
-  const saved = useRef(campaign ? { id: campaign.id, updatedAt: campaign.updatedAt } : null);
+  // Once it is stored (`updatedAt`), another press saves over it instead of creating a second one. The id is made here:
+  // a save whose answer was lost is recognised when it is pressed again
+  const [first] = useState(() => ({ id: campaign?.id ?? newAdCampaignId(), updatedAt: campaign?.updatedAt ?? null }));
+  const saved = useRef<{ id: string; updatedAt: string | null }>(first);
+  /** Where the draft is kept: the campaign of this page's address */
+  const place = useRef(campaign?.id);
+  const reason = useRef('');
+  const typed = useRef(form);
+  // What is typed here and not stored: 'kept' came back from an earlier visit, 'conflict' was written over an older version
+  const [unsaved, setUnsaved] = useState<'kept' | 'conflict' | null>(null);
   const [asking, setAsking] = useState(false);
   const [crop, setCrop] = useState<{ url: string; size: ThumbnailCropSize; filename: string } | null>(null);
   const ids = useId();
   const sponsor = sponsors.find((s) => s.id === form.sponsorId);
 
-  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
-  const setText = (language: AdLanguage, key: keyof AdTextsForm, value: string) => setForm((f) => ({ ...f, texts: { ...f.texts, [language]: { ...f.texts[language], [key]: value } } }));
+  const keep = () => keepAdDraft(place.current, { form: typed.current, ...saved.current, reason: reason.current });
+  useEffect(() => {
+    const draft = readAdDraft(place.current);
+    if (!draft) return;
+    saved.current = { id: draft.id, updatedAt: draft.updatedAt };
+    reason.current = draft.reason;
+    typed.current = draft.form;
+    setForm(draft.form);
+    setUnsaved('kept');
+  }, []);
+
+  const edit = (change: (f: Form) => Form) => {
+    typed.current = change(typed.current);
+    setForm(typed.current);
+    keep();
+  };
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => edit((f) => ({ ...f, [key]: value }));
+  const setText = (language: AdLanguage, key: keyof AdTextsForm, value: string) => edit((f) => ({ ...f, texts: { ...f.texts, [language]: { ...f.texts[language], [key]: value } } }));
   const close = () => {
     if (crop) URL.revokeObjectURL(crop.url);
     setCrop(null);
@@ -96,8 +124,13 @@ export function CampaignForm({ campaign, sponsors }: { campaign?: AdCampaignView
   async function choose(file: File | undefined) {
     if (!file) return;
     const loaded = await loadImageFile(file).catch(() => null);
-    if (loaded) setCrop({ ...loaded, filename: file.name });
-    else setError(t('ads.errors.invalid_image'));
+    if (loaded && adPictureZoom(loaded.size) >= 1) {
+      setError(null);
+      setCrop({ ...loaded, filename: file.name });
+      return;
+    }
+    if (loaded) URL.revokeObjectURL(loaded.url);
+    setError(t(loaded ? 'ads.errors.image_small' : 'ads.errors.invalid_image'));
   }
 
   async function upload(file: File) {
@@ -105,36 +138,79 @@ export function CampaignForm({ campaign, sponsors }: { campaign?: AdCampaignView
     const body = new FormData();
     body.set('photo', file);
     const result = await run('image', () => uploadAdImage(body), { refresh: false });
-    if (result.ok) setForm((f) => ({ ...f, imageKey: result.data.key, imageUrl: result.data.url }));
+    if (result.ok) edit((f) => ({ ...f, imageKey: result.data.key, imageUrl: result.data.url }));
   }
 
-  /** Stores the form; `reason` also sends it for approval. Then the campaign's own page. */
-  async function submit(reason: string | null) {
+  /** Writes the form as a new campaign, or over the version it was written on. */
+  async function store() {
+    const input = campaignInput(typed.current);
+    if (!saved.current.updatedAt) {
+      const made = await createAdCampaign(saved.current.id, input);
+      // Stored before, and only the answer was lost. The words may have changed since, so they are written over it
+      if (!made.ok || !made.data.repeated) return made;
+      saved.current.updatedAt = made.data.campaign.updatedAt;
+    }
+    return updateAdCampaign(saved.current.id, saved.current.updatedAt, input);
+  }
+
+  /** Stores the form; `note` also sends it for approval. Then the campaign's own page. */
+  async function submit(note: string | null) {
     setProblems({});
-    const input = campaignInput(form);
-    const stored = await run('save', () => (saved.current ? updateAdCampaign(saved.current.id, saved.current.updatedAt, input) : createAdCampaign(input)), { refresh: false });
+    reason.current = note ?? '';
+    keep();
+    const stored = await run('save', store, { refresh: false });
     if (!stored.ok) {
       setProblems(stored.fields ?? {});
+      if (stored.code === 'version_conflict') {
+        setError(t('ads.form.conflict'));
+        setUnsaved('conflict');
+      }
       return;
     }
     const { campaign: next, link } = stored.data;
     saved.current = { id: next.id, updatedAt: next.updatedAt };
+    dropAdDraft(place.current);
+    if (place.current !== next.id) {
+      // From here on this is that campaign's page: a reload, or a sign-in on the way, comes back to it
+      place.current = next.id;
+      window.history.replaceState(null, '', `/ads/${encodeURIComponent(next.id)}/edit`);
+    }
     let seen = link?.seen ?? true;
-    if (reason !== null) {
-      const sent = await run('send', () => proposeAdCampaign(next.id, next.latest.revision, reason), { refresh: false });
+    if (note !== null) {
+      // Sending can ask for a fresh sign-in, which leaves the page
+      keep();
+      const sent = await run('send', () => proposeAdCampaign(next.id, next.latest.revision, note), { refresh: false });
       if (!sent.ok) {
         setProblems(sent.fields ?? {});
+        // What the form has no field for is said with the message
+        setError(adsErrorText(sent, t, true));
         return;
       }
+      dropAdDraft(place.current);
       seen = seen && (sent.data.link?.seen ?? true);
     }
     router.push(`/ads/${encodeURIComponent(next.id)}${seen ? '' : '?link=unseen'}`);
+  }
+
+  /** Forgets what is typed here and shows what is stored. */
+  function startOver() {
+    dropAdDraft(place.current);
+    window.location.reload();
   }
 
   const heading = (key: MessageKey) => <h2 className="mb-3 text-lg font-semibold text-fg">{t(key)}</h2>;
 
   return (
     <>
+    {/* Each dialog is a form of its own, so they are beside this one */}
+    {unsaved && (
+      <Notice tone={unsaved === 'conflict' ? 'warn' : 'info'} testId="ad-unsaved">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span>{t(unsaved === 'conflict' ? 'ads.form.conflictKept' : 'ads.form.kept')}</span>
+          <ConfirmButton label={t('ads.form.startOver')} title={t('ads.form.startOverTitle')} body={t('ads.form.startOverBody')} confirmLabel={t('ads.form.startOver')} danger disabled={busy !== null} testId="ad-start-over" onConfirm={startOver} />
+        </div>
+      </Notice>
+    )}
     <form
       noValidate
       onSubmit={(e) => {
@@ -149,11 +225,11 @@ export function CampaignForm({ campaign, sponsors }: { campaign?: AdCampaignView
           <HelpCard help="ads.words" className={cardClass}>
             {heading('ads.form.words')}
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label={t('ads.form.sponsor')} help={t(sponsors.length ? 'ads.form.sponsorHelp' : 'ads.form.noSponsors')} problem={problems.sponsorId}>
+              <Field label={t('ads.form.sponsor')} help={t(sponsors.length ? 'ads.form.sponsorHelp' : 'ads.form.noSponsors')} problem={problems.sponsorId ?? (sponsor?.refused ? 'refused' : undefined)}>
                 {(p) => (
                   <Select {...p} className={`${fieldClass} w-full`} value={form.sponsorId} onChange={(e) => set('sponsorId', e.target.value)} data-testid="ad-sponsor">
                     <option value="">{t('ads.form.chooseSponsor')}</option>
-                    {sponsors.map((s) => <option key={s.id} value={s.id}>{adSponsorName(s, locale)}</option>)}
+                    {sponsors.map((s) => <option key={s.id} value={s.id}>{s.refused ? t('ads.form.refusedSponsor', { name: adSponsorName(s, locale) }) : adSponsorName(s, locale)}</option>)}
                   </Select>
                 )}
               </Field>
@@ -257,13 +333,13 @@ export function CampaignForm({ campaign, sponsors }: { campaign?: AdCampaignView
         </HelpCard>
       </div>
     </form>
-    {/* Each dialog is a form of its own, so they are beside this one */}
     <ConfirmDialog
       open={asking}
       withReason
       reasonMinLength={1}
       reasonMaxLength={AD_LIMITS.reason}
       reasonHint={t('ads.campaign.sendHint')}
+      firstReason={reason.current}
       title={t('ads.campaign.sendTitle', { name: form.name.trim() || t('ads.campaign.unnamed') })}
       body={t('ads.campaign.sendBody')}
       confirmLabel={t('ads.campaign.send')}
@@ -274,7 +350,18 @@ export function CampaignForm({ campaign, sponsors }: { campaign?: AdCampaignView
         void submit(reason);
       }}
     />
-    {crop && <ThumbnailCropDialog src={crop.url} image={crop.size} video={SIZE} filename={crop.filename} onCancel={close} onConfirm={(file) => void upload(file)} />}
+    {crop && (
+      <ThumbnailCropDialog
+        src={crop.url}
+        image={crop.size}
+        video={SIZE}
+        filename={crop.filename}
+        words={{ title: t('ads.form.cropTitle'), help: t('ads.form.cropHelp') }}
+        maxZoom={Math.min(MAX_ZOOM, adPictureZoom(crop.size))}
+        onCancel={close}
+        onConfirm={(file) => void upload(file)}
+      />
+    )}
     </>
   );
 }

@@ -56,13 +56,23 @@ export async function listAdSponsors(opts: { deleted?: boolean; cursor?: string;
   return fetchAdmin<Page<AdSponsorView>>(`${path('sponsors')}${query({ cursor: opts.cursor, limit: opts.limit ?? LIST_MAX, deleted: opts.deleted ? 1 : undefined })}`);
 }
 
-/** Every sponsor an ad can be written for, for the form's list. */
-export async function listUsableSponsors(): Promise<AdSponsorView[]> {
+/** Null when there is no such sponsor. */
+export async function getAdSponsor(id: string): Promise<AdSponsorView | null> {
+  try {
+    return (await fetchAdmin<{ sponsor: AdSponsorView }>(path('sponsors', id))).sponsor;
+  } catch (error) {
+    if (error instanceof AdminApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** Every sponsor an ad can be written for, for the form's list; `current`, the campaign's own, also when it was refused. */
+export async function listUsableSponsors(current?: string): Promise<AdSponsorView[]> {
   const all: AdSponsorView[] = [];
   let cursor: string | undefined;
   do {
     const page = await listAdSponsors({ cursor });
-    all.push(...page.items.filter((s) => !s.refused));
+    all.push(...page.items.filter((s) => !s.refused || s.id === current));
     cursor = page.next ?? undefined;
   } while (cursor);
   return all;
@@ -99,8 +109,9 @@ export async function getAdCampaign(id: string): Promise<AdCampaignView | null> 
   }
 }
 
-export async function createAdCampaign(input: AdCampaignInput) {
-  return change<Saved>(path('campaigns'), 'POST', input);
+/** `id`: made by the form, so a save that is pressed again after a lost answer is the same campaign (`repeated`: it was stored the first time). */
+export async function createAdCampaign(id: string, input: AdCampaignInput) {
+  return change<Saved & { repeated?: boolean }>(path('campaigns'), 'POST', { ...input, id });
 }
 
 export async function updateAdCampaign(id: string, updatedAt: string, input: AdCampaignInput) {

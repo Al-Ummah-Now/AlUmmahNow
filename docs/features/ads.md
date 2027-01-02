@@ -204,11 +204,18 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 - **Two people at once:** an edit of a campaign or a sponsor sends the `updatedAt` it was made from, and is refused with
   `version_conflict` when that is no longer the newest. Following a link takes seconds, so what was checked before it
   (the sponsor, an open request, a deletion) is checked again by the write itself.
+- **A lost answer:** the form makes the campaign's id (`adk_` and 32 hex digits) and sends it with `POST /campaigns`. The
+  same id again from the same admin, while the campaign is still at its first version, answers what is stored with
+  `repeated: true`, and the form then saves over it. Any other use of a taken id is `version_conflict`. An edit that is
+  sent again and is already what is stored is answered as done.
+- **Nothing typed is lost:** the form keeps its words in the browser tab (`admin-web/src/lib/ads/draft.ts`) until they are
+  stored: a link, Back, a fresh sign-in or someone else's edit leaves them there, with Start over beside them.
 - **Pictures:** the form crops to 16:9 and writes a JPEG of 1280 × 720; api-videos takes nothing else, decodes it
   and writes it again (the Images binding, one transformation for each upload), cuts out all metadata, and stores it on
   our image host under `/ads/` by its hash. A campaign takes only a picture this environment stored. It is never looked
   up at the sponsor. `invalid_image` and `image_size` are the picture's fault; anything else that fails, or takes longer
-  than 15 seconds, is `image_service_unavailable`.
+  than 15 seconds, is `image_service_unavailable`. The form refuses a picture whose 16:9 part is under 640 × 360, and
+  zooms no further than that.
 - **Editing and deleting** a campaign need the `updatedAt` the page was opened with (`PUT` in the body,
   `DELETE /api/ads/campaigns/:id?updatedAt=…`). When someone else changed it since: 409 `version_conflict`.
 - **Links** are checked by their address, then followed by api-videos: public https addresses only, three redirects at
@@ -236,6 +243,9 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 - **Four checks** (`AD_APPROVAL_CHECKS`) are confirmed one by one: an approval sends their keys in `checks`, and one
   without all of them is refused (`checks_missing`). The request names them with their texts in `approvalChecks`, so a
   client shows what it is given.
+- **The approver sees the ad itself:** the card in each language, the whole 16:9 picture (beside the one people see now,
+  when it changed), and the sponsor's website and kind. The request's field `version` says which version it asks about;
+  while the page can't read that very version, it says so and Approve stays off.
 - **What was asked for must still be so.** A newer version, a stop, a deletion, a refused sponsor or a last day that has
   passed makes the request stale, and approving it starts nothing. Asking is refused for the same reasons, also when
   it happened in the seconds the link was being followed.

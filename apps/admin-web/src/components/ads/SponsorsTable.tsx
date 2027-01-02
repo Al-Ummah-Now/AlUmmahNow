@@ -19,7 +19,7 @@ const EMPTY: AdSponsorInput = { nameEn: '', nameAr: '', website: '', kind: 'spon
 function SponsorForm({ sponsor, onDone }: { sponsor?: AdSponsorView; onDone: () => void }) {
   const { t } = useLanguage();
   const id = useId();
-  const { run, busy, error } = useAdsAction();
+  const { run, busy, error } = useAdsAction({ atFields: true });
   const [form, setForm] = useState(sponsor ? sponsorInputOf(sponsor) : EMPTY);
   const [problems, setProblems] = useState<Record<string, string>>({});
   const set = <K extends keyof AdSponsorInput>(key: K, value: AdSponsorInput[K]) => setForm((f) => ({ ...f, [key]: value }));
@@ -123,7 +123,7 @@ export function SponsorsTable({ sponsors, canManage }: { sponsors: AdSponsorView
             primary: true,
             cell: (s) => (
               <>
-                <p className="break-words font-semibold text-fg">{adSponsorName(s, locale)}</p>
+                <p className="font-semibold text-fg [overflow-wrap:anywhere]">{adSponsorName(s, locale)}</p>
                 <a href={s.website} target="_blank" rel="noopener noreferrer" dir="ltr" className={`${linkClass} text-sm [overflow-wrap:anywhere]`}>{s.website}</a>
                 {s.internalNote && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-fg-muted" dir="auto">{s.internalNote}</p>}
               </>

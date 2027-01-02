@@ -29,6 +29,8 @@ interface Props {
   canRetry: boolean;
   /** What the approver ticks one by one before Approve can be pressed */
   approvalChecks?: WorkflowApprovalCheck[];
+  /** What is asked for could not be shown on the page, so it can't be approved from it */
+  notShown?: boolean;
   actions: RequestActionCalls;
 }
 
@@ -37,7 +39,7 @@ interface Props {
  * the in-app dialog (never a browser prompt); admin-api runs the step-up when the rule asks for it and
  * answers in the reader's language when it refuses.
  */
-export function RequestActions({ id, version, title, status, can, canRetry, approvalChecks = [], actions }: Props) {
+export function RequestActions({ id, version, title, status, can, canRetry, approvalChecks = [], notShown = false, actions }: Props) {
   const router = useRouter();
   const { t, locale } = useLanguage();
   const [ticked, setTicked] = useState<readonly string[]>([]);
@@ -69,7 +71,7 @@ export function RequestActions({ id, version, title, status, can, canRetry, appr
 
   return (
     <div className="flex flex-col gap-4">
-      {status === 'pending' && can.approve && approvalChecks.length > 0 && (
+      {status === 'pending' && can.approve && !notShown && approvalChecks.length > 0 && (
         <fieldset data-testid="approval-checks">
           <legend className="text-sm font-semibold text-fg">{t('workflows.checksTitle')}</legend>
           {approvalChecks.map(({ key, label }) => (
@@ -128,7 +130,7 @@ export function RequestActions({ id, version, title, status, can, canRetry, appr
           <ConfirmButton
             label={t('workflows.approve')}
             busy={busy === 'approve'}
-            disabled={busy !== null || approvalChecks.some(({ key }) => !ticked.includes(key))}
+            disabled={busy !== null || notShown || approvalChecks.some(({ key }) => !ticked.includes(key))}
             primary
             buttonClassName="min-h-11 sm:min-h-0"
             title={t('workflows.approveTitle', { title })}

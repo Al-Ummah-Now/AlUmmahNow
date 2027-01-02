@@ -17,7 +17,13 @@ export default async function EditAdPage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const { t } = await getI18n();
   const own = `/ads/${encodeURIComponent(id)}`;
-  const [data, session] = await Promise.all([loaded('campaign', () => Promise.all([getAdCampaign(id), listUsableSponsors()])), getAdminSession()]);
+  const [data, session] = await Promise.all([
+    loaded('campaign', async () => {
+      const found = await getAdCampaign(id);
+      return [found, await listUsableSponsors(found?.sponsorId)] as const;
+    }),
+    getAdminSession(),
+  ]);
   const campaign = data?.[0];
   // What waits for an approval is what the approver reads; the campaign's page says so
   if (campaign && (campaign.requestId || campaign.deletedAt)) redirect(own);
@@ -27,7 +33,7 @@ export default async function EditAdPage({ params }: { params: Promise<{ id: str
       {data && campaign ? (
         <>
           <div className="mb-4 max-w-3xl">
-            <h1 className="text-3xl font-bold text-fg">{t('ads.campaign.editTitle', { name: campaign.name })}</h1>
+            <h1 className="text-3xl font-bold text-fg [overflow-wrap:anywhere]">{t('ads.campaign.editTitle', { name: campaign.name })}</h1>
             <p className="mt-1 text-fg-muted">{t(campaign.status === 'approved' ? 'ads.form.editIntro' : 'ads.form.intro')}</p>
           </div>
           {editEndsApproval(campaign, session?.user.id) && <Notice tone="warn" testId="ad-edit-warning">{t('ads.form.othersAd')}</Notice>}

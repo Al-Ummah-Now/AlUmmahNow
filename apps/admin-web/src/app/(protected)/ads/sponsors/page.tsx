@@ -8,7 +8,6 @@ import { getI18n } from '@/i18n/server';
 import { getAdsState, listAdSponsors } from '@/lib/api/ads';
 import { requireTab } from '@/lib/area-access';
 import { tablePageSize } from '@/lib/list/page-size-server';
-import { AdsFrame } from '../frame';
 import { loaded } from '../load';
 
 export const dynamic = 'force-dynamic';
@@ -25,7 +24,7 @@ export default async function AdSponsorsPage({ searchParams }: { searchParams: P
   const [state, page] = await Promise.all([loaded('state', getAdsState), loaded('sponsors', () => listAdSponsors({ deleted, cursor, limit }))]);
   const canManage = state?.canManage === true;
   return (
-    <AdsFrame>
+    <>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <FilterForm action="/ads/sponsors" label={t('ads.campaign.filter')} testId="ad-sponsors-filter" values={values} className="" fields={[{ kind: 'flag', name: 'deleted', value: '1', label: t('ads.campaign.deletedOnly') }]} />
         {canManage && <AddSponsor />}
@@ -38,6 +37,6 @@ export default async function AdSponsorsPage({ searchParams }: { searchParams: P
           <TablePager table="ads.sponsors" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: page.next }} pageSize={limit} shown={page.items.length} />
         </>
       )}
-    </AdsFrame>
+    </>
   );
 }

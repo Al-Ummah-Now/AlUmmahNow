@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { adsErrorKey, type AdsResult } from '@/lib/ads/model';
+import { adsErrorText, type AdsResult } from '@/lib/ads/model';
 import { logger } from '@/lib/logger-client';
 
-/** Runs a change of the Ads pages: what it answered, and the message of a refusal in words (ads.errors). */
-export function useAdsAction() {
+/** Runs a change of the Ads pages: what it answered, and a refusal in words (ads.errors). `atFields`: the form shows what is wrong beside each field itself. */
+export function useAdsAction({ atFields = false }: { atFields?: boolean } = {}) {
   const { t } = useLanguage();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -31,7 +31,7 @@ export function useAdsAction() {
       if (opts.refresh !== false) router.refresh();
     } else {
       logger.warn('[ads] Change refused', { name, status: result.status, code: result.code });
-      setError(t(adsErrorKey(result)));
+      setError(adsErrorText(result, t, !atFields));
     }
     return result;
   }

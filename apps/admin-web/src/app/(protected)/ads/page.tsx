@@ -11,7 +11,6 @@ import { getAdsState, listAdCampaigns } from '@/lib/api/ads';
 import { listFeatures } from '@/lib/api/features';
 import { requireTab } from '@/lib/area-access';
 import { tablePageSize } from '@/lib/list/page-size-server';
-import { AdsFrame } from './frame';
 import { loaded } from './load';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +31,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
   const feature = features?.items.find((f) => f.key === 'ads');
   const filtered = !!(values.state || values.deleted || cursor);
   return (
-    <AdsFrame>
+    <>
       {feature && <ShowAds key={feature.version} feature={feature} />}
       <FilterForm
         action="/ads"
@@ -53,6 +52,6 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           <TablePager table="ads" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: page.next }} pageSize={limit} shown={page.items.length} />
         </>
       )}
-    </AdsFrame>
+    </>
   );
 }

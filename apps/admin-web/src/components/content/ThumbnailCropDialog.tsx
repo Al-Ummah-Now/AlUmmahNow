@@ -46,6 +46,10 @@ interface Props {
   filename: string;
   onCancel: () => void;
   onConfirm: (file: File) => void;
+  /** Words of a picture that is not a video's */
+  words?: { title: string; help: string };
+  /** A smaller zoom than the usual, for a picture whose parts would be too small */
+  maxZoom?: number;
 }
 
 /**
@@ -55,7 +59,7 @@ interface Props {
  * the arrow keys move the picture, the slider zooms; the frame shows exactly
  * what is saved.
  */
-export function ThumbnailCropDialog({ src, image, video, filename, onCancel, onConfirm }: Props) {
+export function ThumbnailCropDialog({ src, image, video, filename, onCancel, onConfirm, words, maxZoom = MAX_ZOOM }: Props) {
   const { t, locale } = useLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -98,9 +102,9 @@ export function ThumbnailCropDialog({ src, image, video, filename, onCancel, onC
       data-testid="video-thumbnail-cropper"
     >
       <div className="p-6 space-y-4">
-        <h2 id="thumb-crop-title" className="text-lg font-semibold">{t('videos.cropTitle')}</h2>
+        <h2 id="thumb-crop-title" className="text-lg font-semibold">{words?.title ?? t('videos.cropTitle')}</h2>
         <p id="thumb-crop-help" className="text-fg-muted text-sm">
-          {t('videos.cropHelp', { image: localizeDigits(locale, `${image.width}×${image.height}`), video: localizeDigits(locale, aspectLabel(video)) })}
+          {words?.help ?? t('videos.cropHelp', { image: localizeDigits(locale, `${image.width}×${image.height}`), video: localizeDigits(locale, aspectLabel(video)) })}
         </p>
         <div className="flex justify-center">
           <div
@@ -152,7 +156,7 @@ export function ThumbnailCropDialog({ src, image, video, filename, onCancel, onC
         </div>
         <label className="flex items-center gap-3 text-sm text-fg-muted">
           <span>{t('videos.cropZoom')}</span>
-          <input type="range" min={1} max={MAX_ZOOM} step={0.05} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="flex-1 accent-accent" data-testid="video-thumbnail-crop-zoom" />
+          <input type="range" min={1} max={maxZoom} step={0.05} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="flex-1 accent-accent" data-testid="video-thumbnail-crop-zoom" />
         </label>
         {failed && <p role="alert" className="text-sm text-danger-fg">{t('videos.cropFailed')}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-2">

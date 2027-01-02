@@ -42,11 +42,11 @@ export function AdCardPreview({ ad, name }: { ad: AdPreview; name?: string }) {
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-sm">
               <span className="shrink-0 rounded border border-fg-muted px-1.5 text-xs font-bold text-fg" data-help-exempt="the ad's own label, as people see it">{own('ads.card.label')}</span>
-              <span className="truncate font-semibold text-fg">{ad.sponsor || '—'}</span>
+              <span className="min-w-0 truncate font-semibold text-fg">{ad.sponsor || '—'}</span>
             </p>
-            <p className="mt-1 break-words font-bold leading-snug text-fg rtl:leading-relaxed">{ad.headline || '—'}</p>
-            {ad.body && <p className="mt-1 break-words text-sm text-fg-muted">{ad.body}</p>}
-            {domain && <p className="mt-2 break-words text-sm font-semibold text-link">{own('ads.card.open', { domain })}</p>}
+            <p className="mt-1 [overflow-wrap:anywhere] font-bold leading-snug text-fg rtl:leading-relaxed">{ad.headline || '—'}</p>
+            {ad.body && <p className="mt-1 [overflow-wrap:anywhere] text-sm text-fg-muted">{ad.body}</p>}
+            {domain && <p className="mt-2 [overflow-wrap:anywhere] text-sm font-semibold text-link">{own('ads.card.open', { domain })}</p>}
           </div>
         </div>
       </div>
