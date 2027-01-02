@@ -356,9 +356,15 @@ interface VideoSummary {
 /** Items under a takedown are for super admins only (lib/moderation/takedown.ts). */
 const withheldFrom = (reviewer: Reviewer): boolean => !isSuperAdmin(reviewer.roles);
 
+/** The reviews (alias `a`) that are closed to this reviewer because only a senior one may open them. Null: none are. */
+export const seniorOnlySql = (roles: unknown, a = 'r'): string | null => (isSeniorReviewer(roles) ? null : escalatedReviewSql(a));
+/** A minor is flagged in the review (alias `a`), or in the one it appeals: a `minor_present` finding, which the pipeline stores only above the escalate threshold. 0 or 1. */
+export const minorReviewSql = (a: string): string => `EXISTS (SELECT 1 FROM content_review_findings f WHERE f.review_id IN ${reviewLineSql(`${a}.id`)} AND f.category = 'minor_present')`;
+
 /** Conditions of every list, count and write of reviews (alias `a`): no escalations for those who are not senior, nothing under a takedown. */
 export function shownTo(reviewer: Reviewer, a = 'r'): string[] {
-  return [...(isSeniorReviewer(reviewer.roles) ? [] : [`NOT ${escalatedReviewSql(a)}`]), ...(withheldFrom(reviewer) ? [noCaseAboutReviewSql(a)] : [])];
+  const closed = seniorOnlySql(reviewer.roles, a);
+  return [...(closed ? [`NOT ${closed}`] : []), ...(withheldFrom(reviewer) ? [noCaseAboutReviewSql(a)] : [])];
 }
 
 /** A row (alias r) with what an appeal takes from the review it is about. */
@@ -866,7 +872,7 @@ export async function recordReveal(db: D1Database, reviewer: Reviewer, id: strin
 export async function reviewRisk(db: D1Database, roles: readonly string[], id: string): Promise<{ minor: boolean; escalated: boolean } | null> {
   const row = await db
     .prepare(
-      `SELECT ${escalatedReviewSql('r')} AS escalate, EXISTS (SELECT 1 FROM content_review_findings f WHERE f.review_id IN ${reviewLineSql('r.id')} AND f.category = 'minor_present') AS minor
+      `SELECT ${escalatedReviewSql('r')} AS escalate, ${minorReviewSql('r')} AS minor
        FROM content_reviews r WHERE r.id = ?${withheldFrom({ id: '', roles }) ? ` AND ${noCaseAboutReviewSql('r')}` : ''}`,
     )
     .bind(id)

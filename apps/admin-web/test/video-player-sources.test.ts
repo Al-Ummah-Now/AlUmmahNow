@@ -152,6 +152,12 @@ describe('VideoPlayer', () => {
     assert.equal(p.why(), 'missing');
   });
 
+  it('has black bars beside a tall video in both themes', async () => {
+    await mount({ playUrl: A });
+    const names = document.querySelector('video')!.className.split(' ');
+    assert.deepEqual(names.filter((name) => name.includes('bg-') || name.includes('--film:')), ['bg-[var(--film)]', '[--film:black]']);
+  });
+
   it('a video still being processed says so', async () => {
     assert.ok((await mount({ sources: [], processing: true })).text().includes(en.videos.preview.processing));
   });

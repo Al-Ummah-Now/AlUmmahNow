@@ -63,8 +63,8 @@ export const MARK_MS = [1000, 10 * 60_000] as const;
 export const MARK_PART = 0.8;
 export const MARKS = 200;
 
-/** not_checked: a video that is checked next now. no_place: in a video it has to be said where she is. too_large: the marks of one moment take nearly all of the picture */
-export type CorrectionProblem = 'not_checked' | 'no_place' | 'too_large' | 'not_found' | 'nothing_to_correct' | 'not_owner' | 'already_decided' | 'too_many' | 'own' | 'changed' | 'too_late' | 'off';
+/** not_checked: a video that is checked next now. no_place: in a video it has to be said where she is. too_large: the marks of one moment take nearly all of the picture. past_end: a mark begins after the end of the video */
+export type CorrectionProblem = 'not_checked' | 'no_place' | 'too_large' | 'past_end' | 'not_found' | 'nothing_to_correct' | 'not_owner' | 'already_decided' | 'too_many' | 'own' | 'changed' | 'too_late' | 'off';
 export class CorrectionError extends Error {
 	constructor(readonly code: CorrectionProblem) {
 		super(code);
@@ -397,7 +397,10 @@ async function checkOf(env: CorrectionsEnv, { video }: Subject, now: number): Pr
 	return 'waiting';
 }
 
-/** What the team sees of a case: no name of who asked, but whether it was the owner. `check`: of a video, how far that is (checkOf); while it waits nobody decides. */
+/** Tells two files apart without naming either: a folder's name is an address of the clear version */
+const nameless = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/** What the team sees of a case: no name of who asked, but whether it was the owner. `file` changes with another file, `encode` also with another encode of it. `check`: of a video, how far that is (checkOf); while it waits nobody decides. */
 export async function readCorrection(env: CorrectionsEnv, id: string, now = Date.now()) {
 	const { one, found } = await current(env, id, now);
 	const db = env.SEARCH_DB!;
@@ -419,7 +422,8 @@ export async function readCorrection(env: CorrectionsEnv, id: string, now = Date
 		return null;
 	}));
 	const shown = found.picture ? found.picture.state : blurPlay(found.video!).play;
-	return { id, kind, subject, status, waitingSince, decision, decidedBy, decidedAt, applied: apply === 'waits' && places?.failed ? ('failed' as const) : apply, tellsOwner: one.tellAt !== null, version, shown, requests: (asked.results ?? []).map((r) => ({ ...r, owner: !!r.owner })), log: (log.results ?? []).map(({ detail, ...line }) => ({ ...line, ...(detail ? (JSON.parse(detail) as Pick<People, 'people' | 'marks'>) : {}) })),
+	const [file, encode] = await Promise.all([one.source, `${one.source} ${one.ofRev}`].map(nameless));
+	return { id, file, encode, kind, subject, status, waitingSince, decision, decidedBy, decidedAt, applied: apply === 'waits' && places?.failed ? ('failed' as const) : apply, tellsOwner: one.tellAt !== null, version, shown, requests: (asked.results ?? []).map((r) => ({ ...r, owner: !!r.owner })), log: (log.results ?? []).map(({ detail, ...line }) => ({ ...line, ...(detail ? (JSON.parse(detail) as Pick<People, 'people' | 'marks'>) : {}) })),
 		...(found.video ? { video: { check, failed: !!places?.failed, people: places ? peopleOf(places.found, decided) : [], marks: decided.marks, marginMs: MARK_MARGIN_MS } } : {}) };
 }
 
@@ -428,11 +432,30 @@ export const videoNotHeld = (id: string) => `(NOT EXISTS (SELECT 1 FROM content_
 export const pictureNotHeld = (path: string) => `(NOT EXISTS (SELECT 1 FROM image_owners i WHERE i.path = ${path} AND (${underTakedown("'user'", 'i.owner_id')} OR ${underTakedown("'channel'", 'i.channel_id')})) AND NOT ${pictureNamedByCase(path)} AND ${videoNotHeld(coveredVideo(path))})`;
 /** Of a case `b` */
 export const NOT_HELD = `CASE b.kind WHEN 'video' THEN ${videoNotHeld('b.subject')} ELSE ${pictureNotHeld('b.subject')} END`;
+/** What a review of a picture can name it by: its kind, and the account or channel it is of */
+const OWNER_KEY = "i.kind || ':' || CASE WHEN i.kind LIKE 'profile%' THEN i.owner_id ELSE i.channel_id END";
+/**
+ * This file is not one of those in `param`, a JSON array: what admin-api says is closed to who asks (admin-api lib/review/blurred-files.ts).
+ * It is left out here, before the pages and the numbers are made, so that neither tells of it.
+ */
+export const notAmong = (param: string, kind: string, subject: string) => {
+	const among = (key: string) => `${key} IN (SELECT value FROM json_each(${param}))`;
+	return `CASE ${kind} WHEN 'video' THEN NOT ${among(`'video:' || ${subject}`)} ELSE NOT COALESCE(${among(`'video:' || ${coveredVideo(subject)}`)}, 0) AND NOT EXISTS (SELECT 1 FROM image_owners i WHERE i.path = ${subject} AND ${among(OWNER_KEY)}) END`;
+};
+/** What reviews can name this file, or the one of this case, by. */
+export async function reviewedAs(env: CorrectionsEnv, of: { id: string } | { kind: Kind; subject: string }): Promise<{ kind: Kind; subject: string; about: string[] }> {
+	const file = 'id' in of ? await readCase(env, of.id) : of;
+	if (!file) throw new CorrectionError('not_found');
+	const { kind, subject } = file;
+	const video = kind === 'video' ? subject : videoOfPicture(subject);
+	const owner = kind === 'picture' ? await env.SEARCH_DB!.prepare(`SELECT ${OWNER_KEY} AS about FROM image_owners i WHERE i.path = ?`).bind(subject).first<{ about: string | null }>() : null;
+	return { kind, subject, about: [...(video ? [`video:${video}`] : []), ...(owner?.about ? [owner.about] : [])] };
+}
 /** So often it reads on for a page that is not full yet */
 const LIST_ROUNDS = 4;
 
 /** Oldest request first; what was decided, newest first. What is gone, in the trash or under a takedown is left out, and takes no place of another one. `withheld`: something was left out that only its record told, so the page has fewer than its number says. */
-export async function listCorrections(env: CorrectionsEnv, status: 'open' | 'decided', cursor?: { at: number; id: string }, limit = PAGE) {
+export async function listCorrections(env: CorrectionsEnv, status: 'open' | 'decided', cursor?: { at: number; id: string }, limit = PAGE, without: readonly string[] = []) {
 	const db = env.SEARCH_DB!;
 	const [at, order, past] = status === 'open' ? ['rank', 'ASC', '>'] : ['decided_at', 'DESC', '<'];
 	const said = (want: Want) => `(SELECT COUNT(*) FROM blur_requests r WHERE r.case_id = b.id AND r.source = b.source AND r.round >= 0 AND r.want = '${want}') AS ${want}`;
@@ -445,8 +468,8 @@ export async function listCorrections(env: CorrectionsEnv, status: 'open' | 'dec
 			`SELECT id, kind, subject, ${at} AS at, waiting_since AS waitingSince, decided_at AS decidedAt, decision, version, ${said('show')}, ${said('blur')}, (SELECT MIN(r.at_ms) FROM blur_requests r WHERE r.case_id = b.id AND r.source = b.source AND r.round >= 0 AND r.want = 'blur') AS blurAtMs, tell_at IS NOT NULL AS tellsOwner,
 				CASE WHEN apply = 'waits' AND EXISTS (SELECT 1 FROM video_blur v WHERE b.kind = 'video' AND v.video_id = b.subject AND v.source = b.source AND v.state = 'failed') THEN 'failed' ELSE apply END AS applied,
 				(SELECT MAX(owner) FROM blur_requests r WHERE r.case_id = b.id AND r.source = b.source AND r.round >= 0 AND r.want = 'show') AS byOwner
-				FROM blur_cases b WHERE status = ?1 AND (?2 IS NULL OR (${at}, id) ${past} (?2, ?3)) AND ${NOT_HELD} ORDER BY ${at} ${order}, id ${order} LIMIT ${limit + 1}`,
-		).bind(status, from?.at ?? null, from?.id ?? null).all<Row>();
+				FROM blur_cases b WHERE status = ?1 AND (?2 IS NULL OR (${at}, id) ${past} (?2, ?3)) AND ${NOT_HELD} AND ${notAmong('?4', 'b.kind', 'b.subject')} ORDER BY ${at} ${order}, id ${order} LIMIT ${limit + 1}`,
+		).bind(status, from?.at ?? null, from?.id ?? null, JSON.stringify(without)).all<Row>();
 		const rows = results ?? [];
 		const page = rows.slice(0, limit - items.length);
 		const there = await Promise.all(page.map((row) => readSubject(env, row.kind, row.subject)));
@@ -482,7 +505,8 @@ async function videoDecision(env: CorrectionsEnv, one: Case, found: Subject, peo
 	const state = stateOf(one, found);
 	const before = ('people' in state && state.people) || NOTHING;
 	const length = lengthOf(found) ?? Infinity;
-	if (people.people.some(({ n }) => !places.tracks[n - 1]) || people.marks.some(({ fromMs }) => fromMs >= length)) throw new CorrectionError('nothing_to_correct');
+	if (people.people.some(({ n }) => !places.tracks[n - 1])) throw new CorrectionError('nothing_to_correct');
+	if (people.marks.some(({ fromMs }) => fromMs >= length)) throw new CorrectionError('past_end');
 	const decided: VideoDecision = {
 		...(before.all ? { all: true as const } : {}),
 		people: thatFits([...saidOfOthers(places, before.people, new Set(people.people.map(({ n }) => n))), ...people.people.map(({ n, show }) => saidOf(places.tracks[n - 1]!, show, places.tracks.filter((_, i) => i !== n - 1)))]).sort(inOrder),

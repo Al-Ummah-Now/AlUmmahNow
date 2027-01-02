@@ -61,7 +61,7 @@ describe('the words', () => {
 
   it('is a tab of Videos in review, for reviewers too', () => {
     const reviewer: NavAccess = { contact: false, processing: false, errors: false, manageUsers: false, staleUploads: false, media: false, ops: false, reviewOnly: true };
-    assert.deepEqual(visibleSubPages('/moderation/review', reviewer).map((p) => p.href), ['/moderation/review', '/moderation/review/kids']);
+    assert.deepEqual(visibleSubPages('/moderation/review', reviewer).map((p) => p.href), ['/moderation/review', '/moderation/review/kids', '/moderation/review/women']);
   });
 });
 

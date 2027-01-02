@@ -262,6 +262,14 @@ export function formatMonth(period: string, locale: Locale): string {
   return dateTimeFormat(locale, { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(date);
 }
 
+/** That month's name alone ("January", «يناير»), or the first day of the month after it ("February 1", «١ فبراير»). */
+export function formatMonthName(period: string, locale: Locale, nextStart = false): string {
+  const match = MONTH_KEY.exec(period.trim());
+  if (!match) return period;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - (nextStart ? 0 : 1), 1));
+  return dateTimeFormat(locale, { month: 'long', ...(nextStart ? { day: 'numeric' } : {}), timeZone: 'UTC' }).format(date);
+}
+
 /**
  * A count with its noun ("12 comments", «٣ تعليقات», «تعليقان»): the shared formatter, so Arabic
  * number agreement is the same as on the site. A no-break space keeps the number with its noun.

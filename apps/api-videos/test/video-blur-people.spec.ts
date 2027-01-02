@@ -314,7 +314,7 @@ describe('a decision about a video', () => {
 		await s.decide('people', { people: { people: [{ n: 2, show: true }], marks: [mark(50_000, 1000, RIGHT)] } });
 		assert.deepEqual((await s.make()).tracks.map((t) => t.blur[0]), [false, false, true]);
 		await assert.rejects(s.decide('people', { people: { people: [{ n: 3, show: true }], marks: [] } }), refused('nothing_to_correct'));
-		await assert.rejects(s.decide('people', { people: { people: [], marks: [mark(61_000)] } }), refused('nothing_to_correct'), 'after its end');
+		await assert.rejects(s.decide('people', { people: { people: [], marks: [mark(61_000)] } }), refused('past_end'));
 	});
 
 	it('with everybody shown nobody is blurred, and nothing is made', async () => {
@@ -989,7 +989,7 @@ describe('a decision about a video', () => {
 			Object.assign(video.r2.result.rungs[0], tall);
 			await t.env.videos.put(ID, JSON.stringify(again ? { ...video, r2: { status: 'processing', jobId: 'encode-2', rev: 'bbbbbbbb22222222', access: 'priv', attempts: 1, queuedAt: 'x', previous: video.r2 } } : video));
 			await assert.rejects(t.decide('people', { people: { people: [], marks: [mark(30_000, 1000, box)] } }), refused('too_large'), String(again));
-			await assert.rejects(t.decide('people', marks(61_000)), refused('nothing_to_correct'), 'after its end');
+			await assert.rejects(t.decide('people', marks(61_000)), refused('past_end'));
 		}
 	});
 

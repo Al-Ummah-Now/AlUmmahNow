@@ -268,6 +268,26 @@ const moderation = {
       tip: 'Whether videos for kids are checked, and how much AI the check may use in a day.',
       body: 'With the check off, or the day’s budget used, videos wait and stay out of the kids categories; they are never passed. Turning it on or raising the budget sends the waiting ones again. Transcripts for the check are made a few at a time, after the caption jobs people started, and are paid from the caption budget. When that is used they wait, and go on by themselves.',
     },
+    'women-month': {
+      label: 'The check',
+      tip: 'How much was checked, and how much of the month’s limit is used.',
+      body: 'Waiting, Checked and Blurred count pictures and videos together. The hours are hours of video. Checking has a monthly limit in dollars. When it is reached, videos wait for the next month and play as they are; pictures are still checked for a while longer.',
+    },
+    'women-list': {
+      label: 'Women blurred',
+      tip: 'Pictures and videos that the check blurred, could not check or has not reached, and what people say is wrong.',
+      body: 'Needs you holds what people said is wrong, the longest waiting first. Nothing changes by itself after a report. Could not be checked holds what was given up, with the reason; these stay as they are. The small picture is what everyone sees, so it is blurred where theirs is.',
+    },
+    'women-case': {
+      label: 'The picture or video',
+      tip: 'What people said, and what everyone sees now.',
+      body: 'The clear picture or video is covered until you ask for it, and it is recorded that you looked. If it is yours, your channel’s, or you reported it, somebody else on the team decides.',
+    },
+    'women-decision': {
+      label: 'Your decision',
+      tip: 'What everyone sees from now on. You can undo it for ten minutes.',
+      body: 'A picture changes at once. For a video a new blurred version is made first, and until it is ready viewers see what they see now. An owner who asked is told once the time for an undo is over. Blur always wins: a person is blurred wherever two decisions disagree.',
+    },
     'csam-intake': {
       label: 'Paste a Cloudflare CSAM alert',
       tip: 'Paste the alert email or the matched URLs. Each URL on our sites opens a case and takes the item down.',
