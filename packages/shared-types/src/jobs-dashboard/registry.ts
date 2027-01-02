@@ -33,6 +33,7 @@ export const ADMIN_JOB_PIPELINES: Readonly<Record<AdminJobKind, JobPipeline>> = 
   'csam.contain': 'admin',
   'downloads.revoke': 'admin',
   'images.index-owners': 'admin',
+  'images.write-anew': 'media',
   'media.transcode-retry': 'media',
   'processing.retry-all': 'media',
   'media.transcode-cancel': 'media',

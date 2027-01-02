@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import { DISLIKES_DISABLED_CODE, DISLIKES_DISABLED_MESSAGE } from "@al-ummah/shared-types";
 import { ResponseError, type Video } from "./types";
 import R2Repository from "./r2Repo";
+import { isRestrictedVideo, isVideoRemoved } from "./visibility";
 
 /**
  * Likes and dislikes belong to the member, not to a channel (#292).
@@ -86,24 +87,35 @@ type Reaction = NonNullable<VideoType["likes"]>[number];
  * also removes the reactor's dislike from before that date in the same write
  * (`clearedDislike`): the web no longer shows dislikes, and liking is how a
  * member takes theirs back.
+ *
+ * A like goes on a video its reactor may open: none on a removed video, nor on a private one that `addUnless` says is not
+ * theirs to see (null too, as for a missing one). Taking a reaction back is always possible.
  */
 export async function applyVideoReaction(
 	repository: R2Repository<VideoType>,
 	videoId: string,
 	kind: "likes" | "dislikes",
-	action: "add" | "remove",
+	action: "remove" | { addUnless: (video: VideoType) => Promise<boolean> },
 	reactor: { userId: string; channelId: string },
 ): Promise<{ video: VideoType; changed: Reaction | null; clearedDislike: Reaction | null } | null> {
 	const mine = (r: Reaction) => r.channelId === reactor.channelId && r.entityId === videoId;
 	let changed: Reaction | null = null;
 	let clearedDislike: Reaction | null = null;
 
+	// A private video is asked about outside the write, for the channel it is on by then (as commentReaction.ts)
+	let mayOpen: { channelId: unknown; userId: unknown } | null = null;
+	const closed = (fresh: VideoType) => isRestrictedVideo(fresh) && !(mayOpen && mayOpen.channelId === fresh.channelId && mayOpen.userId === fresh.userId);
+
 	// Conditional write: a concurrent reaction on this video is re-read, not overwritten.
 	// `changed` is reset on every attempt so it reflects the write that landed.
-	const video = await repository.updateObject(videoId, (fresh) => {
+	const react = () => repository.updateObjectOrReject<true | { check: VideoType }>(videoId, (fresh) => {
 		changed = null;
 		clearedDislike = null;
-		if (kind === "likes" && action === "add") {
+		if (action !== "remove") {
+			if (isVideoRemoved(fresh)) return { reject: true };
+			if (closed(fresh)) return { reject: { check: fresh } };
+		}
+		if (kind === "likes" && action !== "remove") {
 			const dislikes: Reaction[] = fresh.dislikes || [];
 			clearedDislike = dislikes.find(mine) ?? null;
 			if (clearedDislike) fresh.dislikes = dislikes.filter((r) => !mine(r));
@@ -111,7 +123,7 @@ export async function applyVideoReaction(
 		const list: Reaction[] = fresh[kind] || [];
 		fresh[kind] = list;
 		const existing = list.find(mine);
-		if (action === "add") {
+		if (action !== "remove") {
 			if (existing) return !!clearedDislike;
 			changed = {
 				id: crypto.randomUUID(),
@@ -129,7 +141,13 @@ export async function applyVideoReaction(
 		return true;
 	});
 
-	if (!video) return null;
+	let { data: video, rejected } = await react();
+	if (rejected && rejected !== true && action !== "remove" && !(await action.addUnless(rejected.check))) {
+		mayOpen = { channelId: rejected.check.channelId, userId: rejected.check.userId };
+		({ data: video, rejected } = await react());
+	}
+
+	if (!video || rejected) return null;
 	video.likes = video.likes || [];
 	video.dislikes = video.dislikes || [];
 	return { video, changed, clearedDislike };

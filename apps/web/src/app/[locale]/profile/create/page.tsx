@@ -1,5 +1,6 @@
 'use client';
 
+import { NAME_MAX } from '@al-ummah/shared-types';
 import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { logger } from '@/lib/logger-client';
 import React, { useState, useEffect } from 'react';
@@ -165,14 +166,14 @@ const ProfileCreatePage = () => {
               <input
                   hidden={activeTab !== 'en'}
                   type="text"
-                  id="profile-firstName" name="firstNameEn"
+                  id="profile-firstName" name="firstNameEn" maxLength={NAME_MAX}
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.yourFirstName}
                 />
               <input
                   hidden={activeTab !== 'ar'}
                   type="text"
-                  id="profile-firstName-ar" name="firstNameAr"
+                  id="profile-firstName-ar" name="firstNameAr" maxLength={NAME_MAX}
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.firstNameArabic || 'الاسم الأول'}
                   dir="rtl"
@@ -187,14 +188,14 @@ const ProfileCreatePage = () => {
               <input
                   hidden={activeTab !== 'en'}
                   type="text"
-                  id="profile-lastName" name="lastNameEn"
+                  id="profile-lastName" name="lastNameEn" maxLength={NAME_MAX}
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.yourLastName}
                 />
               <input
                   hidden={activeTab !== 'ar'}
                   type="text"
-                  id="profile-lastName-ar" name="lastNameAr"
+                  id="profile-lastName-ar" name="lastNameAr" maxLength={NAME_MAX}
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.lastNameArabic || 'اسم العائلة'}
                   dir="rtl"
@@ -209,14 +210,14 @@ const ProfileCreatePage = () => {
               <input
                   hidden={activeTab !== 'en'}
                   type="text"
-                  id="profile-displayName" name="displayNameEn"
+                  id="profile-displayName" name="displayNameEn" maxLength={NAME_MAX}
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.displayNameOptional}
                 />
               <input
                   hidden={activeTab !== 'ar'}
                   type="text"
-                  id="profile-displayName-ar" name="displayNameAr"
+                  id="profile-displayName-ar" name="displayNameAr" maxLength={NAME_MAX}
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.displayNameArabic}
                   dir="rtl"
@@ -231,14 +232,14 @@ const ProfileCreatePage = () => {
               </label>
               <textarea
                   hidden={activeTab !== 'en'}
-                  id="profile-bio" name="bioEn"
+                  id="profile-bio" name="bioEn" maxLength={500}
                   rows={3}
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.bioOptional}
                 />
               <textarea
                   hidden={activeTab !== 'ar'}
-                  id="profile-bio-ar" name="bioAr"
+                  id="profile-bio-ar" name="bioAr" maxLength={500}
                   rows={3}
                   className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400"
                   placeholder={t.profile.bioArabic}

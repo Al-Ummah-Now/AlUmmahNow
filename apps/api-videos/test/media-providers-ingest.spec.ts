@@ -26,6 +26,8 @@ import { fetchTusOffset } from '../src/lib/uploads/reaper';
 import { playlistLocation, readEncodedSize } from '../src/lib/video-format/job';
 import { SqliteD1 } from './search-sqlite-d1';
 import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
+import { cleanPicture } from '../src/lib/media/clean-picture';
+import { jpeg } from './pictures';
 
 (globalThis as Record<string, unknown>).FixedLengthStream ??= class {
 	constructor() {
@@ -714,7 +716,7 @@ describe('signing, thumbnails, originals', () => {
 	it('custom thumbnails go where the settings store them; the purge removes R2 copies', async () => {
 		const e = env();
 		await saveMediaSettings(e as never, R2_ONLY, 'admin-1');
-		const stored = await storeCustomThumbnail(e as never, ID, new Uint8Array([0xff, 0xd8, 0xff]).buffer, { type: 'image/jpeg', extension: 'jpg' });
+		const stored = await storeCustomThumbnail(e as never, ID, cleanPicture(jpeg())!);
 		assert.equal(stored.store, 'r2');
 		assert.ok(stored.thumbnailUrl.startsWith(`https://${MEDIA_HOST}/${r2ThumbnailPrefix(ID)}`));
 		assert.ok(isR2ThumbnailOf(stored.thumbnailUrl, ID, MEDIA_HOST));

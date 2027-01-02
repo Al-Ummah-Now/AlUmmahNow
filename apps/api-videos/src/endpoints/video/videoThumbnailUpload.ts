@@ -9,6 +9,7 @@
  * to it first; anything else is refused with 422 `thumbnail_shape`.
  */
 
+import { apiError } from '../../lib/api-error';
 import { answerMayNameClear } from '../../middleware/blur-guard';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { canOnVideo } from "../../lib/channelAccess";
@@ -18,9 +19,10 @@ import { AuthenticatedRoute, AppContext } from '../../base';
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
 import { patchVideo } from '../../lib/videoWrites';
+import { cleanPicture } from "../../lib/media/clean-picture";
 import { storeCustomThumbnail, type StoredThumbnail } from "../../lib/thumbnail/store";
 import { bunnyRef } from "../../lib/media/providers";
-import { validateImageBuffer, detectMimeType } from "../../lib/thumbnail/validator";
+import { validateImageBuffer } from "../../lib/thumbnail/validator";
 import { checkThumbnailShape, imageSize, resolveVideoSize } from "../../lib/thumbnail/shape";
 import { fetchBunnyVideo } from "../../lib/processing/loop";
 import { thumbnailProcessor } from "../../lib/thumbnail/processor";
@@ -29,12 +31,6 @@ import { addAuthToSchema } from "../../lib/openapi-auth";
 import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
 
-
-const EXTENSIONS: Record<string, string> = {
-	'image/jpeg': 'jpg',
-	'image/png': 'png',
-	'image/webp': 'webp',
-};
 
 export class VideoThumbnailUpload extends AuthenticatedRoute {
 	schema = addAuthToSchema({
@@ -114,14 +110,13 @@ export class VideoThumbnailUpload extends AuthenticatedRoute {
 				return c.json({ success: false, code: shape.code, error: shape.error, expected: shape.expected, actual: shape.actual }, 422);
 			}
 
-			// Use the sniffed type (magic bytes), not the client-declared one
-			const mimeType = detectMimeType(new Uint8Array(buffer)) || 'image/jpeg';
-			const extension = EXTENSIONS[mimeType] || 'jpg';
+			const picture = cleanPicture(buffer);
+			if (!picture) return apiError(c, 400, 'invalid_image');
 
 			// Where the Delivery settings store custom thumbnails (lib/thumbnail/store.ts); a unique path per upload
 			let stored: StoredThumbnail;
 			try {
-				stored = await storeCustomThumbnail(c.env as never, id, buffer, { type: mimeType, extension });
+				stored = await storeCustomThumbnail(c.env as never, id, picture);
 			} catch (error) {
 				logger.error('[VideoThumbnailUpload] Thumbnail storage failed', { videoId: id, error: error instanceof Error ? error.message : String(error) });
 				return c.json({ success: false, error: "Failed to store thumbnail" }, 500);

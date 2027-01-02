@@ -3,7 +3,8 @@
  * like the owners' uploads (Bunny Storage zone, served from images.alummahnow.net).
  */
 import { bunnyRef } from '../media/providers';
-import { ownImagePath, putImageFile } from '../media/imageFiles';
+import { cleanPicture } from '../media/clean-picture';
+import { ownImagePath, putPicture } from '../media/imageFiles';
 import { AdminError } from './service';
 import R2Repository from '../r2Repo';
 import { fetchBunnyVideo } from '../processing/loop';
@@ -25,8 +26,10 @@ export function checkImage(file: unknown): File {
  * which is what the purge erases (lib/admin/purgeCopies.ts); avatars and covers stay at the root.
  */
 export async function storeImage(env: Record<string, unknown>, file: File, suffix: string, folder = ''): Promise<string> {
-	const path = ownImagePath(env, `${folder}/${crypto.randomUUID()}_${suffix}.${file.type.split('/')[1]}`);
-	const uploaded = await putImageFile(env, path, file.stream());
+	const picture = cleanPicture(await file.arrayBuffer());
+	if (!picture || !IMAGE_TYPES.includes(picture.type)) throw new AdminError(400, 'invalid_file_type');
+	const path = ownImagePath(env, `${folder}/${crypto.randomUUID()}_${suffix}.${picture.ext}`);
+	const uploaded = await putPicture(env, path, picture);
 	if (!uploaded) throw new Error(`Image storage rejected the upload for ${path}`);
 	return `${imagesOrigin(env)}${path}`;
 }

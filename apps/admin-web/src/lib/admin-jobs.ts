@@ -29,6 +29,7 @@ export const JOB_KIND_LABEL: Record<AdminJobKind, MessageKey> = {
   'csam.contain': 'adminJobs.kinds.csamContain',
   'downloads.revoke': 'adminJobs.kinds.downloadsRevoke',
   'images.index-owners': 'adminJobs.kinds.imagesIndexOwners',
+  'images.write-anew': 'adminJobs.kinds.imagesWriteAnew',
   'media.transcode-retry': 'adminJobs.kinds.mediaTranscodeRetry',
   'processing.retry-all': 'adminJobs.kinds.processingRetryAll',
   'media.transcode-cancel': 'adminJobs.kinds.mediaTranscodeCancel',

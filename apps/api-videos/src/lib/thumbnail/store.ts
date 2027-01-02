@@ -10,7 +10,8 @@
  * image's shape against the video first (lib/thumbnail/shape.ts).
  */
 import type { MediaProviderId } from '@al-ummah/shared-types';
-import { ownImagePath, putImageFile } from '../media/imageFiles';
+import type { CleanPicture } from '../media/clean-picture';
+import { ownImagePath, putPicture } from '../media/imageFiles';
 import { logger } from '../logger';
 import { readMediaSettings } from '../media/settings';
 import { THUMBNAIL_SIZES, thumbnailProcessor } from './processor';
@@ -36,19 +37,18 @@ type ThumbnailStoreEnv = {
 	MEDIA_PUBLIC_HOST?: string;
 };
 
-/** Store one custom thumbnail where the settings say. Throws when the store fails. */
+/** Store one custom thumbnail, written anew (media/clean-picture.ts), where the settings say. Throws when the store fails. */
 export async function storeCustomThumbnail(
 	env: ThumbnailStoreEnv,
 	videoId: string,
-	image: ArrayBuffer,
-	mime: { type: string; extension: string },
+	picture: CleanPicture,
 ): Promise<StoredThumbnail> {
 	const store = (await readMediaSettings(env)).thumbnails.store;
-	const name = `${crypto.randomUUID()}.${mime.extension}`;
+	const name = `${crypto.randomUUID()}.${picture.ext}`;
 	if (store === 'r2') {
 		if (!env.MEDIA || !env.MEDIA_PUBLIC_HOST) throw new Error('The media bucket is not configured');
 		const key = `${r2ThumbnailPrefix(videoId)}${name}`;
-		await env.MEDIA.put(key, image, { httpMetadata: { contentType: mime.type, cacheControl: 'public, max-age=31536000, immutable' } });
+		await env.MEDIA.put(key, picture.bytes, { httpMetadata: { contentType: picture.type, cacheControl: 'public, max-age=31536000, immutable' } });
 		const url = `https://${env.MEDIA_PUBLIC_HOST}/${key}`;
 		// The media domain serves the image as stored: every size is the image itself
 		const thumbnailSizes = Object.fromEntries([...THUMBNAIL_SIZES.map((size) => size.name), 'original'].map((size) => [size, url]));
@@ -57,13 +57,7 @@ export async function storeCustomThumbnail(
 	}
 	const path = ownImagePath(env, `/thumbnails/${videoId}/${name}`);
 	const origin = imagesOrigin(env);
-	const body = new ReadableStream({
-		start(controller) {
-			controller.enqueue(new Uint8Array(image));
-			controller.close();
-		},
-	});
-	if (!(await putImageFile(env, path, body))) throw new Error('Bunny image storage refused the thumbnail');
+	if (!(await putPicture(env, path, picture))) throw new Error('Bunny image storage refused the thumbnail');
 	const thumbnailSizes = thumbnailProcessor.generateBunnyUrls(`${origin}${path}`);
 	logger.debug('[Thumbnail] Custom thumbnail stored on Bunny', { videoId, path });
 	return { thumbnailUrl: thumbnailSizes.hd || `${origin}${path}`, thumbnailSizes, store: 'bunny' };

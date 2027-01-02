@@ -45,6 +45,7 @@ import { createEntityDefaults } from '../transformations';
 import { playlistVisibilityFlags } from '../playlists';
 import { bulkAddVideos, type PlaylistEnv } from '../playlistBulk';
 import { checkThumbnailShape, imageSize, videoSizeOf } from '../thumbnail/shape';
+import { cleanPicture } from '../media/clean-picture';
 import { storeCustomThumbnail } from '../thumbnail/store';
 import { storeSubtitleTrack } from '../subtitles/store';
 import { enqueueNotification } from '../notifications';
@@ -555,7 +556,8 @@ async function importThumbnail(env: YtJobsEnv, item: ItemRow, video: VideoObject
 	const bytes = new Uint8Array(await res.arrayBuffer());
 	const dims = imageSize(bytes);
 	const type = res.headers.get('content-type') ?? '';
-	if (!dims || bytes.length > THUMBNAIL_MAX_BYTES || !/^image\/(jpeg|png|webp)/.test(type)) {
+	const picture = cleanPicture(bytes);
+	if (!dims || !picture || bytes.length > THUMBNAIL_MAX_BYTES || !/^image\/(jpeg|png|webp)/.test(type)) {
 		await touchItem(db, item.id, { thumbnail_state: 'failed' });
 		return;
 	}
@@ -565,11 +567,7 @@ async function importThumbnail(env: YtJobsEnv, item: ItemRow, video: VideoObject
 		await touchItem(db, item.id, { thumbnail_state: 'failed' });
 		return;
 	}
-	const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
-	const stored = await storeCustomThumbnail(env as never, video.id, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, {
-		type: type.split(';')[0]!,
-		extension: ext,
-	});
+	const stored = await storeCustomThumbnail(env as never, video.id, picture);
 	await patchVideo(
 		new R2Repository<VideoObject>(env.videos as R2Bucket),
 		video.id,

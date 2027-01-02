@@ -10,6 +10,7 @@ import { forgetImageOwner } from '../csam/imageOwners';
 import { isBrandImageHost, type Brand } from '@al-ummah/tenancy';
 import BunnyStorageClient from '../bunny/storage';
 import { logger } from '../logger';
+import type { CleanPicture } from './clean-picture';
 import { erasePicture, picturePathsUnder, type PictureEnv } from './picture-blur';
 
 export type ImageFilesEnv = { image_storage_key?: unknown; ZONE?: string; SEARCH_DB?: unknown; ENVIRONMENT?: string; IMAGE_FOLDER?: string } & Omit<PictureEnv, 'SEARCH_DB'>;
@@ -62,6 +63,11 @@ export async function putImageFile(env: ImageFilesEnv, path: string, data: Reada
 	return new BunnyStorageClient(requireEnvVar(env as never, 'ZONE'), access).putFile(path, data);
 }
 
+/** The same for a picture that somebody uploaded: it is stored as it was written anew (clean-picture.ts), never as it came. */
+export async function putPicture(env: ImageFilesEnv, path: string, picture: CleanPicture, key?: string): Promise<boolean> {
+	return putImageFile(env, path, new Blob([picture.bytes]).stream(), key);
+}
+
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
 const EXISTS_TIMEOUT_MS = 10_000;
@@ -112,20 +118,33 @@ export async function deleteStoredFile(env: ImageFilesEnv, path: string): Promis
 	return 'deleted';
 }
 
-/** The public files directly in this environment's folder `/a/b/`, with when each was written (null when the storage doesn't say). */
-export async function listStoredFiles(env: ImageFilesEnv, folder: string): Promise<{ path: string; writtenAt: number | null }[]> {
+interface StoredItem { ObjectName?: string; IsDirectory?: boolean; LastChanged?: string; Length?: number }
+
+/** What the storage has directly in this environment's folder `/a/b/`; nothing when the folder does not exist. */
+async function listStored(env: ImageFilesEnv, folder: string): Promise<{ dir: string; items: Array<StoredItem & { ObjectName: string }> }> {
 	const dir = ownImagePath(env, folder.endsWith('/') ? folder : `${folder}/`);
 	const key = await storageKey(env);
 	const res = await fetch(`${STORAGE_HOST}/${env.ZONE}${encodePath(dir)}`, { headers: { AccessKey: key, Accept: 'application/json' } });
 	if (!res.ok && res.status !== 404) throw new Error(`Image storage list answered ${res.status}`);
-	const items = res.ok ? ((await res.json().catch(() => [])) as Array<{ ObjectName?: string; IsDirectory?: boolean; LastChanged?: string }>) : [];
-	return (Array.isArray(items) ? items : [])
-		.filter((item) => item && !item.IsDirectory && typeof item.ObjectName === 'string' && item.ObjectName)
+	const items = res.ok ? ((await res.json().catch(() => [])) as StoredItem[]) : [];
+	return { dir, items: (Array.isArray(items) ? items : []).filter((item): item is StoredItem & { ObjectName: string } => typeof item?.ObjectName === 'string' && !!item.ObjectName) };
+}
+
+/** The public files directly in this environment's folder `/a/b/`, with when each was written (null when the storage doesn't say) and its size. */
+export async function listStoredFiles(env: ImageFilesEnv, folder: string): Promise<{ path: string; writtenAt: number | null; size?: number }[]> {
+	const { dir, items } = await listStored(env, folder);
+	return items
+		.filter((item) => !item.IsDirectory)
 		.map((item) => {
 			// Written in UTC, without saying so
 			const at = Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(item.LastChanged ?? '') ? item.LastChanged! : `${item.LastChanged}Z`);
-			return { path: `${dir}${item.ObjectName}`, writtenAt: Number.isNaN(at) ? null : at };
+			return { path: `${dir}${item.ObjectName}`, writtenAt: Number.isNaN(at) ? null : at, ...(typeof item.Length === 'number' ? { size: item.Length } : {}) };
 		});
+}
+
+/** The names of the folders directly in this environment's folder `/a/b/`. */
+export async function listStoredFolders(env: ImageFilesEnv, folder: string): Promise<string[]> {
+	return (await listStored(env, folder)).items.filter((item) => item.IsDirectory).map((item) => item.ObjectName);
 }
 
 /** The stored paths of the files directly in this environment's folder `/a/b/`, those kept privately too; none when the folder does not exist. */

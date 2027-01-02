@@ -6,6 +6,8 @@
  * pages showed English channel names under Arabic titles.
  */
 
+import { shownName } from './text-limits.ts';
+
 export interface NamedChannel {
   name?: string | null;
   nameLocalized?: Record<string, string | null | undefined> | null;
@@ -16,12 +18,12 @@ export interface ChannelNameFields {
   channelNameLocalized?: Record<string, string>;
 }
 
-/** The non-empty names per language (trimmed). */
+/** The non-empty names per language, trimmed and no longer than a name may be (text-limits.ts). */
 export function localizedChannelNames(channel?: NamedChannel | null): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [lang, value] of Object.entries(channel?.nameLocalized ?? {})) {
     const name = typeof value === 'string' ? value.trim() : '';
-    if (name) out[lang] = name;
+    if (name) out[lang] = shownName(name);
   }
   return out;
 }
@@ -29,7 +31,7 @@ export function localizedChannelNames(channel?: NamedChannel | null): Record<str
 /** `channelName` (the default name, else any localized one, else `fallback`) and `channelNameLocalized` when the channel has any. */
 export function channelNameFields(channel?: NamedChannel | null, fallback = ''): ChannelNameFields {
   const localized = localizedChannelNames(channel);
-  const name = channel?.name?.trim() || localized.en || Object.values(localized)[0] || fallback;
+  const name = shownName(channel?.name?.trim() ?? '') || localized.en || Object.values(localized)[0] || fallback;
   return Object.keys(localized).length ? { channelName: name, channelNameLocalized: localized } : { channelName: name };
 }
 

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { BrandKitGet, BrandKitPut, StudioAssetCreate, StudioAssetDelete, StudioAssetGet, StudioAssetsList } from '../src/endpoints/studio/brandKit';
 import { STUDIO_ASSET_LIMITS, sniff, studioPrefix } from '../src/lib/studio/brandKit';
 import { buildApp } from './helpers';
+import { png } from './pictures';
 
 class Bucket {
 	store = new Map<string, { body: any; etag: string }>();
@@ -27,7 +28,7 @@ class Bucket {
 	}
 }
 
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const PNG = png();
 const MP4 = new Uint8Array([0, 0, 0, 0x18, ...[...'ftypisom'].map((c) => c.charCodeAt(0)), 0, 0, 0, 0]);
 
 const app = (auth: { userId: string; channelOwnerId?: string }) =>

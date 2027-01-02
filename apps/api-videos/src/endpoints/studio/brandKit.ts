@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { logger } from '../../lib/logger';
+import { cleanPicture } from '../../lib/media/clean-picture';
 import {
 	DEFAULT_BRAND_KIT,
 	STUDIO_ASSET_LIMITS,
@@ -166,11 +167,13 @@ export class StudioAssetCreate extends AuthenticatedRoute {
 		if (!name || name.length > STUDIO_ASSET_LIMITS.maxNameChars) return c.json({ success: false, error: 'invalid_name' }, 400);
 		const declared = Number(c.req.header('content-length'));
 		if (Number.isFinite(declared) && declared > STUDIO_ASSET_LIMITS.maxAssetBytes) return c.json({ success: false, error: 'too_large' }, 400);
-		const data = new Uint8Array(await c.req.arrayBuffer());
+		let data = new Uint8Array(await c.req.arrayBuffer());
 		if (data.byteLength === 0) return c.json({ success: false, error: 'empty' }, 400);
 		if (data.byteLength > STUDIO_ASSET_LIMITS.maxAssetBytes) return c.json({ success: false, error: 'too_large' }, 400);
 		const type = sniff(data);
-		if (!type) return c.json({ success: false, error: 'unsupported_type' }, 400);
+		const picture = type?.kind === 'image' ? cleanPicture(data) : null;
+		if (!type || (type.kind === 'image' && !picture)) return c.json({ success: false, error: 'unsupported_type' }, 400);
+		if (picture) data = picture.bytes;
 		const asset: StudioAsset = { id: newAssetId(), kind: type.kind, name, contentType: type.contentType, bytes: data.byteLength, createdAt: new Date().toISOString() };
 		const full = (assets: StudioAsset[]) =>
 			assets.length >= STUDIO_ASSET_LIMITS.maxAssets || assets.reduce((n, a) => n + a.bytes, 0) + asset.bytes > STUDIO_ASSET_LIMITS.maxTotalBytes;

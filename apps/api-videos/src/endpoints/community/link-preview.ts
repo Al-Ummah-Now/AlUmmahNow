@@ -2,10 +2,10 @@ import { z } from 'zod';
 import type { Channel, PostMedia } from '@al-ummah/shared-types';
 import { can, channelRoleOf } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { ownImagePath, putImageFile } from '../../lib/media/imageFiles';
+import { cleanPicture } from '../../lib/media/clean-picture';
+import { ownImagePath, putPicture } from '../../lib/media/imageFiles';
 import { postImageFolder } from '../../lib/community/postMedia';
 import { addAuthToSchema } from '../../lib/openapi-auth';
-import { validateImageMagicBytes } from '../../lib/security/magic-bytes';
 import { IMAGE_MAX_BYTES, PreviewError, fetchPreview, readLimited, safeFetch, fetchAs } from '../../lib/link-preview';
 import { logger } from '../../lib/logger';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
@@ -13,7 +13,6 @@ import { getChannelObject } from './post-comment-helpers';
 import { imagesOrigin } from '../../lib/brand';
 import { brandOfEnv } from '@al-ummah/tenancy';
 
-const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' };
 
 const previewSchema = z.object({
   url: z.string(),
@@ -74,12 +73,10 @@ async function copyImage(c: AppContext, imageUrl: string, channelId: string, use
   try {
     const res = await safeFetch(imageUrl, 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9', fetchAs(brandOfEnv(c.env)));
     const bytes = await readLimited(res, IMAGE_MAX_BYTES, true);
-    const check = validateImageMagicBytes(bytes);
-    const type = check.detectedMimeType ?? '';
-    if (!check.isValid || !EXT[type]) return null;
-    const path = ownImagePath(c.env, `${postImageFolder(channelId)}link-${crypto.randomUUID()}.${EXT[type]}`);
-    const body = new Blob([bytes]).stream() as ReadableStream;
-    if (!(await putImageFile(c.env, path, body))) return null;
+    const picture = cleanPicture(bytes);
+    if (!picture) return null;
+    const path = ownImagePath(c.env, `${postImageFolder(channelId)}link-${crypto.randomUUID()}.${picture.ext}`);
+    if (!(await putPicture(c.env, path, picture))) return null;
     await recordImageOwner(c.env, `${imagesOrigin(c.env)}${path}`, { kind: 'post_image', ownerId: userId, channelId });
     return { url: `${imagesOrigin(c.env)}${path}`, alt: null, width: null, height: null };
   } catch (error) {

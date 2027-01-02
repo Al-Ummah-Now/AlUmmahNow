@@ -14,7 +14,7 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { linkClass } from '@/components/ui';
 import { ActionFeedback, useContentAction } from './actions';
 import { SectionCard } from './parts';
-import { imagesIndexed, isActiveJob, jobTargetHref, jobTargetLabel, transcriptLines } from './job-helpers';
+import { imagesIndexed, isActiveJob, jobTargetHref, jobTargetLabel, picturesChecked, transcriptLines } from './job-helpers';
 import { JobStatusChip } from './job-status-chip';
 import { TranscriptCounts } from './transcript-counts';
 import { JobActionButtons, JobErrorText, JobLog, JobTiming, useJobCancel, useJobLog, type JobRef } from './job-parts';
@@ -115,6 +115,7 @@ function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; perm
   const { t } = useLanguage();
   const log = useJobLog(job);
   const indexed = imagesIndexed(job);
+  const pictures = picturesChecked(job);
   const target = jobTargetLabel(job);
   return (
     <>
@@ -149,6 +150,12 @@ function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; perm
           <JobStatusChip job={job} />
           <JobTiming job={job} />
           {indexed !== null && <span className="block mt-1 text-xs text-fg-muted" data-testid="job-progress">{t('jobs.imagesIndexed', { count: indexed })}</span>}
+          {pictures && (
+            <span className="block mt-1 text-xs text-fg-muted" data-testid="job-progress">
+              <span className="block">{t('jobs.picturesChecked', { count: pictures.checked })}</span>
+              <span className="block">{t('jobs.picturesWritten', { count: pictures.written })}</span>
+            </span>
+          )}
           <TranscriptCounts lines={transcriptLines(job)} />
         </td>
         <td {...stackTable.cell(t('jobs.colError'))} className={`${TD} ${WIDE} max-w-md`}>{job.lastError && job.status !== 'succeeded' ? <JobErrorText error={job.lastError} /> : null}</td>

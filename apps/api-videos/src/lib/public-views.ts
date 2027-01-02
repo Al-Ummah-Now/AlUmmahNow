@@ -15,7 +15,7 @@ import { countSubscribers } from './subscriptions';
 import { subscriberCounts } from './subscription-store';
 import { channelVideoCountsFromIndex, OwnershipEnv } from './search/ownership';
 import { logger } from './logger';
-import { resolveDisplayName } from '@al-ummah/shared-types';
+import { resolveDisplayName, shownName, shownNames } from '@al-ummah/shared-types';
 
 type StoredChannel = z.infer<typeof BusinessChannel> & { isVerified?: boolean; isSuspended?: boolean; suspension?: { at?: string; reason?: string } };
 type StoredProfile = z.infer<typeof BusinessProfile>;
@@ -39,8 +39,8 @@ export function toPublicChannel(channel: StoredChannel, subscribers?: number): z
 	return {
 		id: channel.id,
 		userId: channel.userId,
-		name: channel.name,
-		nameLocalized: channel.nameLocalized,
+		name: shownName(channel.name ?? ''),
+		nameLocalized: shownNames(channel.nameLocalized),
 		description: channel.description,
 		descriptionLocalized: channel.descriptionLocalized,
 		isMain: channel.isMain === true,
@@ -73,10 +73,10 @@ export function toPublicProfile(profile: StoredProfile, locale?: string): z.infe
 	const name = resolveDisplayName(profile, locale);
 	return {
 		id: profile.id,
-		userName: profile.userName,
+		userName: profile.userName && shownName(profile.userName),
 		displayName: name || undefined,
 		resolvedDisplayName: name,
-		displayNameLocalized: profile.displayNameLocalized,
+		displayNameLocalized: shownNames(profile.displayNameLocalized),
 		bio: profile.bio,
 		bioLocalized: profile.bioLocalized,
 		avatarUrl: profile.avatarUrl,

@@ -31,6 +31,7 @@ import { AuthenticatedRoute, AppContext } from '../../base';
 import { cleanTagList, VIDEO_VISIBILITIES } from '@al-ummah/shared-types';
 import { uploadVisibility } from '../../lib/visibility';
 import { planIngest, uploadsToBunny } from "../../lib/media/ingest";
+import { cleanPicture } from "../../lib/media/clean-picture";
 import { storeCustomThumbnail } from "../../lib/thumbnail/store";
 import { bunnyRef } from "../../lib/media/providers";
 import { prepareImportUpload, recordImportUpload, youtubeItemClaimKey, YtHttpError, type ImportUpload, type YtEnv } from "../../lib/youtube-import/service";
@@ -40,12 +41,13 @@ import { contentFlagFields } from "@al-ummah/shared-types";
 import { flagOverlongImportTitle, videoTitleMap, videoTitleText } from "../../lib/videoTitle";
 import { executionCtxOf } from "../../lib/channelComments";
 import { contentFlagRefusal } from "../../lib/contentFlags";
+import { aboutText, perLanguage } from '../../lib/textLimits';
 import { sourceFileOf } from "../../lib/admin/channelVideos";
 
 /** The initiate's JSON body (also the admin import's, wiki TOOLS-ADMIN TA-5, without youtubeImport). */
 export const InitiateBodySchema = z.object({
 	title: videoTitleText("Video title"),
-	description: Str({ description: "Video description" }).optional(),
+	description: aboutText("Video description").optional(),
 	fileSize: Num({ description: "File size in bytes", required: true }),
 	durationSeconds: z.number().positive().optional().describe("Length the client measured, in seconds; checked against the tier's upload limits when sent"),
 	mimeType: Str({ description: "MIME type of the video file", required: true }),
@@ -56,7 +58,7 @@ export const InitiateBodySchema = z.object({
 	// The web uploader sends these; they were stripped by the schema, so the
 	// Arabic title/description and the category chosen on upload were lost
 	titleLocalized: videoTitleMap().optional().describe("Multi-language titles, e.g. {en, ar}"),
-	descriptionLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language descriptions, e.g. {en, ar}"),
+	descriptionLocalized: perLanguage(aboutText()).optional().describe("Multi-language descriptions, e.g. {en, ar}"),
 	category: z.string().regex(CATEGORY_SLUG_PATTERN).optional().describe("Video category"),
 	format: z.enum(['short', 'video', 'auto']).optional().describe("Upload as a Short or as a video; 'auto' (default) detects it from length and shape"),
 	ageRestricted: z.boolean().optional().describe("Signed-in viewers of 18 or over only. Not available yet: 404 feature_off"),
@@ -649,7 +651,12 @@ async function processThumbnail(
 			logger.warn('[UploadInitiate] Thumbnail dropped: wrong shape, using the automatic frame', { videoId, expected: shape.expected, actual: shape.actual });
 			return fallback;
 		}
-		const stored = await storeCustomThumbnail(c.env as never, videoId, processed.original, { type: 'image/jpeg', extension: 'jpg' });
+		const picture = cleanPicture(processed.original);
+		if (!picture) {
+			logger.info('[UploadInitiate] Thumbnail dropped: not a whole picture, using the automatic frame', { videoId });
+			return fallback;
+		}
+		const stored = await storeCustomThumbnail(c.env as never, videoId, picture);
 		await recordImageOwner(c.env, stored.thumbnailUrl, {
 			kind: 'video_thumbnail', ownerId: userId, mediaHost: c.env.MEDIA_PUBLIC_HOST,
 		});

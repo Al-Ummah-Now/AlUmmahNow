@@ -17,7 +17,7 @@
 import { featureOffMessage, isFeatureKey, type FeatureKey } from './feature-registry';
 import { formatNumber } from './locale-format.ts';
 import { formatCountNoun } from './count-nouns.ts';
-import { CHANNEL_LINK_TITLE_MAX, PLAYLIST_DESCRIPTION_MAX } from './text-limits.ts';
+import { CHANNEL_LINK_TITLE_MAX, NAME_MAX, PLAYLIST_DESCRIPTION_MAX } from './text-limits.ts';
 import { VIDEO_TITLE_MAX } from './video-title.ts';
 
 export type ApiErrorLang = 'en' | 'ar';
@@ -157,6 +157,8 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   // With a number in them: built when read, since making a number format takes milliseconds of every API start
   title_too_long: { action: 'none', get en() { return `This title is too long. A title can have up to ${formatCountNoun('en', VIDEO_TITLE_MAX, 'character')} in each language.`; }, get ar() { return `هذا العنوان طويل جدًا. الحد الأقصى للعنوان في كل لغة ${formatCountNoun('ar', VIDEO_TITLE_MAX, 'character')}.`; } },
   description_too_long: { action: 'none', get en() { return `This description is too long. A description can have up to ${formatCountNoun('en', PLAYLIST_DESCRIPTION_MAX, 'character')} in each language.`; }, get ar() { return `هذا الوصف طويل جدًا. الحد الأقصى للوصف في كل لغة ${formatCountNoun('ar', PLAYLIST_DESCRIPTION_MAX, 'character')}.`; } },
+  name_too_long: { action: 'none', get en() { return `This name is too long. A name can have up to ${formatCountNoun('en', NAME_MAX, 'character')} in each language.`; }, get ar() { return `هذا الاسم طويل جدًا. الحد الأقصى للاسم في كل لغة ${formatCountNoun('ar', NAME_MAX, 'character')}.`; } },
+  too_many_languages: { action: 'none', en: 'This text has too many languages. Remove some of them.', ar: 'لغات هذا النص أكثر من المسموح. احذف بعضها.' },
   link_title_too_long: { action: 'none', get en() { return `This link title is too long. A link title can have up to ${formatCountNoun('en', CHANNEL_LINK_TITLE_MAX, 'character')}.`; }, get ar() { return `عنوان الرابط طويل جدًا. الحد الأقصى لعنوان الرابط ${formatCountNoun('ar', CHANNEL_LINK_TITLE_MAX, 'character')}.`; } },
   kids_changed_since: { action: 'retry', en: 'This video was edited after you opened it. Reload to see what it says now.', ar: 'عُدِّل هذا المرئي بعد أن فتحته. أعد التحميل لترى ما فيه الآن.' },
   kids_kids_category: { action: 'none', en: 'Its category is for kids, so taking the mark off changes nothing. Move it to another category instead.', ar: 'تصنيفه للأطفال، فإزالة العلامة لا تغيّر شيئًا. انقله إلى تصنيف آخر.' },

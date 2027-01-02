@@ -2,6 +2,7 @@ import { editedTags, newTags } from '../tagInput';
 import { CHANNEL_LINK_TITLE_MAX, DESCRIPTION_TOO_LONG, LINK_TITLE_TOO_LONG, MAX_CHANNEL_LINKS, PLAYLIST_DESCRIPTION_MAX, PLAYLIST_TITLE_MAX, TITLE_TOO_LONG, PLAYLIST_SORT_DIRECTIONS, PLAYLIST_SORT_FIELDS, PLAYLIST_SORT_MODES, CATEGORY_SLUG_PATTERN, LIVE_CHAT_AI_HOLDS, LIVE_EVENT_TYPES, isLiveChatSlowMode } from "@al-ummah/shared-types";
 import { Bool, DateTime, Str } from "../chanfana-params";
 import { z } from "zod";
+import { aboutText, nameText, perLanguage } from "../textLimits";
 import { cappedText, videoTitleMap, videoTitleText } from "../videoTitle";
 import { VideoCategory, VIDEO_VISIBILITIES } from "@al-ummah/shared-types";
 
@@ -22,8 +23,8 @@ export const CommentInput = z.object({
 export const VideoInput = z.object({
     title: videoTitleText("Video title"),
     titleLocalized: videoTitleMap().optional().describe("Multi-language titles (e.g., {'en': 'Title', 'ar': 'العنوان'})"),
-    description: Str({ required: false, description: "Video description" }),
-    descriptionLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language descriptions"),
+    description: aboutText("Video description").optional(),
+    descriptionLocalized: perLanguage(aboutText()).optional().describe("Multi-language descriptions"),
     thumbnailUrl: Str({ required: false, description: "Thumbnail URL" }),
     videoUrl: Str({ required: false, description: "Video file URL" }),
     width: z.number().optional(),
@@ -56,31 +57,32 @@ export const PlaylistInput = z.object({
 
 export const ProfileInput = z.object({
     email: Str({ required: false, description: "Ignored: the profile's email is the signed-in account's" }),
-    userName: Str({ required: false, description: "Display username" }),
-    displayName: Str({ required: false, description: "Display name" }),
-    displayNameLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language display names"),
-    firstName: Str({ required: false, description: "First name" }),
-    firstNameLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language first names"),
-    lastName: Str({ required: false, description: "Last name" }),
-    lastNameLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language last names"),
-    bio: Str({ required: false, description: "User bio" }),
-    bioLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language bios"),
+    userName: nameText("Display username").optional(),
+    displayName: nameText("Display name").optional(),
+    displayNameLocalized: perLanguage(nameText()).optional().describe("Multi-language display names"),
+    firstName: nameText("First name").optional(),
+    firstNameLocalized: perLanguage(nameText()).optional().describe("Multi-language first names"),
+    lastName: nameText("Last name").optional(),
+    lastNameLocalized: perLanguage(nameText()).optional().describe("Multi-language last names"),
+    bio: aboutText("User bio").optional(),
+    bioLocalized: perLanguage(aboutText()).optional().describe("Multi-language bios"),
     avatarUrl: imageUrlInput("Profile avatar URL"),
     coverUrl: imageUrlInput("Profile cover image URL"),
     timezone: Str({ required: false, description: "User timezone (IANA format, e.g., 'America/New_York', 'Asia/Dubai')" }),
 });
 
 export const ChannelInput = z.object({
-    name: Str({ description: "Channel name" }),
-    nameLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language channel names"),
-    description: Str({ required: false, description: "Channel description" }),
-    descriptionLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language channel descriptions"),
+    name: nameText("Channel name"),
+    nameLocalized: perLanguage(nameText()).optional().describe("Multi-language channel names"),
+    description: aboutText("Channel description").optional(),
+    descriptionLocalized: perLanguage(aboutText()).optional().describe("Multi-language channel descriptions"),
     isMain: Bool().optional(),
     avatarUrl: imageUrlInput("Channel avatar URL"),
     coverUrl: imageUrlInput("Channel cover image URL"),
     defaultAllowDownloads: z.boolean().optional().describe("Default allowDownloads value for new videos on this channel (defaults to true)"),
 });
 
+// Names, bios and descriptions have the caps of the create inputs, checked against the stored record (textLimits.ts textProblem)
 // Update operations (for PATCH endpoints) - defined explicitly to preserve OpenAPI metadata
 export const VideoUpdateInput = z.object({
     expectedPlaceholderTitle: z.string().max(5000).optional().describe("Save a reviewed caption suggestion only while the original placeholder titles still match"),
@@ -180,7 +182,7 @@ const LiveStreamAppFields = {
 
 export const LiveStreamInput = z.object({
     title: videoTitleText("Live stream title"),
-    description: Str({ required: false, description: "Live stream description" }),
+    description: aboutText("Live stream description").optional(),
     scheduledStartTime: z.string().optional().describe("ISO 8601 scheduled start time"),
     isPrivate: z.boolean().optional(),
     allowChat: z.boolean().optional(),

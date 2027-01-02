@@ -4565,23 +4565,27 @@
                 "properties": {
                   "name": {
                     "type": "string",
+                    "maxLength": 100,
                     "description": "Channel name"
                   },
                   "nameLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 100
                     },
                     "description": "Multi-language channel names"
                   },
                   "description": {
                     "type": "string",
+                    "maxLength": 5000,
                     "description": "Channel description"
                   },
                   "descriptionLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 5000
                     },
                     "description": "Multi-language channel descriptions"
                   },
@@ -40181,6 +40185,7 @@
                   },
                   "description": {
                     "type": "string",
+                    "maxLength": 5000,
                     "description": "Live stream description"
                   },
                   "scheduledStartTime": {
@@ -57833,49 +57838,58 @@
                   },
                   "userName": {
                     "type": "string",
+                    "maxLength": 100,
                     "description": "Display username"
                   },
                   "displayName": {
                     "type": "string",
+                    "maxLength": 100,
                     "description": "Display name"
                   },
                   "displayNameLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 100
                     },
                     "description": "Multi-language display names"
                   },
                   "firstName": {
                     "type": "string",
+                    "maxLength": 100,
                     "description": "First name"
                   },
                   "firstNameLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 100
                     },
                     "description": "Multi-language first names"
                   },
                   "lastName": {
                     "type": "string",
+                    "maxLength": 100,
                     "description": "Last name"
                   },
                   "lastNameLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 100
                     },
                     "description": "Multi-language last names"
                   },
                   "bio": {
                     "type": "string",
+                    "maxLength": 5000,
                     "description": "User bio"
                   },
                   "bioLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 5000
                     },
                     "description": "Multi-language bios"
                   },
@@ -72095,12 +72109,14 @@
                   },
                   "description": {
                     "type": "string",
+                    "maxLength": 5000,
                     "description": "Video description"
                   },
                   "descriptionLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 5000
                     },
                     "description": "Multi-language descriptions"
                   },
@@ -79571,6 +79587,7 @@
                         },
                         "description": {
                           "type": "string",
+                          "maxLength": 5000,
                           "description": "Video description"
                         },
                         "fileSize": {
@@ -80402,6 +80419,7 @@
                   },
                   "description": {
                     "type": "string",
+                    "maxLength": 5000,
                     "description": "Video description"
                   },
                   "fileSize": {
@@ -80449,7 +80467,8 @@
                   "descriptionLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 5000
                     },
                     "description": "Multi-language descriptions, e.g. {en, ar}"
                   },
@@ -80896,7 +80915,8 @@
                   "descriptionLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 5000
                     }
                   },
                   "category": {

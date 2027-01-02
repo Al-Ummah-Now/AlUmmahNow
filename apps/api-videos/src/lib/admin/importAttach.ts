@@ -26,6 +26,7 @@ import R2Repository from '../r2Repo';
 import { patchVideo } from '../videoWrites';
 import { storeSubtitleTrack } from '../subtitles/store';
 import { parseChapters } from '../chapters/parser';
+import { cleanPicture } from '../media/clean-picture';
 import { storeCustomThumbnail } from '../thumbnail/store';
 import { checkThumbnailShape, imageSize, resolveVideoSize } from '../thumbnail/shape';
 import { fetchBunnyVideo } from '../processing/loop';
@@ -288,14 +289,11 @@ export async function runImportAttach(env: AttachEnv, job: AdminJob): Promise<Jo
 				const bunnyId = bunnyRef(fresh as never);
 				const size = await resolveVideoSize(fresh as never, async () => (bunnyId ? fetchBunnyVideo(env as never, bunnyId, fresh as never) : null));
 				const dims = imageSize(bytes);
-				if (!dims || bytes.length > MAX_THUMBNAIL_BYTES) warnings.push('thumbnail_unreadable');
+				const picture = cleanPicture(bytes);
+				if (!dims || !picture || bytes.length > MAX_THUMBNAIL_BYTES) warnings.push('thumbnail_unreadable');
 				else if (!checkThumbnailShape(dims, size).ok) warnings.push('thumbnail_shape');
 				else {
-					const mime = sidecars.thumbnail!.mimeType;
-					const stored = await storeCustomThumbnail(env as never, video.id as string, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, {
-						type: mime,
-						extension: mime.endsWith('png') ? 'png' : mime.endsWith('webp') ? 'webp' : 'jpg',
-					});
+					const stored = await storeCustomThumbnail(env as never, video.id as string, picture);
 					await patchVideo(
 						repo,
 						video.id as string,

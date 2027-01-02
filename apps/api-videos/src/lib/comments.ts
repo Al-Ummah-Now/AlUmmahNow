@@ -8,7 +8,7 @@
 import { waitingText } from './commentEdits';
 import { linkableUserHandle } from './userHandles';
 import { PUBLIC_DISLIKES_COUNT } from './reactions';
-import { localizedChannelNames, localizedDisplayNames, resolveDisplayName, type NameFields, type PendingCommentEdit } from '@al-ummah/shared-types';
+import { localizedChannelNames, localizedDisplayNames, resolveDisplayName, shownName, type NameFields, type PendingCommentEdit } from '@al-ummah/shared-types';
 
 export interface StoredReaction {
 	id: string;
@@ -265,7 +265,7 @@ export function resolveCommentAuthor(
 	const profileName = resolveDisplayName(profile, locale);
 
 	// The same source's names per language: the channel's when it names the comment, else the person's
-	const channelName = channel?.name?.trim();
+	const channelName = channel?.name && shownName(channel.name.trim());
 	const localized = channelName ? localizedChannelNames(channel) : localizedDisplayNames(profile);
 
 	return {

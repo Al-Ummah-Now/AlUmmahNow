@@ -82,6 +82,7 @@ export function canRetryJob(job: Pick<AdminJob, 'kind'>, permissions: readonly A
  */
 const SITE_WIDE_KINDS: ReadonlySet<AdminJob['kind']> = new Set<AdminJob['kind']>([
   'images.index-owners',
+  'images.write-anew',
   'profiles.restore-legacy',
   'profiles.repair-emails',
   'videos.repair-thumbnails',
@@ -138,7 +139,7 @@ export function jobTargetHref(job: JobTarget): string {
   if (job.kind === 'retention.purge-deleted') return settingHref('platform-retention');
   // The lake rebuild, the live purge and unfinished caption changes cover the whole site: they stay on the jobs list
   // So does "Retry all failed": it covers the failed jobs listed there
-  if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'captions.finish-changes' || job.kind === 'captions.recover-transcripts' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed' || job.kind === 'images.index-owners') return '/operations/jobs';
+  if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'captions.finish-changes' || job.kind === 'captions.recover-transcripts' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed' || job.kind === 'images.index-owners' || job.kind === 'images.write-anew') return '/operations/jobs';
   if (job.targetKind === 'duplicates') return '/videos/duplicates';
   // Payments and creator support have no page for one item
   if (job.targetKind === 'billing' || job.targetKind === 'support') return '/payments';
@@ -151,6 +152,12 @@ export function jobTargetHref(job: JobTarget): string {
 export function imagesIndexed(job: Pick<AdminJob, 'kind' | 'result'>): number | null {
   const count = job.kind === 'images.index-owners' ? job.result?.indexed : null;
   return typeof count === 'number' ? count : null;
+}
+
+/** How far the job over the stored pictures is: how many it read, and how many of them it wrote anew; null for every other job, and before its first step. */
+export function picturesChecked(job: Pick<AdminJob, 'kind' | 'result'>): { checked: number; written: number } | null {
+  const { checked, written } = (job.kind === 'images.write-anew' && job.result) || {};
+  return typeof checked === 'number' && typeof written === 'number' ? { checked, written } : null;
 }
 
 export interface TranscriptLine {

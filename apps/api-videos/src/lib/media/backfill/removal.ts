@@ -17,6 +17,7 @@ import { bunnyHostOf, bunnyLibraries, type BunnyLibrary } from '../../bunny/libr
 import { unsignedBunnyUrl } from '../../bunny-signing';
 import { deleteBunnyVideo } from '../../uploads/reaper';
 import { r2ThumbnailPrefix } from '../../thumbnail/store';
+import { cleanPicture } from '../clean-picture';
 import { bunnyRef } from '../providers';
 import { bunnyFileUrl } from './source';
 import { BACKFILL_KIND, type BackfillEnv, type BackfillMessage, type Ctx } from './types';
@@ -234,7 +235,7 @@ function failRemoval(env: BackfillEnv, ctx: Ctx, videoId: string, error: string)
 	});
 }
 
-/** Copy a Bunny-hosted thumbnail of this library to R2, byte for byte. Returns its new URL, or null when it is not on Bunny. */
+/** Copy a Bunny-hosted thumbnail of this library to R2, written anew when it can be read (../clean-picture.ts). Returns its new URL, or null when it is not on Bunny. */
 async function keepThumbnail(env: BackfillEnv, library: BunnyLibrary, video: RemovalVideo, guid: string, fetchImpl: typeof fetch): Promise<string | null> {
 	const url = video.thumbnailUrl;
 	const host = bunnyHostOf(url);
@@ -246,10 +247,12 @@ async function keepThumbnail(env: BackfillEnv, library: BunnyLibrary, video: Rem
 	const res = await fetchImpl(signed!);
 	if (res.status === 404) return null;
 	if (!res.ok) throw new Error(`Could not read the thumbnail from Bunny (HTTP ${res.status})`);
-	const type = res.headers.get('content-type') || 'image/jpeg';
+	const original = new Uint8Array(await res.arrayBuffer());
+	const picture = cleanPicture(original);
+	const type = picture?.type ?? (res.headers.get('content-type') || 'image/jpeg');
 	const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
 	const key = `${r2ThumbnailPrefix(video.id)}kept-${crypto.randomUUID()}.${ext}`;
-	await env.MEDIA.put(key, await res.arrayBuffer(), { httpMetadata: { contentType: type, cacheControl: 'public, max-age=31536000, immutable' } });
+	await env.MEDIA.put(key, picture?.bytes ?? original, { httpMetadata: { contentType: type, cacheControl: 'public, max-age=31536000, immutable' } });
 	return `https://${env.MEDIA_PUBLIC_HOST}/${key}`;
 }
 
