@@ -33,9 +33,9 @@ const CLOCKS_MS = 60_000;
 /** How long an item is kept. Mark and version decide whether it may be used; this bounds what a lost index write can do. */
 const KEPT_MS = 24 * 60 * 60 * 1000;
 /** A longer item (thousands of likes) is made from its record each time, so the object stays small enough to read at once. */
-const MAX_ITEM_CHARS = 32 * 1024;
-/** What one object holds at most: about 200 items of the usual size. The videos after that are read each time. */
-export const MAX_PLAYLIST_CHARS = 2 * 1024 * 1024;
+const MAX_ITEM_BYTES = 32 * 1024;
+/** What one object holds at most, in bytes: about 200 items of the usual size. From the first video that no longer fits on, each is read every time. */
+export const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
 
 export interface PlaylistItem {
 	view: ReturnType<typeof transformVideoToView>;
@@ -62,6 +62,9 @@ export interface PlaylistItemsEnv {
 	SEARCH_DB?: unknown;
 }
 
+/** Arabic takes two bytes a letter */
+const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
 const keyOf = (playlistId: string) => `${PLAYLIST_ITEMS_PREFIX}${encodeURIComponent(playlistId)}.json`;
 
 async function readKept(settings: R2Bucket, playlistId: string): Promise<Record<string, Kept>> {
@@ -85,13 +88,12 @@ function withViews(item: PlaylistItem, views: number): PlaylistItem {
 /** Stores the items that fit, in the playlist's order, unless that is what is stored. */
 async function keepItems(settings: R2Bucket, playlistId: string, before: Record<string, Kept>, items: readonly (readonly [string, Kept])[]): Promise<void> {
 	const after: Record<string, Kept> = {};
-	let chars = 0;
+	let bytes = 0;
 	let oldest = Infinity;
 	let changed = false;
 	for (const [id, kept] of items) {
-		const length = JSON.stringify(kept).length;
-		if (chars + length > MAX_PLAYLIST_CHARS) continue;
-		chars += length;
+		bytes += bytesOf(kept);
+		if (bytes > MAX_PLAYLIST_BYTES) break;
 		after[id] = kept;
 		oldest = Math.min(oldest, kept.at);
 		changed ||= kept !== before[id];
@@ -148,7 +150,7 @@ export async function playlistItems(
 		const video = known.get(id) ?? await repo.getObject(id, { onRead: (object) => { version = r2Version(object); } });
 		if (!video || !(await sees(video as never))) return null;
 		const item = build(video);
-		if (epoch !== null && version && isVideoPubliclyVisible(video as never) && JSON.stringify(item).length <= MAX_ITEM_CHARS) {
+		if (epoch !== null && version && isVideoPubliclyVisible(video as never) && bytesOf(item) <= MAX_ITEM_BYTES) {
 			fresh.set(id, { version, epoch, at: now, kids: kidsByRules(video), item });
 		}
 		return item;
