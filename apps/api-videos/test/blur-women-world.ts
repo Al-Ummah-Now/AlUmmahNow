@@ -108,7 +108,7 @@ export async function blurWorld(womenBlur: unknown, { on = true, more = {}, inde
 		);
 		const text = await res.text();
 		await Promise.allSettled(pending.splice(0));
-		return { status: res.status, text, body: (text.startsWith('{') ? JSON.parse(text) : null) as Record<string, any> };
+		return { status: res.status, headers: res.headers, text, body: (text.startsWith('{') ? JSON.parse(text) : null) as Record<string, any> };
 	};
 	return { env, video, call };
 }

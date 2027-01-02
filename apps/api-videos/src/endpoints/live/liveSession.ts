@@ -24,6 +24,7 @@ import { readLiveRouting } from '../../lib/live/store';
 import { parseBeacon, QoeRejected, recordBeacon } from '../../lib/live/qoe';
 import { signLiveVodUrl } from '../../lib/live/vod-sign';
 import { privateAnswer } from '../../lib/private-answer';
+import { maySeeStream } from '../../lib/live/visible';
 import { liveSessionAccess, signManagerUrl } from '../../lib/live/access';
 import { hasOldObsSettings } from '../../lib/live/old-obs';
 import { canManageLiveStream } from '../../lib/channelAccess';
@@ -82,13 +83,7 @@ export function publicStream(s: LiveStreamRecord, isOwner: boolean) {
 
 async function visibleStream(c: AppContext, id: string, userId: string | undefined): Promise<LiveStreamRecord | Response> {
 	const stream = await readStream(env(c), id);
-	// The owner, or a channel member with live.manage (docs/specs/CHANNEL-ROLES.md)
-	const isOwner = !!stream && !!userId && await canManageLiveStream(c.env as never, stream, userId);
-	if (!stream || ((stream.isPrivate || stream.isHidden) && !isOwner)) return fail(c, 404, 'not_found', 'Live stream not found');
-	// A scheduled premiere is its team's only while premieres are off (wiki E17 §3.1)
-	if (!isOwner && isPremiere(stream) && stream.status === 'scheduled' && !(await switchOn(c, 'livePremieres'))) return fail(c, 404, 'not_found', 'Live stream not found');
-	// A recording held for review (or rejected) reaches its owner only, like a held video (VR9)
-	if (!isOwner && liveRecordingWithheld(stream)) return fail(c, 404, 'not_found', 'Live stream not found');
+	if (!stream || !(await maySeeStream(c.env, stream, userId))) return fail(c, 404, 'not_found', 'Live stream not found');
 	return stream;
 }
 

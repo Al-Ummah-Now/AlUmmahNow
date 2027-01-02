@@ -18,6 +18,7 @@ import discoveryRouter from './discovery.router';
 import privacyRouter from './privacy.router';
 import libraryRouter from './library.router';
 import viewerBlocksRouter from './viewer-blocks.router';
+import blurRequestsRouter from './blur-requests.router';
 import notInterestedRouter from './not-interested.router';
 import adsRouter from './ads.router';
 import prayerRouter from './prayer.router';
@@ -123,6 +124,9 @@ export function registerAllRouters(openapi: any) {
 
   // Channels and people the viewer blocked for themselves (wiki AUN-VIEWER-BLOCKS)
   openapi.route('/api/blocked-channels', viewerBlocksRouter);
+
+  // The check for women was wrong (docs/features/blur-women.md §Corrections)
+  openapi.route('/api/blur-requests', blurRequestsRouter);
 
   // Videos the viewer is not interested in (Epic 29.11)
   openapi.route('/api/not-interested', notInterestedRouter);

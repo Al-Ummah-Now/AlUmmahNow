@@ -235,6 +235,10 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   rule_invalid: { action: 'none', en: 'Check the rule’s values.', ar: 'راجِع قيم القاعدة.' },
   nobody_can_approve: { action: 'none', en: 'Nobody can approve this yet: it needs someone who had no part in it. Add another admin, or let one admin make it again alone and another approve it.', ar: 'لا أحد يستطيع الموافقة على هذا بعد: يلزم من لم يشارك فيه. أضف مشرفًا آخر، أو ليُعِدّه مشرف واحد من جديد ويوافق عليه غيره.' },
   checks_missing: { action: 'none', en: 'Tick every check before you approve.', ar: 'علِّم كل بنود التحقق قبل الموافقة.' },
+  // Women blurred: what the check got wrong (docs/features/blur-women.md §Corrections)
+  nothing_to_correct: { action: 'none', en: 'There is nothing to correct here.', ar: 'لا شيء هنا يحتاج إلى تصحيح.' },
+  picture_stays_blurred: { action: 'none', en: 'We looked at your picture again, and it stays blurred. You can use another picture at any time.', ar: 'نظرنا في صورتك مرة أخرى، وستبقى مموّهة. يمكنك استخدام صورة أخرى متى شئت.' },
+  blur_requests_used_up: { action: 'none', en: 'You can report 5 pictures or videos a day. Try again tomorrow.', ar: 'يمكنك الإبلاغ عن ٥ صور أو مرئيات في اليوم. حاول مرة أخرى غدًا.' },
   // Our own ads (docs/features/ads.md)
   sponsor_has_campaigns: { action: 'none', en: 'This sponsor still has campaigns. Delete them first.', ar: 'لهذا الراعي حملات. احذفها أولًا.' },
   sponsor_deleted: { action: 'none', en: 'Its sponsor is deleted. Restore the sponsor first.', ar: 'الراعي محذوف. استعده أولًا.' },

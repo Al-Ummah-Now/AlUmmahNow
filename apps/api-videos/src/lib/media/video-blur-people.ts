@@ -48,6 +48,8 @@ const NEAR_MS = 1000;
 /** The share of both places that is common, from which on it may be the same person: to blur somebody, and to show somebody */
 const SAME = 0.3;
 const SAME_TO_SHOW = 0.5;
+/** The share from which on somebody is so near that they may be taken for the one who is shown, and how much better than anybody else that one has to fit */
+const BESIDE = 0.2;
 /** From here on it is the very same place, as the check that was decided about found it */
 const EXACT = 0.99;
 /** Somebody's places are kept so often, and for a long time at most so many */
@@ -149,6 +151,9 @@ function meant(tracks: readonly Track[], said: Said, everywhere: readonly Box[] 
 			const fit = near.filter((one) => part(one) >= SAME_TO_SHOW);
 			// More than one that it could be: nobody, but for the very same
 			const same = fit.length === 1 ? fit : fit.filter((one) => part(one) >= EXACT);
+			// Nor where somebody else is nearly as close to one of the two places, and not only before or after: that may be another part of them
+			const rival = ({ i, parts }: { i: number; parts: number[] }, n: number) => parts[n]! > same[0]!.parts[n]! - BESIDE && places[n]!.atMs >= tracks[i]!.at[0]! && places[n]!.atMs <= tracks[i]!.at.at(-1)!;
+			if (same[0] && all.some((one) => one !== same[0] && (rival(one, k) || rival(one, next)))) continue;
 			if (same.length !== 1 || places[k]!.doubt) continue;
 			// Somebody else may be there between the two: all that time they have to be at one of them
 			const [{ i }] = same as [(typeof near)[number]];
@@ -191,7 +196,7 @@ export function saidOf({ at, box }: Pick<Track, 'at' | 'box'>, show: boolean, ot
 	});
 	const here = around(box);
 	const beside = show ? others.filter((other) => meet(around(other.box), here)) : [];
-	const crowded = at.map((atMs, i) => beside.some((other) => partAt(other, { atMs, box: box[i] as Box }) >= SAME));
+	const crowded = at.map((atMs, i) => beside.some((other) => partAt(other, { atMs, box: box[i] as Box }) >= BESIDE));
 	return { show, track, places: looks.map((i, k) => ({ atMs: at[i]!, box: box[i]!.map((v) => Math.round(v * 1e5) / 1e5) as Box, ...(crowded.slice(i, (looks[k + 1] ?? i) + 1).some(Boolean) ? { doubt: true as const } : {}) })) };
 }
 
