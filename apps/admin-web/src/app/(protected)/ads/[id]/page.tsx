@@ -45,7 +45,7 @@ export default async function AdPage({ params, searchParams }: { params: Promise
         <AdStateChip state={c.state} large />
       </div>
       {c.deletedAt && <Notice tone="warn">{t('ads.campaign.deletedNote')}</Notice>}
-      {refused && <Notice tone="bad" testId="ad-sponsor-refused">{t('ads.campaign.sponsorRefused', { reason: refused.reason })}</Notice>}
+      {refused && <Notice tone="bad" testId="ad-sponsor-refused">{t('ads.campaign.sponsorRefused', { reason: adReasonText(refused.reason, locale) })}</Notice>}
       {linkUnseen && <Notice tone="warn" testId="ad-link-unseen">{t('ads.campaign.linkUnseen')}</Notice>}
       {c.link.problem && <Notice tone="bad" testId="ad-link-problem">{t('ads.campaign.linkProblem', { problem: t(adsLinkKey(c.link.problem)) })}</Notice>}
       {c.stopped && (

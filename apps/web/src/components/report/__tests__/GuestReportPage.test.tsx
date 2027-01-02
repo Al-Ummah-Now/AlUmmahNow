@@ -1,6 +1,7 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { GUEST_REPORT_COPY } from '@/lib/report/guest-report';
+import { SEND_TIMEOUT_MS } from '@/lib/report/send-guest';
 import { GuestReportPage } from '../GuestReportPage';
 
 let mockLang: 'en' | 'ar' = 'en';
@@ -49,7 +50,7 @@ describe('the report page', () => {
   describe('an ad (?type=ad)', () => {
     const id = `adc_${'0a'.repeat(16)}`;
     /** What the page asks first: can ads be reported? */
-    const on = (ads: boolean) => fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ads }) });
+    const on = (ads: boolean | null) => fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ads }) });
     const sent = () => JSON.parse(fetchMock.mock.calls.at(-1)[1].body);
     const send = () => fireEvent.click(screen.getByTestId('ad-report-send'));
 
@@ -88,9 +89,72 @@ describe('the report page', () => {
       expect(sent()).not.toHaveProperty('surface');
     });
 
-    it.each([['off', () => on(false)], ['unknown', () => fetchMock.mockRejectedValueOnce(new Error('offline'))]])('with ads %s it is a type we don’t know', async (_name, answers) => {
-      mockParams = new URLSearchParams(`type=ad&id=${id}&surface=home`);
+    it.each([['it can’t be read', () => on(null)], ['there is no answer', () => fetchMock.mockRejectedValueOnce(new Error('offline'))]])('not known whether ads are on, as %s: the form, and the server decides', async (_name, answers) => {
+      mockParams = new URLSearchParams(`type=ad&id=${id}`);
       answers();
+      fetchMock.mockResolvedValue(answer(201));
+      render(<GuestReportPage />);
+      fireEvent.click(await screen.findByTestId('ad-report-misleading'));
+      send();
+      await waitFor(() => expect(screen.getByRole('status')).toHaveFocus());
+    });
+
+    it('a note written for another reason is not sent', async () => {
+      mockParams = new URLSearchParams(`type=ad&id=${id}`);
+      on(true);
+      fetchMock.mockResolvedValue(answer(201));
+      render(<GuestReportPage />);
+      fireEvent.click(await screen.findByTestId('ad-report-other'));
+      fireEvent.change(screen.getByTestId('ad-report-note'), { target: { value: 'A note' } });
+      fireEvent.click(screen.getByTestId('ad-report-bad_link'));
+      send();
+      await waitFor(() => expect(screen.getByRole('status')).toHaveFocus());
+      expect(sent()).toMatchObject({ reason: 'bad_link', details: '' });
+    });
+
+    it('sends what is in the field that people don’t see', async () => {
+      mockParams = new URLSearchParams(`type=ad&id=${id}`);
+      on(true);
+      fetchMock.mockResolvedValue(answer(400, { error: 'validation' }));
+      render(<GuestReportPage />);
+      fireEvent.click(await screen.findByTestId('ad-report-misleading'));
+      expect(screen.getByTestId('ad-report-website')).toHaveAttribute('tabindex', '-1');
+      fireEvent.change(screen.getByTestId('ad-report-website'), { target: { value: 'https://spam.example' } });
+      send();
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(sent().website).toBe('https://spam.example');
+    });
+
+    it('without an answer for 15 seconds it says so, and the text and the focus are still there', async () => {
+      mockParams = new URLSearchParams(`type=ad&id=${id}`);
+      on(true);
+      render(<GuestReportPage />);
+      fireEvent.click(await screen.findByTestId('ad-report-other'));
+      fireEvent.change(screen.getByTestId('ad-report-note'), { target: { value: 'A note' } });
+      jest.useFakeTimers();
+      try {
+        fetchMock.mockImplementation((_url, init: RequestInit) => new Promise((_done, fail) => init.signal!.addEventListener('abort', () => fail(new DOMException('', 'AbortError')))));
+        const button = screen.getByTestId('ad-report-send');
+        button.focus();
+        send();
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).toBeEnabled();
+        await act(async () => { await jest.advanceTimersByTimeAsync(SEND_TIMEOUT_MS - 100); });
+        expect(screen.queryByRole('alert')).toBeNull();
+        send();
+        await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+        expect(screen.getByRole('alert')).toHaveTextContent('try again');
+        expect(screen.getByTestId('ad-report-note')).toHaveValue('A note');
+        expect(button).toHaveFocus();
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('while ads are off it is a type we don’t know', async () => {
+      mockParams = new URLSearchParams(`type=ad&id=${id}&surface=home`);
+      on(false);
       render(<GuestReportPage />);
       expect(screen.queryByTestId('ad-report-page')).toBeNull();
       expect(await screen.findByTestId('guest-report-unknown-type')).toBeInTheDocument();

@@ -11,7 +11,7 @@ import Link from '@/components/common/AppLink';
 import { MAIN_CONTENT_ID } from '@/components/SkipLinks';
 import { useHumanCheck } from '@/hooks/useHumanCheck';
 import { useLanguage } from '@/hooks/useLanguage';
-import { adReportText } from '@/lib/ads/text';
+import { adReportText } from '@/lib/ads/report-text';
 import { sendGuestReport, type GuestSendError } from '@/lib/report/send-guest';
 
 interface Props {
@@ -20,8 +20,11 @@ interface Props {
   lang: AdLanguage;
 }
 
-/** `done`: what stands beside the thanks once it is sent. */
-export function AdReportForm({ id, surface, lang, onCancel, done }: Props & { onCancel?: () => void; done: React.ReactNode }) {
+/**
+ * `done`: what stands beside the thanks once it is sent. `onSending`: true while an answer is awaited, when it must stay
+ * open or nobody learns what became of the report; false while a person is asked to confirm that they are one.
+ */
+export function AdReportForm({ id, surface, lang, onCancel, onSending, done }: Props & { onCancel?: () => void; onSending?: (sending: boolean) => void; done: React.ReactNode }) {
   const t = adReportText(lang);
   const { ensureHuman } = useHumanCheck();
   const ids = useId();
@@ -29,7 +32,16 @@ export function AdReportForm({ id, surface, lang, onCancel, done }: Props & { on
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState<'reason' | 'note' | GuestSendError | null>(null);
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
+  const [website, setWebsite] = useState('');
   const thanks = useRef<HTMLParagraphElement>(null);
+  const open = useRef<AbortController | null>(null);
+
+  // Closed: nothing is sent any more
+  useEffect(() => {
+    const here = new AbortController();
+    open.current = here;
+    return () => here.abort();
+  }, []);
 
   useEffect(() => {
     // The button that had the focus is gone
@@ -44,7 +56,19 @@ export function AdReportForm({ id, surface, lang, onCancel, done }: Props & { on
     if (reason === 'other' && !details) return setProblem('note');
     setProblem(null);
     setState('sending');
-    const error = await sendGuestReport({ entityType: 'ad', entityId: id, reason, details, website: '', ...(surface ? { surface } : {}) }, ensureHuman);
+    onSending?.(true);
+    const error = await sendGuestReport(
+      { entityType: 'ad', entityId: id, reason, details, website, ...(surface ? { surface } : {}) },
+      async (kind, siteKey) => {
+        onSending?.(false);
+        const human = await ensureHuman(kind, siteKey);
+        if (!open.current?.signal.aborted) onSending?.(true);
+        return human;
+      },
+      open.current?.signal,
+    );
+    if (open.current?.signal.aborted) return;
+    onSending?.(false);
     setProblem(error);
     setState(error ? 'idle' : 'sent');
   }
@@ -74,18 +98,23 @@ export function AdReportForm({ id, surface, lang, onCancel, done }: Props & { on
           <textarea rows={3} dir="auto" maxLength={AD_REPORT_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} required aria-invalid={problem === 'note' || undefined} data-testid="ad-report-note" />
         </label>
       )}
+      {/* People never see it; a program that fills in every field does */}
+      <div className="hc-hp" aria-hidden="true">
+        <label htmlFor={`${ids}-website`}>{t.trap}</label>
+        <input id={`${ids}-website`} name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} data-testid="ad-report-website" />
+      </div>
       <p className="hc-report-kept">{t.kept}</p>
       {problem && <p className="hc-report-problem" id={`${ids}-problem`} role="alert" data-testid="ad-report-problem">{t.problems[problem]}</p>}
       <div className="hc-report-actions">
-        <button type="submit" className="b b-primary" disabled={state === 'sending'} data-testid="ad-report-send">{state === 'sending' ? t.sending : t.send}</button>
-        {onCancel && <button type="button" className="b b-ghost" onClick={onCancel}>{t.cancel}</button>}
+        <button type="submit" className="b b-primary" aria-disabled={state === 'sending'} data-testid="ad-report-send">{state === 'sending' ? t.sending : t.send}</button>
+        {onCancel && <button type="button" className="b b-ghost" aria-disabled={state === 'sending'} onClick={onCancel} data-testid="ad-report-cancel">{t.cancel}</button>}
       </div>
     </form>
   );
 }
 
 /** In the card's dialog: after the thanks the ad can be hidden too. */
-export function AdReportInDialog({ onClose, onHide, hideLabel, ...ad }: Props & { onClose: () => void; onHide: () => void; hideLabel: string }) {
+export function AdReportInDialog({ onClose, onHide, hideLabel, ...ad }: Props & { onClose: () => void; onSending: (sending: boolean) => void; onHide: () => void; hideLabel: string }) {
   return (
     <AdReportForm
       {...ad}

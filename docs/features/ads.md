@@ -212,11 +212,15 @@ add the parameter in that same version.
 
 Everyone, with or without an account, opens the website's report page, as for videos:
 
-`https://videos.alummahnow.net/{en|ar}/report?type=ad&id={ad id}&surface={home|watch}`
+`https://videos.alummahnow.net/{en|ar}/report?type=ad&id={ad id}&surface={home|watch}&inapp=1`
+
+(`inapp=1` only from our apps: the page then has no ads of its own.)
 
 **While the `ads` switch is off there is no such report:** the page treats `type=ad` like a type it doesn't know, and
 admin-api refuses to store one (404 `feature_off`). That also holds for an ad that was drawn before the switch went off:
-the form then says that reports can't be sent right now.
+the form then says that reports can't be sent right now. The page asks admin-api `GET /public/features/ads`
+(`{ads: true | false | null}`), which waits for nothing else. When nobody can say, the page shows the form, and the
+server decides when the report is sent (503 while it can't read the switch).
 
 The language of the page is the language of the ad. The reasons, in this order (`AD_REPORT_REASONS`):
 
@@ -236,11 +240,26 @@ What a report does (`apps/admin-api/src/lib/ads/reports.ts`, reports migration 0
 
 - What was chosen and where the ad was are the first line of the report's text (`adReportText`, `readAdReport`); the
   admin shows them in words.
-- **A report never stops an ad**, or anyone could take a sponsor down. Five open reports on one version, in both
-  languages together, put one item on the Errors page (Needs action). It goes when enough of them are decided.
+- **A report never stops an ad**, or anyone could take a sponsor down.
+- **Kept or not:** the sender always gets the same answer. A report about an id that no ad has, or about a version that
+  was never approved, is not kept. When the ads can't be read at that moment, it is.
+- **Notices to the team** (Errors page, Needs action), only while the campaign shows or will show:
+  - five open reports about the same version, in both languages together. Each network counts once for a version and a
+    day; its later reports are kept, marked `again` in the first line, and don't count. Nothing else about the sender is
+    kept: the counters are the keyed hashes of `guest_report_limits`, gone within two days.
+  - "not modest" and "against Islamic teachings": at once, with the first report, one notice for a version and a day.
+
+  A notice goes when the reports that raised it are decided.
+- **Who decides** sees the card of the version that was reported, its link, language and place, and whether that version
+  still shows. That needs no right to the Ads pages.
 - Outcomes: no action, the campaign is stopped (`removed`), the sponsor is refused (`banned`). The last two need
   `ads:manage`; a moderator can only dismiss. A refusal stops every campaign of the sponsor that shows or will show, and
   none can be proposed until an admin accepts the sponsor again (Ads › Sponsors). Its stopped ads stay stopped.
+- A stop is about the campaign, so about the version that shows now, also when an older one was reported. It closes the
+  other open reports about what it stops, and a request that waits for approval, or the ad would start again although
+  its report says that it was stopped. The note is the reason of the stop: 500 letters at most.
+- **Who wrote or approved the reported version can't dismiss its reports**; they can stop it. A super admin can dismiss
+  them, and the history says that it was their own ad (`ads.report-dismiss-own`).
 - A report ends with its decision, and is deleted a year later like every report sent without an account.
 
 ## The admin's side

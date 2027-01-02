@@ -50,8 +50,16 @@ export class ReportAction extends AdminRoute {
           },
         },
       },
+      "400": {
+        description: "The note about an ad is longer than the reason of a stop may be (note_too_long)",
+        content: {
+          "application/json": {
+            schema: ResponseError,
+          },
+        },
+      },
       "403": {
-        description: "The outcome needs a permission the role lacks (banned: users:manage)",
+        description: "The outcome needs a permission the role lacks (banned: users:manage), or the moderator wrote or approved the reported ad and dismisses it (own_ad)",
         content: {
           "application/json": {
             schema: ResponseError,

@@ -26,6 +26,9 @@ describe('Needs action titles', () => {
   it('templated titles read through their pattern; code names are left for Details', () => {
     assert.equal(needsActionTitle(t.ar, 'ar', 'Queue message dead-lettered (CaptionJob)'), 'لم تُسلَّم رسالة طابور بعد كل المحاولات');
     assert.equal(needsActionTitle(t.ar, 'ar', 'Queue message dead-lettered (AdminJob)'), 'لم تُسلَّم رسالة مهمة إدارية بعد كل المحاولات');
+    assert.equal(needsActionTitle(t.ar, 'ar', '5 reports about the same ad'), '٥ بلاغات عن الإعلان نفسه');
+    assert.equal(needsActionTitle(t.en, 'en', '5 reports about the same ad'), '5 reports about the same ad');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'An ad was reported as not modest or against Islamic teachings'), 'بلاغ عن إعلان بأنه غير محتشم أو مخالف لتعاليم الإسلام');
     assert.equal(needsActionTitle(t.ar, 'ar', 'Status: Website is down'), 'الحالة: الموقع متوقف');
     assert.equal(needsActionTitle(t.en, 'en', 'Status: Playback has a partial outage'), 'Status: Playback has a partial outage');
     assert.equal(needsActionTitle(t.ar, 'ar', 'Social post to Facebook failed'), 'فشل النشر على Facebook');

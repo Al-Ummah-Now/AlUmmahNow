@@ -58,17 +58,19 @@ describe('POST /api/report', () => {
     expect(await send({})).toEqual({ status: expected, body: out });
   });
 
-  it('says whether ads can be reported, and no when nobody can say', async () => {
+  it('says whether ads can be reported, and null when nobody can say', async () => {
     const ask = async () => ((await GET()) as unknown as { body: unknown }).body;
-    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ newsletter: true, ads: true }) });
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ads: true }) });
     expect(await ask()).toEqual({ ads: true });
-    expect(fetchMock.mock.calls[0][0]).toBe('https://admin.api.example/public/features');
-    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ newsletter: true }) });
+    expect(fetchMock.mock.calls[0][0]).toBe('https://admin.api.example/public/features/ads');
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ads: false }) });
     expect(await ask()).toEqual({ ads: false });
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ads: null }) });
+    expect(await ask()).toEqual({ ads: null });
     fetchMock.mockResolvedValueOnce({ ok: false, json: async () => ({ ads: true }) });
-    expect(await ask()).toEqual({ ads: false });
+    expect(await ask()).toEqual({ ads: null });
     fetchMock.mockRejectedValueOnce(new Error('down'));
-    expect(await ask()).toEqual({ ads: false });
+    expect(await ask()).toEqual({ ads: null });
   });
 
   it('is unavailable without admin-api or its key, and when it cannot be reached', async () => {

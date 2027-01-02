@@ -12,6 +12,9 @@ jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ lang, isRTL: lan
 jest.mock('@/lib/ads/inside-app', () => ({ isInsideApp: () => inside }));
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 
+const ensureHuman = jest.fn();
+jest.mock('@/hooks/useHumanCheck', () => ({ useHumanCheck: () => ({ ensureHuman }) }));
+
 import { ADS_TIMEOUT_MS } from '@/lib/ads/fetch';
 import { HomeAd, useWatchAd, WatchAd } from '../AdSlot';
 
@@ -91,15 +94,83 @@ describe('the card', () => {
     fireEvent.click(await screen.findByTestId('ad-menu'));
     fireEvent.click(screen.getByTestId('ad-report'));
     const dialog = await screen.findByRole('dialog', { name: 'Report this ad' });
-    fireEvent.click(within(dialog).getByLabelText('Misleading or a scam'));
+    fireEvent.click(await within(dialog).findByLabelText('Misleading or a scam'));
     (global.fetch as jest.Mock).mockResolvedValue({ status: 201 });
     fireEvent.click(within(dialog).getByTestId('ad-report-send'));
-    expect(await within(dialog).findByRole('status')).toHaveTextContent('Report sent.');
+    expect(await within(dialog).findByTestId('ad-report-sent')).toHaveTextContent('Report sent.');
     const [url, init] = (global.fetch as jest.Mock).mock.calls.at(-1);
     expect([url, JSON.parse(init.body)]).toEqual(['/api/report', { entityType: 'ad', entityId: ad(1).id, reason: 'misleading', details: '', surface: 'home', website: '' }]);
     fireEvent.click(within(dialog).getByTestId('ad-report-hide'));
     await waitFor(() => expect(screen.queryByTestId('ad-card')).toBeNull());
     expect(readHiddenAds()).toEqual([ad(1).id]);
+  });
+
+  describe('the report dialog', () => {
+    const openReport = async (slot: React.ReactNode = <HomeAd />) => {
+      render(<>{slot}</>);
+      fireEvent.click(await screen.findByTestId('ad-menu'));
+      fireEvent.click(screen.getByTestId('ad-report'));
+      fireEvent.click(await screen.findByTestId('ad-report-misleading'));
+      return screen.getByTestId('ad-report-dialog');
+    };
+    const send = () => fireEvent.click(screen.getByTestId('ad-report-send'));
+    const waiting = () => {
+      let answer: (response: unknown) => void = () => undefined;
+      (global.fetch as jest.Mock).mockImplementation(() => new Promise((done) => { answer = done; }));
+      return (response: unknown) => act(async () => answer(response));
+    };
+
+    it('opens from "About this ad" too', async () => {
+      render(<HomeAd />);
+      fireEvent.click(await screen.findByTestId('ad-menu'));
+      fireEvent.click(screen.getByTestId('ad-about'));
+      fireEvent.click(await screen.findByTestId('ad-about-report'));
+      expect(await screen.findByTestId('ad-report-form')).toBeInTheDocument();
+      expect(screen.queryByTestId('ad-about-dialog')).toBeNull();
+    });
+
+    it('on a video it says so', async () => {
+      await openReport(<Watch video={{ id: 'v1', adsAllowed: true }} />);
+      (global.fetch as jest.Mock).mockResolvedValue({ status: 201 });
+      send();
+      await screen.findByTestId('ad-report-sent');
+      expect(JSON.parse((global.fetch as jest.Mock).mock.calls.at(-1)[1].body).surface).toBe('watch');
+    });
+
+    it('stays open until the answer is there, and keeps the focus when it was refused', async () => {
+      const dialog = await openReport();
+      const answer = waiting();
+      screen.getByTestId('ad-report-send').focus();
+      send();
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      fireEvent.click(screen.getByTestId('ad-report-cancel'));
+      fireEvent.click(within(dialog).getByText('Close'));
+      expect(screen.getByTestId('ad-report-dialog')).toBeInTheDocument();
+      await answer({ status: 503, json: async () => ({}) });
+      expect(screen.getByRole('alert')).toHaveTextContent('can’t be sent right now');
+      expect(screen.getByTestId('ad-report-send')).toHaveFocus();
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('ad-report-dialog')).toBeNull());
+    });
+
+    it('closed while a person is asked to confirm that they are one: nothing more is sent, and it opens again', async () => {
+      let confirmed: (result: { ok: true; token: string }) => void = () => undefined;
+      ensureHuman.mockReturnValueOnce(new Promise((done) => { confirmed = done; }));
+      const dialog = await openReport();
+      (global.fetch as jest.Mock).mockClear();
+      (global.fetch as jest.Mock).mockResolvedValue({ status: 403, json: async () => ({ error: 'human_check_required', siteKey: 'site' }) });
+      send();
+      await waitFor(() => expect(ensureHuman).toHaveBeenCalled());
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('ad-report-dialog')).toBeNull());
+      await act(async () => confirmed({ ok: true, token: 'tok' }));
+      await settle();
+      for (const [, init] of (global.fetch as jest.Mock).mock.calls.slice(1)) expect((init as RequestInit).signal!.aborted).toBe(true);
+      fireEvent.click(screen.getByTestId('ad-menu'));
+      fireEvent.click(screen.getByTestId('ad-report'));
+      fireEvent.keyDown(await screen.findByTestId('ad-report-dialog'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('ad-report-dialog')).toBeNull());
+    });
   });
 
   it('a hidden ad is not picked again', async () => {

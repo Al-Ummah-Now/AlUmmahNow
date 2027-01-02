@@ -13,14 +13,15 @@ export const dynamic = 'force-dynamic';
 
 const MAX_BODY_BYTES = 32 * 1024;
 
-/** Can ads be reported now? For the report page: only while the `ads` switch is on, and not when nobody can say. */
+/** Can ads be reported now? For the report page: only while the `ads` switch is on. Null: nobody can say right now. */
 export async function GET() {
-  let ads = false;
+  let ads: boolean | null = null;
   const adminApi = process.env.ADMIN_API_URL;
   if (adminApi) {
     try {
-      const res = await fetch(`${adminApi.replace(/\/$/, '')}/public/features`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-      ads = res.ok && ((await res.json()) as { ads?: unknown }).ads === true;
+      const res = await fetch(`${adminApi.replace(/\/$/, '')}/public/features/ads`, { cache: 'no-store', signal: AbortSignal.timeout(2000) });
+      const answer = res.ok ? ((await res.json()) as { ads?: unknown }).ads : null;
+      if (typeof answer === 'boolean') ads = answer;
     } catch (error) {
       logger.warn('[guest-report] Could not read whether ads can be reported', { error: error instanceof Error ? error.message : String(error) });
     }

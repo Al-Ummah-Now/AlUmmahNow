@@ -2,7 +2,11 @@
  * Browser Turnstile helper (docs/features/bot-protection.md): token on success, null on
  * error, the panel only shows when Cloudflare needs a click, and test keys use the stub.
  */
+jest.mock('@/hooks/useTextDirection', () => ({ useTextDirection: () => 'ltr' }));
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: jest.fn(), warn: jest.fn(), info: jest.fn(), error: jest.fn() } }));
+import React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { getTurnstileToken, isTestSiteKey } from '../client';
 
 type Opts = Record<string, (arg?: string) => unknown>;
@@ -58,6 +62,40 @@ describe('Turnstile client', () => {
     });
     await expect(getTurnstileToken(opts)).resolves.toBe('tok-2');
     expect(panel).not.toBeNull();
+  });
+
+  it('over an open dialog the box is inside it: a press on it does not close the dialog, and the focus comes back', async () => {
+    const closed = jest.fn();
+    const { unmount } = render(React.createElement(Dialog, { open: true, onOpenChange: closed }, React.createElement(DialogContent, { 'aria-describedby': undefined }, React.createElement(DialogTitle, null, 'Report'), React.createElement('button', { 'data-testid': 'send' }, 'Send'))));
+    // Radix listens for presses outside from the next task on
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    screen.getByTestId('send').focus();
+    let confirm = () => {};
+    fakeApi((o) => {
+      o['before-interactive-callback']();
+      confirm = () => void o.callback('tok-3');
+    });
+    const token = getTurnstileToken(opts);
+    const panel = await screen.findByTestId('turnstile-panel');
+    await act(async () => { await new Promise((done) => setTimeout(done, 10)); });
+    expect(screen.getByRole('dialog', { name: 'Report' })).toContainElement(panel);
+    expect(panel).toHaveFocus();
+    fireEvent.pointerDown(panel);
+    fireEvent.click(panel);
+    await act(async () => { await new Promise((done) => setTimeout(done, 10)); });
+    expect(closed).not.toHaveBeenCalled();
+    confirm();
+    await expect(token).resolves.toBe('tok-3');
+    expect(screen.getByTestId('send')).toHaveFocus();
+    unmount();
+  });
+
+  it('without a modal dialog it is over the page', async () => {
+    fakeApi((o, el) => {
+      expect(el.parentElement).toBe(document.body);
+      o.callback('tok-4');
+    });
+    await expect(getTurnstileToken(opts)).resolves.toBe('tok-4');
   });
 
   it('answers null when the widget fails', async () => {

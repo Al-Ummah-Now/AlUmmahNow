@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { getReport, restoreReportedComment, setReportReview } from '@/lib/api/admin';
+import { getReport, restoreReportedComment, setReportReview, takeAction } from '@/lib/api/admin';
 import type { ReportDetail } from '@/lib/api/types';
 import { AdminApiError } from '@/lib/api/errors';
 import { getI18n } from '@/i18n/server';
@@ -7,7 +7,7 @@ import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, StatusChip, cardClass, linkClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { ReportActions } from './actions';
-import { ChildSafetyCard, ReportedItem } from './item';
+import { ChildSafetyCard, ReportedAd, ReportedItem } from './item';
 import { actionLabel, GUEST_REPORTER_ID, reportText } from './outcomes';
 import { getAdminSession } from '@/lib/auth';
 import { isSuperAdmin } from '@/lib/roles';
@@ -105,7 +105,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
                 </div>
               </dl>
 
-              {data?.item && <ReportedItem item={data.item} t={t} />}
+              {data?.ad ? <ReportedAd ad={data.ad} report={report} locale={locale} t={t} /> : data?.item && <ReportedItem item={data.item} t={t} />}
 
               {text && (
                 <div className="mt-6 pt-6 border-t border-border">
@@ -143,7 +143,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
             {open ? (
               <>
                 {!data?.item?.takenDown && <ReportReview reportId={report.id} entityType={report.entity_type} status={report.status === 'reviewing' ? 'reviewing' : 'pending'} setReview={setReportReview} />}
-                <ReportActions reportId={report.id} entityType={report.entity_type} outcomes={data?.outcomes ?? []} />
+                <ReportActions reportId={report.id} entityType={report.entity_type} outcomes={data?.outcomes ?? []} ad={data?.ad} act={takeAction} />
               </>
             ) : (
               <HelpCard as="div" help="moderation.report-closed" className={cardClass} data-testid="report-closed">

@@ -61,7 +61,7 @@
 .short-save>div>div{position:static!important;margin:0!important;padding:0!important}
 
 /* Comments: a panel at the end side */
-.short-sheet:not(#_){inset-block:0;inset-inline:auto 0;left:auto;top:0;translate:none;transform:none;display:block;width:min(420px,100vw);max-width:none;height:100dvh;padding:0;border-radius:0}
+.short-sheet:not(#_){inset-block:0;inset-inline:auto 0;left:auto;top:0;translate:none;transform:none;display:block;width:min(420px,100vw);max-width:none;height:100dvh;max-height:none;padding:0;border-radius:0}
 [dir=rtl].short-sheet:not(#_){left:0;right:auto}
 [dir=ltr].short-sheet:not(#_){right:0}
 .short-sheet-body{height:100%;overflow-y:auto;overscroll-behavior:contain;padding:52px 16px 24px}

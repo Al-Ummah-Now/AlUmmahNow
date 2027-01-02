@@ -82,7 +82,7 @@ import vitalsRouter from './routers/vitals.router';
 import statusRouter from './routers/status.router';
 import newsletterRouter from './routers/newsletter.router';
 import newsletterInternal from './endpoints/newsletter/NewsletterInternal';
-import { publicFeaturesRoute } from './lib/public-features';
+import { publicAdsRoute, publicFeaturesRoute } from './lib/public-features';
 import reviewAlertsRouter from './routers/reviewAlerts.router';
 import staleUploadsRouter from './routers/staleUploads.router';
 import uploadsRouter from './routers/uploads.router';
@@ -237,6 +237,7 @@ app.get('/public/brand', (c) => publicBrandSettingsRoute(c as never));
 
 // Which optional public-site features can work (booleans only): www leaves out what can't (lib/public-features.ts)
 app.get('/public/features', (c) => publicFeaturesRoute(c as never));
+app.get('/public/features/ads', (c) => publicAdsRoute(c as never));
 
 // Mobile apps settings, all public by nature (they are published in the domain association files):
 // the videos site serves AASA / assetlinks.json from them and api-videos reads the attestation switches

@@ -178,7 +178,7 @@ function revisionView(r: RevisionRow, creatives: readonly CreativeRow[], images:
 }
 
 /** Where a picture is served: our own image host. */
-function imagesOrigin(env: object): string {
+export function imagesOrigin(env: object): string {
   const origin = brandOriginOfEnv(env, 'images');
   if (!origin) throw new Error('The brand has no image host');
   return origin;

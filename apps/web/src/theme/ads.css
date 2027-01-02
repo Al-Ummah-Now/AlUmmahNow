@@ -85,6 +85,8 @@ html[lang=ar] .hc-about dd{line-height:1.8}
 .hc-report input[type=radio]{flex:none;width:20px;height:20px;margin:0}
 .hc-report-note{display:grid;gap:6px;font-size:15px}
 .hc-report-note textarea{width:100%;padding:10px 12px;font-size:16px}
+.hc-report button[aria-disabled=true]{opacity:.6;cursor:default}
+.hc-hp{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hc-report .hc-report-kept{font-size:13px;color:var(--fanous-color-text-secondary)}
 .hc-report .hc-report-problem{font-weight:600;color:var(--fanous-color-error-text)}
 .hc-report-actions{display:flex;flex-wrap:wrap;gap:8px}

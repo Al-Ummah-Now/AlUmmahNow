@@ -175,7 +175,7 @@ export function ShortSuggestionsDrawer({ locale, channelId, videoId, canExtractS
           showClose={false}
           data-slot="sheet-content"
           data-testid="short-suggestions-drawer"
-          className="top-0 h-full w-full max-w-full translate-x-0 translate-y-0 grid-cols-1 content-start gap-0 overflow-y-auto rounded-none border-s border-border bg-background p-0 sm:max-w-[420px] ltr:left-auto ltr:right-0 rtl:left-0 rtl:right-auto"
+          className="top-0 h-full max-h-none w-full max-w-full translate-x-0 translate-y-0 grid-cols-1 content-start gap-0 overflow-y-auto rounded-none border-s border-border bg-background p-0 sm:max-w-[420px] ltr:left-auto ltr:right-0 rtl:left-0 rtl:right-auto"
         >
           <header className="sticky top-0 z-10 flex items-start gap-2 border-b border-border bg-background px-4 py-3">
             <div className="min-w-0 flex-1">

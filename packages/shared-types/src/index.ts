@@ -299,6 +299,7 @@ export * from './stale-reasons';
 
 // Our own ads (wiki AUN-ADS, docs/features/ads.md)
 export * from './ads.ts';
+export * from './ads-report.ts';
 export * from './ads-allowed';
 export * from './open-reports';
 export * from './ads-input.ts';

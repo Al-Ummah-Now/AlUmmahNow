@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as a from '../src/ads.ts';
+import * as r from '../src/ads-report.ts';
 import * as i from '../src/ads-input.ts';
 
 const ID = (n: number) => `adc_${String(n).padStart(32, '0')}`;
@@ -25,7 +26,7 @@ const answer = (...ads: unknown[]) => ({ success: true, version: 1, ads });
 const IN = Date.parse('2027-01-10T00:00:00Z');
 
 test('every label is there in both languages, and Arabic has no Latin letters or digits', () => {
-  for (const labels of [a.AD_SURFACE_LABELS, a.AD_PLATFORM_LABELS, a.AD_LANGUAGE_LABELS, a.AD_WEIGHT_LABELS, a.AD_CAMPAIGN_STATE_LABELS, a.AD_APPROVAL_CHECK_LABELS, a.AD_REPORT_REASON_LABELS]) {
+  for (const labels of [a.AD_SURFACE_LABELS, a.AD_PLATFORM_LABELS, a.AD_LANGUAGE_LABELS, a.AD_WEIGHT_LABELS, a.AD_CAMPAIGN_STATE_LABELS, a.AD_APPROVAL_CHECK_LABELS, r.AD_REPORT_REASON_LABELS]) {
     for (const [key, label] of Object.entries(labels)) {
       assert.ok(label.en.trim() && label.ar.trim(), key);
       assert.ok(!/[A-Za-z0-9]/.test(label.ar), `${key}: ${label.ar}`);
@@ -204,10 +205,11 @@ test('a sponsor has both names and a real website', () => {
 });
 
 test('the text of a report keeps what was chosen, where the ad was and the note', () => {
-  for (const reason of a.AD_REPORT_REASONS) for (const surface of [...a.AD_SURFACES, null]) for (const note of ['', 'one\ntwo', '[ad other] not a tag']) {
-    assert.deepEqual(a.readAdReport(a.adReportText({ reason, surface, note })), { reason, surface, note });
+  for (const reason of r.AD_REPORT_REASONS) for (const surface of [...a.AD_SURFACES, null]) for (const note of ['', 'one\ntwo', '[ad other] not a tag']) {
+    assert.deepEqual(r.readAdReport(r.adReportText({ reason, surface, note })), { reason, surface, note });
+    assert.deepEqual(r.readAdReport(r.adReportText({ reason, surface, note, again: true })), { reason, surface, note, again: true });
   }
-  for (const other of [null, '', 'a note', '[ad nothing] x', '[violence]\nx', 'x\n[ad other]']) assert.equal(a.readAdReport(other), null);
-  assert.equal(a.adReasonText('after_report', 'ar'), 'بعد بلاغ');
-  assert.equal(a.adReasonText('The page changed', 'ar'), 'The page changed');
+  for (const other of [null, '', 'a note', '[ad nothing] x', '[violence]\nx', 'x\n[ad other]']) assert.equal(r.readAdReport(other), null);
+  assert.equal(r.adReasonText('after_report', 'ar'), 'بعد بلاغ');
+  assert.equal(r.adReasonText('The page changed', 'ar'), 'The page changed');
 });

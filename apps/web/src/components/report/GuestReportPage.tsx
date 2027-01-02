@@ -82,7 +82,8 @@ const ACCOUNT_ERRORS: Record<ReportCreateErrorCode, ErrorCode> = { auth: 'sign_i
 export function GuestReportPage() {
   const ad = adReportTarget(useSearchParams());
   const asked = ad !== null;
-  const [adsOn, setAdsOn] = useState<boolean | null>(null);
+  // Undefined until it is answered; null when nobody can say
+  const [adsOn, setAdsOn] = useState<boolean | null>();
   useEffect(() => {
     if (!asked) return undefined;
     let left = false;
@@ -91,9 +92,9 @@ export function GuestReportPage() {
       left = true;
     };
   }, [asked]);
-  if (ad && adsOn === null) return <main id={MAIN_CONTENT_ID} className="ct" aria-busy="true" />;
-  // While ads are off, `ad` is a type we don't know
-  return ad && adsOn ? <AdReportPage {...ad} /> : <ContentReportPage />;
+  if (ad && adsOn === undefined) return <main id={MAIN_CONTENT_ID} className="ct" aria-busy="true" />;
+  // While ads are off, `ad` is a type we don't know. Not known: the form, and the server decides when it is sent
+  return ad && adsOn !== false ? <AdReportPage {...ad} /> : <ContentReportPage />;
 }
 
 function ContentReportPage() {

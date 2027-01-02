@@ -12,7 +12,8 @@
  *           production only and left out when there are none. They don't follow the appDownloads switch:
  *           it is about the files we host.
  *
- *   ads: present while the `ads` switch is on. For the videos site's report page, which takes reports of ads only then.
+ * GET /public/features/ads: { ads: true | false | null }, the `ads` switch alone, for the videos site's report page: it
+ * takes reports of ads only while it is on, and must not wait for the rest. Null: nobody can say right now.
  *
  * Nothing secret. When a feature is off, its /internal routes answer
  * 404 { success: false, code: 'feature_off' } (unsubscribe always keeps working).
@@ -27,7 +28,6 @@ export interface PublicFeatures {
   newsletter: boolean;
   appDownloads: boolean;
   stores?: StoreListing[];
-  ads?: true;
 }
 
 type SecretBinding = string | { get(): Promise<string> } | undefined;
@@ -91,13 +91,12 @@ export async function appDownloadsAvailable(env: FeaturesEnv): Promise<boolean> 
 }
 
 export async function publicFeatures(env: FeaturesEnv): Promise<PublicFeatures> {
-  const [newsletter, appDownloads, ads] = await Promise.all([
+  const [newsletter, appDownloads] = await Promise.all([
     newsletterAvailable(env),
     appDownloadsAvailable(env),
-    adsOn(env),
   ]);
   const stores = storeListings(brandOfEnv(env), env.ENVIRONMENT);
-  return { newsletter, appDownloads, ...(stores.length ? { stores } : {}), ...(ads ? { ads } : {}) };
+  return { newsletter, appDownloads, ...(stores.length ? { stores } : {}) };
 }
 
 export const FEATURE_OFF = { success: false, code: 'feature_off' } as const;
@@ -105,4 +104,9 @@ export const FEATURE_OFF = { success: false, code: 'feature_off' } as const;
 /** The GET /public/features handler (src/index.ts): short-lived at the edge, like /public/site-theme. */
 export async function publicFeaturesRoute(c: Context): Promise<Response> {
   return c.json(await publicFeatures(c.env as FeaturesEnv), 200, { 'Cache-Control': 'public, max-age=30' });
+}
+
+export async function publicAdsRoute(c: Context): Promise<Response> {
+  const ads = await adsOn(c.env as object);
+  return c.json({ ads }, 200, { 'Cache-Control': ads === null ? 'no-store' : 'public, max-age=30' });
 }

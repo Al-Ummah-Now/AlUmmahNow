@@ -5,7 +5,8 @@
  * getTurnstileToken() renders a managed widget with appearance "interaction-only":
  * almost every visitor sees nothing and gets a token in about a second. Only when
  * Cloudflare needs a click does the box appear (a small fixed panel, labelled, with
- * focus moved into it). Cloudflare's test site keys load the same-origin stub
+ * focus moved into it). Over an open modal dialog the box stands inside that dialog: outside it, it would take no
+ * clicks, a press on it would close the dialog, and the dialog would take the focus back. Cloudflare's test site keys load the same-origin stub
  * (/turnstile/stub.js) instead of challenges.cloudflare.com, so tests never call it.
  */
 import { logger } from '@/lib/logger-client';
@@ -64,6 +65,16 @@ export interface TurnstileOptions {
   dialogLabel: string;
 }
 
+const PANEL = 'width:max-content;max-width:calc(100vw - 2rem);margin-inline:auto;display:none;padding:.5rem;border-radius:.75rem;background:var(--fanous-color-surface-raised);border:1px solid var(--m-card-edge);';
+const OVER_THE_PAGE = 'position:fixed;inset-inline:0;bottom:1rem;z-index:2147483000;';
+const IN_A_DIALOG = 'position:sticky;bottom:0;z-index:10;max-width:100%;';
+
+/** The modal dialog (Radix) in front of the page: while one is open the rest of the page takes no clicks. */
+function openDialog(): HTMLElement | null {
+  if (document.body.style.pointerEvents !== 'none') return null;
+  return [...document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')].pop() ?? null;
+}
+
 /** A token for one submission, or null when the check could not run or did not pass. */
 export async function getTurnstileToken(opts: TurnstileOptions): Promise<string | null> {
   let api: TurnstileApi;
@@ -81,9 +92,10 @@ export async function getTurnstileToken(opts: TurnstileOptions): Promise<string 
   panel.dir = opts.locale === 'ar' ? 'rtl' : 'ltr';
   panel.tabIndex = -1;
   // Hidden until Cloudflare needs a click (before-interactive-callback)
-  panel.style.cssText =
-    'position:fixed;inset-inline:0;bottom:1rem;margin-inline:auto;width:max-content;max-width:calc(100vw - 2rem);z-index:2147483000;display:none;padding:.5rem;border-radius:.75rem;background:var(--fanous-color-surface-raised);border:1px solid var(--m-card-edge)';
-  document.body.appendChild(panel);
+  const dialog = openDialog();
+  panel.style.cssText = PANEL + (dialog ? IN_A_DIALOG : OVER_THE_PAGE);
+  (dialog ?? document.body).appendChild(panel);
+  let before: Element | null = null;
 
   return new Promise<string | null>((resolve) => {
     let widgetId: string | null = null;
@@ -97,7 +109,9 @@ export async function getTurnstileToken(opts: TurnstileOptions): Promise<string 
       } catch {
         // already gone
       }
+      const hadFocus = panel.contains(document.activeElement);
       panel.remove();
+      if (hadFocus && before instanceof HTMLElement && before.isConnected) before.focus();
       resolve(token);
     };
     const timer = window.setTimeout(() => finish(null), TIMEOUT_MS);
@@ -116,7 +130,10 @@ export async function getTurnstileToken(opts: TurnstileOptions): Promise<string 
         'expired-callback': () => finish(null),
         'timeout-callback': () => finish(null),
         'before-interactive-callback': () => {
+          before = document.activeElement;
           panel.style.display = 'block';
+          // Under the form's buttons, not over them
+          if (dialog) dialog.scrollTop = dialog.scrollHeight;
           panel.focus();
         },
         'after-interactive-callback': () => {

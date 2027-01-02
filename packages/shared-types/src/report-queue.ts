@@ -23,6 +23,7 @@
  * is open), so the search runs in D1 and a removed item keeps its title.
  */
 import type { ModerationAction, ReportableEntityType, ReportReason, ReportStatus } from './moderation';
+import type { ReportedAdView } from './ads-admin';
 import type { ModerationDecision, ModerationReviewStatus } from './ai-moderation';
 
 export const REPORT_ENTITY_TYPES: readonly ReportableEntityType[] = ['video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat', 'ad'];
@@ -70,8 +71,8 @@ const DELETES_THROUGH_ADMIN: ReadonlySet<ReportableEntityType> = new Set(['comme
 /** The permissions an outcome can need. */
 export type ReportOutcomePermission = 'users:manage' | 'content:delete' | 'ads:manage';
 
-/** Why an outcome is not offered: the type has no such action, the item is not there, or the admin's role. */
-export type ReportOutcomeReason = 'not_for_type' | 'not_for_post_comment' | 'item_gone' | 'permission' | 'taken_down';
+/** Why an outcome is not offered: the type has no such action, the item is not there, the admin's role, or the ad is their own. */
+export type ReportOutcomeReason = 'not_for_type' | 'not_for_post_comment' | 'item_gone' | 'permission' | 'taken_down' | 'own_ad';
 
 export interface ReportOutcomeOption {
   action: ModerationAction;
@@ -88,11 +89,13 @@ export function reportOutcomeOptions(input: {
   ownerKnown?: boolean;
   /** Under a takedown, and the reader is not a super admin (they can only dismiss the report). */
   takenDown?: boolean;
+  /** An ad the reader wrote or approved, and they are not a super admin: someone else dismisses its reports. Stopping it is theirs too. */
+  ownAd?: boolean;
   may: (permission: ReportOutcomePermission) => boolean;
 }): ReportOutcomeOption[] {
-  const { type, item, may, ownerKnown = false, takenDown = false } = input;
+  const { type, item, may, ownerKnown = false, takenDown = false, ownAd = false } = input;
   const reasonFor = (action: ModerationAction): ReportOutcomeReason | null => {
-    if (action === 'dismissed') return null;
+    if (action === 'dismissed') return ownAd ? 'own_ad' : null;
     if (takenDown) return 'taken_down';
     if (!(REPORT_OUTCOMES_BY_TYPE[type] ?? []).includes(action)) return 'not_for_type';
     if (type === 'comment' && action === 'deleted' && item?.parentType === 'post') return 'not_for_post_comment';
@@ -272,6 +275,8 @@ export interface ReportItemResult {
   history: ReportHistoryRow[];
   /** What the reader may decide about it. */
   outcomes: ReportOutcomeOption[];
+  /** An ad: the version that was reported, as people saw it. Null when it can't be read. */
+  ad?: ReportedAdView | null;
 }
 
 /** POST /api/moderation/queue/items/:entityType/:entityId/action (and the per-report action) body. */

@@ -174,6 +174,55 @@ for (const lang of LANGS) {
   });
 }
 
+for (const lang of LANGS) {
+  test(`${lang}: on a phone on its side the report fits, the person's check can be clicked, and the report is sent`, async ({ context, page, baseURL }, info) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    // Cloudflare asking for a click, as its real box does
+    await page.addInitScript(() => {
+      (window as unknown as { turnstile: unknown }).turnstile = {
+        render(el: HTMLElement, opts: Record<string, (token?: string) => void>) {
+          const box = document.createElement('button');
+          box.textContent = 'I am a person';
+          box.style.cssText = 'width:300px;height:65px;color:#111;background:#eee';
+          box.addEventListener('click', () => opts.callback!('clicked'));
+          el.appendChild(box);
+          setTimeout(() => opts['before-interactive-callback']!(), 0);
+          return 'w';
+        },
+        remove() {},
+      };
+    });
+    await open(context, page, baseURL!, lang);
+    const tokens: unknown[] = [];
+    await page.route('**/api/report', (route) => {
+      const { turnstileToken } = route.request().postDataJSON() as { turnstileToken?: string };
+      tokens.push(turnstileToken ?? null);
+      return turnstileToken ? route.fulfill({ status: 201, json: { ok: true } }) : route.fulfill({ status: 403, json: { error: 'human_check_required', siteKey: '0x1' } });
+    });
+    await expect(card(page)).toBeAttached();
+    await card(page).evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + scrollY - 100, behavior: 'instant' }));
+    await page.getByTestId('ad-menu').click();
+    await page.getByTestId('ad-report').click();
+    const dialog = page.getByTestId('ad-report-dialog');
+    await dialog.getByTestId('ad-report-other').check();
+    await dialog.getByTestId('ad-report-note').fill(WORDS[lang].alt);
+    await page.waitForTimeout(300);
+    const box = (await dialog.boundingBox())!;
+    expect(box.y, 'its top is on the screen').toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, 'and its end').toBeLessThanOrEqual(390);
+    await shots(page, `report-side-${info.project.name}-${lang}`);
+    await dialog.getByTestId('ad-report-send').click();
+    const check = dialog.getByRole('button', { name: 'I am a person' });
+    await expect(check).toBeInViewport({ ratio: 1 });
+    const [cancel, over] = [(await dialog.getByTestId('ad-report-cancel').boundingBox())!, (await check.boundingBox())!];
+    expect(over.y, 'under the buttons, not over them').toBeGreaterThanOrEqual(cancel.y + cancel.height);
+    await shots(page, `report-check-${info.project.name}-${lang}`);
+    await check.click();
+    await expect(dialog.getByTestId('ad-report-sent')).toBeVisible();
+    expect(tokens).toEqual([null, 'clicked']);
+  });
+}
+
 const NONE: { name: string; setup: Setup }[] = [
   { name: 'the switch is off, or the person pays', setup: { features: false } },
   { name: 'the switch is off, or the person pays, on a video', setup: { features: false, path: WATCH } },
