@@ -23,7 +23,7 @@ import { imagePathInRoot } from './imageFiles';
 import { blurGreyPictures, setPictureState, type PictureCase, type PictureCheckEnv } from './picture-check';
 import { followUpRenditions } from './r2-delivery';
 import { contentOf, isHeld, writeAnswer, type AnsweredVideo, type Result } from './video-blur-answer';
-import { checkFirst, checkGivenUp, finishedEncode, placesOfVideo, versionForDecision } from './video-blur-make';
+import { checkFirst, checkGivenUp, finishedEncode, placesOfVideo, versionForDecision, versionOfMarks } from './video-blur-make';
 import { blursAnybody, coveredBy, decidedPlaces, EVERYBODY_SHOWN, NOTHING, peopleOf, saidOf, saidOfOthers, thatFits, type Mark, type VideoDecision } from './video-blur-people';
 
 export type CorrectionsEnv = PictureCheckEnv & { channels?: R2Bucket };
@@ -94,8 +94,11 @@ interface Case extends PictureCase {
 	apply: 'none' | 'due' | 'done' | 'waits' | 'moot';
 	tries: number;
 }
-/** A video: the check's answer as it is to be; null: it has none. `clear`: it played clear when this was decided, and does until its version is there */
-type Target = { picture: 'none' | 'women' | 'failed' } | { video: Result; people?: VideoDecision; clear?: true };
+/**
+ * A video: the check's answer as it is to be; null: it has none. `clear`: it played clear when this was decided, and does until its version is there.
+ * `alone`: the check that an earlier decision needed was given up too, so this one is carried out without any
+ */
+type Target = { picture: 'none' | 'women' | 'failed' } | { video: Result; people?: VideoDecision; clear?: true; alone?: true };
 /** What the file is now, and who it belongs to */
 interface Subject {
 	source: string;
@@ -249,19 +252,19 @@ export async function requestCorrection(env: CorrectionsEnv, { kind, subject, us
 	const id = crypto.randomUUID();
 	const round = asks && (before!.appeal || askedBefore(before!, asks)) ? 1 : 0;
 	const at = kind === 'video' && want === 'blur' && atMs !== undefined ? Math.min(atMs, lengthOf(found) ?? atMs) : null;
-	const room = `(SELECT COUNT(*) FROM blur_requests WHERE case_id = c.id AND source = c.source AND want = ?5 AND round >= 0 AND created_at > COALESCE(c.decided_at, 0)) < ${REQUESTS_A_FILE}`;
+	const room = `(SELECT COUNT(*) FROM blur_requests WHERE case_id = c.id AND source = c.source AND want = ?5 AND round >= 0 AND COALESCE(heard_at, created_at) > COALESCE(c.decided_at, 0)) < ${REQUESTS_A_FILE}`;
 	const made = caseStatements(db, kind, subject, found, now, userId);
 	const [heard, stored, counted] = (await db.batch([
 		...made,
 		// One that was only counted, and said again when the team can hear it
 		db.prepare(
-			`UPDATE blur_requests SET id = ?1, round = ?6 WHERE user_id = ?4 AND want = ?5 AND round = ${COUNTED} AND ?8 = 0 AND EXISTS (SELECT 1 FROM blur_cases c WHERE c.id = case_id AND c.kind = ?2 AND c.subject = ?3 AND c.source = ?7 AND blur_requests.source = ?7 AND ${room})
+			`UPDATE blur_requests SET id = ?1, round = ?6, heard_at = ?9 WHERE user_id = ?4 AND want = ?5 AND round = ${COUNTED} AND ?8 = 0 AND EXISTS (SELECT 1 FROM blur_cases c WHERE c.id = case_id AND c.kind = ?2 AND c.subject = ?3 AND c.source = ?7 AND blur_requests.source = ?7 AND ${room})
 				AND NOT EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = blur_requests.case_id AND r.source = ?7 AND r.user_id = ?4 AND r.want = ?5 AND r.round = ?6)`,
-		).bind(id, kind, subject, userId, want, round, found.source, unheard ? 1 : 0),
+		).bind(id, kind, subject, userId, want, round, found.source, unheard ? 1 : 0, now),
 		// The limits in the one statement, so that requests sent together can't pass them
 		db.prepare(
-			`INSERT INTO blur_requests (id, case_id, source, user_id, want, owner, round, created_at, at_ms)
-				SELECT ?1, c.id, c.source, ?4, ?5, ?6, ?7, ?8, ?11 FROM blur_cases c WHERE c.kind = ?2 AND c.subject = ?3 AND c.source = ?9 AND ?12 = 0
+			`INSERT INTO blur_requests (id, case_id, source, user_id, want, owner, round, created_at, at_ms, heard_at)
+				SELECT ?1, c.id, c.source, ?4, ?5, ?6, ?7, ?8, ?11, ?8 FROM blur_cases c WHERE c.kind = ?2 AND c.subject = ?3 AND c.source = ?9 AND ?12 = 0
 					AND (SELECT COUNT(*) FROM blur_requests WHERE user_id = ?4 AND created_at > ?10) < ${REQUESTS_A_DAY}
 					AND ${room}
 				ON CONFLICT DO NOTHING`,
@@ -352,9 +355,11 @@ async function forActor(env: CorrectionsEnv, id: string, actorId: string, now: n
  * given up (`failed`, or `long`: too long for the limit) is paid for again only when somebody asks for that (recheckVideos).
  */
 async function checkOf(env: CorrectionsEnv, { video }: Subject, now: number): Promise<'done' | 'waiting' | 'failed' | 'long'> {
-	if (!video || resultOf(video)) return 'done';
+	if (!video || resultOf(video) === 'none') return 'done';
+	// Also one whose version was made of marks alone, or whose women were found and not placed
 	const given = await checkGivenUp(env as never, video as never);
 	if (given) return given;
+	if (resultOf(video)) return 'done';
 	await checkFirst(env as never, video.id, now);
 	return 'waiting';
 }
@@ -434,7 +439,7 @@ function stateOf(one: Case, found: Subject): Target {
 const inOrder = (a: object, b: object): number => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
 
 /** What is to be blurred in a video from now on. What was decided about a person before stays, but for what is said anew. */
-async function videoDecision(env: CorrectionsEnv, one: Case, found: Subject, people: People): Promise<Target> {
+async function videoDecision(env: CorrectionsEnv, one: Case, found: Subject, people: People, alone: boolean): Promise<Target> {
 	const places = (await placesOfVideo(env as never, found.video! as never))?.found ?? { tracks: [] };
 	const state = stateOf(one, found);
 	const before = ('people' in state && state.people) || NOTHING;
@@ -445,7 +450,7 @@ async function videoDecision(env: CorrectionsEnv, one: Case, found: Subject, peo
 		people: thatFits([...saidOfOthers(places, before.people, new Set(people.people.map(({ n }) => n))), ...people.people.map(({ n, show }) => saidOf(places.tracks[n - 1]!, show, places.tracks.filter((_, i) => i !== n - 1)))]).sort(inOrder),
 		marks: people.marks.map((mark) => ({ ...mark, toMs: Math.min(mark.toMs, length) })).sort(inOrder),
 	};
-	if (JSON.stringify(decided) === JSON.stringify(before)) throw new CorrectionError('nothing_to_correct');
+	if (!alone && JSON.stringify(decided) === JSON.stringify(before)) throw new CorrectionError('nothing_to_correct');
 	const shape = encodeOf(found)?.rungs?.at(-1) ?? { width: 16, height: 9 };
 	if (coveredBy(decided.marks, shape) > MARK_PART) throw new CorrectionError('too_large');
 	// The version made for her is then taken, also where the check had found no woman
@@ -469,11 +474,15 @@ export async function decideCorrection(env: CorrectionsEnv, { id, actorId, decis
 	const { one, found } = await forActor(env, id, actorId, now);
 	if (one.version !== version) throw new CorrectionError('changed');
 	// Else what was reported would be closed before anybody could mark it
-	if ((await checkOf(env, found, now)) === 'waiting') throw new CorrectionError('not_checked');
+	const check = await checkOf(env, found, now);
+	if (check === 'waiting') throw new CorrectionError('not_checked');
+	// Its women were found and not placed, and the check that the decision before this one ordered came to nothing
+	const alone = check !== 'done' && !!found.video && resultOf(found.video) === 'women' && one.apply === 'due';
 	const single = decision === 'people' && people;
 	if (decision === 'blur' && found.video) throw new CorrectionError('no_place');
 	if (decision === 'people' && !(single && found.video)) throw new CorrectionError('nothing_to_correct');
-	const target = single ? await videoDecision(env, one, found, single) : targetOf(one, found, decision as 'keep' | 'show' | 'blur');
+	const decided = single ? await videoDecision(env, one, found, single, alone) : targetOf(one, found, decision as 'keep' | 'show' | 'blur');
+	const target: Target = alone && 'video' in decided ? { ...decided, alone } : decided;
 	const shownOf = 'people' in target && single ? target.people : undefined;
 	const db = env.SEARCH_DB!;
 	// An owner who was heard may ask once more when it is blurred after somebody else's report. One that is blurred already stays as it is
@@ -566,8 +575,10 @@ async function carryOut(env: CorrectionsEnv, one: Case, target: Target, now: num
 	if (!found) return 'moot';
 	if (found.held || !(await blurWomenOn(env))) throw new NotNow();
 	if ('picture' in target) return (await setPictureState(env, one, one.ofRev, target.picture, now)) ? 'done' : 'moot';
-	if (!(await setVideo(env, one, target.clear ? 'as it is' : target.video))) return 'moot';
-	const end = await versionForDecision(env as never, one.subject, one.source, target.video, target.people ?? null, now, byPerson);
+	// Back to before the marks that the version was made of, without a check: it goes with them
+	const drop = target.people ? null : await versionOfMarks(env as never, one.subject, one.source);
+	if (!(await setVideo(env, one, target.clear ? 'as it is' : target.video, drop))) return 'moot';
+	const end = await versionForDecision(env as never, one.subject, one.source, target.video, target.people ?? null, now, { byPerson, alone: target.alone });
 	if (end === 'later') throw new NotNow();
 	// The version it has fits already
 	if (end === 'done' && target.clear && !(await setVideo(env, one, target.video))) return 'moot';
@@ -575,10 +586,11 @@ async function carryOut(env: CorrectionsEnv, one: Case, target: Target, now: num
 }
 
 /** The record's write moves the files and the index after it (r2-delivery.ts onVideoWritten). False: the video is gone or has another file. */
-async function setVideo(env: CorrectionsEnv, one: Case, result: Result | 'as it is'): Promise<boolean> {
-	const end = await writeAnswer(env.videos!, one.subject, { of: one.ofRev, result, version: one.version });
+async function setVideo(env: CorrectionsEnv, one: Case, result: Result | 'as it is', drop: string | null = null): Promise<boolean> {
+	const end = await writeAnswer(env.videos!, one.subject, { of: one.ofRev, result, version: one.version, drop });
 	if (end === 'held') throw new NotNow();
 	if (end === 'older') throw new Error('A newer decision is there already');
+	if (drop && end === 'written') await videosOf(env).getObject(one.subject).then((video) => video && followUpRenditions(env as never, video as never));
 	return end === 'written';
 }
 

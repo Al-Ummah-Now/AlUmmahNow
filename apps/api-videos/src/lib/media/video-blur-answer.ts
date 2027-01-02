@@ -31,11 +31,12 @@ const FIRST_FILE = contentOf({});
  *
  * A check that brings no version, or that failed, leaves the one that the same content has: its women stay blurred. It goes
  * when the check says that there are none, unless a person decided otherwise (`decided`), and with another file or Studio edit.
+ * `drop`: the version that goes, as the marks it was made of were taken back.
  */
 export async function writeAnswer(
 	videos: R2Bucket,
 	videoId: string,
-	{ of, result: answered, version, versions, decided }: { of: string; result: Result | 'as it is'; version: number; versions?: Pick<WomenBlur, 'blurred'>; decided?: boolean },
+	{ of, result: answered, version, versions, decided, drop }: { of: string; result: Result | 'as it is'; version: number; versions?: Pick<WomenBlur, 'blurred'>; decided?: boolean; drop?: string | null },
 ): Promise<'written' | 'other' | 'held' | 'older'> {
 	let end = 'other' as 'written' | 'other' | 'held' | 'older';
 	await new R2Repository<AnsweredVideo>(videos).updateObject(videoId, (video) => {
@@ -48,8 +49,11 @@ export async function writeAnswer(
 		end = isHeld(video) ? 'held' : !known ? 'other' : (before?.decided ?? 0) > version ? 'older' : 'written';
 		if (end !== 'written') return false;
 		// No answer never takes a blurred version away, nor the answer of a check that knew of this decision
-		if (!versions && !result && (!before || (before.result === 'women' && before.blurred) || before.decided === version)) return false;
-		const { result: _result, decided: _decided, ...kept } = before ?? {};
+		const dropped = !!drop && before?.blurred?.rev === drop;
+		if (!versions && !result && !dropped && (!before || (before.result === 'women' && before.blurred) || before.decided === version)) return false;
+		const { result: _result, decided: _decided, ...rest } = before ?? {};
+		const { blurred: _blurred, ...bare } = rest;
+		const kept = dropped ? bare : rest;
 		const content = contentOf(video);
 		const stays = before?.blurred && (before.source ?? FIRST_FILE) === content && (decided || result !== 'none') ? before : undefined;
 		// Told once more: the record knows where its files are by now
