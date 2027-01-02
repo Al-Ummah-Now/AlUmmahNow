@@ -27,6 +27,26 @@ export function isTransientStorageError(error: unknown): boolean {
   return TRANSIENT_MESSAGE.test(error.message);
 }
 
+/**
+ * R2 takes one write a second of the same key and refuses more with 10058 ("Reduce your concurrent request rate for the
+ * same object"). A refused write stored nothing, so it can be tried again whatever it writes. That is not so after the
+ * other transient codes: there the write may have landed.
+ */
+export function isKeyRateRefusal(error: unknown): boolean {
+  return error instanceof Error && !(error instanceof TransientStorageError) && storageErrorCode(error) === '10058';
+}
+
+/** The pauses after the 1st, 2nd … refusal of one write (±50% jitter): seconds, as the limit is per second. */
+export const KEY_RATE_PAUSES_MS = [500, 1000, 2000, 2000];
+
+/** Waits before the next try of a write that was refused `refusals` times. Resolves to false, at once, when it was the last. */
+export async function keyRatePause(refusals: number): Promise<boolean> {
+  const pause = KEY_RATE_PAUSES_MS[refusals - 1];
+  if (pause === undefined) return false;
+  await new Promise((resolve) => setTimeout(resolve, pause * (0.5 + Math.random())));
+  return true;
+}
+
 /** A storage call that still failed transiently after every retry. */
 export class TransientStorageError extends Error {
   readonly code?: string;

@@ -58,6 +58,26 @@ const addComment = (bucket: MemoryR2, id: string, n: number) =>
   }, { maxAttempts: 200 });
 
 describe('conditional writes against concurrent writers', () => {
+  it('a write R2 refuses for the rate of its key (10058) is made after a pause, and is not a lost race', async (t) => {
+    t.mock.method(Math, 'random', () => 0);
+    const bucket = new MemoryR2();
+    bucket.set('v1', { n: 0 });
+    const put = bucket.put.bind(bucket) as (...args: unknown[]) => Promise<unknown>;
+    let refusals = 1;
+    (bucket as any).put = async (...args: unknown[]) => {
+      if (refusals-- > 0) throw new Error('put: Reduce your concurrent request rate for the same object. (10058)');
+      return put(...args);
+    };
+    const result = await updateJson<{ n: number }>(bucket as never, 'v1', (v) => ({ n: v!.n + 1 }), { maxAttempts: 1 });
+    assert.equal(result?.written, true);
+    assert.equal(result?.value.n, 1);
+
+    let tries = 0;
+    (bucket as any).put = async () => { tries++; throw new Error('put: We encountered an internal error. Please try again. (10001)'); };
+    await assert.rejects(updateJson<{ n: number }>(bucket as never, 'v1', (v) => ({ n: v!.n + 1 })), /10001/);
+    assert.equal(tries, 1, 'a write whose outcome is unknown is not tried again');
+  });
+
   it('AA-1: a permanent removal during 150 concurrent comment writes keeps every comment and stays removed', async () => {
     const videos = new MemoryR2(4);
     videos.set('v1', { id: 'v1', title: 'T', comments: [] });

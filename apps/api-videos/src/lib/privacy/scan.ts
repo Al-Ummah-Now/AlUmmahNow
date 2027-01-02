@@ -8,6 +8,7 @@
  * (all privacy operations are idempotent).
  */
 
+import { isKeyRateRefusal, keyRatePause } from '@al-ummah/shared-types';
 import { ConcurrentUpdateError, DEFAULT_CAS_ATTEMPTS, casBackoff } from '../r2Repo';
 
 /** Minimal R2 surface used here (satisfied by R2Bucket and the test MemoryBucket). */
@@ -105,6 +106,7 @@ export async function updateJson<T>(
 	budget: OperationBudget,
 	maxAttempts = DEFAULT_CAS_ATTEMPTS,
 ): Promise<T | null> {
+	let refusals = 0;
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		budget.spend();
 		const object = await bucket.get(key);
@@ -117,10 +119,19 @@ export async function updateJson<T>(
 		}
 		if (mutate(value) === false) return value;
 		budget.spend();
-		const written = await bucket.put(key, JSON.stringify(value), {
-			httpMetadata: { contentType: 'application/json' },
-			...(object.etag ? { onlyIf: { etagMatches: object.etag } } : {}),
-		});
+		let written: unknown;
+		try {
+			written = await bucket.put(key, JSON.stringify(value), {
+				httpMetadata: { contentType: 'application/json' },
+				...(object.etag ? { onlyIf: { etagMatches: object.etag } } : {}),
+			});
+		} catch (error) {
+			if (!isKeyRateRefusal(error)) throw error;
+			// Refused for the rate of the key, nothing stored: not a lost race
+			if (!await keyRatePause(++refusals)) throw new ConcurrentUpdateError(key, refusals);
+			attempt--;
+			continue;
+		}
 		if (written !== null) return value;
 		if (attempt < maxAttempts) await casBackoff(attempt);
 	}
