@@ -126,6 +126,8 @@ const adExecutor: WorkflowExecutor<AdApprovalPayload, { revision: number }> = {
     // Refused here, from the same reading as the fingerprint: one that is saved already unusable would match itself at the approval
     const { row, sponsor, usable, over, fingerprint } = await standing(ctx, p);
     if (row.deleted_at || row.revision !== p.revision || row.status !== p.status || row.stopped_at !== p.stoppedAt) throw new WorkflowError(409, 'version_conflict');
+    // Someone else's request for this version was approved while the link was followed
+    if (row.status === 'approved' && row.approved_revision === p.revision) throw new WorkflowError(409, 'already_approved');
     if (!usable) throw new WorkflowError(400, 'invalid_request', { fields: { sponsorId: sponsor?.refused_at ? 'refused' : 'not_found' } });
     if (over) throw new WorkflowError(409, 'dates_over');
     const [view] = await campaignViews(ctx.env as object, ctx.db, [row], ctx.now().getTime());
@@ -145,6 +147,7 @@ const adExecutor: WorkflowExecutor<AdApprovalPayload, { revision: number }> = {
     // A rule can name anyone, and the finance list
     ...(mayManage(actor) ? [] : ['no_ads_permission']),
   ],
+  refuseWithoutApprovers: true,
   // They can't refuse it, and nobody can edit it while it waits
   mayWithdraw: async (ctx, p, actor) => mayManage(actor) && (await wrote(ctx.db, p, actor.userId)),
   approvalChecks: AD_APPROVAL_CHECKS.map((key) => ({ key, label: AD_APPROVAL_CHECK_LABELS[key] })),

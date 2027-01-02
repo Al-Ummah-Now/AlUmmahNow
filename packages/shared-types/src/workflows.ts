@@ -672,7 +672,7 @@ export const WORKFLOW_ERROR_MESSAGES: Readonly<Record<WorkflowErrorCode, Workflo
   version_conflict: { en: 'Someone else acted on this request a moment ago. It has been refreshed.', ar: 'تصرّف شخص آخر في هذا الطلب قبل لحظات. جرى تحديثه.' },
   rule_below_floor: { en: 'This rule can’t be set lower than its minimum.', ar: 'لا يمكن ضبط هذه القاعدة أقل من حدّها الأدنى.' },
   rule_invalid: { en: 'Check the rule’s values.', ar: 'راجِع قيم القاعدة.' },
-  nobody_can_approve: { en: 'Nobody can approve this yet.', ar: 'لا أحد يستطيع الموافقة على هذا بعد.' },
+  nobody_can_approve: { en: 'Nobody can approve this yet: it needs someone who had no part in it. Add another admin, or let one admin make it again alone and another approve it.', ar: 'لا أحد يستطيع الموافقة على هذا بعد: يلزم من لم يشارك فيه. أضف مشرفًا آخر، أو ليُعِدّه مشرف واحد من جديد ويوافق عليه غيره.' },
   checks_missing: { en: 'Tick every check before you approve.', ar: 'علِّم كل بنود التحقق قبل الموافقة.' },
 });
 

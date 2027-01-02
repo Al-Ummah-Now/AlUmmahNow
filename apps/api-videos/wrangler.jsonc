@@ -219,7 +219,7 @@
 		{ "name": "AGENT_READ_LIMITER", "namespace_id": "2371", "simple": { "limit": 600, "period": 60 } },
 		{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2381", "simple": { "limit": 120, "period": 60 } }
 	],
-	// The pictures of our ads are decoded and written again (lib/ads/image.ts)
+	// The pictures of our ads are decoded and written again (lib/ads/image.ts); a picture that a person blurred, as a few dots of colour (lib/media/picture-tiny.ts)
 	"images": { "binding": "IMAGES" },
 	// Abuse counters for the admin Abuse panel (Turnstile outcomes, rate-limit hits; no personal data)
 	"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse" }],
@@ -681,7 +681,7 @@
 				{ "name": "AGENT_READ_LIMITER", "namespace_id": "2372", "simple": { "limit": 600, "period": 60 } },
 				{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2382", "simple": { "limit": 120, "period": 60 } }
 			],
-			// The pictures of our ads are decoded and written again (lib/ads/image.ts)
+			// The pictures of our ads are decoded and written again (lib/ads/image.ts); a picture that a person blurred, as a few dots of colour (lib/media/picture-tiny.ts)
 			"images": { "binding": "IMAGES" },
 			"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse_stage" }],
 			"kv_namespaces": [

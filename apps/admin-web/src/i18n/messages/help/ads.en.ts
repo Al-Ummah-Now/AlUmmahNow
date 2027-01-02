@@ -33,7 +33,7 @@ const ads = {
     campaign: {
       label: 'A version of a campaign',
       tip: 'The card in each language, who paid, what it opens, where and when.',
-      body: 'Every edit makes a new version. The approved version keeps showing until another admin approves the new one, so people never see words that nobody checked.',
+      body: 'Every edit makes a new version. The approved version keeps showing until another admin approves the new one, so people never see words that nobody checked. Whoever wrote a part of an ad can’t approve it.',
     },
     'sponsor-kind': {
       label: 'Kind of sponsor',

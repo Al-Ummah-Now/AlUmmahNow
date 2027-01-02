@@ -52,7 +52,7 @@ import { pageLimit } from '../../middleware/page-limit';
 export class WorkflowError extends Error {
   constructor(
     readonly status: 400 | 403 | 404 | 409,
-    readonly code: WorkflowErrorCode | 'not_found' | 'invalid_request' | 'dates_over',
+    readonly code: WorkflowErrorCode | 'not_found' | 'invalid_request' | 'dates_over' | 'already_approved',
     readonly extra: Record<string, unknown> = {},
   ) {
     super(code);
@@ -361,6 +361,7 @@ export async function proposeChange(ctx: WorkflowCtx, actor: WorkflowActor, inpu
       at,
     );
   const approvers = direct ? [] : await eligibleApprovers(ctx, async (u) => (await executor.approverBlocks?.(ctx, payload, u.userId, u)) ?? [], floor, rule, actor.userId, subject, [actor.userId], []);
+  if (executor.refuseWithoutApprovers && approvers.length < rule.approvalsNeeded) throw new WorkflowError(409, 'nobody_can_approve');
   const inbox = approvers.map((u) => ctx.db.prepare('INSERT OR IGNORE INTO workflow_inbox (user_id, request_id, created_at) VALUES (?, ?, ?)').bind(u, id, at));
   try {
     await ctx.db.batch([insert, stepStatement(ctx, id, null, actor.userId, 'propose', null, at), ...inbox]);

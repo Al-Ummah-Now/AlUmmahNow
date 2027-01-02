@@ -1,7 +1,7 @@
 /** Needs action words in the reader's language (#2198): titles, reasons and Retry results. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowanceAlertMessage, allowanceAlertTitle, CF_METER_NAMES, formatPercent, type AllowanceAlertFacts } from '@al-ummah/shared-types';
+import { allowanceAlertMessage, allowanceAlertTitle, CF_METER_NAMES, formatPercent, pictureTrouble, type AllowanceAlertFacts } from '@al-ummah/shared-types';
 import { createTranslator } from '../src/i18n/translate';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -114,5 +114,38 @@ describe('Retry results', () => {
     for (const [result, kind] of cases) assert.equal(retryResultClass(result), kind, result);
     assert.equal(retryResultText(t.ar, 'Queued again'), 'أُعيدت إلى الطابور');
     for (const text of Object.values(ar.needsActionCopy.results)) assert.ok(!/[A-Za-z]/.test(text), text);
+  });
+});
+
+describe('Blurring women', () => {
+  const read = (locale: 'en' | 'ar', reason: string, source = 'processing') => needsActionReason(t[locale], locale, { source, title: 'x', reason }).text;
+
+  it('the daily item of the pictures keeps its numbers, dates and what to do, and says nothing of what is zero', () => {
+    const none = { failed: 0, stuck: 0, undone: 0, grey: 0, waiting: 0, since: null, stopped: false, deletedAfterMs: 7 * 24 * 3600 * 1000 };
+    const found = { waiting: 5, since: Date.parse('2030-01-02T10:00:00Z') };
+    // The server's own text, so that a change there shows here
+    const say = (some: Partial<Parameters<typeof pictureTrouble>[0]>, locale: 'en' | 'ar') => {
+      const said = pictureTrouble({ ...none, ...some })!;
+      return { title: needsActionTitle(t[locale], locale, said.title), text: read(locale, said.message, 'ops') };
+    };
+    assert.equal(pictureTrouble(none), null);
+    const all = say({ failed: 2, stuck: 3, undone: 4, grey: 6, ...found }, 'en');
+    assert.match(all.text, /^Checks that failed: 2\. .*removed: 3\. .*carried out: 4\. .*could be made: 6\. .*names: 5, .*2030-01-02.*2030-01-09.*Ask the technical team to stop/);
+    assert.equal(all.title, en.needsActionCopy.titles.picturesNotChecked);
+    for (const locale of ['en', 'ar'] as const) {
+      const words = { en, ar }[locale].needsActionCopy;
+      const n = (count: number) => t[locale]('needsActionCopy.reasons.picturesStuck', { stuck: count }).match(/[\d٠-٩]+/)![0];
+      const waits = say(found, locale);
+      assert.equal(waits.title, words.titles.picturesNeedLook);
+      assert.equal(waits.text, words.reasons.picturesWaiting.replace('{waiting}', n(5)).replace('{found}', '2030-01-02').replace('{deleted}', '2030-01-09'));
+      // Stopped: nothing is deleted, so no day is named
+      const stopped = say({ ...found, stopped: true }, locale);
+      assert.equal(stopped.title, words.titles.picturesNeedLook);
+      assert.ok(stopped.text.includes('2030-01-02') && !stopped.text.includes('2030-01-09') && stopped.text.endsWith(words.reasons.picturesStopped), stopped.text);
+      assert.equal(say({ stopped: true }, locale).text, words.reasons.picturesStopped);
+      assert.equal(say({ stuck: 3 }, locale).text, words.reasons.picturesStuck.replace('{stuck}', n(3)));
+      assert.equal(say({ stuck: 3 }, locale).title, words.titles.picturesNotChecked);
+      assert.deepEqual(say({ grey: 3 }, locale), { title: words.titles.picturesNotChecked, text: words.reasons.picturesGrey.replace('{grey}', n(3)) });
+    }
   });
 });

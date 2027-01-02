@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { clearPictureKey, forgetFeatureSwitches, shareCardFolder, shareCardId, shownPictureKey, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { createBlurPicturesInternalRouter } from '../src/endpoints/media/blurPicturesInternal';
-import { forgetBlurWomen } from '../src/lib/blur-women';
+import { BLUR_WOMEN_KEPT_KEY, forgetBlurWomen } from '../src/lib/blur-women';
 import { deleteImageFile } from '../src/lib/media/imageFiles';
 import { finishRemovals, LEASE_MS, MAX_ATTEMPTS, nextPicture, picturesWaiting, recheckFailed, releasePicture, reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
-import { shownPictures } from '../src/lib/media/picture-blur';
+import { finishCopies } from '../src/lib/media/picture-state';
+import { markIfPrivate, shownPictures } from '../src/lib/media/picture-blur';
+import { stopPictureSweep, sweepPictureFiles } from '../src/lib/media/picture-files';
 import { MemoryBucket } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -182,7 +184,7 @@ describe('the answer', () => {
 
 	/** Every step of a result for a picture with a woman, each made to fail once */
 	const steps: Record<string, (env: any) => () => void> = {
-		'the copy is named': (env) => failing(env.SEARCH_DB, 'prepare', (sql: string) => sql.includes('SET shown_rev')),
+		'the copy is named': (env) => failing(env.SEARCH_DB, 'prepare', (sql: string) => sql.includes('INSERT INTO picture_copies')),
 		'the copy is stored': (env) => failing(env.MEDIA, 'put', () => true),
 		'the private file is stored': (env) => failing(env.MEDIA_PRIVATE, 'put', () => true),
 		'the private file is looked for': (env) => failing(env.MEDIA_PRIVATE, 'head', () => true),
@@ -197,6 +199,7 @@ describe('the answer', () => {
 		"Bunny's key is missing": (env) => without(env, 'BUNNY_API_KEY'),
 		"Cloudflare's token is missing": (env) => without(env, 'MEDIA_CDN_API_TOKEN'),
 	};
+	const copies = (env: any) => env.SEARCH_DB.db.prepare('SELECT kind, state FROM picture_copies').all().map((one: object) => ({ ...one }));
 	function failing(on: any, method: string, when: (arg: string) => boolean) {
 		const real = on[method];
 		on[method] = function (...args: [string]) {
@@ -226,8 +229,10 @@ describe('the answer', () => {
 			mend();
 			assert.equal(new TextDecoder().decode((await nextPicture(env, NOW))?.bytes), 'clear');
 			assert.equal(await savePictureResult(env, REV, women), true);
+			// What the first try stored goes once it was given up
+			await finishCopies(env, Date.now() + 3_600_000);
 			ended(env, row(), clearKey);
-			assert.equal(left(), 0);
+			assert.deepEqual([left(), copies(env).length], [0, 1]);
 		});
 
 		it(`fails when ${step}, and the picture is deleted then: nothing is left`, async () => {
@@ -236,7 +241,7 @@ describe('the answer', () => {
 			await assert.rejects(savePictureResult(env, REV, women), /away/);
 			mend();
 			await deleteImageFile(env, '/a.jpg');
-			assert.deepEqual([row(), env.MEDIA.store.size, env.MEDIA_PRIVATE.store.size, stored.size], [{}, 0, 0, 0]);
+			assert.deepEqual([row(), env.MEDIA.store.size, env.MEDIA_PRIVATE.store.size, stored.size, copies(env).length], [{}, 0, 0, 0, 0]);
 		});
 	}
 
@@ -292,19 +297,76 @@ describe('the answer', () => {
 		}
 		assert.deepEqual([...env.MEDIA.store.keys()], [copy], 'one copy is enough');
 		const mend = gone('api.cloudflare.com');
-		await assert.rejects(savePictureResult(env, REV, women));
-		assert.equal(row().state, 'waiting');
+		assert.equal(await savePictureResult(env, REV, women, NOW), true);
+		assert.equal(row().state, 'women', 'she is blurred at once');
+		assert.deepEqual(copies(env).map((one: { state: string }) => one.state).sort(), ['going', 'used'], 'the clear copy is not forgotten while a cache may have it');
+		assert.deepEqual(await finishCopies(env, NOW + 60_000), { removed: 0, left: 0 }, 'not at once again');
 		mend();
 		purged = [];
-		assert.equal(await savePictureResult(env, REV, women), true);
+		assert.deepEqual(await finishCopies(env, NOW + 3 * 60_000), { removed: 1, left: 0 });
 		assert.deepEqual([...env.MEDIA.store.keys()], [shownPictureKey(row().shown_rev!, 'jpg')]);
 		assert.notEqual(shownPictureKey(row().shown_rev!, 'jpg'), copy);
 		assert.ok(purged.some((one) => one.startsWith('file ') && one.endsWith(copy)), 'the clear copy is in no cache');
 		// Its clear file is lost: it fails all the same
-		db.db.exec("UPDATE picture_blur SET state = 'waiting', shown_rev = NULL, shown_ext = NULL");
+		db.db.exec("UPDATE picture_blur SET state = 'waiting', shown_rev = NULL, shown_ext = NULL; DELETE FROM picture_copies");
 		env.MEDIA_PRIVATE.store.clear();
 		assert.equal(await fail(), true);
 		assert.equal(row().state, 'failed');
+	});
+
+	it('the worker dies between the change and the purge: the clear copy of a picture with a woman still leaves every cache', async () => {
+		const { env, row } = await setup({ clear: 'private' });
+		await savePictureResult(env, REV, { result: 'failed', reason: 'x' }, NOW);
+		const clear = shownPictureKey(row().shown_rev!, 'jpg');
+		await recheckFailed(env, REV, NOW);
+		// Dies with the file deleted and nothing purged or written since
+		const { prepare } = env.SEARCH_DB;
+		const mend = gone('api.cloudflare.com');
+		env.SEARCH_DB.prepare = function (sql: string) { if (env.MEDIA.store.has(clear) === false) throw new Error('dead'); return prepare.call(this, sql); };
+		await savePictureResult(env, REV, women, NOW).catch(() => undefined);
+		env.SEARCH_DB.prepare = prepare;
+		mend();
+		assert.deepEqual([row().state, env.MEDIA.store.has(shownPictureKey(row().shown_rev!, 'jpg')), env.MEDIA.store.has(clear)], ['women', true, false], 'the row names a file that is there');
+		purged = [];
+		await finishCopies(env, NOW + 3_600_000);
+		assert.ok(purged.some((one) => one.startsWith('file ') && one.endsWith(clear)));
+		assert.equal(copies(env).length, 1);
+	});
+
+	it('a removal that fails takes no try of the check, and the check none of it', async () => {
+		const { env, db, left, clearKey } = await setup({ clear: 'private' });
+		stored.set('/zone/a.jpg', 'clear');
+		db.db.exec('UPDATE picture_blur SET public_left = 1');
+		const mend = gone('storage.bunnycdn.com');
+		for (let i = 1; i < 8; i++) await finishRemovals(env, NOW + i * 2 * 24 * 3600_000);
+		const tries = () => ({ ...db.db.prepare('SELECT attempts, next_at, public_tries FROM picture_blur').get() });
+		assert.deepEqual(tries(), { attempts: 0, next_at: 0, public_tries: 7 });
+		assert.equal((await nextPicture(env, NOW))?.rev, REV, 'it is still looked at');
+		assert.equal(tries().public_tries, 7);
+		mend();
+		assert.equal(await savePictureResult(env, REV, women, NOW), true);
+		assert.deepEqual([left(), tries().public_tries], [1, 7], 'its answer leaves them');
+		assert.deepEqual(await finishRemovals(env, NOW + 30 * 24 * 3600_000), { removed: 1, left: 0 });
+		assert.deepEqual([left(), stored.size, env.MEDIA_PRIVATE.store.has(clearKey)], [0, 0, true]);
+	});
+
+	it('a file that is stored at the public address during the removal is removed too', async () => {
+		const { env, db, left } = await setup({ clear: 'private' });
+		db.db.exec("UPDATE picture_blur SET state = 'women', public_left = 1");
+		const { fetch } = globalThis;
+		globalThis.fetch = (async (input: string, init?: RequestInit) => {
+			const answer = await fetch(input, init);
+			if (init?.method === 'DELETE') {
+				globalThis.fetch = fetch;
+				stored.set('/zone/a.jpg', 'clear');
+				await markIfPrivate(env, '/a.jpg');
+			}
+			return answer;
+		}) as typeof globalThis.fetch;
+		await finishRemovals(env, NOW);
+		assert.deepEqual([left(), stored.size], [1, 1]);
+		await finishRemovals(env, NOW);
+		assert.deepEqual([left(), stored.size], [0, 0]);
 	});
 
 	it('the private file is missing: the public one is never removed', async () => {
@@ -328,6 +390,7 @@ describe('the answer', () => {
 		await assert.rejects(savePictureResult(env, REV, women), /away/);
 		mend();
 		assert.equal(await savePictureResult(env, REV, { result: 'none' }), true);
+		await finishCopies(env, Date.now() + 3_600_000);
 		assert.deepEqual([row().state, row().clear, row().shown_rev, stored.size, env.MEDIA.store.size, env.MEDIA_PRIVATE.store.size], ['none', 'public', null, 1, 0, 1]);
 		await deleteImageFile(env, '/a.jpg');
 		assert.deepEqual([stored.size, env.MEDIA_PRIVATE.store.size], [0, 0]);
@@ -354,8 +417,10 @@ describe('the answer', () => {
 });
 
 describe('an admin is told once a day', () => {
-	const told = async (sql: string) => {
-		const { env, db } = await setup({ on: false });
+	const told = async (sql: string, before?: (env: any) => Promise<unknown>) => {
+		const { env, db } = await setup({ on: !!before });
+		if (before) env.global_settings = new MemoryBucket({ [BLUR_WOMEN_KEPT_KEY]: { on: true } });
+		await before?.(env);
 		db.db.exec(sql);
 		Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.test/internal/errors', INTERNAL_API_KEY: 'test-internal-key-0123456789' });
 		const posts: any[] = [];
@@ -371,13 +436,31 @@ describe('an admin is told once a day', () => {
 		return { event: posts.find((p) => p.events)?.events[0], resolved: posts.find((p) => p.resolved)?.resolved };
 	};
 
+	it('of pictures that stay grey after a person blurred them', async () => {
+		const grey = await told("UPDATE picture_blur SET state = 'women', clear = 'private', model = 'person'");
+		assert.match(grey.event.message, /^Pictures that a person blurred [^:]*: 1\.$/);
+		assert.match(grey.event.action.title, /could not be checked or moved/);
+	});
+
 	it('of failed checks and of public files that stay, and no more when there are none', async () => {
 		const failed = await told("UPDATE picture_blur SET state = 'failed'");
 		assert.equal(failed.event.action.key, 'picture-checks-failed');
-		assert.match(failed.event.message, /failed: 1\..*removed: 0\./);
-		assert.match((await told("UPDATE picture_blur SET state = 'women', clear = 'private', public_left = 1, attempts = 5")).event.message, /failed: 0\..*removed: 1\./);
-		const none = await told("UPDATE picture_blur SET public_left = 1, attempts = 4");
+		assert.match(failed.event.message, /^Checks that failed: 1\. [^:]*$/);
+		assert.match((await told("UPDATE picture_blur SET state = 'women', clear = 'private', shown_rev = '1111111111111111', public_left = 1, public_tries = 5")).event.message, /^Public files that could not be removed: 1\./);
+		const none = await told("UPDATE picture_blur SET public_left = 1, public_tries = 4, attempts = 9");
 		assert.deepEqual([none.event, none.resolved], [undefined, [{ key: 'picture-checks-failed' }]]);
+	});
+
+	it('of private originals that wait, since when, and of a clean-up that is stopped', async () => {
+		const wait = async (env: any) => {
+			await env.MEDIA_PRIVATE.put('priv/pictures/dddddddd11111111/clear.png', 'x');
+			await sweepPictureFiles(env, { now: Date.UTC(2030, 0, 2) });
+		};
+		const waits = await told('SELECT 1', wait);
+		assert.match(waits.event.message, /no record names: 1, the first found on 2030-01-02\. .*the first on 2030-01-09\./);
+		assert.equal(waits.event.action.title, 'Uploaded pictures need a look');
+		assert.doesNotMatch(waits.event.message, /is stopped/);
+		assert.match((await told('SELECT 1', (env) => stopPictureSweep(env, true))).event.message, /clean-up of picture files is stopped/);
 	});
 });
 

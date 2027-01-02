@@ -77,6 +77,9 @@ export function campaignInput(form: CampaignForm): AdCampaignInput {
   return { ...rest, paidByEn: form.paidByEn.trim() || null, paidByAr: form.paidByAr.trim() || null, texts: sent };
 }
 
+/** Whether this admin could approve the ad as it is, and could not once they change it: whoever writes a part of it can't. */
+export const editEndsApproval = (c: Pick<AdCampaignView, 'createdBy' | 'latest'>, viewerId: string | undefined): boolean => !!viewerId && c.createdBy !== viewerId && c.latest.createdBy !== viewerId;
+
 export const sponsorInputOf = (s: AdSponsorView): AdSponsorInput => ({ nameEn: s.nameEn, nameAr: s.nameAr, website: s.website, kind: s.kind, internalNote: s.internalNote });
 
 // ---------------------------------------------------------------------------------------------------
@@ -85,7 +88,7 @@ export const sponsorInputOf = (s: AdSponsorView): AdSponsorInput => ({ nameEn: s
 
 const ERRORS = [
   'forbidden', 'not_found', 'version_conflict', 'change_pending', 'sponsor_has_campaigns', 'stop_first', 'not_running', 'already_approved', 'dates_over', 'ad_link_refused', 'platform_not_open',
-  'already_excluded', 'deleted', 'sponsor_deleted', 'invalid_reason', 'invalid_request', 'invalid_target', 'target_not_found', 'no_file', 'invalid_image', 'image_size', 'image_service_unavailable', 'propose_not_allowed',
+  'already_excluded', 'deleted', 'sponsor_deleted', 'invalid_reason', 'invalid_request', 'invalid_target', 'target_not_found', 'no_file', 'invalid_image', 'image_size', 'image_service_unavailable', 'invalid_file_type', 'propose_not_allowed', 'nobody_can_approve',
 ] as const;
 
 /** The message of a refused change. */
