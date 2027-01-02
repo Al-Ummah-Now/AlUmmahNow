@@ -43,6 +43,11 @@ describe('fetchVideoById', () => {
     expect(options?.importedFrom).toEqual(importedFrom);
   });
 
+  it.each([[true, true], [false, false], [undefined, false], ['true', false]])('adsAllowed %j is read as %j: only a plain yes may have an ad', async (adsAllowed, read) => {
+    (apiRequestServer as jest.Mock).mockResolvedValue({ ...base, adsAllowed });
+    expect((await fetchVideoById('v1'))?.adsAllowed).toBe(read);
+  });
+
   it('sets importedFrom to null for a video uploaded here', async () => {
     (apiRequestServer as jest.Mock).mockResolvedValue(base);
 

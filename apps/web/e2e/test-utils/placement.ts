@@ -393,6 +393,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/themes/late-space.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (what a page learns after its first paint has its place from the start: settings, history, subscriptions, page not found)' },
   'apps/web/e2e/themes/save-bar-phone.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the Save bar on a phone page with and without the tab bar)' },
   'apps/web/e2e/themes/round-things.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (round pictures and pills are round in every theme; the cards of My channels)' },
+  'apps/web/e2e/themes/own-ads.spec.ts': { placement: 'local', reason: 'local: next start as production and as an unnamed environment + mock-server.mjs + cookie signIn (the ad card on Home and the video page moves nothing; where it must not be, docs/features/ads.md)' },
   'apps/web/e2e/themes/account-menu.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs + cookie signIn (shared nav, docs/design/NAV.md)' },
   'apps/web/e2e/themes/notifications.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs + cookie signIn' },
   'apps/web/e2e/themes/home-hero.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs (the featured art has no light-mode fade, #1556)' },
