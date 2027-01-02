@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_KIDS_CATEGORIES, ownershipDirtyPrefix, recordIndexRepair, setKidsCategories, setKidsRulesOn, writeFeatureSwitch, type PlaylistSort } from '@al-ummah/shared-types';
-import { dropPlaylistItems, MAX_PLAYLIST_CHARS, PLAYLIST_ITEMS_ERASED_KEY, PLAYLIST_ITEMS_PREFIX, sweepPlaylistItems } from '../src/lib/playlistItems';
+import { dropPlaylistItems, MAX_PLAYLIST_BYTES, PLAYLIST_ITEMS_ERASED_KEY, PLAYLIST_ITEMS_PREFIX, sweepPlaylistItems } from '../src/lib/playlistItems';
 import { collectBlurDecisions } from '../src/lib/media/blur-decisions';
 import { OperationBudget } from '../src/lib/privacy/scan';
 import { eraseUserData } from '../src/lib/privacy/user-data';
@@ -131,14 +131,18 @@ describe('the same page from kept items', () => {
 	});
 
 	it('of a very long page the first part is kept, the rest is read each time', async () => {
-		const likes = Array.from({ length: 400 }, (_, n) => ({ userId: `fan-${n}`, dateCreated: '2026-12-01T00:00:00.000Z' }));
-		const w = await world(100, {}, Object.fromEntries(list(100).map((v) => [v, { likes }])));
+		// Arabic: fewer letters than bytes. The last one is small: it would still fit, and is read as all after the limit are
+		const description = 'علم '.repeat(4000);
+		const w = await world(100, {}, Object.fromEntries(list(99).map((v) => [v, { description }])));
 		const first = await w.get(PAGE);
 		const [key] = keptKeys(w);
 		const stored = w.settings.store.get(key!)!;
-		const count = Object.keys(JSON.parse(stored)).length;
+		const kept = Object.keys(JSON.parse(stored));
+		const count = kept.length;
+		assert.deepEqual(kept, list(count), 'from the first video on');
+		const size = new TextEncoder().encode(stored).length;
 		assert.ok(count > 50 && count < 100, `${count} kept`);
-		assert.ok(stored.length < MAX_PLAYLIST_CHARS * 1.01, `${stored.length}`);
+		assert.ok(size < MAX_PLAYLIST_BYTES * 1.01, `${size}`);
 		const at = w.settings.uploaded.get(key!);
 		const next = await elsewhere(w);
 		assert.equal(videoReads(next.reads), 100 - count);
