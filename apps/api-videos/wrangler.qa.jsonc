@@ -165,6 +165,8 @@
     { "name": "LIVE_CHAT_IP_LIMITER", "namespace_id": "2343", "simple": { "limit": 120, "period": 60 } },
     // Anonymous prayer-time and Hijri reads per IP (wiki Epic 21 §3)
     { "name": "PRAYER_LIMITER", "namespace_id": "2353", "simple": { "limit": 60, "period": 60 } },
+    // Our own ads, per IP (docs/features/ads.md). Loose: a mosque or a mobile network shares one address
+    { "name": "ADS_LIMITER", "namespace_id": "2393", "simple": { "limit": 600, "period": 60 } },
     // Agent reads and writes per user at the edge, before the D1 tier limits (wiki AUN-AGENTS §6.4; ceilings, not the limits)
     { "name": "AGENT_READ_LIMITER", "namespace_id": "2373", "simple": { "limit": 600, "period": 60 } },
     { "name": "AGENT_WRITE_LIMITER", "namespace_id": "2383", "simple": { "limit": 120, "period": 60 } }

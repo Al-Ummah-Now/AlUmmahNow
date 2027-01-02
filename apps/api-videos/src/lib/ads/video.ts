@@ -3,16 +3,18 @@
  * or its channel, and whether a report about it is open. The two reads happen only for a video that may otherwise have
  * an ad, and only while the switch is on. Anything that can't be read means no ads, and never fails the video.
  */
-import { adsAllowed, featureGate, isShort, type AdVideoFields, type SwitchesEnv } from '@al-ummah/shared-types';
+import { adsAllowed, featureGate, isShort, needsFormatData, type AdVideoFields, type SwitchesEnv } from '@al-ummah/shared-types';
 import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from '../edge-cache';
 import { getSecret } from '../env-helpers';
 import { logger } from '../logger';
 import type { ReportStatusEnv } from '../channelReportStatus';
 
-/** The page waits for this, so not for long */
-const REPORT_TIMEOUT_MS = 1500;
+/** The video waits for this, so it gives up early: no answer in time is no ads */
+export const REPORT_TIMEOUT_MS = 300;
 /** A new report takes the ads off a video within about this time */
 export const REPORT_CACHE_SECONDS = 60;
+/** "Can't say" is kept too: a slow admin-api costs one video opening in this time, not each */
+export const REPORT_UNKNOWN_SECONDS = 15;
 
 export type AdVideoEnv = SwitchesEnv & ReportStatusEnv & { SEARCH_DB?: D1Database };
 type Waits = ((promise: Promise<unknown>) => void) | null;
@@ -41,10 +43,13 @@ export async function videoReportOpen(env: ReportStatusEnv, videoId: string, fet
 
 async function reportOpen(env: ReportStatusEnv, videoId: string, requestUrl: string, waitUntil: Waits, fetchImpl?: typeof fetch): Promise<boolean | null> {
 	const key = edgeCacheUrl(requestUrl, `ads-report/${encodeURIComponent(videoId)}`);
-	const kept = await readEdgeCache<{ open: boolean }>(key);
-	if (typeof kept?.open === 'boolean') return kept.open;
-	const open = await videoReportOpen(env, videoId, fetchImpl);
-	if (open !== null) writeEdgeCache(key, { open }, REPORT_CACHE_SECONDS, waitUntil);
+	const kept = await readEdgeCache<{ open: boolean | null }>(key);
+	if (kept && kept.open !== undefined) return kept.open;
+	const open = await videoReportOpen(env, videoId, fetchImpl).catch((error) => {
+		logger.warn('[Ads] Open reports not read; the video has no ads', { videoId, error: error instanceof Error ? error.message : String(error) });
+		return null;
+	});
+	writeEdgeCache(key, { open }, open === null ? REPORT_UNKNOWN_SECONDS : REPORT_CACHE_SECONDS, waitUntil);
 	return open;
 }
 
@@ -54,6 +59,8 @@ export async function videoAdsAllowed(
 	opts: { requestUrl: string; waitUntil?: Waits; fetchImpl?: typeof fetch },
 ): Promise<boolean> {
 	try {
+		// One that can't be told from a Short yet: none until its length and shape are known
+		if (needsFormatData(video as never)) return false;
 		// Whether a video is a Short follows from its length and shape, not from a stored flag alone
 		const fields = { ...video, isShort: isShort(video as never) };
 		const db = env.SEARCH_DB;

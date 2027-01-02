@@ -11,7 +11,7 @@
  * the tab regains focus and when the account switches. Until an answer
  * arrives, and when it cannot be read, every feature is hidden (fail closed).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { NO_FEATURES, parseUserFeatures, type UserFeatures } from '@al-ummah/shared-types';
 import { fetchClientAuthInfo } from '@/lib/auth/client-token';
 import { getApiUrl } from '@/lib/runtime-config';
@@ -22,6 +22,8 @@ export interface FeaturesState {
   /** False until the first answer for this account and channel */
   ready: boolean;
   features: UserFeatures;
+  /** The answer is for an account (a token was sent), not for someone signed out */
+  asAccount?: boolean;
 }
 
 interface Entry {
@@ -56,19 +58,28 @@ function publish(entry: Entry, state: FeaturesState) {
 
 /** Exported for tests. */
 export async function fetchFeatures(channelId?: string | null, fetchImpl: typeof fetch = fetch): Promise<UserFeatures> {
-  const auth = await fetchClientAuthInfo().catch(() => ({ accessToken: null as string | null }));
+  return (await readFeatures(channelId, fetchImpl)).features;
+}
+
+async function readFeatures(channelId?: string | null, fetchImpl: typeof fetch = fetch): Promise<{ features: UserFeatures; asAccount: boolean }> {
+  const auth = await fetchClientAuthInfo().catch(() => ({ accessToken: null as string | null, unavailable: true }));
+  const asAccount = !!auth.accessToken;
   const query = channelId ? `?channelId=${encodeURIComponent(channelId)}` : '';
   try {
     const res = await fetchImpl(`${getApiUrl()}/api/me/features${query}`, {
       headers: auth.accessToken ? { Authorization: `Bearer ${auth.accessToken}` } : {},
       cache: 'no-store',
     });
-    if (res.ok) return parseUserFeatures(await res.json());
+    if (res.ok) {
+      const features = parseUserFeatures(await res.json());
+      // Nobody could say whether someone is signed in: that may be a paying member (docs/features/ads.md)
+      return { features: auth.unavailable && !asAccount ? { ...features, ads: false } : features, asAccount };
+    }
     logger.warn('[features] Unexpected answer', { status: res.status });
   } catch (error) {
     logger.warn('[features] Request failed', { error });
   }
-  return DEFAULT_FEATURES;
+  return { features: DEFAULT_FEATURES, asAccount };
 }
 
 export function refreshFeatures(channelId?: string | null): Promise<void> {
@@ -76,10 +87,10 @@ export function refreshFeatures(channelId?: string | null): Promise<void> {
   if (entry.inflight) return entry.inflight;
   entry.lastFetch = Date.now();
   const mine = generation;
-  const request: Promise<void> = fetchFeatures(channelId)
-    .then((features) => {
+  const request: Promise<void> = readFeatures(channelId)
+    .then((answer) => {
       // An answer for the account before a switch is dropped
-      if (mine === generation) publish(entry, { ready: true, features });
+      if (mine === generation) publish(entry, { ready: true, ...answer });
     })
     .finally(() => {
       if (entry.inflight === request) entry.inflight = null;
@@ -130,5 +141,7 @@ export function useFeatures(channelId?: string | null): FeaturesState {
     };
   }, [key, channelId]);
 
-  return state;
+  // Signed in here, but without a token to send: the answer was for someone signed out, and this may be a paying member
+  const unknownPerson = !!activeUserId && !state.asAccount;
+  return useMemo(() => (unknownPerson && state.features.ads ? { ...state, features: { ...state.features, ads: false } } : state), [state, unknownPerson]);
 }

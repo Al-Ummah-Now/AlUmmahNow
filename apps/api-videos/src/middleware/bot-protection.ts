@@ -65,7 +65,8 @@ export type LimiterName =
 	| 'LIVE_VIEWER_LIMITER'
 	| 'LIVE_CHAT_LIMITER'
 	| 'LIVE_CHAT_IP_LIMITER'
-	| 'PRAYER_LIMITER';
+	| 'PRAYER_LIMITER'
+	| 'ADS_LIMITER';
 
 export type BotEnv = TurnstileEnv & AttestationEnv & { [K in LimiterName]?: RateLimit } & {
 	HUMAN_VERIFIED?: KVNamespace;

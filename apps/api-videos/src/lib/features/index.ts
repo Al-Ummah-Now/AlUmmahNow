@@ -46,7 +46,7 @@ import { loadChannelRecord, type AccessChannel } from '../channelAccess';
 import { hasManagedDuplicateChannel, roleHasStudioDuplicates } from '../duplicates/access';
 import { cachedBan } from '../admin/bans';
 import { getCachedSecret } from '../env-helpers';
-import { channelOwnerTier, resolveCreator } from '../creatorTiers';
+import { channelOwnerTier, hasGivenPaidTier, resolveCreator } from '../creatorTiers';
 import { resolveAgentCallerAccess } from '../agents/access';
 import { cachedPendingUserDeletion } from '../admin/pendingUserDeletion';
 import { memberUploadChannelIds } from '../../endpoints/creator/creatorAccess';
@@ -430,12 +430,12 @@ const NEUTRAL_LEGACY: Partial<Record<FeatureKey, boolean>> = Object.fromEntries(
 	FEATURE_REGISTRY.filter((d) => d.legacy).map((d) => [d.key, true]),
 );
 
-/** No ads for paying members (wiki AUN-ADS §5). A plan that can't be read counts as one. */
+/** No ads for paying members (wiki AUN-ADS §5), nor for whoever an admin put on a paid tier. A plan that can't be read counts as one. */
 async function seesAds(env: FeaturesEnv, userId: string | null): Promise<boolean> {
 	if (!userId) return true;
 	if (!env.SEARCH_DB) return false;
 	try {
-		return !(await hasEntitlingSubscription(env.SEARCH_DB, userId));
+		return !(await Promise.all([hasEntitlingSubscription(env.SEARCH_DB, userId), hasGivenPaidTier(env.SEARCH_DB, userId)])).some(Boolean);
 	} catch (error) {
 		logger.warn('[features] Plan not read; no ads', { error: error instanceof Error ? error.message : String(error) });
 		return false;

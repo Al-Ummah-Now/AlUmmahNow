@@ -77,7 +77,7 @@ import { logger } from '../lib/logger';
 import { hasPermission, type Permission } from '../lib/roles';
 import type { D1Database } from '../lib/types';
 import { pageLimit } from '../middleware/page-limit';
-import { AD_APPROVAL_TYPE } from '../lib/workflows/ad-actions';
+import { AD_APPROVAL_TYPE, closeAdRequests } from '../lib/workflows/ad-actions';
 import { describeKey } from '../lib/audit/feed';
 import { proposeChange, WorkflowError } from '../lib/workflows/engine';
 import { stepUpAnswer } from '../middleware/passkeys';
@@ -469,7 +469,7 @@ app.post('/campaigns/:id/propose', async (c) => {
   const link = await checkLink(c, view.latest.linkUrl, { ...sponsor, website: view.latest.sponsor.website, kind: view.latest.sponsor.kind });
   const ctx = workflowCtx(c.env as never, { steppedUp: stepUpAnswer(c as never) === null });
   const actor = await ctx.directory.actor(actorOf(c), c.get('auth')?.roles ?? []);
-  const outcome = await proposeChange(ctx, actor, { type: AD_APPROVAL_TYPE, payload: { campaignId: row.id, revision: row.revision }, reason });
+  const outcome = await proposeChange(ctx, actor, { type: AD_APPROVAL_TYPE, payload: { campaignId: row.id, revision: row.revision, status: row.status, stoppedAt: row.stopped_at }, reason });
   if (outcome.status !== 'pending_approval') throw new Error('An ad was approved without an approver');
   return c.json({ success: true, result: { campaign: await campaignView(c, await campaignOr404(c)), request: outcome.request, link } }, 202);
 });
@@ -482,6 +482,7 @@ app.post('/campaigns/:id/stop', async (c) => {
     const done = await stopStatement(db(c), { where: 'id = ?', args: [row.id] }, { actor: actorOf(c), reason, at }).run();
     if (!changedRows(done)) throw new HttpError(409, 'not_running', 'Only a campaign that shows or will show can be stopped');
   });
+  await closeAdRequests(workflowCtx(c.env as never), [row.id]);
   return ok(c, { campaign: await campaignView(c, await campaignOr404(c)) });
 });
 
