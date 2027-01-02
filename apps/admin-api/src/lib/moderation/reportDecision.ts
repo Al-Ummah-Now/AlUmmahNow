@@ -143,6 +143,8 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
         error: error instanceof Error ? error.message : String(error),
       });
       await giveBack(env, reports, claimed, actorId, now);
+      // The 5-minute run may have seen them closed meanwhile
+      await noteVideoReport(env, entityType, entityId);
       if (error instanceof DecisionError) throw error;
       throw new DecisionError(503, 'not_applied', 'The content could not be updated; the report is open again. Try again.');
     }

@@ -545,7 +545,7 @@ export async function handleKidsCheck(
       // The one path there is for this: a child safety report, with its alert. Before the result, so it is never lost;
       // the same content gives the same report
       await storeReport(
-        env.REPORTS_DB,
+        env,
         {
           id: `kids-check:${videoId}:${contentKey.slice(0, 16)}`,
           entityType: 'video',
@@ -557,6 +557,7 @@ export async function handleKidsCheck(
           subject: { text: typeof video.title === 'string' ? video.title : '', parentId: null, channelId: video.channelId ?? null, ownerId: video.userId ?? null },
         },
         DELETED_USER_ID,
+        logger,
       );
       note('child_safety_report');
     }

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { ADS_MAX, NO_ADS, forgetFeatureSwitches, readAds, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { imagesOrigin } from '../src/lib/brand';
 import { liveAds } from '../src/lib/ads/live';
-import { videoAdsAllowed } from '../src/lib/ads/video';
+import { openReportsStopped, videoAdsAllowed } from '../src/lib/ads/video';
 import { hasEntitlingSubscription } from '../src/lib/billing/store';
 import { computeFeatures, forgetFeatureCaches } from '../src/lib/features';
 import { Hono } from 'hono';
@@ -362,10 +362,17 @@ describe('features.ads', () => {
 
 describe('adsAllowed on a video', () => {
 	const VIDEO = { id: 'v1', channelId: 'ch1', isPublic: true, uploadStatus: 'ready', category: 'islamic_history', duration: 900, width: 1920, height: 1080 };
-	const report = (db: D1Database, id = 'v1') => db.prepare('INSERT INTO open_report_videos (video_id, seen_at) VALUES (?, 1)').bind(id).run();
+	const report = (db: D1Database, id = 'v1') => db.prepare('INSERT INTO open_report_videos (video_id) VALUES (?)').bind(id).run();
+	const ran = (db: D1Database, minutesAgo: number) => db.prepare('INSERT INTO open_report_sync (id, last_run_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET last_run_at = excluded.last_run_at').bind(Date.now() - minutesAgo * 60_000).run();
+	/** The videos site with a copy of open reports that was just compared */
+	const site = async (over: Record<string, unknown> = {}) => {
+		const made = setup(over);
+		await ran(made.db, 1);
+		return made;
+	};
 
 	it('asks nobody while the switch is off, or for a video that may not have one', async () => {
-		const { db, env: e } = setup();
+		const { db, env: e } = await site();
 		assert.equal(await videoAdsAllowed(e, VIDEO), false);
 		await switchAds(e, true);
 		const trace = ((db as unknown as SqliteD1).trace = []) as Array<{ sql: string; params: unknown[] }>;
@@ -381,11 +388,11 @@ describe('adsAllowed on a video', () => {
 		assert.equal(await videoAdsAllowed(e, VIDEO), true);
 		assert.equal(asked().length, 1);
 		const plan = (await db.prepare(`EXPLAIN QUERY PLAN ${asked()[0]!.sql}`).bind('v1', 'ch1').all<{ detail: string }>()).results.map((r) => r.detail).join(' | ');
-		assert.doesNotMatch(plan, /SCAN (ad_exclusions|open_report_videos)/);
+		assert.doesNotMatch(plan, /SCAN (ad_exclusions|open_report_videos|open_report_sync)/);
 	});
 
 	it('not beside a video or a channel an admin turned off', async () => {
-		const { db, env: e } = setup();
+		const { db, env: e } = await site();
 		await switchAds(e, true);
 		const off = (type: string, id: string) => db.prepare(`INSERT INTO ad_exclusions (entity_type, entity_id, reason, created_by, created_at) VALUES (?, ?, 'asked', 'usr_a', ?)`).bind(type, id, PAST).run();
 		await off('video', 'ch1');
@@ -399,7 +406,7 @@ describe('adsAllowed on a video', () => {
 	});
 
 	it('not while a report is open, and not when the database can\'t say', async () => {
-		const { db, env: e } = setup();
+		const { db, env: e } = await site();
 		await switchAds(e, true);
 		await report(db, 'ch1');
 		assert.equal(await videoAdsAllowed(e, VIDEO), true, 'another video\'s report');
@@ -412,7 +419,7 @@ describe('adsAllowed on a video', () => {
 
 	it('is on the video as viewers read it, not in the editor, and a failure never fails the video', async () => {
 		const video = videoFixture({ ...VIDEO, userId: 'owner' });
-		const { db, env: e } = setup({ videos: new MemoryBucket({ v1: video }), channels: new MemoryBucket({ ch1: { id: 'ch1', userId: 'owner', name: 'A' } }), profiles: new MemoryBucket(), global_settings: new MemoryBucket() });
+		const { db, env: e } = await site({ videos: new MemoryBucket({ v1: video }), channels: new MemoryBucket({ ch1: { id: 'ch1', userId: 'owner', name: 'A' } }), profiles: new MemoryBucket(), global_settings: new MemoryBucket() });
 		const app = new Hono();
 		fromHono(app).get('/api/videos/:id', VideoFetch);
 		const read = async (query = '') => {
@@ -428,5 +435,47 @@ describe('adsAllowed on a video', () => {
 		assert.equal(await read(), false);
 		await db.prepare('DROP TABLE open_report_videos').run();
 		assert.equal(await read(), false);
+	});
+
+	it('none while the copy of open reports can\'t be believed: before the first run, and 20 minutes after the last', async () => {
+		const { db, env: e } = setup();
+		await switchAds(e, true);
+		assert.equal(await videoAdsAllowed(e, VIDEO), false);
+		await ran(db, 19);
+		assert.equal(await videoAdsAllowed(e, VIDEO), true);
+		await ran(db, 21);
+		assert.equal(await videoAdsAllowed(e, VIDEO), false);
+	});
+
+	it('a run that stopped is said; a new environment without ads is not', async () => {
+		const { db, env: e } = setup();
+		assert.equal(await openReportsStopped(e), null);
+		await switchAds(e, true);
+		assert.match((await openReportsStopped(e))!, /no run was ever complete/);
+		await ran(db, 19);
+		assert.equal(await openReportsStopped(e), null);
+		await ran(db, 21);
+		assert.match((await openReportsStopped(e))!, /^No run since 20/);
+		await switchAds(e, false, 1);
+		assert.match((await openReportsStopped(e))!, /^No run since 20/, 'also while ads are off');
+	});
+
+	it('the hourly schedule puts a stopped run on the Errors page', async () => {
+		const { db, env: e } = setup({ ERRORS_INGEST_URL: 'https://errors.test/ingest', INTERNAL_API_KEY: 'k' });
+		await ran(db, 21);
+		const real = globalThis.fetch;
+		const sent: string[] = [];
+		globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+			sent.push(String(init?.body ?? ''));
+			return new Response('{}');
+		}) as typeof fetch;
+		const pending: Promise<unknown>[] = [];
+		try {
+			await (worker.scheduled as (c: unknown, e: unknown, x: unknown) => Promise<void>)({ cron: '47 * * * *', scheduledTime: Date.now() }, e, { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} });
+			for (let n = 0; n < pending.length; n++) await pending[n]!.catch(() => undefined);
+		} finally {
+			globalThis.fetch = real;
+		}
+		assert.ok(sent.some((body) => body.includes('cron:ads-open-reports') && body.includes('No run since')), `${sent.length} sent`);
 	});
 });

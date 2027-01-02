@@ -37,7 +37,7 @@ import meRouter from './routers/me.router';
 import reviewRouter from './routers/review.router';
 import kidsChecksRouter from './routers/kidsChecks.router';
 import { purgeReviewMedia, reviewStats } from './lib/review/queue';
-import { syncOpenReports, TransientStorageError, writeReviewQueueMinutes } from '@al-ummah/shared-types';
+import { TransientStorageError, writeReviewQueueMinutes } from '@al-ummah/shared-types';
 import { scheduledReportMetaSync } from './lib/moderation/reportMeta';
 import { errorsPipelineSink, syncCostAlerts } from './lib/opsCost';
 import { costAlertNotifier } from './lib/cost-alert-mail';
@@ -101,6 +101,7 @@ import type { AdminBindings } from './base/types';
 import { contactSubmit } from './endpoints/contact/ContactSubmit';
 import { guestReportSubmit } from './endpoints/moderation/GuestReportSubmit';
 import { deliverChildSafety } from './lib/moderation/childSafety';
+import { runOpenReports } from './lib/moderation/openReports';
 import { runReportRetention } from './lib/moderation/retention';
 import { purgeGuestReportLimits } from './lib/guest-report-limits';
 import { contactMailConsumer, type ContactMailJob, type QueueMessageLike } from './lib/contact-mail-queue';
@@ -580,11 +581,7 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
   // A channel reported by its @handle gets its id first, so its alert is the channel's
   ctx.waitUntil(scheduledReportMetaSync(env as never).then(() => deliverChildSafety(env as never)));
   // Which videos have an open report, for the videos site (no ads beside them): what a report or a decision could not write
-  if (env.SEARCH_DB) ctx.waitUntil(
-    syncOpenReports(env.REPORTS_DB as never, env.SEARCH_DB as never, controller.scheduledTime)
-      .then((out) => { if (out.added || out.removed) logger.info('[Ads] Videos with an open report corrected', out); })
-      .catch((error) => logger.error('[Ads] Videos with an open report not read', { error: String(error) })),
-  );
+  ctx.waitUntil(runOpenReports(env));
   ctx.waitUntil(purgeGuestReportLimits(env.REPORTS_DB as never).catch((error) => logger.warn('[GuestReport] Old limit counters not purged', { error: String(error) })));
   // Pre-publication review: the live queue time creators see when a video is held (VR6)
   if ((env as { VIDEO_REVIEW_ALLOWED?: string }).VIDEO_REVIEW_ALLOWED === 'true') ctx.waitUntil(
