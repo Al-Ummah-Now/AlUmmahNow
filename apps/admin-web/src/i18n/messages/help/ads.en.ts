@@ -13,7 +13,7 @@ const ads = {
     status: {
       label: 'What a campaign is doing',
       tip: 'Draft, waiting for approval, approved but not started, showing, stopped or ended.',
-      body: 'Green shows now and blue starts on its first day. Yellow waits for another admin. Red was stopped, and needs a new approval to show again. Showing also needs Show ads and the platform to be on.',
+      body: 'One that waits is read by another admin. An approved one starts on its first day. A stopped one needs a new approval to show again. Showing also needs Show ads and the platform to be on.',
     },
     words: {
       label: 'Sponsor and words',

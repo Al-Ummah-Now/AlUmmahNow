@@ -49,11 +49,13 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 const search = () => window.location.search;
+/** '/' for a static render, and until a test goes somewhere */
+const path = () => window.location.pathname;
 
 stubModule('next/navigation', {
   notFound: require('next/navigation').notFound,
   useRouter: () => testRouter,
-  usePathname: () => '/',
+  usePathname: () => React.useSyncExternalStore(subscribe, path, () => '/'),
   useSearchParams: () => {
     const value = React.useSyncExternalStore(subscribe, search, () => '');
     return React.useMemo(() => new URLSearchParams(value), [value]);

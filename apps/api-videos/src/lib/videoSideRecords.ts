@@ -96,7 +96,7 @@ export async function deleteVideoSideRecords(
 		await search.prepare('DELETE FROM metadata_translations WHERE video_id = ?').bind(videoId).run();
 		deleted.push(`search_db/metadata_translations/${videoId}`);
 		// Suggestions made from its text (docs/features/25-tag-suggestions.md)
-		for (const table of ['video_suggestions', 'video_suggestion_jobs', 'upload_progress']) {
+		for (const table of ['video_suggestions', 'video_suggestion_jobs', 'upload_progress', 'video_blur']) {
 			await search.prepare(`DELETE FROM ${table} WHERE video_id = ?`).bind(videoId).run();
 			deleted.push(`search_db/${table}/${videoId}`);
 		}

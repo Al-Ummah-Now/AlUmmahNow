@@ -181,6 +181,46 @@ describe('ads: campaigns', () => {
     assert.equal(last.previous!.headlineEn, 'Clean water for 12 villages');
   });
 
+  it('a new campaign that is sent again after a lost answer is the same one, and only for who made it', async () => {
+    const t = await withCampaign();
+    const id = `adk_${'7'.repeat(32)}`;
+    const post = (who: typeof t.amal, change: Record<string, unknown> = {}) => who('POST', '/ads/campaigns', { ...campaignInput(t.sponsor.id, change), id });
+    const count = () => (t.search.raw.prepare('SELECT COUNT(*) AS n FROM ad_campaigns').get() as any).n;
+    const first = await post(t.amal);
+    assert.deepEqual([first.status, first.result.campaign.id, first.result.repeated], [201, id, undefined]);
+    const again = await post(t.amal, { name: 'Other words' });
+    assert.deepEqual([again.status, again.result.repeated, again.result.campaign.name, again.result.campaign.updatedAt], [200, true, 'Winter wells', first.result.campaign.updatedAt]);
+    assert.equal(count(), 2);
+    assert.equal((await t.audit()).filter((a) => a.action === 'ads.campaign-create').length, 2);
+    assert.equal(code(await post(t.bilal)), 'version_conflict');
+    await t.amal('PUT', `/ads/campaigns/${id}`, { ...campaignInput(t.sponsor.id, { weight: 2 }), updatedAt: first.result.campaign.updatedAt });
+    assert.equal(code(await post(t.amal)), 'version_conflict', 'changed since: not a repeat');
+    const other = `adk_${'8'.repeat(32)}`;
+    const made = await t.amal('POST', '/ads/campaigns', { ...campaignInput(t.sponsor.id), id: other });
+    assert.equal(made.status, 201);
+    const renamed = await t.bilal('PUT', `/ads/campaigns/${other}`, { ...campaignInput(t.sponsor.id, { name: 'The other admin’s name' }), updatedAt: made.result.campaign.updatedAt });
+    assert.deepEqual([renamed.status, renamed.result.campaign.latest.revision], [200, 1]);
+    assert.equal(code(await t.amal('POST', '/ads/campaigns', { ...campaignInput(t.sponsor.id), id: other })), 'version_conflict', 'another admin named it since');
+    assert.deepEqual((await t.amal('POST', '/ads/campaigns', { ...campaignInput(t.sponsor.id), id: 'adk_1' })).body.fields, { id: 'invalid_value' });
+  });
+
+  it('pressed twice at once: one campaign, and both are answered', async () => {
+    const t = await withCampaign();
+    const body = { ...campaignInput(t.sponsor.id), id: `adk_${'8'.repeat(32)}` };
+    const both = await Promise.all([t.amal('POST', '/ads/campaigns', body), t.amal('POST', '/ads/campaigns', body)]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 201]);
+    assert.equal((await t.audit()).filter((a) => a.action === 'ads.campaign-create').length, 2);
+  });
+
+  it('an edit that is sent again after a lost answer is done, not a conflict', async () => {
+    const t = await withCampaign();
+    const put = (weight: number) => t.amal('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(t.sponsor.id, { weight }), updatedAt: t.campaign.updatedAt });
+    await put(2);
+    const again = await put(2);
+    assert.deepEqual([again.status, again.result.campaign.latest.revision], [200, 2]);
+    assert.equal(code(await put(3)), 'version_conflict');
+  });
+
   it('two people who edit the same version: the second is told, and nothing of theirs is written', async () => {
     const t = await withCampaign();
     const put = (who: typeof t.amal, weight: number) => who('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(t.sponsor.id, { weight }), updatedAt: t.campaign.updatedAt });

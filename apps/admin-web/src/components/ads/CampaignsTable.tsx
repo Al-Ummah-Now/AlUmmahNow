@@ -6,7 +6,7 @@ import { Chip, smallButtonClass } from '@/components/content/parts';
 import { DataTable } from '@/components/list/DataTable';
 import { linkClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { AD_STATE_TONE, adDaysText, adSponsorName } from '@/lib/ads/model';
+import { AD_STATE_TONE, adDaysText, adNewVersion, adSponsorName } from '@/lib/ads/model';
 import { RestoreButton, StopCampaign } from './CampaignActions';
 
 export function AdStateChip({ state, large }: { state: AdCampaignState; large?: boolean }) {
@@ -48,8 +48,8 @@ export function CampaignsTable({ campaigns, canManage }: { campaigns: AdCampaign
               {/* eslint-disable-next-line @next/next/no-img-element -- served by our image host */}
               <img src={current(c).imageUrl} alt="" loading="lazy" className="h-12 w-20 shrink-0 rounded object-cover" />
               <div className="min-w-0">
-                <Link href={`/ads/${encodeURIComponent(c.id)}`} className={`${linkClass} own-dir break-words font-semibold`} dir="auto">{c.name}</Link>
-                <p className="text-sm text-fg-muted">{adSponsorName(current(c).sponsor, locale)}</p>
+                <Link href={`/ads/${encodeURIComponent(c.id)}`} className={`${linkClass} own-dir [overflow-wrap:anywhere] font-semibold`} dir="auto">{c.name}</Link>
+                <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{adSponsorName(current(c).sponsor, locale)}</p>
               </div>
             </div>
           ),
@@ -58,12 +58,16 @@ export function CampaignsTable({ campaigns, canManage }: { campaigns: AdCampaign
           id: 'status',
           header: t('ads.campaign.status'),
           width: 'md:w-52',
-          cell: (c) => (
-            <>
-              <AdStateChip state={c.state} />
-              <p className="mt-1 text-xs text-fg-muted">{adDaysText(current(c), locale)}</p>
-            </>
-          ),
+          cell: (c) => {
+            const newer = adNewVersion(c);
+            return (
+              <>
+                <AdStateChip state={c.state} />
+                <p className="mt-1 text-xs text-fg-muted">{adDaysText(current(c), locale)}</p>
+                {newer && <p className="mt-1 text-xs text-fg" data-testid="ad-new-version">{t(`ads.campaign.version.${newer}`)}</p>}
+              </>
+            );
+          },
         },
         { id: 'where', header: t('ads.facts.places'), wide: true, width: 'md:w-44', cell: (c) => <span className="text-sm">{current(c).surfaces.map((s) => AD_SURFACE_LABELS[s][locale]).join(t('common.listSep'))}</span> },
         ...(canManage ? [{ id: 'actions', header: <span className="sr-only">{t('ads.campaign.actions')}</span>, footer: true, align: 'end' as const, width: 'md:w-36', cell: (c: AdCampaignView) => <NextStep campaign={c} /> }] : []),

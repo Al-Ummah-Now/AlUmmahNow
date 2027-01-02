@@ -13,7 +13,7 @@ import type { ReportStatusEnv } from '../channelReportStatus';
 export const REPORT_TIMEOUT_MS = 300;
 /** A new report takes the ads off a video within about this time */
 export const REPORT_CACHE_SECONDS = 60;
-/** "Can't say" is kept too: a slow admin-api costs one opening of each video in this time, not every one */
+/** "Can't say" is kept too: a slow admin-api costs one video opening in this time, not each */
 export const REPORT_UNKNOWN_SECONDS = 15;
 
 export type AdVideoEnv = SwitchesEnv & ReportStatusEnv & { SEARCH_DB?: D1Database };

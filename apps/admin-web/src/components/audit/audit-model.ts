@@ -8,6 +8,7 @@ import type { Locale } from '@/i18n/config';
 import { providerName } from '@/components/payments/provider-name';
 import { ORIGIN_LABEL, userTierLabel } from '@/lib/creator-tiers';
 import type { MessageKey, Messages, Translator } from '@/i18n/translate';
+import { adsDetailText } from '@/lib/ads/history';
 import { dictionaries } from '@/i18n/dictionaries';
 
 export type NamedKind = 'user' | 'channel' | 'video' | 'playlist' | 'post' | 'comment';
@@ -151,7 +152,8 @@ export function detailValue(key: string, value: unknown, t: Translator, context:
   }
   // An ad stopped after a report without a note
   if (key === 'reason' && typeof value === 'string' && context.action?.startsWith('ads.') && context.locale) return adReasonText(value, context.locale);
-  return detailText(value);
+  const ads = context.action?.startsWith('ads.') && context.locale ? adsDetailText(key, value, context.locale) : null;
+  return ads ?? detailText(value);
 }
 
 /** The details of a row, with ids replaced by what they name. */

@@ -280,11 +280,11 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'history', href: '/discovery/history', label: 'subPages.discovery.history' },
   ],
   '/ads': [
-    { id: 'campaigns', href: '/ads', label: 'ads.tabs.campaigns' },
-    { id: 'sponsors', href: '/ads/sponsors', label: 'ads.tabs.sponsors' },
-    { id: 'places', href: '/ads/places', label: 'ads.tabs.places' },
-    { id: 'refused', href: '/ads/refused', label: 'ads.tabs.refused' },
-    { id: 'history', href: '/ads/history', label: 'ads.tabs.history' },
+    { id: 'campaigns', href: '/ads', label: 'ads.tabs.campaigns', requires: (a) => a.ads === true },
+    { id: 'sponsors', href: '/ads/sponsors', label: 'ads.tabs.sponsors', requires: (a) => a.ads === true },
+    { id: 'places', href: '/ads/places', label: 'ads.tabs.places', requires: (a) => a.ads === true },
+    { id: 'refused', href: '/ads/refused', label: 'ads.tabs.refused', requires: (a) => a.ads === true },
+    { id: 'history', href: '/ads/history', label: 'ads.tabs.history', requires: (a) => a.ads === true },
   ],
   // Live streaming: the settings on one tab, the lists on their own
   '/live-streaming': [

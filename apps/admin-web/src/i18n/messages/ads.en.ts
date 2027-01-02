@@ -1,6 +1,7 @@
 /** The Ads pages (wiki AUN-ADS §5), English. */
 const ads = {
   subtitle: 'Sponsored cards from organizations we agreed with, and cards for our own apps.',
+  noAccess: 'You don’t have access to ads.',
   loadFailed: 'Could not load the ads. Reload the page to try again.',
   tabs: {
     label: 'Ads sections',
@@ -31,6 +32,9 @@ const ads = {
     languages: 'Site language',
     dates: 'Dates',
     weight: 'How often',
+    picture: 'The whole picture',
+    pictureNow: 'The whole picture now',
+    pictureNew: 'The whole new picture',
   },
   campaign: {
     new: 'New campaign',
@@ -67,6 +71,8 @@ const ads = {
     whatPeopleSee: 'What people will see',
     approvedVersion: 'The approved version',
     newVersion: 'The new version, not approved yet',
+    version: { waiting: 'A new version waits for approval', unsent: 'The new version is not sent yet' },
+    sponsorRefused: 'We no longer take ads from this sponsor: {reason}. Choose another sponsor to send it.',
   },
   form: {
     intro: 'It shows only after another admin approves it.',
@@ -102,6 +108,15 @@ const ads = {
     weightHelp: 'Beside the other ads that show at the same time.',
     never: 'Never beside Quran recitation, tafsir or khutbahs, nor children’s, age-restricted, live or news videos.',
     saveDraft: 'Save draft',
+    refusedSponsor: '{name} (refused)',
+    kept: 'This is what you wrote here and did not save.',
+    conflict: 'Someone else changed it meanwhile, so yours was not saved.',
+    conflictKept: 'What you wrote stays here. Copy what you need first, then start over from their version.',
+    startOver: 'Start over',
+    startOverTitle: 'Start over?',
+    startOverBody: 'What you wrote here is gone, and the form shows what is saved.',
+    cropTitle: 'Choose the part to show',
+    cropHelp: 'The card on a computer shows all of this frame, and a phone shows its middle. Drag the picture to move it, and zoom if needed.',
   },
   sponsors: {
     add: 'Add a sponsor',
@@ -109,7 +124,7 @@ const ads = {
     nameEn: 'Name, English',
     nameAr: 'Name, Arabic',
     website: 'Website',
-    websiteHelp: 'Their ads can open this site only. It starts with https.',
+    websiteHelp: 'Their ads can open this site only. It starts with https://.',
     kind: 'Kind',
     kinds: { sponsor: 'Sponsor', own: 'Our own' },
     refused: 'Refused',
@@ -174,6 +189,10 @@ const ads = {
     invalid_image: 'This file could not be read as a picture. Use a JPEG, PNG or WebP.',
     image_size: 'The picture is too large after cropping. Choose a simpler one.',
     image_service_unavailable: 'Pictures can’t be checked right now. Try again in a few minutes. If it keeps happening with this picture, choose another one.',
+    signed_out: 'Your session has ended. Sign in again, then retry.',
+    image_small: 'This picture is too small. Use one that is at least {#640} by {#360} pixels.',
+    not_shown: 'The ad could not be shown here, so it can’t be approved. Reload to try again.',
+    reload: 'Reload',
   },
   problems: {
     required: 'This is needed.',
@@ -183,7 +202,7 @@ const ads = {
     paid_by_missing: 'Write it in both languages, or in neither.',
     refused: 'This sponsor was refused.',
     invalid: 'This is not a web address.',
-    not_https: 'The address has to start with https.',
+    not_https: 'The address has to start with https://.',
     has_login: 'The address can’t carry a user name or password.',
     has_port: 'The address can’t name a port.',
     not_a_domain: 'Use the site’s name, not a number or a local address.',

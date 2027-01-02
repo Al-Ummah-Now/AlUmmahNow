@@ -47,7 +47,7 @@ export function RestoreButton({ kind, id }: { kind: 'campaign' | 'sponsor'; id: 
 }
 
 /** What can be done with a campaign on its own page. */
-export function CampaignActions({ campaign: c }: { campaign: AdCampaignView }) {
+export function CampaignActions({ campaign: c, sponsorRefused = false }: { campaign: AdCampaignView; sponsorRefused?: boolean }) {
   const { t } = useLanguage();
   const { run, busy, error, message } = useAdsAction();
   if (c.deletedAt) return <RestoreButton kind="campaign" id={c.id} />;
@@ -62,7 +62,7 @@ export function CampaignActions({ campaign: c }: { campaign: AdCampaignView }) {
           <Link href={`/approvals/${encodeURIComponent(c.requestId)}`} className={smallButtonClass} data-testid="ad-review">{t('ads.campaign.openRequest')}</Link>
         ) : (
           <>
-            {!nothingToSend && (
+            {!nothingToSend && !sponsorRefused && (
               <ConfirmButton
                 label={t('ads.campaign.send')}
                 busy={busy === 'send'}

@@ -28,6 +28,7 @@
  */
 import { Hono, type Context } from 'hono';
 import {
+  AD_CAMPAIGN_ID,
   AD_CAMPAIGN_STATES,
   AD_EXCLUSION_TYPES,
   AD_LIMITS,
@@ -37,6 +38,7 @@ import {
   AdSponsorInputSchema,
   adLinkProblem,
   isAdPlatform,
+  newAdCampaignId,
   readFeatureSwitches,
   type AdCampaignInput,
   type AdCampaignState,
@@ -58,7 +60,6 @@ import {
   changedFields,
   listCampaigns,
   listSponsors,
-  newCampaignId,
   newSponsorId,
   ofSponsorSql,
   readCampaign,
@@ -344,25 +345,44 @@ app.get('/campaigns/:id', async (c) => ok(c, { campaign: await campaignView(c, a
 
 app.post('/campaigns', async (c) => {
   const d = db(c);
-  const input = checked<AdCampaignInput>(AdCampaignInputSchema.safeParse(await jsonBody(c)));
+  const { id: sent, ...rest } = await jsonBody(c);
+  const input = checked<AdCampaignInput>(AdCampaignInputSchema.safeParse(rest));
+  if (sent !== undefined && !(typeof sent === 'string' && AD_CAMPAIGN_ID.test(sent))) throw new HttpError(400, 'invalid_request', "The id is not a campaign's", { id: 'invalid_value' });
+  const id = (sent as string | undefined) ?? newAdCampaignId();
   const sponsor = await usableSponsor(c, input.sponsorId);
   const link = await checkLink(c, input.linkUrl, sponsor);
   await checkPicture(c, input.imageKey);
-  const id = newCampaignId();
   const at = new Date().toISOString();
   const actor = actorOf(c);
-  await audited(c, { kind: 'ad-campaign', id, action: 'ads.campaign-create', details: auditFields(input, sponsorNow(sponsor)) }, async () => {
-    const done = await d.batch([
-      d
-        .prepare(`INSERT INTO ad_campaigns (id, sponsor_id, name, created_by, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ? WHERE ${SPONSOR_AS_READ_SQL}`)
-        .bind(id, sponsor.id, input.name, actor, at, at, sponsor.id, sponsor.updated_at),
-      ...revisionStatements(d, id, 1, input, sponsor, actor, at),
-    ]);
-    if (!changedRows(done[0])) {
-      await usableSponsor(c, sponsor.id);
-      throw new HttpError(409, 'version_conflict', 'Someone else changed this sponsor');
-    }
-  });
+  /** The same form saved before, and only its answer was lost: what was stored, for the form to save over. */
+  const savedBefore = async () => {
+    const row = await readCampaign(d, id);
+    if (!row) return null;
+    // `updated_at`: a new name alone makes no new version
+    if (row.created_by !== actor || row.revision !== 1 || row.updated_at !== row.created_at || row.deleted_at) throw new HttpError(409, 'version_conflict', 'This campaign was saved and changed meanwhile');
+    return ok(c, { campaign: await campaignView(c, row), link, repeated: true });
+  };
+  const before = await savedBefore();
+  if (before) return before;
+  try {
+    await audited(c, { kind: 'ad-campaign', id, action: 'ads.campaign-create', details: auditFields(input, sponsorNow(sponsor)) }, async () => {
+      const done = await d.batch([
+        d
+          .prepare(`INSERT INTO ad_campaigns (id, sponsor_id, name, created_by, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ? WHERE ${SPONSOR_AS_READ_SQL}`)
+          .bind(id, sponsor.id, input.name, actor, at, at, sponsor.id, sponsor.updated_at),
+        ...revisionStatements(d, id, 1, input, sponsor, actor, at),
+      ]);
+      if (!changedRows(done[0])) {
+        await usableSponsor(c, sponsor.id);
+        throw new HttpError(409, 'version_conflict', 'Someone else changed this sponsor');
+      }
+    });
+  } catch (error) {
+    // Pressed twice: the other one was written in the same moment
+    const first = isUnique(error) ? await savedBefore() : null;
+    if (first) return first;
+    throw error;
+  }
   return ok(c, { campaign: await campaignView(c, await campaignOr404(c, id)), link }, 201);
 });
 
@@ -375,8 +395,12 @@ app.put('/campaigns/:id', async (c) => {
   const editable = async () => {
     const row = await campaignOr404(c);
     if (row.deleted_at) throw new HttpError(409, 'deleted', 'Restore the campaign first');
-    if (row.updated_at !== updatedAt) throw conflict();
     const before = await campaignView(c, row);
+    if (row.updated_at !== updatedAt) {
+      // This very edit was stored and only its answer was lost: nothing is left to write
+      const s = await readSponsor(d, input.sponsorId);
+      if (!s || Object.keys(changedFields(auditFieldsOf(before), auditFields(input, sponsorNow(s))).details).length) throw conflict();
+    }
     // What waits for an approval is what the approver reads: it stays as it is until it is decided or withdrawn
     if (before.requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
     return { row, before, sponsor: await usableSponsor(c, input.sponsorId) };

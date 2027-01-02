@@ -6,7 +6,6 @@ import { getI18n } from '@/i18n/server';
 import { getAdsState, listAdExclusions } from '@/lib/api/ads';
 import { requireTab } from '@/lib/area-access';
 import { tablePageSize } from '@/lib/list/page-size-server';
-import { AdsFrame } from '../frame';
 import { loaded } from '../load';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +20,7 @@ export default async function AdPlacesPage({ searchParams }: { searchParams: Pro
   const [state, page] = await Promise.all([loaded('state', getAdsState), loaded('exclusions', () => listAdExclusions({ cursor, limit }))]);
   const canManage = state?.canManage === true;
   return (
-    <AdsFrame>
+    <>
       {(!state || !page) && <ErrorAlert testId="ads-load-error">{t('ads.loadFailed')}</ErrorAlert>}
       {state && <AdPlatforms platforms={state.platforms} canManage={canManage} />}
       {page && (
@@ -30,6 +29,6 @@ export default async function AdPlacesPage({ searchParams }: { searchParams: Pro
           <TablePager table="ads.exclusions" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: page.next }} pageSize={limit} shown={page.items.length} />
         </>
       )}
-    </AdsFrame>
+    </>
   );
 }

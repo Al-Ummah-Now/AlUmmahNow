@@ -134,6 +134,13 @@ export const AdTextsSchema = z.strictObject({
 });
 export type AdTexts = z.infer<typeof AdTextsSchema>;
 
+/** The field of an approval request that says which version of the campaign it asks about. */
+export const AD_VERSION_FIELD = 'version';
+
+/** A campaign's id. The form makes it, so a save whose answer was lost and is pressed again is recognised as the same one. */
+export const AD_CAMPAIGN_ID = /^adk_[0-9a-f]{32}$/;
+export const newAdCampaignId = (): string => `adk_${crypto.randomUUID().replace(/-/g, '')}`;
+
 /** Everything of a campaign that people see or that decides where and when: a change to any of it is a new revision. */
 export const AdCampaignInputSchema = z
   .strictObject({

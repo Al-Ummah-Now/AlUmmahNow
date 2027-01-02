@@ -28,9 +28,8 @@ import { openRequests } from '../workflows/engine';
 /** The target of an approval request (workflow_requests), and the audit kind. */
 export const AD_CAMPAIGN_KIND = 'ad-campaign';
 
-const newId = (prefix: 'ads' | 'adk' | 'adc') => `${prefix}_${crypto.randomUUID().replace(/-/g, '')}`;
+const newId = (prefix: 'ads' | 'adc') => `${prefix}_${crypto.randomUUID().replace(/-/g, '')}`;
 export const newSponsorId = () => newId('ads');
-export const newCampaignId = () => newId('adk');
 
 export interface SponsorRow {
   id: string;

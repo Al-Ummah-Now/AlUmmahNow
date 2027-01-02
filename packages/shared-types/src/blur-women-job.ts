@@ -1,0 +1,59 @@
+/**
+ * The version of a video with only the women blurred (`womenBlur.blurred`, blur-women.ts), made by a job of its own after the check
+ * (docs/features/blur-women.md §Making the blurred version). The message only names the job. What is to be made is asked when
+ * the work begins, so it is never an encode that was replaced meanwhile.
+ */
+import { isAudioMasterFile, isAudioPackageTrack, type AudioPackageTrack } from './audio-tracks';
+import { isMediaRev, isMediaVideoId, type MediaAccess } from './media-delivery';
+
+export interface WomenJobMessage {
+  kind: 'blur_women';
+  videoId: string;
+  jobId: string;
+}
+
+const JOB_ID = /^[A-Za-z0-9-]{8,64}$/;
+
+export function isWomenJobMessage(body: unknown): body is WomenJobMessage {
+  const b = body as Partial<WomenJobMessage> | null;
+  return !!b && b.kind === 'blur_women' && typeof b.videoId === 'string' && isMediaVideoId(b.videoId) && typeof b.jobId === 'string' && JOB_ID.test(b.jobId);
+}
+
+/** What api-videos answers when the work begins. The files always go to the private folder `rev`; api-videos moves them. */
+export interface WomenWork {
+  rev: string;
+  source: { rev: string; access: MediaAccess };
+  durationSeconds: number;
+  /** Where the women are and when, a file of the private bucket (womenPlacesKey) */
+  places: string;
+  /** Separate sound tracks to put beside it, from the clear version's master `of` */
+  audio?: { of: string; tracks: AudioPackageTrack[] };
+}
+
+/** Beside the video's renditions, so it goes with the video; no address is ever signed for it, as `places` is no rendition. */
+export const womenPlacesKey = (videoId: string, rev: string): string => `priv/${videoId}/places/${rev}.json`;
+const PLACES = /^priv\/[A-Za-z0-9_-]{1,80}\/places\/[a-z0-9]{1,32}\.json$/;
+
+/** Who is blurred and where: a track has its looks (`at` in ms, `box` as left, top, right, bottom from 0 to 1). `whole`: times in which all of the picture is, which only a person decides. */
+export interface WomenPlaces {
+  tracks: { at: number[]; box: number[][]; blur: boolean[] }[];
+  whole?: { from: number; to: number }[];
+}
+
+export function womenWorkOf(body: unknown): WomenWork | null {
+  const w = body as Partial<WomenWork> | null;
+  if (!w || typeof w.rev !== 'string' || !isMediaRev(w.rev) || !w.source || !isMediaRev(w.source.rev) || w.source.rev === w.rev) return null;
+  if ((w.source.access !== 'pub' && w.source.access !== 'priv') || typeof w.durationSeconds !== 'number' || !(w.durationSeconds > 0) || typeof w.places !== 'string' || !PLACES.test(w.places)) return null;
+  const { audio } = w;
+  if (audio !== undefined && !(audio && isAudioMasterFile(audio.of) && Array.isArray(audio.tracks) && audio.tracks.length > 0 && audio.tracks.every(isAudioPackageTrack))) return null;
+  return {
+    rev: w.rev,
+    source: { rev: w.source.rev, access: w.source.access },
+    durationSeconds: w.durationSeconds,
+    places: w.places,
+    ...(audio ? { audio: { of: audio.of, tracks: audio.tracks.map(({ id, language, label, kind, isDefault }) => ({ id, language, label, kind, isDefault })) } } : {}),
+  };
+}
+
+/** How the job ended. `limit`: no try, and again tomorrow: the month's money is used up, uploads needed its containers, or it is not wanted for now (the trash). `final`: another try would end the same. `working`: it was sent again, and is under way. */
+export type WomenReport = { videoId: string; jobId: string; /** The folder it wrote to, once it was told one */ rev?: string } & ({ type: 'ready'; /** The separate sound tracks are in it */ audio?: true } | { type: 'failed'; error: string; limit?: boolean; final?: boolean } | { type: 'working' });

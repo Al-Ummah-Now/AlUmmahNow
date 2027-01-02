@@ -10,7 +10,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { ErrorAlert, cardClass } from '@/components/ui';
 import { getI18n } from '@/i18n/server';
 import { adSponsorName, adsLinkKey } from '@/lib/ads/model';
-import { getAdCampaign, getAdsHistory, getAdsState } from '@/lib/api/ads';
+import { getAdCampaign, getAdsHistory, getAdsState, getAdSponsor } from '@/lib/api/ads';
 import { requireTab } from '@/lib/area-access';
 import { AdsHistory } from '../AdsHistory';
 import { loaded } from '../load';
@@ -32,18 +32,20 @@ export default async function AdPage({ params, searchParams }: { params: Promise
       </div>
     );
   }
+  const refused = (await loaded('sponsor', () => getAdSponsor(c.sponsorId)))?.refused;
   const linkUnseen = firstParam((await searchParams).link) === 'unseen';
   return (
     <div>
       <BackLink href="/ads" label={t('ads.campaign.all')} testId="ads-back" />
       <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 max-w-3xl">
-          <h1 className="own-dir break-words text-3xl font-bold text-fg" dir="auto" data-testid="ad-heading">{c.name}</h1>
-          <p className="mt-1 text-fg-muted">{adSponsorName(c.latest.sponsor, locale)}</p>
+          <h1 className="own-dir [overflow-wrap:anywhere] text-3xl font-bold text-fg" dir="auto" data-testid="ad-heading">{c.name}</h1>
+          <p className="mt-1 text-fg-muted [overflow-wrap:anywhere]">{adSponsorName(c.latest.sponsor, locale)}</p>
         </div>
         <AdStateChip state={c.state} large />
       </div>
       {c.deletedAt && <Notice tone="warn">{t('ads.campaign.deletedNote')}</Notice>}
+      {refused && <Notice tone="bad" testId="ad-sponsor-refused">{t('ads.campaign.sponsorRefused', { reason: refused.reason })}</Notice>}
       {linkUnseen && <Notice tone="warn" testId="ad-link-unseen">{t('ads.campaign.linkUnseen')}</Notice>}
       {c.link.problem && <Notice tone="bad" testId="ad-link-problem">{t('ads.campaign.linkProblem', { problem: t(adsLinkKey(c.link.problem)) })}</Notice>}
       {c.stopped && (
@@ -52,7 +54,7 @@ export default async function AdPage({ params, searchParams }: { params: Promise
           <p className="text-sm"><UserName id={c.stopped.by} showEmail={false} />{t('common.sep')}<LocalTime value={c.stopped.at} withTime /></p>
         </Notice>
       )}
-      {state?.canManage && <div className="mb-4"><CampaignActions campaign={c} /></div>}
+      {state?.canManage && <div className="mb-4"><CampaignActions campaign={c} sponsorRefused={!!refused} /></div>}
       <div className={`mb-4 grid gap-4 ${c.approved ? 'lg:grid-cols-2' : 'max-w-2xl'}`}>
         {c.approved && (
           <HelpCard help="ads.campaign" className={cardClass} data-testid="ad-approved">

@@ -104,6 +104,8 @@ interface ConfirmDialogContent {
   reasonMaxLength?: number;
   /** With a reason: the shortest one accepted (confirm stays disabled until then); default any, even none */
   reasonMinLength?: number;
+  /** The reason the field starts with: one that was typed before and not sent */
+  firstReason?: string;
   /** The exact text the admin must type to enable the confirm button. */
   /** The text the admin must type to enable the confirm button; with several, any one of them (emails ignore case). */
   typeToConfirm?: string | readonly string[];
@@ -167,7 +169,7 @@ function confirmValuesOf(required: string | readonly string[] | undefined): stri
  * change by accident); the reason and type-to-confirm fields are one Tab away.
  * Never use window.confirm/alert/prompt instead.
  */
-export function ConfirmDialog({ open, onCancel, onConfirm, title, body, bullets, confirmLabel, cancelLabel, withReason, reasonHint, reasonMaxLength, reasonMinLength, typeToConfirm, typeToConfirmLabel, danger, filledConfirm, testId }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, onCancel, onConfirm, title, body, bullets, confirmLabel, cancelLabel, withReason, reasonHint, reasonMaxLength, reasonMinLength, firstReason = '', typeToConfirm, typeToConfirmLabel, danger, filledConfirm, testId }: ConfirmDialogProps) {
   const { t } = useLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -180,12 +182,13 @@ export function ConfirmDialog({ open, onCancel, onConfirm, title, body, bullets,
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      if (firstReason) setReason((typed) => typed || firstReason);
       dialog.showModal();
       // showModal() focuses the first field (the reason or the typed text): move it to Cancel
       cancelRef.current?.focus();
     }
     if (!open && dialog.open) dialog.close();
-  }, [open]);
+  }, [open, firstReason]);
 
   const ready = typedMatches(typed, typeToConfirm) && (!withReason || !reasonMinLength || reason.trim().length >= reasonMinLength);
   const reset = () => {
