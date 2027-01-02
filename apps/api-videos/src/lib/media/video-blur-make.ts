@@ -71,9 +71,9 @@ export async function orderVersion(env: MediaEnv, videoId: string, places?: Wome
 	const video = await repo(env).getObject(videoId);
 	if (!video || isHeld(video) || !finished(video)) return false;
 	const source = contentOf(video);
-	const before = await env.SEARCH_DB.prepare('SELECT places FROM video_blur WHERE video_id = ? AND source = ?').bind(videoId, source).first<{ places: string | null }>();
+	const before = await env.SEARCH_DB.prepare('SELECT source, places FROM video_blur WHERE video_id = ?').bind(videoId).first<{ source: string; places: string | null }>();
 	const [jobId, rev] = [crypto.randomUUID(), newMediaRev()];
-	const key = places ? womenPlacesKey(videoId, rev) : before?.places;
+	const key = places ? womenPlacesKey(videoId, rev) : before?.source === source ? before.places : null;
 	if (!key) return false;
 	if (places) await env.MEDIA_PRIVATE.put(key, JSON.stringify(places), { httpMetadata: { contentType: 'application/json' } });
 	// Before the message: one that is lost is then found by the sweep
@@ -146,8 +146,8 @@ export async function remakeForTracks(env: MediaEnv, videoId: string): Promise<v
 		const audio = video && tracksOf(video);
 		const [blurred] = video ? blurRenditions(video) : [];
 		if (!audio || !blurred || blurred.audio?.of === audio.of) return;
-		// One that is under way asks for the tracks itself, and looks again at its end
-		if (await env.SEARCH_DB?.prepare("SELECT 1 AS x FROM video_blur WHERE video_id = ? AND state <> 'making'").bind(videoId).first()) await orderVersion(env, videoId);
+		// One that is under way asks for the tracks itself, and looks again at its end; a check that is under way orders one
+		if (await env.SEARCH_DB?.prepare("SELECT 1 AS x FROM video_blur WHERE video_id = ? AND state IN ('done', 'failed')").bind(videoId).first()) await orderVersion(env, videoId);
 	} catch (error) {
 		logger.warn('[BlurWomen] New sound tracks are not in the blurred version yet', { videoId, error: String(error) });
 	}

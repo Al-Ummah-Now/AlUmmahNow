@@ -149,6 +149,7 @@
 --   apps/api-videos/migrations/search/0197_picture_blur.sql
 --   apps/api-videos/migrations/search/0198_blur_corrections.sql
 --   apps/api-videos/migrations/search/0200_picture_copies.sql
+--   apps/api-videos/migrations/search/0201_video_blur.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -379,6 +380,7 @@ CREATE TABLE upload_progress (video_id TEXT PRIMARY KEY, upload_key TEXT NOT NUL
 CREATE TABLE upload_rate_leases (user_id TEXT NOT NULL, operation TEXT NOT NULL, lease_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (user_id, operation, lease_id)) WITHOUT ROWID;
 CREATE TABLE upload_rate_windows (user_id TEXT NOT NULL, operation TEXT NOT NULL, period TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user_id, operation, period)) WITHOUT ROWID;
 CREATE TABLE upload_reaper_items (video_id TEXT PRIMARY KEY, status TEXT NOT NULL, updated_at TEXT NOT NULL, etag TEXT, item TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE video_blur (video_id TEXT PRIMARY KEY, source TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('waiting', 'checking', 'making', 'done', 'failed', 'long')), job_id TEXT, rev TEXT, places TEXT, audio_json TEXT, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE video_categories (value TEXT PRIMARY KEY, label_en TEXT NOT NULL, label_ar TEXT NOT NULL, hint TEXT, position INTEGER NOT NULL, retired INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, kids INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE video_notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER, body TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
 CREATE TABLE video_pull_jobs (video_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, channel_id TEXT NOT NULL, client_id TEXT, source_url TEXT, source_host TEXT NOT NULL, upload_key TEXT NOT NULL, bytes INTEGER NOT NULL, stored INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL CHECK (status IN ('queued', 'pulling', 'done', 'failed')), attempts INTEGER NOT NULL DEFAULT 0, error_code TEXT, error_detail TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
@@ -772,6 +774,7 @@ CREATE INDEX idx_upload_rate_windows_start ON upload_rate_windows (window_start)
 CREATE INDEX idx_upload_reaper_items_open ON upload_reaper_items (updated_at, video_id) WHERE status NOT IN ('deleted', 'skipped');
 CREATE INDEX idx_upload_reaper_items_status ON upload_reaper_items (status, updated_at, video_id);
 CREATE INDEX idx_upload_reaper_items_updated ON upload_reaper_items (updated_at, video_id);
+CREATE INDEX idx_video_blur_due ON video_blur (state, next_at);
 CREATE INDEX idx_video_notes_user_updated ON video_notes (user_id, updated_at, id);
 CREATE INDEX idx_video_notes_user_video ON video_notes (user_id, video_id, start_ms, id);
 CREATE INDEX idx_video_pull_jobs_status ON video_pull_jobs (status, updated_at);

@@ -138,7 +138,8 @@ describe('the version with only the women blurred', () => {
 	it('reads the smallest size that is enough, and finds the sound of older renditions in it', () => {
 		const one = (height: number, sound = ',mp4a.40.2') => `#EXT-X-STREAM-INF:BANDWIDTH=${height},RESOLUTION=${(height * 16) / 9}x${height},CODECS="avc1.640015${sound}"\n${height}p/index.m3u8\n`;
 		const master = `#EXTM3U\n${one(1080)}${one(720)}${one(360)}`;
-		assert.deepEqual([womenSource(master, false)?.rung, womenSource(master, false)?.audio, womenSource(master, true)?.audio], ['720p', '720p', 'audio']);
+		assert.equal(womenSource(`#EXTM3U\n${one(1440)}${one(1080)}${one(720)}`, false)?.rung, '1080p');
+		assert.deepEqual([womenSource(master, false)?.rung, womenSource(master, false)?.audio, womenSource(master, true)?.audio], ['1080p', '1080p', 'audio']);
 		assert.equal(womenSource(`#EXTM3U\n${one(360, '')}`, false)?.rung, '360p');
 		assert.equal(womenSource(`#EXTM3U\n${one(360, '')}`, false)?.audio, null);
 		assert.equal(womenSource('#EXTM3U\n', false), null);

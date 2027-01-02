@@ -15,8 +15,9 @@ while no blurred versions are made.
 | What the API gives out: one decision, `choosePlayback` | `apps/api-videos/src/lib/media/playback.ts`, `src/lib/blur-women.ts` |
 | No clear address in any answer | `apps/api-videos/src/middleware/blur-guard.ts`, `src/lib/media/blur-guard.ts` |
 | The clear version, after the viewer used the switch on the video | `POST /api/videos/:id/clear-playback` (`endpoints/video/videoPlayback.ts`) |
+| The making of the blurred version | `apps/api-videos/src/lib/media/video-blur-make.ts`, `apps/media/src/women-run.ts`, `apps/media/container/women.mjs` |
 
-Nothing checks a video or makes a blurred version yet. While the switch is off every answer is the same
+Nothing checks a video yet, so no blurred version is ordered. While the switch is off every answer is the same
 as before.
 
 ## The record
@@ -88,7 +89,7 @@ keeps the amount, and every job of the feature asks it before it starts a contai
 - A job reserves the most it can cost, by the longest time its container may run, and is stopped at that time.
   Every try reserves again. What it really used takes the place of the reservation.
 - Each kind of job stops at its part of the month's total, whoever spent it (`CEILING`): checks of videos at 70%, uploaded
-  pictures at 85%, and the making of blurred versions (`veil`) at 100%. What can't be paid for any more is shown as it is.
+  pictures at 85%, and the making of blurred versions (`women`) at 100%. What can't be paid for any more is shown as it is.
 - Anything unreadable or lost counts as spent, and then nothing starts.
 - `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
 
@@ -107,7 +108,20 @@ keeps the amount, and every job of the feature asks it before it starts a contai
 
 ## Making the blurred version
 
-`apps/media/container/women.mjs` tells FFmpeg what to do. Nothing calls it yet.
+`orderVersion` (`lib/media/video-blur-make.ts`) has it made, once a check says where the women are. Until it is there, and when it can't be made,
+the video plays as it is. Nothing of this runs while the switch is off.
+
+1. The places go to a file of the private bucket (`priv/<id>/places/<rev>.json`), the video's row in `video_blur` (migration 0201) says `making`, and a
+   message goes to the transcode queue. The row is written first, so a lost message is found again.
+2. The media Worker asks what to make (`/internal/media/women/work`), reserves the longest it may take, and runs the container, which writes the files to the private folder.
+3. It tells the end (`/internal/media/women`). The version goes on the record, and the move to the public folder follows as for an encode.
+
+- **Every ten minutes** a job without word for two hours is sent again, the same one. One that failed is tried again after a day, four times in all; then the row says `failed`.
+  Waiting for money, or for a video that is in the trash, is no try.
+- **New separate sound tracks:** the version is made again with them, from the same places. The one that is there plays meanwhile.
+- **Files of a job that is not wanted any more** (a newer order, another file, a deleted video, a track taken away meanwhile) are deleted when it ends.
+
+`apps/media/container/women.mjs` tells FFmpeg what to do.
 
 - The check says where each woman is, five times a second. Her whole place is blurred from one look before she is first seen to one
   after the last, all of her way between two looks, with a margin of 8% of her longer side. A small grey picture, ten a second, carries that; its
