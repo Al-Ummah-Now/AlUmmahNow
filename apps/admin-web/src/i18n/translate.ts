@@ -28,7 +28,7 @@ export type MessageKey = Paths<Messages>;
 export type TranslateParams = Record<string, string | number>;
 export type Translator = (key: MessageKey, params?: TranslateParams) => string;
 
-function lookup(messages: Messages, key: string): string | undefined {
+function lookup(messages: Partial<Messages>, key: string): string | undefined {
   let node: unknown = messages;
   for (const part of key.split('.')) {
     if (node && typeof node === 'object' && part in (node as Record<string, unknown>)) {
@@ -55,12 +55,13 @@ export const TRANSLATOR_DEFAULTS: Readonly<TranslatorDefaults> = Object.freeze({
   errorDays: DEFAULT_ERROR_RETENTION_DAYS,
 });
 
-export function createTranslator(locale: Locale, defaults: Partial<TranslatorDefaults> = {}): Translator {
+/** `own`: a page's own texts, which a browser does not have with the others (PageTexts.tsx). */
+export function createTranslator(locale: Locale, defaults: Partial<TranslatorDefaults> = {}, own?: Partial<Messages>): Translator {
   // Read on the first text, not here: modules make translators as they load, before the server has the texts
   let messages: Messages | undefined;
   const base: TranslateParams = { ...TRANSLATOR_DEFAULTS, ...defaults };
   return (key, params) => {
-    const template = lookup((messages ??= getMessages(locale)), key) ?? lookup(getMessages('en'), key) ?? key;
+    const template = (own && lookup(own, key)) ?? lookup((messages ??= getMessages(locale)), key) ?? lookup(getMessages('en'), key) ?? key;
     return fillTemplate(locale, template, params ? { ...base, ...params } : base);
   };
 }

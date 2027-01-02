@@ -9,6 +9,7 @@ import { JobsDashboard } from '@/components/jobs-dashboard/JobsDashboard';
 import { JobsWatchdog } from '@/components/content/JobsWatchdog';
 import { getAdminSession } from '@/lib/auth';
 import { isSuperAdmin } from '@/lib/roles';
+import { PageTexts } from '@/i18n/PageTexts';
 import { getI18n } from '@/i18n/server';
 import { requireTab } from '@/lib/area-access';
 import { ErrorAlert } from '@/components/ui';
@@ -54,10 +55,12 @@ async function stalledJobCheck(): Promise<{ superAdmin: boolean; watchdog: { las
 async function LiveJobs({ query }: { query: SearchParams }) {
   const [{ t }, { superAdmin, watchdog }, pageSize] = await Promise.all([getI18n(), stalledJobCheck(), tablePageSize('jobs.live', query)]);
   return (
-    <JobsDashboard superAdmin={superAdmin} pageSize={pageSize}>
-      {watchdog === null && <ErrorAlert testId="jobs-watchdog-error">{t('jobs.watchdogLoadFailed')}</ErrorAlert>}
-      {watchdog && <JobsWatchdog initial={watchdog.last} />}
-    </JobsDashboard>
+    <PageTexts of="jobsDash">
+      <JobsDashboard superAdmin={superAdmin} pageSize={pageSize}>
+        {watchdog === null && <ErrorAlert testId="jobs-watchdog-error">{t('jobs.watchdogLoadFailed')}</ErrorAlert>}
+        {watchdog && <JobsWatchdog initial={watchdog.last} />}
+      </JobsDashboard>
+    </PageTexts>
   );
 }
 

@@ -14,6 +14,9 @@ counts nearly double, because the bundler writes each letter as `\uXXXX`.
 
 - The admin's texts are in the Worker once: `apps/admin-web/src/i18n/dictionaries.server.ts`. Import them only as
   `@/i18n/dictionaries`, and read them inside a function, never while a module loads.
+- A browser loads the admin's texts in both languages with every page, so a new page's texts make every other page heavier. Texts that only
+  one page uses are left out of the browser's files, and that page hands them over in its own language:
+  `apps/admin-web/src/i18n/PageTexts.tsx`. Give a new section of some size its own files there.
 - The website's texts are in the server code of a page once, for its client components. A server component that reads
   `getTranslations` adds all of them again for its page (635 KB), and one in the root or locale layout adds them to every page:
   layouts take a single text from where it is. `@/lib/i18n/utils` has no texts, and `getTranslations` stays out of it.

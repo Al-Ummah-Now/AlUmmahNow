@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { BackLink, Notice } from '@/components/content/parts';
 import { ErrorAlert } from '@/components/ui';
+import { PageTexts } from '@/i18n/PageTexts';
 import { getI18n } from '@/i18n/server';
 import { getBlurCase, getBlurOverview } from '@/lib/api/blur-women';
 import type { BlurCaseView } from '@/lib/api/blur-women-types';
@@ -34,7 +35,7 @@ export default async function BlurCasePage({ params }: PageProps) {
   return (
     <div className="space-y-6">
       <BackLink href="/moderation/review/women" label={t('blurWomen.back')} testId="women-back" />
-      {detail ? <BlurCase detail={detail} /> : on ? <ErrorAlert testId="women-error">{t(closed ? 'blurWomen.errors.senior_only' : 'blurWomen.loadError')}</ErrorAlert> : <Notice testId="women-off">{t('blurWomen.off')}</Notice>}
+      {detail ? <PageTexts of="blurWomen"><BlurCase detail={detail} /></PageTexts> : on ? <ErrorAlert testId="women-error">{t(closed ? 'blurWomen.errors.senior_only' : 'blurWomen.loadError')}</ErrorAlert> : <Notice testId="women-off">{t('blurWomen.off')}</Notice>}
     </div>
   );
 }
