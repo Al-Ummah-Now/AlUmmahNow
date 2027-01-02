@@ -7,7 +7,7 @@ jest.mock('next/server', () => ({
 jest.mock('@opennextjs/cloudflare', () => ({ getCloudflareContext: async () => ({ env: { INTERNAL_API_KEY: { get: async () => 'k-123' } } }) }));
 jest.mock('@/lib/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
-import { POST } from '../route';
+import { GET, POST } from '../route';
 
 function request(body: unknown, headers: Record<string, string> = {}): NextRequest {
   const h = new Map(Object.entries({ 'sec-fetch-site': 'same-origin', 'cf-connecting-ip': '203.0.113.5', cookie: 'session=x', ...headers }));
@@ -52,9 +52,23 @@ describe('POST /api/report', () => {
     [503, {}, 503, { error: 'unavailable' }],
     [401, {}, 502, { error: 'failed' }],
     [404, { code: 'target_not_found' }, 502, { error: 'failed' }],
+    [404, { code: 'feature_off', feature: 'ads' }, 404, { error: 'feature_off' }],
   ])('answers %i %j', async (status, body, expected, out) => {
     fetchMock.mockResolvedValue(upstream(status, body));
     expect(await send({})).toEqual({ status: expected, body: out });
+  });
+
+  it('says whether ads can be reported, and no when nobody can say', async () => {
+    const ask = async () => ((await GET()) as unknown as { body: unknown }).body;
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ newsletter: true, ads: true }) });
+    expect(await ask()).toEqual({ ads: true });
+    expect(fetchMock.mock.calls[0][0]).toBe('https://admin.api.example/public/features');
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ newsletter: true }) });
+    expect(await ask()).toEqual({ ads: false });
+    fetchMock.mockResolvedValueOnce({ ok: false, json: async () => ({ ads: true }) });
+    expect(await ask()).toEqual({ ads: false });
+    fetchMock.mockRejectedValueOnce(new Error('down'));
+    expect(await ask()).toEqual({ ads: false });
   });
 
   it('is unavailable without admin-api or its key, and when it cannot be reached', async () => {

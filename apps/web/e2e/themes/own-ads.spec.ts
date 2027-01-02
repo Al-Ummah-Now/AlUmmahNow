@@ -145,6 +145,7 @@ for (const lang of LANGS) {
     await open(context, page, baseURL!, lang);
     const sent: Record<string, string>[] = [];
     await page.route('**/api/report', (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ads: true } });
       sent.push(route.request().postDataJSON());
       return route.fulfill({ status: 201, json: { ok: true } });
     });

@@ -7,6 +7,14 @@ The feature is behind the `ads` switch ([feature switches](feature-switches.md))
 admin-api refuses to turn it on in production until the Android and Apple apps with the card are out (owner,
 2027-01-01: the website and the phone apps start together).
 
+**Before the switch may be turned on in production**, all of these are done (the check is in
+`admin-api/src/lib/feature-preconditions.ts`; the release that meets the last one removes it):
+
+1. The Android and Apple apps with the card are out, with their stores' new answers.
+2. The owner has approved the words of "Report this ad".
+3. The Privacy Policy and the Terms that mention ads and reporting them are approved by the owner and live.
+4. A day on QA with a known number of views gave the same numbers in the results.
+
 This page is the contract for the website and the apps. The types, readers and labels are in
 `packages/shared-types/src/ads.ts`; a client in another language copies the rules below. The **Status** column says
 what is on `main`.
@@ -205,6 +213,10 @@ add the parameter in that same version.
 Everyone, with or without an account, opens the website's report page, as for videos:
 
 `https://videos.alummahnow.net/{en|ar}/report?type=ad&id={ad id}&surface={home|watch}`
+
+**While the `ads` switch is off there is no such report:** the page treats `type=ad` like a type it doesn't know, and
+admin-api refuses to store one (404 `feature_off`). That also holds for an ad that was drawn before the switch went off:
+the form then says that reports can't be sent right now.
 
 The language of the page is the language of the ad. The reasons, in this order (`AD_REPORT_REASONS`):
 

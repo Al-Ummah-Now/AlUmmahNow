@@ -49,7 +49,7 @@ import {
   type GuestReportType,
   type ManualTargetResolution,
 } from '@/lib/report/guest-report';
-import { sendGuestReport, type GuestSendError } from '@/lib/report/send-guest';
+import { adsCanBeReported, sendGuestReport, type GuestSendError } from '@/lib/report/send-guest';
 import { AdReportPage } from '@/components/ads/AdReport';
 import { brandOrigin, savedLegalLink } from '@al-ummah/tenancy';
 import { pageBrand } from '@/lib/brand';
@@ -81,7 +81,19 @@ const ACCOUNT_ERRORS: Record<ReportCreateErrorCode, ErrorCode> = { auth: 'sign_i
 
 export function GuestReportPage() {
   const ad = adReportTarget(useSearchParams());
-  return ad ? <AdReportPage {...ad} /> : <ContentReportPage />;
+  const asked = ad !== null;
+  const [adsOn, setAdsOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!asked) return undefined;
+    let left = false;
+    void adsCanBeReported().then((on) => !left && setAdsOn(on));
+    return () => {
+      left = true;
+    };
+  }, [asked]);
+  if (ad && adsOn === null) return <main id={MAIN_CONTENT_ID} className="ct" aria-busy="true" />;
+  // While ads are off, `ad` is a type we don't know
+  return ad && adsOn ? <AdReportPage {...ad} /> : <ContentReportPage />;
 }
 
 function ContentReportPage() {

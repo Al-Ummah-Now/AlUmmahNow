@@ -2,7 +2,7 @@
  * Reports of our own ads (wiki AUN-ADS §7; docs/features/ads.md): the alert when one version has many, and what a decision
  * does. A report alone never stops an ad: anyone could take a sponsor down.
  */
-import type { AdReasonCode, AdSponsorKind } from '@al-ummah/shared-types';
+import { featureGate, type AdReasonCode, type AdSponsorKind } from '@al-ummah/shared-types';
 import { dropAudit, writeAudit } from '../content/audit';
 import { logger } from '../logger';
 import { flagAdmin, resolveFlags, type ChildSafetyEnv } from '../moderation/childSafety';
@@ -13,6 +13,13 @@ import { AD_CAMPAIGN_KIND, ofSponsorSql, RUNNING_SQL, stopStatement, WAITING_SQL
 
 /** Open reports on one version of an ad, in both its languages, that alert the admins. */
 export const AD_REPORTS_ALERT = 5;
+
+/** Can ads be reported? Only while the `ads` switch is on; false when it can't be read. */
+export const adsOn = (env: object): Promise<boolean> =>
+  featureGate(env as never, 'ads').then((gate) => gate.on, (error) => {
+    logger.warn('[Ads] The switch could not be read; no reports of ads', { error: error instanceof Error ? error.message : String(error) });
+    return false;
+  });
 
 export interface ReportedAd {
   campaignId: string;

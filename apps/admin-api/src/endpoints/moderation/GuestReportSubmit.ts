@@ -13,10 +13,10 @@
  * - A child safety report and its alert are written in one transaction (lib/moderation/childSafety.ts).
  */
 import type { Context } from 'hono';
-import { AD_CREATIVE_ID, AD_REPORT_NOTE_MAX, AD_REPORT_REASONS, adReportText, isAdSurface, type AdReportReason, type ReportReason } from '@al-ummah/shared-types';
+import { AD_CREATIVE_ID, AD_REPORT_NOTE_MAX, AD_REPORT_REASONS, FEATURE_OFF_BODY, adReportText, isAdSurface, type AdReportReason, type ReportReason } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { apiError } from '../../lib/api-error';
-import { alertAdReports, reportedAd } from '../../lib/ads/reports';
+import { adsOn, alertAdReports, reportedAd } from '../../lib/ads/reports';
 import { publishAdminLiveInBackground } from '../../lib/admin-live';
 import { checkHuman, recordAbuse } from '../../lib/bot-guard';
 import { safeEqual } from '../../lib/contact';
@@ -168,6 +168,8 @@ export async function guestReportSubmit(c: Context<{ Bindings: AdminBindings }>)
   const parsed = parseGuestReport(raw);
   if ('errors' in parsed) return apiError(c, 400, 'validation_error', { errors: parsed.errors });
   const report = parsed.value;
+  // While ads are off there is no such report; nor while nobody can say whether they are on
+  if (report.entityType === 'ad' && !(await adsOn(env))) return c.json({ ...FEATURE_OFF_BODY, feature: 'ads' }, 404, { 'Cache-Control': 'private, no-store' });
 
   const token = (raw as { turnstileToken?: unknown }).turnstileToken;
   const human = await checkHuman(env as never, c.req.raw, typeof token === 'string' ? token : null, 'videos.guest_report', { ip: ip ?? undefined });

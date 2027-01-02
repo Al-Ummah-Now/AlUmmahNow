@@ -12,11 +12,14 @@
  *           production only and left out when there are none. They don't follow the appDownloads switch:
  *           it is about the files we host.
  *
+ *   ads: present while the `ads` switch is on. For the videos site's report page, which takes reports of ads only then.
+ *
  * Nothing secret. When a feature is off, its /internal routes answer
  * 404 { success: false, code: 'feature_off' } (unsubscribe always keeps working).
  */
 import type { Context } from 'hono';
 import { readFeatureSwitches } from '@al-ummah/shared-types';
+import { adsOn } from './ads/reports';
 import { brandOfEnv, storeListings, type StoreListing } from '@al-ummah/tenancy';
 import type { AdminBindings } from '../base/types';
 
@@ -24,6 +27,7 @@ export interface PublicFeatures {
   newsletter: boolean;
   appDownloads: boolean;
   stores?: StoreListing[];
+  ads?: true;
 }
 
 type SecretBinding = string | { get(): Promise<string> } | undefined;
@@ -87,12 +91,13 @@ export async function appDownloadsAvailable(env: FeaturesEnv): Promise<boolean> 
 }
 
 export async function publicFeatures(env: FeaturesEnv): Promise<PublicFeatures> {
-  const [newsletter, appDownloads] = await Promise.all([
+  const [newsletter, appDownloads, ads] = await Promise.all([
     newsletterAvailable(env),
     appDownloadsAvailable(env),
+    adsOn(env),
   ]);
   const stores = storeListings(brandOfEnv(env), env.ENVIRONMENT);
-  return { newsletter, appDownloads, ...(stores.length ? { stores } : {}) };
+  return { newsletter, appDownloads, ...(stores.length ? { stores } : {}), ...(ads ? { ads } : {}) };
 }
 
 export const FEATURE_OFF = { success: false, code: 'feature_off' } as const;

@@ -5,7 +5,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
-import { AD_APPROVAL_CHECKS, AD_REPORT_REASONS, readAdReport } from '@al-ummah/shared-types';
+import { AD_APPROVAL_CHECKS, AD_REPORT_REASONS, forgetFeatureSwitches, readAdReport, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { publicFeatures } from '../src/lib/public-features';
 import { guestReportSubmit, parseGuestReport } from '../src/endpoints/moderation/GuestReportSubmit';
 import { AD_REPORTS_ALERT } from '../src/lib/ads/reports';
 import { decide, DecisionError } from '../src/lib/moderation/reportDecision';
@@ -21,6 +22,11 @@ async function running() {
   const t = await withCampaign();
   const errors: Json[] = [];
   const env = { ...t.env, ERRORS_QUEUE: { send: async (m: Json) => void errors.push(m) }, queue: { send: async () => undefined } } as Json;
+  const switchAds = async (enabled: boolean, expectedVersion: number) => {
+    await writeFeatureSwitch(env as never, { key: 'ads', enabled, expectedVersion, actorId: 'amal', currentStored: !enabled });
+    forgetFeatureSwitches();
+  };
+  await switchAds(true, 0);
   const approve = async (id: string, revision = 1) => {
     const asked = await t.amal('POST', `/ads/campaigns/${id}/propose`, { revision, reason: 'Ready' });
     assert.equal(asked.status, 202, JSON.stringify(asked.body));
@@ -43,7 +49,7 @@ async function running() {
   const flags = () => errors.flatMap((m) => m.events ?? []).map((e: Json) => e.action.key as string);
   const resolved = () => errors.flatMap((m) => m.resolved ?? []) as string[];
   const now = async (id = t.campaign.id) => (await t.amal('GET', `/ads/campaigns/${id}`)).result.campaign;
-  return { ...t, env, approve, report, rows, act, flags, resolved, now };
+  return { ...t, env, switchAds, approve, report, rows, act, flags, resolved, now };
 }
 
 describe('a report of an ad', () => {
@@ -69,6 +75,23 @@ describe('a report of an ad', () => {
     assert.ok(!JSON.stringify(await t.rows()).includes('203.0.113'));
     const told = (await t.reports.prepare("SELECT COUNT(*) AS n FROM admin_notifications WHERE category = 'reports'").first<{ n: number }>())!;
     assert.equal(told.n, 2, 'the trigger came back with the rebuilt table');
+  });
+
+  it('does not exist while ads are off, or while nobody can say whether they are on', async () => {
+    const t = await running();
+    assert.equal((await publicFeatures(t.env as never)).ads, true);
+    await t.switchAds(false, 1);
+    assert.equal(await t.report(), 404);
+    assert.equal((await publicFeatures(t.env as never)).ads, undefined);
+    await t.switchAds(true, 2);
+    assert.equal(await t.report(), 201);
+    forgetFeatureSwitches();
+    const search = t.env.SEARCH_DB;
+    t.env.SEARCH_DB = { ...search, prepare: () => { throw new Error('down'); } };
+    assert.equal(await t.report(), 404);
+    t.env.SEARCH_DB = search;
+    forgetFeatureSwitches();
+    assert.equal((await t.rows()).length, 1);
   });
 
   it('five open ones on a version, in both languages together, alert once and stop nothing', async () => {

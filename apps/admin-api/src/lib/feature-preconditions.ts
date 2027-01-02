@@ -47,7 +47,8 @@ const blurWomen: FeaturePrecondition = async () => ({
 
 /**
  * Ads (wiki AUN-ADS §14, §16; owner 2027-01-01): the website and the phone apps start together. Refused in production
- * until the Android and Apple apps with the card, and their stores' new answers, are out; that release removes this.
+ * until the Android and Apple apps with the card, and their stores' new answers, are out. Everything that has to be done first is listed in
+ * docs/features/ads.md; the release that meets the last one removes this.
  */
 const ads: FeaturePrecondition = async (env) =>
   ['development', 'dev', 'local', 'qa', 'staging', 'stage'].includes(env.ENVIRONMENT ?? '')

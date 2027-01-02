@@ -4,6 +4,17 @@ import { logger } from '@/lib/logger-client';
 
 export type GuestSendError = 'rate_limited' | 'human_check' | 'unavailable' | 'network' | 'failed';
 
+/** Ads can be reported only while they are on. Without an answer: no. */
+export async function adsCanBeReported(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/report', { credentials: 'same-origin', cache: 'no-store' });
+    return res.ok && ((await res.json()) as { ads?: unknown }).ads === true;
+  } catch (error) {
+    logger.warn('[report] Could not read whether ads can be reported', { error: error instanceof Error ? error.message : String(error) });
+    return false;
+  }
+}
+
 /** Null when it was sent. */
 export async function sendGuestReport(
   report: Record<string, string>,
@@ -30,7 +41,7 @@ export async function sendGuestReport(
     if (res.status === 201) return null;
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     logger.warn('[report] Report not accepted', { status: res.status, error: body.error });
-    return res.status === 429 ? 'rate_limited' : res.status === 503 ? 'unavailable' : 'failed';
+    return res.status === 429 ? 'rate_limited' : res.status === 503 || body.error === 'feature_off' ? 'unavailable' : 'failed';
   } catch (error) {
     logger.warn('[report] Network error', { error: error instanceof Error ? error.message : String(error) });
     return 'network';

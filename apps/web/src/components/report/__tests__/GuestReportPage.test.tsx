@@ -48,22 +48,25 @@ describe('the report page', () => {
 
   describe('an ad (?type=ad)', () => {
     const id = `adc_${'0a'.repeat(16)}`;
+    /** What the page asks first: can ads be reported? */
+    const on = (ads: boolean) => fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ads }) });
     const sent = () => JSON.parse(fetchMock.mock.calls.at(-1)[1].body);
     const send = () => fireEvent.click(screen.getByTestId('ad-report-send'));
 
     it('has its own reasons, and someone signed in reports it without the account too', async () => {
       mockUser = { email: 'me@example.org' };
       mockParams = new URLSearchParams(`type=ad&id=${id}&surface=watch`);
+      on(true);
       fetchMock.mockResolvedValue(answer(201));
       render(<GuestReportPage />);
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Report this ad');
+      expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Report this ad');
       expect(screen.getAllByRole('radio')).toHaveLength(5);
       send();
       expect(screen.getByRole('alert')).toHaveTextContent('Choose what is wrong.');
       fireEvent.click(screen.getByLabelText('Something else'));
       send();
       expect(screen.getByRole('alert')).toHaveTextContent('Write what is wrong.');
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       fireEvent.change(screen.getByTestId('ad-report-note'), { target: { value: ' A note ' } });
       send();
       await waitFor(() => expect(screen.getByRole('status')).toHaveFocus());
@@ -74,14 +77,34 @@ describe('the report page', () => {
     it('asks for the human check when the server does, and says what went wrong', async () => {
       mockLang = 'ar';
       mockParams = new URLSearchParams(`type=ad&id=${id}`);
+      on(true);
       fetchMock.mockResolvedValueOnce(answer(403, { error: 'human_check_required', siteKey: 'site' })).mockResolvedValueOnce(answer(429));
       render(<GuestReportPage />);
-      fireEvent.click(screen.getByTestId('ad-report-misleading'));
+      fireEvent.click(await screen.findByTestId('ad-report-misleading'));
       send();
       expect(await screen.findByRole('alert')).toHaveTextContent('حاول لاحقًا');
       expect(ensureHuman).toHaveBeenCalledWith('report', 'site');
       expect(sent()).toMatchObject({ turnstileToken: 'tok', reason: 'misleading' });
       expect(sent()).not.toHaveProperty('surface');
+    });
+
+    it.each([['off', () => on(false)], ['unknown', () => fetchMock.mockRejectedValueOnce(new Error('offline'))]])('with ads %s it is a type we don’t know', async (_name, answers) => {
+      mockParams = new URLSearchParams(`type=ad&id=${id}&surface=home`);
+      answers();
+      render(<GuestReportPage />);
+      expect(screen.queryByTestId('ad-report-page')).toBeNull();
+      expect(await screen.findByTestId('guest-report-unknown-type')).toBeInTheDocument();
+      expect(screen.queryByTestId('ad-report-page')).toBeNull();
+    });
+
+    it('an ad drawn before the switch went off: the form says that it can’t be sent now', async () => {
+      mockParams = new URLSearchParams(`type=ad&id=${id}`);
+      on(true);
+      fetchMock.mockResolvedValue(answer(404, { error: 'feature_off' }));
+      render(<GuestReportPage />);
+      fireEvent.click(await screen.findByTestId('ad-report-misleading'));
+      send();
+      expect(await screen.findByRole('alert')).toHaveTextContent('can’t be sent right now');
     });
 
     it('a link with no ad in it is the ordinary page', () => {
