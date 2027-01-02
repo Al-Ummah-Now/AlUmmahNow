@@ -108,6 +108,7 @@ describe('the check of a video', () => {
 		await beginVideo(never.host);
 		never.w.answer = { state: 'women' };
 		await never.pass(70);
+		assert.ok(never.w.log.includes(`settle video:j1 ${START_SECONDS + 60 * MOST_A_SECOND}`), 'when its time is over');
 		assert.deepEqual([never.w.kept, never.w.log.filter((l) => l === 'stop').length, never.w.log.includes('unhold v1')], [{}, 1, true]);
 	});
 

@@ -1081,6 +1081,7 @@ const MAY_DELETE_MEDIA = [
 	'lib/media/prebuiltUploads.ts',
 	'lib/media/r2-delivery.ts',
 	'lib/media/video-blur-make.ts',
+	'lib/media/video-blur-queue.ts',
 	'lib/model/view.ts',
 	'lib/privacy/erase-media.ts',
 	'lib/privacy/user-data.ts',
@@ -1098,6 +1099,7 @@ const NAME_THE_ANSWER = [
 	'lib/media/r2-delivery.ts',
 	'lib/media/video-blur-answer.ts',
 	'lib/media/video-blur-make.ts',
+	'lib/media/video-blur-queue.ts',
 	'lib/search/query.ts',
 	'lib/transformations.ts',
 ];

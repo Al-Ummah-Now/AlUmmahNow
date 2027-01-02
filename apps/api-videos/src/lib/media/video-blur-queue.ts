@@ -33,6 +33,7 @@ interface Next {
 	source: string | null;
 	jobId: string | null;
 	tries: number | null;
+	places: string | null;
 }
 
 const repo = (env: MediaEnv) => new R2Repository<MediaVideo>(env.videos);
@@ -46,7 +47,7 @@ export async function nextVideo(env: MediaEnv, maxSeconds: number, now = Date.no
 	const db = env.SEARCH_DB;
 	if (!db || !(await blurWomenOn(env))) return null;
 	const { results } = await db.prepare(
-		`SELECT m.video_id AS videoId, m.job_id AS job, m.duration_seconds AS seconds, b.state, b.source, b.job_id AS jobId, b.tries ${WAITING}
+		`SELECT m.video_id AS videoId, m.job_id AS job, m.duration_seconds AS seconds, b.state, b.source, b.job_id AS jobId, b.tries, b.places ${WAITING}
 			ORDER BY COALESCE(b.rank, 0) DESC, CASE WHEN s.created_at >= ?2 THEN s.created_at END DESC, s.views DESC, m.video_id LIMIT ${AT_ONCE}`,
 	).bind(now, now - NEW_DAYS * DAY_MS).all<Next>();
 	for (const one of results ?? []) {
@@ -71,13 +72,15 @@ export async function nextVideo(env: MediaEnv, maxSeconds: number, now = Date.no
 }
 
 /** Another content begins again: what was decided and found belongs to the one before. */
-async function keep(env: MediaEnv, { videoId, jobId: was }: Next, state: string, row: { source: string; job: string; seconds: number; jobId: string | null; tries: number; nextAt: number; error: string | null }, now: number): Promise<boolean> {
+async function keep(env: MediaEnv, { videoId, jobId: was, source: before, places }: Next, state: string, row: { source: string; job: string; seconds: number; jobId: string | null; tries: number; nextAt: number; error: string | null }, now: number): Promise<boolean> {
 	const done = await env.SEARCH_DB!.prepare(
 		`INSERT INTO video_blur (video_id, source, encode_job, state, job_id, tries, next_at, error, seconds, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
 			ON CONFLICT (video_id) DO UPDATE SET source = ?2, encode_job = ?3, state = ?4, job_id = ?5, tries = ?6, next_at = ?7, error = ?8, seconds = ?9, updated_at = ?10,
-				decided_json = CASE WHEN source = ?2 THEN decided_json END, checked_at = CASE WHEN source = ?2 THEN checked_at END
+				decided_json = CASE WHEN source = ?2 THEN decided_json END, checked_at = CASE WHEN source = ?2 THEN checked_at END,
+				rev = CASE WHEN source = ?2 THEN rev END, places = CASE WHEN source = ?2 THEN places END
 			WHERE video_blur.job_id IS ?11`,
 	).bind(videoId, row.source, row.job, state, row.jobId, row.tries, row.nextAt, row.error, row.seconds, now, was).run();
+	if (done.meta.changes && places && before !== row.source) await env.MEDIA_PRIVATE?.delete(places);
 	return !!done.meta.changes;
 }
 
@@ -146,11 +149,12 @@ export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswe
 	const later = async () => (await end('waiting', { nextAt: now + DAY_MS }), { saved: false, making: false });
 	if (!video || !of || contentOf(video) !== row.source || !(await blurWomenOn(env))) return later();
 	if ((await saveVideoCheck(env as never, videoId, { of, result: answer.result }, now)) !== 'written') return later();
-	await end('done', { checked: true });
-	if (answer.result === 'none') await env.SEARCH_DB!.prepare('UPDATE video_blur SET rev = NULL WHERE video_id = ?1 AND job_id = ?2').bind(videoId, jobId).run();
 	// What a person decided about the video is stronger than what was found
 	const wanted = answer.result === 'women' && (await repo(env).getObject(videoId))?.womenBlur?.result === 'women';
-	return { saved: true, making: wanted && (await orderVersion(env, videoId, answer.places, now)) };
+	if (wanted && (await orderVersion(env, videoId, answer.places, now, { jobId, usedSeconds }))) return { saved: true, making: true };
+	await end('done', { checked: true });
+	if (answer.result === 'none') await env.SEARCH_DB!.prepare('UPDATE video_blur SET rev = NULL WHERE video_id = ?1 AND job_id = ?2').bind(videoId, jobId).run();
+	return { saved: true, making: false };
 }
 
 /** It was given out but never looked at: that was no try. */

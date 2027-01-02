@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createBlurVideosInternalRouter } from '../src/endpoints/media/blurVideosInternal';
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
 import { CHECK_LOST_MS, CHECK_TRIES, checksOverview, nextVideo, recheckVideos, releaseVideo, saveCheck, videoToCheck } from '../src/lib/media/video-blur-queue';
+import { sweepVersions } from '../src/lib/media/video-blur-make';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -71,6 +72,8 @@ describe('the queue of checks', () => {
 		for (let one; (one = await nextVideo(s.env, MAX, NOW)); ) order.push(one.videoId);
 		assert.deepEqual(order, [5, 4, 3, 2, 1].map(id));
 		assert.equal((await checksOverview(s.env, NOW)).checking, 5);
+		await s.env.SEARCH_DB.prepare("INSERT INTO video_blur (video_id, source, state, rank, created_at, updated_at) VALUES (?, '0', 'waiting', 1, 0, 0)").bind(id(6)).run();
+		assert.equal((await nextVideo(s.env, MAX, NOW))?.videoId, id(6), 'also one that is not public');
 	});
 
 	it('does nothing while the switch is off', async () => {
@@ -109,6 +112,31 @@ describe('the queue of checks', () => {
 		// Told twice: nothing more is ordered
 		assert.deepEqual(await saveCheck(s.env, one.jobId, WOMEN, 60, NOW), { saved: false, making: false });
 		assert.equal(s.jobs().length, 1);
+	});
+
+	it('an answer whose places could not be stored is taken when it is told again; an order that could not be sent is kept', async () => {
+		const s = await setup();
+		await s.add(1);
+		const one = (await nextVideo(s.env, MAX, NOW))!;
+		const [put, send] = [s.env.MEDIA_PRIVATE.put, s.env.TRANSCODE_QUEUE.send];
+		const away = async () => { throw new Error('away'); };
+		s.env.MEDIA_PRIVATE.put = away;
+		await assert.rejects(saveCheck(s.env, one.jobId, WOMEN, 60, NOW));
+		assert.equal((await s.row(1)).state, 'checking');
+		s.env.MEDIA_PRIVATE.put = put;
+		s.env.TRANSCODE_QUEUE.send = away;
+		assert.deepEqual(await saveCheck(s.env, one.jobId, WOMEN, 60, NOW), { saved: true, making: true });
+		const row = await s.row(1);
+		assert.deepEqual([row.state, row.used_seconds, row.checked_at, row.next_at], ['making', 60, NOW, NOW]);
+		s.env.TRANSCODE_QUEUE.send = send;
+		assert.equal((await sweepVersions(s.env, NOW)).sent, 1);
+		assert.equal(s.jobs().length, 1);
+		// With another file the places of this one are worth nothing
+		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'failed'").run();
+		await s.env.SEARCH_DB.prepare("UPDATE media_jobs SET job_id = 'encode-other'").run();
+		await s.change(1, (v) => { v.uploadRound = 1; });
+		assert.ok(await nextVideo(s.env, MAX, NOW));
+		assert.deepEqual([(await s.row(1)).places, (await s.row(1)).rev, s.env.MEDIA_PRIVATE.store.has(row.places)], [null, null, false]);
 	});
 
 	it('a person said that nobody is to be blurred: no version is made', async () => {

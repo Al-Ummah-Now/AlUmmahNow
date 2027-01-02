@@ -64,9 +64,10 @@ function tracksOf(video: MediaVideo): WomenWork['audio'] {
 
 /**
  * Has the version made, of the places a check or a person gave. Without `places` with those of the last one: for new sound
- * tracks. What was under way before is no longer waited for. False: there is nothing to make it from.
+ * tracks. What was under way before is no longer waited for. False: there is nothing to make it from. `check`: the one the
+ * places come from, whose end is written together with the order, so that it can be told again when this throws.
  */
-export async function orderVersion(env: MediaEnv, videoId: string, places?: WomenPlaces, now = Date.now()): Promise<boolean> {
+export async function orderVersion(env: MediaEnv, videoId: string, places?: WomenPlaces, now = Date.now(), check?: { jobId: string; usedSeconds: number }): Promise<boolean> {
 	if (!env.SEARCH_DB || !env.TRANSCODE_QUEUE || !env.MEDIA_PRIVATE || !(await blurWomenOn(env))) return false;
 	const video = await repo(env).getObject(videoId);
 	if (!video || isHeld(video) || !finishedEncode(video)) return false;
@@ -77,12 +78,24 @@ export async function orderVersion(env: MediaEnv, videoId: string, places?: Wome
 	if (!key) return false;
 	if (places) await env.MEDIA_PRIVATE.put(key, JSON.stringify(places), { httpMetadata: { contentType: 'application/json' } });
 	// Before the message: one that is lost is then found by the sweep
-	await env.SEARCH_DB.prepare(
+	const row = await env.SEARCH_DB.prepare(
 		`INSERT INTO video_blur (video_id, source, state, job_id, rev, places, tries, next_at, created_at, updated_at) VALUES (?1, ?2, 'making', ?3, ?4, ?5, 1, ?6, ?7, ?7)
-			ON CONFLICT (video_id) DO UPDATE SET source = ?2, state = 'making', job_id = ?3, rev = ?4, places = ?5, audio_json = NULL, tries = 1, next_at = ?6, error = NULL, updated_at = ?7`,
-	).bind(videoId, source, jobId, rev, key, now + LOST_MS, now).run();
-	if (before?.places && before.places !== key) await env.MEDIA_PRIVATE.delete(before.places);
-	await send(env, videoId, jobId);
+			ON CONFLICT (video_id) DO UPDATE SET source = ?2, state = 'making', job_id = ?3, rev = ?4, places = ?5, audio_json = NULL, tries = 1, next_at = ?6, error = NULL, updated_at = ?7,
+				used_seconds = used_seconds + ?8, checked_at = CASE WHEN ?9 IS NULL THEN checked_at ELSE ?7 END
+			WHERE ?9 IS NULL OR (video_blur.job_id = ?9 AND video_blur.state = 'checking')`,
+	).bind(videoId, source, jobId, rev, key, now + LOST_MS, now, Math.ceil(check?.usedSeconds ?? 0), check?.jobId ?? null).run();
+	if (!row.meta.changes) {
+		await env.MEDIA_PRIVATE.delete(key);
+		return false;
+	}
+	try {
+		if (before?.places && before.places !== key) await env.MEDIA_PRIVATE.delete(before.places);
+		await send(env, videoId, jobId);
+	} catch (error) {
+		// It is ordered all the same
+		logger.warn('[BlurWomen] An order is sent later', { videoId, jobId, error: String(error) });
+		await env.SEARCH_DB.prepare('UPDATE video_blur SET next_at = ?3 WHERE video_id = ?1 AND job_id = ?2').bind(videoId, jobId, now).run().catch(() => undefined);
+	}
 	return true;
 }
 
