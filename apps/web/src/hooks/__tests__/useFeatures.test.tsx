@@ -4,8 +4,9 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 let activeUserId: string | null = 'u1';
 let token: string | null = 'tok-1';
 let unavailable = false;
+let signInEnded = false;
 jest.mock('@/hooks/useMultiAccount', () => ({ useActiveUserId: () => activeUserId }));
-jest.mock('@/lib/auth/client-token', () => ({ fetchClientAuthInfo: async () => ({ accessToken: token, channelId: null, ...(unavailable ? { unavailable } : {}) }) }));
+jest.mock('@/lib/auth/client-token', () => ({ fetchClientAuthInfo: async () => ({ accessToken: token, channelId: null, ...(unavailable ? { unavailable } : {}), ...(signInEnded ? { signInEnded } : {}) }) }));
 jest.mock('@/lib/runtime-config', () => ({ getApiUrl: () => 'https://api.test' }));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 
@@ -34,6 +35,7 @@ describe('useFeatures', () => {
     activeUserId = 'u1';
     token = 'tok-1';
     unavailable = false;
+    signInEnded = false;
     fetchMock = jest.fn(() => answer({ live: true, upload: true }));
     global.fetch = fetchMock as unknown as typeof fetch;
   });
@@ -98,6 +100,9 @@ describe('useFeatures', () => {
     activeUserId = null;
     expect(await shows()).toBe(true);
     unavailable = true;
+    expect(await shows()).toBe(false);
+    unavailable = false;
+    signInEnded = true;
     expect(await shows()).toBe(false);
   });
 

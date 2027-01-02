@@ -62,7 +62,7 @@ export async function fetchFeatures(channelId?: string | null, fetchImpl: typeof
 }
 
 async function readFeatures(channelId?: string | null, fetchImpl: typeof fetch = fetch): Promise<{ features: UserFeatures; asAccount: boolean }> {
-  const auth = await fetchClientAuthInfo().catch(() => ({ accessToken: null as string | null, unavailable: true }));
+  const auth = await fetchClientAuthInfo().catch(() => ({ accessToken: null as string | null, unavailable: true, signInEnded: false }));
   const asAccount = !!auth.accessToken;
   const query = channelId ? `?channelId=${encodeURIComponent(channelId)}` : '';
   try {
@@ -72,8 +72,8 @@ async function readFeatures(channelId?: string | null, fetchImpl: typeof fetch =
     });
     if (res.ok) {
       const features = parseUserFeatures(await res.json());
-      // Nobody could say whether someone is signed in: that may be a paying member (docs/features/ads.md)
-      return { features: auth.unavailable && !asAccount ? { ...features, ads: false } : features, asAccount };
+      // An account without a token, or nobody could say whether there is one: that may be a paying member (docs/features/ads.md)
+      return { features: (auth.unavailable || auth.signInEnded) && !asAccount ? { ...features, ads: false } : features, asAccount };
     }
     logger.warn('[features] Unexpected answer', { status: res.status });
   } catch (error) {

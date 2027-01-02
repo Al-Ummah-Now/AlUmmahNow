@@ -23,7 +23,9 @@ export async function GET(req: NextRequest) {
   // Signed out is an answer, not an error: a 401 here logs a console error on
   // every anonymous page that asks (watch progress, uploads)
   if (!session?.accessToken) {
-    return NextResponse.json({ accessToken: null, channelId: null }, {
+    // An account whose sign-in ended is not "signed out": nobody can say what it may see (docs/features/ads.md)
+    const signInEnded = (await SessionManager.getAllSessions()).length > 0;
+    return NextResponse.json({ accessToken: null, channelId: null, ...(signInEnded ? { signInEnded } : {}) }, {
       headers: { "Cache-Control": "no-store" },
     });
   }

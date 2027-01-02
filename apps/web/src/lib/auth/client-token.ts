@@ -17,6 +17,8 @@ interface TokenInfo {
   expiresAt?: number | null;
   /** The token could not be asked for (no internet, a server error): it says nothing about being signed in */
   unavailable?: boolean;
+  /** No token because the sign-in of the account here ended, not because nobody is signed in */
+  signInEnded?: boolean;
 }
 
 const TTL_MS = 60_000;

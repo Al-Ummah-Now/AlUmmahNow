@@ -9,31 +9,54 @@
  *   comes while the list under it is still loading). When there turns out to be no ad, the space closes once it is out of view.
  * - An ad the person hides goes at once.
  */
+import { useEffect, useRef } from 'react';
 import { AD_LANGUAGES, type AdLanguage } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
-import { useAd, type PageAd } from '@/hooks/useAd';
+import { useAd, useDrawableAd, type PageAd } from '@/hooks/useAd';
 import { useSteady } from '@/hooks/useSteady';
 import { MAIN_CONTENT_ID } from '@/components/SkipLinks';
-import { AdCard, AdCardPlace } from './AdCard';
+import { focusElementById } from '@/lib/accessibility/focus-manager';
+import '@/theme/ads-place.css';
 
 const adLanguage = (lang: string): AdLanguage => (AD_LANGUAGES as readonly string[]).includes(lang) ? (lang as AdLanguage) : 'en';
 
 function useHide(page: PageAd) {
+  const hiddenHere = useRef(false);
+  // The card leaves with the button that had the focus. Only once it is gone: its open dialog would take the focus back
+  useEffect(() => {
+    if (page.status !== 'hidden' || !hiddenHere.current) return;
+    hiddenHere.current = false;
+    focusElementById(MAIN_CONTENT_ID, 'main', { scroll: false });
+  }, [page.status]);
   return () => {
+    hiddenHere.current = true;
     page.hide();
-    // The card leaves with the button that had the focus
-    document.getElementById(MAIN_CONTENT_ID)?.focus({ preventScroll: true });
   };
+}
+
+/** Tells the page's ad that it is drawn */
+function useNoteDrawn(drawn: boolean, { noteDrawn }: PageAd) {
+  useEffect(() => {
+    if (drawn) noteDrawn();
+  }, [drawn, noteDrawn]);
+}
+
+/** The card's place on the video page while the ad is asked for */
+function AdPlace({ side }: { side: boolean }) {
+  return <div className="ad-card" data-side={side || undefined} data-watch data-empty="true" aria-hidden="true" data-testid="ad-place" />;
 }
 
 export function HomeAd() {
   const lang = adLanguage(useLanguage().lang);
   const page = useAd('home', lang);
   const hide = useHide(page);
-  const { slot, shown, space } = useSteady(page.ad, { present: page.ad !== null, free: page.status === 'hidden' });
+  const { ad } = useDrawableAd(page);
+  const { slot, shown, space } = useSteady(ad, { present: ad !== null, free: page.status === 'hidden' });
+  const { Card } = page;
+  useNoteDrawn(shown !== null, page);
   return (
     <div ref={slot} style={{ minHeight: space }} hidden={!shown && !space} data-testid="home-ad">
-      {shown && <AdCard ad={shown} lang={lang} onHide={hide} />}
+      {shown && Card && <Card ad={shown} lang={lang} onHide={hide} />}
     </div>
   );
 }
@@ -47,12 +70,15 @@ export function useWatchAd(video: { id: string; adsAllowed?: boolean } | null): 
 export function WatchAd({ page, videoId, side = false, early = false }: { page: PageAd; videoId: string; side?: boolean; early?: boolean }) {
   const lang = adLanguage(useLanguage().lang);
   const hide = useHide(page);
-  const present = page.status === 'asking' || page.status === 'shown';
-  const { slot, space, waits } = useSteady(page.ad, { present, free: early || page.status === 'hidden', scope: videoId });
+  const { status, ad } = useDrawableAd(page);
+  const present = status === 'asking' || status === 'shown';
+  const { slot, space, waits } = useSteady(ad, { present, free: early || page.status === 'hidden', scope: videoId });
   const drawn = present && !waits;
+  const { Card } = page;
+  useNoteDrawn(drawn && ad !== null, page);
   return (
     <div ref={slot} className={side ? 'mb-4' : 'mt-4 px-4'} style={{ minHeight: space }} hidden={!drawn && !space} data-testid="watch-ad">
-      {drawn && (page.ad ? <AdCard ad={page.ad} lang={lang} side={side} watch onHide={hide} /> : <AdCardPlace side={side} />)}
+      {drawn && (ad && Card ? <Card ad={ad} lang={lang} side={side} watch onHide={hide} /> : <AdPlace side={side} />)}
     </div>
   );
 }

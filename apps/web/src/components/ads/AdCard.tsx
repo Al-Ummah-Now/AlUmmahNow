@@ -14,15 +14,16 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { aboutAd, adCardText } from '@/lib/ads/text';
 import '@/theme/ads.css';
 
-/** A headline longer than this takes more than two lines on a phone */
-const LONG_HEADLINE = 40;
+/** Longer than these, a text takes another line on a phone: then there is no room for the sponsor's line on the video page */
+const LONG = { headline: 40, name: 24, domain: 22 } as const;
+const isFull = (ad: AdItem) => ad.headline.length > LONG.headline || ad.sponsor.name.length > LONG.name || ad.link.domain.length > LONG.domain;
 
 /** `watch`: on the video page, where the card's place is there before it and both have one height */
 export function AdCard({ ad, lang, side = false, watch = false, onHide }: { ad: AdItem; lang: AdLanguage; side?: boolean; watch?: boolean; onHide: () => void }) {
   const t = adCardText(lang);
   const [aboutOpen, setAboutOpen] = useState(false);
   return (
-    <aside className="ad-card" data-side={side || undefined} data-watch={watch || undefined} data-long={ad.headline.length > LONG_HEADLINE || undefined} aria-label={fillTemplate(lang, t.region, { sponsor: ad.sponsor.name })} data-testid="ad-card" data-ad={ad.id}>
+    <aside className="ad-card" data-side={side || undefined} data-watch={watch || undefined} data-full={isFull(ad) || undefined} aria-label={fillTemplate(lang, t.region, { sponsor: ad.sponsor.name })} data-testid="ad-card" data-ad={ad.id}>
       <div className="hc-body">
         <p className="hc-top"><span className="hc-label" data-testid="ad-label">{t.label}</span><bdi className="hc-who">{ad.sponsor.name}</bdi></p>
         <h2 className="hc-title" dir="auto">{ad.headline}</h2>
@@ -59,9 +60,4 @@ export function AdCard({ ad, lang, side = false, watch = false, onHide }: { ad: 
       </Dialog>
     </aside>
   );
-}
-
-/** The card's place on the video page while the ad is asked for */
-export function AdCardPlace({ side = false }: { side?: boolean }) {
-  return <div className="ad-card" data-side={side || undefined} data-watch data-empty="true" aria-hidden="true" data-testid="ad-place"><div className="hc-picture" /></div>;
 }

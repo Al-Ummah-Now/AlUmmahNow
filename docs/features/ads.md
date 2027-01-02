@@ -31,7 +31,8 @@ what is on `main`.
    gave), so a client never sends the plan. Read it again after sign-in, sign-out and a purchase.
    **Signed in, but no valid token: no ads.** The server answers `false` to a token it doesn't accept. A client that has an
    account but no token to send (it expired and can't be renewed now) must not ask as if it were signed out: that answer
-   is for people without an account. It shows no ads until it has a token again.
+   is for people without an account. It shows no ads until it has a token again. On the website `GET /api/auth/token` says
+   `signInEnded: true` when it has no token for an account that is still listed on the device.
 2. On the video page, go on only when the video's `adsAllowed` is `true`. Missing means no.
 3. Ask `GET /api/ads` after the page's own content. It fails, is slow or is empty: no card, and no message to the person.
 4. Pick one ad on the device (below). One per page opening, and the same one until the page is left.
@@ -102,7 +103,9 @@ If the server can't read its ads it answers an empty list with `no-store`, so th
 One address may ask 600 times a minute (`ADS_LIMITER`): loose, because a mosque or a mobile network shares one. Over that
 is a 429 like any other failure: no card.
 
-Keep the answer in memory only. Never show an ad from an answer older than 5 minutes: ask again, or show none.
+Keep the answer in memory only. Never show an ad from an answer older than 5 minutes: ask again, or show none. Look at the
+answer's age, `startsAt` and `endsAt` in the moment the card is first drawn, not only when the answer arrives: a card may
+wait a long time for its place to leave the view. Once drawn, it stays.
 
 ### The pick
 
@@ -149,8 +152,11 @@ Ramadan and Hajj may have ads; a recorded prayer in them is turned off for that 
 - ⋮ menu: About this ad, Report this ad, Hide this ad.
 - **About this ad** says who it is from, who paid (`paidBy`), why it is shown (everyone using this platform in this
   language sees it from `startsAt` to the day before `endsAt`, in US Eastern days), and what is not used: the account,
-  what you watch, where you are.
-- **Hide this ad** keeps the `id` on the device. It is never sent. Keep the newest 200.
+  your watch history, your searches, your location.
+- **Hide this ad** keeps the `id` on the device. It is never sent. Keep the newest 200. The focus goes to the page's
+  content, and the page doesn't scroll.
+- The sponsor's name may take two lines, and so may the link: the whole domain is always there. Text follows the text size
+  the person chose.
 - The card never moves what the person is looking at. On the website's Home it comes only while its place is out of view
   (`useSteady`). On the video page its place is there, empty, from the moment the video's details arrive; if no ad comes, the
   space closes once it is out of view. If `features.ads` arrives later than the details, the card waits as on Home.
