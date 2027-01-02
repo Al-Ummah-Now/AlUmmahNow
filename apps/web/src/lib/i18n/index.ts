@@ -38,8 +38,8 @@ export {
   getTranslations,
   isLanguageSupported,
   getSupportedLanguages,
-  isRTL,
-  getDirection,
-} from './utils';
+} from './utils/getTranslations';
+
+export { isRTL, getDirection } from './utils';
 
 export { EN_TRANSLATIONS, AR_TRANSLATIONS } from './translations';
