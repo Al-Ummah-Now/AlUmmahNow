@@ -270,7 +270,8 @@ test('LEAVE-08 a refresh on its way when the browser leaves is given up', async 
   await givenUp;
   answerRefresh();
   // The next page takes longer than the wait before the page is refreshed again (1 s)
-  // WebKit refuses every request while it leaves a page: that refresh is not seen there
+  // No second refresh is expected in WebKit: it refuses every request from the moment it starts to leave a page, so the
+  // refresh fails unsent and no answer can ask for the old page. That page must stay unloaded there as well
   if (browserName === 'webkit') await page.waitForTimeout(1500);
   else await expect.poll(() => refreshes, { message: 'refreshed again while the browser is leaving' }).toBeGreaterThan(1);
   await page.waitForTimeout(500);
@@ -278,6 +279,7 @@ test('LEAVE-08 a refresh on its way when the browser leaves is given up', async 
   answerPage();
   expect(await left).toBe('left');
   await expect(page).toHaveURL(/\/dashboard$/);
+  expect(oldPageLoads, 'nor after the next page came').toEqual([]);
 });
 
 test('LEAVE-09 a page that stays after all is not left waiting, and is refreshed later', async ({ page }) => {
@@ -303,6 +305,62 @@ test('LEAVE-09 a page that stays after all is not left waiting, and is refreshed
   await expect(page.getByTestId('header-preferences')).toHaveAttribute('aria-busy', 'false');
   await expect(search).toHaveValue('schedule');
   expect(await isSameDocument(page), 'the page was not loaded again').toBe(true);
+});
+
+test.describe('a refresh is given up because the browser leaves, and the page stays after all: it goes on refreshing', () => {
+  for (const stays of ['Stop is pressed', 'the link is a download', 'the person answers to stay'] as const) {
+    test(`LEAVE-13 ${stays}`, async ({ page }) => {
+      await page.goto('/contact');
+      const search = page.getByTestId('contact-search-input');
+      await waitForHydration(search);
+      await search.click(); // a browser asks "leave this page?" only on a page that was used
+      await search.fill('schedule');
+      await markDocument(page);
+      const isRefresh = routerAsks('/contact');
+      let asked = 0;
+      let answered = 0;
+      await page.route(isRefresh, async (route) => {
+        if (route.request().headers()['next-router-prefetch'] !== undefined) return route.continue();
+        asked += 1;
+        if (asked > 1) return route.continue();
+        return undefined; // never answered: on its way when the browser leaves
+      });
+      page.on('response', (r) => { if (isRefresh(new URL(r.url())) && r.request().headers()['next-router-prefetch'] === undefined && r.ok()) answered += 1; });
+      await page.route('**/dashboard', () => {}); // never answered
+      await page.route('**/leave-13-file', (route) => route.fulfill({
+        headers: { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="file.bin"' }, body: 'file',
+      }));
+      const questions: string[] = [];
+      page.on('dialog', async (dialog) => { questions.push(dialog.type()); await dialog.dismiss(); });
+      await startRefresh(page);
+      await expect.poll(() => asked).toBe(1);
+
+      const leaves = page.waitForRequest((r) => r.isNavigationRequest() && /\/(dashboard|leave-13-file)$/.test(r.url())).catch(() => null);
+      // From inside the page: Playwright waits with every action once the browser is leaving
+      await page.evaluate((how) => {
+        if (how === 'the person answers to stay') {
+          // eslint-disable-next-line no-restricted-syntax -- the browser's own event
+          window.addEventListener('beforeunload', (event) => { event.preventDefault(); event.returnValue = 'stay'; }, { once: true });
+        }
+        const link = document.createElement('a');
+        link.href = how === 'the link is a download' ? '/leave-13-file' : '/dashboard';
+        document.body.append(link);
+        setTimeout(() => link.click(), 0);
+        if (how === 'Stop is pressed') setTimeout(() => window.stop(), 400);
+      }, stays);
+      if (stays === 'the person answers to stay') await expect.poll(() => questions).toEqual(['beforeunload']);
+      else expect(await leaves, 'the browser was leaving').not.toBeNull();
+
+      await expect.poll(() => answered, { message: 'the refresh that was given up is made again, and answered' }).toBe(1);
+      await expect(page.getByTestId('header-preferences')).toHaveAttribute('aria-busy', 'false');
+      await startRefresh(page);
+      await expect.poll(() => answered, { message: 'and so is the next one' }).toBe(2);
+      await expect(page.getByTestId('header-preferences')).toHaveAttribute('aria-busy', 'false');
+      await expect(page).toHaveURL(/\/contact$/);
+      await expect(search).toHaveValue('schedule');
+      expect(await isSameDocument(page), 'the page was not loaded again').toBe(true);
+    });
+  }
 });
 
 test.describe('an answer that asks for a whole page while the browser is leaving', () => {
