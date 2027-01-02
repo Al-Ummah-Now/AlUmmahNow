@@ -195,6 +195,35 @@ So one more woman was missed on the final clips, in an old film. These clips wer
 Tried and not taken: leaving out both models where somebody was at the place a moment ago (58% of the time, but 67 missed on the final clips), and
 the int8 form of the models (the large one blurred 218 men instead of 83; both missed 152 women and girls instead of 62).
 
+## Finding more of the people
+
+Most women the check missed were never found as people, or were taken for "nobody". Two things changed (2027-01-02):
+
+- **Another finder:** RF-DETR medium (COCO) instead of D-FINE medium (Objects365). It starts to follow somebody from 30% sure (`START`) and goes on from 15% (`FOLLOW`). A still picture uses only finds from 30%.
+- **"Nobody" needs more:** above 90% (`NOBODY`, was 80%), and never where the answers say a woman with 60% or more (`A_WOMAN`).
+
+Chosen on the 25 clips within two limits: at most 83 of 657 men by mistake, and no more time. Then counted once on the 14 final clips, which had been
+counted before, and once on 8 fresh clips. Those were labelled by eye before any model ran on them. "Far crowd": a person under a fifth of the picture's height, in a picture with 8 or more people.
+
+| Blurred | Before | Now |
+|---|---|---|
+| 25 clips, to choose by: women and girls | 305 of 362 | **331** of 362 |
+| 25 clips: men, by mistake | 77 of 657 | 80 of 657 |
+| 14 final clips: women and girls | 108 of 172 | **148** of 172 |
+| of them big enough to recognize / far crowd | 103 of 117 / 5 of 55 | 112 of 117 / 36 of 55 |
+| 14 final clips: men, by mistake | 21 of 219 | 22 of 219 |
+| 8 fresh clips: women and girls | 91 of 99 | 92 of 99 |
+| of them big enough to recognize / far crowd | 79 of 80 / 12 of 19 | 77 of 80 / 15 of 19 |
+| 8 fresh clips: men, by mistake | 23 of 137 | **40** of 137 |
+| Time, calculated: 25 / 14 / 8 clips | 100% | 98% / 98% / 88% |
+
+- **The fresh clips do not show the gain, and show more men blurred.** The square packed with people has 32 of 87 instead of 14; the other seven together have 8 of 50 instead of 9. 37 of the 40 women gained on the final clips are in one too, a concert choir.
+- 16 of the 331 and 30 of the 148 are women no earlier finder had found. They were marked by eye as points, and each counts when a blurred person's head is there; in a dense choir that can be the neighbour's.
+- The time is the number of looks times QA's seconds for each, and the finder counted 20% slower than the old one, as measured on a Mac. The age check is left out.
+- Still pictures, by one look on the 25 clips, both from 30%: 316 women instead of 297, and 82 men instead of 81. The rule for young girls is left out.
+- Tried and not taken: D-FINE medium trained on COCO after Objects365 (325 women, but more time), D-FINE large, and RT-DETRv2. Blurring a whole far crowd was ruled out.
+- Licences: RF-DETR medium, its code and weights, are Apache-2.0, which allows our commercial, hosted use. So are the D-FINE and RT-DETRv2 models that were tried. RF-DETR's Atto, Femto, Pico, XL and 2XL sizes have another licence (PML 1.0), which does not allow it for free: never change to those.
+
 ## The guard
 
 A video's addresses are stored in many places (the record, lists, the search index, playlists), and each shows

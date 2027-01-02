@@ -2,7 +2,7 @@
 
 | Model | Version | Licence |
 |---|---|---|
-| [D-FINE medium, Objects365](https://huggingface.co/ustc-community/dfine-medium-obj365) (finds people) | `f0fa3695` | Apache-2.0 |
+| [RF-DETR medium, COCO](https://huggingface.co/Roboflow/rf-detr-medium) (finds people) | `1b5b6724` | Apache-2.0 |
 | [SigLIP 2 base, 224](https://huggingface.co/google/siglip2-base-patch16-224) (woman or man) | `75de2d55` | Apache-2.0 |
 | [SigLIP 2 So400m, 224](https://huggingface.co/google/siglip2-so400m-patch14-224) (the same, when the first is unsure) | `78e40396` | Apache-2.0 |
 | [Fairface age](https://huggingface.co/dima806/fairface_age_image_detection) (is she under 10) | `4e02ab80` | Apache-2.0 |

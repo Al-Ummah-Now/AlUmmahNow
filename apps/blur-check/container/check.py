@@ -19,11 +19,13 @@ ort.disable_telemetry_events()
 
 LOOKS_A_SECOND = 5
 START = 0.30  # the finder is this sure when it starts to follow somebody
-FOLLOW = 0.20
+FOLLOW = 0.15
 ASK_EVERY = 0.6  # seconds between two looks at the same person
 UNSURE = (0.15, 0.90)  # the small model's answers between which the large one decides
 BLUR_FROM = 0.34
-NOBODY = 0.80  # not a person at all
+# Not a person at all, unless the answers say a woman: of somebody small, dark or cut off the descriptions often say "nobody"
+NOBODY = 0.90
+A_WOMAN = 0.60
 NEAR = 2.5  # seconds of looks that decide one moment
 GAP = 2.0  # seconds between two blurred moments that are blurred as well
 # Two looks less alike than this start everybody again. It is strict: a dark picture or a moving camera does it too. A
@@ -44,6 +46,11 @@ YOUNG = os.environ.get("BLUR_YOUNG_GIRLS", "sure")
 YOUNG_LOOKS = 2  # so many looks at the face, or nothing is said about the age
 YOUNG_SURE = 0.80  # the mean chance, over those looks, that she is under 10
 FACE = 24  # pixels; a smaller face tells no age
+
+
+def nobody_there(nobody, p):
+    """Is what the finder found no person at all? By how likely nobody, and how likely a woman."""
+    return nobody > NOBODY and p < A_WOMAN
 
 
 def overlap(a, b):
@@ -110,6 +117,7 @@ class Models:
         o.intra_op_num_threads, o.inter_op_num_threads = threads, 1
         load = lambda name: ort.InferenceSession(str(Path(folder) / f"{name}.onnx"), o, providers=["CPUExecutionProvider"])
         self.finder, self.small, self.large = load("finder"), load("small"), load("large")
+        self.side = self.finder.get_inputs()[0].shape[-1]  # of the picture the finder reads
         self.age = load("age")
         self.faces = cv2.FaceDetectorYN.create(str(Path(folder) / "faces.onnx"), "", (320, 320), 0.6, 0.3, 50)
         self.steps = {k: v for k, v in np.load(steps).items()}
@@ -125,7 +133,7 @@ class Models:
 
     def people(self, frame):
         h, w = frame.shape[:2]
-        x = cv2.cvtColor(cv2.resize(frame, (640, 640)), cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None].astype(np.float32) / 255
+        x = cv2.cvtColor(cv2.resize(frame, (self.side, self.side)), cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None].astype(np.float32) / 255
         s, b = (r[0] for r in self._run("find", self.finder, x, 1))
         s, b = s[s > FOLLOW], b[s > FOLLOW]
         b = np.stack([(b[:, 0] - b[:, 2] / 2) * w, (b[:, 1] - b[:, 3] / 2) * h, (b[:, 0] + b[:, 2] / 2) * w, (b[:, 1] + b[:, 3] / 2) * h], 1)
@@ -203,7 +211,7 @@ class Models:
 
 def blurred(track, fps, young=YOUNG):
     """The moments of a followed person that are blurred."""
-    if np.mean(track["nobody"]) > NOBODY:
+    if nobody_there(np.mean(track["nobody"]), np.mean(track["p"])):
         return np.zeros(len(track["n"]), bool)
     n, at = np.array(track["n"]), np.array(track["at"])
     far = np.abs(at[None] - n[:, None])

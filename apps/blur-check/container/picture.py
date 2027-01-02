@@ -69,11 +69,12 @@ def blur(frame, boxes):
 
 def women_in(frame, models, young):
     """The boxes to blur in a still picture."""
-    boxes, _ = models.people(frame)
+    boxes, sure = models.people(frame)
+    boxes = boxes[sure > c.START]  # the weaker finds only help to follow somebody
     if not len(boxes):
         return []
     p, nobody, girl = models.women([c.body(frame, b) for b in boxes])
-    asked = [i for i in range(len(boxes)) if p[i] > c.BLUR_FROM and nobody[i] <= c.NOBODY]
+    asked = [i for i in range(len(boxes)) if p[i] > c.BLUR_FROM and not c.nobody_there(nobody[i], p[i])]
     shown = set()
     for i, age in zip(asked, models.under_ten(frame, boxes, asked) if asked else []):
         if (age is not None and age >= YOUNG_ONE_LOOK) or (young == "cant_tell" and girl[i] > 0 and (age is None or age > 0.5)):

@@ -6,9 +6,10 @@ from pathlib import Path
 import torch
 from onnxruntime.quantization import QuantType, quantize_dynamic
 from huggingface_hub import hf_hub_download
-from transformers import DFineForObjectDetection, SiglipVisionModel, ViTForImageClassification
+from transformers import RfDetrForObjectDetection, SiglipVisionModel, ViTForImageClassification
 
-FINDER = ("ustc-community/dfine-medium-obj365", "f0fa3695138f3886d0da3f8dd17697e2ee8fc00f")
+FINDER = ("Roboflow/rf-detr-medium", "1b5b672408f86dd38e05dd3cf3f2e0834e545a59")
+FINDER_SIDE = 576
 SMALL = ("google/siglip2-base-patch16-224", "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2")
 LARGE = ("google/siglip2-so400m-patch14-224", "78e403963a4f6a3640d07803284752326fdf4edf")
 AGE = ("dima806/fairface_age_image_detection", "4e02ab8057ea7fd74b1670940995c5dfda3e6ec0")
@@ -18,15 +19,22 @@ torch.set_grad_enabled(False)
 
 
 class Finder(torch.nn.Module):
-    """Person boxes only: the other kinds of object never leave the model."""
+    """Person boxes only: the other kinds of object never leave the model. Takes colours from 0 to 1, like the picture's."""
 
     def __init__(self):
         super().__init__()
-        self.m = DFineForObjectDetection.from_pretrained(FINDER[0], revision=FINDER[1]).eval()
+        self.m = RfDetrForObjectDetection.from_pretrained(FINDER[0], revision=FINDER[1]).eval()
         self.person = next(int(k) for k, v in self.m.config.id2label.items() if v.lower() == "person")
+        self.mean, self.std = (torch.tensor(v)[:, None, None] for v in ((0.485, 0.456, 0.406), (0.229, 0.224, 0.225)))
+        # The places are fitted to the picture's size in a way ONNX has no form for. The size is always the same, so they are fitted once
+        places = next(m for m in self.m.modules() if hasattr(m, "interpolate_pos_encoding"))
+        fit, fitted = places.interpolate_pos_encoding, []
+        places.interpolate_pos_encoding = lambda *a: fitted.append(fit(*a)) or fitted[-1]
+        self(torch.zeros(1, 3, FINDER_SIDE, FINDER_SIDE))
+        places.interpolate_pos_encoding = lambda *_: fitted[0]
 
     def forward(self, x):
-        o = self.m(pixel_values=x)
+        o = self.m(pixel_values=(x - self.mean) / self.std)
         return o.logits[:, :, self.person].sigmoid(), o.pred_boxes
 
 
@@ -56,7 +64,7 @@ class Age(torch.nn.Module):
 
 def main(out: Path):
     out.mkdir(parents=True, exist_ok=True)
-    torch.onnx.export(Finder(), (torch.zeros(1, 3, 640, 640),), str(out / "finder.onnx"), input_names=["x"], output_names=["score", "box"], opset_version=17, dynamo=False)
+    torch.onnx.export(Finder(), (torch.zeros(1, 3, FINDER_SIDE, FINDER_SIDE),), str(out / "finder.onnx"), input_names=["x"], output_names=["score", "box"], opset_version=17, dynamo=False)
     for name, model in (("small", SMALL), ("large", LARGE)):
         f = str(out / f"{name}.onnx")
         torch.onnx.export(Look(model), (torch.zeros(2, 3, 224, 224),), f, input_names=["x"], output_names=["e"], dynamic_axes={"x": {0: "n"}, "e": {0: "n"}}, opset_version=17, dynamo=False)
