@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 import sharp from 'sharp';
-import { applyTheme, LANGS, localGet, MODES, mockApi, signIn, THEMES } from './harness';
+import { applyTheme, LANGS, MODES, mockApi, signIn, THEMES } from './harness';
 
 /**
  * Owner review shots of the Studio list filters' selected state (local only: SHOTS=1): every
@@ -24,8 +24,8 @@ interface Case {
   menuOpen?: boolean;
   /** A desktop width other than the project's (the narrowest desktop is 768 px) */
   width?: number;
-  /** Features the mock's GET /api/me/features turns on for this case */
-  features?: Record<string, boolean>;
+  /** The mock API's account for this case (CHANNEL_FIXTURES), when it needs a feature turned on */
+  token?: string;
   /** Clicks that set a filter after load (filters kept in component state, not the URL) */
   act?: (page: Page) => Promise<void>;
 }
@@ -106,7 +106,7 @@ const CASES: Case[] = [
     await page.getByTestId('studio-videos-filters-toggle').click();
     await expect(page.getByTestId('studio-videos-filter-sheet')).toBeVisible();
   } },
-  { id: 'shorts-suggestions-chips', path: '/studio/c1/content/shorts-suggestions', region: 'main', features: { shortsSuggest: true }, act: async (page) => {
+  { id: 'shorts-suggestions-chips', path: '/studio/c1/content/shorts-suggestions', region: 'main', token: 'c1-short-suggestions', act: async (page) => {
     await page.getByTestId('short-suggestions-length-short').click();
     await expect(page.getByTestId('short-suggestions-length-short')).toHaveAttribute('aria-pressed', 'true');
   } },
@@ -121,9 +121,7 @@ for (const c of CASES) for (const lang of LANGS) {
     test.skip(!!c.phoneOnly && info.project.name !== 'phone', 'phone only');
     test.skip(!!c.desktopOnly && info.project.name === 'phone', 'desktop only');
     test.setTimeout(300_000);
-    await localGet(context.request, `${MOCK_API}/__fixtures/reset`);
-    if (c.features) await context.request.post(`${MOCK_API}/__fixtures/features`, { data: c.features, headers: { connection: 'close' } });
-    await signIn(context, baseURL!, { channel: true });
+    await signIn(context, baseURL!, { channel: true, token: c.token });
     await mockApi(page);
     // Fixture thumbnails live on a fake host; serve them from the mock so rows show real art.
     await page.route('https://img.example.test/**', async (route) => {
