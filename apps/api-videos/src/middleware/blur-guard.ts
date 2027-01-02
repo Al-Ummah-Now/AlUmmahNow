@@ -9,7 +9,6 @@ import { storedPicturesInText } from '../lib/media/picture-writes';
 import { imagesOrigin } from '../lib/brand';
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { bunnyRef } from '../lib/media/providers';
-import { bunnyOwnerResolver } from './bunny-signing';
 
 const WRITES = new Set(['POST', 'PUT', 'PATCH']);
 const MAY_NAME_CLEAR = 'blurMayNameClear';
@@ -86,7 +85,7 @@ export const blurGuardMiddleware: MiddlewareHandler = async (c, next) => {
 	}
 	try {
 		const original = await response.clone().text();
-		const text = await guardAnswerText(original, c.env as BlurGuardEnv, { decisions, resolveOwners: bunnyOwnerResolver(c.env), clear: c.get(MAY_NAME_CLEAR as never) as ClearScope | undefined });
+		const text = await guardAnswerText(original, c.env as BlurGuardEnv, { decisions, clear: c.get(MAY_NAME_CLEAR as never) as ClearScope | undefined });
 		if (text !== original) c.res = new Response(text, { status: response.status, statusText: response.statusText, headers });
 	} catch (error) {
 		// Never the answer as it was: it may show what must stay blurred
