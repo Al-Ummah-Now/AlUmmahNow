@@ -6,7 +6,7 @@
  * transcode ones through lib/media/transcode-reason, as on the Delivery page), and the stored text
  * stays behind Details. Only an unknown title is shown as it was stored.
  */
-import { formatPercent, parseAllowanceAlertMessage, parseAllowanceAlertTitle, STATUS_COMPONENTS, transcodeErrorReason } from '@al-ummah/shared-types';
+import { formatPercent, parseAllowanceAlertMessage, parseAllowanceAlertTitle, readPictureTrouble, STATUS_COMPONENTS, transcodeErrorReason } from '@al-ummah/shared-types';
 import { dictionaries } from '@/i18n/dictionaries';
 import type { Locale } from '@/i18n/config';
 import type { MessageKey, Messages, Translator } from '@/i18n/translate';
@@ -108,6 +108,8 @@ export function needsActionReason(t: Translator, locale: Locale, item: { source:
     const facts = { used: usage({ key: allowance.meter }, allowance.used, t, f), included: usage({ key: allowance.meter }, allowance.included, t, f), day: f.day(allowance.period) };
     return { text: allowance.projectedCost === null ? t('needsActionCopy.reasons.allowanceEarly', facts) : t('needsActionCopy.reasons.allowance', { ...facts, cost: f.usd(allowance.projectedCost) }), raw };
   }
+  const blur = picturesReason(t, raw);
+  if (blur) return { text: blur, raw };
   const transcode = item.source === 'processing' || /transcode|re-encode|Video processing failed/i.test(item.title);
   if (transcode) {
     const code = transcodeErrorReason(raw);
@@ -117,6 +119,22 @@ export function needsActionReason(t: Translator, locale: Locale, item: { source:
   if (shape) return { text: t(`needsActionCopy.reasons.${shape.key}` as MessageKey, shape.params), raw };
   const source = (SOURCES as readonly string[]).includes(item.source) ? item.source : 'other';
   return { text: t(`needsActionCopy.reasons.source.${source}` as MessageKey), raw };
+}
+
+/** What api-videos says once a day about blurring women in uploaded pictures (shared-types picture-trouble.ts): whole sentences, which say what to do. */
+function picturesReason(t: Translator, raw: string): string | null {
+  const told = readPictureTrouble(raw);
+  if (!told) return null;
+  const { failed, stuck, undone, grey, waiting, stopped } = told;
+  return [
+    ...(failed ? [t('needsActionCopy.reasons.picturesFailed', { failed })] : []),
+    ...(stuck ? [t('needsActionCopy.reasons.picturesStuck', { stuck })] : []),
+    ...(undone ? [t('needsActionCopy.reasons.picturesUndone', { undone })] : []),
+    ...(grey ? [t('needsActionCopy.reasons.picturesGrey', { grey })] : []),
+    ...(waiting?.deleted ? [t('needsActionCopy.reasons.picturesWaiting', { waiting: waiting.count, found: waiting.found, deleted: waiting.deleted })] : []),
+    ...(waiting && !waiting.deleted ? [t('needsActionCopy.reasons.picturesWaitingStopped', { waiting: waiting.count, found: waiting.found })] : []),
+    ...(stopped ? [t('needsActionCopy.reasons.picturesStopped')] : []),
+  ].join(' ');
 }
 
 function reasonShape(raw: string): { key: string; params?: Record<string, number> } | null {

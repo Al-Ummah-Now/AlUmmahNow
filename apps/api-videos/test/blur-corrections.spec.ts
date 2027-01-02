@@ -13,7 +13,8 @@ import {
 	type Decision,
 } from '../src/lib/media/blur-corrections';
 import { erasePicture, storedUrls } from '../src/lib/media/picture-blur';
-import { reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
+import { finishCopies } from '../src/lib/media/picture-state';
+import { blurGreyPictures, GREY_TRIES, recheckFailed, reportPictureTrouble, savePictureResult } from '../src/lib/media/picture-check';
 import { eraseRunUserData } from '../src/lib/privacy/run-user-erase';
 import { OperationBudget } from '../src/lib/privacy/scan';
 import { collectUserData, eraseUserData } from '../src/lib/privacy/user-data';
@@ -82,17 +83,20 @@ async function setup(state: 'women' | 'none' | 'failed' | 'waiting' = 'women') {
 	if (private_) {
 		env.MEDIA_PRIVATE.store.set(clearPictureKey({ clearRev: REV, ext: 'jpg' }), 'clear');
 		env.MEDIA.store.set(shownPictureKey(COPY, 'jpg'), 'blurred');
+		db.db.prepare("INSERT INTO picture_copies (rev, clear_rev, ext, kind, state, created_at) VALUES (?, ?, 'jpg', 'blurred', 'used', 1)").run(COPY, REV);
 	} else stored.set(`/zone${PICTURE}`, 'clear');
 	forgetFeatureSwitches();
 	forgetBlurWomen();
 	await setSwitch(env, true);
 	const row = () => ({ ...(db.db.prepare('SELECT state, clear, shown_rev AS shown FROM picture_blur').get() as object) }) as { state: string; clear: string; shown: string | null };
 	const one = () => ({ ...(db.db.prepare('SELECT * FROM blur_cases').get() as object) }) as Record<string, any>;
+	/** The public copies by what they are, with their state */
+	const copies = () => Object.fromEntries((db.db.prepare('SELECT rev, kind, state FROM picture_copies ORDER BY kind').all() as { rev: string; kind: string; state: string }[]).map((c) => [`${c.kind} ${c.state}`, c.rev]));
 	const count = (table: string) => (db.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
 	const ask = (userId = OWNER, want: 'show' | 'blur' = 'show', now = NOW, subject = PICTURE) => requestCorrection(env, { kind: 'picture', subject, userId, want }, now);
 	const decide = (id: string, decision: Decision, now = NOW, actorId = 'mod') => decideCorrection(env, { id, actorId, decision, version: one().version }, now);
 	const takedown = (kind: string, id: string) => db.db.prepare("INSERT INTO admin_jobs (id, kind, target_kind, target_id, status, actor_id, created_at, updated_at) VALUES ('j1', 'csam.contain', ?, ?, 'running', 'admin', 'x', 'x')").run(kind, id);
-	return { env, db, row, one, count, ask, decide, takedown };
+	return { env, db, row, one, copies, count, ask, decide, takedown };
 }
 const refused = (code: string) => (error: { code?: string }) => error.code === code;
 
@@ -175,7 +179,7 @@ describe('who may ask, and how often', () => {
 
 describe('a decision about a picture', () => {
 	it('no woman: everyone gets the picture, and the undo takes its clear copy away again', async () => {
-		const { env, ask, one, row, decide } = await setup();
+		const { env, ask, one, row, copies, decide } = await setup();
 		await ask();
 		const { applied, version } = await decide(one().id, 'show');
 		assert.equal(applied, 'done');
@@ -183,13 +187,13 @@ describe('a decision about a picture', () => {
 		assert.deepEqual([shown.state, shown.clear], ['none', 'private']);
 		assert.ok(shown.shown && shown.shown !== COPY);
 		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(shown.shown!, 'jpg'))), 'clear');
-		assert.deepEqual([one().kept_rev, one().drop_rev], [COPY, null]);
+		assert.deepEqual(copies(), { 'blurred used': COPY, 'clear used': shown.shown });
 
 		assert.equal((await undoDecision(env, { id: one().id, actorId: 'mod2', version }, NOW + UNDO_MS)).applied, 'done');
 		assert.deepEqual(row(), { state: 'women', clear: 'private', shown: COPY });
 		assert.deepEqual([...env.MEDIA.store.keys()], [shownPictureKey(COPY, 'jpg')]);
 		assert.ok(purged.some((body) => body.includes(shown.shown!)), 'its address is emptied from the cache');
-		assert.deepEqual([one().status, one().decisions, one().kept_rev, one().drop_rev], ['open', 0, null, null]);
+		assert.deepEqual([one().status, one().decisions, copies()], ['open', 0, { 'blurred used': COPY }]);
 	});
 	it('a woman was missed: the clear file leaves its public address, and there is no copy to show', async () => {
 		const { env, ask, one, row, decide } = await setup('none');
@@ -221,7 +225,7 @@ describe('a decision about a picture', () => {
 		await decide(one().id, 'show');
 		assert.deepEqual(row(), { state: 'women', clear: 'private', shown: COPY });
 		assert.deepEqual([...env.MEDIA.store.keys()], [shownPictureKey(COPY, 'jpg')]);
-		assert.deepEqual([one().status, one().apply, one().drop_rev, one().claim], ['open', 'done', null, null]);
+		assert.deepEqual([one().status, one().apply, one().claim], ['open', 'done', null]);
 	});
 	it('the cron beside it takes nothing away, also when the first one is slower than its claim', async () => {
 		for (const later of [0, 60_000, 10 * 60_000]) {
@@ -233,7 +237,7 @@ describe('a decision about a picture', () => {
 			assert.equal(row().state, 'none');
 			assert.ok(env.MEDIA.store.has(shownPictureKey(row().shown!, 'jpg')), `its file is there (${later})`);
 			assert.equal(env.MEDIA.store.size, 2);
-			assert.deepEqual([one().apply, one().claim, one().drop_rev], ['done', null, null]);
+			assert.deepEqual([one().apply, one().claim], ['done', null]);
 		}
 	});
 	it('one that is slower than its claim changes nothing once the undo was carried out by another', async () => {
@@ -274,15 +278,17 @@ describe('a decision about a picture', () => {
 		assert.equal(env.MEDIA_PRIVATE.store.size, 0, 'it goes with the picture');
 	});
 	it('a clear copy is not deleted while no original is there, and the admin is told when it goes on', async () => {
-		const { env, ask, one, decide } = await setup();
+		const { env, ask, one, row, copies, decide } = await setup();
 		await ask();
 		await decide(one().id, 'show');
+		const clear = row().shown!;
 		env.MEDIA_PRIVATE.store.clear();
-		assert.equal((await decide(one().id, 'blur')).applied, 'due');
-		assert.ok(env.MEDIA.store.has(shownPictureKey(one().drop_rev, 'jpg')));
-		assert.equal((await reportPictureTrouble(env, undefined)).undone, 0);
-		for (let i = 1; i < 6; i++) await finishCorrections(env, NOW + i * 2 * 60 * 60_000);
-		assert.equal((await reportPictureTrouble(env, undefined)).undone, 1);
+		assert.equal((await decide(one().id, 'blur')).applied, 'done');
+		assert.deepEqual([row().shown, copies()], [COPY, { 'blurred used': COPY, 'clear going': clear }]);
+		assert.equal((await reportPictureTrouble(env, undefined)).stuck, 0);
+		for (let i = 1; i < 6; i++) await finishCopies(env, NOW + i * 2 * 60 * 60_000);
+		assert.ok(env.MEDIA.store.has(shownPictureKey(clear, 'jpg')));
+		assert.equal((await reportPictureTrouble(env, undefined)).stuck, 1);
 	});
 	it('a claim counts from when it is made, not from when the run began', async () => {
 		const { env, db, ask, one, decide } = await setup();
@@ -324,17 +330,24 @@ describe('a decision about a picture', () => {
 		assert.equal(one().tries, 2);
 		assert.ok(one().next_at - first >= 4 * 60_000);
 	});
-	it('a clear copy that had to go goes during a takedown too', async () => {
-		const { env, ask, one, row, decide, takedown } = await setup();
-		await ask();
-		const { version } = await decide(one().id, 'show');
-		cloudflare = 500;
-		await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW);
-		cloudflare = 200;
-		takedown('user', OWNER);
-		await finishCorrections(env, NOW + 10 * 60_000);
-		assert.deepEqual([one().drop_rev, one().apply, one().tries, row().state], [null, 'due', 0, 'women']);
-		assert.deepEqual([...env.MEDIA.store.keys()], [shownPictureKey(COPY, 'jpg')]);
+	it('a clear copy that could not leave the cache is not forgotten, and goes during a takedown and with the switch off too', async () => {
+		for (const then of ['', 'takedown', 'off']) {
+			const { env, ask, one, row, copies, decide, takedown } = await setup();
+			await ask();
+			const { version } = await decide(one().id, 'show');
+			const clear = row().shown!;
+			cloudflare = 500;
+			assert.equal((await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW + 1)).applied, 'done', 'the picture is blurred');
+			assert.deepEqual([row().state, row().shown, copies()], ['women', COPY, { 'blurred used': COPY, 'clear going': clear }], then);
+			assert.deepEqual(await finishCopies(env, NOW + 2), { removed: 0, left: 0 }, 'not before its time');
+			cloudflare = 200;
+			if (then === 'takedown') takedown('user', OWNER);
+			if (then === 'off') await setSwitch(env, false, 1);
+			purged = [];
+			assert.deepEqual(await finishCopies(env, NOW + 10 * 60_000), { removed: 1, left: 0 });
+			assert.ok(purged.some((body) => body.includes(clear)));
+			assert.deepEqual([[...env.MEDIA.store.keys()], copies()], [[shownPictureKey(COPY, 'jpg')], { 'blurred used': COPY }]);
+		}
 	});
 	it('a picture nobody knows the uploader of is held by its path, and a cover with its video', async () => {
 		const { env, db } = await setup();
@@ -390,22 +403,15 @@ describe('a decision about a picture', () => {
 		await assert.rejects(undoDecision(env, { id: one().id, actorId: 'mod', version: one().version }, NOW), refused('changed'));
 		assert.equal((db.db.prepare("SELECT COUNT(*) AS n FROM blur_case_log WHERE action = 'undone'").get() as { n: number }).n, 1);
 	});
-	it('while the switch is off nobody asks or decides, and only a clear copy that had to go still goes', async () => {
+	it('while the switch is off nobody asks or decides, and nothing is carried out', async () => {
 		const { env, ask, one, row, decide } = await setup();
 		await ask();
-		const { version } = await decide(one().id, 'show');
-		cloudflare = 500;
-		await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW);
-		cloudflare = 200;
-		const next = await decide(one().id, 'show', NOW + 1);
-		assert.equal(next.applied, 'done');
-		cloudflare = 500;
-		await undoDecision(env, { id: one().id, actorId: 'mod', version: next.version }, NOW + 2);
-		cloudflare = 200;
-		assert.ok(one().drop_rev);
+		during(env.MEDIA, async () => { throw new Error('away'); });
+		const { version, applied } = await decide(one().id, 'show');
+		assert.equal(applied, 'due');
 		await setSwitch(env, false, 1);
 		await finishCorrections(env, NOW + 10 * 60_000);
-		assert.deepEqual([one().drop_rev, one().apply, row().state], [null, 'due', 'women']);
+		assert.deepEqual([one().apply, row().state], ['due', 'women']);
 		await assert.rejects(decide(one().id, 'show'), refused('off'));
 		await assert.rejects(ask(), refused('off'));
 		await assert.rejects(undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW), refused('off'));
@@ -418,8 +424,8 @@ describe('a decision about a picture', () => {
 		const asked: string[] = [];
 		env.SEARCH_DB.prepare = function (sql: string) { asked.push(sql); return prepare.call(this, sql); };
 		await storedUrls(env, [COPY], env.MEDIA_PUBLIC_HOST, 'https://images.test');
-		const plan = (db.db.prepare(`EXPLAIN QUERY PLAN ${asked.find((sql) => sql.includes('blur_cases'))}`).all('[]') as { detail: string }[]).map((r) => r.detail).join();
-		assert.match(plan, /idx_blur_cases_kept.*idx_blur_cases_drop/);
+		const plan = (db.db.prepare(`EXPLAIN QUERY PLAN ${asked.find((sql) => sql.includes('picture_copies'))}`).all('[]') as { detail: string }[]).map((r) => r.detail).join();
+		assert.match(plan, /SEARCH c USING PRIMARY KEY.*SEARCH p USING/);
 		assert.equal((await storedUrls(env, [COPY], env.MEDIA_PUBLIC_HOST, 'https://images.test')).get(COPY), `https://images.test${PICTURE}`);
 	});
 	it('a picture whose check failed is shown again when its blur is undone, not left grey', async () => {
@@ -428,12 +434,14 @@ describe('a decision about a picture', () => {
 		assert.deepEqual(row(), { state: 'women', clear: 'private', shown: null });
 		assert.equal((await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW + 1)).applied, 'done');
 		const { state, clear, shown } = row();
-		assert.deepEqual([state, clear], ['none', 'private']);
+		assert.deepEqual([state, clear], ['failed', 'private'], 'it can be checked again');
 		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(shown!, 'jpg'))), 'clear');
+		await recheckFailed(env);
+		assert.equal(row().state, 'waiting');
 	});
 	it('one that failed in the private folder is shown by its copy, which goes from every cache when a person blurs it', async () => {
 		const { env, db, row, one, decide } = await setup();
-		db.db.exec("UPDATE picture_blur SET state = 'waiting', shown_rev = NULL, shown_ext = NULL");
+		db.db.exec("UPDATE picture_blur SET state = 'waiting', shown_rev = NULL, shown_ext = NULL; DELETE FROM picture_copies");
 		await savePictureResult(env, REV, { result: 'failed', reason: 'x' }, NOW);
 		const copy = shownPictureKey(row().shown!, 'jpg');
 		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(copy)), 'clear');
@@ -443,8 +451,161 @@ describe('a decision about a picture', () => {
 		await undoDecision(env, { id, actorId: 'mod', version: shown.version }, NOW + 1);
 		purged = [];
 		await decide(id, 'blur');
-		assert.deepEqual([row().state, row().shown, env.MEDIA.store.has(copy), one().kept_rev], ['women', null, false, null]);
+		assert.deepEqual([row().state, row().shown, env.MEDIA.store.has(copy)], ['women', null, false]);
 		assert.ok(purged.some((body) => body.includes(copy)));
+	});
+	it('all of it is blurred at once where there is no blurred copy, and it stays grey when that fails', async () => {
+		const images = (side: number, text = 'tiny') => ({
+			info: async () => ({ width: side, height: 5 }),
+			input: (from: ReadableStream) => ({ transform: (how: object) => ({ output: async () => {
+				assert.deepEqual([how, await new Response(from).text()], [{ width: 8, height: 8, fit: 'scale-down' }, 'clear']);
+				return { image: () => new Response(text).body };
+			} }) }),
+		});
+		for (const [binding, shown] of [[images(8), 'tiny'], [images(640), null], [{ input: () => { throw new Error('unreadable'); } }, null], [undefined, null]] as const) {
+			const { env, row, one, decide } = await setup('none');
+			env.IMAGES = binding;
+			const { version, applied } = await decide(await caseFor(env, 'picture', PICTURE), 'blur');
+			assert.deepEqual([applied, row().state, row().clear, stored.size], ['done', 'women', 'private', 0]);
+			assert.equal(row().shown && new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), shown);
+			assert.equal(env.MEDIA.store.size, shown ? 1 : 0, 'nothing else is left');
+			await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW + 1);
+			assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), 'clear');
+		}
+		// Too large, or too slow: nobody waits for it
+		// The binding takes 20 MB
+		for (const [binding, size] of [[{ info: async () => ({ width: 8, height: 5 }), input: () => ({ transform: () => ({ output: async () => ({ image: () => new Response('tiny').body }) }) }) }, 20_000_001], [{ ...images(8), input: () => ({ transform: () => ({ output: () => new Promise(() => undefined) }) }) }, 5]] as const) {
+			const { env, row, decide } = await setup('none');
+			env.IMAGES = binding;
+			stored.set(`/zone${PICTURE}`, 'x'.repeat(size));
+			const { setTimeout: real } = globalThis;
+			globalThis.setTimeout = ((done: () => void, ms: number) => real(done, ms === 10_000 ? 1 : ms)) as never;
+			try {
+				assert.equal((await decide(await caseFor(env, 'picture', PICTURE), 'blur')).applied, 'done');
+			} finally {
+				globalThis.setTimeout = real;
+			}
+			assert.deepEqual([row().state, row().shown, env.MEDIA.store.size], ['women', null, 0]);
+			stored.clear();
+		}
+		// Undone while the copy was made: it is not taken up
+		const { env, row, one, decide } = await setup('none');
+		env.IMAGES = images(8);
+		const id = await caseFor(env, 'picture', PICTURE);
+		during(env.MEDIA, async () => void (await env.SEARCH_DB.db.exec("UPDATE picture_blur SET state = 'none'")));
+		await decide(id, 'blur');
+		assert.deepEqual([row().shown, env.MEDIA.store.size], [null, 0]);
+		assert.ok(one());
+	});
+	it('grey after a try that stopped: the next one makes the blurred copy', async () => {
+		const { env, row, one, decide } = await setup('none');
+		env.IMAGES = { info: async () => ({ width: 8, height: 5 }), input: () => ({ transform: () => ({ output: async () => ({ image: () => new Response('tiny').body }) }) }) };
+		const id = await caseFor(env, 'picture', PICTURE);
+		// The worker dies right after the picture was hidden
+		const { prepare } = env.SEARCH_DB;
+		env.SEARCH_DB.prepare = function (sql: string) { if (env.SEARCH_DB.db.prepare("SELECT 1 FROM picture_blur WHERE state = 'women'").get()) throw new Error('dead'); return prepare.call(this, sql); };
+		await decide(id, 'blur').catch(() => undefined);
+		env.SEARCH_DB.prepare = prepare;
+		assert.deepEqual([row().state, row().shown], ['women', null]);
+		await finishCorrections(env, NOW + 10 * 60_000);
+		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), 'tiny');
+		assert.equal(one().apply, 'done');
+	});
+	it('`keep` on a picture whose check failed leaves it one that can be checked again', async () => {
+		for (const clear of ['public', 'private'] as const) {
+			const s = await setup(clear === 'public' ? 'failed' : 'women');
+			if (clear === 'private') {
+				s.db.db.exec("UPDATE picture_blur SET state = 'waiting', shown_rev = NULL, shown_ext = NULL; DELETE FROM picture_copies");
+				await savePictureResult(s.env, REV, { result: 'failed', reason: 'x' }, NOW);
+			}
+			await s.decide(await caseFor(s.env, 'picture', PICTURE), 'keep');
+			assert.equal(s.row().state, 'failed', clear);
+			assert.equal(await recheckFailed(s.env), 1);
+		}
+	});
+	it('a picture that was checked again since stays as the check left it: `keep`, its undo, and the undo of another decision', async () => {
+		const women = { result: 'women' as const, bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' };
+		const shownNow = (s: Awaited<ReturnType<typeof setup>>) => [s.row().state, new TextDecoder().decode(s.env.MEDIA.store.get(shownPictureKey(s.row().shown!, 'jpg')))];
+		const checkAgain = async (s: Awaited<ReturnType<typeof setup>>) => {
+			assert.equal(await recheckFailed(s.env), 1);
+			assert.equal(await savePictureResult(s.env, REV, women, NOW), true);
+		};
+		// Undone after the check, or while it is looked at
+		for (const early of [false, true]) {
+			const s = await setup('failed');
+			const { version } = await s.decide(await caseFor(s.env, 'picture', PICTURE), 'keep');
+			if (!early) await checkAgain(s);
+			else assert.equal(await recheckFailed(s.env), 1);
+			assert.equal((await undoDecision(s.env, { id: s.one().id, actorId: 'mod', version }, NOW + 1)).applied, 'done');
+			if (early) assert.equal(await savePictureResult(s.env, REV, women, NOW), true);
+			await finishCorrections(s.env, NOW + DAY);
+			assert.deepEqual(shownNow(s), ['women', 'blurred'], `early: ${early}`);
+		}
+		// Carried out only after it
+		for (const [decision, after] of [['keep', 'women'], ['show', 'none']] as const) {
+			const s = await setup('failed');
+			const id = await caseFor(s.env, 'picture', PICTURE);
+			const { batch } = s.env.SEARCH_DB;
+			let stored = false;
+			// The worker dies once the decision is stored
+			s.env.SEARCH_DB.batch = async function (all: unknown[]) { if (stored) throw new Error('dead'); const done = await batch.call(this, all); stored = true; return done; };
+			const { prepare } = s.env.SEARCH_DB;
+			s.env.SEARCH_DB.prepare = function (sql: string) { if (stored) throw new Error('dead'); return prepare.call(this, sql); };
+			await s.decide(id, decision).catch(() => undefined);
+			Object.assign(s.env.SEARCH_DB, { batch, prepare });
+			assert.equal(s.one().apply, 'due');
+			await checkAgain(s);
+			await finishCorrections(s.env, NOW + DAY);
+			assert.deepEqual([s.one().apply, s.row().state], ['done', after], decision);
+			if (decision === 'keep') assert.deepEqual(shownNow(s), ['women', 'blurred']);
+			await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+			assert.deepEqual(shownNow(s), ['women', 'blurred'], `${decision}, undone`);
+		}
+	});
+	it('one that stayed grey is tried again a few times by the cron, while the switch is on', async () => {
+		const tiny = { info: async () => ({ width: 8, height: 5 }), input: () => ({ transform: () => ({ output: async () => ({ image: () => new Response('tiny').body }) }) }) };
+		let calls = 0;
+		const broken = { input: () => { calls++; throw new Error('away'); } };
+		const { env, db, row, decide } = await setup('none');
+		env.IMAGES = broken;
+		await decide(await caseFor(env, 'picture', PICTURE), 'blur');
+		assert.deepEqual([calls, row().shown], [1, null]);
+		assert.deepEqual(await blurGreyPictures(env, NOW), { made: 0, left: 0 }, 'not at once');
+		await setSwitch(env, false, 1);
+		await blurGreyPictures(env, NOW + DAY);
+		assert.equal(calls, 1, 'nothing while it is off');
+		await setSwitch(env, true, 2);
+		for (let i = 1; i < 20; i++) await blurGreyPictures(env, NOW + i * DAY);
+		assert.equal(calls, GREY_TRIES);
+		db.db.exec('UPDATE picture_blur SET attempts = 1');
+		let asks = 0;
+		env.IMAGES = { ...tiny, input: () => (asks++, tiny.input()) };
+		// Two at the same time: one asks for it
+		const both = await Promise.all([blurGreyPictures(env, NOW + 30 * DAY), blurGreyPictures(env, NOW + 30 * DAY)]);
+		assert.deepEqual([both[0].made + both[1].made, asks], [1, 1]);
+		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), 'tiny');
+		// Never one that no person decided about
+		db.db.exec("UPDATE picture_blur SET shown_rev = NULL, shown_ext = NULL, model = 'a check', attempts = 0, next_at = 0");
+		env.IMAGES = broken;
+		await blurGreyPictures(env, NOW + 40 * DAY);
+		assert.equal(calls, GREY_TRIES);
+		const asked: string[] = [];
+		const { prepare } = env.SEARCH_DB;
+		env.SEARCH_DB.prepare = function (sql: string) { asked.push(sql); return prepare.call(this, sql); };
+		await blurGreyPictures(env, NOW);
+		const plan = (db.db.prepare(`EXPLAIN QUERY PLAN ${asked.find((sql) => sql.includes("'person'"))}`).all(NOW) as { detail: string }[]).map((r) => r.detail).join();
+		assert.match(plan, /idx_picture_blur_grey/);
+	});
+	it('a blurred copy of a check that could not write its end is never shown as the clear one', async () => {
+		const { env, db, row, decide } = await setup();
+		db.db.exec("UPDATE picture_blur SET state = 'waiting', shown_rev = NULL, shown_ext = NULL; DELETE FROM picture_copies");
+		const { batch } = env.SEARCH_DB;
+		env.SEARCH_DB.batch = async () => { throw new Error('away'); };
+		await assert.rejects(savePictureResult(env, REV, { result: 'women', bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' }, NOW), /away/);
+		env.SEARCH_DB.batch = batch;
+		await savePictureResult(env, REV, { result: 'failed', reason: 'x' }, NOW);
+		await decide(await caseFor(env, 'picture', PICTURE), 'show');
+		assert.equal(new TextDecoder().decode(env.MEDIA.store.get(shownPictureKey(row().shown!, 'jpg'))), 'clear');
 	});
 	it('the undo ends after ten minutes', async () => {
 		const { env, ask, one, decide } = await setup();
@@ -455,20 +616,6 @@ describe('a decision about a picture', () => {
 	it('one that waits for its check is not decided', async () => {
 		const { env, decide } = await setup('waiting');
 		await assert.rejects(decide(await caseFor(env, 'picture', PICTURE), 'show'), refused('nothing_to_correct'));
-	});
-	it('what fails is carried out later, and a clear copy that could not be removed is not forgotten', async () => {
-		const { env, ask, one, row, decide } = await setup();
-		await ask();
-		const { version } = await decide(one().id, 'show');
-		const copy = row().shown!;
-		cloudflare = 500;
-		assert.equal((await undoDecision(env, { id: one().id, actorId: 'mod', version }, NOW + 1)).applied, 'due');
-		assert.deepEqual(row(), { state: 'women', clear: 'private', shown: COPY });
-		assert.equal(one().drop_rev, copy);
-		assert.deepEqual(await finishCorrections(env, NOW + 2), { done: 0, left: 0 }, 'not before its time');
-		cloudflare = 200;
-		assert.deepEqual(await finishCorrections(env, NOW + 10 * 60_000), { done: 1, left: 0 });
-		assert.equal(one().drop_rev, null);
 	});
 	it('a store that fails leaves the picture blurred until the next try', async () => {
 		const { env, ask, one, row, decide } = await setup();
@@ -743,6 +890,31 @@ describe('videos', () => {
 			await undoDecision(second.env, { id, actorId: 'mod', version: second.one().version }, NOW + 1);
 			assert.equal(blurPlay(await second.read()).play, 'clear');
 		});
+		it('since two decisions that had no answer to go back to is not taken away by the undo of the second', async () => {
+			const s = await withVideo({ of: REV });
+			const id = await caseFor(s.env, 'video', 'v1');
+			await s.decide(id, 'keep');
+			await s.decide(id, 'keep');
+			await check(s, 'women', REV);
+			assert.equal(blurPlay(await s.read()).play, 'blurred');
+			assert.equal(JSON.parse(s.one().undo_json).video, 'women');
+			await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+			assert.equal(blurPlay(await s.read()).play, 'blurred');
+		});
+		it('whose worker died before the case knew of it is not taken away by the undo either', async () => {
+			const s = await withVideo({ of: REV });
+			const id = await caseFor(s.env, 'video', 'v1');
+			await s.decide(id, 'keep');
+			await s.env.videos.put('v1', JSON.stringify({ ...(await s.read()), womenBlur: { of: REV, result: 'women', blurred } }));
+			await undoDecision(s.env, { id, actorId: 'mod', version: s.one().version }, NOW + 1);
+			assert.equal(s.one().apply, 'done');
+			assert.equal(blurPlay(await s.read()).play, 'blurred');
+		});
+		it('that names its version as undefined keeps the one there is', async () => {
+			const s = await withVideo({ of: REV, result: 'women', blurred });
+			await saveVideoCheck(s.env, 'v1', { of: REV, result: 'women', blurred: undefined } as never, NOW);
+			assert.deepEqual((await s.read()).womenBlur.blurred, blurred);
+		});
 		it('of other content starts again', async () => {
 			const s = await withVideo({ of: REV, result: 'women', blurred });
 			await s.decide(await caseFor(s.env, 'video', 'v1'), 'show');
@@ -910,7 +1082,24 @@ describe('one place for each', () => {
 	it("only picture-files.ts deletes a picture's file", () => {
 		assert.deepEqual(withAll(/\bMEDIA(_PRIVATE)?\b/, /\bdelete\b/), MAY_DELETE_MEDIA);
 		assert.deepEqual(withAll(/\bdeleteStoredFile\b/), ['lib/media/imageFiles.ts', 'lib/media/picture-files.ts', 'lib/privacy/erase-media.ts'], 'the others delete the picture itself, with its row');
-		assert.deepEqual(withAll(/\berasing\b/, /\bdeletePictureFile\b/), ['lib/media/picture-blur.ts', 'lib/media/picture-files.ts'], 'nobody else passes the look for an original');
+		assert.deepEqual(withAll(/\berasing\b/, /\bdeletePictureFile\b/), ['lib/media/picture-blur.ts', 'lib/media/picture-files.ts', 'lib/media/picture-state.ts'], 'nobody else passes the look for an original');
+	});
+	it("Cloudflare's Images, which no limit here counts, are used only for a person's decision, and for an ad's picture", () => {
+		assert.deepEqual(withAll(/\btinyPicture\b|picture-tiny|\.IMAGES\b/), ['lib/ads/image.ts', 'lib/media/picture-check.ts', 'lib/media/picture-tiny.ts']);
+		assert.deepEqual(withAll(/\bsetPictureState\b/), ['lib/media/blur-corrections.ts', 'lib/media/picture-check.ts']);
+		const check = files.find(({ name }) => name === 'lib/media/picture-check.ts')!.text;
+		const part = (from: string, to: string) => check.slice(check.indexOf(from), check.indexOf(to));
+		const decision = part('export async function setPictureState', 'async function blurWhole');
+		const again = part('export async function blurGreyPictures', 'export async function finishRemovals');
+		assert.equal(check.split('blurWhole(').length, 4, 'its definition, and two calls');
+		assert.ok(again.includes('await blurWhole(') && again.includes("model = 'person'") && again.includes('attempts < ${GREY_TRIES}'), 'and a few more tries of the same one');
+		assert.ok(decision.includes('await blurWhole('), 'in what carries out a decision');
+		assert.equal(check.split('tinyPicture(').length, 2);
+	});
+	it('only picture-state.ts changes what a picture shows, and its copies', () => {
+		const writes = (word: RegExp) => files.filter(({ text }) => word.test(text)).map(({ name }) => name).sort();
+		assert.deepEqual(writes(/(?:INSERT INTO|UPDATE) picture_copies/), ['lib/media/picture-state.ts']);
+		assert.deepEqual(writes(/shown_rev = \?/), ['lib/media/picture-state.ts']);
 	});
 	it("only video-blur-answer.ts writes a video's answer", () => {
 		assert.deepEqual(withAll(/\bwomenBlur\b/), NAME_THE_ANSWER);

@@ -149,6 +149,7 @@
 --   apps/api-videos/migrations/search/0197_picture_blur.sql
 --   apps/api-videos/migrations/search/0198_blur_corrections.sql
 --   apps/api-videos/migrations/search/0199_ads.sql
+--   apps/api-videos/migrations/search/0200_picture_copies.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -278,7 +279,8 @@ CREATE TABLE media_provider_health (provider TEXT NOT NULL, minute TEXT NOT NULL
 CREATE TABLE media_provider_refs (provider TEXT NOT NULL, ref TEXT NOT NULL, video_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (provider, ref));
 CREATE TABLE media_r2_verified (video_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, rev TEXT NOT NULL, library_id INTEGER, channel_id TEXT, verified_at TEXT NOT NULL, checks TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE metadata_translations (video_id TEXT NOT NULL, lang TEXT NOT NULL, source_hash TEXT NOT NULL, title TEXT NOT NULL, description TEXT, provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (video_id, lang)) WITHOUT ROWID;
-CREATE TABLE picture_blur (path TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'none', 'women', 'failed')), clear TEXT NOT NULL CHECK (clear IN ('public', 'private')), clear_rev TEXT NOT NULL UNIQUE, ext TEXT NOT NULL, shown_rev TEXT UNIQUE, shown_ext TEXT, public_left INTEGER NOT NULL DEFAULT 0 CHECK (public_left IN (0, 1)), model TEXT, reason TEXT, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE picture_blur (path TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'none', 'women', 'failed')), clear TEXT NOT NULL CHECK (clear IN ('public', 'private')), clear_rev TEXT NOT NULL UNIQUE, ext TEXT NOT NULL, shown_rev TEXT UNIQUE, shown_ext TEXT, public_left INTEGER NOT NULL DEFAULT 0 CHECK (public_left IN (0, 1)), model TEXT, reason TEXT, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, public_tries INTEGER NOT NULL DEFAULT 0, public_next_at INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE picture_copies (rev TEXT PRIMARY KEY, clear_rev TEXT NOT NULL, ext TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('clear', 'blurred')), state TEXT NOT NULL CHECK (state IN ('new', 'used', 'going')), tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE playback_failure_daily (video_id TEXT NOT NULL, day TEXT NOT NULL, client TEXT NOT NULL, status INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL, PRIMARY KEY (video_id, day, client, status)) WITHOUT ROWID;
 CREATE TABLE playback_failures (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, received_at INTEGER NOT NULL, provider TEXT NOT NULL, reason TEXT NOT NULL, status INTEGER, client TEXT NOT NULL, surface TEXT NOT NULL, app TEXT, app_version TEXT, capture TEXT);
 CREATE TABLE playback_fallback_daily (day TEXT NOT NULL, requested TEXT NOT NULL, actual TEXT NOT NULL, reason TEXT NOT NULL, server_fallbacks INTEGER NOT NULL DEFAULT 0, qoe_sessions INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, requested, actual, reason));
@@ -646,9 +648,13 @@ CREATE INDEX idx_media_originals_due ON media_originals (deleted_at, completed_a
 CREATE INDEX idx_media_originals_sweep ON media_originals (completed_at, video_id) WHERE deleted_at IS NULL AND keep IS NULL;
 CREATE INDEX idx_media_provider_refs_video ON media_provider_refs (video_id);
 CREATE INDEX idx_media_r2_verified_library ON media_r2_verified (library_id, video_id);
+CREATE INDEX idx_picture_blur_grey ON picture_blur (next_at) WHERE state = 'women' AND shown_rev IS NULL;
 CREATE INDEX idx_picture_blur_private ON picture_blur (path) WHERE clear = 'private';
+CREATE INDEX idx_picture_blur_public_due ON picture_blur (public_next_at) WHERE public_left = 1;
 CREATE INDEX idx_picture_blur_public_left ON picture_blur (next_at) WHERE public_left = 1;
 CREATE INDEX idx_picture_blur_waiting ON picture_blur (next_at) WHERE state = 'waiting';
+CREATE INDEX idx_picture_copies_due ON picture_copies (next_at) WHERE state IN ('new', 'going');
+CREATE INDEX idx_picture_copies_picture ON picture_copies (clear_rev);
 CREATE INDEX idx_playback_failure_daily_day ON playback_failure_daily (day);
 CREATE INDEX idx_playback_failures_received ON playback_failures (received_at);
 CREATE INDEX idx_playback_failures_video ON playback_failures (video_id, received_at DESC);
