@@ -131,10 +131,13 @@ not age-restricted, not live, not a Short, not turned off by an admin (the video
 waiting for a decision. A fact that is missing means `false`. Do not work it out on the device. It is not in lists, nor in
 the editor's view (`?for=edit`): only the video page asks.
 
-A new report, or an admin's "off", reaches the next opening of the video within about a minute. api-videos asks admin-api
-(`GET /internal/video-reports/:id`) whether a report is open, only while the switch is on and only for a video that may
-otherwise have an ad. It waits 300 ms at most; no answer means no ads, for 15 seconds. Before the switch can be turned on,
-this becomes one read of the search database, beside the list of videos and channels without ads.
+A new report, or an admin's "off", counts from the next opening of the video. Both are one read of the search database, only
+while the switch is on and only for a video that may otherwise have an ad; no answer means no ads. The videos with a
+report that waits for a decision are in `open_report_videos` (search migration 0202), a copy of what the reports
+database says (`shared-types/src/open-reports.ts`): written when a report is filed or decided, and put right by
+admin-api every 5 minutes. `open_report_sync` holds when that run was last complete. Before the first one, or 20 minutes
+after the last, the copy is not believed and no video has ads beside it; api-videos looks every hour and reports
+`cron:ads-open-reports` on the Errors page.
 
 A video whose length and shape aren't known can't be told from a Short, so it has no ads. Older videos without this data
 have none until the processing check has filled it in.

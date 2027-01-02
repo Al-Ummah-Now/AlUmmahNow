@@ -1192,7 +1192,7 @@ export class MessageProcessor {
       case MessageType.ReportCreate:
         const { description, subject } = message.payload as { description?: string; subject?: ReportSubject };
         const createdAt = timestamp || new Date().toISOString();
-        await storeReport(env.REPORTS_DB, { id: reportId, entityType, entityId, reporterId, reason, description: description || null, createdAt, subject: subject ?? null }, DELETED_USER_ID);
+        await storeReport(env, { id: reportId, entityType, entityId, reporterId, reason, description: description || null, createdAt, subject: subject ?? null }, DELETED_USER_ID, this.logger);
 
         this.logger.debug(`Report ${reportId} saved for ${entityType} ${entityId}`, {
           reason,
