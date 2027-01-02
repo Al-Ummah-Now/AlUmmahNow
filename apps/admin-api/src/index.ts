@@ -52,7 +52,7 @@ import widgetsRouter from './routers/widgets.router';
 import helpRouter from './routers/help.router';
 import invitesRouter from './routers/invites.router';
 import sitesRouter from './routers/sites.router';
-import { channelReportsRouter, reportOutcomesRouter } from './routers/channelReports.router';
+import { channelReportsRouter, reportOutcomesRouter, videoReportsRouter } from './routers/channelReports.router';
 import { siteDomainsStatusRouter, staffSiteDomainsRouter, studioSiteDomainsRouter } from './routers/siteDomains.router';
 import { runDomainChecks } from './lib/sites/domains';
 import { scheduleInviteSyncs } from './lib/invites';
@@ -284,6 +284,8 @@ app.route('/internal/site-domains', studioSiteDomainsRouter as never);
 app.route('/internal/site-domains-status', siteDomainsStatusRouter as never);
 // Whether a report about a channel is under review (api-videos' channel moves)
 app.route('/internal/channel-reports', channelReportsRouter as never);
+// Whether a report about a video is open (api-videos: no ads beside it)
+app.route('/internal/video-reports', videoReportsRouter as never);
 // What became of a person's own reports (api-videos' data export)
 app.route('/internal/report-outcomes', reportOutcomesRouter as never);
 

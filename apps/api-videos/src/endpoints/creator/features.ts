@@ -3,7 +3,8 @@
  * (shared-types features.ts, lib/features). Signed out: only the viewer-facing
  * ones. Web, Apple, Android and Desktop hide every entry point whose key is
  * not true. Admin switches reach it within 30 s (lib/features/switches.ts), so caches are short:
- * signed out `public, max-age=30` (the same for everyone), signed in revalidated every time. The
+ * signed out `public, max-age=30` (the same for everyone), signed in revalidated every time. A token that
+ * is not accepted answers as signed out, but without ads (it may be a paying member's) and is kept nowhere. The
  * ETag is a hash of the body; a matching If-None-Match gets 304 (wiki AUN-FEATURES §5.3).
  */
 import type { Context } from 'hono';
@@ -18,15 +19,18 @@ export async function handleUserFeatures(c: Context) {
 	const roles = (c.get('auth') as { payload?: { roles?: string[] } } | undefined)?.payload?.roles ?? null;
 	const raw = c.req.query('channelId');
 	const channelId = raw && CHANNEL_ID.test(raw) ? raw : null;
+	// Expired, revoked, or nobody could check it: someone is signed in there, and we can't say whether they pay
+	const unknownPerson = !userId && !!c.req.header('Authorization');
 	const headers = { 'Cache-Control': 'private, no-store', Vary: 'Authorization' };
 	try {
 		const country = ((c.req.raw as { cf?: { country?: unknown } }).cf?.country as string | undefined) ?? null;
 		const features = await computeFeatures(c.env as FeaturesEnv, { userId, roles }, channelId, { country, client: c.req.header(CLIENT_HEADER) ?? null, storefront: c.req.header(STOREFRONT_HEADER) ?? null });
+		if (unknownPerson) features.ads = false;
 		const body: UserFeaturesResponse = { success: true, version: USER_FEATURES_VERSION, features };
 		const json = JSON.stringify(body);
 		const etag = await bodyEtag(json);
 		const cached = {
-			'Cache-Control': userId ? 'private, max-age=0, must-revalidate' : 'public, max-age=30',
+			'Cache-Control': unknownPerson ? 'private, no-store' : userId ? 'private, max-age=0, must-revalidate' : 'public, max-age=30',
 			Vary: 'Authorization',
 			ETag: etag,
 		};

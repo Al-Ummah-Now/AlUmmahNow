@@ -19,7 +19,7 @@ what is on `main`.
 | Sponsors, campaigns, pictures, platforms, where ads are off | admin-api `/api/ads` | here |
 | Approval, stop and start | admin-api | A3 |
 | The admin's pages | admin-web | A4 |
-| `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | A5 |
+| `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | here |
 | Card on the website | web | A6 |
 | Report type `ad` | admin-api, web | A7 |
 | `POST /api/ads/count`, totals, report | api-videos, admin | A8 |
@@ -27,7 +27,11 @@ what is on `main`.
 ## What a client does
 
 1. Read `GET /api/me/features`. Go on only when `features.ads` is `true`. Missing, unreadable or `false` means no ads.
-   It is `false` for paying members, so a client never sends the plan, and never decides this itself.
+   It is `false` for paying members (also while a canceled plan is still paid for, and for a plan or a paid tier an admin
+   gave), so a client never sends the plan. Read it again after sign-in, sign-out and a purchase.
+   **Signed in, but no valid token: no ads.** The server answers `false` to a token it doesn't accept. A client that has an
+   account but no token to send (it expired and can't be renewed now) must not ask as if it were signed out: that answer
+   is for people without an account. It shows no ads until it has a token again.
 2. On the video page, go on only when the video's `adsAllowed` is `true`. Missing means no.
 3. Ask `GET /api/ads` after the page's own content. It fails, is slow or is empty: no card, and no message to the person.
 4. Pick one ad on the device (below). One per page opening, and the same one until the page is left.
@@ -89,9 +93,14 @@ query about the person or the page: the answer does not depend on them.
 
 ### Caching
 
-`Cache-Control: public, max-age=30`. The server's own copy is kept 30 seconds too, and is keyed by the state of the
-switch, so turning ads off or stopping a campaign reaches every new request within about a minute. A page or screen that
-is already open keeps its card.
+`Cache-Control: public, max-age=30`. The server's own copy is kept 30 seconds too. The switch is
+checked before that copy is read, so turning ads off doesn't wait for it; stopping a campaign reaches every new request
+within about a minute. A page or screen that is already open keeps its card.
+
+If the server can't read its ads it answers an empty list with `no-store`, so the next request asks again.
+
+One address may ask 600 times a minute (`ADS_LIMITER`): loose, because a mosque or a mobile network shares one. Over that
+is a 429 like any other failure: no card.
 
 Keep the answer in memory only. Never show an ad from an answer older than 5 minutes: ask again, or show none.
 
@@ -116,7 +125,16 @@ valid and always empty until their stores have answered (spec §2, §15).
 
 A boolean on `GET /api/v1/videos/:id`. True only for a public video in a category that may have ads, that is not for children,
 not age-restricted, not live, not a Short, not turned off by an admin (the video or its channel), and not reported and
-waiting for a decision. A fact that is missing means `false`. Do not work it out on the device.
+waiting for a decision. A fact that is missing means `false`. Do not work it out on the device. It is not in lists, nor in
+the editor's view (`?for=edit`): only the video page asks.
+
+A new report, or an admin's "off", reaches the next opening of the video within about a minute. api-videos asks admin-api
+(`GET /internal/video-reports/:id`) whether a report is open, only while the switch is on and only for a video that may
+otherwise have an ad. It waits 300 ms at most; no answer means no ads, for 15 seconds. Before the switch can be turned on,
+this becomes one read of the search database, beside the list of videos and channels without ads.
+
+A video whose length and shape aren't known can't be told from a Short, so it has no ads. Older videos without this data
+have none until the processing check has filled it in.
 
 The categories are a list of what is allowed (`AD_CATEGORIES`), so a category an admin adds has no ads until it is
 added to the code. Never: recitation of the Quran, tafsir, khutbahs, children's videos and news (`AD_NEVER_CATEGORIES`).

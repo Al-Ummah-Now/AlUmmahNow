@@ -19,6 +19,7 @@ import privacyRouter from './privacy.router';
 import libraryRouter from './library.router';
 import viewerBlocksRouter from './viewer-blocks.router';
 import notInterestedRouter from './not-interested.router';
+import adsRouter from './ads.router';
 import prayerRouter from './prayer.router';
 import usersRouter from './users.router';
 import notificationsRouter from './notifications.router';
@@ -137,6 +138,7 @@ export function registerAllRouters(openapi: any) {
   // Quran text from our Quran Foundation copy (AUN-CAPTIONS)
   openapi.route('/api/quran', quranRouter);
   openapi.route('/api', prayerRouter);
+  openapi.route('/api/ads', adsRouter);
 
   // Machine translation of titles and descriptions (AUN-CAPTIONS §5.8)
   openapi.route('/api/translate', translateRouter);
