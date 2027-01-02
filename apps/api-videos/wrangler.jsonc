@@ -213,13 +213,15 @@
 		{ "name": "LIVE_CHAT_IP_LIMITER", "namespace_id": "2341", "simple": { "limit": 120, "period": 60 } },
 		// Anonymous prayer-time and Hijri reads per IP (wiki Epic 21 §3); edge-cached, so a miss is rare
 		{ "name": "PRAYER_LIMITER", "namespace_id": "2351", "simple": { "limit": 60, "period": 60 } },
+		// Our own ads, per IP (docs/features/ads.md). Loose: a mosque or a mobile network shares one address
+		{ "name": "ADS_LIMITER", "namespace_id": "2391", "simple": { "limit": 600, "period": 60 } },
 		// Agent reads and writes per user at the edge, before the D1 tier limits (wiki AUN-AGENTS §6.4; ceilings, not the limits)
 		{ "name": "AGENT_READ_LIMITER", "namespace_id": "2371", "simple": { "limit": 600, "period": 60 } },
 		{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2381", "simple": { "limit": 120, "period": 60 } }
 	],
-	// Abuse counters for the admin Abuse panel (Turnstile outcomes, rate-limit hits; no personal data)
 	// The pictures of our ads are decoded and written again (lib/ads/image.ts); a picture that a person blurred, as a few dots of colour (lib/media/picture-tiny.ts)
 	"images": { "binding": "IMAGES" },
+	// Abuse counters for the admin Abuse panel (Turnstile outcomes, rate-limit hits; no personal data)
 	"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse" }],
 	"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
@@ -673,6 +675,8 @@
 				{ "name": "LIVE_CHAT_IP_LIMITER", "namespace_id": "2342", "simple": { "limit": 120, "period": 60 } },
 				// Anonymous prayer-time and Hijri reads per IP (wiki Epic 21 §3)
 				{ "name": "PRAYER_LIMITER", "namespace_id": "2352", "simple": { "limit": 60, "period": 60 } },
+				// Our own ads, per IP (docs/features/ads.md). Loose: a mosque or a mobile network shares one address
+				{ "name": "ADS_LIMITER", "namespace_id": "2392", "simple": { "limit": 600, "period": 60 } },
 				// Agent reads and writes per user at the edge, before the D1 tier limits (wiki AUN-AGENTS §6.4; ceilings, not the limits)
 				{ "name": "AGENT_READ_LIMITER", "namespace_id": "2372", "simple": { "limit": 600, "period": 60 } },
 				{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2382", "simple": { "limit": 120, "period": 60 } }

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Al Ummah Now API",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "description": "Public API v1 for Al Ummah Now apps. Additive changes ship in v1; breaking changes ship as a new version. Deprecated operations answer with Deprecation and Sunset headers. See API_VERSIONING.md."
   },
   "servers": [
@@ -25,6 +25,198 @@
     }
   ],
   "paths": {
+    "/api/v1/ads": {
+      "get": {
+        "tags": [
+          "Ads"
+        ],
+        "summary": "The ads showing now (anonymous)",
+        "description": "🌐 Public. Send nothing about the person: the answer is the same for everyone. Ask only when `features.ads` is true and, on the video page, when the video has `adsAllowed`. The client picks one by weight (docs/features/ads.md). An empty list means no ads: the switch or the platform is off, or nothing is live.",
+        "operationId": "get_AdsGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "home",
+                "watch"
+              ]
+            },
+            "required": true,
+            "name": "surface",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web",
+                "android",
+                "ios",
+                "macos",
+                "desktop",
+                "tv"
+              ],
+              "description": "ios: iPhone and iPad. desktop: Windows and Linux"
+            },
+            "required": true,
+            "description": "ios: iPhone and iPad. desktop: Windows and Linux",
+            "name": "platform",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ar"
+              ],
+              "description": "The language of the interface"
+            },
+            "required": true,
+            "description": "The language of the interface",
+            "name": "lang",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "At most 10 ads, with their texts in `lang`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "version": {
+                      "type": "number",
+                      "enum": [
+                        1
+                      ]
+                    },
+                    "ads": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "One language of one approved version. Hide, count and report use it"
+                          },
+                          "sponsor": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "sponsor",
+                                  "own"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "kind"
+                            ]
+                          },
+                          "paidBy": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Who paid, only when that is not the sponsor"
+                          },
+                          "headline": {
+                            "type": "string"
+                          },
+                          "body": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "image": {
+                            "type": "object",
+                            "properties": {
+                              "url": {
+                                "type": "string"
+                              },
+                              "alt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "url",
+                              "alt"
+                            ],
+                            "description": "16:9, on our own domain"
+                          },
+                          "link": {
+                            "type": "object",
+                            "properties": {
+                              "url": {
+                                "type": "string"
+                              },
+                              "domain": {
+                                "type": "string",
+                                "description": "What the link says: \"Open dalw.example\""
+                              }
+                            },
+                            "required": [
+                              "url",
+                              "domain"
+                            ]
+                          },
+                          "weight": {
+                            "type": "integer",
+                            "description": "1, 2 or 3: how often it is picked beside the others"
+                          },
+                          "startsAt": {
+                            "type": "string"
+                          },
+                          "endsAt": {
+                            "type": "string",
+                            "description": "The first moment it no longer shows"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "sponsor",
+                          "paidBy",
+                          "headline",
+                          "body",
+                          "image",
+                          "link",
+                          "weight",
+                          "startsAt",
+                          "endsAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "version",
+                    "ads"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A missing or unknown value"
+          }
+        }
+      }
+    },
     "/api/v1/analytics": {
       "get": {
         "tags": [
@@ -81517,6 +81709,10 @@
                         "locales"
                       ],
                       "description": "The channel's live scholar site, as GET /api/sites/by-channel/:channelId answers; null when it has none. Left out when it could not be read: ask that path then"
+                    },
+                    "adsAllowed": {
+                      "type": "boolean",
+                      "description": "Whether an ad may be beside this video (docs/features/ads.md). Missing means no"
                     }
                   },
                   "required": [

@@ -5,6 +5,9 @@
  * reviewed, for api-videos' channel moves (wiki AUN-CHANNEL-CLAIM §5). Says nothing about who
  * reported it or why. Read through idx_reports_open_entity.
  *
+ * GET /internal/video-reports/:id: whether a report about the video waits for a decision (new or being
+ * reviewed): api-videos shows no ads beside it (wiki AUN-ADS §2). Yes or no, nothing else.
+ *
  * POST /internal/report-outcomes {reporterId, ids}: what became of a person's own reports, for their
  * data export (Art. 15). Only their outcome and its date: never who decided, notes, or the other party.
  */
@@ -37,6 +40,15 @@ channelReportsRouter.get('/:id', async (c) => {
     .bind(c.req.param('id'))
     .first<{ found: number }>();
   return c.json({ success: true, result: { underReview: !!row } }, 200, { 'Cache-Control': 'no-store' });
+});
+
+export const videoReportsRouter = new Hono<Env>();
+videoReportsRouter.get('/:id', async (c) => {
+  if (!(await hasKey(c))) return apiError(c, 401, 'unauthorized');
+  const row = await c.env.REPORTS_DB.prepare(`SELECT 1 AS found FROM reports WHERE status IN ('pending', 'reviewing') AND entity_type = 'video' AND entity_id = ? LIMIT 1`)
+    .bind(c.req.param('id'))
+    .first<{ found: number }>();
+  return c.json({ success: true, result: { open: !!row } }, 200, { 'Cache-Control': 'no-store' });
 });
 
 /** Reports in one request. */
