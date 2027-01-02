@@ -49,6 +49,7 @@ export const HELP_ITEM_ROUTES: Record<HelpItemArea, string> = {
   'web-vitals': '/analytics/web-vitals',
   'site-visits': '/analytics',
   discovery: '/discovery',
+  ads: '/ads',
   'mobile-apps': '/mobile-apps',
   newsletter: '/newsletter',
   social: '/social',

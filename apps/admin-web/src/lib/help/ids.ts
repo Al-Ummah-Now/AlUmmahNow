@@ -19,7 +19,7 @@ import type { MessageKey } from '@/i18n/translate';
 export type HelpKind = 'card' | 'badge' | 'icon' | 'colour' | 'bar' | 'chart';
 
 /** Areas of the guide that hold card and sign help, in guide order. */
-export const HELP_ITEM_AREAS = ['costs', 'operations', 'moderation', 'errors', 'review-alerts', 'comments', 'community', 'contact', 'approvals', 'audit', 'auth-requests', 'category-suggestions', 'content', 'videos', 'channels', 'playlists', 'imports', 'deleted', 'media', 'live-streaming', 'captions', 'categories', 'translations', 'users', 'invites', 'tiers', 'tier-requests', 'emails', 'platform-settings', 'site-theme', 'app-config', 'release-notes', 'features', 'payments', 'age-rules', 'notifications', 'profile-emails', 'dashboard', 'web-vitals', 'site-visits', 'discovery', 'mobile-apps', 'newsletter', 'social', 'status', 'sites'] as const;
+export const HELP_ITEM_AREAS = ['costs', 'operations', 'moderation', 'errors', 'review-alerts', 'comments', 'community', 'contact', 'approvals', 'audit', 'auth-requests', 'category-suggestions', 'content', 'videos', 'channels', 'playlists', 'imports', 'deleted', 'media', 'live-streaming', 'captions', 'categories', 'translations', 'users', 'invites', 'tiers', 'tier-requests', 'emails', 'platform-settings', 'site-theme', 'app-config', 'release-notes', 'features', 'payments', 'age-rules', 'notifications', 'profile-emails', 'dashboard', 'web-vitals', 'site-visits', 'discovery', 'ads', 'mobile-apps', 'newsletter', 'social', 'status', 'sites'] as const;
 export type HelpItemArea = (typeof HELP_ITEM_AREAS)[number];
 
 const card = 'card' as const;
@@ -620,6 +620,20 @@ export const HELP_REGISTRY = {
     featured: card,
     'featured-source': badge,
     'featured-never-add': card,
+    history: card,
+  },
+  ads: {
+    show: card,
+    status: badge,
+    words: card,
+    where: card,
+    preview: card,
+    campaign: card,
+    'sponsor-kind': badge,
+    'sponsor-refused': badge,
+    platforms: card,
+    exclusions: card,
+    refused: card,
     history: card,
   },
   'mobile-apps': {

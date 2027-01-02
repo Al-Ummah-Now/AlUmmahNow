@@ -2,6 +2,7 @@
  * English UI strings for the admin panel.
  * `ar.ts` must provide exactly the same keys (enforced by the Messages type).
  */
+import ads from './ads.en';
 import help from './help.en';
 import jobsDash from './jobs-dashboard.en';
 
@@ -153,6 +154,7 @@ const en = {
     csam: 'CSAM cases',
     aiModeration: 'AI moderation',
     videoReview: 'Videos in review',
+    ads: 'Ads',
     discovery: 'Discovery',
     categories: 'Categories',
     categorySuggestions: 'Category suggestions',
@@ -515,6 +517,7 @@ const en = {
       failed: 'The translation did not work. Try again.',
     },
   },
+  ads,
   discovery: {
     title: 'Discovery',
     subtitle: 'What the home page, Trending, Popular and Explore show, and in what order. Lists are ranked every hour; pins and exclusions apply within minutes.',
@@ -2944,11 +2947,14 @@ const en = {
       one_step_per_person: 'You already took a step on this request.',
       already_approved: 'You already approved this request.',
       marked_them: 'You marked this person as tech staff.',
+      wrote_ad: 'You wrote this ad, or a part of it.',
+      no_ads_permission: 'Only admins who manage ads can approve it.',
       not_proposer: 'Only the person who asked can withdraw it.',
     },
     nobody: 'Nobody can approve this yet.',
     approve: 'Approve',
     approveTitle: 'Approve “{title}”?',
+    checksTitle: 'Check before you approve',
     approveBody: 'The change takes effect as soon as the last approval is in. Your approval is recorded with your name.',
     approveNote: 'Note (optional)',
     reject: 'Reject',
@@ -10729,6 +10735,15 @@ const en = {
       ads_sponsor_edit: 'Sponsor edited',
       ads_sponsor_delete: 'Sponsor deleted',
       ads_sponsor_restore: 'Sponsor restored',
+      ads_campaign_proposed: 'Ad sent for approval',
+      ads_campaign_approved: 'Ad approved',
+      ads_campaign_rejected: 'Ad refused',
+      ads_campaign_withdrawn: 'Approval request withdrawn',
+      ads_campaign_expired: 'Approval request expired',
+      ads_campaign_stale: 'Approval request out of date',
+      ads_campaign_failed: 'Approved ad could not start',
+      ads_campaign_applied: 'Approved ad started after a retry',
+      ads_campaign_stop: 'Campaign stopped',
       ads_campaign_create: 'Campaign created',
       ads_campaign_edit: 'Campaign edited',
       ads_campaign_delete: 'Campaign deleted',

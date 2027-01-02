@@ -1,0 +1,38 @@
+import { redirect } from 'next/navigation';
+import { CampaignForm } from '@/components/ads/CampaignForm';
+import { BackLink } from '@/components/content/parts';
+import { ErrorAlert } from '@/components/ui';
+import { getI18n } from '@/i18n/server';
+import { getAdCampaign, listUsableSponsors } from '@/lib/api/ads';
+import { requireTab } from '@/lib/area-access';
+import { loaded } from '../../load';
+
+export const dynamic = 'force-dynamic';
+
+/** Writing a new version of a campaign. What is approved keeps showing until the new version is approved. */
+export default async function EditAdPage({ params }: { params: Promise<{ id: string }> }) {
+  if (!(await requireTab('/ads', 'campaigns'))) return null;
+  const { id } = await params;
+  const { t } = await getI18n();
+  const own = `/ads/${encodeURIComponent(id)}`;
+  const data = await loaded('campaign', () => Promise.all([getAdCampaign(id), listUsableSponsors()]));
+  const campaign = data?.[0];
+  // What waits for an approval is what the approver reads; the campaign's page says so
+  if (campaign && (campaign.requestId || campaign.deletedAt)) redirect(own);
+  return (
+    <div>
+      <BackLink href={own} label={campaign?.name ?? t('ads.campaign.all')} testId="ads-back" />
+      {data && campaign ? (
+        <>
+          <div className="mb-4 max-w-3xl">
+            <h1 className="text-3xl font-bold text-fg">{t('ads.campaign.editTitle', { name: campaign.name })}</h1>
+            <p className="mt-1 text-fg-muted">{t(campaign.status === 'approved' ? 'ads.form.editIntro' : 'ads.form.intro')}</p>
+          </div>
+          <CampaignForm campaign={campaign} sponsors={data[1]} />
+        </>
+      ) : (
+        <ErrorAlert testId="ads-load-error">{t(data ? 'ads.errors.not_found' : 'ads.loadFailed')}</ErrorAlert>
+      )}
+    </div>
+  );
+}

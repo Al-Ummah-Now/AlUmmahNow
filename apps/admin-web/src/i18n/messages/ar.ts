@@ -1,4 +1,5 @@
 import type { Messages } from './en';
+import ads from './ads.ar';
 import help from './help.ar';
 import jobsDash from './jobs-dashboard.ar';
 
@@ -149,6 +150,7 @@ const ar: Messages = {
     csam: 'حالات الاستغلال الجنسي للأطفال',
     aiModeration: 'الإشراف الآلي',
     videoReview: 'مرئيات قيد المراجعة',
+    ads: 'الإعلانات',
     discovery: 'الاستكشاف',
     categories: 'التصنيفات',
     categorySuggestions: 'اقتراحات التصنيف',
@@ -512,6 +514,7 @@ const ar: Messages = {
       failed: 'لم تنجح الترجمة. حاول مرة أخرى.',
     },
   },
+  ads,
   discovery: {
     title: 'الاستكشاف',
     subtitle: 'ما تعرضه الصفحة الرئيسية والرائج والأكثر مشاهدة والاستكشاف، وبأي ترتيب. تُرتَّب القوائم كل ساعة، ويظهر التثبيت والاستبعاد خلال دقائق.',
@@ -2941,11 +2944,14 @@ const ar: Messages = {
       one_step_per_person: 'سبق أن اتخذتَ خطوة في هذا الطلب.',
       already_approved: 'سبق أن وافقتَ على هذا الطلب.',
       marked_them: 'أنت من وضع علامة الفريق التقني على هذا الشخص.',
+      wrote_ad: 'أنت من كتب هذا الإعلان أو جزءًا منه.',
+      no_ads_permission: 'لا يوافق عليه إلا المشرفون الذين يديرون الإعلانات.',
       not_proposer: 'لا يسحب الطلب إلا من قدّمه.',
     },
     nobody: 'لا أحد يستطيع الموافقة على هذا بعد.',
     approve: 'موافقة',
     approveTitle: 'الموافقة على «{title}»؟',
+    checksTitle: 'تحقّق قبل الموافقة',
     approveBody: 'يصبح التغيير نافذًا بمجرد اكتمال الموافقات. تُسجَّل موافقتك باسمك.',
     approveNote: 'ملاحظة (اختيارية)',
     reject: 'رفض',
@@ -10719,6 +10725,15 @@ const ar: Messages = {
       ads_sponsor_edit: 'عُدِّل راعٍ',
       ads_sponsor_delete: 'حُذف راعٍ',
       ads_sponsor_restore: 'استُعيد راعٍ',
+      ads_campaign_proposed: 'أُرسل إعلان للموافقة',
+      ads_campaign_approved: 'اعتُمد إعلان',
+      ads_campaign_rejected: 'رُفض إعلان',
+      ads_campaign_withdrawn: 'سُحب طلب الموافقة',
+      ads_campaign_expired: 'انتهت مدة طلب الموافقة',
+      ads_campaign_stale: 'لم يعد طلب الموافقة صالحًا',
+      ads_campaign_failed: 'تعذّر بدء إعلان معتمد',
+      ads_campaign_applied: 'بدأ إعلان معتمد بعد إعادة المحاولة',
+      ads_campaign_stop: 'أُوقفت حملة',
       ads_campaign_create: 'أُنشئت حملة',
       ads_campaign_edit: 'عُدِّلت حملة',
       ads_campaign_delete: 'حُذفت حملة',

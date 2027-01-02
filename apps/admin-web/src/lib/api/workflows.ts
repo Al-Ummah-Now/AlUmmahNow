@@ -117,8 +117,8 @@ export async function getWorkflowRuleHistory(type: WorkflowActionType, scope: st
 
 const post = (path: string, body: unknown) => requestAdmin(path, { method: 'POST', body: JSON.stringify(body) });
 
-export async function approveWorkflowRequest(id: string, version: number, note: string): Promise<ActionResult<WorkflowRequestView>> {
-  return toResult(async () => (await post(`/api/workflows/requests/${encodeURIComponent(id)}/approve`, { version, note: note.trim() || undefined })).result as WorkflowRequestView);
+export async function approveWorkflowRequest(id: string, version: number, note: string, checks?: string[]): Promise<ActionResult<WorkflowRequestView>> {
+  return toResult(async () => (await post(`/api/workflows/requests/${encodeURIComponent(id)}/approve`, { version, note: note.trim() || undefined, checks })).result as WorkflowRequestView);
 }
 
 export async function rejectWorkflowRequest(id: string, version: number, reason: string): Promise<ActionResult<WorkflowRequestView>> {

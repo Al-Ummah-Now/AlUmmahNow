@@ -52,7 +52,7 @@ import { pageLimit } from '../../middleware/page-limit';
 export class WorkflowError extends Error {
   constructor(
     readonly status: 400 | 403 | 404 | 409,
-    readonly code: WorkflowErrorCode | 'not_found' | 'invalid_request',
+    readonly code: WorkflowErrorCode | 'not_found' | 'invalid_request' | 'dates_over',
     readonly extra: Record<string, unknown> = {},
   ) {
     super(code);
@@ -276,13 +276,13 @@ function cleanText(v: unknown, max: number, required: boolean): string | null {
 // ---------------------------------------------------------------------------------------------------
 
 /** Accounts that may approve this request right now (for the inbox and notices), excluding the proposer. */
-async function eligibleApprovers(ctx: WorkflowCtx, extraBlocks: (userId: string) => Promise<string[]>, floor: WorkflowFloor, rule: WorkflowRuleConfig, proposedBy: string, subject: string | null, decidedBy: string[], approvedBy: string[]): Promise<string[]> {
+async function eligibleApprovers(ctx: WorkflowCtx, extraBlocks: (person: WorkflowActor) => Promise<string[]>, floor: WorkflowFloor, rule: WorkflowRuleConfig, proposedBy: string, subject: string | null, decidedBy: string[], approvedBy: string[]): Promise<string[]> {
   const ids = await ctx.directory.candidates(rule.approvers);
   const out: string[] = [];
   for (const id of ids) {
     if (id === proposedBy || id === subject) continue;
     const facts = await ctx.directory.facts(id);
-    if (!workflowApprovalBlocks(rule, floor, { proposedBy, subjectUserId: subject, decidedBy, approvedBy }, facts).length && !(await extraBlocks(id)).length) out.push(id);
+    if (!workflowApprovalBlocks(rule, floor, { proposedBy, subjectUserId: subject, decidedBy, approvedBy }, facts).length && !(await extraBlocks(facts)).length) out.push(id);
   }
   return out;
 }
@@ -360,7 +360,7 @@ export async function proposeChange(ctx: WorkflowCtx, actor: WorkflowActor, inpu
       rule.approvalsNeeded,
       at,
     );
-  const approvers = direct ? [] : await eligibleApprovers(ctx, async (u) => (await executor.approverBlocks?.(ctx, payload, u)) ?? [], floor, rule, actor.userId, subject, [actor.userId], []);
+  const approvers = direct ? [] : await eligibleApprovers(ctx, async (u) => (await executor.approverBlocks?.(ctx, payload, u.userId, u)) ?? [], floor, rule, actor.userId, subject, [actor.userId], []);
   const inbox = approvers.map((u) => ctx.db.prepare('INSERT OR IGNORE INTO workflow_inbox (user_id, request_id, created_at) VALUES (?, ?, ?)').bind(u, id, at));
   try {
     await ctx.db.batch([insert, stepStatement(ctx, id, null, actor.userId, 'propose', null, at), ...inbox]);
@@ -400,7 +400,7 @@ function facts(row: RequestRow, steps: StepRow[]) {
 async function blocksFor(ctx: WorkflowCtx, row: RequestRow, steps: StepRow[], actor: WorkflowActor): Promise<(WorkflowApprovalBlock | string)[]> {
   const rule = JSON.parse(row.rule) as WorkflowRuleConfig;
   const blocks: (WorkflowApprovalBlock | string)[] = workflowApprovalBlocks(rule, floorFor(row.action_type, row.scope), facts(row, steps), actor);
-  const extra = (await executors.get(row.action_type)?.approverBlocks?.(ctx, JSON.parse(row.payload), actor.userId)) ?? [];
+  const extra = (await executors.get(row.action_type)?.approverBlocks?.(ctx, JSON.parse(row.payload), actor.userId, actor)) ?? [];
   return [...blocks, ...extra.filter((b) => !blocks.includes(b))];
 }
 
@@ -415,6 +415,20 @@ async function markStale(ctx: WorkflowCtx, row: RequestRow): Promise<void> {
   if (changes(upd)) await emit(ctx, { kind: 'stale', requestId: row.id, type: row.action_type, actor: 'system', recipients: [row.proposed_by] });
 }
 
+/**
+ * Closes the open request on a target that was changed by hand (an ad that was stopped): it can only go stale, and
+ * until then it would keep the target locked. Returns whether there was one.
+ */
+export async function closeStaleRequest(ctx: WorkflowCtx, type: WorkflowActionType, kind: string, id: string): Promise<boolean> {
+  const row = await ctx.db
+    .prepare(`SELECT ${REQUEST_COLUMNS} FROM workflow_requests WHERE open_key = ? AND status IN ('pending', 'failed')`)
+    .bind(workflowOpenKey(type, kind, id))
+    .first<RequestRow>();
+  if (!row || !(await isStale(ctx, row))) return false;
+  await markStale(ctx, row);
+  return true;
+}
+
 async function isStale(ctx: WorkflowCtx, row: RequestRow): Promise<boolean> {
   const executor = executorFor(row.action_type);
   return (await executor.currentVersion(ctx, JSON.parse(row.payload))) !== row.base_version;
@@ -424,7 +438,7 @@ function needVersion(row: RequestRow, version: unknown): void {
   if (version !== undefined && version !== row.version) throw new WorkflowError(409, 'version_conflict', { version: row.version });
 }
 
-export async function approveRequest(ctx: WorkflowCtx, actor: WorkflowActor, id: string, input: { version?: number; note?: unknown }): Promise<WorkflowRequestView> {
+export async function approveRequest(ctx: WorkflowCtx, actor: WorkflowActor, id: string, input: { version?: number; note?: unknown; checks?: unknown }): Promise<WorkflowRequestView> {
   const row = await loadRow(ctx, id);
   if (row.status !== 'pending') throw new WorkflowError(409, 'request_closed', { status: row.status });
   needVersion(row, input.version);
@@ -438,6 +452,9 @@ export async function approveRequest(ctx: WorkflowCtx, actor: WorkflowActor, id:
     await markStale(ctx, row);
     throw new WorkflowError(409, 'request_stale');
   }
+  const ticked = Array.isArray(input.checks) ? input.checks : [];
+  const missing = (executorFor(row.action_type).approvalChecks ?? []).filter((c) => !ticked.includes(c.key)).map((c) => c.key);
+  if (missing.length) throw new WorkflowError(400, 'checks_missing', { checks: missing });
 
   const now = ctx.now();
   const at = now.toISOString();
@@ -486,14 +503,18 @@ export async function rejectRequest(ctx: WorkflowCtx, actor: WorkflowActor, id: 
   return getRequestView(ctx, id, actor);
 }
 
+async function mayWithdraw(ctx: WorkflowCtx, row: RequestRow, actor: WorkflowActor): Promise<boolean> {
+  return row.proposed_by === actor.userId || ((await executors.get(row.action_type)?.mayWithdraw?.(ctx, JSON.parse(row.payload), actor)) ?? false);
+}
+
 export async function withdrawRequest(ctx: WorkflowCtx, actor: WorkflowActor, id: string, input: { version?: number }): Promise<WorkflowRequestView> {
   const row = await loadRow(ctx, id);
-  if (row.proposed_by !== actor.userId) throw new WorkflowError(403, 'approval_not_allowed', { blocks: ['not_proposer'] });
+  if (!(await mayWithdraw(ctx, row, actor))) throw new WorkflowError(403, 'approval_not_allowed', { blocks: ['not_proposer'] });
   if (!['pending', 'failed'].includes(row.status)) throw new WorkflowError(409, 'request_closed', { status: row.status });
   needVersion(row, input.version);
   const recipients = (await ctx.db.prepare('SELECT user_id FROM workflow_inbox WHERE request_id = ?').bind(id).all<{ user_id: string }>()).results?.map((r) => r.user_id) ?? [];
   if (!(await close(ctx, row, actor.userId, 'withdraw', 'withdrawn', null))) throw new WorkflowError(409, 'version_conflict');
-  await emit(ctx, { kind: 'withdrawn', requestId: id, type: row.action_type, actor: actor.userId, recipients });
+  await emit(ctx, { kind: 'withdrawn', requestId: id, type: row.action_type, actor: actor.userId, recipients: [row.proposed_by, ...recipients] });
   return getRequestView(ctx, id, actor);
 }
 
@@ -659,13 +680,15 @@ export async function getRequestView(ctx: WorkflowCtx, id: string, viewer?: Work
     appliedAt: row.applied_at,
     steps: steps.map((s) => ({ seq: s.seq, actor: s.actor, kind: s.kind, note: s.note, stepUp: s.step_up === 1, at: s.at })),
   };
+  const checks = executors.get(row.action_type)?.approvalChecks;
+  if (checks?.length) view.approvalChecks = [...checks];
   if (viewer) {
     const blocks = row.status === 'pending' ? await blocksFor(ctx, row, steps, viewer) : [];
     const open = row.status === 'pending';
     view.can = {
       approve: open && !blocks.length,
       reject: open && !blocks.filter((b) => b !== 'already_approved' && b !== 'one_step_per_person').length,
-      withdraw: viewer.userId === row.proposed_by && ['pending', 'failed'].includes(row.status),
+      withdraw: ['pending', 'failed'].includes(row.status) && (await mayWithdraw(ctx, row, viewer)),
       blocks: blocks as WorkflowApprovalBlock[],
     };
   }
