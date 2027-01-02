@@ -64,6 +64,8 @@ export interface VideosState {
 	rest?: { failed: number; until: number };
 	/** How often in a row this video was lost before its check began */
 	lost?: { videoId: string; times: number };
+	/** How often in a row it could not be asked whether this video's file is there */
+	unasked?: { videoId: string; times: number };
 }
 /** ready: it has no video */
 export type VideoAnswer = { state: 'ready' } | { state: 'running' } | { state: 'women' } | { state: 'none' } | { state: 'long' } | { state: 'failed'; error: string } | null;
@@ -99,7 +101,7 @@ export interface VideosHost {
 
 /** The cron, and after each video. Nothing starts while one runs. */
 export async function beginVideo(host: VideosHost): Promise<void> {
-	const state = (await host.load()) ?? {};
+	let state = (await host.load()) ?? {};
 	if (state.run) {
 		if (host.now() > state.run.due + DEAD_MS) await plan(host, state, state.run);
 		return;
@@ -107,22 +109,48 @@ export async function beginVideo(host: VideosHost): Promise<void> {
 	if (state.rest && host.now() < state.rest.until) return;
 	const longest = await host.longest();
 	if (longest <= START_SECONDS) return;
+	// Given out, but asking for its file failed each time. Whether that is about the video or about api-videos, the next one's shows
+	let suspect: Next | undefined;
+	const release = (one: Next | undefined) => one && host.release(one.jobId).catch(() => undefined);
+	const wait = async (...given: (Next | undefined)[]) => {
+		for (const one of given) await release(one);
+		await host.save({ ...state, rest: { failed: state.rest?.failed ?? 0, until: host.now() + SHORT_REST_MS } });
+	};
 	for (let passed = 0; passed < PASSED_OVER; passed++) {
-		const next = await host.next(Math.floor((longest - START_SECONDS) / LEAST_A_SECOND));
-		if (!next) return;
+		const next = await host.next(Math.floor((longest - START_SECONDS) / LEAST_A_SECOND)).catch(async (error: unknown) => {
+			await release(suspect);
+			throw error;
+		});
+		if (!next) return suspect && wait(suspect);
 		let there: boolean;
 		try {
 			there = await host.wanted(next.jobId, true);
 		} catch (error) {
 			host.log('A file could not be asked for', { videoId: next.videoId, error: text(error) });
-			await host.release(next.jobId).catch(() => undefined);
-			return void await host.save({ ...state, rest: { failed: state.rest?.failed ?? 0, until: host.now() + SHORT_REST_MS } });
+			if (suspect) return wait(suspect, next);
+			const times = (state.unasked?.videoId === next.videoId ? state.unasked.times : 0) + 1;
+			state = { ...state, unasked: { videoId: next.videoId, times } };
+			if (times < MAX_LOST) return wait(next);
+			suspect = next;
+			continue;
 		}
+		try {
+			if (suspect) await host.tell(suspect.jobId, { result: 'failed', reason: 'its file can not be asked for' }, 0);
+			suspect = undefined;
+			// Before anything is paid, and the next one does not wait for it
+			if (!there) await host.tell(next.jobId, { result: 'failed', reason: 'its file is not there' }, 0);
+		} catch (error) {
+			host.log('A video without a file could not be told', { videoId: next.videoId, error: text(error) });
+			return wait(suspect, next);
+		}
+		state = lasting(state);
 		if (there) return start(host, state, next, longest);
-		// Before anything is paid, and the next one does not wait for it
-		await host.tell(next.jobId, { result: 'failed', reason: 'its file is not there' }, 0);
 	}
+	if (suspect) await wait(suspect);
 }
+
+/** What stays when a video goes on, or ends */
+const lasting = ({ rest, lost }: VideosState): VideosState => ({ ...(rest ? { rest } : {}), ...(lost ? { lost } : {}) });
 
 async function start(host: VideosHost, state: VideosState, next: Next, longest: number): Promise<void> {
 	const limit = Math.min(longest, Math.ceil(START_SECONDS + next.seconds * MOST_A_SECOND));
@@ -130,7 +158,7 @@ async function start(host: VideosHost, state: VideosState, next: Next, longest: 
 	const asked = await host.reserve(tryId, limit + MARGIN_SECONDS + next.makeSeconds);
 	if (!asked.granted) {
 		host.log('Videos wait: nothing may be spent', { reason: asked.reason });
-		await host.release(next.jobId);
+		await host.release(next.jobId).catch(() => undefined);
 		return void await host.save({ ...state, rest: { failed: state.rest?.failed ?? 0, until: host.now() + (asked.reason === 'limit' ? NO_MONEY_REST_MS : SHORT_REST_MS) } });
 	}
 	const startedAt = host.now();
@@ -143,17 +171,20 @@ async function start(host: VideosHost, state: VideosState, next: Next, longest: 
 		host.log('A check did not start', { videoId: next.videoId, error: text(error) });
 		await host.stop();
 		const settled = await settle(host, state, run);
-		// Only what is wrong with the video is a try of it: it waits a day then, and another one is next
-		if (error instanceof NoFile) await host.tell(next.jobId, { result: 'failed', reason: `its file could not be handed over: ${text(error)}`.slice(0, 300) }, used(host, run));
-		else await host.release(next.jobId).catch(() => undefined);
-		await host.save(resting(host, settled));
+		if (!(error instanceof NoFile)) {
+			await host.release(next.jobId).catch(() => undefined);
+			return void await host.save(resting(host, settled));
+		}
+		// What is wrong with the video is a try of it: it waits a day then, and another one is next. The rests of a container that does not start don't grow with it
+		await host.tell(next.jobId, { result: 'failed', reason: `its file could not be handed over: ${text(error)}`.slice(0, 300) }, used(host, run)).catch(() => host.release(next.jobId)).catch(() => undefined);
+		await host.save({ ...lasting(settled), rest: { failed: state.rest?.failed ?? 0, until: host.now() + FIRST_REST_MS } });
 	}
 }
 
 /** Nothing starts for a while, longer after each start in a row that failed */
-function resting(host: VideosHost, { rest, lost }: VideosState): VideosState {
-	const failed = (rest?.failed ?? 0) + 1;
-	return { ...(lost ? { lost } : {}), rest: { failed, until: host.now() + Math.min(LONGEST_REST_MS, FIRST_REST_MS * 2 ** Math.min(failed - 1, 10)) } };
+function resting(host: VideosHost, state: VideosState): VideosState {
+	const failed = (state.rest?.failed ?? 0) + 1;
+	return { ...lasting(state), rest: { failed, until: host.now() + Math.min(LONGEST_REST_MS, FIRST_REST_MS * 2 ** Math.min(failed - 1, 10)) } };
 }
 
 /** Every minute while one runs. */

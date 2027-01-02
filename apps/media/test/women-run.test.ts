@@ -229,6 +229,26 @@ describe('the job of the blurred version', () => {
 		assert.ok(Date.now() - began < 1000 && !w.up);
 	});
 
+	it('a look that is cut short says nothing: what was ready is kept, also when its time or its place is over', async () => {
+		for (const over of ['time', 'place'] as const) {
+			const { w, run, next, pass } = world();
+			await run.take(job());
+			await pass(0);
+			await pass(womenMaxSeconds(600) - 30);
+			w.now += 60_000;
+			if (over === 'place') w.keep = false;
+			const host = Object.getOwnPropertyDescriptor(run, 'host')!.value as { ask: () => Promise<unknown> };
+			const real = host.ask;
+			host.ask = () => { host.ask = real; w.answer = { jobId: 'women-job-1', status: 'ready' }; return new Promise(() => undefined); };
+			const look = next();
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			await run.giveWay();
+			await look;
+			await pass(0);
+			assert.equal(w.log.at(-1), 'report women-job-1 ready', over);
+		}
+	});
+
 	it('a container that is gone, or says nothing, when its time is over is an ordinary failed try', async () => {
 		for (const how of ['gone', 'silent'] as const) {
 			const { w, run, next, pass } = world();

@@ -181,6 +181,7 @@ describe('the queue of checks', () => {
 			assert.equal(await nextVideo(s.env, MAX, now + CHECK_LOST_MS - 1), null);
 			await saveCheck(s.env, one.jobId, { result: 'failed', reason: 'x' }, 10, now);
 			assert.equal(s.get(1).womenBlur, undefined);
+			assert.equal((await s.row(1)).next_at, now + DAY);
 			now += DAY;
 		}
 		assert.deepEqual([await nextVideo(s.env, MAX, now + 100 * DAY), (await s.row(1)).state, (await s.row(1)).used_seconds], [null, 'failed', 20]);
