@@ -87,7 +87,7 @@ async function keep(env: MediaEnv, { videoId, jobId: was, source: before, places
 	return !!done.meta.changes;
 }
 
-const claimed = (env: MediaEnv, jobId: string) => env.SEARCH_DB!.prepare("SELECT video_id AS videoId, source, tries FROM video_blur WHERE job_id = ? AND state = 'checking'").bind(jobId).first<{ videoId: string; source: string; tries: number }>();
+const claimed = (env: MediaEnv, jobId: string) => env.SEARCH_DB!.prepare("SELECT video_id AS videoId, source, tries, decided_json AS decidedJson FROM video_blur WHERE job_id = ? AND state = 'checking'").bind(jobId).first<{ videoId: string; source: string; tries: number; decidedJson: string | null }>();
 
 /** The pictures of the video that is checked, as one file without its sound: the smallest size that is enough. Null: not wanted any more. */
 export async function videoToCheck(env: MediaEnv, jobId: string): Promise<{ body: ReadableStream; size?: number } | null> {
@@ -137,7 +137,7 @@ export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswe
 	const { videoId } = row;
 	const end = (state: string, { error = null, nextAt = 0, tries = row.tries, checked = false }: { error?: string | null; nextAt?: number; tries?: number; checked?: boolean } = {}) =>
 		env.SEARCH_DB!.prepare(
-			"UPDATE video_blur SET state = ?3, error = ?4, next_at = ?5, tries = ?6, used_seconds = used_seconds + ?7, checked_at = COALESCE(?8, checked_at), updated_at = ?9 WHERE video_id = ?1 AND job_id = ?2 AND state = 'checking'",
+			"UPDATE video_blur SET state = ?3, rank = CASE WHEN ?3 = 'waiting' THEN rank ELSE 0 END, error = ?4, next_at = ?5, tries = ?6, used_seconds = used_seconds + ?7, checked_at = COALESCE(?8, checked_at), updated_at = ?9 WHERE video_id = ?1 AND job_id = ?2 AND state = 'checking'",
 		).bind(videoId, jobId, state, error, nextAt, tries, Math.ceil(usedSeconds), checked ? now : null, now).run();
 	if (answer.result === 'long') return await end('long'), { saved: true, making: false };
 	if (answer.result === 'failed') {
@@ -153,8 +153,8 @@ export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswe
 	if (!video || !of || contentOf(video) !== row.source || !(await blurWomenOn(env))) return later();
 	if ((await saveVideoCheck(env as never, videoId, { of, result: answer.result }, now)) !== 'written') return later();
 	// What a person decided about the video is stronger than what was found
-	const wanted = answer.result === 'women' && (await repo(env).getObject(videoId))?.womenBlur?.result === 'women';
-	if (wanted && (await orderVersion(env, videoId, answer.places, now, { jobId, usedSeconds }))) return { saved: true, making: true };
+	const wanted = (answer.result === 'women' || row.decidedJson) && (await repo(env).getObject(videoId))?.womenBlur?.result === 'women';
+	if (wanted && (await orderVersion(env, videoId, answer.result === 'women' ? answer.places : { tracks: [] }, now, { check: { jobId, usedSeconds } }))) return { saved: true, making: true };
 	await end('done', { checked: true });
 	if (answer.result === 'none') await env.SEARCH_DB!.prepare('UPDATE video_blur SET rev = NULL WHERE video_id = ?1 AND job_id = ?2').bind(videoId, jobId).run();
 	return { saved: true, making: false };
