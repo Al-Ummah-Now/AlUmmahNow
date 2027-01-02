@@ -11,7 +11,8 @@ let logged: unknown[][];
 beforeEach(() => {
   logged = [];
   mock.timers.enable({ apis: ['setTimeout'] });
-  mock.method(console, 'error', (...args: unknown[]) => { logged.push(args); });
+  // Only the reporter's own lines: Node 22 warns through console.error that MockTimers is experimental
+  mock.method(console, 'error', (...args: unknown[]) => { if (String(args[0]).startsWith('[Errors]')) logged.push(args); });
 });
 afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
 
