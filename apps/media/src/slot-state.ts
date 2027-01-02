@@ -53,6 +53,8 @@ export interface SlotLine {
 /** A container that only encodes windows of another video's long transcode (split.ts). */
 export interface HelperLease extends Lease {
 	videoId: string;
+	/** No helper but work nobody waits for (acquireSpare). It is the first to go */
+	spare?: true;
 }
 export interface Waiter {
 	jobId: string;
@@ -139,12 +141,7 @@ export function acquireSlot(prev: SlotState, videoId: string, jobId: string, ran
 		delete state.waiters[videoId];
 		// A start: the next waiting job may open one more slot
 		state.stepArmed = true;
-		// A long video's helpers had only what was free. The newest one goes first: it has done the least
-		const over = Object.keys(state.leases).length + Object.keys(state.helpers).length - range.max;
-		for (const [name] of Object.entries(state.helpers).sort(([, a], [, b]) => b.since - a.since).slice(0, Math.max(0, over))) {
-			delete state.helpers[name];
-			evicted.push(name);
-		}
+		evicted.push(...evictOver(state, range));
 		return { state, answer: answer(true, 0), evicted };
 	};
 	// Within the current allowance (min, or what autoscaling has opened)
@@ -159,16 +156,37 @@ export function acquireSlot(prev: SlotState, videoId: string, jobId: string, ran
 	return { state, answer: answer(false, ahead), evicted };
 }
 
+/** Who has to stop so that no more containers run than may: what nobody waits for first, then the newest helper, which has done the least. Changes `state`. `spare`: only the former. */
+function evictOver(state: SlotState, range: TranscodeRange, spare = false): string[] {
+	const over = Object.keys(state.leases).length + Object.keys(state.helpers).length - range.max;
+	const names = Object.entries(state.helpers).filter(([, h]) => !spare || h.spare).sort(([, a], [, b]) => Number(!!b.spare) - Number(!!a.spare) || b.since - a.since).slice(0, Math.max(0, over)).map(([name]) => name);
+	for (const name of names) delete state.helpers[name];
+	return names;
+}
+
 /**
  * Up to `names.length` helpers for a long video, only from what no job uses or waits for, below the range's max.
- * They never count against a job that asks for a slot (acquireSlot evicts them). Pure.
+ * They never count against a job that asks for a slot (acquireSlot evicts them), and work that nobody waits for makes room for them (`evicted`). Pure.
  */
-export function acquireHelpers(prev: SlotState, videoId: string, jobId: string, names: string[], range: TranscodeRange, now: number): { state: SlotState; granted: string[] } {
+export function acquireHelpers(prev: SlotState, videoId: string, jobId: string, names: string[], range: TranscodeRange, now: number): { state: SlotState; granted: string[]; evicted: string[] } {
 	const state = pruneSlots(prev, now);
-	if (waitsForSlot(state) || state.leases[videoId]?.jobId !== jobId) return { state, granted: [] };
-	const room = Math.max(0, range.max - Object.keys(state.leases).length - Object.keys(state.helpers).length);
+	if (waitsForSlot(state) || state.leases[videoId]?.jobId !== jobId) return { state, granted: [], evicted: [] };
+	const room = Math.max(0, range.max - Object.keys(state.leases).length - Object.values(state.helpers).filter((h) => !h.spare).length);
 	const granted = names.filter((name) => !state.helpers[name]).slice(0, room);
 	for (const name of granted) state.helpers[name] = { videoId, jobId, since: now, until: now + LEASE_MS };
+	return { state, granted, evicted: evictOver(state, range, true) };
+}
+
+/**
+ * A place for work that nobody waits for (the version with only the women blurred): one at a time, only while no job waits, and where more than
+ * one container may run, one stays free for the next job. Like a helper it counts against no job, and stops when one needs its place. Pure.
+ */
+export function acquireSpare(prev: SlotState, name: string, videoId: string, jobId: string, range: TranscodeRange, now: number): { state: SlotState; granted: boolean } {
+	const state = pruneSlots(prev, now);
+	const held = state.helpers[name];
+	const used = Object.keys(state.leases).length + Object.keys(state.helpers).length;
+	const granted = !!held?.spare || (!waitsForSlot(state) && !Object.values(state.helpers).some((h) => h.spare) && used + 1 <= Math.max(1, range.max - 1));
+	if (granted) state.helpers[name] = { videoId, jobId, since: held?.since ?? now, until: now + LEASE_MS, spare: true };
 	return { state, granted };
 }
 

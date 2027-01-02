@@ -15,8 +15,10 @@ while no blurred versions are made.
 | What the API gives out: one decision, `choosePlayback` | `apps/api-videos/src/lib/media/playback.ts`, `src/lib/blur-women.ts` |
 | No clear address in any answer | `apps/api-videos/src/middleware/blur-guard.ts`, `src/lib/media/blur-guard.ts` |
 | The clear version, after the viewer used the switch on the video | `POST /api/videos/:id/clear-playback` (`endpoints/video/videoPlayback.ts`) |
+| The queue of checks | `apps/api-videos/src/lib/media/video-blur-queue.ts`, `apps/blur-check/src/videos.ts`, `apps/blur-check/container/video.py` |
+| The making of the blurred version | `apps/api-videos/src/lib/media/video-blur-make.ts`, `apps/media/src/women-run.ts`, `apps/media/container/women.mjs` |
 
-Nothing checks a video or makes a blurred version yet. While the switch is off every answer is the same
+The check of videos runs on QA only, while the switch is on there. While the switch is off every answer is the same
 as before.
 
 ## The record
@@ -87,10 +89,87 @@ keeps the amount, and every job of the feature asks it before it starts a contai
   at $30. Brands share their environment's part.
 - A job reserves the most it can cost, by the longest time its container may run, and is stopped at that time.
   Every try reserves again. What it really used takes the place of the reservation.
-- Each kind of job stops at its part of the month's total, whoever spent it (`CEILING`): checks of videos at 70%, uploaded
-  pictures at 85%, and the making of blurred versions (`veil`) at 100%. What can't be paid for any more is shown as it is.
+- Each kind of job stops at its part of the month's total, whoever spent it (`CEILING`): checks of videos at 80%, uploaded
+  pictures at 90%, and later tries of blurred versions (`women`) at 100%. What can't be paid for any more is shown as it is.
+- **A check reserves the making of its blurred version as well**, as the one is worth nothing without the other. When women are found that part is kept under
+  the video's name (`holdBlur`), and the making takes its place. When none are found it is free again. Kept and never used, it counts as spent after a day.
+- **One video may use a tenth of the month's limit for its check** (`ONE_VIDEO`): $2.30 in production, $0.60 on QA.
 - Anything unreadable or lost counts as spent, and then nothing starts.
 - `GET /internal/blur-budget` on the media Worker tells the month's use. Storage and requests are not in it.
+
+## The files of the blurred version
+
+`lib/media/r2-delivery.ts` looks after them as it does after an encode.
+
+- They lie in the folder that fits the video: the public one of a public video, else the private one. The clear version beside a blurred one is
+  always private, also of a public video; its addresses are signed and end.
+- After a new encode of the same file the blurred version goes on playing. With **another file** (a Studio edit, a replaced file, one sent again after it was
+  refused, or one whose length differs by more than a second) the answer and the version leave the record in the moment the new file plays, which
+  plays as it is until it is checked.
+- A version that the record does not name any more is deleted after its time, like a replaced encode, as somebody may be watching it.
+- Separate sound tracks are copied into it, and its own master (`master_a1.m3u8`) names them. When one of them may not be heard any more, `master.m3u8`
+  plays, with the video's own sound. Only the tracks that it has are offered.
+
+## The queue of checks
+
+Every public video with a finished encode waits until its row in `video_blur` says otherwise (`nextVideo`), so nobody has to fill the queue. First what the team waits for (`rank`; nothing sets it yet, the team's decisions will), then
+videos of the last seven days, the newest first, then the others, the most watched first. A waiting video plays as it is.
+
+- **One at a time.** `apps/blur-check` asks for the next, reserves the money, hands the file (the smallest size from 480 lines, without sound) to its container, which has no internet, and looks at it every minute.
+  Every five minutes it asks whether the video is still wanted: one that was deleted, replaced or taken down meanwhile, or the switch turned off, ends the check, and its file goes with the container.
+- **Women found:** the record says so at once, and the blurred version is ordered. What a person decided about the video is stronger. **None:** it is done, also after a new encode of the same file. **Another file** begins again.
+- **Too long** (`long`): one that can't fit into what one video may cost is not begun, and one that turns out so is stopped early: once a tenth of its time is used, what it came through tells how
+  long all of it would take. By the price of QA's measuring, production's $2.30 is about 1.8 hours of a talk show, 34 minutes with an audience, or 10 minutes of a crowd.
+- **Failed or lost:** two checks at most, a day apart. A video without its file, or whose file can't be handed over, counts as tried, and the next one goes on; whether the file is there is asked before anything is paid.
+  A container that does not start, or is lost before its check began (a deploy does that), is no try, and the next start waits 30 minutes, longer each time; the third loss in a row of the same video is one.
+  After a file that could not be handed over it is always 30 minutes. Where api-videos can't say whether the file is there, the video waits on; the third time in a row that is its failure only when the next video can be asked for, as otherwise api-videos is away.
+- **What a check used is counted once**, and the money for the blurred version is kept until that is made, or given back when none is ordered. An answer that is told again changes nothing.
+- **No money:** nothing is asked for six hours; ten minutes when the limit could not be read. The next one on the list is never skipped for a shorter one, so up to what one video may cost can stay unused at the end of a month.
+- `GET /internal/blur-videos` tells how many wait, were checked and are blurred, the hours checked this month, and lists those that were too long or failed, with the reason. `POST /internal/blur-videos/recheck`
+  (`?video=` for one) lets these wait again. Where only the blurred version failed, that is made again from the places that were kept, without a new check. The money is at `GET /internal/blur-budget` of the media Worker.
+
+## Making the blurred version
+
+`orderVersion` (`lib/media/video-blur-make.ts`) has it made, once a check says where the women are. Until it is there, and when it can't be made,
+the video plays as it is. Nothing of this runs while the switch is off.
+
+1. The places go to a file of the private bucket (`priv/<id>/places/<rev>.json`), the video's row in `video_blur` (migration 0201) says `making`, and a
+   message goes to the transcode queue. The row is written first, so a lost message is found again.
+2. The media Worker asks what to make (`/internal/media/women/work`), reserves the longest it may take, and runs the container, which writes the files to the private folder.
+3. It tells the end (`/internal/media/women`). The version goes on the record, and the move to the public folder follows as for an encode.
+
+- **Every ten minutes** a job without word for two hours is sent again, the same one; where it is under way the media Worker says so (`working`), and that is no try. When nobody
+  answers the last of five sendings either, the row says `failed`. A job that failed twice is tried once more after a day. One that took longer than it may (five minutes and the video's own length), or can't work, is not tried
+  again. The row's `error` says why. Waiting for money, for uploads, or for a video that is in the trash, is no try.
+- **Uploads go first.** One version is made at a time, in a container that no upload needs (`acquireSpare` in `slot-state.ts`), and where more than one may run, one stays free. When an upload
+  needs the container all the same, or a long upload wants it as a helper, the work stops first and begins again later. The upload waits for that only, and not for the report. What it used until then counts. It waits longer after each time, from two minutes
+  to about an hour, and when it has used more than the longest time of one try, it is left for a day. So a version costs at most twice that time a day, however often it is stopped. After three days that ended so it is given up, with that reason (`WOMEN_STOPPED`),
+  and made again only when somebody asks for it (`recheck`).
+- **New separate sound tracks:** the version is made again with them, from the same places. The one that is there plays meanwhile.
+- **No clear encode is ever deleted here:** a folder that the record names, as a blurred version or as an encode, now or retired, stays whatever a report says.
+- **Files of a job that is not wanted any more** (a newer order, another file, a deleted video, a track taken away meanwhile) are deleted when it ends.
+
+`apps/media/container/women.mjs` tells FFmpeg what to do. Each time stays what it is in the clear version (`-copyts`), so picture, sound, separate sound tracks and subtitles
+fit as they do there; `test/women.test.ts` measures it with a flash and a beep.
+
+- The check says where each woman is, five times a second. Her whole place is blurred from one look before she is first seen to one
+  after the last, all of her way between two looks, with a margin of 8% of her longer side. A small grey picture, ten a second, carries that; its
+  edge fades over two of its dots, outside of her place.
+- In her place the picture is brought down to 2 dots on its shorter side. With 3 it could be made out that somebody sits there, with 18 hair and shoulders.
+- The sound is copied, never encoded again.
+- **The sizes are those of every video** (360p, 720p and 1080p, never above its own), from one decoding: it is what everybody sees, and slides and text in it have to stay readable on a large screen.
+
+**What an hour of video costs**, by three openly licensed clips (`apps/blur-check`, 2027-01-01 and 02). Measured: the seconds of a container with 4 CPUs, those of the check on QA before the large model was
+asked less often (next section), those of the encode on GitHub's machine, which is not the one it will run on. Calculated: every price, as seconds × $0.401 per container hour, and the hours. Left out: the start of a container, and
+reading and writing the files, about a cent or two per video.
+
+| | Check | Encode to 720p | Encode to 1080p | Check and 1080p together | Hours for production's $23 | Hours for $30 |
+|---|---|---|---|---|---|---|
+| Talk show | $1.28 | $0.08 | $0.20 | $1.48 | 15.6 | 20.3 |
+| With an audience | $4.06 | $0.06 | $0.14 | $4.20 | 5.5 | 7.1 |
+| A crowd | $13.05 | $0.09 | **$0.25** | $13.30 | 1.7 | 2.3 |
+
+1080p takes about 2.5 times as long as 720p. That costs 8%, 2% and 1% of the hours, and is accepted for the readable text (2027-01-02).
 
 ## Asking the large model less often
 
@@ -281,7 +360,7 @@ another request came in since. What is under a takedown, or a video in the trash
   What failed five times is in the daily item on the Errors page.
 - **A picture that is shown** gets a public copy; its blurred one is kept for the way back. A picture that a person blurred is blurred as a whole, as nobody said where she
   stands: a copy of 8 dots (`picture-tiny.ts`, Cloudflare's Images binding), made in the same moment. It is grey until then, or when that fails, takes longer than 10 seconds or the picture is over 20 MB (all that the binding takes).
-  The cron tries again after 2 minutes, then 4, five times in all, while the switch is on (`blurGreyPictures`). What is still grey is in the daily item on the Errors page.
+  The cron tries again after 2 minutes, then 4, five times in all, while the switch is on (`finishGreyPictures`), but not one under a takedown. What is still grey is in the daily item on the Errors page.
   **That binding is outside the $30 counter**, so only a person's decision may use it, with those few tries, never anything that runs by itself (a test holds that).
   When it is undone the picture is shown again, also one whose check had failed, which can then be checked again.
 - **A failed picture that was checked again since** stays as that check left it: a `keep` or an undo that would have left it `failed` then changes nothing.

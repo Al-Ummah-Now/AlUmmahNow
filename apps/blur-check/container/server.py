@@ -1,19 +1,22 @@
 """
 Port 8080. Started with WORK=pictures it checks uploaded pictures: POST /picture with the file, and the answer is 200 with
-the blurred copy and its type in `X-Ext`, 204 where there is no woman, or 422 for a file it can't read. With
-WORK=measure it runs the measurement, and with anything else it does nothing. GET /status tells how it stands.
+the blurred copy and its type in `X-Ext`, 204 where there is no woman, or 422 for a file it can't read. With WORK=video it
+checks one video: POST /video?seconds=&limit= with the file (202), then GET /status until it says `women`, `none`, `long` or `failed`, and
+GET /places for where the women are. With WORK=measure it runs the measurement, and with anything else it does nothing.
 """
 import json
 import os
 import subprocess
 import sys
 import threading
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_BYTES = 30 * 1024 * 1024
 state = {"state": "running"}
 one_at_a_time = threading.Lock()
 models = None
+found = None
 
 
 def measure():
@@ -25,6 +28,19 @@ def measure():
         state = {"state": "failed", "error": "no result"}
 
 
+def look(path, seconds, limit):
+    global state, found
+    from video import TooLong, check_video
+
+    try:
+        found = check_video(path, seconds, limit, models)
+        state = {"state": "women" if found else "none"}
+    except TooLong:
+        state = {"state": "long"}
+    except Exception as e:  # whatever it is, it is told
+        state = {"state": "failed", "error": f"{type(e).__name__}: {e}"[:300]}
+
+
 class Server(BaseHTTPRequestHandler):
     def answer(self, status, body=b"", **headers):
         self.send_response(status)
@@ -34,10 +50,50 @@ class Server(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def pieces(self):
+        """The body, whether its length was told or not."""
+        if "chunked" in (self.headers.get("transfer-encoding") or "").lower():
+            while size := int(self.rfile.readline().split(b";")[0], 16):
+                while size:
+                    data = self.rfile.read(min(size, 1 << 20))
+                    if not data:
+                        raise ConnectionError("the file broke off")
+                    size -= len(data)
+                    yield data
+                self.rfile.readline()
+            while self.rfile.readline().strip():
+                pass
+            return
+        size = int(self.headers.get("content-length") or 0)
+        while size:
+            data = self.rfile.read(min(size, 1 << 20))
+            if not data:
+                raise ConnectionError("the file broke off")
+            size -= len(data)
+            yield data
+
+    def video(self, query):
+        global state
+        try:
+            seconds, limit = (float(query[k][0]) for k in ("seconds", "limit"))
+        except (KeyError, ValueError):
+            return self.answer(400)
+        with open("/tmp/video.mp4", "wb") as f:
+            for data in self.pieces():
+                f.write(data)
+        state = {"state": "running"}
+        threading.Thread(target=look, args=("/tmp/video.mp4", seconds, limit), daemon=True).start()
+        self.answer(202)
+
     def do_GET(self):
+        if self.path == "/places" and found:
+            return self.answer(200, found, content_type="application/json")
         self.answer(200, json.dumps(state).encode(), content_type="application/json")
 
     def do_POST(self):
+        at = urlsplit(self.path)
+        if at.path == "/video" and models is not None and state["state"] == "ready":
+            return self.video(parse_qs(at.query))
         size = int(self.headers.get("content-length") or 0)
         if self.path != "/picture" or models is None or not 0 < size <= MAX_BYTES:
             return self.answer(400)
@@ -59,7 +115,7 @@ class Server(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     work = os.environ.get("WORK")
-    if work == "pictures":
+    if work in ("pictures", "video"):
         from check import Models
 
         models = Models("/models")

@@ -1,8 +1,8 @@
 /** The TranscodeSlots Durable Object (rules and state in slot-state.ts). */
 import { DurableObject } from 'cloudflare:workers';
-import { acquireHelpers, acquireSlot, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotLine, type SlotState, waitingExports } from './slot-state';
+import { acquireHelpers, acquireSlot, acquireSpare, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotLine, type SlotState, waitingExports } from './slot-state';
 import type { ExportWait, TranscodeRange } from '@al-ummah/shared-types';
-import { blurLimit, emptyBudget, reserveBlur, settleBlur, viewBudget, type BlurBudget, type BlurBudgetView, type BlurJobKind, type BlurReservation } from './blur-budget';
+import { blurLimit, currentBudget, emptyBudget, holdBlur, reserveBlur, settleBlur, viewBudget, type BlurBudget, type BlurBudgetView, type BlurJobKind, type BlurReservation } from './blur-budget';
 import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { errorText, log, type Env } from './env';
 
@@ -21,18 +21,28 @@ export class TranscodeSlots extends DurableObject<Env> {
 	async acquire(videoId: string, jobId: string, range: TranscodeRange, line?: SlotLine): Promise<SlotAnswer> {
 		const { state, answer, evicted } = acquireSlot(await this.load(), videoId, jobId, range, Date.now(), line);
 		await this.ctx.storage.put('slots', state);
-		if (evicted.length) {
-			const stopped = Promise.all(evicted.map((id) => this.env.TRANSCODER.get(this.env.TRANSCODER.idFromString(id)).stopHelping('a job needs its place')
-				.catch((error: unknown) => log.warn('[MediaSlots] Could not stop a helper', { helper: id, error: errorText(error) }))));
-			let timer: ReturnType<typeof setTimeout> | undefined;
-			await Promise.race([stopped, new Promise((resolve) => { timer = setTimeout(resolve, EVICT_WAIT_MS); })]);
-			clearTimeout(timer);
-		}
+		await this.stopThose(evicted);
 		return answer;
 	}
 
+	private async stopThose(evicted: string[]): Promise<void> {
+		if (!evicted.length) return;
+		const stopped = Promise.all(evicted.map((id) => this.env.TRANSCODER.get(this.env.TRANSCODER.idFromString(id)).stopHelping('a job needs its place')
+			.catch((error: unknown) => log.warn('[MediaSlots] Could not stop a helper', { helper: id, error: errorText(error) }))));
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		await Promise.race([stopped, new Promise((resolve) => { timer = setTimeout(resolve, EVICT_WAIT_MS); })]);
+		clearTimeout(timer);
+	}
+
 	async acquireHelpers(videoId: string, jobId: string, ids: string[], range: TranscodeRange): Promise<string[]> {
-		const { state, granted } = acquireHelpers(await this.load(), videoId, jobId, ids, range, Date.now());
+		const { state, granted, evicted } = acquireHelpers(await this.load(), videoId, jobId, ids, range, Date.now());
+		await this.ctx.storage.put('slots', state);
+		await this.stopThose(evicted);
+		return granted;
+	}
+
+	async acquireSpare(id: string, videoId: string, jobId: string, range: TranscodeRange): Promise<boolean> {
+		const { state, granted } = acquireSpare(await this.load(), id, videoId, jobId, range, Date.now());
 		await this.ctx.storage.put('slots', state);
 		return granted;
 	}
@@ -72,10 +82,21 @@ export class TranscodeSlots extends DurableObject<Env> {
 		return (await this.ctx.storage.get<BlurBudget>('blur-budget')) ?? emptyBudget(Date.now());
 	}
 
-	async reserveBlur(tryId: string, kind: BlurJobKind, seconds: number): Promise<BlurReservation> {
-		const { state, answer } = reserveBlur(await this.budget(), blurLimit(this.env.BLUR_BUDGET_CENTS), tryId, kind, seconds, Date.now());
+	async reserveBlur(tryId: string, kind: BlurJobKind, seconds: number, held?: string): Promise<BlurReservation> {
+		const { state, answer } = reserveBlur(await this.budget(), blurLimit(this.env.BLUR_BUDGET_CENTS), tryId, kind, seconds, Date.now(), held);
 		await this.ctx.storage.put('blur-budget', state);
 		return answer;
+	}
+
+	async holdBlur(id: string, seconds: number): Promise<void> {
+		await this.ctx.storage.put('blur-budget', holdBlur(await this.budget(), id, seconds, Date.now()));
+	}
+
+	/** What was kept is not needed: nothing ran. */
+	async dropBlurHold(id: string): Promise<void> {
+		const state = currentBudget(await this.budget(), Date.now());
+		delete state.open[id];
+		await this.ctx.storage.put('blur-budget', state);
 	}
 
 	async settleBlur(tryId: string, seconds: number): Promise<void> {

@@ -20,7 +20,8 @@ import { logger } from '../logger';
 import { isPictureUnderTakedown, isUnderTakedown } from '../privacy/erase-targets';
 import R2Repository from '../r2Repo';
 import { imagePathInRoot } from './imageFiles';
-import { setPictureState, type PictureCase, type PictureCheckEnv } from './picture-check';
+import { blurGreyPictures, setPictureState, type PictureCase, type PictureCheckEnv } from './picture-check';
+import { followUpRenditions } from './r2-delivery';
 import { contentOf, isHeld, writeAnswer, type AnsweredVideo, type Result } from './video-blur-answer';
 
 export type CorrectionsEnv = PictureCheckEnv & { channels?: R2Bucket };
@@ -328,8 +329,9 @@ export async function decideCorrection(env: CorrectionsEnv, { id, actorId, decis
 		db.prepare(
 			`UPDATE blur_cases SET status = 'decided', waiting_since = NULL, rank = NULL, decision = ?3, decided_by = ?4, decided_at = ?5, decided_version = version + 1, decisions = decisions + 1, undo_json = ?6, target_json = ?7, apply = 'due', tries = 0, next_at = ?8,
 				appeal = CASE ?3 WHEN 'show' THEN 0 WHEN 'blur' THEN (appeal OR EXISTS (SELECT 1 FROM blur_requests r WHERE r.case_id = ?1 AND r.source = blur_cases.source AND r.want = 'blur' AND r.owner = 0)) ELSE appeal END, version = version + 1, updated_at = ?5
-				WHERE id = ?1 AND version = ?2`,
-		).bind(id, version, decision, actorId, now, JSON.stringify({ ...stateOf(one, found), appeal: one.appeal }), JSON.stringify(target), now + LEASE_MS),
+				WHERE id = ?1 AND version = ?2 AND (?9 IS NULL OR EXISTS (SELECT 1 FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = blur_cases.of_rev AND state = ?9))`,
+			// The picture as it was read: an answer of the check in between refuses this one
+		).bind(id, version, decision, actorId, now, JSON.stringify({ ...stateOf(one, found), appeal: one.appeal }), JSON.stringify(target), now + LEASE_MS, found.picture?.state ?? null),
 		logOf(env, id, decision, actorId, now, version + 1, people && { people: people.people.length, missed: people.missed.length }),
 	]);
 	if (!written!.meta.changes) throw new CorrectionError('changed');
@@ -436,6 +438,8 @@ export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of,
 		const decided = decidedAnswer(one);
 		const end = await writeAnswer(env.videos!, videoId, { of, result: decided ?? result ?? null, version: one?.version ?? 0, versions, decided: !!decided });
 		if (end === 'other' || end === 'held') return end;
+		// The files of a version that was replaced go after their time
+		if (end === 'written' && versions) await videosOf(env).getObject(videoId).then((video) => video && followUpRenditions(env as never, video as never));
 		if (end === 'older') continue;
 		if (!one) {
 			if (!(await caseOf(db, 'video', videoId))) return 'written';
@@ -461,6 +465,9 @@ export async function finishCorrections(env: CorrectionsEnv, now = Date.now()): 
 	for (const { id } of results ?? []) out[(await applyCase(env, id, clock())) === 'due' ? 'left' : 'done']++;
 	return out;
 }
+
+/** Every minute while the switch is on: pictures that a person blurred and that are still grey, but for those nothing may be done to. */
+export const finishGreyPictures = (env: CorrectionsEnv, now = Date.now()) => blurGreyPictures(env, async (path) => typeof (await findSubject(env, 'picture', path)) !== 'string', now);
 
 /**
  * An account is erased: what it asked for goes, and what it decided stays without its name. In a case that waits for a
