@@ -3597,7 +3597,7 @@
           "Blur requests"
         ],
         "summary": "Say that somebody is blurred by mistake in your own picture or video, or that a woman is not blurred",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nA person on the team looks at it; nothing changes until then. Asking again for the same changes nothing and is answered the same. Only the owner of the picture or video may ask. Five a day for each person.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nA person on the team looks at it; nothing changes until then. Asking again for the same changes nothing and is answered the same; in a video each place where a woman is not blurred is kept, those within five seconds as one. Only the owner of the picture or video may ask; the owner of a video may ask about its cover, and an automatic one is asked about as the video it is a frame of. Five a day for each person.",
         "operationId": "post_BlurRequestAdd",
         "requestBody": {
           "content": {

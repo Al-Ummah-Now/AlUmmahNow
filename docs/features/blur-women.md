@@ -336,12 +336,13 @@ When the check was wrong (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0
 
 **Requests** (`requestCorrection`), only while the switch is on, and only from the owner of the picture or video. Viewers have no way to say that
 the blur is wrong, neither in the Report button nor in the ⋯ menu (owner, 2027-01-02): a request of anybody else is refused with the same 403 whatever the blur of the file is.
-The team finds what nobody asked about itself, and opens its case (`caseFor`). Each request is kept once per person and file, five a day per person for everything together.
+The team finds what nobody asked about itself, and opens its case (`caseFor`). Each request is kept once per person and file, and for a woman who is not blurred in a video once for each place: moments within five
+seconds are one (`SAME_PLACE_MS`, the next free `round`). Five a day per person for everything together. What is not kept is never answered as kept.
 They have no end date of their own: they go with the account, the picture or the video.
 
 | The owner of | Says | What happens by itself |
 |---|---|---|
-| A picture | There is no woman in it | It joins the list. Not again once they were heard: when somebody decided after they had asked, whatever was decided. A decision that came before they ever asked takes nothing from them. Each owner (who uploaded it, who owns its channel) asks for themselves |
+| A picture | There is no woman in it | It joins the list. Not again once they were heard: when somebody decided after they had asked, whatever was decided. A decision that came before they ever asked takes nothing from them. Each owner (who uploaded it, who owns its channel, and for a cover who owns the video) asks for themselves |
 | A picture | A woman is not blurred in it | It joins the list |
 | A video | A man is blurred in it (while it is blurred), or a woman is not | It joins the list |
 
@@ -350,6 +351,8 @@ They have no end date of their own: they go with the account, the picture or the
   Refusals have texts of their own: `nothing_to_correct`, `picture_stays_blurred` for an owner who was heard, and `blur_requests_used_up` after five in a day. Each route has its own count per minute ([bot protection](bot-protection.md)).
 - **The answer never says more than the owner sees.** It is the same for a file that nobody checked yet: the report is kept, and the video is checked first once somebody on the team opens it.
   It is also the same for one under a takedown, which the team is not shown. A video that the person may not watch is not found, and neither is its cover. A live stream's cover follows the stream's own rule (`lib/live/visible.ts`).
+- **A cover made automatically:** one with a file of its own (an import, a premiere) is its video's owner's like an uploaded one. A frame of the video has no check of its own, so what is asked about it
+  (`videoOfFrame`) is asked about the video, without a time, and `states` answers it by what plays.
 - A video without an encode of its own (no `r2.rev`, so one that was never encoded here) can be watched, but not asked about (404): no check can look at it and it has no blurred version.
 
 - Another file starts again (`source`: a picture's own, a video's upload round and the Studio edit that is played). A new encode of the same content does not.
