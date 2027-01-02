@@ -1,12 +1,13 @@
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { applyTheme, LANGS, measureText, MODES, mockApi, signIn, THEMES } from './harness';
 import { drawerOpener } from '../test-utils/navigation';
 
 /**
- * Audit sweep (report only, SWEEP=1): pages and overlays x themes x modes x languages. Writes every
- * text under 4.5:1 (rendered pixels) and every axe colour-contrast node to test-results-themes/sweep/.
+ * Audit sweep (SWEEP=1): pages and overlays x themes x modes x languages. Fails on every text under
+ * 4.5:1 (rendered pixels), every axe colour-contrast node and every overlay that did not open, and
+ * writes them with their pictures to test-results-themes/sweep/.
  */
 test.skip(!process.env.SWEEP, 'audit run only: SWEEP=1');
 
@@ -65,6 +66,7 @@ for (const step of STEPS) {
         }
       }
       writeFileSync(`${dir}/${step.name}-${lang}.json`, JSON.stringify(findings, null, 1));
+      expect(findings).toEqual([]);
     });
   }
 }
