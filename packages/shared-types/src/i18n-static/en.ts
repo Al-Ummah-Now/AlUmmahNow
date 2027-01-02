@@ -1919,7 +1919,6 @@ export const EN_TRANSLATIONS: AppTranslations = {
       blurPictureKeptMessage: 'We looked at your picture again, and it stays blurred. You can use another picture at any time.',
       blurPictureBlurredTitle: 'Your picture is blurred now',
       blurPictureBlurredMessage: 'We looked at your picture again, and it is blurred now. You can use another picture at any time.',
-      blurPictureBlurredAskMessage: 'We looked at your picture again, and it is blurred now. If that is a mistake, you can ask us once more.',
       blurVideoShownTitle: 'Your video is shown clearly',
       blurVideoShownMessage: 'You were right. Nobody is blurred in “{videoTitle}” now. We are sorry for the mistake.',
       blurVideoPartlyTitle: 'Your video was partly corrected',

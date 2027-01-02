@@ -62,7 +62,6 @@ export const NOTIFICATION_CENTER_KEYS: readonly RealtimeNotificationKey[] = [
   'blurPictureShown',
   'blurPictureKept',
   'blurPictureBlurred',
-  'blurPictureBlurredAsk',
   'blurVideoShown',
   'blurVideoPartly',
   'blurVideoKept',

@@ -9,8 +9,8 @@ type RealtimeTexts = AppTranslations['notifications']['realtime'];
  * page loads this. accountWarning has its words in t.notificationCenter (its reason is translated too).
  */
 export function textNamesOf(key: Exclude<RealtimeNotificationKey, 'accountWarning'>): { title: keyof RealtimeTexts; message: keyof RealtimeTexts } {
-  // Two that share the title of another one
-  const titled = key === 'channelMovedOutByTeamWithReason' ? 'channelMovedOutByTeam' : key === 'blurPictureBlurredAsk' ? 'blurPictureBlurred' : key;
+  // One that shares the title of another one
+  const titled = key === 'channelMovedOutByTeamWithReason' ? 'channelMovedOutByTeam' : key;
   return { title: `${titled}Title`, message: `${key}Message` };
 }
 

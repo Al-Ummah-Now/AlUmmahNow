@@ -296,3 +296,14 @@ export const rpcSecret = (value: string) => ({
 		},
 	}),
 });
+
+/** Asks for a correction of a video as the one whose it was then: only its owner may, and it can change hands. */
+export async function askAsOwner<T>(env: any, id: string, userId: string, ask: () => Promise<T>): Promise<T> {
+	const now = await (await env.videos.get(id)).text();
+	await env.videos.put(id, JSON.stringify({ ...JSON.parse(now), userId, channelId: undefined }));
+	try {
+		return await ask();
+	} finally {
+		await env.videos.put(id, now);
+	}
+}

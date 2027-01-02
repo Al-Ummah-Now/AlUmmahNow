@@ -8,7 +8,7 @@ import { applyVersionReport, checkFirst, forgetVideoBlur, orderVersion, playsAlr
 import { blursAnybody, coveredBy, decidedPlaces, EVERYBODY_SHOWN, NOTHING, peopleOf, printOf, saidOf, saidOfOthers, thatFits } from '../src/lib/media/video-blur-people';
 import { checksOverview, nextVideo, recheckVideos, saveCheck } from '../src/lib/media/video-blur-queue';
 import { maskSize, masks } from '../../media/container/women.mjs';
-import { MemoryBucket, MemoryQueue } from './helpers';
+import { askAsOwner, MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const NOW = Date.parse('2027-01-20T12:00:00Z');
@@ -325,7 +325,7 @@ describe('a decision about a video', () => {
 
 	it('a marked place, which a video has to have: the team sees the times of the reports, and nothing is blurred by those alone', async () => {
 		const s = await setup(null);
-		for (const [userId, atMs] of [['a', undefined], ['b', 30_000], ['c', 90_000]] as const) await requestCorrection(s.env, { kind: 'video', subject: ID, userId, want: 'blur', atMs }, NOW);
+		for (const [userId, atMs] of [['a', undefined], ['b', 30_000], ['c', 90_000]] as const) await askAsOwner(s.env, ID, userId, () => requestCorrection(s.env, { kind: 'video', subject: ID, userId, want: 'blur', atMs }, NOW));
 		await assert.rejects(s.decide('blur'), refused('no_place'));
 		assert.equal(s.jobs().length, 0);
 		const { id } = await s.decide('people', marks(30_000, MARK_MARGIN_MS));
@@ -415,7 +415,7 @@ describe('a decision about a video', () => {
 			await s.env.SEARCH_DB.prepare('UPDATE video_blur SET next_at = 0').run();
 		}
 		assert.equal((await s.row()).state, how);
-		await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'a', want: 'blur', atMs: 30_000 }, NOW);
+		await askAsOwner(s.env, ID, 'a', () => requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'a', want: 'blur', atMs: 30_000 }, NOW));
 		return s;
 	};
 	it('a check that was given up is not paid for again by looking at the case, which can be closed', async () => {
@@ -622,7 +622,7 @@ describe('a decision about a video', () => {
 		const video = await s.read();
 		await s.env.videos.put(ID, JSON.stringify({ ...video, r2: { ...video.r2, rev: 'bbbbbbbb22222222' }, womenBlur: { ...video.womenBlur, of: 'bbbbbbbb22222222' } }));
 		await readCorrection(s.env, id, NOW).catch(() => undefined);
-		await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'a', want: 'blur' }, NOW);
+		await askAsOwner(s.env, ID, 'a', () => requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'a', want: 'blur' }, NOW));
 		assert.deepEqual([(await s.one()).of_rev, (await s.one()).apply], ['bbbbbbbb22222222', 'waits']);
 	});
 
@@ -741,7 +741,7 @@ describe('a decision about a video', () => {
 		});
 		it('what was shown in a decision that told nobody is not told with a later one', async () => {
 			const s = await setup();
-			await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'usr_x', want: 'blur' }, NOW);
+			await askAsOwner(s.env, ID, 'usr_x', () => requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'usr_x', want: 'blur' }, NOW));
 			assert.equal((await s.decide('people', people({ n: 1, show: true }, { n: 2, show: false }))).tellsOwner, false);
 			await s.make();
 			await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'owner', want: 'show' }, NOW + 1);
@@ -811,7 +811,7 @@ describe('a decision about a video', () => {
 		});
 		it('who was shown before they asked is no correction', async () => {
 			const s = await setup({ tracks: [...PLACES.tracks, { at: [0, 1000, 2000], box: [[0.4, 0, 0.5, 0.1], [0.4, 0, 0.5, 0.1], [0.4, 0, 0.5, 0.1]], blur: [true, true, true] }] });
-			await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'usr_x', want: 'show' }, NOW);
+			await askAsOwner(s.env, ID, 'usr_x', () => requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'usr_x', want: 'show' }, NOW));
 			await s.decide('people', people({ n: 1, show: true }, { n: 2, show: false }));
 			await s.make();
 			await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'owner', want: 'show' }, NOW + 1);

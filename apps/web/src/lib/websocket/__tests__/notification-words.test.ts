@@ -24,17 +24,14 @@ describe.each(['en', 'ar'] as const)('words in %s', (lang) => {
   });
 });
 
-it('two kinds have the title of another one', () => {
+it('one kind has the title of another one', () => {
   expect(textNamesOf('channelMovedOutByTeamWithReason')).toEqual({ title: 'channelMovedOutByTeamTitle', message: 'channelMovedOutByTeamWithReasonMessage' });
-  expect(textNamesOf('blurPictureBlurredAsk')).toEqual({ title: 'blurPictureBlurredTitle', message: 'blurPictureBlurredAskMessage' });
 });
 
-it('blurred after it was shown: it does not "stay", and only who may ask once more reads that', () => {
+it('blurred after it was shown: it does not "stay"', () => {
   const said = (key: string, lang: 'en' | 'ar') => resolveNotificationText(event(key, { params: { videoTitle: 'T' } }), getTranslations(lang), lang).message;
   expect(said('blurPictureBlurred', 'en')).toBe('We looked at your picture again, and it is blurred now. You can use another picture at any time.');
-  expect(said('blurPictureBlurredAsk', 'en')).toContain('ask us once more');
-  expect(said('blurPictureBlurredAsk', 'ar')).toContain('مرة واحدة أخرى');
-  for (const key of ['blurPictureBlurred', 'blurPictureBlurredAsk', 'blurVideoBlurred']) {
+  for (const key of ['blurPictureBlurred', 'blurVideoBlurred']) {
     expect(said(key, 'en')).not.toMatch(/stay/);
     expect(said(key, 'ar')).not.toMatch(/تبقى|يبقى/);
   }

@@ -1918,7 +1918,6 @@ export const AR_TRANSLATIONS: AppTranslations = {
       blurPictureKeptMessage: 'نظرنا في صورتك مرة أخرى، وستبقى مموّهة. يمكنك استخدام صورة أخرى متى شئت.',
       blurPictureBlurredTitle: 'صورتك مموّهة الآن',
       blurPictureBlurredMessage: 'راجعنا صورتك مرة أخرى، وهي مموّهة الآن. يمكنك استخدام صورة أخرى متى شئت.',
-      blurPictureBlurredAskMessage: 'راجعنا صورتك مرة أخرى، وهي مموّهة الآن. إن كان ذلك خطأً فيمكنك أن تطلب المراجعة مرة واحدة أخرى.',
       blurVideoShownTitle: 'مرئيك يظهر بوضوح',
       blurVideoShownMessage: 'كنت على حق. لم يعد أحد مموّهًا في «{videoTitle}». نعتذر عن الخطأ.',
       blurVideoPartlyTitle: 'صُحّح التمويه في مرئيك جزئيًا',

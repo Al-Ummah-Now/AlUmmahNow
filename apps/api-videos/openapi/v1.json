@@ -3596,8 +3596,8 @@
         "tags": [
           "Blur requests"
         ],
-        "summary": "Say that somebody is blurred by mistake, or that a woman is not blurred",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nA person on the team looks at it; nothing changes until then. Asking again for the same changes nothing and is answered the same. Only the owner of a picture may say `show` about it. Five a day for each person.",
+        "summary": "Say that somebody is blurred by mistake in your own picture or video, or that a woman is not blurred",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nA person on the team looks at it; nothing changes until then. Asking again for the same changes nothing and is answered the same. Only the owner of the picture or video may ask. Five a day for each person.",
         "operationId": "post_BlurRequestAdd",
         "requestBody": {
           "content": {
@@ -3717,7 +3717,7 @@
             }
           },
           "403": {
-            "description": "Only the owner of the picture may say that",
+            "description": "Only the owner of the picture or video may ask",
             "content": {
               "application/json": {
                 "schema": {

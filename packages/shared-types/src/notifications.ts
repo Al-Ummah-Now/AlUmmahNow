@@ -149,7 +149,6 @@ export const NOTIFICATION_KEYS = [
   'blurPictureKept',
   /** They had been told that it is shown, and now it is blurred; Ask: they may ask once more */
   'blurPictureBlurred',
-  'blurPictureBlurredAsk',
   'blurVideoShown',
   'blurVideoPartly',
   'blurVideoKept',
@@ -211,7 +210,6 @@ export const NOTIFICATION_KEY_CATEGORY: Record<NotificationKey, NotificationCate
   blurPictureShown: 'account',
   blurPictureKept: 'account',
   blurPictureBlurred: 'account',
-  blurPictureBlurredAsk: 'account',
   blurVideoShown: 'account',
   blurVideoPartly: 'account',
   blurVideoKept: 'account',
@@ -273,7 +271,6 @@ export const NOTIFICATION_KEY_TYPE: Record<NotificationKey, RealtimeNotification
   blurPictureShown: 'system',
   blurPictureKept: 'system',
   blurPictureBlurred: 'system',
-  blurPictureBlurredAsk: 'system',
   blurVideoShown: 'system',
   blurVideoPartly: 'system',
   blurVideoKept: 'system',

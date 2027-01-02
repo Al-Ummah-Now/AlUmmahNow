@@ -2081,7 +2081,6 @@ export interface AppTranslations {
       blurPictureKeptMessage: string;
       blurPictureBlurredTitle: string;
       blurPictureBlurredMessage: string;
-      blurPictureBlurredAskMessage: string;
       blurVideoShownTitle: string;
       blurVideoShownMessage: string;
       blurVideoPartlyTitle: string;

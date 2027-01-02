@@ -334,27 +334,26 @@ look, `sure` asks for 90% instead of 80%.
 
 When the check was wrong (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0198).
 
-**Requests** (`requestCorrection`), only while the switch is on. Each is kept once per person and file, five a day per
-person for everything together, and twenty of each kind per file until somebody decides, then again as many; more are answered as "joined" and change nothing, but count against the
-person's day like any other (`round` -1). The team never sees those. For who sent one it is like any other: with the same fields, in the copy of their data, for as long, and gone with the account; said again when the team can hear it, it joins the list without counting twice, and takes one of the twenty places from then on (`heard_at`, migration 0204).
-Reports have no end date of their own: they go with the account, the picture or the video.
+**Requests** (`requestCorrection`), only while the switch is on, and only from the owner of the picture or video. Viewers have no way to say that
+the blur is wrong, neither in the Report button nor in the ⋯ menu (owner, 2027-01-02): a request of anybody else is refused with the same 403 whatever the blur of the file is.
+The team finds what nobody asked about itself, and opens its case (`caseFor`). Each request is kept once per person and file, five a day per person for everything together.
+They have no end date of their own: they go with the account, the picture or the video.
 
-| Who | Says | What happens by itself |
+| The owner of | Says | What happens by itself |
 |---|---|---|
-| The picture's owner | There is no woman in it | It joins the list. Not again once they were heard: when somebody decided after they had asked, whatever was decided. A decision that came before they ever asked takes nothing from them. Once more after it was shown and then blurred on somebody else's report; `blur` on a picture that is blurred already is no such case. Each owner (who uploaded it, who owns its channel) asks for themselves |
-| Anybody | A woman is not blurred in this picture, which is shown as it is | It joins the list |
-| Anybody | A man is blurred in this video (while it is blurred), or a woman is not | It joins the list |
+| A picture | There is no woman in it | It joins the list. Not again once they were heard: when somebody decided after they had asked, whatever was decided. A decision that came before they ever asked takes nothing from them. Each owner (who uploaded it, who owns its channel) asks for themselves |
+| A picture | A woman is not blurred in it | It joins the list |
+| A video | A man is blurred in it (while it is blurred), or a woman is not | It joins the list |
 
 - `POST /api/blur-requests` (signed in) takes them: a video by its id, with the second she is seen at, or a picture by the address an answer showed (its copy's too).
   `POST /api/blur-requests/states` says what to tell an owner under the own pictures: `blurred` (may ask), `asked`, `corrected` (for 14 days), `kept`, the last two once the owner was told; null for anybody else's.
   Refusals have texts of their own: `nothing_to_correct`, `picture_stays_blurred` for an owner who was heard, and `blur_requests_used_up` after five in a day. Each route has its own count per minute ([bot protection](bot-protection.md)).
-- **The answer never says more than the person sees.** It is the same for a file that nobody checked yet: the report is kept, and the video is checked first once somebody on the team opens it.
+- **The answer never says more than the owner sees.** It is the same for a file that nobody checked yet: the report is kept, and the video is checked first once somebody on the team opens it.
   It is also the same for one under a takedown, which the team is not shown. A video that the person may not watch is not found, and neither is its cover. A live stream's cover follows the stream's own rule (`lib/live/visible.ts`).
-  Who reports a picture that is blurred already, and is not its owner, gets the same answer and uses up the same place of the day, but the team is not told.
-- A video without an encode of its own (no `r2.rev`, so one that was never encoded here) can be watched, but not reported (404): no check can look at it and it has no blurred version.
+- A video without an encode of its own (no `r2.rev`, so one that was never encoded here) can be watched, but not asked about (404): no check can look at it and it has no blurred version.
 
 - Another file starts again (`source`: a picture's own, a video's upload round and the Studio edit that is played). A new encode of the same content does not.
-- An owner that was only guessed from a record (`isUploadRow`) is not asked.
+- An owner that was only guessed from a record (`isUploadRow`) is none.
 
 **Decisions** are made by reviewers, moderators and admins (`/api/blur-corrections` in admin-api, `/internal/blur-corrections`
 here), also only while the switch is on: `keep` (as it is), `show`, `blur`, and for a
@@ -368,10 +367,10 @@ another request came in since. What is under a takedown, or a video in the trash
   (`TELL_MS`), so that no notice has to be called back: an undone decision tells nobody, and of more decisions in that time only the last one is told. Until then the owner reads `asked`, and a repeat is "joined".
   The notice waits while the decision is not carried out, so for a video until its new version plays; when making that failed, the case says `failed` and `tellsOwner` stays true. It waits too while the switch is off or the file is under a takedown. What is told is what the file is then:
   `blurPictureShown`, `blurPictureKept`, `blurVideoShown`, `blurVideoPartly` (somebody is shown who was not before these decisions, `seen`, and others stay blurred), `blurVideoKept`. Who was told before that it, or some in it, is shown, and now is blurred, reads `blurPictureBlurred`
-  (`blurPictureBlurredAsk` while they may ask once more) or `blurVideoBlurred`, as "it stays blurred" would not be true. The same is not told twice about the same request, and who was told that some are shown hears nothing of a later mark while they are.
+  or `blurVideoBlurred`, as "it stays blurred" would not be true. The same is not told twice about the same request, and who was told that some are shown hears nothing of a later mark while they are.
   These are account notices, always on: a push and a line in the notifications list. There is no e-mail.
   A notice that could not be sent is tried again every ten minutes, and the others are sent meanwhile. After three tries in a row (`TELL_TRIES`), and after every three more, it is reported as one and the same item on the Errors page, with "Send again"; the item goes once the notice is sent, the decision is changed or undone, or another file is there.
-- **Before the switch is turned on** the apps (Android, Apple, Desktop) must have the texts of these eight kinds, in English and Arabic: they write a notice's words themselves, and know none of these yet. The website has them.
+- **Before the switch is turned on** the apps (Android, Apple, Desktop) must have the texts of these seven kinds, in English and Arabic: they write a notice's words themselves, and know none of these yet. The website has them.
 - **Carrying it out:** the decision is stored first. Each step after it can be done again, and the cron finishes what
   stopped (`finishCorrections`, after 2 minutes, then 4, up to an hour). One at a time does it (`claim`, 2 minutes), and then does what was decided
   meanwhile; nothing is written once the case's `version` or `claim` changed. Takedown, trash and switch are asked again right before. While one of them forbids it the
@@ -386,7 +385,7 @@ another request came in since. What is under a takedown, or a video in the trash
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
 - **All of a video's picture is never blurred**, by a decision neither: `blur` for a video is refused (`no_place`).
 - **`people` for a video** names who is shown and who is blurred by their number in the list of the case, and marks the places of who was missed (`marks`): a time of a second to ten minutes, and a box in parts of the picture's width and height.
-  What all marks of one moment blur together, with the margin and soft edge that are added around each, is at most 80% of the picture (`too_large`, `coveredBy`; a test compares it with the masks that are made). Somebody who moves gets several. The case tells when the people who reported it saw her (`at_ms`, migration 0203), and that a mark begins ten seconds before and ends ten seconds after (`marginMs`). The marks that are sent are all there are; of the people, those that are left out stay as they were decided before.
+  What all marks of one moment blur together, with the margin and soft edge that are added around each, is at most 80% of the picture (`too_large`, `coveredBy`; a test compares it with the masks that are made). Somebody who moves gets several. The case tells when who asked saw her (`at_ms`, migration 0203), and that a mark begins ten seconds before and ends ten seconds after (`marginMs`). The marks that are sent are all there are; of the people, those that are left out stay as they were decided before.
 - It is kept by place and time, not by number, so that it also fits a new check of the same file: where somebody is every three seconds (300 places at most, fewer of each when a decision would be over 600,000 characters).
   In the check that was decided about that is one person alone, known by a print of the whole track (`track`), as somebody else may be at all kept places too. In a later one everybody who may be who is to be blurred is blurred, each part of a track that was split too,
   also one that begins and ends between two places (at one of the two, or on the way from one to the other); who fits at less than half of the places only around those.
@@ -407,7 +406,7 @@ another request came in since. What is under a takedown, or a video in the trash
   `people` order that blurs somebody, the version made for it is taken, also where the check had found no woman.
 - **A check that brings no version, or that failed,** leaves the blurred version that the same content has; it goes when a check says that there are
   no women, and with another file or Studio edit.
-- `veiled`, `veiled_at` and `reported_json` in `blur_cases` are not used any more (they were for blurring a whole video after a report).
+- Not used any more: `veiled`, `veiled_at` and `reported_json` in `blur_cases` (for blurring a whole video after a report), and, since viewers can't report, its `appeal` and `heard_at` in `blur_requests`.
 - **The check's answer on a video** is saved with `saveVideoCheck`, and with nothing else: `lib/media/video-blur-answer.ts` is the only place that
   writes it, for checks and decisions (a test holds that). A decision about the same content counts more than the check. `decided` in `womenBlur` says which decision the answer knows of, so an older one that lands late is refused. So is a
   late check of the encode before. The undo of the only decision goes back to the check's newest answer, to what it found, not to what was left of that after the decision; the places it found are kept
