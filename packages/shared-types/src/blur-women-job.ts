@@ -19,6 +19,13 @@ export function isWomenJobMessage(body: unknown): body is WomenJobMessage {
   return !!b && b.kind === 'blur_women' && typeof b.videoId === 'string' && isMediaVideoId(b.videoId) && typeof b.jobId === 'string' && JOB_ID.test(b.jobId);
 }
 
+/** The longest a try may take. Measured, with reading and writing left out: a minute of video takes up to about half a minute on four processors. */
+export const womenMaxSeconds = (durationSeconds: number): number => Math.min(12 * 3600, 300 + Math.ceil(durationSeconds));
+/** A try is seen to be over at the next look, and stopping takes a moment: reserved as well */
+export const WOMEN_MARGIN_SECONDS = 60;
+/** What the check of a video kept of the spending limit for the making of its blurred version */
+export const womenHold = (videoId: string): string => `women-of:${videoId}`;
+
 /** What api-videos answers when the work begins. The files always go to the private folder `rev`; api-videos moves them. */
 export interface WomenWork {
   rev: string;
@@ -55,5 +62,9 @@ export function womenWorkOf(body: unknown): WomenWork | null {
   };
 }
 
+/** The error of a job that had to stop for uploads on so many days: it is given up until somebody asks for it again. */
+export const WOMEN_STOPPED = 'uploads needed its place on three days';
+/** The error of a try that ran for as long as it may: another one would end the same. */
+export const WOMEN_TOO_LONG = 'it took longer than it may';
 /** How the job ended. `limit`: no try, and again tomorrow: the month's money is used up, uploads needed its containers, or it is not wanted for now (the trash). `final`: another try would end the same. `working`: it was sent again, and is under way. */
 export type WomenReport = { videoId: string; jobId: string; /** The folder it wrote to, once it was told one */ rev?: string } & ({ type: 'ready'; /** The separate sound tracks are in it */ audio?: true } | { type: 'failed'; error: string; limit?: boolean; final?: boolean } | { type: 'working' });

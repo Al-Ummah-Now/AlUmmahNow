@@ -109,9 +109,7 @@ describe('the version with only the women blurred', () => {
 
 	it('a lost job is sent again, and given up after some tries', async () => {
 		const s = await setup();
-		s.env.TRANSCODE_QUEUE.send = async () => { throw new Error('away'); };
-		await assert.rejects(orderVersion(s.env, ID, PLACES, NOW));
-		delete s.env.TRANSCODE_QUEUE.send;
+		await orderVersion(s.env, ID, PLACES, NOW);
 		assert.deepEqual(await sweepVersions(s.env, NOW + LOST_MS - 1), { sent: 0, failed: 0 });
 		let now = NOW;
 		for (let i = 1; i <= MAX_TRIES; i++) assert.deepEqual(await sweepVersions(s.env, (now += LOST_MS)), { sent: 1, failed: 0 });

@@ -53,36 +53,50 @@ const making = (env: MediaEnv, videoId: string, jobId: string) => env.SEARCH_DB!
 const send = (env: MediaEnv, videoId: string, jobId: string) => env.TRANSCODE_QUEUE!.send({ kind: 'blur_women', videoId, jobId } satisfies WomenJobMessage);
 
 /** The newest encode that is finished: while another is made, the one before. */
-const finished = ({ r2 }: MediaVideo) => (r2?.status === 'ready' ? r2 : r2?.previous);
+export const finishedEncode = ({ r2 }: MediaVideo) => (r2?.status === 'ready' ? r2 : r2?.previous);
 
 /** The separate sound tracks that play beside that encode. None: the original alone is the sound it has anyway. */
 function tracksOf(video: MediaVideo): WomenWork['audio'] {
 	const pkg = video.audioPackage;
-	const tracks = pkg?.master && pkg.rev === finished(video)?.rev ? packagedAudioTracks(video) : [];
+	const tracks = pkg?.master && pkg.rev === finishedEncode(video)?.rev ? packagedAudioTracks(video) : [];
 	return tracks.some((t) => t.id !== ORIGINAL_AUDIO_TRACK_ID) ? { of: pkg!.master!, tracks: tracks as NonNullable<WomenWork['audio']>['tracks'] } : undefined;
 }
 
 /**
  * Has the version made, of the places a check or a person gave. Without `places` with those of the last one: for new sound
- * tracks. What was under way before is no longer waited for. False: there is nothing to make it from.
+ * tracks. What was under way before is no longer waited for. False: there is nothing to make it from. `check`: the one the
+ * places come from, whose end is written together with the order, so that it can be told again when this throws.
  */
-export async function orderVersion(env: MediaEnv, videoId: string, places?: WomenPlaces, now = Date.now()): Promise<boolean> {
+export async function orderVersion(env: MediaEnv, videoId: string, places?: WomenPlaces, now = Date.now(), check?: { jobId: string; usedSeconds: number }): Promise<boolean> {
 	if (!env.SEARCH_DB || !env.TRANSCODE_QUEUE || !env.MEDIA_PRIVATE || !(await blurWomenOn(env))) return false;
 	const video = await repo(env).getObject(videoId);
-	if (!video || isHeld(video) || !finished(video)) return false;
+	if (!video || isHeld(video) || !finishedEncode(video)) return false;
 	const source = contentOf(video);
 	const before = await env.SEARCH_DB.prepare('SELECT source, places FROM video_blur WHERE video_id = ?').bind(videoId).first<{ source: string; places: string | null }>();
-	const [jobId, rev] = [crypto.randomUUID(), newMediaRev()];
+	// A check's own id, so that it can be told again
+	const [jobId, rev] = [check?.jobId ?? crypto.randomUUID(), newMediaRev()];
 	const key = places ? womenPlacesKey(videoId, rev) : before?.source === source ? before.places : null;
 	if (!key) return false;
 	if (places) await env.MEDIA_PRIVATE.put(key, JSON.stringify(places), { httpMetadata: { contentType: 'application/json' } });
 	// Before the message: one that is lost is then found by the sweep
-	await env.SEARCH_DB.prepare(
+	const row = await env.SEARCH_DB.prepare(
 		`INSERT INTO video_blur (video_id, source, state, job_id, rev, places, tries, next_at, created_at, updated_at) VALUES (?1, ?2, 'making', ?3, ?4, ?5, 1, ?6, ?7, ?7)
-			ON CONFLICT (video_id) DO UPDATE SET source = ?2, state = 'making', job_id = ?3, rev = ?4, places = ?5, audio_json = NULL, tries = 1, next_at = ?6, error = NULL, updated_at = ?7`,
-	).bind(videoId, source, jobId, rev, key, now + LOST_MS, now).run();
-	if (before?.places && before.places !== key) await env.MEDIA_PRIVATE.delete(before.places);
-	await send(env, videoId, jobId);
+			ON CONFLICT (video_id) DO UPDATE SET source = ?2, state = 'making', job_id = ?3, rev = ?4, places = ?5, audio_json = NULL, tries = 1, next_at = ?6, error = NULL, updated_at = ?7,
+				used_seconds = used_seconds + ?8, checked_at = CASE WHEN ?9 IS NULL THEN checked_at ELSE ?7 END
+			WHERE ?9 IS NULL OR (video_blur.job_id = ?9 AND video_blur.state = 'checking')`,
+	).bind(videoId, source, jobId, rev, key, now + LOST_MS, now, Math.ceil(check?.usedSeconds ?? 0), check?.jobId ?? null).run();
+	if (!row.meta.changes) {
+		await env.MEDIA_PRIVATE.delete(key);
+		return false;
+	}
+	try {
+		if (before?.places && before.places !== key) await env.MEDIA_PRIVATE.delete(before.places);
+		await send(env, videoId, jobId);
+	} catch (error) {
+		// It is ordered all the same
+		logger.warn('[BlurWomen] An order is sent later', { videoId, jobId, error: String(error) });
+		await env.SEARCH_DB.prepare('UPDATE video_blur SET next_at = ?3 WHERE video_id = ?1 AND job_id = ?2').bind(videoId, jobId, now).run().catch(() => undefined);
+	}
 	return true;
 }
 
@@ -90,7 +104,7 @@ export async function orderVersion(env: MediaEnv, videoId: string, places?: Wome
 export async function versionWork(env: MediaEnv, { videoId, jobId }: { videoId: string; jobId: string }, now = Date.now()): Promise<WomenWork | null> {
 	const row = await making(env, videoId, jobId);
 	const video = row && (await blurWomenOn(env)) ? await repo(env).getObject(videoId) : null;
-	const from = video && finished(video);
+	const from = video && finishedEncode(video);
 	if (!row || !video || isHeld(video) || contentOf(video) !== row.source || !from?.result?.durationSeconds) return null;
 	const audio = tracksOf(video);
 	// It is asked before each start, so the job is not lost
@@ -123,7 +137,7 @@ export async function applyVersionReport(env: MediaEnv, report: WomenReport, now
 		return { applied: false, why: 'failed' };
 	}
 	const video = await repo(env).getObject(videoId);
-	const of = video && finished(video)?.rev;
+	const of = video && finishedEncode(video)?.rev;
 	const made = row.audioJson ? (JSON.parse(row.audioJson) as { of: string; trackIds: string[] }) : null;
 	// It has the sound of one that was taken away meanwhile
 	const muted = !!report.audio && !!made?.trackIds.some((id) => !audibleTracksOf(video as never, [id]).length);

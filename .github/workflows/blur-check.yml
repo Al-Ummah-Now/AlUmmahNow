@@ -35,6 +35,7 @@ jobs:
         run: |
           docker run --rm --network none blur-check python test_check.py
           docker run --rm --network none blur-check python test_picture.py
+          docker run --rm --network none blur-check python test_video.py
       # Short: a crowd takes up to 40 times its own length on the slower of GitHub's machines
       - name: Measure
         timeout-minutes: 40
