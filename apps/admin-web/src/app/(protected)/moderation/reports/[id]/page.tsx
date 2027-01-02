@@ -143,7 +143,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
             {open ? (
               <>
                 {!data?.item?.takenDown && <ReportReview reportId={report.id} entityType={report.entity_type} status={report.status === 'reviewing' ? 'reviewing' : 'pending'} setReview={setReportReview} />}
-                <ReportActions reportId={report.id} entityType={report.entity_type} outcomes={data?.outcomes ?? []} ad={data?.ad} act={takeAction} />
+                <ReportActions reportId={report.id} entityType={report.entity_type} outcomes={data?.outcomes ?? []} act={takeAction} />
               </>
             ) : (
               <HelpCard as="div" help="moderation.report-closed" className={cardClass} data-testid="report-closed">

@@ -1,5 +1,5 @@
 /**
- * POST /api/ads/count (wiki AUN-ADS §8, §13; docs/features/ads.md §Counting): what counts, what is dropped, and that five values
+ * POST /api/ads/count (docs/features/ads.md §Counting): what counts, what is dropped, and that five values
  * are all that is ever kept.
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -8,33 +8,24 @@ import { readFileSync } from 'node:fs';
 import { AD_COUNT_FIELDS, forgetFeatureSwitches, isAutomatedAgent, readAdCount, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { isPersonsBrowser } from '../src/lib/ads/count';
 import worker from '../src/index';
+import { adId, storedAd } from './ads-support';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const DAY = 86_400_000;
 const at = (ms: number) => new Date(Date.now() + ms).toISOString();
-const id = (n: number) => `adc_${n.toString(16).padStart(32, '0')}`;
-const EN = id(1);
-const AR = id(2);
+const AD = adId(1);
+const OTHER = adId(2);
 const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
 const OURS = 'https://videos.example';
-const message = { creative: EN, surface: 'home', platform: 'web', language: 'en', event: 'shown' };
+const message = { creative: AD, surface: 'home', platform: 'web', language: 'en', event: 'shown' };
 
 type Point = { indexes?: string[]; blobs?: string[]; doubles?: number[] };
 
 async function setup(over: Record<string, unknown> = {}) {
 	const db = new SqliteD1() as unknown as D1Database;
 	const sql = (text: string, ...args: unknown[]) => db.prepare(text).bind(...args).run();
-	await sql("INSERT INTO ad_sponsors (id, name_en, name_ar, website, kind, created_by, created_at, updated_at) VALUES ('ads_1', 'Dalw', 'x', 'https://dalw.example', 'sponsor', 'a', ?, ?)", at(-DAY), at(-DAY));
-	for (const [revision, creatives] of [[1, [[EN, 'en'], [AR, 'ar']]], [2, [[id(3), 'en']]]] as const) {
-		await sql(
-			`INSERT INTO ad_campaign_revisions (campaign_id, revision, sponsor_id, sponsor_name_en, sponsor_name_ar, sponsor_kind, sponsor_website, link_url, image_key, surfaces, platforms, languages, starts_at, ends_at, weight, created_by, created_at)
-			 VALUES ('adk_1', ?, 'ads_1', 'Dalw', 'x', 'sponsor', 'https://dalw.example', 'https://dalw.example/wells', '/ads/x.jpg', '["home"]', '["web","ios"]', '["en","ar"]', ?, ?, 1, 'a', ?)`,
-			revision, at(-DAY), at(DAY), at(-DAY),
-		);
-		for (const [creative, language] of creatives) await sql("INSERT INTO ad_creatives (id, campaign_id, revision, language, headline, alt, created_at) VALUES (?, 'adk_1', ?, ?, 'x', 'x', ?)", creative, revision, language, at(-DAY));
-	}
-	await sql("INSERT INTO ad_campaigns (id, sponsor_id, name, status, revision, approved_revision, starts_at, ends_at, created_by, created_at, updated_at) VALUES ('adk_1', 'ads_1', 'x', 'approved', 2, 1, ?, ?, 'a', ?, ?)", at(-DAY), at(DAY), at(-DAY), at(-DAY));
-	await sql("INSERT INTO ad_platforms (platform, enabled, updated_by, updated_at) VALUES ('web', 1, 'a', ?)", at(-DAY));
+	for (const n of [1, 2]) await storedAd(db, { n, on_watch: 0 });
+	await storedAd(db, { n: 3, enabled: 0 });
 	const points: Point[] = [];
 	const env = { SEARCH_DB: db, ENVIRONMENT: 'test', CORS_ORIGINS: OURS, INTERNAL_API_KEY: 'test-key', AD_COUNT_LIMITER: { limit: async () => ({ success: true }) }, AD_EVENTS: { writeDataPoint: (p: Point) => void points.push(p) }, ...over };
 	await writeFeatureSwitch(env as never, { key: 'ads', enabled: true, expectedVersion: 0, actorId: 'a', currentStored: false });
@@ -59,10 +50,10 @@ afterEach(forgetFeatureSwitches);
 describe('POST /api/ads/count', () => {
 	it('keeps the five values and nothing about who sent them', async () => {
 		const { send } = await setup();
-		const kept = [{ indexes: [EN], blobs: [EN, 'home', 'web', 'en', 'shown'], doubles: [1] }];
+		const kept = [{ indexes: [AD], blobs: [AD, 'home', 'web', 'en', 'shown'], doubles: [1] }];
 		assert.deepEqual(await send(message), kept);
 		assert.deepEqual(await send(message, { Authorization: 'Bearer abc.def.ghi', Cookie: 'session=x', channelId: 'ch_1', 'Content-Type': 'application/json' }), kept);
-		assert.deepEqual((await send({ ...message, creative: AR, language: 'ar', event: 'opened' }))[0]!.blobs, [AR, 'home', 'web', 'ar', 'opened']);
+		assert.deepEqual((await send({ ...message, language: 'ar', event: 'opened' }))[0]!.blobs, [AD, 'home', 'web', 'ar', 'opened']);
 		assert.deepEqual([...AD_COUNT_FIELDS].sort(), ['creative', 'event', 'language', 'platform', 'surface']);
 	});
 
@@ -90,32 +81,27 @@ describe('POST /api/ads/count', () => {
 	it('drops an ad that does not show there now', async () => {
 		const { send, sql } = await setup();
 		for (const [why, change] of [
-			['unknown', { creative: id(99) }],
-			['a version nobody approved', { creative: id(3) }],
-			['another language', { language: 'ar' }],
+			['unknown', { creative: adId(99) }],
+			['one that is off', { creative: adId(3) }],
 			['a place it is not in', { surface: 'watch' }],
-			['a platform that is off', { platform: 'ios' }],
 			['a platform that is not open', { platform: 'tv' }],
 		] as const) assert.deepEqual(await send({ ...message, ...change }), [], why);
 		for (const [why, change, back] of [
-			['stopped', "UPDATE ad_campaigns SET status = 'stopped', stopped_at = 'x', stop_reason = 'x'", "UPDATE ad_campaigns SET status = 'approved', stopped_at = NULL, stop_reason = NULL"],
-			['ended', `UPDATE ad_campaigns SET ends_at = '${at(-600_000)}'`, `UPDATE ad_campaigns SET ends_at = '${at(DAY)}'`],
-			['not started', `UPDATE ad_campaigns SET starts_at = '${at(600_000)}'`, `UPDATE ad_campaigns SET starts_at = '${at(-DAY)}'`],
-			['deleted', "UPDATE ad_campaigns SET deleted_at = 'x'", 'UPDATE ad_campaigns SET deleted_at = NULL'],
-			['a refused sponsor', "UPDATE ad_sponsors SET refused_at = 'x'", 'UPDATE ad_sponsors SET refused_at = NULL'],
+			['turned off', 'UPDATE ads SET enabled = 0', 'UPDATE ads SET enabled = 1'],
+			['ended', `UPDATE ads SET ends_at = '${at(-600_000)}'`, 'UPDATE ads SET ends_at = NULL'],
+			['not started', `UPDATE ads SET starts_at = '${at(600_000)}'`, `UPDATE ads SET starts_at = '${at(-DAY)}'`],
 		] as const) {
 			await sql(change);
 			assert.deepEqual(await send(message), [], why);
 			await sql(back);
 			assert.equal((await send(message)).length, 1, `${why}, undone`);
 		}
-		await sql(`UPDATE ad_campaigns SET ends_at = '${at(-60_000)}'`);
+		await sql(`UPDATE ads SET ends_at = '${at(-60_000)}'`);
 		assert.equal((await send(message)).length, 1, 'a page that was open when it ended');
 	});
 
 	it('another website can make nobody count, and an app says no website', async () => {
-		const { send, sql } = await setup();
-		await sql("INSERT INTO ad_platforms (platform, enabled, updated_by, updated_at) VALUES ('ios', 1, 'a', 'x')");
+		const { send } = await setup();
 		const app = { ...message, platform: 'ios' };
 		assert.equal((await send(message)).length, 1);
 		for (const origin of ['https://evil.example', 'null', `${OURS}.evil.example`, '']) assert.deepEqual(await send(message, { Origin: origin }), [], origin);
@@ -154,7 +140,7 @@ describe('POST /api/ads/count', () => {
 		};
 		assert.equal(await times(25, message, '203.0.113.42'), 20);
 		assert.equal(await times(2, { ...message, event: 'opened' }, '203.0.113.42'), 2, 'the other event');
-		assert.equal(await times(2, { ...message, creative: AR, language: 'ar' }, '203.0.113.42'), 2, 'another ad');
+		assert.equal(await times(2, { ...message, creative: OTHER }, '203.0.113.42'), 2, 'another ad');
 		assert.equal(await times(2, message, '203.0.113.43'), 2, 'another address');
 		assert.equal(await times(25, message, (i) => `2001:db8:1:2::${i}`), 20, 'a home has a whole /64 of addresses');
 		for (const key of used.keys()) assert.match(key, /^[0-9a-f]{64}$/, 'neither the address nor the ad can be read from it');
@@ -179,7 +165,7 @@ describe('POST /api/ads/count', () => {
 	it("only an ad that may show there uses up its own limit", async () => {
 		const keys: string[] = [];
 		const { send } = await setup({ AD_COUNT_LIMITER: { limit: async ({ key }: { key: string }) => (keys.push(key), { success: true }) } });
-		for (const wrong of [{ surface: 'watch' }, { language: 'ar' }, { platform: 'ios' }, { creative: id(3) }]) await send({ ...message, ...wrong });
+		for (const wrong of [{ surface: 'watch' }, { platform: 'tv' }, { creative: adId(3) }]) await send({ ...message, ...wrong });
 		assert.deepEqual(keys, []);
 		await send(message);
 		assert.equal(keys.length, 1);
@@ -207,7 +193,7 @@ describe('POST /api/ads/count', () => {
 	it('answers the same without a dataset or a database', async () => {
 		const { send, sql } = await setup({ AD_EVENTS: undefined });
 		await send(message);
-		await sql('DROP TABLE ad_platforms');
+		await sql('DROP TABLE ads');
 		await send(message);
 	});
 });

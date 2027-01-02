@@ -2,6 +2,7 @@
  * POST /internal/admin/lookup (lib/admin/lookup.ts): one call names a page of
  * reported items (title, channel, owner) and users (name, ban state).
  */
+import { adId, storedAd } from './ads-support';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
@@ -59,19 +60,13 @@ describe('admin lookup', () => {
 		assert.ok(reads.some((sql) => call.db.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('[]').some((r: any) => /idx_admin_comments_comment/.test(r.detail))));
 	});
 
-	it('names an ad of ours in its own language, with its sponsor and campaign, without a call per ad', async () => {
+	it('names an ad, and says whether it is on', async () => {
 		const call = seed();
-		const at = '2027-01-01T00:00:00.000Z';
-		call.db.db.exec(`
-			INSERT INTO ad_sponsors (id, name_en, name_ar, website, kind, created_by, created_at, updated_at) VALUES ('ads_1', 'Renamed', 'اسم جديد', 'https://dalw.example', 'sponsor', 'u', '${at}', '${at}');
-			INSERT INTO ad_campaigns (id, sponsor_id, name, status, revision, approved_revision, starts_at, ends_at, created_by, created_at, updated_at) VALUES ('adk_1', 'ads_1', 'Ours', 'approved', 1, 1, '${at}', '2099-01-01', 'u', '${at}', '${at}');
-			INSERT INTO ad_campaign_revisions (campaign_id, revision, sponsor_id, sponsor_name_en, sponsor_name_ar, sponsor_kind, sponsor_website, link_url, image_key, surfaces, platforms, languages, starts_at, ends_at, weight, created_by, created_at)
-				VALUES ('adk_1', 1, 'ads_1', 'Dalw', 'دلو', 'sponsor', 'https://dalw.example', 'https://dalw.example', '/x', '[]', '[]', '[]', '${at}', '2099-01-01', 1, 'u', '${at}');
-			INSERT INTO ad_creatives (id, campaign_id, revision, language, headline, alt, created_at) VALUES ('adc_en', 'adk_1', 1, 'en', 'Clean water', 'a', '${at}'), ('adc_ar', 'adk_1', 1, 'ar', 'ماء نظيف', 'a', '${at}')`);
-		const read = async () => ((await (await call({ items: ['adc_en', 'adc_ar', 'adc_none'].map((id) => ({ type: 'ad', id })), users: [] })).json()) as any).result.items;
-		assert.deepEqual((await read()).map((i: any) => [i.found, i.title, i.parentId, i.ownerId, i.isHidden]), [[true, 'Clean water (Dalw)', 'adk_1', null, false], [true, 'ماء نظيف (دلو)', 'adk_1', null, false], [false, null, null, null, null]]);
-		call.db.db.exec("UPDATE ad_campaigns SET status = 'stopped', stopped_at = 'x', stop_reason = 'x'");
-		assert.equal((await read())[0].isHidden, true);
+		const db = call.db as unknown as D1Database;
+		await storedAd(db, { n: 1 });
+		await storedAd(db, { n: 2, name: 'Dalw: daily remembrance', enabled: 0 });
+		const { items } = ((await (await call({ items: [1, 2, 3].map((n) => ({ type: 'ad', id: adId(n) })), users: [] })).json()) as any).result;
+		assert.deepEqual(items.map((i: any) => [i.found, i.title, i.parentId, i.ownerId, i.isHidden]), [[true, 'dalw.example', null, null, false], [true, 'Dalw: daily remembrance', null, null, true], [false, null, null, null, null]]);
 	});
 
 	it('names items, their channels and owners, and users with their ban state', async () => {

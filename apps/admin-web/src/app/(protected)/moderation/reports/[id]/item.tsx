@@ -1,4 +1,4 @@
-import { AD_LANGUAGE_LABELS, AD_SURFACE_LABELS, readAdReport, type Report, type ReportedAdView, type ReportedItemSummary } from '@al-ummah/shared-types';
+import { AD_SURFACE_LABELS, readAdReport, type Report, type ReportedAdView, type ReportedItemSummary } from '@al-ummah/shared-types';
 import { AdCardPreview } from '@/components/ads/AdCardPreview';
 import Link from '@/components/AppLink';
 import { CopyId } from '@/components/audit/CopyId';
@@ -49,39 +49,27 @@ export function ReportedItem({ item, t }: { item: ReportedItemSummary; t: Transl
   );
 }
 
-/**
- * The version of an ad that was reported, as the person saw it: whoever decides needs its card and its link, also
- * without the Ads pages. Says so when another version, or none, shows now.
- */
+/** A reported ad as people see it: whoever decides needs its card and its link, also without the Ads page. */
 export function ReportedAd({ ad, report, locale, t }: { ad: ReportedAdView; report: Pick<Report, 'description'>; locale: Locale; t: Translator }) {
   const surface = readAdReport(report.description)?.surface;
-  const facts: [string, React.ReactNode][] = [
-    [t('report.adVersion'), t('report.adVersionNumber', { version: ad.revision })],
-    [t('report.adLanguage'), AD_LANGUAGE_LABELS[ad.language][locale]],
-    [t('report.adPlace'), surface ? AD_SURFACE_LABELS[surface][locale] : t('report.adPlaceUnknown')],
-    ...(ad.paidBy ? [[t('ads.facts.paidBy'), <bdi key="paid">{ad.paidBy}</bdi>] as [string, React.ReactNode]] : []),
-  ];
-  const now = ad.showing === ad.revision ? null : ad.showing !== null ? t('report.adOtherShowing', { reported: ad.revision, showing: ad.showing }) : ad.waiting !== null ? t('report.adWaiting', { waiting: ad.waiting }) : t('report.adNotShowing');
   return (
-    <section className="mt-6 border-t border-border pt-6" aria-labelledby="report-ad-title" data-testid="report-ad" data-version={ad.revision} data-showing={ad.showing ?? 'none'}>
+    <section className="mt-6 border-t border-border pt-6" aria-labelledby="report-ad-title" data-testid="report-ad">
       <h2 id="report-ad-title" className="mb-2 text-sm text-fg-muted">{t('report.adTitle')}</h2>
-      {now && <Notice tone="warn" testId="report-ad-now">{now}</Notice>}
-      <div className="max-w-xl">
-        <AdCardPreview ad={ad} />
+      {!ad.on && <Notice tone="warn" testId="report-ad-off">{t('report.adOff')}</Notice>}
+      <div className="max-w-xs">
+        <AdCardPreview media={ad.media} name={ad.name} />
       </div>
-      <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {facts.map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-sm text-fg-muted">{label}</dt>
-            <dd className="text-fg">{value}</dd>
-          </div>
-        ))}
-        <div className="sm:col-span-2">
-          <dt className="text-sm text-fg-muted">{t('ads.facts.opens')}</dt>
-          <dd><a href={ad.linkUrl} target="_blank" rel="noopener noreferrer" dir="ltr" className={`${linkClass} [overflow-wrap:anywhere]`} data-testid="report-ad-link">{ad.linkUrl}</a></dd>
+      <dl className="mt-3 grid grid-cols-1 gap-4">
+        <div>
+          <dt className="text-sm text-fg-muted">{t('report.adPlace')}</dt>
+          <dd className="text-fg">{surface ? AD_SURFACE_LABELS[surface][locale] : t('report.adPlaceUnknown')}</dd>
+        </div>
+        <div>
+          <dt className="text-sm text-fg-muted">{t('ads.form.link')}</dt>
+          <dd><a href={ad.link} target="_blank" rel="noopener noreferrer" dir="ltr" className={`${linkClass} [overflow-wrap:anywhere]`} data-testid="report-ad-link">{ad.link}</a></dd>
         </div>
       </dl>
-      {ad.canOpen && <p className="mt-3"><Link href={`/ads/${encodeURIComponent(ad.campaignId)}`} className={linkClass} data-testid="report-item-ad">{t('report.adOpen')}</Link></p>}
+      {ad.canOpen && <p className="mt-3"><Link href="/ads" className={linkClass} data-testid="report-item-ad">{t('report.adOpen')}</Link></p>}
     </section>
   );
 }

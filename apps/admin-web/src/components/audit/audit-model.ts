@@ -3,12 +3,12 @@
  * language, the actor and items by name, and every id-valued detail as the thing it names. No
  * React here, so it is tested without a browser (test/audit-log.test.ts).
  */
-import { adReasonText, auditRefKind, formatBillingAmount, isSystemActor, normalizeRole, type AdminNames } from '@al-ummah/shared-types';
+import { auditRefKind, formatBillingAmount, isSystemActor, normalizeRole, type AdminNames } from '@al-ummah/shared-types';
 import type { Locale } from '@/i18n/config';
 import { providerName } from '@/components/payments/provider-name';
 import { ORIGIN_LABEL, userTierLabel } from '@/lib/creator-tiers';
 import type { MessageKey, Messages, Translator } from '@/i18n/translate';
-import { adsDetailText, adsLinkKey } from '@/lib/ads/history';
+import { adsDetailText } from '@/lib/ads/model';
 import { dictionaries } from '@/i18n/dictionaries';
 
 export type NamedKind = 'user' | 'channel' | 'video' | 'playlist' | 'post' | 'comment';
@@ -45,8 +45,8 @@ export function itemHref(kind: string, id: string): string | null {
       return `/videos/${e}`;
     case 'playlist':
       return `/playlists/${e}`;
-    case 'ad-campaign':
-      return `/ads/${e}`;
+    case 'ad-item':
+      return '/ads';
     default:
       return null;
   }
@@ -150,10 +150,6 @@ export function detailValue(key: string, value: unknown, t: Translator, context:
     }
     if ((key === 'reason' || key === 'status') && Object.hasOwn(english()[key], value)) return t(`${key}.${value}` as MessageKey);
   }
-  // An ad stopped after a report without a note
-  if (key === 'reason' && typeof value === 'string' && context.action?.startsWith('ads.') && context.locale) return adReasonText(value, context.locale);
-  // The daily look at links stopped it
-  if (key === 'problem' && typeof value === 'string' && context.action?.startsWith('ads.')) return t(adsLinkKey(value));
   const ads = context.action?.startsWith('ads.') && context.locale ? adsDetailText(key, value, context.locale) : null;
   return ads ?? detailText(value);
 }

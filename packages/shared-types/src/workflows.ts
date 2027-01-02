@@ -52,7 +52,6 @@ export const WORKFLOW_ACTION_TYPES = [
   'channels.claim.approve',
   'credentials.create',
   'credentials.rotate',
-  'ads.campaign.approve',
 ] as const;
 export type WorkflowActionType = (typeof WORKFLOW_ACTION_TYPES)[number];
 
@@ -251,16 +250,6 @@ export const WORKFLOW_ACTIONS: Readonly<Record<WorkflowActionType, WorkflowActio
     scoped: false,
     floor: OPEN_FLOOR,
     defaultRule: rule({ approvalsNeeded: 0, approvers: SUPER_ADMINS, stepUp: 'propose_and_approve' }),
-  }),
-  'ads.campaign.approve': def({
-    type: 'ads.campaign.approve',
-    // What is shown, not money: payment happens outside (wiki AUN-ADS §6)
-    domain: 'platform',
-    label: { en: 'Approve an ad', ar: 'الموافقة على إعلان' },
-    scoped: false,
-    // Never without a second person
-    floor: { minApprovals: 1, money: false, minStepUp: 'none' },
-    defaultRule: rule({ approvalsNeeded: 1, approvers: [{ kind: 'role', role: 'admin' }] }),
   }),
 });
 
@@ -613,11 +602,6 @@ export function workflowFieldPeople(fields: readonly WorkflowField[], perValue =
 // API shapes (§8)
 // ---------------------------------------------------------------------------------------------------
 
-export interface WorkflowApprovalCheck {
-  key: string;
-  label: WorkflowLocalized;
-}
-
 export interface WorkflowRequestView {
   id: string;
   type: WorkflowActionType;
@@ -635,8 +619,6 @@ export interface WorkflowRequestView {
   approvalsCount: number;
   version: number;
   appliedAt: string | null;
-  /** What the approver confirms one by one: an approval without all of their keys in `checks` is refused. Absent when the action has none */
-  approvalChecks?: WorkflowApprovalCheck[];
   steps: { seq: number; actor: string; kind: WorkflowStepKind; note: string | null; stepUp: boolean; at: string }[];
   /** What the viewer may do (admin-api decides; `retry` only on a failed request they may retry) */
   can?: { approve: boolean; reject: boolean; withdraw: boolean; retry?: boolean; blocks: WorkflowApprovalBlock[] };
@@ -659,7 +641,6 @@ export const WORKFLOW_ERROR_CODES = [
   'rule_below_floor',
   'rule_invalid',
   'nobody_can_approve',
-  'checks_missing',
 ] as const;
 export type WorkflowErrorCode = (typeof WORKFLOW_ERROR_CODES)[number];
 
@@ -672,8 +653,7 @@ export const WORKFLOW_ERROR_MESSAGES: Readonly<Record<WorkflowErrorCode, Workflo
   version_conflict: { en: 'Someone else acted on this request a moment ago. It has been refreshed.', ar: 'تصرّف شخص آخر في هذا الطلب قبل لحظات. جرى تحديثه.' },
   rule_below_floor: { en: 'This rule can’t be set lower than its minimum.', ar: 'لا يمكن ضبط هذه القاعدة أقل من حدّها الأدنى.' },
   rule_invalid: { en: 'Check the rule’s values.', ar: 'راجِع قيم القاعدة.' },
-  nobody_can_approve: { en: 'Nobody can approve this yet: it needs someone who had no part in it. Add another admin, or let one admin make it again alone and another approve it.', ar: 'لا أحد يستطيع الموافقة على هذا بعد: يلزم من لم يشارك فيه. أضف مشرفًا آخر، أو ليُعِدّه مشرف واحد من جديد ويوافق عليه غيره.' },
-  checks_missing: { en: 'Tick every check before you approve.', ar: 'علِّم كل بنود التحقق قبل الموافقة.' },
+  nobody_can_approve: { en: 'Nobody can approve this yet.', ar: 'لا أحد يستطيع الموافقة على هذا بعد.' },
 });
 
 export const WORKFLOW_BLOCK_MESSAGES: Readonly<Record<WorkflowApprovalBlock | 'excluded_tech_staff' | 'excluded_owner', WorkflowLocalized>> = Object.freeze({

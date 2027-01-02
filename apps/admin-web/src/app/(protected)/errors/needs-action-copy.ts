@@ -62,8 +62,6 @@ const PATTERNS: { re: RegExp; text: (t: Translator, m: RegExpMatchArray, locale:
   { re: /^Capacity: D1 database reaches (\d+)% of its size limit soon$/, text: (t, m) => t('needsActionCopy.patterns.d1SizeSoon', { percent: Number(m[1]) }) },
   { re: /^Quran text not synced with Quran Foundation for (\d+) days$/, text: (t, m) => t('needsActionCopy.patterns.quranNotSynced', { days: Number(m[1]) }) },
   { re: /^Social post to (.+) failed$/, text: (t, m) => (m[1] === 'a network' ? t('needsActionCopy.patterns.socialPostAny') : t('needsActionCopy.patterns.socialPost', { network: m[1]! })) },
-  // admin-api lib/ads/reports.ts AD_ALERT_TITLES
-  { re: /^(\d+) reports about the same ad$/, text: (t, m) => t('needsActionCopy.patterns.adReports', { count: Number(m[1]) }) },
   { re: /^Account event failed \((.+)\)$/, text: (t) => t('needsActionCopy.patterns.accountEvent') },
   { re: /^Admin job failed: (.+)$/, text: (t) => t('needsActionCopy.patterns.adminJob') },
   { re: /^YouTube import step failed \((.+)\)$/, text: (t) => t('needsActionCopy.patterns.youtubeStep') },

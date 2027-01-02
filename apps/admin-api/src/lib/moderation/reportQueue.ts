@@ -38,7 +38,7 @@ import {
 } from '@al-ummah/shared-types';
 import type { D1Database } from '../types';
 import { DELETED_USER_ID, NOBODY_ERASED, erasedKeysOf, itemKey, lookupMany, reportOwnerName, type Lookup, type MetaEnv } from './reportMeta';
-import { adForReport, type Decider } from '../ads/reports';
+import { reportedAdView } from '../ads/reports';
 import { knownOwner, mayReport } from './reportDecision';
 import { COUNT_CAP } from './reportList';
 import { getSubjectContent } from '../aiModeration';
@@ -540,8 +540,7 @@ export async function withCommentState(env: { videos?: unknown; community_posts?
 }
 
 /** One item: its open group (if any), every open report and its closed ones. */
-export async function readItem(env: MetaEnv, type: ReportableEntityType, id: string, reader?: Decider): Promise<ReportItemResult> {
-  const roles = reader?.roles;
+export async function readItem(env: MetaEnv, type: ReportableEntityType, id: string, roles?: readonly unknown[]): Promise<ReportItemResult> {
   const db = env.REPORTS_DB;
   const [{ results: groupRows = [] }, { results: open = [] }, { results: closed = [] }] = await Promise.all([
     db
@@ -564,14 +563,13 @@ export async function readItem(env: MetaEnv, type: ReportableEntityType, id: str
   const live = lookup?.items.get(itemKey(type, id)) ?? null;
   const ownerId = live?.found ? live.ownerId : await knownOwner(env as never, type, id);
   const hidden = await hiddenFrom(db, roles, [{ type, id }]);
-  const { ad, ownAd } = await adForReport(env, type, id, reader ?? { userId: '', roles });
   return {
-    ...(type === 'ad' ? { ad } : {}),
+    ...(type === 'ad' ? { ad: await reportedAdView(env, id, roles) } : {}),
     group: groups[0] ? (hidden.size ? withheldGroup(groups[0]) : groups[0]) : null,
     item: hidden.size ? withheldSummary(itemSummary(copy, lookup)) : await withCommentState(env as never, itemSummary(copy, lookup)),
     open: open.map((r) => excerpt(r, lookup)).map((e) => (hidden.size ? withheldExcerpt(e) : e)),
     history: closed.map((r) => historyRow(r, lookup)).map((h) => (hidden.size ? withheldHistory(h) : h)),
-    outcomes: reportOutcomeOptions({ type, item: live, takenDown: hidden.size > 0, ownAd, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, may: mayReport(roles) }),
+    outcomes: reportOutcomeOptions({ type, item: live, takenDown: hidden.size > 0, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, may: mayReport(roles) }),
   };
 }
 

@@ -122,7 +122,7 @@ export const USER_FEATURE_KEYS = [
   /** The caller may connect AI assistants (MCP) and use the `aun` CLI (switch agentAccess; their own tier or an admin override, wiki AUN-AGENTS §6.4) */
   'agentAccess',
   /**
-   * Our own ads (switch ads, wiki AUN-ADS): a page or app asks GET /api/ads only while this is true. False for paying
+   * Direct ads (switch ads, wiki AUN-ADS): a page or app asks GET /api/ads only while this is true. False for paying
    * members, so the plan never goes with an ad request
    */
   'ads',

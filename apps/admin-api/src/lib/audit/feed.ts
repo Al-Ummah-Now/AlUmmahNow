@@ -67,7 +67,7 @@ export function describeKey(key: string): { area: AdminAuditArea; target: { kind
   if (key.startsWith('content:site:')) return { area: 'sites', target: { kind: 'channel', id: rest('content:site:') }, setting: null };
   // Payments (admin-api billing.router.ts): providers, keys, tax, prices, subscriptions, refunds
   if (key.startsWith('content:billing-')) return { area: 'payments', target: split('content:'), setting: null };
-  // Our own ads (admin-api ads.router.ts). A video or channel without ads is that video or channel
+  // Direct ads (admin-api ads.router.ts). A video or channel without ads is that video or channel
   if (key.startsWith('content:ad-exclusion:')) return { area: 'ads', target: split('content:ad-exclusion:'), setting: null };
   if (key.startsWith('content:ad-')) return { area: 'ads', target: split('content:'), setting: null };
   if (key.startsWith('content:')) return { area: 'content', target: split('content:'), setting: null };

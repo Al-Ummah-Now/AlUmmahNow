@@ -1,5 +1,5 @@
 /**
- * Our own ads (wiki AUN-ADS, docs/features/ads.md): quiet cards on Home and the video page, placed by our
+ * Direct ads (wiki AUN-ADS, docs/features/ads.md): quiet cards on Home and the video page, placed by our
  * team in the videos admin. No ad network, no SDK, no advertising ID.
  *
  * This module is pure and is what every side shares: the places, platforms and languages, the public answer of
@@ -28,85 +28,31 @@ export const isAdPlatform = (v: unknown): v is AdPlatform => (AD_PLATFORMS as re
 /** The platforms that may be given ads now (wiki AUN-ADS §2). The others wait for their store's answer. */
 export const AD_PLATFORMS_OPEN: readonly AdPlatform[] = Object.freeze(['web', 'android', 'ios', 'macos'] as const);
 
-/** An ad shows in a language only when its texts exist in that language. */
 export const AD_LANGUAGES = ['en', 'ar'] as const;
 export type AdLanguage = (typeof AD_LANGUAGES)[number];
 export const isAdLanguage = (v: unknown): v is AdLanguage => (AD_LANGUAGES as readonly unknown[]).includes(v);
 
-/** How often a campaign is picked beside the others: normal, more often, most often. */
+/** How an ad stands beside the others in its place: only the highest there shows, and equal ones take turns. */
 export const AD_WEIGHTS = [1, 2, 3] as const;
 export type AdWeight = (typeof AD_WEIGHTS)[number];
 
-/** `own`: our own apps and pages. They carry the same "Ad" label. */
-export const AD_SPONSOR_KINDS = ['sponsor', 'own'] as const;
-export type AdSponsorKind = (typeof AD_SPONSOR_KINDS)[number];
+/** The only kind there is. The answer names it because apps that are out read it. */
+export const AD_SPONSOR_KIND = 'sponsor';
+export type AdSponsorKind = typeof AD_SPONSOR_KIND;
+
+export const AD_PRIORITIES = ['high', 'normal', 'low'] as const;
+export type AdPriority = (typeof AD_PRIORITIES)[number];
+export const AD_PRIORITY_WEIGHTS: Readonly<Record<AdPriority, AdWeight>> = Object.freeze({ high: 3, normal: 2, low: 1 });
+
+export const AD_PRIORITY_LABELS: Readonly<Record<AdPriority, AdText>> = Object.freeze({
+  high: { en: 'High', ar: 'عالية' },
+  normal: { en: 'Normal', ar: 'عادية' },
+  low: { en: 'Low', ar: 'منخفضة' },
+});
 
 export const AD_SURFACE_LABELS: Readonly<Record<AdSurface, AdText>> = Object.freeze({
   home: { en: 'Home', ar: 'الرئيسية' },
   watch: { en: 'Video page', ar: 'صفحة المرئي' },
-});
-
-export const AD_PLATFORM_LABELS: Readonly<Record<AdPlatform, AdText>> = Object.freeze({
-  web: { en: 'Website', ar: 'الموقع' },
-  android: { en: 'Android', ar: 'أندرويد' },
-  ios: { en: 'iPhone and iPad', ar: 'آيفون وآيباد' },
-  macos: { en: 'Mac', ar: 'ماك' },
-  desktop: { en: 'Windows and Linux', ar: 'ويندوز ولينكس' },
-  tv: { en: 'TV', ar: 'التلفاز' },
-});
-
-export const AD_LANGUAGE_LABELS: Readonly<Record<AdLanguage, AdText>> = Object.freeze({
-  en: { en: 'English', ar: 'الإنجليزية' },
-  ar: { en: 'Arabic', ar: 'العربية' },
-});
-
-export const AD_WEIGHT_LABELS: Readonly<Record<AdWeight, AdText>> = Object.freeze({
-  1: { en: 'Normal', ar: 'عادي' },
-  2: { en: 'More often', ar: 'أكثر' },
-  3: { en: 'Most often', ar: 'الأكثر' },
-});
-
-// ---------------------------------------------------------------------------------------------------
-// Campaigns
-// ---------------------------------------------------------------------------------------------------
-
-/** What is stored. `approved` keeps showing its approved revision while a newer one waits. */
-export const AD_CAMPAIGN_STATUSES = ['draft', 'approved', 'stopped'] as const;
-export type AdCampaignStatus = (typeof AD_CAMPAIGN_STATUSES)[number];
-
-/** What a campaign is doing now: the stored status read with its dates, and for a draft whether it waits for approval. */
-export const AD_CAMPAIGN_STATES = ['draft', 'pending', 'scheduled', 'showing', 'stopped', 'ended'] as const;
-export type AdCampaignState = (typeof AD_CAMPAIGN_STATES)[number];
-
-export const AD_CAMPAIGN_STATE_LABELS: Readonly<Record<AdCampaignState, AdText>> = Object.freeze({
-  draft: { en: 'Draft', ar: 'مسودة' },
-  pending: { en: 'Waiting for approval', ar: 'في انتظار الموافقة' },
-  scheduled: { en: 'Approved, not started', ar: 'معتمدة ولم تبدأ' },
-  showing: { en: 'Showing', ar: 'معروضة' },
-  stopped: { en: 'Stopped', ar: 'موقوفة' },
-  ended: { en: 'Ended', ar: 'منتهية' },
-});
-
-/** `startsAt`/`endsAt` (ISO, UTC) are those of the approved revision. The end is the first moment it no longer shows. */
-export function adCampaignState(c: { status: AdCampaignStatus; startsAt: string | null; endsAt: string | null; waiting?: boolean }, now: number): AdCampaignState {
-  if (c.status === 'draft') return c.waiting ? 'pending' : 'draft';
-  if (c.status === 'stopped') return 'stopped';
-  const start = Date.parse(c.startsAt ?? '');
-  const end = Date.parse(c.endsAt ?? '');
-  // Dates that can't be read never show
-  if (Number.isNaN(start) || Number.isNaN(end) || now >= end) return 'ended';
-  return now < start ? 'scheduled' : 'showing';
-}
-
-/** The approver ticks each of these; the server refuses an approval without all of them (wiki AUN-ADS §6). */
-export const AD_APPROVAL_CHECKS = ['sponsor_real', 'nothing_refused', 'true_and_suitable', 'link_opens'] as const;
-export type AdApprovalCheck = (typeof AD_APPROVAL_CHECKS)[number];
-
-export const AD_APPROVAL_CHECK_LABELS: Readonly<Record<AdApprovalCheck, AdText>> = Object.freeze({
-  sponsor_real: { en: 'The sponsor is who it says it is', ar: 'الراعي هو من يقول إنه هو' },
-  nothing_refused: { en: 'Nothing from the list of what we refuse', ar: 'لا شيء من قائمة ما نرفضه' },
-  true_and_suitable: { en: 'The words are plain and true, and suit a 13-year-old', ar: 'الكلام واضح وصادق ويناسب من عمره ثلاث عشرة سنة' },
-  link_opens: { en: 'The link opens the page it promises', ar: 'الرابط يفتح الصفحة التي يعد بها' },
 });
 
 // ---------------------------------------------------------------------------------------------------
@@ -151,17 +97,17 @@ export function adDayStart(day: string): Date | null {
   return null;
 }
 
-/** The moments of a campaign that runs from `firstDay` to the end of `lastDay`. Null when a day is wrong or they are the wrong way round. */
-export function adWindow(firstDay: string, lastDay: string): { startsAt: string; endsAt: string } | null {
-  const start = adDayStart(firstDay);
-  if (!start || !adDayStart(lastDay) || lastDay < firstDay) return null;
-  const end = adDayStart(nextDay(lastDay));
-  return end ? { startsAt: start.toISOString(), endsAt: end.toISOString() } : null;
+/** From the start of `firstDay` to the end of `lastDay`; a day that is null leaves that side open. Null when a day is wrong or they are the wrong way round. */
+export function adWindow(firstDay: string | null, lastDay: string | null): { startsAt: string | null; endsAt: string | null } | null {
+  const start = firstDay === null ? null : adDayStart(firstDay);
+  const end = lastDay !== null && adDayStart(lastDay) ? adDayStart(nextDay(lastDay)) : null;
+  if ((firstDay !== null && !start) || (lastDay !== null && !end) || (firstDay !== null && lastDay !== null && lastDay < firstDay)) return null;
+  return { startsAt: start?.toISOString() ?? null, endsAt: end?.toISOString() ?? null };
 }
 
 /** The first and last day (US Eastern) of a stored window, for the form. */
-export function adWindowDays(startsAt: string, endsAt: string): { firstDay: string; lastDay: string } {
-  return { firstDay: easternParts(Date.parse(startsAt)).day, lastDay: easternParts(Date.parse(endsAt) - 1).day };
+export function adWindowDays(startsAt: string | null, endsAt: string | null): { firstDay: string | null; lastDay: string | null } {
+  return { firstDay: startsAt && adDayOf(Date.parse(startsAt)), lastDay: endsAt && adDayOf(Date.parse(endsAt) - 1) };
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -169,7 +115,7 @@ export function adWindowDays(startsAt: string, endsAt: string): { firstDay: stri
 // ---------------------------------------------------------------------------------------------------
 
 export const ADS_VERSION = 1;
-/** Creatives in one answer, at most. */
+/** Ads in one answer, at most. */
 export const ADS_MAX = 10;
 /** How long browsers, apps and the edge may keep the answer. */
 export const ADS_CACHE_SECONDS = 30;
@@ -178,21 +124,23 @@ export const ADS_FRESH_MS = 5 * 60_000;
 
 /** One ad as the public answer carries it. */
 export interface AdItem {
-  /** The creative: one language of one approved revision. Hide, count and report use it */
+  /** Hide, count and report use it */
   id: string;
+  /** `name`: the site the link opens, or the app */
   sponsor: { name: string; kind: AdSponsorKind };
-  /** Who paid, only when that is someone other than the sponsor */
+  /** Always null, like `body`; `headline` and the picture's `alt` are the name. Apps that are out read them */
   paidBy: string | null;
   headline: string;
   body: string | null;
-  /** 16:9, from our own domain */
+  /** 16:9, from our own domain; the still of an ad that is a video */
   image: { url: string; alt: string };
-  /** `domain` is what the card shows: "Open dalw.example" */
+  /** The video, 16:9 or cropped to it, on our own domain. Only the website is sent one: apps that are out leave out an ad with a field they don't know */
+  video?: string;
   link: { url: string; domain: string };
   weight: AdWeight;
-  /** ISO, UTC. About this ad names these days */
+  /** ISO, UTC */
   startsAt: string;
-  /** ISO, UTC: the first moment it no longer shows */
+  /** ISO, UTC: the first moment it no longer shows. Far away when it has no last day */
   endsAt: string;
 }
 
@@ -205,7 +153,7 @@ export interface AdsResponse {
 /** No ads: also the answer while the switch or the platform is off. */
 export const NO_ADS: AdsResponse = Object.freeze({ success: true, version: ADS_VERSION, ads: [] }) as AdsResponse;
 
-const ITEM_KEYS: readonly string[] = ['id', 'sponsor', 'paidBy', 'headline', 'body', 'image', 'link', 'weight', 'startsAt', 'endsAt'];
+const ITEM_KEYS: readonly string[] = ['id', 'sponsor', 'paidBy', 'headline', 'body', 'image', 'video', 'link', 'weight', 'startsAt', 'endsAt'];
 const SPONSOR_KEYS: readonly string[] = ['name', 'kind'];
 const IMAGE_KEYS: readonly string[] = ['url', 'alt'];
 const LINK_KEYS: readonly string[] = ['url', 'domain'];
@@ -225,7 +173,7 @@ function httpsUrl(v: unknown): URL | null {
   }
 }
 
-/** The domain a card shows for an address: without "www.". */
+/** The domain of an address as people know it: without "www.". */
 export const adLinkDomain = (url: URL): string => url.hostname.replace(/^www\./, '');
 
 /**
@@ -235,12 +183,13 @@ export const adLinkDomain = (url: URL): string => url.hostname.replace(/^www\./,
 function readAd(v: unknown): AdItem | null {
   if (!isObject(v) || !onlyKeys(v, ITEM_KEYS)) return null;
   const { sponsor, image, link } = v;
-  if (!isObject(sponsor) || !onlyKeys(sponsor, SPONSOR_KEYS) || !filled(sponsor.name) || !(AD_SPONSOR_KINDS as readonly unknown[]).includes(sponsor.kind)) return null;
+  if (!isObject(sponsor) || !onlyKeys(sponsor, SPONSOR_KEYS) || !filled(sponsor.name) || sponsor.kind !== AD_SPONSOR_KIND) return null;
   if (!isObject(image) || !onlyKeys(image, IMAGE_KEYS) || !filled(image.url) || !filled(image.alt)) return null;
   if (!isObject(link) || !onlyKeys(link, LINK_KEYS)) return null;
   const target = httpsUrl(link.url);
-  // The card says where it goes, so an address and a domain that differ are refused
+  // The domain says where it goes, so one that differs from the address is refused
   if (!target || link.domain !== adLinkDomain(target)) return null;
+  if (v.video !== undefined && !httpsUrl(v.video)) return null;
   if (!filled(v.id) || !filled(v.headline) || !filledOrNull(v.paidBy) || !filledOrNull(v.body)) return null;
   if (!(AD_WEIGHTS as readonly unknown[]).includes(v.weight)) return null;
   if (typeof v.startsAt !== 'string' || typeof v.endsAt !== 'string' || Number.isNaN(Date.parse(v.startsAt)) || Number.isNaN(Date.parse(v.endsAt))) return null;
@@ -254,26 +203,21 @@ export function readAds(raw: unknown): AdItem[] {
 }
 
 /**
- * The ad for this page opening: one at random by weight, without those hidden on this device and those outside
- * their dates. The choice is made on the device, so the server never learns who got which ad.
+ * The ad for this page opening: one at random among those of the highest weight, without those hidden on this device and
+ * those outside their dates. The choice is made on the device, so the server never learns who got which ad.
  */
 export function pickAd(ads: readonly AdItem[], opts: { hidden: ReadonlySet<string>; now: number; random?: () => number }): AdItem | null {
   const open = ads.filter((ad) => !opts.hidden.has(ad.id) && Date.parse(ad.startsAt) <= opts.now && opts.now < Date.parse(ad.endsAt));
-  const total = open.reduce((sum, ad) => sum + ad.weight, 0);
-  if (!total) return null;
-  let at = (opts.random ?? Math.random)() * total;
-  for (const ad of open) {
-    at -= ad.weight;
-    if (at < 0) return ad;
-  }
-  return open[open.length - 1] ?? null;
+  const top = Math.max(...open.map((ad) => ad.weight));
+  const equal = open.filter((ad) => ad.weight === top);
+  return equal[Math.floor((opts.random ?? Math.random)() * equal.length)] ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------------
 // Counting: POST /api/ads/count
 // ---------------------------------------------------------------------------------------------------
 
-/** `shown`: half the card visible for one second. `opened`: the sponsor's link was pressed. Each once per page opening. */
+/** `shown`: half the card visible for one second. `opened`: its link was pressed. Each once per page opening. */
 export const AD_COUNT_EVENTS = ['shown', 'opened'] as const;
 export type AdCountEvent = (typeof AD_COUNT_EVENTS)[number];
 
@@ -292,18 +236,18 @@ export interface AdCountMessage {
 
 export const AD_COUNT_FIELDS: readonly (keyof AdCountMessage)[] = Object.freeze(['creative', 'surface', 'platform', 'language', 'event'] as const);
 
-/** A creative's id: `adc_` and 32 hex digits. */
-export const AD_CREATIVE_ID = /^adc_[0-9a-f]{32}$/;
+/** An ad's id: `adc_` and 32 hex digits. */
+export const AD_ID = /^adc_[0-9a-f]{32}$/;
 
 /** The message in a body, or null. One with any other field is refused whole. */
 export function readAdCount(raw: unknown): AdCountMessage | null {
   if (!isObject(raw) || !onlyKeys(raw, AD_COUNT_FIELDS)) return null;
   const { creative, surface, platform, language, event } = raw;
-  if (typeof creative !== 'string' || !AD_CREATIVE_ID.test(creative)) return null;
+  if (typeof creative !== 'string' || !AD_ID.test(creative)) return null;
   if (!isAdSurface(surface) || !isAdPlatform(platform) || !isAdLanguage(language) || !(AD_COUNT_EVENTS as readonly unknown[]).includes(event)) return null;
   return { creative, surface, platform, language, event: event as AdCountEvent };
 }
 
-/** What can be wrong with a link by its address alone (`ads-input.ts` has the rules; the names are here, without zod, for pages that only show them). */
-export const AD_LINK_PROBLEMS = ['invalid', 'not_https', 'has_login', 'has_port', 'not_a_domain', 'shortener', 'download', 'store', 'other_domain'] as const;
+/** What can be wrong with a link by its address alone (`ads-input.ts` has the rules). */
+export const AD_LINK_PROBLEMS = ['invalid', 'not_https', 'has_login', 'has_port', 'not_a_domain', 'shortener', 'download', 'store'] as const;
 export type AdLinkProblem = (typeof AD_LINK_PROBLEMS)[number];

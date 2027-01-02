@@ -1818,7 +1818,7 @@ describe('one place for each', () => {
 		assert.deepEqual(withAll(/\berasing\b/, /\bdeletePictureFile\b/), ['lib/media/picture-blur.ts', 'lib/media/picture-files.ts', 'lib/media/picture-state.ts'], 'nobody else passes the look for an original');
 	});
 	it("Cloudflare's Images, which no limit here counts, are used only for a person's decision, and for an ad's picture", () => {
-		assert.deepEqual(withAll(/\btinyPicture\b|picture-tiny|\.IMAGES\b/), ['lib/ads/image.ts', 'lib/media/picture-check.ts', 'lib/media/picture-tiny.ts']);
+		assert.deepEqual(withAll(/\btinyPicture\b|picture-tiny|\.IMAGES\b/), ['lib/ads/media.ts', 'lib/media/picture-check.ts', 'lib/media/picture-tiny.ts']);
 		assert.deepEqual(withAll(/\bsetPictureState\b/), ['lib/media/blur-corrections.ts', 'lib/media/picture-check.ts']);
 		const check = files.find(({ name }) => name === 'lib/media/picture-check.ts')!.text;
 		const part = (from: string, to: string) => check.slice(check.indexOf(from), check.indexOf(to));

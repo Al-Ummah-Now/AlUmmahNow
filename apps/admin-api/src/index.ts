@@ -391,7 +391,7 @@ app.route('/api/tenants', tenantsRouter as never);
 app.route('/api/brand-settings', brandSettingsRouter as never);
 // Discovery curation (pins, exclusions, home rail order, run now, preview): discovery:manage to change, audited (wiki E07)
 app.route('/api/discovery', discoveryRouter);
-// Our own ads (wiki AUN-ADS): sponsors, campaigns, pictures, platforms, where ads are off; ads:read, ads:manage to change, audited
+// Direct ads (docs/features/ads.md), and where ads are off; ads:read, ads:manage to change, audited
 app.route('/api/ads', adsRouter);
 // Translate for staff-set en/ar fields (L10N rule; routers/translate.router.ts)
 app.route('/api/qaf', qafRouter);
@@ -546,12 +546,12 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
         .then(() => undefined)
         .catch((error) => logger.error('[RetentionPurge] Scheduled restorable purge failed', { error: String(error) })),
     );
-    // Our own ads (docs/features/ads.md): after midnight US Eastern all year, yesterday's counts, and a look at each link
+    // Direct ads (docs/features/ads.md): after midnight US Eastern all year, the last days' counts, and a look at each link
     if (new Date(controller.scheduledTime).getUTCHours() === ADS_NIGHT_UTC_HOUR) {
       ctx.waitUntil(addUpAds(env, controller.scheduledTime).catch((error) => logger.error('[Ads] The counts were not added up', { error: String(error) })));
       ctx.waitUntil(
         watchAdLinks(env as never, controller.scheduledTime)
-          .then((r) => { if (r.stopped) logger.warn('[Ads] Stopped for their links', r); })
+          .then((r) => { if (r.turnedOff) logger.warn('[Ads] Turned off for their links', r); })
           .catch((error) => logger.error('[Ads] The links were not looked at', { error: String(error) })),
       );
     }

@@ -80,11 +80,9 @@ export type ContentKind =
   | 'agent-block'
   /** Discovery curation (wiki E07): a pin or exclusion (id = '<video|channel>:<id>'), the home rail order (id 'home'). */
   | 'discovery'
-  /** Our own ads (wiki AUN-ADS): a sponsor or campaign by its id, where ads are off (id '<video|channel>:<id>'), a platform by its name. */
-  | 'ad-sponsor'
-  | 'ad-campaign'
+  /** Direct ads (docs/features/ads.md): an ad by its id, and where ads are off (id '<video|channel>:<id>'). */
+  | 'ad-item'
   | 'ad-exclusion'
-  | 'ad-platform'
   /** The admin guide (wiki AUN-ADMIN-HELP AH-22): "Sync now" from the wiki (id 'sync'). */
   | 'help';
 
@@ -92,7 +90,7 @@ export type ContentKind =
 export const LIVE_AUDIT_PREFIX = `content:live-`;
 const LIVE_AUDIT_END = `content:live.`;
 
-/** Every audit key of our own ads starts with this (the ad-* kinds); the range ends before 'content:ad.'. */
+/** Every audit key of direct ads starts with this (the ad-* kinds); the range ends before 'content:ad.'. */
 const ADS_AUDIT_PREFIX = 'content:ad-';
 const ADS_AUDIT_END = 'content:ad.';
 
@@ -179,12 +177,12 @@ export function toAuditEntry(row: LogRow): AdminAuditEntry & { previous: Record<
 
 /**
  * One item's history, the live streaming history (`live: true`: every live-*
- * kind), the ads history (`ads: true`), or (without kind/id) the latest content actions, newest first.
+ * kind), or (without kind/id) the latest content actions, newest first.
  * `withoutAds`: for a reader without ads:read, whatever was asked for.
  */
-export async function readAudit(db: AuditDb, opts: { kind?: ContentKind; id?: string; live?: boolean; ads?: boolean; withoutAds?: boolean; limit: number }) {
-  if (opts.withoutAds && (opts.ads || (opts.kind && auditKey(opts.kind, '').startsWith(ADS_AUDIT_PREFIX)))) return [];
-  const range = opts.live ? [LIVE_AUDIT_PREFIX, LIVE_AUDIT_END] : opts.ads ? [ADS_AUDIT_PREFIX, ADS_AUDIT_END] : null;
+export async function readAudit(db: AuditDb, opts: { kind?: ContentKind; id?: string; live?: boolean; withoutAds?: boolean; limit: number }) {
+  if (opts.withoutAds && opts.kind && auditKey(opts.kind, '').startsWith(ADS_AUDIT_PREFIX)) return [];
+  const range = opts.live ? [LIVE_AUDIT_PREFIX, LIVE_AUDIT_END] : null;
   const statement = range
     ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(...range, opts.limit)
     : opts.kind && opts.id

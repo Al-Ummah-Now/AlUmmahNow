@@ -25,7 +25,6 @@ const STRIPS = [
   { path: '/costs', nav: 'costs-tabs', prefix: 'costs-tab-', ids: ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections', 'rates'] },
   { path: '/platform-settings', nav: 'platform-settings-tabs', prefix: 'platform-settings-tab-', ids: ['limits', 'retention', 'notifications', 'integrations', 'credentials'] },
   { path: '/discovery', nav: 'discovery-tabs', prefix: 'discovery-tab-', ids: ['pins', 'featured', 'home', 'channels', 'exclusions', 'history'] },
-  { path: '/ads', nav: 'ads-tabs', prefix: 'ads-tab-', ids: ['campaigns', 'sponsors', 'places', 'refused', 'history'] },
   { path: '/live-streaming', nav: 'live-streaming-tabs', prefix: 'live-streaming-tab-', ids: ['settings', 'overrides', 'sessions', 'comparison', 'history'] },
   { path: '/social', nav: 'social-tabs', prefix: 'social-tab-', ids: ['settings', 'credentials', 'accounts', 'activity', 'history'] },
   { path: '/status', nav: 'status-tabs', prefix: 'status-tab-', ids: ['incidents', 'new', 'checks', 'subscriptions', 'webhooks'] },

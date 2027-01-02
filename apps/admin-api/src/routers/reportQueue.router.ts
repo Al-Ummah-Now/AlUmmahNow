@@ -81,7 +81,7 @@ app.get('/history', async (c) => {
 
 app.get('/items/:entityType/:entityId', async (c) => {
   const { type, id } = itemParams(c);
-  return c.json({ success: true, result: await readItem(c.env, type, id, { userId: c.get('auth')?.userId ?? '', roles: c.get('auth')?.roles }) });
+  return c.json({ success: true, result: await readItem(c.env, type, id, c.get('auth')?.roles) });
 });
 
 app.post('/items/:entityType/:entityId/action', async (c) => {

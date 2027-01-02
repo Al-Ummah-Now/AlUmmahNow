@@ -31,7 +31,7 @@
           "Ads"
         ],
         "summary": "The ads showing now (anonymous)",
-        "description": "🌐 Public. Send nothing about the person: the answer is the same for everyone. Ask only when `features.ads` is true and, on the video page, when the video has `adsAllowed`. The client picks one by weight (docs/features/ads.md). An empty list means no ads: the switch or the platform is off, or nothing is live.",
+        "description": "🌐 Public. Send nothing about the person: the answer is the same for everyone. Ask only when `features.ads` is true and, on the video page, when the video has `adsAllowed`. The client picks one: the highest weight, at random among equals. An empty list means no ads: the switch is off, or nothing is live.",
         "operationId": "get_AdsGet",
         "parameters": [
           {
@@ -71,17 +71,17 @@
                 "en",
                 "ar"
               ],
-              "description": "The language of the interface"
+              "description": "The language of the interface. Ads are the same in each"
             },
             "required": true,
-            "description": "The language of the interface",
+            "description": "The language of the interface. Ads are the same in each",
             "name": "lang",
             "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "At most 10 ads, with their texts in `lang`",
+            "description": "At most 10 ads",
             "content": {
               "application/json": {
                 "schema": {
@@ -106,19 +106,19 @@
                         "properties": {
                           "id": {
                             "type": "string",
-                            "description": "One language of one approved version. Hide, count and report use it"
+                            "description": "Hide, count and report use it"
                           },
                           "sponsor": {
                             "type": "object",
                             "properties": {
                               "name": {
-                                "type": "string"
+                                "type": "string",
+                                "description": "Who it is from, as the card says: the domain the link opens, or the name of an app"
                               },
                               "kind": {
                                 "type": "string",
                                 "enum": [
-                                  "sponsor",
-                                  "own"
+                                  "sponsor"
                                 ]
                               }
                             },
@@ -132,16 +132,18 @@
                               "string",
                               "null"
                             ],
-                            "description": "Who paid, only when that is not the sponsor"
+                            "description": "Always null"
                           },
                           "headline": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "The name again"
                           },
                           "body": {
                             "type": [
                               "string",
                               "null"
-                            ]
+                            ],
+                            "description": "Always null"
                           },
                           "image": {
                             "type": "object",
@@ -157,7 +159,11 @@
                               "url",
                               "alt"
                             ],
-                            "description": "16:9, on our own domain"
+                            "description": "16:9, on our own domain. For a video, its still"
+                          },
+                          "video": {
+                            "type": "string",
+                            "description": "An MP4 to play without sound while it is visible. Only with `platform=web`"
                           },
                           "link": {
                             "type": "object",
@@ -166,8 +172,7 @@
                                 "type": "string"
                               },
                               "domain": {
-                                "type": "string",
-                                "description": "What the link says: \"Open dalw.example\""
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -177,14 +182,14 @@
                           },
                           "weight": {
                             "type": "integer",
-                            "description": "1, 2 or 3: how often it is picked beside the others"
+                            "description": "3, 2 or 1. Only ads of the highest weight show, equal ones take turns, and a lower one only when no higher one can be shown"
                           },
                           "startsAt": {
                             "type": "string"
                           },
                           "endsAt": {
                             "type": "string",
-                            "description": "The first moment it no longer shows"
+                            "description": "The first moment it no longer shows. Far away for an ad without a last day"
                           }
                         },
                         "required": [

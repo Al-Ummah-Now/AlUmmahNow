@@ -1,6 +1,6 @@
 // tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
- * Whether the website is open inside one of our own apps (wiki AUN-ADS §12): no ads there, or that app would contain
+ * Whether the website is open inside one of our own apps (docs/features/ads.md): no ads there, or that app would contain
  * ads its store answers don't name. An app adds `?inapp=1` to every page of ours it opens in itself; the tab remembers
  * it, as the next page no longer has it. An Android app that forgot is known by the referrer Android sends.
  */

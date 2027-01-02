@@ -54,6 +54,8 @@ export function localConfig(raw: Json, worker: StackWorker, stackWorkerNames: Se
   const config: Json = { ...raw };
   const dropped: string[] = [];
   for (const key of DROP_KEYS) {
+    // The picture of an ad is drawn anew before it is stored: Miniflare does that on this machine
+    if (key === 'images' && worker.app === 'api-videos') continue;
     if (key in config) {
       dropped.push(key);
       delete config[key];

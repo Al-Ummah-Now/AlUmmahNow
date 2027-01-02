@@ -1,85 +1,133 @@
 /**
- * The Ads campaign form in a real browser (wiki AUN-ADS §5): Back after Save draft opens the saved campaign and not
- * an empty form that would make a second one, and a save without a session says so and keeps the words. English and
- * Arabic. The sponsor is invented, and its rows are deleted afterwards.
+ * Ads from the form to the website (docs/features/ads.md): an admin adds an ad with a picture and a link, a visitor sees
+ * it on Home and beside a video, the admin turns it off and it is gone, then deletes it. The advertiser is invented; its
+ * address is answered by the stack. The video is a stored record without a file. Everything is deleted afterwards.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
-import { STACK_CONTROL_URL, storageStatePath } from './support/env';
-import { stackSql } from './support/local-stack';
+import { LOCAL_STACK, WEB_APP_URL, storageStatePath } from './support/env';
+import { stackR2, stackSql } from './support/local-stack';
 import { setPreferences, waitForHydration } from './support/ui';
 
 const SEARCH = 'al-ummah-now-search';
-const SPONSOR = 'ads_e2e_form';
-const PICTURE = `/env/dev/ads/${'e2'.repeat(16)}.jpg`;
+const LINK = 'https://dalw.example/wells';
+const TAG = Date.now().toString(36);
+const VIDEO = `e2e-ads-${TAG}`;
+const CHANNEL = `e2e-ads-channel-${TAG}`;
+const WORDS = {
+  en: { label: 'Ad', home: 'Home', watch: 'Video page', session: 'Your session has ended. Sign in again, then retry.', bad: 'The address has to start with https://.' },
+  ar: { label: 'إعلان', home: 'الرئيسية', watch: 'صفحة المرئي', session: 'انتهت جلستك. سجّل الدخول من جديد ثم حاول.', bad: 'يجب أن يبدأ العنوان بـ' },
+} as const;
 
 test.use({ storageState: storageStatePath('superadmin') });
 test.describe.configure({ mode: 'serial' });
 
-const campaigns = () => stackSql<{ id: string; name: string }>(SEARCH, `SELECT id, name FROM ad_campaigns WHERE sponsor_id = '${SPONSOR}'`);
+const ads = () => stackSql<{ id: string; enabled: number }>(SEARCH, `SELECT id, enabled FROM ads WHERE link_url = '${LINK}'`);
 
-async function clean() {
-  const own = `(SELECT id FROM ad_campaigns WHERE sponsor_id = '${SPONSOR}')`;
-  await stackSql(SEARCH, `DELETE FROM ad_creatives WHERE campaign_id IN ${own}`);
-  await stackSql(SEARCH, `DELETE FROM ad_campaign_revisions WHERE campaign_id IN ${own}`);
-  await stackSql(SEARCH, `DELETE FROM ad_campaigns WHERE sponsor_id = '${SPONSOR}'`);
-  await stackSql(SEARCH, `DELETE FROM ad_sponsors WHERE id = '${SPONSOR}'`);
-}
+test.beforeAll(async ({}, testInfo) => {
+  test.skip(!LOCAL_STACK || testInfo.project.name !== 'chromium', 'turns ads on for the whole site: one browser on its own stack');
+  const at = new Date().toISOString();
+  expect((await stackR2('PUT', 'channels', CHANNEL, { id: CHANNEL, userId: 'e2e-ads', name: 'E2E ads', dateCreated: at, dateModified: at })).ok).toBe(true);
+  expect((await stackR2('PUT', 'videos', VIDEO, { id: VIDEO, title: 'E2E ads', userId: 'e2e-ads', channelId: CHANNEL, category: 'islamic_history', isPublic: true, uploadStatus: 'ready', duration: 600, width: 1280, height: 720, dateCreated: at, dateModified: at, comments: [], likes: [] })).ok).toBe(true);
+});
 
 test.beforeEach(async () => {
-  await clean();
-  await stackSql(SEARCH, `INSERT INTO ad_sponsors (id, name_en, name_ar, website, kind, created_by, created_at, updated_at) VALUES ('${SPONSOR}', 'Dalw Water Trust (invented)', 'أمانة دلو للمياه (مثال مخترع)', 'https://dalw.example', 'sponsor', 'e2e', '2027-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z')`);
-  const stored = await fetch(`${STACK_CONTROL_URL}/__fake/images${PICTURE}`, { method: 'PUT', body: 'a picture' });
-  expect(stored.ok).toBe(true);
+  await stackSql(SEARCH, `DELETE FROM ads WHERE link_url = '${LINK}'`);
+  // No video has an ad while nobody knows whether it was reported
+  await stackSql(SEARCH, `INSERT INTO open_report_sync (id, last_run_at) VALUES (1, ${Date.now()}) ON CONFLICT (id) DO UPDATE SET last_run_at = excluded.last_run_at`);
 });
-test.afterAll(clean);
 
-/** A whole new campaign, as the form keeps it: the stack can't store a picture through the page (it has no Images binding) */
-async function write(page: Page, name: string) {
-  await page.goto('/ads/new');
-  await waitForHydration(page.getByTestId('ad-name'));
-  await page.getByTestId('ad-name').fill(name);
-  await page.evaluate(([sponsorId, imageKey]) => {
-    const key = Object.keys(sessionStorage).find((k) => k.startsWith('aun-admin-ad:'))!;
-    const draft = JSON.parse(sessionStorage.getItem(key)!);
-    const text = { headline: 'Clean water for 12 villages', body: '', alt: 'A stone well' };
-    Object.assign(draft.form, { sponsorId, imageKey, linkUrl: 'https://dalw.example/wells', languages: ['en'], texts: { ...draft.form.texts, en: text }, firstDay: '2099-01-05', lastDay: '2099-02-04' });
-    sessionStorage.setItem(key, JSON.stringify(draft));
-  }, [SPONSOR, PICTURE]);
-  await page.reload();
-  await waitForHydration(page.getByTestId('ad-name'));
-  await expect(page.getByTestId('ad-unsaved')).toBeVisible();
-  await expect(page.getByTestId('ad-name')).toHaveValue(name);
+test.afterAll(async ({}, testInfo) => {
+  if (!LOCAL_STACK || testInfo.project.name !== 'chromium') return;
+  await stackSql(SEARCH, `DELETE FROM ads WHERE link_url = '${LINK}'`);
+  await Promise.all([stackR2('DELETE', 'videos', VIDEO), stackR2('DELETE', 'channels', CHANNEL)]);
+});
+
+async function showAds(page: Page, on: boolean) {
+  const control = page.getByTestId('ads-switch');
+  if ((await control.getAttribute('aria-checked')) === String(on)) return;
+  await control.click();
+  if (on) await page.getByTestId('ads-on-confirm').click();
+  await expect(control).toHaveAttribute('aria-checked', String(on));
+}
+
+/** Opens the form and fills it; the picture is one of this very page */
+async function fill(page: Page, link: string) {
+  const picture = await page.screenshot();
+  await page.getByTestId('ad-new').click();
+  await page.locator('[data-testid="ad-form"] input[type="file"]').setInputFiles({ name: 'well.png', mimeType: 'image/png', buffer: picture });
+  await expect(page.getByTestId('ad-preview').locator('img')).toBeVisible();
+  await page.getByTestId('ad-link-url').fill(link);
 }
 
 for (const locale of ['en', 'ar'] as const) {
-  test(`ADS-FORM-01 Save draft, Back, and another save are one campaign (${locale})`, async ({ page }) => {
-    await setPreferences(page, { locale, theme: 'dark' });
-    await write(page, 'Winter wells');
-    await page.getByTestId('ad-save').click();
-    await expect(page).toHaveURL(/\/ads\/adk_[0-9a-f]{32}$/);
-    await expect(page.getByTestId('ad-heading')).toHaveText('Winter wells');
-    const own = new URL(page.url()).pathname;
+  const words = WORDS[locale];
 
-    await page.goBack();
-    await expect(page).toHaveURL(new RegExp(`${own}/edit$`));
-    await expect(page.getByTestId('ad-name')).toHaveValue('Winter wells');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Winter wells');
-    await expect(page.getByTestId('ad-unsaved')).toHaveCount(0);
-    await waitForHydration(page.getByTestId('ad-name'));
-    await page.getByTestId('ad-name').fill('Winter wells 2099');
+  test(`ADS-01 added, seen on Home and a video page, turned off, gone (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    await setPreferences(page, { locale, theme: 'dark' });
+    await page.goto('/ads');
+    await waitForHydration(page.getByTestId('ad-new'));
+    await showAds(page, true);
+
+    await fill(page, 'http://dalw.example/wells');
     await page.getByTestId('ad-save').click();
-    await expect(page.getByTestId('ad-heading')).toHaveText('Winter wells 2099');
-    expect(await campaigns()).toEqual([{ id: own.slice('/ads/'.length), name: 'Winter wells 2099' }]);
+    await expect(page.getByTestId('ad-problem-link')).toContainText(words.bad);
+    await page.getByTestId('ad-link-url').fill(LINK);
+    await page.getByTestId('ad-save').click();
+    await expect(page.getByTestId('ad-form')).toHaveCount(0);
+    const table = page.getByTestId('ads-table');
+    await expect(table).toContainText('dalw.example');
+    await expect(table).toContainText(words.home);
+    await expect(table).toContainText(words.watch);
+    const [ad] = await ads();
+    expect(ad?.enabled).toBe(1);
+
+    // A low window: the row comes to Home while its place is out of view
+    const visitor = await browser.newContext({ viewport: { width: 1280, height: 320 }, storageState: { cookies: [], origins: [] } });
+    try {
+      const web = await visitor.newPage();
+      const card = web.locator(`[data-testid="ad-card"][data-ad="${ad!.id}"]`);
+      for (const path of [`/${locale}`, `/${locale}/video/${VIDEO}`]) {
+        // The switch and the list of live ads are kept for up to a minute
+        await expect(async () => {
+          await web.goto(`${WEB_APP_URL}${path}`);
+          await expect(card).toBeAttached({ timeout: 10_000 });
+        }).toPass({ timeout: 90_000 });
+        await expect(card.getByTestId('ad-label')).toHaveText(words.label);
+        await expect(card.getByTestId('ad-link')).toHaveText('dalw.example');
+        await expect(card.getByTestId('ad-link')).toHaveAttribute('href', LINK);
+      }
+
+      await page.getByTestId('ad-on').filter({ visible: true }).click();
+      await expect.poll(async () => (await ads())[0]?.enabled).toBe(0);
+      for (const path of [`/${locale}`, `/${locale}/video/${VIDEO}`]) {
+        await expect(async () => {
+          const answered = web.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/ads'), { timeout: 10_000 });
+          await web.goto(`${WEB_APP_URL}${path}`);
+          expect(await (await answered).json()).toMatchObject({ ads: [] });
+        }).toPass({ timeout: 90_000 });
+        await expect(card).toHaveCount(0);
+      }
+    } finally {
+      await visitor.close();
+    }
+
+    await page.getByTestId('ad-delete').click();
+    await page.getByTestId('ad-delete-confirm').click();
+    await expect.poll(ads).toEqual([]);
+    await showAds(page, false);
   });
 
-  test(`ADS-FORM-02 a save without a session says so, and the words stay (${locale})`, async ({ page, context }) => {
+  test(`ADS-02 a save without a session says so, and nothing typed is lost (${locale})`, async ({ page, context }) => {
     await setPreferences(page, { locale, theme: 'dark' });
-    await write(page, 'Winter wells');
+    await page.goto('/ads');
+    await waitForHydration(page.getByTestId('ad-new'));
+    await fill(page, LINK);
     await context.clearCookies({ name: 'admin_session' });
     await page.getByTestId('ad-save').click();
-    await expect(page.getByTestId('ad-feedback')).toHaveText(locale === 'en' ? 'Your session has ended. Sign in again, then retry.' : 'انتهت جلستك. سجّل الدخول من جديد ثم حاول.');
-    await expect(page.getByTestId('ad-name')).toHaveValue('Winter wells');
-    expect(await campaigns()).toEqual([]);
+    await expect(page.getByTestId('ad-feedback')).toHaveText(words.session);
+    await expect(page.getByTestId('ad-link-url')).toHaveValue(LINK);
+    expect(await ads()).toEqual([]);
   });
 }

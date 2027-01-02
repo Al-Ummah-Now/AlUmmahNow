@@ -1,5 +1,5 @@
 /**
- * POST /api/ads/count  an ad was shown, or its link opened (wiki AUN-ADS §8; docs/features/ads.md §Counting)
+ * POST /api/ads/count  an ad was shown, or its link opened (docs/features/ads.md §Counting)
  *
  * Anonymous (middleware/auth.ts). Always 204, whether it counted or not: nobody waits for the answer, and it tells nobody
  * which ads exist. The address is used for the limit at that moment and the user agent to leave robots out; neither is kept.

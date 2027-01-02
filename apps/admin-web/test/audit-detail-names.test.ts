@@ -29,6 +29,8 @@ const PASSED_ON: Readonly<Record<string, { values: readonly string[]; shapes: re
       `${SHARED}/live-providers.ts#LiveRoutingSettings`,
     ],
   },
+  // The fields of an ad that changed (NAMED_THERE)
+  'routers/ads.router.ts': { values: ['only(is)', 'only(was)'], shapes: [] },
   'routers/sites.router.ts': { values: ['changed', 'previous'], shapes: [[`${SHARED}/site.ts#SiteSettings`, ['status', 'tier', 'slug', 'limits']]] },
   'routers/media.router.ts': { values: ['current', 'parsed.value', 'current.settings'], shapes: [`${SHARED}/media-delivery.ts#DeliverySettings`, `${SHARED}/media-providers.ts#MediaSettings`] },
   'routers/platformLimits.router.ts': { values: ['effectiveRates(before)', 'effectiveRates(limits)'], shapes: [`${SHARED}/platform-limits.ts#EDGE_RATE_LIMIT_CEILINGS`] },
@@ -60,6 +62,8 @@ const AS_TEXT: readonly Shape[] = [
 const NAMED_THERE = [
   // An import source's changes
   'label', 'schedule', 'importMode', 'enabled',
+  // The fields of an ad (admin-api lib/ads/store.ts auditFields)
+  'link', 'media', 'surfaces', 'firstDay', 'lastDay', 'priority',
   // The test library purge's tuning
   'minAgeMinutes', 'concurrency', 'pageSize', 'statuses',
   // A category's changes; a settings change that may not have been saved; a removed fixed cost

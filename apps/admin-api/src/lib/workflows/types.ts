@@ -2,7 +2,7 @@
  * Approval workflow engine types (wiki AUN-WORKFLOWS §8). A feature that governs a change registers one
  * executor per action type; routes call `proposeChange` instead of writing.
  */
-import type { WorkflowActionType, WorkflowActor, WorkflowApprovalCheck, WorkflowApproverSet, WorkflowField, WorkflowLocalized, WorkflowRuleConfig, WorkflowStatus, WorkflowStepKind } from '@al-ummah/shared-types';
+import type { WorkflowActionType, WorkflowActor, WorkflowApproverSet, WorkflowField, WorkflowLocalized, WorkflowRuleConfig, WorkflowStatus, WorkflowStepKind } from '@al-ummah/shared-types';
 import type { D1Database, D1PreparedStatement } from '../types';
 
 /** Looks people up for the engine: who the actor is, and who may approve under a rule. */
@@ -79,13 +79,7 @@ export interface WorkflowExecutor<P = unknown, R = unknown> {
    */
   alreadyApplied?(ctx: WorkflowCtx, payload: P, request: WorkflowStoredRequest): Promise<boolean>;
   /** Extra reasons this person may not approve, beyond the rule (for example: whoever marked someone as tech staff never approves removing the mark). */
-  approverBlocks?(ctx: WorkflowCtx, payload: P, actorId: string, actor: WorkflowActor): Promise<string[]>;
-  /** Refuses a proposal that too few people could approve (`nobody_can_approve`), where the open request would lock its target. */
-  refuseWithoutApprovers?: boolean;
-  /** Someone besides the proposer who may withdraw the request (whoever wrote what it asks for). */
-  mayWithdraw?(ctx: WorkflowCtx, payload: P, actor: WorkflowActor): Promise<boolean>;
-  /** What an approver confirms one by one; the engine refuses an approval that leaves one out. */
-  approvalChecks?: readonly WorkflowApprovalCheck[];
+  approverBlocks?(ctx: WorkflowCtx, payload: P, actorId: string): Promise<string[]>;
   /** A floor above the action's own (payout batches: MEM-D24). */
   minApprovals?(ctx: WorkflowCtx): Promise<number>;
   /** Search-D1 changes: statements the engine runs in one batch with the request's applied status. */

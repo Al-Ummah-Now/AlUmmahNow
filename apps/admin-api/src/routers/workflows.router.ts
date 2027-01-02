@@ -62,7 +62,6 @@ import { registerRuleChangeExecutor } from '../lib/workflows/rule-change';
 import { registerSupportFinanceExecutors } from '../lib/workflows/support-finance-actions';
 import { registerFeatureExecutor } from '../lib/workflows/feature-actions';
 import { registerTierExecutor } from '../lib/workflows/tier-actions';
-import { AD_APPROVAL_TYPE, registerAdExecutor, writeAdHistory } from '../lib/workflows/ad-actions';
 import { FEATURE_PRECONDITIONS } from '../lib/feature-preconditions';
 import type { WorkflowCtx, WorkflowEvent } from '../lib/workflows/types';
 import { addAdminNotifications } from '../lib/admin-notifications';
@@ -77,7 +76,6 @@ registerRuleChangeExecutor();
 registerSupportFinanceExecutors();
 registerFeatureExecutor(FEATURE_PRECONDITIONS);
 registerTierExecutor();
-registerAdExecutor();
 
 const app = new Hono<Env>();
 const ok = (c: C, result: unknown, status: 200 | 202 = 200) => c.json({ success: true, result }, status);
@@ -124,7 +122,6 @@ export function workflowCtx(env: Env['Bindings'], opts: { steppedUp?: boolean; o
         await auditMirror(reports)(e);
         if (!reports) return;
         const request = await getRequestView({ db, directory, now: () => new Date() }, e.requestId);
-        if (e.type === AD_APPROVAL_TYPE) await writeAdHistory(reports, e, request);
         const row = await db.prepare('SELECT rule FROM workflow_requests WHERE id = ?').bind(e.requestId).first<{ rule: string }>();
         const { notify } = row ? JSON.parse(row.rule) as WorkflowRuleConfig : {};
         const extra = notify?.extra?.length ? await directory.candidates(notify.extra) : [];
@@ -337,7 +334,7 @@ app.post('/requests/:id/approve', async (c) => {
   const ctx = ctxFor(c);
   const actor = await visible(c, ctx, c.req.param('id'));
   const input = await body(c);
-  return ok(c, await approveRequest(ctx, actor, c.req.param('id'), { version: typeof input.version === 'number' ? input.version : undefined, note: input.note, checks: input.checks }));
+  return ok(c, await approveRequest(ctx, actor, c.req.param('id'), { version: typeof input.version === 'number' ? input.version : undefined, note: input.note }));
 });
 
 app.post('/requests/:id/reject', async (c) => {
@@ -391,9 +388,6 @@ export async function featureProposalNeedsStepUp(c: Context): Promise<boolean> {
 export function tierProposalNeedsStepUp(scopeOf: string | ((c: Context) => string)) {
   return (c: Context): Promise<boolean> => proposalNeedsStepUp(c.env as AdminBindings, 'tiers.change', typeof scopeOf === 'string' ? scopeOf : scopeOf(c));
 }
-
-/** Step-up `when` for proposing an ad: only when the rule asks for a step-up to propose. */
-export const adProposalNeedsStepUp = (c: Context): Promise<boolean> => proposalNeedsStepUp(c.env as AdminBindings, AD_APPROVAL_TYPE, '');
 
 /** Step-up `when` for approve and reject: only when the request's rule asks for it. */
 export async function requestNeedsStepUp(c: Context): Promise<boolean> {

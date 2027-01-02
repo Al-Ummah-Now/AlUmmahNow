@@ -1,5 +1,5 @@
 /**
- * May an ad be beside this video (wiki AUN-ADS §2 "Where ads never appear")? One answer, computed on the server and
+ * May an ad be beside this video (docs/features/ads.md)? One answer, computed on the server and
  * sent as `adsAllowed`. A page or app asks for an ad only when it is true, and a fact that is missing means no.
  */
 import { isAgeRestricted, isMadeForKids, type ContentFlagFields } from './content-flags';
