@@ -112,7 +112,7 @@ keeps the amount, and every job of the feature asks it before it starts a contai
 
 ## The queue of checks
 
-Every public video with a finished encode waits until its row in `video_blur` says otherwise (`nextVideo`), so nobody has to fill the queue. First what the team waits for (`rank`; nothing sets it yet, the team's decisions will), then
+Every public video with a finished encode waits until its row in `video_blur` says otherwise (`nextVideo`), so nobody has to fill the queue. First what the team waits for (`rank`, set when somebody opens or decides about a video that was not checked, `checkFirst`), then
 videos of the last seven days, the newest first, then the others, the most watched first. A waiting video plays as it is.
 
 - **One at a time.** `apps/blur-check` asks for the next, reserves the money, hands the file (the smallest size from 480 lines, without sound) to its container, which has no internet, and looks at it every minute.
@@ -345,8 +345,8 @@ person for everything together, and twenty of each kind per file until somebody 
 - An owner that was only guessed from a record (`isUploadRow`) is not asked.
 
 **Decisions** are made by reviewers, moderators and admins (`/api/blur-corrections` in admin-api, `/internal/blur-corrections`
-here), also only while the switch is on: `keep` (as it is), `show`, `blur` for a picture, and for a
-video `people`, person by person: a video is never blurred as a whole. Who may have to do with the file neither looks nor decides: its owner, also a guessed one, who
+here), also only while the switch is on: `keep` (as it is), `show`, `blur`, and for a
+video `people`, person by person. Who may have to do with the file neither looks nor decides: its owner, also a guessed one, who
 uploaded it, every member of its channel, and who asked. Of two decisions at the same time one is refused (`version`). It can be taken back for ten minutes, also when
 another request came in since. What is under a takedown, or a video in the trash, is not in the list and can't be opened.
 
@@ -364,7 +364,13 @@ another request came in since. What is under a takedown, or a video in the trash
   When it is undone the picture is shown again, also one whose check had failed, which can then be checked again.
 - **A failed picture that was checked again since** stays as that check left it: a `keep` or an undo that would have left it `failed` then changes nothing.
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
-- **People in a video:** the order is stored and stays `waits`, as nothing makes new versions of a video yet.
+- **`blur` for a video** blurs all of the picture around the moments of the reports (`at_ms`, migration 0203), ten seconds before and after, or around those that the team gives (`moments`, each with a margin of a second to ten minutes).
+  Without any time it is refused (`no_time`).
+- **`people` for a video** names who is shown and who is blurred by their number in the list of the case, and marks who was missed by a place and a time. It is kept by place and time, not by number, so that it also fits a
+  new check of the same file. Somebody the check did not follow is blurred at the marked place for five seconds before and after.
+- **Both make the version again** (`versionForDecision`), from the check's places with the decision put on top (`video-blur-people.ts`); the check's own stay as they were found. The case says `waits` until it is there, and what played before
+  plays until then. It counts against the $30 as every version does. Who is to be blurred wins where two parts of a decision disagree. When nobody is left to blur, nothing is made and the video plays as it is.
+- **A video that was not checked** is refused (`not_checked`), and is the next to be checked.
 - **What a person decided stays** after a later check of the same content, but a `keep` of a video without an answer decides nothing about it. After a
   `people` order that blurs somebody, the version made for it is taken, also where the check had found no woman.
 - **A check that brings no version, or that failed,** leaves the blurred version that the same content has; it goes when a check says that there are

@@ -85,6 +85,8 @@ export async function orderVersion(env: MediaEnv, videoId: string, places?: Wome
 	if (!env.SEARCH_DB || !env.TRANSCODE_QUEUE || !env.MEDIA_PRIVATE || !(await blurWomenOn(env))) return false;
 	const video = await repo(env).getObject(videoId);
 	if (!video || isHeld(video) || !finishedEncode(video)) return false;
+	// Shown since, by a person: nobody would see it
+	if (!places && video.womenBlur?.result === 'none') return false;
 	const source = contentOf(video);
 	const before = await env.SEARCH_DB.prepare('SELECT source, places, rev, decided_json AS decidedJson FROM video_blur WHERE video_id = ?').bind(videoId).first<{ source: string; places: string | null; rev: string | null; decidedJson: string | null }>();
 	// A check's own id, so that it can be told again

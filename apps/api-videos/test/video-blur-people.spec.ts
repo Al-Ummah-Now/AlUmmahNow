@@ -3,10 +3,10 @@ import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { blurPlay, forgetFeatureSwitches, isWomenJobMessage, writeFeatureSwitch, type WomenPlaces } from '@al-ummah/shared-types';
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
-import { caseFor, CorrectionError, decideCorrection, MOMENT_MARGIN_MS, readCorrection, requestCorrection, undoDecision, type Decision } from '../src/lib/media/blur-corrections';
-import { applyVersionReport, forgetVideoBlur, versionWork } from '../src/lib/media/video-blur-make';
+import { caseFor, CorrectionError, decideCorrection, MOMENT_MARGIN_MS, readCorrection, requestCorrection, saveVideoCheck, undoDecision, type Decision } from '../src/lib/media/blur-corrections';
+import { applyVersionReport, checkFirst, forgetVideoBlur, orderVersion, versionWork } from '../src/lib/media/video-blur-make';
 import { blursAnybody, decidedPlaces, MARKED_MS, NOTHING, peopleOf } from '../src/lib/media/video-blur-people';
-import { nextVideo, saveCheck } from '../src/lib/media/video-blur-queue';
+import { nextVideo, recheckVideos, saveCheck } from '../src/lib/media/video-blur-queue';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -30,6 +30,9 @@ describe('a decision on top of what the check found', () => {
 	it('blurs a place for some seconds where the check followed nobody; nobody to show there changes nothing', () => {
 		const middle: Box = [0.4, 0, 0.5, 1];
 		assert.deepEqual(decidedPlaces(PLACES, { ...NOTHING, missed: [{ atMs: 2000, box: middle }] }).tracks[2], { at: [0, 2000 + MARKED_MS], box: [middle, middle], blur: [true, true] });
+		// Somebody close beside her is not her
+		const beside: Box = [0.24, 0.1, 0.44, 0.9];
+		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 10_000, box: beside, show: true }] })), [true, false]);
 		// The right place, but long before or after the person is there
 		assert.equal(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 15_000, box: LEFT, show: true }] }).tracks[0]!.blur[0], true);
 		assert.equal(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 0, box: middle, show: true }] }).tracks.length, 2);
@@ -189,6 +192,46 @@ describe('a decision about a video', () => {
 		await s.check(null);
 		assert.equal((await s.row()).rank, 0, 'nobody waits any more');
 		assert.equal((await s.decide('blur', { moments: [{ atMs: 1, marginMs: 1000 }] })).applied, 'waits');
+	});
+
+	it('asking again while it waits gives no new tries, and nothing checked is checked again', async () => {
+		const s = await setup('unchecked');
+		await assert.rejects(caseFor(s.env, 'video', ID, NOW), refused('not_checked'));
+		await saveCheck(s.env, (await nextVideo(s.env, 7000, NOW))!.jobId, { result: 'failed', reason: 'x' }, 60, NOW);
+		const before = await s.row();
+		await assert.rejects(caseFor(s.env, 'video', ID, NOW + 1), refused('not_checked'));
+		assert.deepEqual([before.tries, await s.row()], [1, before]);
+		const done = await setup();
+		await done.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'failed'").run();
+		await checkFirst(done.env, ID, NOW);
+		assert.deepEqual([(await done.row()).state, (await done.row()).rank], ['failed', 0]);
+	});
+
+	it('an order lasts through an answer that comes before it, and through a new encode', async () => {
+		const s = await setup();
+		const { id } = await s.decide('blur', { moments: [{ atMs: 30_000, marginMs: 1000 }] });
+		await s.env.SEARCH_DB.prepare("UPDATE blur_cases SET apply = 'due'").run();
+		assert.equal(await saveVideoCheck(s.env, ID, { of: (await s.read()).r2.rev, result: 'women' }, NOW), 'written');
+		assert.equal((await s.one()).apply, 'due');
+		await s.env.SEARCH_DB.prepare("UPDATE blur_cases SET apply = 'waits'").run();
+		const video = await s.read();
+		await s.env.videos.put(ID, JSON.stringify({ ...video, r2: { ...video.r2, rev: 'bbbbbbbb22222222' }, womenBlur: { ...video.womenBlur, of: 'bbbbbbbb22222222' } }));
+		await readCorrection(s.env, id, NOW).catch(() => undefined);
+		await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'a', want: 'blur' }, NOW);
+		assert.deepEqual([(await s.one()).of_rev, (await s.one()).apply], ['bbbbbbbb22222222', 'waits']);
+	});
+
+	it('a decision is never used for another file, and what the team shows is not made by asking again', async () => {
+		const s = await setup();
+		await s.decide('blur', { moments: [{ atMs: 30_000, marginMs: 1000 }] });
+		await s.make();
+		const video = await s.read();
+		await s.env.videos.put(ID, JSON.stringify({ ...video, uploadRound: 1 }));
+		assert.equal(await orderVersion(s.env, ID, undefined, NOW), false);
+		const shown = await setup();
+		await shown.decide('show');
+		await shown.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'failed', error = 'x'").run();
+		assert.deepEqual([await recheckVideos(shown.env, ID, NOW), shown.jobs().length], [0, 1]);
 	});
 
 	it('leaves no file of places behind', async () => {

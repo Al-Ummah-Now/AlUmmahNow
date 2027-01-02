@@ -278,7 +278,7 @@ describe('the queue of checks', () => {
 		const one = both.find((b) => b?.videoId === id(1))!;
 		// Meanwhile the row was given to another check
 		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET job_id = 'other' WHERE video_id = ?").bind(id(1)).run();
-		assert.equal(await orderVersion(s.env, id(1), WOMEN.places, NOW, { jobId: one.jobId, usedSeconds: 1 }), false);
+		assert.equal(await orderVersion(s.env, id(1), WOMEN.places, NOW, { check: { jobId: one.jobId, usedSeconds: 1 } }), false);
 		assert.deepEqual([(await s.row(1)).state, (await s.row(1)).job_id, s.jobs().length, [...s.env.MEDIA_PRIVATE.store.keys()]], ['checking', 'other', 0, []]);
 	});
 
@@ -299,9 +299,10 @@ describe('the queue of checks', () => {
 		const s = await setup();
 		await s.add(1);
 		await saveCheck(s.env, (await nextVideo(s.env, MAX, NOW))!.jobId, { result: 'none' }, 1, NOW);
-		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET decided_json = '{}', state = 'failed'").run();
+		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'failed'").run();
 		assert.equal(await recheckVideos(s.env, id(1), NOW), 0);
 		assert.equal((await s.row(1)).state, 'failed');
+		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET decided_json = '{}'").run();
 		await s.env.SEARCH_DB.prepare("UPDATE media_jobs SET job_id = 'encode-other'").run();
 		await s.change(1, (v) => { v.uploadRound = 1; });
 		assert.ok(await nextVideo(s.env, MAX, NOW));
