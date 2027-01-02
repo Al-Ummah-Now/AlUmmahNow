@@ -23,7 +23,7 @@ import { countView } from '../src/lib/view-counter';
 import { eraseUserData } from '../src/lib/privacy/user-data';
 import { OperationBudget, updateJson } from '../src/lib/privacy/scan';
 import R2Repository, { ConcurrentUpdateError } from '../src/lib/r2Repo';
-import { MemoryBucket, MemoryQueue, SlowBucket, buildApp, commentFixture, videoFixture } from './helpers';
+import { KeyRateBucket, MemoryBucket, MemoryQueue, SlowBucket, buildApp, commentFixture, onOwnClock, videoFixture } from './helpers';
 
 function env(videos: MemoryBucket, extra: Record<string, unknown> = {}) {
 	return {
@@ -66,41 +66,20 @@ function as(userId: string) {
 }
 
 describe('video JSON: parallel writers never drop each other’s change', () => {
-	// The writers' interleaving comes from the bucket's pauses and the backoff between attempts, both
-	// random milliseconds on the real clock: on a busy machine the timers fire in bunches, more writers
-	// collide and "nearly all got through" failed in about one full run in ten (#1993). The clock is
-	// the test's own here (a tick per turn of the event loop) and Math.random a seeded sequence, so a
-	// seed always gives the same interleaving, whatever the machine is doing.
 	for (const seed of [1, 2, 3, 4, 5]) {
 		it(`stores every acknowledged comment, like and view of 120 writers at the same time (interleaving ${seed})`, async (t) => {
-			t.mock.timers.enable({ apis: ['setTimeout'] });
-			let state = seed * 2654435761;
-			t.mock.method(Math, 'random', () => {
-				state = (state + 0x6d2b79f5) | 0;
-				let x = Math.imul(state ^ (state >>> 15), 1 | state);
-				x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
-				return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-			});
 			const videos = new SlowBucket({ v1: videoFixture() });
 			const e = env(videos);
 			const N = 40;
 			const ok = (p: Promise<unknown>) => p.then(() => true, () => false);
-			const work = Promise.all([
+			const [comments, likes, views] = await onOwnClock(t, seed, () => Promise.all([
 				Promise.all(Array.from({ length: N }, (_, i) =>
 					as(`commenter-${i}`).request('/api/videos/v1/comments', send('POST', { text: `comment ${i}` }, `ch-${i}`), e)
 						.then((r) => r.status === 200 || r.status === 201, () => false))),
 				Promise.all(Array.from({ length: N }, (_, i) =>
 					ok(applyVideoReaction(new R2Repository<any>(videos as any), 'v1', 'likes', 'add', { userId: `liker-${i}`, channelId: `liker-ch-${i}` })))),
 				Promise.all(Array.from({ length: N }, () => ok(countView({ videos: videos as any }, 'v1')))),
-			]);
-			let finished = false;
-			void work.then(() => { finished = true; }, () => { finished = true; });
-			for (let turn = 0; !finished; turn++) {
-				assert.ok(turn < 200_000, 'the writers finished');
-				await new Promise<void>((resolve) => setImmediate(resolve));
-				if (!finished) t.mock.timers.tick(1);
-			}
-			const [comments, likes, views] = await work;
+			]));
 
 			// A writer that loses every attempt is told so (an error), never acknowledged and dropped
 			const acked = (list: boolean[]) => list.filter(Boolean).length;
@@ -113,16 +92,16 @@ describe('video JSON: parallel writers never drop each other’s change', () => 
 		});
 	}
 
-	it('keeps 30 parallel replies and 30 parallel likes of one comment', async () => {
+	for (const seed of [1, 2, 3]) it(`keeps 30 parallel replies and 30 parallel likes of one comment (interleaving ${seed})`, async (t) => {
 		const videos = new SlowBucket({ v1: videoFixture({ comments: [commentFixture('top')] }) });
 		const e = env(videos);
 		const N = 30;
-		const statuses = await Promise.all([
+		const statuses = await onOwnClock(t, seed, () => Promise.all([
 			...Array.from({ length: N }, (_, i) =>
 				as(`replier-${i}`).request('/api/videos/v1/comments', send('POST', { text: `reply ${i}`, parentCommentId: 'top' }, `r-${i}`), e).then((r) => r.status)),
 			...Array.from({ length: N }, (_, i) =>
 				as(`fan-${i}`).request('/api/videos/v1/comments/top/likes', send('POST', {}, `fan-ch-${i}`), e).then((r) => r.status)),
-		]);
+		]));
 		assert.deepEqual(statuses.filter((s) => s >= 300), []);
 
 		const top = videos.read('v1').comments[0];
@@ -130,18 +109,18 @@ describe('video JSON: parallel writers never drop each other’s change', () => 
 		assert.equal(top.likes.length, N);
 	});
 
-	it('an owner edit, a bulk edit and chapters keep the comments written meanwhile (and vice versa)', async () => {
+	for (const seed of [1, 2, 3]) it(`an owner edit, a bulk edit and chapters keep the comments written meanwhile (and vice versa) (interleaving ${seed})`, async (t) => {
 		const videos = new SlowBucket({ v1: videoFixture({ duration: 600 }) });
 		const e = env(videos);
 		const owner = as('owner');
 		const N = 25;
-		const statuses = await Promise.all([
+		const statuses = await onOwnClock(t, seed, () => Promise.all([
 			...Array.from({ length: N }, (_, i) =>
 				as(`c-${i}`).request('/api/videos/v1/comments', send('POST', { text: `c ${i}` }, `c-ch-${i}`), e).then((r) => r.status)),
 			owner.request('/api/videos/v1', send('PUT', { title: 'Renamed' }, 'owner-ch'), e).then((r) => r.status),
 			owner.request('/api/videos/bulk-update', send('POST', { videoIds: ['v1'], changes: { addTags: ['tafsir'] } }, 'owner-ch'), e).then((r) => r.status),
 			owner.request('/api/videos/v1/chapters', send('PUT', { chapters: [{ id: '00000000-0000-4000-8000-000000000001', startTime: 0, endTime: 60, title: 'Intro' }] }, 'owner-ch'), e).then((r) => r.status),
-		]);
+		]));
 		assert.deepEqual(statuses.filter((s) => s >= 300), []);
 
 		const stored = videos.read('v1');
@@ -151,14 +130,14 @@ describe('video JSON: parallel writers never drop each other’s change', () => 
 		assert.equal(stored.hasChapters, true, 'the chapters were not reverted');
 	});
 
-	it('parallel edits and deletes of different comments all land', async () => {
+	for (const seed of [1, 2, 3]) it(`parallel edits and deletes of different comments all land (interleaving ${seed})`, async (t) => {
 		const comments = Array.from({ length: 30 }, (_, i) => commentFixture(`c${i}`, { userId: `author-${i}`, channelId: null }));
 		const videos = new SlowBucket({ v1: videoFixture({ comments }) });
 		const e = env(videos);
-		const statuses = await Promise.all(comments.map((c, i) =>
+		const statuses = await onOwnClock(t, seed, () => Promise.all(comments.map((c, i) =>
 			i % 2 === 0
 				? as(`author-${i}`).request(`/api/videos/v1/comments/${c.id}`, send('PUT', { text: `edited ${i}` }), e).then((r) => r.status)
-				: as(`author-${i}`).request(`/api/videos/v1/comments/${c.id}`, send('DELETE', {}), e).then((r) => r.status)));
+				: as(`author-${i}`).request(`/api/videos/v1/comments/${c.id}`, send('DELETE', {}), e).then((r) => r.status))));
 		assert.deepEqual(statuses.filter((s) => s >= 300), []);
 
 		const stored = videos.read('v1').comments;
@@ -247,17 +226,84 @@ describe('R2Repository.updateObject', () => {
 	});
 });
 
+describe('R2 takes one write a second of a key, and refuses the others (10058)', () => {
+	const reply = (e: ReturnType<typeof env>, i: number) =>
+		as(`replier-${i}`).request('/api/videos/v1/comments', send('POST', { text: `reply ${i}`, parentCommentId: 'top' }, `r-${i}`), e);
+
+	it('a comment written in the same second as another is stored, not answered 500', async (t) => {
+		const videos = new KeyRateBucket({ v1: videoFixture({ comments: [commentFixture('top')] }) });
+		const statuses = await onOwnClock(t, 1, () => Promise.all([0, 1, 2].map((i) => reply(env(videos), i).then((r) => r.status))));
+		assert.ok(videos.refused > 0, 'the limit was met');
+		assert.deepEqual(statuses.filter((s) => s >= 300), []);
+		assert.equal(videos.read('v1').comments[0].replies.length, 3);
+	});
+
+	it('a record that stays busy is answered 503 with Retry-After, and nothing is stored', async (t) => {
+		const videos = new MemoryBucket({ v1: videoFixture({ comments: [commentFixture('top')] }) });
+		let tries = 0;
+		videos.put = async () => { tries++; throw new Error('put: Reduce your concurrent request rate for the same object. (10058)'); };
+		const res = await onOwnClock(t, 1, async () => reply(env(videos), 1));
+		assert.equal(res.status, 503);
+		assert.equal(res.headers.get('Retry-After'), '1');
+		assert.equal(tries, 5, 'the first try and one after each pause');
+		assert.equal(videos.read('v1').comments[0].replies?.length ?? 0, 0);
+	});
+
+	it('a refusal does not use up the attempts of a lost race, and the change is applied once', async (t) => {
+		const bucket = new MemoryBucket({ k: { n: 1 } });
+		const put = bucket.put.bind(bucket);
+		let refusals = 2;
+		bucket.put = async (...args: Parameters<typeof put>) => {
+			if (refusals-- > 0) throw new Error('put: Reduce your concurrent request rate for the same object. (10058)');
+			return put(...args);
+		};
+		await onOwnClock(t, 1, () => new R2Repository<{ n: number }>(bucket as any).updateObject('k', (d) => { d.n++; }, { maxAttempts: 1 }));
+		assert.equal(bucket.read('k').n, 2);
+	});
+
+	it('also for the write that starts from what the request wrote last', async (t) => {
+		const bucket = new KeyRateBucket({ k: { n: 0 } });
+		const repo = new R2Repository<{ n: number }>(bucket as any);
+		const chain = {};
+		await onOwnClock(t, 1, async () => {
+			await repo.updateObject('k', (d) => { d.n++; }, { chain });
+			await repo.updateObject('k', (d) => { d.n++; }, { chain });
+		});
+		assert.ok(bucket.refused > 0);
+		assert.equal(bucket.read('k').n, 2);
+	});
+
+	it('an erasure waits for its turn as well, within its budget', async (t) => {
+		const bucket = new KeyRateBucket({ k: { n: 0 } });
+		const budget = new OperationBudget(50);
+		await onOwnClock(t, 1, async () => {
+			await updateJson<{ n: number }>(bucket, 'k', (v) => { v.n++; }, budget);
+			await updateJson<{ n: number }>(bucket, 'k', (v) => { v.n++; }, budget);
+		});
+		assert.equal(bucket.read('k').n, 2);
+		assert.equal(budget.spent, 4 + 2 * bucket.refused, 'every try is charged');
+	});
+
+	it('any other error of a write is not tried again: it may have been stored', async () => {
+		const bucket = new MemoryBucket({ k: { n: 0 } });
+		let tries = 0;
+		bucket.put = async () => { tries++; throw new Error('put: We encountered an internal error. Please try again. (10001)'); };
+		await assert.rejects(new R2Repository<{ n: number }>(bucket as any).updateObject('k', (d) => { d.n++; }), /10001/);
+		assert.equal(tries, 1);
+	});
+});
+
 describe('erasure rewrites (AV-23)', () => {
-	it('anonymising a user’s comments keeps the comments and likes others add meanwhile', async () => {
+	for (const seed of [1, 2, 3]) it(`anonymising a user’s comments keeps the comments and likes others add meanwhile (interleaving ${seed})`, async (t) => {
 		const videos = new SlowBucket({
 			v1: videoFixture({ userId: 'someone-else', channelId: 'other-ch', comments: [commentFixture('mine', { userId: 'leaver' })] }),
 		});
 		const N = 20;
-		await Promise.all([
+		await onOwnClock(t, seed, () => Promise.all([
 			eraseUserData(env(videos) as any, 'leaver', new OperationBudget(10_000)),
 			...Array.from({ length: N }, (_, i) =>
 				as(`c-${i}`).request('/api/videos/v1/comments', send('POST', { text: `c ${i}` }, `c-ch-${i}`), env(videos)).then((r) => r.status)),
-		]);
+		]));
 		const stored = videos.read('v1');
 		assert.equal(stored.comments.filter((c: any) => c.text.startsWith('c ')).length, N, 'no comment lost to the erasure');
 		assert.ok(stored.comments.every((c: any) => c.userId !== 'leaver'), 'the erasure was not reverted');

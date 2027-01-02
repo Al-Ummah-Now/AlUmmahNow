@@ -11,6 +11,8 @@
  * change to the newer copy.
  */
 
+import { isKeyRateRefusal, keyRatePause } from '@al-ummah/shared-types';
+
 export interface CasObject {
 	etag: string;
 	text(): Promise<string>;
@@ -49,16 +51,26 @@ export async function updateJson<T>(
 	opts: { maxAttempts?: number; contentType?: string; pretty?: boolean } = {},
 ): Promise<CasResult<T> | null> {
 	const maxAttempts = opts.maxAttempts ?? 12;
+	let refusals = 0;
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		const object = await bucket.get(key);
 		const current = object ? (JSON.parse(await object.text()) as T) : null;
 		const next = await mutate(current);
 		if (next === undefined) return current === null ? null : { value: current, written: false };
 		const body = opts.pretty ? JSON.stringify(next, null, 2) : JSON.stringify(next);
-		const written = (await bucket.put(key, body, {
-			httpMetadata: { contentType: opts.contentType ?? 'application/json' },
-			onlyIf: object ? { etagMatches: object.etag } : { etagDoesNotMatch: '*' },
-		})) as { uploaded?: Date | string } | null;
+		let written: { uploaded?: Date | string } | null;
+		try {
+			written = (await bucket.put(key, body, {
+				httpMetadata: { contentType: opts.contentType ?? 'application/json' },
+				onlyIf: object ? { etagMatches: object.etag } : { etagDoesNotMatch: '*' },
+			})) as { uploaded?: Date | string } | null;
+		} catch (error) {
+			if (!isKeyRateRefusal(error)) throw error;
+			// R2 takes one write a second of a key and stored nothing of this one: not a lost race, tried again after a pause
+			if (!(await keyRatePause(++refusals))) throw new ConcurrentUpdateError(key, refusals);
+			attempt--;
+			continue;
+		}
 		if (written) {
 			const t = written.uploaded ? new Date(written.uploaded).getTime() : NaN;
 			return { value: next, written: true, ...(Number.isFinite(t) ? { version: t } : {}) };

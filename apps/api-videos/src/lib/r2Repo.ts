@@ -1,5 +1,5 @@
 import { IndexUnavailableError } from './search/index-unavailable';
-import { isInternalVideoKey, isTransientStorageError, TransientStorageError, withStorageRetry } from '@al-ummah/shared-types';
+import { isInternalVideoKey, isKeyRateRefusal, isTransientStorageError, keyRatePause, TransientStorageError, withStorageRetry } from '@al-ummah/shared-types';
 import { logger } from './logger';
 
 
@@ -8,7 +8,10 @@ export interface PaginationResponse<T> {
   items: T[];
 }
 
-/** Attempts before `updateObject` gives up on a key under constant contention. */
+/**
+ * Attempts before `updateObject` gives up on a key under constant contention. Writes that R2 refuses for the rate of the
+ * key are counted apart (KEY_RATE_PAUSES_MS). What this holds: docs/architecture/SCALABILITY-AUDIT.md, "One busy record".
+ */
 export const DEFAULT_CAS_ATTEMPTS = 10;
 
 /** Two more tries of a read, about 100 and 200 ms apart. Writes are not retried here: their outcome may be unknown. */
@@ -16,8 +19,9 @@ const READ_RETRY = { retries: 2, baseDelayMs: 100 };
 
 /**
  * `updateObject({ retryTransientWrites: true })`: a conditional put that fails transiently (R2 10001 internal
- * error, 10043 unavailable, 10058 rate) is tried again after about 200, 400 and 800 ms (jittered). It re-reads
- * first, so a put that did land is seen; only for `mutate`s that are idempotent on their own result.
+ * error, 10043 unavailable) is tried again after about 200, 400 and 800 ms (jittered). It re-reads first, so a put
+ * that did land is seen; only for `mutate`s that are idempotent on their own result. A put refused for the rate of the
+ * key (10058) needs no such promise and is tried again for every caller.
  */
 export const WRITE_RETRY = { retries: 3, baseDelayMs: 200 };
 
@@ -33,8 +37,8 @@ export interface WriteChain {
 export const CREATE_ONLY: R2Conditional = { etagDoesNotMatch: '*' };
 
 /**
- * Thrown when `updateObject` lost every attempt to concurrent writers (the
- * change was not made). It is transient, so the API answers 503 with
+ * Thrown when `updateObject` lost every attempt to concurrent writers, or R2
+ * kept refusing the write for the rate of the key (the change was not made). It is transient, so the API answers 503 with
  * Retry-After (error-handler.ts) and clients retry; the key stays out of the
  * message (it can name a user) and is logged from the property.
  */
@@ -170,7 +174,9 @@ class R2Repository<T> {
    * each other either).
    *
    * Between attempts it waits a short, growing, random delay so writers that
-   * collided do not collide again.
+   * collided do not collide again. R2 takes one write a second of a key: a
+   * write it refuses for that waits longer, about 5 s in all, and is then
+   * answered like a lost race.
    *
    * `chain`: the first try starts from what this request wrote last (WriteChain), without a read. When someone else
    * wrote since, or `mutate` finds nothing to do there, the record is read and everything goes on as without it.
@@ -188,6 +194,14 @@ class R2Repository<T> {
       if (chain) chain.last = written?.etag ? { id, etag: written.etag, body } : undefined;
       return written;
     };
+    let refusals = 0;
+    /** True after the pause when R2 refused the put for the rate of the key: nothing was stored, so it is tried again. */
+    const refusedForNow = async (error: unknown): Promise<boolean> => {
+      if (!isKeyRateRefusal(error)) return false;
+      logger.warn('[R2Repository] Write refused for the rate of its key', { id, refusal: ++refusals });
+      if (!await keyRatePause(refusals)) throw new ConcurrentUpdateError(id, refusals);
+      return true;
+    };
     if (chain?.last?.id === id) {
       const { etag, body } = chain.last;
       // Whatever comes of this try, the version is used up
@@ -197,7 +211,7 @@ class R2Repository<T> {
         try {
           if (await put(data, { etagMatches: etag })) return data;
         } catch (error) {
-          if (!opts.retryTransientWrites || !isTransientStorageError(error)) throw error;
+          if (!await refusedForNow(error) && (!opts.retryTransientWrites || !isTransientStorageError(error))) throw error;
         }
       }
     }
@@ -212,6 +226,11 @@ class R2Repository<T> {
       try {
         written = await put(data, object ? { etagMatches: object.etag } : CREATE_ONLY);
       } catch (error) {
+        if (await refusedForNow(error)) {
+          // Not a lost race either
+          attempt--;
+          continue;
+        }
         if (!opts.retryTransientWrites || !isTransientStorageError(error) || error instanceof TransientStorageError) throw error;
         if (transientWrites >= WRITE_RETRY.retries) throw new TransientStorageError('put', error, transientWrites + 1);
         logger.warn('[R2Repository] Write failed transiently, retrying', { id, attempt: transientWrites + 1, error: error instanceof Error ? error.message : String(error) });

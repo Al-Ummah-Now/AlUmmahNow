@@ -3,6 +3,7 @@
  * mirrors the production auth context wiring.
  */
 import './text-modules';
+import type { TestContext } from 'node:test';
 import { Hono } from 'hono';
 import { errorHandler } from '../src/middleware/error-handler';
 import { fromHono } from 'chanfana';
@@ -199,6 +200,53 @@ export class SlowBucket extends MemoryBucket {
 		await this.pause();
 		return super.put(key, value, options);
 	}
+}
+
+/** A SlowBucket with R2's limit: for `windowMs` after a stored write, every other write of that key is refused (10058). */
+export class KeyRateBucket extends SlowBucket {
+	refused = 0;
+	private busy = new Set<string>();
+	constructor(initial: Record<string, unknown> = {}, private readonly windowMs = 1000) {
+		super(initial);
+	}
+	async put(key: string, value: string, options?: Parameters<SlowBucket['put']>[2]) {
+		if (this.busy.has(key)) {
+			this.refused++;
+			throw new Error('put: Reduce your concurrent request rate for the same object. (10058)');
+		}
+		const written = await super.put(key, value, options);
+		if (written) {
+			this.busy.add(key);
+			setTimeout(() => this.busy.delete(key), this.windowMs);
+		}
+		return written;
+	}
+}
+
+/**
+ * Runs `work` on a clock of the test's own (a tick per turn of the event loop) with Math.random a seeded sequence. Parallel
+ * writers interleave by the bucket's pauses and the backoff between attempts, both random milliseconds: on the real
+ * clock a busy machine fires the timers in bunches, more writers collide, and a writer now and then loses every attempt
+ * (#1993). Here a seed always gives the same interleaving, whatever the machine is doing.
+ */
+export async function onOwnClock<T>(t: TestContext, seed: number, work: () => Promise<T>): Promise<T> {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	let state = seed * 2654435761;
+	t.mock.method(Math, 'random', () => {
+		state = (state + 0x6d2b79f5) | 0;
+		let x = Math.imul(state ^ (state >>> 15), 1 | state);
+		x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+		return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+	});
+	const running = work();
+	let finished = false;
+	void running.then(() => { finished = true; }, () => { finished = true; });
+	for (let turn = 0; !finished; turn++) {
+		if (turn >= 200_000) throw new Error('the work did not finish');
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		if (!finished) t.mock.timers.tick(1);
+	}
+	return running;
 }
 
 /** ADMIN_JOBS_QUEUE stand-in: records sends (with their delay). */

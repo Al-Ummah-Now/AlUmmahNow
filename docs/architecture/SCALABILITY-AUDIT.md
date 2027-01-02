@@ -131,6 +131,29 @@ under the Hibernation API, so a hibernated object lost track of every open socke
   batches, failed joins, a spoofed shard header, subscribe/unsubscribe churn racing broadcasts, and
   the rejoin-while-dropping race.
 
+### One busy record: what the conditional writes hold
+
+Comments, replies and likes of a video are in its one R2 record, and each of them is a conditional write (`updateObject` in api-videos, `updateJson` in admin-api and in the erasure jobs). Two things can stop a write:
+
+- **Another writer was first.** The change is applied again to the newer record, up to 10 times (12 in admin-api), with a random pause of up to 320 ms (640 ms).
+- **R2 refuses it.** R2 takes [one write a second of the same key](https://developers.cloudflare.com/r2/platform/limits/) and answers the others with 10058. Nothing was stored, so the write is tried again after about 0.5, 1, 2 and 2 seconds. These are not counted as lost races.
+
+After that api-videos answers **503 with `Retry-After`**. Nothing was stored and the caller is told so; the comment box keeps the text. Answering anything else would be wrong, and more attempts would only hold the request open.
+
+Share of writes that are stored, simulated with the real `updateObject` and calls of 50 to 200 ms. The last two columns take the limit at its strictest: every write in the second after a stored one is refused.
+
+| Writers on one record | No limit met | Limit, before | Limit, now |
+| --- | --- | --- | --- |
+| 5 at the same instant | 100% | 20% | 96% |
+| 10 at the same instant | 100% | 10% | 58% |
+| 30 at the same instant | 93% | 3% | 24% |
+| 5 in 10 seconds | 100% | 60% | 96% |
+| 10 in 30 seconds | 100% | 74% | 100% |
+| 30 in 60 seconds | 100% | 62% | 92% |
+| 30 in 30 seconds | 100% | 43% | 72% |
+
+So ten attempts are enough, and the limit of the record is R2's: a video whose comments and likes together come near one a second for long needs them out of the record (AV-2, long term), not more attempts.
+
 ## Defect list
 
 Severity is the reported impact at scale. The status column links the fix.
