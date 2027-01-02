@@ -2,7 +2,7 @@
  * Feature switches in the realtime worker (FEAT-2, wiki AUN-FEATURES §5.1). The search D1 is
  * bound here, so the shared reader is used directly (rows memoised 30 s per isolate).
  *
- * A gated channel needs an entry in CHANNEL_FEATURES; a subscribe or message on it is refused with
+ * A gated channel needs an entry in CHANNEL_FEATURES; a subscribe to it is refused with
  * code feature_off while the switch is off. Live chat (wiki E17) also refuses while the switch
  * cannot be read. Switching Live off stops new streams in api-videos; those on air continue.
  */

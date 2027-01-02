@@ -76,8 +76,8 @@ Check the deployment:
 # Health check
 curl https://websocket-server.YOUR_SUBDOMAIN.workers.dev/health
 
-# Stats
-curl https://websocket-server.YOUR_SUBDOMAIN.workers.dev/stats
+# Stats (needs the service key)
+curl -H "X-API-Key: $INTERNAL_API_KEY" https://websocket-server.YOUR_SUBDOMAIN.workers.dev/stats
 ```
 
 ### 5. Configure Custom Domain (Optional)

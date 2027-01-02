@@ -102,16 +102,8 @@ JWT authentication using OpenAuth:
 }
 ```
 
-#### Send Message
-```json
-{
-  "type": "message",
-  "channel": "live:abc",
-  "data": {
-    "message": "Hello world!"
-  }
-}
-```
+Clients only listen. A `message` frame is answered with a `FORBIDDEN` error and the connection stays open;
+events are published by our services with `POST /broadcast`.
 
 #### Heartbeat
 ```json
@@ -259,7 +251,7 @@ Internal endpoint for server-to-server message broadcasting.
 ```
 
 ### GET /stats
-Returns server statistics.
+Returns server statistics. Needs the service key (`X-API-Key`), like `/broadcast`.
 
 **Response:**
 ```json
@@ -421,7 +413,7 @@ curl https://realtime.alummahnow.net/health
 
 ### Check Statistics
 ```bash
-curl https://realtime.alummahnow.net/stats
+curl -H "X-API-Key: $INTERNAL_API_KEY" https://realtime.alummahnow.net/stats
 ```
 
 ### View Logs

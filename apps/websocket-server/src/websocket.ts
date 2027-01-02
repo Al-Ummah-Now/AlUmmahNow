@@ -16,7 +16,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
-import { authenticateToken, canPublish, canSubscribe, canSubscribeAnonymously, isLiveChat, isPublicFeed, type AuthPayload } from './auth';
+import { authenticateToken, canSubscribe, canSubscribeAnonymously, isLiveChat, isPublicFeed, type AuthPayload } from './auth';
 import { isTokenRevoked } from './token-revocation';
 import { TicketStore, WS_TICKET_DO_NAME, isWebSocketTicket, type TicketClaims } from './tickets';
 import { BroadcastBatchSchema, ChannelSchema, ClientMessageSchema, parseBroadcastItems, ServerMessage } from './messages';
@@ -307,7 +307,7 @@ export class WebSocketDurableObject extends DurableObject {
       this.expireAuthIfNeeded(ws, { notify: clientMessage.type !== 'authenticate' });
 
       // Feature switches (FEAT-2): a channel of a switched-off feature is refused (none in version 1)
-      if (clientMessage.type === 'subscribe' || clientMessage.type === 'message') {
+      if (clientMessage.type === 'subscribe') {
         const off = await channelFeatureOff(this.env as never, clientMessage.channel);
         if (off) {
           this.sendMessage(ws, { type: 'error', error: 'Feature off', code: 'feature_off', feature: off } as never);
@@ -326,7 +326,9 @@ export class WebSocketDurableObject extends DurableObject {
           this.handleUnsubscribe(ws, clientMessage.channel);
           break;
         case 'message':
-          this.handleMessage(ws, clientMessage.channel, clientMessage.data);
+          // Clients only listen: every channel is fed by /broadcast, with the service key. Not an AUTH_* code,
+          // which clients answer with a new connection
+          this.sendMessage(ws, { type: 'error', error: 'Not allowed to publish to this channel', code: 'FORBIDDEN' });
           break;
         case 'ping':
         case 'heartbeat':
@@ -511,37 +513,6 @@ export class WebSocketDurableObject extends DurableObject {
     this.unindex(ws, channel);
     this.save(ws, state);
     this.sendMessage(ws, { type: 'unsubscribed', channel });
-  }
-
-  /**
-   * A client message reaches the subscribers on this shard and, through the
-   * other shards, everyone else subscribed to the channel.
-   */
-  private handleMessage(ws: WebSocket, channel: string, data: unknown): void {
-    const state = this.sockets.get(ws);
-    if (!state || !state.authenticated) {
-      this.sendMessage(ws, { type: 'error', error: 'Authentication required', code: 'AUTH_REQUIRED' });
-      return;
-    }
-
-    // Clients may not post into user:<id> channels; those are fed by /broadcast only.
-    if (!canPublish(channel)) {
-      this.sendMessage(ws, { type: 'error', error: 'Not allowed to publish to this channel', code: 'FORBIDDEN' });
-      return;
-    }
-
-    const message: ServerMessage = { type: 'message', channel, data, from: state.userId, timestamp: Date.now() };
-    const env = this.env as SocketEnv;
-    if (env.WEBSOCKET_DO) {
-      // Every shard holding the channel (this one included) delivers to its own subscribers
-      this.ctx.waitUntil(
-        routeBroadcast(env.WEBSOCKET_DO, env, [{ channel, message }]).catch((error) =>
-          logger.error('Client message fan-out failed', error),
-        ),
-      );
-    } else {
-      this.deliver(channel, message);
-    }
   }
 
   /**

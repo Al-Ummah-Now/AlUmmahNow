@@ -181,7 +181,7 @@ test('400 sockets over shards, parallel broadcasts with random hibernation: ever
 		assert.equal(ws.sent.filter((m) => m.type === 'message' && m.channel === 'video:hot').length, 1);
 	});
 
-	const stats = await (await app.fetch(new Request('https://realtime.test/stats'), env as any)).json() as any;
+	const stats = await (await app.fetch(new Request('https://realtime.test/stats', { headers: { 'X-API-Key': 'k' } }), env as any)).json() as any;
 	assert.equal(stats.connections, USERS);
 	assert.equal(stats.sessions, USERS);
 	assert.equal(stats.channelDetails['video:hot'], USERS);
@@ -194,10 +194,10 @@ test('400 sockets over shards, parallel broadcasts with random hibernation: ever
 });
 
 test('errors go to the admin Errors page: a 5xx carries an ERR- reference and no internals', async () => {
-  // Every binding read throws (except the reporter's own vars): the route crashes
-  const reporterKeys = new Set(['ERRORS_INGEST_URL', 'INTERNAL_API_KEY', 'ENVIRONMENT', 'CF_VERSION_METADATA']);
-  const brokenEnv = new Proxy({}, { get: (_t, k) => { if (typeof k === 'string' && reporterKeys.has(k)) return undefined; throw new TypeError('Cannot read properties of undefined (secret internals)'); } });
-  const res = await app.request('/stats', {}, brokenEnv as never);
+  // Every binding read throws (except the key and the reporter's own vars): the route crashes
+  const reporterKeys = new Set(['ERRORS_INGEST_URL', 'ENVIRONMENT', 'CF_VERSION_METADATA']);
+  const brokenEnv = new Proxy({}, { get: (_t, k) => { if (k === 'INTERNAL_API_KEY') return 'k'; if (typeof k === 'string' && reporterKeys.has(k)) return undefined; throw new TypeError('Cannot read properties of undefined (secret internals)'); } });
+  const res = await app.request('/stats', { headers: { 'X-API-Key': 'k' } }, brokenEnv as never);
     assert.equal(res.status, 500);
     const body = await res.json();
     const text = JSON.stringify(body);

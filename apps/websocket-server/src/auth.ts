@@ -269,8 +269,3 @@ export function isPublicFeed(channel: string): boolean {
 export function isLiveChat(channel: string): boolean {
   return channel.startsWith('live:');
 }
-
-/** Clients may not publish into `user:<id>`, `live:<id>` or `admin:<topic>` channels (server-fed via /broadcast). */
-export function canPublish(channel: string): boolean {
-  return !channel.startsWith('user:') && !isLiveChat(channel) && !isAdminLiveChannel(channel);
-}
