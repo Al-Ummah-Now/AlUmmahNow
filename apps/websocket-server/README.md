@@ -125,7 +125,7 @@ Query parameters:
 
 ### Stats Endpoint
 
-`GET /stats` - Get server statistics
+`GET /stats` - Get server statistics (needs the service key, `X-API-Key`)
 
 Response:
 ```json
@@ -204,7 +204,7 @@ Set these in Cloudflare Workers secrets/environment:
 
 Check server stats:
 ```bash
-curl http://localhost:8787/stats
+curl -H "X-API-Key: $INTERNAL_API_KEY" http://localhost:8787/stats
 ```
 
 Check health:

@@ -84,7 +84,7 @@ test('a broadcast on one brand does not reach the same user ID on the other', as
 	assert.deepEqual([heard(home.ws), heard(other.ws)], [[HOME.host], []]);
 	assert.equal(await t.notify(OTHER), 1);
 	assert.deepEqual([heard(home.ws), heard(other.ws)], [[HOME.host], [OTHER.host]]);
-	for (const brand of [HOME, OTHER]) assert.equal((await (await t.fetch(brand, '/stats')).json() as any).connections, 1);
+	for (const brand of [HOME, OTHER]) assert.equal((await (await t.fetch(brand, '/stats', { headers: { 'X-API-Key': 'k' } })).json() as any).connections, 1);
 });
 
 test('a sign-in of one brand does not open a session on the other', async () => {

@@ -238,11 +238,12 @@ async function coalesceAdminItems(
 }
 
 /**
- * Stats endpoint
- * Returns WebSocket server statistics
+ * Stats (internal): totals and sockets per channel, across every socket shard.
+ * Needs the service key, like /presence.
  */
 app.get('/stats', async (c) => {
   try {
+    if (!(await hasInternalKey(c))) return c.json({ error: 'Unauthorized - Invalid or missing API key' }, 401);
     logger.debug('Stats requested');
 
     // Totals across every socket shard
@@ -346,7 +347,7 @@ app.get('/', (c) => {
       websocket: '/ws',
       health: '/health',
       broadcast: 'POST /broadcast',
-      stats: '/stats',
+      stats: 'GET /stats (internal)',
       presence: 'GET /presence/:userId (internal)',
     },
     documentation: 'https://github.com/Al-Ummah-Now/AlUmmahNow',

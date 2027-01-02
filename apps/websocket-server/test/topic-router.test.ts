@@ -91,7 +91,7 @@ test('a user notification reaches only the directory and the one shard holding t
 	const home = t.shardOf.get(sockets[5])!;
 	assert.deepEqual(Object.fromEntries(t.callsSince(before)), { [topicName('user:u5')]: 1, [home]: 1 });
 	assert.deepEqual(notesFor(sockets[5]), ['u5']);
-	const stats = await (await app.fetch(new Request('https://realtime.test/stats'), t.env as any)).json() as any;
+	const stats = await (await app.fetch(new Request('https://realtime.test/stats', { headers: { 'X-API-Key': 'k' } }), t.env as any)).json() as any;
 	assert.equal(stats.routing, 'topic');
 	assert.ok(sockets.every((ws, i) => i === 5 || notesFor(ws).length === 0));
 });
@@ -123,7 +123,7 @@ test('during a rollout, a shard still on old code makes every broadcast go to ev
 	assert.deepEqual([r.status, r.body.delivered], [200, 1]);
 	assert.deepEqual(notesFor(sockets[onOld]), [`u${onOld}`]);
 	assert.equal(t.ns.calls.get(topicName(`user:u${onOld}`)), undefined, 'no directory consulted');
-	const stats = await (await app.fetch(new Request('https://realtime.test/stats'), t.env as any)).json() as any;
+	const stats = await (await app.fetch(new Request('https://realtime.test/stats', { headers: { 'X-API-Key': 'k' } }), t.env as any)).json() as any;
 	assert.equal(stats.routing, 'all-shards');
 });
 

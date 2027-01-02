@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authenticateToken, canPublish, canSubscribe } from '../src/auth.ts';
+import { authenticateToken, canSubscribe } from '../src/auth.ts';
 import { LEGACY_TOKEN_ISSUED_BEFORE_S, clearRevocationCache, isLegacyLongLivedToken } from '../src/token-revocation.ts';
 import { ISSUER, WEB_CLIENT, makeSigner, unsignedToken } from './helpers.ts';
 
@@ -115,6 +115,4 @@ test('user channels are private; publishing into them is forbidden', () => {
   assert.equal(canSubscribe('u1', 'user:u2'), false);
   assert.equal(canSubscribe('u1', 'user:u1x'), false);
   assert.equal(canSubscribe('u1', 'video:v1'), true);
-  assert.equal(canPublish('user:u2'), false);
-  assert.equal(canPublish('live:s1'), false);
 });

@@ -8,6 +8,8 @@ const WebSocket = require('ws');
 
 const WS_URL = 'ws://127.0.0.1:3087/ws';
 const HTTP_URL = 'http://127.0.0.1:3087';
+/** The service key of the local stack (.dev.vars). */
+const API_KEY = process.env.INTERNAL_API_KEY || '';
 
 console.log('🧪 WebSocket Server Verification');
 console.log('='.repeat(50));
@@ -26,14 +28,14 @@ async function testHTTPEndpoints() {
   console.log('✅ GET /health -', healthData.status);
   
   // Test stats
-  const stats = await fetch(`${HTTP_URL}/stats`);
+  const stats = await fetch(`${HTTP_URL}/stats`, { headers: { 'X-API-Key': API_KEY } });
   const statsData = await stats.json();
   console.log('✅ GET /stats - connections:', statsData.connections);
   
   // Test broadcast
   const broadcast = await fetch(`${HTTP_URL}/broadcast`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-API-Key': API_KEY },
     body: JSON.stringify({
       channel: 'test:verify',
       message: { type: 'test', data: 'verification' }

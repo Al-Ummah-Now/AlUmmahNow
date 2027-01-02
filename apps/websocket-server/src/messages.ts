@@ -56,7 +56,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('ping'),
-    timestamp: z.number().finite(),
+    // The phone apps send none
+    timestamp: z.number().finite().optional(),
   }),
   z.object({
     type: z.literal('heartbeat'),

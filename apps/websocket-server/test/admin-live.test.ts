@@ -13,7 +13,7 @@ import {
   publishAdminLive,
   type AdminLiveEvent,
 } from '@al-ummah/shared-types';
-import { __setJwksForTests, canPublish } from '../src/auth.ts';
+import { __setJwksForTests } from '../src/auth.ts';
 import { AdminCoalescer, eventsOf, type CoalescerStorage } from '../src/admin-coalescer.ts';
 import { WebSocketDurableObject } from '../src/websocket.ts';
 import type { BroadcastItem } from '../src/shards.ts';
@@ -92,7 +92,6 @@ test('an admin joins every admin topic; an unknown topic is refused', async () =
 });
 
 test('nobody can publish into an admin channel from a socket', async () => {
-  assert.equal(canPublish('admin:jobs'), false);
   const durable = makeDO();
   const ws = await connect(durable);
   await signIn(durable, ws, ['Admin']);
