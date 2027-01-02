@@ -13,6 +13,7 @@
  * Every change goes through admin-api, which checks live:manage and audits it.
  */
 import { useCallback, useEffect, useId, useState } from 'react';
+import { FailedNote } from '@/components/audit/FailedNote';
 import type { LiveComparison, LiveProviderId, LiveRoutingMode, LiveRoutingPatch, LiveRoutingSettings } from '@al-ummah/shared-types';
 import { dateTimeFormat, LIVE_ROUTING_MODES } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -1035,6 +1036,7 @@ function HistorySection({ audit }: { audit: LiveAuditEntry[]; locale: string }) 
                   {target.id && target.id !== 'routing' && <span className="text-fg-muted" dir="ltr">{target.id}</span>}
                   <span className="text-fg-muted"><LocalTime value={entry.createdAt} withTime /></span>
                   <span className="text-fg-muted"><UserName id={entry.actorId} showEmail={false} /></span>
+                  <FailedNote failed={entry.details?.failed} />
                 </div>
                 <ul className="mt-1 space-y-0.5 text-xs text-fg-muted">
                   {changeLines(entry.details, entry.previous ?? null).map((line) => (

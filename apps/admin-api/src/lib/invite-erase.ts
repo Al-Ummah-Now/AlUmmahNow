@@ -141,7 +141,8 @@ async function giveBackTransferredChannels(env: InviteEraseEnv, row: InviteRow, 
     const move = moves.find((m) => m.value?.details?.newOwnerId === row.user_id);
     const previousOwner = typeof move?.previous?.ownerId === 'string' ? (move.previous.ownerId as string) : null;
     if (!previousOwner || previousOwner === row.user_id) return { state: 'blocked', reason: `channel ${channel.name} (${channel.id}) was moved to the invite and its previous owner is unknown` };
-    const queued = moves.find((m) => m.value?.details?.newOwnerId === previousOwner && m.at >= (move?.at ?? ''));
+    // One that failed is asked for again
+    const queued = moves.find((m) => m.value?.details?.newOwnerId === previousOwner && m.value?.details?.failed !== true && m.at >= (move?.at ?? ''));
     if (queued) {
       if (now - Date.parse(queued.at) > AUTH_GRACE_MS) return { state: 'blocked', reason: `giving channel ${channel.name} (${channel.id}) back to its previous owner has not finished` };
       pending = true;

@@ -94,7 +94,7 @@ import { enqueueTierRequestMail, flagTierRequestFailure, tierRequestMailJob } fr
 import { callVideos, VideosError, type VideosCall, type VideosClientEnv } from '../lib/content/videosClient';
 import { captionSpendToday } from '../lib/content/captionSpend';
 import { loadAiFeatureRange } from '../lib/opsCost';
-import { dropAudit, readAudit, setAuditPrevious, writeAudit, type AuditAction, type ContentKind } from '../lib/content/audit';
+import { readAudit, setAuditPrevious, writeAudit, type AuditAction } from '../lib/content/audit';
 import { banVideosUser } from '../lib/content/userBan';
 import { openReportCounts, recentReports, reportedIds, type ReportEntity } from '../lib/content/reports';
 import { STAFF_ROLES, activeStaffIds, getActiveStaff } from '../lib/admin-staff';
@@ -104,13 +104,14 @@ import { proposeChange, ruleNeedsApproval, WorkflowError } from '../lib/workflow
 import { planBulk, readTierOp, runTierOp, tierScope, TierOpError, DEFAULT_TIER_AUDIT_ID, TIER_ORDER_AUDIT_ID } from '../lib/workflows/tier-actions';
 import { workflowCtx } from './workflows.router';
 import { hiddenFrom, isHiddenItem, withoutHidden } from '../lib/moderation/takedown';
-import { itemsUnderCase } from '../lib/csam';
+import { banAsOthersSeeIt, itemsUnderCase, uploaderOfOpenCase } from '../lib/csam';
 import { stepUpAnswer } from '../middleware/passkeys';
 import { logger } from '../lib/logger';
 import { deeplKeyView, removeDeeplKey, saveDeeplKey, testDeeplKey } from '../lib/deepl-key';
 import { inviteStatusByUser, pendingInvitesByTier, syncInvitesOnRead, type InviteQueueEnv } from '../lib/invites';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { pageLimit } from '../middleware/page-limit';
+import { settleAudit, settled } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -126,6 +127,8 @@ class Forbidden extends Error {
   }
 }
 
+class SuperAdminAccount extends Error {}
+
 function need(c: C, permission: AdminContentPermission) {
   if (!hasContentPermission(auth(c)?.roles, permission)) throw new Forbidden(permission);
 }
@@ -135,6 +138,7 @@ app.onError((error, c) => {
     logger.warn('[Content] Permission denied', { userId: actorOf(c as C), permission: error.permission, path: c.req.path });
     return c.json({ success: false, code: 'forbidden', error: error.message }, 403);
   }
+  if (error instanceof SuperAdminAccount) return apiError(c, 403, 'forbidden', { error: 'Only a super admin can change this account' });
   if (error instanceof TierOpError) return apiError(c, error.status, error.code, { error: error.message, ...error.extra } as never);
   if (error instanceof WorkflowError) return apiError(c, error.status, error.code, error.extra as never);
   if (error instanceof VideosError) {
@@ -147,6 +151,7 @@ app.onError((error, c) => {
 const ok = (c: C, result: unknown) => c.json({ success: true, result });
 const videos = <T>(c: C, path: string, call: VideosCall = {}) => callVideos<T>(c.env, path, { actorId: actorOf(c), ...call });
 const body = async (c: C) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+const changed = (result: { meta?: unknown }) => ((result.meta as { changes?: number } | undefined)?.changes ?? 0) > 0;
 const duplicateCall = (c: C) => ({
   appLocale: c.req.header('X-App-Locale'),
   duplicateCanRemove: hasContentPermission(auth(c)?.roles, 'content:delete'),
@@ -178,11 +183,14 @@ for (const [path, needsDelete, queued] of [
     const token = crypto.randomUUID();
     const pending = JSON.stringify({ pending: token });
     const staleAt = new Date(Date.now() - 120_000).toISOString();
-    await db.prepare(`
-      DELETE FROM site_settings_log WHERE id = ? AND old_value IS NOT NULL AND created_at < ?
-    `).bind(auditId, staleAt).run();
-    let created = false;
-    try {
+    // The same request again, after an attempt that failed or never came back: it takes that attempt's row over
+    const again = await db.prepare(`
+      UPDATE site_settings_log SET old_value = ?, created_at = ?, new_value = json_remove(new_value, '$.details.failed')
+      WHERE id = ? AND CASE WHEN old_value IS NULL THEN json_extract(new_value, '$.details.failed') = 1 ELSE created_at < ? END
+    `).bind(pending, new Date().toISOString(), auditId, staleAt).run();
+    const tookOver = changed(again);
+    let created = tookOver;
+    if (!created) try {
       await writeAudit(db, {
         kind: 'duplicates', action: path, id: resource || 'index', actorId: actorOf(c),
         previous: { pending: token },
@@ -200,7 +208,11 @@ for (const [path, needsDelete, queued] of [
         ...duplicateCall(c), method: 'POST', idempotencyKey: requestKey, json: input,
       });
     } catch (error) {
-      if (created) await db.prepare('DELETE FROM site_settings_log WHERE id = ? AND old_value = ?').bind(auditId, pending).run();
+      if (created) {
+        // Only while the row is still this attempt's. One that was taken over stays: the first attempt may have been made
+        const mine = await db.prepare('UPDATE site_settings_log SET old_value = NULL WHERE id = ? AND old_value = ?').bind(auditId, pending).run();
+        if (changed(mine)) await settleAudit(db, auditId, error, tookOver);
+      }
       throw error;
     }
     if (created) {
@@ -219,23 +231,18 @@ const reasonOf = async (c: C) => {
 const isDeletionKind = (kind: string): kind is AdminDeletionKind => (ADMIN_DELETION_KINDS as readonly string[]).includes(kind);
 
 /**
- * Audits then performs a change. The audit row goes in first and is removed
- * again when the change fails, so the log never misses a change and never
- * records one that did not happen.
+ * Audits then performs a change. The audit row goes in first and is settled
+ * when the change fails (lib/audit/settle.ts), so the log never misses a
+ * change and never records one that did not happen.
  */
 async function audited<T>(c: C, entry: Omit<AuditAction, 'actorId'>, run: () => Promise<T>, previousFrom?: (result: T) => Record<string, unknown>): Promise<T> {
   const db = c.env.REPORTS_DB;
   const auditId = await writeAudit(db, { ...entry, actorId: actorOf(c) });
-  try {
-    const result = await run();
-    // Only api-videos knows some previous values (a stream's move): record them once it answers
-    if (previousFrom) await setAuditPrevious(db, auditId, previousFrom(result)).catch((e) => logger.warn('[Content] Could not record the previous value', { auditId, error: String(e) }));
-    logger.info('[Content] Action', { kind: entry.kind, id: entry.id, action: entry.action, actorId: actorOf(c) });
-    return result;
-  } catch (error) {
-    await dropAudit(db, auditId).catch((e) => logger.error('[Content] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
-    throw error;
-  }
+  const result = await settled(db, auditId, run);
+  // Only api-videos knows some previous values (a stream's move): record them once it answers
+  if (previousFrom) await setAuditPrevious(db, auditId, previousFrom(result)).catch((e) => logger.warn('[Content] Could not record the previous value', { auditId, error: String(e) }));
+  logger.info('[Content] Action', { kind: entry.kind, id: entry.id, action: entry.action, actorId: actorOf(c) });
+  return result;
 }
 
 /** The previous values of the fields an edit changes, for the audit row. */
@@ -325,14 +332,14 @@ for (const [type, param, path] of [['channel', 'id', '/channels/:id'], ['channel
   });
 }
 
-app.get('/permissions', (c) => ok(c, { permissions: contentPermissionsFor(auth(c)?.roles) }));
+/** Some accounts are changed by super admins only for now (lib/csam.ts); nobody else is told why. */
+async function needAccount(c: C, userId: string) {
+  if (isSuperAdmin(auth(c)?.roles) || !(await uploaderOfOpenCase(c.env.REPORTS_DB as never, userId))) return;
+  logger.warn('[Content] Account changed by super admins only', { userId: actorOf(c), id: userId });
+  throw new SuperAdminAccount();
+}
 
-app.get('/audit', async (c) => {
-  const kind = c.req.query('kind') as ContentKind | undefined;
-  const id = c.req.query('id');
-  const limit = pageLimit(c.req.query('limit'), 20);
-  return ok(c, { entries: await readAudit(c.env.REPORTS_DB, { kind, id, limit, withoutAds: !hasPermission(auth(c)?.roles, 'ads:read') }) });
-});
+app.get('/permissions', (c) => ok(c, { permissions: contentPermissionsFor(auth(c)?.roles) }));
 
 // Site visits of the videos site (D-SEO-9): landing pages and sources, last ?days= (1-365)
 app.get('/analytics/visits', async (c) => ok(c, await videos(c, '/analytics/visits', { query: { days: c.req.query('days') ?? '30' } })));
@@ -836,7 +843,7 @@ app.get('/users/:id', async (c) => {
     withoutHidden(c.env.REPORTS_DB as never, auth(c)?.roles, 'channel', found.channels),
     hiddenCount(c, 'video', { ownerId: id }),
   ]);
-  const user: AdminUserDetail = { ...found, channels, ...(found.counts ? { counts: { ...found.counts, videos: Math.max(0, found.counts.videos - hiddenVideos) } } : {}) };
+  const user: AdminUserDetail = { ...found, ...(isSuperAdmin(auth(c)?.roles) ? {} : { ban: banAsOthersSeeIt(found.ban) }), channels, ...(found.counts ? { counts: { ...found.counts, videos: Math.max(0, found.counts.videos - hiddenVideos) } } : {}) };
   const [reports, audit, jobs, emailLanguage] = await Promise.all([
     recentReports(c.env.REPORTS_DB, [
       { type: 'channel', ids: user.channels.map((ch) => ch.id) },
@@ -964,6 +971,7 @@ app.post('/users/:id/ban', async (c) => {
 app.post('/users/:id/unban', async (c) => {
   need(c, 'users:manage');
   const id = c.req.param('id');
+  await needAccount(c, id);
   return ok(c, await audited(c, { kind: 'user', id, action: 'unban' }, () =>
     videos(c, `/users/${encodeURIComponent(id)}/unban`, { method: 'POST' })));
 });
@@ -972,6 +980,7 @@ app.post('/users/:id/delete-data', async (c) => {
   need(c, 'users:manage');
   need(c, 'content:delete');
   const id = c.req.param('id');
+  await needAccount(c, id);
   // Soft delete: hidden at once, erased by the 30-day cleanup (api-videos lib/admin/deletions.ts)
   const reason = await reasonOf(c);
   return ok(c, await audited(c, { kind: 'user', id, action: 'delete-data', details: { soft: true, ...(reason ? { reason } : {}) } }, () =>
@@ -1005,6 +1014,7 @@ app.post('/deletions/:kind/:id/restore', async (c) => {
   const { kind, id } = c.req.param();
   if (!isDeletionKind(kind)) return c.json({ success: false, code: 'deletion_not_found', error: 'Unknown kind' }, 404);
   for (const permission of restoreNeeds(kind)) need(c, permission);
+  if (kind === 'user') await needAccount(c, id);
   return ok(c, await audited(c, { kind, id, action: 'restore' }, () =>
     videos(c, `/deletions/${kind}/${encodeURIComponent(id)}/restore`, { method: 'POST', json: {} })));
 });
@@ -1013,6 +1023,7 @@ app.post('/deletions/:kind/:id/purge', async (c) => {
   need(c, 'content:purge');
   const { kind, id } = c.req.param();
   if (!isDeletionKind(kind)) return c.json({ success: false, code: 'deletion_not_found', error: 'Unknown kind' }, 404);
+  if (kind === 'user') await needAccount(c, id);
   return ok(c, await audited(c, { kind, id, action: 'purge-request' }, () =>
     videos(c, `/deletions/${kind}/${encodeURIComponent(id)}/purge`, { method: 'POST', json: {} })));
 });
@@ -1081,9 +1092,7 @@ app.post('/legacy-profiles/restore', async (c) => {
     logger.info('[Content] Action', { kind: 'user', action: 'restore-legacy-fields', profiles: items.length, jobId: result.job.id, actorId: actorOf(c) });
     return ok(c, result);
   } catch (error) {
-    for (const id of auditIds) {
-      await dropAudit(db, id).catch((e) => logger.error('[Content] Could not drop the audit row of a failed action', { auditId: id, error: String(e) }));
-    }
+    await settleAudit(db, auditIds, error);
     throw error;
   }
 });

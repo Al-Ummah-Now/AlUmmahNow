@@ -7,6 +7,7 @@
  * the latest changes. Read-only without videos:categories.
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { FailedNote } from '@/components/audit/FailedNote';
 import { useRouter } from 'next/navigation';
 import { slugFromLabel } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -495,6 +496,7 @@ function History({ entries, categories }: { entries: VideoCategoryHistoryEntry[]
                 <span className="text-fg-muted" data-testid="categories-history-kids"><Sep />{t(e.change.action === 'create' ? 'videoCategories.kidsAdded' : e.change.details.kids ? 'videoCategories.kidsTurnedOn' : 'videoCategories.kidsTurnedOff')}</span>
               )}
               <span className="text-fg-muted"><Sep />{e.actorName || <UserName id={e.actorId} showEmail={false} />}<Sep /><LocalTime value={e.createdAt} withTime /></span>
+              <FailedNote failed={e.change.details?.failed} />
             </li>
           ))}
         </ul>

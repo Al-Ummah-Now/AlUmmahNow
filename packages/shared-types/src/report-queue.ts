@@ -71,8 +71,8 @@ const DELETES_THROUGH_ADMIN: ReadonlySet<ReportableEntityType> = new Set(['comme
 /** The permissions an outcome can need. */
 export type ReportOutcomePermission = 'users:manage' | 'content:delete' | 'ads:manage';
 
-/** Why an outcome is not offered: the type has no such action, the item is not there, the admin's role, or the ad is their own. */
-export type ReportOutcomeReason = 'not_for_type' | 'not_for_post_comment' | 'item_gone' | 'permission' | 'taken_down' | 'own_ad';
+/** Why an outcome is not offered: the type has no such action, the item is not there, the admin's role, or the item (or ad) is their own. */
+export type ReportOutcomeReason = 'not_for_type' | 'not_for_post_comment' | 'item_gone' | 'permission' | 'taken_down' | 'own_ad' | 'own_item';
 
 export interface ReportOutcomeOption {
   action: ModerationAction;
@@ -91,10 +91,13 @@ export function reportOutcomeOptions(input: {
   takenDown?: boolean;
   /** An ad the reader wrote or approved, and they are not a super admin: someone else dismisses its reports. Stopping it is theirs too. */
   ownAd?: boolean;
+  /** The reader owns the item and is not a super admin: someone else decides, whatever the outcome. */
+  ownItem?: boolean;
   may: (permission: ReportOutcomePermission) => boolean;
 }): ReportOutcomeOption[] {
-  const { type, item, may, ownerKnown = false, takenDown = false, ownAd = false } = input;
+  const { type, item, may, ownerKnown = false, takenDown = false, ownAd = false, ownItem = false } = input;
   const reasonFor = (action: ModerationAction): ReportOutcomeReason | null => {
+    if (ownItem && (REPORT_OUTCOMES_BY_TYPE[type] ?? []).includes(action)) return 'own_item';
     if (action === 'dismissed') return ownAd ? 'own_ad' : null;
     if (takenDown) return 'taken_down';
     if (!(REPORT_OUTCOMES_BY_TYPE[type] ?? []).includes(action)) return 'not_for_type';

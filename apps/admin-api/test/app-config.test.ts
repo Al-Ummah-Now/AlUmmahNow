@@ -41,7 +41,7 @@ function setup(roles: string[], opts: { reject?: boolean; down?: boolean } = {})
   app.route('/api/app-config', router);
   const req = (path: string, init?: RequestInit) => app.request(path, init, env as never);
   const audit = async () => ((await env.REPORTS_DB.prepare('SELECT key, old_value, new_value, actor_id FROM site_settings_log').all<any>()).results ?? []).map((r: any) => ({ ...r }));
-  return { req, calls, audit, store };
+  return { req, calls, audit, store, reports: env.REPORTS_DB };
 }
 
 const send = (method: string, json: unknown): RequestInit => ({ method, body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } });
@@ -74,6 +74,15 @@ describe('/api/app-config', () => {
     assert.deepEqual(await audit(), [{ key: appConfigAuditKey('flags'), old_value: JSON.stringify([{ key: 'downloads', enabled: true }]), new_value: JSON.stringify(value), actor_id: 'admin-1' }]);
     const history: any = await (await req('/api/app-config/flags/history')).json();
     assert.deepEqual([history.result.entries[0].actorId, history.result.entries[0].actorName], ['admin-1', 'Aisha Rahman'], 'who changed it, by name');
+  });
+
+  it('the history marks a change that failed or was not confirmed', async () => {
+    const { req, reports } = setup(['admin']);
+    const row = (id: string, value: string, at: string) => reports.prepare("INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at) VALUES (?, 'app-config:flags', NULL, ?, 'admin-1', ?)").bind(id, value, at).run();
+    await row('ok', '[]', '2026-11-01T00:00:00Z');
+    await row('lost', '{"value":[],"failed":true}', '2026-11-02T00:00:00Z');
+    const { entries } = ((await (await req('/api/app-config/flags/history')).json()) as any).result;
+    assert.deepEqual(entries.map((e: any) => [e.id, e.failed]), [['lost', true], ['ok', undefined]]);
   });
 
   it('an unchanged document writes nothing', async () => {

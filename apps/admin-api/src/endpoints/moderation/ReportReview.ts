@@ -22,9 +22,10 @@ export class ReportReview extends AdminRoute {
     },
     responses: {
       '200': { description: 'The report as it is now', content: { 'application/json': { schema: z.object({ success: z.boolean().default(true), result: z.object({ report: ReportSchema }) }) } } },
-      '403': error('The item is under a takedown; only super admins act on it'),
+      '403': error('The item is under a takedown (only super admins act on it), or it is the reader’s own (own_item)'),
       '404': error('Report not found'),
       '409': error('already_closed: the report was resolved or dismissed'),
+      '503': error('not_applied: the item could not be read; try again'),
       '500': error('Internal server error'),
     },
   });
@@ -33,7 +34,7 @@ export class ReportReview extends AdminRoute {
     const { params, body } = await this.getValidatedData<typeof this.schema>();
     const actorId = this.getUserId(c);
     try {
-      const { report, changed } = await setReportReview(c.env.REPORTS_DB as never, params.reportId, body.reviewing, actorId, this.getRoles(c));
+      const { report, changed } = await setReportReview(c.env as never, params.reportId, body.reviewing, actorId, this.getRoles(c));
       if (changed) publishAdminLiveInBackground(c, 'moderation', { kind: 'changed', key: 'reports', queue: 'reports' });
       return { success: true, result: { report } };
     } catch (err) {

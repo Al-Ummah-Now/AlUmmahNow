@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import csamRouter from '../src/routers/csam.router';
 import contentRouter from '../src/routers/content.router';
+import authRequestsRouter from '../src/routers/authRequests.router';
 import { generateWebhookSecret, handleCloudflareWebhook, runCsamRetention, webhookUrlFor } from '../src/lib/csam';
 import { STEP_UP_ROUTES } from '../src/middleware/step-up-routes';
 import { sqliteD1 } from './d1-sqlite';
@@ -51,10 +52,12 @@ function fakeVideos(account: { email: string; deleted: boolean } | null | 'down'
       if (/^\/internal\/csam\/cases\/[^/]+\/manifest$/.test(p)) return reply({ v: 1, caseId: 'x', matchedUrl: VIDEO_URL, resolution: {}, files: [{ name: '01-matched.jpg', source: 'MEDIA/pub/x', contentType: 'image/jpeg', bytes: 12, chunkSha256: ['a'], chunkBytes: 8, keyVersion: 1, copiedAt: 't' }], missing: [], createdAt: 't', completedAt: 't' });
       if (/^\/internal\/csam\/cases\/[^/]+\/files\//.test(p)) return new Response('SYNTHETIC', { headers: { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="x"', 'content-length': '9' } });
       if (/^\/internal\/csam\/cases\/[^/]+\/evidence$/.test(p)) return reply({ deleted: 3 });
-      if (p === '/internal/admin/users/usr_uploader') return reply({ id: 'usr_uploader', email: 'profile.copy@example.test', emailSource: 'auth', displayName: 'Synthetic Uploader', userName: 'synthetic' });
+      if (p === '/internal/admin/users/usr_uploader') return reply({ id: 'usr_uploader', email: 'profile.copy@example.test', emailSource: 'auth', displayName: 'Synthetic Uploader', userName: 'synthetic', channels: [], counts: null, ban: { bannedAt: 't', bannedBy: 'cloudflare-webhook', reason: 'Trust and safety action (ref old-case)' } });
+      if (p === '/internal/admin/videos') return reply({ items: [], total: 0 });
       if (p === '/internal/admin/channels/chan-synth-01') return reply({ id: 'chan-synth-01', name: 'Synthetic channel' });
       if (p === '/internal/admin/videos/vid-synth-01') return reply({ id: 'vid-synth-01', createdAt: '2026-11-01T00:00:00.000Z' });
       if (/^\/internal\/admin\/users\/[^/]+\/ban$/.test(p)) return reply({ ban: {} });
+      if (/^\/internal\/admin\/(users\/[^/]+\/(unban|delete-data)|deletions\/user\/[^/]+\/(restore|purge))$/.test(p)) return reply({ done: true });
       if (p === '/internal/admin/jobs') return reply({ items: [{ id: 'j1', kind: 'csam.contain', targetKind: 'video', targetId: 'v', params: { caseId: 'c', matchedUrl: VIDEO_URL }, status: 'failed', attempts: 6, lastError: 'boom', result: { phase: 'plan' } }, { id: 'j2', kind: 'video.purge', targetKind: 'video', targetId: 'v', params: { userId: 'u' }, status: 'succeeded', attempts: 1, lastError: null, result: null }] });
       if (p === '/internal/admin/jobs/j1') return reply({ id: 'j1', kind: 'csam.contain', targetKind: 'video', targetId: 'v', params: { caseId: 'c' }, status: 'failed', attempts: 6, lastError: 'boom', result: null });
       return reply('not_found', 404);
@@ -85,6 +88,7 @@ function setup(account?: Parameters<typeof fakeVideos>[0]) {
   });
   app.route('/api/csam', csamRouter as never);
   app.route('/api/content', contentRouter);
+  app.route('/api/auth-requests', authRequestsRouter as never);
   const call = (path: string, init: { method?: string; json?: unknown; roles?: string } = {}) =>
     app.request(path, { method: init.method ?? 'GET', headers: { 'x-roles': init.roles ?? 'super_admin', ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}) }, env);
   const json = async (path: string, init: Parameters<typeof call>[1] = {}) => {
@@ -199,13 +203,11 @@ describe('intake', () => {
     assert.ok(t.videos.calls.some((c) => c.path === '/internal/admin/users/usr_uploader/ban' && c.method === 'POST'));
     const requests = (await t.db.prepare('SELECT action, reason_category, reason, evidence FROM auth_moderation_requests ORDER BY action').all<any>()).results;
     assert.deepEqual(requests.map((r) => r.action), ['revoke_sessions', 'suspend_account']);
-    // Never a link to the matched content in what goes to Auth, and the reasons (read by moderators
-    // who cannot open CSAM cases) never say CSAM
+    // Never a link to the matched content in what goes to Auth, and their reasons never say why
     for (const r of requests) assert.equal(r.evidence.includes('alummahnow.net/pub'), false);
     const ban = t.videos.calls.find((c) => c.path === '/internal/admin/users/usr_uploader/ban')!;
-    for (const reason of [ban.body.reason, ...requests.map((r) => r.reason)]) {
-      assert.equal(reason, `Trust and safety action (ref ${video.id})`);
-    }
+    assert.deepEqual(ban.body, {}, 'the ban, which every admin can read, gives no reason');
+    for (const { reason } of requests) assert.equal(reason, `Trust and safety action (ref ${video.id})`);
     assert.equal(t.queued.length, 2);
     // Each case is flagged for the report
     assert.deepEqual(t.flags().filter((k: string) => k.startsWith('csam:')).sort(), [`csam:${avatar.id}`, `csam:${video.id}`].sort());
@@ -419,6 +421,65 @@ describe('nothing else touches the CSAM tables', () => {
         if (allowed.has(file) || f.includes('__tests__')) continue;
         assert.equal(/csam_cases|csam_access_log|csam_settings/.test(readFileSync(file, 'utf8')), false, file);
       }
+    }
+  });
+});
+
+describe('the account of an uploader while a case is open', () => {
+  const CHANGES = ['/users/usr_uploader/unban', '/users/usr_uploader/delete-data', '/deletions/user/usr_uploader/restore', '/deletions/user/usr_uploader/purge'];
+  const open = async () => {
+    const t = setup();
+    const [row] = (await t.json('/api/csam/intake', { method: 'POST', json: { text: VIDEO_URL } })).body.result.cases;
+    return { ...t, id: row.id as string };
+  };
+  const change = (t: Awaited<ReturnType<typeof open>>, path: string, roles: string) => t.json(`/api/content${path}`, { method: 'POST', roles, json: {} });
+
+  it('only a super admin changes it; an admin gets an answer that gives no reason', async () => {
+    const t = await open();
+    const before = t.videos.calls.length;
+    for (const path of CHANGES.slice(0, 3)) {
+      const { status, body } = await change(t, path, 'admin');
+      assert.deepEqual([status, body.code], [403, 'forbidden'], path);
+      assert.doesNotMatch(JSON.stringify(body), /csam|case|safety|child/i);
+    }
+    for (const path of CHANGES) assert.equal((await change(t, path, 'moderator')).status, 403, path);
+    assert.equal(t.videos.calls.length, before);
+    for (const path of CHANGES) assert.equal((await change(t, path, 'super_admin')).status, 200, path);
+  });
+
+  it('once it is closed, or for anyone else, an admin may again', async () => {
+    const t = await open();
+    assert.equal((await change(t, '/users/usr_same/unban', 'admin')).status, 200);
+    await t.db.prepare("UPDATE csam_cases SET status = 'closed' WHERE id = ?").bind(t.id).run();
+    for (const path of CHANGES.slice(0, 3)) assert.equal((await change(t, path, 'admin')).status, 200, path);
+  });
+
+  it('an account whose profile was erased is known from the freeze', async () => {
+    const t = setup();
+    const [avatar] = (await t.json('/api/csam/intake', { method: 'POST', json: { text: AVATAR_URL } })).body.result.cases;
+    await t.json(`/api/csam/${avatar.id}/map`, { method: 'POST', json: { kind: 'profile_image', id: 'usr_erased', field: 'avatarUrl' } });
+    assert.equal((await t.json('/api/content/deletions/user/usr_erased/restore', { method: 'POST', roles: 'admin', json: {} })).status, 403);
+  });
+
+  it('its ban shows no reference and no source to anyone but a super admin', async () => {
+    const t = await open();
+    const ban = async (roles: string) => (await t.json('/api/content/users/usr_uploader', { roles })).body.result.ban;
+    for (const roles of ['moderator', 'admin']) assert.deepEqual(await ban(roles), { bannedAt: 't', bannedBy: 'system', reason: null }, roles);
+    assert.deepEqual(await ban('super_admin'), { bannedAt: 't', bannedBy: 'cloudflare-webhook', reason: 'Trust and safety action (ref old-case)' });
+  });
+
+  it('the requests it makes to Auth are there for super admins only', async () => {
+    const t = await open();
+    const { results } = await t.db.prepare('SELECT id FROM auth_moderation_requests').all<{ id: string }>();
+    assert.equal(results.length, 2);
+    const list = async (roles: string) => JSON.stringify((await t.json('/api/auth-requests?subject_user_id=usr_uploader', { roles })).body);
+    for (const { id } of results) {
+      for (const roles of ['moderator', 'admin']) {
+        assert.ok(!(await list(roles)).includes(id), roles);
+        assert.equal((await t.call(`/api/auth-requests/${id}`, { roles })).status, 404, roles);
+      }
+      assert.ok((await list('super_admin')).includes(id));
+      assert.equal((await t.call(`/api/auth-requests/${id}`)).status, 200);
     }
   });
 });

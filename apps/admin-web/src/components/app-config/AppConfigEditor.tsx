@@ -9,6 +9,7 @@
  * admin loads the latest.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { FailedNote } from '@/components/audit/FailedNote';
 import { useRouter } from 'next/navigation';
 import { isAppConfigTypedKey, sameAppConfigDocument as sameDocument, type AppConfigDocumentKey, type AppConfigVersionsDocument } from '@al-ummah/shared-types';
 import { getAppConfigDocument, saveAppConfigDocument, type AppConfigHistoryEntry } from '@/lib/api/appConfig';
@@ -291,6 +292,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
                         </Tip>
                       ),
                     })}
+                    <FailedNote failed={h.failed} />
                   </li>
                 ))}
               </ul>

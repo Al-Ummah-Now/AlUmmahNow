@@ -155,8 +155,8 @@ test.describe('restore legacy profile fields', () => {
     expect(backup!.bioLocalized?.fr).toBeUndefined();
     expect(backup!.email).toBe(profile!.email);
 
-    const audit = await adminApi(`/api/content/audit?kind=user&id=${encodeURIComponent(state.profileId!)}&limit=10`);
-    const entry = (audit.body.result as { entries: { action: string; details: { legacyId: string } | null }[] }).entries.find((e) => e.action === 'restore-legacy-fields' && e.details?.legacyId === LEGACY_ID);
+    const audit = await adminApi(`/api/audit?itemKind=user&itemId=${encodeURIComponent(state.profileId!)}&limit=10`);
+    const entry = (audit.body.result as { items: { action: string; details: { legacyId: string } | null }[] }).items.find((e) => e.action === 'restore-legacy-fields' && e.details?.legacyId === LEGACY_ID);
     expect(entry, 'audit row for the profile').toBeTruthy();
 
     await page.reload();

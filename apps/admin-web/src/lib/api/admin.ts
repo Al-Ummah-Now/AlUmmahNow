@@ -892,7 +892,7 @@ export async function getNotificationPlatformSettings(): Promise<import('@al-umm
   return fetchAdmin('/api/notification-settings');
 }
 
-export async function getNotificationSettingsHistory(): Promise<{ entries: { id: string; oldValue: string | null; newValue: string; actorId: string; createdAt: string }[] }> {
+export async function getNotificationSettingsHistory(): Promise<{ entries: { id: string; oldValue: string | null; newValue: string; actorId: string; createdAt: string; failed?: true }[] }> {
   return fetchAdmin('/api/notification-settings/history?limit=10');
 }
 

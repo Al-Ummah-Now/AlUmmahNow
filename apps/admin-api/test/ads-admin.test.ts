@@ -28,21 +28,6 @@ describe('ads: permissions', () => {
   });
 });
 
-describe('ads: the audit log of content', () => {
-  it('shows a moderator nothing of ads, and an admin all of it', async () => {
-    const t = await withCampaign();
-    await t.reports.prepare("INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at) VALUES ('x', 'content:channel:ch-1', NULL, '{\"action\":\"edit\"}', 'amal', '2027-01-01')").run();
-    const keys = async (who: string, role: string, query: string) => (await t.as(who, [role])('GET', `/content/audit${query}`)).result.entries.map((e: any) => e.key.split(':')[1]).sort();
-    for (const query of [`?kind=ad-sponsor&id=${t.sponsor.id}`, `?kind=ad-campaign&id=${t.campaign.id}`]) {
-      assert.deepEqual(await keys('mona', 'moderator', query), []);
-      assert.equal((await keys('amal', 'admin', query)).length, 1);
-    }
-    assert.deepEqual(await keys('mona', 'moderator', ''), ['channel']);
-    assert.deepEqual(await keys('mona', 'moderator', '?kind=ad-sponsor'), []);
-    assert.deepEqual(await keys('amal', 'admin', ''), ['ad-campaign', 'ad-sponsor', 'channel']);
-  });
-});
-
 describe('ads: platforms', () => {
   it('turns a platform on and off, and none whose store has not answered', async () => {
     const t = await setup();

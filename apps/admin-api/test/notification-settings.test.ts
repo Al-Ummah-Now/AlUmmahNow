@@ -8,6 +8,7 @@ import { Hono } from 'hono';
 import router, { NOTIFICATION_MENU_AUDIT_KEY } from '../src/routers/notificationSettings.router';
 import { hasPermission } from '../src/lib/roles';
 import { sqliteD1 } from './d1-sqlite';
+import { assertKeptAsFailed } from './audit-failed';
 
 function setup(roles: string[], fail = false) {
   let stored = { menuOpen: 'seen', updatedAt: null as string | null, updatedBy: null as string | null };
@@ -72,9 +73,11 @@ describe('/api/notification-settings', () => {
     assert.equal(history.result.entries[0].newValue, 'read');
   });
 
-  it('drops the audit row when api-videos fails', async () => {
+  it('keeps the audit row, marked failed, when api-videos fails, and the history says so', async () => {
     const { req, audit } = setup(['super_admin'], true);
     assert.equal((await req('/api/notification-settings', put({ menuOpen: 'read' }))).status, 500);
-    assert.deepEqual(await audit(), []);
+    assertKeptAsFailed(await audit());
+    const { result } = (await (await req('/api/notification-settings/history')).json()) as { result: { entries: { oldValue: string; newValue: string; failed?: boolean }[] } };
+    assert.deepEqual(result.entries.map((e) => [e.newValue, e.failed]), [['read', true]]);
   });
 });

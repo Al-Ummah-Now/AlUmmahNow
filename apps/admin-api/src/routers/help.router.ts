@@ -17,9 +17,10 @@ import { ADMIN_HELP_LOCALES, adminHelpKeys, type AdminHelpLocale, type AdminJob,
 import { apiError } from '../lib/api-error';
 import { hasPermission } from '../lib/roles';
 import { logger } from '../lib/logger';
-import { dropAudit, writeAudit } from '../lib/content/audit';
+import { writeAudit } from '../lib/content/audit';
 import { callVideos, VideosError, type VideosClientEnv } from '../lib/content/videosClient';
 import type { AdminBindings, AuthContext } from '../base/types';
+import { settleAudit } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -118,7 +119,7 @@ app.post('/sync', async (c) => {
     const result = await callVideos<{ job: AdminJob | null; existing: boolean }>(c.env, '/sync', { method: 'POST', base: '/internal/help', json: { actorId: actorOf(c) }, actorId: actorOf(c) });
     return c.json({ success: true, result }, 202);
   } catch (error) {
-    await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
+    await settleAudit(c.env.REPORTS_DB, auditId, error);
     throw error;
   }
 });

@@ -65,7 +65,7 @@ function setup(roles: string[], opts: { synced?: boolean; videosDown?: boolean }
   });
   app.route('/api/help', router);
   const req = (path: string, init?: RequestInit) => app.request(path, init, env as never);
-  const audit = async () => ((await reports.prepare("SELECT key, new_value FROM site_settings_log WHERE key LIKE 'content:help:%'").all<any>()).results ?? []).map((r: any) => ({ key: r.key, action: JSON.parse(r.new_value).action }));
+  const audit = async () => ((await reports.prepare("SELECT key, new_value FROM site_settings_log WHERE key LIKE 'content:help:%'").all<any>()).results ?? []).map((r: any) => ({ key: r.key, action: JSON.parse(r.new_value).action, ...(JSON.parse(r.new_value).details?.failed ? { failed: true } : {}) }));
   return { req, calls, audit };
 }
 
@@ -136,10 +136,10 @@ describe('/api/help', () => {
     assert.deepEqual(await audit(), [{ key: 'content:help:sync', action: 'sync-now' }]);
   });
 
-  it('drops the audit row when api-videos cannot queue the run', async () => {
+  it('keeps the audit row, marked failed, when api-videos cannot say it queued the run', async () => {
     const { req, audit } = setup(['super_admin'], { videosDown: true });
     const res = await req('/api/help/sync', { method: 'POST' });
     assert.equal(res.status, 502);
-    assert.deepEqual(await audit(), []);
+    assert.deepEqual(await audit(), [{ key: 'content:help:sync', action: 'sync-now', failed: true }]);
   });
 });

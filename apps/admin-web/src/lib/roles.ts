@@ -270,3 +270,9 @@ export function canManageProviders(role?: string): boolean {
 export function canRefund(role?: string): boolean {
   return isSuperAdmin(role);
 }
+
+/** Change the site's text: mirrors admin-api's translations:manage (admins and super admins). Others see the page without the editor. */
+export function canManageTranslations(role?: string): boolean {
+  const r = normalizeRole(role);
+  return r === 'admin' || r === 'super_admin';
+}

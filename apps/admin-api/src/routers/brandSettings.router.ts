@@ -34,6 +34,7 @@ import { resolveNames } from '../lib/queue/names';
 import { publishBrandSettings } from '../lib/published-brand';
 import { requestTenant, tenantEnvironment, tenantSearchDb } from '../lib/tenant';
 import type { AdminBindings, AuthContext } from '../base/types';
+import { settleAudit } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings; Variables: { auth?: AuthContext; tenant: Tenant } };
 type C = Context<Env>;
@@ -132,7 +133,7 @@ app.put('/', async (c) => {
   ];
   if (!changes.length) return c.json({ success: true, changed: false, result: await view(c, saved) });
 
-  // Audited first; a failed save drops the row again
+  // Audited first; a save that failed stays, marked so
   const auditId = crypto.randomUUID();
   const now = new Date();
   const reports = c.env.REPORTS_DB;
@@ -151,8 +152,7 @@ app.put('/', async (c) => {
   try {
     await writeTenantSettings(db, { set, reset }, actorOf(c), now);
   } catch (error) {
-    await reports.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(auditId).run().catch((e: unknown) =>
-      logger.error('[BrandSettings] Could not drop the audit row of a failed save', { auditId, error: String(e) }));
+    await settleAudit(reports, auditId, error);
     throw error;
   }
   logger.info('[BrandSettings] Settings changed', { tenant: tenant.id, set: Object.keys(set), reset, actorId: actorOf(c) });
@@ -171,12 +171,10 @@ app.get('/history', async (c) => {
     .all<{ id: string; new_value: string; actor_id: string; created_at: string }>();
   const rows = results ?? [];
   const names = await namesOf(c, rows.map((r) => r.actor_id));
-  const entries = rows.map((r) => ({
-    id: r.id,
-    changes: (JSON.parse(r.new_value) as { details: { changes: unknown[] } }).details.changes,
-    actor: { id: r.actor_id, name: names.get(r.actor_id) ?? null },
-    createdAt: r.created_at,
-  }));
+  const entries = rows.map((r) => {
+    const { changes, failed } = (JSON.parse(r.new_value) as { details: { changes: unknown[]; failed?: boolean } }).details;
+    return { id: r.id, changes, ...(failed ? { failed } : {}), actor: { id: r.actor_id, name: names.get(r.actor_id) ?? null }, createdAt: r.created_at };
+  });
   return c.json({ success: true, result: { entries } });
 });
 

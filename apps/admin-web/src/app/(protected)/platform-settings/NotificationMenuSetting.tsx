@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { FailedNote } from '@/components/audit/FailedNote';
 import type { NotificationMenuOpenMode, NotificationPlatformSettings } from '@al-ummah/shared-types';
 import { DEFAULT_NOTIFICATION_MENU_OPEN } from '@al-ummah/shared-types';
 import { saveNotificationPlatformSettings } from '@/lib/api/admin';
@@ -26,6 +27,7 @@ interface HistoryEntry {
   newValue: string;
   actorId: string;
   createdAt: string;
+  failed?: true;
 }
 
 /** "When the notification menu is opened": clear the badge only (default), or also mark the shown notifications read. */
@@ -122,6 +124,7 @@ export function NotificationMenuSetting({ settings, history, canEdit }: { settin
           {history.map((h) => (
             <li key={h.id}>
               {fillNodes(t('platformSettings.historyEntry', { from: label(h.oldValue), to: label(h.newValue) }), { date: <LocalTime value={h.createdAt} withTime />, actor: <UserName id={h.actorId} showEmail={false} /> })}
+              <FailedNote failed={h.failed} />
             </li>
           ))}
         </ul>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { FailedNote, failedInValue } from '@/components/audit/FailedNote';
 import {
   DEFAULT_DOWNLOAD_RATE_LIMIT,
   DOWNLOAD_RATE_LIMIT_BOUNDS,
@@ -234,6 +235,7 @@ export function DownloadRateLimitSetting({
                   actor: <UserName id={h.actorId} showEmail={false} />,
                 },
               )}
+              <FailedNote failed={failedInValue(h.newValue)} />
             </li>
           ))}
         </ul>

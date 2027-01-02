@@ -16,6 +16,7 @@ import tenants from '../src/routers/tenants.router';
 import { errorEnvelope } from '../src/middleware/error-envelope';
 import { sqliteD1 } from './d1-sqlite';
 import { testTenant } from '../../../packages/tenancy/test/fixture';
+import { assertKeptAsFailed } from './audit-failed';
 
 const AUN = 'https://admin.api.alummahnow.net';
 const OTHER = 'https://api.testbrand.test';
@@ -72,7 +73,8 @@ function setup(roles: string[], extra: Record<string, unknown> = {}) {
   const put = (json: unknown, origin = AUN) => call(`${origin}/api/brand-settings`, { method: 'PUT', body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } });
   const list = (origin = AUN) => call(`${origin}/api/tenants`);
   const audits = async () => (await reports.prepare("SELECT * FROM site_settings_log WHERE key = 'brand:settings'").all<any>()).results;
-  return { search, reports, call, get, put, list, audits };
+  const history = () => call(`${AUN}/api/brand-settings/history`);
+  return { search, reports, call, get, put, list, audits, history };
 }
 
 let remove: (() => void) | null = null;
@@ -168,11 +170,12 @@ describe('PUT /api/brand-settings', () => {
     assert.equal((await t.put('x')).body.code, 'invalid_request');
   });
 
-  it('a failed save leaves no audit row', async () => {
+  it('a failed save keeps its audit row, marked failed', async () => {
     const t = setup(['super_admin']);
     t.search.failWrites();
     assert.equal((await t.put({ set: { 'identity.name.en': 'X' } })).status, 500);
-    assert.deepEqual(await t.audits(), []);
+    assertKeptAsFailed(await t.audits());
+    assert.equal((await t.history()).body.result.entries[0].failed, true, 'the history says so');
   });
 });
 

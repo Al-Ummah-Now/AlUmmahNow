@@ -28,6 +28,7 @@ import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 import { isSuperAdmin, PROCESSING_RETRY_DONE, type ProcessingRetryResult } from '@al-ummah/shared-types';
 import { pageLimit } from '../middleware/page-limit';
+import { discardAudit, settled } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -79,24 +80,15 @@ async function writeAudit(c: C, ids: string[], action: string, details: Record<s
   return rows.map((r) => r.rowId);
 }
 
-async function dropAudit(c: C, rowIds: string[]): Promise<void> {
-  const db = c.env.REPORTS_DB;
-  await db.batch(rowIds.map((id) => db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id))).catch((error) =>
-    logger.error('[Processing] Could not drop the audit rows of a failed action', { error: String(error) }),
-  );
-}
-
 async function audited<T>(c: C, ids: string[], action: string, details: Record<string, unknown>, run: () => Promise<T>, after?: (result: T, rows: { rowId: string; id: string }[]) => Promise<void>): Promise<T> {
   const rowIds = await writeAudit(c, ids, action, details);
-  try {
+  return settled(c.env.REPORTS_DB, rowIds, async (stored) => {
     const result = await run();
+    stored();
     if (after) await after(result, rowIds.map((rowId, i) => ({ rowId, id: ids[i] })));
     logger.info('[Processing] Action', { action, count: ids.length, actorId: actorOf(c) });
     return result;
-  } catch (error) {
-    await dropAudit(c, rowIds);
-    throw error;
-  }
+  });
 }
 
 const body = async (c: C) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -167,10 +159,11 @@ app.post('/retry', async (c) => {
   const result = await audited(c, ids, 'retry_processing', {}, () => callProcessing<{ results?: ProcessingRetryResult[] }>(c.env, '/retry', { method: 'POST', json: { ids } }), async (answer, rows) => {
     const outcomes = new Map((answer?.results ?? []).map((r) => [r.videoId, r]));
     const db = c.env.REPORTS_DB;
+    const unchanged = rows.filter(({ id }) => outcomes.has(id) && !PROCESSING_RETRY_DONE.has(outcomes.get(id)!.outcome));
+    await discardAudit(db, unchanged.map(({ rowId }) => rowId));
     const statements = rows.flatMap(({ rowId, id }) => {
       const r = outcomes.get(id);
-      if (!r) return [];
-      if (!PROCESSING_RETRY_DONE.has(r.outcome)) return [db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(rowId)];
+      if (!r || !PROCESSING_RETRY_DONE.has(r.outcome)) return [];
       return [db.prepare('UPDATE site_settings_log SET new_value = ? WHERE id = ?').bind(JSON.stringify({ action: 'retry_processing', details: { outcome: r.outcome, ...(r.jobId ? { jobId: r.jobId } : {}) } }), rowId)];
     });
     if (statements.length) await db.batch(statements);
@@ -308,7 +301,7 @@ async function queueIndexRebuild(c: C, anyIndex: boolean) {
       // A run was already going: this press started nothing, so it leaves no audit row
       if (answer?.existing === true) {
         existing = true;
-        await dropAudit(c, rows.map((r) => r.rowId));
+        await discardAudit(c.env.REPORTS_DB, rows.map((r) => r.rowId));
       }
     },
   );

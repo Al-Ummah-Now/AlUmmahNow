@@ -55,6 +55,7 @@ import { parseCapture, recordCapture } from '../lib/review/capture';
 import { readAccuracy } from '../lib/review/accuracy';
 import { videoChecks } from '../lib/review/video-checks';
 import { readConfig, type D1Like } from '../lib/aiModeration';
+import { OWN_ITEM, OWN_ITEM_MESSAGE, ownItem } from '../lib/moderation/own-item';
 import { apiError } from '../lib/api-error';
 import { logger } from '../lib/logger';
 import type { AdminBindings, AuthContext } from '../base/types';
@@ -248,11 +249,13 @@ app.put('/channels/:channelId/trust', async (c) => {
     const object = await bucket.get(channelId);
     if (!object) throw new ReviewError(404, 'not_found', 'Channel not found');
     const channel = (await object.json()) as Record<string, unknown>;
+    const mine = ownItem(admin, channel.userId);
+    if (mine.refused) throw new ReviewError(403, OWN_ITEM, OWN_ITEM_MESSAGE);
     if (body.trusted) channel.reviewTrusted = true;
     else delete channel.reviewTrusted;
     if (await bucket.put(channelId, JSON.stringify(channel), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagMatches: object.etag } })) {
-      await c.env.REPORTS_DB.prepare(`INSERT INTO moderation_actions (id, signal_id, subject_type, subject_id, action, actor_type, actor_id, reason, details_json, created_at) VALUES (?, NULL, 'channel', ?, ?, 'user', ?, NULL, NULL, ?)`)
-        .bind(crypto.randomUUID(), channelId, body.trusted ? 'review_trust' : 'review_untrust', admin.id, new Date().toISOString())
+      await c.env.REPORTS_DB.prepare(`INSERT INTO moderation_actions (id, signal_id, subject_type, subject_id, action, actor_type, actor_id, reason, details_json, created_at) VALUES (?, NULL, 'channel', ?, ?, 'user', ?, NULL, ?, ?)`)
+        .bind(crypto.randomUUID(), channelId, body.trusted ? 'review_trust' : 'review_untrust', admin.id, mine.details.ownItem ? JSON.stringify(mine.details) : null, new Date().toISOString())
         .run();
       return c.json({ success: true, result: { channelId, trusted: body.trusted } });
     }

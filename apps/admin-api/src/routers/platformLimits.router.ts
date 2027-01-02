@@ -38,6 +38,7 @@ import { apiError } from '../lib/api-error';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 import { pageLimit } from '../middleware/page-limit';
+import { settled } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -74,20 +75,7 @@ async function audited<T>(c: C, key: string, oldValue: unknown, newValue: Record
     .prepare('INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(id, key, JSON.stringify(oldValue), JSON.stringify(newValue), actorOf(c), new Date().toISOString(), auditOriginJson())
     .run();
-  try {
-    return await run();
-  } catch (error) {
-    if (error instanceof ProcessingApiError && error.status >= 400 && error.status < 500) {
-      await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run().catch((e) => logger.error('[PlatformLimits] Could not drop a refused audit row', { error: String(e) }));
-    } else {
-      await db
-        .prepare('UPDATE site_settings_log SET new_value = ? WHERE id = ?')
-        .bind(JSON.stringify({ ...newValue, failed: true }), id)
-        .run()
-        .catch((e) => logger.error('[PlatformLimits] Could not mark a failed audit row', { error: String(e) }));
-    }
-    throw error;
-  }
+  return settled(db, id, run);
 }
 
 /**

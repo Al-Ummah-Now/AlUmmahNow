@@ -6,6 +6,7 @@
  */
 
 import { updateJson, type CasBucket, type CasResult } from './r2Cas';
+import { logger } from './logger';
 
 export const MAX_VERIFICATION_NOTE = 500;
 export const VERIFICATION_KINDS = ['scholar', 'institution'] as const;
@@ -88,7 +89,7 @@ export interface VerificationWrite<T> {
 
 /**
  * Writes a verification decision (SCALABILITY-AUDIT AA-3). The audit row is
- * inserted first and removed again if the decision does not end up stored;
+ * inserted first and removed again when the decision is known not to be stored;
  * the channel is changed with a conditional write on its current copy, so an
  * owner edit made meanwhile is kept and cannot drop isVerified. Null when the
  * channel does not exist.
@@ -109,7 +110,7 @@ export async function writeVerification<T extends { id?: string; isVerified?: bo
   await db.prepare(
     'INSERT INTO channel_verification_log (id, channel_id, verified, note, kind, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
   ).bind(log.id, channelId, log.verified, log.note, log.kind, log.actor_id, log.created_at).run();
-  const dropAudit = () => db.prepare('DELETE FROM channel_verification_log WHERE id = ?').bind(log.id).run();
+  const dropLog = () => db.prepare('DELETE FROM channel_verification_log WHERE id = ?').bind(log.id).run();
 
   let written: CasResult<T & Record<string, unknown>> | null;
   try {
@@ -119,16 +120,19 @@ export async function writeVerification<T extends { id?: string; isVerified?: bo
       return applied.changed ? applied.channel : undefined;
     });
   } catch (error) {
-    await dropAudit();
+    // The write may have landed: the row goes only when the channel can be read and does not show the decision
+    const stored = await bucket.get(channelId).then(async (now) => (now ? (JSON.parse(await now.text()) as Record<string, unknown>) : null)).catch(() => undefined);
+    const landed = stored?.verifiedByUserId === decision.actorId && (stored?.verifiedAt === decision.now || stored?.unverifiedAt === decision.now || stored?.dateModified === decision.now);
+    if (stored !== undefined && !landed) await dropLog().catch((e) => logger.error('[Channels] Could not drop the audit row of a decision that was not stored', { channelId, error: String(e) }));
     throw error;
   }
   if (!written) {
-    await dropAudit();
+    await dropLog();
     return null;
   }
   if (!written.written) {
     // The same change was stored by someone else first: nothing of ours to audit
-    await dropAudit();
+    await dropLog();
     return { changed: false, channel: written.value };
   }
   return { changed: true, channel: written.value, ...(written.version !== undefined ? { version: written.version } : {}) };

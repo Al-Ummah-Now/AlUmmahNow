@@ -1,6 +1,7 @@
 'use client';
 
 import { SecretInput } from '@/components/forms/SecretField';
+import { FailedNote, failedInValue } from '@/components/audit/FailedNote';
 import { useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
@@ -202,6 +203,7 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
           date: <LocalTime value={h.createdAt} withTime />,
           actor: <span className="whitespace-nowrap" data-testid="social-history-actor">{h.actorName || t('socialPosting.someAdmin')}</span>,
         })}
+        <FailedNote failed={failedInValue(h.newValue)} />
       </>
     );
   };

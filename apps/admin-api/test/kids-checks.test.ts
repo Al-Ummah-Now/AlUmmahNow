@@ -389,3 +389,35 @@ describe('/api/review/kids', () => {
     assert.deepEqual((await t.audit()).map((a: any) => a[0]), ['kids_check_config']);
   });
 });
+
+describe('one\'s own video', () => {
+  const ACTIONS = async (t: Awaited<ReturnType<typeof setup>>) => {
+    const contentKey = (await getKidsCheck(t.search, 'mine'))!.content_key;
+    return [['/mine/decision', { suitable: true, contentKey }], ['/mine/decision', { suitable: false, contentKey }], ['/mine/move', { category: 'fiqh' }], ['/mine/unmark', {}]] as const;
+  };
+  for (const role of ['content_reviewer', 'senior_reviewer', 'moderator', 'admin']) {
+    it(`${role}: someone else decides; running the check again is allowed`, async () => {
+      const t = await setup();
+      await t.add('mine', { userId: 'staff-1', madeForKids: true });
+      await t.result('mine', 'not_suitable', VIOLENCE);
+      for (const [path, body] of await ACTIONS(t)) {
+        const res = await t.as([role]).post(path, body);
+        assert.deepEqual([res.status, res.json.code], [403, 'own_item'], path);
+      }
+      assert.deepEqual(await t.audit(), []);
+      assert.equal((await t.as([role]).post('/mine/recheck')).status, 200);
+    });
+  }
+
+  it('a super admin may, and the record says it was their own', async () => {
+    for (const index of [0, 1, 2, 3]) {
+      const t = await setup();
+      await t.add('mine', { userId: 'staff-1', madeForKids: true, ...(index === 3 ? { category: 'fiqh' } : {}) });
+      await t.result('mine', 'not_suitable', VIOLENCE);
+      const [path, body] = (await ACTIONS(t))[index]!;
+      assert.equal((await t.as(['super_admin']).post(path, body)).status, 200, `${index} ${path}`);
+      const row = (await t.reports.prepare('SELECT details_json FROM moderation_actions').first<{ details_json: string }>())!;
+      assert.equal(JSON.parse(row.details_json).ownItem, true, path);
+    }
+  });
+});

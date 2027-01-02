@@ -60,6 +60,7 @@ function setup() {
     REPORTS_DB: db,
     global_settings: new MemoryR2(),
     videos: new MemoryR2(),
+    channels: new MemoryR2(),
     VIDEOS: {
       fetch: async (url: RequestInfo, init?: RequestInit) => {
         const path = new URL(String(url)).pathname;
@@ -116,7 +117,7 @@ function setup() {
     const res = await app.request(path, { method, headers: { 'content-type': 'application/json', 'x-test-user': user, 'x-test-roles': roles, ...sent }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, env as never);
     return { status: res.status, body: (await res.json()) as any };
   };
-  return { insert, row, set, erase, actions, as, amina: as('rev1'), bilal: as('rev2'), decisions, lookups, events, state, together };
+  return { env, real, insert, row, set, erase, actions, as, amina: as('rev1'), bilal: as('rev2'), decisions, lookups, events, state, together };
 }
 
 const CLAIM = '/api/review/r1/claim';
@@ -408,4 +409,47 @@ it('the refusals have a message in both languages', async () => {
   t.insert('r1', { assigned_to: 'rev1', claim_expires_at: iso(MINUTE) });
   assert.match((await t.bilal(CLAIM, {}, { 'x-app-locale': 'ar' })).body.message, /مراجع آخر/);
   assert.match((await t.bilal(CLAIM, {})).body.message, /Another reviewer/);
+});
+
+describe('one\'s own item', () => {
+  const REJECT = { decision: 'reject', reasonCode: 'other' };
+  for (const roles of ['content_reviewer', 'senior_reviewer', 'moderator', 'admin']) {
+    it(`${roles}: someone else takes it and decides it; handing it on is allowed`, async () => {
+      const t = setup();
+      t.insert('r1');
+      const owner = t.as('u1', roles);
+      for (const answer of [await owner(CLAIM, {}), await owner(DECIDE, { decision: 'approve' }), await owner(DECIDE, REJECT)]) {
+        assert.deepEqual([answer.status, answer.body.code], [403, 'own_item']);
+      }
+      assert.deepEqual([(await t.row()).status, (await t.row()).assigned_to, t.decisions.length], ['in_review', null, 0]);
+      assert.equal((await owner(DECIDE, { decision: 'escalate' })).status, 200);
+      assert.equal((await t.as('rev1', 'senior_reviewer')(DECIDE, { decision: 'approve' })).status, 200);
+    });
+  }
+
+  it('a super admin may, and the record says it was their own', async () => {
+    const t = setup();
+    t.insert('r1');
+    const details = async () => JSON.parse((await t.real.prepare("SELECT details_json FROM moderation_actions WHERE action = 'review_approve'").first<any>())!.details_json);
+    assert.equal((await t.as('u1', 'super_admin')(CLAIM, {})).status, 200);
+    assert.equal((await t.as('u1', 'super_admin')(DECIDE, { decision: 'approve' })).status, 200);
+    assert.equal((await details()).ownItem, true);
+    const other = setup();
+    other.insert('r1');
+    await other.as('boss', 'super_admin')(DECIDE, { decision: 'approve' });
+    assert.equal('ownItem' in JSON.parse((await other.real.prepare("SELECT details_json FROM moderation_actions WHERE action = 'review_approve'").first<any>())!.details_json), false);
+  });
+
+  it('a channel is trusted by someone else than its owner; a super admin may, recorded', async () => {
+    const t = setup();
+    t.env.channels.set('ch1', { id: 'ch1', userId: 'u1' });
+    const trust = (user: string, roles: string) => t.as(user, roles)('/api/review/channels/ch1/trust', { trusted: true }, { method: 'PUT' });
+    const mine = await trust('u1', 'admin');
+    assert.deepEqual([mine.status, mine.body.code], [403, 'own_item']);
+    assert.deepEqual(await t.actions(), []);
+    assert.equal((await trust('boss', 'admin')).status, 200);
+    assert.equal((await trust('u1', 'super_admin')).status, 200);
+    const rows = (await t.real.prepare('SELECT actor_id, details_json FROM moderation_actions ORDER BY rowid').all<any>()).results!;
+    assert.deepEqual(rows.map((r) => [r.actor_id, r.details_json]), [['boss', null], ['u1', '{"ownItem":true}']]);
+  });
 });

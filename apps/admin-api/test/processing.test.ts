@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import processingRouter, { PROCESSING_AUDIT_PREFIX } from '../src/routers/processing.router';
 import { sqliteD1 } from './d1-sqlite';
+import { assertKeptAsFailed } from './audit-failed';
 
 const ID = '912859ed-e618-4d04-8438-874a74a251dd';
 
@@ -91,12 +92,12 @@ describe('/api/processing', () => {
     assert.equal(rows[0].actor_id, 'admin-1');
   });
 
-  it('a failed action leaves no audit row and passes the error on', async () => {
+  it('a failed action keeps its audit row, marked failed, and passes the error on', async () => {
     const { req, audit } = setup(['admin'], () => ({ status: 500, json: { success: false, error: 'boom' } }));
     const res = await req('/api/processing/retry', post({ ids: [ID] }));
     assert.equal(res.status, 500);
     assert.equal((await res.json() as { code: string }).code, 'videos_error');
-    assert.equal((await audit()).length, 0);
+    assertKeptAsFailed(await audit());
   });
 
   it('returns an internal error when the rebuild state request throws', async () => {

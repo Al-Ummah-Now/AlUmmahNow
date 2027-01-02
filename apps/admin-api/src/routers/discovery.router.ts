@@ -74,11 +74,12 @@ import {
 } from '@al-ummah/shared-types';
 import { hasPermission } from '../lib/roles';
 import { logger } from '../lib/logger';
-import { auditKey, dropAudit, writeAudit } from '../lib/content/audit';
+import { auditKey, writeAudit } from '../lib/content/audit';
 import { callVideos, VideosError, type VideosClientEnv } from '../lib/content/videosClient';
 import { resolveNames } from '../lib/queue/names';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { pageLimit } from '../middleware/page-limit';
+import { settled } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -317,12 +318,7 @@ const bumpCuration = (d: SearchDb, now: number) =>
 
 export async function audited<T>(c: C, entry: Parameters<typeof writeAudit>[1], change: () => Promise<T>): Promise<T> {
   const auditId = await writeAudit(c.env.REPORTS_DB, entry);
-  try {
-    return await change();
-  } catch (error) {
-    await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
-    throw error;
-  }
+  return settled(c.env.REPORTS_DB, auditId, change);
 }
 
 app.get('/', async (c) => {

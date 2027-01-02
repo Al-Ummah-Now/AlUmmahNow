@@ -52,6 +52,7 @@ import troubleshootRouter from './mediaTroubleshoot.router';
 import { hiddenVideoIds, withoutHidden, withoutHiddenVideos } from '../lib/moderation/takedown';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
+import { discardAudit, settleAudit, settled } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -100,8 +101,8 @@ app.onError((error, c) => {
 
 const bad = (c: C, error: string) => c.json({ success: false, code: 'bad_request', error }, 400);
 
-/** Inserts the audit rows before a change; returns a function that removes them (the change failed), or only those of `keys`. */
-async function writeAudit(c: C, rows: { key: string; oldValue: unknown; newValue: unknown }[]): Promise<(keys?: readonly string[]) => Promise<void>> {
+/** Inserts the audit rows before a change; returns their ids, in the order of `rows`. */
+async function writeAudit(c: C, rows: { key: string; oldValue: unknown; newValue: unknown }[]): Promise<string[]> {
   const db = c.env.REPORTS_DB;
   const now = new Date().toISOString();
   const ids = rows.map(() => crypto.randomUUID());
@@ -112,23 +113,11 @@ async function writeAudit(c: C, rows: { key: string; oldValue: unknown; newValue
         .bind(ids[i], row.key, row.oldValue === undefined ? null : JSON.stringify(row.oldValue), JSON.stringify(row.newValue), actorOf(c), now, auditOriginJson()),
     ),
   );
-  return async (keys) => {
-    const gone = ids.filter((_, i) => !keys || keys.includes(rows[i]!.key));
-    if (!gone.length) return;
-    await db.batch(gone.map((id) => db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id))).catch((error) =>
-      logger.error('[Media] Could not drop the audit rows of a failed change', { error: String(error) }),
-    );
-  };
+  return ids;
 }
 
 async function audited<T>(c: C, rows: { key: string; oldValue: unknown; newValue: unknown }[], run: () => Promise<T>): Promise<T> {
-  const drop = await writeAudit(c, rows);
-  try {
-    return await run();
-  } catch (error) {
-    await drop();
-    throw error;
-  }
+  return settled(c.env.REPORTS_DB, await writeAudit(c, rows), run);
 }
 
 app.route('/troubleshoot', troubleshootRouter as never);
@@ -239,17 +228,17 @@ app.post('/retry', async (c) => {
     ? await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, unique, (id) => id)
     : unique;
   if (!visible.length) return c.json({ success: true, result: { results: [] } });
-  const drop = await writeAudit(c, visible.map((id) => ({ key: `${MEDIA_VIDEO_AUDIT_PREFIX}${id}`, oldValue: undefined, newValue: { action: 'transcode_again' } })));
+  const auditIds = await writeAudit(c, visible.map((id) => ({ key: `${MEDIA_VIDEO_AUDIT_PREFIX}${id}`, oldValue: undefined, newValue: { action: 'transcode_again' } })));
   let result: unknown;
   try {
     result = await callVideosInternal(c.env, '/internal/media/retry', { method: 'POST', json: { ids: visible, ...(body.onlyFailed === true ? { onlyFailed: true } : {}) } });
   } catch (error) {
-    await drop();
+    await settleAudit(c.env.REPORTS_DB, auditIds, error);
     throw error;
   }
   // A video that was not queued again (not found, already encoding) changed nothing: its audit row goes
-  const notQueued = ((result as { results?: { videoId?: unknown; queued?: unknown }[] })?.results ?? []).filter((r) => r.queued === false && typeof r.videoId === 'string').map((r) => `${MEDIA_VIDEO_AUDIT_PREFIX}${r.videoId}`);
-  if (notQueued.length) await drop(notQueued);
+  const notQueued = ((result as { results?: { videoId?: unknown; queued?: unknown }[] })?.results ?? []).filter((r) => r.queued === false && typeof r.videoId === 'string').map((r) => r.videoId);
+  await discardAudit(c.env.REPORTS_DB, auditIds.filter((_, i) => notQueued.includes(visible[i])));
   logger.info('[Media] Transcode again', { count: unique.length, actorId: actorOf(c) });
   return c.json({ success: true, result });
 });

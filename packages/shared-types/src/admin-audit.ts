@@ -116,6 +116,8 @@ export function isSystemActor(actorId: string | null | undefined): boolean {
 /** Detail keys whose value is the id of a user, channel, video or playlist (named on display). */
 export function auditRefKind(key: string, value: unknown): 'user' | 'channel' | 'video' | 'playlist' | null {
   if (typeof value !== 'string' || !value || value.length > 200) return null;
+  // A dotted key names a text of the site, not a field
+  if (key.includes('.')) return null;
   const k = key.toLowerCase();
   if (!k.endsWith('id')) return null;
   if (/channel/.test(k)) return 'channel';

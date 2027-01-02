@@ -149,10 +149,11 @@ import { DIAGNOSTIC_MAX_BYTES, DiagnosticRefConflictError, readBoundedText, stor
 import { hashIp } from '../lib/contact';
 import { hasPermission, normalizeRoles, permissionsFor } from '../lib/roles';
 import { callVideos, fetchVideosRaw, importFailureHop, VideosError, type VideosCall, type VideosClientEnv } from '../lib/content/videosClient';
-import { auditKey, dropAudit, setAuditSubject, writeAudit } from '../lib/content/audit';
+import { auditKey, setAuditSubject, writeAudit } from '../lib/content/audit';
 import { logger } from '../lib/logger';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { pageLimit } from '../middleware/page-limit';
+import { settleAudit } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -267,7 +268,7 @@ app.post('/channels/:channelId/tag-counterparts', bodyLimit({ maxSize: 20_000 })
     const result = await videos(c, tagsPath(c, 'tag-counterparts'), { method: 'POST', json: input ?? {} });
     return c.json({ success: true, result });
   } catch (error) {
-    await dropAudit(c.env.REPORTS_DB, auditId);
+    await settleAudit(c.env.REPORTS_DB, auditId, error);
     throw error;
   }
 });
@@ -405,7 +406,7 @@ app.post('/channels', async (c) => {
     logger.info('[AdminImport] Channel created', { channelId: result.channel.id, ownerId, actorId: actorOf(c) });
     return c.json({ success: true, result: { channel: result.channel } }, 201);
   } catch (error) {
-    await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+    await settleAudit(db, auditId, error);
     throw error;
   }
 });
@@ -710,7 +711,7 @@ app.post('/batches/:id/items', async (c) => {
     // The same file again resumes its video (api-videos' file claim on the fingerprint)
     initiated = await videos<Initiated>(c, '/import/initiate', { method: 'POST', json: { ...upload, channelId: batch.channel_id, sha256, ...(item.video_id ? { videoId: item.video_id } : {}) } });
   } catch (error) {
-    await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+    await settleAudit(db, auditId, error);
     if (error instanceof VideosError && error.code === 'already_imported' && item.video_id) {
       await db.prepare("UPDATE import_items SET state = 'uploaded', error = NULL, updated_at = ? WHERE id = ?").bind(t, item.id).run();
       return apiError(c, 409, 'already_imported', { error: 'This file is already in this channel', item: itemView({ ...item, state: 'uploaded', updated_at: t }) });
@@ -784,7 +785,7 @@ app.post('/items/:id/sidecars', async (c) => {
   try {
     queued = await videos<{ jobId: string; status: string }>(c, `/import/videos/${encodeURIComponent(item.video_id)}/sidecars`, { method: 'POST', json: sidecars });
   } catch (error) {
-    await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+    await settleAudit(db, auditId, error);
     throw error;
   }
   await db.prepare('UPDATE import_items SET attach_job_id = ?, updated_at = ? WHERE id = ?').bind(queued.jobId, now(), item.id).run();
@@ -803,7 +804,7 @@ async function forItemVideo<T>(c: C, action: string, call: (videoId: string, bod
   try {
     return { result: await call(item.video_id, body, item) };
   } catch (error) {
-    await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+    await settleAudit(db, auditId, error);
     throw error;
   }
 }
@@ -952,7 +953,7 @@ app.delete('/items/:id/renditions/:stagingId', async (c) => {
   try {
     await videos(c, found.path, { method: 'DELETE' });
   } catch (error) {
-    await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+    await settleAudit(db, auditId, error);
     throw error;
   }
   return c.json({ success: true, result: {} });
@@ -974,7 +975,7 @@ async function sentDates(db: C['env']['REPORTS_DB'], channelId: string, batchId:
       `SELECT i.video_id,
               (SELECT json_extract(l.new_value, '$.details.publishAt') || '|' || l.created_at FROM site_settings_log l
                 WHERE l.key = '${auditKey('import', '')}' || i.video_id AND json_extract(l.new_value, '$.action') IN ('sidecars:attach', 'sidecars:add-missing')
-                  AND json_extract(l.new_value, '$.details.publishAt') IS NOT NULL
+                  AND json_extract(l.new_value, '$.details.publishAt') IS NOT NULL AND json_extract(l.new_value, '$.details.failed') IS NULL
                 ORDER BY l.created_at DESC LIMIT 1) AS sent
          FROM import_items i
         WHERE ${batchId ? 'i.batch_id = ?' : 'i.channel_id = ?'} AND i.video_id IS NOT NULL LIMIT ${ORIGINAL_DATES_MAX_VIDEOS + 1}`,
@@ -1035,7 +1036,7 @@ for (const phase of ['apply', 'undo'] as const) {
     try {
       result = await videos<{ run: OriginalDatesRun }>(c, `${ORIGINAL_DATES}/${encodeURIComponent(runId)}/${phase}`, { method: 'POST', json: phase === 'apply' ? { includeChosen } : {} });
     } catch (error) {
-      await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+      await settleAudit(db, auditId, error);
       throw error;
     }
     await setAuditSubject(db, auditId, 'import', runSubject(result.run.channelId, result.run.batchId)).catch((e) => logger.warn('[AdminImport] Could not point the audit row at the run', { auditId, error: String(e) }));
@@ -1186,7 +1187,7 @@ async function auditedSource<T>(c: C, subject: string, action: string, details: 
   try {
     return await call();
   } catch (error) {
-    await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+    await settleAudit(db, auditId, error);
     throw error;
   }
 }
@@ -1223,7 +1224,7 @@ sources.post('/', async (c) => {
     await setAuditSubject(db, auditId, 'import-source', result.source.id).catch((e) => logger.warn('[AdminImport] Could not point the audit row at the source', { auditId, error: String(e) }));
     return c.json({ success: true, result }, 201);
   } catch (error) {
-    await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+    await settleAudit(db, auditId, error);
     throw error;
   }
 });

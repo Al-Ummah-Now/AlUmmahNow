@@ -23,6 +23,7 @@ export interface AgeRulesChange {
   actorId: string;
   actorName: string | null;
   createdAt: string;
+  failed?: true;
 }
 
 export async function getAgeRules(): Promise<AgeRulesView> {

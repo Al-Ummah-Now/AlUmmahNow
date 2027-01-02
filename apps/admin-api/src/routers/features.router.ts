@@ -45,6 +45,7 @@ import { seesMoney as workflowSeesMoney, workflowCtx } from './workflows.router'
 import { stepUpAnswer } from '../middleware/passkeys';
 import type { AdminBindings, AuthContext } from '../base/types';
 import type { D1Database } from '../lib/types';
+import { settleAudit } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv & { FEATURES_FORCE_OFF?: string }; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -255,8 +256,7 @@ export function createFeaturesRouter(checks: Partial<Record<FeatureKey, FeatureP
       logger.info('[Features] Switch changed', { key, previous: result.previous, enabled: result.enabled, version: result.version, actorId: actorOf(c), undo: input.undo === true });
       return c.json({ success: true, result: { previous: result.previous, enabled: result.enabled, version: result.version } });
     } catch (error) {
-      await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(auditId).run().catch((e: unknown) =>
-        logger.error('[Features] Could not drop the audit row of a failed change', { auditId, error: String(e) }));
+      await settleAudit(db, auditId, error);
       if (error instanceof SwitchWriteError) {
         return apiError(c, error.status, error.code, { error: error.code, ...(error.current ? { current: error.current } : {}) });
       }

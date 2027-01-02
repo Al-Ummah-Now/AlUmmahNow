@@ -21,13 +21,14 @@ import {
   type WorkflowLocalized,
 } from '@al-ummah/shared-types';
 import { callVideos, VideosError, type VideosCall, type VideosClientEnv } from '../content/videosClient';
-import { dropAudit, setAuditSubject, writeAudit, type AuditAction } from '../content/audit';
+import { setAuditSubject, writeAudit, type AuditAction } from '../content/audit';
 import { enqueueTierRequestMail, flagTierRequestFailure, tierRequestMailJob } from '../tier-request-mail';
 import { pendingInvitesForTier } from '../invites';
 import { logger } from '../logger';
 import type { AdminBindings } from '../../base/types';
 import { registerWorkflowExecutor } from './engine';
 import type { WorkflowExecutor, WorkflowStoredRequest } from './types';
+import { clearAuditFailed, discardAudit, settleAudit } from '../audit/settle';
 
 /** The audit id of default-tier changes (kind 'creator-tier', action 'set-default') */
 export const DEFAULT_TIER_AUDIT_ID = 'default';
@@ -84,25 +85,30 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 /** One audit row id per approved request (and part of it), so a retry never writes a second row. */
 const auditIdOf = (run: TierRun, part = '') => `wf:${run.requestId}${part ? `:${part}` : ''}`;
 
-/** Writes the audit row, unless an earlier attempt of the same request already did (read by primary key). */
-async function auditOnce(env: TierEnv, entry: AuditAction, id: string): Promise<void> {
+/**
+ * Writes the audit row, unless an earlier attempt of the same request already did (read by primary key): that one starts
+ * clean again. True when there was one: what that attempt did may not be known, so its row is never dropped.
+ */
+async function auditOnce(env: TierEnv, entry: AuditAction, id: string): Promise<boolean> {
   const db = env.REPORTS_DB;
   const { results } = await db.prepare('SELECT id FROM site_settings_log WHERE id = ?').bind(id).all<{ id: string }>();
   if (!results?.length) await writeAudit(db, entry, undefined, id);
+  else await clearAuditFailed(db, id);
+  return !!results?.length;
 }
 
 /** An answer that was lost or broke off (not a refusal): the change may have been made all the same. */
 const answerLost = (error: unknown) => !(error instanceof VideosError && error.status < 500);
 
 /**
- * Audits then performs a change; the row is dropped again when the change fails (content.router's rule).
+ * Audits then performs a change; a change that fails settles its row (lib/audit/settle.ts).
  * `recover` (runs after approval): when the answer was lost, what the change made after all, so its row stays.
  */
 async function audited<T>(env: TierEnv, entry: AuditAction, call: () => Promise<T>, run?: TierRun, recover?: () => Promise<{ result: unknown } | null>): Promise<{ result: T; auditId: string }> {
   const db = env.REPORTS_DB;
   const auditId = run ? auditIdOf(run) : crypto.randomUUID();
-  if (run) await auditOnce(env, entry, auditId);
-  else await writeAudit(db, entry, undefined, auditId);
+  const earlier = run ? await auditOnce(env, entry, auditId) : false;
+  if (!run) await writeAudit(db, entry, undefined, auditId);
   try {
     const result = await call();
     logger.info('[Tiers] Action', { kind: entry.kind, id: entry.id, action: entry.action, actorId: entry.actorId });
@@ -113,7 +119,7 @@ async function audited<T>(env: TierEnv, entry: AuditAction, call: () => Promise<
       logger.warn('[Tiers] The answer was lost but the change was made', { kind: entry.kind, id: entry.id, action: entry.action, error: String(error) });
       return { result: made.result as T, auditId };
     }
-    await dropAudit(db, auditId).catch((e) => logger.error('[Tiers] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+    await settleAudit(db, auditId, error, earlier);
     throw error;
   }
 }
@@ -348,7 +354,7 @@ export const planBulk = (env: TierEnv, actorId: string, op: Extract<TierOp, { op
 
 /**
  * One tier for the selected users: plans first (dry run), audits each user who changes, then applies; a
- * failed apply drops the audit rows of the users it did not move. Super admins are skipped and users
+ * failed apply settles the audit rows of the users it did not move. Super admins are skipped and users
  * already on the tier are left alone, so running it again is safe.
  */
 async function runBulk(env: TierEnv, actorId: string, op: Extract<TierOp, { op: 'bulk' }>, run?: TierRun): Promise<CreatorTierBulkResult> {
@@ -357,7 +363,8 @@ async function runBulk(env: TierEnv, actorId: string, op: Extract<TierOp, { op: 
   const db = env.REPORTS_DB;
   const runId = run?.requestId ?? crypto.randomUUID();
   const auditIds = new Map<string, string>();
-  const drop = (ids: string[]) => Promise.all(ids.map((auditId) => dropAudit(db, auditId).catch((e) => logger.error('[Tiers] Could not drop the audit row of a failed action', { auditId, error: String(e) }))));
+  /** Rows an earlier attempt of this request wrote */
+  const earlier = new Set<string>();
   try {
     for (const change of plan.changed) {
       const entry: AuditAction = {
@@ -368,20 +375,21 @@ async function runBulk(env: TierEnv, actorId: string, op: Extract<TierOp, { op: 
       };
       const auditId = run ? auditIdOf(run, change.userId) : crypto.randomUUID();
       auditIds.set(change.userId, auditId);
-      if (run) await auditOnce(env, entry, auditId);
-      else await writeAudit(db, entry, undefined, auditId);
+      if (run) {
+        if (await auditOnce(env, entry, auditId)) earlier.add(auditId);
+      } else await writeAudit(db, entry, undefined, auditId);
     }
     const result = await videos<CreatorTierBulkResult>(env, actorId, '/creators/tier', { method: 'POST', json: { userIds: plan.changed.map((ch) => ch.userId), tierId: op.tierId } });
     // Someone else changed a user between the plan and the change: no row for a change that did not happen
     const changed = new Set(result.changed.map((ch) => ch.userId));
-    await drop([...auditIds].filter(([userId]) => !changed.has(userId)).map(([, auditId]) => auditId));
+    await discardAudit(db, [...auditIds].filter(([userId]) => !changed.has(userId)).map(([, auditId]) => auditId));
     logger.info('[Tiers] Action', { kind: 'user', action: 'creator-tier-bulk', tierId: op.tierId, users: result.changed.length, runId, actorId });
     return { ...result, unchanged: [...plan.unchanged, ...result.unchanged], skippedSuperAdmin: [...plan.skippedSuperAdmin, ...result.skippedSuperAdmin] };
   } catch (error) {
-    // A lost answer (not a refusal) may have moved people. After approval the request is retried and can no
-    // longer see them in its plan, so their rows stay; if that can't be read, every row stays for the retry
-    const unmoved = run && answerLost(error) ? await planBulk(env, actorId, op).then((p) => new Set(p.changed.map((ch) => ch.userId)), () => new Set<string>()) : null;
-    await drop([...auditIds].filter(([userId]) => !unmoved || unmoved.has(userId)).map(([, auditId]) => auditId));
+    // A lost answer (not a refusal) may have moved people: a new plan no longer names them, so their rows are
+    // right as they are. The others are marked, and so is everyone when that can't be read
+    const unmoved = answerLost(error) ? await planBulk(env, actorId, op).then((p) => new Set(p.changed.map((ch) => ch.userId)), () => null) : null;
+    for (const [userId, auditId] of auditIds) if (!unmoved || unmoved.has(userId)) await settleAudit(db, auditId, error, earlier.has(auditId));
     throw error;
   }
 }

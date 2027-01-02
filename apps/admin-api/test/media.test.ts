@@ -11,6 +11,7 @@ import { hasPermission } from '../src/lib/roles';
 import { SERVICE_RETRIES } from '../src/lib/errors-actions';
 import { DEFAULT_MEDIA_SETTINGS } from '@al-ummah/shared-types';
 import { sqliteD1 } from './d1-sqlite';
+import { assertKeptAsFailed } from './audit-failed';
 
 const ID = '912859ed-e618-4d04-8438-874a74a251dd';
 const SETTINGS = { mode: 'bunny', r2Percent: 10, assign: 'video', transcode: true };
@@ -239,7 +240,7 @@ describe('/api/media', () => {
     assert.deepEqual((await audit()).map((r) => r.key), [`${MEDIA_VIDEO_AUDIT_PREFIX}${ID}`]);
   });
 
-  it('retry refuses bad ids; a failed retry leaves no audit row', async () => {
+  it('retry refuses bad ids; a failed retry keeps its audit row, marked failed', async () => {
     const { req, calls } = setup(['admin']);
     assert.equal((await req('/api/media/retry', send('POST', { ids: ['../etc'] }))).status, 400);
     assert.equal((await req('/api/media/retry', send('POST', { ids: [] }))).status, 400);
@@ -248,7 +249,7 @@ describe('/api/media', () => {
     const res = await failing.req('/api/media/retry', send('POST', { ids: [ID] }));
     assert.equal(res.status, 500);
     assert.equal(((await res.json()) as any).error, 'boom');
-    assert.equal((await failing.audit()).length, 0);
+    assertKeptAsFailed(await failing.audit());
   });
 
   it('settings change is audited with the old and new value; actorId is the admin', async () => {
@@ -264,10 +265,10 @@ describe('/api/media', () => {
     assert.deepEqual(JSON.parse(rows[0].new_value), { ...SETTINGS, mode: 'split', r2Percent: 25 });
   });
 
-  it('a failed settings write leaves no audit row; bad input never reaches api-videos', async () => {
+  it('a failed settings write keeps its audit row, marked failed; bad input never reaches api-videos', async () => {
     const failing = setup(['admin'], (path, method) => (method === 'PUT' ? { status: 503, json: { success: false, error: 'down' } } : ok(SETTINGS)));
     assert.equal((await failing.req('/api/media/settings', send('PUT', { mode: 'r2' }))).status, 503);
-    assert.equal((await failing.audit()).length, 0);
+    assertKeptAsFailed(await failing.audit());
 
     const { req, calls } = setup(['admin']);
     assert.equal((await req('/api/media/settings', send('PUT', { mode: 'everything' }))).status, 400);

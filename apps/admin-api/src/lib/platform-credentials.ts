@@ -41,6 +41,7 @@ import {
   type StoredCredentialTest,
 } from '@al-ummah/shared-types';
 import { logger } from './logger';
+import { settleAudit, settled } from './audit/settle';
 
 export interface CredentialsEnv {
   global_settings: R2Bucket;
@@ -310,7 +311,7 @@ async function storeValue(env: CredentialsEnv, id: PlatformCredentialId, value: 
 }
 
 // ---------------------------------------------------------------------------
-// Changes (each audited in site_settings_log before it is made, the row dropped if it fails)
+// Changes (each audited in site_settings_log before it is made; one that fails settles its row, lib/audit/settle.ts)
 // ---------------------------------------------------------------------------
 
 async function audit(env: CredentialsEnv, id: PlatformCredentialId, before: unknown, after: unknown, actor: Actor): Promise<string> {
@@ -323,15 +324,7 @@ async function audit(env: CredentialsEnv, id: PlatformCredentialId, before: unkn
 
 async function audited<T>(env: CredentialsEnv, id: PlatformCredentialId, before: unknown, after: unknown, actor: Actor, change: () => Promise<T>): Promise<T> {
   const auditId = await audit(env, id, before, after, actor);
-  try {
-    return await change();
-  } catch (error) {
-    await env.REPORTS_DB.prepare('DELETE FROM site_settings_log WHERE id = ?')
-      .bind(auditId)
-      .run()
-      .catch((dropError) => logger.error('[Credentials] Could not drop the audit row of a failed change', { id, error: String(dropError) }));
-    throw error;
-  }
+  return settled(env.REPORTS_DB, auditId, change);
 }
 
 /** What the audit records about a credential: never the value, only its source and last four characters. */
@@ -435,9 +428,9 @@ export async function mintCredential(
   try {
     source = await storeValue(env, id, fresh.value, actor, fetchImpl);
   } catch (error) {
-    // Nothing reads the new token: delete it and the audit row
+    // Nothing reads the new token: delete it
     await cf(manager, 'DELETE', `${base}/${fresh.id}`, undefined, fetchImpl).catch(() => null);
-    await env.REPORTS_DB.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(auditId).run().catch(() => null);
+    await settleAudit(env.REPORTS_DB, auditId, error);
     throw error;
   }
   await recordTest(env, id, test, source, fresh.value, source === 'admin' ? fresh.value.slice(-4) : null);

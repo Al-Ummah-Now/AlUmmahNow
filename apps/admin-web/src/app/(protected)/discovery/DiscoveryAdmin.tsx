@@ -10,6 +10,7 @@
  * without discovery:manage. Videos and channels are chosen with the live search picker (#1609).
  */
 import { useId, useMemo, useState, type ReactNode } from 'react';
+import { FailedNote } from '@/components/audit/FailedNote';
 import { useRouter } from 'next/navigation';
 import {
   DISCOVERY_MAX_PIN_POSITION,
@@ -851,6 +852,7 @@ function History({ entries, categories }: { entries: DiscoveryHistoryEntry[]; ca
                 {rail && <span className="text-fg-muted">· {railName(rail, categories, locale)}</span>}
                 {surface && <span className="text-fg-muted">· {surface}</span>}
                 <span className="text-fg-muted">· {e.actorName || <UserName id={e.actorId} showEmail={false} />} · <time dateTime={e.createdAt}>{formatDate(e.createdAt, locale, true)}</time></span>
+                <FailedNote failed={e.details?.failed} />
               </li>
             );
           })}

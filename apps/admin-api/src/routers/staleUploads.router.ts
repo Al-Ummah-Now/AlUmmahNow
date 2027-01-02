@@ -23,6 +23,7 @@ import { hiddenFrom, hiddenVideoIds, isHiddenItem, withoutHiddenVideos } from '.
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 import { pageLimit } from '../middleware/page-limit';
+import { settled } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & UploadsClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -75,23 +76,11 @@ async function writeAudit(c: C, keys: string[], action: string, details: Record<
   return rows.map((r) => r.rowId);
 }
 
-async function dropAudit(c: C, rowIds: string[]): Promise<void> {
-  const db = c.env.REPORTS_DB;
-  await db.batch(rowIds.map((id) => db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id))).catch((error) =>
-    logger.error('[StaleUploads] Could not drop the audit rows of a failed action', { error: String(error) }),
-  );
-}
-
 async function audited<T>(c: C, keys: string[], action: string, details: Record<string, unknown>, run: () => Promise<T>): Promise<T> {
   const rowIds = await writeAudit(c, keys, action, details);
-  try {
-    const result = await run();
-    logger.info('[StaleUploads] Action', { action, count: keys.length, actorId: actorOf(c) });
-    return result;
-  } catch (error) {
-    await dropAudit(c, rowIds);
-    throw error;
-  }
+  const result = await settled(c.env.REPORTS_DB, rowIds, run);
+  logger.info('[StaleUploads] Action', { action, count: keys.length, actorId: actorOf(c) });
+  return result;
 }
 
 const body = async (c: C) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;

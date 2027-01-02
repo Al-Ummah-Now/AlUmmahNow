@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { searchD1 } from './ads-support';
 import { sqliteD1 } from './d1-sqlite';
 import { MemoryR2 } from './r2-fake';
+import { assertKeptAsFailed } from './audit-failed';
 
 interface VideosCall { method: string; path: string; body: any; actor: string | null }
 
@@ -120,8 +121,8 @@ function setup(reports: Seed[], opts: FakeOptions = {}) {
   const openapi = fromHono(app);
   openapi.route('/api/moderation', moderationRouter);
 
-  const call = async (path: string, init: { method?: string; roles?: string; json?: unknown } = {}) => {
-    const headers: Record<string, string> = { 'x-test-roles': init.roles ?? 'admin' };
+  const call = async (path: string, init: { method?: string; roles?: string; user?: string; json?: unknown } = {}) => {
+    const headers: Record<string, string> = { 'x-test-roles': init.roles ?? 'admin', ...(init.user ? { 'x-test-user': init.user } : {}) };
     if (init.json !== undefined) headers['content-type'] = 'application/json';
     const res = await app.request(path, { method: init.method ?? 'GET', headers, body: init.json !== undefined ? JSON.stringify(init.json) : undefined }, env);
     return { status: res.status, body: (await res.json()) as any };
@@ -386,12 +387,12 @@ describe('reports queue: decisions', () => {
     assert.equal((await t.call('/api/moderation/queue/items/video/v_1/action', { method: 'POST', roles: 'moderator', json: { action: 'removed' } })).status, 200);
   });
 
-  it('a refused ban reopens the reports and leaves no audit row', async () => {
+  it('a ban that fails reopens the reports and keeps its audit row, marked failed', async () => {
     const t = setup(BASE, { banStatus: 500 });
     const res = await t.call('/api/moderation/queue/items/video/v_1/action', { method: 'POST', json: { action: 'banned' } });
     assert.equal(res.status, 503);
     assert.equal((await t.rows("SELECT COUNT(*) AS n FROM reports WHERE entity_id = 'v_1' AND status IN ('pending', 'reviewing')"))[0].n, 3);
-    assert.equal((await t.rows('SELECT COUNT(*) AS n FROM site_settings_log'))[0].n, 0);
+    assertKeptAsFailed(await t.rows('SELECT new_value FROM site_settings_log'));
   });
 
   it('an item that is not there any more keeps its reports open, whatever its type and the outcome', async () => {
@@ -455,7 +456,7 @@ describe('reports queue: decisions', () => {
       });
     }
 
-    it('showing again: nothing to change, gone, refused and other kinds leave no record', async () => {
+    it('showing again: nothing to change, gone and other kinds leave no record; one that failed is marked', async () => {
       const cases: Array<[string, string, FakeOptions, number, unknown]> = [
         ['comment', 'pc_1', { hold: { changed: false, waiting: true } }, 200, undefined],
         ['comment', 'pc_1', { hold: { found: false, changed: false } }, 409, 'item_gone'],
@@ -468,7 +469,9 @@ describe('reports queue: decisions', () => {
         const t = setup([], opts);
         const res = await restore(t, id, 'admin', type);
         assert.deepEqual([res.status, res.body.code], [status, code], `${type} ${id} ${JSON.stringify(opts)}`);
-        assert.deepEqual([await audit(t), await visibility(t)], [[], []]);
+        assert.deepEqual(await visibility(t), []);
+        if (typeof opts.hold?.status === 'number') assertKeptAsFailed(await t.rows('SELECT new_value FROM site_settings_log'));
+        else assert.deepEqual(await audit(t), []);
       }
     });
 
@@ -585,12 +588,12 @@ describe('reports queue: decisions', () => {
       }
     });
 
-    it('a failed change reopens the report and leaves no audit row', async () => {
+    it('a failed change reopens the report and keeps its audit row, marked failed', async () => {
       for (const [type, id, action, opts] of [['comment', 'c_1', 'removed', { hold: { status: 500 } }], ['comment', 'c_1', 'deleted', { deleteStatus: 500 }], ['post', 'p_1', 'deleted', { deleteStatus: 500 }]] as const) {
         const t = setup(report(type, id), opts);
         assert.equal((await act(t, type, id, action)).status, 503);
         assert.deepEqual(await closed(t), { status: 'pending', action: null });
-        assert.equal((await audit(t)).length, 0);
+        assertKeptAsFailed(await t.rows('SELECT new_value FROM site_settings_log'));
       }
     });
 
@@ -605,6 +608,10 @@ describe('reports queue: decisions', () => {
       const down = setup(report('comment', 'c_1'), { lookupDown: true });
       assert.equal((await act(down, 'comment', 'c_1', 'removed')).status, 503);
       assert.deepEqual(await closed(down), { status: 'pending', action: null });
+      // Nobody can say whose it is: it waits, until the reports name the owner
+      assert.equal((await act(down, 'comment', 'c_1', 'dismissed')).status, 503);
+      assert.deepEqual(await closed(down), { status: 'pending', action: null });
+      await down.db.prepare("UPDATE reports SET owner_id = 'usr_commenter'").run();
       assert.equal((await act(down, 'comment', 'c_1', 'dismissed')).status, 200);
     });
 
@@ -930,5 +937,63 @@ describe('live streams and live chat (wiki E17 §5.2)', () => {
     assert.deepEqual(await indexesOf(db), await indexesOf(sqliteD1(before)));
     await db.prepare("INSERT INTO reports (id, entity_type, entity_id, reporter_id, reason) VALUES ('new', 'live_chat', 'm', 'u', 'spam')").run();
     await assert.rejects(async () => db.prepare("INSERT INTO reports (id, entity_type, entity_id, reporter_id, reason) VALUES ('bad', 'tweet', 'm', 'u', 'spam')").run());
+  });
+});
+
+describe('reports about one\'s own item', () => {
+  const ROWS = "SELECT key, actor_id, new_value FROM site_settings_log WHERE key LIKE 'content:%' ORDER BY rowid";
+  const decide = (t: ReturnType<typeof setup>, item: string, action: string, roles: string, user: string) => t.call(`/api/moderation/queue/items/${item}/action`, { method: 'POST', roles, user, json: { action } });
+
+  for (const roles of ['moderator', 'admin']) {
+    it(`${roles}: someone else decides, whatever the outcome, and the report pages say so`, async () => {
+      const t = setup(BASE);
+      for (const action of ['dismissed', 'removed', 'warning', 'deleted', 'banned']) {
+        const refused = await decide(t, 'video/v_1', action, roles, 'usr_owner');
+        assert.equal(refused.status, 403, action);
+        if (action !== 'banned' || roles === 'admin') assert.equal(refused.body.code, 'own_item', action);
+      }
+      const one = await t.call('/api/moderation/reports/r1/action', { method: 'POST', roles, user: 'usr_owner', json: { action: 'dismissed' } });
+      assert.equal(one.status, 403);
+      assert.deepEqual(await t.rows("SELECT id FROM reports WHERE entity_id = 'v_1' AND status IN ('pending', 'reviewing') ORDER BY id"), [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }]);
+      assert.deepEqual(await t.rows(ROWS), []);
+      for (const path of ['/api/moderation/queue/items/video/v_1', '/api/moderation/reports/r1']) {
+        const { outcomes } = (await t.call(path, { roles, user: 'usr_owner' })).body.result;
+        assert.ok(outcomes.length && outcomes.every((o: any) => !o.available && o.reason === 'own_item'), path);
+        const others = (await t.call(path, { roles })).body.result.outcomes;
+        assert.equal(others.find((o: any) => o.action === 'dismissed').available, true, path);
+      }
+      assert.equal((await decide(t, 'video/v_1', 'dismissed', roles, 'usr_mod')).status, 200);
+    });
+  }
+
+  it('a super admin may, and the audit log says it was their own', async () => {
+    for (const action of ['dismissed', 'removed']) {
+      const t = setup(BASE);
+      assert.equal((await decide(t, 'video/v_1', action, 'super_admin', 'usr_owner')).status, 200);
+      const [row] = (await t.rows(ROWS)).filter((r) => JSON.parse(r.new_value).action === 'report-decision');
+      assert.deepEqual([row.key, row.actor_id, JSON.parse(row.new_value).details], ['content:video:v_1', 'usr_owner', { action, reportIds: ['r1', 'r2', 'r3'], ownItem: true }]);
+    }
+    const other = setup(BASE);
+    assert.equal((await decide(other, 'video/v_1', 'dismissed', 'super_admin', 'usr_super')).status, 200);
+    assert.ok(!(await other.rows(ROWS)).some((r) => JSON.parse(r.new_value).details.ownItem));
+  });
+
+  it('a decision that fails keeps that row, marked failed', async () => {
+    const t = setup([{ id: 's1', type: 'livestream', entity: 's_1', reporter: 'usr_r1', created: '2026-11-01T10:00:00Z' }], { live: { status: 500 } });
+    assert.equal((await decide(t, 'livestream/s_1', 'removed', 'super_admin', 'usr_owner')).status, 503);
+    assertKeptAsFailed((await t.rows(ROWS)).filter((r) => JSON.parse(r.new_value).action === 'report-decision'));
+  });
+
+  it('a hidden comment is shown again by someone else than its author', async () => {
+    const t = setup(BASE);
+    const restore = (roles: string, user: string) => t.call('/api/moderation/queue/items/comment/c_1/restore', { method: 'POST', roles, user, json: {} });
+    for (const roles of ['moderator', 'admin']) {
+      const refused = await restore(roles, 'usr_commenter');
+      assert.deepEqual([refused.status, refused.body.code], [403, 'own_item'], roles);
+    }
+    assert.ok(!t.calls.some((c) => c.path === '/comment-moderation'));
+    assert.equal((await restore('super_admin', 'usr_commenter')).status, 200);
+    assert.equal(JSON.parse((await t.rows(ROWS)).at(-1)!.new_value).details.ownItem, true);
+    assert.equal((await restore('moderator', 'usr_mod')).status, 200);
   });
 });

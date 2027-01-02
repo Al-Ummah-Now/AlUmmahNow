@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { FailedNote } from '@/components/audit/FailedNote';
 import { useRouter } from 'next/navigation';
 import { AGE_CHOICES, AGE_RULE_KEYS, sameAgeNumbers, type AgeChoice, type AgeNumbers, type AgeRuleKey } from '@al-ummah/shared-types';
 import type { ActionResult } from '@/lib/api/errors';
@@ -96,6 +97,7 @@ export function AgeRulesForm({
           {history.map((change) => (
             <li key={change.id}>
               {fillNodes(t('ageRules.historyEntry', { changes: describe(change) }), { date: <LocalTime value={change.createdAt} withTime />, actor: person(change.actorId, change.actorName) })}
+              <FailedNote failed={change.failed} />
             </li>
           ))}
         </ul>

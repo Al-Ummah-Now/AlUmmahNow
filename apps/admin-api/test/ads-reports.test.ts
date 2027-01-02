@@ -388,7 +388,7 @@ describe('a decision about an ad', () => {
   it('a review that starts is in the history of its campaign', async () => {
     const t = await running();
     await t.report();
-    await setReportReview(t.reports as never, (await t.rows())[0]!.id, true, 'mona', ['moderator']);
+    await setReportReview(t.env as never, (await t.rows())[0]!.id, true, 'mona', ['moderator']);
     assert.ok((await t.audit()).some((a) => a.key === `content:ad-campaign:${t.campaign.id}` && a.action === 'report-review-start'));
   });
 });

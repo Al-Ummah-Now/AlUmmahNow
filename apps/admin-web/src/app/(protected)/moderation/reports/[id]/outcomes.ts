@@ -52,6 +52,7 @@ export function outcomeReasonKey(reason: ReportOutcomeReason): MessageKey {
     permission: 'actions.reasonPermission',
     taken_down: 'actions.reasonTakenDown',
     own_ad: 'actions.reasonOwnAd',
+    own_item: 'actions.reasonOwnItem',
   };
   return keys[reason];
 }
@@ -60,6 +61,7 @@ export function actionErrorKey(status: number, code?: string): MessageKey {
   if (code === 'item_gone') return 'actions.reasonItemGone';
   if (code === 'outcome_not_available') return 'actions.reasonNotForType';
   if (code === 'own_ad') return 'actions.reasonOwnAd';
+  if (code === 'own_item') return 'actions.reasonOwnItem';
   if (code === 'note_too_long') return 'actions.noteTooLong';
   if (status === 403) return 'actions.reasonPermission';
   if (status === 409) return 'actions.alreadyClosed';

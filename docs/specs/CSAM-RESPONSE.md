@@ -28,7 +28,8 @@ Only **super admins** (`isSuperAdmin`, shared `roles.ts`) can see the CSAM pages
   - "Reported", which starts the retention clock;
   - evidence downloads, legal-hold changes, the retention setting and the webhook secret.
 - A hand mapping cannot be checked against the URL, because the URL did not resolve. The access log keeps exactly what was chosen: the item, the image path and the uploader.
-- The reasons sent with the videos ban and the Auth requests are neutral (`Trust and safety action (ref <case id>)`), because moderators who cannot open CSAM cases read them. Only `csam_cases` links an account to a case.
+- The videos ban of a case has no reason, and "System" as its author when the webhook opened the case. The reason of the Auth requests is neutral (`Trust and safety action (ref <case id>)`), and only super admins see these requests in the videos admin. Only `csam_cases` links an account to a case.
+- While a case is open, only a super admin may unban its uploader, or delete, restore or purge the account's data.
 - api-videos `/internal/csam/*` sits behind the internal API key. Only admin-api calls it, after its own checks.
 - The admin jobs list hides the parameters of `csam.contain` jobs from anyone who is not a super admin, and only a super admin can retry one.
 

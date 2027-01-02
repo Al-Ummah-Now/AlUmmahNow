@@ -30,6 +30,7 @@ import { withoutHiddenVideos } from '../lib/moderation/takedown';
 import { logger } from '../lib/logger';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
+import { settleAudit } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv & { CLOUDFLARE_ACCOUNT_ID?: string }; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -160,7 +161,7 @@ async function action(c: C, kind: 'retry-now' | 'cancel') {
     logger.info('[MediaTroubleshoot] Action queued', { action: kind, videoId, actorId: actorOf(c) });
     return c.json({ success: true, result }, 202);
   } catch (error) {
-    await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(auditId).run().catch(() => undefined);
+    await settleAudit(db, auditId, error);
     throw error;
   }
 }

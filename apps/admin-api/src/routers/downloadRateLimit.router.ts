@@ -18,6 +18,7 @@ import { apiError } from '../lib/api-error';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 import { pageLimit } from '../middleware/page-limit';
+import { settleAudit } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -109,26 +110,7 @@ app.put('/', async (c) => {
       json: { ...value, actorId: actorOf(c) },
     });
   } catch (error) {
-    // Only delete the audit row when api-videos explicitly refused the request (4xx, before any R2 write).
-    // On 5xx or transport/timeout errors the R2 write may already have succeeded, so keep the row marked failed
-    // rather than erasing the audit trail.
-    if (error instanceof ProcessingApiError && error.status >= 400 && error.status < 500) {
-      await db
-        .prepare('DELETE FROM site_settings_log WHERE id = ?')
-        .bind(id)
-        .run()
-        .catch((dropError) =>
-          logger.error('[DownloadRateLimit] Could not drop the audit row of a rejected change', { error: String(dropError) }),
-        );
-    } else {
-      await db
-        .prepare('UPDATE site_settings_log SET new_value = ? WHERE id = ?')
-        .bind(JSON.stringify({ perDay: value.perDay, burstPerMinute: value.burstPerMinute, failed: true }), id)
-        .run()
-        .catch((markError) =>
-          logger.error('[DownloadRateLimit] Could not mark the audit row failed', { error: String(markError) }),
-        );
-    }
+    await settleAudit(db, id, error);
     throw error;
   }
   logger.info('[DownloadRateLimit] Settings changed', {

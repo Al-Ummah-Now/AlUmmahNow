@@ -36,11 +36,12 @@ import {
 } from '@al-ummah/shared-types';
 import { hasPermission } from '../lib/roles';
 import { logger } from '../lib/logger';
-import { auditKey, dropAudit, writeAudit } from '../lib/content/audit';
+import { auditKey, writeAudit } from '../lib/content/audit';
 import { resolveNames } from '../lib/queue/names';
 import type { ProcessingClientEnv } from '../lib/processing/videosProcessing';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { pageLimit } from '../middleware/page-limit';
+import { discardAudit, markAuditFailed, settleAudit } from '../lib/audit/settle';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -217,7 +218,7 @@ app.post('/', async (c) => {
       .bind(value, created.labelEn, created.labelAr, created.hint, position, kids ? 1 : 0, now, now)
       .run();
   } catch (error) {
-    await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
+    await settleAudit(c.env.REPORTS_DB, auditId, error);
     throw error;
   }
   await publish(c);
@@ -243,7 +244,7 @@ app.put('/order', async (c) => {
   try {
     await d.batch(values.map((v, i) => d.prepare('UPDATE video_categories SET position = ?, updated_at = ? WHERE value = ?').bind((i + 1) * POSITION_STEP, now, v)));
   } catch (error) {
-    await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
+    await settleAudit(c.env.REPORTS_DB, auditId, error);
     throw error;
   }
   await publish(c);
@@ -304,16 +305,18 @@ app.patch('/:value', async (c) => {
   try {
     await write(next);
   } catch (error) {
-    await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
+    await settleAudit(c.env.REPORTS_DB, auditId, error);
     throw error;
   }
+  // Put back, the change was not made; not put back, its row says it failed
+  const undone = (back: Promise<unknown>) =>
+    back.then(() => discardAudit(c.env.REPORTS_DB, auditId), () => markAuditFailed(c.env.REPORTS_DB, auditId));
   if ('kids' in changed) {
     try {
       await queueKidsSync(c, value);
     } catch (error) {
       // Undo it all: the switch and its videos never disagree
-      await write(previous).catch(() => undefined);
-      await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
+      await undone(write(previous));
       logger.error('[VideoCategories] Kids switch not applied: its videos could not be queued', { value, error: error instanceof Error ? error.message : String(error) });
       throw new HttpError(503, 'kids_not_queued', 'The change could not be applied; try again');
     }
@@ -330,9 +333,8 @@ app.patch('/:value', async (c) => {
       if (!c.env.queue) throw new Error('queue binding missing');
       await c.env.queue.send({ id: crypto.randomUUID(), type: MessageType.CategoryRelabel, payload, timestamp: Date.now() });
     } catch (error) {
-      // Undo the rename: the labels and the index text never disagree
-      await write({ ...next, labelEn: previous.labelEn, labelAr: previous.labelAr, kids: previous.kids }).catch(() => undefined);
-      await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
+      // Undo it all: the labels and the index text never disagree
+      await undone(write(previous));
       logger.error('[VideoCategories] Rename not applied: the search relabel job could not be queued', { value, error: error instanceof Error ? error.message : String(error) });
       throw new HttpError(503, 'relabel_not_queued', 'The rename could not be applied; try again');
     }

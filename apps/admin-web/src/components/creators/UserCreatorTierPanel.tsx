@@ -1,4 +1,5 @@
 import { creatorTierOrigin, type AdminAuditEntry, type CreatorTier, type CreatorTierAssignment } from '@al-ummah/shared-types';
+import { FailedNote } from '@/components/audit/FailedNote';
 import { getUserCreatorTier, listCreatorTierChoices, setUserCreatorTier } from '@/lib/api/creators';
 import { openWorkflowRequests } from '@/lib/api/workflows';
 import { pendingFor } from '@/lib/workflows';
@@ -61,6 +62,7 @@ export async function UserCreatorTierPanel({ userId, userName, canManage }: { us
                 <li key={entry.id}>
                   <span className="text-fg">{t('creators.historyEntry', { from: nameOf(entry.previous?.tierId), to: nameOf(entry.details?.tierId) })}</span>{' '}
                   <span className="text-fg-muted">{fillNodes(t('creators.historyBy'), { date: <LocalTime value={entry.createdAt} withTime />, actor: <UserName id={entry.actorId} showEmail={false} /> })}</span>
+                  <FailedNote failed={entry.details?.failed} />
                 </li>
               ))}
             </ul>

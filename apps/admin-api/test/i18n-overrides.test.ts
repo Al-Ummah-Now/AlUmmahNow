@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { AR_TRANSLATIONS as AR_COPY, applyTranslationOverrides } from '@al-ummah/shared-types';
 import { MemoryR2 } from './r2-fake';
+import { sqliteD1 } from './d1-sqlite';
 import { saveTranslations } from '../src/endpoints/i18n/translationsUpdate';
 import { brandOf, brandCopy } from '@al-ummah/tenancy';
 import { Hono } from 'hono';
@@ -61,7 +62,7 @@ describe('PUT /api/i18n/translations/:locale: a value keeps the kind of the buil
     return app.request(
       '/api/i18n/translations/ar',
       { method: 'PUT', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } },
-      { global_settings: bucket } as never,
+      { global_settings: bucket, REPORTS_DB: sqliteD1() } as never,
     );
   };
   const points = (value: unknown) => ({ communityGuidelines: { sections: { respect: { points: value } } } });
