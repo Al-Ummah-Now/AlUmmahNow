@@ -564,7 +564,10 @@ describe('what hangs on a private video follows its channel of now, a move finis
 			assert.match(text, /content_ownership USING INDEX idx_content_ownership_created \(kind=\?\)/, text);
 			assert.match(text, /content_ownership USING INDEX idx_content_ownership_channel\w* \(kind=\? AND channel_id=\?/, text);
 			assert.match(text, /content_ownership USING INDEX idx_content_ownership_owner \(kind=\? AND owner_id=\?\)/, text);
-			assert.equal(plan.filter((line) => /CORRELATED/.test(line)).length, 1, `only the caller's own rows: ${text}`);
+			// One in the arms, for the caller's own rows; the repairs of the page's rows after them
+			const repairs = plan.findIndex((line) => /SEARCH r USING PRIMARY KEY/.test(line));
+			assert.ok(repairs > plan.findLastIndex((line) => /content_ownership/.test(line)), text);
+			assert.equal(plan.filter((line) => /CORRELATED/.test(line)).length, 2, `only the caller's own rows: ${text}`);
 			assert.doesNotMatch(text, /SCAN content_ownership|SCAN c\b|AUTOMATIC/, text);
 			assert.equal((text.match(/idx_content_ownership_created/g) ?? []).length, 1);
 		}
@@ -574,7 +577,10 @@ describe('what hangs on a private video follows its channel of now, a move finis
 			const [plan] = await plans(read);
 			const text = plan.join(' | ');
 			assert.match(text, /SEARCH content_ownership USING INDEX idx_content_ownership_channel/, text);
-			assert.doesNotMatch(text, /CORRELATED|SCAN content_ownership/, text);
+			// The one lookup per row is the repairs', by their key
+			assert.match(text, /CORRELATED SCALAR SUBQUERY \d+ \| SEARCH r USING PRIMARY KEY/, text);
+			assert.equal((text.match(/CORRELATED/g) ?? []).length, 1, text);
+			assert.doesNotMatch(text, /SCAN content_ownership/, text);
 		}
 	});
 
