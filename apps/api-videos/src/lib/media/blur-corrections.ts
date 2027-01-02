@@ -203,7 +203,7 @@ const mustBeOn = async (env: CorrectionsEnv) => {
 	if (!(await blurWomenOn(env))) throw new CorrectionError('off');
 };
 
-/** A request that says nothing new to the team: it is only counted against the person's day, so that the limit tells nothing either */
+/** A request that says nothing new to the team: it is only counted against the person's day, so that the limit tells nothing either, and is deleted after it (finishCorrections) */
 const COUNTED = -1;
 /** What an owner asked about this file: when last, and whether they used their one more time */
 const ownerAsks = (env: CorrectionsEnv, { id, source }: Case) =>
@@ -618,11 +618,13 @@ export async function saveVideoCheck(env: CorrectionsEnv, videoId: string, { of,
 	throw new Error('The video is being decided about: try again');
 }
 
-/** Every minute: decisions that were not carried out to the end. None: one read of an empty index. */
+/** Every minute: decisions that were not carried out to the end. None: one read of an empty index, and once an hour one of the requests. */
 export async function finishCorrections(env: CorrectionsEnv, now = Date.now()): Promise<{ done: number; left: number }> {
 	const out = { done: 0, left: 0 };
 	if (!env.SEARCH_DB) return out;
 	const clock = clockFrom(now);
+	// Once an hour: what was only counted goes when its day is over
+	if (new Date(now).getUTCMinutes() === 0) await env.SEARCH_DB.prepare(`DELETE FROM blur_requests WHERE round = ${COUNTED} AND created_at <= ?`).bind(now - DAY_MS).run();
 	const { results } = await env.SEARCH_DB.prepare(`SELECT id FROM blur_cases WHERE apply = 'due' AND next_at <= ? ORDER BY next_at LIMIT ${AT_ONCE}`).bind(now).all<{ id: string }>();
 	for (const { id } of results ?? []) out[(await applyCase(env, id, clock())) === 'due' ? 'left' : 'done']++;
 	return out;

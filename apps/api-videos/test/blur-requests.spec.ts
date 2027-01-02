@@ -101,6 +101,9 @@ describe('a picture', () => {
 		const { send, kept } = await world();
 		const answer = await send(picture('blur'), 'someone');
 		assert.deepEqual([answer.status, answer.body], [200, { success: true }]);
+		const clear = await world(WOMEN, { picture: 'none' });
+		const other = await clear.send(picture('blur', STORED), 'someone');
+		assert.deepEqual([other.status, other.text], [answer.status, answer.text]);
 		const own = await send(picture('blur'), 'owner');
 		assert.deepEqual([own.status, own.body.code], [409, 'nothing_to_correct']);
 		assert.equal(kept().length, 1);

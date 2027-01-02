@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { blurPlay, clearPictureKey, forgetFeatureSwitches, shownPictureKey, writeFeatureSwitch } from '@al-ummah/shared-types';
-import { forgetBlurWomen } from '../src/lib/blur-women';
+import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
 import { createBlurCorrectionsInternalRouter } from '../src/endpoints/media/blurCorrectionsInternal';
 import {
 	caseFor, correctionsAskedBy, decideCorrection, eraseCorrectionsOf, finishCorrections, finishGreyPictures, CORRECTED_SHOWN_MS, listCorrections, ownerState, readCorrection, recordLook, REQUESTS_A_DAY, REQUESTS_A_FILE, requestCorrection, saveVideoCheck, UNDO_MS, undoDecision,
@@ -196,6 +196,36 @@ describe('who may ask, and how often', () => {
 		blurred.db.db.exec("UPDATE picture_blur SET state = 'none'");
 		assert.deepEqual(await blurred.ask('usr_real', 'blur'), { result: 'stored' });
 		assert.equal((await listCorrections(blurred.env, 'open')).items[0]!.blur, 1);
+	});
+	it('what was only counted goes after its day, also while the switch is off, and with the account at once; a report stays', async () => {
+		const { env, db, ask, count } = await setup();
+		const hour = Math.ceil(NOW / 3_600_000) * 3_600_000;
+		db.db.prepare("INSERT INTO picture_blur (path, state, clear, clear_rev, ext, created_at, updated_at) VALUES ('/q.jpg', 'none', 'public', 'bbbbbbbb99999999', 'jpg', 1, 1)").run();
+		await ask('usr_x', 'blur', hour);
+		await ask('usr_x', 'blur', hour, '/q.jpg');
+		await ask('usr_y', 'blur', hour);
+		await eraseCorrectionsOf(db as never, 'usr_y');
+		assert.equal(count("blur_requests WHERE round = -1"), 1);
+		await setSwitch(env, false, 1);
+		await finishCorrections(env, hour + DAY - 3_600_000);
+		await finishCorrections(env, hour + DAY + 60_000);
+		assert.equal(count('blur_requests'), 2, 'not before, and not every minute');
+		await finishCorrections(env, hour + DAY);
+		assert.deepEqual([count('blur_requests'), count('blur_requests WHERE round = 0')], [1, 1]);
+	});
+	it('a report that is only counted takes the same work as one that the team sees', async () => {
+		const work = [];
+		for (const state of ['women', 'none'] as const) {
+			const { env, ask } = await setup(state);
+			await blurWomenOn(env);
+			const asked: string[] = [];
+			const { prepare } = env.SEARCH_DB;
+			env.SEARCH_DB.prepare = function (sql: string) { asked.push(sql); return prepare.call(this, sql); };
+			await ask('usr_x', 'blur');
+			work.push(asked);
+		}
+		assert.ok(work[0]!.length > 5);
+		assert.deepEqual(work[0], work[1]);
 	});
 	it("a stranger can't tell a picture that is blurred from one that is not: the same answers, the same limit, and nothing for the team", async () => {
 		const seen = [];

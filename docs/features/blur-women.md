@@ -336,7 +336,7 @@ When the check was wrong (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0
 
 **Requests** (`requestCorrection`), only while the switch is on. Each is kept once per person and file, five a day per
 person for everything together, and twenty of each kind per file until somebody decides, then again as many; more are answered as "joined" and change nothing, but count against the
-person's day like any other (`round` -1, which the team never sees).
+person's day like any other (`round` -1, which the team never sees, and which is deleted once its day is over, or with the account).
 
 | Who | Says | What happens by itself |
 |---|---|---|
