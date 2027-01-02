@@ -475,13 +475,13 @@ export async function runScheduled(env: QueueEnvironment, now = Date.now()): Pro
 }
 
 /** The env of every event: a video written through it moves its index row, and with it ends what is kept of the video. */
-function indexedEnv(env: QueueEnvironment): QueueEnvironment {
-  return withIndexedVideos(env, { queue: env?.MESSAGE_QUEUE as never, logger: loggerFor(env) });
+function indexedEnv(env: QueueEnvironment, ctx: { waitUntil(p: Promise<unknown>): void } | undefined): QueueEnvironment {
+  return withIndexedVideos(env, { queue: env?.MESSAGE_QUEUE as never, logger: loggerFor(env), waitUntil: ctx && ((promise) => ctx.waitUntil(promise)) });
 }
 
 export default withTenancy({
   async scheduled(controller: { cron?: string } | undefined, env: QueueEnvironment, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
-    env = indexedEnv(env);
+    env = indexedEnv(env, ctx);
     if (controller?.cron === ROLLUP_IMPORT_CRON) {
       ctx.waitUntil(runRollupImport(env));
       ctx.waitUntil(runCategorizeSweep(env, false));
@@ -500,7 +500,7 @@ export default withTenancy({
   },
 
   async queue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnvironment, ctx?: ExecutionContextLike): Promise<void> {
-    env = indexedEnv(env);
+    env = indexedEnv(env, ctx);
     const job = batchJob(batch);
     // The request that queued the (first) message: a failed job's Errors entry says where it started
     const origin = scrubOrigin((batch.messages[0]?.body as { origin?: unknown } | undefined)?.origin);
@@ -513,7 +513,7 @@ export default withTenancy({
     }
   },
 
-  fetch: withErrorReporting<QueueEnvironment, ExecutionContextLike>('processor', (request, env, ctx) => handleFetch(request, indexedEnv(env), ctx), ownHostsOfEnv),
+  fetch: withErrorReporting<QueueEnvironment, ExecutionContextLike>('processor', (request, env, ctx) => handleFetch(request, indexedEnv(env, ctx), ctx), ownHostsOfEnv),
 }, { brandSettings: savedSettingsFromSearchDb });
 
 /** The databases whose job rows this batch's work changes (docs/admin/JOBS-DASHBOARD.md). Views, likes and the like have none. */

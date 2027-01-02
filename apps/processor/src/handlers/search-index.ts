@@ -5,7 +5,7 @@
  * that write content without going through api-videos (scheduler publishing,
  * admin-api moderation) notify the processor instead:
  * - SearchIndexSync { entity, id, object? }: project the object into the index
- *   (no object = deleted)
+ *   (no object = deleted), or { entity: 'video', readKey } for a record read from its bucket here
  * - ReportResolve with action removed/banned/deleted: drop the moderated item
  *   (deleted = removed permanently; banned = its owner was banned, the item hidden)
  *
@@ -25,12 +25,14 @@ import {
   SEARCH_ENTITY_TYPES,
   SearchDb,
   SearchEntityType,
+  SearchIndexReadPayload,
   SearchIndexSyncPayload,
   applyOwnershipModeration,
   loadVideoCategories,
   isMadeForKids,
   kidsCheckNeedsActionKey,
   ownershipKindFor,
+  r2Version,
   recordIndexRepair,
   removeSearchDocument,
   resolveNeedsAction,
@@ -83,8 +85,17 @@ export async function repairOrThrow(
   logger.warn('Index write failed; object queued for repair', { ...input, error: message });
 }
 
+/** The video as it is stored now, with the version of that. A read that fails throws: the queue tries again. */
+async function readPayload({ entity, readKey, version }: SearchIndexReadPayload, env: QueueEnvironment): Promise<SearchIndexSyncPayload> {
+  if (!env.videos) throw new Error('SearchIndexSync: the videos bucket is not bound');
+  const stored = await (env.videos as { get(key: string): Promise<{ text(): Promise<string>; uploaded?: Date } | null> }).get(readKey);
+  return stored ? { entity, id: readKey, object: JSON.parse(await stored.text()), version: r2Version(stored) ?? version } : { entity, id: readKey, version };
+}
+
 export async function handleSearchIndexSync(message: AlUmmahMessage, env: QueueEnvironment, logger: Logger): Promise<void> {
-  const { entity, id, object, version: sent } = message.payload as unknown as SearchIndexSyncPayload;
+  const { entity, id, object, version: sent } = 'readKey' in (message.payload ?? {})
+    ? await readPayload(message.payload as unknown as SearchIndexReadPayload, env)
+    : message.payload as unknown as SearchIndexSyncPayload;
   // Order guard (SCALABILITY-AUDIT PR-8): the version of the snapshot (its R2
   // `uploaded` time). A message without one only fills rows nothing newer wrote.
   const version = typeof sent === 'number' && Number.isFinite(sent) ? sent : 0;

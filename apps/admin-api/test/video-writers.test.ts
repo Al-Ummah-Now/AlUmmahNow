@@ -56,10 +56,11 @@ async function setup() {
   await reports.prepare("INSERT INTO moderation_signals (id, subject_type, subject_id, parent_id, surface, models, prompt_version, decision, priority, review_status, created_at) VALUES ('s1', 'comment', 'k1', 'v1', 'video_comment', 'm', 'p', 'would_flag', 1, 'pending', 'x')").run();
   const env = indexedEnv({ videos, SEARCH_DB: search, REPORTS_DB: reports, queue: { async send(m: unknown) { messages.push(m); } } }) as any;
   const row = () => ({ ...(search.raw.prepare("SELECT source_version AS version, category, is_hidden AS hidden, is_short AS short FROM content_ownership WHERE kind = 'video' AND id = 'v1'").get() as object) }) as Record<string, unknown>;
+  const document = () => search.raw.prepare("SELECT source_version AS version FROM search_videos WHERE id = 'v1'").get()?.version;
   /** When the record was last stored, as R2 says it */
   const stored = async () => ((await videos.get('v1')) as unknown as { uploaded: Date }).uploaded.getTime();
   const repairs = () => search.raw.prepare('SELECT entity, id FROM index_repairs').all().map((r) => ({ ...r }));
-  return { env, search, reports, videos, messages, row, stored, repairs };
+  return { env, search, reports, videos, messages, row, document, stored, repairs };
 }
 type World = Awaited<ReturnType<typeof setup>>;
 
@@ -82,6 +83,7 @@ describe('a video written by admin-api has its new version in the index', () => 
       await write(w);
       assert.ok(w.videos.puts > before, 'the record was written');
       assert.equal(w.row().version, await w.stored());
+      assert.equal(w.document(), name === 'the video taken down' ? undefined : await w.stored(), 'the search document too: Home reads the record while they differ');
     });
   }
 
@@ -119,10 +121,32 @@ describe('the index cannot be written', () => {
     assert.equal(w.messages.length, 0);
   });
 
-  it('nor the repair: the processor gets it, with its version', async () => {
+  it('the search document alone: the video waits for the repair job', async () => {
+    const w = await setup();
+    w.search.down.push(/INTO search_videos/);
+    await hide(w);
+    assert.equal(w.row().version, await w.stored());
+    assert.deepEqual(w.repairs(), [{ entity: 'video', id: 'v1' }]);
+    assert.equal(w.messages.length, 0);
+  });
+
+  it('whoever asked is gone: the row still follows the write', async () => {
+    const w = await setup();
+    const kept: Promise<unknown>[] = [];
+    const env = indexedEnv({ videos: w.videos, SEARCH_DB: w.search }, { waitUntil: (work) => void kept.push(work) }) as any;
+    void env.videos.put('v1', JSON.stringify({ ...RECORD, title: 'Renamed' }));
+    assert.equal(kept.length, 1, 'handed over before anything was waited for');
+    await Promise.all(kept);
+    assert.equal(w.row().version, await w.stored());
+    void env.videos.delete('v1');
+    await Promise.all(kept);
+    assert.deepEqual(w.row(), {});
+  });
+
+  it('nor the repair: the processor is told to read it, however long the record is', async () => {
     const w = await setup();
     w.search.down.push(/INSERT INTO (content_ownership|index_repairs)/);
     await hide(w);
-    assert.deepEqual(w.messages.map((m) => [m.type, m.payload.entity, m.payload.id, m.payload.version, m.payload.object.comments[0].status]), [[MessageType.SearchIndexSync, 'video', 'v1', await w.stored(), 'held']]);
+    assert.deepEqual(w.messages.map((m) => [m.type, m.payload]), [[MessageType.SearchIndexSync, { entity: 'video', readKey: 'v1', version: await w.stored() }]]);
   });
 });

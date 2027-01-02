@@ -179,6 +179,20 @@ describe('ownership index sync on R2 writes', () => {
 		assert.ok(queued[0].payload.version > 0, 'with the version, so the processor applies it in order');
 	});
 
+	it('tells the processor to read a video, whose record may be too long for a message; a deleted one is sent as gone', async () => {
+		const { db, raw, env, flush } = ownershipEnv();
+		db.db.exec('ALTER TABLE content_ownership RENAME TO content_ownership_away');
+		db.db.exec('ALTER TABLE index_repairs RENAME TO index_repairs_away');
+		await env.videos.put('v1', JSON.stringify({ id: 'v1', title: 'x', comments: [{ text: 'word '.repeat(40_000) }] }));
+		await env.videos.delete('v1');
+		await flush();
+		const sent = raw.queue.messages.filter((m: any) => m.type === MessageType.SearchIndexSync).map((m: any) => m.payload);
+		assert.ok(sent.length >= 2 && sent.every((p: any) => p.version > 0 && JSON.stringify(p).length < 200), JSON.stringify(sent).slice(0, 500));
+		const [written, gone] = [sent.filter((p: any) => 'readKey' in p), sent.filter((p: any) => 'id' in p)];
+		assert.deepEqual(new Set(written.map((p: any) => p.readKey)), new Set(['v1']));
+		assert.ok(gone.length && gone.every((p: any) => p.id === 'v1' && p.object === null));
+	});
+
 	it('never marks the index incomplete, even when the write cannot be queued at all', async () => {
 		const { db, raw, env, flush } = ownershipEnv();
 		await env.channels.put('c1', JSON.stringify(channel('c1')));

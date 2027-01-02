@@ -43,7 +43,7 @@ async function setup() {
     await (worker.queue as unknown as (batch: unknown, env: unknown, ctx: unknown) => Promise<void>)({ queue: 'al-ummah-now-videos', messages: [message] }, env, { waitUntil: () => undefined });
     return message;
   };
-  return { videos, row, deliver };
+  return { videos, row, deliver, search };
 }
 
 describe('a video written by the processor has its new version in the index', () => {
@@ -61,5 +61,30 @@ describe('a video written by the processor has its new version in the index', ()
     expect(videos.read().category).toBe('fiqh');
     expect(videos.time()).toBe(2000);
     expect(row()).toEqual({ version: 2000, category: 'fiqh' });
+  });
+});
+
+describe('an index write that another Worker could not do', () => {
+  const told = (version: number) => ({ id: 'i', type: MessageType.SearchIndexSync, payload: { entity: 'video', readKey: 'v1', version }, timestamp: 1 });
+  it('the record is read here, with the version it has by now', async () => {
+    const { videos, row, deliver, search } = await setup();
+    await videos.put('v1', JSON.stringify({ ...RECORD, category: 'seerah' }));
+    await videos.put('v1', JSON.stringify({ ...RECORD, category: 'hadith' }));
+    const message = await deliver(told(2000));
+    expect(message.retry).not.toHaveBeenCalled();
+    expect(row()).toEqual({ version: 3000, category: 'hadith' });
+    expect({ ...(search.raw.prepare("SELECT source_version AS version, category FROM search_videos WHERE id = 'v1'").get() as object) }).toEqual({ version: 3000, category: 'hadith' });
+  });
+
+  it('a video that is gone by then loses its row, one that cannot be read is tried again', async () => {
+    const { videos, row, deliver } = await setup();
+    const { get } = videos;
+    videos.get = async () => { throw new Error('10001'); };
+    expect((await deliver(told(2000))).retry).toHaveBeenCalled();
+    expect(row()).toMatchObject({ version: 1000 });
+    videos.get = (async () => null) as never;
+    await deliver(told(2000));
+    expect(row()).toEqual({});
+    videos.get = get;
   });
 });

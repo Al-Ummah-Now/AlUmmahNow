@@ -113,3 +113,20 @@ describe('a video written by a cron has its new version in the index', () => {
 		assert.equal(row, stored);
 	});
 });
+
+describe('a request whose connection closes', () => {
+	it('the write and its index row are finished, and so is a delete', async () => {
+		const { env, db } = setup();
+		const kept: Promise<unknown>[] = [];
+		const { videos } = withSearchSync(env, { waitUntil: (work: Promise<unknown>) => void kept.push(work) });
+		const versions = () => db.db.prepare("SELECT source_version AS v FROM content_ownership WHERE kind = 'video' AND id = ?").all(ID).map((row) => (row as { v: number }).v);
+		void videos.put(ID, JSON.stringify({ id: ID, title: 'A lecture', userId: 'u1', channelId: 'c1', isPublic: true, uploadStatus: 'ready' }));
+		assert.equal(kept.length, 1, 'handed over before anything was waited for');
+		await kept[0];
+		assert.deepEqual(versions(), [env.videos.uploaded.get(ID).getTime()]);
+		kept.length = 0;
+		void videos.delete(ID);
+		await kept[0];
+		assert.deepEqual(versions(), []);
+	});
+});

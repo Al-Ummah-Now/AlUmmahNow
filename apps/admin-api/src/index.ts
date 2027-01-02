@@ -457,8 +457,8 @@ app.get('/health', (c) => {
 // ==========================================
 
 /** The env of every event: a video written through it ends what is kept of it, and its index row follows. */
-export function indexedEnv<E>(env: E): E {
-  return withIndexedVideos(withDiscoveryVisibilityWrites(env), { queue: (env as { queue?: { send(message: unknown): Promise<unknown> } } | undefined)?.queue, logger });
+export function indexedEnv<E>(env: E, ctx?: { waitUntil(promise: Promise<unknown>): void }): E {
+  return withIndexedVideos(withDiscoveryVisibilityWrites(env), { queue: (env as { queue?: { send(message: unknown): Promise<unknown> } } | undefined)?.queue, logger, waitUntil: ctx && ((promise) => ctx.waitUntil(promise)) });
 }
 
 /**
@@ -474,7 +474,7 @@ export function indexedEnv<E>(env: E): E {
  *     at 50/80/100% and a projected overrun (production), daily spend jumps per env and driver (lib/opsCost.ts)
  */
 async function scheduled(controller: ScheduledController, env: AdminBindings, ctx: ExecutionContext): Promise<void> {
-  env = indexedEnv(env);
+  env = indexedEnv(env, ctx);
   if (controller.cron === '*/5 * * * *' && env.RELEASE_NOTES_QUEUE) {
     ctx.waitUntil(requestReleaseScan(env).catch((error) => logger.error('[ReleaseNotes] Could not schedule index', { error })));
   }
@@ -642,7 +642,7 @@ async function handleQueueBatch(batch: { queue: string; messages: readonly Queue
 // One error trail per request / queue batch: errors reported meanwhile carry the ids, failed upstream calls and steps
 const fetchHandler: typeof app.fetch = (request, env, ctx) =>
   runWithErrorTrail({ ...idsFromRoute(new URL(request.url).pathname), origin: adminRequestOrigin(request, env as object) }, () =>
-    runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(indexedEnv(env)), ctx))),
+    runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(indexedEnv(env, ctx)), ctx))),
   );
 
 // A paused brand's admin API stays open to platform admins (wiki AUN-TENANTS 4)

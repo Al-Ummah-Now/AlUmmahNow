@@ -19,7 +19,7 @@ import R2Repository from './r2Repo';
 
 /**
  * How long a card is kept. Epoch and version decide whether it may be used; this only bounds how long
- * a card is out of date when an index write was lost (the daily reconcile pass rewrites the row).
+ * a card is out of date when an index write was lost (the repair job rewrites the row, at the latest the weekly reconcile pass).
  */
 export const VIDEO_CARD_TTL_SECONDS = 6 * 60 * 60;
 

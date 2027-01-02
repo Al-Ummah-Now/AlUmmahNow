@@ -201,7 +201,7 @@ async function applyToVideo(
       } catch (error) {
         // The category is already stored: the repair job rewrites this video's row (never only logged).
         // Not rethrown when D1 refuses the record too: a retry would re-run the model for nothing;
-        // the daily reconcile pass rewrites the row.
+        // the weekly reconcile pass rewrites the row.
         await repairOrThrow(env.SEARCH_DB as unknown as SearchDb, { entity: 'video', id: videoId, reason: 'search-write' }, error, logger).catch((lost) =>
           logger.error('[Categorize] Search index write lost; the reconcile pass rewrites it', { alert: 'index_write_lost', videoId, error: lost instanceof Error ? lost.message : String(lost) }),
         );

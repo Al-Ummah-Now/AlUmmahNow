@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordIndexRepair } from '@al-ummah/shared-types';
+import { recordIndexRepair, withIndexedVideos } from '@al-ummah/shared-types';
 import { publicShortsAfter } from '../src/lib/media/public-play';
 import { installColoCache, listWorld, pagesExpire, type ColoCache, type Json, type ListWorld } from './list-world';
 
@@ -83,6 +83,17 @@ describe('reads and waits of one answer', () => {
 		assert.equal(videoReads(reads), 0);
 	});
 
+	it('Home: a comment hidden by admin-api costs no read', async () => {
+		const w = await listWorld({ videos: 60, rails: true });
+		const first = (await w.get('/api/discovery/home?limit=8')).body.data.rails[0].data[0].id;
+		const admin = withIndexedVideos({ videos: w.lostIndex, SEARCH_DB: w.db }, { logger: console }) as Json;
+		const { comments: [comment, ...others], ...video } = w.videos.read(first) as Json;
+		await admin.videos.put(first, JSON.stringify({ ...video, comments: [{ ...comment, status: 'held' }, ...others] }));
+		cache.entries.clear();
+		const { reads } = await w.get('/api/discovery/home?limit=8');
+		assert.ok(reads.length > 0, 'made again');
+		assert.equal(videoReads(reads), 0, reads.join('\n'));
+	});
 });
 
 describe('the same answer from kept videos', () => {
