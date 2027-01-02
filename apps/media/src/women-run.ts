@@ -21,6 +21,10 @@ const PLACE_MS = 60_000;
 const MAX_SILENT = 6;
 /** The longest a look waits for an answer */
 const ASK_SECONDS = 15;
+/** And the last look before an upload takes its place, which waits for it */
+const LAST_ASK_SECONDS = 3;
+/** After each time it had to stop for an upload it waits twice as long, up to about an hour */
+const MAX_DOUBLINGS = 5;
 /** A try is seen to be over at the next look, and stopping takes a moment: reserved as well */
 export const MARGIN_SECONDS = 60;
 /** Starts that found no container, the spending limit unreadable or api-videos away: no try of the work */
@@ -43,6 +47,9 @@ interface Order {
 	waits: number;
 	/** Every start reserves under a new name */
 	starts: number;
+	/** How often it stopped for an upload, and the container seconds of all its tries */
+	stops?: number;
+	paid?: number;
 	/** The number of the last plan, and when its step is due */
 	plan: number;
 	due: number;
@@ -173,12 +180,17 @@ export class WomenRun {
 		}
 		if (!work) {
 			// What an earlier try wrote goes when it is told
-			if (order.rev) return this.over(order, { type: 'failed', error: 'not wanted any more' });
+			if (order.rev) return this.over(order, { type: 'failed', error: 'not wanted any more', limit: true });
 			return void await this.host.storage.delete('women');
 		}
 		// An upload goes first. However long that takes, it is no try
 		if (!(await this.host.place({ videoId, jobId }))) return void await this.plan(order, WAIT_SECONDS);
 		const seconds = womenMaxSeconds(work.durationSeconds);
+		// Stopped for uploads again and again, it could use up the month without an end
+		if (order.stops && (order.paid ?? 0) > seconds) {
+			await this.host.leavePlace(jobId);
+			return this.over(order, { type: 'failed', error: 'uploads needed its place again and again', limit: true });
+		}
 		const starts = order.starts + 1;
 		const tryId = `women:${jobId}:${starts}`;
 		const asked = await this.host.reserve(tryId, seconds + MARGIN_SECONDS);
@@ -201,10 +213,10 @@ export class WomenRun {
 	}
 
 	/** Null: no answer in time */
-	private async ask(): Promise<WomenAnswer | null> {
+	private async ask(seconds = ASK_SECONDS): Promise<WomenAnswer | null> {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
-			return await Promise.race([this.host.ask(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ASK_SECONDS * 1000); })]);
+			return await Promise.race([this.host.ask(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); })]);
 		} catch {
 			return null;
 		} finally {
@@ -216,41 +228,56 @@ export class WomenRun {
 		const running = order.running!;
 		const answer = this.host.running() ? await this.ask() : null;
 		const mine = answer?.jobId === order.jobId ? answer : null;
-		if (mine?.status === 'ready') return this.over(await this.close(order), { type: 'ready', ...(mine.audio ? { audio: true as const } : {}) });
+		if (mine && mine.status !== 'running') return this.ended(order, mine);
 		const silent = mine ? 0 : running.silent + 1;
 		// Nobody can make it in the time it may take: another try would cost as much and end the same
-		if (this.host.now() >= running.until && mine?.status !== 'failed') return this.over(await this.close(order), { type: 'failed', error: TOO_LONG, final: true });
-		const problem = mine?.status === 'failed' ? mine.error || 'failed'
-			: !this.host.running() ? 'its container stopped'
-				: silent >= MAX_SILENT ? 'no answer from its container' : null;
-		if (problem) return this.failed(await this.close(order), problem, !!mine?.fatal);
+		const late = this.host.now() >= running.until;
+		if (late && mine?.status === 'running') return this.over(await this.close(order), { type: 'failed', error: TOO_LONG, final: true });
+		const problem = !this.host.running() ? 'its container stopped'
+				: late || silent >= MAX_SILENT ? 'no answer from its container' : null;
+		if (problem) return this.failed(await this.close(order), problem, false);
 		const now = this.host.now();
 		const keep = now - running.kept >= PLACE_MS;
 		if (keep && !(await this.host.keepPlace(order.jobId))) return this.makeRoom(order);
 		await this.plan({ ...order, running: { ...running, silent, ...(keep ? { kept: now } : {}) } }, WATCH_SECONDS);
 	}
 
+	/** Its container says how it ended. */
+	private async ended(order: Order, answer: WomenAnswer): Promise<void> {
+		const closed = await this.close(order);
+		if (answer.status === 'ready') return this.over(closed, { type: 'ready', ...(answer.audio ? { audio: true as const } : {}) });
+		return this.failed(closed, answer.error || 'failed', !!answer.fatal);
+	}
+
 	/** An upload needs the container: this work stops, and begins again when there is a place. That is no try. */
 	giveWay(): Promise<void> {
 		const mine = this.last.then(async () => {
 			const order = await this.order();
-			if (order?.running) await this.makeRoom(order);
+			if (!order?.running) return;
+			// It may have ended since the last look
+			const answer = this.host.running() ? await this.ask(LAST_ASK_SECONDS) : null;
+			if (answer?.jobId === order.jobId && answer.status !== 'running') await this.ended(order, answer);
+			else await this.makeRoom(order);
 		});
 		this.last = mine.catch(() => undefined);
 		return mine;
 	}
 
 	private async makeRoom(order: Order): Promise<void> {
-		await this.wait(await this.close(order), 'uploads needed its place again and again');
+		const closed = await this.close(order);
+		const stops = (closed.stops ?? 0) + 1;
+		await this.plan({ ...closed, stops }, WAIT_SECONDS * 2 ** Math.min(stops - 1, MAX_DOUBLINGS));
 	}
 
 	/** Ends the try's container, and its reservation becomes what it used. Throws when it can't be stopped: it is then still running. */
-	private async close({ running, ...order }: Order): Promise<Order> {
+	private async close({ running, ...before }: Order): Promise<Order> {
 		await this.host.stop();
+		const seconds = Math.ceil((this.host.now() - running!.startedAt) / 1000);
+		const order: Order = { ...before, paid: (before.paid ?? 0) + seconds };
 		await this.host.leavePlace(order.jobId);
 		// Kept first, so that it is paid once. Not settled: the whole reservation stays counted
 		await this.save(order);
-		await this.host.settle(running!.tryId, Math.ceil((this.host.now() - running!.startedAt) / 1000)).catch((error: unknown) => log.warn('[BlurWomen] A try was not settled; its whole reservation counts', { videoId: order.videoId, error: errorText(error) }));
+		await this.host.settle(running!.tryId, seconds).catch((error: unknown) => log.warn('[BlurWomen] A try was not settled; its whole reservation counts', { videoId: order.videoId, error: errorText(error) }));
 		return order;
 	}
 

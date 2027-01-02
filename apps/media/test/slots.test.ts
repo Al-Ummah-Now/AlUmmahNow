@@ -440,16 +440,25 @@ describe('a place for work that nobody waits for', () => {
 		assert.equal(spare(waiting, 9, R(1, 9)).granted, false);
 	});
 
-	it('holds up no upload, and has to go when one needs its container, after the helpers of long videos', () => {
+	it('holds up no upload, and has to go when one needs its container, before the helpers of long videos', () => {
 		const range = R(1, 3);
 		let s = spare(emptySlots(), 9, range).state;
 		const first = acquireSlot(s, vid(1), job(1), range, T);
 		assert.deepEqual([first.answer.granted, first.evicted], [true, []]);
 		s = acquireHelpers(first.state, vid(1), job(1), ['h1'], range, T + 1).state;
 		const second = acquireSlot(s, vid(2), job(2), range, T + 2);
-		assert.deepEqual([second.answer.granted, second.evicted], [true, ['h1']]);
+		assert.deepEqual([second.answer.granted, second.evicted], [true, ['women9']]);
 		const third = acquireSlot(second.state, vid(3), job(3), range, T + 3);
-		assert.deepEqual([third.answer.granted, third.evicted], [true, ['women9']]);
+		assert.deepEqual([third.answer.granted, third.evicted], [true, ['h1']]);
 		assert.equal(renewHelper(third.state, 'women9', job(9), T + 4).kept, false);
+	});
+
+	it('takes no helper away from a long upload: it makes room for them', () => {
+		const range = R(1, 3);
+		const s = acquireSlot(spare(emptySlots(), 9, range).state, vid(1), job(1), range, T).state;
+		const one = acquireHelpers(s, vid(1), job(1), ['h1'], range, T);
+		assert.deepEqual([one.granted, one.evicted], [['h1'], []], 'there is room for both');
+		const two = acquireHelpers(s, vid(1), job(1), ['h1', 'h2'], range, T);
+		assert.deepEqual([two.granted, two.evicted, Object.keys(two.state.helpers)], [['h1', 'h2'], ['women9'], ['h1', 'h2']]);
 	});
 });

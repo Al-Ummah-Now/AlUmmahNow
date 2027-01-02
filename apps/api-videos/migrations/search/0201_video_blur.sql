@@ -34,4 +34,5 @@ CREATE TABLE IF NOT EXISTS video_blur (
   updated_at INTEGER NOT NULL
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_video_blur_due ON video_blur (state, next_at);
+CREATE INDEX IF NOT EXISTS idx_video_blur_rank ON video_blur (rank) WHERE rank > 0;
 CREATE INDEX IF NOT EXISTS idx_video_blur_checked ON video_blur (checked_at) WHERE checked_at IS NOT NULL;

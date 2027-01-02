@@ -776,6 +776,7 @@ CREATE INDEX idx_upload_reaper_items_status ON upload_reaper_items (status, upda
 CREATE INDEX idx_upload_reaper_items_updated ON upload_reaper_items (updated_at, video_id);
 CREATE INDEX idx_video_blur_checked ON video_blur (checked_at) WHERE checked_at IS NOT NULL;
 CREATE INDEX idx_video_blur_due ON video_blur (state, next_at);
+CREATE INDEX idx_video_blur_rank ON video_blur (rank) WHERE rank > 0;
 CREATE INDEX idx_video_notes_user_updated ON video_notes (user_id, updated_at, id);
 CREATE INDEX idx_video_notes_user_video ON video_notes (user_id, video_id, start_ms, id);
 CREATE INDEX idx_video_pull_jobs_status ON video_pull_jobs (status, updated_at);

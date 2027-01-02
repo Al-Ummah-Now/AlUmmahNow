@@ -156,6 +156,53 @@ describe('the job of the blurred version', () => {
 		assert.deepEqual(idle.w.log, []);
 	});
 
+	it('stopped for uploads again and again it waits longer each time, and is left for a day before it has cost more than twice its time', async () => {
+		const { w, run, next, count } = world();
+		await run.take(job());
+		const starts: number[] = [];
+		while (w.kv.size || !starts.length) {
+			assert.ok(starts.length < 10, 'it never ends');
+			await next();
+			if (!w.up) continue;
+			starts.push(w.now);
+			// Most of the time it may take, and it is never done
+			const until = w.now + (womenMaxSeconds(600) / 3) * 1000;
+			while (w.up && w.now < until) await next();
+			await run.giveWay();
+		}
+		const paid = w.log.filter((l) => l.startsWith('settle')).reduce((sum, l) => sum + Number(l.split(' ')[2]), 0);
+		assert.ok(paid > womenMaxSeconds(600) && paid <= 2 * womenMaxSeconds(600), String(paid));
+		const waits = starts.slice(1).map((at, i) => at - starts[i]!);
+		assert.ok(waits.length >= 2 && waits.every((wait, i) => !i || wait > waits[i - 1]!), String(waits));
+		assert.deepEqual([count('report'), w.log.at(-1)], [1, 'report women-job-1 failed: uploads needed its place again and again (limit)']);
+	});
+
+	it('is looked at once more before it makes room: what was ready is not thrown away', async () => {
+		for (const [answer, told] of [[{ status: 'ready' }, 'report women-job-1 ready'], [{ status: 'failed', error: 'x', fatal: true }, 'report women-job-1 failed: x (final)']] as const) {
+			const { w, run, pass, count } = world();
+			await run.take(job());
+			await pass(0);
+			w.answer = { jobId: 'women-job-1', ...answer };
+			await run.giveWay();
+			assert.deepEqual([w.up, w.left, count('settle'), w.log.at(-1)], [false, 1, 1, told]);
+		}
+	});
+
+	it('a container that is gone, or says nothing, when its time is over is an ordinary failed try', async () => {
+		for (const how of ['gone', 'silent'] as const) {
+			const { w, run, next, pass } = world();
+			await run.take(job());
+			await pass(0);
+			await pass(womenMaxSeconds(600) - 30);
+			assert.equal(w.up, true);
+			w.now += 60_000;
+			if (how === 'gone') w.up = false;
+			else w.answer = null;
+			await next();
+			assert.deepEqual([w.up, w.reports, (w.kv.get('women') as { tries: number }).tries], [false, [], 1], how);
+		}
+	});
+
 	it('gives its place back however it ends', async () => {
 		for (const end of ['ready', 'failed', 'limit'] as const) {
 			const { w, run, pass } = world();
@@ -356,7 +403,7 @@ describe('the job of the blurred version', () => {
 		await pass(20);
 		w.work = null;
 		await pass(300);
-		assert.deepEqual(w.reports, [{ videoId: VIDEO, jobId: 'women-job-1', rev: WORK.rev, type: 'failed', error: 'not wanted any more' }]);
+		assert.deepEqual(w.reports, [{ videoId: VIDEO, jobId: 'women-job-1', rev: WORK.rev, type: 'failed', error: 'not wanted any more', limit: true }]);
 		assert.equal(w.kv.size, 0);
 	});
 

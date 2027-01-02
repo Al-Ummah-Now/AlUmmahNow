@@ -42,9 +42,9 @@ async function setup(video: Record<string, unknown> = {}, { on = true } = {}) {
 	const jobs = () => env.TRANSCODE_QUEUE.messages.map((m: any) => m.body ?? m).filter(isWomenJobMessage) as { videoId: string; jobId: string }[];
 	const row = () => env.SEARCH_DB.prepare('SELECT * FROM video_blur WHERE video_id = ?').bind(ID).first() as Promise<any>;
 	/** apps/media: asks and writes */
-	const make = async () => {
+	const make = async (now = NOW) => {
 		const job = jobs().at(-1)!;
-		const work = await versionWork(env, job);
+		const work = await versionWork(env, job, now);
 		assert.ok(work);
 		for (const file of ['master.m3u8', 'thumb.jpg', '360p/stream.mp4']) await env.MEDIA_PRIVATE.put(`priv/${ID}/${work.rev}/${file}`, 'blurred');
 		return { videoId: ID, jobId: job.jobId, rev: work.rev };
@@ -114,7 +114,7 @@ describe('the version with only the women blurred', () => {
 		delete s.env.TRANSCODE_QUEUE.send;
 		assert.deepEqual(await sweepVersions(s.env, NOW + LOST_MS - 1), { sent: 0, failed: 0 });
 		let now = NOW;
-		for (let i = 1; i < MAX_TRIES; i++) assert.deepEqual(await sweepVersions(s.env, (now += LOST_MS)), { sent: 1, failed: 0 });
+		for (let i = 1; i <= MAX_TRIES; i++) assert.deepEqual(await sweepVersions(s.env, (now += LOST_MS)), { sent: 1, failed: 0 });
 		assert.deepEqual(await sweepVersions(s.env, (now += LOST_MS)), { sent: 0, failed: 1 });
 		assert.equal((await s.row()).state, 'failed');
 		assert.deepEqual(await sweepVersions(s.env, now + 100 * LOST_MS), { sent: 0, failed: 0 });
@@ -149,6 +149,46 @@ describe('the version with only the women blurred', () => {
 		}
 		assert.deepEqual(s.folders(), [`priv/${ID}/${report.rev}`], 'what it wrote is still there');
 		assert.deepEqual(await applyVersionReport(s.env, { ...report, type: 'ready' }, now), { applied: true });
+	});
+
+	it('on its second day too it is asked about before it is given up, and is not lost while it is under way', async () => {
+		const s = await setup();
+		await orderVersion(s.env, ID, PLACES, NOW);
+		await applyVersionReport(s.env, { ...(await s.make()), type: 'failed', error: 'x' }, NOW);
+		assert.equal((await s.row()).tries, 3);
+		let now = NOW + AGAIN_MS;
+		assert.equal((await sweepVersions(s.env, now)).sent, 1);
+		const report = await s.make();
+		// It is asked what to make right before it begins: that is word of it
+		await versionWork(s.env, report, now + LOST_MS / 2);
+		assert.deepEqual(await sweepVersions(s.env, now + LOST_MS), { sent: 0, failed: 0 });
+		now += LOST_MS / 2;
+		for (let i = 0; i < 3; i++) {
+			assert.deepEqual(await sweepVersions(s.env, (now += LOST_MS)), { sent: 1, failed: 0 });
+			await applyVersionReport(s.env, { videoId: ID, jobId: report.jobId, type: 'working' }, now);
+		}
+		assert.deepEqual(await applyVersionReport(s.env, { ...report, type: 'ready' }, now), { applied: true });
+		// Two more that fail are the end
+		const other = await setup();
+		await orderVersion(other.env, ID, PLACES, NOW);
+		for (const state of ['making', 'failed']) {
+			await applyVersionReport(other.env, { ...(await other.make()), type: 'failed', error: 'x' }, NOW);
+			assert.equal((await other.row()).state, state);
+			await other.env.SEARCH_DB.prepare('UPDATE video_blur SET next_at = 0').run();
+			await sweepVersions(other.env, NOW);
+		}
+	});
+
+	it('the version of a private video stays when its job is told twice, or an older one names it', async () => {
+		const s = await setup({ r2: ready(CLEAR, 'priv'), visibility: 'private', isPublic: false });
+		await orderVersion(s.env, ID, PLACES, NOW);
+		const report = await s.make();
+		assert.deepEqual(await applyVersionReport(s.env, { ...report, type: 'ready' }, NOW), { applied: true });
+		await s.settle();
+		assert.deepEqual(s.folders(), [`priv/${ID}/${report.rev}`]);
+		await applyVersionReport(s.env, { ...report, type: 'ready' }, NOW);
+		await applyVersionReport(s.env, { ...report, jobId: 'an-older-job', type: 'failed', error: 'x' }, NOW);
+		assert.deepEqual(s.folders(), [`priv/${ID}/${report.rev}`]);
 	});
 
 	it('what can not end otherwise is not tried again, and the row says why', async () => {

@@ -55,5 +55,5 @@ export function womenWorkOf(body: unknown): WomenWork | null {
   };
 }
 
-/** How the job ended. `limit`: the month's money is used up, so it never began. `final`: another try would end the same. `working`: it was sent again, and is under way. */
+/** How the job ended. `limit`: no try, and again tomorrow: the month's money is used up, uploads needed its containers, or it is not wanted for now (the trash). `final`: another try would end the same. `working`: it was sent again, and is under way. */
 export type WomenReport = { videoId: string; jobId: string; /** The folder it wrote to, once it was told one */ rev?: string } & ({ type: 'ready'; /** The separate sound tracks are in it */ audio?: true } | { type: 'failed'; error: string; limit?: boolean; final?: boolean } | { type: 'working' });
