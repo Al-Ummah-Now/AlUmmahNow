@@ -87,10 +87,10 @@ export function CampaignForm(props: { campaign?: AdCampaignView; sponsors: AdSpo
   useEffect(() => {
     if (stale) router.replace(pathname);
   }, [stale, router, pathname]);
-  return stale ? null : <Form {...props} />;
+  return stale ? null : <CampaignFields {...props} />;
 }
 
-function Form({ campaign, sponsors, user }: { campaign?: AdCampaignView; sponsors: AdSponsorView[]; user: string }) {
+function CampaignFields({ campaign, sponsors, user }: { campaign?: AdCampaignView; sponsors: AdSponsorView[]; user: string }) {
   const { t, locale } = useLanguage();
   const router = useRouter();
   const { run, busy, error, setError } = useAdsAction({ atFields: true });
