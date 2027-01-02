@@ -102,6 +102,9 @@ JWT authentication using OpenAuth:
 }
 ```
 
+`video:<id>` is open to whoever may open the video, `live:<id>` to whoever may read the stream's chat, `user:<id>` to
+that person, and `admin:<topic>` by role; anything else gets a `FORBIDDEN` error.
+
 Clients only listen. A `message` frame is answered with a `FORBIDDEN` error and the connection stays open;
 events are published by our services with `POST /broadcast`.
 

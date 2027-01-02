@@ -12,7 +12,7 @@ import { WebSocketDurableObject } from '../src/websocket.ts';
 import { socketShardName } from '../src/shards.ts';
 import { app } from '../src/index.ts';
 import { ISSUER, WEB_CLIENT, makeSigner, type Signer } from './helpers.ts';
-import { FakeCtx, FakeNamespace, FakeSocket, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
+import { FakeCtx, FakeNamespace, FakeSocket, OPEN_VIDEOS, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
 
 let signer: Signer;
 const tokenFor = (id: string) => signer.sign({ properties: { id, email: `${id}@example.com` } });
@@ -27,7 +27,7 @@ after(() => {
 	restoreWorkerGlobals();
 });
 
-const baseEnv = { Issuer: ISSUER, ALLOWED_CLIENT_IDS: WEB_CLIENT, ENVIRONMENT: 'production' };
+const baseEnv = { Issuer: ISSUER, ALLOWED_CLIENT_IDS: WEB_CLIENT, ENVIRONMENT: 'production', VIDEOS: OPEN_VIDEOS };
 const send = (o: WebSocketDurableObject, ws: FakeSocket, msg: unknown) =>
 	(o as any).webSocketMessage(ws, JSON.stringify(msg)) as Promise<void>;
 

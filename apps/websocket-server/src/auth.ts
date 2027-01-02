@@ -252,17 +252,25 @@ export function canSubscribe(userId: string, channel: string): boolean {
 }
 
 /**
- * Channels an unauthenticated socket may join: per-video feeds, whose events (new comments,
- * counters) are already public on the watch page, and live chats (`live:`), which are then checked
- * against the stream itself (lib/live-chat.ts).
+ * Channels an unauthenticated socket may ask for: per-video feeds and live chats (`live:`), which are
+ * then checked against the video (lib/video-access.ts) or the stream itself (lib/live-chat.ts).
  */
 export function canSubscribeAnonymously(channel: string): boolean {
   return isPublicFeed(channel) || isLiveChat(channel);
 }
 
-/** Channels whose every event is public: a socket keeps them when its sign-in expires. */
-export function isPublicFeed(channel: string): boolean {
+/** A video's events (new comments, counters): for whoever may open the video (lib/video-access.ts). */
+export function isVideoFeed(channel: string): boolean {
   return channel.startsWith('video:');
+}
+
+export function videoIdOf(channel: string): string {
+  return channel.slice('video:'.length);
+}
+
+/** Channels a socket keeps when its sign-in expires: a video that is not open to anyone is checked at its next event. */
+export function isPublicFeed(channel: string): boolean {
+  return isVideoFeed(channel);
 }
 
 /** A live stream's chat (wiki E17): what it shows depends on the stream, and only the server writes to it. */

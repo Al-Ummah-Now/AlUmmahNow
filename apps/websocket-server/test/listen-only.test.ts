@@ -8,7 +8,7 @@ import worker from '../src/index.ts';
 import { __setJwksForTests } from '../src/auth.ts';
 import { MAX_CHANNELS_PER_SOCKET, WebSocketDurableObject } from '../src/websocket.ts';
 import { ISSUER, WEB_CLIENT, makeSigner, type Signer } from './helpers.ts';
-import { FakeNamespace, FakeSocket, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
+import { FakeNamespace, FakeSocket, OPEN_VIDEOS, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
 
 const KEY = 'k'.repeat(40);
 const ROLES: Record<string, string[]> = { admin: ['Admin'] };
@@ -27,7 +27,7 @@ after(() => {
 
 function setup() {
   const ns = new FakeNamespace<any>((ctx, env) => new WebSocketDurableObject(ctx as any, env));
-  const env = { Issuer: ISSUER, ALLOWED_CLIENT_IDS: WEB_CLIENT, ENVIRONMENT: 'production', WEBSOCKET_DO: ns, SOCKET_SHARDS: 2, INTERNAL_API_KEY: KEY };
+  const env = { Issuer: ISSUER, ALLOWED_CLIENT_IDS: WEB_CLIENT, ENVIRONMENT: 'production', VIDEOS: OPEN_VIDEOS, WEBSOCKET_DO: ns, SOCKET_SHARDS: 2, INTERNAL_API_KEY: KEY };
   ns.env = env;
   const http = (path: string, init?: RequestInit) =>
     (worker.fetch as (r: Request, e: unknown, c: unknown) => Promise<Response>)(new Request(`https://realtime.test${path}`, init), env, { waitUntil: () => undefined });

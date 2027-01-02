@@ -16,7 +16,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
-import { authenticateToken, canSubscribe, canSubscribeAnonymously, isLiveChat, isPublicFeed, type AuthPayload } from './auth';
+import { authenticateToken, canSubscribe, canSubscribeAnonymously, isLiveChat, isPublicFeed, isVideoFeed, videoIdOf, type AuthPayload } from './auth';
 import { isTokenRevoked } from './token-revocation';
 import { TicketStore, WS_TICKET_DO_NAME, isWebSocketTicket, type TicketClaims } from './tickets';
 import { BroadcastBatchSchema, ChannelSchema, ClientMessageSchema, parseBroadcastItems, ServerMessage } from './messages';
@@ -31,6 +31,7 @@ import { ACCESS_CHANGED_EVENT, adminLevelOf, adminLiveChannel, adminLiveItem, ca
 import { BROADCAST_ID_HEADER, SHARD_HEADER, isSocketShardName, routeBroadcast, sendToShard, topicName, type FanOutResult } from './shards';
 import { channelFeatureOff } from './lib/feature-gate';
 import { mayJoinLiveChat } from './lib/live-chat';
+import { VideoAccess } from './lib/video-access';
 
 /** Tag on every accepted socket, so its state can be found again after hibernation. */
 const SOCKET_TAG = 'socket';
@@ -82,6 +83,9 @@ export class WebSocketDurableObject extends DurableObject {
   private viewCounter?: ViewCounter;
   private postViewCounter?: PostViewCounter;
   private ticketStore?: TicketStore;
+  private videoAccess: VideoAccess;
+  /** Channels each socket is on, or asked for and did not take back while the answer is being read. */
+  private wanted = new WeakMap<WebSocket, Set<string>>();
   /** Broadcasts this shard delivered a moment ago, oldest first: id -> sockets reached. Memory only: a reset forgets them. */
   private recentBroadcasts = new Map<string, { until: number; delivered: number }>();
   /** Directory joins in flight, shared by sockets subscribing to the same channel meanwhile. */
@@ -91,6 +95,7 @@ export class WebSocketDurableObject extends DurableObject {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, tenantObjectEnv(ctx, env));
+    this.videoAccess = new VideoAccess(this.env as never);
     this.rebuildIndex();
   }
 
@@ -306,15 +311,6 @@ export class WebSocketDurableObject extends DurableObject {
       // re-auth too, so a failed one leaves the socket signed out.
       this.expireAuthIfNeeded(ws, { notify: clientMessage.type !== 'authenticate' });
 
-      // Feature switches (FEAT-2): a channel of a switched-off feature is refused (none in version 1)
-      if (clientMessage.type === 'subscribe') {
-        const off = await channelFeatureOff(this.env as never, clientMessage.channel);
-        if (off) {
-          this.sendMessage(ws, { type: 'error', error: 'Feature off', code: 'feature_off', feature: off } as never);
-          return;
-        }
-      }
-
       switch (clientMessage.type) {
         case 'authenticate':
           await this.handleAuthentication(ws, clientMessage.token);
@@ -461,8 +457,24 @@ export class WebSocketDurableObject extends DurableObject {
   private async handleSubscribe(ws: WebSocket, channel: string): Promise<void> {
     const state = this.sockets.get(ws);
     if (!state) return;
+    const wanted = this.wanted.get(ws) ?? new Set<string>();
+    this.wanted.set(ws, wanted.add(channel));
+    try {
+      await this.subscribe(ws, state, channel, wanted);
+    } finally {
+      if (!state.channels.includes(channel)) wanted.delete(channel);
+    }
+  }
 
-    // Signed-out viewers may follow public video feeds; everything else needs a token.
+  private async subscribe(ws: WebSocket, state: SocketState, channel: string, wanted: ReadonlySet<string>): Promise<void> {
+    // Feature switches (FEAT-2): a channel of a switched-off feature is refused
+    const off = await channelFeatureOff(this.env as never, channel);
+    if (off) {
+      this.sendMessage(ws, { type: 'error', error: 'Feature off', code: 'feature_off', feature: off } as never);
+      return;
+    }
+
+    // Signed-out viewers may follow videos and live chats open to anyone; everything else needs a token.
     if (!state.authenticated && !canSubscribeAnonymously(channel)) {
       this.sendMessage(ws, { type: 'error', error: 'Authentication required', code: 'AUTH_REQUIRED' });
       return;
@@ -480,13 +492,18 @@ export class WebSocketDurableObject extends DurableObject {
       return;
     }
 
+    // A video's channel is open to whoever may open the video
+    if (isVideoFeed(channel) && !(await this.mayFollowVideo(state, channel))) {
+      this.sendMessage(ws, { type: 'error', error: 'Not allowed to subscribe to this channel', code: 'FORBIDDEN' });
+      return;
+    }
     // A live chat is open only as far as its stream is
     if (isLiveChat(channel) && !(await mayJoinLiveChat(this.env as never, channel, state.authenticated ? state.userId : undefined))) {
       this.sendMessage(ws, { type: 'error', error: 'Not allowed to subscribe to this channel', code: 'FORBIDDEN' });
       return;
     }
-    // Closed while the stream was read
-    if (this.sockets.get(ws) !== state) return;
+    // Closed, or unsubscribed again, while the video or stream was read
+    if (this.sockets.get(ws) !== state || !wanted.has(channel)) return;
 
     const join = this.needsJoin(channel);
     if (!this.addChannel(ws, state, channel)) {
@@ -509,10 +526,39 @@ export class WebSocketDurableObject extends DurableObject {
   private handleUnsubscribe(ws: WebSocket, channel: string): void {
     const state = this.sockets.get(ws);
     if (!state) return;
+    this.wanted.get(ws)?.delete(channel);
     state.channels = state.channels.filter((c) => c !== channel);
     this.unindex(ws, channel);
     this.save(ws, state);
     this.sendMessage(ws, { type: 'unsubscribed', channel });
+  }
+
+  private async mayFollowVideo(state: SocketState, channel: string): Promise<boolean> {
+    const audience = await this.videoAccess.audienceOf(videoIdOf(channel));
+    return audience === 'anyone' || (audience !== null && isIn(audience, state));
+  }
+
+  /**
+   * Before a video's events go out: a video that is no longer open (made private, held, removed) keeps only the
+   * listeners who may still open it. Returns the channels of videos that cannot be read now: their events are dropped.
+   */
+  private async recheckVideos(channels: Iterable<string>): Promise<Set<string>> {
+    const unread = new Set<string>();
+    const followed = [...new Set(channels)].filter((c) => isVideoFeed(c) && this.subscriberCount(c) > 0);
+    await Promise.all(followed.map(async (channel) => {
+      const audience = await this.videoAccess.audienceOf(videoIdOf(channel));
+      if (audience === 'anyone') return;
+      if (audience === null) {
+        unread.add(channel);
+        return;
+      }
+      for (const ws of [...(this.subscribers.get(channel) ?? [])]) {
+        this.expireAuthIfNeeded(ws);
+        const state = this.sockets.get(ws);
+        if (state && !isIn(audience, state)) this.leave(ws, state, channel);
+      }
+    }));
+    return unread;
   }
 
   /**
@@ -598,6 +644,7 @@ export class WebSocketDurableObject extends DurableObject {
   }
 
   private leave(ws: WebSocket, state: SocketState, channel: string): void {
+    this.wanted.get(ws)?.delete(channel);
     state.channels = state.channels.filter((c) => c !== channel);
     this.save(ws, state);
     this.unindex(ws, channel);
@@ -807,6 +854,8 @@ export class WebSocketDurableObject extends DurableObject {
     const parsed = parseBroadcastItems(input);
     if (!parsed.success) return Response.json({ error: 'Missing channel or message' }, { status: 400 });
     const items = parsed.data;
+    // First, so that the same broadcast asked twice meanwhile is still delivered once
+    const unread = await this.recheckVideos(items.map((i) => i.channel));
     const id = broadcastIdOf(request);
     const now = Date.now();
     for (const [old, { until }] of this.recentBroadcasts) {
@@ -817,7 +866,7 @@ export class WebSocketDurableObject extends DurableObject {
     let delivered = id ? this.recentBroadcasts.get(id)?.delivered : undefined;
     if (delivered === undefined) {
       delivered = 0;
-      for (const item of items) delivered += this.deliver(item.channel, item.message);
+      for (const item of items) if (!unread.has(item.channel)) delivered += this.deliver(item.channel, item.message);
       if (id) this.recentBroadcasts.set(id, { until: now + RECENT_BROADCAST_MS, delivered });
     }
     // Which of these channels still have a subscriber here (a directory drops this shard otherwise)
@@ -1045,6 +1094,11 @@ export class WebSocketDurableObject extends DurableObject {
 }
 
 objectRunsForTenant(WebSocketDurableObject);
+
+/** Signed in as one of them. */
+function isIn(people: ReadonlySet<string>, state: SocketState): boolean {
+  return state.authenticated && state.userId !== undefined && people.has(state.userId);
+}
 
 /** The id that names one broadcast on every try; none from a sender on older code. */
 function broadcastIdOf(request: Request): string | undefined {

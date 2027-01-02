@@ -13,7 +13,7 @@
  * `params`, and the web client renders them through i18n.
  */
 
-import { lineParams } from '@al-ummah/shared-types';
+import { LIVE_METADATA_TABLE, featureGate, lineParams, type D1Database } from '@al-ummah/shared-types';
 import { logger } from './logger';
 
 export type ApiKeyBinding = string | { get: () => Promise<string> } | { text: () => Promise<string> } | undefined;
@@ -21,6 +21,7 @@ export type ApiKeyBinding = string | { get: () => Promise<string> } | { text: ()
 export interface RealtimeEnv {
   WEBSOCKET_URL?: string;
   INTERNAL_API_KEY?: ApiKeyBinding;
+  SEARCH_DB?: unknown;
 }
 
 /**
@@ -184,15 +185,34 @@ export async function notifyVideoProcessing(
   await Promise.all(tasks);
 }
 
+/** Whether everyone may see the stream now (api-videos lib/live/visible.ts), from its indexed row. Unknown or unreadable: no. */
+async function isStreamListed(env: RealtimeEnv, streamId: string): Promise<boolean> {
+  const db = env.SEARCH_DB as D1Database | undefined;
+  if (!db) return false;
+  try {
+    const row = await db
+      .prepare(`SELECT kind, status, visibility, recording_withheld FROM ${LIVE_METADATA_TABLE} WHERE stream_id = ?`)
+      .bind(streamId)
+      .first<{ kind: string; status: string; visibility: string; recording_withheld: number }>();
+    if (!row || row.visibility !== 'public' || row.recording_withheld) return false;
+    return row.kind !== 'premiere' || row.status !== 'scheduled' || (await featureGate(env as never, 'livePremieres')).on;
+  } catch (error) {
+    logger.warn('Live stream not read; change not announced', { streamId, error: error instanceof Error ? error.message : String(error) });
+    return false;
+  }
+}
+
 /**
  * Notify live stream lifecycle changes on the shared `live-streams` channel and
- * the owning channel's `channel:<id>` channel.
+ * the owning channel's `channel:<id>` channel. Only of a stream everyone may see, and without its
+ * title: listeners read the list again.
  */
 export async function notifyLiveStream(
   env: RealtimeEnv,
   liveStreamId: string,
-  data: { status?: string | undefined; channelId?: string | undefined; title?: string | undefined; event: 'created' | 'updated' }
+  data: { status?: string | undefined; channelId?: string | undefined; event: 'created' | 'updated' }
 ): Promise<void> {
+  if (!(await isStreamListed(env, liveStreamId))) return;
   const payload = { liveStreamId, ...data };
   const tasks = [broadcast(env, 'live-streams', 'live_stream_updated', payload)];
   if (data.channelId) {

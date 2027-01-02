@@ -11,7 +11,7 @@ import { SHARD_HEADER, shardRequest, socketShardName, topicName, topicRoutingRea
 import { app } from '../src/index.ts';
 import { adminLiveItem } from '@al-ummah/shared-types';
 import { ISSUER, WEB_CLIENT, makeSigner, type Signer } from './helpers.ts';
-import { FakeNamespace, FakeSocket, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
+import { FakeNamespace, FakeSocket, OPEN_VIDEOS, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
 
 let signer: Signer;
 const tokenFor = (id: string) => signer.sign({ properties: { id, email: `${id}@example.com` } });
@@ -49,7 +49,7 @@ function setup({ oldShards = [] as string[] } = {}) {
 		const name = [...ns.objects].find(([, e]) => e.ctx === ctx)?.[0] ?? '';
 		return oldShards.includes(name) ? new OldShard(ctx, env) : new WebSocketDurableObject(ctx as any, env);
 	});
-	const env = { Issuer: ISSUER, ALLOWED_CLIENT_IDS: WEB_CLIENT, ENVIRONMENT: 'production', WEBSOCKET_DO: ns, SOCKET_SHARDS: SHARDS, INTERNAL_API_KEY: 'k' };
+	const env = { Issuer: ISSUER, ALLOWED_CLIENT_IDS: WEB_CLIENT, ENVIRONMENT: 'production', VIDEOS: OPEN_VIDEOS, WEBSOCKET_DO: ns, SOCKET_SHARDS: SHARDS, INTERNAL_API_KEY: 'k' };
 	ns.env = env;
 	const shardOf = new Map<FakeSocket, string>();
 	const dispatch = (ws: FakeSocket, msg: unknown) =>

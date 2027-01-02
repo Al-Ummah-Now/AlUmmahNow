@@ -9,7 +9,7 @@ import { clearRevocationCache } from '../src/token-revocation.ts';
 import { WebSocketDurableObject } from '../src/websocket.ts';
 import { logger } from '../src/lib/logger.ts';
 import { ISSUER, WEB_CLIENT, makeSigner, unsignedToken, type Signer } from './helpers.ts';
-import { FakeCtx, FakeSocket, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
+import { FakeCtx, FakeSocket, OPEN_VIDEOS, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
 
 let signer: Signer;
 
@@ -28,7 +28,7 @@ function makeDO(extraEnv: Record<string, unknown> = {}) {
   const env = {
     Issuer: ISSUER,
     ALLOWED_CLIENT_IDS: WEB_CLIENT,
-    ENVIRONMENT: 'production',
+    ENVIRONMENT: 'production', VIDEOS: OPEN_VIDEOS,
     ...extraEnv,
   };
   const ctx = new FakeCtx();

@@ -47,6 +47,9 @@ export class FakeStorage {
   }
 }
 
+/** A videos bucket where every video is public and out (src/lib/video-access.ts). */
+export const OPEN_VIDEOS = { get: async () => ({ json: async () => ({ isPublic: true }) }) };
+
 /** The runtime's view of one object: the sockets it accepted and its storage outlive any instance. */
 export class FakeCtx {
   accepted: Array<{ ws: FakeSocket; tags: string[] }> = [];
