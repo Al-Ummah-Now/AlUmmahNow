@@ -1,12 +1,12 @@
 /** The queue of checks: which video is next, what becomes of its answer, and that none is paid for without need or for ever. */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { forgetFeatureSwitches, isWomenJobMessage, WOMEN_MARGIN_SECONDS, WOMEN_STOPPED, womenHold, womenMaxSeconds, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { forgetFeatureSwitches, isWomenJobMessage, WOMEN_MARGIN_SECONDS, WOMEN_STOPPED, WOMEN_TOO_LONG, womenHold, womenMaxSeconds, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { readFileSync } from 'node:fs';
 import { createBlurVideosInternalRouter } from '../src/endpoints/media/blurVideosInternal';
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
-import { CHECK_LOST_MS, CHECK_TRIES, checksOverview, FIRST, nextVideo, recheckVideos, releaseVideo, saveCheck, videoToCheck } from '../src/lib/media/video-blur-queue';
-import { applyVersionReport, sweepVersions } from '../src/lib/media/video-blur-make';
+import { CHECK_LOST_MS, CHECK_TRIES, checksOverview, FIRST, nextVideo, recheckVideos, releaseVideo, saveCheck, stillWanted, videoToCheck } from '../src/lib/media/video-blur-queue';
+import { applyVersionReport, orderVersion, sweepVersions } from '../src/lib/media/video-blur-make';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -119,8 +119,8 @@ describe('the queue of checks', () => {
 		assert.deepEqual(JSON.parse(s.env.MEDIA_PRIVATE.store.get((await s.row(1)).places)), WOMEN.places);
 		const seen = await checksOverview(s.env, NOW);
 		assert.deepEqual([seen.checked, seen.making, seen.blurred], [1, 1, 0]);
-		// Told twice: nothing more is ordered
-		assert.deepEqual(await saveCheck(s.env, one.jobId, WOMEN, 60, NOW), { saved: false, making: false });
+		// Told twice, as the reply was lost: nothing more is ordered, and the money for it is still needed
+		assert.deepEqual(await saveCheck(s.env, one.jobId, WOMEN, 60, NOW), { saved: false, making: true });
 		assert.equal(s.jobs().length, 1);
 	});
 
@@ -151,14 +151,14 @@ describe('the queue of checks', () => {
 
 	it('a version that was given up is listed with its reason, and is made again without another check', async () => {
 		const s = await setup();
-		for (const [n, error] of [[1, WOMEN_STOPPED], [2, 'it took longer than it may']] as const) {
+		for (const [n, error] of [[1, WOMEN_STOPPED], [2, WOMEN_TOO_LONG], [3, 'ffmpeg exited with 1']] as const) {
 			await s.add(n);
 			await saveCheck(s.env, (await nextVideo(s.env, MAX, NOW))!.jobId, WOMEN, 60, NOW);
 			await applyVersionReport(s.env, { videoId: id(n), jobId: s.jobs().at(-1)!.jobId, type: 'failed', error, final: true }, NOW);
 		}
-		assert.deepEqual((await checksOverview(s.env, NOW)).failures.map((f) => [f.videoId, f.error, f.women]), [[id(1), WOMEN_STOPPED, true], [id(2), 'it took longer than it may', true]]);
-		assert.equal(await recheckVideos(s.env, null, NOW), 1, 'the other one would end the same');
-		assert.deepEqual([(await s.row(1)).state, (await s.row(2)).state, s.jobs().length], ['making', 'failed', 3]);
+		assert.deepEqual((await checksOverview(s.env, NOW)).failures.map((f) => [f.videoId, f.error, f.women]), [[id(1), WOMEN_STOPPED, true], [id(2), WOMEN_TOO_LONG, true], [id(3), 'ffmpeg exited with 1', true]]);
+		assert.equal(await recheckVideos(s.env, null, NOW), 2, 'the one that took too long would end the same');
+		assert.deepEqual([(await s.row(1)).state, (await s.row(2)).state, (await s.row(3)).state, s.jobs().length], ['making', 'failed', 'making', 5]);
 		assert.equal(await recheckVideos(s.env, id(2), NOW), 1, 'but somebody may ask for it');
 		assert.equal(await nextVideo(s.env, MAX, NOW), null);
 	});
@@ -223,7 +223,7 @@ describe('the queue of checks', () => {
 		assert.equal(await videoToCheck(s.env, one.jobId), null);
 		assert.deepEqual(await saveCheck(s.env, one.jobId, WOMEN, 60, NOW), { saved: false, making: false });
 		assert.deepEqual([s.get(2).womenBlur, s.jobs().length], [undefined, 0]);
-		assert.equal((await nextVideo(s.env, MAX, NOW + DAY))?.videoId, id(2));
+		assert.equal((await nextVideo(s.env, MAX, NOW))?.videoId, id(2), 'at once');
 		assert.equal((await s.row(2)).tries, 1, 'it is another file');
 	});
 
@@ -235,6 +235,77 @@ describe('the queue of checks', () => {
 		assert.equal(await videoToCheck(s.env, one.jobId), null);
 		assert.deepEqual(await saveCheck(s.env, one.jobId, WOMEN, 60, NOW), { saved: false, making: false });
 		assert.equal(s.get(1).womenBlur, undefined);
+	});
+
+	it('says while a check runs whether it is still wanted', async () => {
+		const changes: Record<string, (s: Awaited<ReturnType<typeof setup>>) => Promise<unknown>> = {
+			deleted: (s) => s.change(1, (v) => { v.isDeleted = true; }),
+			gone: (s) => s.env.videos.delete(id(1)),
+			replaced: (s) => s.change(1, (v) => { v.uploadRound = 1; }),
+			'taken down': (s) => s.env.SEARCH_DB.prepare("INSERT INTO admin_jobs (id, kind, target_kind, target_id, status, actor_id, created_at, updated_at) VALUES ('j1', 'csam.contain', 'video', ?, 'running', 'admin', 'x', 'x')").bind(id(1)).run(),
+			'the switch': (s) => s.turn(false, 1),
+			'another check': (s) => s.env.SEARCH_DB.prepare("UPDATE video_blur SET job_id = 'other'").run(),
+		};
+		for (const [what, change] of Object.entries(changes)) {
+			const s = await setup();
+			const rev = await s.add(1);
+			const { jobId } = (await nextVideo(s.env, MAX, NOW))!;
+			assert.deepEqual([await stillWanted(s.env, jobId, false), await stillWanted(s.env, jobId, true)], [true, false], 'its file is not there');
+			const get = s.env.MEDIA.get.bind(s.env.MEDIA);
+			s.env.MEDIA.get = async (key: string) => { const o = await get(key); return o && { ...o, size: 1, body: new Response('x').body }; };
+			await s.env.MEDIA.put(`pub/${id(1)}/${rev}/720p/stream.mp4`, 'x');
+			assert.equal(await stillWanted(s.env, jobId, true), true);
+			await change(s);
+			assert.deepEqual([await stillWanted(s.env, jobId, false), await videoToCheck(s.env, jobId)], [false, null], what);
+		}
+	});
+
+	it('a check that was not wanted any more was a try, and is made again in a day', async () => {
+		const s = await setup();
+		await s.add(1);
+		const one = (await nextVideo(s.env, MAX, NOW))!;
+		assert.deepEqual(await saveCheck(s.env, one.jobId, { result: 'dropped' }, 300, NOW), { saved: false, making: false });
+		assert.deepEqual([(await s.row(1)).tries, (await s.row(1)).next_at, (await s.row(1)).used_seconds, s.get(1).womenBlur], [1, NOW + DAY, 300, undefined]);
+	});
+
+	it('of two that ask at once each gets another video, and an order only takes the place of its own check', async () => {
+		const s = await setup();
+		await s.add(1, { views: 2 });
+		await s.add(2, { views: 1 });
+		// Both read the list before either claims
+		const both = await Promise.all([nextVideo(s.env, MAX, NOW), nextVideo(s.env, MAX, NOW)]);
+		assert.deepEqual(both.map((one) => one?.videoId).sort(), [id(1), id(2)]);
+		const one = both.find((b) => b?.videoId === id(1))!;
+		// Meanwhile the row was given to another check
+		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET job_id = 'other' WHERE video_id = ?").bind(id(1)).run();
+		assert.equal(await orderVersion(s.env, id(1), WOMEN.places, NOW, { jobId: one.jobId, usedSeconds: 1 }), false);
+		assert.deepEqual([(await s.row(1)).state, (await s.row(1)).job_id, s.jobs().length, [...s.env.MEDIA_PRIVATE.store.keys()]], ['checking', 'other', 0, []]);
+	});
+
+	it('what the team waits for keeps its order when one is given back', async () => {
+		const s = await setup();
+		for (const n of [1, 2]) {
+			await s.add(n);
+			await s.env.SEARCH_DB.prepare("INSERT INTO video_blur (video_id, source, state, rank, created_at, updated_at) VALUES (?, '0', 'waiting', 1, ?, 0)").bind(id(n), n).run();
+		}
+		for (let i = 1; i < 4; i++) {
+			const one = (await nextVideo(s.env, MAX, NOW + i))!;
+			assert.equal(one.videoId, id(1));
+			await releaseVideo(s.env, one.jobId, NOW + i);
+		}
+	});
+
+	it('another file forgets what was decided about the one before; what was checked is not checked again by asking', async () => {
+		const s = await setup();
+		await s.add(1);
+		await saveCheck(s.env, (await nextVideo(s.env, MAX, NOW))!.jobId, { result: 'none' }, 1, NOW);
+		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET decided_json = '{}', state = 'failed'").run();
+		assert.equal(await recheckVideos(s.env, id(1), NOW), 0);
+		assert.equal((await s.row(1)).state, 'failed');
+		await s.env.SEARCH_DB.prepare("UPDATE media_jobs SET job_id = 'encode-other'").run();
+		await s.change(1, (v) => { v.uploadRound = 1; });
+		assert.ok(await nextVideo(s.env, MAX, NOW));
+		assert.equal((await s.row(1)).decided_json, null);
 	});
 
 	it('counts the hours of this month', async () => {
@@ -260,6 +331,12 @@ describe('the queue of checks', () => {
 		assert.equal(await text(), 'ABC');
 		for (const size of ['360p', '720p', '1080p']) await s.env.MEDIA.put(`${folder}/${size}/stream.mp4`, size);
 		assert.equal(await text(), '720p');
+		// One that is not public lies in the other bucket
+		await s.change(1, (v) => { v.r2.access = 'priv'; });
+		assert.equal(await text(), null);
+		await s.env.MEDIA_PRIVATE.put(`priv/${id(1)}/${rev}/720p/stream.mp4`, 'private');
+		s.env.MEDIA_PRIVATE.get = async (key: string) => { const body = s.env.MEDIA_PRIVATE.store.get(key); return body && { size: 7, body }; };
+		assert.equal(await text(), 'private');
 	});
 
 	it('the addresses take nothing else', async () => {

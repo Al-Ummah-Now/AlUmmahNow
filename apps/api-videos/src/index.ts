@@ -406,6 +406,8 @@ app.use('/api/prayer-times', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_time
 app.use('/api/prayer-cities', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_cities', ['GET']));
 app.use('/api/prayer-cities/lookup', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_cities', ['GET']));
 app.use('/api/hijri', edgeRateLimit('PRAYER_LIMITER', 'videos.hijri', ['GET']));
+// Our own ads: anonymous, so per IP. Loose on purpose: a mosque or a mobile network shares one address
+app.use('/api/ads', edgeRateLimit('ADS_LIMITER', 'videos.ads', ['GET', 'HEAD']));
 app.use('/api/moderation/reports', requireHuman('videos.report', 'signed_out'));
 // Tier requests on /upgrade: Turnstile on every request (wiki AUN-TIER-REQUESTS)
 app.use('/api/me/tier-requests', requireHuman('videos.tier_request', 'always'));

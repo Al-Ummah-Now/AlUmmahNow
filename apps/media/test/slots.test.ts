@@ -453,6 +453,15 @@ describe('a place for work that nobody waits for', () => {
 		assert.equal(renewHelper(third.state, 'women9', job(9), T + 4).kept, false);
 	});
 
+	it('asking for helpers takes none away from another upload, also when fewer containers may run than before', () => {
+		const before = R(1, 4);
+		let s = acquireSlot(emptySlots(), vid(1), job(1), before, T).state;
+		s = acquireSlot(s, vid(2), job(2), before, T).state;
+		for (const [n, name] of [[1, 'h1'], [2, 'h2']] as const) s = acquireHelpers(s, vid(n), job(n), [name], before, T + n).state;
+		const less = acquireHelpers(s, vid(2), job(2), ['h3'], R(1, 3), T + 3);
+		assert.deepEqual([less.granted, less.evicted, Object.keys(less.state.helpers)], [[], [], ['h1', 'h2']]);
+	});
+
 	it('takes no helper away from a long upload: it makes room for them', () => {
 		const range = R(1, 3);
 		const s = acquireSlot(spare(emptySlots(), 9, range).state, vid(1), job(1), range, T).state;

@@ -1,7 +1,7 @@
 /** The check of videos: money first, one at a time, always an end, and the making of the blurred version is paid for before the check starts. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { beginVideo, LEAST_A_SECOND, MOST_A_SECOND, START_SECONDS, tickVideo, type Next, type VideoAnswer, type VideosHost, type VideosState } from '../src/videos';
+import { beginVideo, LEAST_A_SECOND, MOST_A_SECOND, NoFile, START_SECONDS, tickVideo, type Next, type VideoAnswer, type VideosHost, type VideosState } from '../src/videos';
 
 const LONGEST = 20_000;
 const video = (n: number, seconds = 60): Next => ({ videoId: `v${n}`, jobId: `j${n}`, seconds, makeSeconds: 420 });
@@ -15,6 +15,7 @@ function world(waiting: Next[], over: Partial<VideosHost> = {}) {
 		save: async (s) => void (w.kept = structuredClone(s)),
 		longest: async () => LONGEST,
 		next: async (max) => (say(`next ${max}`), waiting.shift() ?? null),
+		wanted: async () => true,
 		release: async (job) => say(`release ${job}`),
 		tell: async (job, r, used) => (say(`tell ${job} ${r.result} ${used}`), { making: w.making && r.result === 'women' }),
 		reserve: async (id, s) => (say(`reserve ${id} ${s}`), { granted: true }),
@@ -110,12 +111,19 @@ describe('the check of a video', () => {
 		await never.pass(70);
 		assert.ok(never.w.log.includes(`settle video:j1 ${START_SECONDS + 60 * MOST_A_SECOND}`), 'when its time is over');
 		assert.deepEqual([never.w.kept, never.w.log.filter((l) => l === 'stop').length, never.w.log.includes('unhold v1')], [{}, 1, true]);
+		// A long one is not kept running for hours only to be told
+		const long = world([video(1, 400)], { tell: async () => { throw new Error('away'); } });
+		await beginVideo(long.host);
+		long.w.answer = { state: 'women' };
+		await long.pass(65);
+		assert.ok(long.w.log.includes('settle video:j1 3660'), `${long.w.log}`);
 	});
 
 	it('a start that fails is no try of the video, and the next ones wait longer and longer', async () => {
 		const { w, host } = world([video(1), video(1), video(1)], { start: async () => { throw new Error('no instance'); } });
 		await beginVideo(host);
 		assert.deepEqual(w.log.slice(2), ['stop', 'settle video:j1 0', 'release j1']);
+		assert.equal(w.kept?.run, undefined);
 		assert.equal(w.kept?.rest?.until, w.time + 30 * 60_000);
 		w.time += 31 * 60_000;
 		await beginVideo(host);
@@ -133,6 +141,117 @@ describe('the check of a video', () => {
 		await pass();
 		assert.deepEqual([w.kept, w.log.filter((l) => l.startsWith('settle'))], [{}, ['settle video:j1 120']]);
 		assert.equal(w.log.filter((l) => /^(tell|unhold)/.test(l)).join(), 'tell j1 women 60', 'told once, and the money for its version stays kept');
+	});
+
+	it('one without a file costs nothing and holds up nobody; one whose file can not be handed over is a failed try', async () => {
+		const gone = world([video(1), video(2)], { wanted: async (job) => job !== 'j1' });
+		await beginVideo(gone.host);
+		assert.deepEqual(gone.w.log.filter((l) => !l.startsWith('next')), ['tell j1 failed 0', `reserve video:j2 ${reserved(60)}`, 'start j2']);
+		const { w, host, pass } = world([video(1), video(2)], { start: async ({ jobId }) => { if (jobId === 'j1') throw new NoFile('broke off'); } });
+		await beginVideo(host);
+		assert.deepEqual(w.log.slice(2), ['stop', 'settle video:j1 0', 'tell j1 failed 0'], 'not released: it would be the next one again');
+		w.time += 31 * 60_000;
+		await beginVideo(host);
+		w.answer = { state: 'none' };
+		await pass();
+		assert.ok(w.log.includes('tell j2 none 60'));
+	});
+
+	it('api-videos away before the start: the video waits on, and it is asked again in ten minutes', async () => {
+		const { w, host } = world([video(1), video(1)], { wanted: async () => { throw new Error('away'); } });
+		await beginVideo(host);
+		assert.deepEqual(w.log, [`next ${max}`, 'release j1']);
+		w.time += 9 * 60_000;
+		await beginVideo(host);
+		assert.equal(w.log.length, 2);
+		w.time += 60_000;
+		await beginVideo(host);
+		assert.equal(w.log.length, 4);
+	});
+
+	it('a limit that could not be read makes it wait for ten minutes, not for hours', async () => {
+		const { w, host } = world([video(1), video(2)], { reserve: async () => ({ granted: false, reason: 'unreadable' }) });
+		await beginVideo(host);
+		assert.equal(w.kept?.rest?.until, w.time + 10 * 60_000);
+	});
+
+	it('stops when the video is not wanted any more, which is asked every five minutes', async () => {
+		let wanted = true;
+		let asked = 0;
+		const { w, host, pass } = world([video(1)], { wanted: async (_job, file) => (file || asked++, wanted) });
+		await beginVideo(host);
+		await pass(14);
+		assert.deepEqual([asked, w.log.includes('stop')], [2, false]);
+		wanted = false;
+		await pass();
+		assert.deepEqual(w.log.slice(3, 7), ['tell j1 dropped 900', 'unhold v1', 'stop', 'settle video:j1 900']);
+		const away = world([video(1)], { wanted: async (_job, file) => { if (file) return true; throw new Error('away'); } });
+		await beginVideo(away.host);
+		await away.pass(20);
+		assert.ok(!away.w.log.includes('stop'), 'no answer is no no');
+	});
+
+	it('one that a restart loses in the middle of the start had no try, but only twice in a row', async () => {
+		for (const answer of [{ state: 'ready' }, null] as const) {
+			let reset = true;
+			const { w, host, pass } = world([video(1), video(1), video(1)], { start: () => (reset ? new Promise(() => undefined) : Promise.resolve()) });
+			w.answer = answer;
+			for (const ends of ['release j1', 'release j1', 'tell j1 failed 60']) {
+				w.log.length = 0;
+				// The object dies in it, and the next one finds what was stored
+				void beginVideo(host);
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				await pass();
+				assert.ok(w.log.includes(ends) && w.log.includes('stop') && w.log.includes('settle video:j1 60'), `${w.log}`);
+				w.time += 3 * 3600_000;
+			}
+			reset = false;
+		}
+		// Another video's losses are not its own
+		const other = world([video(1)], { start: () => new Promise(() => undefined) });
+		other.w.kept = { lost: { videoId: 'v2', times: 2 } };
+		other.w.answer = null;
+		void beginVideo(other.host);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		await other.pass();
+		assert.ok(other.w.log.includes('release j1'));
+		// Later in the check it is a try: it was paid for
+		const { w, host, pass } = world([video(1)]);
+		await beginVideo(host);
+		await pass();
+		w.answer = { state: 'ready' };
+		await pass();
+		assert.ok(w.log.includes('tell j1 failed 120'));
+	});
+
+	it('a restart between two steps of the end pays once, keeps the money once, and tells nobody twice', async () => {
+		const steps = ['hold', 'tell', 'stop', 'settle'] as const;
+		for (const dies of steps) {
+			let armed = true;
+			const { w, host } = world([video(1)]);
+			const real = host[dies] as (...args: unknown[]) => Promise<unknown>;
+			// It was done, and the object died before it heard so
+			(host as unknown as Record<string, unknown>)[dies] = async (...args: unknown[]) => { const done = await real(...args); if (armed) { armed = false; await new Promise(() => undefined); } return done; };
+			await beginVideo(host);
+			w.answer = { state: 'women' };
+			w.time += 60_000;
+			void tickVideo(host);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			w.time += 60_000;
+			await tickVideo(host);
+			const count = (what: string) => w.log.filter((l) => l.startsWith(what)).length;
+			assert.deepEqual([count('settle'), count('unhold'), w.kept], [1, 0, {}], dies);
+			assert.equal(count('tell'), dies === 'tell' ? 2 : 1, dies);
+			assert.ok(dies === 'hold' ? count('hold') === 2 && count('tell') === 1 : count('hold') === 1, `${dies}: told again it may be used already`);
+		}
+	});
+
+	it('an amount that could not be settled stays counted, and the next one begins all the same', async () => {
+		const { w, host, pass } = world([video(1), video(2)], { settle: async () => { throw new Error('away'); } });
+		await beginVideo(host);
+		w.answer = { state: 'none' };
+		await pass();
+		assert.ok(w.log.includes('start j2'));
 	});
 
 	it('an old look does nothing, and a run whose look was lost is found by the cron', async () => {

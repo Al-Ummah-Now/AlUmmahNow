@@ -208,8 +208,25 @@ describe('the job of the blurred version', () => {
 			await pass(0);
 			w.answer = { jobId: 'women-job-1', ...answer };
 			await run.giveWay();
-			assert.deepEqual([w.up, w.left, count('settle'), w.log.at(-1)], [false, 1, 1, told]);
+			assert.deepEqual([w.up, w.left, count('settle'), count('report')], [false, 1, 1, 0], 'the upload does not wait until it is told');
+			await pass(0);
+			assert.equal(w.log.at(-1), told);
 		}
+	});
+
+	it('an upload does not wait for a look that is under way', async () => {
+		const { w, run, next, pass } = world();
+		await run.take(job());
+		await pass(0);
+		const ask = Object.getOwnPropertyDescriptor(run, 'host')!.value as { ask: () => Promise<unknown> };
+		const real = ask.ask;
+		ask.ask = () => { ask.ask = real; return new Promise(() => undefined); };
+		const look = next();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		const began = Date.now();
+		await run.giveWay();
+		await look;
+		assert.ok(Date.now() - began < 1000 && !w.up);
 	});
 
 	it('a container that is gone, or says nothing, when its time is over is an ordinary failed try', async () => {

@@ -586,6 +586,15 @@ export function entitles(row: Pick<SubscriptionRow, 'status' | 'access_until'>, 
 	return ENTITLING.includes(row.status as BillingSubscriptionStatus) && (row.access_until === null || row.access_until > at);
 }
 
+/** Whether the person has a plan that is paid for (or given by an admin) now: `entitles` as one indexed read. */
+export async function hasEntitlingSubscription(database: D1Database, userId: string, now = new Date()): Promise<boolean> {
+	const row = await database
+		.prepare(`SELECT 1 AS x FROM billing_subscriptions WHERE user_id = ? AND status IN (${ENTITLING.map(() => '?').join(', ')}) AND (access_until IS NULL OR access_until > ?) LIMIT 1`)
+		.bind(userId, ...ENTITLING, now.toISOString())
+		.first();
+	return !!row;
+}
+
 /** Brings the user's creator tier in line with their subscriptions. */
 export async function syncEntitlement(env: BillingEnv, userId: string, now = new Date()): Promise<{ from: string | null; to: string | null; changed: boolean }> {
 	const at = now.toISOString();
