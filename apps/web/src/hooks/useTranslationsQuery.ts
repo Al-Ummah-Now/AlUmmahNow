@@ -12,7 +12,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { getTranslations as getApiTranslations } from "@/lib/api/i18n";
-import { getTranslations as getStaticTranslations } from "@/lib/i18n/utils";
+import { getTranslations as getStaticTranslations } from "@/lib/i18n/utils/getTranslations";
 import { logger } from "@/lib/logger-client";
 import type { SupportedLanguage } from "@/lib/i18n/types";
 import { applyTranslationOverrides, withBuiltInKinds } from "@al-ummah/shared-types";
