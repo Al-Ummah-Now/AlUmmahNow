@@ -6,13 +6,13 @@
  *   POST /internal/blur-corrections                { kind, subject }: the case of any picture or video
  *   GET  /internal/blur-corrections/:id
  *   POST /internal/blur-corrections/:id/look       the clear picture or video, for a short time; written down first
- *   POST /internal/blur-corrections/:id/decision   { decision, version, people?, moments? }: moments are of a video, where all of the picture is blurred; without them `blur` takes those of the reports
+ *   POST /internal/blur-corrections/:id/decision   { decision, version, people? }: of a video, who is shown or blurred, and the places that are marked
  *   POST /internal/blur-corrections/:id/undo       { version }, for ten minutes
  */
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { apiError } from '../../lib/api-error';
-import { caseFor, CorrectionError, decideCorrection, listCorrections, MOMENT_MARGINS, MOMENTS, readCorrection, recordLook, undoDecision, type CorrectionsEnv, type People } from '../../lib/media/blur-corrections';
+import { caseFor, CorrectionError, decideCorrection, listCorrections, MARK_MS, MARK_PART, MARKS, readCorrection, recordLook, undoDecision, type CorrectionsEnv, type People } from '../../lib/media/blur-corrections';
 import { applyPlayback, choosePlayback } from '../../lib/media/playback';
 import { clearUrl } from '../../lib/media/picture-blur';
 
@@ -24,14 +24,16 @@ const Cursor = z.string().regex(/^-?\d{1,16}~[\w-]{1,64}$/).optional();
 const Open = z.object({ actorId, kind: z.enum(['picture', 'video']), subject: z.string().min(1).max(500) });
 const Look = z.object({ actorId });
 const Undo = z.object({ actorId, version });
+/** A box as left, top, right, bottom, from 0 to 1 */
+const Mark = z.object({ fromMs: z.number().int().min(0).max(1e9), toMs: z.number().int().max(1e9), box: z.tuple([part, part, part, part]) })
+	.refine(({ fromMs, toMs, box: [x0, y0, x1, y1] }) => toMs - fromMs >= MARK_MS[0] && toMs - fromMs <= MARK_MS[1] && x1 > x0 && y1 > y0 && (x1 - x0) * (y1 - y0) <= MARK_PART);
 const Decide = Undo.extend({
 	decision: z.enum(['keep', 'show', 'blur', 'people']),
 	people: z.object({
 		people: z.array(z.object({ n: z.number().int().min(1).max(1000), show: z.boolean() })).max(200),
-		missed: z.array(z.object({ atMs: z.number().int().min(0), box: z.tuple([part, part, part, part]) })).max(50),
+		marks: z.array(Mark).max(MARKS),
 	}).optional(),
-	moments: z.array(z.object({ atMs: z.number().int().min(0).max(1e9), marginMs: z.number().int().min(MOMENT_MARGINS[0]).max(MOMENT_MARGINS[1]) })).max(MOMENTS).optional(),
-}).refine((d) => (d.decision === 'people') === !!d.people && (!d.moments || d.decision === 'people' || d.decision === 'blur'));
+}).refine((d) => (d.decision === 'people') === !!d.people);
 
 type Env = { Bindings: CorrectionsEnv };
 const STATUS = { not_found: 404, off: 404, own: 403, not_owner: 403, too_many: 429 } as const;

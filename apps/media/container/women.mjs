@@ -44,11 +44,10 @@ export function maskSize({ width, height }) {
 
 /**
  * Where to blur, as stretches: from `from` to `to` (ms) she goes from `a` to `b` ([left, top, right, bottom], 0 to 1).
- * A track has its looks (`at`, `box`, `blur`); a stretch is blurred when either of its ends is. `whole`: times in which all of
- * the picture is, which only a person decides.
+ * A track has its looks (`at`, `box`, `blur`); a stretch is blurred when either of its ends is.
  */
-export function stretches({ tracks, whole = [] }) {
-	const out = whole.map(({ from, to }) => ({ from, to, whole: true }));
+export function stretches({ tracks }) {
+	const out = [];
 	for (const { at, box, blur } of tracks) {
 		at.forEach((t, i) => {
 			if (blur[i] && i === 0) out.push({ from: t - LOOK_MS, to: t, a: box[0], b: box[0] });
@@ -76,10 +75,6 @@ export function* masks(places, { size, source, durationMs }) {
 		live = live.filter((s) => s.to > from);
 		const mask = Buffer.alloc(W * H);
 		for (const s of live) {
-			if (s.whole) {
-				mask.fill(255);
-				break;
-			}
 			const at = (t) => {
 				const k = Math.min(1, Math.max(0, (t - s.from) / Math.max(1, s.to - s.from)));
 				return s.a.map((v, i) => v + (s.b[i] - v) * k);

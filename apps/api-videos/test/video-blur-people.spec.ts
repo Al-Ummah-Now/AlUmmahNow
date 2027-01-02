@@ -3,9 +3,9 @@ import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { blurPlay, forgetFeatureSwitches, isWomenJobMessage, writeFeatureSwitch, type WomenPlaces } from '@al-ummah/shared-types';
 import { blurWomenOn, forgetBlurWomen } from '../src/lib/blur-women';
-import { caseFor, CorrectionError, decideCorrection, MOMENT_MARGIN_MS, readCorrection, requestCorrection, saveVideoCheck, undoDecision, type Decision } from '../src/lib/media/blur-corrections';
+import { caseFor, CorrectionError, decideCorrection, MARK_MARGIN_MS, readCorrection, requestCorrection, saveVideoCheck, undoDecision, type Decision } from '../src/lib/media/blur-corrections';
 import { applyVersionReport, checkFirst, forgetVideoBlur, orderVersion, versionWork } from '../src/lib/media/video-blur-make';
-import { blursAnybody, decidedPlaces, MARKED_MS, NOTHING, peopleOf } from '../src/lib/media/video-blur-people';
+import { blursAnybody, decidedPlaces, NOTHING, peopleOf } from '../src/lib/media/video-blur-people';
 import { nextVideo, recheckVideos, saveCheck } from '../src/lib/media/video-blur-queue';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -18,32 +18,35 @@ const RIGHT: Box = [0.6, 0.1, 0.8, 0.9];
 const at = [0, 10_000, 20_000];
 const track = (box: Box, blur: boolean) => ({ at, box: [box, box, box], blur: [blur, blur, blur] });
 /** 1: a woman on the left. 2: a man on the right */
+const MIDDLE: Box = [0.4, 0, 0.5, 1];
+const mark = (ms: number, margin = 1000, box = MIDDLE) => ({ fromMs: ms - margin, toMs: ms + margin, box });
+const marks = (ms: number, margin = 1000) => ({ people: { people: [], marks: [mark(ms, margin)] } });
+/** That place, as the maker of the version reads it */
+const marked = (ms: number, margin = 1000, box = MIDDLE) => ({ at: [ms - margin, ms + margin], box: [box, box], blur: [true, true] });
 const PLACES: WomenPlaces = { tracks: [track(LEFT, true), track(RIGHT, false)] };
 
 describe('a decision on top of what the check found', () => {
 	const blurred = (p: WomenPlaces) => p.tracks.map((t) => t.blur.every(Boolean));
 	it('shows or blurs the one who is at that place then', () => {
 		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 10_100, box: [0.12, 0.1, 0.32, 0.9], show: true }] })), [false, false]);
-		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, missed: [{ atMs: 9900, box: RIGHT }] })), [true, true], 'somebody it took for a man');
+		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 9900, box: RIGHT, show: false }] })), [true, true], 'somebody it took for a man');
 		assert.deepEqual(blurred(PLACES), [true, false], 'what was found is not changed');
 	});
-	it('blurs a place for some seconds where the check followed nobody; nobody to show there changes nothing', () => {
-		const middle: Box = [0.4, 0, 0.5, 1];
-		assert.deepEqual(decidedPlaces(PLACES, { ...NOTHING, missed: [{ atMs: 2000, box: middle }] }).tracks[2], { at: [0, 2000 + MARKED_MS], box: [middle, middle], blur: [true, true] });
+	it('blurs a marked place beside what was found, which stays as it is; nobody to show there changes nothing', () => {
+		assert.deepEqual(decidedPlaces(PLACES, { ...NOTHING, marks: [mark(2000), mark(4000, 1000, RIGHT)] }).tracks, [...PLACES.tracks, marked(2000), marked(4000, 1000, RIGHT)]);
 		// Somebody close beside her is not her
 		const beside: Box = [0.24, 0.1, 0.44, 0.9];
 		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 10_000, box: beside, show: true }] })), [true, false]);
 		// The right place, but long before or after the person is there
 		assert.equal(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 15_000, box: LEFT, show: true }] }).tracks[0]!.blur[0], true);
-		assert.equal(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 0, box: middle, show: true }] }).tracks.length, 2);
+		assert.equal(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 0, box: MIDDLE, show: true }] }).tracks.length, 2);
 	});
-	it('blurs all of the picture around a moment, and blurs rather than shows where two say different things', () => {
-		assert.deepEqual(decidedPlaces({ tracks: [] }, { ...NOTHING, whole: [{ atMs: 3000, marginMs: 10_000 }] }), { tracks: [], whole: [{ from: 0, to: 13_000 }] });
-		assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people: [{ atMs: 0, box: LEFT, show: true }], missed: [{ atMs: 0, box: LEFT }] })), [true, false]);
-		assert.deepEqual([blursAnybody({ tracks: [] }), blursAnybody(PLACES), blursAnybody({ tracks: [], whole: [{ from: 0, to: 1 }] })], [false, true, true]);
+	it('blurs rather than shows where two say different things', () => {
+		for (const people of [[{ atMs: 0, box: LEFT, show: false }, { atMs: 10_000, box: LEFT, show: true }], [{ atMs: 0, box: LEFT, show: true }, { atMs: 10_000, box: LEFT, show: false }]]) assert.deepEqual(blurred(decidedPlaces(PLACES, { ...NOTHING, people })), [true, false]);
+		assert.deepEqual([blursAnybody({ tracks: [] }), blursAnybody(PLACES), blursAnybody(decidedPlaces({ tracks: [] }, { ...NOTHING, marks: [mark(1000)] }))], [false, true, true]);
 	});
 	it('the team sees everybody by number, as they are blurred now', () => {
-		assert.deepEqual(peopleOf(PLACES, { ...NOTHING, missed: [{ atMs: 10_000, box: RIGHT }] }), [
+		assert.deepEqual(peopleOf(PLACES, { ...NOTHING, people: [{ atMs: 10_000, box: RIGHT, show: false }] }), [
 			{ n: 1, fromMs: 0, toMs: 20_000, atMs: 10_000, box: LEFT, blurred: true }, { n: 2, fromMs: 0, toMs: 20_000, atMs: 10_000, box: RIGHT, blurred: true }]);
 	});
 });
@@ -104,51 +107,62 @@ describe('a decision about a video', () => {
 	it('person by person: what plays stays until the new version is there, and the case is done with it', async () => {
 		const s = await setup();
 		const before = (await s.read()).womenBlur.blurred.rev;
-		const { id, applied } = await s.decide('people', { people: { people: [{ n: 1, show: true }, { n: 2, show: false }], missed: [] } });
+		const { id, applied } = await s.decide('people', { people: { people: [{ n: 1, show: true }, { n: 2, show: false }], marks: [] } });
 		assert.deepEqual([applied, s.jobs().length, (await s.read()).womenBlur.blurred.rev], ['waits', 2, before]);
 		assert.deepEqual((await readCorrection(s.env, id, NOW)).video!.people.map((p) => p.blurred), [false, true]);
 		assert.deepEqual((await s.make()).tracks.map((t) => t.blur[0]), [false, true]);
 		assert.notEqual((await s.read()).womenBlur.blurred.rev, before);
 		assert.deepEqual([(await s.one()).apply, blurPlay(await s.read()).play], ['done', 'blurred']);
 		// Somebody else is decided about later: the first one stays as decided
-		await s.decide('people', { people: { people: [{ n: 2, show: true }], missed: [{ atMs: 50_000, box: RIGHT }] } });
+		await s.decide('people', { people: { people: [{ n: 2, show: true }], marks: [mark(50_000, 1000, RIGHT)] } });
 		assert.deepEqual((await s.make()).tracks.map((t) => t.blur[0]), [false, false, true]);
-		await assert.rejects(s.decide('people', { people: { people: [{ n: 3, show: true }], missed: [] } }), refused('nothing_to_correct'));
-		await assert.rejects(s.decide('people', { people: { people: [], missed: [{ atMs: 61_000, box: RIGHT }] } }), refused('nothing_to_correct'), 'after its end');
+		await assert.rejects(s.decide('people', { people: { people: [{ n: 3, show: true }], marks: [] } }), refused('nothing_to_correct'));
+		await assert.rejects(s.decide('people', { people: { people: [], marks: [mark(61_000)] } }), refused('nothing_to_correct'), 'after its end');
 	});
 
 	it('with everybody shown nobody is blurred, and nothing is made', async () => {
 		const s = await setup();
-		const { applied } = await s.decide('people', { people: { people: [{ n: 1, show: true }], missed: [] } });
+		const { applied } = await s.decide('people', { people: { people: [{ n: 1, show: true }], marks: [] } });
 		assert.deepEqual([applied, s.jobs().length, (await s.read()).womenBlur.result, blurPlay(await s.read()).play], ['done', 1, 'none', 'clear']);
 	});
 
-	it('`blur`: all of the picture around the time of the reports, with a margin the team can change; without a time somebody has to say it', async () => {
+	it('a marked place, which a video has to have: the team sees the times of the reports, and nothing is blurred by those alone', async () => {
 		const s = await setup(null);
-		await requestCorrection(s.env, { kind: 'video', subject: ID, userId: 'a', want: 'blur' }, NOW);
-		await assert.rejects(s.decide('blur'), refused('no_time'));
+		for (const [userId, atMs] of [['a', undefined], ['b', 30_000], ['c', 90_000]] as const) await requestCorrection(s.env, { kind: 'video', subject: ID, userId, want: 'blur', atMs }, NOW);
+		await assert.rejects(s.decide('blur'), refused('no_place'));
 		assert.equal(s.jobs().length, 0);
-		for (const [userId, atMs] of [['b', 30_000], ['c', 90_000]] as const) await requestCorrection(s.env, { kind: 'video', subject: ID, userId, want: 'blur', atMs }, NOW);
-		const { id } = await s.decide('blur');
-		assert.deepEqual((await readCorrection(s.env, id, NOW)).requests.map((r) => r.atMs), [null, 30_000, 60_000], 'never after its end');
+		const { id } = await s.decide('people', marks(30_000, MARK_MARGIN_MS));
+		const seen = await readCorrection(s.env, id, NOW);
+		assert.deepEqual([seen.requests.map((r) => r.atMs), seen.video], [[null, 30_000, 60_000], { people: [], marks: [mark(30_000, 10_000)], marginMs: 10_000 }], 'never after its end');
 		assert.equal(blurPlay(await s.read()).play, 'clear', 'until it is there');
-		assert.deepEqual(await s.make(), { tracks: [], whole: [30_000, 60_000].map((ms) => ({ from: ms - MOMENT_MARGIN_MS, to: ms + MOMENT_MARGIN_MS })) });
+		assert.deepEqual(await s.make(), { tracks: [marked(30_000, 10_000)] });
 		assert.equal(blurPlay(await s.read()).play, 'blurred');
-		await s.decide('blur', { moments: [{ atMs: 30_000, marginMs: 2000 }] });
-		assert.deepEqual((await s.make()).whole, [{ from: 28_000, to: 32_000 }]);
-		await assert.rejects(s.decide('blur', { moments: [{ atMs: 30_000, marginMs: 2000 }] }), refused('nothing_to_correct'), 'it is so already');
+		await assert.rejects(s.decide('people', marks(30_000, 10_000)), refused('nothing_to_correct'), 'it is so already');
+		// Those sent now are all there are; one ends with the video
+		await s.decide('people', { people: { people: [], marks: [mark(59_500)] } });
+		assert.deepEqual(await s.make(), { tracks: [{ ...marked(59_500), at: [58_500, 60_000] }] });
+		// None any more: nobody is blurred
+		assert.equal((await s.decide('people', { people: { people: [], marks: [] } })).applied, 'done');
+		assert.equal(blurPlay(await s.read()).play, 'clear');
 	});
 
 	it('stays after a new check of the same file, whatever that finds, and ends with another file', async () => {
 		for (const found of [{ tracks: [track(RIGHT, false), track([0.11, 0.1, 0.31, 0.9], true)] }, null]) {
 			const s = await setup();
-			await s.decide('people', { moments: [{ atMs: 30_000, marginMs: 1000 }], people: { people: [{ n: 1, show: true }], missed: [] } });
+			await s.decide('people', { people: { people: [{ n: 1, show: true }], marks: [mark(30_000)] } });
 			await s.make();
 			await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'waiting', next_at = 0").run();
 			assert.deepEqual(await s.check(found), { saved: true, making: true });
 			const made = await s.make();
-			assert.deepEqual([made.tracks.some((t) => t.blur[0]), made.whole], [false, [{ from: 29_000, to: 31_000 }]], 'she has another number now');
+			assert.deepEqual(made.tracks.filter((t) => t.blur[0]), [marked(30_000)], 'she has another number now');
 			assert.equal(blurPlay(await s.read()).play, 'blurred');
+			if (found) {
+				// By her new number she can be blurred again, whatever was decided by the old one
+				await s.decide('people', { people: { people: [{ n: 2, show: false }], marks: [] } });
+				assert.deepEqual((await s.make()).tracks.map((t) => t.blur[0]), [false, true]);
+				await s.decide('people', { people: { people: [{ n: 2, show: true }], marks: [mark(30_000)] } });
+				assert.deepEqual((await s.make()).tracks.map((t) => t.blur[0]), [false, false, true]);
+			}
 			await s.env.videos.put(ID, JSON.stringify({ ...(await s.read()), uploadRound: 1 }));
 			await s.env.SEARCH_DB.prepare("UPDATE media_jobs SET job_id = 'encode-2'").run();
 			await s.check(PLACES);
@@ -159,7 +173,7 @@ describe('a decision about a video', () => {
 	it('its undo makes what was there before, also while the new one is made', async () => {
 		for (const late of [false, true]) {
 			const s = await setup();
-			const { id, version } = await s.decide('blur', { moments: [{ atMs: 30_000, marginMs: 1000 }] });
+			const { id, version } = await s.decide('people', marks(30_000));
 			if (late) await s.make();
 			await undoDecision(s.env, { id, actorId: 'mod', version }, NOW + 1);
 			assert.deepEqual([await s.make(), (await s.row()).decided_json, (await s.one()).apply, blurPlay(await s.read()).play], [PLACES, null, 'done', 'blurred'], String(late));
@@ -167,7 +181,7 @@ describe('a decision about a video', () => {
 		// Nobody had been found: nothing is made, and what is under way is not taken
 		for (const late of [false, true]) {
 			const s = await setup(null);
-			const { id, version } = await s.decide('blur', { moments: [{ atMs: 30_000, marginMs: 1000 }] });
+			const { id, version } = await s.decide('people', marks(30_000));
 			if (late) await s.make();
 			await undoDecision(s.env, { id, actorId: 'mod', version }, NOW + 1);
 			assert.deepEqual([(await s.read()).womenBlur.result, blurPlay(await s.read()).play, s.jobs().length], ['none', 'clear', 1], String(late));
@@ -185,13 +199,13 @@ describe('a decision about a video', () => {
 
 	it('one that was not checked is refused and checked next, also where its check had been given up', async () => {
 		const s = await setup('unchecked');
-		await assert.rejects(s.decide('blur', { moments: [{ atMs: 1, marginMs: 1000 }] }), refused('not_checked'));
+		await assert.rejects(s.decide('people', marks(1)), refused('not_checked'));
 		assert.deepEqual([(await s.row()).rank, (await s.row()).state, s.jobs().length, blurPlay(await s.read()).play], [1, 'waiting', 0, 'clear']);
 		await s.env.SEARCH_DB.prepare("UPDATE video_blur SET state = 'failed', rank = 0, tries = 2").run();
 		await assert.rejects(caseFor(s.env, 'video', ID, NOW), refused('not_checked'));
 		await s.check(null);
 		assert.equal((await s.row()).rank, 0, 'nobody waits any more');
-		assert.equal((await s.decide('blur', { moments: [{ atMs: 1, marginMs: 1000 }] })).applied, 'waits');
+		assert.equal((await s.decide('people', marks(1))).applied, 'waits');
 	});
 
 	it('asking again while it waits gives no new tries, and nothing checked is checked again', async () => {
@@ -209,7 +223,7 @@ describe('a decision about a video', () => {
 
 	it('an order lasts through an answer that comes before it, and through a new encode', async () => {
 		const s = await setup();
-		const { id } = await s.decide('blur', { moments: [{ atMs: 30_000, marginMs: 1000 }] });
+		const { id } = await s.decide('people', marks(30_000));
 		await s.env.SEARCH_DB.prepare("UPDATE blur_cases SET apply = 'due'").run();
 		assert.equal(await saveVideoCheck(s.env, ID, { of: (await s.read()).r2.rev, result: 'women' }, NOW), 'written');
 		assert.equal((await s.one()).apply, 'due');
@@ -223,7 +237,7 @@ describe('a decision about a video', () => {
 
 	it('a decision is never used for another file, and what the team shows is not made by asking again', async () => {
 		const s = await setup();
-		await s.decide('blur', { moments: [{ atMs: 30_000, marginMs: 1000 }] });
+		await s.decide('people', marks(30_000));
 		await s.make();
 		const video = await s.read();
 		await s.env.videos.put(ID, JSON.stringify({ ...video, uploadRound: 1 }));
@@ -237,7 +251,7 @@ describe('a decision about a video', () => {
 	it('leaves no file of places behind', async () => {
 		const s = await setup();
 		for (const n of [1, 2, 3]) {
-			await s.decide('blur', { moments: [{ atMs: n * 1000, marginMs: 1000 }] });
+			await s.decide('people', marks(n * 1000));
 			await s.make();
 			assert.equal(s.placeFiles(), 2, 'the check\'s, and what the version was made from');
 		}
@@ -247,7 +261,7 @@ describe('a decision about a video', () => {
 
 	it('is not made without the places of the check, should those be gone', async () => {
 		const s = await setup();
-		await s.decide('blur', { moments: [{ atMs: 1000, marginMs: 1000 }] });
+		await s.decide('people', marks(1000));
 		await s.env.MEDIA_PRIVATE.delete((await s.row()).places);
 		await assert.rejects(versionWork(s.env, s.jobs().at(-1)!, NOW), /gone/);
 	});

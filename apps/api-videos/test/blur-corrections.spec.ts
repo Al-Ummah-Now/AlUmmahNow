@@ -673,7 +673,7 @@ describe('videos', () => {
 		assert.equal((await decide(id, 'show')).applied, 'done');
 		assert.equal((await read()).womenBlur.result, 'none');
 		assert.equal(blurPlay(await read()).play, 'clear');
-		await assert.rejects(decide(id, 'blur'), refused('no_time'), 'a video is never blurred as a whole');
+		await assert.rejects(decide(id, 'blur'), refused('no_place'), 'a video is never blurred as a whole');
 	});
 	it('a report joins the list and changes nothing by itself, before a decision and after it', async () => {
 		for (const womenBlur of [{ of: REV, result: 'women', blurred }, { of: REV, result: 'none' }]) {
@@ -1025,6 +1025,16 @@ describe('the internal routes', () => {
 		assert.equal((await call(`/${id}/decision`, post({ actorId: 'mod', decision: 'show', version: one().version }))).status, 200);
 		assert.equal(row().state, 'none');
 		assert.equal((await call('/nobody')).status, 404);
+	});
+	it('a mark needs a place, a time of a second to ten minutes, and never takes all of the picture', async () => {
+		const { env, ask, one } = await setup();
+		await ask();
+		const box = [0.4, 0.1, 0.6, 0.9];
+		const status = async (mark: object) => (await createBlurCorrectionsInternalRouter().request(`/${one().id}/decision`, post({ actorId: 'mod', decision: 'people', version: 99, people: { people: [], marks: [mark] } }), env)).status;
+		for (const mark of [{ fromMs: 0, toMs: 20_000 }, { fromMs: 0, toMs: 999, box }, { fromMs: 0, toMs: 600_001, box }, { fromMs: 5000, toMs: 1000, box }, { fromMs: -1, toMs: 5000, box }, { box },
+			{ fromMs: 0, toMs: 5000, box: [0, 0, 1, 1] }, { fromMs: 0, toMs: 5000, box: [0, 0, 1, 0.81] }, { fromMs: 0, toMs: 5000, box: [0.6, 0.1, 0.4, 0.9] }, { fromMs: 0, toMs: 5000, box: [0.4, 0.5, 0.6, 0.5] }]) assert.equal(await status(mark), 400, JSON.stringify(mark));
+		// Past the checks of its form: refused for its old version
+		for (const mark of [{ fromMs: 0, toMs: 1000, box }, { fromMs: 0, toMs: 600_000, box: [0, 0, 1, 0.8] }]) assert.equal(await status(mark), 409);
 	});
 	it('the list goes on where a page ended', async () => {
 		const { env, db } = await setup('none');

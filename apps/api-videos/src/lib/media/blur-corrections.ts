@@ -24,23 +24,18 @@ import { blurGreyPictures, setPictureState, type PictureCase, type PictureCheckE
 import { followUpRenditions } from './r2-delivery';
 import { contentOf, isHeld, writeAnswer, type AnsweredVideo, type Result } from './video-blur-answer';
 import { checkFirst, placesOfVideo, versionForDecision } from './video-blur-make';
-import { blursAnybody, decidedPlaces, NOTHING, peopleOf, type VideoDecision } from './video-blur-people';
+import { blursAnybody, decidedPlaces, NOTHING, numberAt, peopleOf, type Mark, type VideoDecision } from './video-blur-people';
 
 export type CorrectionsEnv = PictureCheckEnv & { channels?: R2Bucket };
 export type Kind = 'picture' | 'video';
 export type Want = 'show' | 'blur';
-/** keep: as it is. show: no woman is in it. blur: a picture, all of it. people: person by person, in a video */
+/** keep: as it is. show: no woman is in it. blur: a picture, all of it. people: in a video, person by person and place by place; never all of its picture */
 export type Decision = 'keep' | 'show' | 'blur' | 'people';
-export interface Moment {
-	atMs: number;
-	/** All of the picture is blurred so long before and after */
-	marginMs: number;
-}
 export interface People {
 	/** People the check found, by their number in it (readCorrection). Who is left out stays as decided before */
 	people: { n: number; show: boolean }[];
-	/** Everybody it missed: where in the picture, as parts of its width and height */
-	missed: { atMs: number; box: [number, number, number, number] }[];
+	/** Everybody it missed: where in the picture, as parts of its width and height, and how long. All of them, as they replace those before */
+	marks: Mark[];
 }
 
 /** What one person may ask for in a day, for all pictures and videos together */
@@ -56,14 +51,15 @@ const HOUR_MS = 60 * MINUTE_MS;
 const AT_ONCE = 10;
 export const PAGE = 30;
 
-/** Blurred before and after the moment of a report, until the team says otherwise; and the least and the most they can say */
-export const MOMENT_MARGIN_MS = 10_000;
-export const MOMENT_MARGINS = [1000, 10 * 60_000] as const;
-/** Moments of one video */
-export const MOMENTS = 50;
+/** A mark is this long before and after the moment of a report, until the team says otherwise; and how long one may be */
+export const MARK_MARGIN_MS = 10_000;
+export const MARK_MS = [1000, 10 * 60_000] as const;
+/** The largest part of the picture that one mark may take: all of a video's picture is never blurred */
+export const MARK_PART = 0.8;
+export const MARKS = 200;
 
-/** not_checked: a video that is checked next now. no_time: nobody said when in the video she is */
-export type CorrectionProblem = 'not_checked' | 'no_time' | 'not_found' | 'nothing_to_correct' | 'not_owner' | 'already_decided' | 'too_many' | 'own' | 'changed' | 'too_late' | 'off';
+/** not_checked: a video that is checked next now. no_place: in a video it has to be said where she is */
+export type CorrectionProblem = 'not_checked' | 'no_place' | 'not_found' | 'nothing_to_correct' | 'not_owner' | 'already_decided' | 'too_many' | 'own' | 'changed' | 'too_late' | 'off';
 export class CorrectionError extends Error {
 	constructor(readonly code: CorrectionProblem) {
 		super(code);
@@ -295,7 +291,7 @@ export async function readCorrection(env: CorrectionsEnv, id: string, now = Date
 	}));
 	const shown = found.picture ? found.picture.state : blurPlay(found.video!).play;
 	return { id, kind, subject, status, waitingSince, decision, decidedBy, decidedAt, applied: apply, version, shown, requests: (asked.results ?? []).map((r) => ({ ...r, owner: !!r.owner })), log: log.results ?? [],
-		...(found.video ? { video: { people: places ? peopleOf(places.found, decided) : [], missed: decided.missed, moments: decided.whole, marginMs: MOMENT_MARGIN_MS } } : {}) };
+		...(found.video ? { video: { people: places ? peopleOf(places.found, decided) : [], marks: decided.marks, marginMs: MARK_MARGIN_MS } } : {}) };
 }
 
 /** Oldest request first; what was decided, newest first. */
@@ -324,33 +320,26 @@ export async function recordLook(env: CorrectionsEnv, id: string, actorId: strin
 	return { picture: found.picture, video: found.video };
 }
 
-/** What the file is, or is about to be, with what was decided about single people and moments. */
+/** What the file is, or is about to be, with what was decided about single people and places. */
 function stateOf(one: Case, found: Subject): Target {
 	const target = one.targetJson ? (JSON.parse(one.targetJson) as Target) : null;
 	if (target && one.apply === 'due') return target;
 	return target && 'people' in target ? { ...found.now, people: target.people } as Target : found.now;
 }
 
-/** What is to be blurred in a video from now on. What was decided before stays, but for what is said anew. */
-async function videoDecision(env: CorrectionsEnv, one: Case, found: Subject, decision: 'blur' | 'people', people?: People, moments?: Moment[]): Promise<Target> {
+/** What is to be blurred in a video from now on. What was decided about a person before stays, but for what is said anew. */
+async function videoDecision(env: CorrectionsEnv, one: Case, found: Subject, people: People): Promise<Target> {
 	const places = (await placesOfVideo(env as never, found.video! as never))?.found ?? { tracks: [] };
 	const state = stateOf(one, found);
 	const before = ('people' in state && state.people) || NOTHING;
-	let whole = moments ?? before.whole;
-	if (decision === 'blur' && !moments) {
-		const { results } = await env.SEARCH_DB!.prepare(`SELECT DISTINCT at_ms AS atMs FROM blur_requests WHERE case_id = ? AND source = ? AND want = 'blur' AND at_ms IS NOT NULL ORDER BY at_ms LIMIT ${MOMENTS}`).bind(one.id, one.source).all<{ atMs: number }>();
-		whole = (results ?? []).map(({ atMs }) => ({ atMs, marginMs: MOMENT_MARGIN_MS }));
-	}
-	if (decision === 'blur' && !whole.length) throw new CorrectionError('no_time');
 	const everybody = peopleOf(places, NOTHING);
-	const named = (people?.people ?? []).map(({ n, show }) => ({ person: everybody[n - 1], show }));
+	const named = people.people.map(({ n, show }) => ({ person: everybody[n - 1], show }));
 	const length = lengthOf(found) ?? Infinity;
-	if (named.some(({ person }) => !person) || [...whole, ...(people?.missed ?? [])].some(({ atMs }) => atMs > length)) throw new CorrectionError('nothing_to_correct');
+	if (named.some(({ person }) => !person) || people.marks.some(({ fromMs }) => fromMs >= length)) throw new CorrectionError('nothing_to_correct');
 	const said = named.map(({ person, show }) => ({ atMs: person!.atMs, box: person!.box, show }));
 	const decided: VideoDecision = {
-		people: [...before.people.filter((p) => !said.some((s) => s.atMs === p.atMs && String(s.box) === String(p.box))), ...said],
-		missed: people?.missed ?? before.missed,
-		whole,
+		people: [...before.people.filter((p) => !people.people.some(({ n }) => n === numberAt(places, p))), ...said].sort((a, b) => a.atMs - b.atMs || String(a.box).localeCompare(String(b.box))),
+		marks: people.marks.map((mark) => ({ ...mark, toMs: Math.min(mark.toMs, length) })),
 	};
 	if (JSON.stringify(decided) === JSON.stringify(before)) throw new CorrectionError('nothing_to_correct');
 	// The version made for her is then taken, also where the check had found no woman
@@ -368,17 +357,18 @@ function targetOf(one: Case, found: Subject, decision: 'keep' | 'show' | 'blur')
 }
 
 /** `version`: what the person saw; somebody else's decision in between refuses this one. */
-export async function decideCorrection(env: CorrectionsEnv, { id, actorId, decision, version, people, moments }: { id: string; actorId: string; decision: Decision; version: number; people?: People; moments?: Moment[] }, now = Date.now()) {
+export async function decideCorrection(env: CorrectionsEnv, { id, actorId, decision, version, people }: { id: string; actorId: string; decision: Decision; version: number; people?: People }, now = Date.now()) {
 	await mustBeOn(env);
 	const { one, found } = await forActor(env, id, actorId, now);
 	if (one.version !== version) throw new CorrectionError('changed');
-	const single = decision === 'people' || (decision === 'blur' && !!found.video);
-	if (single && !found.video) throw new CorrectionError('nothing_to_correct');
+	const single = decision === 'people' && people;
+	if (decision === 'blur' && found.video) throw new CorrectionError('no_place');
+	if (decision === 'people' && !(single && found.video)) throw new CorrectionError('nothing_to_correct');
 	if (single && !resultOf(found.video!)) {
 		await checkFirst(env as never, one.subject, now);
 		throw new CorrectionError('not_checked');
 	}
-	const target = single ? await videoDecision(env, one, found, decision as 'blur' | 'people', people, moments) : targetOf(one, found, decision as 'keep' | 'show' | 'blur');
+	const target = single ? await videoDecision(env, one, found, single) : targetOf(one, found, decision as 'keep' | 'show' | 'blur');
 	const said = 'people' in target && single ? target.people : undefined;
 	const db = env.SEARCH_DB!;
 	const [written] = await db.batch([
@@ -388,7 +378,7 @@ export async function decideCorrection(env: CorrectionsEnv, { id, actorId, decis
 				WHERE id = ?1 AND version = ?2 AND (?9 IS NULL OR EXISTS (SELECT 1 FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = blur_cases.of_rev AND state = ?9))`,
 			// The picture as it was read: an answer of the check in between refuses this one
 		).bind(id, version, decision, actorId, now, JSON.stringify({ ...stateOf(one, found), appeal: one.appeal }), JSON.stringify(target), now + LEASE_MS, found.picture?.state ?? null),
-		logOf(env, id, decision, actorId, now, version + 1, said && { people: said.people.length, missed: said.missed.length, moments: said.whole.length }),
+		logOf(env, id, decision, actorId, now, version + 1, said && { people: said.people.length, marks: said.marks.length }),
 	]);
 	if (!written!.meta.changes) throw new CorrectionError('changed');
 	return { version: version + 1, applied: await applyCase(env, id, now), undoUntil: now + UNDO_MS };

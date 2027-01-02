@@ -365,12 +365,12 @@ another request came in since. What is under a takedown, or a video in the trash
   When it is undone the picture is shown again, also one whose check had failed, which can then be checked again.
 - **A failed picture that was checked again since** stays as that check left it: a `keep` or an undo that would have left it `failed` then changes nothing.
 - **A video:** only the check's answer in `womenBlur` is changed, never its versions, so that what moves those always finds them.
-- **`blur` for a video** blurs all of the picture around the moments of the reports (`at_ms`, migration 0203), ten seconds before and after, or around those that the team gives (`moments`, each with a margin of a second to ten minutes).
-  Without any time it is refused (`no_time`).
-- **`people` for a video** names who is shown and who is blurred by their number in the list of the case, and marks who was missed by a place and a time. It is kept by place and time, not by number, so that it also fits a
-  new check of the same file. Somebody the check did not follow is blurred at the marked place for five seconds before and after.
-- **Both make the version again** (`versionForDecision`), from the check's places with the decision put on top (`video-blur-people.ts`); the check's own stay as they were found. The case says `waits` until it is there, and what played before
-  plays until then. It counts against the $30 as every version does. Who is to be blurred wins where two parts of a decision disagree. When nobody is left to blur, nothing is made and the video plays as it is.
+- **All of a video's picture is never blurred**, by a decision neither: `blur` for a video is refused (`no_place`).
+- **`people` for a video** names who is shown and who is blurred by their number in the list of the case, and marks the places of who was missed (`marks`): a time of a second to ten minutes, and a box in parts of the picture's width and height, at
+  most 80% of it. Somebody who moves gets several. The case tells when the people who reported it saw her (`at_ms`, migration 0203), and that a mark begins ten seconds before and ends ten seconds after (`marginMs`). The marks that are sent are all there are; of the people, those that are left out stay as they were decided before.
+- It is kept by place and time, not by number, so that it also fits a new check of the same file.
+- **The version is made again** (`versionForDecision`), without a new check, from the check's places and the marks (`video-blur-people.ts`); the check's own stay as they were found. A marked place gets the same margin and soft edge as every other. The case says `waits` until it is there, and the video
+  plays as before until then. It counts against the $30 as every version does. Who is to be blurred wins where two decisions are about the same person. When nobody is left to blur, nothing is made and the video plays as it is.
 - **A video that was not checked** is refused (`not_checked`), and is the next to be checked.
 - **What a person decided stays** after a later check of the same content, but a `keep` of a video without an answer decides nothing about it. After a
   `people` order that blurs somebody, the version made for it is taken, also where the check had found no woman.

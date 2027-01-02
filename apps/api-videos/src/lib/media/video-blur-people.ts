@@ -9,10 +9,13 @@ type Box = [number, number, number, number];
 export interface VideoDecision {
 	/** People the check followed */
 	people: { atMs: number; box: Box; show: boolean }[];
-	/** Somebody it did not follow, or took for a man */
-	missed: { atMs: number; box: Box }[];
-	/** Around these moments all of the picture is blurred */
-	whole: { atMs: number; marginMs: number }[];
+	/** Places that a person marked, for somebody the check missed: the box is blurred all of that time. Who moves has several */
+	marks: Mark[];
+}
+export interface Mark {
+	fromMs: number;
+	toMs: number;
+	box: Box;
 }
 /** Somebody in the video, by the number the team sees */
 export interface Person {
@@ -29,9 +32,7 @@ export interface Person {
 const NEAR_MS = 1000;
 /** The share of both places that is common, from which on it is the same person */
 const SAME = 0.3;
-/** Somebody who was marked by hand, and whom the check did not follow, is blurred for so long before and after */
-export const MARKED_MS = 5000;
-export const NOTHING: VideoDecision = { people: [], missed: [], whole: [] };
+export const NOTHING: VideoDecision = { people: [], marks: [] };
 
 function common(a: number[], b: number[]): number {
 	const side = (i: 0 | 1) => Math.max(0, Math.min(a[i + 2]!, b[i + 2]!) - Math.max(a[i]!, b[i]!));
@@ -62,22 +63,21 @@ function whoIs(tracks: Track[], atMs: number, box: number[]): Track | undefined 
 	return best?.track;
 }
 
-/** What the version is made from. What the check found is not changed. */
-export function decidedPlaces(found: WomenPlaces, { people, missed, whole }: VideoDecision): WomenPlaces {
+/** The number of whoever is at that place then. 0: nobody the check followed */
+export const numberAt = (found: WomenPlaces, { atMs, box }: { atMs: number; box: number[] }): number => found.tracks.indexOf(whoIs(found.tracks, atMs, box)!) + 1;
+
+/** What the version is made from: the places that were found, as decided, and those that were marked. What the check found is not changed. */
+export function decidedPlaces(found: WomenPlaces, { people, marks }: VideoDecision): WomenPlaces {
 	const tracks = found.tracks.map((track) => ({ ...track }));
-	const marked: Track[] = [];
-	const set = ({ atMs, box }: { atMs: number; box: number[] }, blurred: boolean) => {
-		const one = whoIs(tracks, atMs, box);
-		if (one) one.blur = one.at.map(() => blurred);
-		else if (blurred) marked.push({ at: [Math.max(0, atMs - MARKED_MS), atMs + MARKED_MS], box: [[...box], [...box]], blur: [true, true] });
-	};
 	// Who is to be blurred counts last, should two decisions be about the same person
-	for (const one of people.filter((p) => p.show)) set(one, false);
-	for (const one of [...people.filter((p) => !p.show), ...missed]) set(one, true);
-	return { tracks: [...tracks, ...marked], ...(whole.length ? { whole: whole.map(({ atMs, marginMs }) => ({ from: Math.max(0, atMs - marginMs), to: atMs + marginMs })) } : {}) };
+	for (const { atMs, box, show } of [...people].sort((a, b) => Number(b.show) - Number(a.show))) {
+		const one = whoIs(tracks, atMs, box);
+		if (one) one.blur = one.at.map(() => !show);
+	}
+	return { tracks: [...tracks, ...marks.map(({ fromMs, toMs, box }) => ({ at: [fromMs, toMs], box: [[...box], [...box]], blur: [true, true] }))] };
 }
 
-export const blursAnybody = ({ tracks, whole }: WomenPlaces): boolean => !!whole?.length || tracks.some((t) => t.blur.some(Boolean));
+export const blursAnybody = ({ tracks }: WomenPlaces): boolean => tracks.some((t) => t.blur.some(Boolean));
 
 /** For the team: everybody the check followed, in its order, as they are blurred now. */
 export function peopleOf(found: WomenPlaces, decision: VideoDecision): Person[] {

@@ -72,8 +72,8 @@ app.get('/:id', async (c) => {
 });
 app.post('/:id/look', async (c) => c.json({ success: true, result: await audited(c, 'look', 'blur_correction_looked', {}) }));
 app.post('/:id/decision', async (c) => {
-  const { decision, version, people, moments } = await bodyOf(c);
-  return c.json({ success: true, result: await audited(c, 'decision', 'blur_correction_decided', { decision, version, people, moments }, { decision }) });
+  const { decision, version, people } = await bodyOf(c);
+  return c.json({ success: true, result: await audited(c, 'decision', 'blur_correction_decided', { decision, version, people }, { decision }) });
 });
 app.post('/:id/undo', async (c) => {
   const { version } = await bodyOf(c);

@@ -11,7 +11,7 @@ import { maskSize, masks, MASKS_A_SECOND, stretches, womenArgs } from '../contai
 const source = { width: 1280, height: 720 };
 const size = maskSize(source);
 type Track = { at: number[]; box: number[][]; blur: boolean[] };
-const all = (tracks: Track[], durationMs: number, whole: object[] = []): Buffer[] => [...masks({ tracks, whole }, { size, source, durationMs })];
+const all = (tracks: Track[], durationMs: number): Buffer[] => [...masks({ tracks }, { size, source, durationMs })];
 /** The mask at this moment and place (0 to 1) */
 const at = (list: Buffer[], ms: number, x: number, y: number) => list[Math.floor((ms * MASKS_A_SECOND) / 1000)]![Math.floor(y * size.height) * size.width + Math.floor(x * size.width)];
 const BOX = [0.4, 0.3, 0.6, 0.7];
@@ -32,14 +32,19 @@ describe('where it blurs', () => {
 		assert.deepEqual(stretches({ tracks: [{ at: [0, 200, 400, 600], box: [BOX, BOX, BOX, BOX], blur: [false, true, false, false] }] }).map((s: { from: number; to: number }) => [s.from, s.to]), [[0, 200], [200, 400]]);
 		assert.equal(all([{ at: [0, 200], box: [BOX, BOX], blur: [false, false] }], 400).some((m) => m.some(Boolean)), false);
 	});
+	it('a place that a person marked for a time: a little more than was marked, and nothing else', () => {
+		const list = all([{ at: [2000, 22_000], box: [BOX, BOX], blur: [true, true] }], 60_000);
+		for (const ms of [2000, 12_000, 21_900]) for (const [x, y] of [[0.5, 0.5], [0.385, 0.27], [0.615, 0.73]] as const) assert.equal(at(list, ms, x, y), 255, `${ms} ${x} ${y}`);
+		for (const ms of [1700, 22_300]) assert.equal(list[ms / 100]!.some(Boolean), false, String(ms));
+		assert.equal(at(list, 12_000, 0.1, 0.5), 0);
+	});
 	it('to her last look, also when the length of the video was told too short', () => {
 		const list = all([{ at: [2000, 2600], box: [BOX, BOX], blur: [true, true] }], 1000);
 		for (const ms of [2000, 2700]) assert.equal(at(list, ms, 0.5, 0.5), 255, String(ms));
 	});
-	it('a place at the edge or outside of the picture, and all of it where a person decided so', () => {
-		const list = all([{ at: [0, 200], box: [[-0.2, -0.2, 0.1, 0.1], [0.95, 0.95, 1.3, 1.3]], blur: [true, true] }], 1000, [{ from: 500, to: 700 }]);
+	it('a place at the edge or outside of the picture', () => {
+		const list = all([{ at: [0, 200], box: [[-0.2, -0.2, 0.1, 0.1], [0.95, 0.95, 1.3, 1.3]], blur: [true, true] }], 1000);
 		assert.ok(list.every((m) => m.length === size.width * size.height));
-		assert.ok(list[5]!.every((v) => v === 255) && list[6]!.every((v) => v === 255));
 		assert.equal(list[8]!.some(Boolean), false);
 	});
 });
