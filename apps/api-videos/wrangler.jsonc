@@ -215,14 +215,16 @@
 		{ "name": "PRAYER_LIMITER", "namespace_id": "2351", "simple": { "limit": 60, "period": 60 } },
 		// Our own ads, per IP (docs/features/ads.md). Loose: a mosque or a mobile network shares one address
 		{ "name": "ADS_LIMITER", "namespace_id": "2391", "simple": { "limit": 600, "period": 60 } },
+		// The same ad shown or opened, per network (middleware/bot-protection.ts, allowSameAdCount)
+		{ "name": "AD_COUNT_LIMITER", "namespace_id": "2401", "simple": { "limit": 20, "period": 60 } },
 		// Agent reads and writes per user at the edge, before the D1 tier limits (wiki AUN-AGENTS §6.4; ceilings, not the limits)
 		{ "name": "AGENT_READ_LIMITER", "namespace_id": "2371", "simple": { "limit": 600, "period": 60 } },
 		{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2381", "simple": { "limit": 120, "period": 60 } }
 	],
 	// The pictures of our ads are decoded and written again (lib/ads/image.ts); a picture that a person blurred, as a few dots of colour (lib/media/picture-tiny.ts)
 	"images": { "binding": "IMAGES" },
-	// Abuse counters for the admin Abuse panel (Turnstile outcomes, rate-limit hits; no personal data)
-	"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse" }],
+	// Abuse counters for the admin Abuse panel (Turnstile outcomes, rate-limit hits; no personal data); ads shown and opened (lib/ads/count.ts: five values, none about the person)
+	"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse" }, { "binding": "AD_EVENTS", "dataset": "al_ummah_now_ads" }],
 	"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
 			{ "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80", "preview_id": "d38fca051cbe4bbc9b0601dbade72ec0" },
@@ -677,13 +679,15 @@
 				{ "name": "PRAYER_LIMITER", "namespace_id": "2352", "simple": { "limit": 60, "period": 60 } },
 				// Our own ads, per IP (docs/features/ads.md). Loose: a mosque or a mobile network shares one address
 				{ "name": "ADS_LIMITER", "namespace_id": "2392", "simple": { "limit": 600, "period": 60 } },
+				// The same ad shown or opened, per network (middleware/bot-protection.ts, allowSameAdCount)
+				{ "name": "AD_COUNT_LIMITER", "namespace_id": "2402", "simple": { "limit": 20, "period": 60 } },
 				// Agent reads and writes per user at the edge, before the D1 tier limits (wiki AUN-AGENTS §6.4; ceilings, not the limits)
 				{ "name": "AGENT_READ_LIMITER", "namespace_id": "2372", "simple": { "limit": 600, "period": 60 } },
 				{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2382", "simple": { "limit": 120, "period": 60 } }
 			],
 			// The pictures of our ads are decoded and written again (lib/ads/image.ts); a picture that a person blurred, as a few dots of colour (lib/media/picture-tiny.ts)
 			"images": { "binding": "IMAGES" },
-			"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse_stage" }],
+			"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse_stage" }, { "binding": "AD_EVENTS", "dataset": "al_ummah_now_ads_stage" }],
 			"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
 			{ "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" },

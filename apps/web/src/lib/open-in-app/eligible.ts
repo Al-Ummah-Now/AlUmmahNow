@@ -18,12 +18,10 @@ export interface OpenInApp {
 
 /** Android without "Mobile" is a tablet or a TV; some TVs, headsets and old Windows phones say both */
 const NOT_A_PHONE = /\bTV\b|GoogleTV|SmartTV|BRAVIA|\bAFT[A-Z0-9]|CrKey|OculusBrowser|\bQuest\b|\bTablet\b|Windows Phone/i;
-/** Telegram's own browser names itself; the shared crawler list means Telegram's link previews */
-const TELEGRAM_BROWSER = /Telegram-Android\/\S*/gi;
 
 export function isAndroidPhone(userAgent: string | null | undefined): boolean {
   const ua = userAgent ?? '';
-  return /\bAndroid\b/.test(ua) && /\bMobile\b/.test(ua) && !NOT_A_PHONE.test(ua) && !isCrawlerUserAgent(ua.replace(TELEGRAM_BROWSER, ''));
+  return /\bAndroid\b/.test(ua) && /\bMobile\b/.test(ua) && !NOT_A_PHONE.test(ua) && !isCrawlerUserAgent(ua);
 }
 
 export function openInAppFor(userAgent: string | null | undefined, cookie: string | undefined, listings = pageStoreListings()): OpenInApp | null {

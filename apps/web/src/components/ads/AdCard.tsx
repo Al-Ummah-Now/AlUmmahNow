@@ -8,17 +8,20 @@
  */
 import { useRef, useState } from 'react';
 import { ArrowUpRight, EllipsisVertical, EyeOff, Flag, Info } from 'lucide-react';
-import { fillTemplate, type AdItem, type AdLanguage } from '@al-ummah/shared-types';
+import { fillTemplate, type AdCountEvent, type AdItem, type AdLanguage } from '@al-ummah/shared-types';
 import { MenuButton } from '@/components/common/MenuButton';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { useShown } from '@/hooks/useShown';
 import { aboutAd, adCardText, endOfDomain } from '@/lib/ads/text';
 import { logger } from '@/lib/logger-client';
 import type { AdReportInDialog } from './AdReport';
 
 /** `watch`: on the video page, where the card's place is there before it and both have one height (theme/ads.css) */
-export function AdCard({ ad, lang, side = false, watch = false, onHide }: { ad: AdItem; lang: AdLanguage; side?: boolean; watch?: boolean; onHide: () => void }) {
+export function AdCard({ ad, lang, side = false, watch = false, onHide, onCount }: { ad: AdItem; lang: AdLanguage; side?: boolean; watch?: boolean; onHide: () => void; onCount: (event: AdCountEvent) => void }) {
   const t = adCardText(lang);
   const [open, setOpen] = useState<'about' | 'report' | null>(null);
+  const card = useRef<HTMLElement>(null);
+  useShown(card, () => onCount('shown'));
   /** The form, the human check and their words come when somebody reports an ad */
   const [Report, setReport] = useState<typeof AdReportInDialog | 'failed' | null>(null);
   const sending = useRef(false);
@@ -39,12 +42,12 @@ export function AdCard({ ad, lang, side = false, watch = false, onHide }: { ad: 
     );
   };
   return (
-    <aside className="ad-card" data-side={side || undefined} data-watch={watch || undefined} aria-label={fillTemplate(lang, t.region, { sponsor: ad.sponsor.name })} data-testid="ad-card" data-ad={ad.id}>
+    <aside ref={card} className="ad-card" data-side={side || undefined} data-watch={watch || undefined} aria-label={fillTemplate(lang, t.region, { sponsor: ad.sponsor.name })} data-testid="ad-card" data-ad={ad.id}>
       <div className="hc-body">
         <p className="hc-top"><span className="hc-label" data-testid="ad-label">{t.label}</span><bdi className="hc-who">{ad.sponsor.name}</bdi></p>
         <h2 className="hc-title" dir="auto">{ad.headline}</h2>
         {ad.body && <div className="hc-room"><p className="hc-line" dir="auto">{ad.body}</p></div>}
-        <a className="hc-link" href={ad.link.url} target="_blank" rel="sponsored noopener noreferrer" title={ad.link.domain} data-testid="ad-link">
+        <a className="hc-link" href={ad.link.url} target="_blank" rel="sponsored noopener noreferrer" title={ad.link.domain} onClick={() => onCount('opened')} onAuxClick={(e) => e.button === 1 && onCount('opened')} data-testid="ad-link">
           <span className="hc-where"><span>{t.open} <bdi dir="ltr" data-long={ad.link.domain.length > 18 || undefined}>{endOfDomain(ad.link.domain)}</bdi></span></span>
           <span className="sr-only">({t.newTab})</span>
           <ArrowUpRight aria-hidden="true" />

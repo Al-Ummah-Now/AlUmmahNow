@@ -57,7 +57,7 @@ export function HomeAd() {
   useNoteDrawn(shown !== null, page);
   return (
     <div ref={slot} style={{ minHeight: space }} hidden={!shown && !space} data-testid="home-ad">
-      {shown && Card && <Card ad={shown} lang={lang} onHide={hide} />}
+      {shown && Card && <Card ad={shown} lang={lang} onHide={hide} onCount={page.count} />}
     </div>
   );
 }
@@ -79,7 +79,7 @@ export function WatchAd({ page, videoId, side = false, early = false }: { page: 
   useNoteDrawn(drawn && ad !== null, page);
   return (
     <div ref={slot} className={side ? 'mb-4' : 'mt-4 px-4'} style={{ minHeight: space }} hidden={!drawn && !space} data-testid="watch-ad">
-      {drawn && (ad && Card ? <Card ad={ad} lang={lang} side={side} watch onHide={hide} /> : <AdPlace side={side} />)}
+      {drawn && (ad && Card ? <Card ad={ad} lang={lang} side={side} watch onHide={hide} onCount={page.count} /> : <AdPlace side={side} />)}
     </div>
   );
 }

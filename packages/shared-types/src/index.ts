@@ -298,6 +298,7 @@ export * from './admin-uploads';
 export * from './stale-reasons';
 
 // Our own ads (wiki AUN-ADS, docs/features/ads.md)
+export * from './automated-agent';
 export * from './ads.ts';
 export * from './ads-report.ts';
 export * from './ads-allowed';

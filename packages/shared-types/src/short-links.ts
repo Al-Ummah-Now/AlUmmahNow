@@ -169,8 +169,11 @@ export function isShortLinkClickEvent(value: unknown): value is ShortLinkClickEv
 }
 
 /** Crawlers, link previewers and monitors (the user agent is only matched, never kept). */
-export const CRAWLER_USER_AGENT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|quora link|whatsapp|telegram|discord|slack|curl|wget|python|go-http|headless|lighthouse|pagespeed|uptime|monitor/i;
+export const CRAWLER_USER_AGENT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|quora link|whatsapp|telegram|discord|slack|curl|wget|python|go-http|headless|lighthouse|pagespeed|uptime|monitor|google-|-google|googleother|meta-external|undici|axios|^node\b/i;
+
+/** People, though their browser's name looks like a robot's: a make of phones, and Telegram's own browser */
+const NOT_A_CRAWLER = /\bcubot\b|\bTelegram-Android\/\S*/gi;
 
 export function isCrawlerUserAgent(userAgent: string | null | undefined): boolean {
-  return CRAWLER_USER_AGENT.test(userAgent ?? '');
+  return CRAWLER_USER_AGENT.test((userAgent ?? '').replace(NOT_A_CRAWLER, ''));
 }

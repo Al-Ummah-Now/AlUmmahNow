@@ -42,6 +42,9 @@ import {
 } from '../lib/bot-guard';
 import { EDGE_RATE_LIMIT_CEILINGS, NATIVE_PROOF_HEADER, rateLimitWeight, type EdgeRateLimitName } from '@al-ummah/shared-types';
 import { edgeRateLimitSetting } from '../lib/platform/limits';
+import { getCachedSecret } from '../lib/env-helpers';
+import { hmacSha256Hex } from '../lib/billing/provider';
+import { networkOf } from '../lib/live/viewers';
 import { acceptProof, loadMobileAppsSettings, type AttestationEnv } from '../lib/attestation/service';
 import { apiError } from '../lib/api-error';
 import { withinLimit } from './rate-limit';
@@ -66,7 +69,8 @@ export type LimiterName =
 	| 'LIVE_CHAT_LIMITER'
 	| 'LIVE_CHAT_IP_LIMITER'
 	| 'PRAYER_LIMITER'
-	| 'ADS_LIMITER';
+	| 'ADS_LIMITER'
+	| 'AD_COUNT_LIMITER';
 
 export type BotEnv = TurnstileEnv & AttestationEnv & { [K in LimiterName]?: RateLimit } & {
 	HUMAN_VERIFIED?: KVNamespace;
@@ -217,6 +221,44 @@ export async function allowLiveChatAddress(c: Context): Promise<boolean> {
 		return true;
 	}
 	recordAbuse(env, 'videos.live_chat', 'rate_limited');
+	return false;
+}
+
+/** Messages that an ad was shown or opened, from one address: apart from the reads of ads, which share the limiter. Fails open. */
+export async function allowAdCount(c: Context): Promise<boolean> {
+	const env = c.env as BotEnv;
+	const ip = clientIp(c);
+	if (!env.ADS_LIMITER || ip === 'unknown' || isCloudflareEgress(ip)) return true;
+	try {
+		if ((await env.ADS_LIMITER.limit({ key: `ad-count:${ip}` })).success) return true;
+	} catch (error) {
+		logger.error('Rate limiter failed', { binding: 'ADS_LIMITER', error: error instanceof Error ? error.message : String(error) });
+		return true;
+	}
+	recordAbuse(env, 'videos.ad_count', 'rate_limited');
+	return false;
+}
+
+/**
+ * The same ad shown or opened from one network: 20 a minute, which slows down who sends false counts and no more (28,800 a
+ * day still fit). The key is a keyed hash, held by the limiter for the minute and kept nowhere. Unlike the others it fails closed: a number that is
+ * too low is honest, one that is too high isn't.
+ */
+export async function allowSameAdCount(c: Context, creative: string, event: string): Promise<boolean> {
+	const env = c.env as BotEnv & { INTERNAL_API_KEY?: unknown };
+	const ip = clientIp(c);
+	if (ip === 'unknown' || isCloudflareEgress(ip)) return false;
+	try {
+		if (!env.AD_COUNT_LIMITER || !env.INTERNAL_API_KEY) throw new Error('not set up');
+		const secret = await getCachedSecret(env.INTERNAL_API_KEY, 'INTERNAL_API_KEY');
+		if (!secret) throw new Error('no key to hash with');
+		const key = await hmacSha256Hex(secret, `ad-count|${networkOf(ip)}|${creative}|${event}`);
+		if ((await env.AD_COUNT_LIMITER.limit({ key })).success) return true;
+	} catch (error) {
+		logger.error('Rate limiter failed', { binding: 'AD_COUNT_LIMITER', error: error instanceof Error ? error.message : String(error) });
+		return false;
+	}
+	recordAbuse(env, 'videos.ad_count', 'rate_limited');
 	return false;
 }
 
