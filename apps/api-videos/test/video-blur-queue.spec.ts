@@ -115,7 +115,7 @@ describe('the queue of checks', () => {
 		const s = await setup();
 		const rev = await s.add(1);
 		const one = (await nextVideo(s.env, MAX, NOW))!;
-		await s.env.SEARCH_DB.prepare("INSERT INTO blur_cases (id, kind, subject, of_rev, source, status, decision, decisions, target_json, apply, version, created_at, updated_at) VALUES ('c1', 'video', ?, ?, '0', 'decided', 'show', 1, '{"video":"none"}', 'done', 2, 0, 0)").bind(id(1), rev).run();
+		await s.env.SEARCH_DB.prepare("INSERT INTO blur_cases (id, kind, subject, of_rev, source, status, decision, decisions, target_json, apply, version, created_at, updated_at) VALUES ('c1', 'video', ?, ?, '0', 'decided', 'show', 1, ?, 'done', 2, 0, 0)").bind(id(1), rev, JSON.stringify({ video: 'none' })).run();
 		assert.deepEqual(await saveCheck(s.env, one.jobId, WOMEN, 60, NOW), { saved: true, making: false });
 		assert.deepEqual([s.get(1).womenBlur.result, s.jobs().length], ['none', 0]);
 	});
