@@ -53,6 +53,7 @@ import { apiError } from '../lib/api-error';
 import {
   auditFields,
   auditFieldsOf,
+  AD_CAMPAIGN_KIND,
   campaignViews,
   changedFields,
   listCampaigns,
@@ -77,7 +78,7 @@ import type { D1Database } from '../lib/types';
 import { pageLimit } from '../middleware/page-limit';
 import { AD_APPROVAL_TYPE } from '../lib/workflows/ad-actions';
 import { describeKey } from '../lib/audit/feed';
-import { proposeChange, WorkflowError } from '../lib/workflows/engine';
+import { closeStaleRequest, proposeChange, WorkflowError } from '../lib/workflows/engine';
 import { stepUpAnswer } from '../middleware/passkeys';
 import { HttpError, namesOf, resolveTarget } from './discovery.router';
 import { workflowCtx } from './workflows.router';
@@ -456,7 +457,7 @@ app.post('/campaigns/:id/propose', async (c) => {
   const link = await checkLink(c, view.latest.linkUrl, { ...sponsor, website: view.latest.sponsor.website, kind: view.latest.sponsor.kind });
   const ctx = workflowCtx(c.env as never, { steppedUp: stepUpAnswer(c as never) === null });
   const actor = await ctx.directory.actor(actorOf(c), c.get('auth')?.roles ?? []);
-  const outcome = await proposeChange(ctx, actor, { type: AD_APPROVAL_TYPE, payload: { campaignId: row.id, revision: row.revision }, reason });
+  const outcome = await proposeChange(ctx, actor, { type: AD_APPROVAL_TYPE, payload: { campaignId: row.id, revision: row.revision, status: row.status, stoppedAt: row.stopped_at }, reason });
   if (outcome.status !== 'pending_approval') throw new Error('An ad was approved without an approver');
   return c.json({ success: true, result: { campaign: await campaignView(c, await campaignOr404(c)), request: outcome.request, link } }, 202);
 });
@@ -472,6 +473,11 @@ app.post('/campaigns/:id/stop', async (c) => {
       .run();
     if (!changedRows(done)) throw new HttpError(409, 'not_running', 'Only a campaign that shows or will show can be stopped');
   });
+  // A newer version that waits can't be approved any more: left open, it would only keep the campaign from being edited.
+  // The campaign has stopped whatever happens here
+  await closeStaleRequest(workflowCtx(c.env as never), AD_APPROVAL_TYPE, AD_CAMPAIGN_KIND, row.id).catch((error) =>
+    logger.error('[Ads] Closing the request of a stopped campaign failed', { campaignId: row.id, error: String(error) }),
+  );
   return ok(c, { campaign: await campaignView(c, await campaignOr404(c)) });
 });
 
