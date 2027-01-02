@@ -40,6 +40,21 @@ class Refused extends Error {
 	}
 }
 
+/** The eight numbers of an IPv6 address, or null when it is not one. */
+function ipv6Groups(address: string): number[] | null {
+	const v4 = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(address);
+	const octets = v4 ? v4.slice(2).map(Number) : [];
+	if (octets.some((v) => v > 255)) return null;
+	const text = v4 ? `${v4[1]}${((octets[0]! << 8) | octets[1]!).toString(16)}:${((octets[2]! << 8) | octets[3]!).toString(16)}` : address;
+	const halves = text.split('::');
+	if (halves.length > 2) return null;
+	const [head, tail] = halves.map((half) => (half ? half.split(':') : []));
+	const missing = 8 - head!.length - (tail?.length ?? 0);
+	if (tail ? missing < 1 : missing !== 0) return null;
+	const groups = [...head!, ...Array<string>(missing).fill('0'), ...(tail ?? [])];
+	return groups.every((v) => /^[0-9a-f]{1,4}$/.test(v)) ? groups.map((v) => parseInt(v, 16)) : null;
+}
+
 /** Private, loopback, link-local, shared, documentation, multicast and reserved addresses. */
 export function isPrivateAddress(address: string): boolean {
 	const a = address.trim().toLowerCase();
@@ -57,9 +72,12 @@ export function isPrivateAddress(address: string): boolean {
 		);
 	}
 	if (!a.includes(':')) return true; // not an address: never trust it
-	const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a);
-	if (mapped) return isPrivateAddress(mapped[1]!);
-	return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || a.startsWith('ff') || a.startsWith('2001:db8') || a.startsWith('64:ff9b') || a.startsWith('100::');
+	const g = ipv6Groups(a);
+	if (!g) return true;
+	// An IPv4 address in IPv6 form, however it is written
+	if (g.slice(0, 5).every((v) => v === 0) && g[5] === 0xffff) return isPrivateAddress([g[6]! >> 8, g[6]! & 0xff, g[7]! >> 8, g[7]! & 0xff].join('.'));
+	// Only 2000::/3 is given out for the public internet; in it, 6to4 and Teredo carry an IPv4 address, and 2001:db8 is for documents
+	return (g[0]! & 0xe000) !== 0x2000 || g[0] === 0x2002 || (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8));
 }
 
 /** A and AAAA answers through DNS over HTTPS (JSON). */

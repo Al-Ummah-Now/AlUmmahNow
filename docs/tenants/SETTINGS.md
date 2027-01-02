@@ -6,10 +6,10 @@ Only names are listed here, never the value of a secret. Taken from the code on 
 
 | | Per brand | Platform-wide | Total |
 |---|---|---|---|
-| Settings saved in databases, buckets and KV | 57 | 12 | 69 |
+| Settings saved in databases, buckets and KV | 58 | 12 | 70 |
 | Vars and secrets in the Workers' wrangler files | 66 | 34 | 100 |
 | Vars and secrets the code reads but no wrangler file names | 33 | 34 | 67 |
-| All | 156 | 80 | 236 |
+| All | 157 | 80 | 237 |
 
 "Per brand" says whose the setting should be. Today there is one brand, so every store holds Al Ummah Now's values.
 
@@ -125,6 +125,7 @@ Giving each brand its own bucket and its own KV prefix would split these in two.
 | Child-safety scanning and reporting | REPORTS_DB `csam_settings` | /moderation/csam | code | Platform: the legal minimum is one for all brands; a brand may only be stricter |
 | YouTube import | R2 `youtube-import/settings.json`, `client-secret.json` (sealed) | /platform-settings | off unless `YOUTUBE_IMPORT_DEFAULT_*` says otherwise | Brand |
 | Approval rules | SEARCH_DB `workflow_rules` | /approvals | code | Brand |
+| Platforms that get our own ads | SEARCH_DB `ad_platforms` | the admin's Ads page | off | Brand |
 | Super-admin job dashboard actions | REPORTS_DB `site_settings` `jobs-dashboard-actions` | /operations/jobs | off | Brand |
 | Android app check key | SEARCH_DB `service_credentials` `play_integrity` (sealed) | /mobile-apps | the `PLAY_INTEGRITY_SERVICE_ACCOUNT` secret | Brand |
 

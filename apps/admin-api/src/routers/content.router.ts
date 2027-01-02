@@ -98,6 +98,7 @@ import { dropAudit, readAudit, setAuditPrevious, writeAudit, type AuditAction, t
 import { banVideosUser } from '../lib/content/userBan';
 import { openReportCounts, recentReports, reportedIds, type ReportEntity } from '../lib/content/reports';
 import { STAFF_ROLES, activeStaffIds, getActiveStaff } from '../lib/admin-staff';
+import { hasPermission } from '../lib/roles';
 import { apiError } from '../lib/api-error';
 import { proposeChange, ruleNeedsApproval, WorkflowError } from '../lib/workflows/engine';
 import { planBulk, readTierOp, runTierOp, tierScope, TierOpError, DEFAULT_TIER_AUDIT_ID, TIER_ORDER_AUDIT_ID } from '../lib/workflows/tier-actions';
@@ -330,7 +331,7 @@ app.get('/audit', async (c) => {
   const kind = c.req.query('kind') as ContentKind | undefined;
   const id = c.req.query('id');
   const limit = pageLimit(c.req.query('limit'), 20);
-  return ok(c, { entries: await readAudit(c.env.REPORTS_DB, { kind, id, limit }) });
+  return ok(c, { entries: await readAudit(c.env.REPORTS_DB, { kind, id, limit, withoutAds: !hasPermission(auth(c)?.roles, 'ads:read') }) });
 });
 
 // Site visits of the videos site (D-SEO-9): landing pages and sources, last ?days= (1-365)

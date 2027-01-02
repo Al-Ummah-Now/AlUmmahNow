@@ -83,6 +83,23 @@ export function adWebsiteProblem(raw: string): AdLinkProblem | null {
   return STORES.has(url.hostname) ? 'store' : null;
 }
 
+/**
+ * What following a link can find, beside what its address says. `not_public`: no such domain, or a private one.
+ * `dns_failed`: the name could not be looked up, which says nothing about the page, so it is never counted as a failure.
+ */
+export type AdLinkCheckProblem = AdLinkProblem | 'not_public' | 'dns_failed' | 'too_many_redirects' | 'unreachable';
+/** `seen: false`: the site turned our checker away, so only where the link leads is known. */
+export type AdLinkCheck = { ok: true; seen: boolean; finalUrl: string } | { ok: false; problem: AdLinkCheckProblem; status: number | null };
+
+// ---------------------------------------------------------------------------------------------------
+// Pictures
+// ---------------------------------------------------------------------------------------------------
+
+/** What the form writes and the server takes: a JPEG of this size, 16:9. */
+export const AD_IMAGE = Object.freeze({ type: 'image/jpeg', width: 1280, height: 720, maxBytes: 1024 * 1024 });
+/** The path of a stored picture on our image host; outside production under the environment's own folder. */
+export const AD_IMAGE_KEY = /^(?:\/env\/[a-z0-9-]{1,32})?\/ads\/[0-9a-f]{32}\.jpg$/;
+
 // ---------------------------------------------------------------------------------------------------
 // Forms
 // ---------------------------------------------------------------------------------------------------
@@ -126,7 +143,7 @@ export const AdCampaignInputSchema = z
     paidByEn: optionalLine(AD_LIMITS.sponsorName),
     paidByAr: optionalLine(AD_LIMITS.sponsorName),
     linkUrl: z.string().trim().min(1).max(AD_LIMITS.url),
-    imageKey: z.string().min(1).max(200),
+    imageKey: z.string().regex(AD_IMAGE_KEY),
     texts: z.strictObject({ en: AdTextsSchema.optional(), ar: AdTextsSchema.optional() }),
     surfaces: choices(AD_SURFACES),
     platforms: choices<AdPlatform>(AD_PLATFORMS_OPEN),

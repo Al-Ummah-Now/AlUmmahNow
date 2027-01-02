@@ -23,7 +23,7 @@ describe('adsAllowed', () => {
 
   it('every built-in category is either allowed or on the never-list', () => {
     assert.deepEqual([...AD_CATEGORIES, ...AD_NEVER_CATEGORIES].sort(), VIDEO_CATEGORIES.map((c) => c.value).sort());
-    for (const category of ['quran_recitation', 'islamic_kids', 'islamic_news']) assert.equal(allowed({ category }), false, category);
+    for (const category of ['quran_recitation', 'quran_tafsir', 'khutbah', 'islamic_kids', 'islamic_news']) assert.equal(allowed({ category }), false, category);
   });
 
   it('no category, or one we have not looked at, means no ad', () => {
