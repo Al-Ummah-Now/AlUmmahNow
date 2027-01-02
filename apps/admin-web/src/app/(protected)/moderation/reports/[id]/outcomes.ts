@@ -3,7 +3,7 @@
  * test/report-outcomes.test.ts): what it does to this kind of item, why one is not offered, and what
  * a refused decision means.
  */
-import type { ModerationAction, ReportableEntityType, ReportOutcomeReason } from '@al-ummah/shared-types';
+import { AD_REPORT_REASON_LABELS, AD_SURFACE_LABELS, readAdReport, type AdLanguage, type ModerationAction, type Report, type ReportableEntityType, type ReportOutcomeReason } from '@al-ummah/shared-types';
 import type { MessageKey } from '@/i18n/translate';
 
 /** The reporter id of reports sent without signing in (admin-api lib/moderation/childSafety.ts). */
@@ -11,10 +11,26 @@ export const GUEST_REPORTER_ID = 'guest';
 
 /** A type whose outcome does something other than the general description says. */
 export function actionDescription(type: ReportableEntityType, action: ModerationAction): MessageKey | null {
+  if (type === 'ad' && action === 'removed') return 'actions.adStopDescription';
+  if (type === 'ad' && action === 'banned') return 'actions.sponsorRefuseDescription';
   if (type === 'comment' && action === 'removed') return 'actions.commentRemovedDescription';
   if ((type === 'comment' || type === 'post') && action === 'deleted') return 'actions.softDeletedDescription';
   if (type === 'live_chat' && (action === 'removed' || action === 'deleted')) return 'actions.chatRemovedDescription';
   return null;
+}
+
+/** An outcome whose general name would not say what it is for this type. */
+export function actionLabel(type: ReportableEntityType, action: ModerationAction): MessageKey | null {
+  if (type !== 'ad') return null;
+  return action === 'removed' ? 'actions.adStopLabel' : action === 'banned' ? 'actions.sponsorRefuseLabel' : null;
+}
+
+/** What the reporter said: of an ad, what was chosen and where the ad was, then the note. */
+export function reportText(report: Pick<Report, 'entity_type' | 'description'>, locale: AdLanguage): string | null {
+  const ad = report.entity_type === 'ad' ? readAdReport(report.description) : null;
+  if (!ad) return report.description ?? null;
+  const chosen = AD_REPORT_REASON_LABELS[ad.reason][locale];
+  return [ad.surface ? `${chosen} (${AD_SURFACE_LABELS[ad.surface][locale]})` : chosen, ad.note].filter(Boolean).join('\n');
 }
 
 export function outcomeReasonKey(reason: ReportOutcomeReason): MessageKey {

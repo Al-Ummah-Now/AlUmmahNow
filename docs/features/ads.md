@@ -20,8 +20,8 @@ what is on `main`.
 | Approval, stop and start | admin-api `/api/ads`, `/api/workflows` | here |
 | The admin's pages | admin-web `/ads` | here |
 | `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | here |
-| Card on the website | web | here, "Report this ad" with A7 |
-| Report type `ad` | admin-api, web | A7 |
+| Card on the website | web | here |
+| Report type `ad` | admin-api, api-videos, admin-web, web | here |
 | `POST /api/ads/count`, totals, report | api-videos, admin | A8 |
 
 ## What a client does
@@ -153,6 +153,11 @@ that it opens in itself** (web view, Custom Tab, Safari view). The tab remembers
 (`apps/web/src/lib/ads/inside-app.ts`). A page an Android app of ours opened is also known by the referrer
 `android-app://<the app's package>`. An address that leaves for the person's own browser does not get the parameter.
 
+The apps that are installed today need no update for this. Neither opens Home or a video in itself: their tabs are for
+signing in and for quran.foundation, and every other link goes to the person's browser. On iPhone and Mac nothing else
+would tell us (a Safari view says nothing about its app), so an Apple app that starts to open our pages in itself has to
+add the parameter in that same version.
+
 ## Counting: `POST /api/ads/count`
 
 `https://videos.api.alummahnow.net/api/v1/ads/count`, body as JSON with `Content-Type: text/plain` (the website's
@@ -188,8 +193,20 @@ The language of the page is the language of the ad. The reasons, in this order (
 | `bad_link` | The link is broken or unsafe | الرابط معطّل أو غير آمن |
 | `other` | Something else (a note is needed) | سبب آخر |
 
-In the moderation queue the report has the type `ad` and the ad's `id`. Until A7 is on `main` the page does not know this
-type: an app with the card must not be released before it.
+In the moderation queue the report has the type `ad` and the ad's `id`.
+The report is always sent without the account, also by someone who is signed in: nothing about the person is kept, and
+the limits and the human check of guest reports apply (`POST /internal/guest-reports`).
+
+What a report does (`apps/admin-api/src/lib/ads/reports.ts`, reports migration 0080):
+
+- What was chosen and where the ad was are the first line of the report's text (`adReportText`, `readAdReport`); the
+  admin shows them in words.
+- **A report never stops an ad**, or anyone could take a sponsor down. Five open reports on one version, in both
+  languages together, put one item on the Errors page (Needs action). It goes when enough of them are decided.
+- Outcomes: no action, the campaign is stopped (`removed`), the sponsor is refused (`banned`). The last two need
+  `ads:manage`; a moderator can only dismiss. A refusal stops every campaign of the sponsor that shows or will show, and
+  none can be proposed until an admin accepts the sponsor again (Ads › Sponsors). Its stopped ads stay stopped.
+- A report ends with its decision, and is deleted a year later like every report sent without an account.
 
 ## The admin's side
 

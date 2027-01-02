@@ -311,3 +311,33 @@ export const AD_REPORT_REASON_LABELS: Readonly<Record<AdReportReason, AdText>> =
   bad_link: { en: 'The link is broken or unsafe', ar: 'الرابط معطّل أو غير آمن' },
   other: { en: 'Something else', ar: 'سبب آخر' },
 });
+
+/** The note of a report, at most. */
+export const AD_REPORT_NOTE_MAX = 1000;
+
+const AD_REPORT_TAG = /^\[ad ([a-z_]+)(?: ([a-z]+))?\](?:\n|$)/;
+
+/**
+ * The text of an ad's report as the reports table keeps it: what was chosen and where the ad was, in a first line of
+ * its own, then the note. `readAdReport` takes it apart again.
+ */
+export const adReportText = (r: { reason: AdReportReason; surface: AdSurface | null; note: string }): string =>
+  [`[ad ${r.reason}${r.surface ? ` ${r.surface}` : ''}]`, r.note].filter(Boolean).join('\n');
+
+export function readAdReport(text: string | null | undefined): { reason: AdReportReason; surface: AdSurface | null; note: string } | null {
+  const m = AD_REPORT_TAG.exec(text ?? '');
+  if (!m || !(AD_REPORT_REASONS as readonly string[]).includes(m[1]!)) return null;
+  return { reason: m[1] as AdReportReason, surface: isAdSurface(m[2]) ? m[2] : null, note: text!.slice(m[0].length) };
+}
+
+/** What is kept as the reason of a stop or a refusal when nobody wrote one; shown as its label. */
+export const AD_REASON_CODES = ['after_report'] as const;
+export type AdReasonCode = (typeof AD_REASON_CODES)[number];
+
+export const AD_REASON_CODE_LABELS: Readonly<Record<AdReasonCode, AdText>> = Object.freeze({
+  after_report: { en: 'After a report', ar: 'بعد بلاغ' },
+});
+
+/** The reason of a stop or a refusal in words: what the admin wrote, or the label of a code. */
+export const adReasonText = (reason: string, lang: AdLanguage): string =>
+  (AD_REASON_CODES as readonly string[]).includes(reason) ? AD_REASON_CODE_LABELS[reason as AdReasonCode][lang] : reason;

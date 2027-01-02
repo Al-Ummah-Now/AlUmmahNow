@@ -3,7 +3,7 @@
  * language, the actor and items by name, and every id-valued detail as the thing it names. No
  * React here, so it is tested without a browser (test/audit-log.test.ts).
  */
-import { auditRefKind, formatBillingAmount, isSystemActor, normalizeRole, type AdminNames } from '@al-ummah/shared-types';
+import { adReasonText, auditRefKind, formatBillingAmount, isSystemActor, normalizeRole, type AdminNames } from '@al-ummah/shared-types';
 import type { Locale } from '@/i18n/config';
 import { providerName } from '@/components/payments/provider-name';
 import { ORIGIN_LABEL, userTierLabel } from '@/lib/creator-tiers';
@@ -149,6 +149,8 @@ export function detailValue(key: string, value: unknown, t: Translator, context:
     }
     if ((key === 'reason' || key === 'status') && Object.hasOwn(english()[key], value)) return t(`${key}.${value}` as MessageKey);
   }
+  // An ad stopped after a report without a note
+  if (key === 'reason' && typeof value === 'string' && context.action?.startsWith('ads.') && context.locale) return adReasonText(value, context.locale);
   return detailText(value);
 }
 

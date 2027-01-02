@@ -41,7 +41,7 @@ const moderation = {
     'report-actions': {
       label: 'Take action',
       tip: 'Choose what happens to the reported item, add a note if you like, then confirm. The report closes.',
-      body: 'Each action says what it does: a warning keeps the item visible, removing hides it, banning hides everything of the owner, deleting removes it for good, and dismissing closes the report with no action. Actions that do not fit the item, or that your role does not allow, are greyed out with the reason. The note is kept with the report.',
+      body: 'Each action says what it does: a warning keeps the item visible, removing hides it, banning hides everything of the owner, deleting removes it for good, and dismissing closes the report with no action. Actions that do not fit the item, or that your role does not allow, are greyed out with the reason. The note is kept with the report. For an ad, the two actions are stopping it and refusing its sponsor.',
     },
     'report-restore': {
       label: 'Hidden comment',

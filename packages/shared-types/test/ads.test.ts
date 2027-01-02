@@ -202,3 +202,12 @@ test('a sponsor has both names and a real website', () => {
   assert.ok(i.AdSponsorInputSchema.safeParse(sponsor).success);
   for (const over of [{ nameAr: '' }, { website: 'https://bit.ly/x' }, { website: 'https://10.0.0.1' }, { kind: 'network' }, { contact: 'x' }]) assert.ok(!i.AdSponsorInputSchema.safeParse({ ...sponsor, ...over }).success, JSON.stringify(over));
 });
+
+test('the text of a report keeps what was chosen, where the ad was and the note', () => {
+  for (const reason of a.AD_REPORT_REASONS) for (const surface of [...a.AD_SURFACES, null]) for (const note of ['', 'one\ntwo', '[ad other] not a tag']) {
+    assert.deepEqual(a.readAdReport(a.adReportText({ reason, surface, note })), { reason, surface, note });
+  }
+  for (const other of [null, '', 'a note', '[ad nothing] x', '[violence]\nx', 'x\n[ad other]']) assert.equal(a.readAdReport(other), null);
+  assert.equal(a.adReasonText('after_report', 'ar'), 'بعد بلاغ');
+  assert.equal(a.adReasonText('The page changed', 'ar'), 'The page changed');
+});

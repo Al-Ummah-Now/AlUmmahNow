@@ -20,7 +20,6 @@ import {
   REPORT_QUEUE_MAX_PAGE_SIZE,
   REPORT_QUEUE_SORTS,
   REPORT_REASONS,
-  hasContentPermission,
   isSuperAdmin,
   reportOutcomeOptions,
   type ModerationAction,
@@ -39,7 +38,7 @@ import {
 } from '@al-ummah/shared-types';
 import type { D1Database } from '../types';
 import { DELETED_USER_ID, NOBODY_ERASED, erasedKeysOf, itemKey, lookupMany, reportOwnerName, type Lookup, type MetaEnv } from './reportMeta';
-import { knownOwner } from './reportDecision';
+import { knownOwner, mayReport } from './reportDecision';
 import { COUNT_CAP } from './reportList';
 import { getSubjectContent } from '../aiModeration';
 import { noCaseAboutSql } from '../csam';
@@ -568,7 +567,7 @@ export async function readItem(env: MetaEnv, type: ReportableEntityType, id: str
     item: hidden.size ? withheldSummary(itemSummary(copy, lookup)) : await withCommentState(env as never, itemSummary(copy, lookup)),
     open: open.map((r) => excerpt(r, lookup)).map((e) => (hidden.size ? withheldExcerpt(e) : e)),
     history: closed.map((r) => historyRow(r, lookup)).map((h) => (hidden.size ? withheldHistory(h) : h)),
-    outcomes: reportOutcomeOptions({ type, item: live, takenDown: hidden.size > 0, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, may: (p) => hasContentPermission(roles, p) }),
+    outcomes: reportOutcomeOptions({ type, item: live, takenDown: hidden.size > 0, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, may: mayReport(roles) }),
   };
 }
 

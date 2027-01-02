@@ -9,7 +9,7 @@ import type { MessageKey } from '@/i18n/translate';
 import { ErrorAlert, cardClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 
-import { actionDescription, actionErrorKey, outcomeReasonKey } from './outcomes';
+import { actionDescription, actionErrorKey, actionLabel, outcomeReasonKey } from './outcomes';
 
 import { HelpCard } from '@/components/help/HelpCard';
 import { returnTo } from '@/lib/list/return-trail';
@@ -136,7 +136,7 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
                     : 'border-border hover:bg-surface-hover'
               }`}
             >
-              <span className={`font-medium ${reason ? 'text-fg-muted' : 'text-fg'}`}>{t(option.label)}</span>
+              <span className={`font-medium ${reason ? 'text-fg-muted' : 'text-fg'}`}>{t(actionLabel(entityType, option.value) ?? option.label)}</span>
               <span className="block text-sm text-fg-muted">{t(reason ? outcomeReasonKey(reason) : actionDescription(entityType, option.value) ?? option.description)}</span>
             </button>
           );
@@ -171,7 +171,7 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
         {loading
           ? t('actions.processing')
           : selected
-            ? t('actions.confirm', { action: t(selected.label) })
+            ? t('actions.confirm', { action: t(actionLabel(entityType, selected.value) ?? selected.label) })
             : t('actions.selectAction')}
       </button>
     </HelpCard>

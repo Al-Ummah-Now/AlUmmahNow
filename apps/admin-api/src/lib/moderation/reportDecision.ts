@@ -11,6 +11,7 @@
  *   banned                       bans the item's owner through the user ban path
  *                                (lib/content/userBan.ts: users:manage, audited) and
  *                                hides the item
+ *   an ad                        removed stops its campaign, banned refuses its sponsor (lib/ads/reports.ts; ads:manage)
  *   dismissed                    nothing
  *
  * Which outcomes a type has is shared-types report-queue.ts (REPORT_OUTCOMES_BY_TYPE); another one is refused.
@@ -19,7 +20,9 @@
  * more, the claim is given back and nothing is recorded: a report never closes as acted on when
  * nothing happened.
  */
-import { hasContentPermission, REPORT_OUTCOME_PERMISSION, reportOutcomeOptions, type AdminLookupItem, type ModerationAction, type ReportableEntityType, type ReportDecisionEffect, type ReportRestoreResult } from '@al-ummah/shared-types';
+import { hasContentPermission, REPORT_OUTCOME_PERMISSION, reportOutcomeOptions, type AdminLookupItem, type ModerationAction, type ReportableEntityType, type ReportDecisionEffect, type ReportOutcomePermission, type ReportRestoreResult } from '@al-ummah/shared-types';
+import { decideOnAd, settleAdAlert } from '../ads/reports';
+import { hasPermission } from '../roles';
 import { applyContentModeration } from '../contentModeration';
 import type { CasBucket } from '../r2Cas';
 import { banVideosUser } from '../content/userBan';
@@ -58,8 +61,13 @@ export interface DecisionOutcome {
   contentAction: ReportDecisionEffect;
 }
 
-/** 403 when the outcome needs a content permission the roles lack (`banned` needs users:manage). */
-export function assertMayDecide(roles: readonly unknown[] | undefined, action: ModerationAction): void {
+/** Whether the roles hold a permission an outcome needs. */
+export const mayReport = (roles: readonly unknown[] | undefined) => (permission: ReportOutcomePermission): boolean =>
+  permission === 'ads:manage' ? hasPermission(roles as readonly string[] | undefined, permission) : hasContentPermission(roles, permission);
+
+/** 403 when the outcome needs a content permission the roles lack (`banned` needs users:manage; an ad's outcomes ads:manage, checked with them). */
+export function assertMayDecide(roles: readonly unknown[] | undefined, action: ModerationAction, type: string): void {
+  if (type === 'ad') return;
   const permission = REPORT_OUTCOME_PERMISSION[action];
   if (permission && !hasContentPermission(roles, permission)) {
     throw new DecisionError(403, 'forbidden', `The ${permission} permission is required`);
@@ -98,12 +106,12 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
   const { reports, action, actorId } = input;
   const notes = input.notes?.trim() ? input.notes.trim() : null;
   if (reports.length === 0) throw new DecisionError(409, 'already_closed', 'No open reports');
-  assertMayDecide(input.roles, action);
   const { entity_type: entityType, entity_id: entityId } = reports[0];
+  assertMayDecide(input.roles, action, entityType);
   const db = env.REPORTS_DB;
   const item = await decidableItem(env, entityType, entityId);
   const ownerId = (item?.found ? item.ownerId : await knownOwner(env, entityType, entityId)) ?? null;
-  const option = reportOutcomeOptions({ type: entityType as ReportableEntityType, item, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, takenDown: (await hiddenFrom(db as never, input.roles, [{ type: entityType as ReportableEntityType, id: entityId }])).size > 0, may: (p) => hasContentPermission(input.roles, p) }).find((o) => o.action === action);
+  const option = reportOutcomeOptions({ type: entityType as ReportableEntityType, item, ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID, takenDown: (await hiddenFrom(db as never, input.roles, [{ type: entityType as ReportableEntityType, id: entityId }])).size > 0, may: mayReport(input.roles) }).find((o) => o.action === action);
   if (!option) throw refusal('not_for_type');
   if (option.reason) throw refusal(option.reason);
   if (!item && action !== 'dismissed' && (entityType === 'comment' || entityType === 'post')) {
@@ -176,6 +184,7 @@ export async function decide(env: DecisionEnv, input: DecisionInput): Promise<De
   }
 
   await closeChildSafety(env, entityType, entityId);
+  if (entityType === 'ad') await settleAdAlert(env, entityId);
 
   logger.info('[Moderation] Decision taken', { entityType, entityId, action, reports: claimed.length, actorId, banned: effect.bannedUserId ?? null });
   return { closed: claimed, contentAction: effect };
@@ -224,6 +233,11 @@ async function perform(
     roles: readonly unknown[] | undefined;
   },
 ): Promise<{ effect: ReportDecisionEffect; takenDownAt?: string }> {
+  if (p.entityType === 'ad') {
+    const result = await decideOnAd(env, { creativeId: p.entityId, action: p.action, notes: p.notes, actorId: p.actorId, reportIds: p.reportIds });
+    if (!result.found) throw refusal('item_gone');
+    return { effect: { performed: result.changed, action: p.action, notes: result.changed ? result.note : 'Nothing to change' } };
+  }
   const notes: string[] = [];
   let bannedUserId: string | null | undefined;
 

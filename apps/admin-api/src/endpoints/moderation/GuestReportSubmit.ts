@@ -8,12 +8,15 @@
  * - Never merged: people on one network are not one person. The queue groups by item.
  * - Nothing about the reporter is stored: no name, email, address or identifier (reporter_id 'guest').
  * - Every attempt counts against the limits (lib/guest-report-limits.ts).
+ * - Our own ads are public: theirs are also taken from people who are signed in, with reasons of their own
+ *   (docs/features/ads.md §Report this ad), and many on one ad alert the admins (lib/ads/reports.ts).
  * - A child safety report and its alert are written in one transaction (lib/moderation/childSafety.ts).
  */
 import type { Context } from 'hono';
-import type { ReportReason } from '@al-ummah/shared-types';
+import { AD_CREATIVE_ID, AD_REPORT_NOTE_MAX, AD_REPORT_REASONS, adReportText, isAdSurface, type AdReportReason, type ReportReason } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { apiError } from '../../lib/api-error';
+import { alertAdReports, reportedAd } from '../../lib/ads/reports';
 import { publishAdminLiveInBackground } from '../../lib/admin-live';
 import { checkHuman, recordAbuse } from '../../lib/bot-guard';
 import { safeEqual } from '../../lib/contact';
@@ -22,7 +25,7 @@ import { logger } from '../../lib/logger';
 import { childSafetyAlertStatement, deliverChildSafety, GUEST_REPORTER_ID, type ChildSafetyEnv } from '../../lib/moderation/childSafety';
 import type { D1Database } from '../../lib/types';
 
-export const GUEST_REPORT_ENTITY_TYPES = ['video', 'channel', 'livestream', 'live_chat', 'comment', 'post'] as const;
+export const GUEST_REPORT_ENTITY_TYPES = ['video', 'channel', 'livestream', 'live_chat', 'comment', 'post', 'ad'] as const;
 export type GuestReportEntityType = (typeof GUEST_REPORT_ENTITY_TYPES)[number];
 
 /** The page's reasons and the report reason each is stored as; `violence` is told apart in the text. */
@@ -32,6 +35,15 @@ const REASON_TO_DB: Readonly<Record<string, ReportReason>> = {
   spam: 'spam',
   violence: 'inappropriate',
   copyright: 'copyright',
+  other: 'other',
+};
+
+/** The same for an ad. What was chosen is kept in the text (adReportText). */
+const AD_REASON_TO_DB: Readonly<Record<AdReportReason, ReportReason>> = {
+  unsuitable: 'inappropriate',
+  against_teachings: 'inappropriate',
+  misleading: 'misinformation',
+  bad_link: 'other',
   other: 'other',
 };
 
@@ -57,9 +69,10 @@ export function parseGuestReport(raw: unknown): { value: GuestReport } | { error
   const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   // The field people never see: a filled one is refused, not swallowed
   if (text(input.website)) return { errors: { website: 'invalid' } };
+  const type = text(input.entityType).toLowerCase();
+  if (type === 'ad') return parseAdReport(text(input.entityId), text(input.reason), text(input.surface), text(input.details));
   const errors: Record<string, string> = {};
 
-  const type = text(input.entityType).toLowerCase();
   const entityType = (type === 'live' ? 'livestream' : type) as GuestReportEntityType;
   if (!GUEST_REPORT_ENTITY_TYPES.includes(entityType)) errors.entityType = 'invalid';
 
@@ -78,6 +91,17 @@ export function parseGuestReport(raw: unknown): { value: GuestReport } | { error
 
   const description = [uiReason === 'violence' ? '[violence]' : '', details].filter(Boolean).join('\n') || null;
   return { value: { entityType, entityId, parentId: ID.test(parent) ? parent : null, reason: reason!, description } };
+}
+
+function parseAdReport(entityId: string, chosen: string, surface: string, note: string): { value: GuestReport } | { errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  if (!AD_CREATIVE_ID.test(entityId)) errors.entityId = entityId ? 'invalid' : 'required';
+  const reason = (AD_REPORT_REASONS as readonly string[]).includes(chosen) ? (chosen as AdReportReason) : null;
+  if (!reason) errors.reason = 'invalid';
+  if (note.length > AD_REPORT_NOTE_MAX) errors.details = 'too_long';
+  else if (reason === 'other' && !note) errors.details = 'required';
+  if (!reason || Object.keys(errors).length > 0) return { errors };
+  return { value: { entityType: 'ad', entityId, parentId: null, reason: AD_REASON_TO_DB[reason], description: adReportText({ reason, surface: isAdSurface(surface) ? surface : null, note }) } };
 }
 
 async function internalKey(env: AdminBindings): Promise<string> {
@@ -154,18 +178,26 @@ export async function guestReportSubmit(c: Context<{ Bindings: AdminBindings }>)
   const allowed = await allowGuestReport(db, key, guestReportLimitsFor(env.ENVIRONMENT), { ip, entityType: report.entityType, entityId: report.entityId, childSafety }, now);
   if (!allowed) return limited();
 
+  // The answer is the same when there is no such ad, or its tables cannot be read
+  const ad = report.entityType === 'ad' && env.SEARCH_DB
+    ? await reportedAd(env.SEARCH_DB as unknown as D1Database, report.entityId).catch((error) => {
+        logger.warn('[GuestReport] The ad could not be read', { error: error instanceof Error ? error.message : String(error) });
+        return null;
+      })
+    : null;
+
   const at = now.toISOString();
   await db.batch([
     db
       .prepare("INSERT INTO reports (id, entity_type, entity_id, entity_parent_id, reporter_id, reason, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
-      .bind(crypto.randomUUID(), report.entityType, report.entityId, report.parentId, GUEST_REPORTER_ID, report.reason, report.description, at),
+      .bind(crypto.randomUUID(), report.entityType, report.entityId, ad?.campaignId ?? report.parentId, GUEST_REPORTER_ID, report.reason, report.description, at),
     ...(childSafety ? [childSafetyAlertStatement(db, report.entityType, report.entityId, at)] : []),
   ]);
 
   logger.info('[GuestReport] Filed', { entityType: report.entityType, reason: report.reason });
   publishAdminLiveInBackground(c, 'moderation', { kind: 'changed', key: 'reports', queue: 'reports' });
-  if (childSafety) {
-    const work = deliverChildSafety(env as ChildSafetyEnv);
+  if (childSafety || ad) {
+    const work = ad ? alertAdReports(env as ChildSafetyEnv, ad) : deliverChildSafety(env as ChildSafetyEnv);
     try {
       c.executionCtx.waitUntil(work);
     } catch {

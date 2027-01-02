@@ -120,6 +120,37 @@ for (const lang of LANGS) {
     await page.waitForLoadState('networkidle');
     await expect(card(page), 'still hidden after a reload').toHaveCount(0);
   });
+
+  test(`${lang}: Report this ad, from the card and on the page the apps open`, async ({ context, page, baseURL }, info) => {
+    await open(context, page, baseURL!, lang);
+    const sent: Record<string, string>[] = [];
+    await page.route('**/api/report', (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: { ok: true } });
+    });
+    await expect(card(page)).toBeAttached();
+    await card(page).evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + scrollY - 300, behavior: 'instant' }));
+    await page.getByTestId('ad-menu').click();
+    await page.getByTestId('ad-report').click();
+    const dialog = page.getByTestId('ad-report-dialog');
+    await dialog.getByTestId('ad-report-misleading').check();
+    await shots(page, `report-${info.project.name}-${lang}`);
+    for (const row of await dialog.locator('fieldset label').all()) expect((await row.boundingBox())!.height, 'a finger fits').toBeGreaterThanOrEqual(44);
+    await dialog.getByTestId('ad-report-send').click();
+    await expect(dialog.getByRole('status')).toBeFocused();
+    await dialog.getByTestId('ad-report-hide').click();
+    await expect(card(page)).toHaveCount(0);
+
+    await page.goto(`/${lang}/report?type=ad&id=adc_${'1'.repeat(32)}&surface=watch`);
+    await waitForApp(page);
+    await page.getByTestId('ad-report-other').check();
+    await page.getByTestId('ad-report-note').fill(WORDS[lang].alt);
+    await shots(page, `report-page-${info.project.name}-${lang}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scrolling').toBe(true);
+    await page.getByTestId('ad-report-send').click();
+    await expect(page.getByTestId('ad-report-sent')).toBeVisible();
+    expect(sent.map((s) => [s.entityType, s.reason, s.surface, s.details])).toEqual([['ad', 'misleading', 'home', ''], ['ad', 'other', 'watch', WORDS[lang].alt]]);
+  });
 }
 
 const NONE: { name: string; setup: Setup }[] = [

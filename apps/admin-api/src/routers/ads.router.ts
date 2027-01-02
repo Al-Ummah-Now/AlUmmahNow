@@ -7,6 +7,7 @@
  *   POST   /sponsors                   AdSponsorInput
  *   PUT    /sponsors/:id               AdSponsorInput + updatedAt. Ads already written keep the names they had
  *   DELETE /sponsors/:id               only without campaigns; POST /sponsors/:id/restore
+ *   POST   /sponsors/:id/accept        { reason } a sponsor that was refused after a report can have ads again
  *   GET    /campaigns?state&sponsorId&cursor&limit&deleted=1
  *   GET    /campaigns/:id
  *   POST   /campaigns                  AdCampaignInput → a draft
@@ -65,6 +66,7 @@ import {
   revisionStatements,
   SPONSOR_AS_READ_SQL,
   sponsorView,
+  stopStatement,
   WAITING_SQL,
   type CampaignRow,
   type SponsorRow,
@@ -268,6 +270,17 @@ app.post('/sponsors/:id/restore', async (c) => {
   return ok(c, { sponsor: sponsorView(await sponsorOr404(c)) });
 });
 
+/** Takes a refusal back. Its stopped campaigns stay stopped: each starts again with an approval. */
+app.post('/sponsors/:id/accept', async (c) => {
+  const reason = reasonOf(await jsonBody(c));
+  const row = await sponsorOr404(c);
+  if (row.refused_at) {
+    await audited(c, { kind: 'ad-sponsor', id: row.id, action: 'ads.sponsor-accept', previous: { reason: row.refuse_reason }, details: { name: row.name_en, reason } }, () =>
+      db(c).prepare('UPDATE ad_sponsors SET refused_at = NULL, refused_by = NULL, refuse_reason = NULL, updated_at = ? WHERE id = ?').bind(after(row.updated_at), row.id).run());
+  }
+  return ok(c, { sponsor: sponsorView(await sponsorOr404(c)) });
+});
+
 // ---------------------------------------------------------------------------------------------------
 // Campaigns
 // ---------------------------------------------------------------------------------------------------
@@ -466,10 +479,7 @@ app.post('/campaigns/:id/stop', async (c) => {
   const row = await campaignOr404(c);
   await audited(c, { kind: 'ad-campaign', id: row.id, action: 'ads.campaign-stop', details: { reason } }, async () => {
     const at = new Date().toISOString();
-    const done = await db(c)
-      .prepare("UPDATE ad_campaigns SET status = 'stopped', stopped_at = ?, stopped_by = ?, stop_reason = ?, updated_at = ? WHERE id = ? AND status = 'approved' AND ends_at > ?")
-      .bind(at, actorOf(c), reason, at, row.id, at)
-      .run();
+    const done = await stopStatement(db(c), { where: 'id = ?', args: [row.id] }, { actor: actorOf(c), reason, at }).run();
     if (!changedRows(done)) throw new HttpError(409, 'not_running', 'Only a campaign that shows or will show can be stopped');
   });
   return ok(c, { campaign: await campaignView(c, await campaignOr404(c)) });

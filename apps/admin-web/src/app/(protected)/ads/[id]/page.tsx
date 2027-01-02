@@ -1,3 +1,4 @@
+import { adReasonText } from '@al-ummah/shared-types';
 import { CampaignActions } from '@/components/ads/CampaignActions';
 import { CampaignFacts } from '@/components/ads/CampaignFacts';
 import { AdStateChip } from '@/components/ads/CampaignsTable';
@@ -47,7 +48,7 @@ export default async function AdPage({ params, searchParams }: { params: Promise
       {c.link.problem && <Notice tone="bad" testId="ad-link-problem">{t('ads.campaign.linkProblem', { problem: t(adsLinkKey(c.link.problem)) })}</Notice>}
       {c.stopped && (
         <Notice tone="warn" testId="ad-stopped">
-          <p>{t('ads.campaign.stoppedNote', { reason: c.stopped.reason })}</p>
+          <p>{t('ads.campaign.stoppedNote', { reason: adReasonText(c.stopped.reason, locale) })}</p>
           <p className="text-sm"><UserName id={c.stopped.by} showEmail={false} />{t('common.sep')}<LocalTime value={c.stopped.at} withTime /></p>
         </Notice>
       )}

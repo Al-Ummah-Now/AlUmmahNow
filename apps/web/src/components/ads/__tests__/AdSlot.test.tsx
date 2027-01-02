@@ -1,6 +1,6 @@
 /** The ad on Home and on the video page: when it is asked for, what it shows, and how it goes (wiki AUN-ADS §3, §5). */
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AdItem } from '@al-ummah/shared-types';
 import { forgetHiddenAds, readHiddenAds } from '@/lib/ads/hidden';
 
@@ -74,6 +74,22 @@ describe('the card', () => {
     expect(readHiddenAds()).toEqual([ad(1).id]);
     await settle();
     expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('Report this ad sends the ad and its place, and then offers to hide it', async () => {
+    render(<HomeAd />);
+    fireEvent.click(await screen.findByTestId('ad-menu'));
+    fireEvent.click(screen.getByTestId('ad-report'));
+    const dialog = await screen.findByRole('dialog', { name: 'Report this ad' });
+    fireEvent.click(within(dialog).getByLabelText('Misleading or a scam'));
+    (global.fetch as jest.Mock).mockResolvedValue({ status: 201 });
+    fireEvent.click(within(dialog).getByTestId('ad-report-send'));
+    expect(await within(dialog).findByRole('status')).toHaveTextContent('Report sent.');
+    const [url, init] = (global.fetch as jest.Mock).mock.calls.at(-1);
+    expect([url, JSON.parse(init.body)]).toEqual(['/api/report', { entityType: 'ad', entityId: ad(1).id, reason: 'misleading', details: '', surface: 'home', website: '' }]);
+    fireEvent.click(within(dialog).getByTestId('ad-report-hide'));
+    await waitFor(() => expect(screen.queryByTestId('ad-card')).toBeNull());
+    expect(readHiddenAds()).toEqual([ad(1).id]);
   });
 
   it('a hidden ad is not picked again', async () => {
