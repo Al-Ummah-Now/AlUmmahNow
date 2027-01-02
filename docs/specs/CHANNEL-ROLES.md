@@ -203,7 +203,7 @@ A person's own records (their comments, watch history, likes, upload templates, 
 
 ## 7. Content ownership
 
-**`video.userId` means "the owner of the channel this video is in", never "who uploaded it".** The server sets it to `channel.userId` whoever calls, and records the member in `video.uploadedBy` (never in public views). The same holds for community posts (`post.userId` is the owner, `post.authorId` the member who wrote it) and live streams and channel playlists (`createdBy`).
+**`video.userId` means "the owner of the channel this video is in", never "who uploaded it".** The server sets it to `channel.userId` whoever calls, and records the member in `video.uploadedBy`. The same holds for community posts (`post.userId` is the owner, `post.authorId` the member who wrote it) and live streams and channel playlists (`createdBy`). `uploadedBy`, `authorId` and `createdBy` are the server's own record of who did it: video, post, stream and playlist answers leave them out (`apps/api-videos/src/lib/answerFields.ts` names what these answers carry). The channel's members page and activity list show its team who did what.
 
 So the ownership index, plan limits, erasure, publish notices and the PR #460 transfer keep keying on the owner, and an editor's departure doesn't orphan the channel's videos.
 

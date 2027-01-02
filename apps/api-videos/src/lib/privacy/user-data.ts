@@ -549,15 +549,41 @@ function filedReport(report: Json, outcomes: Map<string, FiledOutcome> | null): 
 	return { ...filed, outcome: decision.outcome, decidedAt: decision.decidedAt };
 }
 
-/** Fields of a video's record that name a person: who owns it, or did something to it (a member of the channel's team, or staff). */
-const PERSON_FIELDS = new Set(['userId', 'uploadedBy', 'createdBy', 'updatedBy', 'scheduledBy', 'replacedBy', 'cancelledBy', 'deletedBy', 'hiddenByUserId', 'reviewerId', 'actorId']);
+/** A field that names a person, now or on a later record: `by`, `verifiedByUserId`, `createdByName`, `ownerId`, `reviewerId`… */
+const NAMES_A_PERSON = /^by(?=$|[A-Z])|[a-z]By(?=$|[A-Z])|(?:^|[a-z])(?:[uU]ser|[oO]wner|[aA]ctor|[aA]uthor|[mM]ember|[aA]dmin|[mM]oderator|[rR]eviewer|[sS]taff|[pP]erson|[pP]rofile|[iI]nvitee|[rR]equester|[rR]eporter)Ids?$/;
+/** Named like one, but never a person */
+const NOT_A_PERSON = new Set(['sortBy', 'orderBy', 'finishBy', 'matchedBy']);
+/** What such a field says when it names who in general, not a person */
+const ROLES = new Set(['creator', 'owner', 'admin', 'staff', 'person', 'ai', 'machine', 'system', 'moderation', 'channel', 'channel_block']);
+/** An account's id, or its own channel's, wherever it stands */
+const ACCOUNT_ID = /^(?:user:)?usr_[0-9a-f]{32}$/;
 
-/** The metadata without other people's ids, at any depth. */
+/** The metadata with no person in it but this one, at any depth: an id stays only where it is their own. */
 function withoutOthers(value: unknown, userId: string): any {
-	if (Array.isArray(value)) return value.map((item) => withoutOthers(item, userId));
-	if (!value || typeof value !== 'object') return value;
-	const others = ([key, field]: [string, unknown]) => PERSON_FIELDS.has(key) && typeof field === 'string' && field !== userId;
-	return Object.fromEntries(Object.entries(value).filter((entry) => !others(entry)).map(([key, field]) => [key, withoutOthers(field, userId)]));
+	const theirs = (id: string) => id === userId || id === `user:${userId}`;
+	const clean = (item: unknown, named: boolean): unknown => {
+		if (typeof item === 'string') return theirs(item) || (!ACCOUNT_ID.test(item) && (!named || ROLES.has(item))) ? item : undefined;
+		if (Array.isArray(item)) return item.map((entry) => clean(entry, named)).filter((entry) => entry !== undefined);
+		if (!item || typeof item !== 'object') return item;
+		return Object.fromEntries(
+			Object.entries(item)
+				.filter(([key]) => theirs(key) || !ACCOUNT_ID.test(key))
+				.map(([key, field]) => [key, clean(field, NAMES_A_PERSON.test(key) && !NOT_A_PERSON.has(key))])
+				.filter(([, field]) => field !== undefined),
+		);
+	};
+	return clean(value, false);
+}
+
+/** A channel the person owns: who follows or likes it as numbers, its team as its members page lists it. */
+function summariseOwnedChannel(channel: Json, userId: string): Json {
+	const { subscriptions, subscribers, likes, members, memberChangedAt: _bookkeeping, ...rest } = withoutMoveMark(channel);
+	return {
+		...withoutOthers(rest, userId),
+		...(members ? { members } : {}),
+		subscribersCount: Array.isArray(subscriptions) ? subscriptions.length : 0,
+		likesCount: Array.isArray(likes) ? likes.length : 0,
+	};
 }
 
 function summariseOwnedVideo(video: Json, userId: string): Json {
@@ -698,15 +724,14 @@ export async function collectUserData(
 					full = true;
 					return;
 				}
-				const { subscriptions, ...rest } = withoutMoveMark(channel);
-				out.channels.push({ ...rest, subscribersCount: Array.isArray(subscriptions) ? subscriptions.length : 0 });
+				out.channels.push(summariseOwnedChannel(channel, userId));
 				const sections = asBucket(env.channel_sections);
 				for (const sectionKey of await allKeys(sections, `${channelId}/`, ctx.budget)) {
 					const section = await readJson<Json>(sections, sectionKey, ctx.budget);
-					if (section) out.channelSections.push(section);
+					if (section) out.channelSections.push(withoutOthers(section, userId));
 				}
 				const tabs = await readJson<Json>(asBucket(env.channel_tabs), `channel-tabs/${channelId}`, ctx.budget);
-				if (tabs) out.channelTabs.push(tabs);
+				if (tabs) out.channelTabs.push(withoutOthers(tabs, userId));
 			}
 			for (const member of Array.isArray(channel.members) ? (channel.members as Json[]) : []) {
 				if (member?.userId === userId) out.channelMemberships.push({ channelId, channelName: channel.name, role: member.role, addedAt: member.addedAt ?? null });
@@ -735,7 +760,7 @@ export async function collectUserData(
 		forEachComment(video.comments, (comment, parentId) => {
 			if (comment.userId === userId) {
 				const { replies, likes, dislikes, ...rest } = comment;
-				out.videoComments.push({ ...rest, videoId, parentCommentId: parentId });
+				out.videoComments.push({ ...withoutOthers(rest, userId), videoId, parentCommentId: parentId });
 			}
 			for (const kind of ['likes', 'dislikes'] as const) {
 				for (const reaction of (comment[kind] as Reaction[] | undefined) ?? []) {
@@ -752,21 +777,21 @@ export async function collectUserData(
 		// An edit of theirs that still waits for its check is theirs as well
 		if (post.editReview) c.budget.spend();
 		const { waitingEdit } = await withWaitingEdit<Json>(env.community_posts as R2Bucket, post, channelId!, file!.replace(/\.json$/, ''));
-		out.communityPosts.push({ ...shownPost(post), ...(waitingEdit ? { waitingEdit: { ...waitingEdit, ...(waitingEdit.content !== undefined ? { content: shownPostText(waitingEdit.content) } : {}) } } : {}) });
+		out.communityPosts.push({ ...withoutOthers(shownPost(post), userId), ...(waitingEdit ? { waitingEdit: { ...withoutOthers(waitingEdit, userId), ...(waitingEdit.content !== undefined ? { content: shownPostText(waitingEdit.content) } : {}) } } : {}) });
 	};
 	const isComment = (key: string) => !key.endsWith('/index.json') && !key.endsWith('/pinned.json') && !key.includes('/reply-parents/');
 	const exportComment = (comment: Json) => {
 		if (comment.userId !== userId) return;
 		const { editTold: _told, pendingEdit, ...rest } = comment;
 		out.communityComments.push({
-			...rest,
+			...withoutOthers(rest, userId),
 			content: shownPostCommentText(comment.content as string | undefined),
-			...(pendingEdit ? { pendingEdit: { ...(pendingEdit as Json), text: shownPostCommentText((pendingEdit as Json).text as string) } } : {}),
+			...(pendingEdit ? { pendingEdit: { ...withoutOthers(pendingEdit, userId), text: shownPostCommentText((pendingEdit as Json).text as string) } } : {}),
 		});
 	};
 	const isMineKey = (key: string) => key.endsWith(userSuffix);
 	const exportPlaylist = async (playlist: Json, _key: string, c: PhaseContext) => {
-		if (playlist.userId === userId && (await own.isMine(c, playlist))) out.playlists.push(playlist);
+		if (playlist.userId === userId && (await own.isMine(c, playlist))) out.playlists.push(withoutOthers(playlist, userId));
 	};
 
 	/** Reports as filed among one list page's keys, with what became of them (lib/reportOutcomes.ts); asked for once per page. */
@@ -796,7 +821,7 @@ export async function collectUserData(
 			const profile = await readJson<Json>(asBucket(env.profiles), userId, ctx.budget);
 			if (!profile) return;
 			const { watchHistory, privacyConsent, ...rest } = profile;
-			out.profile = rest;
+			out.profile = withoutOthers(rest, userId);
 			out.legacyWatchHistory = Array.isArray(watchHistory) ? watchHistory : [];
 			out.privacyConsent = privacyConsent ?? null;
 			for (const channelId of Array.isArray(profile.subscribedTo) ? profile.subscribedTo : []) {
@@ -807,14 +832,14 @@ export async function collectUserData(
 			readEach(asBucket(env.watch_history), () => true, (entry) => {
 				if (entry.userId === userId) out.watchHistory.push(entry);
 			})(ctx, `${userId}:`),
-		(ctx) => readEach(asBucket(env['upload-defaults']), () => true, (t) => void out.uploadDefaults.push(t))(ctx, `${userId}/`),
+		(ctx) => readEach(asBucket(env['upload-defaults']), () => true, (t) => void out.uploadDefaults.push(withoutOthers(t, userId)))(ctx, `${userId}/`),
 		async (ctx) => {
 			if (!env.MEDIA_PRIVATE) return;
 			ctx.budget.spend();
 			const kit = await readBrandKit(env.MEDIA_PRIVATE, userId);
 			ctx.budget.spend();
 			const { assets } = await readAssets(env.MEDIA_PRIVATE, userId);
-			if (kit || assets.length) out.studioBrandKit.push({ brandKit: kit, assets });
+			if (kit || assets.length) out.studioBrandKit.push(withoutOthers({ brandKit: kit, assets }, userId));
 		},
 		// Channels, one at a time (in key order, `x` the last one done). A round ends when its batch is full;
 		// the next one goes on from there (the `posts` phase)

@@ -10,6 +10,9 @@ import { z } from 'zod';
 import { PublicRoute, AppContext } from '../../base';
 import { logger } from '../../lib/logger';
 import { I18nConfig, LocaleConfig } from '@al-ummah/shared-types';
+import { pick } from '../../lib/answerFields';
+
+const CONFIG_FIELDS = ['locales', 'fallbackLocale', 'cacheMaxAge', 'version'] as const satisfies readonly (keyof I18nConfig)[];
 
 // Default configuration (used as fallback if R2 config doesn't exist)
 const DEFAULT_CONFIG: I18nConfig = {
@@ -95,7 +98,7 @@ export class GetI18nConfigEndpoint extends PublicRoute {
 
         if (object) {
           try {
-            config = await object.json();
+            config = pick(await object.json<I18nConfig>(), CONFIG_FIELDS) as I18nConfig;
             logger.debug('Loaded i18n config from R2');
           } catch (parseError) {
             logger.warn('Failed to parse i18n config from R2, using default');

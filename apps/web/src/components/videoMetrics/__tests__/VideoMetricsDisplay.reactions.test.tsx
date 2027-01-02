@@ -97,15 +97,16 @@ describe('VideoMetricsDisplay reactions', () => {
   it('after an error response, shows the reaction the server actually stored', async () => {
     // e.g. the API stored the like but answered 500
     api.likeVideo.mockResolvedValue(null);
-    api.getVideoById.mockResolvedValue({ likes: [{ id: 'l1', userId: 'usr_1', videoId: 'v1', channelId: 'ch_main' }] } as never);
-    render(<VideoMetricsDisplay videoId="v1" initialLikesCount={0} />);
+    api.getVideoById.mockResolvedValue({ likesCount: 8, likes: [{ id: 'l1', userId: 'usr_1', videoId: 'v1', channelId: 'ch_main' }] } as never);
+    render(<VideoMetricsDisplay videoId="v1" initialLikesCount={6} />);
     const like = screen.getByTestId('video-like-button');
 
     fireEvent.click(like);
     await waitFor(() => expect(api.getVideoById).toHaveBeenCalledWith('v1'));
     await waitFor(() => expect(like).not.toBeDisabled());
     expect(like).toHaveAttribute('aria-pressed', 'true');
-    expect(like).toHaveTextContent('1');
+    // The number of all likes: the list holds the viewer's own
+    expect(like).toHaveTextContent('8');
   });
 
   it('has no dislike control: one like pill (thumbs up), and the comment count is a link to the comments', () => {

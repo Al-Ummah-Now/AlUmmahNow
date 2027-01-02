@@ -18,7 +18,7 @@
  * or the site allows no own domain, the Studio routes answer 404 feature_off and Studio hides Domains.
  */
 import { Hono, type Context } from 'hono';
-import { FEATURE_OFF_BODY, hasContentPermission, type SiteSettings } from '@al-ummah/shared-types';
+import { FEATURE_OFF_BODY, hasContentPermission, type SiteDomain, type SiteSettings } from '@al-ummah/shared-types';
 import { writeAudit } from '../lib/content/audit';
 import { logger } from '../lib/logger';
 import { SaasError, forgetSaasReadiness, saasReady } from '../lib/sites/saas';
@@ -45,8 +45,10 @@ function errorReply(c: C, error: unknown) {
   return c.json({ success: false, code: 'internal_error' }, 500);
 }
 
+const domainView = ({ host, cfId, status, records, addedAt, checkedAt, error }: SiteDomain) => ({ host, cfId, status, records, addedAt, checkedAt, error });
+
 const view = (site: SiteSettings) => ({
-  domains: site.domains ?? [],
+  domains: (site.domains ?? []).map(domainView),
   hosts: site.hosts,
   primaryHost: site.hosts.find((h) => h.primary)?.host ?? null,
   limit: site.limits.customDomainsMax,
@@ -85,7 +87,7 @@ function register(app: Hono<Env>, prefix: string, guard: (c: C, write: boolean) 
     try {
       const { domain } = await addDomain(c.env, channelId, body.host, actor);
       await audit(c, channelId, actor, 'site-domain-add', { host: domain.host, status: domain.status });
-      return c.json({ success: true, result: { domain } }, 201);
+      return c.json({ success: true, result: { domain: domainView(domain) } }, 201);
     } catch (error) {
       return errorReply(c, error);
     }
@@ -99,7 +101,7 @@ function register(app: Hono<Env>, prefix: string, guard: (c: C, write: boolean) 
     try {
       const domain = findDomain(await readSite(c.env, channelId), c.req.param('host') ?? '');
       if (!domain) return c.json({ success: false, code: 'domain_not_found' }, 404);
-      return c.json({ success: true, result: { domain: (await refreshDomain(c.env, channelId, domain, actor)).domain } });
+      return c.json({ success: true, result: { domain: domainView((await refreshDomain(c.env, channelId, domain, actor)).domain) } });
     } catch (error) {
       return errorReply(c, error);
     }

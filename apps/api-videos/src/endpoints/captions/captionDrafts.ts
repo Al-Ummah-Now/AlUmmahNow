@@ -14,6 +14,7 @@
  *
  * Owner or a channel role with `video.edit`. Drafts are never shown to viewers.
  */
+import { subtitleTrackFields } from '../../lib/answerFields';
 import { Enumeration, Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { CAPTION_REQUEST_ID, featureGate, captionMarkerRanges, hasCaptionQuranMarkers, validateCaptionCues, validateOnDeviceTranscript, type CaptionCue, type CaptionDraft, type SubtitleTrack, type VideoObject } from '@al-ummah/shared-types';
@@ -307,7 +308,10 @@ export class CaptionDraftPublish extends AuthenticatedRoute {
 	}
 }
 
-const publishedTrackOf = (tracks: readonly SubtitleTrack[], language: string) => tracks.find((t) => t.language.toLowerCase() === language.toLowerCase());
+const publishedTrackOf = (tracks: readonly SubtitleTrack[], language: string) => {
+	const track = tracks.find((t) => t.language.toLowerCase() === language.toLowerCase());
+	return track && subtitleTrackFields(track);
+};
 
 /**
  * A version as a file for its editors (owner or `video.edit`), published or not: as publishing would

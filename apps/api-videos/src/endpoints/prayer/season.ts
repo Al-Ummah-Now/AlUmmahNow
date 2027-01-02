@@ -31,12 +31,12 @@ export class IslamicSeasonGet extends PublicRoute {
 		const season = await activeSeason(c.env.SEARCH_DB as D1Database, query.date);
 		c.header('Cache-Control', 'public, max-age=300');
 		if (!season) return c.json({ success: true as const, data: { season: null } });
-		const { updatedBy: _by, deletedAt: _d, version: _v, state: _s, ...pub } = season;
+		const { id, kind, title, description, source, startsOn, endsOn, items, updatedAt } = season;
 		const ids = season.items.filter((item) => item.type === 'video').slice(0, SEASON_VIDEOS).map((item) => item.id);
 		const videos = await getVideosByIds(ids, c.env).catch((error: unknown) => {
 			logger.warn('[Season] Videos not read', { error: error instanceof Error ? error.message : String(error) });
 			return [];
 		});
-		return c.json({ success: true as const, data: { season: { ...pub, videos: videos.map((video) => feedItem(video as never)) } } });
+		return c.json({ success: true as const, data: { season: { id, kind, title, description, source, startsOn, endsOn, items, updatedAt, videos: videos.map((video) => feedItem(video as never)) } } });
 	}
 }

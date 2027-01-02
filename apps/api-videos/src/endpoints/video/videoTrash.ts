@@ -65,7 +65,6 @@ const DeletedVideo = z.object({
 	id: z.string(),
 	title: z.string(),
 	deletedAt: z.string(),
-	deletedBy: z.string(),
 	purgeAfter: z.string(),
 	/** Same as purgeAfter: the last moment it can be restored */
 	restorableUntil: z.string(),
@@ -110,7 +109,6 @@ export class ChannelDeletedVideos extends AuthenticatedRoute {
 						id: r.target_id,
 						title: r.title,
 						deletedAt: r.deleted_at,
-						deletedBy: r.deleted_by,
 						purgeAfter: restorableUntilOf(r.deleted_at),
 						restorableUntil: restorableUntilOf(r.deleted_at),
 						status: r.purge_requested_at ? ("queued" as const) : ("deleted" as const),

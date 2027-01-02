@@ -110,6 +110,7 @@ import { loadSocialContent, webOrigin } from '../lib/social/content';
 import { loadPublicPlay, type PublicPlayEnv } from '../lib/media/public-play';
 import { constantTimeEqual } from '@al-ummah/shared-types';
 import { featureOff } from '../lib/features/off';
+import { importSourceFields } from '../lib/answerFields';
 import { forgetFeatureSettings, socialConfigured } from '../lib/features';
 import { brandOfEnv } from '@al-ummah/tenancy';
 
@@ -193,6 +194,12 @@ async function ownedWebhook(c: Context<Env>, channelId: string, id: string) {
 	return hook;
 }
 
+/** A source as Studio shows it */
+async function studioSource(env: SocialEnv, id: string) {
+	const source = await viewSource(env, id);
+	return source && importSourceFields(source);
+}
+
 async function ownedRssSource(c: Context<Env>, channelId: string, id: string) {
 	const row = await readSource(c.env, id);
 	if (!row || row.channel_id !== channelId || row.network !== 'rss') throw new SocialError(404, 'source_not_found');
@@ -240,7 +247,7 @@ socialRouter.get('/channel/:channelId', async (c) => {
 				return null;
 			}),
 		]);
-		const rssSources = allSources.filter((s) => s.network === 'rss');
+		const rssSources = allSources.filter((s) => s.network === 'rss').map(importSourceFields);
 		c.header('Cache-Control', 'private, no-store');
 		return c.json({
 			accounts,
@@ -518,7 +525,7 @@ socialRouter.post('/channel/:channelId/rss-sources', async (c) => {
 			createdBy: userId,
 		});
 		await audit(c.env, channelId, userId, 'rss_source.create', row.id, { host: parsed.hostname, schedule, importMode });
-		return c.json({ source: await viewSource(c.env, row.id) }, 201);
+		return c.json({ source: await studioSource(c.env, row.id) }, 201);
 	} catch (error) {
 		return fail(c, error);
 	}
@@ -538,7 +545,7 @@ socialRouter.patch('/channel/:channelId/rss-sources/:id', async (c) => {
 			...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
 		});
 		await audit(c.env, channelId, userId, 'rss_source.update', row.id, patch);
-		return c.json({ source: await viewSource(c.env, row.id) });
+		return c.json({ source: await studioSource(c.env, row.id) });
 	} catch (error) {
 		return fail(c, error);
 	}

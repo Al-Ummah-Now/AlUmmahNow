@@ -85,7 +85,6 @@ export class LikeCreate extends AuthenticatedRoute {
             });
             broadcastInBackground(c, `video:${id}`, 'video_liked', {
                 videoId: id,
-                userId,
                 likesCount: result.video.likes.length,
                 dislikesCount: PUBLIC_DISLIKES_COUNT,
             });

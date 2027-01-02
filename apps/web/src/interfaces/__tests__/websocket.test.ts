@@ -76,7 +76,6 @@ describe('WebSocket Interfaces', () => {
       const event: LikeEvent = {
         type: 'video_liked',
         videoId: 'video-1',
-        userId: 'user-1',
         likesCount: 10,
         dislikesCount: 2,
       };

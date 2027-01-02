@@ -1,3 +1,4 @@
+import { watchEntryFields } from "../../lib/answerFields";
 import R2Repository from "../../lib/r2Repo";
 import type { WatchHistoryEntry } from "@al-ummah/shared-types";
 
@@ -70,5 +71,5 @@ export async function listWatchHistoryRows(bucket: R2Bucket, userId: string): Pr
 export async function readWatchHistoryEntries(bucket: R2Bucket, rows: WatchHistoryRow[]): Promise<WatchHistoryEntry[]> {
   const repo = new WatchHistoryRepository(bucket);
   const entries = await inBatches(rows, async (row) => row.entry ?? (await repo.getObject(row.id)));
-  return entries.filter((entry): entry is WatchHistoryEntry => entry !== null);
+  return entries.filter((entry): entry is WatchHistoryEntry => entry !== null).map(watchEntryFields);
 }

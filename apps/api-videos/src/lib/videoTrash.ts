@@ -358,10 +358,8 @@ export async function channelTrashRows(
 	return { rows, cursor: all.length > limit && last ? `${last.deleted_at}|${last.target_id}` : null };
 }
 
-/** Internal fields a trash item never shows. */
 function trashView(video: Row, deletedAt: string): Row {
-	const { ownerDeletion: _o, adminDeletion: _a, suspensionHolds: _h, hiddenBeforeSuspension: _b, deletedBy: _d, ...rest } = publicVideoFields(video) as Row;
-	return { ...rest, ...studioFileName(video), isDeleted: true, deletedAt, restorableUntil: restorableUntilOf(deletedAt) };
+	return { ...publicVideoFields(video), ...studioFileName(video), isDeleted: true, deletedAt, restorableUntil: restorableUntilOf(deletedAt) };
 }
 
 /**

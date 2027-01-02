@@ -90,6 +90,9 @@ export interface ImportSourceView {
   updatedAt: string;
 }
 
+/** The same for Studio: who added it and who allowed it is the admins' record. */
+export type StudioImportSourceView = Omit<ImportSourceView, 'permission' | 'createdBy'>;
+
 export interface ImportSourceItemView {
   sourceId: string;
   itemId: string;

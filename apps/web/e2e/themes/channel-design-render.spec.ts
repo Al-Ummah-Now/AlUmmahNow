@@ -30,7 +30,7 @@ function design(theme: string, modes: Modes, accent: string | null, font: 'theme
   const more = tp.deriveChannelAccent(pkg, accent ?? '#1f8a70', modes, { highContrast: true });
   const ref = `${theme}@${VERSIONS[theme]}`;
   return {
-    v: 1, themeRef: ref, modes, accent, font, layout: null, version: 4, publishedAt: '2026-12-05T09:30:00.000Z', publishedBy: 'theme-sweep-user',
+    v: 1, themeRef: ref, modes, accent, font, layout: null, version: 4, publishedAt: '2026-12-05T09:30:00.000Z',
     derivedFor: ref, vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped,
   };
 }

@@ -60,7 +60,7 @@ function context(step: ReturnType<typeof steps>['step'], over: Record<string, un
 	return {
 		env,
 		get: (k: string) => (k === 'auth' ? { userId: OWNER } : undefined),
-		req: { param: () => 'chan-1', parseBody: async () => ({ photo: file }) },
+		req: { param: () => 'chan-1', query: () => undefined, parseBody: async () => ({ photo: file }) },
 		json: (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }),
 	};
 }

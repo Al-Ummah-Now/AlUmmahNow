@@ -2,7 +2,7 @@ import { Str } from "../../lib/chanfana-params";
 import { readPlaybackInputs, withPlayback } from '../../lib/media/playback';
 import type { ProviderVideo } from '../../lib/media/providers';
 import { z } from "zod";
-import { Playlist, Channel as BusinessChannel, ResponseError } from "../../lib/types";
+import { PlaylistAnswer, Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { transformVideoToView } from "../../lib/transformations";
@@ -122,7 +122,7 @@ export class PlaylistFetch extends OptionalAuthRoute {
                 description: "Returns a single playlist if found",
                 content: {
                     "application/json": {
-                        schema: Playlist,
+                        schema: PlaylistAnswer,
                     },
                 },
             },

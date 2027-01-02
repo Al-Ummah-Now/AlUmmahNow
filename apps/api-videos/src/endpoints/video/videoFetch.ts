@@ -9,7 +9,7 @@ import { readPlaybackInputs, withPlayback } from '../../lib/media/playback';
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Video as BusinessVideo, Channel as BusinessChannel, ResponseError } from "../../lib/types";
-import { VideoView } from "../../lib/model/view";
+import { LikeView, VideoView } from "../../lib/model/view";
 import { transformVideoToView, uploaderFields } from "../../lib/transformations";
 import R2Repository from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
@@ -27,6 +27,8 @@ import { commentApprovalRequired } from '../../lib/platform/limits';
 import { videoAdsAllowed } from '../../lib/ads/video';
 import { waitUntilOf } from '../../lib/search/ownership';
 import { servedTracks } from '../../lib/subtitles/tracks';
+import { likesAskForChannels, ownLikes } from '../../lib/answerFields';
+import { channelsActedFor } from '../../lib/channelAccess';
 
 const EditableVideoView = VideoView.extend({
     studioStatus: z.enum(STUDIO_VIDEO_STATUSES).optional().describe("Channel members' editor view status"),
@@ -41,6 +43,7 @@ const EditableVideoView = VideoView.extend({
         primaryKind: z.enum(['subdomain', 'custom']),
         locales: z.array(z.enum(SITE_LOCALES as [SiteLocale, ...SiteLocale[]])),
     }).nullable().optional().describe("The channel's live scholar site, as GET /api/sites/by-channel/:channelId answers; null when it has none. Left out when it could not be read: ask that path then"),
+    likes: z.array(LikeView).optional().describe("The asking viewer's own likes, one for each channel they liked it as; empty when signed out. The number of all likes is likesCount"),
     adsAllowed: z.boolean().optional().describe("Whether an ad may be beside this video (docs/features/ads.md). Missing means no"),
 });
 
@@ -192,6 +195,7 @@ export class VideoFetch extends OptionalAuthRoute {
 				})
 				: undefined,
 			forEdit ? undefined : videoAdsAllowed(c.env as never, { ...video, id } as never),
+			likesAskForChannels(video.likes, userId) ? channelsActedFor(c.env, userId!, c.get('channelId' as never)) : undefined,
 		]);
 		reads.catch(() => undefined); // answered below, once the channel is read
 
@@ -231,10 +235,11 @@ export class VideoFetch extends OptionalAuthRoute {
 		// Transform to view model for response with channel data
 		// R2 beside Bunny (epic #687): the API picks the source; playUrl/thumbnailUrl are that source's
 		// and delivery.source labels it (lib/media/playback.ts). Players never choose.
-		const [sources, sourceVideo, , sites, adsAllowed] = await reads;
+		const [sources, sourceVideo, , sites, adsAllowed, actedFor] = await reads;
 		const baseView: z.infer<typeof EditableVideoView> = {
 			...transformVideoToView(video, channel),
 			...uploaderFields(video, channel, userId),
+			likes: ownLikes(video.likes, userId, actedFor),
 		};
 		const mayEdit = !!userId && (channel ? can(channelRoleOf(channel, userId), 'video.edit') : video.userId === userId);
 		// Blurred (docs/features/blur-women.md): `for=edit` names the clear version's files only for those who edit the video

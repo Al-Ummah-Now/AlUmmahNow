@@ -76,7 +76,6 @@ export class LikeDelete extends AuthenticatedRoute {
 			});
 			broadcastInBackground(c, `video:${id}`, 'video_unliked', {
 				videoId: id,
-				userId,
 				likesCount: result.video.likes.length,
 				dislikesCount: PUBLIC_DISLIKES_COUNT,
 			});

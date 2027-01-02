@@ -14,6 +14,7 @@ import type {
   WatchHistoryEvent
 } from "@al-ummah/shared-types";
 import { WatchHistoryRepository } from "./user-entries";
+import { watchEntryFields } from '../../lib/answerFields';
 import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { isWatchHistoryPaused, percentageOf, queueWatchHistoryEvent, resolveVideoChannelName, UNKNOWN_CHANNEL_NAME } from "../../lib/watch-history";
@@ -191,7 +192,7 @@ export class RecordWatchHistory extends AuthenticatedRoute {
 
       await queueWatchHistoryEvent(c.env.queue, event);
 
-      return c.json(watchEntry, 201);
+      return c.json(watchEntryFields(watchEntry), 201);
     } catch (error) {
       rethrowBusy(error);
       logger.error("Error recording watch history:", error);

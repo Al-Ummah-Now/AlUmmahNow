@@ -11,12 +11,13 @@ import { scanFill } from '../../lib/listFill';
 import { scheduleOwnershipHeal, streamListIds, waitUntilOf } from '../../lib/search/ownership';
 import { isIndexPageCursor, pageFromIndex } from '../../lib/search/indexPage';
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
-import { LIVE_EVENT_TYPES, LIVE_STREAM_KINDS, can, matchesSearchText } from "@al-ummah/shared-types";
+import { LIVE_EVENT_TYPES, LIVE_STREAM_KINDS, can, creatorReviewView, matchesSearchText, type VideoReviewState } from "@al-ummah/shared-types";
 import { channelNameFields, type ChannelNameFields, type NamedChannel } from '../../lib/channelName';
 import { subscribedChannelIds } from '../../lib/subscription-store';
 import { loadChannelRecord, type ChannelAccessEnv, ownedChannelIds, ownsRecord, requestChannels, roleOnChannel } from "../../lib/channelAccess";
 import { apiError } from '../../lib/api-error';
 import { featureOff } from '../../lib/features/off';
+import { STREAM_FIELDS, pick, type StreamAnswerField } from '../../lib/answerFields';
 import { reminderCounts, shownEventType, switchOn } from '../../lib/live/events';
 
 type Named = { title?: string; titleLocalized?: Record<string, string | null>; description?: string; tags?: string[] };
@@ -205,21 +206,19 @@ export class LiveStreamsList extends OptionalAuthRoute {
 
 			const reminders = await reminderCounts(c, streams.map((s) => s.id));
 			// Transform to view models
-			const streamViews = await Promise.all(streams.map(async ({ review, reviewShadow: _rs, reviewSessionId: _ri, liveAgainSessionId: _la, createdBy, ...stream }: LiveStreamType & { review?: unknown; reviewShadow?: unknown; reviewSessionId?: unknown; liveAgainSessionId?: unknown; createdBy?: string }) => ({
-				...stream,
+			const streamViews = await Promise.all(streams.map(async (stream: LiveStreamType & { review?: Partial<VideoReviewState> }) => ({
+				...(pick(stream, STREAM_FIELDS) as Pick<LiveStreamType, StreamAnswerField & keyof LiveStreamType>),
 				...(await channelNames(stream)),
 				eventType: shownEventType(stream, eventsOn),
 				reminderCount: reminders.get(stream.id) ?? 0,
 				// Which video a premiere shows is its team's unless it is on or over (wiki E17)
 				...(!managesStream(stream) && stream.status !== 'live' && stream.status !== 'ended' ? { premiereVideoId: undefined } : {}),
 				...(managesStream(stream) ? {} : { aiHold: undefined }),
-				// Who created it (a channel member) is for those who manage the channel's live
-				...(managesStream(stream) && createdBy ? { createdBy } : {}),
 				// The recording's review is the owner's (Studio); a held recording's URL is theirs only (VR9)
-				...(managesStream(stream) && review ? { review } : {}),
+				...(managesStream(stream) && stream.review ? { review: creatorReviewView(stream.review) } : {}),
 				// What is not open to everyone plays for its managers only, with a signed URL
-				...(stream.playbackUrl ? { playbackUrl: await forManager(c, { ...stream, review, liveAgainSessionId: _la }, managesStream(stream), stream.playbackUrl) } : {}),
-				...(recordingHidden({ review }, managesStream(stream)) ? { vodUrl: null } : stream.vodUrl ? { vodUrl: await forManager(c, { ...stream, review, liveAgainSessionId: _la }, managesStream(stream), stream.vodUrl) } : {}),
+				...(stream.playbackUrl ? { playbackUrl: await forManager(c, stream, managesStream(stream), stream.playbackUrl) } : {}),
+				...(recordingHidden(stream, managesStream(stream)) ? { vodUrl: null } : stream.vodUrl ? { vodUrl: await forManager(c, stream, managesStream(stream), stream.vodUrl) } : {}),
 				likesCount: stream.likes?.length || 0,
 				dislikes: [],
 				dislikesCount: PUBLIC_DISLIKES_COUNT,
@@ -228,9 +227,7 @@ export class LiveStreamsList extends OptionalAuthRoute {
 				duration: stream.actualEndTime && stream.actualStartTime 
 					? Math.floor((new Date(stream.actualEndTime).getTime() - new Date(stream.actualStartTime).getTime()) / 1000)
 					: undefined,
-				// Remove sensitive data for public view
-				streamKey: undefined,
-				rtmpUrl: managesStream(stream) ? stream.rtmpUrl : undefined,
+				...(managesStream(stream) && stream.rtmpUrl ? { rtmpUrl: stream.rtmpUrl } : {}),
 			})));
 
 			// Sort by date created (newest first) and status (live streams first)

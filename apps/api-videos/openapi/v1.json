@@ -4733,9 +4733,6 @@
                               "type": "string",
                               "format": "date-time"
                             },
-                            "hiddenByUserId": {
-                              "type": "string"
-                            },
                             "hiddenReason": {
                               "type": "string"
                             }
@@ -9060,9 +9057,6 @@
                               "type": "string",
                               "format": "date-time"
                             },
-                            "hiddenByUserId": {
-                              "type": "string"
-                            },
                             "hiddenReason": {
                               "type": "string"
                             }
@@ -12415,9 +12409,6 @@
                               "deletedAt": {
                                 "type": "string"
                               },
-                              "deletedBy": {
-                                "type": "string"
-                              },
                               "purgeAfter": {
                                 "type": "string"
                               },
@@ -12438,7 +12429,6 @@
                               "id",
                               "title",
                               "deletedAt",
-                              "deletedBy",
                               "purgeAfter",
                               "restorableUntil",
                               "status"
@@ -13490,9 +13480,6 @@
                                 "type": "string",
                                 "format": "date-time"
                               },
-                              "hiddenByUserId": {
-                                "type": "string"
-                              },
                               "hiddenReason": {
                                 "type": "string"
                               },
@@ -13560,9 +13547,6 @@
                                     "hiddenAt": {
                                       "type": "string",
                                       "format": "date-time"
-                                    },
-                                    "hiddenByUserId": {
-                                      "type": "string"
                                     },
                                     "hiddenReason": {
                                       "type": "string"
@@ -15947,9 +15931,6 @@
                             "type": "string",
                             "format": "date-time"
                           },
-                          "hiddenByUserId": {
-                            "type": "string"
-                          },
                           "hiddenReason": {
                             "type": "string"
                           },
@@ -16017,9 +15998,6 @@
                                 "hiddenAt": {
                                   "type": "string",
                                   "format": "date-time"
-                                },
-                                "hiddenByUserId": {
-                                  "type": "string"
                                 },
                                 "hiddenReason": {
                                   "type": "string"
@@ -17489,9 +17467,6 @@
                       "type": "string",
                       "format": "date-time"
                     },
-                    "hiddenByUserId": {
-                      "type": "string"
-                    },
                     "hiddenReason": {
                       "type": "string"
                     }
@@ -17691,9 +17666,6 @@
                           "userId": {
                             "type": "string"
                           },
-                          "createdBy": {
-                            "type": "string"
-                          },
                           "channelId": {
                             "type": "string"
                           },
@@ -17778,9 +17750,6 @@
                           "hiddenAt": {
                             "type": "string",
                             "format": "date-time"
-                          },
-                          "hiddenByUserId": {
-                            "type": "string"
                           },
                           "hiddenReason": {
                             "type": "string"
@@ -18434,9 +18403,6 @@
                             "type": "string",
                             "format": "date-time"
                           },
-                          "hiddenByUserId": {
-                            "type": "string"
-                          },
                           "hiddenReason": {
                             "type": "string"
                           },
@@ -18504,9 +18470,6 @@
                                 "hiddenAt": {
                                   "type": "string",
                                   "format": "date-time"
-                                },
-                                "hiddenByUserId": {
-                                  "type": "string"
                                 },
                                 "hiddenReason": {
                                   "type": "string"
@@ -19180,9 +19143,6 @@
                       "type": "integer",
                       "default": 1
                     },
-                    "lastModifiedBy": {
-                      "type": "string"
-                    },
                     "dateCreated": {
                       "type": "string",
                       "format": "date-time"
@@ -19448,9 +19408,6 @@
                             "version": {
                               "type": "integer",
                               "default": 1
-                            },
-                            "lastModifiedBy": {
-                              "type": "string"
                             },
                             "dateCreated": {
                               "type": "string",
@@ -20213,9 +20170,6 @@
                             "type": "string",
                             "format": "date-time"
                           },
-                          "hiddenByUserId": {
-                            "type": "string"
-                          },
                           "hiddenReason": {
                             "type": "string"
                           },
@@ -20283,9 +20237,6 @@
                                 "hiddenAt": {
                                   "type": "string",
                                   "format": "date-time"
-                                },
-                                "hiddenByUserId": {
-                                  "type": "string"
                                 },
                                 "hiddenReason": {
                                   "type": "string"
@@ -40027,9 +39978,6 @@
                                 "type": "string",
                                 "format": "date-time"
                               },
-                              "hiddenByUserId": {
-                                "type": "string"
-                              },
                               "hiddenReason": {
                                 "type": "string"
                               }
@@ -40463,9 +40411,6 @@
                             "hiddenAt": {
                               "type": "string",
                               "format": "date-time"
-                            },
-                            "hiddenByUserId": {
-                              "type": "string"
                             },
                             "hiddenReason": {
                               "type": "string"
@@ -41161,9 +41106,6 @@
                             "hiddenAt": {
                               "type": "string",
                               "format": "date-time"
-                            },
-                            "hiddenByUserId": {
-                              "type": "string"
                             },
                             "hiddenReason": {
                               "type": "string"
@@ -51065,9 +51007,6 @@
                           "userId": {
                             "type": "string"
                           },
-                          "createdBy": {
-                            "type": "string"
-                          },
                           "channelId": {
                             "type": "string"
                           },
@@ -51152,9 +51091,6 @@
                           "hiddenAt": {
                             "type": "string",
                             "format": "date-time"
-                          },
-                          "hiddenByUserId": {
-                            "type": "string"
                           },
                           "hiddenReason": {
                             "type": "string"
@@ -51472,9 +51408,6 @@
                             "hiddenAt": {
                               "type": "string",
                               "format": "date-time"
-                            },
-                            "hiddenByUserId": {
-                              "type": "string"
                             },
                             "hiddenReason": {
                               "type": "string"
@@ -51960,9 +51893,6 @@
                     "userId": {
                       "type": "string"
                     },
-                    "createdBy": {
-                      "type": "string"
-                    },
                     "channelId": {
                       "type": "string"
                     },
@@ -52047,9 +51977,6 @@
                     "hiddenAt": {
                       "type": "string",
                       "format": "date-time"
-                    },
-                    "hiddenByUserId": {
-                      "type": "string"
                     },
                     "hiddenReason": {
                       "type": "string"
@@ -52503,9 +52430,6 @@
                             "hiddenAt": {
                               "type": "string",
                               "format": "date-time"
-                            },
-                            "hiddenByUserId": {
-                              "type": "string"
                             },
                             "hiddenReason": {
                               "type": "string"
@@ -53536,9 +53460,6 @@
                               "type": "string",
                               "format": "date-time"
                             },
-                            "hiddenByUserId": {
-                              "type": "string"
-                            },
                             "hiddenReason": {
                               "type": "string"
                             }
@@ -54333,9 +54254,6 @@
                             "hiddenAt": {
                               "type": "string",
                               "format": "date-time"
-                            },
-                            "hiddenByUserId": {
-                              "type": "string"
                             },
                             "hiddenReason": {
                               "type": "string"
@@ -71828,9 +71746,6 @@
                             "type": "string",
                             "format": "date-time"
                           },
-                          "hiddenByUserId": {
-                            "type": "string"
-                          },
                           "hiddenReason": {
                             "type": "string"
                           },
@@ -71898,9 +71813,6 @@
                                 "hiddenAt": {
                                   "type": "string",
                                   "format": "date-time"
-                                },
-                                "hiddenByUserId": {
-                                  "type": "string"
                                 },
                                 "hiddenReason": {
                                   "type": "string"
@@ -72650,9 +72562,6 @@
                               "type": "string",
                               "format": "date-time"
                             },
-                            "hiddenByUserId": {
-                              "type": "string"
-                            },
                             "hiddenReason": {
                               "type": "string"
                             },
@@ -72720,9 +72629,6 @@
                                   "hiddenAt": {
                                     "type": "string",
                                     "format": "date-time"
-                                  },
-                                  "hiddenByUserId": {
-                                    "type": "string"
                                   },
                                   "hiddenReason": {
                                     "type": "string"
@@ -77172,9 +77078,6 @@
                             "type": "string",
                             "format": "date-time"
                           },
-                          "hiddenByUserId": {
-                            "type": "string"
-                          },
                           "hiddenReason": {
                             "type": "string"
                           },
@@ -77242,9 +77145,6 @@
                                 "hiddenAt": {
                                   "type": "string",
                                   "format": "date-time"
-                                },
-                                "hiddenByUserId": {
-                                  "type": "string"
                                 },
                                 "hiddenReason": {
                                   "type": "string"
@@ -81904,9 +81804,6 @@
                       "type": "string",
                       "format": "date-time"
                     },
-                    "hiddenByUserId": {
-                      "type": "string"
-                    },
                     "hiddenReason": {
                       "type": "string"
                     },
@@ -81974,9 +81871,6 @@
                           "hiddenAt": {
                             "type": "string",
                             "format": "date-time"
-                          },
-                          "hiddenByUserId": {
-                            "type": "string"
                           },
                           "hiddenReason": {
                             "type": "string"
@@ -82103,6 +81997,38 @@
                         "locales"
                       ],
                       "description": "The channel's live scholar site, as GET /api/sites/by-channel/:channelId answers; null when it has none. Left out when it could not be read: ask that path then"
+                    },
+                    "likes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "userId": {
+                            "type": "string"
+                          },
+                          "channelId": {
+                            "type": "string"
+                          },
+                          "entityId": {
+                            "type": "string"
+                          },
+                          "dateCreated": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "userId",
+                          "channelId",
+                          "entityId",
+                          "dateCreated"
+                        ]
+                      },
+                      "description": "The asking viewer's own likes, one for each channel they liked it as; empty when signed out. The number of all likes is likesCount"
                     },
                     "adsAllowed": {
                       "type": "boolean",
@@ -82862,9 +82788,6 @@
                               "type": "string",
                               "format": "date-time"
                             },
-                            "hiddenByUserId": {
-                              "type": "string"
-                            },
                             "hiddenReason": {
                               "type": "string"
                             },
@@ -82932,9 +82855,6 @@
                                   "hiddenAt": {
                                     "type": "string",
                                     "format": "date-time"
-                                  },
-                                  "hiddenByUserId": {
-                                    "type": "string"
                                   },
                                   "hiddenReason": {
                                     "type": "string"

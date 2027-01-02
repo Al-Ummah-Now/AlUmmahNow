@@ -4,7 +4,7 @@
 import type {
   ImportRssMode,
   ImportSourceSchedule,
-  ImportSourceView,
+  StudioImportSourceView,
   SocialAccountView,
   SocialEvent,
   SocialFormat,
@@ -65,9 +65,9 @@ export const socialClient = {
   testWebhook: (channelId: string, id: string) => call<{ deliveryId: string }>(channelId, `/webhooks/${encodeURIComponent(id)}/test`, json('POST', {})),
   rotateSecret: (channelId: string, id: string) => call<{ secret: string }>(channelId, `/webhooks/${encodeURIComponent(id)}/secret`, json('POST', {})),
   createRssSource: (channelId: string, input: { address: string; label?: string; schedule?: ImportSourceSchedule; importMode?: ImportRssMode }) =>
-    call<{ source: ImportSourceView }>(channelId, '/rss-sources', json('POST', input)),
+    call<{ source: StudioImportSourceView }>(channelId, '/rss-sources', json('POST', input)),
   updateRssSource: (channelId: string, id: string, patch: { label?: string; schedule?: ImportSourceSchedule; importMode?: ImportRssMode; enabled?: boolean }) =>
-    call<{ source: ImportSourceView }>(channelId, `/rss-sources/${encodeURIComponent(id)}`, json('PATCH', patch)),
+    call<{ source: StudioImportSourceView }>(channelId, `/rss-sources/${encodeURIComponent(id)}`, json('PATCH', patch)),
   deleteRssSource: (channelId: string, id: string) => call<{ ok: true }>(channelId, `/rss-sources/${encodeURIComponent(id)}`, json('DELETE')),
   syncRssSource: (channelId: string, id: string) => call<{ jobId: string; status: string }>(channelId, `/rss-sources/${encodeURIComponent(id)}/sync`, json('POST', {})),
   shareKit: (channelId: string, videoId: string, clip?: string) => call<ShareKit>(channelId, `/share-kit/${encodeURIComponent(videoId)}${clip ? `?clip=${encodeURIComponent(clip)}` : ''}`),

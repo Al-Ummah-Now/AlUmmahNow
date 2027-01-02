@@ -293,6 +293,11 @@ Dislikes are hidden and not accepted. Re-enable only with an owner decision.
   `dislikes` list goes out empty (`[]`). Realtime `video_liked`/`video_unliked` events send
   `dislikesCount: 0`. Stored dislikes stay in R2 untouched (historical data); the owner's own
   analytics (`GET /api/analytics…`) and the privacy export still count them.
+- Answers send only the fields their readers need: each record's list is in `src/lib/answerFields.ts`, and a new
+  stored field stays on the server until it is named there. Likes go out as `likesCount`; `GET /api/videos/{id}` also
+  sends `likes`, the asking viewer's own entries (empty signed out), from which apps read "did I like it".
+  `test/answer-fields.spec.ts` reads every GET route of the API's description that its test world has a record for, and
+  the answers to the saves it lists; add a record or a save there with a new kind of answer.
 - The processor acknowledges a `VideoDislike` message still in the queue without counting it.
 - Comments: list items, reaction answers and comment views send `dislikesCount: 0` and
   `isDisliked: false`; comments embedded in video payloads (and their replies) carry `dislikes: []`.

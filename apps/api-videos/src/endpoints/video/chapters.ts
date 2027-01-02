@@ -10,6 +10,7 @@ import { parseChapters } from '../../lib/chapters/parser';
 import { VideoChapterDataSchema } from '@al-ummah/shared-types';
 import { ResponseError } from '../../lib/types';
 import type { VideoObject } from '@al-ummah/shared-types';
+import { chaptersFields } from '../../lib/answerFields';
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { videoReadAccess } from '../../lib/videoReadAccess';
@@ -102,7 +103,7 @@ export class VideoChaptersGet extends OptionalAuthRoute {
           videoId,
           chapterCount: video.chapters.chapters.length,
         });
-        return c.json({ success: true, chapters: video.chapters }, 200, headers);
+        return c.json({ success: true, chapters: chaptersFields(video.chapters) }, 200, headers);
       }
 
       // Parse chapters from description

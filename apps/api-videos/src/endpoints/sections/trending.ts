@@ -1,6 +1,5 @@
 import { CATEGORY_SLUG_PATTERN, mayBeKidsCategory } from "@al-ummah/shared-types";
 import { PublicRoute, AppContext } from "../../base";
-import { publicVideoFields } from '../../lib/transformations';
 import { isVideoPubliclyVisible } from "../../lib/visibility";
 import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
@@ -146,7 +145,7 @@ export class TrendingVideosSection extends PublicRoute {
           data: page.videos.map((video) => {
             const t = page.trending?.get(video.id);
             return transformTrendingVideoForResponse({
-              ...publicVideoFields(video),
+              ...video,
               trendingMetadata: t && {
                 rank: t.rank,
                 score: t.score,
@@ -212,7 +211,7 @@ export class TrendingVideosSection extends PublicRoute {
             if (category && video.category !== category) return null;
 
             return {
-              ...publicVideoFields(video),
+              ...video,
               trendingMetadata: {
                 rank: startIndex + index + 1,
                 score: trendingVideo.trendingScore,
@@ -278,7 +277,7 @@ export class TrendingVideosSection extends PublicRoute {
             if (!isVideoPubliclyVisible(video)) return null;
 
             return {
-              ...publicVideoFields(video),
+              ...video,
               trendingMetadata: {
                 rank: trending.rank || 0,
                 score: trending.trendingScore,

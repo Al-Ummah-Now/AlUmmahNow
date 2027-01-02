@@ -4,7 +4,7 @@ import { scanFill } from "../../lib/listFill";
 import { playlistListIds, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
 import { isIndexPageCursor, pageFromIndex } from "../../lib/search/indexPage";
 import { string, z } from "zod";
-import { Playlist as BusinessPlaylist, Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
+import { Playlist as BusinessPlaylist, PlaylistAnswer, Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
 import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
 import { toPlaylistResponse } from "../../lib/playlists";
@@ -40,7 +40,7 @@ export class ChannelPlaylistsList extends OptionalAuthRoute {
 				description: "Returns a list of playlists for the channel",
 				content: {
 					"application/json": {
-						schema: PaginationResponse.extend({ data: z.array(BusinessPlaylist) }),
+						schema: PaginationResponse.extend({ data: z.array(PlaylistAnswer) }),
 					},
 				},
 			},

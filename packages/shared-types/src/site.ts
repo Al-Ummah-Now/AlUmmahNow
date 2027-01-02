@@ -12,7 +12,7 @@
 import { metaSeparator } from './locale-format';
 import { longerThan, TITLE_TOO_LONG } from './text-limits';
 import { VIDEO_TITLE_MAX } from './video-title';
-import type { PublishedChannelDesign } from './channel-design';
+import type { ShownChannelDesign } from './channel-design';
 
 export type SiteLocale = 'en' | 'ar';
 export const SITE_LOCALES: readonly SiteLocale[] = ['en', 'ar'];
@@ -415,7 +415,7 @@ export interface PublicSite {
    * the site renders in it (theme, modes, colour, fonts; not the Home layout, the site keeps its own home) instead of its own theme. The
    * site keeps its own name, logo and favicon. `design.version` belongs in the edge cache key.
    */
-  channelDesign?: { design: PublishedChannelDesign; themeCss: string | null } | null;
+  channelDesign?: { design: ShownChannelDesign; themeCss: string | null } | null;
   /** A Studio preview (unsaved settings): never cached, always noindex. */
   preview: boolean;
 }

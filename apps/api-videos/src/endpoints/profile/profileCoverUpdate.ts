@@ -10,6 +10,8 @@ import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { imagesOrigin } from '../../lib/brand';
+import { nameLocale } from '../../lib/name-locale';
+import { transformProfileToView } from '../../lib/transformations';
 
 const app = new Hono();
 
@@ -95,7 +97,7 @@ const handleCoverUpdate = async (c: AppContext) => {
             for (const r of results) if (r.status === 'rejected') logger.error('[ImageUpload] Saved, but a message was not queued', { error: r.reason instanceof Error ? r.reason.message : String(r.reason) });
         });
 
-        return c.json(profile, 200);
+        return c.json(transformProfileToView(profile as never, nameLocale(c)), 200);
     } catch (error) {
         rethrowBusy(error);
         logger.error("Error updating avatar photo:", error);

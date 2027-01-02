@@ -90,16 +90,15 @@ describe('community posts (post.manage)', () => {
 		assert.equal(stranger.status, 403);
 	});
 
-	it('who wrote a post is shown to those who manage posts, never to visitors', async () => {
+	it('a post names its channel, not the member who wrote it, whoever reads it', async () => {
 		const env = postsEnv(post({ authorId: 'ed' }));
 		const visitor = (await (await buildApp(postRoutes).request(`/api/community/channels/${CH}/posts/p1`, {}, env as never)).json()) as any;
 		assert.equal(visitor.authorId, undefined);
 		const listed = (await (await buildApp(postRoutes).request(`/api/community/channels/${CH}/posts`, {}, env as never)).json()) as any;
 		assert.equal(listed.posts[0].authorId, undefined);
 		const admin = (await (await buildApp(postRoutes, { userId: 'adm' }).request(`/api/community/channels/${CH}/posts/p1`, {}, env as never)).json()) as any;
-		assert.equal(admin.authorId, 'ed');
-		const moderator = (await (await buildApp(postRoutes, { userId: 'mod' }).request(`/api/community/channels/${CH}/posts/p1`, {}, env as never)).json()) as any;
-		assert.equal(moderator.authorId, undefined, 'a channel moderator does not manage posts');
+		assert.equal(admin.id, visitor.id);
+		assert.equal(admin.authorId, undefined);
 	});
 
 	it('a scheduled post is visible to an editor of the channel, not to a moderator or visitor', async () => {

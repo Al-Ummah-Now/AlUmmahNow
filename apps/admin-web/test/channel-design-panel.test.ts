@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as React from 'react';
-import type { ChannelDesignAdminView, PublishedChannelDesign } from '@al-ummah/shared-types';
+import type { ChannelDesignAdminView, ShownChannelDesign } from '@al-ummah/shared-types';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { ChannelDesignPanel } from '../src/app/(protected)/channels/[id]/ChannelDesignPanel';
 import en from '../src/i18n/messages/en';
@@ -19,13 +19,13 @@ import ar from '../src/i18n/messages/ar';
 
 const published = {
   v: 1, themeRef: 'nahas@1.0.0', modes: 'dark', accent: '#1f8a70', font: 'naskh', layout: null, version: 3,
-  publishedAt: '2026-12-04T09:30:00.000Z', publishedBy: 'owner', derivedFor: 'nahas@1.0.0', vars: {}, varsMore: {}, tokens: {},
+  publishedAt: '2026-12-04T09:30:00.000Z', derivedFor: 'nahas@1.0.0', vars: {}, varsMore: {}, tokens: {},
   checks: { dark: [{ fg: '#4fb195', bg: '#1a1210', ratio: 6.42, min: 4.5 }] }, clamped: ['dark'],
-} as unknown as PublishedChannelDesign;
+} as unknown as ShownChannelDesign;
 
 const view = (over: Partial<ChannelDesignAdminView> = {}): ChannelDesignAdminView => ({
   entitled: true, published,
-  history: [3, 2].map((version) => ({ version, publishedAt: `2026-12-0${version + 1}T09:30:00.000Z`, publishedBy: 'owner' })),
+  history: [3, 2].map((version) => ({ version, publishedAt: `2026-12-0${version + 1}T09:30:00.000Z` })),
   job: { id: 'job_1', channelId: 'ch_1', status: 'failed', attempts: 3, error: 'boom', version: null, createdAt: '2026-12-05T00:00:00.000Z', updatedAt: '2026-12-05T00:00:00.000Z' },
   reset: null, ...over,
 });

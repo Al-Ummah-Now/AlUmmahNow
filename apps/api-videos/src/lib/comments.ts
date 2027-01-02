@@ -5,6 +5,7 @@
  * video object stored in R2, so listing/pagination happens in memory.
  */
 
+import { commentFields, type CommentAnswerField, type Picked } from './answerFields';
 import { waitingText } from './commentEdits';
 import { linkableUserHandle } from './userHandles';
 import { PUBLIC_DISLIKES_COUNT } from './reactions';
@@ -279,24 +280,19 @@ export function resolveCommentAuthor(
 	};
 }
 
-/** Who held, removed or restored a comment is for the moderators' own views. */
-type CommentInternals = 'status' | 'heldBy' | 'heldFrom' | 'pendingEdit' | 'editTold' | 'removedBy' | 'removedAt' | 'removedByUserId' | 'moderation';
-
 /**
- * A stored comment as it may leave the API in a public payload: without its
- * moderation notes, and with its dislikes (and its replies' dislikes) empty.
- * Comment dislikes are hidden (owner decision 2026-11-12); the stored data
- * is not changed. Who may see the comment is isCommentVisible's to say.
+ * A stored comment as it may leave the API in a public payload: the fields named in lib/answerFields.ts, so no
+ * moderation notes, its likes as their number, and its dislikes (and its replies' dislikes) empty. Comment dislikes
+ * are hidden (owner decision 2026-11-12); the stored data is not changed. Who may see the comment is
+ * isCommentVisible's to say.
  */
-export function publicComment<T extends StoredComment>(comment: T): Omit<T, CommentInternals> {
-	const { status: _status, heldBy: _held, heldFrom: _from, pendingEdit: _edit, editTold: _told, removedBy: _by, removedAt: _at, removedByUserId: _user, moderation: _moderation, ...rest } = comment;
+export function publicComment<T extends StoredComment>(comment: T): Picked<T, CommentAnswerField> & { likesCount: number } {
 	return {
-		...rest,
-		...(Array.isArray(comment.dislikes) ? { dislikes: [] } : {}),
+		...commentFields(comment),
 		...(Array.isArray(comment.replies)
 			? { replies: (comment.replies as StoredComment[]).filter((reply) => isCommentVisible(reply)).map((reply) => publicComment(reply)) }
 			: {}),
-	} as Omit<T, CommentInternals>;
+	} as never;
 }
 
 /** Build the API representation of a comment for a given viewer channel. */

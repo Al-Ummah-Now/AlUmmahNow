@@ -1,3 +1,4 @@
+import { postFields } from '../../lib/answerFields';
 import { communityPostAccess, postAccessError } from '../../lib/community/post-access';
 import { z } from 'zod';
 import {
@@ -274,7 +275,7 @@ export class CreateCommunityPost extends AuthenticatedRoute {
       // Stored with the same checks as an imported post (lib/community/writePost.ts)
       await writeCommunityPost(c as never, post, { userId, channelId: userChannelId });
 
-      return c.json({ success: true, post: shownPost(post) });
+      return c.json({ success: true, post: postFields(shownPost(post)) });
     } catch (error) {
       rethrowBusy(error);
       logger.error('Error creating community post:', error);

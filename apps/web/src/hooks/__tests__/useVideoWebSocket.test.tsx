@@ -364,7 +364,7 @@ describe('useVideoWebSocket (#379 shared provider connection)', () => {
         type: 'video_liked',
         channel: 'video:vid-4',
         timestamp: Date.now(),
-        data: { type: 'video_liked', videoId: 'vid-4', userId: 'u2', likesCount: 33 },
+        data: { type: 'video_liked', videoId: 'vid-4', likesCount: 33 },
       });
       sockets[0].emitMessage({
         type: 'comment_added',

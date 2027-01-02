@@ -121,13 +121,6 @@ export async function openPost(env: OpenPostEnv, channelId: string, postId: stri
 	return (await openPosts(env, [{ channelId, postId }], viewerId))[0];
 }
 
-/** A post as a viewer sees it: `authorId` only for those who manage the channel's posts. */
-export function postForViewer<T extends { authorId?: string }>(post: T, manager: boolean): T {
-	if (manager || post.authorId === undefined) return post;
-	const { authorId: _authorId, ...rest } = post;
-	return rest as T;
-}
-
 /**
  * The posts with what this viewer did with each: `viewerHasLiked`, and `viewerPollVote` on a poll they
  * voted in. Signed out, neither. Always copies, so the fields never reach the stored post; an answer

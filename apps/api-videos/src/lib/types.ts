@@ -334,6 +334,9 @@ export const Channel = z.object({
     ...ModerationFields,
 });
 
+/** A playlist as answers carry it */
+export const PlaylistAnswer = Playlist.omit({ createdBy: true, hiddenByUserId: true });
+
 // Channel Tab Configuration
 export const ChannelTab = z.object({
     id: Str({ description: "Tab identifier (home, videos, shorts, etc.)" }),
@@ -365,6 +368,9 @@ export const ChannelTabConfig = z.object({
     }).optional().describe("Read only: public items per tab (GET). The page hides empty Shorts, Live, Playlists, Community and Channels tabs from visitors; absent when the counts could not be read"),
     hasCollaborations: z.object({ videos: z.boolean(), shorts: z.boolean(), live: z.boolean() }).optional().describe("Read only, with `counts`: which tabs also hold videos and recordings the channel is credited on, not in the counts: such a tab is shown although its count is 0. Left out where the channel's tabs do not show them"),
 });
+
+/** The tabs as answers carry them */
+export const ChannelTabConfigAnswer = ChannelTabConfig.omit({ lastModifiedBy: true });
 
 export const ChannelTabConfigUpdateInput = z.object({
     defaultTab: Str().optional(),

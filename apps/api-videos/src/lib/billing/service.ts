@@ -310,7 +310,8 @@ export async function startCheckout(env: ServiceEnv, user: { userId: string; ema
 export async function myBilling(env: ServiceEnv, userId: string): Promise<MyBilling> {
 	const [subs, payments] = await Promise.all([userSubscriptions(env, userId), userPayments(env, userId)]);
 	const portal = subs.some((s) => (s.status === 'active' || s.status === 'past_due') && s.provider !== 'manual' && PAYMENT_PROVIDERS[s.provider as PaymentProviderId]?.customerPortal && s.customer_ref);
-	return { subscriptions: subs.map(toSubscription), payments, portal };
+	// Who gave a free subscription is the admins' record
+	return { subscriptions: subs.map((row) => ({ ...toSubscription(row), compBy: null })), payments, portal };
 }
 
 /** The return page's poll: the user's own checkout and whether its subscription is active yet. */

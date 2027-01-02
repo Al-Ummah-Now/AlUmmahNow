@@ -29,13 +29,15 @@ import { liveSessionAccess, signManagerUrl } from '../../lib/live/access';
 import { hasOldObsSettings } from '../../lib/live/old-obs';
 import { canManageLiveStream } from '../../lib/channelAccess';
 import { beatLiveViewer, countLiveViewers, isViewerId, viewerNet } from '../../lib/live/viewers';
-import { isLiveVodWithheld, liveRecordingWithheld, type LiveStreamState } from '@al-ummah/shared-types';
+import { creatorReviewView, isLiveVodWithheld, liveRecordingWithheld, type LiveStreamState, type VideoReviewState } from '@al-ummah/shared-types';
 import { checkLiveTier, streamTierContext, type LiveTierOp } from '../../lib/live/tier-gate';
 import type { SessionTier } from '../../lib/live/service';
 import { featureOff } from '../../lib/features/off';
 import { openTransferJob } from '../../lib/admin/service';
 import { LIVE_TIER_ERROR_CODES, featureGate } from '@al-ummah/shared-types';
 import { apiError } from '../../lib/api-error';
+import { PUBLIC_DISLIKES_COUNT } from '../../lib/reactions';
+import { STREAM_FIELDS, pick, type StreamAnswerField } from '../../lib/answerFields';
 import { readChatStream } from '../../lib/live/chat';
 import { reminderCounts, shownEventType, switchOn } from '../../lib/live/events';
 import { hasReminder, remindable } from '../../lib/live/reminders';
@@ -60,24 +62,22 @@ export function recordingHidden(s: object, isOwner: boolean): boolean {
 	return !isOwner && isLiveVodWithheld((s as { review?: { status?: string } }).review);
 }
 
-/** Public fields of a stream; encoder settings never leave the owner endpoints. */
+/** Public fields of a stream (lib/answerFields.ts); encoder settings never leave the owner endpoints. */
 export function publicStream(s: LiveStreamRecord, isOwner: boolean) {
-	const { streamKey: _k, rtmpUrl: _r, providerMove, isTest: _t, createdBy, likes, dislikes, comments, review, reviewShadow: _rs, reviewSessionId: _ri, liveAgainSessionId: _la, ...rest } = s as LiveStreamRecord & { likes?: unknown[]; dislikes?: unknown[]; comments?: unknown[]; createdBy?: string };
+	const { providerMove, likes, comments, review } = s as LiveStreamRecord & { likes?: unknown[]; comments?: unknown[]; review?: Partial<VideoReviewState> };
 	return {
-		...rest,
+		...(pick(s, STREAM_FIELDS) as Pick<LiveStreamRecord, StreamAnswerField>),
 		// The recording's review is the owner's business (Studio shows it); the marker never leaves
-		...(isOwner && review ? { review } : {}),
+		...(isOwner && review ? { review: creatorReviewView(review) } : {}),
 		...(recordingHidden(s, isOwner) ? { vodUrl: null } : {}),
 		likesCount: Array.isArray(likes) ? likes.length : 0,
-		dislikesCount: Array.isArray(dislikes) ? dislikes.length : 0,
+		dislikesCount: PUBLIC_DISLIKES_COUNT,
 		commentsCount: Array.isArray(comments) ? comments.length : 0,
 		...(isOwner ? { providerMove: providerMove ?? null } : {}),
 		// Which video a premiere shows is its team's unless it is on or over (wiki E17)
 		...(!isOwner && s.status !== 'live' && s.status !== 'ended' ? { premiereVideoId: undefined } : {}),
 		// What the AI scan holds in the chat is the team's business (E17-D4)
 		...(isOwner ? {} : { aiHold: undefined }),
-		// The channel member who created it, for those who manage the channel's live
-		...(isOwner && createdBy ? { createdBy } : {}),
 	};
 }
 

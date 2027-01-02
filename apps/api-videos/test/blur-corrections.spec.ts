@@ -1654,7 +1654,6 @@ const NAME_THE_ANSWER = [
 	'lib/media/video-blur-answer.ts',
 	'lib/media/video-blur-make.ts',
 	'lib/search/query.ts',
-	'lib/transformations.ts',
 ];
 /**
  * These read the source for a word, not for a way of writing. A file that is not in the list may be fine: look whether it

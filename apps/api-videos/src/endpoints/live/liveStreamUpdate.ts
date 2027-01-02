@@ -10,6 +10,7 @@ import { rethrowBusy, NonVideoRepository } from "../../lib/r2Repo";
 import { addAuthToSchema } from "../../lib/openapi-auth";
 import Queue, { MessageType } from "../../lib/queue";
 import { eventTagRefused, shownEventType, switchOn } from '../../lib/live/events';
+import { STREAM_FIELDS, pick, type StreamAnswerField } from '../../lib/answerFields';
 import { logger } from '../../lib/logger';
 import { inBackground } from "../../lib/websocket-notify";
 import { announceLiveStarted } from "../../lib/notification-events";
@@ -229,7 +230,7 @@ export class LiveStreamUpdate extends AuthenticatedRoute {
 
 			// Transform to view model for response
 			const streamView = {
-				...updatedStream,
+				...(pick(updatedStream, STREAM_FIELDS) as Pick<LiveStreamType, StreamAnswerField & keyof LiveStreamType>),
 				// Only those who manage the stream reach here
 				...(updatedStream.playbackUrl ? { playbackUrl: await forManager(c, updatedStream, true, updatedStream.playbackUrl) } : {}),
 				...(updatedStream.vodUrl ? { vodUrl: await forManager(c, updatedStream, true, updatedStream.vodUrl) } : {}),

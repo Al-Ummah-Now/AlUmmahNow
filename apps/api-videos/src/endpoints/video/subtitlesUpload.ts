@@ -2,6 +2,7 @@
  * Upload subtitle track for a video
  */
 
+import { subtitleTrackFields } from '../../lib/answerFields';
 import { RecordId } from '../../validation/identifiers';
 import { canOnVideo } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
@@ -193,7 +194,7 @@ export class SubtitlesUpload extends AuthenticatedRoute {
       return c.json({
         success: true,
         data: {
-          track,
+          track: subtitleTrackFields(track),
           versionId,
           video: publicVideoFields(updatedVideo),
         },

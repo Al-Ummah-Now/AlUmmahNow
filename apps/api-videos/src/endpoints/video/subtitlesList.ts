@@ -7,6 +7,7 @@ import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { servedTracks, readSubtitleMetadata } from '../../lib/subtitles/tracks';
 import { canOnVideo } from '../../lib/channelAccess';
+import { pendingSubtitleFields } from '../../lib/answerFields';
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { loadVideoRecord, videoReadAccess, VIDEO_NOT_FOUND } from '../../lib/videoReadAccess';
@@ -112,7 +113,7 @@ export class SubtitlesList extends OptionalAuthRoute {
         data: {
           tracks,
           defaultLanguage,
-          ...(pending ? { pending } : {}),
+          ...(pending ? { pending: pending.map(pendingSubtitleFields) } : {}),
           restricted,
         },
       });

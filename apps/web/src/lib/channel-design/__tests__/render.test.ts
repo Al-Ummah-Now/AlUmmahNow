@@ -4,7 +4,7 @@
  * prefers-contrast: more gets its own set; fonts follow the page language.
  */
 import { BUILT_IN_PACKAGES, deriveChannelAccent, deriveChannelDesign } from '@al-ummah/theme-packages';
-import { DEFAULT_CHANNEL_DESIGN, type PublishedChannelDesign } from '@al-ummah/shared-types';
+import { DEFAULT_CHANNEL_DESIGN, type ShownChannelDesign } from '@al-ummah/shared-types';
 import { backdropCss, channelDesignRender, forcedModeScript, isContentVar } from '../render';
 import { channelRouteOf } from '@/lib/channel-url';
 import { channelCardColour } from '../card-colour';
@@ -12,7 +12,7 @@ import { channelCardColour } from '../card-colour';
 // jsdom has no structuredClone (the theme packages copy with it)
 globalThis.structuredClone ??= (<T,>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)))) as typeof structuredClone;
 
-function published(over: Partial<PublishedChannelDesign> = {}): PublishedChannelDesign {
+function published(over: Partial<ShownChannelDesign> = {}): ShownChannelDesign {
   const base = { ...DEFAULT_CHANNEL_DESIGN, themeRef: 'nahas@1.0.0', accent: '#1f8a70', modes: 'both' as const, ...over };
   const pkg = BUILT_IN_PACKAGES[(base.themeRef ?? over.derivedFor ?? 'fawanees@1.3.0').split('@')[0]] ?? BUILT_IN_PACKAGES.fawanees;
   const normal = deriveChannelAccent(pkg, base.accent ?? '#1f8a70', base.modes);
@@ -20,13 +20,13 @@ function published(over: Partial<PublishedChannelDesign> = {}): PublishedChannel
   // No theme colour: the publish job derives no colours (only a palette or a look would add vars)
   const colours = base.accent !== null;
   return {
-    ...base, version: 1, publishedAt: '2026-12-01T00:00:00.000Z', publishedBy: 'u', derivedFor: base.themeRef ?? 'fawanees@1.3.0',
+    ...base, version: 1, publishedAt: '2026-12-01T00:00:00.000Z', derivedFor: base.themeRef ?? 'fawanees@1.3.0',
     vars: colours ? normal.vars : {}, varsMore: colours ? more.vars : {}, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped, ...over,
-  } as PublishedChannelDesign;
+  } as ShownChannelDesign;
 }
 
 /** A v2 design as the publish job makes it (deriveChannelDesign, normal and high contrast) */
-function publishedV2(over: Partial<PublishedChannelDesign> = {}): PublishedChannelDesign {
+function publishedV2(over: Partial<ShownChannelDesign> = {}): ShownChannelDesign {
   const base = { ...DEFAULT_CHANNEL_DESIGN, themeRef: 'lantern@1.0.0', accent: null, modes: 'both' as const, ...over };
   const ref = base.themeRef ?? 'lantern@1.0.0';
   const pkg = BUILT_IN_PACKAGES[ref.split('@')[0]];
@@ -34,9 +34,9 @@ function publishedV2(over: Partial<PublishedChannelDesign> = {}): PublishedChann
   const normal = deriveChannelDesign(pkg, input);
   const more = deriveChannelDesign(pkg, input, { highContrast: true });
   return {
-    ...base, version: 2, publishedAt: '2026-12-09T00:00:00.000Z', publishedBy: 'u', derivedFor: ref,
+    ...base, version: 2, publishedAt: '2026-12-09T00:00:00.000Z', derivedFor: ref,
     vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped,
-  } as PublishedChannelDesign;
+  } as ShownChannelDesign;
 }
 
 const IMAGE = 'img_0123456789abcdef';
@@ -80,8 +80,8 @@ describe('channelDesignRender', () => {
 
   it('values that could leave their declaration are dropped', () => {
     const design = published({ modes: 'light' });
-    design.vars = { light: { '--fanous-color-primary': 'red;}body{display:none', '--fanous-color-link': '#123456', 'color': 'red' } } as PublishedChannelDesign['vars'];
-    design.varsMore = {} as PublishedChannelDesign['varsMore'];
+    design.vars = { light: { '--fanous-color-primary': 'red;}body{display:none', '--fanous-color-link': '#123456', 'color': 'red' } } as ShownChannelDesign['vars'];
+    design.varsMore = {} as ShownChannelDesign['varsMore'];
     const out = channelDesignRender(design, { id: 'fawanees' })!;
     expect(out.css).toContain('--fanous-color-link:#123456');
     expect(out.css).not.toContain('display:none');
@@ -217,7 +217,7 @@ describe('channelDesignRender: design v2 (palette, page look, background image)'
   });
 
   it('on another theme than the one it was checked against: no colours, no look, no image', () => {
-    const design = publishedV2({ themeRef: null, derivedFor: 'lantern@1.0.0', style: { corners: 'pill' }, backdrop: { light: { imageId: IMAGE, fit: 'cover', opacity: 0.2 } }, media: MEDIA } as Partial<PublishedChannelDesign>);
+    const design = publishedV2({ themeRef: null, derivedFor: 'lantern@1.0.0', style: { corners: 'pill' }, backdrop: { light: { imageId: IMAGE, fit: 'cover', opacity: 0.2 } }, media: MEDIA } as Partial<ShownChannelDesign>);
     design.derivedFor = 'lantern@1.0.0';
     const out = channelDesignRender(design, { id: 'zujaj' })!;
     expect(out).toMatchObject({ accent: false, backdropImage: false, css: '' });
