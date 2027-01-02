@@ -124,7 +124,13 @@ class Check(unittest.TestCase):
 
     def test_a_man_is_not_blurred_and_a_thing_is_nobody(self):
         self.assertFalse(c.check(scene(3), 25, Fake(lambda i: 0.0))[0]["blur"].any())
-        self.assertFalse(c.check(scene(3), 25, Fake(nobody=0.9))[0]["blur"].any())
+        self.assertFalse(c.check(scene(3), 25, Fake(lambda i: 0.5, nobody=0.95))[0]["blur"].any())
+
+    def test_nobody_needs_more_than_a_doubt_where_a_woman_is_likely(self):
+        on = lambda p, nobody: c.check(scene(3), 25, Fake(lambda i: p, nobody=nobody))[0]["blur"].any()
+        self.assertTrue(on(0.5, 0.85), "up to 90% it may be somebody")
+        self.assertTrue(on(0.7, 0.99), "a likely woman stays, whatever the descriptions say")
+        self.assertFalse(on(0.55, 0.95))
 
     def test_a_young_girl_by_the_one_setting(self):
         on = lambda seconds, young, **how: c.check(scene(seconds), 25, Fake(**how), young)[0]["blur"].any()

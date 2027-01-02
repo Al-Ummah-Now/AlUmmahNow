@@ -22,14 +22,14 @@ BOX = (60, 40, 140, 190)
 class Fake:
     """A person at BOX in every picture, and a man beside her."""
 
-    def __init__(self, p=(1.0, 0.0), nobody=0.0, age=None, girl=-1.0, from_look=0):
-        self.p, self.nobody, self.age, self.girl, self.from_look, self.looks = p, nobody, age, girl, from_look, 0
+    def __init__(self, p=(1.0, 0.0), nobody=0.0, age=None, girl=-1.0, from_look=0, sure=0.9):
+        self.p, self.nobody, self.age, self.girl, self.from_look, self.looks, self.sure = p, nobody, age, girl, from_look, 0, sure
 
     def people(self, frame):
         self.looks += 1
         if self.looks <= self.from_look:
             return np.zeros((0, 4)), np.zeros(0)
-        return np.array([BOX, (200, 40, 260, 190)], float), np.array([0.9, 0.9])
+        return np.array([BOX, (200, 40, 260, 190)], float), np.array([self.sure, 0.9])
 
     def women(self, pictures, earlier=None):
         n = len(pictures)
@@ -66,8 +66,13 @@ class Still(unittest.TestCase):
         self.assertLess(np.abs(after[40:190, 200:260] - before[40:190, 200:260]).mean(), 14, "the man is as he was, but for JPEG")
 
     def test_no_woman_no_copy(self):
-        for models in (Fake(p=(0.1, 0.0)), Fake(nobody=0.9), Fake(from_look=9)):
+        for models in (Fake(p=(0.1, 0.0)), Fake(p=(0.5, 0.0), nobody=0.95), Fake(from_look=9)):
             self.assertIsNone(P.check_picture(file(photo()), models))
+
+    def test_a_weak_find_is_nobody_in_a_still_picture(self):
+        # The stand-in looks answer in the order asked, so the one left is the man
+        self.assertIsNone(P.check_picture(file(photo()), Fake(p=(0.0,), sure=0.29)))
+        self.assertIsNotNone(P.check_picture(file(photo()), Fake(sure=0.31)))
 
     def test_a_young_girl_by_the_one_setting(self):
         shown = lambda young, **how: P.check_picture(file(photo()), Fake(**how), young) is None
