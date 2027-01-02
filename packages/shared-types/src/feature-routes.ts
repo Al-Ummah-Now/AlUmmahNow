@@ -196,6 +196,8 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('admin-api', 'GET', '/api/ops/jobs/:id/export', 'jobsDashboard'),
   // Women blurred (docs/features/blur-women.md): the clear version, after the viewer used the switch on the video
   closed(r('api-videos', 'POST', '/api/videos/:id/clear-playback', 'blurWomen')),
+  closed(r('api-videos', 'POST', '/api/blur-requests', 'blurWomen')),
+  closed(r('api-videos', 'POST', '/api/blur-requests/states', 'blurWomen')),
   // Channel moves by owners (wiki AUN-CHANNEL-CLAIM §5)
   r('api-videos', 'GET', '/api/channels/:id/move-receivers', 'channelMove'),
   r('api-videos', 'GET', '/api/channels/:id/move-offers', 'channelMove'),
@@ -245,6 +247,7 @@ export const FEATURE_AREAS: readonly FeatureArea[] = Object.freeze([
   { app: 'api-videos', prefix: '/api/videos/bulk-schedule', key: 'bulkSchedule' },
   { app: 'api-videos', prefix: '/api/videos/:videoId/audio-tracks', key: 'audioTracks' },
   { app: 'api-videos', prefix: '/api/duplicates', key: 'duplicates' },
+  { app: 'api-videos', prefix: '/api/blur-requests', key: 'blurWomen' },
   { app: 'api-videos', prefix: '/api/playlist-suggestions', key: 'playlistSuggestions' },
   { app: 'api-videos', prefix: '/api/studio/short-suggestions', key: 'shortsSuggest' },
   { app: 'api-videos', prefix: '/api/studio/projects/:videoId/short-suggestions', key: 'shortsSuggest' },

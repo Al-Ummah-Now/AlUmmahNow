@@ -49,6 +49,9 @@ export const BULK_EDIT = /^\/api\/videos\/(?:bulk|bulk-update)$/;
 /** Nothing is saved: the texts come back in the answer, and name their pictures as they were sent */
 export const TRANSLATE = /^\/api\/translate$/;
 
+/** Nothing is saved: a picture is named to say that its check was wrong, also by somebody who did not upload it */
+export const ABOUT_PICTURES = /^\/api\/blur-requests(?:\/states)?\/?$/;
+
 /** A record that is edited, and where in the request its fields are */
 interface Edited {
 	record: Node;
@@ -115,7 +118,7 @@ const at = (record: Json, place: readonly string[]): Json | undefined => place.r
  */
 export async function storedPicturesInText(text: string, env: RecordsEnv, origin: string, writer: Writer): Promise<string | null> {
 	// Some apps write "/" as "\/"
-	if (!env.MEDIA_PUBLIC_HOST || !/\/pictures\\?\//.test(text) || TRANSLATE.test(writer.path)) return text;
+	if (!env.MEDIA_PUBLIC_HOST || !/\/pictures\\?\//.test(text) || TRANSLATE.test(writer.path) || ABOUT_PICTURES.test(writer.path)) return text;
 	let body: Json;
 	try {
 		body = JSON.parse(text) as Json;
@@ -167,4 +170,15 @@ export async function storedPicturesInText(text: string, env: RecordsEnv, origin
 		holder[field] = value.replace(part, () => to);
 	}
 	return JSON.stringify(body);
+}
+
+/** Which picture an answer's address shows, as its key in `picture_blur`. Null: none of ours. */
+export async function pictureAt(env: PictureEnv, url: string, origin: string): Promise<string | null> {
+	const [shown] = url.matchAll(SHOWN);
+	let address: string | undefined = url;
+	if (shown?.index === 0 && shown[2] === env.MEDIA_PUBLIC_HOST) {
+		const rev = (shown[5] ?? shown[4] ?? shown[3])!;
+		address = (await storedUrls(env, [rev], env.MEDIA_PUBLIC_HOST!, origin)).get(rev);
+	}
+	return (address && picturePath(address, brandOfEnv(env), env.MEDIA_PUBLIC_HOST)) || null;
 }
