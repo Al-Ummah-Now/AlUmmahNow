@@ -169,6 +169,60 @@ describe('the check of a video', () => {
 		assert.equal(w.log.length, 4);
 	});
 
+	it('files that can not be handed over, one after the other, do not make the rests longer', async () => {
+		const { w, host } = world(Array.from({ length: 6 }, (_, i) => video(i)), { start: async () => { throw new NoFile('broke off'); } });
+		for (let i = 0; i < 6; i++) {
+			await beginVideo(host);
+			assert.deepEqual(w.kept, { rest: { failed: 0, until: w.time + 30 * 60_000 } });
+			w.time += 31 * 60_000;
+		}
+		assert.equal(w.log.filter((l) => l.startsWith('tell')).length, 6);
+	});
+
+	it('a video whose file can never be asked for is a failed try at the third time, when the next one can be asked for', async () => {
+		const waiting = [video(1)];
+		const { w, host } = world(waiting, { wanted: async (job) => { if (job === 'j1') throw new Error('500'); return true; }, release: async (job) => void (w.log.push(`release ${job}`), waiting.unshift(video(Number(job.slice(1))))) });
+		waiting.push(video(2));
+		for (let i = 0; i < 2; i++) {
+			await beginVideo(host);
+			assert.equal(w.log.at(-1), 'release j1');
+			w.time += 10 * 60_000;
+		}
+		w.log.length = 0;
+		await beginVideo(host);
+		assert.deepEqual(w.log.filter((l) => !l.startsWith('next')), ['tell j1 failed 0', `reserve video:j2 ${reserved(60)}`, 'start j2']);
+		assert.equal(w.kept?.unasked, undefined);
+		// The next one has no file, and the one after it is begun
+		const three = world([video(1), video(2), video(3)], { wanted: async (job) => { if (job === 'j1') throw new Error('500'); return job === 'j3'; } });
+		three.w.kept = { unasked: { videoId: 'v1', times: 2 } };
+		await beginVideo(three.host);
+		assert.deepEqual(three.w.log.filter((l) => !l.startsWith('next')), ['tell j1 failed 0', 'tell j2 failed 0', `reserve video:j3 ${reserved(60)}`, 'start j3']);
+	});
+
+	it('api-videos away for hours uses up no try, also when only one video waits', async () => {
+		for (const many of [1, 2, 3]) {
+			const waiting = Array.from({ length: many }, (_, i) => video(i + 1));
+			const { w, host } = world(waiting, { wanted: async () => { throw new Error('away'); }, release: async (job) => void (w.log.push(`release ${job}`), waiting.unshift(video(Number(job.slice(1))))) });
+			for (let i = 0; i < 20; i++) {
+				await beginVideo(host);
+				w.time += 10 * 60_000;
+			}
+			assert.ok(!w.log.some((l) => /^(tell|reserve)/.test(l)) && waiting.length === many, `${many}: ${w.log}`);
+		}
+	});
+
+	it('a video can be given back or told of only when api-videos answers: otherwise it rests, and no other is taken', async () => {
+		const away = async () => { throw new Error('away'); };
+		for (const over of [{ reserve: async () => ({ granted: false, reason: 'limit' }), release: away }, { wanted: async () => false, tell: away }, { start: async () => { throw new NoFile('x'); }, tell: away }] as Partial<VideosHost>[]) {
+			const { w, host } = world([video(1), video(2)], over);
+			await beginVideo(host);
+			assert.ok(w.kept?.rest && w.kept.rest.until > w.time && !w.kept.run);
+			await beginVideo(host);
+			assert.equal(w.log.filter((l) => l.startsWith('next')).length, 1);
+			assert.ok(over.release || w.log.includes('release j1'));
+		}
+	});
+
 	it('a limit that could not be read makes it wait for ten minutes, not for hours', async () => {
 		const { w, host } = world([video(1), video(2)], { reserve: async () => ({ granted: false, reason: 'unreadable' }) });
 		await beginVideo(host);

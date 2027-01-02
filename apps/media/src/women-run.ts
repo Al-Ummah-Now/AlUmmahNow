@@ -93,6 +93,7 @@ export class WomenRun {
 	private last: Promise<unknown> = Promise.resolve();
 	/** Ends the wait for an answer that is under way */
 	private hurry: () => void = () => undefined;
+	private hurried = false;
 
 	private order = () => this.host.storage.get<Order>('women');
 	private save = (order: Order) => this.host.storage.put('women', order);
@@ -213,8 +214,9 @@ export class WomenRun {
 	/** Null: no answer in time */
 	private async ask(seconds = ASK_SECONDS): Promise<WomenAnswer | null> {
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		this.hurried = false;
 		try {
-			return await Promise.race([this.host.ask(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); this.hurry = () => resolve(null); })]);
+			return await Promise.race([this.host.ask(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); this.hurry = () => { this.hurried = true; resolve(null); }; })]);
 		} catch {
 			return null;
 		} finally {
@@ -225,6 +227,8 @@ export class WomenRun {
 	private async watch(order: Order): Promise<void> {
 		const running = order.running!;
 		const answer = this.host.running() ? await this.ask() : null;
+		// The look was cut short, which says nothing: giveWay is next, and looks once more before it stops the work
+		if (!answer && this.hurried) return void await this.plan(order, WATCH_SECONDS);
 		const mine = answer?.jobId === order.jobId ? answer : null;
 		if (mine && mine.status !== 'running') return this.ended(order, mine);
 		const silent = mine ? 0 : running.silent + 1;

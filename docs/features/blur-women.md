@@ -122,6 +122,7 @@ videos of the last seven days, the newest first, then the others, the most watch
   long all of it would take. By the price of QA's measuring, production's $2.30 is about 1.8 hours of a talk show, 34 minutes with an audience, or 10 minutes of a crowd.
 - **Failed or lost:** two checks at most, a day apart. A video without its file, or whose file can't be handed over, counts as tried, and the next one goes on; whether the file is there is asked before anything is paid.
   A container that does not start, or is lost before its check began (a deploy does that), is no try, and the next start waits 30 minutes, longer each time; the third loss in a row of the same video is one.
+  After a file that could not be handed over it is always 30 minutes. Where api-videos can't say whether the file is there, the video waits on; the third time in a row that is its failure only when the next video can be asked for, as otherwise api-videos is away.
 - **What a check used is counted once**, and the money for the blurred version is kept until that is made, or given back when none is ordered. An answer that is told again changes nothing.
 - **No money:** nothing is asked for six hours; ten minutes when the limit could not be read. The next one on the list is never skipped for a shorter one, so up to what one video may cost can stay unused at the end of a month.
 - `GET /internal/blur-videos` tells how many wait, were checked and are blurred, the hours checked this month, and lists those that were too long or failed, with the reason. `POST /internal/blur-videos/recheck`
