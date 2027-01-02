@@ -13,10 +13,18 @@ const joseWebCrypto = path.join(
 );
 
 import type { NextConfig } from 'next';
+import { PAGE_TEXTS } from './src/i18n/page-texts';
 import { brandHostSet, listTenants } from '@al-ummah/tenancy';
 
 /** The build's release: first 12 characters of the commit (error reports, source maps). */
 const RELEASE = (process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev').slice(0, 12);
+
+/** Texts of a single page stay out of the browser's files: the page hands them over (src/i18n/PageTexts.tsx). */
+const pageTexts = Object.fromEntries(
+  Object.values(PAGE_TEXTS).flatMap((file) =>
+    ['en', 'ar'].map((locale) => [`@/i18n/messages/${file}.${locale}`, { browser: './src/i18n/messages/none.ts', default: `./src/i18n/messages/${file}.${locale}.ts` }]),
+  ),
+);
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -39,7 +47,7 @@ const nextConfig: NextConfig = {
       // Builds only: the server reads the texts from one place instead of bundling them per layer
       // (src/i18n/dictionaries.server.ts). `next dev` keeps the plain module, so edits show at once.
       ...(process.env.NODE_ENV === 'production'
-        ? { '@/i18n/dictionaries': { browser: './src/i18n/dictionaries.ts', default: './src/i18n/dictionaries.server.ts' } }
+        ? { '@/i18n/dictionaries': { browser: './src/i18n/dictionaries.ts', default: './src/i18n/dictionaries.server.ts' }, ...pageTexts }
         : {}),
     },
   },

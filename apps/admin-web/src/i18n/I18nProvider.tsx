@@ -2,7 +2,7 @@
 
 import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
 import { getDirection, type Locale, type Theme } from './config';
-import { createTranslator, type Translator, type TranslatorDefaults } from './translate';
+import { createTranslator, type Messages, type Translator, type TranslatorDefaults } from './translate';
 
 interface I18nContextValue {
   locale: Locale;
@@ -11,6 +11,8 @@ interface I18nContextValue {
   dir: 'ltr' | 'rtl';
   isRTL: boolean;
   t: Translator;
+  /** What I18nDefaults set, for a translator made below it */
+  defaults?: TranslatorDefaults;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
@@ -42,8 +44,18 @@ export function I18nProvider({
 export function I18nDefaults({ defaults, children }: { defaults: TranslatorDefaults; children: React.ReactNode }): React.ReactElement {
   const parent = useLanguage();
   const value = useMemo<I18nContextValue>(
-    () => ({ ...parent, t: createTranslator(parent.locale, defaults) }),
+    () => ({ ...parent, defaults, t: createTranslator(parent.locale, defaults) }),
     [parent, defaults],
+  );
+  return createElement(I18nContext.Provider, { value }, children as ReactNode) as unknown as React.ReactElement;
+}
+
+/** Adds a page's own texts to the strings below it. Pages use <PageTexts> (PageTexts.tsx), which takes them from the server. */
+export function OwnTexts({ texts, children }: { texts: Partial<Messages>; children: React.ReactNode }): React.ReactElement {
+  const parent = useLanguage();
+  const value = useMemo<I18nContextValue>(
+    () => ({ ...parent, t: createTranslator(parent.locale, parent.defaults, texts) }),
+    [parent, texts],
   );
   return createElement(I18nContext.Provider, { value }, children as ReactNode) as unknown as React.ReactElement;
 }
