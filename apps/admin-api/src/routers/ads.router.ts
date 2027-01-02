@@ -13,6 +13,9 @@
  *   PUT    /campaigns/:id              AdCampaignInput + updatedAt (of the copy that was edited) → a new version. What is
  *                                      approved keeps showing until the new version is approved
  *   DELETE /campaigns/:id              not while it is approved and its dates run; POST /campaigns/:id/restore
+ *   POST   /campaigns/:id/propose      { revision, reason } ask another admin to approve this version; also how a stopped
+ *                                      campaign starts again. Decided under /api/workflows/requests/:id
+ *   POST   /campaigns/:id/stop         { reason } at once, without an approval
  *   POST   /images                     a picture (form field "photo") → { key, url }
  *   GET    /exclusions?cursor&limit    videos and channels without ads
  *   POST   /exclusions                 { type, target, reason } (target: id, link or @handle)
@@ -50,6 +53,7 @@ import { apiError } from '../lib/api-error';
 import {
   auditFields,
   auditFieldsOf,
+  AD_CAMPAIGN_KIND,
   campaignViews,
   changedFields,
   listCampaigns,
@@ -72,7 +76,11 @@ import { logger } from '../lib/logger';
 import { hasPermission, type Permission } from '../lib/roles';
 import type { D1Database } from '../lib/types';
 import { pageLimit } from '../middleware/page-limit';
+import { AD_APPROVAL_TYPE } from '../lib/workflows/ad-actions';
+import { closeStaleRequest, proposeChange, WorkflowError } from '../lib/workflows/engine';
+import { stepUpAnswer } from '../middleware/passkeys';
 import { HttpError, namesOf, resolveTarget } from './discovery.router';
+import { workflowCtx } from './workflows.router';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -84,6 +92,7 @@ const isUnique = (error: unknown) => /UNIQUE|constraint/i.test(String((error as 
 
 app.onError((error, c) => {
   if (error instanceof HttpError) return apiError(c, error.status as 400, error.code, { error: error.message, ...(error.fields ? { fields: error.fields } : {}) });
+  if (error instanceof WorkflowError) return apiError(c, error.status, error.code, error.extra as never);
   if (error instanceof VideosError) {
     logger.warn('[Ads] api-videos call failed', { path: c.req.path, status: error.status, code: error.code });
     return apiError(c, (error.status >= 500 ? 502 : error.status) as 400, error.code, { error: error.message });
@@ -395,17 +404,23 @@ app.put('/campaigns/:id', async (c) => {
 app.delete('/campaigns/:id', async (c) => {
   const row = await campaignOr404(c);
   if (!row.deleted_at) {
+    const conflict = () => new HttpError(409, 'version_conflict', 'Someone else changed this campaign');
+    // The page the admin has open may be older than someone else's edit
+    if (row.updated_at !== c.req.query('updatedAt')) throw conflict();
     const view = await campaignView(c, row);
     if (view.requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
     await audited(c, { kind: 'ad-campaign', id: row.id, action: 'ads.campaign-delete', previous: { name: row.name } }, async () => {
-      const at = new Date().toISOString();
+      const now = new Date().toISOString();
+      const at = after(row.updated_at);
       // Stopping says why, so a campaign that shows or will show is stopped first
       const done = await db(c)
-        .prepare(`UPDATE ad_campaigns SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND NOT (status = 'approved' AND ends_at > ?) AND NOT ${WAITING_SQL}`)
-        .bind(at, actorOf(c), at, row.id, at)
+        .prepare(`UPDATE ad_campaigns SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND updated_at = ? AND deleted_at IS NULL AND NOT (status = 'approved' AND ends_at > ?) AND NOT ${WAITING_SQL}`)
+        .bind(at, actorOf(c), at, row.id, row.updated_at, now)
         .run();
       if (changedRows(done)) return;
-      if ((await campaignView(c, await campaignOr404(c))).requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
+      const current = await campaignOr404(c);
+      if (current.updated_at !== row.updated_at) throw conflict();
+      if ((await campaignView(c, current)).requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
       throw new HttpError(409, 'stop_first', 'Stop the campaign first');
     });
   }
@@ -423,6 +438,45 @@ app.post('/campaigns/:id/restore', async (c) => {
       if (!changedRows(done)) throw new HttpError(409, 'sponsor_deleted', 'Restore its sponsor first');
     });
   }
+  return ok(c, { campaign: await campaignView(c, await campaignOr404(c)) });
+});
+
+app.post('/campaigns/:id/propose', async (c) => {
+  const input = await jsonBody(c);
+  const reason = reasonOf(input);
+  const row = await campaignOr404(c);
+  if (row.deleted_at) throw new HttpError(409, 'deleted', 'Restore the campaign first');
+  if (row.revision !== input.revision) throw new HttpError(409, 'version_conflict', 'Someone else changed this campaign');
+  const view = await campaignView(c, row);
+  if (view.requestId) throw new HttpError(409, 'change_pending', 'This campaign waits for approval');
+  if (row.status === 'approved' && row.approved_revision === row.revision) throw new HttpError(409, 'already_approved', 'This version is approved');
+  if (Date.parse(view.latest.endsAt) <= Date.now()) throw new HttpError(409, 'dates_over', 'Its last day has passed');
+  const sponsor = await usableSponsor(c, view.latest.sponsor.id);
+  // The sponsor's page may have changed since it was saved
+  const link = await checkLink(c, view.latest.linkUrl, { ...sponsor, website: view.latest.sponsor.website, kind: view.latest.sponsor.kind });
+  const ctx = workflowCtx(c.env as never, { steppedUp: stepUpAnswer(c as never) === null });
+  const actor = await ctx.directory.actor(actorOf(c), c.get('auth')?.roles ?? []);
+  const outcome = await proposeChange(ctx, actor, { type: AD_APPROVAL_TYPE, payload: { campaignId: row.id, revision: row.revision, status: row.status, stoppedAt: row.stopped_at }, reason });
+  if (outcome.status !== 'pending_approval') throw new Error('An ad was approved without an approver');
+  return c.json({ success: true, result: { campaign: await campaignView(c, await campaignOr404(c)), request: outcome.request, link } }, 202);
+});
+
+app.post('/campaigns/:id/stop', async (c) => {
+  const reason = reasonOf(await jsonBody(c));
+  const row = await campaignOr404(c);
+  await audited(c, { kind: 'ad-campaign', id: row.id, action: 'ads.campaign-stop', details: { reason } }, async () => {
+    const at = new Date().toISOString();
+    const done = await db(c)
+      .prepare("UPDATE ad_campaigns SET status = 'stopped', stopped_at = ?, stopped_by = ?, stop_reason = ?, updated_at = ? WHERE id = ? AND status = 'approved' AND ends_at > ?")
+      .bind(at, actorOf(c), reason, at, row.id, at)
+      .run();
+    if (!changedRows(done)) throw new HttpError(409, 'not_running', 'Only a campaign that shows or will show can be stopped');
+  });
+  // A newer version that waits can't be approved any more: left open, it would only keep the campaign from being edited.
+  // The campaign has stopped whatever happens here
+  await closeStaleRequest(workflowCtx(c.env as never), AD_APPROVAL_TYPE, AD_CAMPAIGN_KIND, row.id).catch((error) =>
+    logger.error('[Ads] Closing the request of a stopped campaign failed', { campaignId: row.id, error: String(error) }),
+  );
   return ok(c, { campaign: await campaignView(c, await campaignOr404(c)) });
 });
 

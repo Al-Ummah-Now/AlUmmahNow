@@ -288,7 +288,7 @@ const body = async (c: Context<Env>) => c.req.json().catch(() => ({}));
 const ok = (c: Context<Env>, result: unknown) => c.json({ success: true, result });
 
 app.onError((error, c) => {
-	if (error instanceof AdImageError) return apiError(c, 400, error.code);
+	if (error instanceof AdImageError) return apiError(c, error.status, error.code);
 	if (error instanceof DuplicateVideoBusy) return apiError(c, 409, 'job_in_progress');
 	if (error instanceof TranslateHttpError) return apiError(c, error.status as 400, error.code);
 	if (error instanceof CaptionJobHttpError) return apiError(c, error.status as 400, error.code);
