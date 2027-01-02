@@ -31,9 +31,9 @@
     ]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BlurCheck"] }],
-  // Empty: no measurement starts. A new value measures once more (the last one was 2027-01-a)
+  // Empty: no measurement starts. A new value measures once more (2027-01-a was the first finder, 2027-01-b is RF-DETR)
   "vars": {
-    "BLUR_MEASURE_ID": "",
+    "BLUR_MEASURE_ID": "2027-01-b",
     // When a young girl is shown: "sure" (her face says she is under 10) or "cant_tell" (also when it can't be told)
     "BLUR_YOUNG_GIRLS": "sure"
   },
