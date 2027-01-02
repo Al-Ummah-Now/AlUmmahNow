@@ -148,7 +148,7 @@ the video plays as it is. Nothing of this runs while the switch is off.
 - **New separate sound tracks:** the version is made again with them, from the same places. The one that is there plays meanwhile.
 - **No clear encode is ever deleted here:** a folder that the record names, as a blurred version or as an encode, now or retired, stays whatever a report says.
 - **A job that a person's decision made needless is stopped** (`stop` in the queue's message), so that only what it used until then is paid. Should that message be lost, the job asks every ten minutes
-  whether it is still wanted (`/internal/media/women/wanted`).
+  whether it is still wanted (`/internal/media/women/wanted`), for 15 seconds at most, and an upload that needs its place does not wait for the answer. A job that stops as the video has another file leaves its row at once, so that the new one is checked next.
 - **Files of a job that is not wanted any more** (a newer order, another file, a deleted video, a track taken away meanwhile) are deleted when it ends.
 
 `apps/media/container/women.mjs` tells FFmpeg what to do. Each time stays what it is in the clear version (`-copyts`), so picture, sound, separate sound tracks and subtitles
@@ -336,19 +336,20 @@ When the check was wrong (`lib/media/blur-corrections.ts`, SEARCH_DB migration 0
 
 **Requests** (`requestCorrection`), only while the switch is on. Each is kept once per person and file, five a day per
 person for everything together, and twenty of each kind per file until somebody decides, then again as many; more are answered as "joined" and change nothing, but count against the
-person's day like any other (`round` -1, which the team never sees, and which is deleted once its day is over, or with the account).
+person's day like any other (`round` -1). The team never sees those. For who sent one it is like any other: with the same fields, in the copy of their data, for as long, and gone with the account; said again when the team can hear it, it joins the list without counting twice.
+Reports have no end date of their own: they go with the account, the picture or the video.
 
 | Who | Says | What happens by itself |
 |---|---|---|
-| The picture's owner | There is no woman in it | It joins the list. Not again once they were heard: after a decision about what they asked, or one made while the picture was blurred and nobody had reported it. A decision that came before the picture was blurred, or after a stranger's report, takes nothing from them: they may ask once after it |
+| The picture's owner | There is no woman in it | It joins the list. Not again once they were heard: when somebody decided after they had asked, whatever was decided. A decision that came before they ever asked takes nothing from them. Once more after it was shown and then blurred on somebody else's report; `blur` on a picture that is blurred already is no such case. Each owner (who uploaded it, who owns its channel) asks for themselves |
 | Anybody | A woman is not blurred in this picture, which is shown as it is | It joins the list |
 | Anybody | A man is blurred in this video (while it is blurred), or a woman is not | It joins the list |
 
 - `POST /api/blur-requests` (signed in) takes them: a video by its id, with the second she is seen at, or a picture by the address an answer showed (its copy's too).
-  `POST /api/blur-requests/states` says what to tell an owner under the own pictures: `blurred` (may ask), `asked`, `corrected` (for 14 days), `kept`; null for anybody else's.
-  Refusals have texts of their own: `nothing_to_correct`, and `picture_stays_blurred` for an owner who was heard. Each route has its own count per minute ([bot protection](bot-protection.md)).
+  `POST /api/blur-requests/states` says what to tell an owner under the own pictures: `blurred` (may ask), `asked`, `corrected` (for 14 days), `kept`, the last two once the owner was told; null for anybody else's.
+  Refusals have texts of their own: `nothing_to_correct`, `picture_stays_blurred` for an owner who was heard, and `blur_requests_used_up` after five in a day. Each route has its own count per minute ([bot protection](bot-protection.md)).
 - **The answer never says more than the person sees.** It is the same for a file that nobody checked yet: the report is kept, and the video is checked first once somebody on the team opens it.
-  It is also the same for one under a takedown, which the team is not shown. A video that the person may not watch is not found, and neither is its cover.
+  It is also the same for one under a takedown, which the team is not shown. A video that the person may not watch is not found, and neither is its cover. A live stream's cover follows the stream's own rule (`lib/live/visible.ts`).
   Who reports a picture that is blurred already, and is not its owner, gets the same answer and uses up the same place of the day, but the team is not told.
 - A video without an encode of its own (no `r2.rev`, so one that was never encoded here) can be watched, but not reported (404): no check can look at it and it has no blurred version.
 
@@ -363,6 +364,10 @@ another request came in since. What is under a takedown, or a video in the trash
 
 - **Who looked and who decided** is in `blur_case_log` (for a video also who was shown or blurred, and the marks), and in the admin's audit log before anything is done; there with the video's id,
   or a hash of the picture's path. A refusal takes that row away, an answer that never came marks it `unconfirmed`. Who asked is not told to the team, only whether it was the owner.
+- **The owner who asked is told** (`tellOwners`, every minute, migration 0204), and nobody else: only who said that somebody is blurred by mistake, before the decision, and owns the picture or video still. One minute after the time for an undo is over
+  (`TELL_MS`), so that no notice has to be called back: an undone decision tells nobody, and of more decisions in that time only the last one is told. Until then the owner reads `asked`, and a repeat is "joined".
+  The notice waits while the decision is not carried out, so for a video until its new version plays; when making that failed, the case says `failed` and `tellsOwner` stays true. It waits too while the switch is off or the file is under a takedown. What is told is what the file is then:
+  `blurPictureShown`, `blurPictureKept`, `blurVideoShown`, `blurVideoPartly` (some were shown and others stay blurred), `blurVideoKept`. The same is not told twice about the same request. These are account notices, always on, by push and e-mail as the other ones.
 - **Carrying it out:** the decision is stored first. Each step after it can be done again, and the cron finishes what
   stopped (`finishCorrections`, after 2 minutes, then 4, up to an hour). One at a time does it (`claim`, 2 minutes), and then does what was decided
   meanwhile; nothing is written once the case's `version` or `claim` changed. Takedown, trash and switch are asked again right before. While one of them forbids it the
@@ -379,14 +384,20 @@ another request came in since. What is under a takedown, or a video in the trash
 - **`people` for a video** names who is shown and who is blurred by their number in the list of the case, and marks the places of who was missed (`marks`): a time of a second to ten minutes, and a box in parts of the picture's width and height.
   What all marks of one moment blur together, with the margin and soft edge that are added around each, is at most 80% of the picture (`too_large`, `coveredBy`; a test compares it with the masks that are made). Somebody who moves gets several. The case tells when the people who reported it saw her (`at_ms`, migration 0203), and that a mark begins ten seconds before and ends ten seconds after (`marginMs`). The marks that are sent are all there are; of the people, those that are left out stay as they were decided before.
 - It is kept by place and time, not by number, so that it also fits a new check of the same file: where somebody is every three seconds (300 places at most, fewer of each when a decision would be over 600,000 characters).
-  In the check that was decided about that is one person alone. In a later one everybody who may be who is to be blurred is blurred, each part of a track that was split too; who fits at less than half of the places only around those.
-  Shown is only the time between two places that follow each other and both fit one person and no second one, so a woman whom a later check joins to a man's track stays blurred. In doubt they are blurred.
+  In the check that was decided about that is one person alone, known by a print of the whole track (`track`), as somebody else may be at all kept places too. In a later one everybody who may be who is to be blurred is blurred, each part of a track that was split too,
+  also one that begins and ends between two places (at one of the two, or on the way from one to the other); who fits at less than half of the places only around those.
+  Shown is only the time between two places that follow each other, both fit one person and no second one, and have that person at one of the two in every look between them. So a woman whom a later check joins to a man's track stays blurred, also in a long video, whose places are up to half a minute or more apart.
+  Where somebody else was close to him when he was decided about (they overlap by 0.3 or more at any look until the next place), the place is in `doubt` and shows nobody in a later check, which may have found only the other one. In doubt they are blurred; of an older record without places nobody is shown, and everybody is blurred.
 - **`show`** is kept as "everybody is shown, and no marks" (`all`). A mark after it blurs her alone, and the video plays clear until that version is there.
 - **The version is made again** (`versionForDecision`), without a new check, from the check's places and the marks (`video-blur-people.ts`); the check's own stay as they were found. A marked place gets the same margin and soft edge as every other. The case says `waits` until it is there, and the video
   plays as before until then. It counts against the $30 as every version does. Who is to be blurred wins where two decisions are about the same person. When nobody is left to blur, nothing is made and the video plays as it is.
   Nothing is paid twice: `print` is made of the places that are blurred, and where the version that plays (`made_rev`, `made_print`, migration 0203) was made from the same, that one stays. When the version is given up, the case says `failed`, and a `keep` or "Try again" orders it once more.
-- **A video that was not checked** can't be decided about, in no way (`not_checked`), so that no report is closed before anybody could mark her. Opening its case (`checked: false`) or trying to decide makes it the next to be checked (`checkFirst`), also one whose check had failed or that was too long, and after a new file. When that check is given up too, it no longer goes before others.
-- **What a person decided stays** after a later check of the same content (where people were only shown one by one, whoever a new check finds beside them is blurred). After a
+  The case is `done` only with the version that is ordered now: one that ends beside a newer order leaves it at `waits`.
+- **Women were found, but nobody kept where** (neither order of its version could be written): a decision has the video checked again first, and waits for that. Only the decision itself orders that check, never its later tries, as each check is paid for.
+- **A video that waits for its check** can't be decided about, in no way (`not_checked`), so that no report is closed before anybody could mark her. Opening its case (`check: 'waiting'`) or trying to decide makes it the next to be checked (`checkFirst`), without new tries.
+- **A check that was given up** is not paid for again by opening the case: `check` says `failed`, or `long` where the video is too long for the limit. "Try again" (`recheck?video=`) has it checked next. Without it the case can be closed, and the video plays as it is; or places are marked,
+  and the version is made of those alone. Should a check answer later, both count. When such a version is given up again by an undo, nothing is checked anew.
+- **What a person decided stays** after a later check of the same content (where people were only shown one by one, whoever a new check finds beside them is blurred), but a `keep` of a video without an answer decides nothing about it. After a
   `people` order that blurs somebody, the version made for it is taken, also where the check had found no woman.
 - **A check that brings no version, or that failed,** leaves the blurred version that the same content has; it goes when a check says that there are
   no women, and with another file or Studio edit.

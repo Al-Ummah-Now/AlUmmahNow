@@ -175,7 +175,7 @@ function readSource(): { sent: Sent[]; unread: string[] } {
     if (depth > 5) return null;
     if (ts.isStringLiteralLike(n)) return [n.text];
     if (ts.isTemplateExpression(n)) return [n.head.text + n.templateSpans.map((s) => `:x${s.literal.text}`).join('')];
-    if (ts.isAsExpression(n) || ts.isParenthesizedExpression(n)) return strings(n.expression, depth);
+    if (ts.isAsExpression(n) || ts.isParenthesizedExpression(n) || ts.isAwaitExpression(n)) return strings(n.expression, depth);
     if (ts.isConditionalExpression(n)) {
       const [yes, no] = [strings(n.whenTrue, depth), strings(n.whenFalse, depth)];
       return yes && no ? [...yes, ...no] : null;

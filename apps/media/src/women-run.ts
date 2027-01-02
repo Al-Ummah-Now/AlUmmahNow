@@ -229,12 +229,12 @@ export class WomenRun {
 		}
 	}
 
-	/** Null: no answer in time */
-	private async ask(seconds = ASK_SECONDS): Promise<WomenAnswer | null> {
+	/** Null: no answer in time, or somebody is in a hurry */
+	private async inTime<T>(work: () => Promise<T | null>, seconds: number): Promise<T | null> {
+		if (this.hurried) return null;
 		let timer: ReturnType<typeof setTimeout> | undefined;
-		this.hurried = false;
 		try {
-			return await Promise.race([this.host.ask(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); this.hurry = () => { this.hurried = true; resolve(null); }; })]);
+			return await Promise.race([work(), new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), seconds * 1000); this.hurry = () => { this.hurried = true; resolve(null); }; })]);
 		} catch {
 			return null;
 		} finally {
@@ -242,8 +242,14 @@ export class WomenRun {
 		}
 	}
 
+	private ask(seconds = ASK_SECONDS): Promise<WomenAnswer | null> {
+		this.hurried = false;
+		return this.inTime(() => this.host.ask(), seconds);
+	}
+
 	private async watch(order: Order): Promise<void> {
 		const running = order.running!;
+		this.hurried = false;
 		const answer = this.host.running() ? await this.ask() : null;
 		// The look was cut short, which says nothing: giveWay is next, and looks once more before it stops the work
 		if (!answer && this.hurried) return void await this.plan(order, WATCH_SECONDS);
@@ -258,7 +264,10 @@ export class WomenRun {
 		if (problem) return this.failed(await this.close(order), problem, false);
 		const now = this.host.now();
 		const look = now - (running.wanted ?? running.startedAt) >= WANTED_MS;
-		if (look && !(await this.host.wanted({ videoId: order.videoId, jobId: order.jobId }).catch(() => true))) return this.over(await this.close(order), { type: 'failed', error: 'not wanted any more', limit: true });
+		// No answer says nothing
+		const wanted = look ? await this.inTime(() => this.host.wanted({ videoId: order.videoId, jobId: order.jobId }), ASK_SECONDS) : null;
+		if (look && this.hurried) return void await this.plan(order, WATCH_SECONDS);
+		if (wanted === false) return this.over(await this.close(order), { type: 'failed', error: 'not wanted any more', limit: true });
 		const keep = now - running.kept >= PLACE_MS;
 		if (keep && !(await this.host.keepPlace(order.jobId))) return this.makeRoom(order);
 		await this.plan({ ...order, running: { ...running, silent, ...(keep ? { kept: now } : {}), ...(look ? { wanted: now } : {}) } }, WATCH_SECONDS);

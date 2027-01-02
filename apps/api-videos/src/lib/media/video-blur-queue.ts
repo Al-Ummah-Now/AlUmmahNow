@@ -197,8 +197,8 @@ export async function releaseVideo(env: MediaEnv, jobId: string, now = Date.now(
  * ordered again and nothing is checked; of all, not those that took too long, as they would end the same.
  */
 export async function recheckVideos(env: MediaEnv, videoId: string | null, now = Date.now()): Promise<number> {
-	const done = await env.SEARCH_DB!.prepare("UPDATE video_blur SET state = 'waiting', tries = 0, next_at = 0, updated_at = ?1 WHERE state IN ('failed', 'long') AND checked_at IS NULL AND (?2 IS NULL OR video_id = ?2)").bind(now, videoId).run();
-	const { results } = await env.SEARCH_DB!.prepare(`SELECT video_id AS videoId FROM video_blur WHERE state = 'failed' AND checked_at IS NOT NULL AND (video_id = ?1 OR (?1 IS NULL AND error <> ?2)) LIMIT ${AT_ONCE}`)
+	const done = await env.SEARCH_DB!.prepare("UPDATE video_blur SET state = 'waiting', tries = 0, next_at = 0, rank = CASE WHEN ?2 IS NULL THEN rank ELSE 1 END, updated_at = ?1 WHERE state IN ('failed', 'long') AND checked_at IS NULL AND (state = 'long' OR decided_json IS NULL) AND (?2 IS NULL OR video_id = ?2)").bind(now, videoId).run();
+	const { results } = await env.SEARCH_DB!.prepare(`SELECT video_id AS videoId FROM video_blur WHERE state = 'failed' AND (checked_at IS NOT NULL OR decided_json IS NOT NULL) AND (video_id = ?1 OR (?1 IS NULL AND error <> ?2)) LIMIT ${AT_ONCE}`)
 		.bind(videoId, WOMEN_TOO_LONG).all<{ videoId: string }>();
 	let ordered = 0;
 	for (const one of results ?? []) if (await orderVersion(env, one.videoId, undefined, now)) ordered++;
