@@ -214,6 +214,30 @@ describe('a copy', () => {
 			assert.deepEqual([s.copies(), s.env.MEDIA.store.size], [[], 0]);
 		}
 	});
+	it('that the code before this table made, and so has no row, leaves every cache when it is replaced, or is kept for the way back', async () => {
+		const women = { result: 'women' as const, bytes: new TextEncoder().encode('blurred').buffer as ArrayBuffer, ext: 'jpg' };
+		const old = async (state: string) => {
+			const s = await setup(new Turns(Math.random, 0), true);
+			s.db.db.prepare('UPDATE picture_blur SET state = ?, shown_rev = ?, shown_ext = ?').run(state, COPY, 'jpg');
+			await s.env.MEDIA.put(KEY, 'of before');
+			return s;
+		};
+		const clear = await old('waiting');
+		const purged: string[] = [];
+		const { fetch } = globalThis;
+		globalThis.fetch = ((input: string, init?: RequestInit) => {
+			if (new URL(input).hostname === 'api.cloudflare.com') purged.push(init?.body as string);
+			return fetch(input, init);
+		}) as typeof globalThis.fetch;
+		assert.equal(await savePictureResult(clear.env, REV, women, NOW), true);
+		assert.deepEqual([clear.env.MEDIA.store.has(KEY), clear.copies().length], [false, 1]);
+		assert.ok(purged.some((body) => body.includes(COPY)));
+		const blurred = await old('women');
+		const id = await caseFor(blurred.env, 'picture', PICTURE, NOW);
+		const { version } = await decideCorrection(blurred.env, { id, actorId: 'mod', decision: 'show', version: 1 }, NOW);
+		await undoDecision(blurred.env, { id, actorId: 'mod', version }, NOW + 1);
+		assert.deepEqual([blurred.row()?.shown, [...blurred.env.MEDIA.store.keys()]], [COPY, [KEY]]);
+	});
 	it('whose file the code of before deleted after a rollback is not named again', async () => {
 		for (const kind of ['clear', 'blurred'] as const) {
 			const s = await setup(new Turns(Math.random, 0), true, undefined, 'png');

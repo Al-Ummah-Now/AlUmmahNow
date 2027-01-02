@@ -4,6 +4,7 @@
  *   GET  /internal/media/source/:videoId   → { url }  the original upload (Bunny "original", signed)
  *   POST /internal/media/events            TranscodeJobEvent → the video record
  *   POST /internal/media/mp4               Mp4JobEvent (remux-only job) → the video record
+ *   POST /internal/media/women[/work]      the version with only the women blurred (women-run.ts): what to make, and how it ended
  *   POST /internal/review/livestream/:id/media  a live recording's review media (VR9)
  *   POST /internal/captions/jobs/:jobId/audio    a caption job's extracted audio (AUN-CAPTIONS §5.2)
  *   POST /internal/shorts/jobs/:jobId/audio-profile  a video's audio profile for Shorts suggestions (AUN-SHORTS-SUGGEST §6)
@@ -11,9 +12,9 @@
  *   POST /internal/audio-tracks/:videoId/package             the demuxed multi-audio package
  *   POST /internal/audio-tracks/:videoId/detected            the source file's audio streams
  */
-import type { AudioPackageReport, AudioProbeReport, AudioProfileReport, AudioTrackReport, CaptionAudioJobMessage, CaptionAudioReport, LiveVodReviewMediaRequest, Mp4JobEvent, ThumbnailChoicesJob, ThumbnailChoicesReport, TranscodeJobEvent } from '@al-ummah/shared-types';
+import type { AudioPackageReport, AudioProbeReport, AudioProfileReport, AudioTrackReport, CaptionAudioJobMessage, CaptionAudioReport, LiveVodReviewMediaRequest, Mp4JobEvent, ThumbnailChoicesJob, ThumbnailChoicesReport, TranscodeJobEvent, WomenJobMessage, WomenReport, WomenWork } from '@al-ummah/shared-types';
 import { secret, type Env } from './env';
-import { tenantMap } from '@al-ummah/shared-types';
+import { tenantMap, womenWorkOf } from '@al-ummah/shared-types';
 
 const ORIGIN = 'https://videos.internal';
 
@@ -60,6 +61,18 @@ export async function reportMp4Event(env: Env, event: Mp4JobEvent): Promise<void
 	});
 	if (!res.ok) throw new Error(`api-videos mp4 event ${event.type} for ${event.videoId}: HTTP ${res.status}`);
 }
+
+/** What the blurred version of a video is made from now; null: nobody wants it any more. Throws when that can't be told. */
+export async function askWomenWork(env: Env, job: Pick<WomenJobMessage, 'videoId' | 'jobId'>): Promise<WomenWork | null> {
+	const res = await call(env, '/internal/media/women/work', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ videoId: job.videoId, jobId: job.jobId }) });
+	if (!res.ok) throw new Error(`api-videos women work for ${job.videoId}: HTTP ${res.status}`);
+	const { work } = (await res.json()) as { work: unknown };
+	const wanted = work === null ? null : womenWorkOf(work);
+	if (work !== null && !wanted) throw new Error(`api-videos women work for ${job.videoId}: not understood`);
+	return wanted;
+}
+
+export const reportWomen = (env: Env, report: WomenReport) => post(env, '/internal/media/women', report, `women ${report.type} for ${report.videoId}`);
 
 export async function activeThumbnailChoicesJob(env: Env, job: ThumbnailChoicesJob): Promise<ThumbnailChoicesJob | null> {
 	const res = await call(env, '/internal/media/thumbnail-choices/active', {

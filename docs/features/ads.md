@@ -17,7 +17,7 @@ what is on `main`.
 | Which videos may have an ad | `shared-types/src/ads-allowed.ts` | here |
 | What an admin may enter, link rules | `shared-types/src/ads-input.ts` | here |
 | Sponsors, campaigns, pictures, platforms, where ads are off | admin-api `/api/ads` | here |
-| Approval, stop and start | admin-api | A3 |
+| Approval, stop and start | admin-api `/api/ads`, `/api/workflows` | here |
 | The admin's pages | admin-web | A4 |
 | `features.ads`, `GET /api/ads`, `adsAllowed` on videos | api-videos | here |
 | Card on the website | web | here, "Report this ad" with A7 |
@@ -225,7 +225,10 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 - **Pictures:** the form crops to 16:9 and writes a JPEG of 1280 × 720; api-videos takes nothing else, decodes it
   and writes it again (the Images binding, one transformation for each upload), cuts out all metadata, and stores it on
   our image host under `/ads/` by its hash. A campaign takes only a picture this environment stored. It is never looked
-  up at the sponsor.
+  up at the sponsor. `invalid_image` and `image_size` are the picture's fault; anything else that fails, or takes longer
+  than 15 seconds, is `image_service_unavailable`.
+- **Editing and deleting** a campaign need the `updatedAt` the page was opened with (`PUT` in the body,
+  `DELETE /api/ads/campaigns/:id?updatedAt=…`). When someone else changed it since: 409 `version_conflict`.
 - **Links** are checked by their address, then followed by api-videos: public https addresses only, three redirects at
   most, and the last page must be the sponsor's. A site that turns our checker away (401, 403, 429) is accepted with
   `link.seen: false`, and the admin opens the link by hand. `dns_failed` (the name could not be looked up) says nothing
@@ -236,5 +239,24 @@ admin-api `/api/ads` (routes at the top of `apps/admin-api/src/routers/ads.route
 
 ## Approval
 
-`ads.campaign.approve` in the [approval workflows](../../apps/admin-api/src/lib/workflows/types.ts): at least one
-other admin, whatever the rules page says. Permissions `ads:read` and `ads:manage` (admins and super admins).
+`ads.campaign.approve` in the [approval workflows](../../apps/admin-api/src/lib/workflows/ad-actions.ts). Permissions
+`ads:read` and `ads:manage` (admins and super admins).
+
+- `POST /api/ads/campaigns/:id/propose` asks for the newest version, after the link is checked once more. The request
+  is decided under `/api/workflows/requests/:id`, like every other one, and expires after 7 days.
+- **At least one other admin**, whatever the rules page says, and always someone with `ads:manage`, whoever the rule
+  names. Who proposed it can't approve it. Nor can who made the campaign, or anyone who wrote a version since the
+  approved one: a small edit by someone else doesn't hand them their own ad to approve. They can withdraw the request.
+- **Nobody left to approve** (every admin wrote a part of it, or the rule names only people without `ads:manage`):
+  asking is refused with 409 `nobody_can_approve`, so the campaign stays open for editing. What to do: another admin
+  approves it; or one admin makes a new campaign alone, and the other approves that one. With two admins, whoever
+  didn't make the ad shouldn't edit it, but tell its maker what to change.
+- **Four checks** (`AD_APPROVAL_CHECKS`) are confirmed one by one: an approval sends their keys in `checks`, and one
+  without all of them is refused (`checks_missing`). The request names them with their texts in `approvalChecks`, so a
+  client shows what it is given.
+- **What was asked for must still be so.** A newer version, a stop, a deletion, a refused sponsor or a last day that has
+  passed makes the request stale, and approving it starts nothing. Asking is refused for the same reasons, also when
+  it happened in the seconds the link was being followed.
+- **Stop** (`POST /api/ads/campaigns/:id/stop`, with a reason) needs no approval and is immediate. It also closes a
+  request that waits for a newer version. Starting again is a new request.
+- Each step is in the campaign's own history as well as in the request's.

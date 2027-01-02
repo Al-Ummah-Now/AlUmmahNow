@@ -21,7 +21,7 @@ export interface Run {
 	/** A helper (`help`): what it said when it had no more to do, and what it saved */
 	left?: { error?: string };
 	helped?: string[];
-	answer?: { status: number; body: { error: string; mp4: { bytes: number } } };
+	answer?: { status: number; body: { error: string; fatal?: boolean; status?: string; mp4: { bytes: number } } };
 }
 
 const PREFIX = 'priv/test/abcd';
@@ -31,6 +31,8 @@ export interface ContainerOptions {
 	/** More of the job (POST /jobs), or another request than a job: its answer ends the container */
 	job?: Record<string, unknown>;
 	request?: { path: string; body: unknown };
+	/** The request only begins the work: asked again until it is over */
+	asked?: boolean;
 	/** A helper of a long encode: what POST /windows gets */
 	help?: { key: string; spec: unknown };
 	/** The folder of finished work, when it is another container's */
@@ -125,6 +127,10 @@ export async function runContainer(dir: string, name: string, source: string, o:
 		if (o.request) {
 			const res = await fetch(`http://127.0.0.1:${port}${o.request.path}`, { method: 'POST', body: JSON.stringify(o.request.body) });
 			answer = { status: res.status, body: (await res.json()) as NonNullable<Run['answer']>['body'] };
+			while (o.asked && (answer.body.status ?? '') === 'running') {
+				await sleep(50);
+				answer = { status: res.status, body: (await (await fetch(`http://127.0.0.1:${port}${o.request.path}`)).json()) as NonNullable<Run['answer']>['body'] };
+			}
 			server.kill('SIGKILL');
 			await closed;
 			await endGroup(server.pid!);

@@ -7,7 +7,7 @@ const T = Date.parse('2027-01-10T12:00:00Z');
 const HOUR = 3600;
 const $ = (dollars: number) => dollars * 1e6;
 const left = (b: BlurBudget, now = T) => { const v = viewBudget(b, $(5), now); return v.spent + v.reserved; };
-const ask = (b: BlurBudget, id: string, seconds = HOUR, now = T, kind: 'check' | 'veil' | 'picture' = 'check', limit: number | null = $(5)) => reserveBlur(b, limit, id, kind, seconds, now);
+const ask = (b: BlurBudget, id: string, seconds = HOUR, now = T, kind: 'check' | 'women' | 'picture' = 'check', limit: number | null = $(5)) => reserveBlur(b, limit, id, kind, seconds, now);
 
 describe('the spending limit', () => {
 	it('an hour of a full container is about 40 cents', () => assert.equal(containerCost(HOUR), 401_040));
@@ -27,15 +27,15 @@ describe('the spending limit', () => {
 		b = settleBlur(b, 't0', 600, T);
 		const again = ask(b, 'next', HOUR);
 		assert.equal(again.answer.granted, true);
-		assert.equal(ask(again.state, 'veil', HOUR, T, 'veil').answer.granted, true, 'the whole-picture blur can use the rest');
+		assert.equal(ask(again.state, 'women', HOUR, T, 'women').answer.granted, true, 'the blurred versions can use the rest');
 		assert.equal(ask(again.state, 'pictures', HOUR, T, 'picture').answer.granted, true, 'and so can the pictures people upload');
 	});
 
 	it('each kind stops at its part of the total, whoever spent it: checks 70%, pictures 85%, the whole-picture blur 100%', () => {
-		for (const [kind, hours] of [['check', 8], ['picture', 10], ['veil', 12]] as const) {
-			for (const spender of ['check', 'picture', 'veil'] as const) {
+		for (const [kind, hours] of [['check', 8], ['picture', 10], ['women', 12]] as const) {
+			for (const spender of ['check', 'picture', 'women'] as const) {
 				let b = emptyBudget(T);
-				for (let i = 0; i < hours - 1; i++) b = settleBlur(ask(b, `${i}`, HOUR, T, i < 5 ? spender : 'veil').state, `${i}`, HOUR, T);
+				for (let i = 0; i < hours - 1; i++) b = settleBlur(ask(b, `${i}`, HOUR, T, i < 5 ? spender : 'women').state, `${i}`, HOUR, T);
 				const last = ask(b, 'last', HOUR, T, kind);
 				assert.equal(last.answer.granted, true, `${kind} ${hours}`);
 				assert.deepEqual(ask(last.state, 'more', HOUR, T, kind).answer, { granted: false, reason: 'limit' }, `${kind} ${hours + 1}`);
@@ -78,7 +78,7 @@ describe('the spending limit', () => {
 		assert.equal(blurLimit('600'), $(6));
 		assert.deepEqual(ask(emptyBudget(T), 'a', HOUR, T, 'check', null).answer, { granted: false, reason: 'unreadable' });
 		for (const seconds of [0, -1, NaN, Infinity, BLUR_MAX_SECONDS + 1]) assert.deepEqual(ask(emptyBudget(T), 'a', seconds).answer, { granted: false, reason: 'bad_request' });
-		assert.equal(ask(emptyBudget(T), 'a', 1, T, 'veil', blurLimit('0')).answer.granted, false);
+		assert.equal(ask(emptyBudget(T), 'a', 1, T, 'women', blurLimit('0')).answer.granted, false);
 	});
 
 	it('an answer that does not come is a refusal', async () => {

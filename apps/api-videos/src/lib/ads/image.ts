@@ -13,8 +13,29 @@ import { imagesOrigin } from '../brand';
 import { logger } from '../logger';
 
 export class AdImageError extends Error {
-	constructor(readonly code: 'invalid_image' | 'image_size') {
+	/** `image_service_unavailable`: nothing is known to be wrong with the picture */
+	constructor(readonly code: 'invalid_image' | 'image_size' | 'image_service_unavailable') {
 		super(code);
+	}
+	get status(): 400 | 503 {
+		return this.code === 'image_service_unavailable' ? 503 : 400;
+	}
+}
+
+/** For each of the two services a picture needs: an admin waits for the answer */
+export const AD_IMAGE_TIMEOUT_MS = 15_000;
+
+/** A service's answer in time; else, or when it fails, `image_service_unavailable`. */
+async function inTime<T>(what: string, ms: number, work: Promise<T>): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`No answer in ${ms} ms`)), ms); })]);
+	} catch (error) {
+		if (error instanceof AdImageError) throw error;
+		logger.error('[Ads] The picture of an ad could not be handled', { what, code: (error as { code?: unknown } | null)?.code, error: error instanceof Error ? error.message : String(error) });
+		throw new AdImageError('image_service_unavailable');
+	} finally {
+		clearTimeout(timer);
 	}
 }
 
@@ -60,21 +81,22 @@ export function bareJpeg(b: Uint8Array): Uint8Array | null {
 	return null;
 }
 
-/** Not the picture's fault: a usage limit, a processing limit, an internal error (developers.cloudflare.com/images/reference/troubleshooting). */
-const SERVICE_ERRORS: ReadonlySet<unknown> = new Set([9422, 9424, 9516, 9517, 9518, 9522, 9529]);
+/** The picture's own fault: not an image, a format that is not supported or not valid (developers.cloudflare.com/images/reference/troubleshooting). */
+const PICTURE_ERRORS: ReadonlySet<unknown> = new Set([9412, 9520, 9523]);
 
 /** The picture decoded and written again as a JPEG. */
-export async function redrawn(env: { IMAGES?: ImagesBinding }, jpeg: Uint8Array): Promise<Uint8Array> {
-	if (!env.IMAGES) throw new Error('The Images binding is missing');
-	try {
-		const result = await env.IMAGES.input(new Blob([jpeg as Uint8Array<ArrayBuffer>]).stream()).output({ format: 'image/jpeg', quality: 90 });
-		return new Uint8Array(await result.response().arrayBuffer());
-	} catch (error) {
-		const code = (error as { code?: unknown } | null)?.code;
-		logger.warn('[Ads] A picture could not be decoded', { code, error: error instanceof Error ? error.message : String(error) });
-		if (SERVICE_ERRORS.has(code)) throw error;
-		throw new AdImageError('invalid_image');
-	}
+export async function redrawn(env: { IMAGES?: ImagesBinding }, jpeg: Uint8Array, timeoutMs = AD_IMAGE_TIMEOUT_MS): Promise<Uint8Array> {
+	const draw = async () => {
+		if (!env.IMAGES) throw new Error('The Images binding is missing');
+		try {
+			const result = await env.IMAGES.input(new Blob([jpeg as Uint8Array<ArrayBuffer>]).stream()).output({ format: 'image/jpeg', quality: 90 });
+			return new Uint8Array(await result.response().arrayBuffer());
+		} catch (error) {
+			if (PICTURE_ERRORS.has((error as { code?: unknown } | null)?.code)) throw new AdImageError('invalid_image');
+			throw error;
+		}
+	};
+	return inTime('draw', timeoutMs, draw());
 }
 
 const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((v) => v.toString(16).padStart(2, '0')).join('');
@@ -82,7 +104,7 @@ const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((v) => v.toSt
 export type StoreFile = (path: string, data: ReadableStream) => Promise<boolean>;
 
 /** Checks, cleans and stores a picture. `key` is what the campaign keeps (AD_IMAGE_KEY). */
-export async function storeAdImage(env: ImageFilesEnv & { IMAGES?: ImagesBinding }, file: Blob, store: StoreFile = (path, data) => putImageFile(env, path, data)): Promise<{ key: string; url: string }> {
+export async function storeAdImage(env: ImageFilesEnv & { IMAGES?: ImagesBinding }, file: Blob, store: StoreFile = (path, data) => putImageFile(env, path, data), timeoutMs = AD_IMAGE_TIMEOUT_MS): Promise<{ key: string; url: string }> {
 	if (file.size > AD_IMAGE.maxBytes) throw new AdImageError('image_size');
 	const asked = bareJpeg(new Uint8Array(await file.arrayBuffer()));
 	if (!asked) throw new AdImageError('invalid_image');
@@ -91,14 +113,17 @@ export async function storeAdImage(env: ImageFilesEnv & { IMAGES?: ImagesBinding
 		return size?.width === AD_IMAGE.width && size.height === AD_IMAGE.height;
 	};
 	if (!cardSize(asked)) throw new AdImageError('image_size');
-	const clean = bareJpeg(await redrawn(env, asked));
+	const clean = bareJpeg(await redrawn(env, asked, timeoutMs));
 	if (!clean || !cardSize(clean)) throw new AdImageError('invalid_image');
 	const key = ownImagePath(env, `/ads/${hex(await crypto.subtle.digest('SHA-256', clean as Uint8Array<ArrayBuffer>)).slice(0, 32)}.jpg`);
-	if (!(await store(key, new Blob([clean as Uint8Array<ArrayBuffer>]).stream()))) throw new Error('The image storage refused the picture of an ad');
+	const put = async () => {
+		if (!(await store(key, new Blob([clean as Uint8Array<ArrayBuffer>]).stream()))) throw new Error('The image storage refused it');
+	};
+	await inTime('store', timeoutMs, put());
 	return { key, url: `${imagesOrigin(env)}${key}` };
 }
 
 /** Whether `key` is a picture this environment stored. */
-export async function adImageStored(env: ImageFilesEnv, key: string, exists: (path: string) => Promise<boolean> = (path) => imageFileExists(env, path)): Promise<boolean> {
-	return AD_IMAGE_KEY.test(key) && isOwnImage(env, key) && exists(key);
+export async function adImageStored(env: ImageFilesEnv, key: string, exists: (path: string) => Promise<boolean> = (path) => imageFileExists(env, path), timeoutMs = AD_IMAGE_TIMEOUT_MS): Promise<boolean> {
+	return AD_IMAGE_KEY.test(key) && isOwnImage(env, key) && inTime('look', timeoutMs, exists(key));
 }

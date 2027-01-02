@@ -384,6 +384,8 @@ export interface RetiredR2Rendition {
 	rev: string;
 	access: MediaAccess;
 	deleteAfter: number;
+	/** A blurred version: unlike a clear one it may stay in the public folder until `deleteAfter` */
+	blurred?: true;
 }
 
 /** The R2 side of a video record (api-videos). `r2PlayUrl` is derived from it. */

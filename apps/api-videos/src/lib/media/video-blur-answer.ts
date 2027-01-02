@@ -3,15 +3,16 @@
  * (blur-corrections.ts saveVideoCheck and applyCase). `decided` in the record is the version of the case an answer comes
  * from, and an older one never takes the place of a newer one, however late its write lands.
  */
-import { editedMediaOf, type WomenBlur } from '@al-ummah/shared-types';
+import { editedMediaOf, type RetiredR2Rendition, type WomenBlur } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
+import { retireBlurred } from './r2-delivery';
 
 export interface AnsweredVideo {
 	isDeleted?: boolean;
 	csamTakedown?: unknown;
 	uploadRound?: number;
 	studioMedia?: NonNullable<Parameters<typeof editedMediaOf>[0]>['studioMedia'];
-	r2?: { rev?: string; previous?: { rev?: string } };
+	r2?: { rev?: string; previous?: { rev?: string }; retired?: RetiredR2Rendition[] };
 	womenBlur?: Partial<WomenBlur>;
 }
 export type Result = WomenBlur['result'] | null;
@@ -47,13 +48,17 @@ export async function writeAnswer(
 		const { result: _result, decided: _decided, ...kept } = before ?? {};
 		const content = contentOf(video);
 		const stays = before?.blurred && (before.source ?? FIRST_FILE) === content && (decided || result !== 'none') ? before : undefined;
+		// Told once more: the record knows where its files are by now
+		const brought = versions?.blurred && versions.blurred.rev === stays?.blurred?.rev ? undefined : versions?.blurred;
+		const blurred = brought ?? stays?.blurred;
 		const answer = result ?? (versions && stays?.result === 'women' ? 'women' : null);
 		const next = {
-			...(versions ? { of, ...(content === FIRST_FILE ? {} : { source: content }), ...(versions.blurred ?? stays?.blurred ? { blurred: versions.blurred ?? stays?.blurred } : {}) } : kept),
+			...(versions ? { of, ...(content === FIRST_FILE ? {} : { source: content }), ...(blurred ? { blurred } : {}) } : kept),
 			...(answer ? { result: answer } : {}), ...(version ? { decided: version } : {}),
 		};
 		if (JSON.stringify(next) === JSON.stringify(before)) return false;
 		video.womenBlur = next;
+		if (before?.blurred?.rev !== video.womenBlur.blurred?.rev) retireBlurred(video, before?.blurred);
 		return undefined;
 	});
 	return end;

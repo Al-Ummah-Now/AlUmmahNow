@@ -85,7 +85,7 @@ describe('ads: sponsors', () => {
     const t = await withCampaign();
     assert.equal(code(await t.amal('DELETE', `/ads/sponsors/${t.sponsor.id}`)), 'sponsor_has_campaigns');
     assert.ok(!(await t.audit()).some((a) => a.action === 'ads.sponsor-delete'), 'a refused change leaves no entry');
-    await t.amal('DELETE', `/ads/campaigns/${t.campaign.id}`);
+    await t.amal('DELETE', `/ads/campaigns/${t.campaign.id}?updatedAt=${t.campaign.updatedAt}`);
     assert.ok((await t.amal('DELETE', `/ads/sponsors/${t.sponsor.id}`)).result.sponsor.deletedAt);
     assert.deepEqual((await t.amal('GET', '/ads/sponsors')).result.items, []);
     assert.equal((await t.amal('GET', '/ads/sponsors?deleted=1')).result.items.length, 1);
@@ -149,7 +149,7 @@ describe('ads: what happens while a link is followed', () => {
       t.search.raw.exec(`PRAGMA ignore_check_constraints = ON; INSERT INTO workflow_requests (id, open_key, ${columns.map((x) => x.name).join(', ')}) VALUES ('wfr_1', 'ads.campaign.approve:ad-campaign:${t.campaign.id}', ${columns.map(() => "'1'").join(', ')}); PRAGMA ignore_check_constraints = OFF;`);
     assert.equal(code(await t.amal('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(t.sponsor.id, { weight: 3 }), updatedAt: t.campaign.updatedAt })), 'change_pending');
     assert.deepEqual(written(t), [1, 1, 2]);
-    assert.equal(code(await t.amal('DELETE', `/ads/campaigns/${t.campaign.id}`)), 'change_pending');
+    assert.equal(code(await t.amal('DELETE', `/ads/campaigns/${t.campaign.id}?updatedAt=${t.campaign.updatedAt}`)), 'change_pending');
   });
 });
 
@@ -265,10 +265,19 @@ describe('ads: campaigns', () => {
     assert.equal((await t.amal('GET', '/ads/campaigns?state=none')).status, 400);
   });
 
+  it('is not deleted from a page opened before someone else changed it', async () => {
+    const t = await withCampaign();
+    const remove = (query: string) => t.amal('DELETE', `/ads/campaigns/${t.campaign.id}${query}`);
+    const edited = (await t.bilal('PUT', `/ads/campaigns/${t.campaign.id}`, { ...campaignInput(t.sponsor.id, { weight: 3 }), updatedAt: t.campaign.updatedAt })).result.campaign;
+    for (const query of ['', `?updatedAt=${t.campaign.updatedAt}`]) assert.deepEqual([(await remove(query)).status, code(await remove(query))], [409, 'version_conflict']);
+    assert.ok(!(await t.audit()).some((a) => a.action === 'ads.campaign-delete'));
+    assert.ok((await remove(`?updatedAt=${edited.updatedAt}`)).result.campaign.deletedAt);
+  });
+
   it('can\'t be deleted while it shows', async () => {
     const t = await withCampaign();
     t.search.raw.exec("UPDATE ad_campaigns SET status = 'approved', approved_revision = 1, starts_at = '2020-01-01T05:00:00.000Z', ends_at = '2099-01-01T05:00:00.000Z'");
-    assert.equal(code(await t.amal('DELETE', `/ads/campaigns/${t.campaign.id}`)), 'stop_first');
+    assert.equal(code(await t.amal('DELETE', `/ads/campaigns/${t.campaign.id}?updatedAt=${t.campaign.updatedAt}`)), 'stop_first');
   });
 });
 

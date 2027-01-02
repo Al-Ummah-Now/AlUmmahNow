@@ -16,8 +16,8 @@ import { handleAudioProfileJob } from './audio-profile';
  */
 import { isThumbnailChoicesJob, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import { activeThumbnailChoicesJob, reportThumbnailChoices } from './videos-api';
-import type { AudioPackageJobMessage, AudioProbeJobMessage, AudioProfileJobMessage, AudioTrackJobMessage, CaptionAudioJobMessage, LiveReviewJobMessage, Mp4JobMessage, TranscodeJobMessage } from '@al-ummah/shared-types';
-import { isAudioPackageJobMessage, isAudioProbeJobMessage, isAudioProfileJobMessage, isAudioTrackJobMessage, isCaptionAudioJobMessage, isLiveReviewJobMessage, isMediaRev, isMediaVideoId, SOURCE_SHA256, isMp4JobMessage, isPrebuiltRef, isJobMaxDuration } from '@al-ummah/shared-types';
+import type { AudioPackageJobMessage, AudioProbeJobMessage, AudioProfileJobMessage, AudioTrackJobMessage, CaptionAudioJobMessage, LiveReviewJobMessage, Mp4JobMessage, TranscodeJobMessage, WomenJobMessage } from '@al-ummah/shared-types';
+import { isWomenJobMessage, isAudioPackageJobMessage, isAudioProbeJobMessage, isAudioProfileJobMessage, isAudioTrackJobMessage, isCaptionAudioJobMessage, isLiveReviewJobMessage, isMediaRev, isMediaVideoId, SOURCE_SHA256, isMp4JobMessage, isPrebuiltRef, isJobMaxDuration } from '@al-ummah/shared-types';
 import { liveReviewQueueAction, mp4QueueAction, startFailureReason, startRetry } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { audioQueueAction } from './audio';
@@ -142,6 +142,19 @@ async function handleMp4Job(msg: Message<Mp4JobMessage>, env: Env): Promise<void
 		);
 	}
 	msg.ack();
+}
+
+/** The version of a video with only the women blurred: handed to an object of its own, so nothing behind it in the queue waits for it (women-run.ts). */
+async function handleWomenJob(msg: Message<WomenJobMessage>, env: Env): Promise<void> {
+	const job = msg.body;
+	try {
+		await env.TRANSCODER.get(env.TRANSCODER.idFromName(`women:${job.videoId}`)).makeWomen({ kind: job.kind, videoId: job.videoId, jobId: job.jobId });
+		msg.ack();
+	} catch (error) {
+		// Lost after the last delivery: the sweep of api-videos sends it again
+		log.warn('[MediaQueue] Women job not taken; retrying', { videoId: job.videoId, jobId: job.jobId, attempts: msg.attempts, error: errorText(error) });
+		msg.retry({ delaySeconds: Math.min(900, 30 * 2 ** msg.attempts) });
+	}
 }
 
 /**
@@ -311,6 +324,10 @@ export default withTenancy({
 			}
 			if (isThumbnailChoicesJob(msg.body)) {
 				await handleThumbnailChoices(msg as Message<ThumbnailChoicesJob>, env);
+				continue;
+			}
+			if (isWomenJobMessage(msg.body)) {
+				await handleWomenJob(msg as Message<WomenJobMessage>, env);
 				continue;
 			}
 			if (isMp4JobMessage(msg.body)) {

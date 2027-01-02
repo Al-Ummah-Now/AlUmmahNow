@@ -106,6 +106,12 @@ export async function changePicture(env: PictureStateEnv, row: PictureRow, { to,
 			`UPDATE picture_copies SET next_at = 0, state = CASE WHEN rev = ?2 OR (?3 <> 'women' AND kind = 'blurred') THEN 'used' ELSE 'going' END
 				WHERE clear_rev = ?1 AND (state = 'used' OR rev = ?2) AND changes() > 0`,
 		).bind(row.clearRev, copy?.rev ?? null, to),
+		// The replaced one has no row when the code before this table made it: it goes all the same, or is kept for the way back
+		...(row.shownRev && row.shownRev !== copy?.rev
+			? [db.prepare(
+				`INSERT OR IGNORE INTO picture_copies (rev, clear_rev, ext, kind, state, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM ${PICTURE_BLUR_TABLE} WHERE clear_rev = ?2 AND shown_rev IS NOT ?1)`,
+			).bind(row.shownRev, row.clearRev, row.shownExt, row.state === 'women' ? 'blurred' : 'clear', row.state === 'women' && to !== 'women' ? 'used' : 'going', now)]
+			: []),
 		// An answer of the check: what was to leave the picture as one whose check failed, or to make it that again, leaves it as it is now
 		...(row.state === 'waiting' && to !== 'failed'
 			? [db.prepare(

@@ -108,10 +108,14 @@ globalThis.fetch = async (input, init) => {
 			uploadedBytes += body.byteLength;
 			const key = decodeURIComponent(url.pathname.slice(1));
 			uploadedKeys.push(key);
+			// The order, which the times of files written within a few milliseconds don't tell
+			if (process.env.TEST_PLACES) process.stderr.write(`uploaded ${key}\n`);
 			if (process.env.TEST_OUT) keep(process.env.TEST_OUT, key, Buffer.from(body));
 			if (key.endsWith('.m3u8')) masters[key] = Buffer.from(body).toString('utf8');
 			return new Response(null, { status: 201 });
 		}
+		case 'places.internal':
+			return process.env.TEST_PLACES ? new Response(process.env.TEST_PLACES) : new Response('missing', { status: 404 });
 		case 'rendition.internal': {
 			const file = join(process.env.TEST_OUT, process.env.TEST_PREFIX, decodeURIComponent(url.pathname.slice(1)));
 			rendition.reads++;
