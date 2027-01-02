@@ -46,7 +46,7 @@ import { loadChannelRecord, type AccessChannel } from '../channelAccess';
 import { hasManagedDuplicateChannel, roleHasStudioDuplicates } from '../duplicates/access';
 import { cachedBan } from '../admin/bans';
 import { getCachedSecret } from '../env-helpers';
-import { channelOwnerTier, resolveCreator } from '../creatorTiers';
+import { channelOwnerTier, hasGivenPaidTier, resolveCreator } from '../creatorTiers';
 import { resolveAgentCallerAccess } from '../agents/access';
 import { cachedPendingUserDeletion } from '../admin/pendingUserDeletion';
 import { memberUploadChannelIds } from '../../endpoints/creator/creatorAccess';
@@ -60,6 +60,7 @@ import { checkBulkScheduleAllowed } from '../studioLimits';
 import { readSettings as readSiteSettings, type SitesEnv } from '../sites/store';
 import { logger } from '../logger';
 import { enabledProviders } from '../billing/config';
+import { hasEntitlingSubscription } from '../billing/store';
 import { readQuranCurrent } from '../quran/copy';
 import { readReleases } from '../app-updates/releases';
 import { buildPublicDownloads, readDownloadsVisibility } from '../app-updates/downloads';
@@ -429,6 +430,18 @@ const NEUTRAL_LEGACY: Partial<Record<FeatureKey, boolean>> = Object.fromEntries(
 	FEATURE_REGISTRY.filter((d) => d.legacy).map((d) => [d.key, true]),
 );
 
+/** No ads for paying members (wiki AUN-ADS §5), nor for whoever an admin put on a paid tier. A plan that can't be read counts as one. */
+async function seesAds(env: FeaturesEnv, userId: string | null): Promise<boolean> {
+	if (!userId) return true;
+	if (!env.SEARCH_DB) return false;
+	try {
+		return !(await Promise.all([hasEntitlingSubscription(env.SEARCH_DB, userId), hasGivenPaidTier(env.SEARCH_DB, userId)])).some(Boolean);
+	} catch (error) {
+		logger.warn('[features] Plan not read; no ads', { error: error instanceof Error ? error.message : String(error) });
+		return false;
+	}
+}
+
 async function computeConfiguredFeatures(
 	env: FeaturesEnv,
 	who: FeaturesWho,
@@ -438,10 +451,11 @@ async function computeConfiguredFeatures(
 ): Promise<UserFeatures> {
 	const userId = who.userId ?? null;
 	const db = env.SEARCH_DB;
-	const [raw, quran, quranText, switches, channel, hasDownloads] = await Promise.all([
+	const [raw, quran, quranText, switches, channel, hasDownloads, ads] = await Promise.all([
 		captionSnapshot.get(env), quranEditionsConfigured(env), quranTextAvailable(env), switchesPromise,
 		userId && db && channelId ? readChannel() : null,
 		switchesPromise.then((s) => (s.effective.appDownloads ? appDownloadsAvailable(env) : false)),
+		switchesPromise.then((s) => (s.effective.ads ? seesAds(env, userId) : false)),
 	]);
 	const enabled = (key: FeatureKey, legacy: boolean) => switches.effective[key] && (switches.rows.has(key) || legacy);
 	const settings: CaptionSettings = {
@@ -478,6 +492,8 @@ async function computeConfiguredFeatures(
 		appDownloads: hasDownloads,
 		// Who may edit, invite and answer is the role's to say, on each route (AUN-958)
 		collaborations: true,
+		// The same on every channel: it is about the person, not the channel
+		ads,
 	};
 	if (!userId || !db) return features;
 	// Moving one's own channel is open to every tier once its switch is on (wiki AUN-CHANNEL-CLAIM CC-D2)

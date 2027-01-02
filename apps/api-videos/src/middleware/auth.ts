@@ -194,9 +194,9 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
 
 /**
  * Anonymous public routes that never read auth state, verify bearer tokens,
- * attach user identity to logs, or key rate limits by user (wiki Epic 21 §3, §5.3).
+ * attach user identity to logs, or key rate limits by user (wiki Epic 21 §3, §5.3; AUN-ADS §5, §8).
  */
-const ANONYMOUS_API_PATHS = new Set(['/api/prayer-times', '/api/prayer-cities', '/api/prayer-cities/lookup', '/api/hijri', '/api/islamic/season']);
+const ANONYMOUS_API_PATHS = new Set(['/api/prayer-times', '/api/prayer-cities', '/api/prayer-cities/lookup', '/api/hijri', '/api/islamic/season', '/api/ads', '/api/ads/count']);
 const OPTIONAL_CHANNEL_API_PATHS = new Set(['/api/discovery/featured']);
 
 function normalizeApiPath(path: string): string {
