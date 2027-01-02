@@ -12,7 +12,7 @@ export interface ReportSubject {
   ownerId: string | null;
 }
 
-export const REPORTABLE_ENTITY_TYPES = ['video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat'] as const;
+export const REPORTABLE_ENTITY_TYPES = ['video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat', 'ad'] as const;
 export type ReportableEntityType = (typeof REPORTABLE_ENTITY_TYPES)[number];
 
 // Reasons for reporting content (child_safety first: it is reviewed first)

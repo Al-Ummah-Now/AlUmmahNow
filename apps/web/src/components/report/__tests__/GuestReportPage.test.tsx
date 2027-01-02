@@ -46,6 +46,51 @@ describe('the report page', () => {
     expect(createReport).not.toHaveBeenCalled();
   });
 
+  describe('an ad (?type=ad)', () => {
+    const id = `adc_${'0a'.repeat(16)}`;
+    const sent = () => JSON.parse(fetchMock.mock.calls.at(-1)[1].body);
+    const send = () => fireEvent.click(screen.getByTestId('ad-report-send'));
+
+    it('has its own reasons, and someone signed in reports it without the account too', async () => {
+      mockUser = { email: 'me@example.org' };
+      mockParams = new URLSearchParams(`type=ad&id=${id}&surface=watch`);
+      fetchMock.mockResolvedValue(answer(201));
+      render(<GuestReportPage />);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Report this ad');
+      expect(screen.getAllByRole('radio')).toHaveLength(5);
+      send();
+      expect(screen.getByRole('alert')).toHaveTextContent('Choose what is wrong.');
+      fireEvent.click(screen.getByLabelText('Something else'));
+      send();
+      expect(screen.getByRole('alert')).toHaveTextContent('Write what is wrong.');
+      expect(fetchMock).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByTestId('ad-report-note'), { target: { value: ' A note ' } });
+      send();
+      await waitFor(() => expect(screen.getByRole('status')).toHaveFocus());
+      expect(sent()).toEqual({ entityType: 'ad', entityId: id, reason: 'other', details: 'A note', surface: 'watch', website: '' });
+      expect(createReport).not.toHaveBeenCalled();
+    });
+
+    it('asks for the human check when the server does, and says what went wrong', async () => {
+      mockLang = 'ar';
+      mockParams = new URLSearchParams(`type=ad&id=${id}`);
+      fetchMock.mockResolvedValueOnce(answer(403, { error: 'human_check_required', siteKey: 'site' })).mockResolvedValueOnce(answer(429));
+      render(<GuestReportPage />);
+      fireEvent.click(screen.getByTestId('ad-report-misleading'));
+      send();
+      expect(await screen.findByRole('alert')).toHaveTextContent('حاول لاحقًا');
+      expect(ensureHuman).toHaveBeenCalledWith('report', 'site');
+      expect(sent()).toMatchObject({ turnstileToken: 'tok', reason: 'misleading' });
+      expect(sent()).not.toHaveProperty('surface');
+    });
+
+    it('a link with no ad in it is the ordinary page', () => {
+      mockParams = new URLSearchParams('type=ad&id=vid-1');
+      render(<GuestReportPage />);
+      expect(screen.getByTestId('guest-report-unknown-type')).toBeInTheDocument();
+    });
+  });
+
   it('signed in: an ordinary report of the account', async () => {
     mockUser = { email: 'me@example.org', name: 'Me' };
     createReport.mockResolvedValue({ success: true });

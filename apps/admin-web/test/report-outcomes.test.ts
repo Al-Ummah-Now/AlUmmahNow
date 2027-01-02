@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { REPORT_ENTITY_TYPES, REPORT_OUTCOMES, REPORT_OUTCOMES_BY_TYPE } from '@al-ummah/shared-types';
-import { actionDescription, actionErrorKey, outcomeReasonKey } from '../src/app/(protected)/moderation/reports/[id]/outcomes';
+import { actionDescription, actionErrorKey, actionLabel, outcomeReasonKey, reportText } from '../src/app/(protected)/moderation/reports/[id]/outcomes';
 import { createTranslator } from '../src/i18n/translate';
 
 const tEn = createTranslator('en');
@@ -26,6 +26,15 @@ describe('report outcomes', () => {
     assert.equal(actionDescription('post', 'deleted'), 'actions.softDeletedDescription');
     assert.equal(actionDescription('video', 'deleted'), null);
     assert.match(tAr('actions.softDeletedDescription'), /٣٠/);
+  });
+
+  it('an ad: stopping it and refusing its sponsor are named for what they are, and its reason is in words', () => {
+    assert.deepEqual([actionLabel('ad', 'removed'), actionLabel('ad', 'banned'), actionLabel('ad', 'dismissed'), actionLabel('video', 'removed')], ['actions.adStopLabel', 'actions.sponsorRefuseLabel', null, null]);
+    const ad = { entity_type: 'ad', description: '[ad bad_link watch]\nIt opens a shop' } as const;
+    assert.equal(reportText(ad, 'en'), 'The link is broken or unsafe (Video page)\nIt opens a shop');
+    assert.equal(reportText({ ...ad, description: '[ad misleading]' }, 'ar'), 'مضلِّل أو احتيالي');
+    assert.equal(reportText({ entity_type: 'video', description: '[ad misleading]' }, 'en'), '[ad misleading]');
+    assert.equal(reportText({ entity_type: 'ad', description: null }, 'en'), null);
   });
 
   it('a refusal is never shown as "already closed"', () => {

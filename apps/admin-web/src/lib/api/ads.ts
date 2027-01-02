@@ -84,6 +84,11 @@ export async function restoreAdSponsor(id: string) {
   return change<{ sponsor: AdSponsorView }>(path('sponsors', id, 'restore'), 'POST', {});
 }
 
+/** Takes back a refusal made after a report. */
+export async function acceptAdSponsor(id: string, reason: string) {
+  return change<{ sponsor: AdSponsorView }>(path('sponsors', id, 'accept'), 'POST', { reason });
+}
+
 export async function listAdCampaigns(opts: { state?: AdCampaignState; sponsorId?: string; deleted?: boolean; cursor?: string; limit?: number } = {}): Promise<Page<AdCampaignView>> {
   const { deleted, limit = LIST_MAX, ...rest } = opts;
   return fetchAdmin<Page<AdCampaignView>>(`${path('campaigns')}${query({ ...rest, limit, deleted: deleted ? 1 : undefined })}`);

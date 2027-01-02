@@ -6,7 +6,7 @@
  * POST /api/report; signed in it files a report as the report buttons do (lib/api/moderation.ts).
  */
 
-import { csamUrlPart, parseCsamUrl } from '@al-ummah/shared-types';
+import { AD_CREATIVE_ID, csamUrlPart, isAdSurface, parseCsamUrl, type AdSurface } from '@al-ummah/shared-types';
 import type { ReportReason } from '@/lib/api/moderation';
 import { brandedCopy, pageBrand } from '@/lib/brand';
 import { isBrandHost, isBrandShortLinkHost } from '@al-ummah/tenancy';
@@ -91,6 +91,14 @@ export function parseGuestReportParams(params: Pick<URLSearchParams, 'get'> | nu
     message: cleanParam(params?.get('message')),
     unknownType: Boolean(rawType && !isKnown),
   };
+}
+
+/** The ad a link of "Report this ad" names: ?type=ad&id=…&surface=home|watch (docs/features/ads.md). */
+export function adReportTarget(params: Pick<URLSearchParams, 'get'> | null | undefined): { id: string; surface: AdSurface | null } | null {
+  const id = cleanParam(params?.get('id'));
+  if (cleanParam(params?.get('type')).toLowerCase() !== 'ad' || !AD_CREATIVE_ID.test(id)) return null;
+  const surface = params?.get('surface');
+  return { id, surface: isAdSurface(surface) ? surface : null };
 }
 
 export function hasGuestReportTarget(target: GuestReportTarget): boolean {

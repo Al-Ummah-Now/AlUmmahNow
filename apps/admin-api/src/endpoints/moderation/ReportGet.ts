@@ -2,9 +2,9 @@ import { AdminRoute, AppContext } from "../../base";
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { addAuthToSchema } from "../../lib/openapi-auth";
-import { hasContentPermission, isSuperAdmin, reportOutcomeOptions, REPORT_OUTCOMES, type ReportableEntityType } from '@al-ummah/shared-types';
+import { isSuperAdmin, reportOutcomeOptions, REPORT_OUTCOMES, type ReportableEntityType } from '@al-ummah/shared-types';
 import { ResponseError, ReportSchema, type Report } from "../../lib/types";
-import { knownOwner, type DecisionEnv } from '../../lib/moderation/reportDecision';
+import { knownOwner, mayReport, type DecisionEnv } from '../../lib/moderation/reportDecision';
 import { reportIntakeUrl } from '../../lib/moderation/intakeUrl';
 import { itemSummary, withCommentState, type ItemCopy } from '../../lib/moderation/reportQueue';
 import { DELETED_USER_ID, itemKey, lookupMany } from '../../lib/moderation/reportMeta';
@@ -110,7 +110,7 @@ export class ReportGet extends AdminRoute {
             item: live,
             ownerKnown: !!ownerId && ownerId !== DELETED_USER_ID,
             takenDown: withheld,
-            may: (permission) => hasContentPermission(this.getRoles(c), permission),
+            may: mayReport(this.getRoles(c)),
           }),
         },
       };

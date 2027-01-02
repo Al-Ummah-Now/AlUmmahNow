@@ -37,7 +37,7 @@ const ModerationFieldsSchema = {
 // Report Zod schema for OpenAPI documentation
 export const ReportSchema = z.object({
   id: Str(),
-  entity_type: z.enum(['video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat']),
+  entity_type: z.enum(['video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat', 'ad']),
   entity_id: Str(),
   reporter_id: Str(),
   reason: z.enum(REPORT_REASONS),

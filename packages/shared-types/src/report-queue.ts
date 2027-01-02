@@ -25,7 +25,7 @@
 import type { ModerationAction, ReportableEntityType, ReportReason, ReportStatus } from './moderation';
 import type { ModerationDecision, ModerationReviewStatus } from './ai-moderation';
 
-export const REPORT_ENTITY_TYPES: readonly ReportableEntityType[] = ['video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat'];
+export const REPORT_ENTITY_TYPES: readonly ReportableEntityType[] = ['video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat', 'ad'];
 
 /**
  * Report outcomes. The first four are the values the report page has always
@@ -39,7 +39,7 @@ export const REPORT_ENTITY_TYPES: readonly ReportableEntityType[] = ['video', 'c
  */
 export const REPORT_OUTCOMES: readonly ModerationAction[] = ['warning', 'removed', 'banned', 'deleted', 'dismissed'];
 
-/** Outcomes that need a content permission on top of the moderator role. */
+/** Outcomes that need a content permission on top of the moderator role (an ad's need `ads:manage`, see reportOutcomeOptions). */
 export const REPORT_OUTCOME_PERMISSION: Readonly<Partial<Record<ModerationAction, 'users:manage'>>> = { banned: 'users:manage' };
 
 const ALL_OUTCOMES: readonly ModerationAction[] = ['warning', 'removed', 'banned', 'deleted', 'dismissed'];
@@ -51,6 +51,7 @@ const ALL_OUTCOMES: readonly ModerationAction[] = ['warning', 'removed', 'banned
  *              only, see reportOutcomeOptions). A warning is a notice to the person, sent from their page.
  *   post       deleted is the admin delete, restorable for 30 days; posts have no separate hide.
  *   live_chat  a message can be removed; it cannot carry a warning.
+ *   ad         removed stops its campaign; banned refuses its sponsor and stops all the sponsor's campaigns (docs/features/ads.md).
  */
 export const REPORT_OUTCOMES_BY_TYPE: Readonly<Record<ReportableEntityType, readonly ModerationAction[]>> = {
   video: ALL_OUTCOMES,
@@ -60,10 +61,14 @@ export const REPORT_OUTCOMES_BY_TYPE: Readonly<Record<ReportableEntityType, read
   live_chat: ['removed', 'banned', 'deleted', 'dismissed'],
   comment: ['removed', 'banned', 'deleted', 'dismissed'],
   post: ['banned', 'deleted', 'dismissed'],
+  ad: ['removed', 'banned', 'dismissed'],
 };
 
 /** The outcomes that go through an admin delete of a content list page, and need its permission. */
 const DELETES_THROUGH_ADMIN: ReadonlySet<ReportableEntityType> = new Set(['comment', 'post']);
+
+/** The permissions an outcome can need. */
+export type ReportOutcomePermission = 'users:manage' | 'content:delete' | 'ads:manage';
 
 /** Why an outcome is not offered: the type has no such action, the item is not there, or the admin's role. */
 export type ReportOutcomeReason = 'not_for_type' | 'not_for_post_comment' | 'item_gone' | 'permission' | 'taken_down';
@@ -83,7 +88,7 @@ export function reportOutcomeOptions(input: {
   ownerKnown?: boolean;
   /** Under a takedown, and the reader is not a super admin (they can only dismiss the report). */
   takenDown?: boolean;
-  may: (permission: 'users:manage' | 'content:delete') => boolean;
+  may: (permission: ReportOutcomePermission) => boolean;
 }): ReportOutcomeOption[] {
   const { type, item, may, ownerKnown = false, takenDown = false } = input;
   const reasonFor = (action: ModerationAction): ReportOutcomeReason | null => {
@@ -92,7 +97,9 @@ export function reportOutcomeOptions(input: {
     if (!(REPORT_OUTCOMES_BY_TYPE[type] ?? []).includes(action)) return 'not_for_type';
     if (type === 'comment' && action === 'deleted' && item?.parentType === 'post') return 'not_for_post_comment';
     if (item?.found === false && !(action === 'banned' && ownerKnown)) return 'item_gone';
-    const permissions: Array<'users:manage' | 'content:delete'> = [];
+    // A sponsor is no account: both outcomes of an ad are the ads page's own
+    if (type === 'ad') return may('ads:manage') ? null : 'permission';
+    const permissions: ReportOutcomePermission[] = [];
     if (action === 'banned') permissions.push('users:manage');
     // A post is hidden by its admin delete, so banning over one needs that too
     if (DELETES_THROUGH_ADMIN.has(type) && (action === 'deleted' || (action === 'banned' && type === 'post' && item?.found !== false))) permissions.push('content:delete');
@@ -170,9 +177,9 @@ export interface ReportedItemSummary {
   id: string;
   /** Under a takedown, and the reader is not a super admin: nothing else about it is shown. */
   takenDown?: boolean;
-  /** Title, or a text excerpt for comments and posts; null when unknown. */
+  /** Title, or a text excerpt for comments and posts; an ad's headline and sponsor; null when unknown. */
   title: string | null;
-  /** Video (or post) id of a reported comment, stream id of a reported chat message (for its link). */
+  /** Video (or post) id of a reported comment, stream id of a reported chat message, campaign id of a reported ad (for its link). */
   parentId: string | null;
   /** comment: what `parentId` is; null when it could not be read now. */
   parentType: 'video' | 'post' | null;

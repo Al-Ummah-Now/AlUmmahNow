@@ -57,3 +57,18 @@ html[lang=ar] .ad-card[data-side][data-watch]{--tall:160px}
 .hc-about dt{font-size:13px;color:var(--fanous-color-text-secondary)}
 .hc-about dd{margin:0 0 12px;font-size:15px;line-height:1.6;color:var(--fanous-color-text-primary)}
 html[lang=ar] .hc-about dd{line-height:1.8}
+
+/* Report this ad: in the card's dialog, and on the page the apps open */
+.hc-report{display:grid;gap:12px;color:var(--fanous-color-text-primary)}
+.hc-report p{margin:0;font-size:15px;line-height:1.6}
+.hc-report fieldset{display:grid;min-width:0;margin:0;padding:0;border:0}
+.hc-report legend{margin-bottom:4px;padding:0;font-size:16px;font-weight:600}
+.hc-report fieldset label{display:flex;align-items:center;gap:12px;min-height:44px;font-size:15px;line-height:1.5;cursor:pointer}
+.hc-report input[type=radio]{flex:none;width:20px;height:20px;margin:0}
+.hc-report-note{display:grid;gap:6px;font-size:15px}
+.hc-report-note textarea{width:100%;padding:10px 12px;font-size:16px}
+.hc-report .hc-report-kept{font-size:13px;color:var(--fanous-color-text-secondary)}
+.hc-report .hc-report-problem{font-weight:600;color:var(--fanous-color-error-text)}
+.hc-report-actions{display:flex;flex-wrap:wrap;gap:8px}
+.hc-report-page{max-width:36rem;margin-inline:auto;padding:24px}
+html[lang=ar] .hc-report p{line-height:1.8}

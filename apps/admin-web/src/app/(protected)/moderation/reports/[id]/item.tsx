@@ -37,8 +37,12 @@ export function ReportedItem({ item, t }: { item: ReportedItemSummary; t: Transl
         )}
         {item.parentId && (
           <div>
-            <dt className="text-fg-muted text-sm">{item.parentType ? t('report.on', { type: translateDynamic(t, 'entityType', item.parentType) }) : t('report.parent')}</dt>
-            <dd className="text-fg font-mono text-sm break-all"><bdi dir="ltr">{item.parentId}</bdi></dd>
+            <dt className="text-fg-muted text-sm">{item.type === 'ad' ? t('report.adCampaign') : item.parentType ? t('report.on', { type: translateDynamic(t, 'entityType', item.parentType) }) : t('report.parent')}</dt>
+            {item.type === 'ad' ? (
+              <dd><Link href={`/ads/${encodeURIComponent(item.parentId)}`} className={linkClass} data-testid="report-item-ad">{t('report.adOpen')}</Link></dd>
+            ) : (
+              <dd className="text-fg font-mono text-sm break-all"><bdi dir="ltr">{item.parentId}</bdi></dd>
+            )}
           </div>
         )}
       </dl>

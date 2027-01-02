@@ -21,6 +21,7 @@ const oneOffForms: Record<string, string> = {
   'components/SaveToPlaylist/index.tsx': 'creates a playlist in a popover',
   'components/comment/CommentBody.tsx': 'saves one comment in place',
   'components/common/SignInPrompt.tsx': 'signs in',
+  'components/ads/AdReport.tsx': 'sends a report',
   'components/contact/ContactPage.tsx': 'sends a message',
   'components/errors/ErrorScreen.tsx': 'sends a report or searches',
   'components/home/SignInBanner.tsx': 'signs in',

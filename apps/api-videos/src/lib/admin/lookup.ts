@@ -2,7 +2,7 @@
  * Batch lookup for the admin reports queue (POST /internal/admin/lookup):
  * titles, channels and owners of many reported items, and the names and ban
  * state of many users, in one call. Reads the admin index in D1
- * (content_ownership, channel_comments, admin_comments, live_chat_messages, videos_bans); only
+ * (content_ownership, channel_comments, admin_comments, live_chat_messages, videos_bans, and the tables of our own ads); only
  * playlists, posts and post comments, which the index does not hold, are read from R2 (a few gets
  * each, bounded by the caller's page size). A post's channel comes from its search row or its
  * location record, a post comment's post from the channel comments index.
@@ -151,6 +151,21 @@ async function postsByIds(env: AdminEnv, db: SearchDb, ids: string[]): Promise<M
 	return out;
 }
 
+/** Our own ads by the id of one language of one version: the headline and the sponsor, and the campaign as it is now. */
+async function adsByIds(db: SearchDb, ids: string[]): Promise<Map<string, Row>> {
+	if (ids.length === 0) return new Map();
+	const { results } = await db
+		.prepare(
+			`SELECT a.id, a.headline, a.campaign_id, CASE a.language WHEN 'ar' THEN r.sponsor_name_ar ELSE r.sponsor_name_en END AS sponsor, c.status, c.deleted_at
+			 FROM json_each(?) j JOIN ad_creatives a ON a.id = j.value
+			 JOIN ad_campaign_revisions r ON r.campaign_id = a.campaign_id AND r.revision = a.revision
+			 JOIN ad_campaigns c ON c.id = a.campaign_id`,
+		)
+		.bind(JSON.stringify(ids))
+		.all<Row>();
+	return new Map((results ?? []).map((r) => [r.id as string, r]));
+}
+
 /** The channels behind @handles: the current handle index, else the handle's history. */
 async function channelsByHandle(env: AdminEnv, handles: string[]): Promise<Map<string, string>> {
 	const out = new Map<string, string>();
@@ -190,7 +205,7 @@ export async function lookup(env: AdminEnv, request: AdminLookupRequest): Promis
 	// A channel reported by its @handle (the web report page, short links)
 	const handles = await channelsByHandle(env, idsOf('channel').filter((id) => id.startsWith('@')));
 	const chatIds = idsOf('live_chat');
-	const [videos, streams, channels, comments, posts, chats, playlists] = await Promise.all([
+	const [videos, streams, channels, comments, posts, chats, playlists, ads] = await Promise.all([
 		ownershipRows(db, 'video', idsOf('video')),
 		ownershipRows(db, 'stream', idsOf('livestream')),
 		ownershipRows(db, 'channel', [...idsOf('channel').filter((id) => !id.startsWith('@')), ...handles.values()]),
@@ -204,6 +219,7 @@ export async function lookup(env: AdminEnv, request: AdminLookupRequest): Promis
 					.then(({ results }) => new Map((results ?? []).map((r) => [r.id as string, r])))
 			: Promise.resolve(new Map<string, Row>()),
 		readMany(env.playlists, idsOf('playlist')),
+		adsByIds(db, idsOf('ad')),
 	]);
 
 	const items: AdminLookupItem[] = request.items.map(({ type, id }) => {
@@ -242,6 +258,12 @@ export async function lookup(env: AdminEnv, request: AdminLookupRequest): Promis
 			const p = playlists.get(id) as Row | undefined;
 			return p
 				? { type, id, found: true, title: (p.title as string) || null, parentId: null, channelId: p.channelId ?? null, channelName: null, ownerId: p.userId ?? null, isHidden: p.isHidden === true, isDeleted: p.isDeleted === true }
+				: notFound(type, id);
+		}
+		if (type === 'ad') {
+			const ad = ads.get(id);
+			return ad
+				? { type, id, found: true, title: `${ad.headline} (${ad.sponsor})`, parentId: ad.campaign_id, channelId: null, channelName: null, ownerId: null, isHidden: ad.status !== 'approved', isDeleted: !!ad.deleted_at }
 				: notFound(type, id);
 		}
 		return notFound(type, id);
