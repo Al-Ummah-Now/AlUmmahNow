@@ -108,6 +108,8 @@ globalThis.fetch = async (input, init) => {
 			uploadedBytes += body.byteLength;
 			const key = decodeURIComponent(url.pathname.slice(1));
 			uploadedKeys.push(key);
+			// The order, which the times of files written within a few milliseconds don't tell
+			if (process.env.TEST_PLACES) process.stderr.write(`uploaded ${key}\n`);
 			if (process.env.TEST_OUT) keep(process.env.TEST_OUT, key, Buffer.from(body));
 			if (key.endsWith('.m3u8')) masters[key] = Buffer.from(body).toString('utf8');
 			return new Response(null, { status: 201 });
