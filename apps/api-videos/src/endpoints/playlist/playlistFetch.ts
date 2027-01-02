@@ -11,7 +11,8 @@ import { toPlaylistResponse, canOpenPlaylist, PlaylistType, VideoType } from "..
 import { resolvePlaylistCovers, resolveViewableVideoIds, type PlaylistCover, type VideoReadCache } from "../../lib/playlistCovers";
 import { logger } from "../../lib/logger";
 import { canManagePlaylist } from "../../lib/playlistBulk";
-import { videoViewer, visibleVideos } from "../../lib/videoViewer";
+import { videoViewer } from "../../lib/videoViewer";
+import { playlistItems, type PlaylistItem } from "../../lib/playlistItems";
 import { isSystemPlaylist } from "../../lib/library";
 import { orderedPlaylist, refreshStoredOrder } from "../../lib/playlistOrder";
 import { waitUntilOf } from "../../lib/search/ownership";
@@ -29,30 +30,30 @@ const MAX_EXPANDED_VIDEOS = 200;
 /**
  * An anonymous expanded playlist is reused on the edge this long (per colo, lib/edge-cache.ts), like
  * the anonymous first page of GET /api/videos: its R2 reads (playlist, channel, every video) are most
- * of the playlist page's time to first byte. Signed-in viewers (owners included) always read fresh,
- * so an edit is seen at once by its author and by everyone else within the TTL. Only the R2 data is
+ * of the playlist page's time to first byte. Signed-in viewers (owners included) never read it: an
+ * edit is seen at once by its author and by everyone else within the TTL. Behind it the items are kept
+ * for everyone and checked on each request (lib/playlistItems.ts). Only the R2 data is
  * kept: the playback choice (R2 or Bunny, signing) still runs for each request.
  */
 export const EXPANDED_PLAYLIST_TTL_SECONDS = 30;
 
-type PlaylistView = ReturnType<typeof transformVideoToView>;
 type PlaylistBody = ReturnType<typeof toPlaylistResponse> & {
     channelName?: string;
     channelNameLocalized?: Record<string, string>;
     cover?: PlaylistCover;
-    videoItems?: PlaylistView[];
+    videoItems?: PlaylistItem['view'][];
 };
 /** What the anonymous edge entry holds: the response before playback, and each item's view + R2 state */
 interface ExpandedEntry {
     /** The playlist's dateModified when the entry was built: another version is a miss */
     version: string;
     body: PlaylistBody;
-    items: { view: PlaylistView; video: ProviderVideo }[];
+    items: PlaylistItem[];
     hasOwnThumbnail: boolean;
 }
 
 /** Each item gets the one URL its player plays (lib/media/playback.ts), then the cover if the playlist has none */
-function playbackFields(video: VideoType): ExpandedEntry['items'][number]['video'] {
+function playbackFields(video: VideoType): PlaylistItem['video'] {
     const v = video as VideoType & ProviderVideo;
     return {
         id: v.id,
@@ -94,7 +95,7 @@ async function finishExpanded(env: never, entry: ExpandedEntry, kept: boolean): 
     const inputs = entry.items.length ? await readPlaybackInputs(env) : undefined;
     // After the cache, so the site's comment switch applies at once
     const views = await withEffectiveComments(env, entry.items.map(({ view }) => view));
-    body.videoItems = await Promise.all(entry.items.map(({ video }, i) => withPlayback(env, video, { ...views[i] }, 'playlist', inputs, kept)));
+    body.videoItems = await Promise.all(entry.items.map((item, i) => withPlayback(env, item.video, { ...views[i] }, 'playlist', inputs, kept || !!item.kept)));
     const first = entry.hasOwnThumbnail ? undefined : body.videoItems.find((video) => video.thumbnailUrl);
     if (first?.thumbnailUrl) body.cover = { videoId: first.id, thumbnailUrl: first.thumbnailUrl };
     return body;
@@ -208,27 +209,27 @@ export class PlaylistFetch extends OptionalAuthRoute {
         const ordered = await orderedPlaylist(c.env as never, playlist);
         response.videos = ordered.ids;
         Object.assign(response, playlistSortOf(playlist));
-        refreshStoredOrder(c.env as never, playlist, ordered.ids, ordered.videos, waitUntilOf(c as never));
+        refreshStoredOrder(c.env as never, playlist, ordered, waitUntilOf(c as never));
 
         if (includeVideos) {
-            const videoRepo = new R2Repository<VideoType>(c.env.videos);
             const ids = ordered.ids.slice(0, MAX_EXPANDED_VIDEOS);
             const tailIds = ordered.ids.slice(MAX_EXPANDED_VIDEOS);
-            const [videos, channel, viewableTail] = await Promise.all([
-                Promise.all(ids.map((videoId) => ordered.videos.get(videoId) ?? videoRepo.getObject(videoId))),
+            const [shown, channel, viewableTail] = await Promise.all([
+                playlistItems(c.env as never, playlist, ids, {
+                    rows: ordered.rows,
+                    known: ordered.videos,
+                    sees: videoViewer({ channels }, userId),
+                    build: (video) => ({ view: transformVideoToView(video), video: playbackFields(video) }),
+                    waitUntil: waitUntilOf(c as never),
+                }),
                 channelRead,
                 tailIds.length > 0 ? resolveViewableVideoIds(c.env, tailIds, userId) : Promise.resolve(new Set<string>()),
             ]);
             // Every language's name (lib/channelName.ts)
             if (channel) Object.assign(response, channelNameFields(channel));
-            const sees = videoViewer({ channels }, userId);
-            const shown = await visibleVideos(videos, (video) => video as never, sees);
             // Each video's own channel, not the playlist's
-            const names = await visibleChannelNamesByIds(channels, shown.map((video) => video.channelId), userId);
-            const visibleItems = shown.map((video) => ({
-                view: { ...transformVideoToView(video), ...names.get(video.channelId) },
-                video: playbackFields(video),
-            }));
+            const names = await visibleChannelNamesByIds(channels, shown.map(({ video }) => video.channelId), userId);
+            const visibleItems = shown.map((item) => ({ ...item, view: { ...item.view, ...names.get(item.video.channelId as string) } }));
             const tailVisible = viewableTail ? tailIds.filter((vid) => viewableTail.has(vid)) : tailIds;
             const visibleIds = [...visibleItems.map(({ view }) => view.id), ...tailVisible];
             response.videos = visibleIds;

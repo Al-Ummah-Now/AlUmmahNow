@@ -56,6 +56,7 @@ import { deleteVideoSideRecords } from '../videoSideRecords';
 import { deleteUploadProgress } from '../uploads/progress';
 import { deleteStaleItemRows } from '../uploads/stale-list';
 import { eraseFromDeleteHistory } from '../uploads/delete-history';
+import { dropPlaylistItems } from '../playlistItems';
 import { sectionOrderKey } from '../channelSectionOrder';
 import { BucketLike, BudgetExhausted, OperationBudget, asBucket, deleteKeys, readJson, updateJson, writeJson } from './scan';
 import { isReportClaimOf, reportClaimKey } from '../report-claims';
@@ -1894,6 +1895,9 @@ export async function eraseUserData(
 			if (!env.global_settings) return;
 			const removed = await eraseFromDeleteHistory(env as never, userId, ctx.budget);
 			if (removed > 0) bump(summary.deleted, 'uploadDeleteCopies', removed);
+			// Its likes and comments in what is kept of playlists; by now the records are without them
+			ctx.budget.spend(3);
+			await dropPlaylistItems(env as never);
 		},
 		moveOffers(false),
 		async (ctx) => {

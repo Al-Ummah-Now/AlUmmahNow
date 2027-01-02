@@ -18,6 +18,7 @@ import { handleProcessingCheckBatch, sweepProcessingVideos } from './lib/process
 import { handleReaperBatch, isReaperMessage, sweepStaleUploads } from './lib/uploads/reaper';
 import { refreshStaleList } from './lib/uploads/stale-list';
 import { tidyDeleteHistory } from './lib/uploads/delete-history';
+import { sweepPlaylistItems } from './lib/playlistItems';
 import { handleBunnyDeleteBatch, isBunnyDeleteMessage } from './lib/uploads/bunnyDelete';
 import { handleCollectionBackfillMessage, isCollectionBackfillMessage } from './lib/bunny/collectionBackfill';
 import { handlePurgeBatch, isPurgeMessage, startScheduledPurge } from './lib/uploads/testLibraryPurge';
@@ -1177,6 +1178,15 @@ async function scheduled(controller: ScheduledController, plainEnv: AppBindings,
 				.catch((error) => {
 					logger.error('[UploadReaper] Delete history not looked at', { error: error instanceof Error ? error.message : String(error) });
 					reportJobFailure(env, ctx, 'upload-delete-history', error);
+				}),
+		);
+		// Hourly: kept items of playlists that are a day old (lib/playlistItems.ts)
+		ctx.waitUntil(
+			sweepPlaylistItems(env as never)
+				.then((removed) => (removed ? logger.info('[PlaylistItems] Kept items removed', { removed }) : undefined))
+				.catch((error) => {
+					logger.error('[PlaylistItems] Kept items not removed', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(env, ctx, 'playlist-items-sweep', error);
 				}),
 		);
 		// Hourly: social import sources whose scheduled sync is due (wiki TOOLS-ADMIN TA-9, lib/importSources/job.ts)
