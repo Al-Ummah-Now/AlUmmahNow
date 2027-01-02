@@ -20,6 +20,7 @@ const AREAS = [
   { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/alerts', '/costs/connections', '/costs/rates'] },
   { area: '/platform-settings', nav: 'platform-settings-tabs', tab: 'platform-settings-tab-', tabs: ['/platform-settings', '/platform-settings/retention', '/platform-settings/notifications', '/platform-settings/integrations', '/platform-settings/credentials'] },
   { area: '/discovery', nav: 'discovery-tabs', tab: 'discovery-tab-', tabs: ['/discovery', '/discovery/featured', '/discovery/home', '/discovery/channels', '/discovery/exclusions', '/discovery/history'] },
+  { area: '/ads', nav: 'ads-tabs', tab: 'ads-tab-', tabs: ['/ads', '/ads/sponsors', '/ads/places', '/ads/refused', '/ads/history'] },
   { area: '/live-streaming', nav: 'live-streaming-tabs', tab: 'live-streaming-tab-', tabs: ['/live-streaming', '/live-streaming/overrides', '/live-streaming/sessions', '/live-streaming/comparison', '/live-streaming/history'] },
   { area: '/social', nav: 'social-tabs', tab: 'social-tab-', tabs: ['/social', '/social/credentials', '/social/accounts', '/social/activity', '/social/history'] },
   { area: '/status', nav: 'status-tabs', tab: 'status-tab-', tabs: ['/status', '/status/new', '/status/checks', '/status/subscriptions', '/status/webhooks'] },

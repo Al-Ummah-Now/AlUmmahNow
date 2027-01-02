@@ -139,6 +139,12 @@ export function canManageImports(role?: string): boolean {
   return r === 'admin' || r === 'super_admin';
 }
 
+/** ads:read and ads:manage in admin-api (the same roles): our own ads. */
+export function canManageAds(role?: string): boolean {
+  const r = normalizeRole(role);
+  return r === 'admin' || r === 'super_admin';
+}
+
 /** emails:manage in admin-api: Settings › Emails (edit, restore and test-send system emails). */
 export function canManageEmails(role?: string): boolean {
   const r = normalizeRole(role);

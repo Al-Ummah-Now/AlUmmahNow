@@ -97,6 +97,9 @@ const NOT_A_SETTING: Readonly<Record<string, readonly [number, string]>> = {
   'components/DateField.tsx': [2, PART],
   'components/EmailLanguageChoice.tsx': [1, PART],
   'components/FileButton.tsx': [1, PART],
+  'components/ads/AdPlaces.tsx': [3, 'fields of one video or channel without ads'],
+  'components/ads/CampaignForm.tsx': [12, 'fields of one campaign'],
+  'components/ads/SponsorsTable.tsx': [5, 'fields of one sponsor'],
   'components/agents/AgentAccessControls.tsx': [2, RECORD],
   'components/agents/AgentBlocksView.tsx': [3, 'fields of one block; the list itself is an entry'],
   'components/app-config/DryRun.tsx': [3, 'the device a dry run pretends to be'],
@@ -135,7 +138,7 @@ const NOT_A_SETTING: Readonly<Record<string, readonly [number, string]>> = {
   'components/sites/SiteDomainsPanel.tsx': [1, RECORD],
   'components/sites/SitesView.tsx': [10, 'fields of one scholar site; the list itself is an entry'],
   'components/users/UsersTable.tsx': [3, 'picks rows of the list'],
-  'components/workflows/RequestActions.tsx': [1, RECORD],
+  'components/workflows/RequestActions.tsx': [2, RECORD],
   'components/workflows/RequestSearch.tsx': [1, FILTER],
   'components/workflows/RuleEditor.tsx': [9, 'the editor of one approval rule; each rule is an entry'],
 };

@@ -12,6 +12,7 @@ import {
   AD_LANGUAGE_LABELS,
   AD_PLATFORM_LABELS,
   AD_SURFACE_LABELS,
+  AD_VERSION_FIELD,
   AD_WEIGHT_LABELS,
   formatDate,
   type AdCampaignStatus,
@@ -89,6 +90,8 @@ function fields(before: AdRevisionView | null, after: AdRevisionView): WorkflowF
     ({ key, label, kind, before: before ? (of(before) ?? null) : null, after: of(after) ?? null, ...(enumLabels ? { enumLabels } : {}) });
   const days = Object.fromEntries([before, after].flatMap((r) => (r ? [r.firstDay, r.lastDay] : [])).map((day) => [day, dayText(day)]));
   const all = [
+    // The page shows the card itself only when it is this version
+    field(AD_VERSION_FIELD, both('Version', 'النسخة'), 'count', (r) => r.revision),
     field('sponsorEn', both('Sponsor (English)', 'الراعي (بالإنجليزية)'), 'text', (r) => r.sponsor.nameEn),
     field('sponsorAr', both('Sponsor (Arabic)', 'الراعي (بالعربية)'), 'text', (r) => r.sponsor.nameAr),
     field('paidByEn', both('Paid by (English)', 'الجهة الدافعة (بالإنجليزية)'), 'text', (r) => r.paidByEn),

@@ -79,6 +79,8 @@ on its own port:
     videos), thumbnails and MP4s. Encoded videos only; before the encode it answers 404, like Bunny.
   - **Bunny Storage and the image host** (`images.alummahnow.net`).
   - **Resend**: emails are kept, never sent.
+  - **An invented sponsor's website** (`dalw.example`) and the DNS over HTTPS lookup of its name (`cloudflare-dns.com`), for the
+    link check of our own ads. Every other name does not exist.
   - **Cloudflare API** (`api.cloudflare.com`): only the read calls of the transcode troubleshooting panel
     (containers, queues, queue backlog, Observability logs; admin-api `lib/media-troubleshoot/cloudflare.ts`),
     and only with an `e2e-fake-cloudflare-token-…` token; and cache purges, with any (nothing is cached). `PUT /__fake/cloudflare { logVideo }` names the
