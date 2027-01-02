@@ -3,8 +3,9 @@
  *
  *   GET  /internal/blur-videos                 how many wait, were checked and are blurred, for the admin
  *   POST /internal/blur-videos/next            ?max= the longest video in seconds; the next one, or 204
+ *   GET  /internal/blur-videos/:job/wanted     ?file=1 asks for its file too; 410 when it is not to be checked any more
  *   GET  /internal/blur-videos/:job/file       its pictures; 410 when it is not wanted any more
- *   POST /internal/blur-videos/:job/result     ?result=none | long | failed&reason= | women (the places in the body), &used= container seconds
+ *   POST /internal/blur-videos/:job/result     ?result=none | long | dropped | failed&reason= | women (the places in the body), &used= container seconds
  *   POST /internal/blur-videos/:job/release    given out but never looked at: that was no try
  *   POST /internal/blur-videos/recheck         ?video= one, or without it all that failed or were too long, wait again
  */
@@ -13,13 +14,13 @@ import { z } from 'zod';
 import type { WomenPlaces } from '@al-ummah/shared-types';
 import { apiError } from '../../lib/api-error';
 import type { MediaEnv } from '../../lib/media/r2-delivery';
-import { checksOverview, nextVideo, recheckVideos, releaseVideo, saveCheck, videoToCheck } from '../../lib/media/video-blur-queue';
+import { checksOverview, nextVideo, recheckVideos, releaseVideo, saveCheck, stillWanted, videoToCheck } from '../../lib/media/video-blur-queue';
 
 const Job = z.string().uuid();
 const Max = z.coerce.number().positive().max(1e6);
 const used = z.coerce.number().min(0).max(1e6);
 const Result = z.discriminatedUnion('result', [
-	z.object({ result: z.enum(['none', 'long', 'women']), used }),
+	z.object({ result: z.enum(['none', 'long', 'dropped', 'women']), used }),
 	z.object({ result: z.literal('failed'), reason: z.string().min(1).max(300), used }),
 ]);
 
@@ -46,6 +47,7 @@ export function createBlurVideosInternalRouter() {
 		return video.success ? c.json({ success: true, result: { waiting: await recheckVideos(c.env, video.data ?? null) } }) : apiError(c, 400, 'invalid_request');
 	});
 	app.use('/:job/*', async (c, next) => (Job.safeParse(c.req.param('job')).success ? next() : apiError(c, 400, 'invalid_request')));
+	app.get('/:job/wanted', async (c) => c.body(null, (await stillWanted(c.env, c.req.param('job'), c.req.query('file') === '1')) ? 204 : 410));
 	app.get('/:job/file', async (c) => {
 		const file = await videoToCheck(c.env, c.req.param('job'));
 		if (!file) return c.body(null, 410);

@@ -64,5 +64,7 @@ export function womenWorkOf(body: unknown): WomenWork | null {
 
 /** The error of a job that had to stop for uploads on so many days: it is given up until somebody asks for it again. */
 export const WOMEN_STOPPED = 'uploads needed its place on three days';
+/** The error of a try that ran for as long as it may: another one would end the same. */
+export const WOMEN_TOO_LONG = 'it took longer than it may';
 /** How the job ended. `limit`: no try, and again tomorrow: the month's money is used up, uploads needed its containers, or it is not wanted for now (the trash). `final`: another try would end the same. `working`: it was sent again, and is under way. */
 export type WomenReport = { videoId: string; jobId: string; /** The folder it wrote to, once it was told one */ rev?: string } & ({ type: 'ready'; /** The separate sound tracks are in it */ audio?: true } | { type: 'failed'; error: string; limit?: boolean; final?: boolean } | { type: 'working' });

@@ -73,7 +73,8 @@ export async function orderVersion(env: MediaEnv, videoId: string, places?: Wome
 	if (!video || isHeld(video) || !finishedEncode(video)) return false;
 	const source = contentOf(video);
 	const before = await env.SEARCH_DB.prepare('SELECT source, places FROM video_blur WHERE video_id = ?').bind(videoId).first<{ source: string; places: string | null }>();
-	const [jobId, rev] = [crypto.randomUUID(), newMediaRev()];
+	// A check's own id, so that it can be told again
+	const [jobId, rev] = [check?.jobId ?? crypto.randomUUID(), newMediaRev()];
 	const key = places ? womenPlacesKey(videoId, rev) : before?.source === source ? before.places : null;
 	if (!key) return false;
 	if (places) await env.MEDIA_PRIVATE.put(key, JSON.stringify(places), { httpMetadata: { contentType: 'application/json' } });

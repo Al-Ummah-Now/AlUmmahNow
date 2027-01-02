@@ -6,12 +6,13 @@
  * of the team waits for, then new videos, the newest first, then the others, the most watched first. A video plays as it
  * is while it waits, and when its check fails.
  */
-import { scrubMediaText, WOMEN_MARGIN_SECONDS, WOMEN_STOPPED, womenMaxSeconds, type WomenPlaces } from '@al-ummah/shared-types';
+import { scrubMediaText, WOMEN_MARGIN_SECONDS, WOMEN_TOO_LONG, womenMaxSeconds, type WomenPlaces } from '@al-ummah/shared-types';
 import { blurWomenOn } from '../blur-women';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { saveVideoCheck } from './blur-corrections';
 import type { MediaEnv, MediaVideo } from './r2-delivery';
+import { isUnderTakedown } from '../privacy/erase-targets';
 import { contentOf, isHeld } from './video-blur-answer';
 import { finishedEncode, orderVersion } from './video-blur-make';
 
@@ -24,7 +25,7 @@ export const CHECK_LOST_MS = 14 * 3600 * 1000;
 export const CHECK_TRIES = 2;
 const AT_ONCE = 50;
 
-export type CheckAnswer = { result: 'women'; places: WomenPlaces } | { result: 'none' } | { result: 'failed'; reason: string } | { result: 'long' };
+export type CheckAnswer = { result: 'women'; places: WomenPlaces } | { result: 'none' } | { result: 'failed'; reason: string } | { result: 'long' } | { result: 'dropped' };
 interface Next {
 	videoId: string;
 	job: string;
@@ -43,7 +44,7 @@ const WAITING = `FROM media_jobs m JOIN search_videos s ON s.id = m.video_id LEF
 		AND (b.video_id IS NULL OR (b.state IN ('waiting', 'checking') AND b.next_at <= ?1) OR (b.state IN ('done', 'failed', 'long') AND b.encode_job IS NOT m.job_id))`;
 
 /** In this order, each asked only when the one before gave none. What the team waits for and what is new has an index (`idx_video_blur_rank`, `idx_search_videos_created`) */
-export const FIRST = ['b.rank > 0 AND ?2 IS NOT NULL ORDER BY b.rank DESC, b.updated_at', 's.created_at >= ?2 ORDER BY s.created_at DESC', '?2 IS NOT NULL ORDER BY s.views DESC'].map((which) =>
+export const FIRST = ['b.rank > 0 AND ?2 IS NOT NULL ORDER BY b.rank DESC, b.created_at', 's.created_at >= ?2 ORDER BY s.created_at DESC', '?2 IS NOT NULL ORDER BY s.views DESC'].map((which) =>
 	`SELECT m.video_id AS videoId, m.job_id AS job, m.duration_seconds AS seconds, b.state, b.source, b.job_id AS jobId, b.tries, b.places ${WAITING} AND ${which}, m.video_id LIMIT ${AT_ONCE}`);
 
 /** The next video, for this caller alone until its answer comes or CHECK_LOST_MS are over. One longer than `maxSeconds` is not checked. Null: none waits. */
@@ -89,19 +90,34 @@ async function keep(env: MediaEnv, { videoId, jobId: was, source: before, places
 
 const claimed = (env: MediaEnv, jobId: string) => env.SEARCH_DB!.prepare("SELECT video_id AS videoId, source, tries FROM video_blur WHERE job_id = ? AND state = 'checking'").bind(jobId).first<{ videoId: string; source: string; tries: number }>();
 
-/** The pictures of the video that is checked, as one file without its sound: the smallest size that is enough. Null: not wanted any more. */
-export async function videoToCheck(env: MediaEnv, jobId: string): Promise<{ body: ReadableStream; size?: number } | null> {
+/** The video of this check, while it is still to be looked at: not deleted, replaced or taken down meanwhile, and the switch is on. */
+async function toCheck(env: MediaEnv, jobId: string) {
 	const row = (await blurWomenOn(env)) ? await claimed(env, jobId) : null;
 	const video = row && (await repo(env).getObject(row.videoId));
 	const encode = video && !isHeld(video) && contentOf(video) === row!.source ? finishedEncode(video) : undefined;
-	const bucket = encode && (encode.access === 'pub' ? env.MEDIA : env.MEDIA_PRIVATE);
-	if (!encode?.result || !bucket) return null;
+	if (!encode?.result || (await isUnderTakedown(env.SEARCH_DB!, [{ kind: 'video', id: row!.videoId }]))) return null;
+	return { videoId: row!.videoId, encode, rungs: encode.result.rungs };
+}
+
+/** Asked before a check is paid for (`file`: its file is there too), and while it runs. */
+export async function stillWanted(env: MediaEnv, jobId: string, file: boolean): Promise<boolean> {
+	if (!file) return !!(await toCheck(env, jobId));
+	const there = await videoToCheck(env, jobId);
+	await there?.body.cancel();
+	return !!there;
+}
+
+/** The pictures of the video that is checked, as one file without its sound: the smallest size that is enough. Null: not wanted any more. */
+export async function videoToCheck(env: MediaEnv, jobId: string): Promise<{ body: ReadableStream; size?: number } | null> {
+	const one = await toCheck(env, jobId);
+	const bucket = one && (one.encode.access === 'pub' ? env.MEDIA : env.MEDIA_PRIVATE);
+	if (!one || !bucket) return null;
 	const short = (r: { width: number; height: number }) => Math.min(r.width, r.height);
-	const sizes = [...encode.result.rungs].sort((a, b) => short(a) - short(b));
+	const sizes = [...one.rungs].sort((a, b) => short(a) - short(b));
 	const size = sizes.find((r) => short(r) >= CHECKED_LINES) ?? sizes.at(-1);
-	const folder = `${encode.access}/${row!.videoId}/${encode.rev}/${size?.name}/`;
-	const one = await bucket.get(`${folder}stream.mp4`);
-	if (one) return { body: one.body, size: one.size };
+	const folder = `${one.encode.access}/${one.videoId}/${one.encode.rev}/${size?.name}/`;
+	const whole = await bucket.get(`${folder}stream.mp4`);
+	if (whole) return { body: whole.body, size: whole.size };
 	// Older encodes: a beginning and many parts, which are one file when they follow each other
 	const names: string[] = [];
 	for (let cursor: string | undefined, more = true; more; ) {
@@ -133,7 +149,11 @@ const CHECKED_LINES = 480;
  */
 export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswer, usedSeconds: number, now = Date.now()): Promise<{ saved: boolean; making: boolean }> {
 	const row = await claimed(env, jobId);
-	if (!row) return { saved: false, making: false };
+	if (!row) {
+		// Told again, as the reply was lost: the order has the id of its check
+		const ordered = await env.SEARCH_DB!.prepare("SELECT 1 AS x FROM video_blur WHERE job_id = ? AND state = 'making'").bind(jobId).first();
+		return { saved: false, making: !!ordered };
+	}
 	const { videoId } = row;
 	const end = (state: string, { error = null, nextAt = 0, tries = row.tries, checked = false }: { error?: string | null; nextAt?: number; tries?: number; checked?: boolean } = {}) =>
 		env.SEARCH_DB!.prepare(
@@ -148,9 +168,9 @@ export async function saveCheck(env: MediaEnv, jobId: string, answer: CheckAnswe
 	}
 	const video = await repo(env).getObject(videoId);
 	const of = video && finishedEncode(video)?.rev;
-	// Off, in the trash, or with another file by now: it is looked at again later. That was a try, as it was paid for; another file begins again
-	const later = async () => (await end('waiting', { nextAt: now + DAY_MS }), { saved: false, making: false });
-	if (!video || !of || contentOf(video) !== row.source || !(await blurWomenOn(env))) return later();
+	// Off, in the trash, or taken down: it is looked at again in a day. That was a try, as it was paid for. Another file begins again at once
+	const later = async () => (await end('waiting', { nextAt: video && contentOf(video) !== row.source ? now : now + DAY_MS }), { saved: false, making: false });
+	if (answer.result === 'dropped' || !video || !of || contentOf(video) !== row.source || !(await blurWomenOn(env))) return later();
 	if ((await saveVideoCheck(env as never, videoId, { of, result: answer.result }, now)) !== 'written') return later();
 	// What a person decided about the video is stronger than what was found
 	const wanted = answer.result === 'women' && (await repo(env).getObject(videoId))?.womenBlur?.result === 'women';
@@ -168,12 +188,12 @@ export async function releaseVideo(env: MediaEnv, jobId: string, now = Date.now(
 
 /**
  * Failed ones, and those that were too long, wait again: all, or the one. Where the check is done and only the version is missing, that is
- * ordered again and nothing is checked; of all, only those that had to stop for uploads, as the others would end the same.
+ * ordered again and nothing is checked; of all, not those that took too long, as they would end the same.
  */
 export async function recheckVideos(env: MediaEnv, videoId: string | null, now = Date.now()): Promise<number> {
 	const done = await env.SEARCH_DB!.prepare("UPDATE video_blur SET state = 'waiting', tries = 0, next_at = 0, updated_at = ?1 WHERE state IN ('failed', 'long') AND checked_at IS NULL AND (?2 IS NULL OR video_id = ?2)").bind(now, videoId).run();
-	const { results } = await env.SEARCH_DB!.prepare(`SELECT video_id AS videoId FROM video_blur WHERE state = 'failed' AND checked_at IS NOT NULL AND (video_id = ?1 OR (?1 IS NULL AND error = ?2)) LIMIT ${AT_ONCE}`)
-		.bind(videoId, WOMEN_STOPPED).all<{ videoId: string }>();
+	const { results } = await env.SEARCH_DB!.prepare(`SELECT video_id AS videoId FROM video_blur WHERE state = 'failed' AND checked_at IS NOT NULL AND (video_id = ?1 OR (?1 IS NULL AND error <> ?2)) LIMIT ${AT_ONCE}`)
+		.bind(videoId, WOMEN_TOO_LONG).all<{ videoId: string }>();
 	let ordered = 0;
 	for (const one of results ?? []) if (await orderVersion(env, one.videoId, undefined, now)) ordered++;
 	return done.meta.changes + ordered;

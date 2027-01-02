@@ -45,6 +45,14 @@ describe('where it blurs', () => {
 });
 
 // Never left out on CI
+it('the masks begin a thousandth of a second before the picture, as the times of both are rounded, and never before 0', () => {
+	const filter = (start?: number) => { const args: string[] = womenArgs({ input: 'in.mp4', out: 'out', source, start }); return args[args.indexOf('-filter_complex') + 1]!; };
+	for (const [start, from] of [[0.066667, 0.065667], [1, 0.999], [0, 0], [undefined, 0]] as const) {
+		const shift = /^\[1:v\]settb=AVTB,setpts=PTS\+([\d.e-]+)\/TB\[places\];/.exec(filter(start))?.[1];
+		assert.ok(Math.abs(Number(shift) - from) < 1e-9, `${start}: ${shift}`);
+	}
+});
+
 const noFfmpeg = !process.env.CI && spawnSync('ffmpeg', ['-version']).status !== 0;
 describe('its times', { skip: noFfmpeg && 'no ffmpeg' }, () => {
 	const ffmpeg = (args: string[], input?: Buffer) => {

@@ -9,7 +9,7 @@
 import { Container } from '@cloudflare/containers';
 import { objectRunsForTenant, tenantObjectEnv, withTenancy } from '@al-ummah/tenancy/worker';
 import { checkPictures, type Answer, type Rest } from './pictures';
-import { beginVideo, tickVideo, type Next, type VideoAnswer, type VideosHost, type VideosState } from './videos';
+import { beginVideo, NoFile, tickVideo, type Next, type VideoAnswer, type VideosHost, type VideosState } from './videos';
 import { begin, tick, TICK_SECONDS, type ContainerAnswer, type Host, type Measurement } from './measure';
 
 /** What the media Worker's object answers about the spending limit (apps/media/src/slots.ts) */
@@ -87,7 +87,7 @@ export class BlurCheck extends Container<Env> {
 	private async api(path: string, init: RequestInit = {}, seconds = 60): Promise<Response> {
 		const key = typeof this.env.INTERNAL_API_KEY === 'string' ? this.env.INTERNAL_API_KEY : await this.env.INTERNAL_API_KEY.get();
 		const res = await this.env.VIDEOS.fetch(`https://videos.internal/internal/${path}`, { ...init, headers: { 'X-API-Key': key, ...init.headers }, signal: AbortSignal.timeout(seconds * 1000) });
-		if (!res.ok) throw new Error(`/${path.split('?')[0]} answered ${res.status}`);
+		if (!res.ok && res.status !== 410) throw new Error(`/${path.split('?')[0]} answered ${res.status}`);
 		return res;
 	}
 
@@ -103,6 +103,7 @@ export class BlurCheck extends Container<Env> {
 				return res.status === 204 ? null : result<Next>(Promise.resolve(res));
 			},
 			release: async (job) => void (await this.api(`blur-videos/${job}/release`, { method: 'POST' })),
+			wanted: async (job, file) => (await this.api(`blur-videos/${job}/wanted${file ? '?file=1' : ''}`)).status !== 410,
 			tell: (job, answer, used) => {
 				const { places, ...query } = { places: undefined, ...answer };
 				return result(this.api(`blur-videos/${job}/result?${new URLSearchParams({ ...query, used: String(used) })}`, { method: 'POST', body: places, headers: { 'content-type': 'application/json' } }));
@@ -113,9 +114,14 @@ export class BlurCheck extends Container<Env> {
 			unhold: (videoId) => budget.dropBlurHold(HOLD + videoId),
 			start: async ({ jobId, seconds, limit }) => {
 				await this.begun({ enableInternet: false, envVars: { WORK: 'video', BLUR_YOUNG_GIRLS: this.env.BLUR_YOUNG_GIRLS } });
-				const file = await this.api(`blur-videos/${jobId}/file`, {}, FILE_SECONDS);
-				const res = await this.containerFetch(`http://container/video?${new URLSearchParams({ seconds: String(seconds), limit: String(limit) })}`, { method: 'POST', body: file.body, signal: AbortSignal.timeout(FILE_SECONDS * 1000) });
-				if (res.status !== 202) throw new Error(`The container answered ${res.status}`);
+				try {
+					const file = await this.api(`blur-videos/${jobId}/file`, {}, FILE_SECONDS);
+					if (file.status === 410) throw new Error('it is not there any more');
+					const res = await this.containerFetch(`http://container/video?${new URLSearchParams({ seconds: String(seconds), limit: String(limit) })}`, { method: 'POST', body: file.body, signal: AbortSignal.timeout(FILE_SECONDS * 1000) });
+					if (res.status !== 202) throw new Error(`the container answered ${res.status}`);
+				} catch (error) {
+					throw new NoFile(error instanceof Error ? error.message : String(error));
+				}
 			},
 			ask: async () => {
 				if (!this.ctx.container?.running) return null;

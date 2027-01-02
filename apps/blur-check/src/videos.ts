@@ -23,6 +23,16 @@ const FIRST_REST_MS = 30 * 60 * 1000;
 const LONGEST_REST_MS = 24 * 3600 * 1000;
 /** The limit is reached, so nothing is asked for a while: it frees itself only when a job ends or the month does */
 const NO_MONEY_REST_MS = 6 * 3600 * 1000;
+/** The limit could not be read, or api-videos is away */
+const SHORT_REST_MS = 10 * 60 * 1000;
+/** So often it is asked whether the video is still to be checked */
+const WANTED_MS = 5 * 60 * 1000;
+/** Videos without a file that are passed over at once */
+const PASSED_OVER = 10;
+/** So often the same video may be lost before its check began, which a deploy does, until that counts as its failure */
+const MAX_LOST = 3;
+/** The video's file could not be handed over: that is about the video, and not about the container */
+export class NoFile extends Error {}
 
 export interface Next {
 	videoId: string;
@@ -36,6 +46,14 @@ interface Run extends Next {
 	until: number;
 	silent: number;
 	tells: number;
+	/** The container has the video */
+	started?: true;
+	/** When it was last asked whether it is still wanted */
+	asked?: number;
+	/** The money for its blurred version is kept. Once: that may be used already when the answer is told again */
+	held?: true;
+	/** Stopped, and its time is being paid: never twice */
+	settled?: true;
 	/** The answer was taken. Kept, as only the first telling says whether a version is made */
 	told?: { making: boolean };
 	due: number;
@@ -44,9 +62,12 @@ export interface VideosState {
 	run?: Run;
 	/** Starts in a row that failed, and when the next may be */
 	rest?: { failed: number; until: number };
+	/** How often in a row this video was lost before its check began */
+	lost?: { videoId: string; times: number };
 }
-export type VideoAnswer = { state: 'running' } | { state: 'women' } | { state: 'none' } | { state: 'long' } | { state: 'failed'; error: string } | null;
-export type Result = { result: 'women'; places: ArrayBuffer } | { result: 'none' } | { result: 'long' } | { result: 'failed'; reason: string };
+/** ready: it has no video */
+export type VideoAnswer = { state: 'ready' } | { state: 'running' } | { state: 'women' } | { state: 'none' } | { state: 'long' } | { state: 'failed'; error: string } | null;
+export type Result = { result: 'women'; places: ArrayBuffer } | { result: 'none' } | { result: 'long' } | { result: 'dropped' } | { result: 'failed'; reason: string };
 
 export interface VideosHost {
 	load(): Promise<VideosState | undefined>;
@@ -55,6 +76,8 @@ export interface VideosHost {
 	longest(): Promise<number>;
 	next(maxSeconds: number): Promise<Next | null>;
 	release(jobId: string): Promise<void>;
+	/** False: it was deleted, replaced or taken down, or the switch is off. `file`: its file is there too */
+	wanted(jobId: string, file: boolean): Promise<boolean>;
 	/** `making`: the blurred version is ordered */
 	tell(jobId: string, result: Result, usedSeconds: number): Promise<{ making: boolean }>;
 	reserve(tryId: string, seconds: number): Promise<{ granted: boolean; reason?: string }>;
@@ -62,7 +85,7 @@ export interface VideosHost {
 	/** Keeps the money for the blurred version, and gives it back */
 	hold(videoId: string, seconds: number): Promise<void>;
 	unhold(videoId: string): Promise<void>;
-	/** A new container with the video in it; one that still runs is ended first */
+	/** A new container with the video in it; one that still runs is ended first. Throws NoFile when only the video is at fault */
 	start(run: { jobId: string; seconds: number; limit: number }): Promise<void>;
 	/** Null: no answer */
 	ask(): Promise<VideoAnswer>;
@@ -83,69 +106,124 @@ export async function beginVideo(host: VideosHost): Promise<void> {
 	}
 	if (state.rest && host.now() < state.rest.until) return;
 	const longest = await host.longest();
-	const next = longest > START_SECONDS ? await host.next(Math.floor((longest - START_SECONDS) / LEAST_A_SECOND)) : null;
-	if (!next) return;
+	if (longest <= START_SECONDS) return;
+	for (let passed = 0; passed < PASSED_OVER; passed++) {
+		const next = await host.next(Math.floor((longest - START_SECONDS) / LEAST_A_SECOND));
+		if (!next) return;
+		let there: boolean;
+		try {
+			there = await host.wanted(next.jobId, true);
+		} catch (error) {
+			host.log('A file could not be asked for', { videoId: next.videoId, error: text(error) });
+			await host.release(next.jobId).catch(() => undefined);
+			return void await host.save({ ...state, rest: { failed: state.rest?.failed ?? 0, until: host.now() + SHORT_REST_MS } });
+		}
+		if (there) return start(host, state, next, longest);
+		// Before anything is paid, and the next one does not wait for it
+		await host.tell(next.jobId, { result: 'failed', reason: 'its file is not there' }, 0);
+	}
+}
+
+async function start(host: VideosHost, state: VideosState, next: Next, longest: number): Promise<void> {
 	const limit = Math.min(longest, Math.ceil(START_SECONDS + next.seconds * MOST_A_SECOND));
 	const tryId = `video:${next.jobId}`;
 	const asked = await host.reserve(tryId, limit + MARGIN_SECONDS + next.makeSeconds);
 	if (!asked.granted) {
 		host.log('Videos wait: nothing may be spent', { reason: asked.reason });
 		await host.release(next.jobId);
-		await host.save({ rest: { failed: state.rest?.failed ?? 0, until: host.now() + NO_MONEY_REST_MS } });
-		return;
+		return void await host.save({ ...state, rest: { failed: state.rest?.failed ?? 0, until: host.now() + (asked.reason === 'limit' ? NO_MONEY_REST_MS : SHORT_REST_MS) } });
 	}
 	const startedAt = host.now();
 	// Kept, and the next look planned, before the start: a container nobody remembers would run without an end
 	const run = await plan(host, state, { ...next, tryId, startedAt, until: startedAt + limit * 1000, silent: 0, tells: 0, due: 0 });
 	try {
 		await host.start({ jobId: next.jobId, seconds: next.seconds, limit: limit - START_SECONDS });
+		await host.save({ ...state, run: { ...run, started: true } });
 	} catch (error) {
 		host.log('A check did not start', { videoId: next.videoId, error: text(error) });
 		await host.stop();
-		await settle(host, run);
-		// Not the video's fault, and no try of it
-		await host.release(next.jobId).catch(() => undefined);
-		const failed = (state.rest?.failed ?? 0) + 1;
-		await host.save({ rest: { failed, until: host.now() + Math.min(LONGEST_REST_MS, FIRST_REST_MS * 2 ** Math.min(failed - 1, 10)) } });
+		const settled = await settle(host, state, run);
+		// Only what is wrong with the video is a try of it: it waits a day then, and another one is next
+		if (error instanceof NoFile) await host.tell(next.jobId, { result: 'failed', reason: `its file could not be handed over: ${text(error)}`.slice(0, 300) }, used(host, run));
+		else await host.release(next.jobId).catch(() => undefined);
+		await host.save(resting(host, settled));
 	}
+}
+
+/** Nothing starts for a while, longer after each start in a row that failed */
+function resting(host: VideosHost, { run: _run, ...state }: VideosState): VideosState {
+	const failed = (state.rest?.failed ?? 0) + 1;
+	return { ...state, rest: { failed, until: host.now() + Math.min(LONGEST_REST_MS, FIRST_REST_MS * 2 ** Math.min(failed - 1, 10)) } };
 }
 
 /** Every minute while one runs. */
 export async function tickVideo(host: VideosHost): Promise<void> {
 	const state = (await host.load()) ?? {};
-	const { run } = state;
 	// Before its plan: an older look
-	if (!run || host.now() < run.due - 1000) return;
+	if (!state.run || host.now() < state.run.due - 1000) return;
+	// It was paid when the object was reset
+	if (state.run.settled) return ended(host, {});
+	let run = state.run;
 	const over = host.now() >= run.until;
 	const answer = await host.ask().catch(() => null);
+	if (!run.started && (!answer || answer.state === 'ready')) {
+		const times = (state.lost?.videoId === run.videoId ? state.lost.times : 0) + 1;
+		if (times < MAX_LOST) return lost(host, { ...state, lost: { videoId: run.videoId, times } }, run);
+	}
 	const silent = answer ? 0 : run.silent + 1;
-	if ((answer?.state === 'running' || !answer) && !over && silent < MAX_SILENT) return void await plan(host, state, { ...run, silent });
-	let told = run.told;
-	if (!told && run.tells < MAX_TELLS) {
+	let dropped = false;
+	if ((answer?.state === 'running' || (!answer && run.started)) && !over && silent < MAX_SILENT) {
+		const due = host.now() - (run.asked ?? run.startedAt) >= WANTED_MS;
+		dropped = due && !(await host.wanted(run.jobId, false).catch(() => true));
+		if (!dropped) return void await plan(host, state, { ...run, silent, ...(answer ? { started: true as const } : {}), ...(due ? { asked: host.now() } : {}) });
+	}
+	if (!run.told && run.tells < MAX_TELLS) {
 		try {
-			const result: Result = answer?.state === 'women' ? { result: 'women', places: await host.places() }
-				: answer?.state === 'none' || answer?.state === 'long' ? { result: answer.state }
-					: answer?.state === 'failed' ? { result: 'failed', reason: answer.error || 'failed' }
-						: over && answer ? { result: 'long' } : { result: 'failed', reason: 'no answer from its container' };
+			const result: Result = dropped ? { result: 'dropped' }
+				: answer?.state === 'women' ? { result: 'women', places: await host.places() }
+					: answer?.state === 'none' || answer?.state === 'long' ? { result: answer.state }
+						: answer?.state === 'failed' ? { result: 'failed', reason: answer.error || 'failed' }
+							: answer?.state === 'ready' || !run.started ? { result: 'failed', reason: 'its container was lost' }
+								: over && answer ? { result: 'long' } : { result: 'failed', reason: 'no answer from its container' };
 			// Before it is told: the making may begin at once
-			if (result.result === 'women') await host.hold(run.videoId, run.makeSeconds);
-			told = await host.tell(run.jobId, result, used(host, run));
-			await host.save({ ...state, run: { ...run, told } });
+			if (result.result === 'women' && !run.held) {
+				await host.hold(run.videoId, run.makeSeconds);
+				await host.save({ ...state, run: (run = { ...run, held: true }) });
+			}
+			run = { ...run, told: await host.tell(run.jobId, result, used(host, run)) };
+			await host.save({ ...state, run });
 		} catch (error) {
 			host.log('The answer was not taken', { videoId: run.videoId, tells: run.tells + 1, error: text(error) });
 			if (!over) return void await plan(host, state, { ...run, silent, tells: run.tells + 1 });
 		}
 	}
-	if (!told?.making) await host.unhold(run.videoId).catch(() => undefined);
+	if (!run.told?.making) await host.unhold(run.videoId).catch(() => undefined);
 	// Not stopped: it is still counted as running, and looked at again
 	try {
 		await host.stop();
 	} catch {
-		return void await plan(host, state, { ...run, told: told ?? { making: false } });
+		return void await plan(host, state, { ...run, told: run.told ?? { making: false } });
 	}
-	await settle(host, run);
-	await host.save({});
+	await settle(host, state, run);
+	await ended(host, {});
+}
+
+async function ended(host: VideosHost, state: VideosState): Promise<void> {
+	await host.save(state);
 	await beginVideo(host);
+}
+
+/** The container has no video, as it or this object began anew in the middle of the start. Nobody looked at it: that is no try. */
+async function lost(host: VideosHost, state: VideosState, run: Run): Promise<void> {
+	host.log('A check was lost before it began', { videoId: run.videoId, times: state.lost?.times });
+	try {
+		await host.stop();
+	} catch {
+		return void await plan(host, state, run);
+	}
+	const settled = await settle(host, state, run);
+	await host.release(run.jobId).catch(() => undefined);
+	await host.save(resting(host, settled));
 }
 
 async function plan(host: VideosHost, state: VideosState, run: Run): Promise<Run> {
@@ -156,6 +234,11 @@ async function plan(host: VideosHost, state: VideosState, run: Run): Promise<Run
 }
 
 const used = (host: VideosHost, run: Run) => Math.ceil((host.now() - run.startedAt) / 1000);
-/** Not settled: the whole reservation stays counted */
-const settle = (host: VideosHost, run: Run) => host.settle(run.tryId, used(host, run)).catch(() => undefined);
+/** Kept first, so that it is paid once. Not settled: the whole reservation stays counted */
+async function settle(host: VideosHost, state: VideosState, run: Run): Promise<VideosState> {
+	const next = { ...state, run: { ...run, settled: true as const } };
+	await host.save(next);
+	await host.settle(run.tryId, used(host, run)).catch((error: unknown) => host.log('A check was not settled; its whole reservation counts', { videoId: run.videoId, error: text(error) }));
+	return next;
+}
 const text = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
